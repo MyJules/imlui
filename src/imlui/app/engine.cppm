@@ -148,7 +148,7 @@ private:
     /// Starts a scan of the watched files on the background pool every 400 ms, and takes the result of the last one:
     /// drops the changed images and sets m_reload when a watched resource changed (see resourcesChanged).
     void checkForChanges();
-    /// Takes m_snapshot (and m_snapshotTime) now, on the main thread (the first one, before the loop).
+    /// Takes m_snapshot (and m_snapshotTime) now, on the main thread (the first one, before the first load).
     void takeSnapshot();
     void reloadNow();
     /// Applies the root element's width/height/title to the native window.
@@ -352,6 +352,12 @@ void Engine::runWindow(const platform::Window::Config& wc) {
     applyPendingTheme();
     m_themeScale = dpiScale();
 
+    // Embedded files and .pak archives never change: with nothing else mounted, there is nothing to poll for. The first
+    // scan is taken before the first load, so an edit made while the script loads (or before the window shows) is a
+    // change on the first poll: a script file has its time from before the load, and a name read while loading counts
+    // as changed when its time is at or after the scan (resourcesChanged).
+    m_watching = m_config.hotReload && m_config.resources.mayChange();
+    if (m_watching) takeSnapshot();
     reloadNow();
     applyPendingWindowSize(); // a script that calls setWindowSize() while loading wins over its root size
     m_window.center();
@@ -360,9 +366,6 @@ void Engine::runWindow(const platform::Window::Config& wc) {
     if (applyPendingTheme()) watchThemeFonts();
     syncTitleBar();
     m_window.show();
-    // Embedded files and .pak archives never change: with nothing else mounted, there is nothing to poll for.
-    m_watching = m_config.hotReload && m_config.resources.mayChange();
-    if (m_watching) takeSnapshot();
     m_lastCheck = std::chrono::steady_clock::now();
 
     // On-demand rendering: sleep in waitEvents() until input arrives or the next

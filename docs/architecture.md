@@ -790,7 +790,9 @@ which walks each mount once through `Mount::listFiles`) and for every resource t
 plus the current theme's fonts. The scan runs on the background pool, on copies (a `Resources` copy shares the
 mounts, which are safe from any thread, and a copy of the watched names), every 400 ms after the previous one came
 back; it leaves its result in an inbox and posts to wake the loop, which compares it at its next iteration. Only the
-first scan, before the loop starts, runs on the main thread. When no mount's files can change (`Mount::mayChange`:
+first scan runs on the main thread, before the first load (so every name the first load reads is new to the next
+scan, compared by its time as below, and an edit made while the script loads or before the window shows is seen on
+the first poll). When no mount's files can change (`Mount::mayChange`:
 false for embedded data and `.pak` archives, true for a directory and by default), nothing is polled at all. Each load records its reads in a set of its own (`registerResources`' `loaded`): on
 success it replaces the watched names (the theme's fonts added back), so a file the new script no longer reads stops
 triggering reloads; after a failure its names are added to the running script's, so fixing what failed reloads.
