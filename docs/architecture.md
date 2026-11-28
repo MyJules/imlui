@@ -1296,7 +1296,8 @@ through a `DirectoryMount` of its own. That mount isn't in the app's `Resources`
 fonts, and hot reload doesn't watch them. The font library reads a `system:/` name from there (so a theme may name
 one in `fonts`), and `systemFont(file)` tells whether the system has a file. `designFonts(theme)` (`imlui.theme`) is
 the font set `applyPendingTheme()` uses: the theme's `fonts`, and under design `"fluent"` `system:/fonts/SegUIVar.ttf`
-(Regular) and `system:/fonts/seguisb.ttf` (Medium) for the faces the theme leaves unset, where they exist. The icons
+(Regular) and `system:/fonts/seguisb.ttf` (Medium) (`fluentRegularFont`, `fluentMediumFont` in
+`imlui.theme.fluent_fonts`) for the faces the theme leaves unset, where they exist. The icons
 (`useFluentIcons`, set by the theme with the design) load Segoe Fluent Icons (`SegoeIcons.ttf`, or Windows 10's Segoe
 MDL2 Assets) on first use and draw a Material name with it when a table maps the name to a Segoe code point the font
 has (`iconGlyph(name)`); every other name, and every name without the font, stays Material Icons. Off the system's
@@ -1365,8 +1366,9 @@ the file, so groups merge cleanly:
    above the second `end (X)` marker, one line each:
    `bool FluentSkin::checkbox(const char* label, bool* v) const { return fluent::checkbox(look(), label, v); }`.
    Override every draw function together with its size function (and begin with end).
-6. **Shared primitives.** Something two families need goes to `imlui.skin.fluent.common`: append it at the end of
-   the exported part and of the implementation (merges stay simple when each group appends a separate block), with a
+6. **Shared primitives.** Something two families need goes to the module of `imlui.skin.fluent.common` (an umbrella)
+   whose family it belongs to (`look`, `state`, `control_colors`, `draw`, `rows`, `flyout`): append it at the end of
+   that module's exported part and of its implementation (merges stay simple when each group appends a separate block), with a
    `///` comment. Don't change an existing primitive's behavior; add a new one.
 7. **Tests**: `tests/fluent_<family>_test.cpp` (globbed), modeled on `tests/fluent_skin_test.cpp` (a `HeadlessFrame`
    with built-ins, `theme { design = "fluent" }` applied between frames, `Spot`s around the element to measure the
@@ -1379,24 +1381,27 @@ the file, so groups merge cleanly:
    (the variant mapping, sizes, states); a new Fluent color or primitive in the tables of
    [Fluent colors](theming.md#fluent-colors) and of this section.
 
-**The primitives** (`imlui.skin.fluent.common`, namespace `imlui::fluent`): `Look` (`tokens`, `colors`);
+**The primitives** (`imlui.skin.fluent.common`, namespace `imlui::fluent`, an umbrella of the modules named here).
+`imlui.skin.fluent.look`: `Look` (`tokens`, `colors`);
 `themeTokens()`, `themeColors()` (the cached defaults); the metrics `controlHeight`, `compactHeight`, `paddingX`,
 `gap` (with density), `controlRadius`, `overlayRadius`, `strokeWidth` (whole pixels), `iconSize` (dp, for
-`md::drawIcon`); `bodyStyle`; `State` (`Rest`, `Hover`, `Pressed`, `Disabled`), `ItemState` (`id`, `hovered`,
-`pressed`, `disabled`, `focused`), `itemState()`, `stateOf()`, `focusVisible()`, `invisibleButton()` (`md::focusVisible`, `md::navButton`); `Fill`
+`md::drawIcon`); `bodyStyle`, `captionStyle` (12dp: supporting and trailing text). `imlui.skin.fluent.state`: `State` (`Rest`, `Hover`, `Pressed`, `Disabled`), `ItemState` (`id`, `hovered`,
+`pressed`, `disabled`, `focused`), `itemState()`, `stateOf()`, `focusVisible()`, `invisibleButton()` (`md::focusVisible`, `md::navButton`).
+`imlui.skin.fluent.control_colors`: `Fill`
 (`Accent`, `Standard`, `Subtle`), `ControlColors` (`fill`, `stroke`, `bottomStroke`, `text`), `controlColors(look,
-fill, state)` (accent follows `buttonFill`); `drawControl(dl, a, b, radius, colors, stroke)`, `drawUnderline(dl, a,
-b, radius, color, width)`, `drawFocusRect(dl, a, b, radius, look)`; `Content` and `content(look, text, icon, style,
-iconDp)`, `drawContent(dl, content, x, cy, color, style)`; `captionStyle` (12dp: supporting and trailing text). Group A's block: `darkColors(look)` (lighter text than background),
+fill, state)` (accent follows `buttonFill`), and for group A `darkColors(look)` (lighter text than background),
 `solidControlFill(look)` (Fluent's opaque ControlSolidFillColorDefault: a slider's thumb), `accentToggleFill(look,
 state)` and `accentToggleGlyph(look, state)` (a checked checkbox, radio or switch, a slider's value, whatever
-`buttonFill`), `altFill(look, state)` and `strongStroke(look, state)` (an unchecked checkbox, radio or switch). For row-like items (list rows, menu rows, navigation
-items, tabs): `plateInsetX`, `plateInsetY` (the highlight's inset in its row, dp), `indicatorThickness`,
+`buttonFill`), `altFill(look, state)` and `strongStroke(look, state)` (an unchecked checkbox, radio or switch).
+`imlui.skin.fluent.draw`: `drawControl(dl, a, b, radius, colors, stroke)`, `drawUnderline(dl, a,
+b, radius, color, width)`, `drawFocusRect(dl, a, b, radius, look)`; `Content` and `content(look, text, icon, style,
+iconDp)`, `drawContent(dl, content, x, cy, color, style)`. `imlui.skin.fluent.rows`, for row-like items (list rows,
+menu rows, navigation items, tabs): `plateInsetX`, `plateInsetY` (the highlight's inset in its row, dp), `indicatorThickness`,
 `indicatorLength`, `indicatorPressedLength` (the selection indicator, dp), `selectedColors(look, state)` (a selected
 subtle item: the subtle fills one step on), `rowColors(look, state, selected)` (unselected to selected by an animated
 0..1), `drawIndicator(dl, center, length, vertical, disabled, look)` (the accent pill).
 
-Flyouts, the floating surfaces: `drawFlyout(dl, a, b, radius, look)`, the background of one drawn in a window of its
+`imlui.skin.fluent.flyout`, the floating surfaces: `drawFlyout(dl, a, b, radius, look)`, the background of one drawn in a window of its
 own (the opaque `flyout` fill, a `flyoutStroke` border of the stroke width): the snackbar's InfoBar, a chart's
 readout, a slider's value tip. For a popup anchored to a control (the menus, the combo box, the color field):
 `beginFlyout(look, popupId, a, b, minWidth, gap, padding, maxHeight)` (then `ImGui::EndPopup()`), made of
@@ -1516,7 +1521,10 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.theme.font_face_scope` | `FontFaceScope`: RAII override of the type scale's faces with a named font (the `font` prop) |
 | `imlui.theme.icons` | `loadIcons(resources)`, `iconFont`, `iconText(name)`, `hasIcon(name)`; Fluent's Segoe Fluent Icons: `useFluentIcons(on)`, `fluentIconFont`, `fluentIconCode(name)` (the Material name -> Segoe code point table), `iconGlyph(name)` (+ `IconGlyph`: the font and text an icon draws with) |
 | `imlui.theme.system_fonts` | The OS's fonts as `system:/fonts/<file>`: `systemFont(file)`, `readSystemFont(name)`, `isSystemFont(name)`, `setSystemFontsEnabled(on)` (off in tests). See [System fonts](#system-fonts) |
-| `imlui.theme.theme` | `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `theme()`, `setTheme`, `applyPendingTheme` (also `useFontSet(designFonts(theme))` and `useFluentIcons`), `designFonts` (+ `fluentRegularFont`, `fluentMediumFont`), `reapplyTheme`, `themeGeneration` (moves when the theme changes), `fluentTokensFor`, `resolveColor` (hex needs its `#`; a word is a role), `colorSpecProblem` (why a spec isn't a color: an unknown role, bad hex, a bad alpha), `imguiColorIndex`, `isStyleField`; the ImGui style mapping per preset and design (`applyMaterial`, `applyFluent`) |
+| `imlui.theme.theme` | `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `minFontScale`/`maxFontScale`, `theme()`, `setTheme`, `applyPendingTheme` (also `useFontSet(designFonts(theme))` and `useFluentIcons`), `designFonts`, `reapplyTheme`, `themeGeneration` (moves when the theme changes), `fluentTokensFor`; the ImGui style mapping per preset and design (`applyMaterial`, `applyFluent`) |
+| `imlui.theme.color_spec` | Color specs: `resolveColor` (a role, `#hex` (hex needs its `#`; a word is a role) or `role/alpha`, against the theme's or a given scheme), `colorSpecProblem` (why a spec isn't a color: an unknown role, bad hex, a bad alpha) |
+| `imlui.theme.style_fields` | The raw ImGui names a theme overrides: `isStyleField`, `styleFieldNames`, `styleValueProblem`, `setStyleField`, `maxStyleValue`, `imguiColorIndex` (an `ImGuiCol` by name) |
+| `imlui.theme.fluent_fonts` | `fluentRegularFont`, `fluentMediumFont`: the Segoe system font files design `"fluent"` draws text with |
 | `imlui.theme.skin_tokens` | `SkinTokens` (a flat design's metrics), `ButtonFill`, `fluentTokens()`, `materialTokens()`, the token table (`TokenInfo`, `TokenKind`, `tokenInfos`, `findToken`), `TokenValue`, `TokenOverride`, `tokenProblem`, `applyTokenOverrides`, `buttonFillName`/`buttonFillFromName` |
 | `imlui.theme.fluent_colors` | Namespace `imlui::fluent`: `Colors` (Fluent 2's brushes), `colorsFor(scheme, dark)`, `designName` (`"fluent"`) |
 | `imlui.theme.font_scope` | `FontScope`: RAII push/pop of a text style's font |
@@ -1540,7 +1548,14 @@ implementation goes after `module :private;`. See [Development](development.md#m
 
 | Module | Purpose |
 |---|---|
-| `imlui.widgets.common` | Shared helpers: `col`, `scheme()`, `shape()`, disabled colors, `animate`, `stateLayer`, keyboard navigation (`navButton`, `focusVisible`, `focusRing`), `itemWidth`, `scopedWindowName` (and `scopedWindowId`, its allocation-free form without a title), text/icon/shadow drawing, the shape helpers (arcs rotate one point by a fixed step: one sincos per arc), all culled to the clip rect (`rectVisible`) |
+| `imlui.widgets.common` | Umbrella of the shared helpers below (the widgets and skins import it) |
+| `imlui.widgets.theme_access` | `scheme()`, `shape()` (the current theme's), `col` (a `Color` as `ImU32`, without ImGui's style alpha), `itemDisabled`, `disabledContent`, `disabledContainer` |
+| `imlui.widgets.labels` | `labelEnd`, `visibleLabel` (`"Text##id"` -> `"Text"`), `scopedWindowName` (and `scopedWindowId`, its allocation-free form without a title) |
+| `imlui.widgets.animation` | `animate` (a per-id value easing to a target, requesting frames while it moves; `fractionEpsilon`, `pixelEpsilon`, `animateKeepFrames`), `stateLayer` |
+| `imlui.widgets.focus` | Keyboard navigation: `navButton`, `focusVisible`, `focusRing` |
+| `imlui.widgets.popup_over` | `popupOver`, `notePopupOver`: a popup open over the current window, kept across a frame (one Escape closes one popup) |
+| `imlui.widgets.placement` | `itemWidth` (a requested width against the layout box), `windowWorkArea` |
+| `imlui.widgets.draw` | `pi`, `hugeExtent`; text/icon/shadow drawing (`measure`, `drawText`, `drawTextV`, `textTop`, `drawIcon`, `drawShadow`), the shape helpers (arcs rotate one point by a fixed step: one sincos per arc), all culled to the clip rect (`rectVisible`) |
 | `imlui.widgets.surface` | Surface stack (`pushSurface`, `popSurface`, `surfaceColor`) for cutouts on cards and dialogs |
 | `imlui.widgets.text` | `text`, `textSize`, `icon`, `iconSize`, `tooltip`, `divider` |
 | `imlui.widgets.button` | `button`, `buttonSize` (+ `ButtonVariant`), `iconButton`, `iconButtonSize` (+ `IconButtonVariant`) |
@@ -1575,7 +1590,13 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.skin` | Umbrella: `export import` of `base`, `registry`, `material.material_skin` and `fluent.fluent_skin` |
 | `imlui.skin.material.material_skin` | `MaterialSkin` (`"material"`, `material::designName`): a final `Skin` that only names itself; the Material draws are the base class's |
 | `imlui.skin.fluent.fluent_skin` | `FluentSkin` (`"fluent"`): `tokens()`, `colors()`, `look()`, and the overrides, one-line forwards in groups (A), (B), (C) (see [Adding a Fluent control](#adding-a-fluent-control)) |
-| `imlui.skin.fluent.common` | The Fluent primitives (namespace `imlui::fluent`): `Look`, the metrics, item state, fills, `drawControl`, `drawUnderline`, `drawFocusRect`, content layout, the row selection (`selectedColors`, `rowColors`, `drawIndicator`), the flyouts (`drawFlyout`, `beginFlyout`, `placeFlyout`, `pushFlyoutStyle`/`popFlyoutStyle`) |
+| `imlui.skin.fluent.common` | Umbrella of the Fluent primitives below (namespace `imlui::fluent`), what every family imports |
+| `imlui.skin.fluent.look` | `Look` (tokens + colors), `themeTokens`, `themeColors` (cached per theme generation), the metrics in pixels, `bodyStyle`, `captionStyle` |
+| `imlui.skin.fluent.state` | `State`, `ItemState`, `itemState`, `stateOf`, `focusVisible`, `invisibleButton` |
+| `imlui.skin.fluent.control_colors` | `Fill`, `ControlColors`, `controlColors`; the toggles' and ranges' colors (`darkColors`, `solidControlFill`, `accentToggleFill`, `accentToggleGlyph`, `altFill`, `strongStroke`) |
+| `imlui.skin.fluent.draw` | `drawControl`, `drawUnderline`, `drawFocusRect`, content layout (`Content`, `content`, `drawContent`) |
+| `imlui.skin.fluent.rows` | The row selection: `plateInsetX/Y`, the indicator sizes, `selectedColors`, `rowColors`, `drawIndicator` |
+| `imlui.skin.fluent.flyout` | The flyouts: `drawFlyout`, `flyoutPaddingY`, `pushFlyoutStyle`/`popFlyoutStyle`, `placeFlyout`, `beginFlyout` |
 | `imlui.skin.fluent.button` | `fluent::button`, `buttonSize`, `variantFill` |
 | `imlui.skin.fluent.icon_button` | `fluent::iconButton`, `iconButtonSize`, `iconButtonFill` |
 | `imlui.skin.fluent.toggles` | `fluent::checkbox`, `radio`, `switchToggle` and their sizes (WinUI's CheckBox, RadioButton, ToggleSwitch) |

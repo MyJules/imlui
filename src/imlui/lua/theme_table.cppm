@@ -11,6 +11,8 @@ import imlui.theme.font_library;
 import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
 import imlui.theme.theme;
+import imlui.theme.color_spec;
+import imlui.theme.style_fields;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.lua.value;

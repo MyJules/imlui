@@ -15,7 +15,7 @@ import std;
 
 import lua;
 import imlui.color;
-import imlui.theme.theme;
+import imlui.theme.color_spec;
 import imlui.lua.element_scope;
 import imlui.lua.errors;
 import imlui.lua.value;
