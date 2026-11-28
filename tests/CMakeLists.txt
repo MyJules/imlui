@@ -59,7 +59,7 @@ imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
 # frames, exit 1 on a script error), so it must run from its embedded Lua, fonts and app script alone (the library's
 # imlui:/ files from its source folders when the build doesn't embed them, IMLUI_EMBED_RESOURCES=OFF).
 # Label `gl`: they open a window with an OpenGL context, which a CI runner doesn't have (`ctest -LE gl` skips them,
-# like the `ci-*` test presets).
+# like the `-headless` test presets, clang-debug-headless and clang-asan-headless).
 function(imlui_add_smoke_test name target expect)
     add_test(NAME ${name}
              COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:${target}> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/${name}
