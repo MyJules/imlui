@@ -629,9 +629,9 @@ These take [color specs](theming.md#color-specs) (role, `role/alpha`, hex, `{r,g
 | `color.mix(a, b, t)` | Linear sRGB interpolation from `a` to `b` (`t` in 0..1, clamped to it; NaN reads as 0). |
 | `color.tone(c, t)` | Material tone `t` (0 = black, 100 = white) of `c`'s hue and chroma. |
 | `color.alpha(c, a)` | `c` with alpha `a`. |
+| `color.resolve(c)` | Resolves a spec against the current scheme, for example `color.resolve("primary")`. |
 
 The amount (`t`, `a`) is a number: a missing one, or any other value, raises an error (`alpha expects a number`).
-| `color.resolve(c)` | Resolves a spec against the current scheme, for example `color.resolve("primary")`. |
 
 ## Timers and frames
 
@@ -655,10 +655,10 @@ and `timeout` are the exception: they belong to their futures (see [Async](#asyn
 | `setInterval(fn, ms) -> id` | Calls `fn()` every `ms` milliseconds. `ms` must be a positive, finite number: `nil`, `0`, a negative or a non-finite interval raises an error (it would fire every frame and keep the app rendering). |
 | `clearTimer(id)` | Cancels a timeout or interval. `nil` (a handle that was never set) is ignored. |
 | `onFrame(fn) -> stop` | Calls `fn(time)` at the start of every **rendered** frame, after the timers. Call the returned `stop()` to remove it (also from inside `fn`). |
+| `requestFrame(ms?)` | Asks for a frame now, or after `ms` milliseconds (a finite number; `math.huge` or NaN raise an error). Call it from `onFrame` (or a binding) while something you draw keeps changing on its own. |
 
 `setTimeout`, `setInterval` and `onFrame` raise an error at the call when `fn` isn't a function
 (`setTimeout: a function expected, got nil`), as `watch`, `connect` and `async` do.
-| `requestFrame(ms?)` | Asks for a frame now, or after `ms` milliseconds (a finite number; `math.huge` or NaN raise an error). Call it from `onFrame` (or a binding) while something you draw keeps changing on its own. |
 
 Anything that changes because of a click, a key or a timer needs nothing extra. Only state that changes by
 itself over time, such as a binding that reads `time()`, needs `requestFrame()`, a timer, or a `Canvas` with
