@@ -14,6 +14,7 @@ import imlui.theme.dpi;
 import imlui.theme.font_face_scope;
 import imlui.theme.font_library;
 import imlui.theme.typography;
+import imlui.theme.color_spec;
 import imlui.theme.theme;
 import imlui.lua.element_scope;
 import imlui.lua.errors;

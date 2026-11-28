@@ -1296,7 +1296,8 @@ through a `DirectoryMount` of its own. That mount isn't in the app's `Resources`
 fonts, and hot reload doesn't watch them. The font library reads a `system:/` name from there (so a theme may name
 one in `fonts`), and `systemFont(file)` tells whether the system has a file. `designFonts(theme)` (`imlui.theme`) is
 the font set `applyPendingTheme()` uses: the theme's `fonts`, and under design `"fluent"` `system:/fonts/SegUIVar.ttf`
-(Regular) and `system:/fonts/seguisb.ttf` (Medium) for the faces the theme leaves unset, where they exist. The icons
+(Regular) and `system:/fonts/seguisb.ttf` (Medium) (`fluentRegularFont`, `fluentMediumFont` in
+`imlui.theme.fluent_fonts`) for the faces the theme leaves unset, where they exist. The icons
 (`useFluentIcons`, set by the theme with the design) load Segoe Fluent Icons (`SegoeIcons.ttf`, or Windows 10's Segoe
 MDL2 Assets) on first use and draw a Material name with it when a table maps the name to a Segoe code point the font
 has (`iconGlyph(name)`); every other name, and every name without the font, stays Material Icons. Off the system's
@@ -1516,7 +1517,10 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.theme.font_face_scope` | `FontFaceScope`: RAII override of the type scale's faces with a named font (the `font` prop) |
 | `imlui.theme.icons` | `loadIcons(resources)`, `iconFont`, `iconText(name)`, `hasIcon(name)`; Fluent's Segoe Fluent Icons: `useFluentIcons(on)`, `fluentIconFont`, `fluentIconCode(name)` (the Material name -> Segoe code point table), `iconGlyph(name)` (+ `IconGlyph`: the font and text an icon draws with) |
 | `imlui.theme.system_fonts` | The OS's fonts as `system:/fonts/<file>`: `systemFont(file)`, `readSystemFont(name)`, `isSystemFont(name)`, `setSystemFontsEnabled(on)` (off in tests). See [System fonts](#system-fonts) |
-| `imlui.theme.theme` | `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `theme()`, `setTheme`, `applyPendingTheme` (also `useFontSet(designFonts(theme))` and `useFluentIcons`), `designFonts` (+ `fluentRegularFont`, `fluentMediumFont`), `reapplyTheme`, `themeGeneration` (moves when the theme changes), `fluentTokensFor`, `resolveColor` (hex needs its `#`; a word is a role), `colorSpecProblem` (why a spec isn't a color: an unknown role, bad hex, a bad alpha), `imguiColorIndex`, `isStyleField`; the ImGui style mapping per preset and design (`applyMaterial`, `applyFluent`) |
+| `imlui.theme.theme` | `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `minFontScale`/`maxFontScale`, `theme()`, `setTheme`, `applyPendingTheme` (also `useFontSet(designFonts(theme))` and `useFluentIcons`), `designFonts`, `reapplyTheme`, `themeGeneration` (moves when the theme changes), `fluentTokensFor`; the ImGui style mapping per preset and design (`applyMaterial`, `applyFluent`) |
+| `imlui.theme.color_spec` | Color specs: `resolveColor` (a role, `#hex` (hex needs its `#`; a word is a role) or `role/alpha`, against the theme's or a given scheme), `colorSpecProblem` (why a spec isn't a color: an unknown role, bad hex, a bad alpha) |
+| `imlui.theme.style_fields` | The raw ImGui names a theme overrides: `isStyleField`, `styleFieldNames`, `styleValueProblem`, `setStyleField`, `maxStyleValue`, `imguiColorIndex` (an `ImGuiCol` by name) |
+| `imlui.theme.fluent_fonts` | `fluentRegularFont`, `fluentMediumFont`: the Segoe system font files design `"fluent"` draws text with |
 | `imlui.theme.skin_tokens` | `SkinTokens` (a flat design's metrics), `ButtonFill`, `fluentTokens()`, `materialTokens()`, the token table (`TokenInfo`, `TokenKind`, `tokenInfos`, `findToken`), `TokenValue`, `TokenOverride`, `tokenProblem`, `applyTokenOverrides`, `buttonFillName`/`buttonFillFromName` |
 | `imlui.theme.fluent_colors` | Namespace `imlui::fluent`: `Colors` (Fluent 2's brushes), `colorsFor(scheme, dark)`, `designName` (`"fluent"`) |
 | `imlui.theme.font_scope` | `FontScope`: RAII push/pop of a text style's font |

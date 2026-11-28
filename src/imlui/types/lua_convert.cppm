@@ -60,7 +60,7 @@ import std;
 
 import lua;
 import imlui.color;
-import imlui.theme.theme;
+import imlui.theme.color_spec;
 import imlui.lua.node;
 import imlui.lua.value;
 import imlui.types.lua_types;

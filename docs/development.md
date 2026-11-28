@@ -462,7 +462,7 @@ On this target:
   nothing else, and `import` the modules they test (and `import std;`, after the include). Run them with
   `ctest --preset clang-debug` (and `ctest --preset clang-asan`).
 - Good candidates are the pure modules: `imlui.color*` (hex parsing, OKLCH round trips), `imlui.theme.scheme`
-  (role lookup, generation), `imlui.theme.theme` (`resolveColor`), and `imlui.lua.*` against a bare `lua::State`
+  (role lookup, generation), `imlui.theme.color_spec` (`resolveColor`), and `imlui.lua.*` against a bare `lua::State`
   (prop resolution, `bind` write-back, `themeFromTable`).
 - `element_reference_test.cpp` keeps the element reference honest: it registers the built-ins and checks
   `docs/elements.md` and the element classes' doc comments (read from the source tree through the

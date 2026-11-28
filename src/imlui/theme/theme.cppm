@@ -12,10 +12,12 @@ import imgui;
 import imlui.color;
 import imlui.theme.dpi;
 import imlui.theme.fluent_colors;
+import imlui.theme.fluent_fonts;
 import imlui.theme.font_library;
 import imlui.theme.icons;
 import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
+import imlui.theme.style_fields;
 import imlui.theme.system_fonts;
 
 export namespace imlui {
@@ -61,13 +63,6 @@ struct Theme {
 /// maxGlyphExtent() assumes sizes this side of it).
 inline constexpr float minFontScale = 0.25f;
 inline constexpr float maxFontScale = 4.0f;
-/// The largest Theme::spacing, Theme::shape radius and magnitude of a style value (dp, before the DPI scale).
-inline constexpr float maxStyleValue = 10000.0f;
-
-/// Why `value` can't set ImGuiStyle field `name` ("" when it can, or when `name` isn't a field): a component that
-/// isn't finite or whose magnitude exceeds maxStyleValue, an `Alpha` or `DisabledAlpha` outside 0..1, or a
-/// `WindowMinSize` below 1 (ImGui asserts on those). A scalar field uses `value.x` only.
-[[nodiscard]] std::string styleValueProblem(std::string_view name, ImVec2 value);
 
 /// The theme currently in effect.
 [[nodiscard]] const Theme& theme();
@@ -79,10 +74,6 @@ inline constexpr float maxStyleValue = 10000.0f;
 /// The tokens design "fluent" draws with under `t`: fluentTokens() with `t.tokens` applied.
 [[nodiscard]] SkinTokens fluentTokensFor(const Theme& t);
 
-/// The system fonts design "fluent" draws with on Windows: Segoe UI Variable (its default instance, Regular) and Segoe
-/// UI Semibold, Fluent's body and strong text. They can't be bundled, so they come from the OS's font folder.
-inline constexpr std::string_view fluentRegularFont = "SegUIVar.ttf";
-inline constexpr std::string_view fluentMediumFont = "seguisb.ttf";
 /// The fonts `t` draws with (applyPendingTheme() uses them): its `fonts`, and under design "fluent" the Segoe faces for
 /// the type-scale faces it leaves unset, where the system has them (systemFont(); the Regular one for Medium too
 /// when only it is there). Elsewhere, and outside Windows, `t.fonts` as they are (Roboto for the unset faces).
@@ -102,28 +93,6 @@ bool applyPendingTheme();
 /// monitor DPI or zoom change). Call between frames.
 void reapplyTheme();
 
-/// Whether a style field name is known (for validating Lua input).
-[[nodiscard]] bool isStyleField(std::string_view name);
-/// The ImGuiStyle field names a theme's `style` can override, in declaration order.
-[[nodiscard]] std::vector<std::string_view> styleFieldNames();
-
-/// Looks up an ImGuiCol index by its name ("WindowBg", "Text", ...); -1 if unknown.
-[[nodiscard]] int imguiColorIndex(std::string_view name);
-
-/// Resolves a color spec: a role name ("primary"), a hex string ("#ff0000", the '#' required)
-/// or a role with alpha ("onSurface/0.6", the alpha a number in 0..1). Roles come from the current theme.
-/// nullopt when the spec is none of these (an unknown role, bad hex, an alpha that isn't a number in 0..1). A spec
-/// without '#' is always a role: "face" is an unknown role, not a color.
-[[nodiscard]] std::optional<Color> resolveColor(std::string_view spec);
-
-/// Like resolveColor(spec), but roles are looked up in `scheme`.
-[[nodiscard]] std::optional<Color> resolveColor(std::string_view spec, const Scheme& scheme);
-
-/// Why resolveColor(spec) has no color, for an error message: "unknown role 'pirmary'", "bad hex color '#12'",
-/// "bad alpha in 'primary/2' (a number in 0..1)", ... A word made of hex digits gets a hint ("unknown role 'face'
-/// (a hex color needs its '#': '#face')"). Empty when the spec is a color.
-[[nodiscard]] std::string colorSpecProblem(std::string_view spec);
-
 } // namespace imlui
 
 module :private;
@@ -137,46 +106,6 @@ std::optional<Theme> pendingTheme{};
 std::uint64_t generation = 0; ///< themeGeneration()
 
 using FloatField = float ImGuiStyle::*;
-using VecField = ImVec2 ImGuiStyle::*;
-
-struct StyleField {
-    std::string_view name;
-    std::variant<FloatField, VecField> member;
-};
-
-const StyleField styleFields[] = {
-    {"Alpha", &ImGuiStyle::Alpha},
-    {"DisabledAlpha", &ImGuiStyle::DisabledAlpha},
-    {"WindowPadding", &ImGuiStyle::WindowPadding},
-    {"WindowRounding", &ImGuiStyle::WindowRounding},
-    {"WindowBorderSize", &ImGuiStyle::WindowBorderSize},
-    {"WindowMinSize", &ImGuiStyle::WindowMinSize},
-    {"WindowTitleAlign", &ImGuiStyle::WindowTitleAlign},
-    {"ChildRounding", &ImGuiStyle::ChildRounding},
-    {"ChildBorderSize", &ImGuiStyle::ChildBorderSize},
-    {"PopupRounding", &ImGuiStyle::PopupRounding},
-    {"PopupBorderSize", &ImGuiStyle::PopupBorderSize},
-    {"FramePadding", &ImGuiStyle::FramePadding},
-    {"FrameRounding", &ImGuiStyle::FrameRounding},
-    {"FrameBorderSize", &ImGuiStyle::FrameBorderSize},
-    {"ItemSpacing", &ImGuiStyle::ItemSpacing},
-    {"ItemInnerSpacing", &ImGuiStyle::ItemInnerSpacing},
-    {"CellPadding", &ImGuiStyle::CellPadding},
-    {"IndentSpacing", &ImGuiStyle::IndentSpacing},
-    {"ScrollbarSize", &ImGuiStyle::ScrollbarSize},
-    {"ScrollbarRounding", &ImGuiStyle::ScrollbarRounding},
-    {"GrabMinSize", &ImGuiStyle::GrabMinSize},
-    {"GrabRounding", &ImGuiStyle::GrabRounding},
-    {"TabRounding", &ImGuiStyle::TabRounding},
-    {"TabBorderSize", &ImGuiStyle::TabBorderSize},
-    {"TabBarBorderSize", &ImGuiStyle::TabBarBorderSize},
-    {"TabBarOverlineSize", &ImGuiStyle::TabBarOverlineSize},
-    {"ButtonTextAlign", &ImGuiStyle::ButtonTextAlign},
-    {"SelectableTextAlign", &ImGuiStyle::SelectableTextAlign},
-    {"SeparatorTextBorderSize", &ImGuiStyle::SeparatorTextBorderSize},
-    {"SeparatorTextAlign", &ImGuiStyle::SeparatorTextAlign},
-    {"SeparatorTextPadding", &ImGuiStyle::SeparatorTextPadding},
-};
 
 /// The ImGuiStyle fields that are the width of a line (borders, separators, the text cursor): applyNow() keeps one
 /// that is set at least a pixel wide at any DPI scale.
@@ -376,15 +305,8 @@ void applyNow(const Theme& t) {
         break;
     }
 
-    for (const auto& o : t.style) {
-        for (const auto& f : styleFields) {
-            if (f.name != o.name) continue;
-            if (const auto* fp = std::get_if<FloatField>(&f.member))
-                st.*(*fp) = o.value.x;
-            else
-                st.*std::get<VecField>(f.member) = o.value;
-        }
-    }
+    for (const auto& o : t.style)
+        setStyleField(st, o.name, o.value);
     for (const auto& [idx, col] : t.imguiColors)
         if (idx >= 0 && idx < ImGuiCol_COUNT) st.Colors[idx] = col.vec4();
 
@@ -447,20 +369,6 @@ void setTheme(Theme t) {
     pendingTheme = std::move(t);
 }
 
-std::string styleValueProblem(std::string_view name, ImVec2 value) {
-    const auto field = std::ranges::find(styleFields, name, &StyleField::name);
-    if (field == std::ranges::end(styleFields)) return {};
-    const bool scalar = std::holds_alternative<FloatField>(field->member);
-    for (const float v : {value.x, value.y}) {
-        if (!std::isfinite(v)) return "not a finite number";
-        if (std::abs(v) > maxStyleValue) return "larger than " + std::to_string(static_cast<int>(maxStyleValue));
-        if (scalar) break;
-    }
-    if ((name == "Alpha" || name == "DisabledAlpha") && !(value.x >= 0.0f && value.x <= 1.0f)) return "must be in 0..1";
-    if (name == "WindowMinSize" && !(value.x >= 1.0f && value.y >= 1.0f)) return "must be at least 1";
-    return {};
-}
-
 FontSet designFonts(const Theme& t) {
     FontSet set = t.fonts;
     if (t.design != fluent::designName) return set;
@@ -485,57 +393,5 @@ bool applyPendingTheme() {
 }
 
 void reapplyTheme() { applyNow(currentTheme); }
-
-bool isStyleField(std::string_view name) {
-    for (const auto& f : styleFields)
-        if (f.name == name) return true;
-    return false;
-}
-
-std::vector<std::string_view> styleFieldNames() {
-    std::vector<std::string_view> names;
-    for (const auto& f : styleFields) names.push_back(f.name);
-    return names;
-}
-
-int imguiColorIndex(std::string_view name) {
-    for (int i = 0; i < ImGuiCol_COUNT; ++i)
-        if (name == ImGui::GetStyleColorName(i)) return i;
-    return -1;
-}
-
-std::optional<Color> resolveColor(std::string_view spec) { return resolveColor(spec, theme().scheme); }
-
-std::optional<Color> resolveColor(std::string_view spec, const Scheme& scheme) {
-    if (spec.empty()) return std::nullopt;
-    if (spec.front() == '#') return parseHex(spec);
-    if (auto slash = spec.find('/'); slash != std::string_view::npos) {
-        // "role/alpha": the whole rest must be a number in 0..1 ("onSurface/O.6" or "primary/2" is no color).
-        const std::string_view text = spec.substr(slash + 1);
-        float alpha = 0.0f;
-        const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), alpha);
-        if (ec != std::errc{} || end != text.data() + text.size() || !(alpha >= 0.0f && alpha <= 1.0f))
-            return std::nullopt;
-        const Color* c = findRole(scheme, spec.substr(0, slash));
-        return c ? std::optional{c->withAlpha(alpha)} : std::nullopt;
-    }
-    if (const Color* c = findRole(scheme, spec)) return *c;
-    return std::nullopt; // an unknown role (hex needs its '#')
-}
-
-std::string colorSpecProblem(std::string_view spec) {
-    if (resolveColor(spec, Scheme{})) return {};
-    if (spec.empty()) return "an empty color spec";
-    const std::string quoted = "'" + std::string{spec} + "'";
-    if (spec.front() == '#') return "bad hex color " + quoted + " (#RGB, #RGBA, #RRGGBB or #RRGGBBAA)";
-    const std::string_view role = spec.substr(0, spec.find('/'));
-    if (!findRole(Scheme{}, role)) {
-        std::string problem = "unknown role '" + std::string{role} + "'";
-        if (role.size() == spec.size() && parseHex("#" + std::string{spec}))
-            problem += " (a hex color needs its '#': '#" + std::string{spec} + "')";
-        return problem;
-    }
-    return "bad alpha in " + quoted + " (a number in 0..1)";
-}
 
 } // namespace imlui

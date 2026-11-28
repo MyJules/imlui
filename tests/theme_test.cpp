@@ -1,4 +1,4 @@
-// Tests for imlui.theme.theme lookups (resolveColor, isStyleField, imguiColorIndex)
+// Tests for imlui.theme.color_spec (resolveColor), imlui.theme.style_fields (isStyleField, imguiColorIndex)
 // and imlui.theme.typography name lookup.
 #include <gtest/gtest.h>
 
@@ -12,6 +12,8 @@ import imlui.theme.dpi;
 import imlui.theme.fluent_colors;
 import imlui.theme.scheme;
 import imlui.theme.theme;
+import imlui.theme.color_spec;
+import imlui.theme.style_fields;
 import imlui.theme.typography;
 import imlui.types.lua_convert;
 import imlui.ui.enum_names;
