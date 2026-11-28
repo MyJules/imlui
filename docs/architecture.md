@@ -923,9 +923,9 @@ baseline, curves included: its bitmap can then start at the baseline, and stb_tr
 wholly above a bitmap's first row (it clamps such edges only elsewhere). That last check takes the glyph's vertices from
 `stbtt_GetGlyphShape` itself, through the private copy below, once the outlines are known to be sound. CFF outlines are
 programs: stb_truetype runs a glyph's charstring to get its box, which ImGui does for every glyph it loads, so once the
-structure is sound `checkFont` runs those glyphs' charstrings through its own static copy of stb_truetype, whose
-`STBTT_assert` records the failure (in `errno`) instead of aborting, and rejects the font if one trips it (its CFF
-buffer reads are bounds-checked, so that is safe). Of the 283 fonts in a Windows 11 `Fonts` folder, `checkFont` rejects
+structure is sound `checkFont` runs those glyphs' charstrings through its own static copy of stb_truetype (the
+`stb_truetype` wrapper module), whose `STBTT_assert` records the failure (in `errno`) instead of aborting, and rejects
+the font if one trips it (its CFF buffer reads are bounds-checked, so that is safe). Of the 283 fonts in a Windows 11 `Fonts` folder, `checkFont` rejects
 the four symbol fonts without a Unicode character map, one that isn't a font, and Linux Biolinum Regular: its glyph 349,
 which U+019B (ƛ) maps to, ends in a contour of one point off the curve, and drawing it makes stb_truetype read past its
 vertex array (ASan confirms it). A damaged font is reported like a missing one and the built-in face is used.
@@ -1461,6 +1461,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `lua.stack_guard` | `lua::StackGuard`: restores the stack top on a normal scope exit (not while a Lua error unwinds it) |
 | `imgui` | Re-exports the ImGui API subset that imlui uses (types, flags, `ImGui::` functions, the user-texture calls `RegisterUserTexture`/`UnregisterUserTexture`); macros become `constexpr` functions |
 | `stb_image` | stb_image (PNG and JPEG only, from memory) in namespace `stbi`; the implementation is compiled in `external/imlui_stb_image.c` |
+| `stb_truetype` | A private, static copy of ImGui's stb_truetype (`imstb_truetype.h`) for `imlui.theme.font_check`, in namespace `stbtt`: `initFont`, `findGlyphIndex`, `getGlyphBox`, `getGlyphShape`, `freeShape`, and `AssertWatch`, which tells whether an `STBTT_assert` tripped (this copy records it in `errno` instead of aborting). ImGui's own copy is `STBTT_STATIC` inside `imgui_draw.cpp` and aborts on an assert, so this one is compiled separately |
 | `imlui.log` | spdlog behind a `std::format` API: `imlui::log::info(...)` (`trace` to `critical`), `write(level, msg, source)`, `addFileSink(path)` (opened by its `std::filesystem::path`, so any file name on Windows; false when it can't be opened; safe while other threads log: the logger is replaced by a copy with the sink, and the replaced one is kept for writers still using it, so writing takes no lock), `setLevel`, `enabled(level)` (spdlog's `should_log`: the `info`/`debug`/... templates check it before formatting, and Lua's `log.*` through `native.logEnabled`) |
 | `imlui.platform.window` | `platform::Window` + `Window::Config`: SDL3 window, GL 3.3 context, ImGui context and backends, refresh and content-scale callbacks, `waitEvents`, `postEmptyEvent`, `setScaledSize`, `refreshRate` (of the monitor the window is on; cached until it moves or the monitors change), `setTitleBarColors` (DWM on Windows: dark mode, caption and text colors), `setViewports` (ImGui's multi-viewports: `draw()` ends with `UpdatePlatformWindows()`, `present()` renders and swaps the secondary windows (their contexts at swap interval 0) before the app window; turned on before the first `NewFrame`, never at the second, which ImGui rejects; the app window's close, resize and scale events are told from a secondary window's by window id) |
 | `imlui.platform.system_fonts` | `systemFontFolder()`: the OS's font folder (`SHGetKnownFolderPath(FOLDERID_Fonts)` on Windows; nullopt elsewhere). See [System fonts](#system-fonts) |

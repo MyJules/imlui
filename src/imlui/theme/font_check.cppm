@@ -13,24 +13,12 @@
 // stb_truetype runs a glyph's charstring to get its box (stbtt_GetGlyphBox, which ImGui calls for every glyph it
 // loads) and its shape, and a broken program trips an STBTT_assert there. Once the structure is known to be sound,
 // checkFont() runs those glyphs' charstrings through its own copy of stb_truetype, whose STBTT_assert records the
-// failure instead of aborting.
-module;
-
-#include <errno.h> // errno: where STBTT_assert records a failure
-
-// stb_truetype, a static copy of the one ImGui compiles into imgui_draw.cpp (same file, so the same interpreter).
-// STBTT_assert sets errno to -1, a value no library function sets, for checkCharstrings() to see: nothing else can
-// be declared in this fragment, and an exception can't be used (stb_truetype's functions are extern "C", which the
-// MSVC exception model assumes never throw). stb_truetype's buffer reads are bounds-checked and clamp where they
-// assert, so it carries on safely; getting a glyph's box calls nothing else that sets errno.
-#define STBTT_STATIC
-#define STB_TRUETYPE_IMPLEMENTATION
-#define STBTT_assert(x) ((x) ? (void)0 : (void)(errno = -1))
-#include "imstb_truetype.h"
-
+// failure instead of aborting (module stb_truetype).
 export module imlui.theme.font_check;
 
 import std;
+
+import stb_truetype;
 
 export namespace imlui {
 
@@ -696,12 +684,9 @@ std::int64_t maxGlyphExtent(std::int64_t height) { return 8 * height; }
 
 /// stb_truetype's view of the font (stbtt_InitFont); false when it fails or asserts. Only for a font whose structure
 /// checkSfnt() found sound.
-bool initFont(const Reader& r, std::size_t font, stbtt_fontinfo& info) {
-    const int saved = errno;
-    errno = 0;
-    const bool read = stbtt_InitFont(&info, r.data(), static_cast<int>(font)) != 0 && errno == 0;
-    errno = saved;
-    return read;
+bool initFont(const Reader& r, std::size_t font, stbtt::stbtt_fontinfo& info) {
+    const stbtt::AssertWatch watch;
+    return stbtt::initFont(&info, r.data(), static_cast<int>(font)) != 0 && !watch.tripped();
 }
 
 /// The glyphs ImGui can draw, ascending: those stbtt_FindGlyphIndex gives for a code point up to lastCodepoint,
@@ -709,10 +694,10 @@ bool initFont(const Reader& r, std::size_t font, stbtt_fontinfo& info) {
 /// so do the fallback and ellipsis characters), and FontBakedLoadGlyph loads nothing for glyph 0, which stands for a
 /// code point the font lacks: glyph 0 is drawn only as a part of a composite glyph. Asking stb_truetype itself picks
 /// the subtable and searches it exactly as ImGui's copy does (checkCmap() found it sound).
-std::vector<int> drawableGlyphs(const stbtt_fontinfo& info) {
+std::vector<int> drawableGlyphs(const stbtt::stbtt_fontinfo& info) {
     std::vector<bool> found(static_cast<std::size_t>(info.numGlyphs));
     for (int codepoint = 0; codepoint <= lastCodepoint; ++codepoint)
-        found[static_cast<std::size_t>(stbtt_FindGlyphIndex(&info, codepoint))] = true; // checkCmap(): < numGlyphs
+        found[static_cast<std::size_t>(stbtt::findGlyphIndex(&info, codepoint))] = true; // checkCmap(): < numGlyphs
     std::vector<int> glyphs;
     for (std::size_t glyph = 1; glyph < found.size(); ++glyph)
         if (found[glyph]) glyphs.push_back(static_cast<int>(glyph));
@@ -722,18 +707,19 @@ std::vector<int> drawableGlyphs(const stbtt_fontinfo& info) {
 /// The CFF charstrings of `glyphs`, run by stb_truetype as stbtt_GetGlyphBox runs them, and the boxes they give (see
 /// maxGlyphExtent()). Only for a font whose structure checkSfnt() found sound: stb_truetype reads the CFF table
 /// through a buffer it thinks is 512 MiB long, so only checkCff()'s checks keep it inside the data.
-Problem checkCharstrings(const stbtt_fontinfo& info, std::span<const int> glyphs, std::int64_t maxExtent) {
-    const int saved = errno;
-    errno = 0;
+Problem checkCharstrings(const stbtt::stbtt_fontinfo& info, std::span<const int> glyphs, std::int64_t maxExtent) {
+    bool asserted = false;
     std::size_t i = 0;
     bool tooLarge = false;
-    for (; i < glyphs.size() && errno == 0 && !tooLarge; ++i) {
-        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-        stbtt_GetGlyphBox(&info, glyphs[i], &x0, &y0, &x1, &y1);
-        tooLarge = std::int64_t{x1} - x0 > maxExtent || std::int64_t{y1} - y0 > maxExtent;
+    {
+        const stbtt::AssertWatch watch;
+        for (; i < glyphs.size() && !watch.tripped() && !tooLarge; ++i) {
+            int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+            stbtt::getGlyphBox(&info, glyphs[i], &x0, &y0, &x1, &y1);
+            tooLarge = std::int64_t{x1} - x0 > maxExtent || std::int64_t{y1} - y0 > maxExtent;
+        }
+        asserted = watch.tripped();
     }
-    const bool asserted = errno != 0;
-    errno = saved;
     if (asserted) return "the CFF charstring of glyph " + std::to_string(glyphs[i - 1]) + " is broken";
     if (tooLarge) return "the outline of glyph " + std::to_string(glyphs[i - 1]) + " is far larger than the font";
     return std::nullopt;
@@ -745,20 +731,20 @@ Problem checkCharstrings(const stbtt_fontinfo& info, std::span<const int> glyphs
 /// bitmap's first row (it clamps such edges only for bitmaps that start elsewhere; found by the `font` fuzz target).
 /// So the outline must not rise above the baseline. Real fonts' boxes are often a few units off their outlines, but
 /// none of these glyphs rises above the baseline.
-Problem checkTops(const stbtt_fontinfo& info, std::span<const int> glyphs) {
+Problem checkTops(const stbtt::stbtt_fontinfo& info, std::span<const int> glyphs) {
     for (const int glyph : glyphs) {
         int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-        if (!stbtt_GetGlyphBox(&info, glyph, &x0, &y0, &x1, &y1) || y1 > 0) continue;
+        if (!stbtt::getGlyphBox(&info, glyph, &x0, &y0, &x1, &y1) || y1 > 0) continue;
         if ((x0 == 0 && x1 == 0) || (y0 == 0 && y1 == 0)) continue; // never drawn (see Outlines)
-        stbtt_vertex* vertices = nullptr;
-        const int count = stbtt_GetGlyphShape(&info, glyph, &vertices);
+        stbtt::stbtt_vertex* vertices = nullptr;
+        const int count = stbtt::getGlyphShape(&info, glyph, &vertices);
         // The rasterizer flattens each curve into points on it: its top is an end or the extremum in between.
         double top = -std::numeric_limits<double>::infinity(), y = 0;
         for (int k = 0; k < count; ++k) {
-            const stbtt_vertex& v = vertices[k];
+            const stbtt::stbtt_vertex& v = vertices[k];
             const double y2 = v.y;
             top = std::max(top, y2);
-            if (v.type == STBTT_vcurve) {
+            if (v.type == stbtt::vcurve) {
                 const double c = v.cy, denominator = y - 2 * c + y2;
                 if (denominator != 0) {
                     const double t = (y - c) / denominator;
@@ -767,7 +753,7 @@ Problem checkTops(const stbtt_fontinfo& info, std::span<const int> glyphs) {
             }
             y = y2;
         }
-        stbtt_FreeShape(&info, vertices);
+        stbtt::freeShape(&info, vertices);
         if (top > 0) return "the outline of glyph " + std::to_string(glyph) + " rises above its box";
     }
     return std::nullopt;
@@ -839,7 +825,7 @@ Problem checkSfnt(const Reader& r, std::size_t font) {
             if (offset != previous && offset - previous < 10) return "table 'glyf' is broken"; // a glyph header
             starts[i] = previous = offset;
         }
-        stbtt_fontinfo info{};
+        stbtt::stbtt_fontinfo info{};
         if (!initFont(r, font, info)) return "the font can't be read"; // checked: can't happen
         const std::vector<int> drawable = drawableGlyphs(info);
         if (auto p = Outlines{r, glyf->offset, std::move(starts), maxExtent}.check(drawable)) return p;
@@ -848,7 +834,7 @@ Problem checkSfnt(const Reader& r, std::size_t font) {
     const auto cff = findTable(r, font, "CFF ");
     if (!cff || cff->offset == 0) return "the font has neither TrueType ('glyf') nor CFF outlines";
     if (auto p = checkCff(r, *cff, glyphs)) return p;
-    stbtt_fontinfo info{};
+    stbtt::stbtt_fontinfo info{};
     if (!initFont(r, font, info)) return "the CFF table is broken";
     return checkCharstrings(info, drawableGlyphs(info), maxExtent);
 }
