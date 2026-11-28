@@ -97,8 +97,8 @@ public:
     void setTitleBarColors(std::array<float, 3> background, std::array<float, 3> text);
     /// Sets the size in screen coordinates.
     void setSize(int w, int h);
-    /// Sets the size in unscaled units (dp at 100 %): multiplied by the content
-    /// scale and converted to screen coordinates (pixels on Windows, points on macOS).
+    /// Sets the size in unscaled units (dp at 100 %): multiplied by the content scale, which is in screen coordinates
+    /// (pixels on Windows, points on macOS).
     void setScaledSize(int w, int h);
     void show();
     /// Centers the window on the primary monitor.
@@ -115,7 +115,9 @@ public:
     void setViewports(bool on);
     [[nodiscard]] bool viewports() const;
 
-    /// Current monitor content scale (DPI factor) of the window.
+    /// Current monitor content scale (DPI factor) of the window, in screen coordinates: ImGui's units, so the factor
+    /// dp() needs. SDL's window display scale without the pixel density (which ImGui applies itself, as its
+    /// framebuffer scale, and rasterizes fonts at): 1.5 at 150 % Windows scaling, 1 on a Retina Mac (density 2).
     [[nodiscard]] float contentScale() const;
     /// The refresh rate in Hz of the monitor the window overlaps most (the primary one when it overlaps none); 0 when
     /// it isn't known. Looked up again only after the window moved or was resized, or the monitors changed.
@@ -169,6 +171,9 @@ namespace {
 
 /// The user event postEmptyEvent() pushes (SDL_RegisterEvents), 0 while SDL isn't initialized: a post then does nothing.
 std::atomic<std::uint32_t> wakeEventType{0};
+/// Held by a post from reading wakeEventType until SDL_PushEvent returns, and by destroy() while it clears the type:
+/// once destroy() has cleared it, no post is still inside SDL, so SDL_Quit() can't tear SDL down under a worker's push.
+std::mutex wakeMutex;
 /// A wake event is in the queue: further posts don't add another one (a burst of posts from workers wakes the loop
 /// once, and can't fill SDL's queue). Cleared when the loop takes the event.
 std::atomic<bool> wakePending{false};
@@ -187,6 +192,16 @@ void logSdl(void*, int, SDL_LogPriority priority, const char* message) {
     default: break;
     }
     log::write(level, message ? message : "", "sdl");
+}
+
+/// The window's content scale in screen coordinates (contentScale()): SDL's display scale is the content scale times
+/// the pixel density (2 on a Retina display, where screen coordinates are points), and ImGui works in screen
+/// coordinates with the density as its framebuffer scale, so the density must not count twice. 1 when SDL can't tell.
+float contentScaleOf(SDL_Window* window) {
+    const float display = SDL_GetWindowDisplayScale(window);
+    const float density = SDL_GetWindowPixelDensity(window);
+    const float scale = display > 0.0f && density > 0.0f ? display / density : 0.0f;
+    return scale > 0.0f ? scale : 1.0f;
 }
 
 /// Logs why an SDL call failed (SDL_GetError).
@@ -265,13 +280,15 @@ bool Window::create(const Config& cfg) {
     m_vsync = cfg.vsync;
     SDL_GL_SetSwapInterval(cfg.vsync ? 1 : 0);
 
-    const float scale = SDL_GetWindowDisplayScale(m_window);
-    m_scale = scale > 0.0f ? scale : 1.0f;
+    m_scale = contentScaleOf(m_window);
 
     // The wake event of postEmptyEvent(): registered now, as SDL forgets the registrations when it quits.
     const std::uint32_t wake = SDL_RegisterEvents(1);
-    wakePending = false;
-    wakeEventType = wake; // 0 when SDL ran out of event numbers: then nothing wakes the loop early
+    {
+        const std::scoped_lock lock{wakeMutex};
+        wakePending = false;
+        wakeEventType = wake; // 0 when SDL ran out of event numbers: then nothing wakes the loop early
+    }
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -289,8 +306,8 @@ bool Window::create(const Config& cfg) {
     // SDL still sends the window's events (a new size, and an expose for each step of the drag and on a timer) through
     // its event watches as they happen, so frames are rendered from there to keep the UI live (watchEvent).
     m_watching = SDL_AddEventWatch(watchEvent, this);
-    log::info("window created ({}x{}, content scale {:.2f}, {})", cfg.width, cfg.height, m_scale,
-              SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "?");
+    log::info("window created ({}x{}, content scale {:.2f}, pixel density {:.2f}, {})", cfg.width, cfg.height, m_scale,
+              SDL_GetWindowPixelDensity(m_window), SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "?");
     return true;
 }
 
@@ -314,8 +331,12 @@ void Window::destroy() {
         m_window = nullptr;
     }
     if (m_sdlInitialized) {
-        wakeEventType = 0;
-        wakePending = false;
+        {
+            // Waits for a post already pushing; later ones see 0 and leave SDL alone.
+            const std::scoped_lock lock{wakeMutex};
+            wakeEventType = 0;
+            wakePending = false;
+        }
         SDL_Quit();
         m_sdlInitialized = false;
     }
@@ -349,7 +370,7 @@ bool Window::watchEvent(void* userdata, SDL_Event* event) {
     case SDL_EVENT_WINDOW_EXPOSED: self->refreshDuringEvents(false); break;
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
         // Here rather than from the queue: moving a window to another monitor is a modal loop on Windows too.
-        if (self->m_window) self->onContentScale(SDL_GetWindowDisplayScale(self->m_window));
+        if (self->m_window) self->onContentScale(contentScaleOf(self->m_window));
         break;
     case SDL_EVENT_WINDOW_MOVED:
     case SDL_EVENT_WINDOW_RESIZED:
@@ -448,8 +469,16 @@ bool Window::waitEvents(double seconds) {
 }
 
 void Window::postEmptyEvent() {
+    // A wake already queued: no lock (a burst of posts from workers costs one atomic exchange each).
+    if (wakePending.exchange(true)) return;
+    // Under the lock up to the push's return: destroy() can't clear the type and quit SDL in between (wakeMutex).
+    // SDL_PushEvent runs the event watches on this thread; watchEvent() ignores this event and takes no lock.
+    const std::scoped_lock lock{wakeMutex};
     const std::uint32_t type = wakeEventType;
-    if (type == 0 || wakePending.exchange(true)) return;
+    if (type == 0) {
+        wakePending = false;
+        return;
+    }
     SDL_Event event{};
     event.type = type;
     if (!SDL_PushEvent(&event)) wakePending = false; // not queued: the next post tries again
@@ -565,15 +594,10 @@ void Window::setTitleBarColors(std::array<float, 3> background, std::array<float
 
 void Window::setSize(int w, int h) { SDL_SetWindowSize(m_window, w, h); }
 
+// m_scale is in screen coordinates already (contentScaleOf: the pixel density is left out).
 void Window::setScaledSize(int w, int h) {
-    // Pixels per screen coordinate: 1 on Windows and X11, 2 on a Retina display.
-    int ww = 0, wh = 0;
-    SDL_GetWindowSize(m_window, &ww, &wh);
-    const auto [fw, fh] = framebufferSize();
-    const float pixelsPerUnit = ww > 0 && fw > 0 ? static_cast<float>(fw) / static_cast<float>(ww) : 1.0f;
-    const float k = m_scale / pixelsPerUnit;
-    SDL_SetWindowSize(m_window, static_cast<int>(static_cast<float>(w) * k + 0.5f),
-                      static_cast<int>(static_cast<float>(h) * k + 0.5f));
+    SDL_SetWindowSize(m_window, static_cast<int>(static_cast<float>(w) * m_scale + 0.5f),
+                      static_cast<int>(static_cast<float>(h) * m_scale + 0.5f));
 }
 void Window::show() { SDL_ShowWindow(m_window); }
 
