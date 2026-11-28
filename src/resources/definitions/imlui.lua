@@ -38,14 +38,16 @@ ui = {}
 ---Element tables reached by id (`ids.name`, a component's `ids`): any element type, so any field.
 ---@alias Ids table<string, any>
 
----@class Element
+---Any element. `Self` is the element's own class (`Text: Element<Text>`, in types.lua), so the `self` of a common
+---handler (`onHoverChanged`) is typed like the element.
+---@class Element<Self>
 ---@field id? string
 ---@field parent? Element The element that lays this one out (read-only; nil for the root).
 ---@field visible? boolean
 ---@field enabled? boolean
 ---@field tooltip? string
 ---@field hovered? boolean True while the mouse is over the element (opt-in: give it `hovered = false` or `onHoverChanged`; visual elements only).
----@field onHoverChanged? fun(self: Element, hovered: boolean) Called when `hovered` changes (visual elements only).
+---@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes (visual elements only).
 ---@field width? number dp; -1 fills, < -1 fills minus |v| dp, 0 is automatic.
 ---@field height? number dp; -1 fills, < -1 fills minus |v| dp, 0 is automatic.
 ---@field fillWidth? boolean
@@ -59,24 +61,25 @@ ui = {}
 ---Where an element sits in a `Box`: a corner, the middle of an edge, or the center.
 ---@alias Anchor "topLeft"|"top"|"topRight"|"left"|"center"|"right"|"bottomLeft"|"bottom"|"bottomRight"
 
----What every constructor takes: the common props and the children (positional values).
----@class ElementProps
+---What every constructor takes: the common props and the children (positional values). `Self` is the element's class
+---(`TextProps: ElementProps<Text>`): the `self` of a binding or handler given to a common prop.
+---@class ElementProps<Self>
 ---@field [integer] Element|string|number|false|nil A child, or the type's positional prop.
 ---@field id? string Makes the element reachable by name (`nameField.text`, `ids.nameField` in a component).
----@field visible? boolean|(fun(self: Element): boolean?)|Binding
----@field enabled? boolean|(fun(self: Element): boolean?)|Binding
----@field tooltip? string|(fun(self: Element): string?)|Binding
----@field hovered? boolean|(fun(self: Element): boolean?)|Binding Opt-in hover tracking on a visual element: imlui keeps it true while the mouse is over it.
----@field onHoverChanged? fun(self: Element, hovered: boolean) Called when `hovered` changes; turns hover tracking on (visual elements only).
----@field width? number|(fun(self: Element): number?)|Binding dp; -1 fills, < -1 fills minus |v| dp.
----@field height? number|(fun(self: Element): number?)|Binding dp; -1 fills, < -1 fills minus |v| dp.
----@field fillWidth? boolean|(fun(self: Element): boolean?)|Binding
----@field anchor? Anchor|(fun(self: Element): Anchor?)|Binding Inside a `Box`: where the element sits in it (`"topLeft"` by default).
----@field margin? number|(fun(self: Element): number?)|Binding Inside a `Box`: dp from its anchored edges, every side.
----@field marginLeft? number|(fun(self: Element): number?)|Binding Inside a `Box`; overrides `margin` on that side.
----@field marginTop? number|(fun(self: Element): number?)|Binding Inside a `Box`; overrides `margin` on that side.
----@field marginRight? number|(fun(self: Element): number?)|Binding Inside a `Box`; overrides `margin` on that side.
----@field marginBottom? number|(fun(self: Element): number?)|Binding Inside a `Box`; overrides `margin` on that side.
+---@field visible? boolean|(fun(self: Self): boolean?)|Binding
+---@field enabled? boolean|(fun(self: Self): boolean?)|Binding
+---@field tooltip? string|(fun(self: Self): string?)|Binding
+---@field hovered? boolean|(fun(self: Self): boolean?)|Binding Opt-in hover tracking on a visual element: imlui keeps it true while the mouse is over it.
+---@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes; turns hover tracking on (visual elements only).
+---@field width? number|(fun(self: Self): number?)|Binding dp; -1 fills, < -1 fills minus |v| dp.
+---@field height? number|(fun(self: Self): number?)|Binding dp; -1 fills, < -1 fills minus |v| dp.
+---@field fillWidth? boolean|(fun(self: Self): boolean?)|Binding
+---@field anchor? Anchor|(fun(self: Self): Anchor?)|Binding Inside a `Box`: where the element sits in it (`"topLeft"` by default).
+---@field margin? number|(fun(self: Self): number?)|Binding Inside a `Box`: dp from its anchored edges, every side.
+---@field marginLeft? number|(fun(self: Self): number?)|Binding Inside a `Box`; overrides `margin` on that side.
+---@field marginTop? number|(fun(self: Self): number?)|Binding Inside a `Box`; overrides `margin` on that side.
+---@field marginRight? number|(fun(self: Self): number?)|Binding Inside a `Box`; overrides `margin` on that side.
+---@field marginBottom? number|(fun(self: Self): number?)|Binding Inside a `Box`; overrides `margin` on that side.
 
 ---Returns a constructor for element type `name`. Calling it with a table turns that table into the element.
 ---@param name string
@@ -160,28 +163,28 @@ function ListModel:set(i, v) end
 ---@alias KeyFunction<T> fun(item: T, index: integer): any
 
 ---@class RepeaterProps
----@field model ModelValue|(fun(self: Element): ModelValue)|Binding The items: a list, a C++ list model, or a number n for 1..n.
+---@field model ModelValue|(fun(self: Repeater): ModelValue)|Binding The items: a list, a C++ list model, or a number n for 1..n.
 ---@field delegate Delegate<any> Builds one item's element (`---@type Delegate<Row>` above it types `item`).
 ---@field key? KeyFunction<any> Keeps delegates by key instead of by index (a list model's own keys without it).
 
 ---@class ListViewProps
----@field model? ModelValue|(fun(self: Element): ModelValue)|Binding The items: a list, a C++ list model, or a number n for 1..n.
+---@field model? ModelValue|(fun(self: ListView): ModelValue)|Binding The items: a list, a C++ list model, or a number n for 1..n.
 ---@field delegate? Delegate<any> Builds one item's element (`---@type Delegate<Row>` above it types `item`).
 ---@field key? KeyFunction<any> Keeps delegates by key instead of by index (a list model's own keys without it).
 
 ---@class IfProps
----@field condition any|(fun(self: Element): any)|Binding Shows the children while truthy.
+---@field condition any|(fun(self: If): any)|Binding Shows the children while truthy.
 ---@field otherwise? Element Shown while `condition` is falsy.
 
 ---@class LoaderProps
----@field item Element|(fun(self: Element): Element?)|nil The element shown.
+---@field item Element|(fun(self: Loader): Element?)|nil The element shown.
 
 ---@class ResponsiveProps
----@field compact? Element|false|(fun(self: Element): Element?)
----@field medium? Element|false|(fun(self: Element): Element?)
----@field expanded? Element|false|(fun(self: Element): Element?)
----@field large? Element|false|(fun(self: Element): Element?)
----@field extraLarge? Element|false|(fun(self: Element): Element?)
+---@field compact? Element|false|(fun(self: Responsive): Element?)
+---@field medium? Element|false|(fun(self: Responsive): Element?)
+---@field expanded? Element|false|(fun(self: Responsive): Element?)
+---@field large? Element|false|(fun(self: Responsive): Element?)
+---@field extraLarge? Element|false|(fun(self: Responsive): Element?)
 
 -------------------------------------------------------------------------------
 -- State and bindings

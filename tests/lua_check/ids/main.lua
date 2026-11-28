@@ -4,7 +4,14 @@ local Card = component(function(props, ids)
     return Column { Text { id = "cardTitle", text = props.title }, Text { text = ids.cardTitle.text } }
 end)
 
-Text { id = "title", text = "Hello" }
+Text { id = "title", text = "Hello",
+    -- A common handler's `self` is the element's own type (ElementProps<Text>), so `text` is a field of it.
+    onHoverChanged = function(self, hovered)
+        self.text = hovered and "Hi" or "Hello"
+        print(self.nope) -- expect: undefined-field
+    end,
+    visible = function(self) return self.text ~= "" end,
+}
 
 -- Typed as the Text element (`wrap` is a boolean field of it), not just declared.
 ---@type number

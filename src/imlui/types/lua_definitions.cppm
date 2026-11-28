@@ -224,7 +224,8 @@ std::string elementDefinitions(const std::string& name, const TypeInfo& info, Lu
 
     const std::string doc = LuaTypes::docLines(info.doc());
     out += doc;
-    out += "---@class " + name + "Props: ElementProps\n";
+    // ElementProps<Self> and Element<Self>: the `self` of the common props' bindings and handlers is this type.
+    out += "---@class " + name + "Props: ElementProps<" + name + ">\n";
     for (const TypeInfo::Property& p : info.properties())
         if (p.assign)
             out +=
@@ -236,7 +237,7 @@ std::string elementDefinitions(const std::string& name, const TypeInfo& info, Lu
     out += "\n";
 
     out += doc;
-    out += "---@class " + name + ": Element\n";
+    out += "---@class " + name + ": Element<" + name + ">\n";
     out += memberFields(name, info, signals, named);
     out += "\n";
 
