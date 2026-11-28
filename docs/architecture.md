@@ -438,8 +438,8 @@ much width it gets, before the child draws. imlui's layout is built on that: **c
   rect): the renderer ends such a group with an empty item where it began, so it measures zero, as its intrinsic size
   says.
 - **Non-visual** elements (`ApplicationWindow`, `Window`, `Dialog`, `ModalNavigationDrawer`, `Snackbar`, `Timer`,
-  `ImGuiDemo`, any registered with `visual = false`, and typed elements declared `nonVisual()`) take no layout
-  space or spacing.
+  `ImGuiDemo`, `MenuBar` (it draws in its window's menu bar, not in the content), any registered with
+  `visual = false`, and typed elements declared `nonVisual()`) take no layout space or spacing.
 - **Constraints go down through layout boxes** (`imlui.ui.layout_box`). A container that gives its children less
   than the ImGui window's content region pushes a box (`layout::BoxScope`, a right edge in screen coordinates): a
   `Column` with a `width` or `padding`, each `Grid` cell, each `Row` child (`Frame::Child::render(right)`).

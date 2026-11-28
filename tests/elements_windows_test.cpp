@@ -189,6 +189,27 @@ TEST_F(WindowsTest, ApplicationWindowRendersItsMenuBar) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// The menu bar takes no line in the window's content: the first child starts where it does with the menu bar's area
+// alone (`menuBar = false` sets the window's menu bar flag and renders nothing in it).
+TEST_F(WindowsTest, AMenuBarAddsNoGapAboveTheContent) {
+    for (const std::string window :
+         {"ApplicationWindow { menuBar = %s, Last { id = 'last', Probe {} } }",
+          "Column { Window { title = 'W', menuBar = %s, Last { id = 'last', Probe {} } } }"}) {
+        SCOPED_TRACE(window);
+        const auto firstY = [&](std::string_view menuBar) {
+            std::string code = window;
+            code.replace(code.find("%s"), 2, menuBar);
+            run("root = nil; collectgarbage(); root = " + code);
+            m_h.renderFrames("root", 3);
+            auto* last = m_h.instance<test::LastItemProbe>("last");
+            return last ? last->min().y : -1.0f;
+        };
+        const float bare = firstY("false");
+        EXPECT_FLOAT_EQ(firstY("MenuBar { Menu { title = 'File', MenuItem { 'Open' } } }"), bare);
+    }
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // ------------------------------------------------------------------ Window
 
 TEST_F(WindowsTest, WindowDefaults) {
