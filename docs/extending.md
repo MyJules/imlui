@@ -633,8 +633,10 @@ engine.registerSingleton("backend", backend);
 
 If it dies earlier anyway, or a second `registerSingleton` under the same name replaces it (which destroys an
 engine-owned object), the global that running scripts still hold doesn't reach the dead object: any use of it raises
-the Lua error `singleton 'backend' was destroyed`. A replaced object that lives on is unlinked from the running
-state; scripts see the new object after the next reload.
+the Lua error `singleton 'backend' was destroyed`. A replaced object that lives on is cut off the same way: its
+`notify()` and `emit()` no longer reach the running state, the old global's property reads, writes and method calls
+raise `singleton 'backend' was replaced`, and `connect` to it fails. Scripts see the new object after the next
+reload.
 
 Scripts see a global userdata:
 

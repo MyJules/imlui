@@ -187,6 +187,9 @@ private:
         bool installed = false;
         /// Set for a value singleton (valuePusher): its global is this value, not a box, and it is never linked.
         ValuePusher pushValue;
+        /// Cleared when another registration replaces this one: the globals installed for it (Box::registered) go
+        /// dead, like a destroyed object's, although the object may live on.
+        std::shared_ptr<bool> registered = std::make_shared<bool>(true);
     };
 
     /// sync() while rendering: an element already synced this frame isn't synced again while nothing that could
@@ -242,6 +245,8 @@ struct Box {
     bool owned = false;
     /// A singleton's: whether `object` (which the host owns) still lives. liveObject() reads it.
     std::optional<ScriptObject::Handle> life;
+    /// A singleton's: false once its registration was replaced (Singleton::registered). liveObject() reads it.
+    std::shared_ptr<const bool> registered;
     bool complete = false; ///< componentComplete() was called
     bool syncing = false;  ///< a sync is running (a binding that calls a method of its own element)
     /// C++ code is using the instance (InUse): a sync, a method, a render, a tick. The collector never finalizes the box
@@ -452,16 +457,18 @@ void clearBox(Box* b) {
 
 void* asVoid(const void* p) { return const_cast<void*>(p); }
 
-/// The object of `b`, or nullptr once it is gone: a singleton the host destroyed (or replaced, which destroyed it)
-/// while this state was installed.
+/// The object of `b`, or nullptr once it is gone: a singleton the host destroyed, or replaced (with another
+/// registerSingleton under its name, whether that destroyed it or not), while this state was installed.
 ScriptObject* liveObject(Box& b) {
-    if (b.object && b.life && !b.life->alive()) b.object = nullptr;
+    if (b.object && ((b.life && !b.life->alive()) || (b.registered && !*b.registered))) b.object = nullptr;
     return b.object;
 }
 
-/// Raises the error for a singleton global whose object is gone.
+/// Raises the error for a singleton global whose object is gone: "was replaced" while the old object lives on.
 [[noreturn]] void raiseDeadSingleton(lua::State* state, const Box* b) {
-    lua::error(state, b && b->type ? "singleton '" + b->type->name() + "' was destroyed" : std::string{"singleton is gone"});
+    if (!b || !b->type) lua::error(state, "singleton is gone");
+    const bool replaced = b->registered && !*b->registered && b->life && b->life->alive();
+    lua::error(state, "singleton '" + b->type->name() + (replaced ? "' was replaced" : "' was destroyed"));
 }
 
 /// The Box at `idx`, or nullptr if the value isn't one of ours. Recognized by its size and its tag, not by its
@@ -1174,14 +1181,23 @@ TypeInfo& TypeRegistry::addSingleton(std::string name, ScriptObject& object, std
     m_infos.push_back(std::move(info));
     // The singleton this one replaces leaves the installed states: unlinked if it lives on (its notify() no longer
     // reaches them, and it can't be left pointing at a state that closes later), and destroyed here if the registry
-    // owned it. Their global sees that through its box (Box::life) and raises on access.
-    for (const Singleton& s : m_singletons)
-        if (s.name == name && s.object != &object && s.life.alive()) s.object->detach();
+    // owned it. Their global sees that through its box (Box::registered, Box::life) and raises on access either way.
+    // The same object again keeps its globals.
+    std::shared_ptr<bool> registered = std::make_shared<bool>(true);
+    for (const Singleton& s : m_singletons) {
+        if (s.name != name) continue;
+        if (s.object == &object) {
+            registered = s.registered;
+            continue;
+        }
+        *s.registered = false;
+        if (s.life.alive()) s.object->detach();
+    }
     std::erase_if(m_singletons, [&](const Singleton& s) { return s.name == name; });
     auto defaults = std::make_shared<const TypeInfo::Defaults>(ref.captureDefaults(object));
     ScriptObject::Handle life = object.handle();
     m_singletons.push_back({std::move(name), &object, &ref, std::move(owner), std::move(defaults), std::move(life),
-                            false, std::move(pushValue)});
+                            false, std::move(pushValue), std::move(registered)});
     return ref;
 }
 
@@ -1375,6 +1391,7 @@ void TypeRegistry::install(lua::State* state) {
         b->type = s.type;
         b->defaults = s.defaults;
         b->life = s.life;
+        b->registered = s.registered;
         lua::getfield(state, lua::registryIndex, singletonMetaKey);
         lua::setmetatable(state, -2);
         lua::newtable(state); // signal handlers
