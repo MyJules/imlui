@@ -93,11 +93,13 @@ return ApplicationWindow { title }     -- fine: the tree holds it from here on
 first element keeps the id. Registering the same element again is not a duplicate, and a load (a hot reload too)
 starts without ids.
 
-**Id collisions.** Because free names are looked up in `ui.*` and the globals first, an app-level id such as
-`"table"`, `"io"` or `"state"` can't be referenced by name: the name finds the global or the `ui` member instead.
+**Id collisions.** Because free names are looked up in the globals scripts assigned, `ui` itself, `ui.*` and the Lua
+globals first, an app-level id such as `"table"`, `"io"`, `"state"`, `"ui"` or the name of a global a script assigned
+(`helper = function() ... end`) can't be referenced by name: the name finds the global or the `ui` member instead.
 The element constructor reports such an id in the error overlay when the element is created, for example
 `element id 'io' collides with Lua global 'io'; it can't be referenced by name — rename it` (or
-`... collides with ui member 'ui.state' ...`). The element is still created, and `ui.ids.io` still holds it; only
+`... collides with ui member 'ui.state' ...`, `... with the ui table 'ui' ...`, `... with script global 'helper' ...`;
+a global assigned after the element was created isn't reported). The element is still created, and `ui.ids.io` still holds it; only
 the free name doesn't. Rename the id. (`ui.checkId(id)` runs the same check and returns `false` for such an id.)
 Ids in a component or delegate scope aren't free names, so they aren't checked.
 

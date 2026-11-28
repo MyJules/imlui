@@ -252,14 +252,19 @@ local function callReporting(fn, ...)
     return ok
 end
 
---- Reports an app-level element id that can't be referenced by name in a UI script: free names are looked up in
---- `ui`, then in the Lua globals, and only then in the app-level ids (see ui.env), so an id like `io` or `text`
---- would silently resolve to the global or the ui member instead. Returns false for such an id. Ids in a component
---- or delegate scope aren't free names, so registering one doesn't check it.
+--- Reports an app-level element id that can't be referenced by name in a UI script: free names are looked up in the
+--- globals scripts assigned, `ui` itself, `ui`'s members, then the Lua globals, and only then in the app-level ids
+--- (see ui.env and chunkEnv), so an id like `io`, `text` or `ui` would silently resolve to the global or the ui member
+--- instead. Returns false for such an id. Ids in a component or delegate scope aren't free names, so registering one
+--- doesn't check it.
 function ui.checkId(id)
     if type(id) ~= "string" then return true end
     local what
-    if rawget(ui, id) ~= nil then
+    if id == "ui" then
+        what = "the ui table 'ui'"
+    elseif ui.env ~= nil and rawget(ui.env, id) ~= nil then
+        what = "script global '" .. id .. "'"
+    elseif rawget(ui, id) ~= nil then
         what = "ui member 'ui." .. id .. "'"
     elseif _G[id] ~= nil then
         what = "Lua global '" .. id .. "'"

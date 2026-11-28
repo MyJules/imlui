@@ -503,3 +503,17 @@ TEST_F(LuaLibraryTest, ANestedWriteOfTheSameKeySupersedesTheOuterDelivery) {
         assert(table.concat(log, " ") == "b2 a1", table.concat(log, " "))
     )");
 }
+
+// ui.checkId reports the app-level ids a script can't reach by name in its chunk environment: `ui` itself, and a
+// global a script assigned (raw in ui.env), as well as ui members and Lua globals.
+TEST_F(LuaLibraryTest, CheckIdReportsWhatTheChunkEnvironmentFindsFirst) {
+    run(R"(
+        assert(ui.checkId("free"))
+        assert(not ui.checkId("ui"))
+        assert(reported[#reported]:find("element id 'ui' collides with the ui table", 1, true), reported[#reported])
+        ui.env.helper = function() end -- what `helper = ...` in a UI script does
+        assert(not ui.checkId("helper"))
+        assert(reported[#reported]:find("collides with script global 'helper'", 1, true), reported[#reported])
+        assert(not ui.checkId("state") and not ui.checkId("io"))
+    )");
+}
