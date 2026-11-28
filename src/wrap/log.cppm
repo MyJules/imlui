@@ -50,6 +50,9 @@ template <class... A> void warn(std::format_string<A...> f, A&&... a) {
 template <class... A> void error(std::format_string<A...> f, A&&... a) {
     if (enabled(Level::Error)) write(Level::Error, std::format(f, std::forward<A>(a)...));
 }
+template <class... A> void critical(std::format_string<A...> f, A&&... a) {
+    if (enabled(Level::Critical)) write(Level::Critical, std::format(f, std::forward<A>(a)...));
+}
 
 } // namespace imlui::log
 

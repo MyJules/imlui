@@ -54,6 +54,19 @@ TEST(Log, ADisabledLevelIsNotFormatted) {
     EXPECT_EQ(formats, 1);
 }
 
+TEST(Log, CriticalIsFormattedOnlyWhenEnabled) {
+    int formats = 0;
+    {
+        const LevelGuard level{log::Level::Critical};
+        EXPECT_FALSE(log::enabled(log::Level::Error));
+        EXPECT_TRUE(log::enabled(log::Level::Critical));
+        log::error("{}", Counted{&formats});
+        EXPECT_EQ(formats, 0);
+        log::critical("{}", Counted{&formats});
+        EXPECT_EQ(formats, 1);
+    }
+}
+
 // log.* and print() in Lua: at a level that's off, neither string.format nor the arguments' __tostring runs, and
 // native.log doesn't convert its message either.
 TEST(Log, LuaSkipsDisabledLevelsBeforeFormatting) {
