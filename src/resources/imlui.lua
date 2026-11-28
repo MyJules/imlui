@@ -540,7 +540,9 @@ end
 --- elements are collected).
 function ui.watch(state, key, fn)
     local w = watchers[state]
-    assert(w, "ui.watch: not a ui.state table")
+    if w == nil then error("watch: not a ui.state table, got " .. type(state), 2) end
+    if key == nil or key ~= key then error("watch: a key expected, got " .. tostring(key), 2) end
+    if type(fn) ~= "function" then error("watch: a function expected, got " .. type(fn), 2) end
     local list = w[key]
     if list == nil then
         list = {}
@@ -670,8 +672,15 @@ if types ~= nil then types.setDispatch(dispatch) end
 
 local EMPTY = {}
 
+-- The Lua-side containers take a table of props (their model, delegate, condition, item or classes are named), raising
+-- at the caller's line for anything else: `Repeater "x"` would fail later on a field of a string, far from the cause.
+local function checkProps(name, p)
+    if type(p) ~= "table" then error(("%s: a table of props expected, got %s"):format(name, type(p)), 3) end
+end
+
 -- The value of a container's prop `v`: v(self) for a function (in the scope `self` was built in, see scopeOf),
--- the bound value for a bind, else v.
+-- the bound value for a bind, else v. A bind reads like the C++ side's (luaui::Node::resolveBind): its fields raw, t[k]
+-- for a truthy `t`, else get() when `get` is a function, else nil (bind(nil, k) reads nil, as on a C++ property).
 local function resolve(self, v)
     if type(v) == "function" then
         local scope = scopeOf[self]
@@ -871,6 +880,7 @@ end
 --- Its delegates are laid out by the parent (inside a Row they flow horizontally), which is also their `parent`.
 --- Each delegate instance has an id scope of its own, `ids` (see ui.component).
 function ui.Repeater(p)
+    checkProps("Repeater", p)
     p.__type = "Repeater"
     p.__inline = true
     p.__children = repeaterChildren
@@ -1147,6 +1157,7 @@ end
 --- ListView { model = ..., delegate = ..., height = 300, spacing = 4 } — a scrolling Repeater that builds only the
 --- delegates in view (see listCount). Without a delegate it shows its own children.
 function ui.ListView(p)
+    checkProps("ListView", p)
     p.__type = "ListView"
     -- Read-only, written back by the C++ element when it changes: 0 until then.
     if rawget(p, "firstVisibleIndex") == nil then rawset(p, "firstVisibleIndex", 0) end
@@ -1161,6 +1172,7 @@ end
 
 --- If { condition = function() ... end, ElementA, ElementB, otherwise = ElementC }
 function ui.If(p)
+    checkProps("If", p)
     p.__type = "If"
     p.__inline = true
     local others = p.otherwise and { p.otherwise } or EMPTY
@@ -1182,6 +1194,7 @@ end
 
 --- Loader { item = function() return pages[s.page] end } — shows one element.
 function ui.Loader(p)
+    checkProps("Loader", p)
     p.__type = "Loader"
     p.__inline = true
     local box = {}
@@ -1219,6 +1232,7 @@ end
 --- back to the nearest smaller class that is given. Inline, like Loader. The
 --- elements are built once, so their state survives switching between classes.
 function ui.Responsive(p)
+    checkProps("Responsive", p)
     p.__type = "Responsive"
     p.__inline = true
     local box = {}
@@ -1335,6 +1349,7 @@ local function describe(ms) return type(ms) == "number" and tostring(ms) or type
 --- `ms` must be a finite number >= 0 (nil is 0): a NaN or infinite delay would never fire, and a NaN due time would
 --- keep the app rendering continuously.
 function ui.setTimeout(fn, ms)
+    if type(fn) ~= "function" then error("setTimeout: a function expected, got " .. type(fn), 2) end
     if ms == nil then ms = 0 end
     if type(ms) ~= "number" or not (ms >= 0 and ms < math.huge) then
         error("setTimeout: the delay must be a finite number of milliseconds >= 0, got " .. describe(ms), 2)
@@ -1344,6 +1359,7 @@ end
 --- `ms` must be a positive, finite number: an interval of 0 (or nil) would run every frame and keep the app
 --- rendering continuously.
 function ui.setInterval(fn, ms)
+    if type(fn) ~= "function" then error("setInterval: a function expected, got " .. type(fn), 2) end
     if type(ms) ~= "number" or not (ms > 0 and ms < math.huge) then
         error("setInterval: the interval must be a positive, finite number of milliseconds, got " .. describe(ms), 2)
     end
@@ -1366,6 +1382,7 @@ local frameCallbacks = {} -- records (see newRecord)
 --- Inside a component instance or delegate, fn runs in its id scope (like the timers and watchers) and is dropped
 --- with it (when its elements are collected).
 function ui.onFrame(fn)
+    if type(fn) ~= "function" then error("onFrame: a function expected, got " .. type(fn), 2) end
     local rec = newRecord(fn)
     addRecord(frameCallbacks, rec)
     return function()

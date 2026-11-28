@@ -312,6 +312,17 @@ TEST_F(LuaGuardsTest, TextSizeChecksItsArgument) {
               std::string::npos);
 }
 
+// The color helpers take their amount as a number: a missing one is an error, like setZoom's, rather than 0.
+TEST_F(LuaGuardsTest, ColorHelpersCheckTheirAmount) {
+    EXPECT_NE(m_h.run("ui.color.alpha('primary')").find("alpha expects a number"), std::string::npos);
+    EXPECT_NE(m_h.run("ui.color.alpha('primary', {})").find("alpha expects a number"), std::string::npos);
+    EXPECT_NE(m_h.run("ui.color.mix('primary', 'secondary')").find("mix expects a number"), std::string::npos);
+    EXPECT_NE(m_h.run("ui.color.tone('primary', 'x')").find("tone expects a number"), std::string::npos);
+    run("assert(ui.color.alpha('#FF0000', 0.5) == '#FF000080', ui.color.alpha('#FF0000', 0.5))");
+    run("assert(ui.color.mix('#000000', '#FFFFFF', 0) == '#000000')");
+    run("assert(ui.color.tone('#6750A4', 40):match('^#%x+$'))");
+}
+
 // An interval of nil, 0, a negative or a non-finite number would fire every frame (or never): an error.
 TEST_F(LuaGuardsTest, SetIntervalRejectsNonPositiveAndNonFiniteIntervals) {
     for (const char* ms : {"", ", 0", ", -5", ", math.huge", ", 0 / 0", ", '10'"}) {

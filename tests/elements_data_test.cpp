@@ -384,6 +384,27 @@ TEST_F(DataTest, PainterTurnsACxxExceptionIntoALuaError) {
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 
+// painter:text takes a string (or a number), like textSize: anything else is an error, not a null text range.
+TEST_F(DataTest, PainterTextChecksItsText) {
+    run(R"(
+        errs = {}
+        root = Probe { Canvas { width = 40, height = 40,
+            onPaint = function(_, p)
+                for i, v in ipairs { {}, true } do errs[i] = select(2, pcall(p.text, p, 0, 0, v)) end
+                errs.missing = select(2, pcall(p.text, p, 0, 0))
+                p:text(0, 0, 12)
+                p:text(0, 0, "fine")
+                errs.done = true
+            end } })");
+    frames();
+    run(R"(
+        assert(errs.done)
+        for _, k in ipairs { 1, 2, "missing" } do
+            assert(tostring(errs[k]):find("painter:text expects a string", 1, true), tostring(errs[k]))
+        end)");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
 TEST_F(DataTest, PainterOutsideOnPaintIsAnError) {
     run(R"(
         saved = nil

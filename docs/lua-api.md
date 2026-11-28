@@ -241,8 +241,9 @@ s.count = s.count + 1
 
 ### `watch(state, key, fn) -> stop`
 
-Calls `fn(new, old, key)` whenever `state[key]` changes. Use `"*"` for any key. Asserts that `state` was created by
-`state()`. Returns a function that removes the watcher; calling it again does nothing. A watcher may remove itself
+Calls `fn(new, old, key)` whenever `state[key]` changes. Use `"*"` for any key. Raises an error at the call when
+`state` wasn't created by `state()`, `key` is `nil` (or NaN) or `fn` isn't a function. Returns a function that removes
+the watcher; calling it again does nothing. A watcher may remove itself
 while it runs.
 
 A watcher added inside a [component](#componentfn---constructor) instance or a `Repeater`/`ListView` delegate (while
@@ -366,6 +367,9 @@ without a script reload.
 `Repeater`, `If`, `Loader` and [`Responsive`](#responsive-compact-medium-expanded-large-extralarge) are **inline**: their children are laid out as if they were direct children of the
 parent. A `Repeater` in a `Row` flows horizontally, and in a `Column` it stacks vertically. `visible = false` on
 one of them hides all of its children.
+
+These containers and `ListView` take a table of props: anything else raises an error at the call
+(`Repeater: a table of props expected, got string`).
 
 ### `Repeater { model, delegate }`
 
@@ -625,6 +629,8 @@ These take [color specs](theming.md#color-specs) (role, `role/alpha`, hex, `{r,g
 | `color.mix(a, b, t)` | Linear sRGB interpolation from `a` to `b` (`t` in 0..1, clamped to it; NaN reads as 0). |
 | `color.tone(c, t)` | Material tone `t` (0 = black, 100 = white) of `c`'s hue and chroma. |
 | `color.alpha(c, a)` | `c` with alpha `a`. |
+
+The amount (`t`, `a`) is a number: a missing one, or any other value, raises an error (`alpha expects a number`).
 | `color.resolve(c)` | Resolves a spec against the current scheme, for example `color.resolve("primary")`. |
 
 ## Timers and frames
@@ -649,6 +655,9 @@ and `timeout` are the exception: they belong to their futures (see [Async](#asyn
 | `setInterval(fn, ms) -> id` | Calls `fn()` every `ms` milliseconds. `ms` must be a positive, finite number: `nil`, `0`, a negative or a non-finite interval raises an error (it would fire every frame and keep the app rendering). |
 | `clearTimer(id)` | Cancels a timeout or interval. `nil` (a handle that was never set) is ignored. |
 | `onFrame(fn) -> stop` | Calls `fn(time)` at the start of every **rendered** frame, after the timers. Call the returned `stop()` to remove it (also from inside `fn`). |
+
+`setTimeout`, `setInterval` and `onFrame` raise an error at the call when `fn` isn't a function
+(`setTimeout: a function expected, got nil`), as `watch`, `connect` and `async` do.
 | `requestFrame(ms?)` | Asks for a frame now, or after `ms` milliseconds (a finite number; `math.huge` or NaN raise an error). Call it from `onFrame` (or a binding) while something you draw keeps changing on its own. |
 
 Anything that changes because of a click, a key or a timer needs nothing extra. Only state that changes by

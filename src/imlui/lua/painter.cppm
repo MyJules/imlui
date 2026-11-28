@@ -146,6 +146,8 @@ int circle(lua::State* state) {
 int text(lua::State* state) {
     ready(state);
     ImVec2 p = pt(state, 2);
+    // Checked like textSize: a non-string has no text, and AddText would take a null range as a C string.
+    if (!lua::isstring(state, 4)) lua::error(state, "painter:text expects a string");
     std::string_view s = lua::tostring(state, 4);
     Color c = colorArg(state, 5, theme().scheme.onSurface);
     TextStyle st = TextStyle::BodyMedium;

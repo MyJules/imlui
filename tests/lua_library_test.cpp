@@ -504,17 +504,26 @@ TEST_F(LuaLibraryTest, ANestedWriteOfTheSameKeySupersedesTheOuterDelivery) {
     )");
 }
 
-// ui.checkId reports the app-level ids a script can't reach by name in its chunk environment: `ui` itself, and a
-// global a script assigned (raw in ui.env), as well as ui members and Lua globals.
-TEST_F(LuaLibraryTest, CheckIdReportsWhatTheChunkEnvironmentFindsFirst) {
+// The callback functions check their function argument and raise at the caller's line, like connect and async; so
+// do watch's state and the Lua-side containers' props.
+TEST_F(LuaLibraryTest, CallbackFunctionsAndContainersCheckTheirArguments) {
     run(R"(
-        assert(ui.checkId("free"))
-        assert(not ui.checkId("ui"))
-        assert(reported[#reported]:find("element id 'ui' collides with the ui table", 1, true), reported[#reported])
-        ui.env.helper = function() end -- what `helper = ...` in a UI script does
-        assert(not ui.checkId("helper"))
-        assert(reported[#reported]:find("collides with script global 'helper'", 1, true), reported[#reported])
-        assert(not ui.checkId("state") and not ui.checkId("io"))
+        local s = ui.state {}
+        local function raises(expected, f, ...)
+            local ok, err = pcall(f, ...)
+            assert(not ok, expected .. ": no error")
+            assert(err:find(expected, 1, true), err)
+            assert(err:find("^test:%d+:"), "not at the caller: " .. err)
+        end
+        raises("setTimeout: a function expected, got nil", function() ui.setTimeout(nil, 10) end)
+        raises("setInterval: a function expected, got string", function() ui.setInterval("f", 10) end)
+        raises("onFrame: a function expected, got number", function() ui.onFrame(1) end)
+        raises("watch: a function expected, got nil", function() ui.watch(s, "x") end)
+        raises("watch: not a ui.state table, got table", function() ui.watch({}, "x", print) end)
+        raises("watch: a key expected, got nil", function() ui.watch(s, nil, print) end)
+        for _, name in ipairs { "Repeater", "ListView", "If", "Loader", "Responsive" } do
+            raises(name .. ": a table of props expected, got string", function() ui[name]("x") end)
+        end
     )");
 }
 
@@ -531,5 +540,19 @@ TEST_F(LuaLibraryTest, AContainersBindWithoutASourceReadsNil) {
         assert(on.__children(on) == on)
         local got = ui.If { condition = ui.bind(function() return true end), shown }
         assert(got.__children(got) == got)
+    )");
+}
+
+// ui.checkId reports the app-level ids a script can't reach by name in its chunk environment: `ui` itself, and a
+// global a script assigned (raw in ui.env), as well as ui members and Lua globals.
+TEST_F(LuaLibraryTest, CheckIdReportsWhatTheChunkEnvironmentFindsFirst) {
+    run(R"(
+        assert(ui.checkId("free"))
+        assert(not ui.checkId("ui"))
+        assert(reported[#reported]:find("element id 'ui' collides with the ui table", 1, true), reported[#reported])
+        ui.env.helper = function() end -- what `helper = ...` in a UI script does
+        assert(not ui.checkId("helper"))
+        assert(reported[#reported]:find("collides with script global 'helper'", 1, true), reported[#reported])
+        assert(not ui.checkId("state") and not ui.checkId("io"))
     )");
 }
