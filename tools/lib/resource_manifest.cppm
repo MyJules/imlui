@@ -346,21 +346,6 @@ bool hasDotDot(std::string_view path) {
     }
 }
 
-/// Folders to scan for `patterns`: their roots, without those inside another root.
-std::vector<std::string> scanRoots(const std::vector<std::string>& patterns) {
-    std::vector<std::string> roots;
-    for (const auto& pattern : patterns)
-        roots.push_back(globRoot(pattern));
-    std::ranges::sort(roots);
-    std::vector<std::string> out;
-    for (const auto& root : roots) {
-        const bool inside = std::ranges::any_of(
-            out, [&](const std::string& kept) { return kept.empty() || root == kept || root.starts_with(kept + "/"); });
-        if (!inside) out.push_back(root);
-    }
-    return out;
-}
-
 bool matchesAny(const std::vector<std::string>& patterns, std::string_view path) {
     return std::ranges::any_of(patterns, [&](const std::string& pattern) { return globMatch(pattern, path); });
 }
@@ -495,7 +480,7 @@ std::optional<ResourceGroup> resolveGroup(const GroupFields& fields, const fs::p
                 return std::nullopt;
             }
     const fs::path self = fs::weakly_canonical(manifest, ec);
-    for (const auto& root : scanRoots(fields.include)) {
+    for (const auto& root : globScanRoots(fields.include)) {
         const fs::path folder = root.empty() ? group.base : group.base / pathFromUtf8(root);
         if (!fs::is_directory(folder, ec)) continue;
         // Like a `files` entry: the folder's name in the pattern becomes part of every resource name.

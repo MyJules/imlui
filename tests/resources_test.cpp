@@ -584,7 +584,8 @@ TEST(DirectoryMount, ListsPastAnEntryThatCantBeQueried) {
 
 // A link to a folder that leads back to the folder itself or a parent isn't listed or walked: it made listRecursive,
 // which the hot-reload watcher polls, walk loop/loop/... until the path got too long (with two links, exponentially).
-// A file is still read through such a link by its name.
+// A file is still read through such a link by its name, unless only a pattern selects it (see
+// ResourceManifest.TheDevFolderMountServesWhatTheGroupEmbedsThroughLinks).
 TEST(DirectoryMount, DoesntWalkIntoLinksBackUp) {
     test::TempDir dir;
     dir.write("a.lua", "a");
@@ -601,14 +602,21 @@ TEST(DirectoryMount, DoesntWalkIntoLinksBackUp) {
         Resources res;
         ASSERT_TRUE(res.mount("app:/", mount));
         EXPECT_EQ(res.listRecursive("app:/"), strings({"app:/a.lua", "app:/sub/b.lua"}));
-        EXPECT_EQ(text(mount->read("sub/up/a.lua")), "a");
-        EXPECT_EQ(text(mount->read("sub/self/self/b.lua")), "b");
+        if (withSelection) {
+            EXPECT_FALSE(mount->read("sub/up/a.lua"));
+            EXPECT_FALSE(mount->read("sub/self/self/b.lua"));
+        } else {
+            EXPECT_EQ(text(mount->read("sub/up/a.lua")), "a");
+            EXPECT_EQ(text(mount->read("sub/self/self/b.lua")), "b");
+        }
     }
 }
 
 // A link to a folder elsewhere (a shared folder linked in) is listed and walked like a folder, so hot reload, which
 // watches what listRecursive finds, sees its files before they are loaded. Two links leading to each other's folders
-// (a/toB -> b, b/toA -> a) are each walked once from the other side, and not back.
+// (a/toB -> b, b/toA -> a) are each walked once from the other side, and not back. With a selection, files reached
+// through a link below a pattern's scan root are served only when listed, as the build embeds them
+// (ResourceManifest.TheDevFolderMountServesWhatTheGroupEmbedsThroughLinks); these are, so the same holds.
 TEST(DirectoryMount, ListsAndWalksLinkedFolders) {
     test::TempDir dir;
     dir.write("app/main.lua", "m");
@@ -620,9 +628,12 @@ TEST(DirectoryMount, ListsAndWalksLinkedFolders) {
         GTEST_SKIP() << "can't create a link to a folder here";
     for (const bool withSelection : {false, true}) {
         SCOPED_TRACE(withSelection ? "with a selection" : "without a selection");
-        auto mount = withSelection ? std::make_shared<DirectoryMount>(dir.path() / "app",
-                                                                      ResourceSelection{.include = {"**/*.lua"}})
-                                   : std::make_shared<DirectoryMount>(dir.path() / "app");
+        auto mount = withSelection
+                         ? std::make_shared<DirectoryMount>(
+                               dir.path() / "app",
+                               ResourceSelection{.files = {"a/toB/y.lua", "b/toA/x.lua", "shared/lib/util.lua"},
+                                                 .include = {"**/*.lua"}})
+                         : std::make_shared<DirectoryMount>(dir.path() / "app");
         EXPECT_EQ(mount->list(""), strings({"a/", "b/", "main.lua", "shared/"}));
         EXPECT_EQ(mount->list("shared"), strings({"lib/"}));
         EXPECT_EQ(mount->list("a"), strings({"toB/", "x.lua"}));

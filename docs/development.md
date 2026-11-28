@@ -479,7 +479,8 @@ On this target:
   served while a changed file is locked (`test::FileLock`, `imlui.test.file_lock`: a handle without sharing on
   Windows, no permissions elsewhere) and its own time reported once it opens again, before a read, a locked file not
   served from a lower mount, no exceptions for names that aren't UTF-8, files whose names have no UTF-8 form left out, links to folders listed and walked
-  but not one leading back up (to the folder itself or a parent, or two links leading to each other), a selection listed recursively in one walk), mount stacking and mount points in
+  but not one leading back up (to the folder itself or a parent, or two links leading to each other), a selection
+  serving through links only what the build embeds (`resource_manifest_test.cpp` checks the two against each other), a selection listed recursively in one walk), mount stacking and mount points in
   `Resources` (`listRecursive` of a folder with or without its trailing slash), and the Lua side through the harness: `require "imlui"` and components through the
   searchers, chunk names in errors, and `ui.resource.*` resolving against the calling script. It uses two support
   modules: `test::TempDir` (`imlui.test.temp_dir`, a temporary folder removed afterwards, with `write`, `touch` and
@@ -523,7 +524,7 @@ On this target:
   base folder, a listed file or an `include` folder spelled differently on disk or by a name that isn't an entry's
   own (Win32's trailing `.` or space, 8.3 short names), the sandbox and its instruction and memory limits, strings
   that aren't UTF-8, bad shapes; `evaluateManifest` and `resolveManifest` on their own), the scan and `collectFiles` past entries
-that can't be queried, linked files named by their own path, `replaceFile` (concurrent writers, a reader holding the file open), the encoding cache (the same result as
+that can't be queried, linked files named by their own path, a dev folder mount with a group's selection serving exactly the group's files through links to folders, `replaceFile` (concurrent writers, a reader holding the file open), the encoding cache (the same result as
   encoding, past damaged entries, and `imlui_rc` reruns writing the same blob), `manifestDependencies` and the dependency file format, merging groups into
   one `.pak` (`tools::mergeGroups`), and end to end: generated modules match their manifest. The library's packages
   hold exactly what `src/resources/resources.lua` lists (and not the manifest itself, which sits in the folder it

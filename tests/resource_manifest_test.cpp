@@ -7,6 +7,7 @@
 
 import std;
 import imlui.resources;
+import imlui.resources.directory_mount;
 import imlui.resources.mount;
 import imlui.resources.packed_mount;
 import imlui.resources.package;
@@ -442,6 +443,62 @@ TEST(SourceFiles, LinkedFilesKeepTheirOwnName) {
     for (const auto& f : *collected)
         names.push_back(f.path);
     EXPECT_EQ(names, (std::vector<std::string>{"b.txt", "real/a.txt"}));
+}
+
+// A dev build's folder mount (DirectoryMount with the group's ResourceSelection) serves exactly what the build embeds,
+// links to folders included: the `include` scan doesn't enter a link below the folder it starts in, so neither does
+// the mount for a file only a pattern selects (it used to serve and list those); a scan that starts in a link (or
+// below one) enters it, and a listed file is embedded and served through links.
+TEST(ResourceManifest, TheDevFolderMountServesWhatTheGroupEmbedsThroughLinks) {
+    test::TempDir dir;
+    dir.write("app/main.lua", "");
+    dir.write("app/ui/Card.lua", "");
+    dir.write("app/real/r.lua", "");
+    dir.write("app/real/sub/s.lua", "");
+    if (!dir.linkFolder("app/linked", "app/real") || !dir.linkFolder("app/ui/more", "app/real") ||
+        !dir.linkFolder("app/lib", "app/real"))
+        GTEST_SKIP() << "can't create a link to a folder here";
+    std::string error;
+    const auto m = manifest(dir, R"(return {
+        { prefix = "app", base = "app", include = { "**/*.lua" }, files = { "linked/r.lua" } },
+        { prefix = "lib", base = "app", include = { "lib/**" } },
+        { prefix = "ui", base = "app", include = { "ui/**/*.lua" } },
+    })",
+                            error);
+    ASSERT_TRUE(m) << error;
+    const std::vector<std::vector<std::string>> expected = {
+        {"linked/r.lua", "main.lua", "real/r.lua", "real/sub/s.lua", "ui/Card.lua"},
+        {"lib/r.lua", "lib/sub/s.lua"},
+        {"ui/Card.lua"},
+    };
+    ASSERT_EQ(m->groups.size(), expected.size());
+    for (std::size_t i = 0; i < m->groups.size(); ++i) {
+        const tools::ResourceGroup& group = m->groups[i];
+        SCOPED_TRACE(group.mountPoint);
+        const std::vector<std::string> embedded = paths(group);
+        EXPECT_EQ(embedded, expected[i]);
+        const DirectoryMount mount{
+            group.base, ResourceSelection{.files = group.listed, .include = group.include, .exclude = group.exclude}};
+        EXPECT_EQ(mount.listFiles(""), embedded);
+        for (const std::string& path : embedded) {
+            EXPECT_TRUE(mount.read(path)) << path;
+            EXPECT_TRUE(mount.exists(path)) << path;
+            EXPECT_TRUE(mount.modified(path)) << path;
+        }
+        for (const std::string path : {"linked/sub/s.lua", "ui/more/r.lua", "lib/r.lua", "linked/r.lua"}) {
+            if (std::ranges::find(embedded, path) != embedded.end()) continue;
+            EXPECT_FALSE(mount.read(path)) << path;
+            EXPECT_FALSE(mount.exists(path)) << path;
+            EXPECT_FALSE(mount.modified(path)) << path;
+        }
+    }
+    const DirectoryMount app{m->groups[0].base,
+                             ResourceSelection{.files = m->groups[0].listed, .include = m->groups[0].include}};
+    EXPECT_EQ(app.list(""), (std::vector<std::string>{"linked/", "main.lua", "real/", "ui/"}));
+    EXPECT_EQ(app.list("linked"), (std::vector<std::string>{"r.lua"}));
+    EXPECT_EQ(app.list("ui"), (std::vector<std::string>{"Card.lua"}));
+    EXPECT_FALSE(app.exists("lib"));
+    EXPECT_FALSE(app.exists("ui/more"));
 }
 
 // The tools replace their outputs through a temporary file, so an interrupted write never leaves a partial one.
