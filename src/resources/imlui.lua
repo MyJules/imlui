@@ -235,6 +235,21 @@ function ui.reportError(msg)
     if native.reportError then native.reportError(msg) else native.log("error", msg) end
 end
 
+-- An error value as text, for a report: tostring(err) in protected mode, so an error object whose __tostring raises (or
+-- returns a non-string) is still reported, as "(error object)".
+local function display(err)
+    local ok, s = pcall(tostring, err)
+    return ok and type(s) == "string" and s or "(error object)"
+end
+
+-- xpcall(fn, debug.traceback, ...), reporting an error (with its traceback) instead of raising it. Returns whether fn
+-- ran without one.
+local function callReporting(fn, ...)
+    local ok, err = xpcall(fn, debug.traceback, ...)
+    if not ok then ui.reportError(display(err)) end
+    return ok
+end
+
 --- Reports an app-level element id that can't be referenced by name in a UI script: free names are looked up in
 --- `ui`, then in the Lua globals, and only then in the app-level ids (see ui.env), so an id like `io` or `text`
 --- would silently resolve to the global or the ui member instead. Returns false for such an id. Ids in a component
@@ -625,8 +640,7 @@ local function dispatch(target, signal, ...)
     for i = 1, n do
         local fn = listenerOf(taken[i])
         if fn ~= nil then
-            local ok, err = xpcall(fn, debug.traceback, ...)
-            if ok then ran = true else ui.reportError(tostring(err)) end
+            if callReporting(fn, ...) then ran = true end
         end
     end
     return ran
@@ -1343,10 +1357,7 @@ function ui.requestFrame(ms) native.requestFrame((ms or 0) / 1000) end
 
 -- Runs fn(...) in protected mode and reports an error (with traceback) instead of raising it, so one failing
 -- timer or frame callback doesn't skip the others (or the ticking elements) for the rest of the frame.
-local function protectedCall(fn, ...)
-    local ok, err = xpcall(fn, debug.traceback, ...)
-    if not ok then ui.reportError(tostring(err)) end
-end
+local protectedCall = callReporting
 
 -------------------------------------------------------------------------------
 -- Async: futures, async/await
@@ -1381,11 +1392,6 @@ local function newFuture() return setmetatable({ state = "pending" }, FUTURE) en
 -- Rejections that nothing handled when they happened. ui.__tick reports those still unhandled at the next frame, so
 -- code that attaches a handler right after (in the same posted function or handler) isn't reported.
 local unhandled = {}
-
-local function display(err)
-    local ok, s = pcall(tostring, err)
-    return ok and s or "(error object)"
-end
 
 local function reportUnhandled()
     local list = unhandled

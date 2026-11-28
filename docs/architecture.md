@@ -703,9 +703,10 @@ Both are kept by the DSL (`src/resources/imlui.lua`); C++ calls element function
   (`native.setScopeHooks`, kept at registry keys by `imlui.lua.element_scope`). Every C++ call of an element's function runs inside a `luaui::ElementScope`: when the
   element has a scope, it appends the scope to the stack in use (`stack[#stack + 1] = scope`) before the call and,
   when it goes, removes the innermost one from the stack in use then, as `inScope`'s to-be-closed `POP_SCOPE` does,
-  with no Lua call in between; otherwise the call is unchanged (one registry lookup and one table lookup). Without the
-  stack table (or on a full Lua stack) it falls back to `luaui::scopedArgs`, which inserts `inScope` and the scope
-  below the function. The callers: `Node::push` (bindings), `Node::emit`, `ScriptObject::emit` and `notify` (typed
+  with no Lua call in between; otherwise the call is unchanged (one registry lookup and one table lookup). It reserves
+  the Lua stack room of that pop when it is made (`lua::checkstack` keeps it for the running C function), so the pop
+  can't fail and the scope never stays active. Without the stack table (or without room for the reservation) it falls
+  back to `luaui::scopedArgs`, which inserts `inScope` and the scope below the function. The callers: `Node::push` (bindings), `Node::emit`, `ScriptObject::emit` and `notify` (typed
   signals, `on<Name>Changed`), `Canvas`'s `onPaint`. On the Lua side, `resolve` (`model`,
   `condition`, `Loader.item`, `Responsive` class functions) does the same with `scopeOf[self]`, and `setTimeout`,
   `setInterval`, `watch`, `onFrame` and `connect` run their callback in the scope active when they are called.

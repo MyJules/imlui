@@ -205,7 +205,8 @@ In the editor, the [Lua definitions](extending.md#editor-support-lua-definitions
 - **Order.** The handler field (`onClicked = ...`) first, then the listeners in connect order.
 - **During a dispatch.** A listener may disconnect itself or others: a disconnected one that hasn't run yet doesn't.
   One connected during a dispatch runs from the next one on.
-- **Errors.** A listener's error goes to the error overlay; the other listeners still run.
+- **Errors.** A listener's error goes to the error overlay; the other listeners still run. An error object whose
+  `__tostring` raises is reported as `(error object)`.
 - **Lifetime.** A connection never keeps its target alive: an element held only by a connection (or by its own
   listener) is collected, and the connection with it. One made inside a [component](#componentfn---constructor)
   instance or delegate (while it is built, or by its elements' handlers) runs in its id scope, like a `watch`, and
