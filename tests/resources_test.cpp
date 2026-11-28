@@ -391,6 +391,58 @@ TEST(DirectoryMount, ServesThePreviousVersionWhileAChangedFileCantBeRead) {
     EXPECT_TRUE(mount.modified("b.lua"));
 }
 
+// Once a locked file opens again, modified() reports its own time before any read: a hot reload compares two polls,
+// and both saw the version served while it was locked (or none), so waiting for a read (which only a change it saw
+// would cause) left it reloading never again. A file never read and one with previous bytes alike.
+TEST(DirectoryMount, ALockedChangeShowsOnceTheFileOpensAgain) {
+    test::TempDir dir;
+    dir.write("a.lua", "v1");
+    DirectoryMount mount{dir.path()};
+    ASSERT_EQ(text(mount.read("a.lua")), "v1");
+    const auto v1 = mount.modified("a.lua");
+    dir.write("a.lua", "v2");
+    dir.touch("a.lua", 10);
+    dir.write("b.lua", "b");
+    {
+        test::FileLock lockA{dir.path() / "a.lua"};
+        test::FileLock lockB{dir.path() / "b.lua"};
+        if (!lockA.locked() || !lockB.locked()) GTEST_SKIP() << "can't lock a file here";
+        EXPECT_EQ(text(mount.read("a.lua")), "v1");
+        EXPECT_FALSE(mount.read("b.lua"));
+        for (int poll = 0; poll < 3; ++poll) { // unchanged while locked: nothing to reload for yet
+            EXPECT_EQ(mount.modified("a.lua"), v1);
+            EXPECT_FALSE(mount.modified("b.lua"));
+        }
+    }
+    const auto a = mount.modified("a.lua");
+    ASSERT_TRUE(a) << "opens again: its own time, without a read";
+    EXPECT_NE(*a, *v1);
+    EXPECT_TRUE(mount.modified("b.lua"));
+    EXPECT_EQ(mount.modified("a.lua"), a) << "the same on the next poll";
+    EXPECT_EQ(text(mount.read("a.lua")), "v2");
+    EXPECT_EQ(text(mount.read("b.lua")), "b");
+    EXPECT_EQ(mount.modified("a.lua"), a);
+}
+
+// A file a directory mount has but can't read (held open by another program, never read before) is missing, not
+// served from the mount below: that was the embedded, build-time copy of the file being edited. A file the mount
+// doesn't have still comes from below.
+TEST(Resources, AnUnreadableFileDoesntFallBackToALowerMount) {
+    test::TempDir dir;
+    dir.write("main.lua", "-- edited");
+    Resources res;
+    ASSERT_TRUE(res.mount("app:/", memory({{"main.lua", "-- embedded"}, {"other.lua", "-- other"}}, "embedded")));
+    ASSERT_TRUE(res.mount("app:/", std::make_shared<DirectoryMount>(dir.path())));
+    {
+        test::FileLock lock{dir.path() / "main.lua"};
+        if (!lock.locked()) GTEST_SKIP() << "can't lock a file here";
+        EXPECT_FALSE(res.read("app:/main.lua"));
+        EXPECT_FALSE(res.modified("app:/main.lua"));
+        EXPECT_EQ(text(res.read("app:/other.lua")), "-- other");
+    }
+    EXPECT_EQ(text(res.read("app:/main.lua")), "-- edited");
+}
+
 // A DirectoryMount never throws (a failure reads as "not found"): a name that isn't valid UTF-8 (which the
 // file system can't convert) is simply not found, also below an existing file.
 TEST(DirectoryMount, NeverThrows) {

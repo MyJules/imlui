@@ -19,8 +19,10 @@ export namespace imlui {
 /// in memory. The folder's files are mutable, so modified() reports their times.
 ///
 /// A changed file that can't be read at the moment (an editor still holds it open without sharing) is served from
-/// its previous buffer while the cache still has it, and until a read succeeds, modified() reports that buffer's time
-/// (nullopt when there is none): the file still counts as changed, so a hot reload that polls modified() tries again.
+/// its previous buffer while the cache still has it; without one it reads as missing (logged once), and Resources
+/// doesn't fall back to a lower mount's copy of it. While it can't be opened, modified() reports that buffer's time
+/// (nullopt when there is none), so the file still counts as changed; once it opens again (before a read succeeds),
+/// the file's own time, so a hot reload that compares two polls sees the change and reads it.
 ///
 /// Paths are case-sensitive, like the embedded and .pak mounts, even on a file system that isn't (Windows, macOS):
 /// a path whose spelling on disk differs in case, in any of its segments, isn't found (with a warning naming the
@@ -431,7 +433,10 @@ std::optional<ResourceData> DirectoryMount::readFile(std::string_view path) cons
     const auto unreadable = [&]() -> std::optional<ResourceData> {
         if (!previous) {
             if (cached != m_cache.end()) forget(cached);
-            m_unreadable.emplace(path);
+            if (m_unreadable.emplace(path).second)
+                log::warn("resource '{}' ({}): the file can't be read now (another program may hold it open); not "
+                          "served until it can be",
+                          path, origin());
             return std::nullopt;
         }
         cached->second.stale = true;
@@ -580,11 +585,20 @@ std::optional<ResourceTime> DirectoryMount::modifiedTime(std::string_view path) 
     if (!filePath || !fs::is_regular_file(*filePath, ec)) return std::nullopt;
     const ResourceTime time = fs::last_write_time(*filePath, ec);
     if (ec) return std::nullopt;
-    // A change read() couldn't read yet: report the version it serves, so the file still looks changed.
-    std::scoped_lock lock{m_mutex};
-    if (m_unreadable.contains(path)) return std::nullopt;
-    if (const auto it = m_cache.find(path); it != m_cache.end() && it->second.stale) return it->second.time;
-    return time;
+    // A change read() couldn't read yet: the version it serves (none for a file never read), so the file still looks
+    // changed. Once the file opens again, its own time: it differs from what the polls saw meanwhile, so a hot reload
+    // that compares two polls reads it then, rather than waiting for a read that only a change it saw would cause.
+    std::optional<ResourceTime> served;
+    {
+        std::scoped_lock lock{m_mutex};
+        const auto it = m_cache.find(path);
+        if (it != m_cache.end() && it->second.stale)
+            served = it->second.time;
+        else if (!m_unreadable.contains(path))
+            return time;
+    }
+    if (std::ifstream{*filePath, std::ios::binary}) return time; // opens now: the next read gets the new bytes
+    return served;
 }
 
 std::string DirectoryMount::origin() const { return "directory '" + utf8(m_root) + "'"; }
