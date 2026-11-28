@@ -529,6 +529,39 @@ TEST_F(ElementScopesTest, AppLevelCallbacksTriggeredFromAComponentRunAtAppLevel)
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 
+// The timers of sleep and timeout belong to their futures, not to the scope they were made in: an async function that
+// a component instance starts still resumes after the instance's elements are gone (before, its timer went with the
+// scope, and the function never resumed nor closed its to-be-closed variables).
+TEST_F(ElementScopesTest, AnAsyncFunctionStartedInAComponentOutlivesItsScope) {
+    run(R"(
+        log = {}
+        Sleeper = component(function()
+            async(function()
+                local _ <close> = setmetatable({}, { __close = function() log.closed = true end })
+                await(sleep(50))
+                log.slept = true
+                local ok, err = pcall(await, timeout(future(), 50))
+                log.timedOut = not ok and err
+            end)()
+            return Column {}
+        end)
+        inst = Sleeper {}
+        root = Column {})");
+    m_h.renderFrame("root");
+    run("inst = nil; collectgarbage(); collectgarbage()");
+    m_h.renderFrame("root"); // the ids no longer pin the instance's elements
+    run("collectgarbage(); collectgarbage()");
+    m_h.advanceTime(0.1);
+    m_h.renderFrame("root");
+    run("assert(log.slept, 'the sleep never ended'); assert(not log.closed)");
+    m_h.advanceTime(0.1);
+    m_h.renderFrame("root");
+    run(R"(
+        assert(log.timedOut == "timed out after 50 ms", tostring(log.timedOut))
+        assert(log.closed, "the to-be-closed variable wasn't closed"))");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
 // A component whose builder awaits keeps its scope to the async function: other code doesn't run in it while the
 // function waits, the builder has it again when it resumes, and cancelling the function pops it from the function's
 // stack, not from the canceller's.

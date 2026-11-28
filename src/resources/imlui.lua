@@ -107,12 +107,12 @@ end
 local function atAppLevel(fn, ...) return inScope(false, fn, ...) end
 
 -- Callbacks that something long-lived holds (a signal listener, a watcher, a frame callback, a timer) are kept in
--- records. A record is { fn } for a callback set up at app level. One set up in a component instance or delegate
--- scope belongs to the scope: its record is weak-valued, { [2] = scope }, and its function (which runs in the scope,
--- so holds it) is ownedFns[scope][record], an ephemeron: once nothing else holds the scope (its elements are gone),
--- the callback goes with it, and it doesn't pin the elements it refers to. A delegate that a Repeater or ListView
--- rebuilds (or trims) so leaves no callback behind. Removing a callback empties its record, so a call that took the
--- record already skips it.
+-- records. A record is { fn } for a callback set up at app level (fn runs the callback at app level, see appRecord).
+-- One set up in a component instance or delegate scope belongs to the scope: its record is weak-valued,
+-- { [2] = scope }, and its function (which runs in the scope, so holds it) is ownedFns[scope][record], an ephemeron:
+-- once nothing else holds the scope (its elements are gone), the callback goes with it, and it doesn't pin the
+-- elements it refers to. A delegate that a Repeater or ListView rebuilds (or trims) so leaves no callback behind.
+-- Removing a callback empties its record, so a call that took the record already skips it.
 local ownedFns = setmetatable({}, { __mode = "k" })
 local WEAK_VALUES = { __mode = "v" }
 
@@ -125,14 +125,16 @@ local function listenerOf(rec)
     return fns and fns[rec]
 end
 
--- A record for callback `fn`, set up now: in the current scope, it runs there and belongs to it. At app level it is
--- `fn` itself, or with `appLevel`, `fn` run at app level (whatever scope is active when it is called).
-local function newRecord(fn, appLevel)
+-- A record for callback `fn` that no scope owns: it runs at app level, whichever scope is active when it is called, and
+-- stays until it is removed.
+local function appRecord(fn) return { function(...) return atAppLevel(fn, ...) end } end
+
+-- A record for callback `fn`, set up now: in the current scope, it runs there and belongs to it. At app level it runs
+-- at app level (appRecord), also when it is called while a component's code runs (a handler that writes a state, or
+-- that makes an app-level element emit a signal synchronously).
+local function newRecord(fn)
     local scope = scopes[#scopes] or nil
-    if scope == nil then
-        if appLevel then return { function(...) return atAppLevel(fn, ...) end } end
-        return { fn }
-    end
+    if scope == nil then return appRecord(fn) end
     local rec = setmetatable({ [2] = scope }, WEAK_VALUES)
     local fns = ownedFns[scope]
     if fns == nil then
@@ -539,7 +541,7 @@ function ui.watch(state, key, fn)
         list = {}
         w[key] = list
     end
-    local rec = newRecord(fn, true)
+    local rec = newRecord(fn)
     addRecord(list, rec)
     return function()
         dropRecord(rec)
@@ -613,7 +615,7 @@ function ui.connect(target, signal, fn)
         ok, why = types.listen(target, signal)
     end
     if not ok then error("connect: " .. why, 2) end
-    local rec = newRecord(fn, false)
+    local rec = newRecord(fn)
     local all = mfns ~= nil and modelConnections or connections
     local signals = all[target]
     if signals == nil then
@@ -1312,9 +1314,12 @@ local timers, nextTimer = {}, 0
 -- (its function is a record of the scope, see newRecord). Frames are on demand: it asks for the frame it's due in
 -- (ui.__tick asks for the following ones), also when it was set while the app sleeps (a posted function) or during a
 -- frame, whose own request for the next due time was already made.
-local function addTimer(fn, ms, rep)
+-- `owned` false: a timer of the async machinery (sleep, timeout), which belongs to its future, not to the scope: a
+-- task awaiting a sleep in a component instance that goes away still resumes (and finishes, or is cancelled).
+local function addTimer(fn, ms, rep, owned)
     nextTimer = nextTimer + 1
-    timers[nextTimer] = { rec = newRecord(fn, true), interval = ms / 1000, due = native.time() + ms / 1000, rep = rep }
+    local rec = owned and newRecord(fn) or appRecord(fn)
+    timers[nextTimer] = { rec = rec, interval = ms / 1000, due = native.time() + ms / 1000, rep = rep }
     native.requestFrame(ms / 1000)
     return nextTimer
 end
@@ -1326,7 +1331,7 @@ function ui.setTimeout(fn, ms)
     if type(ms) ~= "number" or not (ms >= 0 and ms < math.huge) then
         error("setTimeout: the delay must be a finite number of milliseconds >= 0, got " .. describe(ms), 2)
     end
-    return addTimer(fn, ms, false)
+    return addTimer(fn, ms, false, true)
 end
 --- `ms` must be a positive, finite number: an interval of 0 (or nil) would run every frame and keep the app
 --- rendering continuously.
@@ -1334,7 +1339,7 @@ function ui.setInterval(fn, ms)
     if type(ms) ~= "number" or not (ms > 0 and ms < math.huge) then
         error("setInterval: the interval must be a positive, finite number of milliseconds, got " .. describe(ms), 2)
     end
-    return addTimer(fn, ms, true)
+    return addTimer(fn, ms, true, true)
 end
 --- Stops a timer. An id that isn't one (nil, from a timer that was never set) is ignored.
 function ui.clearTimer(id)
@@ -1353,7 +1358,7 @@ local frameCallbacks = {} -- records (see newRecord)
 --- Inside a component instance or delegate, fn runs in its id scope (like the timers and watchers) and is dropped
 --- with it (when its elements are collected).
 function ui.onFrame(fn)
-    local rec = newRecord(fn, true)
+    local rec = newRecord(fn)
     addRecord(frameCallbacks, rec)
     return function()
         dropRecord(rec)
@@ -1787,7 +1792,7 @@ function ui.sleep(ms)
         error("sleep: the delay must be a finite number of milliseconds >= 0, got " .. describe(ms), 2)
     end
     local f = newFuture()
-    local id = addTimer(function() settle(f, "done") end, ms, false)
+    local id = addTimer(function() settle(f, "done") end, ms, false, false)
     f.__cancel = function() ui.clearTimer(id) end
     return f
 end
@@ -1867,7 +1872,7 @@ function ui.timeout(f, ms)
         list[#list + 1] = function(value) reportProgress(g, value) end
         id = addTimer(function()
             if settle(g, "failed", ("timed out after %g ms"):format(ms)) then release(f) end
-        end, ms, false)
+        end, ms, false, false)
         g.__cancel = function() ui.clearTimer(id) end
     end
     return g

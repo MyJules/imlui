@@ -711,8 +711,10 @@ Both are kept by the DSL (`src/resources/imlui.lua`); C++ calls element function
   `condition`, `Loader.item`, `Responsive` class functions) does the same with `scopeOf[self]`, and `setTimeout`,
   `setInterval`, `watch`, `onFrame` and `connect` run their callback in the scope active when they are called.
 - **Callbacks owned by a scope.** What holds those callbacks (the watcher lists, the frame callbacks, the timers,
-  the signal listeners) holds a record (`newRecord`), not the function. At app level the record is `{ fn }`. In a
-  scope it is weak-valued, `{ [2] = scope }`, and the function, which runs in the scope and so holds it, is
+  the signal listeners) holds a record (`newRecord`), not the function. At app level the record is `{ fn }`, `fn`
+  running the callback at app level (`appRecord`), also when a component's code triggers it synchronously (a state
+  write, an emitting method). The timers of `sleep` and `timeout` always get such a record: they belong to their
+  futures, so an async function awaiting one in a scope that goes away still resumes. In a scope it is weak-valued, `{ [2] = scope }`, and the function, which runs in the scope and so holds it, is
   `ownedFns[scope][record]`, an ephemeron (weak keys): the scope is kept only by its elements (`scopeOf`), so once
   they are collected the callback goes too, without pinning the elements it refers to. A record whose function is
   gone is skipped and pruned: a timer at the next `ui.__tick`, a watcher or frame callback when its list is called,

@@ -49,10 +49,11 @@ scope, and its functions run in it whenever imlui calls them: its bindings (`tex
 `on*` handlers (from C++ widgets and registered types alike, `on<Name>Changed` included), a `Canvas`'s `onPaint`,
 and the functions the Lua-side containers call (`model`, `condition`, a `Loader`'s `item`, a `Responsive` class
 function). So a button inside a component that builds a `Text { id = "row" }` when clicked registers it in that
-instance's `ids`, and two instances don't clash. `ui.setTimeout`, `ui.setInterval`, `ui.watch` and `ui.onFrame`
-capture the scope that is active when they're called, and run their callback in it, the app scope included: an
-app-level watcher that a component's handler triggers (by writing the state) builds into `ui.ids`, not into the
-component's `ids`. So do a future's `next`/`catch`/`onProgress` handlers and an async function's coroutine. The scope
+instance's `ids`, and two instances don't clash. `ui.setTimeout`, `ui.setInterval`, `ui.watch`, `ui.onFrame` and
+`connect` capture the scope that is active when they're called, and run their callback in it, the app scope included:
+an app-level watcher that a component's handler triggers (by writing the state) builds into `ui.ids`, not into the
+component's `ids`, and so does an app-level listener of an element that a component's code makes emit (a method that
+emits right away). So do a future's `next`/`catch`/`onProgress` handlers and an async function's coroutine. The scope
 is popped however the call ends (a to-be-closed variable), so a handler that raises can't leave it behind. An async
 function keeps its scopes to itself: one that awaits while a component it builds is in its scope doesn't leave that
 scope active for other code while it waits, gets it back when it resumes, and pops it when it's cancelled. A plain
@@ -211,7 +212,8 @@ In the editor, the [Lua definitions](extending.md#editor-support-lua-definitions
   listener) is collected, and the connection with it. One made inside a [component](#componentfn---constructor)
   instance or delegate (while it is built, or by its elements' handlers) runs in its id scope, like a `watch`, and
   belongs to it: once the instance's elements are collected, the connection goes too. Collection isn't immediate;
-  call `disconnect` to stop it at a known time. One made at app level stays until disconnected.
+  call `disconnect` to stop it at a known time. One made at app level stays until disconnected, and runs at app level
+  wherever the target emits from.
 - **Hot reload.** Connections belong to the Lua state: a reload starts without them, so the new script connects
   again.
 
@@ -634,7 +636,8 @@ frame still run.
 
 Timers and `onFrame` callbacks set up inside a component instance or delegate run in its id scope and belong to it,
 like [watchers](#watchstate-key-fn---stop): once its elements are collected, they stop (an interval no longer fires,
-a frame callback no longer runs). Set up at app level, they run until cleared or stopped.
+a frame callback no longer runs). Set up at app level, they run until cleared or stopped. The timers behind `sleep`
+and `timeout` are the exception: they belong to their futures (see [Async](#async)).
 
 | Function | Description |
 |---|---|
@@ -683,7 +686,7 @@ Text { text = function() return s.status end }
 |---|---|
 | `async(fn) -> function` | Calling the result runs `fn(...)` in a new coroutine and returns a future of `fn`'s results (as soon as `fn` first awaits, or returns). An error `fn` raises fails the future. The coroutine runs in the [scope](#element-ids) the function was called in, like a timer. |
 | `await(f) -> values...` | Only inside an async function (raises otherwise, also in a plain coroutine inside one). Waits until future `f` settles and returns its values, or raises its error: a Lua error, catchable with `pcall(await, f)`, `"cancelled"` for a cancelled future. A value that isn't a future is returned as it is. |
-| `sleep(ms) -> future` | Done after `ms` milliseconds, a timer like `setTimeout` (same check on `ms`). Cancelling it clears the timer. |
+| `sleep(ms) -> future` | Done after `ms` milliseconds, a timer like `setTimeout` (same check on `ms`). Cancelling it clears the timer. The timer belongs to the future, not to the [scope](#element-ids) it was made in (see the lifetime note below). |
 | `all({f1, f2, ...}) -> future` | Done with the list of their values (the first value of each, in order, `n` = the count) once all are; failed or cancelled like the first input that fails or is cancelled. Values that aren't futures are taken as they are. Cancelling it cancels the inputs. |
 | `timeout(f, ms) -> future` | Settles like future `f` (all its values, its error, its cancellation; its progress is forwarded), unless `f` is still pending after `ms` milliseconds (a timer like `sleep`'s, same check on `ms`): then it fails with `"timed out after <ms> ms"` and **releases** `f` (cancelled unless something else consumes it). Cancelling it clears the timer and releases `f`. |
 | `race({f1, f2, ...}) -> future` | Settles like the first of them to settle, **whichever way** (done with all its values, failed or cancelled). An input settled already, or a value that isn't a future, wins at once (the first in order). The others are then released, as they are when the race is cancelled. An empty list gives a cancelled future. |
@@ -724,6 +727,11 @@ Text { text = function() return loading.state == "pending" and "Loading..." or "
   attached by then: `unhandled future rejection: <error>` (with the traceback of a Lua error). So an async function
   used as a handler (`onClicked = async(...)`) reports its errors like a plain handler. Cancelled futures are never
   reported.
+- **Lifetime.** A task belongs to its future, not to the [scope](#element-ids) it runs in: an async function that a
+  component instance or delegate starts keeps running after the instance's elements are collected, and finishes as
+  usual (its to-be-closed variables are closed then). The timers of `sleep` and `timeout` belong to their futures
+  too, unlike a `setTimeout` made in the instance, so an `await(sleep(ms))` there resumes. To stop the task with the
+  instance, cancel its future (`f:cancel()`: it never resumes, and its to-be-closed variables are closed).
 - **Cancellation.** Cancelling flows down a chain and, where nothing else waits, up: a cancelled future cancels what
   `next`/`catch` made from it, makes `all` over it cancelled, and raises `"cancelled"` in an `await` on it (catchable
   with `pcall`). Cancelling a future that consumes others releases them: a source with one consumer (a `next`, an
