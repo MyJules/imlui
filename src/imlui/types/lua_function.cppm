@@ -121,10 +121,10 @@ struct LuaConvert<LuaFunction> {
     static constexpr std::string_view name = "function";
     /// A function field of an element is the property's value, not a binding (see takesLuaFunction).
     static constexpr bool takesFunction = true;
-    static void push(lua::State* s, const LuaFunction& f) { f.push(s); }
-    static bool check(lua::State* s, int idx) { return lua::isfunction(s, idx); }
-    static LuaFunction get(lua::State* s, int idx) { return LuaFunction{s, idx}; }
-    static bool equals(lua::State* s, int idx, const LuaFunction& f) { return f.refersTo(s, idx); }
+    static void push(lua::State* s, const LuaFunction& f);
+    static bool check(lua::State* s, int idx);
+    static LuaFunction get(lua::State* s, int idx);
+    static bool equals(lua::State* s, int idx, const LuaFunction& f);
 };
 
 } // namespace imlui
@@ -279,5 +279,10 @@ void LuaFunction::reportBadResult(std::string_view why) {
     msg += ")";
     luaui::reportError(std::move(msg));
 }
+
+void LuaConvert<LuaFunction>::push(lua::State* s, const LuaFunction& f) { f.push(s); }
+bool LuaConvert<LuaFunction>::check(lua::State* s, int idx) { return lua::isfunction(s, idx); }
+LuaFunction LuaConvert<LuaFunction>::get(lua::State* s, int idx) { return LuaFunction{s, idx}; }
+bool LuaConvert<LuaFunction>::equals(lua::State* s, int idx, const LuaFunction& f) { return f.refersTo(s, idx); }
 
 } // namespace imlui

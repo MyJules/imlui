@@ -178,7 +178,7 @@ Type rawgetfield(State* state, int idx, const char* k);
 /// as long as the names it reads), not one per read: every Key takes a slot for the life of the process.
 class Key {
 public:
-    explicit Key(std::string name) : m_name{std::move(name)}, m_slot{nextSlot()} {}
+    explicit Key(std::string name);
     [[nodiscard]] const std::string& name() const { return m_name; }
     [[nodiscard]] int slot() const { return m_slot; }
 
@@ -680,6 +680,7 @@ void createtable(State* state, int narr, int nrec) { lua_createtable(state, narr
 void reservehash(State* state, int idx, int n) { imlui_lua_reservehash(state, idx, n); }
 Type getfield(State* state, int idx, const char* k) { return toType(lua_getfield(state, idx, k)); }
 Type rawgetfield(State* state, int idx, const char* k) { return toType(imlui_lua_rawgetfield(state, idx, k)); }
+Key::Key(std::string name) : m_name{std::move(name)}, m_slot{nextSlot()} {}
 int Key::nextSlot() {
     static std::atomic<int> next{0};
     return next.fetch_add(1, std::memory_order_relaxed);
