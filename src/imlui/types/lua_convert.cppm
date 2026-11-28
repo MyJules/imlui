@@ -532,6 +532,14 @@ inline constexpr bool isOptional<std::optional<T>> = true;
 /// Whether every key of the table at `tbl` (absolute) is an integer in 1..max (holes allowed): a sequence of at most
 /// `max` elements.
 [[nodiscard]] bool sequenceKeys(lua::State* s, int tbl, lua::Integer max);
+/// How many more holes than elements a sequence may have (see sequenceLength).
+inline constexpr lua::Integer maxSequenceSlack = 16;
+/// The length of the table at `tbl` (absolute) read as a sequence: its largest key, when every key is an integer
+/// >= 1 and the holes (the missing keys below it) are at most the elements + maxSequenceSlack; nullopt otherwise.
+/// Not Lua's border (rawlen), which a table with holes leaves unspecified. Raw (lua::next): never runs Lua code.
+[[nodiscard]] std::optional<lua::Integer> sequenceLength(lua::State* s, int tbl);
+/// What mismatch() says for a table that has no sequenceLength(): its first key that isn't an index, else its holes.
+[[nodiscard]] std::string notASequence(std::string_view name, lua::State* s, int tbl);
 /// The key at `idx` described for a message, like nonSequenceKey().
 [[nodiscard]] std::string describeKey(lua::State* s, int idx);
 /// `"text"`, cut after 40 bytes (`"text..."`).
@@ -704,7 +712,10 @@ struct TupleConvert {
 export namespace imlui {
 
 /// A Lua sequence {v1, v2, ...}: a table whose keys are all integers 1..n (`{}` is an empty one; `{x = 1}` and
-/// `{1, x = 2}` are no sequences). Reading checks every element.
+/// `{1, x = 2}` are no sequences). Reading checks every element. n is the largest key, however the table was built,
+/// so a hole (a nil below it) is an element that must convert from nil: a std::nullopt in a vector<optional<T>>, an
+/// error for a vector<int>. A table with more holes than elements + 16 is no sequence ("too many holes"). Pushing
+/// leaves a std::nullopt out (a hole), so trailing nullopts don't come back: {1, nullopt} reads back as {1}.
 template <class T>
 struct LuaConvert<std::vector<T>> {
     static constexpr std::string_view name = lua_convert_detail::builtName<lua_convert_detail::SequenceName<T>>;
@@ -722,8 +733,9 @@ struct LuaConvert<std::vector<T>> {
         const LuaNesting nesting;
         if (!nesting.ok() || !lua::istable(s, idx) || !lua::checkstack(s, 3)) return false;
         idx = lua::absindex(s, idx);
-        const lua::Integer n = lua::rawlen(s, idx);
-        if (!lua_convert_detail::sequenceKeys(s, idx, n)) return false;
+        const std::optional<lua::Integer> length = lua_convert_detail::sequenceLength(s, idx);
+        if (!length) return false;
+        const lua::Integer n = *length;
         for (lua::Integer i = 1; i <= n; ++i)
             if (!lua_convert_detail::checkElement<T>(s, idx, i)) return false;
         return true;
@@ -735,9 +747,9 @@ struct LuaConvert<std::vector<T>> {
         if (!nesting.ok()) return lua_convert_detail::tooDeep();
         if (!lua::istable(s, idx) || !lua::checkstack(s, 3)) return lua_convert_detail::expectedGot(name, s, idx);
         idx = lua::absindex(s, idx);
-        const lua::Integer n = lua::rawlen(s, idx);
-        if (std::string key = lua_convert_detail::nonSequenceKey(s, idx, n); !key.empty())
-            return std::string{name} + " expected, got table with " + key;
+        const std::optional<lua::Integer> length = lua_convert_detail::sequenceLength(s, idx);
+        if (!length) return lua_convert_detail::notASequence(name, s, idx);
+        const lua::Integer n = *length;
         for (lua::Integer i = 1; i <= n; ++i)
             if (!lua_convert_detail::checkElement<T>(s, idx, i))
                 return lua_convert_detail::elementMismatch<T>(s, idx, i);
@@ -746,27 +758,33 @@ struct LuaConvert<std::vector<T>> {
     static std::vector<T> get(lua::State* s, int idx) {
         lua::checkstack(s, 2);
         idx = lua::absindex(s, idx);
-        const lua::Integer n = lua::rawlen(s, idx);
+        const lua::Integer n = lua_convert_detail::sequenceLength(s, idx).value_or(0);
         std::vector<T> out;
         out.reserve(static_cast<std::size_t>(n));
         for (lua::Integer i = 1; i <= n; ++i)
             out.push_back(lua_convert_detail::getElement<T>(s, idx, i));
         return out;
     }
-    /// One pass over the table (lua::next), comparing each element in place: a sequence of exactly v.size() elements
-    /// (no holes), each equal to v's.
+    /// One pass over the table (lua::next), comparing each element in place: a key for each of v's elements but its
+    /// nullopts (holes) and no other, each equal to v's. False for a v that get() can't give back (trailing nullopts,
+    /// too many holes).
     static bool equals(lua::State* s, int idx, const std::vector<T>& v)
         requires std::equality_comparable<T>
     {
         if (!lua::istable(s, idx) || !lua::checkstack(s, 3)) return false;
         idx = lua::absindex(s, idx);
-        const auto n = static_cast<lua::Integer>(v.size());
-        if (lua::rawlen(s, idx) != n) return false;
+        const auto size = static_cast<lua::Integer>(v.size());
+        lua::Integer n = size; // the keys
+        if constexpr (lua_convert_detail::isOptional<T>) {
+            if (!v.empty() && !v.back()) return false;
+            n = static_cast<lua::Integer>(std::ranges::count_if(v, [](const T& e) { return e.has_value(); }));
+            if (size - n > n + lua_convert_detail::maxSequenceSlack) return false;
+        }
         lua::Integer seen = 0;
         lua::pushnil(s);
         while (lua::next(s, idx) != 0) {
             const lua::Integer k = lua::isinteger(s, -2) ? lua::tointeger(s, -2) : 0;
-            if (k < 1 || k > n || !luaEquals<T>(s, -1, v[static_cast<std::size_t>(k - 1)])) {
+            if (k < 1 || k > size || !luaEquals<T>(s, -1, v[static_cast<std::size_t>(k - 1)])) {
                 lua::pop(s, 2);
                 return false;
             }
@@ -1138,6 +1156,31 @@ std::string nonSequenceKey(lua::State* s, int tbl, lua::Integer max) {
         lua::pop(s);
     }
     return {};
+}
+
+std::optional<lua::Integer> sequenceLength(lua::State* s, int tbl) {
+    lua::Integer largest = 0;
+    lua::Integer elements = 0;
+    lua::pushnil(s);
+    while (lua::next(s, tbl) != 0) {
+        const lua::Integer k = lua::isinteger(s, -2) ? lua::tointeger(s, -2) : 0;
+        lua::pop(s);
+        if (k < 1) {
+            lua::pop(s);
+            return std::nullopt;
+        }
+        largest = std::max(largest, k);
+        ++elements;
+    }
+    // The keys are distinct, so largest >= elements. A list this sparse would be mostly holes: no sequence (and no
+    // loop or allocation sized by a stray huge key).
+    if (largest - elements > elements + maxSequenceSlack) return std::nullopt;
+    return largest;
+}
+
+std::string notASequence(std::string_view name, lua::State* s, int tbl) {
+    std::string key = nonSequenceKey(s, tbl, std::numeric_limits<lua::Integer>::max());
+    return std::string{name} + " expected, got table with " + (key.empty() ? "too many holes" : key);
 }
 
 bool sequenceKeys(lua::State* s, int tbl, lua::Integer max) {
