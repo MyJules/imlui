@@ -1189,6 +1189,28 @@ TEST_F(LayoutTest, ScrollViewKeepsScrollWhenItMovesToAnotherParent) {
     EXPECT_FLOAT_EQ(sv->scroll().y, back);
 }
 
+// A NavigationRail clipped away (below the window) doesn't render its destinations, like a Card or a ScrollView (next
+// test): under SkipItems they would record near-zero sizes. Culling is off, so the rail itself renders.
+TEST_F(LayoutTest, AClippedNavigationRailSkipsItsDestinations) {
+    run(R"(
+        big = Probe { h = 10 }
+        e = Probe { w = 40, h = 20 }
+        root = Column { cull = false, big, NavigationRail { height = 200, e } })");
+    m_h.renderFrames("root", 4);
+    Probe* e = m_h.instance<Probe>("e");
+    ASSERT_NE(e, nullptr);
+    EXPECT_GT(e->renders(), 0);
+    run("big.h = 2000"); // below the 600 px window
+    m_h.renderFrames("root", 3);
+    const int renders = e->renders();
+    m_h.renderFrames("root", 4);
+    EXPECT_EQ(e->renders(), renders);
+    run("big.h = 10");
+    m_h.renderFrame("root");
+    EXPECT_GT(e->renders(), renders);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // A Card or ScrollView clipped away (below the window here, like scrolled out of view) doesn't render its content:
 // under SkipItems it would record near-zero sizes, ask for settle frames, and place a Row inside it wrong on the
 // frame it comes back.
