@@ -267,7 +267,9 @@ value it returns the value unchanged.
 
 Creates a two-way binding object. `t` can be any table: a `state`, or a plain table like `sel.tags` (or any value
 that can be indexed). Reads and writes of `t[key]` run protected: an error in them, such as one raised by a table's
-`__index` or `__newindex`, is reported in the error overlay and doesn't stop the frame.
+`__index` or `__newindex`, is reported in the error overlay and doesn't stop the frame. A `bind` without a source
+(`bind(nil, key)`, or a `bind(getter, setter)` without a getter function) reads `nil`, for C++ properties and the
+Lua-side containers' props (`model`, `condition`, `item`) alike.
 
 ```lua
 Switch { checked = bind(s, "wifi") }

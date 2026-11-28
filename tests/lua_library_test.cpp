@@ -517,3 +517,19 @@ TEST_F(LuaLibraryTest, CheckIdReportsWhatTheChunkEnvironmentFindsFirst) {
         assert(not ui.checkId("state") and not ui.checkId("io"))
     )");
 }
+
+// A container reads a bind like a C++ property does: bind(nil, k) and a bind without a getter read nil.
+TEST_F(LuaLibraryTest, AContainersBindWithoutASourceReadsNil) {
+    run(R"(
+        local shown = ui.Text {}
+        local cond = ui.If { condition = ui.bind(nil, "x"), shown, otherwise = ui.Text {} }
+        assert(cond.__children(cond) ~= cond)
+        local loader = ui.Loader { item = ui.bind(nil, "page") }
+        assert(loader.__children(loader)[1] == nil)
+        local s = ui.state { on = true }
+        local on = ui.If { condition = ui.bind(s, "on"), shown }
+        assert(on.__children(on) == on)
+        local got = ui.If { condition = ui.bind(function() return true end), shown }
+        assert(got.__children(got) == got)
+    )");
+}

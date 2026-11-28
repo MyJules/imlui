@@ -679,8 +679,11 @@ local function resolve(self, v)
         return v(self)
     end
     if type(v) == "table" and rawget(v, "__bind") then -- raw, like the C++ side: an __index doesn't run
-        if v.t then return v.t[v.k] end
-        return v.get()
+        local t = rawget(v, "t")
+        if t then return t[rawget(v, "k")] end
+        local get = rawget(v, "get")
+        if type(get) == "function" then return get() end
+        return nil
     end
     return v
 end
