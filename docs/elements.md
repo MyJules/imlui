@@ -343,7 +343,9 @@ margins, at the size it renders at (its intrinsic size, else last frame's, like 
 first frame without either it is laid out unseen and shown in place on the next). Later children draw over earlier
 ones and take the mouse first, also over a `Card`, a `ScrollView` or anything else that is an ImGui child window: the
 first visual child renders in the box's window, and every later one in a transparent child window of its own, as large
-as the child, begun after the ones under it.
+as the child, begun after the ones under it. The first visual child keeps the box's window while it is hidden, so
+showing or hiding a child doesn't move the others to another window (where ImGui would lose their state: an open
+`TreeNode`, a scroll position).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|

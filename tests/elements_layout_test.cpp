@@ -1532,6 +1532,27 @@ TEST_F(LayoutTest, AStackChildThatFailsToRenderIsMeasuredAsItRenders) {
     luaui::clearErrors();
 }
 
+// A Box child keeps its layer (and its ImGui window, which holds its state) when an earlier sibling is hidden or shown:
+// the first visual child holds the inline layer while it is hidden.
+TEST_F(LayoutTest, ABoxChildKeepsItsLayerWhenAnEarlierOneHides) {
+    run(R"(
+        s = state { show = true }
+        c = Counter {}
+        root = Box { width = 300, height = 100,
+                     Probe { w = 50, h = 20, intrinsic = true, visible = bind(s, "show") }, c })");
+    m_h.renderFrames("root", 4);
+    Counter* c = m_h.instance<Counter>("c");
+    ASSERT_NE(c, nullptr);
+    const int before = c->count();
+    run("s.show = false");
+    m_h.renderFrame("root");
+    EXPECT_EQ(c->count(), before + 1);
+    run("s.show = true");
+    m_h.renderFrame("root");
+    EXPECT_EQ(c->count(), before + 2);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // ------------------------------------------------------------ TreeNode
 
 TEST_F(LayoutTest, TreeNodeTextAndInitialExpansion) {

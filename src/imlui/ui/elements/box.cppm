@@ -4,12 +4,13 @@
 // middle, or the center) inset by its margins, at the size it will render at (its intrinsic size, else last frame's,
 // like a Row's children). Later children draw over earlier ones and take the mouse first.
 //
-// Layers: the first visual child renders inline, in the box's window. Every later one renders in a child window of
-// its own (transparent, as large as the child), because ImGui draws a window's child windows after the window's own
-// content: a badge drawn inline after a Card (a child window) would show under the card. Sibling child windows draw
-// in the order they were begun, and ImGui sends the mouse to the topmost window under it, so a layer is above the
-// ones before it for drawing and input alike. Inside a layer's window the box's ID seed is pushed again, so the
-// child's ImGui IDs (and its key in the layout cache) are the ones it would have inline.
+// Layers: the first visual child renders inline, in the box's window (it holds that place while hidden, so the others
+// keep theirs). Every later one renders in a child window of its own (transparent, as large as the child), because
+// ImGui draws a window's child windows after the window's own content: a badge drawn inline after a Card (a child
+// window) would show under the card. Sibling child windows draw in the order they were begun, and ImGui sends the mouse
+// to the topmost window under it, so a layer is above the ones before it for drawing and input alike. Inside a
+// layer's window the box's ID seed is pushed again, so the child's ImGui IDs (and its key in the layout cache) are the
+// ones it would have inline.
 //
 // A child whose size isn't known yet (its first frame, without an intrinsic size) renders unseen, inline, and the
 // next frame (requested) places it.
@@ -25,6 +26,7 @@ import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.item_size;
 import imlui.ui.layout_box;
+import imlui.ui.renderer;
 
 export namespace imlui {
 
@@ -141,12 +143,20 @@ void Box::render(Frame& frame) {
     const ImGuiChildFlags childFlags = ImGuiChildFlags_NavFlattened;
     const ImGuiWindowFlags windowFlags = ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
                                          ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings;
-    int layer = 0;
-    frame.forEachChild([&](Frame::Child& c) {
+    // The inline layer is the first visual child's, hidden or not: a child keeps its layer (inline or its own window,
+    // where ImGui keeps its state: an open tree, a scroll position) when an earlier sibling is shown or hidden.
+    bool inlineFree = true;
+    frame.renderer().forEachChild(frame.node(), [&](const Renderer::ChildRef& ref) {
+        if (!ref.shown()) {
+            if (ref.kind() == Renderer::Types::Kind::Visual) inlineFree = false;
+            return;
+        }
+        Frame::Child c{frame, ref};
         if (!c.isVisual()) {
             c.render();
             return;
         }
+        const bool inlineLayer = std::exchange(inlineFree, false);
         const BoxPlacement p = placementOf(frame, c.node());
         const float areaX = start.x + p.left, areaY = start.y + p.top;
         const float areaW = std::max(0.0f, boxW - p.left - p.right);
@@ -163,14 +173,13 @@ void Box::render(Frame& frame) {
             ImGui::SetCursorScreenPos({areaX, areaY});
             const layout::BoxScope box{area};
             c.renderUnseen();
-            ++layer;
             return;
         }
         const ImVec2 f = anchorFactors(p.anchor);
         const ImVec2 pos{areaX + std::floor(std::max(0.0f, areaW - size->x) * f.x),
                          areaY + std::floor(std::max(0.0f, areaH - size->y) * f.y)};
         ImGui::SetCursorScreenPos(pos);
-        if (layer++ == 0) {
+        if (inlineLayer) {
             const layout::BoxScope box{area};
             if (!c.render()) ImGui::Dummy({0.0f, 0.0f});
             return;
