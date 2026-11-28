@@ -1000,7 +1000,9 @@ also a Lua signal scripts `connect` to (`onRowsInserted(first, count)`, ..., 1-b
 model's **change log**: `changesSince(revision)` returns the notifications since a revision read earlier (a span of
 `ListModel::Change`: kind, first, count, destination, and a sort's mapping), or `std::nullopt` once more than
 `ListModel::maxLoggedChanges` (64) came since. The log starts with the first call; a `ListView` uses it to keep its
-measured heights with their rows.
+measured heights with their rows. A notification that doesn't match the rows (a forgotten one, wrong indices) is
+logged as one `Reset` in its place, still one revision, and `reset()` as one `Reset`; a forgotten one caught at a read
+is a `Reset` of its own.
 
 **`VectorModel<T>`** (`T` with a `LuaConvert`, typically a `LuaFields` struct) keeps the rows in a vector and calls the
 notifications itself:

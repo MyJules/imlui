@@ -1032,6 +1032,42 @@ TEST_F(ListModelTest, AListenerMayEditItsModel) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// A notification that doesn't match the bookkeeping renumbers the rows once and is logged as a single Reset: one
+// revision, as for any notification. reset() is one Reset too.
+TEST(ListModelRows, ARepairIsOneResetInTheLog) {
+    using Kind = ListModel::Change::Kind;
+    struct Raw final : ListModel {
+        std::vector<int> rows{1, 2, 3};
+        [[nodiscard]] std::size_t count() const override { return rows.size(); }
+        void pushItem(lua::State* s, std::size_t row) const override { lua::pushinteger(s, rows[row]); }
+    } m;
+    (void)m.rowId(0); // tracked
+    std::uint64_t rev = m.revision();
+    ASSERT_TRUE(m.changesSince(rev));
+    m.rows.push_back(4);
+    m.rows.push_back(5);
+    m.rowsInserted(3, 1); // one row too few: a repair
+    EXPECT_EQ(m.revision(), rev + 1);
+    ASSERT_EQ(m.changesSince(rev)->size(), 1u);
+    EXPECT_EQ((*m.changesSince(rev))[0].kind, Kind::Reset);
+    const std::uint64_t id = m.rowId(4);
+    EXPECT_EQ(m.revision(), rev + 1); // the ids match the rows again: no second repair
+    EXPECT_EQ(m.rowId(4), id);
+
+    rev = m.revision();
+    m.rows.erase(m.rows.begin());
+    m.rowsMoved(0, 1, 1); // the wrong notification
+    EXPECT_EQ(m.revision(), rev + 1);
+    ASSERT_EQ(m.changesSince(rev)->size(), 1u);
+    EXPECT_EQ((*m.changesSince(rev))[0].kind, Kind::Reset);
+
+    rev = m.revision();
+    m.reset();
+    EXPECT_EQ(m.revision(), rev + 1);
+    ASSERT_EQ(m.changesSince(rev)->size(), 1u);
+    EXPECT_EQ((*m.changesSince(rev))[0].kind, Kind::Reset);
+}
+
 // ------------------------------------------------------------ writing from Lua
 
 // model:set(i, v) replaces row i (1-based) when the C++ side allows writes: the value is converted like a method
