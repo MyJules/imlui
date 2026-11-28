@@ -171,6 +171,9 @@ namespace {
 
 /// The user event postEmptyEvent() pushes (SDL_RegisterEvents), 0 while SDL isn't initialized: a post then does nothing.
 std::atomic<std::uint32_t> wakeEventType{0};
+/// Held by a post from reading wakeEventType until SDL_PushEvent returns, and by destroy() while it clears the type:
+/// once destroy() has cleared it, no post is still inside SDL, so SDL_Quit() can't tear SDL down under a worker's push.
+std::mutex wakeMutex;
 /// A wake event is in the queue: further posts don't add another one (a burst of posts from workers wakes the loop
 /// once, and can't fill SDL's queue). Cleared when the loop takes the event.
 std::atomic<bool> wakePending{false};
@@ -281,8 +284,11 @@ bool Window::create(const Config& cfg) {
 
     // The wake event of postEmptyEvent(): registered now, as SDL forgets the registrations when it quits.
     const std::uint32_t wake = SDL_RegisterEvents(1);
-    wakePending = false;
-    wakeEventType = wake; // 0 when SDL ran out of event numbers: then nothing wakes the loop early
+    {
+        const std::scoped_lock lock{wakeMutex};
+        wakePending = false;
+        wakeEventType = wake; // 0 when SDL ran out of event numbers: then nothing wakes the loop early
+    }
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -325,8 +331,12 @@ void Window::destroy() {
         m_window = nullptr;
     }
     if (m_sdlInitialized) {
-        wakeEventType = 0;
-        wakePending = false;
+        {
+            // Waits for a post already pushing; later ones see 0 and leave SDL alone.
+            const std::scoped_lock lock{wakeMutex};
+            wakeEventType = 0;
+            wakePending = false;
+        }
         SDL_Quit();
         m_sdlInitialized = false;
     }
@@ -459,8 +469,16 @@ bool Window::waitEvents(double seconds) {
 }
 
 void Window::postEmptyEvent() {
+    // A wake already queued: no lock (a burst of posts from workers costs one atomic exchange each).
+    if (wakePending.exchange(true)) return;
+    // Under the lock up to the push's return: destroy() can't clear the type and quit SDL in between (wakeMutex).
+    // SDL_PushEvent runs the event watches on this thread; watchEvent() ignores this event and takes no lock.
+    const std::scoped_lock lock{wakeMutex};
     const std::uint32_t type = wakeEventType;
-    if (type == 0 || wakePending.exchange(true)) return;
+    if (type == 0) {
+        wakePending = false;
+        return;
+    }
     SDL_Event event{};
     event.type = type;
     if (!SDL_PushEvent(&event)) wakePending = false; // not queued: the next post tries again
