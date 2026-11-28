@@ -92,7 +92,7 @@ A complete, runnable version is described in [A complete example](#a-complete-ex
   progress, Lua futures as arguments), `Live<T>`, the background pool;
   [ticking elements](#ticking-elements)
 - [The built-ins as examples](#the-built-ins-as-examples)
-- [The example app](#the-example-app)
+- [A complete example](#a-complete-example)
 - [Reference](#reference): modules and classes
 
 ## Element types

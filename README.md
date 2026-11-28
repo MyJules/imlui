@@ -148,7 +148,11 @@ resource `app:/main.lua`, e.g. `imlui::defaultConfig(argc, argv, imlui::embedded
 - **Layout**:
   - `Row { justify = "start" | "center" | "end" | "spaceBetween", align = "center" | "top" | "bottom" }`
   - `Spacer { fill = true }` in a row takes the remaining width, e.g. `Row { Spacer { fill = true }, Button {...} }`
-  - `Column { align = "center" }` centers its children
+  - `Column { align = "center" }` centers its children; with a `height` (`-1` for what is left of the window),
+    `justify = "start" | "center" | "end" | "spaceBetween"` distributes them in it
+  - `padding` on a `Column`, or one side with `paddingLeft`/`paddingTop`/`paddingRight`/`paddingBottom`
+  - `Box` layers its children: each sits at its `anchor` (`"center"`, `"topRight"`, ...) less its `margin`
+    (or `marginLeft`/`marginTop`/`marginRight`/`marginBottom`), e.g. a badge or a floating button
 - **Menus**: give any `Button` or `IconButton` a `menu = Menu { MenuItem {...}, Divider {}, ... }`.
 - **Logging**: C++ uses `import imlui.log;` (spdlog), e.g. `imlui::log::info("loaded {}", path)`.
   In Lua, use `ui.log.info("x = %d", x)` (also `debug`/`warn`/`error`); `print(...)` in UI scripts logs at info level.
@@ -161,7 +165,7 @@ resource `app:/main.lua`, e.g. `imlui::defaultConfig(argc, argv, imlui::embedded
 | Group | Elements |
 |---|---|
 | Windows | `ApplicationWindow` (root; `title`, `width`, `height`, `menuBar`, `padding`, `color`, `scrollable`), `Window`, `Dialog` (`icon`, `width`) |
-| Layout | `Column`, `Row`, `Grid`, `ScrollView` (`color`, `rounding`, `padding`, `border`), `ListView`, `Card` (`variant` = elevated, filled, outlined; `width`, `height`, `padding`, `color`, `rounding`), `TabBar`/`Tab` (`icon`, `variant` = primary, secondary), `Expander`/`Section` (`expanded`, default true), `TreeNode` |
+| Layout | `Column` (`padding`, `justify`, `height`), `Row`, `Box` (layers; children take `anchor`, `margin`), `Grid`, `ScrollView` (`color`, `rounding`, `padding`, `border`), `ListView`, `Card` (`variant` = elevated, filled, outlined; `width`, `height`, `padding`, `color`, `rounding`), `TabBar`/`Tab` (`icon`, `variant` = primary, secondary), `Expander`/`Section` (`expanded`, default true), `TreeNode` |
 | App bars & navigation | `TopAppBar` (`title`, `navigationIcon`, `variant` = small, center, medium, large; children are actions), `NavigationItem`, `NavigationBar`, `NavigationRail` (`header`), `ModalNavigationDrawer` (`open`), `MenuBar`, `Menu`, `MenuItem` (`icon`, `shortcut`, `checked`) |
 | Text | `Text`/`Label` (`style` = Material type scale, `color`, `wrap`, `align`), `Icon`, `Image` (PNG/JPEG resources; `fillMode`, `radius`, `tint`), `Link`, `Divider`, `Separator`, `Spacer` |
 | Controls | `Button` (`variant` = filled, tonal, outlined, text, elevated, fab; `icon`), `IconButton` (`variant` = standard, filled, tonal, outlined; `checked`/`checkedIcon` toggle), `Checkbox`, `Switch`, `RadioButton` (`group`), `RadioGroup`, `Chip` (`variant` = filter, assist, suggestion, input), `SegmentedButton`, `ListItem` (`icon`, `supportingText`, `trailingText`, `trailingIcon`) |

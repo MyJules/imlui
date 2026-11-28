@@ -44,8 +44,8 @@ ui = {}
 ---@field visible? boolean
 ---@field enabled? boolean
 ---@field tooltip? string
----@field hovered? boolean True while the mouse is over the element (opt-in: give it `hovered = false` or `onHoverChanged`).
----@field onHoverChanged? fun(self: Element, hovered: boolean)
+---@field hovered? boolean True while the mouse is over the element (opt-in: give it `hovered = false` or `onHoverChanged`; visual elements only).
+---@field onHoverChanged? fun(self: Element, hovered: boolean) Called when `hovered` changes (visual elements only).
 ---@field width? number dp; -1 fills, < -1 fills minus |v| dp, 0 is automatic.
 ---@field height? number dp; -1 fills, < -1 fills minus |v| dp, 0 is automatic.
 ---@field fillWidth? boolean
@@ -66,8 +66,8 @@ ui = {}
 ---@field visible? boolean|(fun(self: Element): boolean?)|Binding
 ---@field enabled? boolean|(fun(self: Element): boolean?)|Binding
 ---@field tooltip? string|(fun(self: Element): string?)|Binding
----@field hovered? boolean|Binding Opt-in hover tracking: imlui keeps it true while the mouse is over the element.
----@field onHoverChanged? fun(self: Element, hovered: boolean) Called when `hovered` changes; turns hover tracking on.
+---@field hovered? boolean|(fun(self: Element): boolean?)|Binding Opt-in hover tracking on a visual element: imlui keeps it true while the mouse is over it.
+---@field onHoverChanged? fun(self: Element, hovered: boolean) Called when `hovered` changes; turns hover tracking on (visual elements only).
 ---@field width? number|(fun(self: Element): number?)|Binding dp; -1 fills, < -1 fills minus |v| dp.
 ---@field height? number|(fun(self: Element): number?)|Binding dp; -1 fills, < -1 fills minus |v| dp.
 ---@field fillWidth? boolean|(fun(self: Element): boolean?)|Binding
@@ -594,7 +594,7 @@ function culling() end
 
 ---The C++ library behind the functions above (`require "imlui.native"`).
 ---@class imlui.native
----@field setTheme fun(t: ThemeTable): Scheme
+---@field setTheme fun(t: ThemeTable, script?: string): Scheme `script`: the full resource name of the script that declared the theme; relative font names resolve against its folder.
 ---@field schemeFor fun(t: table): Scheme
 ---@field scheme fun(): Scheme
 ---@field isDark fun(): boolean
@@ -627,7 +627,8 @@ function culling() end
 ---@field injectMouse fun(x: number, y: number, down?: boolean, wheel?: number)
 ---@field injectKey fun(key: string, down: boolean, ctrl?: boolean, shift?: boolean, alt?: boolean)
 ---@field reportError fun(message: string)
----@field setScopeHooks fun(scopes: table, callIn: fun(scope: table|false, fn: function, ...: any): ...) Internal: called once by the prelude.
+---@field fullDebug boolean Internal: whether scripts get the whole `debug` library (dev builds); read once by the prelude.
+---@field setScopeHooks fun(scopeOf: table, inScope: (fun(scope: table|false, fn: function, ...: any): ...), scopeStack?: table) Internal: called once by the prelude (`scopeStack[1]`: the scope stack in use).
 native = {}
 
 -------------------------------------------------------------------------------
