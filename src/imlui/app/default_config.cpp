@@ -12,15 +12,29 @@ import imlui.resources.package;
 
 namespace imlui {
 
+namespace {
+
+/// defaultConfigWith() with this variant's files and `debug` policy: IMLUI_FULL_DEBUG_LIBRARY is set on the target that
+/// compiles this file (src/CMakeLists.txt), from IMLUI_DEV_PATHS for the build tree's `imlui`, off for an install.
+EngineConfig withLibraryFiles(int argc, char** argv, std::vector<ResourcePackage> app) {
+    EngineConfig cfg = defaultConfigWith(argc, argv, embedded::imlui::packages(), std::move(app));
+#if IMLUI_FULL_DEBUG_LIBRARY
+    cfg.fullDebugLibrary = true;
+#endif
+    return cfg;
+}
+
+} // namespace
+
 EngineConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> app) {
-    return defaultConfigWith(argc, argv, embedded::imlui::packages(), std::move(app));
+    return withLibraryFiles(argc, argv, std::move(app));
 }
 
 EngineConfig defaultConfig(int argc, char** argv, std::initializer_list<std::vector<ResourcePackage>> apps) {
     std::vector<ResourcePackage> all;
     for (const auto& packages : apps)
         all.insert(all.end(), packages.begin(), packages.end());
-    return defaultConfigWith(argc, argv, embedded::imlui::packages(), std::move(all));
+    return withLibraryFiles(argc, argv, std::move(all));
 }
 
 } // namespace imlui

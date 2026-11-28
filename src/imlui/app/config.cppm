@@ -28,6 +28,11 @@ struct EngineConfig {
     /// takes it from the command-line option `--lua-defs <dir>` (or `--lua-defs=<dir>`) or the environment variable
     /// IMLUI_LUA_DEFS.
     std::filesystem::path luaDefinitions;
+    /// Whether scripts get the whole Lua `debug` library (the registry, upvalues, hidden metatables). Off: only
+    /// `debug.traceback` (also as `require "debug"`), as shipped. defaultConfig() turns it on in a dev build of the
+    /// library's files (the build tree's `imlui` with IMLUI_DEV_PATHS=ON), never with an installed imlui; an app may
+    /// set it itself.
+    bool fullDebugLibrary = false;
 };
 
 /// Mounts every `*.pak` archive in `folder`, in file name order, each at the mount point stored in it. Archives

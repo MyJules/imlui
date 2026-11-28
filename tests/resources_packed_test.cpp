@@ -770,6 +770,24 @@ TEST(DefaultConfig, ReleaseRunsFromEmbeddedDataAlone) {
     EXPECT_EQ(bare.resources.describe().size(), 2U);
 }
 
+// The whole Lua `debug` library is the choice of the library files' variant defaultConfig() comes from: this build's
+// `imlui` gives it in a dev build (IMLUI_DEV_PATHS=ON) only. defaultConfigWith(), in imlui_core, which an install
+// shares with every app, never does: an installed imlui (imlui_files, always shipped) leaves scripts debug.traceback.
+TEST(DefaultConfig, FullDebugLibraryOnlyInADevBuildOfTheLibraryFiles) {
+    test::TempDir dir;
+    std::string exe = (dir.path() / "app.exe").string();
+    char* argv[] = {exe.data()};
+#ifdef IMLUI_TEST_DEV_PATHS
+    EXPECT_TRUE(defaultConfig(1, argv).fullDebugLibrary);
+    const std::vector<ResourcePackage> app{testApp()};
+    EXPECT_TRUE(defaultConfig(1, argv, {app, app}).fullDebugLibrary); // the other overload
+#else
+    EXPECT_FALSE(defaultConfig(1, argv).fullDebugLibrary);
+#endif
+    EXPECT_FALSE(defaultConfigWith(1, argv, embedded::imlui::packages(), {}).fullDebugLibrary);
+    EXPECT_FALSE(EngineConfig{}.fullDebugLibrary);
+}
+
 TEST(DefaultConfig, CombinesThePackagesOfSeveralModules) {
     const test::ScopedEnv noDev{"IMLUI_DEV_PATHS", "0"};
     test::TempDir dir;

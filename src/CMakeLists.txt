@@ -88,9 +88,6 @@ if(WIN32)
     target_link_libraries(imlui_core PRIVATE dwmapi shell32 ole32)
 endif()
 target_compile_features(imlui_core PUBLIC cxx_std_20)
-# Scripts get the whole Lua `debug` library in dev builds only; a shipped build (IMLUI_DEV_PATHS=OFF) gives them
-# debug.traceback alone (imlui.lua.native's fullDebugLibrary()). Private: it's read in a module's private fragment.
-target_compile_definitions(imlui_core PRIVATE IMLUI_FULL_DEBUG_LIBRARY=$<BOOL:${IMLUI_DEV_PATHS}>)
 imlui_set_warnings(imlui_core)
 imlui_set_hardening(imlui_core) # -ftrapv in Debug, which imlui_lua already makes a usage requirement
 
@@ -112,6 +109,10 @@ imlui_set_hardening(imlui_core) # -ftrapv in Debug, which imlui_lua already make
 function(_imlui_add_library_files target embed dev_paths)
     add_library(${target} STATIC)
     target_sources(${target} PRIVATE imlui/app/default_config.cpp)
+    # defaultConfig() gives scripts the whole Lua `debug` library (EngineConfig::fullDebugLibrary) in a dev variant
+    # only: the build tree's as IMLUI_DEV_PATHS says, never an install's. Decided here, not in imlui_core, which both
+    # variants share: an installed imlui_core must not carry the install build's choice into every app.
+    target_compile_definitions(${target} PRIVATE IMLUI_FULL_DEBUG_LIBRARY=$<BOOL:${dev_paths}>)
     imlui_set_warnings(${target})
     imlui_set_hardening(${target})
     imlui_add_resources(${target} resources/resources.lua NAME imlui EMBED ${embed} DEV_PATHS ${dev_paths} ${ARGN})

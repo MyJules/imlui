@@ -767,11 +767,16 @@ Both are kept by the DSL (`src/resources/imlui.lua`); C++ calls element function
 4. Runs a boot chunk: `require("imlui")` (`imlui:/imlui.lua`), `ui.__load(entry)` (`app:/main.lua`, run in its
    own environment over `ui.env`, see [Resources](#resources)), and returns the root, `ui.__tick` and
    `ui.__overlays`. The DSL keeps the whole `debug` library as a local of its own (it reads `debug.getinfo`, the
-   registry, and sets a script chunk's `_ENV` with `debug.setupvalue`); scripts get it too only in a dev build
-   (`IMLUI_DEV_PATHS=ON`). In a shipped build `imlui.native`'s `fullDebug` is false (`luaui::fullDebugLibrary()`,
-   from the compile definition `IMLUI_FULL_DEBUG_LIBRARY` on `imlui_core`) and the DSL replaces `debug` and
+   registry, and sets a script chunk's `_ENV` with `debug.setupvalue`); scripts get it too only with
+   `EngineConfig::fullDebugLibrary`, which `defaultConfig()` sets in a dev build of the library's files only: the build
+   tree's `imlui` with `IMLUI_DEV_PATHS=ON` (the app's own setting when imlui is a subproject), never an installed
+   imlui (`imlui_files` is always the shipped variant), whatever build it was installed from. The decision lives in
+   `default_config.cpp`, compiled once per variant (the compile definition `IMLUI_FULL_DEBUG_LIBRARY` on `imlui` and
+   `imlui_files_install`), not in `imlui_core`, which both share. The Engine passes it on as `NativeHooks::fullDebug`,
+   which `imlui.native` gives the DSL as `fullDebug`; when it is false the DSL replaces `debug` and
    `package.loaded.debug` with a table holding `traceback` alone, so a script can't reach the registry, upvalues or
-   the metatables the DSL and C++ hide.
+   the metatables the DSL and C++ hide. An app that wants the whole library with an installed imlui sets the field
+   itself.
 5. On failure (syntax error, runtime error, or a non-table return), it closes the new state, points the
    singletons back at the old one, puts back the settings remembered in step 1 (what the failed script set while
    loading, `setTitle`, `setZoom`, `setWindowSize`, `setTheme` and the rest, is undone) and keeps the old UI. On success, it replaces the
@@ -1443,7 +1448,9 @@ the BMIs in the app's build. Hence:
   those their modules import), so the modules must be in the linked target itself.
 - The installed library's own files are always embedded and name no source folder, whatever the build
   (`imlui_files_install`, see [Embedding or not](#embedding-or-not)): the installed package needs neither imlui's
-  checkout nor an option set at install time. `imlui::imlui` and `imlui::imlui_files` link each other (`imlui_files`
+  checkout nor an option set at install time. Likewise its `defaultConfig()` leaves scripts `debug.traceback` alone
+  (`EngineConfig::fullDebugLibrary` false), as shipped: nothing in the installed `imlui_core` depends on the
+  `IMLUI_DEV_PATHS` of the build that was installed. `imlui::imlui` and `imlui::imlui_files` link each other (`imlui_files`
   as `$<LINK_ONLY:...>`); CMake repeats them on the link line.
 - `IMLUI_DEV_PATHS` and `IMLUI_EMBED_RESOURCES` are defined by `ImluiResources.cmake`, so they exist in the app's build
   in every mode (with their defaults) and govern the app's own `imlui_add_resources` calls.

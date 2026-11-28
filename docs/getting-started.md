@@ -295,6 +295,10 @@ a configure with `CMAKE_BUILD_TYPE` `Release` or `MinSizeRel` that leaves it `ON
 absolute source paths in the executable): it's usually meant to be a build you ship. A Release build that keeps dev
 paths on purpose sets `-DIMLUI_DEV_PATHS_RELEASE_OK=ON` to silence it, as imlui's `clang-release` preset does. A dev build's
 executable needs the source tree: moved elsewhere, it logs an error naming each missing source folder.
+Scripts get the whole Lua `debug` library only in a dev build of imlui's own files, that is with imlui added as source
+(`add_subdirectory`, FetchContent) and `IMLUI_DEV_PATHS=ON`; a build you ship, and every app built against an
+installed imlui (`find_package`), gives them `debug.traceback` alone. Set `EngineConfig::fullDebugLibrary` on the
+config `defaultConfig()` returns to choose yourself.
 `imlui_add_resources(... EMBED ON)` embeds one manifest whatever the option says (a test that runs an executable
 alone, say).
 

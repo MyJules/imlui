@@ -39,16 +39,14 @@ struct NativeHooks {
     std::function<void(bool)> setZoomShortcuts;
     /// Resizes the native window to w x h dp (times the monitor content scale, not the zoom).
     std::function<void(int, int)> setWindowSize;
+    /// Whether scripts get the whole Lua `debug` library (EngineConfig::fullDebugLibrary); otherwise `debug.traceback`
+    /// alone (the DSL keeps the whole library to itself). `imlui.native` passes it on to the DSL as `fullDebug`.
+    bool fullDebug = false;
 };
 
 /// Makes `require("imlui.native")` available in `state`. `hooks` is stored in
 /// the registry and must outlive the state.
 void registerNative(lua::State* state, NativeHooks* hooks);
-
-/// Whether scripts get the whole Lua `debug` library: in a dev build (IMLUI_DEV_PATHS=ON) only. A shipped build gives
-/// them `debug.traceback` alone (the DSL keeps the whole library to itself); `imlui.native` passes this on to the DSL
-/// as `fullDebug`.
-[[nodiscard]] bool fullDebugLibrary();
 
 } // namespace imlui::luaui
 
@@ -405,21 +403,12 @@ int openNative(lua::State* state) {
         lua::setfield(state, -2, nativeFns[i].name);
     }
     // Read once, by the DSL as it loads (before any script runs): a script that changes it later changes nothing.
-    lua::pushboolean(state, fullDebugLibrary());
+    lua::pushboolean(state, hostHooks(state).fullDebug);
     lua::setfield(state, -2, "fullDebug");
     return 1;
 }
 
 } // namespace
-
-bool fullDebugLibrary() {
-    // IMLUI_FULL_DEBUG_LIBRARY is set on imlui_core from IMLUI_DEV_PATHS (src/CMakeLists.txt).
-#if IMLUI_FULL_DEBUG_LIBRARY
-    return true;
-#else
-    return false;
-#endif
-}
 
 void registerNative(lua::State* state, NativeHooks* hooks) {
     cull::setEnabled(true); // a new state (a reload) starts with the default
