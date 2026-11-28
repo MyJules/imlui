@@ -19,6 +19,10 @@ public:
     /// Never throws.
     [[nodiscard]] static std::shared_ptr<PakMount> open(const std::filesystem::path& file,
                                                         std::string* error = nullptr);
+    /// The mount point the archive at `file` names (mountPoint()), from its header alone: the rest isn't read. nullopt,
+    /// with the reason in `error` when given, when the header isn't valid (as open() would fail). Never throws.
+    [[nodiscard]] static std::optional<std::string> readMountPoint(const std::filesystem::path& file,
+                                                                   std::string* error = nullptr);
     /// The archive in `bytes`; `name` is for origin(). Never throws.
     [[nodiscard]] static std::shared_ptr<PakMount> fromBytes(std::vector<std::byte> bytes, std::string name,
                                                              std::string* error = nullptr);
@@ -101,6 +105,43 @@ std::shared_ptr<PakMount> PakMount::open(const fs::path& file, std::string* erro
         auto pak = fromBytes(std::move(bytes), name, &reason);
         if (!pak) return failed(reason);
         return pak;
+    } catch (const std::exception& e) {
+        return failed(e.what());
+    }
+}
+
+std::optional<std::string> PakMount::readMountPoint(const fs::path& file, std::string* error) {
+    std::string name;
+    const auto failed = [&](std::string_view reason) -> std::optional<std::string> {
+        if (error) *error = "'" + name + "': " + std::string{reason};
+        return std::nullopt;
+    };
+    try {
+        const std::u8string u8 = file.generic_u8string();
+        name.assign(u8.begin(), u8.end());
+        std::ifstream in{file, std::ios::binary};
+        if (!in) return failed("can't read it");
+        // The fixed part, then as much of the mount point as its length says (less when the file ends first: the
+        // parse reports a truncated header).
+        std::vector<std::byte> head(pakHeaderFixedSize);
+        in.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()));
+        head.resize(static_cast<std::size_t>(in.gcount()));
+        if (head.size() == pakHeaderFixedSize) {
+            std::size_t length = 0;
+            for (std::size_t i = 0; i < 4; ++i)
+                length |= std::to_integer<std::size_t>(head[pakHeaderFixedSize - 4 + i]) << (8 * i);
+            std::error_code ec;
+            const std::uintmax_t size = fs::file_size(file, ec);
+            if (ec) return failed("can't read it");
+            length = static_cast<std::size_t>(std::min<std::uintmax_t>(length, size - pakHeaderFixedSize));
+            head.resize(pakHeaderFixedSize + length);
+            in.read(reinterpret_cast<char*>(head.data() + pakHeaderFixedSize), static_cast<std::streamsize>(length));
+            head.resize(pakHeaderFixedSize + static_cast<std::size_t>(in.gcount()));
+        }
+        std::string reason;
+        auto point = parsePakMountPoint(head, &reason);
+        if (!point) return failed(reason);
+        return point;
     } catch (const std::exception& e) {
         return failed(e.what());
     }

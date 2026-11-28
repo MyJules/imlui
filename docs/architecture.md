@@ -853,10 +853,12 @@ failed read is "not found").
    a dev source folder and the paths in it to hide). A package built without embedding (`IMLUI_EMBED_RESOURCES=OFF`) has no files here. The library's own come first, always: `imlui:/` (`src/resources/`) and `imlui:/fonts/` (Roboto,
    Material Icons, the codepoints and the font licenses), the two groups of the library's manifest. Then the host's
    packages, the `app` argument, such as `imlui::embedded::my_app::packages()`.
-2. **Archives:** every `*.pak` next to the executable, in file name order (`mountPaks`), each at the mount point
-   stored in it. An archive that can't be read is logged and skipped: `PakMount::open` checks the magic before
-   reading the file whole, refuses one over `pakMaxArchiveSize` (4 GiB), reports an allocation that fails, and never
-   throws, so junk named `*.pak` can't stop the app from starting.
+2. **Archives:** every `*.pak` next to the executable (the extension in any case: `DATA.PAK` too), in file name
+   order (`mountPaks`), each at the mount point stored in it. The mount point is read from the header first
+   (`PakMount::readMountPoint`), so an archive at a prefix that is skipped (`app:/` when a script on the command line
+   replaces it) isn't read whole. An archive that can't be read is logged and skipped: `PakMount::open` checks the
+   magic before reading the file whole, refuses one over `pakMaxArchiveSize` (4 GiB), reports an allocation that
+   fails, and never throws, so junk named `*.pak` can't stop the app from starting.
 3. **Override folders** next to the executable, named after a prefix, where they exist: `<exe folder>/app/` at
    `app:/`, `<exe folder>/imlui/` at `imlui:/` (so `imlui/fonts/` overrides fonts), and the same for the prefix of
    any other package.
@@ -1642,9 +1644,9 @@ See [Registering C++ types](extending.md).
 | `imlui.resources.selection` | `ResourceSelection`: a manifest group's `files`, `include`, `exclude` and `unmatched` paths; `contains(path)`, `mayContainUnder(folder)` |
 | `imlui.resources.packed_mount` | `PackedMount` + `PackedMount::Entry`: an immutable table of stored or zstd-compressed files, decompressed on first read and cached; `entries()`, `decompressedCount()` |
 | `imlui.resources.embedded_mount` | `EmbeddedMount` + `EmbeddedMount::Record`: files compiled into the executable (the generated `imlui.embedded.<name>` modules build it) |
-| `imlui.resources.pak_format` | The `.pak` layout: `writePak(mountPoint, files)`, `parsePak(bytes, error)`, `PakFile`, `PakIndex`, `PakIndexEntry`, `pakMaxFileSize`, `pakMaxTotalSize`, `pakMaxArchiveSize` |
+| `imlui.resources.pak_format` | The `.pak` layout: `writePak(mountPoint, files)`, `parsePak(bytes, error)`, `parsePakMountPoint(head, error)` (the header alone, `pakHeaderFixedSize`), `PakFile`, `PakIndex`, `PakIndexEntry`, `pakMaxFileSize`, `pakMaxTotalSize`, `pakMaxArchiveSize` |
 | `imlui.resources.package` | `ResourcePackage`: an embedded group's mount point, files, dev source folder and its `ResourceSelection`; `imlui::embedded::<name>::packages()` returns one per manifest group |
-| `imlui.resources.pak_mount` | `PakMount`: a `.pak` archive in memory; `open(file, error)`, `fromBytes(bytes, name, error)`, `mountPoint()` |
+| `imlui.resources.pak_mount` | `PakMount`: a `.pak` archive in memory; `open(file, error)`, `fromBytes(bytes, name, error)`, `mountPoint()`, `readMountPoint(file, error)` (the header alone, `parsePakMountPoint`) |
 | `imlui.resources` | `Resources`: mount points with stacked mounts; `read`, `readText`, `exists`, `list`, `listRecursive` (a folder name with or without its trailing `/`, like `list`), `modified`, `origin`, `mayChange` (whether any mount's files can change), `prefixes`, `describe` |
 
 ### Images (`src/imlui/image/`)

@@ -770,6 +770,58 @@ TEST(DefaultConfig, ReleaseRunsFromEmbeddedDataAlone) {
     EXPECT_EQ(bare.resources.describe().size(), 2U);
 }
 
+// PakMount::readMountPoint() reads the header alone, so mountPaks() skips an archive at a skipped prefix (a script on
+// the command line replaces app:/) without reading it whole; it reports the header's problems as open() does.
+TEST(PakMount, ReadsTheMountPointFromTheHeaderAlone) {
+    test::TempDir dir;
+    const std::vector<std::byte> good = makePak(dir, "app:/ui/", {{"a.txt", "a"}});
+    const std::size_t headerSize = pakHeaderFixedSize + std::string_view{"app:/ui/"}.size();
+    ASSERT_GT(good.size(), headerSize);
+    std::vector<std::byte> cut{good.begin(), good.begin() + static_cast<std::ptrdiff_t>(headerSize)};
+    cut.resize(cut.size() + (std::size_t{1} << 20), std::byte{0xff}); // the index and blobs: junk
+    writeFile(dir.path() / "cut.pak", cut);
+    std::string error;
+    EXPECT_EQ(PakMount::readMountPoint(dir.path() / "cut.pak", &error), "app:/ui/") << error;
+    EXPECT_FALSE(PakMount::open(dir.path() / "cut.pak"));
+
+    std::vector<std::byte> truncated{good.begin(), good.begin() + static_cast<std::ptrdiff_t>(headerSize - 2)};
+    writeFile(dir.path() / "truncated.pak", truncated);
+    dir.write("junk.pak", std::string(1000, 'j'));
+    // A header naming a file, not a folder (`app:/x`, without its `/`), and no files.
+    std::string file = "IMLUIPAK";
+    for (const std::uint32_t field : {pakVersion, 0U, 6U})
+        for (int i = 0; i < 4; ++i)
+            file += static_cast<char>((field >> (8 * i)) & 0xFFU);
+    dir.write("file.pak", file + "app:/x");
+    for (const auto& [name, reason] :
+         std::initializer_list<std::pair<const char*, const char*>>{{"truncated.pak", "truncated header"},
+                                                                    {"junk.pak", "bad magic"},
+                                                                    {"file.pak", "invalid mount point"},
+                                                                    {"missing.pak", "can't read it"}}) {
+        error.clear();
+        EXPECT_NO_THROW(EXPECT_FALSE(PakMount::readMountPoint(dir.path() / name, &error))) << name;
+        EXPECT_NE(error.find(reason), std::string::npos) << name << ": " << error;
+        EXPECT_NE(error.find(name), std::string::npos) << error;
+    }
+}
+
+// Archives are found by their extension in any case (DATA.PAK, from a tool or a file system that uppercases names, was
+// ignored on Windows, where names don't differ by case), and one at a skipped prefix isn't mounted.
+TEST(PakMount, MountPaksTakesTheExtensionInAnyCase) {
+    test::TempDir dir;
+    writeFile(dir.path() / "DATA.PAK", makePak(dir, "imlui:/", {{"upper.lua", "-- upper"}}));
+    std::filesystem::remove_all(dir.path() / "pak_src");
+    writeFile(dir.path() / "more.Pak", makePak(dir, "app:/", {{"mixed.lua", "-- mixed"}}));
+    dir.write("notes.pak.txt", "not an archive");
+    Resources res;
+    EXPECT_EQ(mountPaks(res, dir.path()), 2);
+    EXPECT_EQ(text(res.read("imlui:/upper.lua")), "-- upper");
+    EXPECT_EQ(text(res.read("app:/mixed.lua")), "-- mixed");
+    Resources skipping;
+    EXPECT_EQ(mountPaks(skipping, dir.path(), "app"), 1);
+    EXPECT_FALSE(skipping.exists("app:/mixed.lua"));
+}
+
 // The whole Lua `debug` library is the choice of the library files' variant defaultConfig() comes from: this build's
 // `imlui` gives it in a dev build (IMLUI_DEV_PATHS=ON) only. defaultConfigWith(), in imlui_core, which an install
 // shares with every app, never does: an installed imlui (imlui_files, always shipped) leaves scripts debug.traceback.

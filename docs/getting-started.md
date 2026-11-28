@@ -307,7 +307,7 @@ alone, say).
 | `ON` (default) | Every package remembers the folder its files come from (the `base` of its group in the resource manifest: the app's `src/resources/`, imlui's `src/resources/` and `external/fonts/`, ...), and `defaultConfig` mounts those folders (over the embedded copies, if any), so editing them hot-reloads without rebuilding. Each folder serves only the files its manifest group selects, as the build embeds them: a file the manifest leaves out isn't found in development either, and a new file that matches a pattern is there at once. In an app that's the app's own `src/resources/`, and `vendor/imlui/src/resources/` and `vendor/imlui/external/fonts/` for the library. Setting the environment variable `IMLUI_DEV_PATHS=0` ignores them at runtime where the files are embedded. |
 | `OFF` | No source paths are compiled in: the app runs from its embedded files. Use this for a build you move or ship. |
 
-Either way, files next to the executable override the embedded ones: any `*.pak` archive, which mounts itself where
+Either way, files next to the executable override the embedded ones: any `*.pak` archive (`.PAK` too), which mounts itself where
 it was built for (see [Shipping an app](#shipping-an-app)), and, above those, a folder named after a prefix: `app/`
 for `app:/` (the app's files) and `imlui/` for `imlui:/` (the library's Lua side; `imlui/fonts/` for the fonts).
 The app's files are [resources](lua-api.md#resources); the entry script is always `app:/main.lua` (or the script

@@ -72,6 +72,16 @@ writePak(std::string_view mountPoint, std::span<const PakFile> files, std::strin
 /// for anything else.
 [[nodiscard]] std::optional<PakIndex> parsePak(std::span<const std::byte> archive, std::string* error = nullptr);
 
+/// The bytes the header takes before the mount point: the magic, the version, the file count and the mount point's
+/// length (a u32 at offset pakHeaderFixedSize - 4).
+inline constexpr std::size_t pakHeaderFixedSize = 20;
+
+/// The mount point in `head`, the start of an archive up to at least the end of its mount point, checked as parsePak()
+/// checks it (magic, version, a canonical full folder name), without the index: to tell where an archive mounts
+/// before reading it whole. nullopt (with a reason in `error`, when given) when it isn't valid or `head` ends first.
+[[nodiscard]] std::optional<std::string> parsePakMountPoint(std::span<const std::byte> head,
+                                                            std::string* error = nullptr);
+
 } // namespace imlui
 
 module :private;
@@ -144,6 +154,24 @@ std::nullopt_t failed(std::string* error, std::string reason) {
 
 constexpr std::uint64_t u32Max = std::numeric_limits<std::uint32_t>::max();
 
+/// Reads the header after the magic (version, file count, mount point) and checks the version and the mount point;
+/// nullopt, with the reason in `error`, when they aren't valid.
+std::optional<std::string> readHeaderAfterMagic(Reader& in, std::uint64_t& count, std::string* error) {
+    const auto version = in.number(4);
+    if (!in.ok()) return failed(error, "truncated header");
+    if (version != pakVersion) return failed(error, "unsupported .pak version " + std::to_string(version));
+    count = in.number(4);
+    std::string mountPoint = in.string(static_cast<std::size_t>(in.number(4)));
+    if (!in.ok()) return failed(error, "truncated header");
+    // A folder, spelled canonically with its trailing slash: Resources mounts any name as a folder, so a file name
+    // (`app:/main.lua`) would silently become one.
+    if (const auto folder = normalizeName(mountPoint);
+        !folder || (folder->ends_with('/') ? *folder : *folder + "/") != mountPoint)
+        return failed(error, "invalid mount point '" + mountPoint +
+                                 "' (a full folder name ending in '/', such as 'app:/' or 'imlui:/fonts/')");
+    return mountPoint;
+}
+
 /// The first path of `paths` (a sorted, unique set) that is also a folder of another one (`a` with `a/b`), or nullopt.
 /// One lookup per path: the paths under folder `p` are those from `p/` up, sorted together right there, so the first
 /// path at or after `p/` starts with it when any does (`a-b` sorts between `a` and `a/b`, but not after `a/`). Looking
@@ -177,6 +205,13 @@ std::string pathLimitProblem(std::string_view path) {
 }
 
 } // namespace
+
+std::optional<std::string> parsePakMountPoint(std::span<const std::byte> head, std::string* error) {
+    Reader in{head};
+    if (in.string(pakMagic.size()) != pakMagic || !in.ok()) return failed(error, "not a .pak archive (bad magic)");
+    std::uint64_t count = 0;
+    return readHeaderAfterMagic(in, count, error);
+}
 
 std::optional<std::vector<std::byte>> writePak(std::string_view mountPoint, std::span<const PakFile> files,
                                                std::string* error) {
@@ -237,19 +272,11 @@ std::optional<PakIndex> parsePak(std::span<const std::byte> archive, std::string
     Reader in{archive};
     if (in.string(pakMagic.size()) != pakMagic || !in.ok()) return failed(error, "not a .pak archive (bad magic)");
     if (archive.size() > pakMaxArchiveSize) return failed(error, "too large for a .pak archive");
-    const auto version = in.number(4);
-    if (!in.ok()) return failed(error, "truncated header");
-    if (version != pakVersion) return failed(error, "unsupported .pak version " + std::to_string(version));
-    const auto count = in.number(4);
+    std::uint64_t count = 0;
+    auto mountPoint = readHeaderAfterMagic(in, count, error);
+    if (!mountPoint) return std::nullopt;
     PakIndex index;
-    index.mountPoint = in.string(static_cast<std::size_t>(in.number(4)));
-    if (!in.ok()) return failed(error, "truncated header");
-    // A folder, spelled canonically with its trailing slash: Resources mounts any name as a folder, so a file name
-    // (`app:/main.lua`) would silently become one.
-    if (const auto folder = normalizeName(index.mountPoint);
-        !folder || (folder->ends_with('/') ? *folder : *folder + "/") != index.mountPoint)
-        return failed(error, "invalid mount point '" + index.mountPoint +
-                                 "' (a full folder name ending in '/', such as 'app:/' or 'imlui:/fonts/')");
+    index.mountPoint = std::move(*mountPoint);
     std::set<std::string, std::less<>> seen;
     std::uint64_t declared = 0;
 

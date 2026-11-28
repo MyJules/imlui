@@ -35,10 +35,10 @@ struct EngineConfig {
     bool fullDebugLibrary = false;
 };
 
-/// Mounts every `*.pak` archive in `folder`, in file name order, each at the mount point stored in it. Archives
-/// that can't be read or aren't valid (logged: junk, a truncated or oversized file), or whose mount point is in
-/// prefix `skipPrefix`, are skipped; never throws. Returns how many were
-/// mounted.
+/// Mounts every `*.pak` archive in `folder` (the extension in any case), in file name order, each at the mount point
+/// stored in it. Archives that can't be read or aren't valid (logged: junk, a truncated or oversized file) are
+/// skipped, and so are those whose mount point is in prefix `skipPrefix`, which are read no further than their
+/// header; never throws. Returns how many were mounted.
 int mountPaks(Resources& resources, const std::filesystem::path& folder, std::string_view skipPrefix = {});
 
 /// defaultConfig() with the library's own packages given: `library` and then `app`. defaultConfig() passes

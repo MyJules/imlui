@@ -69,6 +69,13 @@ fs::path takeLuaDefsOption(std::vector<fs::path>& args) {
     return dir;
 }
 
+/// True for a file named `*.pak`, in any case (`DATA.PAK` on Windows, where names don't differ by case).
+bool isPakName(const fs::path& file) {
+    const std::u8string ext = file.extension().u8string();
+    const auto lower = [](char8_t c) { return c >= u8'A' && c <= u8'Z' ? static_cast<char8_t>(c - u8'A' + u8'a') : c; };
+    return std::ranges::equal(ext, std::u8string_view{u8".pak"}, {}, lower);
+}
+
 /// The prefix of mount point `point` (`app` for `app:/x/`).
 std::string_view prefixOf(std::string_view point) { return point.substr(0, point.find(':')); }
 
@@ -77,20 +84,25 @@ std::string_view prefixOf(std::string_view point) { return point.substr(0, point
 int mountPaks(Resources& resources, const fs::path& folder, std::string_view skipPrefix) {
     std::vector<fs::path> paks;
     std::error_code ec;
-    for (auto it = fs::directory_iterator(folder, ec); !ec && it != fs::directory_iterator(); it.increment(ec))
-        if (it->path().extension() == ".pak" && it->is_regular_file(ec)) paks.push_back(it->path());
+    for (auto it = fs::directory_iterator(folder, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        std::error_code entryEc; // one entry that can't be queried mustn't end the listing
+        if (isPakName(it->path()) && it->is_regular_file(entryEc)) paks.push_back(it->path());
+    }
     std::ranges::sort(paks);
     int mounted = 0;
     for (const auto& file : paks) {
         std::string error;
-        auto pak = PakMount::open(file, &error); // never throws: a junk or huge file is an error like any other
+        // The header first: an archive whose prefix is skipped (a script on the command line replaces app:/) isn't
+        // read whole. Neither call throws: a junk or huge file is an error like any other.
+        const auto point = PakMount::readMountPoint(file, &error);
+        if (point && !skipPrefix.empty() && prefixOf(*point) == skipPrefix) continue;
+        auto pak = point ? PakMount::open(file, &error) : nullptr;
         if (!pak) {
             log::warn("skipping {}", error);
             continue;
         }
-        const std::string point = pak->mountPoint();
-        if (!skipPrefix.empty() && prefixOf(point) == skipPrefix) continue;
-        if (resources.mount(point, std::move(pak))) ++mounted;
+        const std::string at = pak->mountPoint(); // before the move below: argument order is unspecified
+        if (resources.mount(at, std::move(pak))) ++mounted;
     }
     return mounted;
 }

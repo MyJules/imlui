@@ -494,7 +494,8 @@ On this target:
   limit (a 1 MiB `a/a/a/...` path rejected at once) and corrupt compressed data are rejected cleanly; `PakMount::open` checks the header before reading a large junk file and never throws; an archive built by
   `imlui_add_pak` in `tests/CMakeLists.txt` from the smoke app, `tests/data/smoke_pak.lua`, opens), the override order embedded < `.pak` < directory, the library's
   embedded files and their packages against the sources, `defaultConfig` (release-style from embedded data alone;
-  `.pak` archives in name order under the `app/` and `imlui/` override folders next to the executable; a package's
+  `.pak` archives in name order (the extension in any case; one at a skipped prefix read no further than its header,
+  `PakMount::readMountPoint`) under the `app/` and `imlui/` override folders next to the executable; a package's
   dev source folder on top, serving only its selection, skipped with `IMLUI_DEV_PATHS=0` or when missing; the real
   executable path from `imlui.platform.process`; a script argument replacing every
   `app:/` mount, relative paths falling back to the executable's folder; a package without files mounting its source
