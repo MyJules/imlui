@@ -40,6 +40,7 @@ import imlui.lua.resources;
 import imlui.resources;
 import imlui.resources.mount;
 import imlui.resources.name;
+import imlui.image.decode;
 import imlui.image.image_cache;
 import imlui.ui.background;
 import imlui.ui.clock;
@@ -152,8 +153,11 @@ private:
     /// Takes m_snapshot (and m_snapshotTime) now, on the main thread (the first one, before the first load).
     void takeSnapshot();
     void reloadNow();
-    /// Applies the root element's width/height/title to the native window.
-    void applyRootWindowProps(lua::State* state, int rootRef);
+    /// Applies the root element's width/height/title/icon to the native window. The icon's resource name goes into
+    /// `watched`, so editing the file reloads.
+    void applyRootWindowProps(lua::State* state, int rootRef, std::set<std::string>& watched);
+    /// Reads, decodes and sets the native window's icon (a full resource name); reports why it can't.
+    void applyWindowIcon(const std::string& name);
     /// Applies a size requested with ui.setWindowSize().
     void applyPendingWindowSize();
     void syncTitleBar();
@@ -212,6 +216,9 @@ constexpr double minimizedSeconds = 0.1;
 /// The largest root window width or height, in dp: ui.setWindowSize's limit, bigger than any screen and far from
 /// overflowing an int once scaled to pixels.
 constexpr double maxWindowExtent = 100000.0;
+
+/// The native window's icon when the root sets none: imlui's own (src/resources/icon/icon.png).
+constexpr std::string_view defaultWindowIcon = "imlui:/icon/icon.png";
 
 /// A root window width/height from the script as a whole number of dp: 0 (no size) unless finite and positive,
 /// at most maxWindowExtent.
@@ -735,7 +742,7 @@ void Engine::reloadNow() {
     });
     if (!ok) return;
 
-    applyRootWindowProps(state, root);
+    applyRootWindowProps(state, root, *loadedNames);
 
     closeState(m_state);
     m_loaded = std::move(loadedNames); // after closing the old state, which held the old set
@@ -747,11 +754,12 @@ void Engine::reloadNow() {
     log::info("loaded {} ({})", m_config.entry, m_config.resources.origin(m_config.entry));
 }
 
-void Engine::applyRootWindowProps(lua::State* state, int rootRef) {
+void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::string>& watched) {
     double width = 0;
     double height = 0;
     std::string title;
     bool viewports = false;
+    std::optional<std::string> icon{std::string{defaultWindowIcon}}; // nullopt: `icon = false`
     // Protected: the root table's own metatable (a script's __index) may raise.
     luaui::protectedCall(state, "the root window's properties", [&] {
         lua::rawgeti(state, lua::registryIndex, rootRef);
@@ -760,6 +768,14 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef) {
         height = n.number("height", 0);
         title = n.string("title", "");
         viewports = n.boolean("viewports", false);
+        const lua::Type t = n.push("icon");
+        if (t == lua::Type::String)
+            icon = std::string{lua::tostring(state, -1)};
+        else if (t == lua::Type::Boolean && !lua::toboolean(state, -1))
+            icon.reset();
+        else if (t != lua::Type::Nil)
+            luaui::reportError("ApplicationWindow: `icon` must be a resource name or false");
+        lua::pop(state, 1);
     });
     // Read here, before the first frame: ImGui wants multi-viewports on from its first NewFrame. Every load sets it,
     // so a reloaded script without the prop turns them off.
@@ -775,6 +791,29 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef) {
         m_window.keepInWorkArea();
     }
     if (!title.empty()) m_window.setTitle(title);
+    // Every load sets it again: the file may be what changed. A relative name is the entry script's folder's.
+    if (icon) {
+        if (const std::optional<std::string> name = resolveName(m_config.entry, *icon)) {
+            watched.insert(*name);
+            applyWindowIcon(*name);
+        } else {
+            luaui::reportError(std::format("ApplicationWindow: icon \"{}\" is not a valid resource name", *icon));
+        }
+    }
+}
+
+void Engine::applyWindowIcon(const std::string& name) {
+    const std::optional<ResourceData> bytes = m_config.resources.read(name);
+    if (!bytes) {
+        luaui::reportError(std::format("ApplicationWindow: icon \"{}\" not found", name));
+        return;
+    }
+    const DecodedImage image = decodeImage(bytes->bytes());
+    if (!image.ok()) {
+        luaui::reportError(std::format("ApplicationWindow: icon \"{}\": {}", name, image.error));
+        return;
+    }
+    m_window.setIcon(image.rgba, image.width, image.height);
 }
 
 } // namespace imlui
