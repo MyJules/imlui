@@ -432,7 +432,11 @@ much width it gets, before the child draws. imlui's layout is built on that: **c
 **sizes come up** (intrinsic sizes, else the layout cache), and a stale size **converges** within a frame.
 
 - Each **visual** element is wrapped in an ImGui group, so it counts as exactly one layout item (a label plus a
-  field behaves as one item in a `Row`), and its group's size is what the layout measures.
+  field behaves as one item in a `Row`), and its group's size is what the layout measures. An element that submits
+  no ImGui item (a `Table` without columns, a `RadioGroup` or `SegmentedButton` without a model, a `Column` with no
+  visual child) would leave a group ImGui measures by the last item before it (`EndGroup` takes in the last item's
+  rect): the renderer ends such a group with an empty item where it began, so it measures zero, as its intrinsic size
+  says.
 - **Non-visual** elements (`ApplicationWindow`, `Window`, `Dialog`, `ModalNavigationDrawer`, `Snackbar`, `Timer`,
   `ImGuiDemo`, any registered with `visual = false`, and typed elements declared `nonVisual()`) take no layout
   space or spacing.

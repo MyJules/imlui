@@ -635,12 +635,20 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     const bool disabled = n.has(luaui::keys::enabled) && !n.boolean(luaui::keys::enabled, true);
     if (disabled) ImGui::BeginDisabled();
     const std::uint64_t provisional = m_provisional;
-    if (visual)
+    ImVec2 start{};
+    if (visual) {
+        start = ImGui::GetCursorScreenPos();
         ImGui::BeginGroup();
-    else
+    } else {
         cull::noteNonVisual(); // it has no rect in the flow: its ancestors must not be culled
+    }
     m_types.renderElement(*this, n);
     if (visual) {
+        // An element that submitted no item (a Table without columns, a RadioGroup without a model, a Column with no
+        // visual child) leaves the cursor where its group began, and ImGui would measure the group by the last item's
+        // rect: a sibling's before it. An empty item there makes it zero, as its intrinsic size says.
+        const ImVec2 end = ImGui::GetCursorScreenPos();
+        if (end.x == start.x && end.y == start.y) ImGui::Dummy({0.0f, 0.0f});
         ImGui::EndGroup();
         layout::recordSize(id, ImGui::GetItemRectSize(), m_provisional != provisional);
         // Hover tracking, for the elements that ask (two raw lookups for the others).

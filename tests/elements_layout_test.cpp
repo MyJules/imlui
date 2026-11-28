@@ -1422,6 +1422,51 @@ TEST_F(LayoutTest, ExpanderDefaultsAndTextTitle) {
     EXPECT_EQ(probe("a").renders(), 1);
 }
 
+// An element that submits no ImGui item measures zero, as its intrinsic size says, not as the sibling before it (ImGui
+// ends a group at the last item's rect).
+TEST_F(LayoutTest, AnElementThatDrawsNothingMeasuresZero) {
+    run(R"(
+        local function big() return Probe { w = 100, h = 50, intrinsic = true } end
+        root = Measure { big(), Table {}, big(), RadioGroup {}, big(), SegmentedButton {}, big(), Column {},
+                         big(), Section { "S", Column {} } })");
+    m_h.renderFrames("root", 3);
+    Measure* m = m_h.instance<Measure>("root");
+    ASSERT_NE(m, nullptr);
+    ASSERT_EQ(m->results.size(), 10u);
+    for (std::size_t i = 1; i < 8; i += 2) {
+        SCOPED_TRACE(m->results[i].type);
+        EXPECT_FLOAT_EQ(m->results[i].rendered.x, 0.0f);
+        EXPECT_FLOAT_EQ(m->results[i].rendered.y, 0.0f);
+        if (m->results[i].type != "Table") { // (no intrinsic size of its own)
+            ASSERT_TRUE(m->results[i].intrinsic.has_value());
+            EXPECT_FLOAT_EQ(m->results[i].intrinsic->x, 0.0f);
+            EXPECT_FLOAT_EQ(m->results[i].intrinsic->y, 0.0f);
+        }
+    }
+    // A Section holding one: the empty column takes a line below the header.
+    ASSERT_TRUE(m->results[9].intrinsic.has_value());
+    EXPECT_FLOAT_EQ(m->results[9].intrinsic->x, m->results[9].rendered.x);
+    EXPECT_FLOAT_EQ(m->results[9].intrinsic->y, m->results[9].rendered.y);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A child that fails to render (its constructor threw) in a stack with `spacing` is laid out like an empty child: a
+// zero line with its gaps, as stackSize() composes it.
+TEST_F(LayoutTest, AStackChildThatFailsToRenderIsMeasuredAsItRenders) {
+    run(R"(
+        root = Measure { Column { spacing = 10, Probe { w = 50, h = 10, intrinsic = true }, Broken {},
+                                  Probe { w = 30, h = 10, intrinsic = true } } })");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(hasError("broken on purpose"));
+    Measure* m = m_h.instance<Measure>("root");
+    ASSERT_NE(m, nullptr);
+    ASSERT_EQ(m->results.size(), 1u);
+    ASSERT_TRUE(m->results[0].intrinsic.has_value());
+    EXPECT_FLOAT_EQ(m->results[0].intrinsic->x, m->results[0].rendered.x);
+    EXPECT_FLOAT_EQ(m->results[0].intrinsic->y, m->results[0].rendered.y);
+    luaui::clearErrors();
+}
+
 // ------------------------------------------------------------ TreeNode
 
 TEST_F(LayoutTest, TreeNodeTextAndInitialExpansion) {
