@@ -1,7 +1,8 @@
 # Lua language-server definitions as a build step: runs an app host with `--lua-defs <dir>`, which makes
 # Engine::run() write the LuaLS `---@meta` files of the DSL and of every type and singleton the host registered
-# (imlui.lua, types.lua) into <dir> and exit, without opening a window. See docs/extending.md, "Editor support: Lua
-# definitions". imlui's CMakeLists.txt includes this file, and so does the installed package's imluiConfig.cmake.
+# (imlui.lua, types.lua) and the editor plugin (plugin.lua) into <dir> and exit, without opening a window. See
+# docs/extending.md, "Editor support: Lua definitions". imlui's CMakeLists.txt includes this file, and so does the
+# installed package's imluiConfig.cmake.
 #
 #   imlui_add_lua_definitions(<target> [OUTPUT <dir>] [ALL] [LUARC <dir> [IGNORE <dir>...]])
 #
@@ -14,12 +15,13 @@
 #
 #     LUARC <dir> also writes <dir>/.luarc.json at configure time (usually LUARC ${PROJECT_SOURCE_DIR}: the folder
 #     the editor opens), so the language server finds the definitions with no setup: Lua 5.4, the OUTPUT folder as a
-#     library, and these folders ignored: the build tree, a copy of imlui inside <dir> (a submodule: its own scripts
-#     would define the DSL a second time), and every IGNORE folder (relative to <dir>). With LUARC, OUTPUT defaults to
-#     <dir>/.lua-definitions: one folder every build tree (preset) writes, so the file's library path doesn't depend
-#     on which one was configured or built last (git-ignore it, like the file). The file's first line marks it as
-#     generated; it is rewritten at every configure as long as that line is there. Delete the line to keep your own
-#     edits: a .luarc.json without it is never touched (a warning says so).
+#     library, its plugin.lua as the plugin (app-level element ids as typed globals), and these folders ignored: the
+#     build tree, a copy of imlui inside <dir> (a submodule: its own scripts would define the DSL a second time), and
+#     every IGNORE folder (relative to <dir>). With LUARC, OUTPUT defaults to <dir>/.lua-definitions: one folder every
+#     build tree (preset) writes, so the file's library path doesn't depend on which one was configured or built last
+#     (git-ignore it, like the file). The file's first line marks it as generated; it is rewritten at every configure
+#     as long as that line is there. Delete the line to keep your own edits: a .luarc.json without it is never touched
+#     (a warning says so). The editor asks once whether to trust the plugin (it runs inside the language server).
 include_guard(GLOBAL)
 
 # A JSON string of `path` for <dir>/.luarc.json: relative to <dir> when inside it, else absolute; forward slashes.
@@ -48,6 +50,7 @@ function(_imlui_write_luarc dir output ignores)
     cmake_path(NORMAL_PATH imlui_root)
 
     _imlui_luarc_path(${dir} ${output} library)
+    _imlui_luarc_path(${dir} ${output}/plugin.lua plugin)
     set(ignored "")
     # The build tree and a copy of imlui, when they are inside <dir>, then the IGNORE folders.
     foreach(candidate ${CMAKE_BINARY_DIR} ${imlui_root})
@@ -71,6 +74,7 @@ function(_imlui_write_luarc dir output ignores)
     set(content "${marker_text}: rewritten at every configure. Delete this line to keep your own edits.
 {
     \"runtime.version\": \"Lua 5.4\",
+    \"runtime.plugin\": ${plugin},
     \"workspace.library\": [${library}],
     \"workspace.ignoreDir\": [${ignored}]
 }

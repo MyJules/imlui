@@ -1,7 +1,8 @@
 # Runs an app host the way a build step or CI job asks for its editor definitions: copied alone into an empty folder
 # (like smoke_run.cmake, IMLUI_DEV_PATHS=0), once with `--lua-defs <dir>` and once with IMLUI_LUA_DEFS=<dir>. Each run
 # must exit with 0 without opening a window, log no error, and write imlui.lua (the DSL's definitions, from the
-# library's files) and types.lua with the built-in elements and the host's own type (`Probe` in the test host).
+# library's files), types.lua with the built-in elements and the host's own type (`Probe` in the test host), and the
+# editor plugin plugin.lua (from the library's files).
 #
 #   cmake -DEXE=<executable> -DWORK=<scratch folder> -P lua_definitions_run.cmake
 file(REMOVE_RECURSE ${WORK})
@@ -37,6 +38,11 @@ function(check_run dir)
     endforeach()
     file(READ ${WORK}/${dir}/imlui.lua prelude)
     file(READ ${WORK}/${dir}/types.lua types)
+    file(READ ${WORK}/${dir}/plugin.lua plugin)
+    string(FIND "${plugin}" "rawset(_ENV, \"OnSetText\"" found)
+    if(found EQUAL -1)
+        message(FATAL_ERROR "${dir}/plugin.lua isn't the editor plugin")
+    endif()
     foreach(expect "---@meta imlui" "function state(init) end")
         string(FIND "${prelude}" "${expect}" found)
         if(found EQUAL -1)

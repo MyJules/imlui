@@ -7,8 +7,10 @@
 # It checks what an app's editor sees: the definitions the test host writes (imlui_smoke_host_lua_definitions,
 # tests/CMakeLists.txt, into <build>/tests/lua-definitions/): the hand-written src/resources/definitions/imlui.lua next
 # to the generated types.lua, which declares the element classes and enums imlui.lua refers to. Checked alone,
-# imlui.lua would report those as undefined. lua-language-server's log goes to <build>/lua-check/. Skipped when
-# lua-language-server isn't found. See docs/development.md, "Lua definitions check".
+# imlui.lua would report those as undefined. Then it checks the editor plugin there (plugin.lua) in the language
+# server: tests/lua_check_ids.cmake runs it on the scripts in tests/lua_check/ids and compares the diagnostics with
+# their `-- expect:` marks. lua-language-server's logs go to <build>/lua-check/. Skipped when lua-language-server
+# isn't found. See docs/development.md, "Lua definitions check".
 find_program(IMLUI_LUA_LANGUAGE_SERVER NAMES lua-language-server)
 if(NOT IMLUI_LUA_LANGUAGE_SERVER)
     message(STATUS "lua-language-server not found: no `lua_check` target")
@@ -21,7 +23,10 @@ endif()
 add_custom_target(lua_check
     COMMAND ${IMLUI_LUA_LANGUAGE_SERVER} --check=${PROJECT_BINARY_DIR}/tests/lua-definitions --checklevel=Warning
             --logpath=${PROJECT_BINARY_DIR}/lua-check
+    COMMAND ${CMAKE_COMMAND} -DLS=${IMLUI_LUA_LANGUAGE_SERVER} -DDEFS=${PROJECT_BINARY_DIR}/tests/lua-definitions
+            -DSRC=${PROJECT_SOURCE_DIR}/tests/lua_check/ids -DWORK=${PROJECT_BINARY_DIR}/lua-check/ids
+            -P ${PROJECT_SOURCE_DIR}/tests/lua_check_ids.cmake
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-    COMMENT "lua-language-server --check on the Lua definitions"
+    COMMENT "lua-language-server --check on the Lua definitions and the editor plugin"
     VERBATIM)
 add_dependencies(lua_check imlui_smoke_host_lua_definitions)

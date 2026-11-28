@@ -109,8 +109,9 @@ public:
     platform::Window& window();
 
     /// Writes the Lua language-server definitions (LuaLS `---@meta` files) of the registered types and singletons into
-    /// `dir`, created when missing: `imlui.lua` (the DSL, from luaPreludeDefinitions in the resources) and
-    /// `types.lua` (luaTypeDefinitions). Logs and returns false when it fails. Call after registering everything.
+    /// `dir`, created when missing: `imlui.lua` (the DSL, from luaPreludeDefinitions in the resources), `types.lua`
+    /// (luaTypeDefinitions) and the editor plugin `plugin.lua` (luaIdPlugin in the resources). Logs and returns false
+    /// when it fails. Call after registering everything.
     bool writeLuaDefinitions(const std::filesystem::path& dir);
 
     /// Creates the window, loads the script and runs the frame loop until quit. With EngineConfig::luaDefinitions set,
@@ -291,7 +292,12 @@ bool Engine::writeLuaDefinitions(const std::filesystem::path& dir) {
         log::error("Lua definitions: {} isn't in the resources", luaPreludeDefinitions);
         return false;
     }
-    if (const std::string error = imlui::writeLuaDefinitions(m_types, dir, *prelude); !error.empty()) {
+    const std::optional<std::string> plugin = m_config.resources.readText(luaIdPlugin);
+    if (!plugin) {
+        log::error("Lua definitions: {} isn't in the resources", luaIdPlugin);
+        return false;
+    }
+    if (const std::string error = imlui::writeLuaDefinitions(m_types, dir, *prelude, *plugin); !error.empty()) {
         log::error("Lua definitions: {}", error);
         return false;
     }

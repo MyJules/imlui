@@ -65,7 +65,9 @@ functions of an app-level element, which run in whatever scope is active (app le
 So two instances of a component can both declare `id = "field"`: each reaches its own as `ids.field`, and neither
 is a free name. A nested component instance has its own `ids`, which the outer one doesn't see. The app-level ids
 stay free names everywhere, inside components too. Lookup of a free name is lazy, so a binding can refer to an id
-that is declared later in the file.
+that is declared later in the file. In the editor, the plugin written with the Lua definitions declares the app-level
+ids as globals typed like their element ([Editor support](extending.md#editor-support-lua-definitions)), so `title`
+isn't an undefined global and `title.text` is a `string`; the ids of a scope are reached through `ids`.
 
 ```lua
 local LabeledField = component(function(props, ids)

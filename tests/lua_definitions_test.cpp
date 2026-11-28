@@ -2,7 +2,7 @@
 // expressions of LuaConvert types, the generated types.lua of a small registry (golden, with docs), the docs a
 // TypeBuilder records (TypeBuilder::doc, docMember, inherited through extends), that the files are valid Lua,
 // that the hand-written prelude definitions (src/resources/definitions/imlui.lua) cover every `ui` member, the files
-// writeLuaDefinitions() writes, and the `--lua-defs` / IMLUI_LUA_DEFS options of defaultConfig().
+// writeLuaDefinitions() writes (the editor plugin itself: lua_id_plugin_test), and the `--lua-defs` / IMLUI_LUA_DEFS options of defaultConfig().
 #include <gtest/gtest.h>
 
 import std;
@@ -1032,7 +1032,7 @@ TEST(LuaDefinitions, ThemeTokensCoverEveryToken) {
     }
 }
 
-TEST(LuaDefinitions, WritesBothFilesAndLeavesUnchangedOnesAlone) {
+TEST(LuaDefinitions, WritesTheFilesAndLeavesUnchangedOnesAlone) {
     test::TempDir dir;
     TypeRegistry registry;
     registry.registerType<Gauge>("Gauge");
@@ -1051,6 +1051,11 @@ TEST(LuaDefinitions, WritesBothFilesAndLeavesUnchangedOnesAlone) {
     registry.registerType<Blank>("Blank");
     ASSERT_EQ(writeLuaDefinitions(registry, out, "---@meta imlui\n"), "");
     EXPECT_NE(readSource(out / "types.lua").find("function Blank(props) end"), std::string::npos);
+
+    // No plugin text: no plugin.lua; with one, it's written as it is.
+    EXPECT_FALSE(std::filesystem::exists(out / "plugin.lua"));
+    ASSERT_EQ(writeLuaDefinitions(registry, out, "---@meta imlui\n", "-- plugin\n"), "");
+    EXPECT_EQ(readSource(out / "plugin.lua"), "-- plugin\n");
 
     // A folder that can't be created is an error, not an exception.
     dir.write("file", "x");

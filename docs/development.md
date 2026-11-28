@@ -339,7 +339,12 @@ doesn't depend on `Engine`.
   (the element classes, the enums): alone it would report those as undefined, and a field declared in both is a
   `duplicate-doc-field`. `cmake/ImluiLuaCheck.cmake` defines it, only when imlui is the top-level project with its
   tests; it's skipped when `lua-language-server` isn't found (on `PATH`, or `-DIMLUI_LUA_LANGUAGE_SERVER=<exe>`).
-  Its log goes to `build/<preset>/lua-check/`. Last run with lua-language-server 3.19.2.
+  Then it runs the editor plugin there (`plugin.lua`) in the language server: `tests/lua_check_ids.cmake` checks the
+  scripts in `tests/lua_check/ids/` with a `.luarc.json` like an app's (`--trust_all_plugins`, so it doesn't ask) and
+  compares the diagnostics with the scripts' marks: a line ending in `-- expect: <code>` must get exactly that
+  diagnostic, every other line none. So app-level ids are declared and typed (a type mismatch through one is
+  reported), scoped ones aren't, and the lines after the inserted declarations keep their numbers. Its logs go to
+  `build/<preset>/lua-check/`. Last run with lua-language-server 3.19.2.
 - Format with `clang-format -i <files>` (`.clang-format` at the repo root).
 
 ## Trying changes in an app
@@ -514,12 +519,19 @@ On this target:
   per signal), that the built-ins' `types.lua` and `src/resources/definitions/imlui.lua` compile as Lua, that every
   built-in signal is typed and every built-in method parameter named (no `...: any`, no `argN`), that the hand-written file defines every `ui`
   member the prelude has (and nothing else), that its `imlui.native` class declares every `native.X` the prelude
-  uses and exactly the members of the real `imlui.native`, `writeLuaDefinitions` (unchanged files aren't rewritten)
-  and the
+  uses and exactly the members of the real `imlui.native`, `writeLuaDefinitions` (unchanged files aren't rewritten,
+  `plugin.lua` only with a plugin text) and the
   `--lua-defs` / `IMLUI_LUA_DEFS` options of `defaultConfig`. The ctest `lua_definitions.imlui_smoke_host`
   (`tests/lua_definitions_run.cmake`) runs the test host alone with both and checks the files (it opens no window,
   so it isn't labelled `gl`). The `lua_check` target checks the written files with lua-language-server (see
   [clang-tidy and clice](#clang-tidy-and-clice)).
+- `lua_id_plugin_test.cpp` covers the editor plugin (`src/resources/definitions/plugin.lua`) in a plain Lua state,
+  loaded the way lua-language-server loads it: it declares app-level ids typed by their constructor (`ui.Name` too, a
+  component instance's root, inside top-level blocks, each id once); skips the ids of `component(...)`, `delegate`
+  functions and functions with an `ids` parameter, and what isn't an element id (comments, strings, long strings,
+  plain and nested tables, method calls, built or escaped ids, non-names, keywords, Lua globals, names the definitions
+  declare, assignments in handlers, `==`); puts the declarations before the chunk's final `return` or at the end; and
+  the text it hands the server compiles.
 - `host_settings_test.cpp` covers `HostSettings`, the reload transaction `Engine::reloadNow` runs every load
   through (the Engine itself needs a window and has no unit tests): a script's top-level `setZoomShortcuts(false)`
   holds after the load and a reload, and a load that fails puts back the title, zoom, window size, zoom shortcuts,
