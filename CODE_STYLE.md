@@ -100,7 +100,9 @@ const std::string& Example::name() const { return m_name; }
 ## Formatting
 
 - `.clang-format`: 4-space indent, 120 columns, braces on the same line, `T* p` / `T& r`.
-- Short accessors may stay on one line.
+- Short accessors may stay on one line, in the class. An accessor returns a member or a trivially derived value
+  and has no side effects; anything else (a destructor, a mutator, a forwarding call), however short, has its body
+  after `module :private;`.
 - Prefer `[[nodiscard]]` on queries, `explicit` on single-argument constructors, and `std::string_view` for
   read-only string parameters.
 - Comments explain *why*. Public declarations get a one-line `///` summary when the name isn't enough.

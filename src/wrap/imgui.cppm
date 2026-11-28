@@ -580,10 +580,18 @@ inline constexpr ImTextureID invalidTextureId = ImTextureID_Invalid;
 
 /// The current ID scope's seed: what ImGui::GetID() hashes with. ImGui::PushOverrideID(seed) inside another window (a
 /// child window a layout opens) makes IDs there the ones they would be outside it.
-inline ImGuiID currentIdSeed() { return ImGui::GetCurrentWindowRead()->IDStack.back(); }
+ImGuiID currentIdSeed();
 
 /// IM_ARRAYSIZE replacement.
 template <class T, unsigned N>
 constexpr int arraySize(const T (&)[N]) { return static_cast<int>(N); }
+
+} // namespace imgui
+
+module :private;
+
+namespace imgui {
+
+ImGuiID currentIdSeed() { return ImGui::GetCurrentWindowRead()->IDStack.back(); }
 
 } // namespace imgui

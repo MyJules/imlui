@@ -263,11 +263,11 @@ template <>
 struct LuaConvert<bool> {
     static constexpr std::string_view name = "boolean";
     static std::string luaType() { return "boolean"; }
-    static void push(lua::State* s, bool v) { lua::pushboolean(s, v); }
+    static void push(lua::State* s, bool v);
     /// Lua truthiness: every value converts (nil and false are false).
     static bool check(lua::State*, int) { return true; }
-    static bool get(lua::State* s, int idx) { return lua::toboolean(s, idx); }
-    static bool equals(lua::State* s, int idx, bool v) { return lua::toboolean(s, idx) == v; }
+    static bool get(lua::State* s, int idx);
+    static bool equals(lua::State* s, int idx, bool v);
 };
 
 template <class T>
@@ -341,21 +341,12 @@ template <>
 struct LuaConvert<std::string> {
     static constexpr std::string_view name = "string";
     static std::string luaType() { return "string"; }
-    static void push(lua::State* s, const std::string& v) { lua::pushstring(s, v); }
+    static void push(lua::State* s, const std::string& v);
     /// Strings and numbers (numbers convert, like Node::string()).
-    static bool check(lua::State* s, int idx) { return lua::isstring(s, idx); }
-    static std::string get(lua::State* s, int idx) {
-        if (lua::type(s, idx) == lua::Type::Number) return lua::toStringAny(s, idx); // doesn't convert in place
-        return std::string{lua::tostring(s, idx)};
-    }
+    static bool check(lua::State* s, int idx);
+    static std::string get(lua::State* s, int idx);
     /// Compares the Lua string's bytes, without a copy.
-    static bool equals(lua::State* s, int idx, const std::string& v) {
-        switch (lua::type(s, idx)) {
-        case lua::Type::String: return lua::tostring(s, idx) == v;
-        case lua::Type::Number: return lua::toStringAny(s, idx) == v;
-        default: return false;
-        }
-    }
+    static bool equals(lua::State* s, int idx, const std::string& v);
 };
 
 /// Push only: a view can't own what it would read back.
@@ -363,7 +354,7 @@ template <>
 struct LuaConvert<std::string_view> {
     static constexpr std::string_view name = "string";
     static std::string luaType() { return "string"; }
-    static void push(lua::State* s, std::string_view v) { lua::pushstring(s, v); }
+    static void push(lua::State* s, std::string_view v);
 };
 
 /// Push only (string literals passed to ScriptObject::emit decay to this).
@@ -371,10 +362,7 @@ template <>
 struct LuaConvert<const char*> {
     static constexpr std::string_view name = "string";
     static std::string luaType() { return "string"; }
-    static void push(lua::State* s, const char* v) {
-        if (v) lua::pushstring(s, v);
-        else lua::pushnil(s);
-    }
+    static void push(lua::State* s, const char* v);
 };
 
 /// Colors read like every color prop (role name, "role/alpha", hex, {r, g, b, a}) and push as "#RRGGBB[AA]".
@@ -383,21 +371,11 @@ struct LuaConvert<Color> {
     static constexpr std::string_view name = "color";
     /// The `Color` alias of the prelude definitions (a role, "role/alpha", hex or {r, g, b, a}).
     static std::string luaType() { return "Color"; }
-    static void push(lua::State* s, const Color& v) { lua::pushstring(s, toHex(v)); }
-    static bool check(lua::State* s, int idx) {
-        if (lua::type(s, idx) == lua::Type::String) return resolveColor(lua::tostring(s, idx)).has_value();
-        return lua::istable(s, idx) && luaui::Node::colorFromTable(s, idx).has_value();
-    }
-    static Color get(lua::State* s, int idx) {
-        if (lua::type(s, idx) == lua::Type::String) return resolveColor(lua::tostring(s, idx)).value_or(Color{});
-        return luaui::Node::colorFromTable(s, idx).value_or(Color{});
-    }
+    static void push(lua::State* s, const Color& v);
+    static bool check(lua::State* s, int idx);
+    static Color get(lua::State* s, int idx);
     /// For a string, what's wrong with it ("Text.color: color expected, got unknown role 'pirmary'").
-    static std::string mismatch(lua::State* s, int idx) {
-        if (lua::type(s, idx) == lua::Type::String)
-            return "color expected, got " + colorSpecProblem(lua::tostring(s, idx));
-        return std::string{"color expected, got "} + lua::typeName(s, idx);
-    }
+    static std::string mismatch(lua::State* s, int idx);
 };
 
 /// nil <-> std::nullopt. An omitted argument (an index past the top) reads as nil too.
@@ -1023,8 +1001,8 @@ template <>
 struct LuaConvert<std::monostate> {
     static constexpr std::string_view name = "nil";
     static std::string luaType() { return "nil"; }
-    static void push(lua::State* s, std::monostate) { lua::pushnil(s); }
-    static bool check(lua::State* s, int idx) { return lua::isnoneornil(s, idx); }
+    static void push(lua::State* s, std::monostate);
+    static bool check(lua::State* s, int idx);
     static std::monostate get(lua::State*, int) { return {}; }
 };
 
@@ -1120,6 +1098,49 @@ thread_local int nestingDepth = 0; ///< LuaNesting levels entered on this thread
 
 LuaNesting::LuaNesting() : m_ok{++nestingDepth <= maxDepth} {}
 LuaNesting::~LuaNesting() { --nestingDepth; }
+
+void LuaConvert<bool>::push(lua::State* s, bool v) { lua::pushboolean(s, v); }
+bool LuaConvert<bool>::get(lua::State* s, int idx) { return lua::toboolean(s, idx); }
+bool LuaConvert<bool>::equals(lua::State* s, int idx, bool v) { return lua::toboolean(s, idx) == v; }
+
+void LuaConvert<std::string>::push(lua::State* s, const std::string& v) { lua::pushstring(s, v); }
+bool LuaConvert<std::string>::check(lua::State* s, int idx) { return lua::isstring(s, idx); }
+std::string LuaConvert<std::string>::get(lua::State* s, int idx) {
+    if (lua::type(s, idx) == lua::Type::Number) return lua::toStringAny(s, idx); // doesn't convert in place
+    return std::string{lua::tostring(s, idx)};
+}
+bool LuaConvert<std::string>::equals(lua::State* s, int idx, const std::string& v) {
+    switch (lua::type(s, idx)) {
+    case lua::Type::String: return lua::tostring(s, idx) == v;
+    case lua::Type::Number: return lua::toStringAny(s, idx) == v;
+    default: return false;
+    }
+}
+
+void LuaConvert<std::string_view>::push(lua::State* s, std::string_view v) { lua::pushstring(s, v); }
+
+void LuaConvert<const char*>::push(lua::State* s, const char* v) {
+    if (v) lua::pushstring(s, v);
+    else lua::pushnil(s);
+}
+
+void LuaConvert<Color>::push(lua::State* s, const Color& v) { lua::pushstring(s, toHex(v)); }
+bool LuaConvert<Color>::check(lua::State* s, int idx) {
+    if (lua::type(s, idx) == lua::Type::String) return resolveColor(lua::tostring(s, idx)).has_value();
+    return lua::istable(s, idx) && luaui::Node::colorFromTable(s, idx).has_value();
+}
+Color LuaConvert<Color>::get(lua::State* s, int idx) {
+    if (lua::type(s, idx) == lua::Type::String) return resolveColor(lua::tostring(s, idx)).value_or(Color{});
+    return luaui::Node::colorFromTable(s, idx).value_or(Color{});
+}
+std::string LuaConvert<Color>::mismatch(lua::State* s, int idx) {
+    if (lua::type(s, idx) == lua::Type::String)
+        return "color expected, got " + colorSpecProblem(lua::tostring(s, idx));
+    return std::string{"color expected, got "} + lua::typeName(s, idx);
+}
+
+void LuaConvert<std::monostate>::push(lua::State* s, std::monostate) { lua::pushnil(s); }
+bool LuaConvert<std::monostate>::check(lua::State* s, int idx) { return lua::isnoneornil(s, idx); }
 
 std::string luaMismatchAt(std::string_view where, std::string_view why) {
     std::string out{where};

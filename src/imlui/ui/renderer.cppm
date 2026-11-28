@@ -292,7 +292,7 @@ public:
     /// Notes that a child was laid out by a size that hasn't settled (below the view: an estimate, or a last size):
     /// the element (and the Grid row) that holds it records its own size as provisional (layout::recordSize), so it
     /// doesn't settle at a size made of estimates and stops being rendered before its content converged.
-    void noteProvisional() { ++m_provisional; }
+    void noteProvisional();
     /// How many noteProvisional() calls there were: compare a count taken before a render with one after.
     [[nodiscard]] std::uint64_t provisionals() const { return m_provisional; }
 
@@ -371,7 +371,7 @@ private:
     class Nesting {
     public:
         explicit Nesting(Renderer& renderer);
-        ~Nesting() { --m_depth; }
+        ~Nesting();
         Nesting(const Nesting&) = delete;
         Nesting& operator=(const Nesting&) = delete;
         Nesting(Nesting&&) = delete;
@@ -603,6 +603,7 @@ Renderer::Nesting::Nesting(Renderer& renderer) : m_depth{renderer.m_depth}, m_ok
         reportTooDeep(m_depth, true);
     }
 }
+Renderer::Nesting::~Nesting() { --m_depth; }
 
 void Renderer::reportTooDeep(int depth, bool stack) {
     if (stack)
@@ -1137,6 +1138,8 @@ float Renderer::renderStack(const Node& node, std::optional<double> spacing, con
     if (fit) layout::recordSize(widestKey, {widest, 0.0f});
     return right;
 }
+
+void Renderer::noteProvisional() { ++m_provisional; }
 
 bool Renderer::takeConvergeRenders(int n) {
     const int frame = ImGui::GetFrameCount();
