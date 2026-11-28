@@ -12,10 +12,14 @@
 //    "`name(" does;
 //  * a type with a default property is in the "Positional strings" table; the "Non-visual elements" list holds
 //    exactly the non-visual types;
+//  * the other direction: every prop in a `| Prop |` table of a type's section is registered by a type the heading
+//    names (or allowlisted as Lua-side);
 //  * a class doc comment is the `///` block right above `class Name [final] : public Base`, together with its base
 //    class's block (a subclass such as TextArea says "every TextField prop"); a member is listed when its name
 //    appears in it as a word.
 #include <gtest/gtest.h>
+
+import std;
 
 import imlui.resources.directory_mount;
 import imlui.types.registry;
@@ -147,6 +151,70 @@ TEST_F(ElementReference, ElementsMdDescribesEveryBuiltinType) {
                         doc.find(":" + m.name + "(") != std::string::npos)
                 << name << ": method " << m.name;
     }
+}
+
+// The other direction: a prop a type's `| Prop |` table lists is one the type registers (a property, raw property,
+// signal or method of a type its heading names), so a renamed or removed member can't linger in the docs. Other tables
+// (a `Box`'s "Child prop" table: props its children take) aren't checked. The allowlists hold the common props and the
+// props a type has on the Lua side only (read by the prelude, or by C++ from the element table without a declaration).
+TEST_F(ElementReference, PropsTablesListOnlyRegisteredMembers) {
+    // The common props every element takes (`width`, `height`: the rows say what they do for the type; the window's
+    // initial size, read by the host, a Dialog's width, ...).
+    const std::set<std::string> common = {"id",     "visible",   "enabled", "tooltip",       "width",
+                                          "height", "fillWidth", "hovered", "onHoverChanged"};
+    // A TabBar's children are Tabs: a row for their title or icon in the TabBar / Tab table is the Tab's.
+    const std::set<std::string> luaSide = {"TabBar.title", "TabBar.icon"};
+    // The Lua-side containers live in the prelude: every prop of theirs (a ListView's model, delegate, key) is too.
+    const std::set<std::string> luaTypes = {"Repeater", "ListView", "If", "Loader", "Responsive"};
+    const std::vector<std::string> names = m_types.typeNames();
+    static const std::regex identifier{R"(^[A-Za-z_][A-Za-z0-9_]*$)"};
+    int checked = 0;
+    for (const Section& s : m_sections) {
+        std::vector<std::string> types;
+        for (const std::string& name : names)
+            if (containsWord(s.heading, name)) types.push_back(name);
+        if (types.empty()) continue;
+        auto registered = [&](const std::string& member) {
+            if (common.contains(member)) return true;
+            for (const std::string& type : types) {
+                if (luaTypes.contains(type) || luaSide.contains(type + "." + member)) return true;
+                const TypeInfo& info = *m_types.find(type);
+                if (info.findProperty(member)) return true;
+                for (const TypeInfo::RawProperty& p : info.rawProperties())
+                    if (p.name == member) return true;
+                for (const std::string& signal : info.signals())
+                    if (signal == member) return true;
+                for (const TypeInfo::Method& m : info.methods())
+                    if (m.name == member) return true;
+            }
+            return false;
+        };
+        bool inPropsTable = false;
+        for (std::string_view line : lines(s.body)) {
+            if (!line.starts_with('|')) {
+                inPropsTable = false;
+                continue;
+            }
+            if (line.starts_with("| Prop |")) {
+                inPropsTable = true;
+                continue;
+            }
+            if (!inPropsTable || line.starts_with("|---")) continue;
+            // The first cell: `name`, or several (`paddingLeft`, `paddingTop`).
+            const std::string_view cell = line.substr(1, line.find('|', 1) - 1);
+            for (std::size_t open = cell.find('`'); open != std::string_view::npos;) {
+                const std::size_t close = cell.find('`', open + 1);
+                if (close == std::string_view::npos) break;
+                const std::string member{cell.substr(open + 1, close - open - 1)};
+                open = cell.find('`', close + 1);
+                if (!std::regex_match(member, identifier)) continue;
+                ++checked;
+                EXPECT_TRUE(registered(member)) << s.heading << ": `" << member
+                                                << "` is in the props table but no type of the heading registers it";
+            }
+        }
+    }
+    EXPECT_GT(checked, 200);
 }
 
 TEST_F(ElementReference, ElementsMdListsDefaultPropertiesAndNonVisualTypes) {
