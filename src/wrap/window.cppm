@@ -97,8 +97,8 @@ public:
     void setTitleBarColors(std::array<float, 3> background, std::array<float, 3> text);
     /// Sets the size in screen coordinates.
     void setSize(int w, int h);
-    /// Sets the size in unscaled units (dp at 100 %): multiplied by the content
-    /// scale and converted to screen coordinates (pixels on Windows, points on macOS).
+    /// Sets the size in unscaled units (dp at 100 %): multiplied by the content scale, which is in screen coordinates
+    /// (pixels on Windows, points on macOS).
     void setScaledSize(int w, int h);
     void show();
     /// Centers the window on the primary monitor.
@@ -115,7 +115,9 @@ public:
     void setViewports(bool on);
     [[nodiscard]] bool viewports() const;
 
-    /// Current monitor content scale (DPI factor) of the window.
+    /// Current monitor content scale (DPI factor) of the window, in screen coordinates: ImGui's units, so the factor
+    /// dp() needs. SDL's window display scale without the pixel density (which ImGui applies itself, as its
+    /// framebuffer scale, and rasterizes fonts at): 1.5 at 150 % Windows scaling, 1 on a Retina Mac (density 2).
     [[nodiscard]] float contentScale() const;
     /// The refresh rate in Hz of the monitor the window overlaps most (the primary one when it overlaps none); 0 when
     /// it isn't known. Looked up again only after the window moved or was resized, or the monitors changed.
@@ -187,6 +189,16 @@ void logSdl(void*, int, SDL_LogPriority priority, const char* message) {
     default: break;
     }
     log::write(level, message ? message : "", "sdl");
+}
+
+/// The window's content scale in screen coordinates (contentScale()): SDL's display scale is the content scale times
+/// the pixel density (2 on a Retina display, where screen coordinates are points), and ImGui works in screen
+/// coordinates with the density as its framebuffer scale, so the density must not count twice. 1 when SDL can't tell.
+float contentScaleOf(SDL_Window* window) {
+    const float display = SDL_GetWindowDisplayScale(window);
+    const float density = SDL_GetWindowPixelDensity(window);
+    const float scale = display > 0.0f && density > 0.0f ? display / density : 0.0f;
+    return scale > 0.0f ? scale : 1.0f;
 }
 
 /// Logs why an SDL call failed (SDL_GetError).
@@ -265,8 +277,7 @@ bool Window::create(const Config& cfg) {
     m_vsync = cfg.vsync;
     SDL_GL_SetSwapInterval(cfg.vsync ? 1 : 0);
 
-    const float scale = SDL_GetWindowDisplayScale(m_window);
-    m_scale = scale > 0.0f ? scale : 1.0f;
+    m_scale = contentScaleOf(m_window);
 
     // The wake event of postEmptyEvent(): registered now, as SDL forgets the registrations when it quits.
     const std::uint32_t wake = SDL_RegisterEvents(1);
@@ -289,8 +300,8 @@ bool Window::create(const Config& cfg) {
     // SDL still sends the window's events (a new size, and an expose for each step of the drag and on a timer) through
     // its event watches as they happen, so frames are rendered from there to keep the UI live (watchEvent).
     m_watching = SDL_AddEventWatch(watchEvent, this);
-    log::info("window created ({}x{}, content scale {:.2f}, {})", cfg.width, cfg.height, m_scale,
-              SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "?");
+    log::info("window created ({}x{}, content scale {:.2f}, pixel density {:.2f}, {})", cfg.width, cfg.height, m_scale,
+              SDL_GetWindowPixelDensity(m_window), SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "?");
     return true;
 }
 
@@ -349,7 +360,7 @@ bool Window::watchEvent(void* userdata, SDL_Event* event) {
     case SDL_EVENT_WINDOW_EXPOSED: self->refreshDuringEvents(false); break;
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
         // Here rather than from the queue: moving a window to another monitor is a modal loop on Windows too.
-        if (self->m_window) self->onContentScale(SDL_GetWindowDisplayScale(self->m_window));
+        if (self->m_window) self->onContentScale(contentScaleOf(self->m_window));
         break;
     case SDL_EVENT_WINDOW_MOVED:
     case SDL_EVENT_WINDOW_RESIZED:
@@ -565,15 +576,10 @@ void Window::setTitleBarColors(std::array<float, 3> background, std::array<float
 
 void Window::setSize(int w, int h) { SDL_SetWindowSize(m_window, w, h); }
 
+// m_scale is in screen coordinates already (contentScaleOf: the pixel density is left out).
 void Window::setScaledSize(int w, int h) {
-    // Pixels per screen coordinate: 1 on Windows and X11, 2 on a Retina display.
-    int ww = 0, wh = 0;
-    SDL_GetWindowSize(m_window, &ww, &wh);
-    const auto [fw, fh] = framebufferSize();
-    const float pixelsPerUnit = ww > 0 && fw > 0 ? static_cast<float>(fw) / static_cast<float>(ww) : 1.0f;
-    const float k = m_scale / pixelsPerUnit;
-    SDL_SetWindowSize(m_window, static_cast<int>(static_cast<float>(w) * k + 0.5f),
-                      static_cast<int>(static_cast<float>(h) * k + 0.5f));
+    SDL_SetWindowSize(m_window, static_cast<int>(static_cast<float>(w) * m_scale + 0.5f),
+                      static_cast<int>(static_cast<float>(h) * m_scale + 0.5f));
 }
 void Window::show() { SDL_ShowWindow(m_window); }
 

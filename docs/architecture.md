@@ -124,8 +124,12 @@ long slide. The Fluent knob and dot sizes animate in dp, so a zoom or monitor ch
 ### Scaling
 
 `imlui.theme.dpi` holds the monitor **content scale** and the user **zoom**. `dpiScale()` is their product, and
-`dp(v)` converts with it. The content scale is SDL's window display scale (`SDL_GetWindowDisplayScale`: the display's
-content scale times the pixel density), and the window reports its changes (`SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED`,
+`dp(v)` converts with it. The content scale is in ImGui's units, screen coordinates: SDL's window display scale
+(`SDL_GetWindowDisplayScale`, the display's content scale times the pixel density) divided by the pixel density
+(`SDL_GetWindowPixelDensity`). Where screen coordinates are points (macOS, Wayland), the density (2 on a Retina display)
+is ImGui's framebuffer scale, which the SDL3 backend sets and ImGui 1.92 rasterizes the fonts at
+(`FontRasterizerDensity`), so text stays sharp and the density isn't applied twice; on Windows the density is 1. The
+window reports its changes (`SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED`,
 seen through an event watch, so also while Windows runs the modal loop of a window drag), and
 `ui.setZoom` and the zoom shortcuts schedule a zoom change. At the start of the next frame, `syncScale()` applies
 the zoom and, if the effective scale changed, calls `reapplyTheme()`: the style is rebuilt from an unscaled
