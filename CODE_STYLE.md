@@ -18,6 +18,9 @@ These rules apply to all C++ in `src/`, `tools/` and `tests/`, and to apps built
   the include: clang can merge a header's declarations into an imported `std`, not the other way round).
 - Third-party libraries are reached through wrapper modules in `src/wrap/` (`lua`, `imgui`, `imlui.log`,
   `imlui.platform.window`). Other code imports the wrapper, never the library header.
+  **Exception:** a wrapper only the build-time tools use lives in `tools/lib/` with them (`zstd.compress`, the zstd
+  compressor). Every module in `src/` is compiled into the library, so a wrapper in `src/wrap/` would link a library
+  the runtime doesn't need (it only decompresses, through `zstd`).
 
 ### One thing per module
 
