@@ -1030,7 +1030,9 @@ it (and so does the model's per-row bookkeeping, 8 bytes a row).
 (and so the appenders) erase first, as one `rowsRemoved(0, k)`, then insert (`rowsInserted`), so `count()` stays
 within the cap even between the two notifications; a batch that is alone over the cap keeps only its last `n` rows.
 `insert`/`insertRows` trim the front after inserting, `replace` keeps the last `n` rows of the new list, and lowering
-the cap erases right away. The rows that stay keep their identity: with keys, their delegates are kept and only the
+the cap erases right away. The Lua listeners of such a two-notification edit (`connect(model, "onRowsRemoved", fn)`)
+run after both, once the edit is done: a listener that adds rows can't push the model past its cap, and one that
+destroys the model doesn't leave the edit running on it. The rows that stay keep their identity: with keys, their delegates are kept and only the
 new rows are built; without keys, every index whose row changed is rebuilt (all of them, in a full view).
 
 **What Lua sees.** A model is a value anywhere a `LuaConvert` is: a property (a getter returning

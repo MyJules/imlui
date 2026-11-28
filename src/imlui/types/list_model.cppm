@@ -139,6 +139,25 @@ public:
     /// listeners in `state` from now on.
     [[nodiscard]] bool listen(lua::State* state, std::string_view signal) const;
 
+protected:
+    /// While one lives, the Lua listeners of the model's notifications wait: its destructor calls them, in order, for
+    /// an edit made of several notifications (erase the oldest rows, then append), so that no listener runs, edits
+    /// the model or destroys it, before the edit is complete. The notifications themselves (row ids, log, revision)
+    /// happen at once. Main thread; nests (the outermost one calls them).
+    class HeldSignals {
+    public:
+        explicit HeldSignals(ListModel& model);
+        ~HeldSignals();
+        HeldSignals(const HeldSignals&) = delete;
+        HeldSignals& operator=(const HeldSignals&) = delete;
+        HeldSignals(HeldSignals&&) = delete;
+        HeldSignals& operator=(HeldSignals&&) = delete;
+
+    private:
+        ListModel* m_model;
+        ScriptObject::Handle m_life; ///< the model's
+    };
+
 private:
     /// A notification's end: logs `change` (a Reset instead when `repaired`), moves the revision, requests a frame,
     /// calls the Lua listeners.
@@ -163,6 +182,8 @@ private:
     mutable std::uint64_t m_logStart = 0; ///< the revision before m_log's first entry
     mutable bool m_logging = false;
     mutable bool m_listened = false; ///< a script connected to a signal (listen())
+    std::size_t m_signalHolds = 0;   ///< live HeldSignals
+    std::vector<Change> m_heldSignals; ///< the notifications whose listeners wait for the last HeldSignals
 };
 
 /// A model as a property value or method result (a getter returning `const VectorModel<T>&`, a method returning
@@ -592,7 +613,25 @@ void ListModel::changed(Change change, bool repaired) {
     record(repaired ? Change{} : std::move(change));
     ++m_revision;
     requestFrame();
-    if (m_listened) emitChange({kind, first, n, destination, nullptr}); // last: a listener may edit or destroy it
+    if (!m_listened) return;
+    if (m_signalHolds > 0)
+        m_heldSignals.push_back({kind, first, n, destination, nullptr});
+    else
+        emitChange({kind, first, n, destination, nullptr}); // last: a listener may edit or destroy it
+}
+
+ListModel::HeldSignals::HeldSignals(ListModel& model) : m_model{&model}, m_life{model.handle()} {
+    ++model.m_signalHolds;
+}
+
+ListModel::HeldSignals::~HeldSignals() {
+    if (!m_life.alive()) return;
+    if (--m_model->m_signalHolds > 0) return;
+    const std::vector<Change> held = std::exchange(m_model->m_heldSignals, {});
+    for (const Change& change : held) {
+        if (!m_life.alive()) return; // a listener destroyed the model
+        m_model->emitChange(change);
+    }
 }
 
 bool ListModel::listen(lua::State* state, std::string_view signal) const {
