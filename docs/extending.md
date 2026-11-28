@@ -1315,14 +1315,14 @@ members in declaration order, so they can be committed and diffed), and the edit
 
 | File | What |
 |---|---|
-| `imlui.lua` | The DSL (`---@meta imlui`, so `require "imlui"` is typed too): `state`, `watch`, `bind`, `component`, the theme, timers, `async`/`await`/`sleep`/`all`/`future`, `snackbar`, `log`, `ui.resource`, the misc functions, `native`, all also as `ui.*`; the classes `Element` (the common props), `ElementProps` (what every constructor takes: the common props and the children), `Binding`, `Future<T>`, `ListModel<T>`, the aliases `Color`, `SizeClass`, `Scheme`, and the Lua-side props of `Repeater`, `ListView`, `If`, `Loader`, `Responsive`. Hand-written, shipped with the library's files as `imlui:/definitions/imlui.lua` (`src/resources/definitions/imlui.lua`) and copied as it is. |
-| `types.lua` | Generated from the `TypeRegistry`. Per element type `Gauge`: `GaugeProps: ElementProps` (each writable property as its value, a binding function or a `bind`; the `on*` handlers), `Gauge: Element` (the element table: properties, handlers, methods), the constructor `Gauge(props)` and `ui.Gauge`, and the alias `GaugeSignal` (its signal names). Per singleton `backend`: a class `backend` and the global (a singleton that is a [list model](#list-models): the global, typed `ListModel<T>`). The named structs and enums the members use. `connect`, with an overload per signal (`fn` typed like the handler) and the alias `ImluiSignal` of every signal name. |
+| `imlui.lua` | The DSL (`---@meta imlui`, so `require "imlui"` is typed too): `state`, `watch`, `bind`, `component`, the theme, timers, `async`/`await`/`sleep`/`all`/`future`, `snackbar`, `log`, `ui.resource`, the misc functions, `native`, all also as `ui.*`; the classes `Element<Self>` (the common props; `Element` alone is any element), `ElementProps<Self>` (what every constructor takes: the common props and the children; `Self`, the element's class, is the `self` of their bindings and handlers), `Binding`, `Future<T>`, `ListModel<T>`, the aliases `Color`, `SizeClass`, `Scheme`, and the Lua-side props of `Repeater`, `ListView`, `If`, `Loader`, `Responsive`. Hand-written, shipped with the library's files as `imlui:/definitions/imlui.lua` (`src/resources/definitions/imlui.lua`) and copied as it is. |
+| `types.lua` | Generated from the `TypeRegistry`. Per element type `Gauge`: `GaugeProps: ElementProps<Gauge>` (each writable property as its value, a binding function or a `bind`; the `on*` handlers), `Gauge: Element<Gauge>` (the element table: properties, handlers, methods; `<Gauge>` types the `self` of the common props' bindings and handlers, so `onHoverChanged = function(self) self.value = 0 end` gets `self: Gauge`), the constructor `Gauge(props)` and `ui.Gauge`, and the alias `GaugeSignal` (its signal names). Per singleton `backend`: a class `backend` and the global (a singleton that is a [list model](#list-models): the global, typed `ListModel<T>`). The named structs and enums the members use. `connect`, with an overload per signal (`fn` typed like the handler) and the alias `ImluiSignal` of every signal name. |
 | `plugin.lua` | A LuaLS plugin that declares the app-level element ids of the scripts (**Element ids** below). Hand-written, shipped as `imlui:/definitions/plugin.lua` (`src/resources/definitions/plugin.lua`) and copied as it is. Not loaded at run time. |
 
 ```lua
 -- types.lua (excerpt)
 ---A gauge with a needle.
----@class GaugeProps: ElementProps
+---@class GaugeProps: ElementProps<Gauge>
 ---The needle's position, 0..`max`.
 ---@field value? number|(fun(self: Gauge): number?)|Binding
 ---Called when the needle reaches `max`.
@@ -1331,7 +1331,7 @@ members in declaration order, so they can be committed and diffed), and the edit
 ---@field onValueChanged? (fun(self: Gauge, value: number))
 
 ---A gauge with a needle.
----@class Gauge: Element
+---@class Gauge: Element<Gauge>
 ---The needle's position, 0..`max`.
 ---@field value number
 ---Called when the needle reaches `max`.

@@ -349,9 +349,9 @@ constexpr std::string_view goldenTypes = R"lua(---@meta _
 
 -- Blank
 
----@class BlankProps: ElementProps
+---@class BlankProps: ElementProps<Blank>
 
----@class Blank: Element
+---@class Blank: Element<Blank>
 
 ---@param props? BlankProps
 ---@return Blank
@@ -363,7 +363,7 @@ ui.Blank = Blank
 ---@alias DialSignal "onTurned"|"onAngleChanged"
 
 ---A dial.
----@class DialProps: ElementProps
+---@class DialProps: ElementProps<Dial>
 ---The angle, in degrees.
 ---@field angle? number|(fun(self: Dial): number?)|Binding
 ---The diameter (dp).
@@ -377,7 +377,7 @@ ui.Blank = Blank
 ---@field onAngleChanged? (fun(self: Dial, value: number))
 
 ---A dial.
----@class Dial: Element
+---@class Dial: Element<Dial>
 ---The angle, in degrees.
 ---@field angle number
 ---The diameter (dp).
@@ -403,7 +403,7 @@ ui.Dial = Dial
 ---@alias FineDialSignal "onTurned"|"onAngleChanged"|"onStepChanged"
 
 ---A dial with a fine scale.
----@class FineDialProps: ElementProps
+---@class FineDialProps: ElementProps<FineDial>
 ---The angle, in tenths of a degree.
 ---@field angle? number|(fun(self: FineDial): number?)|Binding
 ---The scale's step.
@@ -421,7 +421,7 @@ ui.Dial = Dial
 ---@field onStepChanged? (fun(self: FineDial, value: integer))
 
 ---A dial with a fine scale.
----@class FineDial: Element
+---@class FineDial: Element<FineDial>
 ---The angle, in tenths of a degree.
 ---@field angle number
 ---The scale's step.
@@ -453,7 +453,7 @@ ui.FineDial = FineDial
 ---A gauge.
 ---
 ---It has a *needle*; see `value`.
----@class GaugeProps: ElementProps
+---@class GaugeProps: ElementProps<Gauge>
 ---The needle's position.
 ---\@see `max`
 ---  \| 100% |
@@ -493,7 +493,7 @@ ui.FineDial = FineDial
 ---A gauge.
 ---
 ---It has a *needle*; see `value`.
----@class Gauge: Element
+---@class Gauge: Element<Gauge>
 ---The needle's position.
 ---\@see `max`
 ---  \| 100% |
@@ -887,8 +887,8 @@ TEST(LuaDefinitions, BuiltInsAndPreludeAreValidLua) {
     EXPECT_EQ(compileError(prelude, "imlui.lua"), "");
     // Every built-in has its classes and constructor.
     for (const std::string& name : registry.typeNames()) {
-        EXPECT_NE(types.find("---@class " + name + "Props: ElementProps\n"), std::string::npos) << name;
-        EXPECT_NE(types.find("---@class " + name + ": Element\n"), std::string::npos) << name;
+        EXPECT_NE(types.find("---@class " + name + "Props: ElementProps<" + name + ">\n"), std::string::npos) << name;
+        EXPECT_NE(types.find("---@class " + name + ": Element<" + name + ">\n"), std::string::npos) << name;
         EXPECT_NE(types.find("function " + name + "(props) end\nui." + name + " = " + name + "\n"), std::string::npos)
             << name;
     }
