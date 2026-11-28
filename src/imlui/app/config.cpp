@@ -120,7 +120,11 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
         if (auto real = platform::executablePath()) exe = std::move(*real);
     std::error_code ec;
     const fs::path exeDir = fs::absolute(exe, ec).parent_path();
-    const bool scriptArg = args.args.size() > 1;
+    // The script is the first argument that isn't an option: one starting with `-` is the host's or the OS's (macOS
+    // passes `-psn_...` to an app started from the Finder), never a script (`./-x.lua` names one that starts so).
+    const auto scriptIt = std::ranges::find_if(args.args.begin() + (args.args.empty() ? 0 : 1), args.args.end(),
+                                               [](const fs::path& a) { return !a.u8string().starts_with(u8'-'); });
+    const bool scriptArg = scriptIt != args.args.end();
     // A script on the command line is the app: nothing else is mounted at app:/.
     const std::string_view replaced = scriptArg ? "app" : "";
 
@@ -159,7 +163,7 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
     }
     // A script named on the command line is always mounted, so a missing one is reported where it was looked for.
     if (scriptArg) {
-        const fs::path script = resolveScript(args.args[1], exeDir); // UTF-16 on Windows: any file name works
+        const fs::path script = resolveScript(*scriptIt, exeDir); // UTF-16 on Windows: any file name works
         res.mount("app:/", std::make_shared<DirectoryMount>(script.parent_path()));
         cfg.entry = "app:/" + utf8(script.filename());
     }

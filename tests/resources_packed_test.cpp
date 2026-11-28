@@ -1011,6 +1011,18 @@ TEST(DefaultConfig, ScriptArgumentReplacesTheApp) {
     EXPECT_EQ(next.entry, "app:/main.lua");
     EXPECT_EQ(text(next.resources.read("app:/main.lua")), "return Text { text = 'next to the exe' }");
 
+    // Arguments starting with `-` aren't scripts (macOS's -psn_..., a host's own options): the next one is, and with
+    // none the app runs as without arguments.
+    std::string psn = "-psn_0_12345";
+    char* withOption[] = {exe.data(), psn.data(), script.data()};
+    const EngineConfig optioned = defaultConfig(3, withOption, {testApp(source)});
+    EXPECT_EQ(optioned.entry, "app:/counter.lua");
+    EXPECT_EQ(text(optioned.resources.read("app:/counter.lua")), "return Text { text = 'other' }");
+    char* onlyOption[] = {exe.data(), psn.data()};
+    const EngineConfig plain = defaultConfig(2, onlyOption, {testApp(source)});
+    EXPECT_EQ(plain.entry, "app:/main.lua");
+    EXPECT_EQ(text(plain.resources.read("app:/data.txt")), "source data") << "the app's own files, not replaced";
+
     // A missing script is still mounted where it was looked for, so the Engine reports it there.
     std::string missing = (dir.path() / "nowhere" / "main.lua").string();
     char* withMissing[] = {exe.data(), missing.data()};

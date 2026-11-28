@@ -497,7 +497,7 @@ On this target:
   `.pak` archives in name order (the extension in any case; one at a skipped prefix read no further than its header,
   `PakMount::readMountPoint`) under the `app/` and `imlui/` override folders next to the executable; a package's
   dev source folder on top, serving only its selection, skipped with `IMLUI_DEV_PATHS=0` or when missing; the real
-  executable path from `imlui.platform.process`; a script argument replacing every
+  executable path from `imlui.platform.process`; arguments starting with `-` never taken for a script; a script argument replacing every
   `app:/` mount, relative paths falling back to the executable's folder; a package without files mounting its source
   folder even with `IMLUI_DEV_PATHS=0`, and nothing but a logged error when that folder is missing), and the harness
   on the library's packages (`Options::embedded`: embedded data, or the source folders in a build that doesn't embed). `test::ScopedEnv` (`imlui.test.scoped_env`) sets an environment variable for one test. The tests link `imlui_pack_lib` for the writer.

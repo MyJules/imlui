@@ -68,7 +68,9 @@ int mountPaks(Resources& resources, const std::filesystem::path& folder, std::st
 ///
 /// The entry is `app:/main.lua`. `--lua-defs <dir>` (or `--lua-defs=<dir>`) anywhere after argv[0] sets
 /// EngineConfig::luaDefinitions and is taken out of the arguments; without it the environment variable
-/// IMLUI_LUA_DEFS=<dir> sets it. A script given as the first other argument replaces the app: nothing above is mounted
+/// IMLUI_LUA_DEFS=<dir> sets it. Other arguments starting with `-` are ignored (the host's options, macOS's
+/// `-psn_...`; `./-x.lua` names a script starting so). A script given as the first other argument replaces the app:
+/// nothing above is mounted
 /// at `app:/`, the script's folder is mounted there instead, and the entry is `app:/<file name>`. A relative script is
 /// resolved against the current folder, or the executable's folder when it doesn't exist there (so scripts shipped
 /// next to the executable, `my_app scripts/tool.lua`, run from anywhere). On Windows it's read from the UTF-16 command

@@ -250,7 +250,9 @@ The window starts hidden. It appears once the script has loaded, with the title 
 `my_app [script.lua]`: a script argument replaces the app's own `app:/` files. Its folder is mounted at `app:/`
 and it becomes the entry script. A relative path is taken relative to the current directory, and when no such file
 exists there, relative to the executable's folder. Any imlui app can so run another script, which is handy for
-trying one out: `build/clang-debug/bin/imlui_example path/to/hello.lua`.
+trying one out: `build/clang-debug/bin/imlui_example path/to/hello.lua`. The script is the first argument that doesn't
+start with `-`: options are never taken for it (the host's own, or `-psn_...`, which macOS passes to an app started
+from the Finder), so name a script that starts with `-` as `./-name.lua`.
 
 `my_app --lua-defs <dir>` (or `IMLUI_LUA_DEFS=<dir>`) writes the editor definitions of the DSL and of every type the
 app registered into `<dir>` and exits, without a window. Point the Lua language server at that folder for completion
