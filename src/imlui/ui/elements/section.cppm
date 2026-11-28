@@ -12,6 +12,7 @@ import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.elements.stack_props;
 import imlui.ui.enum_names;
+import imlui.ui.layout_box;
 
 export namespace imlui {
 
@@ -72,13 +73,20 @@ void Section::declare(TypeBuilder<Section>& type) {
 }
 
 void Section::render(Frame& frame) {
+    // A `width` of its own (fixed, fill minus) bounds the children too, like a Column's: their box ends at the
+    // section's right edge. A fill (unset) is the parent's box already.
+    const float w = frame.size("width");
+    std::optional<float> right;
+    if (w > 0.0f || w < -1.0f) right = ImGui::GetCursorScreenPos().x + frame.resolvedWidth();
     bool open = m_expanded;
-    if (skin().expander("##exp", m_title ? *m_title : m_text, m_supportingText, &open, frame.size("width"))) {
+    if (skin().expander("##exp", m_title ? *m_title : m_text, m_supportingText, &open, w)) {
         m_expanded = open;
         notify("expanded");
         emit("onToggled", open);
     }
     if (open) {
+        std::optional<layout::BoxScope> box;
+        if (right) box.emplace(layout::boxTo(*right));
         ImGui::Indent(frame.dp(16));
         frame.renderStack();
         ImGui::Unindent(frame.dp(16));
@@ -86,12 +94,16 @@ void Section::render(Frame& frame) {
 }
 
 std::optional<ImVec2> Section::intrinsicSize(const Frame& frame, float maxWidth) {
-    const ImVec2 header = skin().expanderSize(m_supportingText, frame.widthIn(maxWidth));
+    const float width = frame.widthIn(maxWidth);
+    const ImVec2 header = skin().expanderSize(m_supportingText, width);
     if (!m_expanded) return header;
     const float indent = frame.dp(16);
-    const std::optional<ImVec2> stack = frame.stackSize(std::max(0.0f, maxWidth - indent));
+    // The children's box is the section's width (render()), less the indent.
+    const std::optional<ImVec2> stack = frame.stackSize(std::max(0.0f, width - indent));
     if (!stack) return std::nullopt;
-    if (stack->x == 0.0f && stack->y == 0.0f) return header; // no visual children
+    bool visual = false; // a visual child takes a line, also one of size zero
+    frame.forEachChild([&](Frame::Child& c) { visual = visual || c.isVisual(); });
+    if (!visual) return header;
     // The stack starts on the line after the header (ImGui: a whole pixel, the item spacing below).
     const float top = std::trunc(header.y + ImGui::GetStyle().ItemSpacing.y);
     return ImVec2{std::max(header.x, indent + stack->x), top + stack->y};

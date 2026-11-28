@@ -1466,6 +1466,27 @@ TEST_F(LayoutTest, ExpanderDefaultsAndTextTitle) {
     EXPECT_EQ(probe("a").renders(), 1);
 }
 
+// A Section's `width` bounds its children too (their box ends at its right edge, the indent before them), in render()
+// and in its intrinsic size alike.
+TEST_F(LayoutTest, ASectionsWidthBoundsItsChildren) {
+    run(R"(
+        f = Filler { width = -1 }
+        root = Column { Last { id = "sec", Section { "S", width = 200, f } },
+                        Measure { id = "m", Section { "S", width = 200,
+                                                      Column { width = -1, Probe { intrinsic = true } } } } })");
+    m_h.renderFrames("root", 3);
+    EXPECT_FLOAT_EQ(m_h.instance<Filler>("f")->w(), 200.0f - 16.0f);
+    EXPECT_FLOAT_EQ(lastSize("sec").x, 200.0f);
+    Measure* m = m_h.instance<Measure>("m");
+    ASSERT_NE(m, nullptr);
+    ASSERT_EQ(m->results.size(), 1u);
+    ASSERT_TRUE(m->results[0].intrinsic.has_value());
+    EXPECT_FLOAT_EQ(m->results[0].intrinsic->x, 200.0f);
+    EXPECT_FLOAT_EQ(m->results[0].intrinsic->x, m->results[0].rendered.x);
+    EXPECT_FLOAT_EQ(m->results[0].intrinsic->y, m->results[0].rendered.y);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // An element that submits no ImGui item measures zero, as its intrinsic size says, not as the sibling before it (ImGui
 // ends a group at the last item's rect).
 TEST_F(LayoutTest, AnElementThatDrawsNothingMeasuresZero) {
