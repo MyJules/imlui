@@ -69,7 +69,8 @@ Each element has a short description, a props table, then **Signals** and **Two-
 
 ## Common props
 
-These are handled by the renderer (`Renderer::render`) for every element.
+These are handled by the renderer (`Renderer::render`) for every element (`hovered` and `onHoverChanged` for the
+visual ones only).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -77,7 +78,7 @@ These are handled by the renderer (`Renderer::render`) for every element.
 | `parent` | element | — | *Read-only, Lua side.* The element that lays this one out (inline containers are skipped), `nil` for the root: `self.parent` in a binding or handler. A weak reference, kept in a side table; assigning it has no effect (the next sync drops the field; debug builds report it). See [`self.parent`](lua-api.md#selfparent). |
 | `visible` | bool | `true` | `false` skips the element entirely: it isn't rendered and takes no space. On an inline container it hides all of its children. (A `Grid` keeps a hidden child's empty cell.) A binding runs once a frame, however many passes a layout makes over its children (so do `width`, `fillWidth` and `height` bindings); a handler that ran in between makes the next pass run it again. |
 | `enabled` | bool | `true` | `false` disables the element and everything inside it, with the Material disabled colors. |
-| `hovered` | bool | — | *Two-way, opt-in.* Give an element `hovered = false` (or `bind(s, "key")`, or an `onHoverChanged` handler) and imlui keeps it `true` while the mouse is over the element's rect: in its window or a child window of it (a `Card` and the button inside it are both hovered), not under a popup, and also while a control inside is held down. A `bind()` gets the write; a function binding keeps its own value. Elements that don't ask get no field and cost nothing. Not updated while the element isn't rendered (hidden, culled). |
+| `hovered` | bool | — | *Two-way, opt-in.* Give an element `hovered = false` (or `bind(s, "key")`, or an `onHoverChanged` handler) and imlui keeps it `true` while the mouse is over the element's rect: in its window or a child window of it (a `Card` and the button inside it are both hovered), not under a popup, and also while a control inside is held down. A `bind()` gets the write; a function binding keeps its own value, and a change is told against the state last given, not against what the function returns (so `onHoverChanged` runs once per change, not on every frame the mouse stays). Elements that don't ask get no field and cost nothing. Not updated while the element isn't rendered (hidden, culled). Visual elements only: the [non-visual](#non-visual-elements) ones (`ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ModalNavigationDrawer`, `MenuBar`, `Timer`, ...) have no rect in their parent's layout and never get it; for a `Window`, give its content a `Column { hovered = ... }`. |
 | `onHoverChanged` | function | — | `onHoverChanged(self, hovered)`, after `hovered` changed; asks for hover tracking by itself. A Lua handler only: `connect()` doesn't take it. |
 | `tooltip` | string | — | A plain tooltip (inverse surface colors, `bodySmall`) on hover, also while disabled. Read only while the element is hovered: a binding that formats the text costs nothing otherwise. |
 
@@ -105,7 +106,8 @@ Only the elements whose table lists `width` / `height` read them. `Window`'s `wi
 ### `menu`
 
 `Button` and `IconButton` take `menu = Menu { ... }` (*raw*): clicking the button opens the menu's children as an
-anchored Material dropdown (at least 112dp wide) under the button. See [Menu](#menubar-menu-menuitem).
+anchored Material dropdown (at least 112dp wide) under the button. The `Menu`'s own `visible = false` keeps it from
+opening (and closes it while open); its `enabled = false` disables every item in it. See [Menu](#menubar-menu-menuitem).
 
 ### Stacking containers
 
@@ -341,7 +343,9 @@ margins, at the size it renders at (its intrinsic size, else last frame's, like 
 first frame without either it is laid out unseen and shown in place on the next). Later children draw over earlier
 ones and take the mouse first, also over a `Card`, a `ScrollView` or anything else that is an ImGui child window: the
 first visual child renders in the box's window, and every later one in a transparent child window of its own, as large
-as the child, begun after the ones under it.
+as the child, begun after the ones under it. The first visual child keeps the box's window while it is hidden, so
+showing or hiding a child doesn't move the others to another window (where ImGui would lose their state: an open
+`TreeNode`, a scroll position).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -536,10 +540,11 @@ A Material card that stacks its children.
 
 ### TabBar / Tab
 
-Material tabs. A `TabBar` collects its visible children as tab headers and renders only the selected one's
-content, stacked with that child's `spacing` / `align`. Its children are normally `Tab`s; another element used
-as a tab gives its header through *raw* `title` (default `"Tab"`) and `icon` props. Non-visual children (`Timer`,
-`Dialog`, `Window`, `ModalNavigationDrawer`, ...) are not tabs and don't count for `currentIndex`: they render
+Material tabs. A `TabBar` collects its visible children as tab headers and renders only the selected one, like any
+child: a `Tab` renders its content, stacked with its `spacing` / `align`, and its own [common props](#common-props)
+apply to it (`enabled = false` disables the page, a `tooltip`, `hovered`). Its children are normally `Tab`s; another
+element used as a tab renders as itself, and gives its header through *raw* `title` (default `"Tab"`) and `icon`
+props. Non-visual children (`Timer`, `Dialog`, `Window`, `ModalNavigationDrawer`, ...) are not tabs and don't count for `currentIndex`: they render
 whichever tab is selected, so a `Dialog` declared in a `TabBar` opens from any tab. Its size is known before it
 renders (a `Row` places it right on its first frame): the skin's header (`Skin::tabsSize`), an 8dp gap and the
 selected tab's content.
@@ -756,7 +761,8 @@ a title that opens its children as a Material menu; a `Menu` inside a menu is a 
 `Button`'s or `IconButton`'s [`menu`](#menu) opens as an anchored dropdown. Menu children: `MenuItem`, `Divider`,
 `Repeater`, nested `Menu`, ...
 
-`MenuBar` has no props of its own.
+`MenuBar` has no props of its own. It is non-visual: it draws in the window's menu bar and takes no space (and no
+item spacing) in the window's content.
 
 A menu is as wide as its widest row (at least 112dp; a row is at least 160dp): every row, and a `Divider`, spans that
 width, and the menu shrinks back when its rows get shorter.
@@ -1339,7 +1345,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 
 ### Non-visual elements
 
-`ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ImGuiDemo`, `ModalNavigationDrawer`, `Timer`.
+`ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ImGuiDemo`, `ModalNavigationDrawer`, `MenuBar`, `Timer`.
 
 ## Custom elements
 

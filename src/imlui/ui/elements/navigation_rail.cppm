@@ -122,9 +122,12 @@ void NavigationRail::render(Frame& frame) {
     ImGui::SetCursorScreenPos({p.x, y});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, std::min(ImGui::GetStyle().ScrollbarSize, frame.dp(8)));
-    ImGui::BeginChild("##destinations", {w, regionH}, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+    const bool visible =
+        ImGui::BeginChild("##destinations", {w, regionH}, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
     ImGui::PopStyleVar(2);
-    {
+    // Clipped away (scrolled out of view): the destinations aren't rendered, so their sizes in the layout cache stay
+    // what they were, instead of the near-zero sizes items get under SkipItems (like a ScrollView's content).
+    if (visible) {
         const ImVec2 q = ImGui::GetCursorScreenPos();
         const float spacing = frame.dp(m_spacing);
         // The children's IDs are in the region's ID scope: read their sizes in it too.

@@ -238,8 +238,6 @@ std::optional<ImVec2> Column::intrinsicSize(const Frame& frame, float maxWidth) 
     const float w = std::max(stack->x, reserved) + in.left + in.right;
     // A fixed height, padding included, unless the content is taller.
     if (hp > 0.0f) return ImVec2{w, std::max(hp, std::trunc(in.top) + stack->y + in.bottom)};
-    // Without padding, width or children, its group holds no item: ImGui measures it by whatever came before.
-    if (!in.any() && width == 0 && stack->x == 0.0f && stack->y == 0.0f) return std::nullopt;
     if (!in.any()) return ImVec2{w, stack->y};
     const float lineGap = ImGui::GetStyle().ItemSpacing.y;
     const float top = std::trunc(in.top);

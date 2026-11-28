@@ -93,7 +93,6 @@ void RadioGroup::setHorizontal(bool horizontal) { m_horizontal = horizontal; }
 std::optional<ImVec2> RadioGroup::intrinsicSize(const Frame& frame, float) {
     // render() in numbers: the buttons with no vertical item spacing (ImGui starts each line on a whole pixel), or
     // side by side 16dp apart.
-    if (m_model.empty()) return std::nullopt; // draws nothing: no item to measure
     ImVec2 size{0.0f, 0.0f};
     float y = 0.0f;
     for (std::size_t i = 0; i < m_model.size(); ++i) {

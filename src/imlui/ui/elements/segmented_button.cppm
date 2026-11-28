@@ -82,7 +82,7 @@ double SegmentedButton::currentIndex() const { return m_currentIndex; }
 void SegmentedButton::setCurrentIndex(double index) { m_currentIndex = index; }
 
 std::optional<ImVec2> SegmentedButton::intrinsicSize(const Frame& frame, float maxWidth) {
-    if (m_model.empty()) return std::nullopt; // draws nothing: no item to measure
+    if (m_model.empty()) return ImVec2{0.0f, 0.0f}; // draws nothing: the renderer measures it as zero
     return skin().segmentedSize(m_model, frame.widthIn(maxWidth));
 }
 

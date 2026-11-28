@@ -4,6 +4,7 @@ export module imlui.ui.elements.tab;
 
 import std;
 
+import imgui;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
@@ -21,6 +22,8 @@ public:
     static void declare(TypeBuilder<Tab>& type);
 
     void render(Frame& frame) override;
+    /// Its content's stack (Frame::stackSize).
+    [[nodiscard]] std::optional<ImVec2> intrinsicSize(const Frame& frame, float maxWidth) override;
 
     [[nodiscard]] const std::string& title() const;
     void setTitle(std::string title);
@@ -50,6 +53,7 @@ void Tab::declare(TypeBuilder<Tab>& type) {
 }
 
 void Tab::render(Frame& frame) { frame.renderStack(); }
+std::optional<ImVec2> Tab::intrinsicSize(const Frame& frame, float maxWidth) { return frame.stackSize(maxWidth); }
 
 const std::string& Tab::title() const { return m_title; }
 void Tab::setTitle(std::string title) { m_title = std::move(title); }

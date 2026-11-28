@@ -1189,6 +1189,28 @@ TEST_F(LayoutTest, ScrollViewKeepsScrollWhenItMovesToAnotherParent) {
     EXPECT_FLOAT_EQ(sv->scroll().y, back);
 }
 
+// A NavigationRail clipped away (below the window) doesn't render its destinations, like a Card or a ScrollView (next
+// test): under SkipItems they would record near-zero sizes. Culling is off, so the rail itself renders.
+TEST_F(LayoutTest, AClippedNavigationRailSkipsItsDestinations) {
+    run(R"(
+        big = Probe { h = 10 }
+        e = Probe { w = 40, h = 20 }
+        root = Column { cull = false, big, NavigationRail { height = 200, e } })");
+    m_h.renderFrames("root", 4);
+    Probe* e = m_h.instance<Probe>("e");
+    ASSERT_NE(e, nullptr);
+    EXPECT_GT(e->renders(), 0);
+    run("big.h = 2000"); // below the 600 px window
+    m_h.renderFrames("root", 3);
+    const int renders = e->renders();
+    m_h.renderFrames("root", 4);
+    EXPECT_EQ(e->renders(), renders);
+    run("big.h = 10");
+    m_h.renderFrame("root");
+    EXPECT_GT(e->renders(), renders);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // A Card or ScrollView clipped away (below the window here, like scrolled out of view) doesn't render its content:
 // under SkipItems it would record near-zero sizes, ask for settle frames, and place a Row inside it wrong on the
 // frame it comes back.
@@ -1325,6 +1347,28 @@ TEST_F(LayoutTest, TabBarShowsTheCurrentTabAndWritesBackClicks) {
     check("s.tab == 9");
 }
 
+// The current tab renders through the renderer's wrapper, so its own common props apply: `enabled = false` disables
+// the page (its button can't be clicked).
+TEST_F(LayoutTest, TheCurrentTabTakesItsCommonProps) {
+    run(R"(
+        s = state { enabled = false }
+        clicks = 0
+        root = TabBar { Tab { id = "t", title = "One", enabled = function() return s.enabled end,
+            Last { id = "btn", Button { "Go", onClicked = function() clicks = clicks + 1 end } } } })");
+    m_h.renderFrames("root", 3);
+    const ImVec2 at = lastMin("btn");
+    const ImVec2 size = lastSize("btn");
+    click("root", at.x + size.x * 0.5f, at.y + size.y * 0.5f);
+    m_h.renderFrame("root");
+    check("clicks == 0");
+    run("s.enabled = true");
+    m_h.renderFrame("root");
+    click("root", at.x + size.x * 0.5f, at.y + size.y * 0.5f);
+    m_h.renderFrame("root");
+    check("clicks == 1");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // A TabBar tells its size before it renders (a Row places it right on its first frame): the skin's header
 // (Skin::tabsSize), the gap and the current tab's content, exactly what it renders.
 TEST_F(LayoutTest, TabBarIntrinsicSizeIsWhatItRenders) {
@@ -1420,6 +1464,93 @@ TEST_F(LayoutTest, ExpanderDefaultsAndTextTitle) {
     EXPECT_EQ(sec->supportingText(), "");
     m_h.renderFrame("root");
     EXPECT_EQ(probe("a").renders(), 1);
+}
+
+// A Section's `width` bounds its children too (their box ends at its right edge, the indent before them), in render()
+// and in its intrinsic size alike.
+TEST_F(LayoutTest, ASectionsWidthBoundsItsChildren) {
+    run(R"(
+        f = Filler { width = -1 }
+        root = Column { Last { id = "sec", Section { "S", width = 200, f } },
+                        Measure { id = "m", Section { "S", width = 200,
+                                                      Column { width = -1, Probe { intrinsic = true } } } } })");
+    m_h.renderFrames("root", 3);
+    EXPECT_FLOAT_EQ(m_h.instance<Filler>("f")->w(), 200.0f - 16.0f);
+    EXPECT_FLOAT_EQ(lastSize("sec").x, 200.0f);
+    Measure* m = m_h.instance<Measure>("m");
+    ASSERT_NE(m, nullptr);
+    ASSERT_EQ(m->results.size(), 1u);
+    ASSERT_TRUE(m->results[0].intrinsic.has_value());
+    EXPECT_FLOAT_EQ(m->results[0].intrinsic->x, 200.0f);
+    EXPECT_FLOAT_EQ(m->results[0].intrinsic->x, m->results[0].rendered.x);
+    EXPECT_FLOAT_EQ(m->results[0].intrinsic->y, m->results[0].rendered.y);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// An element that submits no ImGui item measures zero, as its intrinsic size says, not as the sibling before it (ImGui
+// ends a group at the last item's rect).
+TEST_F(LayoutTest, AnElementThatDrawsNothingMeasuresZero) {
+    run(R"(
+        local function big() return Probe { w = 100, h = 50, intrinsic = true } end
+        root = Measure { big(), Table {}, big(), RadioGroup {}, big(), SegmentedButton {}, big(), Column {},
+                         big(), Section { "S", Column {} } })");
+    m_h.renderFrames("root", 3);
+    Measure* m = m_h.instance<Measure>("root");
+    ASSERT_NE(m, nullptr);
+    ASSERT_EQ(m->results.size(), 10u);
+    for (std::size_t i = 1; i < 8; i += 2) {
+        SCOPED_TRACE(m->results[i].type);
+        EXPECT_FLOAT_EQ(m->results[i].rendered.x, 0.0f);
+        EXPECT_FLOAT_EQ(m->results[i].rendered.y, 0.0f);
+        if (m->results[i].type != "Table") { // (no intrinsic size of its own)
+            ASSERT_TRUE(m->results[i].intrinsic.has_value());
+            EXPECT_FLOAT_EQ(m->results[i].intrinsic->x, 0.0f);
+            EXPECT_FLOAT_EQ(m->results[i].intrinsic->y, 0.0f);
+        }
+    }
+    // A Section holding one: the empty column takes a line below the header.
+    ASSERT_TRUE(m->results[9].intrinsic.has_value());
+    EXPECT_FLOAT_EQ(m->results[9].intrinsic->x, m->results[9].rendered.x);
+    EXPECT_FLOAT_EQ(m->results[9].intrinsic->y, m->results[9].rendered.y);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A child that fails to render (its constructor threw) in a stack with `spacing` is laid out like an empty child: a
+// zero line with its gaps, as stackSize() composes it.
+TEST_F(LayoutTest, AStackChildThatFailsToRenderIsMeasuredAsItRenders) {
+    run(R"(
+        root = Measure { Column { spacing = 10, Probe { w = 50, h = 10, intrinsic = true }, Broken {},
+                                  Probe { w = 30, h = 10, intrinsic = true } } })");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(hasError("broken on purpose"));
+    Measure* m = m_h.instance<Measure>("root");
+    ASSERT_NE(m, nullptr);
+    ASSERT_EQ(m->results.size(), 1u);
+    ASSERT_TRUE(m->results[0].intrinsic.has_value());
+    EXPECT_FLOAT_EQ(m->results[0].intrinsic->x, m->results[0].rendered.x);
+    EXPECT_FLOAT_EQ(m->results[0].intrinsic->y, m->results[0].rendered.y);
+    luaui::clearErrors();
+}
+
+// A Box child keeps its layer (and its ImGui window, which holds its state) when an earlier sibling is hidden or shown:
+// the first visual child holds the inline layer while it is hidden.
+TEST_F(LayoutTest, ABoxChildKeepsItsLayerWhenAnEarlierOneHides) {
+    run(R"(
+        s = state { show = true }
+        c = Counter {}
+        root = Box { width = 300, height = 100,
+                     Probe { w = 50, h = 20, intrinsic = true, visible = bind(s, "show") }, c })");
+    m_h.renderFrames("root", 4);
+    Counter* c = m_h.instance<Counter>("c");
+    ASSERT_NE(c, nullptr);
+    const int before = c->count();
+    run("s.show = false");
+    m_h.renderFrame("root");
+    EXPECT_EQ(c->count(), before + 1);
+    run("s.show = true");
+    m_h.renderFrame("root");
+    EXPECT_EQ(c->count(), before + 2);
+    EXPECT_TRUE(luaui::errors().empty());
 }
 
 // ------------------------------------------------------------ TreeNode

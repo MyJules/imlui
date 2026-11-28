@@ -307,6 +307,27 @@ TEST_F(BoxTest, HoveredFollowsTheMouseOnTheElementsThatAsk) {
     EXPECT_EQ(m_h.run("assert(#changes == 2 and changes[1] == true and changes[2] == false, #changes)"), "");
 }
 
+TEST_F(BoxTest, AFunctionBindingHearsOfEachHoverChangeOnce) {
+    // A function binding answers with its own value whatever is written, so the change is measured against the state
+    // last given: the handler runs once per change, not on every frame the mouse stays.
+    run(R"(
+        changes = {}
+        root = Column { spacing = 0,
+            Last { id = "box", Button { "Inside", hovered = function() return false end,
+                onHoverChanged = function(self, h) changes[#changes + 1] = h end } },
+            Probe { id = "below", w = 300, h = 200, intrinsic = true } })");
+    renderWhileRequested("root");
+    const ImVec2 at = lastMin("box");
+    ASSERT_EQ(m_h.run("native.injectMouse(" + std::to_string(at.x + 5.0f) + ", " + std::to_string(at.y + 5.0f) + ")"), "");
+    m_h.renderFrames("root", 6);
+    EXPECT_EQ(m_h.run("assert(#changes == 1 and changes[1] == true, #changes)"), "");
+    ASSERT_EQ(m_h.run("native.injectMouse(" + std::to_string(at.x + 5.0f) + ", " +
+                      std::to_string(probe("below").pos().y + 100.0f) + ")"),
+              "");
+    m_h.renderFrames("root", 6);
+    EXPECT_EQ(m_h.run("assert(#changes == 2 and changes[2] == false, #changes)"), "");
+}
+
 TEST_F(BoxTest, AnElementThatDoesntAskGetsNoHoveredField) {
     run(R"(root = Column { Button { id = "plain", "Plain" } })");
     m_h.renderFrame("root");

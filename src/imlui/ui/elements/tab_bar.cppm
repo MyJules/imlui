@@ -15,7 +15,7 @@ import imlui.ui.elements.tab;
 
 export namespace imlui {
 
-/// Material tabs: the visible visual children are the tabs, and only the selected one's content renders.
+/// Material tabs: the visible visual children are the tabs, and only the selected one renders (a Tab: its content).
 /// Non-visual children (Timer, Dialog, ...) are not tabs: they render whichever tab is shown. The header's size is the
 /// skin's (Skin::tabsSize).
 ///
@@ -57,7 +57,8 @@ namespace imlui {
 
 void TabBar::declare(TypeBuilder<TabBar>& type) {
     type.doc("Material tabs: the visible children are the tabs (normally `Tab`s; another element gives its header "
-             "through raw `title` and `icon`), and only the selected one's content renders.\n"
+             "through raw `title` and `icon`), and only the selected one renders: a `Tab` its content, with its own "
+             "`enabled`, `tooltip` and `hovered`; another element as itself.\n"
              "Non-visual children (`Timer`, `Dialog`, ...) aren't tabs: they render whichever tab is shown. Natural "
              "size: fills the available width (raw `width`).");
     type.fillsWidth(); // an unset width fills
@@ -106,10 +107,9 @@ void TabBar::render(Frame& frame) {
             c.render();
             return;
         }
-        if (i++ != cur) return;
-        c.pushId();
-        frame.renderStack(c.node());
-        ImGui::PopID();
+        // Through the renderer's wrapper, so the tab's own common props (`enabled`, `tooltip`, `hovered`) apply and
+        // its size is recorded; a Tab renders its content stacked, another element renders as itself.
+        if (i++ == cur) c.render();
     });
     m_tabs = std::move(tabs);
 }
@@ -119,19 +119,20 @@ std::optional<ImVec2> TabBar::intrinsicSize(const Frame& frame, float maxWidth) 
     const int cur = collectTabs(frame, tabs);
     const ImVec2 header = skin().tabsSize(tabs, m_variant == md::TabsVariant::Secondary, frame.widthIn(maxWidth));
     m_tabs = std::move(tabs);
-    std::optional<ImVec2> content = ImVec2{0.0f, 0.0f};
+    // The current tab's size: none without a tab (no item below the gap), else its intrinsic size.
+    std::optional<std::optional<ImVec2>> content;
     int i = 0;
     frame.forEachChild([&](Frame::Child& c) {
-        if (c.isVisual() && i++ == cur) content = frame.stackSize(c.node(), maxWidth);
+        if (c.isVisual() && i++ == cur) content = c.intrinsicSize(maxWidth);
     });
-    if (!content) return std::nullopt;
-    // As render() lays it out: the header, the 8dp dummy and the content, each on its own line (ImGui truncates the
+    // As render() lays it out: the header, the 8dp dummy and the tab, each on its own line (ImGui truncates the
     // cursor to a whole pixel after each, the item spacing below).
     const float spacing = ImGui::GetStyle().ItemSpacing.y;
     const float gapTop = std::trunc(header.y + spacing);
-    if (content->x == 0.0f && content->y == 0.0f) return ImVec2{header.x, gapTop + frame.dp(8)};
+    if (!content) return ImVec2{header.x, gapTop + frame.dp(8)};
+    if (!*content) return std::nullopt;
     const float top = std::trunc(gapTop + frame.dp(8) + spacing);
-    return ImVec2{std::max(header.x, content->x), top + content->y};
+    return ImVec2{std::max(header.x, (*content)->x), top + (*content)->y};
 }
 
 int TabBar::currentIndex() const { return m_currentIndex; }
