@@ -184,3 +184,77 @@ TEST(SafeCallTest, AFullStackIsReportedNotOverrun) {
     lua::close(state);
     luaui::clearErrors();
 }
+
+// The message handler of every protected call (tracebackHandler) turns an error object into text without raising: a
+// __tostring that raises (or returns a non-string) would otherwise replace the error being reported with its own.
+TEST(SafeCallTest, AnErrorObjectWhoseTostringRaisesIsReportedByItsType) {
+    luaui::clearErrors();
+    lua::State* state = lua::newstate();
+    lua::openlibs(state);
+    const auto fail = [state](std::string_view code) {
+        ASSERT_EQ(lua::loadbuffer(state, code, "=test"), lua::ok) << lua::tostring(state, -1);
+        EXPECT_FALSE(luaui::safeCall(state, 0, 0));
+    };
+    fail(R"(error(setmetatable({}, { __tostring = function() error("tostring exploded") end })))");
+    // On line 2: a traceback of its own, so it isn't deduplicated with the first report.
+    fail("\n" R"(error(setmetatable({}, { __tostring = function() return {} end })))");
+    fail(R"(error(setmetatable({}, { __tostring = function() return "shown error" end })))");
+    EXPECT_EQ(lua::gettop(state), 0);
+    const auto& errors = luaui::errors();
+    ASSERT_EQ(errors.size(), 3u);
+    EXPECT_TRUE(errors[0].starts_with("(error object is a table value)\nstack traceback")) << errors[0];
+    EXPECT_TRUE(errors[1].starts_with("(error object is a table value)\nstack traceback")) << errors[1];
+    EXPECT_TRUE(errors[2].starts_with("shown error\nstack traceback")) << errors[2];
+    lua::close(state);
+    luaui::clearErrors();
+}
+
+// An ElementScope that pushed its scope always pops it: it reserves the room for the pop when it is made, so a stack
+// that filled up during the call (its results, what the caller pushed after it) can't leave the scope active. Without
+// room for that reservation it runs the call through callIn instead, which needs no pop.
+TEST(SafeCallTest, AnElementScopeIsAlwaysPopped) {
+    luaui::clearErrors();
+    lua::State* state = lua::newstate();
+    lua::newtable(state); // 1: the element
+    lua::newtable(state); // 2: scopes, { [element] = scope }
+    lua::pushvalue(state, 1);
+    lua::newtable(state);
+    lua::rawset(state, 2);
+    lua::pushcfunction(state, [](lua::State*) -> int { return 0; }); // 3: callIn (not called here)
+    lua::newtable(state);                                             // 4: the holder, [1] = the scope stack
+    lua::newtable(state);
+    lua::rawseti(state, 4, 1);
+    luaui::setScopeHooks(state, 2, 3, 4);
+    const auto depth = [state] {
+        lua::rawgeti(state, 4, 1);
+        const lua::Integer n = lua::rawlen(state, -1);
+        lua::pop(state);
+        return n;
+    };
+
+    {
+        lua::pushnil(state); // the function to call
+        const luaui::ElementScope scope{state, 1, 0};
+        EXPECT_EQ(scope.nargs(), 0);
+        EXPECT_EQ(depth(), 1);
+        lua::pop(state); // the call takes the function
+    }
+    EXPECT_EQ(depth(), 0);
+
+    // A full stack (see AFullStackIsReportedNotOverrun), with 4 slots left once the function is pushed.
+    while (lua::checkstack(state, 5) || lua::checkstack(state, 5))
+        lua::pushnil(state);
+    const int top = lua::gettop(state);
+    {
+        lua::pushnil(state);
+        const luaui::ElementScope scope{state, 1, 0};
+        lua::settop(state, lua::gettop(state) - scope.nargs() - 1); // the call takes the function and its arguments
+        for (int i = 0; i < 4; ++i) // and leaves values behind (room the fill loop's last check made)
+            lua::pushnil(state);
+    }
+    EXPECT_EQ(depth(), 0) << "the scope stayed on the stack";
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    lua::settop(state, top);
+    lua::close(state);
+    luaui::clearErrors();
+}

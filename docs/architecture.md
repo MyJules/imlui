@@ -707,15 +707,18 @@ Both are kept by the DSL (`src/resources/imlui.lua`); C++ calls element function
   (`native.setScopeHooks`, kept at registry keys by `imlui.lua.element_scope`). Every C++ call of an element's function runs inside a `luaui::ElementScope`: when the
   element has a scope, it appends the scope to the stack in use (`stack[#stack + 1] = scope`) before the call and,
   when it goes, removes the innermost one from the stack in use then, as `inScope`'s to-be-closed `POP_SCOPE` does,
-  with no Lua call in between; otherwise the call is unchanged (one registry lookup and one table lookup). Without the
-  stack table (or on a full Lua stack) it falls back to `luaui::scopedArgs`, which inserts `inScope` and the scope
-  below the function. The callers: `Node::push` (bindings), `Node::emit`, `ScriptObject::emit` and `notify` (typed
+  with no Lua call in between; otherwise the call is unchanged (one registry lookup and one table lookup). It reserves
+  the Lua stack room of that pop when it is made (`lua::checkstack` keeps it for the running C function), so the pop
+  can't fail and the scope never stays active. Without the stack table (or without room for the reservation) it falls
+  back to `luaui::scopedArgs`, which inserts `inScope` and the scope below the function. The callers: `Node::push` (bindings), `Node::emit`, `ScriptObject::emit` and `notify` (typed
   signals, `on<Name>Changed`), `Canvas`'s `onPaint`. On the Lua side, `resolve` (`model`,
   `condition`, `Loader.item`, `Responsive` class functions) does the same with `scopeOf[self]`, and `setTimeout`,
   `setInterval`, `watch`, `onFrame` and `connect` run their callback in the scope active when they are called.
 - **Callbacks owned by a scope.** What holds those callbacks (the watcher lists, the frame callbacks, the timers,
-  the signal listeners) holds a record (`newRecord`), not the function. At app level the record is `{ fn }`. In a
-  scope it is weak-valued, `{ [2] = scope }`, and the function, which runs in the scope and so holds it, is
+  the signal listeners) holds a record (`newRecord`), not the function. At app level the record is `{ fn }`, `fn`
+  running the callback at app level (`appRecord`), also when a component's code triggers it synchronously (a state
+  write, an emitting method). The timers of `sleep` and `timeout` always get such a record: they belong to their
+  futures, so an async function awaiting one in a scope that goes away still resumes. In a scope it is weak-valued, `{ [2] = scope }`, and the function, which runs in the scope and so holds it, is
   `ownedFns[scope][record]`, an ephemeron (weak keys): the scope is kept only by its elements (`scopeOf`), so once
   they are collected the callback goes too, without pinning the elements it refers to. A record whose function is
   gone is skipped and pruned: a timer at the next `ui.__tick`, a watcher or frame callback when its list is called,

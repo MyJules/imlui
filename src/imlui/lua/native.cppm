@@ -174,6 +174,7 @@ constexpr NativeFn nativeFns[] = {
      }},
     {"tone",
      [](lua::State* state) -> int {
+         if (!lua::isnumber(state, 2)) lua::error(state, "tone expects a number (the tone, 0..100)");
          Oklch o = toOklch(argColor(state, 1));
          TonalPalette p{o.h, o.c};
          lua::pushstring(state, toHex(p.tone(toFloat(lua::tonumber(state, 2)))));
@@ -181,12 +182,14 @@ constexpr NativeFn nativeFns[] = {
      }},
     {"mix",
      [](lua::State* state) -> int {
+         if (!lua::isnumber(state, 3)) lua::error(state, "mix expects a number (the amount, 0..1)");
          lua::pushstring(
              state, toHex(mix(argColor(state, 1), argColor(state, 2), clampUnit(toFloat(lua::tonumber(state, 3))))));
          return 1;
      }},
     {"alpha",
      [](lua::State* state) -> int {
+         if (!lua::isnumber(state, 2)) lua::error(state, "alpha expects a number (the alpha, 0..1)");
          lua::pushstring(state, toHex(argColor(state, 1).withAlpha(toFloat(lua::tonumber(state, 2)))));
          return 1;
      }},

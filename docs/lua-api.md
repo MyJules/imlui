@@ -49,10 +49,11 @@ scope, and its functions run in it whenever imlui calls them: its bindings (`tex
 `on*` handlers (from C++ widgets and registered types alike, `on<Name>Changed` included), a `Canvas`'s `onPaint`,
 and the functions the Lua-side containers call (`model`, `condition`, a `Loader`'s `item`, a `Responsive` class
 function). So a button inside a component that builds a `Text { id = "row" }` when clicked registers it in that
-instance's `ids`, and two instances don't clash. `ui.setTimeout`, `ui.setInterval`, `ui.watch` and `ui.onFrame`
-capture the scope that is active when they're called, and run their callback in it, the app scope included: an
-app-level watcher that a component's handler triggers (by writing the state) builds into `ui.ids`, not into the
-component's `ids`. So do a future's `next`/`catch`/`onProgress` handlers and an async function's coroutine. The scope
+instance's `ids`, and two instances don't clash. `ui.setTimeout`, `ui.setInterval`, `ui.watch`, `ui.onFrame` and
+`connect` capture the scope that is active when they're called, and run their callback in it, the app scope included:
+an app-level watcher that a component's handler triggers (by writing the state) builds into `ui.ids`, not into the
+component's `ids`, and so does an app-level listener of an element that a component's code makes emit (a method that
+emits right away). So do a future's `next`/`catch`/`onProgress` handlers and an async function's coroutine. The scope
 is popped however the call ends (a to-be-closed variable), so a handler that raises can't leave it behind. An async
 function keeps its scopes to itself: one that awaits while a component it builds is in its scope doesn't leave that
 scope active for other code while it waits, gets it back when it resumes, and pops it when it's cancelled. A plain
@@ -92,11 +93,13 @@ return ApplicationWindow { title }     -- fine: the tree holds it from here on
 first element keeps the id. Registering the same element again is not a duplicate, and a load (a hot reload too)
 starts without ids.
 
-**Id collisions.** Because free names are looked up in `ui.*` and the globals first, an app-level id such as
-`"table"`, `"io"` or `"state"` can't be referenced by name: the name finds the global or the `ui` member instead.
+**Id collisions.** Because free names are looked up in the globals scripts assigned, `ui` itself, `ui.*` and the Lua
+globals first, an app-level id such as `"table"`, `"io"`, `"state"`, `"ui"` or the name of a global a script assigned
+(`helper = function() ... end`) can't be referenced by name: the name finds the global or the `ui` member instead.
 The element constructor reports such an id in the error overlay when the element is created, for example
 `element id 'io' collides with Lua global 'io'; it can't be referenced by name — rename it` (or
-`... collides with ui member 'ui.state' ...`). The element is still created, and `ui.ids.io` still holds it; only
+`... collides with ui member 'ui.state' ...`, `... with the ui table 'ui' ...`, `... with script global 'helper' ...`;
+a global assigned after the element was created isn't reported). The element is still created, and `ui.ids.io` still holds it; only
 the free name doesn't. Rename the id. (`ui.checkId(id)` runs the same check and returns `false` for such an id.)
 Ids in a component or delegate scope aren't free names, so they aren't checked.
 
@@ -205,12 +208,14 @@ In the editor, the [Lua definitions](extending.md#editor-support-lua-definitions
 - **Order.** The handler field (`onClicked = ...`) first, then the listeners in connect order.
 - **During a dispatch.** A listener may disconnect itself or others: a disconnected one that hasn't run yet doesn't.
   One connected during a dispatch runs from the next one on.
-- **Errors.** A listener's error goes to the error overlay; the other listeners still run.
+- **Errors.** A listener's error goes to the error overlay; the other listeners still run. An error object whose
+  `__tostring` raises is reported as `(error object)`.
 - **Lifetime.** A connection never keeps its target alive: an element held only by a connection (or by its own
   listener) is collected, and the connection with it. One made inside a [component](#componentfn---constructor)
   instance or delegate (while it is built, or by its elements' handlers) runs in its id scope, like a `watch`, and
   belongs to it: once the instance's elements are collected, the connection goes too. Collection isn't immediate;
-  call `disconnect` to stop it at a known time. One made at app level stays until disconnected.
+  call `disconnect` to stop it at a known time. One made at app level stays until disconnected, and runs at app level
+  wherever the target emits from.
 - **Hot reload.** Connections belong to the Lua state: a reload starts without them, so the new script connects
   again.
 
@@ -219,7 +224,14 @@ In the editor, the [Lua definitions](extending.md#editor-support-lua-definitions
 ### `state(init) -> proxy`
 
 Creates an observable table. Reads and writes look like a plain table. A write that changes a value (`old ~= new`)
-calls the watchers for that key and then the `"*"` watchers. `pairs(s)` and `#s` work. Only top-level keys are
+calls the watchers for that key and then the `"*"` watchers. Each watcher is called protected, like a
+[listener](#connecttarget-signal-fn---disconnect): its error goes to the error overlay (with a traceback), the other
+watchers still run, and the write doesn't raise. A watcher may write the state again. A write of **another** key
+notifies its watchers right away, and then the outer write's remaining watchers run as usual. A write of the **same**
+key (a watcher that clamps the value) supersedes the value being delivered: the nested write notifies every watcher
+(`"*"` included) of the new value, with the superseded one as `old`, and the outer write's remaining watchers aren't
+called with the value the key no longer has. So with `watch(s, "v", clamp)` first, `s.v = 15` leaves `s.v == 10`, and
+every later watcher sees `10` once. `pairs(s)` and `#s` work. Only top-level keys are
 observed: `table.insert(s.items, x)` doesn't notify. Bindings still show the change, because they run every frame.
 
 ```lua
@@ -229,8 +241,9 @@ s.count = s.count + 1
 
 ### `watch(state, key, fn) -> stop`
 
-Calls `fn(new, old, key)` whenever `state[key]` changes. Use `"*"` for any key. Asserts that `state` was created by
-`state()`. Returns a function that removes the watcher; calling it again does nothing. A watcher may remove itself
+Calls `fn(new, old, key)` whenever `state[key]` changes. Use `"*"` for any key. Raises an error at the call when
+`state` wasn't created by `state()`, `key` is `nil` (or NaN) or `fn` isn't a function. Returns a function that removes
+the watcher; calling it again does nothing. A watcher may remove itself
 while it runs.
 
 A watcher added inside a [component](#componentfn---constructor) instance or a `Repeater`/`ListView` delegate (while
@@ -254,8 +267,10 @@ value it returns the value unchanged.
 ### `bind(t, key)` / `bind(getter, setter)`
 
 Creates a two-way binding object. `t` can be any table: a `state`, or a plain table like `sel.tags` (or any value
-that can be indexed). Reads and writes of `t[key]` run protected: an error in them, such as one raised by a
-`watch()` callback that the write triggers, is reported in the error overlay and doesn't stop the frame.
+that can be indexed). Reads and writes of `t[key]` run protected: an error in them, such as one raised by a table's
+`__index` or `__newindex`, is reported in the error overlay and doesn't stop the frame. A `bind` without a source
+(`bind(nil, key)`, or a `bind(getter, setter)` without a getter function) reads `nil`, for C++ properties and the
+Lua-side containers' props (`model`, `condition`, `item`) alike.
 
 ```lua
 Switch { checked = bind(s, "wifi") }
@@ -352,6 +367,9 @@ without a script reload.
 `Repeater`, `If`, `Loader` and [`Responsive`](#responsive--compact-medium-expanded-large-extralarge-) are **inline**: their children are laid out as if they were direct children of the
 parent. A `Repeater` in a `Row` flows horizontally, and in a `Column` it stacks vertically. `visible = false` on
 one of them hides all of its children.
+
+These containers and `ListView` take a table of props: anything else raises an error at the call
+(`Repeater: a table of props expected, got string`).
 
 ### `Repeater { model, delegate }`
 
@@ -611,6 +629,8 @@ These take [color specs](theming.md#color-specs) (role, `role/alpha`, hex, `{r,g
 | `color.mix(a, b, t)` | Linear sRGB interpolation from `a` to `b` (`t` in 0..1, clamped to it; NaN reads as 0). |
 | `color.tone(c, t)` | Material tone `t` (0 = black, 100 = white) of `c`'s hue and chroma. |
 | `color.alpha(c, a)` | `c` with alpha `a`. |
+
+The amount (`t`, `a`) is a number: a missing one, or any other value, raises an error (`alpha expects a number`).
 | `color.resolve(c)` | Resolves a spec against the current scheme, for example `color.resolve("primary")`. |
 
 ## Timers and frames
@@ -626,7 +646,8 @@ frame still run.
 
 Timers and `onFrame` callbacks set up inside a component instance or delegate run in its id scope and belong to it,
 like [watchers](#watchstate-key-fn---stop): once its elements are collected, they stop (an interval no longer fires,
-a frame callback no longer runs). Set up at app level, they run until cleared or stopped.
+a frame callback no longer runs). Set up at app level, they run until cleared or stopped. The timers behind `sleep`
+and `timeout` are the exception: they belong to their futures (see [Async](#async)).
 
 | Function | Description |
 |---|---|
@@ -634,6 +655,9 @@ a frame callback no longer runs). Set up at app level, they run until cleared or
 | `setInterval(fn, ms) -> id` | Calls `fn()` every `ms` milliseconds. `ms` must be a positive, finite number: `nil`, `0`, a negative or a non-finite interval raises an error (it would fire every frame and keep the app rendering). |
 | `clearTimer(id)` | Cancels a timeout or interval. `nil` (a handle that was never set) is ignored. |
 | `onFrame(fn) -> stop` | Calls `fn(time)` at the start of every **rendered** frame, after the timers. Call the returned `stop()` to remove it (also from inside `fn`). |
+
+`setTimeout`, `setInterval` and `onFrame` raise an error at the call when `fn` isn't a function
+(`setTimeout: a function expected, got nil`), as `watch`, `connect` and `async` do.
 | `requestFrame(ms?)` | Asks for a frame now, or after `ms` milliseconds (a finite number; `math.huge` or NaN raise an error). Call it from `onFrame` (or a binding) while something you draw keeps changing on its own. |
 
 Anything that changes because of a click, a key or a timer needs nothing extra. Only state that changes by
@@ -675,7 +699,7 @@ Text { text = function() return s.status end }
 |---|---|
 | `async(fn) -> function` | Calling the result runs `fn(...)` in a new coroutine and returns a future of `fn`'s results (as soon as `fn` first awaits, or returns). An error `fn` raises fails the future. The coroutine runs in the [scope](#element-ids) the function was called in, like a timer. |
 | `await(f) -> values...` | Only inside an async function (raises otherwise, also in a plain coroutine inside one). Waits until future `f` settles and returns its values, or raises its error: a Lua error, catchable with `pcall(await, f)`, `"cancelled"` for a cancelled future. A value that isn't a future is returned as it is. |
-| `sleep(ms) -> future` | Done after `ms` milliseconds, a timer like `setTimeout` (same check on `ms`). Cancelling it clears the timer. |
+| `sleep(ms) -> future` | Done after `ms` milliseconds, a timer like `setTimeout` (same check on `ms`). Cancelling it clears the timer. The timer belongs to the future, not to the [scope](#element-ids) it was made in (see the lifetime note below). |
 | `all({f1, f2, ...}) -> future` | Done with the list of their values (the first value of each, in order, `n` = the count) once all are; failed or cancelled like the first input that fails or is cancelled. Values that aren't futures are taken as they are. Cancelling it cancels the inputs. |
 | `timeout(f, ms) -> future` | Settles like future `f` (all its values, its error, its cancellation; its progress is forwarded), unless `f` is still pending after `ms` milliseconds (a timer like `sleep`'s, same check on `ms`): then it fails with `"timed out after <ms> ms"` and **releases** `f` (cancelled unless something else consumes it). Cancelling it clears the timer and releases `f`. |
 | `race({f1, f2, ...}) -> future` | Settles like the first of them to settle, **whichever way** (done with all its values, failed or cancelled). An input settled already, or a value that isn't a future, wins at once (the first in order). The others are then released, as they are when the race is cancelled. An empty list gives a cancelled future. |
@@ -716,6 +740,11 @@ Text { text = function() return loading.state == "pending" and "Loading..." or "
   attached by then: `unhandled future rejection: <error>` (with the traceback of a Lua error). So an async function
   used as a handler (`onClicked = async(...)`) reports its errors like a plain handler. Cancelled futures are never
   reported.
+- **Lifetime.** A task belongs to its future, not to the [scope](#element-ids) it runs in: an async function that a
+  component instance or delegate starts keeps running after the instance's elements are collected, and finishes as
+  usual (its to-be-closed variables are closed then). The timers of `sleep` and `timeout` belong to their futures
+  too, unlike a `setTimeout` made in the instance, so an `await(sleep(ms))` there resumes. To stop the task with the
+  instance, cancel its future (`f:cancel()`: it never resumes, and its to-be-closed variables are closed).
 - **Cancellation.** Cancelling flows down a chain and, where nothing else waits, up: a cancelled future cancels what
   `next`/`catch` made from it, makes `all` over it cancelled, and raises `"cancelled"` in an `await` on it (catchable
   with `pcall`). Cancelling a future that consumes others releases them: a source with one consumer (a `next`, an

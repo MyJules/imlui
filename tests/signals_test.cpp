@@ -402,6 +402,31 @@ TEST_F(SignalsTest, AComponentsConnectionsGoWithIt) {
     expectNoErrors();
 }
 
+// A listener connected at app level runs at app level, also when a component's code makes the target emit while the
+// component's scope is active (a synchronous emit from a method): what it builds and sets up is the app's, not the
+// component's, like an app-level watcher's.
+TEST_F(SignalsTest, AnAppLevelListenerRunsAtAppLevelWhenAComponentEmits) {
+    run(R"(
+        meter = Meter {}
+        keep = {}
+        connect(meter, "onPeak", function() keep.listener = Text { id = "fromAppListener" } end)
+        connect(sensor, "onPeak", function() keep.singleton = Text { id = "fromSingletonListener" } end)
+        Firing = component(function(props, ids)
+            firingIds = ids
+            meter:fire(1)
+            sensor:peak(1)
+            return Column {}
+        end)
+        inst = Firing {}
+        assert(keep.listener and keep.singleton)
+        assert(ui.ids.fromAppListener == keep.listener and firingIds.fromAppListener == nil,
+               "the app-level listener ran in the component")
+        assert(ui.ids.fromSingletonListener == keep.singleton and firingIds.fromSingletonListener == nil,
+               "the app-level singleton listener ran in the component")
+    )");
+    expectNoErrors();
+}
+
 // A Repeater that rebuilds its delegates again and again: the listeners each one connected go with it, so a dispatch
 // runs the current delegates' only, and the dropped Meters are collected.
 TEST_F(SignalsTest, RebuiltDelegatesLeaveNoListenersBehind) {

@@ -458,3 +458,101 @@ TEST(LuaLibraryDebug, ScriptsGetTheWholeDebugLibraryOnlyWhenNativeSaysSo) {
         lua::close(state);
     }
 }
+
+// A watcher that raises is reported like a signal listener: the other watchers of the key and the "*" watchers still
+// run, and the write doesn't raise into the writer. An error object whose __tostring raises is still reported.
+TEST_F(LuaLibraryTest, AWatchersErrorIsReportedAndTheOthersStillRun) {
+    run(R"lua(
+        local s = ui.state { x = 0 }
+        local after, all = 0, 0
+        ui.watch(s, "x", function() error("watcher exploded") end)
+        local weird = setmetatable({}, { __tostring = function() error("tostring exploded") end })
+        ui.watch(s, "x", function() error(weird) end)
+        ui.watch(s, "x", function() after = after + 1 end)
+        ui.watch(s, "*", function() all = all + 1 end)
+        s.x = 1
+        assert(s.x == 1 and after == 1 and all == 1, after .. " " .. all)
+        assert(#reported == 2, #reported)
+        assert(reported[1]:find("watcher exploded", 1, true) and reported[1]:find("stack traceback", 1, true))
+        assert(reported[2] == "(error object)", reported[2])
+    )lua");
+}
+
+// A watcher that writes the key it watches again (a clamp) supersedes the value being delivered: the nested write has
+// already notified every watcher of the newer value, so the outer one stops there instead of handing the later
+// watchers ("*" included) a value the key no longer has.
+TEST_F(LuaLibraryTest, ANestedWriteOfTheSameKeySupersedesTheOuterDelivery) {
+    run(R"(
+        local s = ui.state { v = 0 }
+        local seen, all = {}, {}
+        ui.watch(s, "v", function(n) if n > 10 then s.v = 10 end end)
+        ui.watch(s, "v", function(n) seen[#seen + 1] = n end)
+        ui.watch(s, "*", function(n) all[#all + 1] = n end)
+        s.v = 15
+        assert(s.v == 10)
+        assert(#seen == 1 and seen[1] == 10, table.concat(seen, " "))
+        assert(#all == 1 and all[1] == 10, table.concat(all, " "))
+        s.v = 5 -- an ordinary write reaches everyone
+        assert(seen[2] == 5 and all[2] == 5)
+        -- Writing another key from a watcher supersedes nothing.
+        local t = ui.state { a = 0, b = 0 }
+        local log = {}
+        ui.watch(t, "a", function(n) t.b = n * 2 end)
+        ui.watch(t, "*", function(n, _, k) log[#log + 1] = k .. n end)
+        t.a = 1
+        assert(table.concat(log, " ") == "b2 a1", table.concat(log, " "))
+    )");
+}
+
+// The callback functions check their function argument and raise at the caller's line, like connect and async; so
+// do watch's state and the Lua-side containers' props.
+TEST_F(LuaLibraryTest, CallbackFunctionsAndContainersCheckTheirArguments) {
+    run(R"(
+        local s = ui.state {}
+        local function raises(expected, f, ...)
+            local ok, err = pcall(f, ...)
+            assert(not ok, expected .. ": no error")
+            assert(err:find(expected, 1, true), err)
+            assert(err:find("^test:%d+:"), "not at the caller: " .. err)
+        end
+        raises("setTimeout: a function expected, got nil", function() ui.setTimeout(nil, 10) end)
+        raises("setInterval: a function expected, got string", function() ui.setInterval("f", 10) end)
+        raises("onFrame: a function expected, got number", function() ui.onFrame(1) end)
+        raises("watch: a function expected, got nil", function() ui.watch(s, "x") end)
+        raises("watch: not a ui.state table, got table", function() ui.watch({}, "x", print) end)
+        raises("watch: a key expected, got nil", function() ui.watch(s, nil, print) end)
+        for _, name in ipairs { "Repeater", "ListView", "If", "Loader", "Responsive" } do
+            raises(name .. ": a table of props expected, got string", function() ui[name]("x") end)
+        end
+    )");
+}
+
+// A container reads a bind like a C++ property does: bind(nil, k) and a bind without a getter read nil.
+TEST_F(LuaLibraryTest, AContainersBindWithoutASourceReadsNil) {
+    run(R"(
+        local shown = ui.Text {}
+        local cond = ui.If { condition = ui.bind(nil, "x"), shown, otherwise = ui.Text {} }
+        assert(cond.__children(cond) ~= cond)
+        local loader = ui.Loader { item = ui.bind(nil, "page") }
+        assert(loader.__children(loader)[1] == nil)
+        local s = ui.state { on = true }
+        local on = ui.If { condition = ui.bind(s, "on"), shown }
+        assert(on.__children(on) == on)
+        local got = ui.If { condition = ui.bind(function() return true end), shown }
+        assert(got.__children(got) == got)
+    )");
+}
+
+// ui.checkId reports the app-level ids a script can't reach by name in its chunk environment: `ui` itself, and a
+// global a script assigned (raw in ui.env), as well as ui members and Lua globals.
+TEST_F(LuaLibraryTest, CheckIdReportsWhatTheChunkEnvironmentFindsFirst) {
+    run(R"(
+        assert(ui.checkId("free"))
+        assert(not ui.checkId("ui"))
+        assert(reported[#reported]:find("element id 'ui' collides with the ui table", 1, true), reported[#reported])
+        ui.env.helper = function() end -- what `helper = ...` in a UI script does
+        assert(not ui.checkId("helper"))
+        assert(reported[#reported]:find("collides with script global 'helper'", 1, true), reported[#reported])
+        assert(not ui.checkId("state") and not ui.checkId("io"))
+    )");
+}

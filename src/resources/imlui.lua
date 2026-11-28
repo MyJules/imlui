@@ -107,12 +107,12 @@ end
 local function atAppLevel(fn, ...) return inScope(false, fn, ...) end
 
 -- Callbacks that something long-lived holds (a signal listener, a watcher, a frame callback, a timer) are kept in
--- records. A record is { fn } for a callback set up at app level. One set up in a component instance or delegate
--- scope belongs to the scope: its record is weak-valued, { [2] = scope }, and its function (which runs in the scope,
--- so holds it) is ownedFns[scope][record], an ephemeron: once nothing else holds the scope (its elements are gone),
--- the callback goes with it, and it doesn't pin the elements it refers to. A delegate that a Repeater or ListView
--- rebuilds (or trims) so leaves no callback behind. Removing a callback empties its record, so a call that took the
--- record already skips it.
+-- records. A record is { fn } for a callback set up at app level (fn runs the callback at app level, see appRecord).
+-- One set up in a component instance or delegate scope belongs to the scope: its record is weak-valued,
+-- { [2] = scope }, and its function (which runs in the scope, so holds it) is ownedFns[scope][record], an ephemeron:
+-- once nothing else holds the scope (its elements are gone), the callback goes with it, and it doesn't pin the
+-- elements it refers to. A delegate that a Repeater or ListView rebuilds (or trims) so leaves no callback behind.
+-- Removing a callback empties its record, so a call that took the record already skips it.
 local ownedFns = setmetatable({}, { __mode = "k" })
 local WEAK_VALUES = { __mode = "v" }
 
@@ -125,14 +125,16 @@ local function listenerOf(rec)
     return fns and fns[rec]
 end
 
--- A record for callback `fn`, set up now: in the current scope, it runs there and belongs to it. At app level it is
--- `fn` itself, or with `appLevel`, `fn` run at app level (whatever scope is active when it is called).
-local function newRecord(fn, appLevel)
+-- A record for callback `fn` that no scope owns: it runs at app level, whichever scope is active when it is called, and
+-- stays until it is removed.
+local function appRecord(fn) return { function(...) return atAppLevel(fn, ...) end } end
+
+-- A record for callback `fn`, set up now: in the current scope, it runs there and belongs to it. At app level it runs
+-- at app level (appRecord), also when it is called while a component's code runs (a handler that writes a state, or
+-- that makes an app-level element emit a signal synchronously).
+local function newRecord(fn)
     local scope = scopes[#scopes] or nil
-    if scope == nil then
-        if appLevel then return { function(...) return atAppLevel(fn, ...) end } end
-        return { fn }
-    end
+    if scope == nil then return appRecord(fn) end
     local rec = setmetatable({ [2] = scope }, WEAK_VALUES)
     local fns = ownedFns[scope]
     if fns == nil then
@@ -235,14 +237,34 @@ function ui.reportError(msg)
     if native.reportError then native.reportError(msg) else native.log("error", msg) end
 end
 
---- Reports an app-level element id that can't be referenced by name in a UI script: free names are looked up in
---- `ui`, then in the Lua globals, and only then in the app-level ids (see ui.env), so an id like `io` or `text`
---- would silently resolve to the global or the ui member instead. Returns false for such an id. Ids in a component
---- or delegate scope aren't free names, so registering one doesn't check it.
+-- An error value as text, for a report: tostring(err) in protected mode, so an error object whose __tostring raises (or
+-- returns a non-string) is still reported, as "(error object)".
+local function display(err)
+    local ok, s = pcall(tostring, err)
+    return ok and type(s) == "string" and s or "(error object)"
+end
+
+-- xpcall(fn, debug.traceback, ...), reporting an error (with its traceback) instead of raising it. Returns whether fn
+-- ran without one.
+local function callReporting(fn, ...)
+    local ok, err = xpcall(fn, debug.traceback, ...)
+    if not ok then ui.reportError(display(err)) end
+    return ok
+end
+
+--- Reports an app-level element id that can't be referenced by name in a UI script: free names are looked up in the
+--- globals scripts assigned, `ui` itself, `ui`'s members, then the Lua globals, and only then in the app-level ids
+--- (see ui.env and chunkEnv), so an id like `io`, `text` or `ui` would silently resolve to the global or the ui member
+--- instead. Returns false for such an id. Ids in a component or delegate scope aren't free names, so registering one
+--- doesn't check it.
 function ui.checkId(id)
     if type(id) ~= "string" then return true end
     local what
-    if rawget(ui, id) ~= nil then
+    if id == "ui" then
+        what = "the ui table 'ui'"
+    elseif ui.env ~= nil and rawget(ui.env, id) ~= nil then
+        what = "script global '" .. id .. "'"
+    elseif rawget(ui, id) ~= nil then
         what = "ui member 'ui." .. id .. "'"
     elseif _G[id] ~= nil then
         what = "Lua global '" .. id .. "'"
@@ -463,10 +485,18 @@ local stores = setmetatable({}, { __mode = "k" })   -- proxy -> raw data
 -- (or others) or add one while it runs, and the call goes to the watchers there were when the write happened. The
 -- copy is a fresh table, not a reused one: a watcher that writes another state (or this one) runs this again before
 -- it returns. Most writes have no watcher for the key, or none for "*", so nothing is copied for those.
-local function notify(list, v, old, k)
-    if list == nil or list[1] == nil then return end
+-- Each call is protected, like a signal listener's: a watcher's error is reported, the other watchers still run, and
+-- the write doesn't raise. `writes[k] == n` while this write (the n-th of key k) is the latest: once a watcher writes
+-- the key again, the nested write has notified every watcher of its newer value, so this one stops (returns false)
+-- rather than hand the rest a value the key no longer has.
+local function notify(list, v, old, k, writes, n)
+    if list == nil or list[1] == nil then return true end
     local copy = {}
-    for i = 1, liveFns(list, copy) do copy[i](v, old, k) end
+    for i = 1, liveFns(list, copy) do
+        callReporting(copy[i], v, old, k)
+        if writes[k] ~= n then return false end
+    end
+    return true
 end
 
 --- Observable state table. Reads/writes look like a plain table; writes
@@ -477,15 +507,17 @@ function ui.state(init)
     local proxy = {}
     stores[proxy] = data
     watchers[proxy] = {}
+    local writes = {} -- [key] = how many writes it had (see notify)
     return setmetatable(proxy, {
         __index = data,
         __newindex = function(_, k, v)
             local old = data[k]
             if old == v then return end
             data[k] = v
+            local n = (writes[k] or 0) + 1
+            writes[k] = n
             local w = watchers[proxy]
-            notify(w[k], v, old, k)
-            notify(w["*"], v, old, k)
+            if notify(w[k], v, old, k, writes, n) then notify(w["*"], v, old, k, writes, n) end
         end,
         __pairs = function() return next, data, nil end,
         __len = function() return #data end,
@@ -508,13 +540,15 @@ end
 --- elements are collected).
 function ui.watch(state, key, fn)
     local w = watchers[state]
-    assert(w, "ui.watch: not a ui.state table")
+    if w == nil then error("watch: not a ui.state table, got " .. type(state), 2) end
+    if key == nil or key ~= key then error("watch: a key expected, got " .. tostring(key), 2) end
+    if type(fn) ~= "function" then error("watch: a function expected, got " .. type(fn), 2) end
     local list = w[key]
     if list == nil then
         list = {}
         w[key] = list
     end
-    local rec = newRecord(fn, true)
+    local rec = newRecord(fn)
     addRecord(list, rec)
     return function()
         dropRecord(rec)
@@ -588,7 +622,7 @@ function ui.connect(target, signal, fn)
         ok, why = types.listen(target, signal)
     end
     if not ok then error("connect: " .. why, 2) end
-    local rec = newRecord(fn, false)
+    local rec = newRecord(fn)
     local all = mfns ~= nil and modelConnections or connections
     local signals = all[target]
     if signals == nil then
@@ -625,8 +659,7 @@ local function dispatch(target, signal, ...)
     for i = 1, n do
         local fn = listenerOf(taken[i])
         if fn ~= nil then
-            local ok, err = xpcall(fn, debug.traceback, ...)
-            if ok then ran = true else ui.reportError(tostring(err)) end
+            if callReporting(fn, ...) then ran = true end
         end
     end
     return ran
@@ -639,8 +672,15 @@ if types ~= nil then types.setDispatch(dispatch) end
 
 local EMPTY = {}
 
+-- The Lua-side containers take a table of props (their model, delegate, condition, item or classes are named), raising
+-- at the caller's line for anything else: `Repeater "x"` would fail later on a field of a string, far from the cause.
+local function checkProps(name, p)
+    if type(p) ~= "table" then error(("%s: a table of props expected, got %s"):format(name, type(p)), 3) end
+end
+
 -- The value of a container's prop `v`: v(self) for a function (in the scope `self` was built in, see scopeOf),
--- the bound value for a bind, else v.
+-- the bound value for a bind, else v. A bind reads like the C++ side's (luaui::Node::resolveBind): its fields raw, t[k]
+-- for a truthy `t`, else get() when `get` is a function, else nil (bind(nil, k) reads nil, as on a C++ property).
 local function resolve(self, v)
     if type(v) == "function" then
         local scope = scopeOf[self]
@@ -648,8 +688,11 @@ local function resolve(self, v)
         return v(self)
     end
     if type(v) == "table" and rawget(v, "__bind") then -- raw, like the C++ side: an __index doesn't run
-        if v.t then return v.t[v.k] end
-        return v.get()
+        local t = rawget(v, "t")
+        if t then return t[rawget(v, "k")] end
+        local get = rawget(v, "get")
+        if type(get) == "function" then return get() end
+        return nil
     end
     return v
 end
@@ -837,6 +880,7 @@ end
 --- Its delegates are laid out by the parent (inside a Row they flow horizontally), which is also their `parent`.
 --- Each delegate instance has an id scope of its own, `ids` (see ui.component).
 function ui.Repeater(p)
+    checkProps("Repeater", p)
     p.__type = "Repeater"
     p.__inline = true
     p.__children = repeaterChildren
@@ -1113,6 +1157,7 @@ end
 --- ListView { model = ..., delegate = ..., height = 300, spacing = 4 } — a scrolling Repeater that builds only the
 --- delegates in view (see listCount). Without a delegate it shows its own children.
 function ui.ListView(p)
+    checkProps("ListView", p)
     p.__type = "ListView"
     -- Read-only, written back by the C++ element when it changes: 0 until then.
     if rawget(p, "firstVisibleIndex") == nil then rawset(p, "firstVisibleIndex", 0) end
@@ -1127,6 +1172,7 @@ end
 
 --- If { condition = function() ... end, ElementA, ElementB, otherwise = ElementC }
 function ui.If(p)
+    checkProps("If", p)
     p.__type = "If"
     p.__inline = true
     local others = p.otherwise and { p.otherwise } or EMPTY
@@ -1148,6 +1194,7 @@ end
 
 --- Loader { item = function() return pages[s.page] end } — shows one element.
 function ui.Loader(p)
+    checkProps("Loader", p)
     p.__type = "Loader"
     p.__inline = true
     local box = {}
@@ -1185,6 +1232,7 @@ end
 --- back to the nearest smaller class that is given. Inline, like Loader. The
 --- elements are built once, so their state survives switching between classes.
 function ui.Responsive(p)
+    checkProps("Responsive", p)
     p.__type = "Responsive"
     p.__inline = true
     local box = {}
@@ -1288,9 +1336,12 @@ local timers, nextTimer = {}, 0
 -- (its function is a record of the scope, see newRecord). Frames are on demand: it asks for the frame it's due in
 -- (ui.__tick asks for the following ones), also when it was set while the app sleeps (a posted function) or during a
 -- frame, whose own request for the next due time was already made.
-local function addTimer(fn, ms, rep)
+-- `owned` false: a timer of the async machinery (sleep, timeout), which belongs to its future, not to the scope: a
+-- task awaiting a sleep in a component instance that goes away still resumes (and finishes, or is cancelled).
+local function addTimer(fn, ms, rep, owned)
     nextTimer = nextTimer + 1
-    timers[nextTimer] = { rec = newRecord(fn, true), interval = ms / 1000, due = native.time() + ms / 1000, rep = rep }
+    local rec = owned and newRecord(fn) or appRecord(fn)
+    timers[nextTimer] = { rec = rec, interval = ms / 1000, due = native.time() + ms / 1000, rep = rep }
     native.requestFrame(ms / 1000)
     return nextTimer
 end
@@ -1298,19 +1349,21 @@ local function describe(ms) return type(ms) == "number" and tostring(ms) or type
 --- `ms` must be a finite number >= 0 (nil is 0): a NaN or infinite delay would never fire, and a NaN due time would
 --- keep the app rendering continuously.
 function ui.setTimeout(fn, ms)
+    if type(fn) ~= "function" then error("setTimeout: a function expected, got " .. type(fn), 2) end
     if ms == nil then ms = 0 end
     if type(ms) ~= "number" or not (ms >= 0 and ms < math.huge) then
         error("setTimeout: the delay must be a finite number of milliseconds >= 0, got " .. describe(ms), 2)
     end
-    return addTimer(fn, ms, false)
+    return addTimer(fn, ms, false, true)
 end
 --- `ms` must be a positive, finite number: an interval of 0 (or nil) would run every frame and keep the app
 --- rendering continuously.
 function ui.setInterval(fn, ms)
+    if type(fn) ~= "function" then error("setInterval: a function expected, got " .. type(fn), 2) end
     if type(ms) ~= "number" or not (ms > 0 and ms < math.huge) then
         error("setInterval: the interval must be a positive, finite number of milliseconds, got " .. describe(ms), 2)
     end
-    return addTimer(fn, ms, true)
+    return addTimer(fn, ms, true, true)
 end
 --- Stops a timer. An id that isn't one (nil, from a timer that was never set) is ignored.
 function ui.clearTimer(id)
@@ -1329,7 +1382,8 @@ local frameCallbacks = {} -- records (see newRecord)
 --- Inside a component instance or delegate, fn runs in its id scope (like the timers and watchers) and is dropped
 --- with it (when its elements are collected).
 function ui.onFrame(fn)
-    local rec = newRecord(fn, true)
+    if type(fn) ~= "function" then error("onFrame: a function expected, got " .. type(fn), 2) end
+    local rec = newRecord(fn)
     addRecord(frameCallbacks, rec)
     return function()
         dropRecord(rec)
@@ -1343,10 +1397,7 @@ function ui.requestFrame(ms) native.requestFrame((ms or 0) / 1000) end
 
 -- Runs fn(...) in protected mode and reports an error (with traceback) instead of raising it, so one failing
 -- timer or frame callback doesn't skip the others (or the ticking elements) for the rest of the frame.
-local function protectedCall(fn, ...)
-    local ok, err = xpcall(fn, debug.traceback, ...)
-    if not ok then ui.reportError(tostring(err)) end
-end
+local protectedCall = callReporting
 
 -------------------------------------------------------------------------------
 -- Async: futures, async/await
@@ -1381,11 +1432,6 @@ local function newFuture() return setmetatable({ state = "pending" }, FUTURE) en
 -- Rejections that nothing handled when they happened. ui.__tick reports those still unhandled at the next frame, so
 -- code that attaches a handler right after (in the same posted function or handler) isn't reported.
 local unhandled = {}
-
-local function display(err)
-    local ok, s = pcall(tostring, err)
-    return ok and s or "(error object)"
-end
 
 local function reportUnhandled()
     local list = unhandled
@@ -1771,7 +1817,7 @@ function ui.sleep(ms)
         error("sleep: the delay must be a finite number of milliseconds >= 0, got " .. describe(ms), 2)
     end
     local f = newFuture()
-    local id = addTimer(function() settle(f, "done") end, ms, false)
+    local id = addTimer(function() settle(f, "done") end, ms, false, false)
     f.__cancel = function() ui.clearTimer(id) end
     return f
 end
@@ -1851,7 +1897,7 @@ function ui.timeout(f, ms)
         list[#list + 1] = function(value) reportProgress(g, value) end
         id = addTimer(function()
             if settle(g, "failed", ("timed out after %g ms"):format(ms)) then release(f) end
-        end, ms, false)
+        end, ms, false, false)
         g.__cancel = function() ui.clearTimer(id) end
     end
     return g

@@ -203,7 +203,23 @@ const std::vector<std::string>& errors() { return recorded; }
 void clearErrors() { recorded.clear(); }
 
 int tracebackHandler(lua::State* state) {
-    std::string msg = lua::isstring(state, 1) ? std::string{lua::tostring(state, 1)} : lua::toStringAny(state, 1);
+    // A message handler mustn't raise: Lua would call it again with the new error, which replaces the one being
+    // reported. So an error object's __tostring runs protected, and one that raises (or returns a non-string) leaves
+    // its type name, as lua.c's handler says it.
+    std::string msg;
+    if (lua::isstring(state, 1)) {
+        msg = lua::tostring(state, 1);
+    } else {
+        bool converted = false;
+        if (lua::checkstack(state, 2)) {
+            lua::pushcfunction(state, &toStringFn);
+            lua::pushvalue(state, 1);
+            converted = lua::pcall(state, 1, 1, 0) == lua::ok && lua::type(state, -1) == lua::Type::String;
+            if (converted) msg = lua::tostring(state, -1);
+            lua::pop(state);
+        }
+        if (!converted) msg = std::string{"(error object is a "} + lua::typeName(state, 1) + " value)";
+    }
     lua::traceback(state, state, msg.c_str(), 1);
     return 1;
 }

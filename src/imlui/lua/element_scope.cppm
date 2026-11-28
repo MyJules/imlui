@@ -32,8 +32,9 @@ void setScopeHooks(lua::State* state, int scopes, int callIn, int stack = 0);
 /// its `nargs` arguments are on top of the stack; call with nargs(). When the element was built in a scope, pushes it
 /// on the DSL's scope stack (the innermost scope) until this object goes, which pops the innermost scope, as the
 /// DSL's own `inScope` does: no Lua call is made for it, and the stack is left as it is. Without the DSL's stack table
-/// it inserts callIn like scopedArgs() (nargs() is then `nargs + 2`). On a full stack it reports and skips the call,
-/// like scopedArgs().
+/// it inserts callIn like scopedArgs() (nargs() is then `nargs + 2`). It reserves the stack room its pop needs when it
+/// is made, so the pop can't fail; without room for that it goes through callIn too, and on a full stack it reports
+/// and skips the call, like scopedArgs().
 class ElementScope {
 public:
     ElementScope(lua::State* state, int element, int nargs);
@@ -68,6 +69,14 @@ struct RegistryKeys {
     char stack;
 };
 RegistryKeys keys{};
+
+/// The slots ElementScope reserves above the call's function and arguments when it is made: 3 for its own pushes, and
+/// room for the destructor's 2 pushes above up to `resultSlots` more values than the function and arguments the call
+/// takes (its results, what the caller pushes after it). lua::checkstack keeps the room for the C function running
+/// (the stack doesn't shrink below it while that runs), so the destructor's check then needs no allocation and can't
+/// fail: the scope is always popped.
+constexpr int resultSlots = 8;
+constexpr int reservedSlots = 3 + resultSlots;
 
 } // namespace
 
@@ -114,7 +123,7 @@ int scopedArgs(lua::State* state, int element, int nargs) {
 
 ElementScope::ElementScope(lua::State* state, int element, int nargs) : m_state{state}, m_nargs{nargs} {
     element = lua::absindex(state, element);
-    if (!lua::checkstack(state, 3)) {
+    if (!lua::checkstack(state, reservedSlots)) {
         m_nargs = scopedArgs(state, element, nargs); // reports, and skips the call
         return;
     }
@@ -145,9 +154,14 @@ ElementScope::~ElementScope() {
     if (!m_pushed) return;
     // The innermost scope goes from the stack in use now, like the DSL's POP_SCOPE (`scopes[#scopes] = nil`): the call
     // ran on it whatever coroutines it resumed meanwhile (they swap their own stacks in and back). Only values of our
-    // own are pushed, and popped, above whatever the stack holds (while an error unwinds, too).
+    // own are pushed, and popped, above whatever the stack holds (while an error unwinds, too). The constructor
+    // reserved the room (reservedSlots), so this check allocates nothing; it fails only for a caller that left more
+    // than resultSlots values on the stack, which none does: then the scope stays, and that is reported.
     lua::State* state = m_state;
-    if (!lua::checkstack(state, 2)) return;
+    if (!lua::checkstack(state, 2)) {
+        reportError("stack overflow (no room to leave an element's id scope); the scope stays active");
+        return;
+    }
     if (lua::rawgetp(state, lua::registryIndex, &keys.stack) == lua::Type::Table) {
         if (lua::rawgeti(state, -1, 1) == lua::Type::Table) {
             if (const lua::Integer n = lua::rawlen(state, -1); n > 0) {
