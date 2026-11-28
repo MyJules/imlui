@@ -23,7 +23,9 @@ public:
     /// mounts nothing, when `point` isn't a valid name or `mount` is null.
     bool mount(std::string_view point, std::shared_ptr<Mount> mount);
 
-    /// The bytes of file `name`; nullopt when the name is invalid or no mount has the file.
+    /// The bytes of file `name`; nullopt when the name is invalid or no mount has the file. The newest mount that has
+    /// the name serves it: when it can't read it (a file held open by another program), it is missing, not served from
+    /// an older mount.
     [[nodiscard]] std::optional<ResourceData> read(std::string_view name) const;
     /// A copy of read() as text.
     [[nodiscard]] std::optional<std::string> readText(std::string_view name) const;
@@ -104,8 +106,13 @@ std::vector<Resources::Hit> Resources::covering(const ResourceName& name) const 
 std::optional<ResourceData> Resources::read(std::string_view name) const {
     const auto parsed = parseName(name);
     if (!parsed) return std::nullopt;
-    for (const Hit& hit : covering(*parsed))
+    for (const Hit& hit : covering(*parsed)) {
         if (auto bytes = hit.mount->read(hit.path)) return bytes;
+        // The mount has it but can't read it now (a directory mount's file that another program holds open, never
+        // read before): missing, not a lower mount's copy, which would quietly be another version (an embedded,
+        // build-time one) of a file being edited. The same name as a folder there hides a lower mount's file too.
+        if (hit.mount->exists(hit.path)) return std::nullopt;
+    }
     return std::nullopt;
 }
 

@@ -482,8 +482,10 @@ On this target:
   paths are rejected), `DirectoryMount` (read, exists, list, modified, the read cache and the data it releases, a `ResourceSelection`
   serving only the manifest's files and new files matching a pattern, a listed manifest served, the previous bytes
   served while a changed file is locked (`test::FileLock`, `imlui.test.file_lock`: a handle without sharing on
-  Windows, no permissions elsewhere), no exceptions for names that aren't UTF-8, files whose names have no UTF-8 form left out, links to folders listed and walked
-  but not one leading back up (to the folder itself or a parent, or two links leading to each other), a selection listed recursively in one walk), mount stacking and mount points in
+  Windows, no permissions elsewhere) and its own time reported once it opens again, before a read, a locked file not
+  served from a lower mount, no exceptions for names that aren't UTF-8, files whose names have no UTF-8 form left out, links to folders listed and walked
+  but not one leading back up (to the folder itself or a parent, or two links leading to each other), a selection
+  serving through links only what the build embeds (`resource_manifest_test.cpp` checks the two against each other), a selection listed recursively in one walk), mount stacking and mount points in
   `Resources` (`listRecursive` of a folder with or without its trailing slash), and the Lua side through the harness: `require "imlui"` and components through the
   searchers, chunk names in errors, and `ui.resource.*` resolving against the calling script. It uses two support
   modules: `test::TempDir` (`imlui.test.temp_dir`, a temporary folder removed afterwards, with `write`, `touch` and
@@ -497,9 +499,10 @@ On this target:
   limit (a 1 MiB `a/a/a/...` path rejected at once) and corrupt compressed data are rejected cleanly; `PakMount::open` checks the header before reading a large junk file and never throws; an archive built by
   `imlui_add_pak` in `tests/CMakeLists.txt` from the smoke app, `tests/data/smoke_pak.lua`, opens), the override order embedded < `.pak` < directory, the library's
   embedded files and their packages against the sources, `defaultConfig` (release-style from embedded data alone;
-  `.pak` archives in name order under the `app/` and `imlui/` override folders next to the executable; a package's
+  `.pak` archives in name order (the extension in any case; one at a skipped prefix read no further than its header,
+  `PakMount::readMountPoint`) under the `app/` and `imlui/` override folders next to the executable; a package's
   dev source folder on top, serving only its selection, skipped with `IMLUI_DEV_PATHS=0` or when missing; the real
-  executable path from `imlui.platform.process`; a script argument replacing every
+  executable path from `imlui.platform.process`; arguments starting with `-` never taken for a script; a script argument replacing every
   `app:/` mount, relative paths falling back to the executable's folder; a package without files mounting its source
   folder even with `IMLUI_DEV_PATHS=0`, and nothing but a logged error when that folder is missing), and the harness
   on the library's packages (`Options::embedded`: embedded data, or the source folders in a build that doesn't embed). `test::ScopedEnv` (`imlui.test.scoped_env`) sets an environment variable for one test. The tests link `imlui_pack_lib` for the writer.
@@ -529,7 +532,7 @@ On this target:
   base folder, a listed file or an `include` folder spelled differently on disk or by a name that isn't an entry's
   own (Win32's trailing `.` or space, 8.3 short names), the sandbox and its instruction and memory limits, strings
   that aren't UTF-8, bad shapes; `evaluateManifest` and `resolveManifest` on their own), the scan and `collectFiles` past entries
-that can't be queried, linked files named by their own path, `replaceFile` (concurrent writers, a reader holding the file open), the encoding cache (the same result as
+that can't be queried, linked files named by their own path, a dev folder mount with a group's selection serving exactly the group's files through links to folders, `replaceFile` (concurrent writers, a reader holding the file open), the encoding cache (the same result as
   encoding, past damaged entries, and `imlui_rc` reruns writing the same blob), `manifestDependencies` and the dependency file format, merging groups into
   one `.pak` (`tools::mergeGroups`), and end to end: generated modules match their manifest. The library's packages
   hold exactly what `src/resources/resources.lua` lists (and not the manifest itself, which sits in the folder it
@@ -602,7 +605,9 @@ describes. `tests/package/consumer/` is a minimal app (`main.cpp`, `src/resource
 whose `CMakeLists.txt` adds imlui as `IMLUI_CONSUMER_MODE` says. `tests/package/run.cmake` configures and builds it
 with this build's generator, compilers and build type, then runs it alone in an empty folder with
 `IMLUI_DEV_PATHS=0` and `IMLUI_EXIT_AFTER_FRAMES=5`; its `main.lua` asserts that `imlui:/`, `imlui:/fonts/` and the
-archive are mounted. It must exit with 0 and log no error.
+archive are mounted, and that scripts get the whole `debug` library only when imlui was added as source (the app's
+`IMLUI_DEV_PATHS`, ON there), never from the installed package (`IMLUI_CONSUMER_FULL_DEBUG`, set by `run.cmake`). It
+must exit with 0 and log no error.
 
 | Test (label `package`) | imlui added with |
 |---|---|
@@ -630,7 +635,7 @@ Tests that render use `imlui::test::HeadlessFrame`, a test-only module in `tests
 
 | Member | What |
 |---|---|
-| `HeadlessFrame{}` / `HeadlessFrame{{.width = ..., .height = ..., .deltaTime = ..., .builtins = true}}` | Creates an ImGui context with no window, backend or GPU (`RendererHasTextures`, so fonts aren't prebuilt; `RendererHasVtxOffset`, so a window may hold more than 64k vertices, like the OpenGL 3 backend), a `TypeRegistry` and a `Renderer`. It mounts `imlui:/` on `IMLUI_RESOURCES_DIR` (`src/resources/`) and `imlui:/fonts/` on `IMLUI_FONT_DIR` (`external/fonts`), or the library's embedded files with `.embedded = true`, and loads the Roboto text fonts and the icon font through those resources into the context, like the engine, so the widgets measure and draw as in the app; tests don't load fonts themselves. `builtins` registers the built-in element types first, like the engine. `fullDebug` gives the test scripts the whole `debug` library also in a shipped build, where the DSL leaves scripts `debug.traceback` alone: for the tests that use it to reach what the DSL and C++ hide. Frames don't apply a pending theme: call `applyPendingTheme()` between frames to apply one (it also switches the theme's fonts; see `fonts_test.cpp`), and set the default theme back at the end. |
+| `HeadlessFrame{}` / `HeadlessFrame{{.width = ..., .height = ..., .deltaTime = ..., .builtins = true}}` | Creates an ImGui context with no window, backend or GPU (`RendererHasTextures`, so fonts aren't prebuilt; `RendererHasVtxOffset`, so a window may hold more than 64k vertices, like the OpenGL 3 backend), a `TypeRegistry` and a `Renderer`. It mounts `imlui:/` on `IMLUI_RESOURCES_DIR` (`src/resources/`) and `imlui:/fonts/` on `IMLUI_FONT_DIR` (`external/fonts`), or the library's embedded files with `.embedded = true`, and loads the Roboto text fonts and the icon font through those resources into the context, like the engine, so the widgets measure and draw as in the app; tests don't load fonts themselves. `builtins` registers the built-in element types first, like the engine. `fullDebug` gives the test scripts the whole `debug` library (`NativeHooks::fullDebug`, as `EngineConfig::fullDebugLibrary` does in an app); without it they get `debug.traceback` alone, as shipped, in every build: for the tests that use it to reach what the DSL and C++ hide. Frames don't apply a pending theme: call `applyPendingTheme()` between frames to apply one (it also switches the theme's fonts; see `fonts_test.cpp`), and set the default theme back at the end. |
 | `registerType<T>(name)`, `renderer()`, `types()` | Register element types before the Lua state starts; the renderer (window title) and the registry. |
 | `resources()`, `loadedResources()` | The harness's `Resources`: mount more (`app:/` on a `test::TempDir`) before the state starts. The names the Lua state read or loaded. |
 | `images()` | The harness's `ImageCache`, which `Image` elements draw from (decoding from `resources()`). Its textures stay `WantCreate`: there is no backend. `renderFrame` ends with its `collect()`, like the Engine, so the byte budget applies. Without a backend the pixels stay in the texture (they're freed only once a texture's status is `OK`; a test that pretends an upload sets it). It decodes synchronously unless a test calls `setAsync(true)`; then `waitForPending()` waits for the background decodes and takes their results (they also post a frame request, one for the results the main thread takes together: `clearPosted()` afterwards). Test images live in `tests/data/` (`IMLUI_TEST_DATA_DIR`): mount `app:/` on it, or copy one into a `TempDir` with `write`. |

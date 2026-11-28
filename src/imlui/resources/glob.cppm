@@ -17,6 +17,11 @@ export namespace imlui {
 /// `ui/icons/*.png`, "" for `*.lua` or `**`), so scanning can start there.
 [[nodiscard]] std::string globRoot(std::string_view pattern);
 
+/// The folders to scan for the matches of `patterns`: their globRoot()s, sorted, without those inside another one
+/// ("" holds every other). A manifest's `include` scan walks these and doesn't enter links to folders below them, and
+/// a dev build's folder mount (DirectoryMount with a ResourceSelection) serves the same files, so no two are nested.
+[[nodiscard]] std::vector<std::string> globScanRoots(const std::vector<std::string>& patterns);
+
 /// "" when `pattern` is a valid relative pattern, otherwise why not: empty, absolute, a `\`, a `:`, or an empty,
 /// `.` or `..` segment.
 [[nodiscard]] std::string globProblem(std::string_view pattern);
@@ -81,6 +86,20 @@ std::string globRoot(std::string_view pattern) {
         root += segment;
     }
     return root;
+}
+
+std::vector<std::string> globScanRoots(const std::vector<std::string>& patterns) {
+    std::vector<std::string> roots;
+    for (const auto& pattern : patterns)
+        roots.push_back(globRoot(pattern));
+    std::ranges::sort(roots);
+    std::vector<std::string> out;
+    for (const auto& root : roots) {
+        const bool inside = std::ranges::any_of(
+            out, [&](const std::string& kept) { return kept.empty() || root == kept || root.starts_with(kept + "/"); });
+        if (!inside) out.push_back(root);
+    }
+    return out;
 }
 
 std::string globProblem(std::string_view pattern) {

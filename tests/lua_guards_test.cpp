@@ -410,18 +410,16 @@ TEST_F(LuaGuardsTest, NonFiniteColorsStayValid) {
     applyPendingTheme();
 }
 
-// Scripts get the whole debug library in a dev build (IMLUI_DEV_PATHS=ON) and only debug.traceback in a shipped one,
-// as `debug` and as require("debug"); the DSL works either way (it keeps the whole library to itself: a component's
-// environment is set through debug.setupvalue, an error's position read through debug.getinfo).
-TEST(ScriptDebugLibrary, IsWholeInADevBuildAndTracebackAloneWhenShipped) {
-#ifdef IMLUI_TEST_DEV_PATHS
-    EXPECT_TRUE(luaui::fullDebugLibrary());
-#else
-    EXPECT_FALSE(luaui::fullDebugLibrary());
-#endif
-    test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
-    const std::string mode = std::string{"local full = "} + (luaui::fullDebugLibrary() ? "true" : "false");
-    EXPECT_EQ(h.run(mode + R"(
+// Scripts get the whole debug library when the host says so (NativeHooks::fullDebug, from
+// EngineConfig::fullDebugLibrary: a dev build's defaultConfig()) and only debug.traceback otherwise, as `debug` and as
+// require("debug"); the DSL works either way (it keeps the whole library to itself: a component's environment is set
+// through debug.setupvalue, an error's position read through debug.getinfo).
+TEST(ScriptDebugLibrary, IsWholeOnlyWhenTheHostSaysSo) {
+    for (const bool full : {false, true}) {
+        SCOPED_TRACE(full ? "full" : "traceback alone");
+        test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true, .fullDebug = full}};
+        const std::string mode = std::string{"local full = "} + (full ? "true" : "false");
+        EXPECT_EQ(h.run(mode + R"(
         assert(require("debug") == debug)
         assert(type(debug.traceback) == "function" and debug.traceback("x"):find("stack traceback", 1, true))
         local names = {}
@@ -433,7 +431,8 @@ TEST(ScriptDebugLibrary, IsWholeInADevBuildAndTracebackAloneWhenShipped) {
         end
         assert(ui.native.fullDebug == full)
         root = Column { Text { text = "hello" } })"),
-              "");
-    h.renderFrame("root");
-    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+                  "");
+        h.renderFrame("root");
+        EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    }
 }

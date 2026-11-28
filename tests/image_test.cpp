@@ -18,6 +18,7 @@ import imlui.ui.background;
 import imlui.ui.frame_request;
 import imlui.ui.main_thread;
 import imlui.ui.elements.image;
+import imlui.test.file_lock;
 import imlui.test.headless_frame;
 import imlui.test.temp_dir;
 
@@ -343,6 +344,31 @@ TEST(ImageCache, RefreshDropsImagesWhoseFileChanged) {
     EXPECT_EQ(reloaded.width(), 8);
     EXPECT_TRUE(cache.get("app:/later.png").ready());
     EXPECT_EQ(cache.decodeCount(), 4u);
+}
+
+// An image whose file can't be opened when it is first asked for (an editor holding it) fails, and is decoded again
+// once it opens: its time then differs from the one cached with the failure (none, while it couldn't be read), where
+// refresh() used to see nothing change and kept the failure for good.
+TEST(ImageCache, RefreshRetriesAFileThatCouldntBeRead) {
+    test::TempDir dir;
+    dir.write("pic.png", asText(testFile("rgba_4x2.png")));
+    test::HeadlessFrame h;
+    h.resources().mount("app:/", std::make_shared<DirectoryMount>(dir.path()));
+    ImageCache& cache = h.images();
+    {
+        test::FileLock lock{dir.path() / "pic.png"};
+        if (!lock.locked()) GTEST_SKIP() << "can't lock a file here";
+        EXPECT_FALSE(cache.get("app:/pic.png").ready());
+        cache.refresh(); // may drop it once more (its time when asked for, then none): it fails again
+        EXPECT_FALSE(cache.get("app:/pic.png").ready());
+        EXPECT_EQ(cache.refresh(), 0u) << "still locked: nothing to decode again";
+        EXPECT_FALSE(cache.get("app:/pic.png").ready());
+    }
+    EXPECT_EQ(cache.refresh(), 1u) << "opens again";
+    const auto& image = cache.get("app:/pic.png");
+    ASSERT_TRUE(image.ready()) << image.error();
+    EXPECT_EQ(image.width(), 4);
+    EXPECT_EQ(cache.refresh(), 0u);
 }
 
 // refresh(times): the times were read beforehand (the engine's background scan); only the images named are checked.

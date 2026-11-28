@@ -778,11 +778,16 @@ Both are kept by the DSL (`src/resources/imlui.lua`); C++ calls element function
 4. Runs a boot chunk: `require("imlui")` (`imlui:/imlui.lua`), `ui.__load(entry)` (`app:/main.lua`, run in its
    own environment over `ui.env`, see [Resources](#resources)), and returns the root, `ui.__tick` and
    `ui.__overlays`. The DSL keeps the whole `debug` library as a local of its own (it reads `debug.getinfo`, the
-   registry, and sets a script chunk's `_ENV` with `debug.setupvalue`); scripts get it too only in a dev build
-   (`IMLUI_DEV_PATHS=ON`). In a shipped build `imlui.native`'s `fullDebug` is false (`luaui::fullDebugLibrary()`,
-   from the compile definition `IMLUI_FULL_DEBUG_LIBRARY` on `imlui_core`) and the DSL replaces `debug` and
+   registry, and sets a script chunk's `_ENV` with `debug.setupvalue`); scripts get it too only with
+   `EngineConfig::fullDebugLibrary`, which `defaultConfig()` sets in a dev build of the library's files only: the build
+   tree's `imlui` with `IMLUI_DEV_PATHS=ON` (the app's own setting when imlui is a subproject), never an installed
+   imlui (`imlui_files` is always the shipped variant), whatever build it was installed from. The decision lives in
+   `default_config.cpp`, compiled once per variant (the compile definition `IMLUI_FULL_DEBUG_LIBRARY` on `imlui` and
+   `imlui_files_install`), not in `imlui_core`, which both share. The Engine passes it on as `NativeHooks::fullDebug`,
+   which `imlui.native` gives the DSL as `fullDebug`; when it is false the DSL replaces `debug` and
    `package.loaded.debug` with a table holding `traceback` alone, so a script can't reach the registry, upvalues or
-   the metatables the DSL and C++ hide.
+   the metatables the DSL and C++ hide. An app that wants the whole library with an installed imlui sets the field
+   itself.
 5. On failure (syntax error, runtime error, or a non-table return), it closes the new state, points the
    singletons back at the old one, puts back the settings remembered in step 1 (what the failed script set while
    loading, `setTitle`, `setZoom`, `setWindowSize`, `setTheme` and the rest, is undone) and keeps the old UI. On success, it replaces the
@@ -796,7 +801,9 @@ which walks each mount once through `Mount::listFiles`) and for every resource t
 plus the current theme's fonts. The scan runs on the background pool, on copies (a `Resources` copy shares the
 mounts, which are safe from any thread, and a copy of the watched names), every 400 ms after the previous one came
 back; it leaves its result in an inbox and posts to wake the loop, which compares it at its next iteration. Only the
-first scan, before the loop starts, runs on the main thread. When no mount's files can change (`Mount::mayChange`:
+first scan runs on the main thread, before the first load (so every name the first load reads is new to the next
+scan, compared by its time as below, and an edit made while the script loads or before the window shows is seen on
+the first poll). When no mount's files can change (`Mount::mayChange`:
 false for embedded data and `.pak` archives, true for a directory and by default), nothing is polled at all. Each load records its reads in a set of its own (`registerResources`' `loaded`): on
 success it replaces the watched names (the theme's fonts added back), so a file the new script no longer reads stops
 triggering reloads; after a failure its names are added to the running script's, so fixing what failed reloads.
@@ -819,7 +826,8 @@ at least two characters long, so OS paths such as `C:/x` or `/etc/x` are never n
 
 Each prefix has a stack of **mounts** (`Mount`), each at a mount point: the prefix root (`app:/`) or a folder in it
 (`imlui:/fonts/`). A name is served by the newest mount that has it, so a later mount overrides single files of an
-earlier one. `read` returns a `ResourceData` (module `imlui.resources.data`): the bytes and a shared handle that
+earlier one; when that mount has the name but can't read it (a file another program holds open), `read` finds
+nothing rather than an earlier mount's copy. `read` returns a `ResourceData` (module `imlui.resources.data`): the bytes and a shared handle that
 keeps them alive; `exists`, `list`, `listRecursive`, `modified` and `origin` complete the API. `readText` returns a
 copy as a string.
 
@@ -835,7 +843,7 @@ read.
 
 | Mount | Notes |
 |---|---|
-| `DirectoryMount` | A folder on disk. Reads are cached per file while its time and size are unchanged. A buffer lives as long as a `ResourceData` holds it; the cache itself keeps alive only the latest buffers of the files read most recently, up to `DirectoryMount::retainedBytes` (8 MiB) in all (a larger file isn't kept, a removed file's is dropped), and otherwise finds a buffer only while a handle still holds it, so a file read once and dropped (an image, once decoded) doesn't stay in memory. Reports modification times. A changed file that can't be read at the moment (an editor holds it without sharing while it saves) is served from its previous buffer while that is still alive (otherwise it reads as missing until it can be read), and `modified` reports that buffer's time until a read succeeds, so hot reload tries again on its next poll. An optional `ResourceSelection` (a dev source folder's manifest group, below) limits it to the files the manifest selects: the others aren't read, found, timed or listed, and folders holding no selected file don't show (whether a folder holds one is kept per folder while its time is unchanged, so listing a folder or asking whether one exists times the folders under it instead of walking them and matching every file against the patterns). It never throws: a name that isn't valid UTF-8, a file too large to allocate or a folder that can't be listed reads as missing, and an entry whose name has no UTF-8 form (an unpaired surrogate on Windows) is left out while the rest of its folder is served. Names are case-sensitive, as in the embedded and `.pak` mounts, also on a file system that isn't (Windows, macOS): a name whose spelling on disk differs in case in any segment isn't found, and a warning names the spelling on disk, so a misspelled name fails in development, not once shipped (each folder's entry names are cached while its time is unchanged, and a name missing from a listing read within 2 s of that time lists the folder again, since an entry added in the same tick leaves the time unchanged; a folder that can't be timed or listed fails the check, so nothing in it is found). A link to a folder (a symbolic link, a Windows junction) is listed and walked like a folder, so hot reload, which watches what `listFiles` finds, sees a file reached through one before it is loaded; a link that leads back to a folder the walk came through (the folder holding it or one above it, each resolved on disk through the links on the way) isn't, so a link to the folder itself or a parent, or two links leading to each other, can't make the walk endless; a file under such a link is still read by name. `listFiles` walks the folder once, pruning folders the selection can't reach; the selection's `files` and `unmatched` are kept sorted, so each file is checked against them by bisection. The folder listings are read and timed without the mount's lock, which is held only to look them up and store them, so the hot-reload scan on a worker doesn't hold up the main thread's reads. |
+| `DirectoryMount` | A folder on disk. Reads are cached per file while its time and size are unchanged. A buffer lives as long as a `ResourceData` holds it; the cache itself keeps alive only the latest buffers of the files read most recently, up to `DirectoryMount::retainedBytes` (8 MiB) in all (a larger file isn't kept, a removed file's is dropped), and otherwise finds a buffer only while a handle still holds it, so a file read once and dropped (an image, once decoded) doesn't stay in memory. Reports modification times. A changed file that can't be read at the moment (an editor holds it without sharing while it saves) is served from its previous buffer while that is still alive (otherwise it reads as missing until it can be read, logged once, and `Resources` doesn't fall back to a lower mount's copy, such as the embedded one), and while the file can't be opened `modified` reports that buffer's time (none without one), so it still counts as changed; once it opens again, before any read, `modified` reports the file's own time, so the next hot-reload poll sees a change and reloads (a poll that waited for a read would compare two equal times and never reload again). `ImageCache::refresh` sees the same change and decodes the image again. An optional `ResourceSelection` (a dev source folder's manifest group, below) limits it to the files the manifest selects: the others aren't read, found, timed or listed, and folders holding no selected file don't show (whether a folder holds one is kept per folder while its time is unchanged, so listing a folder or asking whether one exists times the folders under it instead of walking them and matching every file against the patterns). It never throws: a name that isn't valid UTF-8, a file too large to allocate or a folder that can't be listed reads as missing, and an entry whose name has no UTF-8 form (an unpaired surrogate on Windows) is left out while the rest of its folder is served. Names are case-sensitive, as in the embedded and `.pak` mounts, also on a file system that isn't (Windows, macOS): a name whose spelling on disk differs in case in any segment isn't found, and a warning names the spelling on disk, so a misspelled name fails in development, not once shipped (each folder's entry names are cached while its time is unchanged, and a name missing from a listing read within 2 s of that time lists the folder again, since an entry added in the same tick leaves the time unchanged; a folder that can't be timed or listed fails the check, so nothing in it is found). A link to a folder (a symbolic link, a Windows junction) is listed and walked like a folder, so hot reload, which watches what `listFiles` finds, sees a file reached through one before it is loaded; a link that leads back to a folder the walk came through (the folder holding it or one above it, each resolved on disk through the links on the way) isn't, so a link to the folder itself or a parent, or two links leading to each other, can't make the walk endless; a file under such a link is still read by name. With a `ResourceSelection`, a file only a pattern selects isn't served, listed or timed through a link to a folder below its pattern's scan root (`globScanRoots`, shared with the manifest scan: `ui` for `ui/**/*.lua`, the root for `**/*.lua`), which the build's scan doesn't enter, so the folder serves exactly what the build embeds; a file listed in `files` is served through links, as the build embeds it. Each folder's cached entry names record which entries are links to folders, so this costs no extra disk access per file. `listFiles` walks the folder once, pruning folders the selection can't reach; the selection's `files` and `unmatched` are kept sorted, so each file is checked against them by bisection. The folder listings are read and timed without the mount's lock, which is held only to look them up and store them, so the hot-reload scan on a worker doesn't hold up the main thread's reads. |
 | `EmbeddedMount` | Files compiled into the executable by `imlui_add_resources` (see [Embedding and archives](#embedding-and-archives)). Immutable (`mayChange()` is false); `listFiles` is a range of its sorted table. |
 | `PakMount` | A `.pak` archive, read into memory once when it's opened. No memory mapping: archives are small, and a plain read is portable. Immutable, like `EmbeddedMount`; the archive names its own mount point. |
 
@@ -856,10 +864,12 @@ failed read is "not found").
    a dev source folder and the paths in it to hide). A package built without embedding (`IMLUI_EMBED_RESOURCES=OFF`) has no files here. The library's own come first, always: `imlui:/` (`src/resources/`) and `imlui:/fonts/` (Roboto,
    Material Icons, the codepoints and the font licenses), the two groups of the library's manifest. Then the host's
    packages, the `app` argument, such as `imlui::embedded::my_app::packages()`.
-2. **Archives:** every `*.pak` next to the executable, in file name order (`mountPaks`), each at the mount point
-   stored in it. An archive that can't be read is logged and skipped: `PakMount::open` checks the magic before
-   reading the file whole, refuses one over `pakMaxArchiveSize` (4 GiB), reports an allocation that fails, and never
-   throws, so junk named `*.pak` can't stop the app from starting.
+2. **Archives:** every `*.pak` next to the executable (the extension in any case: `DATA.PAK` too), in file name
+   order (`mountPaks`), each at the mount point stored in it. The mount point is read from the header first
+   (`PakMount::readMountPoint`), so an archive at a prefix that is skipped (`app:/` when a script on the command line
+   replaces it) isn't read whole. An archive that can't be read is logged and skipped: `PakMount::open` checks the
+   magic before reading the file whole, refuses one over `pakMaxArchiveSize` (4 GiB), reports an allocation that
+   fails, and never throws, so junk named `*.pak` can't stop the app from starting.
 3. **Override folders** next to the executable, named after a prefix, where they exist: `<exe folder>/app/` at
    `app:/`, `<exe folder>/imlui/` at `imlui:/` (so `imlui/fonts/` overrides fonts), and the same for the prefix of
    any other package.
@@ -1044,8 +1054,11 @@ return {
   whole segment, `**/` also matches no folder (`**/*.lua` matches `main.lua` and `ui/Card.lua`). Files added later
   that match a pattern are picked up on the next build. Only the folders a pattern can match under are scanned (its
   leading segments without a wildcard: `ui/icons/*.png` scans `ui/icons/`). The scan doesn't descend into links to
-  folders and skips entries it can't query (a link to nothing); a linked file is named where it lies and must lead to
-  a file under `base`.
+  folders below the folder it starts in (that folder itself, and those on the way to it, may be links) and skips
+  entries it can't query (a link to nothing); a linked file is named where it lies and must lead to a file under
+  `base`. A listed file may lie under a linked folder (its target, too, must be under `base`). A dev build's folder
+  mount applies the same rule (`DirectoryMount` with the group's `ResourceSelection`), so it serves no file under such
+  a link that only a pattern selects, and serves the listed ones.
 - The manifest itself is never matched by a pattern, so a manifest next to the files isn't embedded; list it in
   `files` to embed it (a dev build's folder mount then serves it too).
 - A listed file, and the folder an `include` pattern starts with (`UI/**` scans `ui/`), must be spelled as on disk,
@@ -1454,7 +1467,9 @@ the BMIs in the app's build. Hence:
   those their modules import), so the modules must be in the linked target itself.
 - The installed library's own files are always embedded and name no source folder, whatever the build
   (`imlui_files_install`, see [Embedding or not](#embedding-or-not)): the installed package needs neither imlui's
-  checkout nor an option set at install time. `imlui::imlui` and `imlui::imlui_files` link each other (`imlui_files`
+  checkout nor an option set at install time. Likewise its `defaultConfig()` leaves scripts `debug.traceback` alone
+  (`EngineConfig::fullDebugLibrary` false), as shipped: nothing in the installed `imlui_core` depends on the
+  `IMLUI_DEV_PATHS` of the build that was installed. `imlui::imlui` and `imlui::imlui_files` link each other (`imlui_files`
   as `$<LINK_ONLY:...>`); CMake repeats them on the link line.
 - `IMLUI_DEV_PATHS` and `IMLUI_EMBED_RESOURCES` are defined by `ImluiResources.cmake`, so they exist in the app's build
   in every mode (with their defaults) and govern the app's own `imlui_add_resources` calls.
@@ -1641,9 +1656,9 @@ See [Registering C++ types](extending.md).
 | `imlui.resources.selection` | `ResourceSelection`: a manifest group's `files`, `include`, `exclude` and `unmatched` paths; `contains(path)`, `mayContainUnder(folder)` |
 | `imlui.resources.packed_mount` | `PackedMount` + `PackedMount::Entry`: an immutable table of stored or zstd-compressed files, decompressed on first read and cached; `entries()`, `decompressedCount()` |
 | `imlui.resources.embedded_mount` | `EmbeddedMount` + `EmbeddedMount::Record`: files compiled into the executable (the generated `imlui.embedded.<name>` modules build it) |
-| `imlui.resources.pak_format` | The `.pak` layout: `writePak(mountPoint, files)`, `parsePak(bytes, error)`, `PakFile`, `PakIndex`, `PakIndexEntry`, `pakMaxFileSize`, `pakMaxTotalSize`, `pakMaxArchiveSize` |
+| `imlui.resources.pak_format` | The `.pak` layout: `writePak(mountPoint, files)`, `parsePak(bytes, error)`, `parsePakMountPoint(head, error)` (the header alone, `pakHeaderFixedSize`), `PakFile`, `PakIndex`, `PakIndexEntry`, `pakMaxFileSize`, `pakMaxTotalSize`, `pakMaxArchiveSize` |
 | `imlui.resources.package` | `ResourcePackage`: an embedded group's mount point, files, dev source folder and its `ResourceSelection`; `imlui::embedded::<name>::packages()` returns one per manifest group |
-| `imlui.resources.pak_mount` | `PakMount`: a `.pak` archive in memory; `open(file, error)`, `fromBytes(bytes, name, error)`, `mountPoint()` |
+| `imlui.resources.pak_mount` | `PakMount`: a `.pak` archive in memory; `open(file, error)`, `fromBytes(bytes, name, error)`, `mountPoint()`, `readMountPoint(file, error)` (the header alone, `parsePakMountPoint`) |
 | `imlui.resources` | `Resources`: mount points with stacked mounts; `read`, `readText`, `exists`, `list`, `listRecursive` (a folder name with or without its trailing `/`, like `list`), `modified`, `origin`, `mayChange` (whether any mount's files can change), `prefixes`, `describe` |
 
 ### Images (`src/imlui/image/`)

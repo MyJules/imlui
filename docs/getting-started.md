@@ -250,7 +250,9 @@ The window starts hidden. It appears once the script has loaded, with the title 
 `my_app [script.lua]`: a script argument replaces the app's own `app:/` files. Its folder is mounted at `app:/`
 and it becomes the entry script. A relative path is taken relative to the current directory, and when no such file
 exists there, relative to the executable's folder. Any imlui app can so run another script, which is handy for
-trying one out: `build/clang-debug/bin/imlui_example path/to/hello.lua`.
+trying one out: `build/clang-debug/bin/imlui_example path/to/hello.lua`. The script is the first argument that doesn't
+start with `-`: options are never taken for it (the host's own, or `-psn_...`, which macOS passes to an app started
+from the Finder), so name a script that starts with `-` as `./-name.lua`.
 
 `my_app --lua-defs <dir>` (or `IMLUI_LUA_DEFS=<dir>`) writes the editor definitions of the DSL and of every type the
 app registered into `<dir>` and exits, without a window. Point the Lua language server at that folder for completion
@@ -295,6 +297,10 @@ a configure with `CMAKE_BUILD_TYPE` `Release` or `MinSizeRel` that leaves it `ON
 absolute source paths in the executable): it's usually meant to be a build you ship. A Release build that keeps dev
 paths on purpose sets `-DIMLUI_DEV_PATHS_RELEASE_OK=ON` to silence it, as imlui's `clang-release` preset does. A dev build's
 executable needs the source tree: moved elsewhere, it logs an error naming each missing source folder.
+Scripts get the whole Lua `debug` library only in a dev build of imlui's own files, that is with imlui added as source
+(`add_subdirectory`, FetchContent) and `IMLUI_DEV_PATHS=ON`; a build you ship, and every app built against an
+installed imlui (`find_package`), gives them `debug.traceback` alone. Set `EngineConfig::fullDebugLibrary` on the
+config `defaultConfig()` returns to choose yourself.
 `imlui_add_resources(... EMBED ON)` embeds one manifest whatever the option says (a test that runs an executable
 alone, say).
 
@@ -303,7 +309,7 @@ alone, say).
 | `ON` (default) | Every package remembers the folder its files come from (the `base` of its group in the resource manifest: the app's `src/resources/`, imlui's `src/resources/` and `external/fonts/`, ...), and `defaultConfig` mounts those folders (over the embedded copies, if any), so editing them hot-reloads without rebuilding. Each folder serves only the files its manifest group selects, as the build embeds them: a file the manifest leaves out isn't found in development either, and a new file that matches a pattern is there at once. In an app that's the app's own `src/resources/`, and `vendor/imlui/src/resources/` and `vendor/imlui/external/fonts/` for the library. Setting the environment variable `IMLUI_DEV_PATHS=0` ignores them at runtime where the files are embedded. |
 | `OFF` | No source paths are compiled in: the app runs from its embedded files. Use this for a build you move or ship. |
 
-Either way, files next to the executable override the embedded ones: any `*.pak` archive, which mounts itself where
+Either way, files next to the executable override the embedded ones: any `*.pak` archive (`.PAK` too), which mounts itself where
 it was built for (see [Shipping an app](#shipping-an-app)), and, above those, a folder named after a prefix: `app/`
 for `app:/` (the app's files) and `imlui/` for `imlui:/` (the library's Lua side; `imlui/fonts/` for the fonts).
 The app's files are [resources](lua-api.md#resources); the entry script is always `app:/main.lua` (or the script

@@ -5,7 +5,11 @@
 import std;
 
 import imlui.app.file_snapshot;
+import imlui.resources;
+import imlui.resources.directory_mount;
 import imlui.resources.mount;
+import imlui.test.file_lock;
+import imlui.test.temp_dir;
 
 using namespace imlui;
 
@@ -51,4 +55,47 @@ TEST(FileSnapshot, ANameReadSinceTheLastScanCountsWhenItsTimeIsLater) {
     EXPECT_TRUE(resourcesChanged(before, {{"app:/main.lua", t0}, {"app:/data.txt", lastScan + 1s}}, loaded, lastScan));
     // Embedded (no time) or missing: nothing to compare.
     EXPECT_FALSE(resourcesChanged(before, {{"app:/main.lua", t0}, {"app:/data.txt", std::nullopt}}, loaded, lastScan));
+}
+
+// The Engine's polls over a directory mount, as it runs them: scan, compare with the last scan, reload (read) on a
+// change. A script saved while an editor holds it locked is reloaded once it can be read, however many polls ran
+// while it couldn't: a file never read (no previous bytes) and one with previous bytes alike. Both used to get stuck
+// after two polls with equal times (none, or the previous version's) and were never reloaded again.
+TEST(FileSnapshot, ALockedEditReloadsOnceTheFileCanBeRead) {
+    for (const bool readBefore : {false, true}) {
+        SCOPED_TRACE(readBefore ? "with previous bytes" : "never read");
+        test::TempDir dir;
+        dir.write("main.lua", "v1");
+        Resources res;
+        ASSERT_TRUE(res.mount("app:/", std::make_shared<DirectoryMount>(dir.path())));
+        const std::set<std::string> loaded{"app:/main.lua"};
+        std::string served;
+        const auto reload = [&] {
+            const auto text = res.readText("app:/main.lua");
+            served = text.value_or("<missing>");
+        };
+        const auto scan = [&] { return FileSnapshot{{"app:/main.lua", res.modified("app:/main.lua")}}; };
+        if (readBefore) reload();
+        FileSnapshot last = scan();
+        const auto poll = [&] {
+            FileSnapshot now = scan();
+            const bool changed = resourcesChanged(last, now, loaded, ResourceTime::clock::now());
+            last = std::move(now);
+            if (changed) reload();
+            return changed;
+        };
+        dir.write("main.lua", "v2");
+        dir.touch("main.lua", 10);
+        {
+            test::FileLock lock{dir.path() / "main.lua"};
+            if (!lock.locked()) GTEST_SKIP() << "can't lock a file here";
+            for (int i = 0; i < 4; ++i)
+                poll();
+            EXPECT_NE(served, "v2");
+            EXPECT_FALSE(poll()) << "settled while locked";
+        }
+        EXPECT_TRUE(poll()) << "the file opens again";
+        EXPECT_EQ(served, "v2");
+        EXPECT_FALSE(poll());
+    }
 }

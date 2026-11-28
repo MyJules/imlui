@@ -421,9 +421,9 @@ TEST_F(LuaLibraryTest, RadioGroupsGoWithTheirLastMember) {
     )");
 }
 
-// What `debug` scripts see is up to imlui.native's `fullDebug` (luaui::fullDebugLibrary(): IMLUI_DEV_PATHS): false
-// leaves them debug.traceback alone, also through require("debug"), true or absent (a stand-in native) the whole
-// library. Both modes in every build: the stub native sets the flag.
+// What `debug` scripts see is up to imlui.native's `fullDebug` (NativeHooks::fullDebug, from
+// EngineConfig::fullDebugLibrary): false leaves them debug.traceback alone, also through require("debug"), true or
+// absent (a stand-in native) the whole library. Both modes in every build: the stub native sets the flag.
 TEST(LuaLibraryDebug, ScriptsGetTheWholeDebugLibraryOnlyWhenNativeSaysSo) {
     for (const char* flag : {"false", "true", "nil"}) {
         SCOPED_TRACE(flag);

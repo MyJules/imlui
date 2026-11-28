@@ -391,6 +391,58 @@ TEST(DirectoryMount, ServesThePreviousVersionWhileAChangedFileCantBeRead) {
     EXPECT_TRUE(mount.modified("b.lua"));
 }
 
+// Once a locked file opens again, modified() reports its own time before any read: a hot reload compares two polls,
+// and both saw the version served while it was locked (or none), so waiting for a read (which only a change it saw
+// would cause) left it reloading never again. A file never read and one with previous bytes alike.
+TEST(DirectoryMount, ALockedChangeShowsOnceTheFileOpensAgain) {
+    test::TempDir dir;
+    dir.write("a.lua", "v1");
+    DirectoryMount mount{dir.path()};
+    ASSERT_EQ(text(mount.read("a.lua")), "v1");
+    const auto v1 = mount.modified("a.lua");
+    dir.write("a.lua", "v2");
+    dir.touch("a.lua", 10);
+    dir.write("b.lua", "b");
+    {
+        test::FileLock lockA{dir.path() / "a.lua"};
+        test::FileLock lockB{dir.path() / "b.lua"};
+        if (!lockA.locked() || !lockB.locked()) GTEST_SKIP() << "can't lock a file here";
+        EXPECT_EQ(text(mount.read("a.lua")), "v1");
+        EXPECT_FALSE(mount.read("b.lua"));
+        for (int poll = 0; poll < 3; ++poll) { // unchanged while locked: nothing to reload for yet
+            EXPECT_EQ(mount.modified("a.lua"), v1);
+            EXPECT_FALSE(mount.modified("b.lua"));
+        }
+    }
+    const auto a = mount.modified("a.lua");
+    ASSERT_TRUE(a) << "opens again: its own time, without a read";
+    EXPECT_NE(*a, *v1);
+    EXPECT_TRUE(mount.modified("b.lua"));
+    EXPECT_EQ(mount.modified("a.lua"), a) << "the same on the next poll";
+    EXPECT_EQ(text(mount.read("a.lua")), "v2");
+    EXPECT_EQ(text(mount.read("b.lua")), "b");
+    EXPECT_EQ(mount.modified("a.lua"), a);
+}
+
+// A file a directory mount has but can't read (held open by another program, never read before) is missing, not
+// served from the mount below: that was the embedded, build-time copy of the file being edited. A file the mount
+// doesn't have still comes from below.
+TEST(Resources, AnUnreadableFileDoesntFallBackToALowerMount) {
+    test::TempDir dir;
+    dir.write("main.lua", "-- edited");
+    Resources res;
+    ASSERT_TRUE(res.mount("app:/", memory({{"main.lua", "-- embedded"}, {"other.lua", "-- other"}}, "embedded")));
+    ASSERT_TRUE(res.mount("app:/", std::make_shared<DirectoryMount>(dir.path())));
+    {
+        test::FileLock lock{dir.path() / "main.lua"};
+        if (!lock.locked()) GTEST_SKIP() << "can't lock a file here";
+        EXPECT_FALSE(res.read("app:/main.lua"));
+        EXPECT_FALSE(res.modified("app:/main.lua"));
+        EXPECT_EQ(text(res.read("app:/other.lua")), "-- other");
+    }
+    EXPECT_EQ(text(res.read("app:/main.lua")), "-- edited");
+}
+
 // A DirectoryMount never throws (a failure reads as "not found"): a name that isn't valid UTF-8 (which the
 // file system can't convert) is simply not found, also below an existing file.
 TEST(DirectoryMount, NeverThrows) {
@@ -532,7 +584,8 @@ TEST(DirectoryMount, ListsPastAnEntryThatCantBeQueried) {
 
 // A link to a folder that leads back to the folder itself or a parent isn't listed or walked: it made listRecursive,
 // which the hot-reload watcher polls, walk loop/loop/... until the path got too long (with two links, exponentially).
-// A file is still read through such a link by its name.
+// A file is still read through such a link by its name, unless only a pattern selects it (see
+// ResourceManifest.TheDevFolderMountServesWhatTheGroupEmbedsThroughLinks).
 TEST(DirectoryMount, DoesntWalkIntoLinksBackUp) {
     test::TempDir dir;
     dir.write("a.lua", "a");
@@ -549,14 +602,21 @@ TEST(DirectoryMount, DoesntWalkIntoLinksBackUp) {
         Resources res;
         ASSERT_TRUE(res.mount("app:/", mount));
         EXPECT_EQ(res.listRecursive("app:/"), strings({"app:/a.lua", "app:/sub/b.lua"}));
-        EXPECT_EQ(text(mount->read("sub/up/a.lua")), "a");
-        EXPECT_EQ(text(mount->read("sub/self/self/b.lua")), "b");
+        if (withSelection) {
+            EXPECT_FALSE(mount->read("sub/up/a.lua"));
+            EXPECT_FALSE(mount->read("sub/self/self/b.lua"));
+        } else {
+            EXPECT_EQ(text(mount->read("sub/up/a.lua")), "a");
+            EXPECT_EQ(text(mount->read("sub/self/self/b.lua")), "b");
+        }
     }
 }
 
 // A link to a folder elsewhere (a shared folder linked in) is listed and walked like a folder, so hot reload, which
 // watches what listRecursive finds, sees its files before they are loaded. Two links leading to each other's folders
-// (a/toB -> b, b/toA -> a) are each walked once from the other side, and not back.
+// (a/toB -> b, b/toA -> a) are each walked once from the other side, and not back. With a selection, files reached
+// through a link below a pattern's scan root are served only when listed, as the build embeds them
+// (ResourceManifest.TheDevFolderMountServesWhatTheGroupEmbedsThroughLinks); these are, so the same holds.
 TEST(DirectoryMount, ListsAndWalksLinkedFolders) {
     test::TempDir dir;
     dir.write("app/main.lua", "m");
@@ -568,9 +628,12 @@ TEST(DirectoryMount, ListsAndWalksLinkedFolders) {
         GTEST_SKIP() << "can't create a link to a folder here";
     for (const bool withSelection : {false, true}) {
         SCOPED_TRACE(withSelection ? "with a selection" : "without a selection");
-        auto mount = withSelection ? std::make_shared<DirectoryMount>(dir.path() / "app",
-                                                                      ResourceSelection{.include = {"**/*.lua"}})
-                                   : std::make_shared<DirectoryMount>(dir.path() / "app");
+        auto mount = withSelection
+                         ? std::make_shared<DirectoryMount>(
+                               dir.path() / "app",
+                               ResourceSelection{.files = {"a/toB/y.lua", "b/toA/x.lua", "shared/lib/util.lua"},
+                                                 .include = {"**/*.lua"}})
+                         : std::make_shared<DirectoryMount>(dir.path() / "app");
         EXPECT_EQ(mount->list(""), strings({"a/", "b/", "main.lua", "shared/"}));
         EXPECT_EQ(mount->list("shared"), strings({"lib/"}));
         EXPECT_EQ(mount->list("a"), strings({"toB/", "x.lua"}));

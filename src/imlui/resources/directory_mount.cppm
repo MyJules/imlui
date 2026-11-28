@@ -4,6 +4,7 @@ export module imlui.resources.directory_mount;
 import std;
 
 import imlui.log;
+import imlui.resources.glob;
 import imlui.resources.mount;
 import imlui.resources.name;
 export import imlui.resources.selection;
@@ -19,8 +20,10 @@ export namespace imlui {
 /// in memory. The folder's files are mutable, so modified() reports their times.
 ///
 /// A changed file that can't be read at the moment (an editor still holds it open without sharing) is served from
-/// its previous buffer while the cache still has it, and until a read succeeds, modified() reports that buffer's time
-/// (nullopt when there is none): the file still counts as changed, so a hot reload that polls modified() tries again.
+/// its previous buffer while the cache still has it; without one it reads as missing (logged once), and Resources
+/// doesn't fall back to a lower mount's copy of it. While it can't be opened, modified() reports that buffer's time
+/// (nullopt when there is none), so the file still counts as changed; once it opens again (before a read succeeds),
+/// the file's own time, so a hot reload that compares two polls sees the change and reads it.
 ///
 /// Paths are case-sensitive, like the embedded and .pak mounts, even on a file system that isn't (Windows, macOS):
 /// a path whose spelling on disk differs in case, in any of its segments, isn't found (with a warning naming the
@@ -31,7 +34,10 @@ export namespace imlui {
 /// A link to a folder (a symbolic link, a Windows junction or another reparse point) is listed and walked like a
 /// folder, so a file reached through one is listed (and watched by hot reload) as well as read, unless the link leads
 /// back to a folder the walk came through (the folder holding it or one above it, as resolved on disk): that would
-/// make a walk endless (loop/loop/...). A file under such a link is still found by its name.
+/// make a walk endless (loop/loop/...). A file under such a link is still found by its name. With a selection, a file
+/// that only a pattern selects isn't served through a link to a folder below the folder its pattern's scan starts in
+/// (globScanRoots(): `ui` for `ui/**/*.lua`, the root for `**/*.lua`), as the build's scan doesn't enter such links:
+/// the folder serves what the build embeds. A file listed in `files` is served through links, as the build embeds it.
 ///
 /// Like the other mounts, it never throws: a path that isn't valid UTF-8, a file too large to allocate or a folder
 /// that can't be listed reads as missing. An entry whose name has no UTF-8 form (on Windows, an unpaired surrogate)
@@ -79,6 +85,7 @@ private:
         ResourceTime time;
         ResourceTime listedAt; ///< when the entries were read (the file system's clock)
         bool selectedFile = false;
+        std::size_t linkEnd = 0;             ///< the folder's linkEnd (see selected()) when its entries were checked
         std::vector<std::string> subfolders; ///< entry names; empty when `selectedFile`
         std::vector<std::string> links;      ///< the subfolders that are links to folders, sorted
     };
@@ -88,6 +95,7 @@ private:
         ResourceTime time;
         ResourceTime listedAt; ///< when the names were read (the file system's clock)
         std::set<std::string, std::less<>> names;
+        std::set<std::string, std::less<>> links; ///< the names that are links to folders
     };
 
     // The public methods without their exception guard.
@@ -98,19 +106,29 @@ private:
     [[nodiscard]] std::optional<ResourceTime> modifiedTime(std::string_view path) const;
 
     /// The file system path of `path`, or nullopt when `path` isn't normalized, isn't valid UTF-8 or is spelled in
-    /// a different case on disk.
-    [[nodiscard]] std::optional<std::filesystem::path> file(std::string_view path) const;
+    /// a different case on disk. With `linkEnd`, see spelledAsOnDisk().
+    [[nodiscard]] std::optional<std::filesystem::path> file(std::string_view path,
+                                                            std::size_t* linkEnd = nullptr) const;
     /// False when a segment of `path` (normalized, not empty) isn't an entry of its folder in exactly this spelling;
     /// warns once per path when it is one in a different case. Also false when a folder can't be timed or listed: a
-    /// spelling that can't be checked isn't accepted.
-    [[nodiscard]] bool spelledAsOnDisk(std::string_view path) const;
-    /// True when file `path` is one the mount serves (every file without a selection).
-    [[nodiscard]] bool selected(std::string_view path) const;
-    /// True when folder `path` (`folder` on disk) holds a selected file at any depth (always without a selection).
-    /// Each folder's answer for its own entries is kept while its time is unchanged (Holding), so a listing that asks
-    /// for every subfolder, or a hot-reload poll asking again, times the folders under it instead of listing them and
-    /// matching every file against the selection's patterns.
-    [[nodiscard]] bool holdsSelected(std::string_view path, const std::filesystem::path& folder) const;
+    /// spelling that can't be checked isn't accepted. Sets `*linkEnd` (when given) to where the last segment that is a
+    /// link to a folder ends in `path`, 0 when none is.
+    [[nodiscard]] bool spelledAsOnDisk(std::string_view path, std::size_t* linkEnd = nullptr) const;
+    /// True when file `path` is one the mount serves (every file without a selection). `linkEnd` is where the last
+    /// link to a folder on its way ends in `path` (0: none): a file that only a pattern selects isn't served below a
+    /// link that lies below its scan root (see the class comment).
+    [[nodiscard]] bool selected(std::string_view path, std::size_t linkEnd = 0) const;
+    /// The file system path of file `path` when the mount serves it (selected(), spelled as on disk).
+    [[nodiscard]] std::optional<std::filesystem::path> servedFile(std::string_view path) const;
+    /// False when no file under folder `path` (`linkEnd` as for selected()) can be selected: the selection's patterns
+    /// and files can't reach there, or only patterns do and a link on the way lies below their scan root.
+    [[nodiscard]] bool mayHoldSelected(std::string_view path, std::size_t linkEnd) const;
+    /// True when folder `path` (`folder` on disk, `linkEnd` as for selected()) holds a selected file at any depth
+    /// (always without a selection). Each folder's answer for its own entries is kept while its time is unchanged
+    /// (Holding), so a listing that asks for every subfolder, or a hot-reload poll asking again, times the folders
+    /// under it instead of listing them and matching every file against the selection's patterns.
+    [[nodiscard]] bool holdsSelected(std::string_view path, const std::filesystem::path& folder,
+                                     std::size_t linkEnd) const;
     /// True when `link`, a link to a folder found in folder `path`, may be walked: it leads to none of the folders
     /// from the root down to `path` (each resolved on disk, through the links on the way). A walk that follows only
     /// such links ends: each link it follows adds a folder that the links below must avoid, and there are finitely
@@ -128,6 +146,7 @@ private:
 
     std::filesystem::path m_root;
     std::optional<ResourceSelection> m_selection; ///< its `files` and `unmatched` sorted and unique
+    std::vector<std::string> m_scanRoots;         ///< globScanRoots() of the selection's `include`
     mutable std::mutex m_mutex;
     mutable Cache m_cache;                                   ///< the latest buffer of the files read, while it lives
     mutable std::uint64_t m_reads = 0;                       ///< the clock of Cached::lastRead
@@ -224,38 +243,77 @@ DirectoryMount::DirectoryMount(fs::path root, std::optional<ResourceSelection> s
         const auto [first, last] = std::ranges::unique(*paths);
         paths->erase(first, last);
     }
+    m_scanRoots = globScanRoots(m_selection->include);
 }
 
 const fs::path& DirectoryMount::root() const { return m_root; }
 
-std::optional<fs::path> DirectoryMount::file(std::string_view path) const {
+std::optional<fs::path> DirectoryMount::file(std::string_view path, std::size_t* linkEnd) const {
+    if (linkEnd) *linkEnd = 0;
     const auto normalized = normalizePath(path);
     if (!normalized || *normalized != path) return std::nullopt;
     if (path.empty()) return m_root;
     const auto relative = pathFromUtf8(path);
-    if (!relative || !spelledAsOnDisk(path)) return std::nullopt;
+    if (!relative || !spelledAsOnDisk(path, linkEnd)) return std::nullopt;
     return m_root / *relative;
 }
 
-bool DirectoryMount::selected(std::string_view path) const {
+bool DirectoryMount::selected(std::string_view path, std::size_t linkEnd) const {
     // ResourceSelection::contains(), with `files` and `unmatched` sorted (see the constructor).
     if (!m_selection) return true;
     if (std::ranges::binary_search(m_selection->files, path, std::less<>{})) return true;
-    return m_selection->matchesPatterns(path) &&
-           !std::ranges::binary_search(m_selection->unmatched, path, std::less<>{});
+    if (!m_selection->matchesPatterns(path) || std::ranges::binary_search(m_selection->unmatched, path, std::less<>{}))
+        return false;
+    // Only a pattern selects it: the build finds it by scanning from its pattern's root, which doesn't enter links to
+    // folders below that root (the root itself, and the folders on the way to it, may be links).
+    if (linkEnd == 0) return true;
+    return std::ranges::any_of(m_scanRoots, [&](const std::string& root) {
+        return (root.empty() || (path.starts_with(root) && path.size() > root.size() && path[root.size()] == '/')) &&
+               linkEnd <= root.size();
+    });
 }
 
-bool DirectoryMount::holdsSelected(std::string_view path, const fs::path& folder) const {
+std::optional<fs::path> DirectoryMount::servedFile(std::string_view path) const {
+    if (!selected(path)) return std::nullopt; // the patterns first: no disk access for a file they don't select
+    std::size_t linkEnd = 0;
+    auto filePath = file(path, &linkEnd);
+    if (!filePath || (linkEnd != 0 && !selected(path, linkEnd))) return std::nullopt;
+    return filePath;
+}
+
+bool DirectoryMount::mayHoldSelected(std::string_view path, std::size_t linkEnd) const {
     if (!m_selection) return true;
     if (!m_selection->mayContainUnder(path)) return false;
+    if (linkEnd == 0) return true;
+    // A listed file under it (`files` is sorted: the first one after `path/` tells).
+    const std::string prefix = std::string{path} + "/";
+    const auto listed = std::ranges::lower_bound(m_selection->files, prefix);
+    if (listed != m_selection->files.end() && listed->starts_with(prefix)) return true;
+    // Patterns can still reach it unless the link lies below the scan root that holds it. (A root below `path` holds
+    // files the link, which is in `path`, is above.)
+    return !std::ranges::any_of(m_scanRoots, [&](const std::string& root) {
+        const bool holds = root.empty() || path == root ||
+                           (path.starts_with(root) && path.size() > root.size() && path[root.size()] == '/');
+        return holds && linkEnd > root.size();
+    });
+}
+
+bool DirectoryMount::holdsSelected(std::string_view path, const fs::path& folder, std::size_t linkEnd) const {
+    if (!m_selection) return true;
+    if (!mayHoldSelected(path, linkEnd)) return false;
     std::scoped_lock lock{m_holdingMutex};
     // Depth first over the folders the selection can reach, each one's own entries from m_holding while its time is
     // unchanged (as in spelledAsOnDisk(), a listing read within a tick of that time may miss an entry added in the same
     // tick, so it is read again).
-    std::vector<std::pair<std::string, fs::path>> pending;
-    pending.emplace_back(path, folder);
+    struct Pending {
+        std::string path;
+        fs::path onDisk;
+        std::size_t linkEnd;
+    };
+    std::vector<Pending> pending;
+    pending.push_back({std::string{path}, folder, linkEnd});
     while (!pending.empty()) {
-        auto [current, onDisk] = std::move(pending.back());
+        auto [current, onDisk, currentLinkEnd] = std::move(pending.back());
         pending.pop_back();
         std::error_code ec;
         const ResourceTime time = fs::last_write_time(onDisk, ec);
@@ -265,8 +323,9 @@ bool DirectoryMount::holdsSelected(std::string_view path, const fs::path& folder
             continue;
         }
         auto it = m_holding.find(current);
-        if (it == m_holding.end() || it->second.time != time || it->second.listedAt - it->second.time < timeTick) {
-            Holding listed{time, fs::file_time_type::clock::now(), false, {}, {}};
+        if (it == m_holding.end() || it->second.time != time || it->second.listedAt - it->second.time < timeTick ||
+            it->second.linkEnd != currentLinkEnd) {
+            Holding listed{time, fs::file_time_type::clock::now(), false, currentLinkEnd, {}, {}};
             for (auto entry = fs::directory_iterator(onDisk, ec); !ec && entry != fs::directory_iterator();
                  entry.increment(ec)) {
                 std::error_code entryEc; // one entry that can't be queried mustn't end the listing
@@ -275,7 +334,7 @@ bool DirectoryMount::holdsSelected(std::string_view path, const fs::path& folder
                 if (entry->is_directory(entryEc)) {
                     listed.subfolders.push_back(*name);
                     if (linkedFolder(*entry)) listed.links.push_back(*name);
-                } else if (entry->is_regular_file(entryEc) && selected(joined(current, *name))) {
+                } else if (entry->is_regular_file(entryEc) && selected(joined(current, *name), currentLinkEnd)) {
                     listed.selectedFile = true;
                     listed.subfolders.clear(); // not needed: the folder holds one
                     listed.links.clear();
@@ -290,12 +349,14 @@ bool DirectoryMount::holdsSelected(std::string_view path, const fs::path& folder
         const Holding& holding = it->second;
         for (const std::string& sub : holding.subfolders) {
             std::string child = joined(current, sub);
-            if (!m_selection->mayContainUnder(child)) continue;
+            const bool link = std::ranges::binary_search(holding.links, sub);
+            const std::size_t childLinkEnd = link ? child.size() : currentLinkEnd;
+            if (!mayHoldSelected(child, childLinkEnd)) continue;
             const auto subPath = pathFromUtf8(sub);
             if (!subPath) continue;
             // A link back to a folder on the way down isn't walked (see walkable()).
-            if (std::ranges::binary_search(holding.links, sub) && !walkable(current, onDisk / *subPath)) continue;
-            pending.emplace_back(std::move(child), onDisk / *subPath);
+            if (link && !walkable(current, onDisk / *subPath)) continue;
+            pending.push_back({std::move(child), onDisk / *subPath, childLinkEnd});
         }
     }
     return false;
@@ -321,7 +382,8 @@ bool DirectoryMount::walkable(std::string_view path, const fs::path& link) const
     }
 }
 
-bool DirectoryMount::spelledAsOnDisk(std::string_view path) const {
+bool DirectoryMount::spelledAsOnDisk(std::string_view path, std::size_t* linkEnd) const {
+    if (linkEnd) *linkEnd = 0;
     // m_foldersMutex is held only to look listings up and store them: the folder's time and its listing are read
     // without it, so a slow disk (or a hot-reload scan on a worker) doesn't hold up another thread's lookups.
     std::size_t start = 0;
@@ -356,11 +418,13 @@ bool DirectoryMount::spelledAsOnDisk(std::string_view path) const {
         // that time lists the folder again. A listing read later is complete: anything added since has a later time.
         enum class Kept { Found, Missing, Relist } kept = Kept::Relist;
         std::optional<std::string> hint;
+        bool link = false; // the segment is a link to a folder
         {
             std::scoped_lock lock{m_foldersMutex};
             if (const auto it = m_folders.find(folder); it != m_folders.end() && it->second.time == time) {
                 if (it->second.names.contains(segment)) {
                     kept = Kept::Found;
+                    link = it->second.links.contains(segment);
                 } else if (it->second.listedAt - it->second.time >= timeTick) {
                     kept = Kept::Missing;
                     hint = missing(it->second.names);
@@ -372,12 +436,18 @@ bool DirectoryMount::spelledAsOnDisk(std::string_view path) const {
             return false;
         }
         if (kept == Kept::Relist) {
-            Folder listed{time, fs::file_time_type::clock::now(), {}};
+            Folder listed{time, fs::file_time_type::clock::now(), {}, {}};
             for (auto entry = fs::directory_iterator(folderPath, ec); !ec && entry != fs::directory_iterator();
-                 entry.increment(ec))
-                if (auto name = utf8Name(entry->path().filename())) listed.names.insert(std::move(*name));
+                 entry.increment(ec)) {
+                auto name = utf8Name(entry->path().filename());
+                if (!name) continue;
+                std::error_code entryEc; // one entry that can't be queried mustn't end the listing
+                if (linkedFolder(*entry) && entry->is_directory(entryEc)) listed.links.insert(*name);
+                listed.names.insert(std::move(*name));
+            }
             if (ec) return false;
             const bool found = listed.names.contains(segment);
+            link = listed.links.contains(segment);
             {
                 std::scoped_lock lock{m_foldersMutex};
                 if (!found) hint = missing(listed.names);
@@ -393,6 +463,7 @@ bool DirectoryMount::spelledAsOnDisk(std::string_view path) const {
                 return false;
             }
         }
+        if (link && linkEnd) *linkEnd = slash == std::string_view::npos ? path.size() : slash;
         if (slash == std::string_view::npos) return true;
         start = slash + 1;
     }
@@ -403,7 +474,7 @@ std::optional<ResourceData> DirectoryMount::read(std::string_view path) const {
 }
 
 std::optional<ResourceData> DirectoryMount::readFile(std::string_view path) const {
-    const auto filePath = selected(path) ? file(path) : std::nullopt;
+    const auto filePath = servedFile(path);
     std::error_code ec;
     const bool regular = filePath && fs::is_regular_file(*filePath, ec);
     const ResourceTime time = regular ? fs::last_write_time(*filePath, ec) : ResourceTime{};
@@ -431,7 +502,10 @@ std::optional<ResourceData> DirectoryMount::readFile(std::string_view path) cons
     const auto unreadable = [&]() -> std::optional<ResourceData> {
         if (!previous) {
             if (cached != m_cache.end()) forget(cached);
-            m_unreadable.emplace(path);
+            if (m_unreadable.emplace(path).second)
+                log::warn("resource '{}' ({}): the file can't be read now (another program may hold it open); not "
+                          "served until it can be",
+                          path, origin());
             return std::nullopt;
         }
         cached->second.stale = true;
@@ -497,12 +571,13 @@ bool DirectoryMount::exists(std::string_view path) const {
 }
 
 bool DirectoryMount::existsIn(std::string_view path) const {
-    const auto filePath = file(path);
+    std::size_t linkEnd = 0;
+    const auto filePath = file(path, &linkEnd);
     if (!filePath) return false;
     if (path.empty()) return true;
     std::error_code ec;
-    if (fs::is_directory(*filePath, ec)) return holdsSelected(path, *filePath);
-    return selected(path) && fs::exists(*filePath, ec);
+    if (fs::is_directory(*filePath, ec)) return holdsSelected(path, *filePath, linkEnd);
+    return selected(path, linkEnd) && fs::exists(*filePath, ec);
 }
 
 std::vector<std::string> DirectoryMount::list(std::string_view path) const {
@@ -511,7 +586,8 @@ std::vector<std::string> DirectoryMount::list(std::string_view path) const {
 
 std::vector<std::string> DirectoryMount::listIn(std::string_view path) const {
     std::vector<std::string> out;
-    const auto filePath = file(path);
+    std::size_t linkEnd = 0;
+    const auto filePath = file(path, &linkEnd);
     std::error_code ec;
     if (!filePath || !fs::is_directory(*filePath, ec)) return out;
     for (auto it = fs::directory_iterator(*filePath, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
@@ -522,9 +598,12 @@ std::vector<std::string> DirectoryMount::listIn(std::string_view path) const {
         std::string name = std::move(*converted);
         const std::string child = joined(path, name);
         if (it->is_directory(entryEc)) {
-            if ((linkedFolder(*it) && !walkable(path, it->path())) || !holdsSelected(child, it->path())) continue;
+            const bool link = linkedFolder(*it);
+            if ((link && !walkable(path, it->path())) ||
+                !holdsSelected(child, it->path(), link ? child.size() : linkEnd))
+                continue;
             name += '/';
-        } else if (!it->is_regular_file(entryEc) || !selected(child)) {
+        } else if (!it->is_regular_file(entryEc) || !selected(child, linkEnd)) {
             continue;
         }
         out.push_back(std::move(name));
@@ -539,15 +618,22 @@ std::vector<std::string> DirectoryMount::listFiles(std::string_view path) const 
 
 std::vector<std::string> DirectoryMount::listFilesIn(std::string_view path) const {
     std::vector<std::string> out;
-    const auto folder = file(path);
+    std::size_t linkEnd = 0;
+    const auto folder = file(path, &linkEnd);
     std::error_code ec;
     if (!folder || !fs::is_directory(*folder, ec)) return out;
-    // Depth first over (the folder's name below `path`, its path on disk). Not a recursive_directory_iterator, which
-    // follows every link or none: a link is followed when walkable().
-    std::vector<std::pair<std::string, fs::path>> pending;
-    pending.emplace_back(std::string{}, *folder);
+    // Depth first over (the folder's name below `path`, its path on disk, the end of the last link on the way in its
+    // name in the mount). Not a recursive_directory_iterator, which follows every link or none: a link is followed
+    // when walkable().
+    struct Pending {
+        std::string relative;
+        fs::path onDisk;
+        std::size_t linkEnd;
+    };
+    std::vector<Pending> pending;
+    pending.push_back({std::string{}, *folder, linkEnd});
     while (!pending.empty()) {
-        auto [relative, onDisk] = std::move(pending.back());
+        auto [relative, onDisk, folderLinkEnd] = std::move(pending.back());
         pending.pop_back();
         const std::string inMountFolder = joined(path, relative);
         ec.clear(); // a folder that can't be listed holds nothing; the walk goes on
@@ -558,10 +644,12 @@ std::vector<std::string> DirectoryMount::listFilesIn(std::string_view path) cons
             std::string entry = joined(relative, *name);
             const std::string inMount = joined(path, entry);
             if (it->is_directory(entryEc)) {
-                if (m_selection && !m_selection->mayContainUnder(inMount)) continue;
-                if (linkedFolder(*it) && !walkable(inMountFolder, it->path())) continue;
-                pending.emplace_back(std::move(entry), it->path());
-            } else if (it->is_regular_file(entryEc) && selected(inMount)) {
+                const bool link = linkedFolder(*it);
+                const std::size_t childLinkEnd = link ? inMount.size() : folderLinkEnd;
+                if (!mayHoldSelected(inMount, childLinkEnd)) continue;
+                if (link && !walkable(inMountFolder, it->path())) continue;
+                pending.push_back({std::move(entry), it->path(), childLinkEnd});
+            } else if (it->is_regular_file(entryEc) && selected(inMount, folderLinkEnd)) {
                 out.push_back(std::move(entry));
             }
         }
@@ -575,16 +663,25 @@ std::optional<ResourceTime> DirectoryMount::modified(std::string_view path) cons
 }
 
 std::optional<ResourceTime> DirectoryMount::modifiedTime(std::string_view path) const {
-    const auto filePath = selected(path) ? file(path) : std::nullopt;
+    const auto filePath = servedFile(path);
     std::error_code ec;
     if (!filePath || !fs::is_regular_file(*filePath, ec)) return std::nullopt;
     const ResourceTime time = fs::last_write_time(*filePath, ec);
     if (ec) return std::nullopt;
-    // A change read() couldn't read yet: report the version it serves, so the file still looks changed.
-    std::scoped_lock lock{m_mutex};
-    if (m_unreadable.contains(path)) return std::nullopt;
-    if (const auto it = m_cache.find(path); it != m_cache.end() && it->second.stale) return it->second.time;
-    return time;
+    // A change read() couldn't read yet: the version it serves (none for a file never read), so the file still looks
+    // changed. Once the file opens again, its own time: it differs from what the polls saw meanwhile, so a hot reload
+    // that compares two polls reads it then, rather than waiting for a read that only a change it saw would cause.
+    std::optional<ResourceTime> served;
+    {
+        std::scoped_lock lock{m_mutex};
+        const auto it = m_cache.find(path);
+        if (it != m_cache.end() && it->second.stale)
+            served = it->second.time;
+        else if (!m_unreadable.contains(path))
+            return time;
+    }
+    if (std::ifstream{*filePath, std::ios::binary}) return time; // opens now: the next read gets the new bytes
+    return served;
 }
 
 std::string DirectoryMount::origin() const { return "directory '" + utf8(m_root) + "'"; }

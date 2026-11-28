@@ -51,6 +51,13 @@ if(CMAKE_HOST_WIN32)
     set(exe consumer.exe)
 endif()
 set(ENV{IMLUI_DEV_PATHS} 0)
+# What the app's main.lua expects of `debug`: an installed imlui gives scripts debug.traceback alone, whatever the
+# build it was installed from; one built with the app as a subproject follows the app's IMLUI_DEV_PATHS (ON here).
+if(PREFIX)
+    set(ENV{IMLUI_CONSUMER_FULL_DEBUG} 0)
+else()
+    set(ENV{IMLUI_CONSUMER_FULL_DEBUG} 1)
+endif()
 set(ENV{IMLUI_EXIT_AFTER_FRAMES} 5)
 execute_process(COMMAND ${dir}/${exe} WORKING_DIRECTORY ${dir} RESULT_VARIABLE result OUTPUT_VARIABLE out
                 ERROR_VARIABLE out TIMEOUT 90)
