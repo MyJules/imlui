@@ -91,6 +91,10 @@ public:
     [[nodiscard]] std::pair<int, int> framebufferSize() const;
 
     void setTitle(const std::string& title);
+    /// Sets the window's icon (title bar, task bar, Alt+Tab): `width` x `height` RGBA pixels, 8 bits per channel, rows
+    /// top to bottom, straight alpha (DecodedImage's layout). The OS scales it to the sizes it shows. SDL can't clear
+    /// it once set. Returns false (and logs why) when SDL rejects it or the sizes don't match.
+    bool setIcon(std::span<const std::uint8_t> rgba, int width, int height);
     /// Colors the OS title bar (sRGB, 0..1) to match the app: on Windows 10 (20H1+) a dark `background` switches
     /// the title bar to dark mode; Windows 11 also takes both colors exactly. Calls with unchanged colors do
     /// nothing; other platforms ignore it.
@@ -555,6 +559,23 @@ void Window::setTitle(const std::string& title) {
         m_title = title;
         SDL_SetWindowTitle(m_window, title.c_str());
     }
+}
+
+bool Window::setIcon(std::span<const std::uint8_t> rgba, int width, int height) {
+    if (!m_window) return false;
+    if (width <= 0 || height <= 0 || rgba.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4)
+        return false;
+    // RGBA32 is R, G, B, A bytes in memory whatever the byte order. SDL copies the pixels: the surface only borrows them.
+    SDL_Surface* surface = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32,
+                                                 const_cast<std::uint8_t*>(rgba.data()), width * 4);
+    if (!surface) {
+        logSdlError("SDL_CreateSurfaceFrom");
+        return false;
+    }
+    const bool ok = SDL_SetWindowIcon(m_window, surface);
+    if (!ok) logSdlError("SDL_SetWindowIcon");
+    SDL_DestroySurface(surface);
+    return ok;
 }
 
 void Window::setTitleBarColors(std::array<float, 3> background, std::array<float, 3> text) {
