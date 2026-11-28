@@ -1414,7 +1414,7 @@ library's own rules in `src/CMakeLists.txt`):
 | `lib/cmake/imlui/` | `imluiConfig.cmake` (finds Threads and OpenGL, includes the targets and the helpers), `imluiConfigVersion.cmake` (`SameMinorVersion`: 0.1 accepts 0.1.*, not 0.2), `imluiTargets*.cmake`, `cxx-modules/` (which module each interface unit provides, per configuration), `ImluiResources.cmake`, `ImluiWarnings.cmake`, `ImluiStd.cmake` (builds the module `std` in the app, below). |
 | `include/imlui/modules/` | The module interface units, as laid out in `src/` (`imlui/...`, `wrap/...`). Not `imlui.embedded.imlui`: in an install it's private to `imlui_files`, whose archive holds the blob. |
 | `include/imlui/ext/<name>/` | The vendored headers the wrappers include in their global module fragments: `lua/` (`lua.h`, `lualib.h`, `lauxlib.h`, `luaconf.h`), `imgui/` (the ImGui headers, the SDL3 and OpenGL3 backend headers, `imlui_imconfig.h`), `SDL/SDL3/` (with the `SDL_revision.h` the build generated), `spdlog/spdlog/` (with the bundled fmt), `stb/stb_image.h`, `zstd/` (`zstd.h`, `zstd_errors.h`). Each is its `imlui::ext_*` target's include folder; under `imlui/` so they never meet another copy of the same library. |
-| `share/imlui/licenses/` | The vendored code's licenses and the fonts'. |
+| `share/imlui/licenses/` | imlui's own license (`imlui.txt`, MIT), the vendored code's licenses and the fonts'. |
 
 C++20 modules aren't installed as BMIs: a BMI belongs to one compiler version and one set of flags. The interface
 units are installed, and the exported targets carry what compiling them needs (`IMPORTED_CXX_MODULES_*`: the

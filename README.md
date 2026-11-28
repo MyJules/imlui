@@ -217,3 +217,8 @@ animated state layers for hover and press.
 
 `themeState{...}` gives you a state table that re-applies the theme on every change, so
 you can bind switches, sliders and color pickers straight to it.
+
+## License
+
+imlui is released under the [MIT License](LICENSE). The vendored dependencies in `external/` keep their own
+licenses (MIT, zlib, BSD, Apache-2.0); an install puts all of them in `share/imlui/licenses/`.

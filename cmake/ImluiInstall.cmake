@@ -12,7 +12,7 @@
 #                                the config builds the module `std` in the app) and cxx-modules/ (module metadata)
 #     include/imlui/modules/     the module interface units (src/ as it is laid out, embedded/imlui.cppm + .bin)
 #     include/imlui/ext/<name>/  the vendored headers the modules include: lua, imgui, SDL, spdlog, stb, zstd
-#     share/imlui/licenses/      the vendored code's and the fonts' licenses
+#     share/imlui/licenses/      imlui's license, the vendored code's and the fonts'
 #
 # C++20 modules aren't installed as BMIs (they depend on the compiler and its flags): the interface units are, and an
 # app's CMake (3.28+, Ninja) rebuilds their BMIs with the app's compiler, from the include folders, definitions and
@@ -54,6 +54,7 @@ install(FILES ${ext}/stb/stb_image.h DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}
 install(FILES ${ext}/zstd/lib/zstd.h ${ext}/zstd/lib/zstd_errors.h DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/zstd)
 
 set(licenses ${CMAKE_INSTALL_DATADIR}/imlui/licenses)
+install(FILES ${PROJECT_SOURCE_DIR}/LICENSE DESTINATION ${licenses} RENAME imlui.txt)
 install(FILES ${ext}/lua/README.md DESTINATION ${licenses} RENAME lua.md)
 install(FILES ${ext}/imgui/LICENSE.txt DESTINATION ${licenses} RENAME imgui.txt)
 install(FILES ${ext}/SDL/LICENSE.txt DESTINATION ${licenses} RENAME SDL.txt)
