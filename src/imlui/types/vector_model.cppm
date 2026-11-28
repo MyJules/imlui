@@ -124,10 +124,13 @@ public:
 
     // With maxRows() set, the edits that add rows keep the model within the cap by erasing its oldest (first) rows:
     // append and appendRows erase them first (one rowsRemoved, then rowsInserted, so count() never exceeds the cap,
-    // even between the two), insert and insertRows after inserting; replace keeps the last maxRows() rows.
+    // even between the two), insert and insertRows after inserting; replace keeps the last maxRows() rows. The Lua
+    // listeners of the two notifications (connect(model, ...)) run once the whole edit is done, so one that edits or
+    // destroys the model can't break the cap or the edit.
 
     /// Appends `row` (erasing the first row first when the model is at maxRows()).
     void append(T row) {
+        const HeldSignals hold{*this};
         if (m_maxRows > 0 && m_rows.size() >= m_maxRows) erase(0, m_rows.size() - m_maxRows + 1);
         m_rows.push_back(std::move(row));
         rowsInserted(m_rows.size() - 1, 1);
@@ -137,6 +140,7 @@ public:
     void appendRows(std::vector<T> rows) { appendCapped(std::move(rows)); }
     void insert(std::size_t row, T value) {
         checkIndex(row, m_rows.size());
+        const HeldSignals hold{*this};
         m_rows.insert(m_rows.begin() + static_cast<std::ptrdiff_t>(row), std::move(value));
         rowsInserted(row, 1);
         trim();
@@ -144,6 +148,7 @@ public:
     void insertRows(std::size_t row, std::vector<T> rows) {
         checkIndex(row, m_rows.size());
         if (rows.empty()) return;
+        const HeldSignals hold{*this};
         const std::size_t n = rows.size();
         m_rows.insert(m_rows.begin() + static_cast<std::ptrdiff_t>(row), std::make_move_iterator(rows.begin()),
                       std::make_move_iterator(rows.end()));
@@ -328,9 +333,11 @@ private:
     }
 
     /// Appends `rows`, first erasing what maxRows() needs gone: the oldest rows (one rowsRemoved), and the first rows
-    /// of `rows` when it alone is over the cap. Returns how many rows that dropped (old and new).
+    /// of `rows` when it alone is over the cap. Returns how many rows that dropped (old and new). The listeners run
+    /// after both notifications, as the last thing that touches the model.
     std::size_t appendCapped(std::vector<T> rows) {
         if (rows.empty()) return 0;
+        const HeldSignals hold{*this};
         std::size_t dropped = 0;
         if (m_maxRows > 0) {
             if (rows.size() > m_maxRows) {

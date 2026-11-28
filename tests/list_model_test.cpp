@@ -1032,6 +1032,92 @@ TEST_F(ListModelTest, AListenerMayEditItsModel) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// A listener of a capped edit (erase the oldest rows, then append) runs once the edit is done: one that appends can't
+// push the model past its cap, and one that destroys the model doesn't leave the edit working on a dead one (below).
+TEST_F(ListModelTest, AListenerOfACappedEditRunsAfterTheWholeEdit) {
+    m_backend.logsModel.setMaxRows(20);
+    run(R"(seen = nil
+        connect(backend.logs, "onRowsRemoved", function()
+            if seen then return end
+            seen = #backend.logs -- the append is in already
+            backend:add("from the listener")
+        end))");
+    m_backend.logsModel.append({7000, "x"});
+    check("seen == 20");
+    EXPECT_EQ(m_backend.logsModel.size(), 20u);
+    EXPECT_EQ(m_backend.logsModel.rows().back().text, "from the listener");
+    EXPECT_EQ(m_backend.logsModel.rows()[18].id, 7000);
+    run("seen = nil");
+    m_backend.logsModel.insert(0, {7001, "y"}); // inserted, then the oldest (itself) erased
+    EXPECT_EQ(m_backend.logsModel.size(), 20u);
+    run("seen = nil");
+    m_backend.logsModel.appendRows(lines(8000, 8004));
+    EXPECT_EQ(m_backend.logsModel.size(), 20u);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+TEST_F(ListModelTest, AListenerMayDestroyTheModelInACappedEdit) {
+    class Doomed final : public ScriptObject {
+    public:
+        static void declare(TypeBuilder<Doomed>& type) {
+            type.method("model", &Doomed::model).method("destroy", &Doomed::destroy);
+        }
+        VectorModel<int>& model() { return *rows; }
+        void destroy() { rows.reset(); }
+        std::unique_ptr<VectorModel<int>> rows = std::make_unique<VectorModel<int>>();
+    } doomed;
+    doomed.rows->appendRows({1, 2, 3});
+    doomed.rows->setMaxRows(3);
+    m_h.reset();
+    m_h.emplace(test::HeadlessFrame::Options{.builtins = true});
+    m_h->types().registerSingleton("doomed", doomed);
+    run(R"(removed, inserted = 0, 0
+        connect(doomed:model(), "onRowsRemoved", function() removed = removed + 1; doomed:destroy() end)
+        connect(doomed:model(), "onRowsInserted", function() inserted = inserted + 1 end))");
+    VectorModel<int>* model = doomed.rows.get();
+    model->append(4); // its rowsRemoved listener destroys it: nothing touches it afterwards
+    EXPECT_EQ(doomed.rows, nullptr);
+    check("removed == 1 and inserted == 0");
+    EXPECT_TRUE(luaui::errors().empty());
+    m_h.reset(); // before `doomed`
+}
+
+// A notification that doesn't match the bookkeeping renumbers the rows once and is logged as a single Reset: one
+// revision, as for any notification. reset() is one Reset too.
+TEST(ListModelRows, ARepairIsOneResetInTheLog) {
+    using Kind = ListModel::Change::Kind;
+    struct Raw final : ListModel {
+        std::vector<int> rows{1, 2, 3};
+        [[nodiscard]] std::size_t count() const override { return rows.size(); }
+        void pushItem(lua::State* s, std::size_t row) const override { lua::pushinteger(s, rows[row]); }
+    } m;
+    (void)m.rowId(0); // tracked
+    std::uint64_t rev = m.revision();
+    ASSERT_TRUE(m.changesSince(rev));
+    m.rows.push_back(4);
+    m.rows.push_back(5);
+    m.rowsInserted(3, 1); // one row too few: a repair
+    EXPECT_EQ(m.revision(), rev + 1);
+    ASSERT_EQ(m.changesSince(rev)->size(), 1u);
+    EXPECT_EQ((*m.changesSince(rev))[0].kind, Kind::Reset);
+    const std::uint64_t id = m.rowId(4);
+    EXPECT_EQ(m.revision(), rev + 1); // the ids match the rows again: no second repair
+    EXPECT_EQ(m.rowId(4), id);
+
+    rev = m.revision();
+    m.rows.erase(m.rows.begin());
+    m.rowsMoved(0, 1, 1); // the wrong notification
+    EXPECT_EQ(m.revision(), rev + 1);
+    ASSERT_EQ(m.changesSince(rev)->size(), 1u);
+    EXPECT_EQ((*m.changesSince(rev))[0].kind, Kind::Reset);
+
+    rev = m.revision();
+    m.reset();
+    EXPECT_EQ(m.revision(), rev + 1);
+    ASSERT_EQ(m.changesSince(rev)->size(), 1u);
+    EXPECT_EQ((*m.changesSince(rev))[0].kind, Kind::Reset);
+}
+
 // ------------------------------------------------------------ writing from Lua
 
 // model:set(i, v) replaces row i (1-based) when the C++ side allows writes: the value is converted like a method

@@ -139,17 +139,40 @@ public:
     /// listeners in `state` from now on.
     [[nodiscard]] bool listen(lua::State* state, std::string_view signal) const;
 
+protected:
+    /// While one lives, the Lua listeners of the model's notifications wait: its destructor calls them, in order, for
+    /// an edit made of several notifications (erase the oldest rows, then append), so that no listener runs, edits
+    /// the model or destroys it, before the edit is complete. The notifications themselves (row ids, log, revision)
+    /// happen at once. Main thread; nests (the outermost one calls them).
+    class HeldSignals {
+    public:
+        explicit HeldSignals(ListModel& model);
+        ~HeldSignals();
+        HeldSignals(const HeldSignals&) = delete;
+        HeldSignals& operator=(const HeldSignals&) = delete;
+        HeldSignals(HeldSignals&&) = delete;
+        HeldSignals& operator=(HeldSignals&&) = delete;
+
+    private:
+        ListModel* m_model;
+        ScriptObject::Handle m_life; ///< the model's
+    };
+
 private:
-    /// A notification's end: logs `change`, moves the revision, requests a frame, calls the Lua listeners.
-    void changed(Change change);
+    /// A notification's end: logs `change` (a Reset instead when `repaired`), moves the revision, requests a frame,
+    /// calls the Lua listeners.
+    void changed(Change change, bool repaired = false);
     /// Calls the listeners of `change`'s signal in every state that has some (see listen()).
     void emitChange(const Change& change) const;
     /// Logs a change (one revision), when the log was started.
     void record(Change change) const;
     /// New ids for every row (count() of them). `repair`: rows Lua may have cached get new ids, so the revision moves.
     void renumber(bool repair = true) const;
-    /// Whether the bookkeeping holds `size` rows (else it's renumbered: a notification that doesn't match).
+    /// Whether the bookkeeping is kept and holds `size` rows.
     [[nodiscard]] bool tracking(std::size_t size) const;
+    /// A notification that doesn't match the bookkeeping: renumbers the rows (once) when they are tracked. Returns
+    /// whether it did, so the notification logs a Reset in its place (one revision, as for any notification).
+    bool repairIds() const;
 
     mutable std::vector<std::uint64_t> m_rowIds; ///< per row; kept once m_tracked
     mutable std::uint64_t m_nextRowId = 1;
@@ -159,6 +182,8 @@ private:
     mutable std::uint64_t m_logStart = 0; ///< the revision before m_log's first entry
     mutable bool m_logging = false;
     mutable bool m_listened = false; ///< a script connected to a signal (listen())
+    std::size_t m_signalHolds = 0;   ///< live HeldSignals
+    std::vector<Change> m_heldSignals; ///< the notifications whose listeners wait for the last HeldSignals
 };
 
 /// A model as a property value or method result (a getter returning `const VectorModel<T>&`, a method returning
@@ -581,13 +606,32 @@ std::optional<std::span<const ListModel::Change>> ListModel::changesSince(std::u
     return std::span<const Change>{m_log}.subspan(static_cast<std::size_t>(since - m_logStart));
 }
 
-void ListModel::changed(Change change) {
+void ListModel::changed(Change change, bool repaired) {
     const Change::Kind kind = change.kind;
     const std::size_t first = change.first, n = change.count, destination = change.destination;
-    record(std::move(change));
+    // A repair logs the notification as a Reset: its indices don't describe what changed since the last one.
+    record(repaired ? Change{} : std::move(change));
     ++m_revision;
     requestFrame();
-    if (m_listened) emitChange({kind, first, n, destination, nullptr}); // last: a listener may edit or destroy it
+    if (!m_listened) return;
+    if (m_signalHolds > 0)
+        m_heldSignals.push_back({kind, first, n, destination, nullptr});
+    else
+        emitChange({kind, first, n, destination, nullptr}); // last: a listener may edit or destroy it
+}
+
+ListModel::HeldSignals::HeldSignals(ListModel& model) : m_model{&model}, m_life{model.handle()} {
+    ++model.m_signalHolds;
+}
+
+ListModel::HeldSignals::~HeldSignals() {
+    if (!m_life.alive()) return;
+    if (--m_model->m_signalHolds > 0) return;
+    const std::vector<Change> held = std::exchange(m_model->m_heldSignals, {});
+    for (const Change& change : held) {
+        if (!m_life.alive()) return; // a listener destroyed the model
+        m_model->emitChange(change);
+    }
 }
 
 bool ListModel::listen(lua::State* state, std::string_view signal) const {
@@ -639,11 +683,12 @@ void ListModel::renumber(bool repair) const {
     }
 }
 
-bool ListModel::tracking(std::size_t size) const {
+bool ListModel::tracking(std::size_t size) const { return m_tracked && m_rowIds.size() == size; }
+
+bool ListModel::repairIds() const {
     if (!m_tracked) return false;
-    if (m_rowIds.size() == size) return true;
-    renumber(); // the notifications didn't follow the changes: start over
-    return false;
+    renumber(false); // the notifications didn't follow the changes: start over
+    return true;
 }
 
 std::uint64_t ListModel::rowId(std::size_t row) const {
@@ -657,41 +702,45 @@ std::uint64_t ListModel::rowId(std::size_t row) const {
 }
 
 void ListModel::rowsInserted(std::size_t first, std::size_t n) {
+    bool repaired = false;
     const std::size_t total = count();
     if (n <= total && first <= total - n && tracking(total - n)) {
         std::vector<std::uint64_t> ids(n);
         for (std::uint64_t& id : ids)
             id = m_nextRowId++;
         m_rowIds.insert(m_rowIds.begin() + static_cast<std::ptrdiff_t>(first), ids.begin(), ids.end());
-    } else if (m_tracked) {
-        renumber();
+    } else {
+        repaired = repairIds();
     }
-    changed({Change::Kind::Inserted, first, n, 0, nullptr});
+    changed({Change::Kind::Inserted, first, n, 0, nullptr}, repaired);
 }
 
 void ListModel::rowsRemoved(std::size_t first, std::size_t n) {
+    bool repaired = false;
     const std::size_t total = count();
     if (first <= total && tracking(total + n)) {
         const auto begin = m_rowIds.begin() + static_cast<std::ptrdiff_t>(first);
         m_rowIds.erase(begin, begin + static_cast<std::ptrdiff_t>(n));
-    } else if (m_tracked) {
-        renumber();
+    } else {
+        repaired = repairIds();
     }
-    changed({Change::Kind::Removed, first, n, 0, nullptr});
+    changed({Change::Kind::Removed, first, n, 0, nullptr}, repaired);
 }
 
 void ListModel::rowsChanged(std::size_t first, std::size_t n) {
+    bool repaired = false;
     const std::size_t total = count();
     if (n <= total && first <= total - n && tracking(total)) {
         for (std::size_t i = first; i < first + n; ++i)
             m_rowIds[i] = m_nextRowId++;
-    } else if (m_tracked) {
-        renumber();
+    } else {
+        repaired = repairIds();
     }
-    changed({Change::Kind::Changed, first, n, 0, nullptr});
+    changed({Change::Kind::Changed, first, n, 0, nullptr}, repaired);
 }
 
 void ListModel::rowsMoved(std::size_t first, std::size_t n, std::size_t destination) {
+    bool repaired = false;
     const std::size_t total = count();
     if (n <= total && first <= total - n && destination <= total - n && tracking(total)) {
         const auto at = [this](std::size_t i) { return m_rowIds.begin() + static_cast<std::ptrdiff_t>(i); };
@@ -699,13 +748,14 @@ void ListModel::rowsMoved(std::size_t first, std::size_t n, std::size_t destinat
             std::rotate(at(destination), at(first), at(first + n));
         else if (destination > first)
             std::rotate(at(first), at(first + n), at(destination + n));
-    } else if (m_tracked) {
-        renumber();
+    } else {
+        repaired = repairIds();
     }
-    changed({Change::Kind::Moved, first, n, destination, nullptr});
+    changed({Change::Kind::Moved, first, n, destination, nullptr}, repaired);
 }
 
 void ListModel::rowsRemapped(std::span<const std::optional<std::size_t>> previous) {
+    bool repaired = false;
     const std::size_t total = count();
     if (previous.size() == total && m_tracked) {
         const std::vector<std::uint64_t> old = std::move(m_rowIds);
@@ -720,17 +770,18 @@ void ListModel::rowsRemapped(std::span<const std::optional<std::size_t>> previou
                 m_rowIds[r] = m_nextRowId++;
             }
         }
-    } else if (m_tracked) {
-        renumber();
+    } else {
+        repaired = repairIds();
     }
     changed({Change::Kind::Remapped, 0, previous.size(), 0,
-             m_logging
+             m_logging && !repaired
                  ? std::make_shared<const std::vector<std::optional<std::size_t>>>(previous.begin(), previous.end())
-                 : nullptr});
+                 : nullptr},
+            repaired);
 }
 
 void ListModel::reset() {
-    if (m_tracked) renumber();
+    if (m_tracked) renumber(false); // the Reset this logs is the only one
     changed({Change::Kind::Reset, 0, 0, 0, nullptr});
 }
 

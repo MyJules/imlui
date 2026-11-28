@@ -325,6 +325,64 @@ TEST(LuaValuesTest, SequencesHaveOnlyIndexKeys) {
     EXPECT_EQ(lua::gettop(s.get()), 0);
 }
 
+// A sequence's length is its largest key, not Lua's border (which a table with holes leaves open): a table with holes
+// reads the same however it was built. A hole is a nullopt in a vector<optional<T>> and an error elsewhere; a table
+// that is mostly holes is no sequence. Pushing leaves nullopts out, so trailing ones don't come back.
+TEST(LuaValuesTest, SequencesWithHolesReadTheSameHoweverBuilt) {
+    const LuaState s;
+    using Maybes = std::vector<std::optional<int>>;
+    const Maybes holey{1, std::nullopt, 3};
+    EXPECT_EQ(s.read<Maybes>("{ 1, nil, 3 }"), holey);
+    EXPECT_EQ(s.read<Maybes>("(function() local t = {} t[1] = 1 t[3] = 3 return t end)()"), holey);
+    EXPECT_EQ(s.read<Maybes>("(function() local t = { 1, 2, 3 } t[2] = nil return t end)()"), holey);
+    EXPECT_EQ(s.read<Maybes>("(function() local t = {} t[3] = 3 t[1] = 1 return t end)()"), holey);
+    EXPECT_EQ(s.read<Maybes>("{ [4] = 4 }"), (Maybes{std::nullopt, std::nullopt, std::nullopt, 4}));
+    EXPECT_EQ(s.why<Ints>("(function() local t = {} t[1] = 1 t[3] = 3 return t end)()"),
+              "[2]: integer expected, got nil");
+    EXPECT_EQ(s.why<Ints>("{ 1, nil, 3 }"), "[2]: integer expected, got nil");
+    EXPECT_EQ(s.why<Maybes>("{ [1000000000000] = 1 }"), "{integer...} expected, got table with too many holes");
+    EXPECT_EQ(s.why<Maybes>("{ 1, x = 2 }"), "{integer...} expected, got table with key \"x\"");
+
+    EXPECT_EQ(roundTrip(s.get(), holey), holey);
+    EXPECT_EQ(roundTrip(s.get(), Maybes{1, std::nullopt}), (Maybes{1}));
+    EXPECT_EQ(roundTrip(s.get(), Maybes{std::nullopt}), Maybes{});
+    // equals() agrees with get().
+    const auto equals = [&](std::string_view expr, const Maybes& v) {
+        s.eval(expr);
+        const bool eq = luaEquals<Maybes>(s.get(), -1, v);
+        lua::pop(s.get());
+        return eq;
+    };
+    EXPECT_TRUE(equals("(function() local t = {} t[1] = 1 t[3] = 3 return t end)()", holey));
+    EXPECT_TRUE(equals("{ 1, nil, 3 }", holey));
+    EXPECT_FALSE(equals("{ 1 }", Maybes{1, std::nullopt})); // reads back as { 1 }
+    EXPECT_TRUE(equals("{ 1 }", Maybes{1}));
+    EXPECT_FALSE(equals("{ 1, 2 }", holey));
+    EXPECT_EQ(lua::gettop(s.get()), 0);
+}
+
+// An unsigned value above Lua's largest integer pushes as a float (the nearest double), never as a wrapped negative
+// integer; reading clamps to the type's range.
+TEST(LuaValuesTest, LargeUnsignedValuesPushAsFloats) {
+    const LuaState s;
+    constexpr auto top = std::numeric_limits<std::uint64_t>::max();
+    constexpr auto int64Max = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
+    LuaConvert<std::uint64_t>::push(s.get(), int64Max);
+    EXPECT_TRUE(lua::isinteger(s.get(), -1));
+    EXPECT_EQ(lua::tointeger(s.get(), -1), std::numeric_limits<std::int64_t>::max());
+    lua::pop(s.get());
+    for (const std::uint64_t v : {int64Max + 1, top}) {
+        LuaConvert<std::uint64_t>::push(s.get(), v);
+        EXPECT_FALSE(lua::isinteger(s.get(), -1));
+        EXPECT_EQ(lua::tonumber(s.get(), -1), static_cast<double>(v));
+        lua::pop(s.get());
+    }
+    EXPECT_EQ(roundTrip(s.get(), int64Max + 1), int64Max + 1); // a power of two: exact
+    EXPECT_EQ(roundTrip(s.get(), top), top);                   // 2^64 as a double, clamped
+    EXPECT_EQ(roundTrip(s.get(), std::uint64_t{42}), 42u);
+    EXPECT_EQ(lua::gettop(s.get()), 0);
+}
+
 // A variant of a list and a map takes the map for a table with string keys and the list for a sequence, in either
 // order; `{}` goes to the first of the two.
 TEST(LuaValuesTest, VariantsTellListsFromMaps) {

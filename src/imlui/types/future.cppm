@@ -16,9 +16,11 @@
 //
 // A future settles once: done (a value), failed (a message) or cancelled. Settling runs on the main thread: a
 // Promise's resolve()/reject() post it (imlui::post), and a promise destroyed without settling cancels its future, so a
-// dropped job never leaves a script waiting. The value is converted with LuaConvert<T> then, into the Lua state the
-// future was pushed to; a state closed since (hot reload) is left alone (the link is a LuaFunction, which expires with
-// its state). C++ code can wait for it too, on the main thread: onSettled(fn).
+// dropped job never leaves a script waiting. The value is converted with LuaConvert<T> then, into each Lua state the
+// future was pushed to (one Lua future per state: a future that a reloaded script read too, before the reload failed
+// and the old state came back, settles the old script's as well); a state closed since (hot reload) is left alone
+// (the links are LuaFunctions, which expire with their state). C++ code can wait for it too, on the main thread:
+// onSettled(fn).
 //
 // Cancelling (Future::cancel(), or fut:cancel() in Lua) settles the future as cancelled and stops the promise's
 // stopToken(), which runAsync passes on to the work. A promise made with an owner token (makePromise<T>(owner); runAsync
@@ -151,10 +153,18 @@ private:
     int pushSettlement(lua::State* state) const;
     /// cancel(), without telling Lua (which cancelled it).
     void cancelFromLua();
-    /// Calls the Lua link with the settlement, if the future was pushed and its state lives.
+    /// A Lua future this state settles (or, adopted, follows): one per Lua state it was pushed to or adopted from.
+    struct Link {
+        LuaFunction fn;              ///< settles the Lua future (or, called without arguments, returns it)
+        lua::State* state = nullptr; ///< fn's main thread; valid while fn isn't expired
+        bool adopted = false;        ///< an adopted Lua future's: Lua settles it, the link only takes a cancel
+    };
+    /// Calls the Lua link of every state that lives with the settlement.
     void notifyLua();
-    /// Calls the Lua link with ("progress", value), likewise.
+    /// Calls the Lua links that aren't adopted with ("progress", value), likewise.
     void notifyProgress();
+    /// The same for one link.
+    void notifyProgress(const Link& link);
     /// Pushes a weak reference to this state (a userdata, the Lua future's __core).
     void pushWeak(lua::State* state);
     /// Pushes the Lua canceller (a C closure whose upvalue holds a weak reference to this state), then the reference.
@@ -175,9 +185,9 @@ private:
     std::optional<double> m_progress;
     std::vector<std::function<void(double)>> m_progressHandlers;
     bool m_handled = false; ///< a C++ handler was added: Lua doesn't report a rejection as unhandled
-    bool m_adopted = false; ///< the link is an adopted Lua future's: Lua settles it, the link only takes a cancel
-    LuaFunction m_link;     ///< settles the Lua future (or, called without arguments, returns it)
-    lua::State* m_linkState = nullptr; ///< the link's main thread; valid while the link isn't expired
+    /// The Lua futures, one per state (a future pushed into the states of a hot reload and its fallback settles
+    /// both); a closed state's is dropped.
+    std::vector<Link> m_links;
     std::stop_source m_stop;
 };
 
@@ -592,7 +602,7 @@ void Core::setProgress(double value) {
                             std::make_move_iterator(m_progressHandlers.end()));
         m_progressHandlers = std::move(handlers); // the usual case: the same buffer goes back
     }
-    if (m_status == FutureStatus::Pending && !m_adopted) notifyProgress();
+    if (m_status == FutureStatus::Pending) notifyProgress();
     requestFrame();
 }
 
@@ -634,32 +644,37 @@ int Core::pushSettlement(lua::State* state) const {
 }
 
 void Core::notifyLua() {
-    // An adopted future's link only takes a cancel: its other outcomes came from Lua.
-    if (m_link.expired() || (m_adopted && m_status != FutureStatus::Cancelled)) return;
-    lua::State* state = m_linkState;
-    luaui::protectedCall(state, "Future", [&] {
-        lua::checkstack(state, 8);
-        m_link.push(state);
-        // The settlement in a protected call of its own: a value whose push raises or throws (its LuaConvert<T>, out
-        // of memory) fails the Lua future with that error instead. Otherwise it would stay pending for good: this
-        // state is settled and never tells Lua again. The error then reaches the future's awaiters, or is reported as
-        // an unhandled rejection, once.
-        const int base = lua::gettop(state);
-        lua::pushcfunction(state, &luaPushSettlement);
-        lua::pushlightuserdata(state, this);
-        int nargs = 0;
-        if (lua::pcall(state, 1, lua::multRet, 0) == lua::ok) {
-            nargs = lua::gettop(state) - base;
-        } else {
-            std::string message{lua::isstring(state, -1) ? lua::tostring(state, -1) : "unknown C++ exception"};
-            lua::settop(state, base);
-            lua::pushstring(state, "failed");
-            lua::pushstring(state, message);
-            lua::pushboolean(state, false); // the C++ handlers saw it done: nothing handled this error yet
-            nargs = 3;
-        }
-        luaui::safeCall(state, nargs, 0);
-    });
+    std::erase_if(m_links, [](const Link& link) { return link.fn.expired(); });
+    // A copy: Lua code that runs may push this future into another state.
+    const std::vector<Link> links = m_links;
+    for (const Link& link : links) {
+        // An adopted future's link only takes a cancel: its other outcomes came from Lua.
+        if (link.fn.expired() || (link.adopted && m_status != FutureStatus::Cancelled)) continue;
+        lua::State* state = link.state;
+        luaui::protectedCall(state, "Future", [&] {
+            lua::checkstack(state, 8);
+            link.fn.push(state);
+            // The settlement in a protected call of its own: a value whose push raises or throws (its LuaConvert<T>,
+            // out of memory) fails the Lua future with that error instead. Otherwise it would stay pending for good:
+            // this state is settled and never tells Lua again. The error then reaches the future's awaiters, or is
+            // reported as an unhandled rejection, once.
+            const int base = lua::gettop(state);
+            lua::pushcfunction(state, &luaPushSettlement);
+            lua::pushlightuserdata(state, this);
+            int nargs = 0;
+            if (lua::pcall(state, 1, lua::multRet, 0) == lua::ok) {
+                nargs = lua::gettop(state) - base;
+            } else {
+                std::string message{lua::isstring(state, -1) ? lua::tostring(state, -1) : "unknown C++ exception"};
+                lua::settop(state, base);
+                lua::pushstring(state, "failed");
+                lua::pushstring(state, message);
+                lua::pushboolean(state, false); // the C++ handlers saw it done: nothing handled this error yet
+                nargs = 3;
+            }
+            luaui::safeCall(state, nargs, 0);
+        });
+    }
 }
 
 int Core::luaPushSettlement(lua::State* state) {
@@ -668,11 +683,19 @@ int Core::luaPushSettlement(lua::State* state) {
 }
 
 void Core::notifyProgress() {
-    if (m_link.expired() || !m_progress) return;
-    lua::State* state = m_linkState;
+    const std::vector<Link> links = m_links; // a copy, as in notifyLua
+    for (const Link& link : links) {
+        if (m_status != FutureStatus::Pending) return; // a listener settled it
+        notifyProgress(link);
+    }
+}
+
+void Core::notifyProgress(const Link& link) {
+    if (link.adopted || link.fn.expired() || !m_progress) return; // an adopted future's progress comes from Lua
+    lua::State* state = link.state;
     luaui::protectedCall(state, "Future", [&] {
         lua::checkstack(state, 4);
-        m_link.push(state);
+        link.fn.push(state);
         lua::pushstring(state, "progress");
         lua::pushnumber(state, *m_progress);
         luaui::safeCall(state, 2, 0);
@@ -681,21 +704,22 @@ void Core::notifyProgress() {
 
 void Core::push(lua::State* state) {
     lua::checkstack(state, 8);
-    if (!m_link.expired() && lua::mainthread(state) == m_linkState) {
-        m_link.push(state);
-        lua::call(state, 0, 1); // the link without arguments returns the future
-        return;
-    }
+    std::erase_if(m_links, [](const Link& link) { return link.fn.expired(); });
+    lua::State* mainState = lua::mainthread(state);
+    for (const Link& link : m_links)
+        if (link.state == mainState) {
+            link.fn.push(state);
+            lua::call(state, 0, 1); // the link without arguments returns the future
+            return;
+        }
     // A new Lua future: future, link = require("imlui").__futureLink(canceller, core, settlement...)
     pushPreludeFunction(state, "__futureLink");
     pushCanceller(state);
     const int nargs = 2 + pushSettlement(state);
     lua::call(state, nargs, 2);
-    m_link = LuaFunction{state, -1};
-    m_linkState = lua::mainthread(state);
-    m_adopted = false;
+    m_links.push_back({LuaFunction{state, -1}, mainState, false});
     lua::pop(state);
-    if (m_status == FutureStatus::Pending && m_progress) notifyProgress();
+    if (m_status == FutureStatus::Pending && m_progress) notifyProgress(Link{m_links.back()});
 }
 
 void Core::adopt(lua::State* state, int idx) {
@@ -706,10 +730,9 @@ void Core::adopt(lua::State* state, int idx) {
     lua::pushvalue(state, idx);
     pushWeak(state);
     pushReceiver(state);
-    m_adopted = true; // before the call: a future that settled already settles this one inside it
+    // A future that settled already settles this one inside the call, before the link is kept: Lua isn't told back.
     lua::call(state, 3, 1);
-    m_link = LuaFunction{state, -1};
-    m_linkState = lua::mainthread(state);
+    m_links.push_back({LuaFunction{state, -1}, lua::mainthread(state), true});
     lua::pop(state);
 }
 

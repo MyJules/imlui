@@ -1003,6 +1003,37 @@ TEST(SingletonLifetimeTest, ReplacedSingletonRaisesInTheInstalledState) {
     clearFrameRequests();
 }
 
+// A replaced singleton that lives on (by reference) is cut off like a destroyed one: the installed state's old global
+// raises "was replaced" for every use and no longer reaches the object, which a new state doesn't see either.
+TEST(SingletonLifetimeTest, AReplacedSingletonThatLivesOnIsDeadToTheInstalledState) {
+    TypeRegistry types;
+    Backend first;
+    Backend second;
+    types.registerSingleton("api", first);
+    lua::State* state = newUiState(types);
+    EXPECT_EQ(luaError(state, "assert(api.level == 0.5); ping = api.ping"), "");
+    types.registerSingleton("api", first); // the same object again: still the same global
+    EXPECT_EQ(luaError(state, "api.level = 0.6"), "");
+    EXPECT_DOUBLE_EQ(first.level(), 0.6);
+    types.registerSingleton("api", second);
+    const std::string replaced = "singleton 'api' was replaced";
+    EXPECT_NE(luaError(state, "local x = api.level").find(replaced), std::string::npos);
+    EXPECT_NE(luaError(state, "api.level = 0.9").find(replaced), std::string::npos);
+    EXPECT_NE(luaError(state, "ping(api, 1)").find(replaced), std::string::npos);
+    EXPECT_NE(luaError(state, "local ping = debug.getmetatable(api).__index(api, 'ping')").find(replaced),
+              std::string::npos);
+    EXPECT_DOUBLE_EQ(first.level(), 0.6); // the write didn't reach it
+    EXPECT_EQ(first.luaState(), nullptr);
+    lua::close(state);
+
+    lua::State* fresh = newUiState(types);
+    EXPECT_EQ(luaError(fresh, "api.level = 0.7"), "");
+    EXPECT_DOUBLE_EQ(second.level(), 0.7);
+    EXPECT_DOUBLE_EQ(first.level(), 0.6);
+    lua::close(fresh);
+    clearFrameRequests();
+}
+
 // A by-reference singleton the host destroys while the state is installed (or before it is): access raises, and
 // closing the state doesn't touch the dead object.
 TEST(SingletonLifetimeTest, DestroyedByReferenceSingletonRaises) {

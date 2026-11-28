@@ -633,8 +633,10 @@ engine.registerSingleton("backend", backend);
 
 If it dies earlier anyway, or a second `registerSingleton` under the same name replaces it (which destroys an
 engine-owned object), the global that running scripts still hold doesn't reach the dead object: any use of it raises
-the Lua error `singleton 'backend' was destroyed`. A replaced object that lives on is unlinked from the running
-state; scripts see the new object after the next reload.
+the Lua error `singleton 'backend' was destroyed`. A replaced object that lives on is cut off the same way: its
+`notify()` and `emit()` no longer reach the running state, the old global's property reads, writes and method calls
+raise `singleton 'backend' was replaced`, and `connect` to it fails. Scripts see the new object after the next
+reload.
 
 Scripts see a global userdata:
 
@@ -694,13 +696,13 @@ results, and signal arguments. Built in:
 | C++ | Lua | Notes |
 |---|---|---|
 | `bool` | any | Lua truthiness: only `nil` and `false` are false. |
-| integral types | number | Numeric strings convert. Floats truncate toward zero; out-of-range values clamp. |
+| integral types | number | Numeric strings convert. Floats truncate toward zero; out-of-range values clamp. An unsigned value above Lua's largest integer (2^63 - 1, so only a 64-bit one) pushes as a float, the nearest `double`, rather than wrapping to a negative integer; it reads back to the nearest value, clamped. |
 | `float`, `double` | number | Numeric strings convert. A `float` reads NaN as 0 and clamps finite values beyond its range; infinities stay. |
 | `std::string` | string | Numbers convert (`7` reads as `"7"`). |
 | `std::string_view`, `const char*` | string | Push only (results, signal arguments, read-only properties). |
 | `imlui::Color` | color spec | Reads a role name, `"role/alpha"`, hex or `{r, g, b, a}`, like every color prop. Pushes `"#RRGGBB[AA]"`. |
 | `std::optional<T>` | `nil` or `T` | A method argument that is left out reads as `nil` too, so trailing optional parameters may be omitted. |
-| `std::vector<T>` | sequence | Every key must be an integer 1..n (`{ x = 1 }` and `{ 1, x = 2 }` fail instead of losing `x`; `{}` is an empty vector) and every element convert. |
+| `std::vector<T>` | sequence | Every key must be an integer 1..n (`{ x = 1 }` and `{ 1, x = 2 }` fail instead of losing `x`; `{}` is an empty vector) and every element convert. n is the largest key, whatever `#t` says, so a table with holes reads the same however it was built: each hole is a `nil` element, a `std::nullopt` in a `std::vector<std::optional<T>>` and an error for a `T` that `nil` doesn't convert to (`[2]: integer expected, got nil`). A table with more holes than elements + 16 fails (`got table with too many holes`). Pushing leaves a `std::nullopt` out (a hole), so trailing ones don't come back: `{1, nullopt}` reads back as `{1}`. |
 | `std::map<std::string, T>`, `std::unordered_map<std::string, T>` | table with string keys | Every key must be a string (a number key fails, so `{ "a" }` is no map) and every value convert. |
 | `std::pair<A, B>`, `std::tuple<Ts...>` | sequence `{a, b, ...}` | Element *i* converts as the *i*-th type. A longer sequence, or any other key, fails; a missing trailing element is `nil` (a `std::optional` element takes it). |
 | `std::variant<Ts...>` | any alternative | Pushes the active alternative. Reads the **first** alternative whose check passes, so list the specific ones first: `bool` takes every value, `std::string` takes numbers, an integer takes numeric strings. A vector and a map tell sequences from string-keyed tables in either order; `{}` is both an empty sequence and an empty map, so the one listed first takes it. |
@@ -1000,7 +1002,9 @@ also a Lua signal scripts `connect` to (`onRowsInserted(first, count)`, ..., 1-b
 model's **change log**: `changesSince(revision)` returns the notifications since a revision read earlier (a span of
 `ListModel::Change`: kind, first, count, destination, and a sort's mapping), or `std::nullopt` once more than
 `ListModel::maxLoggedChanges` (64) came since. The log starts with the first call; a `ListView` uses it to keep its
-measured heights with their rows.
+measured heights with their rows. A notification that doesn't match the rows (a forgotten one, wrong indices) is
+logged as one `Reset` in its place, still one revision, and `reset()` as one `Reset`; a forgotten one caught at a read
+is a `Reset` of its own.
 
 **`VectorModel<T>`** (`T` with a `LuaConvert`, typically a `LuaFields` struct) keeps the rows in a vector and calls the
 notifications itself:
@@ -1028,7 +1032,9 @@ it (and so does the model's per-row bookkeeping, 8 bytes a row).
 (and so the appenders) erase first, as one `rowsRemoved(0, k)`, then insert (`rowsInserted`), so `count()` stays
 within the cap even between the two notifications; a batch that is alone over the cap keeps only its last `n` rows.
 `insert`/`insertRows` trim the front after inserting, `replace` keeps the last `n` rows of the new list, and lowering
-the cap erases right away. The rows that stay keep their identity: with keys, their delegates are kept and only the
+the cap erases right away. The Lua listeners of such a two-notification edit (`connect(model, "onRowsRemoved", fn)`)
+run after both, once the edit is done: a listener that adds rows can't push the model past its cap, and one that
+destroys the model doesn't leave the edit running on it. The rows that stay keep their identity: with keys, their delegates are kept and only the
 new rows are built; without keys, every index whose row changed is rebuilt (all of them, in a full view).
 
 **What Lua sees.** A model is a value anywhere a `LuaConvert` is: a property (a getter returning
@@ -1621,8 +1627,10 @@ arrives later is dropped. `runAsync` passes its object's `handle().stopToken()`.
 | `onProgress(fn)` | Calls `fn(double)` at each progress applied from now until it settles. An exception it throws is reported. |
 
 - **Conversion.** Pushing needs `LuaConvert<T>::push` (a C++-only future of any `T` works without it). The value is
-  converted when the future settles, into the Lua state it was pushed to. Pushing the same future again into that
-  state pushes the same Lua object; a future that settled (or got progress) before it was pushed arrives that way.
+  converted when the future settles, into each Lua state it was pushed to that still lives: a future the new script
+  of a failed hot reload read too still settles the old script's, which the engine fell back to. Pushing the same
+  future again into a state pushes the same Lua object; a future that settled (or got progress) before it was pushed
+  arrives that way.
   Reading needs `LuaConvert<T>::check`/`get` (or `T = void`): see [futures as arguments](#lua-futures-as-arguments).
 - **Lifetime.** The Lua side is linked through a [`LuaFunction`](#lua-functions-luafunction), so a future whose
   state closed (hot reload, shutdown) settles only on the C++ side: a safe no-op for Lua. The shared state is
