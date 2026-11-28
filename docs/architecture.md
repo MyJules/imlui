@@ -1366,8 +1366,9 @@ the file, so groups merge cleanly:
    above the second `end (X)` marker, one line each:
    `bool FluentSkin::checkbox(const char* label, bool* v) const { return fluent::checkbox(look(), label, v); }`.
    Override every draw function together with its size function (and begin with end).
-6. **Shared primitives.** Something two families need goes to `imlui.skin.fluent.common`: append it at the end of
-   the exported part and of the implementation (merges stay simple when each group appends a separate block), with a
+6. **Shared primitives.** Something two families need goes to the module of `imlui.skin.fluent.common` (an umbrella)
+   whose family it belongs to (`look`, `state`, `control_colors`, `draw`, `rows`, `flyout`): append it at the end of
+   that module's exported part and of its implementation (merges stay simple when each group appends a separate block), with a
    `///` comment. Don't change an existing primitive's behavior; add a new one.
 7. **Tests**: `tests/fluent_<family>_test.cpp` (globbed), modeled on `tests/fluent_skin_test.cpp` (a `HeadlessFrame`
    with built-ins, `theme { design = "fluent" }` applied between frames, `Spot`s around the element to measure the
@@ -1380,24 +1381,27 @@ the file, so groups merge cleanly:
    (the variant mapping, sizes, states); a new Fluent color or primitive in the tables of
    [Fluent colors](theming.md#fluent-colors) and of this section.
 
-**The primitives** (`imlui.skin.fluent.common`, namespace `imlui::fluent`): `Look` (`tokens`, `colors`);
+**The primitives** (`imlui.skin.fluent.common`, namespace `imlui::fluent`, an umbrella of the modules named here).
+`imlui.skin.fluent.look`: `Look` (`tokens`, `colors`);
 `themeTokens()`, `themeColors()` (the cached defaults); the metrics `controlHeight`, `compactHeight`, `paddingX`,
 `gap` (with density), `controlRadius`, `overlayRadius`, `strokeWidth` (whole pixels), `iconSize` (dp, for
-`md::drawIcon`); `bodyStyle`; `State` (`Rest`, `Hover`, `Pressed`, `Disabled`), `ItemState` (`id`, `hovered`,
-`pressed`, `disabled`, `focused`), `itemState()`, `stateOf()`, `focusVisible()`, `invisibleButton()` (`md::focusVisible`, `md::navButton`); `Fill`
+`md::drawIcon`); `bodyStyle`, `captionStyle` (12dp: supporting and trailing text). `imlui.skin.fluent.state`: `State` (`Rest`, `Hover`, `Pressed`, `Disabled`), `ItemState` (`id`, `hovered`,
+`pressed`, `disabled`, `focused`), `itemState()`, `stateOf()`, `focusVisible()`, `invisibleButton()` (`md::focusVisible`, `md::navButton`).
+`imlui.skin.fluent.control_colors`: `Fill`
 (`Accent`, `Standard`, `Subtle`), `ControlColors` (`fill`, `stroke`, `bottomStroke`, `text`), `controlColors(look,
-fill, state)` (accent follows `buttonFill`); `drawControl(dl, a, b, radius, colors, stroke)`, `drawUnderline(dl, a,
-b, radius, color, width)`, `drawFocusRect(dl, a, b, radius, look)`; `Content` and `content(look, text, icon, style,
-iconDp)`, `drawContent(dl, content, x, cy, color, style)`; `captionStyle` (12dp: supporting and trailing text). Group A's block: `darkColors(look)` (lighter text than background),
+fill, state)` (accent follows `buttonFill`), and for group A `darkColors(look)` (lighter text than background),
 `solidControlFill(look)` (Fluent's opaque ControlSolidFillColorDefault: a slider's thumb), `accentToggleFill(look,
 state)` and `accentToggleGlyph(look, state)` (a checked checkbox, radio or switch, a slider's value, whatever
-`buttonFill`), `altFill(look, state)` and `strongStroke(look, state)` (an unchecked checkbox, radio or switch). For row-like items (list rows, menu rows, navigation
-items, tabs): `plateInsetX`, `plateInsetY` (the highlight's inset in its row, dp), `indicatorThickness`,
+`buttonFill`), `altFill(look, state)` and `strongStroke(look, state)` (an unchecked checkbox, radio or switch).
+`imlui.skin.fluent.draw`: `drawControl(dl, a, b, radius, colors, stroke)`, `drawUnderline(dl, a,
+b, radius, color, width)`, `drawFocusRect(dl, a, b, radius, look)`; `Content` and `content(look, text, icon, style,
+iconDp)`, `drawContent(dl, content, x, cy, color, style)`. `imlui.skin.fluent.rows`, for row-like items (list rows,
+menu rows, navigation items, tabs): `plateInsetX`, `plateInsetY` (the highlight's inset in its row, dp), `indicatorThickness`,
 `indicatorLength`, `indicatorPressedLength` (the selection indicator, dp), `selectedColors(look, state)` (a selected
 subtle item: the subtle fills one step on), `rowColors(look, state, selected)` (unselected to selected by an animated
 0..1), `drawIndicator(dl, center, length, vertical, disabled, look)` (the accent pill).
 
-Flyouts, the floating surfaces: `drawFlyout(dl, a, b, radius, look)`, the background of one drawn in a window of its
+`imlui.skin.fluent.flyout`, the floating surfaces: `drawFlyout(dl, a, b, radius, look)`, the background of one drawn in a window of its
 own (the opaque `flyout` fill, a `flyoutStroke` border of the stroke width): the snackbar's InfoBar, a chart's
 readout, a slider's value tip. For a popup anchored to a control (the menus, the combo box, the color field):
 `beginFlyout(look, popupId, a, b, minWidth, gap, padding, maxHeight)` (then `ImGui::EndPopup()`), made of
@@ -1586,7 +1590,13 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.skin` | Umbrella: `export import` of `base`, `registry`, `material.material_skin` and `fluent.fluent_skin` |
 | `imlui.skin.material.material_skin` | `MaterialSkin` (`"material"`, `material::designName`): a final `Skin` that only names itself; the Material draws are the base class's |
 | `imlui.skin.fluent.fluent_skin` | `FluentSkin` (`"fluent"`): `tokens()`, `colors()`, `look()`, and the overrides, one-line forwards in groups (A), (B), (C) (see [Adding a Fluent control](#adding-a-fluent-control)) |
-| `imlui.skin.fluent.common` | The Fluent primitives (namespace `imlui::fluent`): `Look`, the metrics, item state, fills, `drawControl`, `drawUnderline`, `drawFocusRect`, content layout, the row selection (`selectedColors`, `rowColors`, `drawIndicator`), the flyouts (`drawFlyout`, `beginFlyout`, `placeFlyout`, `pushFlyoutStyle`/`popFlyoutStyle`) |
+| `imlui.skin.fluent.common` | Umbrella of the Fluent primitives below (namespace `imlui::fluent`), what every family imports |
+| `imlui.skin.fluent.look` | `Look` (tokens + colors), `themeTokens`, `themeColors` (cached per theme generation), the metrics in pixels, `bodyStyle`, `captionStyle` |
+| `imlui.skin.fluent.state` | `State`, `ItemState`, `itemState`, `stateOf`, `focusVisible`, `invisibleButton` |
+| `imlui.skin.fluent.control_colors` | `Fill`, `ControlColors`, `controlColors`; the toggles' and ranges' colors (`darkColors`, `solidControlFill`, `accentToggleFill`, `accentToggleGlyph`, `altFill`, `strongStroke`) |
+| `imlui.skin.fluent.draw` | `drawControl`, `drawUnderline`, `drawFocusRect`, content layout (`Content`, `content`, `drawContent`) |
+| `imlui.skin.fluent.rows` | The row selection: `plateInsetX/Y`, the indicator sizes, `selectedColors`, `rowColors`, `drawIndicator` |
+| `imlui.skin.fluent.flyout` | The flyouts: `drawFlyout`, `flyoutPaddingY`, `pushFlyoutStyle`/`popFlyoutStyle`, `placeFlyout`, `beginFlyout` |
 | `imlui.skin.fluent.button` | `fluent::button`, `buttonSize`, `variantFill` |
 | `imlui.skin.fluent.icon_button` | `fluent::iconButton`, `iconButtonSize`, `iconButtonFill` |
 | `imlui.skin.fluent.toggles` | `fluent::checkbox`, `radio`, `switchToggle` and their sizes (WinUI's CheckBox, RadioButton, ToggleSwitch) |

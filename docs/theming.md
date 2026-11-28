@@ -209,7 +209,7 @@ module `imlui.theme.fluent_colors`). Fluent's neutral brushes are white or black
 | `divider` | white 8% | black 8% | dividers, table rules, chart gridlines, an `outlined` card's stroke |
 | `focusOuter` / `focusInner` | `text` / black 70% | `text` / white 70% | the keyboard focus rectangle |
 
-Some brushes the controls need are derived from these, by `imlui.skin.fluent.common`: Fluent's opaque
+Some brushes the controls need are derived from these, by `imlui.skin.fluent.control_colors`: Fluent's opaque
 **ControlSolidFillColorDefault** (`solidControlFill`, a slider's thumb) is the background 18% toward the text in a
 dark scheme (about `#454545`) and `controlInputActive` (white) in a light one; a toggle's accent fill
 (`accentToggleFill`) is `accent` / `accentHover` / `accentPressed` / `accentDisabled` whatever `buttonFill` says, with

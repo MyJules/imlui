@@ -14,7 +14,7 @@ them. In short:
   `imlui.platform.window`).
 - **One thing per module**: one class with its nested types, or one family of free functions with their
   option/result structs. Umbrella modules (`imlui`, `imlui.widgets`, `imlui.widgets.common`,
-  `imlui.ui.elements`) only `export import`.
+  `imlui.skin.fluent.common`, `imlui.ui.elements`) only `export import`.
 - **Naming**: `PascalCase` types and enumerators, `camelCase` functions, variables and constants, `m_` +
   `camelCase` for private data members (the only prefix), `lower_case` namespaces, dotted lowercase module names,
   `snake_case.cppm` files named after the module's last segment. Name `lua::State*` parameters `state`, not `L`.
