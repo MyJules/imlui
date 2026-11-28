@@ -3,8 +3,9 @@
 -- Format: docs/architecture.md, "Resource manifests". Paths are relative to this file's folder (src/resources/).
 return {
     -- The Lua side: imlui:/imlui.lua and whatever lands next to it (a manifest never matches itself), and the window
-    -- icon, imlui:/icon/icon.png. icon/icon.jpg is its source art (white background, not square), not shipped.
-    { prefix = "imlui", base = ".", include = "**", exclude = { "icon/*.jpg" } },
+    -- icon, imlui:/icon/icon.png. Not embedded: icon/icon.jpg, its source art (white background, not square), and
+    -- icon/icon.ico, the executable icon imlui_add_resources compiles into an app on Windows.
+    { prefix = "imlui", base = ".", include = "**", exclude = { "icon/*.jpg", "icon/*.ico" } },
     -- The fonts and their codepoints, with their licenses.
     {
         prefix = "imlui",

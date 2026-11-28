@@ -79,3 +79,6 @@ install(FILES ${PROJECT_BINARY_DIR}/imluiConfig.cmake ${PROJECT_BINARY_DIR}/imlu
               ${PROJECT_SOURCE_DIR}/cmake/ImluiResources.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiWarnings.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiStd.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiLuaDefinitions.cmake
         DESTINATION ${IMLUI_INSTALL_CMAKEDIR})
+# The executable icon imlui_add_resources compiles into an app on Windows, found next to ImluiResources.cmake.
+install(FILES ${PROJECT_SOURCE_DIR}/src/resources/icon/icon.ico DESTINATION ${IMLUI_INSTALL_CMAKEDIR}
+        RENAME imlui_icon.ico)
