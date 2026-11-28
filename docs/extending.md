@@ -1625,8 +1625,10 @@ arrives later is dropped. `runAsync` passes its object's `handle().stopToken()`.
 | `onProgress(fn)` | Calls `fn(double)` at each progress applied from now until it settles. An exception it throws is reported. |
 
 - **Conversion.** Pushing needs `LuaConvert<T>::push` (a C++-only future of any `T` works without it). The value is
-  converted when the future settles, into the Lua state it was pushed to. Pushing the same future again into that
-  state pushes the same Lua object; a future that settled (or got progress) before it was pushed arrives that way.
+  converted when the future settles, into each Lua state it was pushed to that still lives: a future the new script
+  of a failed hot reload read too still settles the old script's, which the engine fell back to. Pushing the same
+  future again into a state pushes the same Lua object; a future that settled (or got progress) before it was pushed
+  arrives that way.
   Reading needs `LuaConvert<T>::check`/`get` (or `T = void`): see [futures as arguments](#lua-futures-as-arguments).
 - **Lifetime.** The Lua side is linked through a [`LuaFunction`](#lua-functions-luafunction), so a future whose
   state closed (hot reload, shutdown) settles only on the C++ side: a safe no-op for Lua. The shared state is

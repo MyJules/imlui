@@ -1173,6 +1173,47 @@ TEST_F(LuaFutureTest, StateClosedBeforeSettleIsANoOp) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// One C++ future pushed into two Lua states (a hot reload's new script read it, then the reload failed and the old
+// state came back): it settles the Lua future of each state that lives, and leaves a closed one alone.
+TEST_F(FutureTest, AFuturePushedIntoTwoStatesSettlesBoth) {
+    class Source final : public ScriptObject {
+    public:
+        static void declare(TypeBuilder<Source>& type) { type.method("pending", &Source::pending); }
+        [[nodiscard]] Future<int> pending() const { return future; }
+        Future<int> future;
+    } source;
+    auto [first, firstFuture] = makePromise<int>();
+    source.future = firstFuture;
+    std::optional<test::HeadlessFrame> old{std::in_place, test::HeadlessFrame::Options{.builtins = true}};
+    old->types().registerSingleton("source", source);
+    ASSERT_EQ(old->run("async(function() got = await(source:pending()) end)()"), "");
+    {
+        test::HeadlessFrame fresh{test::HeadlessFrame::Options{.builtins = true}};
+        fresh.types().registerSingleton("source", source);
+        ASSERT_EQ(fresh.run("f = source:pending(); async(function() got = await(f) end)()"), "");
+        ASSERT_EQ(fresh.run("assert(rawequal(f, source:pending()))"), ""); // still one Lua future per state
+        first.resolve(7);
+        runPosted();
+        EXPECT_EQ(fresh.run("assert(got == 7, tostring(got))"), "");
+    }
+    EXPECT_EQ(old->run("assert(got == 7, tostring(got))"), "");
+
+    // The new state closes before the future settles: the old one still hears.
+    auto [second, secondFuture] = makePromise<int>();
+    source.future = secondFuture;
+    ASSERT_EQ(old->run("async(function() got = await(source:pending()) end)()"), "");
+    {
+        test::HeadlessFrame fresh{test::HeadlessFrame::Options{.builtins = true}};
+        fresh.types().registerSingleton("source", source);
+        ASSERT_EQ(fresh.run("f = source:pending()"), "");
+    }
+    second.resolve(8);
+    runPosted();
+    EXPECT_EQ(old->run("assert(got == 8, tostring(got))"), "");
+    EXPECT_TRUE(luaui::errors().empty());
+    old.reset();
+}
+
 // ---- Progress
 
 TEST_F(FutureTest, ProgressIsCoalescedAndTheLatestWins) {
