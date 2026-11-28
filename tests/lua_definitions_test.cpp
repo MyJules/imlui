@@ -969,6 +969,50 @@ TEST(LuaDefinitions, PreludeDefinitionsCoverEveryUiMember) {
               "");
 }
 
+// The `imlui.native` class of the definitions keeps up with the library: every `native.X` the prelude
+// (src/resources/imlui.lua) uses is declared there, and its fields are exactly the members of the real `imlui.native`.
+TEST(LuaDefinitions, NativeDefinitionsMatchTheLibrary) {
+    std::string definitions = readSource(std::filesystem::path{IMLUI_RESOURCES_DIR} / "definitions" / "imlui.lua");
+    std::erase(definitions, '\r'); // a checkout may have CRLF line ends
+    const std::string prelude = readSource(std::filesystem::path{IMLUI_RESOURCES_DIR} / "imlui.lua");
+    ASSERT_FALSE(prelude.empty());
+    const std::size_t begin = definitions.find("---@class imlui.native\n");
+    ASSERT_NE(begin, std::string::npos);
+    const std::string cls = definitions.substr(begin, definitions.find("\nnative = {}", begin) - begin);
+    std::set<std::string> declared;
+    static const std::regex field{R"(---@field ([A-Za-z_][A-Za-z0-9_]*) )"};
+    for (auto it = std::sregex_iterator{cls.begin(), cls.end(), field}; it != std::sregex_iterator{}; ++it)
+        declared.insert((*it)[1].str());
+    ASSERT_GT(declared.size(), 20u);
+    static const std::regex use{R"(\bnative\.([A-Za-z_][A-Za-z0-9_]*))"};
+    for (auto it = std::sregex_iterator{prelude.begin(), prelude.end(), use}; it != std::sregex_iterator{}; ++it)
+        EXPECT_TRUE(declared.contains((*it)[1].str())) << "native." << (*it)[1].str() << " is used by the prelude but "
+                                                       << "not declared in definitions/imlui.lua";
+
+    test::HeadlessFrame h{{.builtins = true}};
+    ASSERT_EQ(h.run("return 0"), ""); // starts the state
+    std::string names;
+    for (const std::string& name : declared)
+        names += name + " ";
+    lua::pushstring(h.state(), names);
+    lua::setglobal(h.state(), "__declared");
+    EXPECT_EQ(h.run(R"(
+        local declared, missing, extra = {}, {}, {}
+        for name in __declared:gmatch("%S+") do declared[name] = true end
+        for k in pairs(ui.native) do
+            if not declared[k] then missing[#missing + 1] = k end
+        end
+        for k in pairs(declared) do
+            if ui.native[k] == nil then extra[#extra + 1] = k end
+        end
+        table.sort(missing)
+        table.sort(extra)
+        if #missing > 0 then error("not declared: " .. table.concat(missing, ", "), 0) end
+        if #extra > 0 then error("not in imlui.native: " .. table.concat(extra, ", "), 0) end
+    )"),
+              "");
+}
+
 // The theme table's `tokens` class names every token (imlui.theme.skin_tokens), with the right type, and nothing else.
 TEST(LuaDefinitions, ThemeTokensCoverEveryToken) {
     std::string prelude = readSource(std::filesystem::path{IMLUI_RESOURCES_DIR} / "definitions" / "imlui.lua");

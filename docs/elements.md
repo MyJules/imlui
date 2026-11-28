@@ -7,7 +7,7 @@ timers, snackbar) is in the [Lua API](lua-api.md).
 Every built-in element is a typed C++ class (`imlui::Element`), one module per element in
 `src/imlui/ui/elements/<name>.cppm`, registered under its Lua name and aliases by `registerBuiltinTypes()`
 (`src/imlui/ui/elements/builtin.cppm`). Your own elements are written the same way: see
-[Registering C++ types](extending.md). [`ui.types()`](lua-api.md#types---name-) lists every registered type name,
+[Registering C++ types](extending.md). [`ui.types()`](lua-api.md#types----name--) lists every registered type name,
 built-in and your own.
 
 - [Reading this page](#reading-this-page)
@@ -129,7 +129,7 @@ length.
 
 How `align` knows a child's width before drawing it: every built-in element whose size follows from its props, the
 font and the theme knows it up front (its *intrinsic size*: `Text`, `Icon`, `Button`, `Checkbox`, `Chip`,
-`TextField`, `ProgressBar`, `Image`, ... see [what still lags](architecture.md#layout-notes)), and so do `Column`,
+`TextField`, `ProgressBar`, `Image`, ... see [what still lags](architecture.md#children-and-inline-containers)), and so do `Column`,
 `Row`, `Card`, `Section`, `TopAppBar` and `NavigationBar` when all their children do, so they're in place on every
 frame, the first included. Any other child (a custom element without an intrinsic size, a stack holding one, a
 `ScrollView`, `Grid`, `Table`, `TabBar`, `TreeNode`) is placed by its width on the last frame; when that changed,
@@ -1124,11 +1124,11 @@ A swatch with the hex value. Clicking it opens a picker popup with a hue bar and
 | `color` | color | — | **two-way.** Any color spec; written back as `"#RRGGBB"` (`"#RRGGBBAA"` with alpha). Unset shows white. |
 | `label` | string | `""` | |
 | `alpha` | bool | `false` | Adds an alpha bar. Without it the color stays opaque, also when the hex field gets `#RGBA` or `#RRGGBBAA`. |
+| `width` | size | `0` (natural) | *Raw.* |
 
 The hex field applies a whole `#RRGGBB` or `#RRGGBBAA` as you type, and the short `#RGB` / `#RGBA` only when the edit
 ends (Enter, or the field loses focus), so typing `#123456` doesn't pass through `#112233` and `#11223344`. The `#`
 may be left out there (the field holds hex digits only), unlike in a color spec.
-| `width` | size | `0` (natural) | *Raw.* |
 
 **Signals:** `onColorChanged(self, hex)`.
 **Two-way:** `color`.
@@ -1153,7 +1153,7 @@ A Material 3 (2024) linear indicator, with a gap and a stop indicator.
 |---|---|---|---|
 | `value` | number | `0` | 0..1. Clamped; NaN shows 0. |
 | `indeterminate` | bool | `false` | Spinning. |
-| `size` | size | `0` (48dp) | *Raw.* Diameter. |
+| `size` | number | `0` (48dp) | *Raw.* Diameter (dp); not > 0 is 48dp. Not a size: `"fill"` doesn't apply. |
 | `thickness` | number | `4` | Stroke width (dp). |
 
 ### BusyIndicator
@@ -1163,7 +1163,7 @@ An indeterminate circular indicator.
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `running` | bool | `true` | While `false`, the space is still reserved. |
-| `size` | size | `0` (48dp) | *Raw.* Diameter. |
+| `size` | number | `0` (48dp) | *Raw.* Diameter (dp); not > 0 is 48dp. Not a size: `"fill"` doesn't apply. |
 | `thickness` | number | `4` | Stroke width (dp). |
 
 ### Plot

@@ -106,8 +106,8 @@ Every element has a read-only `parent`: the element that lays it out, or `nil` f
 container took yet). Bindings and handlers reach it through `self`:
 
 ```lua
-Card { title = "Totals",
-    Text { text = function(self) return self.parent.title end } }
+Card { variant = "outlined",
+    Text { text = function(self) return "A " .. self.parent.variant .. " card" end } }
 ```
 
 - The constructor of a container sets it for its children: positional children, and the element props it renders
@@ -349,7 +349,7 @@ without a script reload.
 
 ## Dynamic children
 
-`Repeater`, `If`, `Loader` and [`Responsive`](#responsive-compact-medium-expanded-large-extralarge) are **inline**: their children are laid out as if they were direct children of the
+`Repeater`, `If`, `Loader` and [`Responsive`](#responsive--compact-medium-expanded-large-extralarge-) are **inline**: their children are laid out as if they were direct children of the
 parent. A `Repeater` in a `Row` flows horizontally, and in a `Column` it stacks vertically. `visible = false` on
 one of them hides all of its children.
 
@@ -830,7 +830,7 @@ it. The ones not wrapped are marked **native only**.
 
 | Function | Description |
 |---|---|
-| `native.setTheme(t) -> scheme` | Backs `theme()`. |
+| `native.setTheme(t, script?) -> scheme` | Backs `theme()`. `script` is the full resource name of the script that declared the theme (`"app:/main.lua"`): relative font names resolve against its folder. |
 | `native.schemeFor(t) -> scheme` | Backs `schemeFor()`. |
 | `native.scheme() -> scheme` | Backs `scheme()`. |
 | `native.isDark() -> bool` | Backs `isDark()`. |

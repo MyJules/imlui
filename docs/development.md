@@ -213,7 +213,9 @@ conventions they share, and new built-ins follow them:
    is the reference built from these; keep both in step. `element_reference_test.cpp` checks it: every declared
    property and signal of every registered built-in must appear in the class doc comment (with its base class's,
    for a subclass) and in the type's section of elements.md (or its table row), each default property in the
-   "Positional strings" table, and the "Non-visual elements" list must match the non-visual flag.
+   "Positional strings" table, and the "Non-visual elements" list must match the non-visual flag. The other way
+   round, every prop a `| Prop |` table of a type's section lists must be one the type registers (the common props
+   and the Lua-side containers' props aside).
 3. **Register it** in `registerBuiltinTypes` (`builtin.cppm`) under its family comment, aliases on the next line
    (`registerType<Column>("Column")`, then `("Item")`: Lua sees separate types).
 4. **Two-way props**: set the member, `notify("prop")`, then `emit(...)`. `notify` writes the value back and emits
@@ -466,6 +468,9 @@ On this target:
   `docs/elements.md` and the element classes' doc comments (read from the source tree through the
   `IMLUI_DOCS_DIR` and `IMLUI_ELEMENTS_DIR` compile definitions) against the declared members (see
   [Writing a built-in element](#writing-a-built-in-element)).
+- `docs_links_test.cpp` keeps the markdown working: in `README.md`, `CODE_STYLE.md` and `docs/*.md`, every relative
+  link names a file that exists and its `#anchor` a heading of the target (GitHub's slug rules), and no table row
+  directly follows a paragraph line (it would render as text, not as part of the table above).
 - `lua_wrapper_test.cpp` covers the Lua wrapper and the error boundary: a Lua error runs the destructors of the C++
   frames it unwinds (also across Lua frames), a `std::bad_alloc` under a protected call is a memory error,
   `catchCxx` converts C++ exceptions and passes Lua errors, `StackGuard` keeps an error's value on top.
@@ -504,7 +509,9 @@ On this target:
   signals, parameter names, a default property, a singleton, a type name that isn't a Lua name, `connect`'s overload
   per signal), that the built-ins' `types.lua` and `src/resources/definitions/imlui.lua` compile as Lua, that every
   built-in signal is typed and every built-in method parameter named (no `...: any`, no `argN`), that the hand-written file defines every `ui`
-  member the prelude has (and nothing else), `writeLuaDefinitions` (unchanged files aren't rewritten) and the
+  member the prelude has (and nothing else), that its `imlui.native` class declares every `native.X` the prelude
+  uses and exactly the members of the real `imlui.native`, `writeLuaDefinitions` (unchanged files aren't rewritten)
+  and the
   `--lua-defs` / `IMLUI_LUA_DEFS` options of `defaultConfig`. The ctest `lua_definitions.imlui_smoke_host`
   (`tests/lua_definitions_run.cmake`) runs the test host alone with both and checks the files (it opens no window,
   so it isn't labelled `gl`). The `lua_check` target checks the written files with lua-language-server (see
