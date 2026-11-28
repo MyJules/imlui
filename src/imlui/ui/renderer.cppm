@@ -465,8 +465,9 @@ private:
     bool pushChildren(const luaui::Node& node);
     /// render() from the element's ID scope on, for a known type; `key` its elementId().
     bool renderElement(const luaui::Node& node, Types::Kind kind, std::uint64_t key);
-    /// Keeps `hovered` (and calls `onHoverChanged(self, hovered)`) for the element whose group was just ended.
-    void trackHover(const luaui::Node& node);
+    /// Keeps `hovered` (and calls `onHoverChanged(self, hovered)`) for the element whose group was just ended; `key`
+    /// its elementId().
+    void trackHover(const luaui::Node& node, std::uint64_t key);
 
     /// Culling's memo of a container's children, by an ImGui ID in the container's scope.
     struct CullMemo {
@@ -481,8 +482,23 @@ private:
         IdMap<std::unique_ptr<CullMemo>> byId; ///< (a Culling points into its memo: they stay put)
     };
 
+    /// The hover state trackHover() last gave an element whose `hovered` is a function binding, by elementId(): a
+    /// change is measured against it, not against a read of the binding, which answers with its own value whatever
+    /// was written (a change would be seen, and its handler called, on every frame). An element that isn't rendered
+    /// for a while (hidden, gone) loses its entry; it compares with the read again when it next renders.
+    struct HoverState {
+        bool hovered = false;
+        int frame = -1; ///< the last frame it was tracked on
+    };
+    struct HoverStates {
+        ImGuiContext* context = nullptr;
+        int swept = 0;
+        IdMap<HoverState> byId;
+    };
+
     Types& m_types;
     CullMemos m_cullMemos;
+    HoverStates m_hover;
     ChildMemos m_childMemos;
     std::string m_title{"imlui"};
     ImageCache* m_images = nullptr;
@@ -628,7 +644,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
         ImGui::EndGroup();
         layout::recordSize(id, ImGui::GetItemRectSize(), m_provisional != provisional);
         // Hover tracking, for the elements that ask (two raw lookups for the others).
-        if (n.has(luaui::keys::hovered) || n.has(luaui::keys::onHoverChanged)) trackHover(n);
+        if (n.has(luaui::keys::hovered) || n.has(luaui::keys::onHoverChanged)) trackHover(n, key);
     }
     // The text (a binding, often a formatted string) is read only while the element is hovered: the tooltip's own
     // delay, and the frames it asks for meanwhile, start there.
@@ -639,7 +655,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     return true;
 }
 
-void Renderer::trackHover(const Node& n) {
+void Renderer::trackHover(const Node& n, std::uint64_t key) {
     // The mouse over the element's rect, in its window or a child window of it (a Card, a Box layer: so a card and
     // the button inside it are both hovered), not under a popup, and also while an item inside is held down.
     // (A disabled element is hovered too: the rect test doesn't look at item flags.)
@@ -647,7 +663,33 @@ void Renderer::trackHover(const Node& n) {
                                               ImGuiHoveredFlags_AllowWhenBlockedByActiveItem;
     const bool now =
         ImGui::IsWindowHovered(windowFlags) && ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-    if (now == n.boolean(luaui::keys::hovered, false)) return;
+    ImGuiContext* context = ImGui::GetCurrentContext();
+    const int frame = ImGui::GetFrameCount();
+    if (m_hover.context != context) {
+        m_hover.byId.clear();
+        m_hover.context = context;
+        m_hover.swept = frame;
+    }
+    if (frame - m_hover.swept >= layout::ageSweepFrames || frame < m_hover.swept) {
+        m_hover.swept = frame;
+        m_hover.byId.eraseIf(
+            [&](std::uint64_t, const HoverState& h) { return frame - h.frame >= layout::keepFrames || h.frame > frame; });
+    }
+    // A value or a bind() holds what was written: compared with its read, so a script's write is corrected too. A
+    // function binding answers with its own value whatever was written, so it is compared with what was last given
+    // (first, or again after a while, with its read).
+    lua::State* state = n.state();
+    const bool function = n.pushRaw(luaui::keys::hovered) == lua::Type::Function;
+    lua::pop(state);
+    bool was = false;
+    if (function) {
+        const HoverState* last = m_hover.byId.find(key);
+        was = last ? last->hovered : n.boolean(luaui::keys::hovered, false);
+        m_hover.byId[key] = {now, frame};
+    } else {
+        was = n.boolean(luaui::keys::hovered, false);
+    }
+    if (now == was) return;
     // Written like a widget's write-back (a bind() writes its source; a function binding keeps its own value), then
     // the handler; the frame that shows the new state is asked for, as the bindings of this one have run.
     n.set("hovered", luaui::Value{now});
