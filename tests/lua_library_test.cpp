@@ -458,3 +458,48 @@ TEST(LuaLibraryDebug, ScriptsGetTheWholeDebugLibraryOnlyWhenNativeSaysSo) {
         lua::close(state);
     }
 }
+
+// A watcher that raises is reported like a signal listener: the other watchers of the key and the "*" watchers still
+// run, and the write doesn't raise into the writer. An error object whose __tostring raises is still reported.
+TEST_F(LuaLibraryTest, AWatchersErrorIsReportedAndTheOthersStillRun) {
+    run(R"lua(
+        local s = ui.state { x = 0 }
+        local after, all = 0, 0
+        ui.watch(s, "x", function() error("watcher exploded") end)
+        local weird = setmetatable({}, { __tostring = function() error("tostring exploded") end })
+        ui.watch(s, "x", function() error(weird) end)
+        ui.watch(s, "x", function() after = after + 1 end)
+        ui.watch(s, "*", function() all = all + 1 end)
+        s.x = 1
+        assert(s.x == 1 and after == 1 and all == 1, after .. " " .. all)
+        assert(#reported == 2, #reported)
+        assert(reported[1]:find("watcher exploded", 1, true) and reported[1]:find("stack traceback", 1, true))
+        assert(reported[2] == "(error object)", reported[2])
+    )lua");
+}
+
+// A watcher that writes the key it watches again (a clamp) supersedes the value being delivered: the nested write has
+// already notified every watcher of the newer value, so the outer one stops there instead of handing the later
+// watchers ("*" included) a value the key no longer has.
+TEST_F(LuaLibraryTest, ANestedWriteOfTheSameKeySupersedesTheOuterDelivery) {
+    run(R"(
+        local s = ui.state { v = 0 }
+        local seen, all = {}, {}
+        ui.watch(s, "v", function(n) if n > 10 then s.v = 10 end end)
+        ui.watch(s, "v", function(n) seen[#seen + 1] = n end)
+        ui.watch(s, "*", function(n) all[#all + 1] = n end)
+        s.v = 15
+        assert(s.v == 10)
+        assert(#seen == 1 and seen[1] == 10, table.concat(seen, " "))
+        assert(#all == 1 and all[1] == 10, table.concat(all, " "))
+        s.v = 5 -- an ordinary write reaches everyone
+        assert(seen[2] == 5 and all[2] == 5)
+        -- Writing another key from a watcher supersedes nothing.
+        local t = ui.state { a = 0, b = 0 }
+        local log = {}
+        ui.watch(t, "a", function(n) t.b = n * 2 end)
+        ui.watch(t, "*", function(n, _, k) log[#log + 1] = k .. n end)
+        t.a = 1
+        assert(table.concat(log, " ") == "b2 a1", table.concat(log, " "))
+    )");
+}

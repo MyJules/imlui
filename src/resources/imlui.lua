@@ -478,10 +478,18 @@ local stores = setmetatable({}, { __mode = "k" })   -- proxy -> raw data
 -- (or others) or add one while it runs, and the call goes to the watchers there were when the write happened. The
 -- copy is a fresh table, not a reused one: a watcher that writes another state (or this one) runs this again before
 -- it returns. Most writes have no watcher for the key, or none for "*", so nothing is copied for those.
-local function notify(list, v, old, k)
-    if list == nil or list[1] == nil then return end
+-- Each call is protected, like a signal listener's: a watcher's error is reported, the other watchers still run, and
+-- the write doesn't raise. `writes[k] == n` while this write (the n-th of key k) is the latest: once a watcher writes
+-- the key again, the nested write has notified every watcher of its newer value, so this one stops (returns false)
+-- rather than hand the rest a value the key no longer has.
+local function notify(list, v, old, k, writes, n)
+    if list == nil or list[1] == nil then return true end
     local copy = {}
-    for i = 1, liveFns(list, copy) do copy[i](v, old, k) end
+    for i = 1, liveFns(list, copy) do
+        callReporting(copy[i], v, old, k)
+        if writes[k] ~= n then return false end
+    end
+    return true
 end
 
 --- Observable state table. Reads/writes look like a plain table; writes
@@ -492,15 +500,17 @@ function ui.state(init)
     local proxy = {}
     stores[proxy] = data
     watchers[proxy] = {}
+    local writes = {} -- [key] = how many writes it had (see notify)
     return setmetatable(proxy, {
         __index = data,
         __newindex = function(_, k, v)
             local old = data[k]
             if old == v then return end
             data[k] = v
+            local n = (writes[k] or 0) + 1
+            writes[k] = n
             local w = watchers[proxy]
-            notify(w[k], v, old, k)
-            notify(w["*"], v, old, k)
+            if notify(w[k], v, old, k, writes, n) then notify(w["*"], v, old, k, writes, n) end
         end,
         __pairs = function() return next, data, nil end,
         __len = function() return #data end,

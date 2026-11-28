@@ -220,7 +220,14 @@ In the editor, the [Lua definitions](extending.md#editor-support-lua-definitions
 ### `state(init) -> proxy`
 
 Creates an observable table. Reads and writes look like a plain table. A write that changes a value (`old ~= new`)
-calls the watchers for that key and then the `"*"` watchers. `pairs(s)` and `#s` work. Only top-level keys are
+calls the watchers for that key and then the `"*"` watchers. Each watcher is called protected, like a
+[listener](#connecttarget-signal-fn---disconnect): its error goes to the error overlay (with a traceback), the other
+watchers still run, and the write doesn't raise. A watcher may write the state again. A write of **another** key
+notifies its watchers right away, and then the outer write's remaining watchers run as usual. A write of the **same**
+key (a watcher that clamps the value) supersedes the value being delivered: the nested write notifies every watcher
+(`"*"` included) of the new value, with the superseded one as `old`, and the outer write's remaining watchers aren't
+called with the value the key no longer has. So with `watch(s, "v", clamp)` first, `s.v = 15` leaves `s.v == 10`, and
+every later watcher sees `10` once. `pairs(s)` and `#s` work. Only top-level keys are
 observed: `table.insert(s.items, x)` doesn't notify. Bindings still show the change, because they run every frame.
 
 ```lua
@@ -255,8 +262,8 @@ value it returns the value unchanged.
 ### `bind(t, key)` / `bind(getter, setter)`
 
 Creates a two-way binding object. `t` can be any table: a `state`, or a plain table like `sel.tags` (or any value
-that can be indexed). Reads and writes of `t[key]` run protected: an error in them, such as one raised by a
-`watch()` callback that the write triggers, is reported in the error overlay and doesn't stop the frame.
+that can be indexed). Reads and writes of `t[key]` run protected: an error in them, such as one raised by a table's
+`__index` or `__newindex`, is reported in the error overlay and doesn't stop the frame.
 
 ```lua
 Switch { checked = bind(s, "wifi") }
