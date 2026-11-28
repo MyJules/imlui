@@ -31,7 +31,7 @@ A module exports exactly one of:
   take or return (`textField` + `TextFieldOptions` + `TextFieldResult`).
 
 If a module starts to hold two unrelated things, split it. Umbrella modules (`imlui`, `imlui.widgets`,
-`imlui.ui.elements`) only `export import` other modules.
+`imlui.widgets.common`, `imlui.ui.elements`) only `export import` other modules.
 
 ### Interface first, implementation in the private module fragment
 

@@ -1544,7 +1544,14 @@ implementation goes after `module :private;`. See [Development](development.md#m
 
 | Module | Purpose |
 |---|---|
-| `imlui.widgets.common` | Shared helpers: `col`, `scheme()`, `shape()`, disabled colors, `animate`, `stateLayer`, keyboard navigation (`navButton`, `focusVisible`, `focusRing`), `itemWidth`, `scopedWindowName` (and `scopedWindowId`, its allocation-free form without a title), text/icon/shadow drawing, the shape helpers (arcs rotate one point by a fixed step: one sincos per arc), all culled to the clip rect (`rectVisible`) |
+| `imlui.widgets.common` | Umbrella of the shared helpers below (the widgets and skins import it) |
+| `imlui.widgets.theme_access` | `scheme()`, `shape()` (the current theme's), `col` (a `Color` as `ImU32`, without ImGui's style alpha), `itemDisabled`, `disabledContent`, `disabledContainer` |
+| `imlui.widgets.labels` | `labelEnd`, `visibleLabel` (`"Text##id"` -> `"Text"`), `scopedWindowName` (and `scopedWindowId`, its allocation-free form without a title) |
+| `imlui.widgets.animation` | `animate` (a per-id value easing to a target, requesting frames while it moves; `fractionEpsilon`, `pixelEpsilon`, `animateKeepFrames`), `stateLayer` |
+| `imlui.widgets.focus` | Keyboard navigation: `navButton`, `focusVisible`, `focusRing` |
+| `imlui.widgets.popup_over` | `popupOver`, `notePopupOver`: a popup open over the current window, kept across a frame (one Escape closes one popup) |
+| `imlui.widgets.placement` | `itemWidth` (a requested width against the layout box), `windowWorkArea` |
+| `imlui.widgets.draw` | `pi`, `hugeExtent`; text/icon/shadow drawing (`measure`, `drawText`, `drawTextV`, `textTop`, `drawIcon`, `drawShadow`), the shape helpers (arcs rotate one point by a fixed step: one sincos per arc), all culled to the clip rect (`rectVisible`) |
 | `imlui.widgets.surface` | Surface stack (`pushSurface`, `popSurface`, `surfaceColor`) for cutouts on cards and dialogs |
 | `imlui.widgets.text` | `text`, `textSize`, `icon`, `iconSize`, `tooltip`, `divider` |
 | `imlui.widgets.button` | `button`, `buttonSize` (+ `ButtonVariant`), `iconButton`, `iconButtonSize` (+ `IconButtonVariant`) |
