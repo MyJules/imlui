@@ -1325,6 +1325,28 @@ TEST_F(LayoutTest, TabBarShowsTheCurrentTabAndWritesBackClicks) {
     check("s.tab == 9");
 }
 
+// The current tab renders through the renderer's wrapper, so its own common props apply: `enabled = false` disables
+// the page (its button can't be clicked).
+TEST_F(LayoutTest, TheCurrentTabTakesItsCommonProps) {
+    run(R"(
+        s = state { enabled = false }
+        clicks = 0
+        root = TabBar { Tab { id = "t", title = "One", enabled = function() return s.enabled end,
+            Last { id = "btn", Button { "Go", onClicked = function() clicks = clicks + 1 end } } } })");
+    m_h.renderFrames("root", 3);
+    const ImVec2 at = lastMin("btn");
+    const ImVec2 size = lastSize("btn");
+    click("root", at.x + size.x * 0.5f, at.y + size.y * 0.5f);
+    m_h.renderFrame("root");
+    check("clicks == 0");
+    run("s.enabled = true");
+    m_h.renderFrame("root");
+    click("root", at.x + size.x * 0.5f, at.y + size.y * 0.5f);
+    m_h.renderFrame("root");
+    check("clicks == 1");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // A TabBar tells its size before it renders (a Row places it right on its first frame): the skin's header
 // (Skin::tabsSize), the gap and the current tab's content, exactly what it renders.
 TEST_F(LayoutTest, TabBarIntrinsicSizeIsWhatItRenders) {

@@ -1311,10 +1311,20 @@ void Renderer::attachMenu(const Node& node, bool clicked) {
     }
     const int menuIdx = lua::gettop(state);
     ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-    if (clicked) ImGui::OpenPopup("##menu");
-    Node menu{state, menuIdx};
+    const Node menu{state, menuIdx};
+    // The Menu's own common props, as the renderer's wrapper applies them to an element: `visible = false` doesn't
+    // open it (and closes it when it is open), `enabled = false` disables its items.
+    const bool menuShown = shown(menu);
+    if (clicked && menuShown) ImGui::OpenPopup("##menu");
     if (skin().beginAnchoredMenu("##menu", a, b, dp(112))) {
-        renderChildren(menu);
+        if (menuShown) {
+            const bool disabled = menu.has(luaui::keys::enabled) && !menu.boolean(luaui::keys::enabled, true);
+            if (disabled) ImGui::BeginDisabled();
+            renderChildren(menu);
+            if (disabled) ImGui::EndDisabled();
+        } else {
+            ImGui::CloseCurrentPopup();
+        }
         skin().endAnchoredMenu();
     }
     lua::settop(state, menuIdx - 1);

@@ -92,6 +92,21 @@ TEST_F(ControlsTest, ButtonOpensItsMenuOnClick) {
     expectNoErrors();
 }
 
+// A Menu's own common props apply to it as a `menu` too: `enabled = false` disables its items, `visible = false` keeps
+// it from opening. (Both clicks of ButtonOpensItsMenuOnClick, which picks the item.)
+TEST_F(ControlsTest, AMenusEnabledAndVisibleApplyToItsPopup) {
+    for (const std::string props : {"enabled = false", "visible = false"}) {
+        SCOPED_TRACE(props);
+        run("s = state { picked = 0 } root = Button { 'More', menu = Menu { " + props +
+            ", MenuItem { 'One', onTriggered = function() s.picked = 1 end } } }");
+        click(20, 20);
+        m_h.renderFrames("root", 10);
+        click(40, 76);
+        run("assert(s.picked == 0, 'the menu item was triggered')");
+    }
+    expectNoErrors();
+}
+
 TEST_F(ControlsTest, IconButtonIsAToggleOnlyWhenCheckedIsPresent) {
     run(R"(
         s = state { clicks = 0 }

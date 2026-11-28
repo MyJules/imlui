@@ -106,7 +106,8 @@ Only the elements whose table lists `width` / `height` read them. `Window`'s `wi
 ### `menu`
 
 `Button` and `IconButton` take `menu = Menu { ... }` (*raw*): clicking the button opens the menu's children as an
-anchored Material dropdown (at least 112dp wide) under the button. See [Menu](#menubar-menu-menuitem).
+anchored Material dropdown (at least 112dp wide) under the button. The `Menu`'s own `visible = false` keeps it from
+opening (and closes it while open); its `enabled = false` disables every item in it. See [Menu](#menubar-menu-menuitem).
 
 ### Stacking containers
 
@@ -537,10 +538,11 @@ A Material card that stacks its children.
 
 ### TabBar / Tab
 
-Material tabs. A `TabBar` collects its visible children as tab headers and renders only the selected one's
-content, stacked with that child's `spacing` / `align`. Its children are normally `Tab`s; another element used
-as a tab gives its header through *raw* `title` (default `"Tab"`) and `icon` props. Non-visual children (`Timer`,
-`Dialog`, `Window`, `ModalNavigationDrawer`, ...) are not tabs and don't count for `currentIndex`: they render
+Material tabs. A `TabBar` collects its visible children as tab headers and renders only the selected one, like any
+child: a `Tab` renders its content, stacked with its `spacing` / `align`, and its own [common props](#common-props)
+apply to it (`enabled = false` disables the page, a `tooltip`, `hovered`). Its children are normally `Tab`s; another
+element used as a tab renders as itself, and gives its header through *raw* `title` (default `"Tab"`) and `icon`
+props. Non-visual children (`Timer`, `Dialog`, `Window`, `ModalNavigationDrawer`, ...) are not tabs and don't count for `currentIndex`: they render
 whichever tab is selected, so a `Dialog` declared in a `TabBar` opens from any tab. Its size is known before it
 renders (a `Row` places it right on its first frame): the skin's header (`Skin::tabsSize`), an 8dp gap and the
 selected tab's content.
