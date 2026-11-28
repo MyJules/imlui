@@ -5,11 +5,14 @@
 // with the theme, between frames (themeGeneration() moves only in applyPendingTheme()), never mid-frame. The theme
 // keeps only the name: imlui.theme can't import the skins (the widgets import the theme, and Skin calls the
 // widgets), and a lookup here, keyed by the generation, needs no hook in applyPendingTheme() nor a call from every
-// place that applies a theme (the engine, the tests). Main thread only, like the theme.
+// place that applies a theme (the engine, the tests). A registration is resolved again too, from the first skin()
+// call of a later ImGui frame (ImGui::GetFrameCount() moved since registerSkin()), so a skin registered or replaced
+// mid-frame doesn't switch in the middle of that frame. Main thread only, like the theme.
 export module imlui.skin.registry;
 
 import std;
 
+import imgui;
 import imlui.log;
 import imlui.skin.base;
 import imlui.skin.fluent.fluent_skin;
@@ -23,13 +26,13 @@ export namespace imlui {
 using SkinFactory = std::function<std::unique_ptr<Skin>()>;
 
 /// The active skin: the one registered under theme().design (Material when no skin has that name). Called per control
-/// per frame: a generation compare and a pointer read, except on the first call after the theme changed, which
-/// resolves the name (and makes the skin when the name or its registration changed).
+/// per frame: two compares and a pointer read, except on the first call after the theme or a registration changed,
+/// which resolves the name (and makes the skin when the name or its registration changed).
 [[nodiscard]] const Skin& skin();
 
-/// Registers `factory` under `name`, replacing a skin of that name ("material" included). It takes effect the next
-/// time the theme changes (a theme{} call or a reload), never in the middle of a frame. A factory that is empty or
-/// returns null draws Material.
+/// Registers `factory` under `name`, replacing a skin of that name ("material" included). It takes effect from the next
+/// ImGui frame (or the next skin() call, when no ImGui context exists), never in the middle of a frame: replacing the
+/// active design's skin makes it again from the new factory. A factory that is empty or returns null draws Material.
 void registerSkin(std::string name, SkinFactory factory);
 
 /// Whether a skin is registered under `name` (what `theme { design = ... }` accepts).
@@ -52,16 +55,26 @@ constexpr std::string_view materialDesign = material::designName;
 /// Last resort when a factory gives no skin: the base class is Material.
 const Skin materialFallback{};
 
+/// A registered skin: its factory, and the Registry::version it was registered at.
+struct Entry {
+    SkinFactory make;
+    std::uint64_t version = 0;
+};
+
 struct Registry {
-    std::map<std::string, SkinFactory, std::less<>> factories;
-    std::uint64_t version = 0; ///< moves on every registerSkin(): the active skin is made again from its new factory
+    std::map<std::string, Entry, std::less<>> factories;
+    /// Moves on every registerSkin(): skin() resolves again once the frame of `frame` is over (the active skin is made
+    /// again only when its own registration is the one that changed).
+    std::uint64_t version = 0;
+    /// ImGui::GetFrameCount() at the last registerSkin(); nullopt when it had no ImGui context (no frame in progress).
+    std::optional<int> frame;
 };
 
 Registry& registry() {
     static Registry r = [] {
         Registry init;
-        init.factories.emplace(std::string{materialDesign}, [] { return std::make_unique<MaterialSkin>(); });
-        init.factories.emplace(std::string{fluent::designName}, [] { return std::make_unique<FluentSkin>(); });
+        init.factories.emplace(std::string{materialDesign}, Entry{[] { return std::make_unique<MaterialSkin>(); }});
+        init.factories.emplace(std::string{fluent::designName}, Entry{[] { return std::make_unique<FluentSkin>(); }});
         return init;
     }();
     return r;
@@ -71,8 +84,9 @@ Registry& registry() {
 struct Active {
     std::unique_ptr<Skin> owned; ///< null: materialFallback
     const Skin* skin = &materialFallback;
-    std::string design;        ///< the registry name it was made from ("" before the first resolve)
-    std::uint64_t version = 0; ///< Registry::version it was made at
+    std::string design;     ///< the registry name it was made from ("" before the first resolve)
+    std::uint64_t made = 0; ///< the Entry::version of the registration it was made from
+    std::uint64_t seen = 0; ///< Registry::version at the last resolve
     std::uint64_t generation = std::numeric_limits<std::uint64_t>::max(); ///< themeGeneration() it is current for
 };
 
@@ -80,6 +94,7 @@ Active active;
 
 void resolve() {
     Registry& reg = registry();
+    active.seen = reg.version;
     std::string_view design = theme().design;
     auto it = reg.factories.find(design);
     if (it == reg.factories.end()) {
@@ -87,14 +102,15 @@ void resolve() {
         design = materialDesign;
         it = reg.factories.find(design);
     }
-    if (design == active.design && reg.version == active.version) return; // same skin: keep its instance
+    const std::uint64_t version = it != reg.factories.end() ? it->second.version : 0;
+    if (design == active.design && version == active.made) return; // same skin: keep its instance
     std::unique_ptr<Skin> made;
-    if (it != reg.factories.end() && it->second) made = it->second();
+    if (it != reg.factories.end() && it->second.make) made = it->second.make();
     if (!made) log::warn("the skin factory of '{}' made no skin: using Material", design);
     active.owned = std::move(made);
     active.skin = active.owned ? active.owned.get() : &materialFallback;
     active.design = std::string{design};
-    active.version = reg.version;
+    active.made = version;
 }
 
 } // namespace
@@ -104,14 +120,18 @@ const Skin& skin() {
     if (active.generation != generation) {
         active.generation = generation;
         resolve();
+    } else if (const Registry& reg = registry(); reg.version != active.seen) {
+        // A registration since the last resolve: from the next frame on (a frame never switches skins mid-way).
+        if (!reg.frame || !ImGui::GetCurrentContext() || ImGui::GetFrameCount() != *reg.frame) resolve();
     }
     return *active.skin;
 }
 
 void registerSkin(std::string name, SkinFactory factory) {
     Registry& reg = registry();
-    reg.factories.insert_or_assign(std::move(name), std::move(factory));
     ++reg.version;
+    reg.factories.insert_or_assign(std::move(name), Entry{std::move(factory), reg.version});
+    reg.frame = ImGui::GetCurrentContext() ? std::optional{ImGui::GetFrameCount()} : std::nullopt;
 }
 
 bool hasSkin(std::string_view name) { return registry().factories.contains(name); }

@@ -195,7 +195,7 @@ TEST_F(SkinTest, AnUnknownDesignFromCxxDrawsMaterial) {
     EXPECT_EQ(skin().name(), "material");
 }
 
-// The active skin changes only with the theme: registering doesn't switch in the middle of a frame.
+// A registration doesn't switch the skin in the middle of a frame: a theme change between frames applies it.
 TEST_F(SkinTest, ARegistrationTakesEffectWithTheNextThemeChange) {
     applyTheme(R"(theme { design = "test" })");
     const Skin* before = &skin();
@@ -203,6 +203,23 @@ TEST_F(SkinTest, ARegistrationTakesEffectWithTheNextThemeChange) {
     EXPECT_EQ(&skin(), before);
     setTheme(theme());
     ASSERT_TRUE(applyPendingTheme());
+    EXPECT_NE(&skin(), before);
+    EXPECT_EQ(skin().name(), "test");
+}
+
+// Replacing the active design's skin takes effect from the next frame without a theme change; registering another
+// name leaves the active skin's instance alone.
+TEST_F(SkinTest, ARegistrationTakesEffectFromTheNextFrame) {
+    applyTheme(R"(theme { design = "test" })");
+    run(R"(root = Column { Button { "OK" } })");
+    m_h.renderFrames("root", 1);
+    const Skin* before = &skin();
+    registerSkin("other", [] { return std::make_unique<TestSkin>(); });
+    m_h.renderFrames("root", 1);
+    EXPECT_EQ(&skin(), before);
+    registerSkin("test", [] { return std::make_unique<TestSkin>(); });
+    EXPECT_EQ(&skin(), before); // still this frame
+    m_h.renderFrames("root", 1);
     EXPECT_NE(&skin(), before);
     EXPECT_EQ(skin().name(), "test");
 }

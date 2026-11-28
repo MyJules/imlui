@@ -2061,7 +2061,8 @@ theme { design = "square" }
   `theme().design`, looked up again whenever the theme changed (`themeGeneration()`). A design switches with the
   theme at the start of a frame, never in the middle of one, and the layouts measure the new sizes on that frame.
   `registerSkin` before `engine.run()`; registering later (or replacing a name, `"material"` included) takes effect
-  at the next theme change. `hasSkin(name)` and `skinNames()` list what `theme { design = ... }` accepts; a `Theme`
+  from the next frame, never in the middle of one: replacing the active design's skin makes it again from the new
+  factory, while registering another name leaves the active instance alone. `hasSkin(name)` and `skinNames()` list what `theme { design = ... }` accepts; a `Theme`
   built in C++ with an unknown `design` draws Material (and logs a warning).
 - **Use the drawing helpers.** `md::fillRoundRect`, `strokeRoundRect`, `drawTextV`, `drawIcon`, `md::scheme()`, the
   disabled colors and the rest of `imlui.widgets.common` decide no look, so they're shared by every skin (and cull
