@@ -694,7 +694,7 @@ results, and signal arguments. Built in:
 | C++ | Lua | Notes |
 |---|---|---|
 | `bool` | any | Lua truthiness: only `nil` and `false` are false. |
-| integral types | number | Numeric strings convert. Floats truncate toward zero; out-of-range values clamp. |
+| integral types | number | Numeric strings convert. Floats truncate toward zero; out-of-range values clamp. An unsigned value above Lua's largest integer (2^63 - 1, so only a 64-bit one) pushes as a float, the nearest `double`, rather than wrapping to a negative integer; it reads back to the nearest value, clamped. |
 | `float`, `double` | number | Numeric strings convert. A `float` reads NaN as 0 and clamps finite values beyond its range; infinities stay. |
 | `std::string` | string | Numbers convert (`7` reads as `"7"`). |
 | `std::string_view`, `const char*` | string | Push only (results, signal arguments, read-only properties). |

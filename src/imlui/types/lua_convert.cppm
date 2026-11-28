@@ -275,7 +275,17 @@ template <class T>
 struct LuaConvert<T> {
     static constexpr std::string_view name = "integer";
     static std::string luaType() { return "integer"; }
-    static void push(lua::State* s, T v) { lua::pushinteger(s, static_cast<lua::Integer>(v)); }
+    /// An unsigned value above Lua's largest integer (2^63 - 1) pushes as a float, the nearest double: a wrapped
+    /// integer would arrive negative. get() reads it back to the nearest T.
+    static void push(lua::State* s, T v) {
+        if constexpr (std::is_unsigned_v<T> && sizeof(T) >= sizeof(lua::Integer)) {
+            if (v > static_cast<T>(std::numeric_limits<lua::Integer>::max())) {
+                lua::pushnumber(s, static_cast<lua::Number>(v));
+                return;
+            }
+        }
+        lua::pushinteger(s, static_cast<lua::Integer>(v));
+    }
     /// Numbers and numeric strings, like Node::number().
     static bool check(lua::State* s, int idx) { return lua::isnumber(s, idx); }
     /// Truncates toward zero and clamps to T's range.
