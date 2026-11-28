@@ -1,5 +1,5 @@
 // Lua language-server definitions: LuaLS (sumneko) `---@meta` files for the scripts' editor, so they get completion
-// and type checks for everything registered from C++. Two files:
+// and type checks for everything registered from C++. Two files, and a plugin:
 //
 //  * `imlui.lua`: the DSL prelude (state, bind, watch, component, Repeater, If, theme, timers, async/await, ui.*,
 //    the `Element`, `ElementProps`, `Binding`, `Color` and `Future<T>` classes). Hand-written, shipped with the
@@ -11,6 +11,9 @@
 //    for a value singleton, a ListModel), the named structs and enums the members use, and `connect` with an
 //    overload per signal (target type, signal name and handler type, so `fn` gets the handler's parameters); each
 //    type's signal names are also a `<Name>Signal` alias.
+//  * `plugin.lua`: a LuaLS plugin (`"runtime.plugin"`) that declares each app-level element id of a script
+//    (`Text { id = "title" }`) as a global of the element's type, for the editor only. Hand-written, shipped as
+//    imlui:/definitions/plugin.lua (luaIdPlugin) and copied as it is.
 //
 // Member types come from LuaConvert (luaTypeOf<V>, recorded by TypeBuilder in TypeInfo), the hover docs from
 // TypeBuilder::doc (`---` lines above the classes, the constructor and each field). Each member is described in the
@@ -31,14 +34,18 @@ export namespace imlui {
 /// The resource the prelude's definitions are shipped as (src/resources/definitions/imlui.lua).
 inline constexpr std::string_view luaPreludeDefinitions = "imlui:/definitions/imlui.lua";
 
+/// The resource the editor plugin is shipped as (src/resources/definitions/plugin.lua): makes app-level element ids
+/// known globals to the language server.
+inline constexpr std::string_view luaIdPlugin = "imlui:/definitions/plugin.lua";
+
 /// The text of `types.lua` for the element types and singletons of `registry`.
 [[nodiscard]] std::string luaTypeDefinitions(const TypeRegistry& registry);
 
-/// Writes `imlui.lua` (`prelude`: the text of luaPreludeDefinitions) and `types.lua` (luaTypeDefinitions) into
-/// `dir`, creating it. A file that already has that content isn't written again (its time stays, for build steps).
-/// Returns "" on success, else what failed.
+/// Writes `imlui.lua` (`prelude`: the text of luaPreludeDefinitions), `types.lua` (luaTypeDefinitions) and, unless
+/// `plugin` is empty, `plugin.lua` (`plugin`: the text of luaIdPlugin) into `dir`, creating it. A file that already
+/// has that content isn't written again (its time stays, for build steps). Returns "" on success, else what failed.
 [[nodiscard]] std::string writeLuaDefinitions(const TypeRegistry& registry, const std::filesystem::path& dir,
-                                              std::string_view prelude);
+                                              std::string_view prelude, std::string_view plugin = {});
 
 } // namespace imlui
 
@@ -368,12 +375,14 @@ std::string luaTypeDefinitions(const TypeRegistry& registry) {
     return typeDefinitions(registry, named);
 }
 
-std::string writeLuaDefinitions(const TypeRegistry& registry, const fs::path& dir, std::string_view prelude) {
+std::string writeLuaDefinitions(const TypeRegistry& registry, const fs::path& dir, std::string_view prelude,
+                                std::string_view plugin) {
     std::error_code ec;
     fs::create_directories(dir, ec);
     if (ec) return "can't create " + dir.generic_string() + ": " + ec.message();
     if (std::string error = writeFile(dir / "imlui.lua", prelude); !error.empty()) return error;
-    return writeFile(dir / "types.lua", luaTypeDefinitions(registry));
+    if (std::string error = writeFile(dir / "types.lua", luaTypeDefinitions(registry)); !error.empty()) return error;
+    return plugin.empty() ? std::string{} : writeFile(dir / "plugin.lua", plugin);
 }
 
 } // namespace imlui

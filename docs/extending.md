@@ -1300,23 +1300,24 @@ It runs the built app on the build machine, so not when cross-compiling.
 
 **`LUARC <dir>`** also writes `<dir>/.luarc.json` at configure time, so the editor needs no setup: `ALL LUARC
 ${PROJECT_SOURCE_DIR}` and an editor opened on the project folder completes and checks the scripts after the first
-build. The file sets Lua 5.4, the definitions folder as `workspace.library`, and `workspace.ignoreDir`: the build
-tree and a copy of imlui when they're inside `<dir>` (a submodule: its own `imlui.lua` and tests would define the DSL a
-second time), plus `IGNORE <dir>...` (relative to `<dir>`). With `LUARC`, `OUTPUT` defaults to
-`<dir>/.lua-definitions/`: every build tree (preset) writes that one folder, so the library path doesn't depend on
-which preset was configured or built last, and any build provides the definitions. Git-ignore both (`.luarc.json`,
-`.lua-definitions/`): they're generated, and the file names the build tree it ignores. Its first line (a `//`
-comment, which the language server accepts) marks it as generated: it's rewritten at every configure while that line
-is there. Delete the line to keep your own edits; a `.luarc.json` without it is never touched, and configuring warns
-with the path to add.
+build. The file sets Lua 5.4, the definitions folder as `workspace.library`, its `plugin.lua` as `runtime.plugin`
+(**Element ids** below), and `workspace.ignoreDir`: the build tree and a copy of imlui when they're inside `<dir>` (a
+submodule: its own `imlui.lua` and tests would define the DSL a second time), plus `IGNORE <dir>...` (relative to
+`<dir>`). With `LUARC`, `OUTPUT` defaults to `<dir>/.lua-definitions/`: every build tree (preset) writes that one
+folder, so the library path doesn't depend on which preset was configured or built last, and any build provides the
+definitions. Git-ignore both (`.luarc.json`, `.lua-definitions/`): they're generated, and the file names the build tree
+it ignores. Its first line (a `//` comment, which the language server accepts) marks it as generated: it's rewritten at
+every configure while that line is there. Delete the line to keep your own edits; a `.luarc.json` without it is never
+touched, and configuring warns with the path to add.
 
-**The files.** Both are Lua files (stubs and `---@` comments) and deterministic: types sorted by name, members in
-declaration order, so they can be committed and diffed.
+**The files.** Three Lua files: two of definitions (stubs and `---@` comments), deterministic (types sorted by name,
+members in declaration order, so they can be committed and diffed), and the editor plugin.
 
 | File | What |
 |---|---|
 | `imlui.lua` | The DSL (`---@meta imlui`, so `require "imlui"` is typed too): `state`, `watch`, `bind`, `component`, the theme, timers, `async`/`await`/`sleep`/`all`/`future`, `snackbar`, `log`, `ui.resource`, the misc functions, `native`, all also as `ui.*`; the classes `Element` (the common props), `ElementProps` (what every constructor takes: the common props and the children), `Binding`, `Future<T>`, `ListModel<T>`, the aliases `Color`, `SizeClass`, `Scheme`, and the Lua-side props of `Repeater`, `ListView`, `If`, `Loader`, `Responsive`. Hand-written, shipped with the library's files as `imlui:/definitions/imlui.lua` (`src/resources/definitions/imlui.lua`) and copied as it is. |
 | `types.lua` | Generated from the `TypeRegistry`. Per element type `Gauge`: `GaugeProps: ElementProps` (each writable property as its value, a binding function or a `bind`; the `on*` handlers), `Gauge: Element` (the element table: properties, handlers, methods), the constructor `Gauge(props)` and `ui.Gauge`, and the alias `GaugeSignal` (its signal names). Per singleton `backend`: a class `backend` and the global (a singleton that is a [list model](#list-models): the global, typed `ListModel<T>`). The named structs and enums the members use. `connect`, with an overload per signal (`fn` typed like the handler) and the alias `ImluiSignal` of every signal name. |
+| `plugin.lua` | A LuaLS plugin that declares the app-level element ids of the scripts (**Element ids** below). Hand-written, shipped as `imlui:/definitions/plugin.lua` (`src/resources/definitions/plugin.lua`) and copied as it is. Not loaded at run time. |
 
 ```lua
 -- types.lua (excerpt)
@@ -1356,12 +1357,32 @@ the editor opens:
 ```json
 {
     "runtime.version": "Lua 5.4",
+    "runtime.plugin": "../build/lua-definitions/plugin.lua",
     "workspace.library": ["../build/lua-definitions"]
 }
 ```
 
-`workspace.library` takes paths relative to the `.luarc.json`'s folder, or absolute ones. Other editors with an LSP
-client use the same server and the same file.
+`workspace.library` and `runtime.plugin` take paths relative to the `.luarc.json`'s folder, or absolute ones. Other
+editors with an LSP client use the same server and the same file.
+
+**Element ids.** `Text { id = "title" }` makes `title` a free name of every
+UI script ([Element ids](lua-api.md#element-ids)), which the language server can't know from a string. The plugin
+(`runtime.plugin`) tells it: for each app-level id in a script, it adds `_G.title = Text {}` to the text the server
+analyses (not to the file), so `title` is a global of the whole workspace, typed like what its constructor returns
+(`title.text` is a `string`, `title.wrap = 1` is flagged), in every script. The declarations go on one line under
+`---@diagnostic disable-next-line`, before the chunk's final `return` (where the file's locals, a component's
+constructor included, are in scope) or at the end; the server maps positions back, so the file's diagnostics keep
+their lines. The server asks once whether to trust the plugin (VS Code shows a prompt): it runs inside the language
+server, never in the app, so it costs the app nothing. It reads the text, not the program, so it declares:
+
+- an `id = "<name>"` field written as a string in a constructor call's table (`Name { ... }`, `ui.Name { ... }`),
+  outside comments and strings, and not in a nested table or a function inside it;
+- not one inside the function given to `component(...)`, one assigned to `delegate`, or any function with a
+  parameter named `ids` (a builder or delegate defined apart): those ids are in a scope of their own
+  ([Element ids](lua-api.md#element-ids)), reached as `ids.name`, typed `any`;
+- not an id built by code (`id = "row" .. i`), one that isn't a Lua name, or one that collides with a Lua global or a
+  name the definitions declare (`state`, a `ui` member, a constructor, a singleton): the runtime reports those
+  ([Id collisions](lua-api.md#element-ids)).
 
 **How C++ declarations appear.**
 
@@ -1434,24 +1455,23 @@ template <> struct imlui::LuaConvert<Vec2> {
 Without one, its `name` is used when it is a LuaLS built-in type (`number`, `string`, `table`, `function`, ...), and
 `any` otherwise.
 
-**What LuaLS isn't told.** Free names that are element ids (`nameField.text` at app level) aren't declared, so the
-language server reports them as undefined globals: reach them through `ui.ids` (an `Ids`: `table<string, any>`, like a component's
-and a delegate's `ids`, since an id can name any type), annotate a local (`---@type TextField` above `local nameField = ui.ids.nameField`), or disable `undefined-global`
-for UI scripts. An unknown key in a constructor's table isn't flagged (LuaLS allows extra fields in a table literal),
-and neither is a prop a parent reads from a child of any type (a `TabBar` reads the `title` and `icon` of a child that
-isn't a `Tab`): only the child's own class is known. The fields imlui sets for itself (`__type`, `__base`,
-`__radioGroup`, ...) aren't declared. A binding function's result isn't checked against the prop's type (LuaLS checks
-the function, not the table it returns). `connect`'s overloads match the target's type loosely, so a signal of
-another type isn't always flagged. An element's class has what the C++ side holds (`nameField.text` is a `string`),
-though a field a script set to a binding function holds that function. `state(init)` returns a
-`table<string, any>` (a field initialized to `nil` would otherwise be typed `nil` for good), and `await(f)` unwraps a
-`Future<T>` to `T` (anything else passes through as `any`). A `Repeater`'s or `ListView`'s delegate gets its `item`
-as `any`, also for a `ListModel<T>` model: LuaLS 3.19 doesn't infer a callback's parameter from a generic table
-field, nor from a generic constructor (`---@generic T` over a props table) or class (`ListViewProps<T>`), and
-overloads per row type cancel each other out once there are two. Type it where it is written, with the `Delegate<T>`
-alias of the prelude's definitions (`KeyFunction<T>` for a `key`): `---@type Delegate<LogLine>` on the line above
-`delegate = function(line) ... end`, or `---@param line LogLine` above the function. `connect(model, signal, fn)`
-checks the signal against `ListModelSignal`.
+**What LuaLS isn't told.** Element ids the plugin doesn't declare (**Element ids** above) are undefined globals to the
+language server: reach them through `ui.ids` (an `Ids`: `table<string, any>`, like a component's and a delegate's `ids`,
+since an id can name any type) or annotate a local (`---@type TextField` above `local nameField = ui.ids.nameField`). An
+unknown key in a constructor's table isn't flagged (LuaLS allows extra fields in a table literal), and neither is a prop
+a parent reads from a child of any type (a `TabBar` reads the `title` and `icon` of a child that isn't a `Tab`): only
+the child's own class is known. The fields imlui sets for itself (`__type`, `__base`, `__radioGroup`, ...) aren't
+declared. A binding function's result isn't checked against the prop's type (LuaLS checks the function, not the table it
+returns). `connect`'s overloads match the target's type loosely, so a signal of another type isn't always flagged. An
+element's class has what the C++ side holds (`nameField.text` is a `string`), though a field a script set to a binding
+function holds that function. `state(init)` returns a `table<string, any>` (a field initialized to `nil` would otherwise
+be typed `nil` for good), and `await(f)` unwraps a `Future<T>` to `T` (anything else passes through as `any`). A
+`Repeater`'s or `ListView`'s delegate gets its `item` as `any`, also for a `ListModel<T>` model: LuaLS 3.19 doesn't
+infer a callback's parameter from a generic table field, nor from a generic constructor (`---@generic T` over a props
+table) or class (`ListViewProps<T>`), and overloads per row type cancel each other out once there are two. Type it where
+it is written, with the `Delegate<T>` alias of the prelude's definitions (`KeyFunction<T>` for a `key`): `---@type
+Delegate<LogLine>` on the line above `delegate = function(line) ... end`, or `---@param line LogLine` above the
+function. `connect(model, signal, fn)` checks the signal against `ListModelSignal`.
 
 ## Threading and frame requests
 
