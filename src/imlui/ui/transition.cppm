@@ -53,6 +53,7 @@ struct Transitions {
     /// The props it names, and their specs: none for a prop given `false`.
     std::vector<std::pair<std::string, std::optional<Spec>>> props;
     std::optional<Spec> fallback; ///< `default`: every animatable prop it doesn't name
+    bool fallbackGiven = false;   ///< it has a `default` (a spec, or `false`: none for the props it doesn't name)
 
     /// The spec of prop `name`: its own entry, else `default`; null for none.
     [[nodiscard]] const Spec* find(std::string_view name) const;
@@ -261,6 +262,7 @@ std::optional<Spec> parseEntry(lua::State* state, const luaui::Node& node, const
 void parse(lua::State* state, const luaui::Node& node, Transitions& out) {
     out.props.clear();
     out.fallback.reset();
+    out.fallbackGiven = false;
     const int idx = lua::gettop(state);
     lua::checkstack(state, 4);
     lua::pushnil(state);
@@ -273,10 +275,12 @@ void parse(lua::State* state, const luaui::Node& node, Transitions& out) {
         std::string name{lua::tostring(state, -2)};
         std::optional<Spec> spec = parseEntry(state, node, "." + name);
         lua::pop(state);
-        if (name == "default")
+        if (name == "default") {
             out.fallback = spec;
-        else
+            out.fallbackGiven = true;
+        } else {
             out.props.emplace_back(std::move(name), spec);
+        }
     }
 }
 

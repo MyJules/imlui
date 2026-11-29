@@ -8,7 +8,8 @@
 // Inert scopes (beginInert): items take no input, through the same item flag, but don't look disabled: an element
 // that plays its `exit` (imlui.ui.presence) fades out as it was. The flag can't tell them apart, so a scope remembers
 // ImGui's disabled stack depth when it began: the items look disabled only inside a BeginDisabled() opened since (or
-// one the scope began in).
+// one the scope began in). The disabled flag doesn't release an item that is active already (a focused TextField
+// would keep typing): an active item submitted inside the scope (ImGui's ActiveIdIsAlive) is released when it ends.
 export module imlui.widgets.theme_access;
 
 import std;
@@ -58,26 +59,39 @@ ImU32 col(Color c) { return ImGui::ColorConvertFloat4ToU32(c.vec4()); }
 
 namespace {
 
-/// The open inert scopes: each one's ImGui disabled stack depth when it began, or -1 when it began in a
-/// BeginDisabled() (its items look disabled, as they did). Main thread only.
-std::vector<int> inertScopes;
+/// An open inert scope: ImGui's disabled stack depth when it began, or -1 when it began in a BeginDisabled() (its
+/// items look disabled, as they did); and ImGui's ActiveIdIsAlive then (0 inside, so its end tells whether the active
+/// item was submitted inside).
+struct InertScope {
+    int disabledDepth = 0;
+    ImGuiID alive = 0;
+};
+std::vector<InertScope> inertScopes; // main thread only
 
 } // namespace
 
-bool inertOnly() { return !inertScopes.empty() && inertScopes.back() == ImGui::GetCurrentContext()->DisabledStackSize; }
+bool inertOnly() {
+    return !inertScopes.empty() && inertScopes.back().disabledDepth == ImGui::GetCurrentContext()->DisabledStackSize;
+}
 
 bool itemDisabled() { return (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) != 0 && !inertOnly(); }
 
 void beginInert() {
-    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    ImGuiContext& g = *ImGui::GetCurrentContext();
     const bool disabled = (g.CurrentItemFlags & ImGuiItemFlags_Disabled) != 0 && !inertOnly();
-    inertScopes.push_back(disabled ? -1 : g.DisabledStackSize);
+    inertScopes.push_back({disabled ? -1 : g.DisabledStackSize, g.ActiveIdIsAlive});
+    g.ActiveIdIsAlive = 0;
     ImGui::PushItemFlag(ImGuiItemFlags_Disabled, true);
 }
 
 void endInert() {
     ImGui::PopItemFlag();
-    if (!inertScopes.empty()) inertScopes.pop_back();
+    if (inertScopes.empty()) return;
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    // The active item was submitted inside: it takes no input any more.
+    if (g.ActiveId != 0 && g.ActiveIdIsAlive == g.ActiveId) ImGui::ClearActiveID();
+    if (inertScopes.back().alive != 0) g.ActiveIdIsAlive = inertScopes.back().alive;
+    inertScopes.pop_back();
 }
 
 std::size_t inertDepth() { return inertScopes.size(); }

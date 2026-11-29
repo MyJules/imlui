@@ -83,7 +83,7 @@ and their handlers for the visual ones only).
 | `pressed` | bool | — | *Two-way, opt-in, visual elements.* Give an element `pressed = false` (or `bind(s, "key")`, or an `onPressedChanged` handler) and imlui keeps it `true` from the frame the primary button (a mouse's left button, a finger, the pen's tip) goes down on the element's rect until it is released, also while the pointer is dragged out of the rect (as a held button stays held; there's no separate "pressed inside"). Only the element the press [goes to](#presses-and-clicks) is pressed: a `Card` isn't while the `Button` inside it is. A disabled (`enabled = false`, also an ancestor's) or exiting element isn't pressed, nor is one whose press a touch scroll took. Written like `hovered`: a `bind()` gets the write, a function binding keeps its own value and a change is told against the state last given. Not from keys (Space, Enter). Elements that don't ask get no field. |
 | `onPressedChanged` | function | — | `onPressedChanged(self, pressed)`, after `pressed` changed; asks for press tracking by itself. A Lua handler only. |
 | `onClicked` | function | — | *Visual elements whose type has no `onClicked` of its own* (a `Card`, a `Column`, `Text`, `Image`, ...): `onClicked(self, x, y)` on a click, a press and a release on the element's rect (out and back in before the release still clicks), with `x`, `y` in dp from its top-left corner, as on a `Canvas`. Presses that an item inside takes don't click it (see [Presses and clicks](#presses-and-clicks)); neither does a disabled or exiting element, nor a touch drag a scroll view took (past the touch slop). With one, the element is a keyboard stop: Tab reaches it (Material's focus ring around its rect) and Space or Enter clicks it, at its center. Types that declare their own (`Button`, `IconButton`, `ListItem`, `Chip`, `Canvas`, `NavigationItem`, `RadioButton`; the [signals table](#signals)) keep theirs, with their own arguments, and the renderer doesn't call it. A Lua handler only: `connect()` doesn't take it on such an element. |
-| `tooltip` | string | — | A plain tooltip (inverse surface colors, `bodySmall`) on hover, also while disabled. Read only while the element is hovered: a binding that formats the text costs nothing otherwise. |
+| `tooltip` | string | — | A plain tooltip (inverse surface colors, `bodySmall`) on hover, also while disabled, and on an element with a common `onClicked` while Tab focuses it. None inside an exiting element. Read only while the element is hovered (or focused): a binding that formats the text costs nothing otherwise. |
 | `opacity` | number | `1` | *Visual elements.* 0 to 1 (clamped; a string Lua reads as a number, `"0.5"`, counts as that number, as for the sizes; anything else, or a value that isn't finite, counts as unset): fades everything the element draws, its child windows (`Card`, `ScrollView`, a `Box`'s layers) included. Nested opacities multiply. At `0` the element still lays out, renders and takes input: it is only invisible, so a transition can fade it in (use `visible = false` to remove it). |
 | `offsetX`, `offsetY` | number | `0` | *Visual elements.* dp: moves what the element draws, right and down (at most 1e6 either way). See the notes below the table. |
 | `scale` | number | `1` | *Visual elements.* Scales what the element draws about the center of its rect. `scaleX` and `scaleY` multiply it on one axis (`scale = 2, scaleX = 0.5`: 1 x 2). Each, and their product, is kept within -10000 to 10000; 0 shrinks it to a point, a negative scale mirrors it. |
@@ -134,6 +134,12 @@ A press goes to the innermost element under the pointer that takes it, so `press
   press and does nothing with it). The card's padding and its plain content (`Text`, an `Image`) click the card.
 - A nested element with `pressed` or a common `onClicked` takes the presses on its rect before its ancestors.
 - An element with `pressed` and its own control (`Button { pressed = false }`) is pressed while its control is held.
+- An item hovered first keeps the pointer also when it allows overlap: a `Table` row in a clickable `Card` clicks
+  the row. A `TextField`'s padding and label are the field's: a press there focuses the field, not the card.
+- Disabled (`enabled` turns false) or starting its exit while held, an element is released at once, also with the
+  pointer outside it. One that stops rendering while held (hidden, removed, also by its own `onPressedChanged`) is
+  released on the next frame: `pressed = false` (a `bind()` writes its source) and `onPressedChanged(self, false)`,
+  as on a release, so a push-to-talk button always hears the end of the press.
 
 How: after an element's group, the renderer adds an item over its rect that takes no layout space (its *press item*,
 `Renderer::trackPress`) and runs ImGui's button logic on it. ImGui gives the pointer to the first item hovered in a
@@ -154,6 +160,12 @@ of them up: its sync tells by the table's stamp that it holds none (like the vis
 of its own reads them, five raw lookups). On the frame a press starts, every visual element makes one C++ test (did
 an item inside its group just activate), so the innermost one is found. With `onClicked` on a type that declares its
 own, the renderer also asks the type registry, once a frame, whether the type declares it.
+
+**Keyboard focus.** A click on an element with a common `onClicked` gives it the keyboard focus, as a click on a
+`Button` does. ImGui's first Tab after the mouse (while no focus ring shows) shows the ring on the focused element
+itself, the one just clicked, for a `Button` and a clickable `Card` alike; the next Tab goes on to the following stop.
+Focused, it shows its `tooltip`. A press of an element with `pressed` only (not a Tab stop) leaves the focus where it
+was.
 
 **Not supported:** `pressed` from keys (Space or Enter click a focused element but don't press it), presses of the
 other mouse buttons, and `connect(el, "onClicked", fn)` on a type that doesn't declare `onClicked`.
@@ -252,19 +264,28 @@ Repeater { model = function() return s.items end, key = function(item) return it
 - **Enter.** When the element appears, each prop `enter` names starts at its `enter` value and moves to what it resolves
   to. It appears when its `visible` turns true, on its first frame, and when an `If`, a `Loader` or a `Repeater` adds
   it (an `If`'s condition turns true, a `Loader`'s item becomes it, a row the model added). The first frame of the
-  tree (the app's start, a hot reload) plays it too; `enterOnStart = false` skips it there, and only there. A child
-  that becomes visible with its parent doesn't play its own: what appears is the element whose `visible` changed.
+  tree (the app's start, a hot reload) plays it too; `enterOnStart = false` skips it there, and only there.
+- **One enter at a time.** An element that appears on the same frame as its nearest ancestor with an `enter`, while
+  that ancestor's enter plays, doesn't play its own: the ancestor brings it in. This holds however they appear: the
+  tree's first frame, a page a `Loader` brings in, an `If`'s content, a `Repeater` row's content, or `visible`. (An
+  element that was shown before its parent was hidden doesn't play its own when the parent comes back either.) The
+  ancestor doesn't have to be the parent: a `Column` without an `enter` in between doesn't change it. An element that
+  appears in an ancestor shown already (a row added to a list on screen) plays its own.
 - **Exit.** When its `visible` turns false, or its `If`, `Loader` or `Repeater` takes it out (the condition turns
   false, the item changes, the model drops the row), the element keeps rendering in its slot while each prop `exit`
   names moves to its `exit` value. It is removed on the frame after they all settled. A `Repeater` row exits where it
   was, between the rows around it; a `Loader`'s old item exits before the new one, which enters meanwhile.
 - **How they move.** By the prop's `transition` entry (its `default` without one); a prop `transition` doesn't name
   moves by a 200 ms tween with the standard easing, while the enter or exit plays. `transition = { opacity = false }`
-  makes it jump. Only the visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`) enter and exit;
+  makes it jump, and `transition = { default = false }` makes every prop it doesn't name jump. An exit starts where
+  each prop is: a prop that moved after the enter (`offsetX` bound to a drag) exits from there. Only the visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`) enter and exit;
   the values are clamped like the props (`opacity` 0..1, offsets in dp).
 - **No input while it exits.** Clicks, hover and keyboard don't reach it (ImGui's disabled item flag, without the
-  disabled look: it fades out as it was; a disabled element inside it still looks disabled). Its `tooltip` doesn't
-  show.
+  disabled look: it fades out as it was; a disabled element inside it still looks disabled). An item inside that
+  was active (a focused `TextField` being typed in, a held control) is released when the exit starts, and Tab skips
+  the controls inside. `hovered` is false from then on (with `onHoverChanged`), and no tooltip shows inside it:
+  neither its own `tooltip` nor that of any element in it (`md::tooltip` and the skins' tooltips skip an inert
+  scope). An `exit` with nothing to move (empty, or bad and reported) doesn't exit: the element goes at once.
 - **Its slot stays, then collapses at once.** What follows doesn't move until the exit ends. (`width` and `height`
   don't ease to 0 in this version.)
 - **Shown again mid-exit, it turns around** from where its props are, to what they resolve to: no jump.
@@ -292,7 +313,8 @@ Repeater { model = function() return s.items end, key = function(item) return it
   rebuild every row on every frame. Give the `Repeater` a `key` to animate removals in the middle of the list.
   A `Loader` item replaced on the call right after the one that showed it is dropped the same way (an `item` function
   that builds a new element on every call never exits nor enters): give `exit` a stable item, kept in a table or
-  built once. A delegate's or item's **own** `enter` still plays on each new element.
+  built once. A delegate's or item's **own** `enter` still plays on each new element. An item, child or row taken
+  out and back on the same frame doesn't exit on it, and one whose exit had ended already enters again.
   `ListView` rows don't exit (a removed row goes at once), and a row it builds as it scrolls in plays its own `enter`.
 - **Not rendered, not kept.** The container references an exiting child weakly once a frame goes by without it
   rendering (its container culled, in a hidden tab): its exit is over then, the child is dropped on the container's
@@ -590,7 +612,7 @@ Each child takes these props (any element; elsewhere they do nothing):
 | Child prop | Type | Default | Notes |
 |---|---|---|---|
 | `anchor` | `"topLeft"` \| `"top"` \| `"topRight"` \| `"left"` \| `"center"` \| `"right"` \| `"bottomLeft"` \| `"bottom"` \| `"bottomRight"` | `"topLeft"` | Where it sits: a corner, the middle of an edge, or the center. An unknown name is reported. |
-| `margin` | number | `0` | dp between it and the box's edges, on every side: it is anchored in the box less its margins, and a fill width is the box's width less its left and right margins. |
+| `margin` | number | `0` | dp between it and the box's edges, on every side: it is anchored in the box less its margins, and a fill width is the box's width less its left and right margins. Negative: past the box's edge (see below). |
 | `marginLeft`, `marginTop`, `marginRight`, `marginBottom` | number | `margin` | One side's margin, overriding `margin` there. |
 
 ```lua
@@ -602,6 +624,22 @@ Box { height = -1, ListView { ... },                                -- a floatin
 
 Overlapping children are hit in drawing order: the topmost takes the mouse. Two children inside the *same* layer that
 overlap follow ImGui's rule instead (the first one submitted is hovered).
+
+**A child placed by its width.** A child that doesn't fill the width is placed by its own width, like a `Row`'s: an
+aligned stack without a `width` (`Column { anchor = "center", align = "center", ... }`) is as wide as its widest
+child and aligns its children in that, where its anchor put it.
+
+**Negative margins** place a child partly outside the box, as in CSS: `anchor = "topRight", margin = -6` puts a badge
+over a card's corner. The overhang doesn't count for layout (the box is as large as without it, and what follows it
+doesn't move), and it takes the mouse where it shows. It is cut by the clip rect of the window the box is in (the
+app window's, a `Card`'s, a `ScrollView`'s), so it shows only where that window has room around the box: ImGui clips
+a window's content half its padding in from its edge. Give the box room in its parent (a `Column`'s `padding`, a
+`Spacer`) for an overhang at the edge of a window or a card.
+
+```lua
+Column { padding = 8, Box { width = 200, Card { height = 80, Text "Inbox" },
+                            Chip { text = "3", anchor = "topRight", margin = -6 } } }
+```
 
 ### Grid
 

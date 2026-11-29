@@ -210,6 +210,75 @@ TEST_F(BoxTest, AnUnknownAnchorIsReported) {
     EXPECT_NE(luaui::errors().front().find("unknown anchor 'middle'"), std::string::npos) << luaui::errors().front();
 }
 
+// An aligned Column without a width in a Box is placed by its widest child, and aligns its children in that width,
+// not in the area from where it was placed to the box's right edge (a centered one landed far right of center). The
+// same as a later layer, in its own child window.
+TEST_F(BoxTest, AnAlignedColumnAlignsInItsWidestChild) {
+    int n = 0;
+    for (const bool layer : {false, true}) {
+        for (const auto& [anchor, x] : {std::pair{"center", 170.0f}, {"topLeft", 0.0f}, {"bottomRight", 340.0f}}) {
+            SCOPED_TRACE(std::format("{} {}", anchor, layer ? "layer" : "inline"));
+            const std::string box = std::format("box{}", n++);
+            run(std::format(R"(
+                narrow = Probe {{ w = 20, h = 10, intrinsic = true }} wide = Probe {{ w = 60, h = 30, intrinsic = true }}
+                root = Last {{ id = "{}", Box {{ width = 400, height = 200, {}
+                    Column {{ anchor = "{}", align = "center", spacing = 0, narrow, wide }} }} }})",
+                            box, layer ? "Probe { w = 400, h = 200, intrinsic = true }," : "", anchor));
+            renderWhileRequested("root");
+            const float o = lastMin(box).x;
+            EXPECT_FLOAT_EQ(probe("wide").pos().x - o, x);
+            EXPECT_FLOAT_EQ(probe("narrow").pos().x - o, x + 20.0f);
+            EXPECT_FLOAT_EQ(lastSize(box).x, 400.0f);
+        }
+    }
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// A negative margin moves a child past the box's edge (a badge overhanging a card's corner), inline and as a later
+// layer; the box keeps its own size, and what follows it its place.
+TEST_F(BoxTest, ANegativeMarginOverhangsTheBox) {
+    run(R"(
+        root = Column { spacing = 0,
+            Last { id = "box", Box { width = 300, height = 100,
+                Probe { id = "tl", w = 40, h = 20, intrinsic = true, marginLeft = -6, marginTop = -4 },
+                Card { width = 300, height = 100 },
+                Probe { id = "tr", w = 40, h = 20, intrinsic = true, anchor = "topRight", margin = -6 },
+                Probe { id = "br", w = 40, h = 20, intrinsic = true, anchor = "bottomRight", margin = -6 } } },
+            Probe { id = "after" } })");
+    renderWhileRequested("root");
+    const ImVec2 o = lastMin("box");
+    EXPECT_FLOAT_EQ(probe("tl").pos().x - o.x, -6.0f);
+    EXPECT_FLOAT_EQ(probe("tl").pos().y - o.y, -4.0f);
+    EXPECT_FLOAT_EQ(probe("tr").pos().x - o.x, 300.0f + 6.0f - 40.0f);
+    EXPECT_FLOAT_EQ(probe("tr").pos().y - o.y, -6.0f);
+    EXPECT_FLOAT_EQ(probe("br").pos().x - o.x, 300.0f + 6.0f - 40.0f);
+    EXPECT_FLOAT_EQ(probe("br").pos().y - o.y, 100.0f + 6.0f - 20.0f);
+    EXPECT_FLOAT_EQ(lastSize("box").x, 300.0f);
+    EXPECT_FLOAT_EQ(lastSize("box").y, 100.0f);
+    EXPECT_FLOAT_EQ(probe("after").pos().y - o.y, 100.0f);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// A layer past the box's edge takes the mouse where it overhangs (inside the window's clip).
+TEST_F(BoxTest, AnOverhangingLayerIsClickedWhereItOverhangs) {
+    run(R"(
+        clicks = 0
+        root = Column { Row { Column { width = 20 }, Column { spacing = 0, Column { height = 20 },
+            Last { id = "box", Box { width = 200, height = 100,
+                Card { width = 200, height = 100 },
+                Last { id = "badge", anchor = "topRight", margin = -10,
+                       Button { "!", onClicked = function() clicks = clicks + 1 end } } } } } } })");
+    renderWhileRequested("root");
+    test::LastItemProbe* badge = m_h.instance<test::LastItemProbe>("badge");
+    ASSERT_NE(badge, nullptr);
+    const ImVec2 o = lastMin("box");
+    EXPECT_LT(badge->min().y, o.y);
+    EXPECT_GT(badge->max().x, o.x + 200.0f);
+    // Above the box and right of it: only the overhang is there.
+    m_h.click("root", o.x + 200.0f + 4.0f, o.y - 4.0f, 2);
+    EXPECT_EQ(m_h.run("assert(clicks == 1, 'clicks: ' .. clicks)"), "");
+}
+
 // ------------------------------------------------------------ Column: height, justify, fill heights, side padding
 
 TEST_F(BoxTest, ColumnJustifyPlacesTheChildrenInItsHeight) {

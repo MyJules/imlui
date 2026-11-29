@@ -133,7 +133,11 @@ set or not, by their `transition` entry or a 200 ms tween until they settle; whi
 have their `exit` values as targets, and the frame after they all reached them (or 2 s, or its longest tween) the exit
 ends (a frame is requested for it). `shown` keeps an element whose `visible` went false rendering while it exits, if
 it was rendered on the last frame (one that isn't rendered meanwhile is over at once). The renderer wraps an exiting
-element in an inert scope (`md::beginInert`) and skips its tooltip. The Lua-side `If`, `Loader` and `Repeater`, once
+element in an inert scope (`md::beginInert`): its items take no input, an item inside that was active is released
+when the scope ends (`ActiveIdIsAlive` tells it was submitted there), and no tooltip, `hovered` or press reaches anything
+inside (`md::inertDepth`). Around the children of an element with an `enter` it opens a `presence::EnterScope`: an
+element that appears while its nearest such ancestor enters on the same frame doesn't play its own. When an enter
+settles, its props' store values go (`md::forget`), so an exit starts where each prop is. The Lua-side `If`, `Loader` and `Repeater`, once
 they or a child have an `enter` or `exit` (`__animates`), keep what they returned (`presenceList` in `imlui.lua`): a
 child new in their list gets their `enter`/`exit`/`transition`/`enterOnStart` (`inheritPresence`, taken back by
 `releasePresence` once it is gone); a child that leaves their list is told to `native.presenceLeave` and stays in it,
