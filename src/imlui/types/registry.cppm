@@ -47,7 +47,14 @@
 // instance holds already.
 //
 // An element's identity is its instance's ScriptObject::objectId() (elementId()): the renderer's ImGui ID scope and
-// layout cache key, never reused, unlike the table's address.
+// layout cache key, never reused, unlike the table's address. It is also what keys the element's animated props
+// (imlui.ui.transition, which finds it through the hook the registry installs).
+//
+// The element's `transition` eases the declared float and double properties it names: the sync converts this frame's
+// eased value instead of the one the table resolves to (the table, and a bind's source, keep the target: only what
+// C++ reads is eased). A value the instance holds already (a widget set it and wrote it back) is taken at once. A
+// static property that is moving is synced on every frame until it settles, although the static ones are skipped
+// otherwise.
 // Main thread only.
 export module imlui.types.registry;
 
@@ -61,6 +68,8 @@ import imlui.lua.node;
 import imlui.theme.theme;
 import imlui.ui.layout_box;
 import imlui.ui.renderer;
+import imlui.ui.transition;
+import imlui.widgets.animation;
 import imlui.types.script_object;
 import imlui.types.element;
 import imlui.types.frame;
@@ -269,6 +278,9 @@ struct Box {
     bool staticSynced = false;
     std::uint64_t syncedTheme = 0;
     std::vector<std::uint32_t> dynamicFields; ///< indices into TypeInfo::properties()
+    /// The properties a transition was moving at the last sync (indices into TypeInfo::properties()): synced again
+    /// until they settle, static or not.
+    std::vector<std::uint32_t> animating;
     /// What layouts asked this frame (fillsWidth, intrinsicSize): a container composes its children's sizes, and its
     /// parent asks it too, so each element answers once a frame per question. See LayoutMemo.
     struct LayoutMemo {
@@ -602,8 +614,36 @@ std::string mismatchMessage(lua::State* state, int idx, const TypeInfo& info, co
     return luaMismatchAt(info.name() + "." + p.name, why);
 }
 
-/// Writes declared property `index` of the element table `node` into b's object.
-void syncProperty(lua::State* state, const Node& node, Box& b, std::size_t index) {
+/// Replaces the number on top of the stack, the value of animatable property `p` of b's element, with this frame's
+/// value of its transition `spec`. Returns whether it is still moving (not on the target).
+bool easeTop(lua::State* state, Box& b, const TypeInfo::Property& p, const transition::Transitions& t,
+             const transition::Spec& spec) {
+    const double target = lua::tonumber(state, -1);
+    if (!std::isfinite(target)) return false;
+    const auto to = static_cast<float>(target);
+    const ImGuiID id = transition::propId(t.element, p.name);
+    p.push(state, *b.object);
+    const auto held = static_cast<float>(lua::tonumber(state, -1));
+    lua::pop(state);
+    // The instance holds the target: at rest there, or a widget set it itself and wrote it back (a bind, a plain
+    // field): taken at once, never eased.
+    if (held == to) {
+        md::jumpTo(id, to);
+        return false;
+    }
+    // A static property is synced only when its field changes: its animation may have been dropped meanwhile, so it
+    // moves from what the instance holds. (Not on the first sync: nothing animates on appear.)
+    if (b.complete && std::isfinite(held) && !md::hasValue(id)) md::jumpTo(id, held);
+    const float v = transition::animateTo(t, p.name, spec, to, md::fractionEpsilon);
+    if (v == to) return false; // settled: the target itself, not its float
+    lua::pop(state);
+    lua::pushnumber(state, static_cast<double>(v));
+    return true;
+}
+
+/// Writes declared property `index` of the element table `node` into b's object, eased by `t` (null: none).
+void syncProperty(lua::State* state, const Node& node, Box& b, std::size_t index,
+                  const transition::Transitions* t = nullptr) {
     const TypeInfo& info = *b.type;
     const TypeInfo::Property& p = info.properties()[index];
     // A property that takes functions (LuaFunction) gets a function field as its value: not called as a binding.
@@ -624,6 +664,9 @@ void syncProperty(lua::State* state, const Node& node, Box& b, std::size_t index
         resetProperty(b, index);
         return;
     }
+    if (t && p.animatable && lua::type(state, -1) == lua::Type::Number)
+        if (const transition::Spec* spec = t->find(p.name); spec && easeTop(state, b, p, *t, *spec))
+            b.animating.push_back(static_cast<std::uint32_t>(index));
     if (p.assign(state, -1, *b.object) == TypeInfo::Assign::TypeMismatch)
         luaui::reportError(mismatchMessage(state, -1, info, p));
     lua::pop(state);
@@ -633,18 +676,27 @@ void syncProperty(lua::State* state, const Node& node, Box& b, std::size_t index
 /// all of them (`dynamicOnly` false), or only b.dynamicFields.
 /// Stops when the object is gone, which a binding can't make happen (the box is in use: see Box::busy), but checked
 /// after each one anyway: the loop must never write to a destroyed instance.
+/// The properties that were moving go on syncing until they settle (b.animating is rebuilt as they are synced).
 void syncProperties(lua::State* state, int tbl, Box& b, bool dynamicOnly) {
     const Node node{state, tbl};
+    // One lookup of `transition` a sync, for a type with a float or double property.
+    const transition::Transitions* t = b.type->hasAnimatableProperty() ? transition::transitionsOf(node) : nullptr;
+    std::vector<std::uint32_t> moving;
+    moving.swap(b.animating);
     if (dynamicOnly) {
         for (const std::uint32_t i : b.dynamicFields) {
             if (!b.object) return;
-            syncProperty(state, node, b, i);
+            syncProperty(state, node, b, i, t);
+        }
+        for (const std::uint32_t i : moving) {
+            if (!b.object) return;
+            if (std::ranges::find(b.dynamicFields, i) == b.dynamicFields.end()) syncProperty(state, node, b, i, t);
         }
         return;
     }
     const auto& properties = b.type->properties();
     for (std::size_t i = 0; i < properties.size() && b.object; ++i)
-        if (properties[i].assign) syncProperty(state, node, b, i);
+        if (properties[i].assign) syncProperty(state, node, b, i, t);
 }
 
 /// Arg 1: the Box (light userdata), arg 2: the element table, arg 3: dynamicOnly (a boolean). syncProperties in a Lua
@@ -703,7 +755,7 @@ void syncInstance(lua::State* state, int tbl, Box& b, Sync mode = Sync::Always) 
     bool ok = true;
     // Nothing to read (every property static and already applied): no protected call. The most common case on a
     // steady frame (plain Text, Icon, Button).
-    if (!dynamicOnly || !b.dynamicFields.empty()) {
+    if (!dynamicOnly || !b.dynamicFields.empty() || !b.animating.empty()) {
         b.staticSynced = false; // until this sync gets to its end
         b.syncing = true;
         // Protected: an error in the loop is reported, not raised, and can't skip the reset below (`syncing` left
@@ -1209,6 +1261,13 @@ Box* instanceBox(const TypeRegistry& registry, const Node& node) {
     return info ? attachInstance(state, node.index(), *info) : nullptr;
 }
 
+/// The identity of the element table `node` (its instance's objectId()), 0 without an instance: the hook that keys
+/// its animated props (transition::setElementKeyOf). Reads only `__native`, so it serves every registry.
+std::uint64_t elementKeyOf(const Node& node) {
+    const Box* b = selfBox(node.state(), node.index());
+    return b && b->element ? b->element->objectId() : 0;
+}
+
 /// instanceBox(), synced.
 Box* syncBox(const TypeRegistry& registry, const Node& node, Sync mode) {
     Box* b = instanceBox(registry, node);
@@ -1219,7 +1278,9 @@ Box* syncBox(const TypeRegistry& registry, const Node& node, Sync mode) {
 
 } // namespace
 
-TypeRegistry::TypeRegistry() : m_instances{[this](const Node& node) -> ScriptObject* { return renderSync(node); }} {}
+TypeRegistry::TypeRegistry() : m_instances{[this](const Node& node) -> ScriptObject* { return renderSync(node); }} {
+    transition::setElementKeyOf(&elementKeyOf);
+}
 
 TypeInfo& TypeRegistry::addType(std::unique_ptr<TypeInfo> info) {
     TypeInfo& ref = *info;

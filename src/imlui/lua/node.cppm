@@ -44,6 +44,7 @@ inline const lua::Key offsetY{"offsetY"};
 inline const lua::Key scale{"scale"};
 inline const lua::Key scaleX{"scaleX"};
 inline const lua::Key scaleY{"scaleY"};
+inline const lua::Key transition{"transition"};
 inline const lua::Key children{"__children"};
 inline const lua::Key inlined{"__inline"};
 inline const lua::Key native{"__native"};

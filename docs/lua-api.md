@@ -679,6 +679,29 @@ setTimeout(function() clearTimer(id) end, 10000)
 
 For a timer declared as an element, see the [`Timer` element](elements.md#timer).
 
+### Transitions
+
+The common `transition` prop animates an element's props to whatever their values or bindings resolve to, frame by
+frame, with no timer or `requestFrame()` of your own: the frames are requested while something moves, and the app
+idles once it settles.
+
+```lua
+local s = state { open = false }
+Card {
+    height     = function() return s.open and 320 or 120 end,
+    opacity    = function() return s.open and 1 or 0 end,
+    transition = { height = { duration = 250, easing = "inOutCubic" }, opacity = 150, offsetY = { spring = true } },
+}
+```
+
+Each entry is a duration in ms (the `"standard"` easing), `{ duration = ms, easing = name }`, a spring
+(`{ spring = true }`, or `{ stiffness = 170, damping = 1 }`), or `false`; `default = ...` covers every animatable
+prop the table doesn't name. The easings (`Easing` in the editor definitions): `"linear"`, `"inQuad"`, `"outQuad"`,
+`"inOutQuad"`, `"inCubic"`, `"outCubic"`, `"inOutCubic"`, `"outBack"`, `"standard"`. Animatable: the visual props,
+`width`/`height` between fixed sizes, and a type's float and double props. A widget's own write-back (a `bind()` it
+writes) isn't eased, and the script's state always holds the target, not the eased value. Details and limits:
+[Transitions](elements.md#transitions).
+
 ## Async
 
 A **future** is a value that arrives later: a C++ method's result ([`imlui::Future<T>`](extending.md#futures)),

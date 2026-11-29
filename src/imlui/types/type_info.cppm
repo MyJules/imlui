@@ -51,6 +51,9 @@ public:
         /// True when a Lua function is a value of the property (LuaFunction): the sync then passes a function field on
         /// as the value instead of calling it as a binding.
         bool takesFunction = false;
+        /// True for a writable float or double property: the element's `transition` may ease what the sync writes
+        /// into it (imlui.ui.transition).
+        bool animatable = false;
         /// The value nil resets the property to, captured for an object right after its construction:
         /// the declared default (TypeBuilder::property(name, get, set, defaultValue)), or else a copy of
         /// the getter's value. Empty for read-only and nullable properties, and for value types that
@@ -150,6 +153,8 @@ public:
     [[nodiscard]] std::optional<std::size_t> defaultPropertyIndex() const;
 
     [[nodiscard]] const std::vector<Property>& properties() const;
+    /// Whether a property is Property::animatable: the sync of such a type reads the element's `transition`.
+    [[nodiscard]] bool hasAnimatableProperty() const;
     [[nodiscard]] const std::vector<Method>& methods() const;
     [[nodiscard]] const std::vector<std::string>& signals() const;
     /// The signals with their declared argument types, in declaration order (the same names as signals()).
@@ -211,6 +216,7 @@ private:
     bool m_fillsWidth = false;
     std::function<bool(const ScriptObject&)> m_fillsWidthWhen;
     std::string m_defaultProperty;
+    bool m_animatable = false; ///< hasAnimatableProperty()
     std::vector<Property> m_properties;
     std::vector<Method> m_methods;
     std::vector<std::string> m_signals;
@@ -281,6 +287,7 @@ void TypeInfo::resolveDefaultProperty() {
 }
 
 const std::vector<TypeInfo::Property>& TypeInfo::properties() const { return m_properties; }
+bool TypeInfo::hasAnimatableProperty() const { return m_animatable; }
 const std::vector<TypeInfo::Method>& TypeInfo::methods() const { return m_methods; }
 const std::vector<std::string>& TypeInfo::signals() const { return m_signals; }
 const std::vector<TypeInfo::Signal>& TypeInfo::signalDeclarations() const { return m_signalDeclarations; }
@@ -323,6 +330,7 @@ void TypeInfo::addMember(const std::string& name, Member::Kind kind, std::size_t
 void TypeInfo::addProperty(Property property) {
     addMember(property.name, Member::Kind::Property, m_properties.size());
     property.key.emplace(property.name);
+    m_animatable = m_animatable || property.animatable;
     m_properties.push_back(std::move(property));
     if (m_properties.back().name == m_defaultProperty) resolveDefaultProperty();
 }

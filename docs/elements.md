@@ -11,7 +11,7 @@ Every built-in element is a typed C++ class (`imlui::Element`), one module per e
 built-in and your own.
 
 - [Reading this page](#reading-this-page)
-- [Common props](#common-props): `id`, `visible`, `enabled`, `tooltip`, `opacity`, `offsetX`/`offsetY`, `scale`, sizes, `menu`, stacking
+- [Common props](#common-props): `id`, `visible`, `enabled`, `tooltip`, `opacity`, `offsetX`/`offsetY`, `scale`, `transition`, sizes, `menu`, stacking
 - [Values that come back from C++](#values-that-come-back-from-c)
 - [Positional strings](#positional-strings)
 - [Windows and overlays](#windows-and-overlays): [ApplicationWindow](#applicationwindow), [Window](#window),
@@ -84,6 +84,7 @@ visual ones only).
 | `opacity` | number | `1` | *Visual elements.* 0 to 1 (clamped; a value that isn't a finite number counts as unset): fades everything the element draws, its child windows (`Card`, `ScrollView`, a `Box`'s layers) included. Nested opacities multiply. At `0` the element still lays out, renders and takes input: it is only invisible, so a transition can fade it in (use `visible = false` to remove it). |
 | `offsetX`, `offsetY` | number | `0` | *Visual elements.* dp: moves what the element draws, right and down. See the notes below the table. |
 | `scale` | number | `1` | *Visual elements.* Scales what the element draws about the center of its rect. `scaleX` and `scaleY` multiply it on one axis (`scale = 2, scaleX = 0.5`: 1 x 2). |
+| `transition` | table | — | Animates the props it names to whatever value they resolve to: the visual props, `width`/`height` between two fixed sizes, and the element type's number props. A value per prop: a duration in ms, `{ duration, easing }`, `{ spring = true }` or `{ stiffness, damping }`, or `false`; `default` applies to every animatable prop it doesn't name. See [Transitions](#transitions). |
 
 The visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`) take plain values or bindings, and
 change how the element is drawn, never its layout: it keeps its slot, its size and its place for whatever follows,
@@ -100,6 +101,58 @@ and the renderer rewrites the vertices it drew after it drew them (`imlui.ui.dra
   are windows of their own and aren't.
 - Unset, they cost six raw table lookups per element and frame, and no draw-list work; `opacity = 1` with no offset
   or scale costs no draw-list work either.
+
+### Transitions
+
+`transition` makes props move to a new value instead of jumping there. The props keep their usual values (plain
+values or bindings); whenever one resolves to something else, it animates from where it is to the new value:
+
+```lua
+local s = state { open = false }
+
+Card {
+    width   = function() return s.open and 400 or 200 end,
+    opacity = function() return s.open and 1 or 0.6 end,
+    offsetY = function() return s.open and 0 or 8 end,
+    transition = {
+        width   = 200,                                         -- ms, the "standard" easing
+        opacity = { duration = 150, easing = "outCubic" },
+        offsetY = { spring = true },                           -- or { stiffness = 300, damping = 0.8 }
+    },
+}
+
+ProgressBar { value = function() return s.done / s.total end, transition = { value = 300 } }
+Column { padding = function() return s.dense and 4 or 16 end, transition = { padding = 250 } }
+```
+
+| Entry | Meaning |
+|---|---|
+| a number | A tween of that many ms, with the `"standard"` easing (Material 3's). |
+| `{ duration = ms, easing = name }` | A tween; `duration` defaults to 200 ms, `easing` to `"standard"`. The easings: `linear`, `inQuad`, `outQuad`, `inOutQuad`, `inCubic`, `outCubic`, `inOutCubic`, `outBack` (overshoots by about 10%), `standard`. |
+| `{ spring = true }`, `{ stiffness = 300, damping = 0.8 }` | A spring that keeps its velocity, so a target that changes mid-way bends the motion instead of restarting it. `stiffness` 170 and `damping` (the ratio) 1 by default: 1 doesn't overshoot, below 1 overshoots and rings. |
+| `false` | No transition for that prop (to leave it out of `default`). |
+| `default = ...` | The entry for every animatable prop the table doesn't name. |
+
+- **What animates.** `opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`; `width` and `height` between two
+  fixed sizes (a change to or from fill, fill-minus or automatic jumps: there is no size to ease from); and the
+  element type's own float and double props (a `Slider` or `ProgressBar` `value`, a `Column`'s or `Card`'s
+  `padding`, a `Grid`'s `spacing`). Integer and choice props, strings and colors don't, and neither do the raw
+  props a type reads itself (a `Column`'s `spacing`). A prop that is unset takes its default at once. `default`
+  covers every one of them, a type's number props included (a `Slider`'s `from` and `to`, a `RadioGroup`'s
+  `currentIndex`): name the props instead, or give the ones that mustn't move `false`.
+- **Only what C++ reads is eased.** The table, and a `bind()`'s source, keep the target value. A value the widget sets
+  itself (a `Slider` dragged with `value = bind(s, "volume")`, a field it writes back) is taken at once, never eased.
+- **No animation on appear.** An element's first frame shows its values as they are; so does a new element after a
+  hot reload.
+- **One value a frame.** Layouts read a size on several passes; each sees the same value, and the animation moves at
+  the frame rate (frame-rate independent, frames requested while it moves, none once it settles).
+- **Not rendered, not moving.** A culled or hidden element's animation stays where it was and goes on from there when
+  the element comes back, unless that is more than 600 frames later: it then starts at its target, as if at rest. A
+  plain-value prop that moves is synced every frame until it settles.
+- **A `transition` binding** (`transition = function() ... end`) is read once a frame: a new spec applies from the
+  next frame that reads it.
+- An easing name that isn't one of the above, or an entry that isn't a number, a table or `false`, is reported once in
+  the error overlay, and that prop doesn't animate.
 
 ### Sizes
 

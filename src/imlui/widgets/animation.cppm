@@ -4,7 +4,8 @@
 // Every function here is called every frame with the value's current target, keyed by an ImGuiID, and returns this
 // frame's value: the widget keeps no state of its own, and a target that changes mid-way just bends the motion. They
 // share one store per ImGui context, request a frame while a value moves and stop once it has settled, so on-demand
-// rendering idles as soon as nothing moves.
+// rendering idles as soon as nothing moves. A value steps once a frame: asked for again in the same frame (a layout
+// reads a size on several passes; two widgets share an id), it answers with that frame's value.
 export module imlui.widgets.animation;
 
 import std;
@@ -73,6 +74,15 @@ float spring(ImGuiID id, float target, float stiffness = 170.0f, float damping =
 /// animate() for a color: each channel on its own (0..1 channels, settling within fractionEpsilon).
 ImVec4 animateColor(ImGuiID id, ImVec4 target, float speed = 14.0f);
 
+/// Puts the value of `id` at `value`, at rest, as if it had settled there on the previous frame (creating it): the next
+/// call, in this frame too, moves on from there. For a value that must not be eased (a widget set it itself and wrote
+/// it back), or one to start from that the store dropped. A non-finite `value` does nothing.
+void jumpTo(ImGuiID id, float value);
+/// Drops the value of `id`: the next call starts at its target, as on its first call.
+void forget(ImGuiID id);
+/// Whether the store holds a value for `id` (asked for within the last animateKeepFrames frames, in this context).
+[[nodiscard]] bool hasValue(ImGuiID id);
+
 /// Frames a value of these functions is kept without being asked for.
 inline constexpr int animateKeepFrames = 600;
 /// Hover/press state-layer opacity (Material: 8% hover, 10% pressed), animated.
@@ -94,7 +104,7 @@ enum class Kind : std::uint8_t { Smooth, Tween, Spring };
 struct Animated {
     float value;
     float from;     ///< tween: where the current move started
-    float target;   ///< tween: where it goes (a different target restarts it)
+    float target;   ///< where it goes (a tween: a different target restarts it)
     float elapsed;  ///< tween: seconds into the move; infinite when it is done
     float velocity; ///< spring: per second
     int used;       ///< the frame it was last asked for
@@ -117,10 +127,9 @@ constexpr float done = std::numeric_limits<float>::infinity();
 /// or steady frames slower than 30 Hz would run the animations in slow motion.
 constexpr float idleStepCap = 1.0f / 30.0f;
 
-/// The value of `id` for `kind` and this frame's time step. Created at `initial` (at rest) on its first use, and reset
-/// to rest where it is when it was another kind's. Drops the values unused for animateKeepFrames frames, looking for
-/// them every 64 frames.
-std::pair<Animated&, float> animatedValue(ImGuiID id, float initial, Kind kind) {
+/// The store of the current context: emptied when the context changed. Drops the values unused for animateKeepFrames
+/// frames, looking for them every 64 frames.
+std::unordered_map<ImGuiID, Animated>& store() {
     const int frame = ImGui::GetFrameCount();
     // A frame count that went back is a new context too: one created where a destroyed one was (the allocator reuses
     // the address; the tests' harnesses do) would otherwise inherit its values.
@@ -134,16 +143,47 @@ std::pair<Animated&, float> animatedValue(ImGuiID id, float initial, Kind kind) 
         animated.swept = frame;
         std::erase_if(animated.byId, [&](const auto& e) { return frame - e.second.used >= animateKeepFrames; });
     }
-    const auto [it, created] =
-        animated.byId.try_emplace(id, Animated{initial, initial, initial, done, 0.0f, frame, kind, false});
+    return animated.byId;
+}
+
+/// A value asked for, with this frame's time step. `again`: it was asked for in this frame already, so it doesn't step
+/// (dt is 0): a layout that reads a size on each of its passes sees one value a frame, which moves at the frame rate.
+struct Step {
+    Animated& a;
+    float dt;
+    bool again;
+};
+
+/// The value of `id` for `kind` and this frame's time step. Created at `initial` (at rest) on its first use, and reset
+/// to rest where it is when it was another kind's.
+Step animatedValue(ImGuiID id, float initial, Kind kind) {
+    auto& byId = store();
+    const int frame = ImGui::GetFrameCount();
+    const auto [it, created] = byId.try_emplace(id, Animated{initial, initial, initial, done, 0.0f, frame, kind, false});
     Animated& a = it->second;
+    const bool again = !created && a.used == frame;
     if (!created && a.kind != kind) a = Animated{a.value, a.value, a.value, done, 0.0f, a.used, kind, false};
     float dt = ImGui::GetIO().DeltaTime;
-    const bool continuing = a.moving && frame - a.used <= 1; // <= 1: asked for twice in a frame
+    const bool continuing = a.moving && frame - a.used == 1;
     if (!continuing) dt = std::min(dt, idleStepCap);
-    if (!(dt > 0.0f)) dt = 0.0f; // NaN too
+    if (!(dt > 0.0f) || again) dt = 0.0f; // NaN too
     a.used = frame;
-    return {a, dt};
+    return {a, dt, again};
+}
+
+/// A call in a frame that stepped the value already: no step, this frame's value. A target that differs (a handler ran
+/// in between) is taken for the next frame's step: a tween restarts from here, and the value asks for that frame.
+float repeated(Animated& a, float target) {
+    if (std::isfinite(target) && target != a.target) {
+        if (a.kind == Kind::Tween) {
+            a.from = a.value;
+            a.elapsed = 0.0f;
+        }
+        a.target = target;
+        a.moving = true;
+        requestFrame();
+    }
+    return std::isfinite(a.value) ? a.value : 0.0f;
 }
 
 /// What every function returns for a non-finite target: the value stays (it would never converge and request frames
@@ -198,9 +238,11 @@ ImGuiID channelId(ImGuiID id, unsigned c) { return (id + c + 1u) * 0x9E3779B1u; 
 } // namespace
 
 float animate(ImGuiID id, float target, float speed, float epsilon) {
-    auto [a, dt] = animatedValue(id, target, Kind::Smooth);
+    auto [a, dt, again] = animatedValue(id, target, Kind::Smooth);
+    if (again) return repeated(a, target);
     if (!std::isfinite(target)) return ignoreTarget(a);
     if (!std::isfinite(a.value)) a.value = target;
+    a.target = target;
     a.value += (target - a.value) * smoothShare(speed, dt);
     return settle(a, target, std::fabs(a.value - target) < epsilon);
 }
@@ -233,7 +275,8 @@ float ease(Easing easing, float t) {
 }
 
 float tween(ImGuiID id, float target, float durationSeconds, Easing easing) {
-    auto [a, dt] = animatedValue(id, target, Kind::Tween);
+    auto [a, dt, again] = animatedValue(id, target, Kind::Tween);
+    if (again) return repeated(a, target);
     if (!std::isfinite(target)) return ignoreTarget(a);
     if (!std::isfinite(a.value)) a = Animated{target, target, target, done, 0.0f, a.used, Kind::Tween, false};
     if (target != a.target) {
@@ -252,7 +295,8 @@ float tween(ImGuiID id, float target, float durationSeconds, Easing easing) {
 }
 
 float spring(ImGuiID id, float target, float stiffness, float damping, float epsilon) {
-    auto [a, dt] = animatedValue(id, target, Kind::Spring);
+    auto [a, dt, again] = animatedValue(id, target, Kind::Spring);
+    if (again) return repeated(a, target);
     if (!std::isfinite(target)) {
         a.velocity = 0.0f;
         return ignoreTarget(a);
@@ -261,6 +305,7 @@ float spring(ImGuiID id, float target, float stiffness, float damping, float eps
         a.value = target;
         a.velocity = 0.0f;
     }
+    a.target = target;
     if (!(stiffness > 0.0f) || !std::isfinite(stiffness)) return settle(a, target, true);
     constexpr float minDamping = 0.05f;
     const float ratio = std::isfinite(damping) ? std::max(damping, minDamping) : 1.0f;
@@ -287,6 +332,21 @@ ImVec4 animateColor(ImGuiID id, ImVec4 target, float speed) {
     return {animate(channelId(id, 0), target.x, speed), animate(channelId(id, 1), target.y, speed),
             animate(channelId(id, 2), target.z, speed), animate(channelId(id, 3), target.w, speed)};
 }
+
+void jumpTo(ImGuiID id, float value) {
+    if (!std::isfinite(value)) return;
+    auto& byId = store();
+    // Last asked for on the previous frame, at rest: the next call steps (by a first step's capped time), even in this
+    // frame. Its kind stays, so the next call of that kind moves on from here without a reset.
+    const int previous = ImGui::GetFrameCount() - 1;
+    const auto [it, created] =
+        byId.try_emplace(id, Animated{value, value, value, done, 0.0f, previous, Kind::Smooth, false});
+    if (!created) it->second = Animated{value, value, value, done, 0.0f, previous, it->second.kind, false};
+}
+
+void forget(ImGuiID id) { store().erase(id); }
+
+bool hasValue(ImGuiID id) { return store().contains(id); }
 
 float stateLayer(ImGuiID id, bool hovered, bool active) {
     return animate(id + 0x5157, active ? 0.10f : (hovered ? 0.08f : 0.0f), 22.0f);

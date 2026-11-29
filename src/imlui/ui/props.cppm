@@ -5,6 +5,9 @@
 // binding among them is memoized: it runs once a frame, like the property sync (TypeRegistry). The memo is per element
 // table and binding, and holds while the ImGui frame and luaui::changes() stand still: a handler, a write-back or a
 // script between frames makes the next read run the binding again. A plain value is read directly.
+//
+// They are also where the common `transition` prop (imlui.ui.transition) eases the visual props and `width` / `height`:
+// what a reader gets is this frame's eased value, the same on every pass (the animation store steps once a frame).
 export module imlui.ui.props;
 
 import std;
@@ -15,13 +18,16 @@ import imlui.theme.dpi;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.lua.value;
+import imlui.ui.transition;
+import imlui.widgets.animation;
 
 export namespace imlui {
 
 /// Reads a size property in dp and returns pixels: > 0 a fixed size, -1 "fill",
 /// < -1 "fill minus |v| dp", 0 auto. Fixed and fill-minus sizes are scaled by dp();
 /// -1 stays -1. For width keys, `fillWidth = true` means "fill" (-1). A binding of `width`, `fillWidth` or `height`
-/// runs once a frame (see above).
+/// runs once a frame (see above). With a `transition` for it, `width` or `height` eases between two fixed sizes; a
+/// change to or from fill, fill-minus or auto jumps.
 [[nodiscard]] float sizeProp(const luaui::Node& node, const char* key);
 
 /// The element's `visible` (true when unset): whether it renders. A binding runs once a frame (see above).
@@ -55,7 +61,8 @@ enum class VisualProp : std::uint8_t { Opacity, OffsetX, OffsetY, Scale, ScaleX,
 
 /// One visual prop of `node`, a plain value or a binding: its default (opacity and the scales 1, the offsets 0) when
 /// unset, not a number or not finite; `opacity` clamped to [0, 1]; the offsets in dp. Unset costs one raw lookup.
-/// The one place these props are read: whatever eases them (a transition) wraps it.
+/// The one place these props are read: a set one is eased here when the element's `transition` names it (an unset one
+/// is its default at once).
 [[nodiscard]] float visualProp(const luaui::Node& node, VisualProp prop);
 
 /// An element's visual props together, as the renderer applies them.
@@ -71,7 +78,7 @@ struct VisualProps {
 };
 
 /// visualProp() of each prop, `scale` multiplied into `scaleX` and `scaleY`. An element with none of them set costs
-/// six raw lookups.
+/// six raw lookups (and `transition` isn't read).
 [[nodiscard]] VisualProps visualProps(const luaui::Node& node);
 
 } // namespace imlui
@@ -98,6 +105,9 @@ using Memo = std::array<Memoized, slotCount>;
 /// Tables are dropped when the memo has grown to twice its size after the last sweep (at least this many): a sweep
 /// walks it all, so it is amortized over as many new tables.
 constexpr std::size_t minSweep = 1024;
+
+/// The smallest size an eased `width` or `height` takes (dp): it stays a fixed size.
+constexpr float minEasedSize = 0.01f;
 
 struct Memos {
     ImGuiContext* context = nullptr;
@@ -167,6 +177,66 @@ float readSize(const luaui::Node& node, const lua::Key& key, Slot slot) {
     }));
 }
 
+/// An element's transitions, looked up on the first prop that needs them.
+class Lookup {
+public:
+    explicit Lookup(const luaui::Node& node) : m_node{node} {}
+    [[nodiscard]] const transition::Transitions* get() {
+        if (!m_looked) m_transitions = transition::transitionsOf(m_node);
+        m_looked = true;
+        return m_transitions;
+    }
+
+private:
+    const luaui::Node& m_node;
+    const transition::Transitions* m_transitions = nullptr;
+    bool m_looked = false;
+};
+
+/// visualProp() with the element's transitions looked up (once) through `transitions`.
+float readVisual(const luaui::Node& node, VisualProp prop, Lookup& transitions) {
+    const lua::Key* key = &luaui::keys::opacity;
+    switch (prop) {
+    case VisualProp::Opacity: break;
+    case VisualProp::OffsetX: key = &luaui::keys::offsetX; break;
+    case VisualProp::OffsetY: key = &luaui::keys::offsetY; break;
+    case VisualProp::Scale: key = &luaui::keys::scale; break;
+    case VisualProp::ScaleX: key = &luaui::keys::scaleX; break;
+    case VisualProp::ScaleY: key = &luaui::keys::scaleY; break;
+    }
+    const bool offset = prop == VisualProp::OffsetX || prop == VisualProp::OffsetY;
+    const float def = offset ? 0.0f : 1.0f;
+    lua::State* state = node.state();
+    if (node.pushRaw(*key) == lua::Type::Nil) { // the common case: one raw lookup, no binding to resolve
+        lua::pop(state);
+        return def;
+    }
+    const lua::Type t = node.resolveTop();
+    double v = static_cast<double>(def);
+    if (t == lua::Type::Number || lua::isnumber(state, -1)) v = lua::tonumber(state, -1);
+    lua::pop(state);
+    float target = def;
+    if (std::isfinite(v))
+        target = prop == VisualProp::Opacity ? static_cast<float>(std::clamp(v, 0.0, 1.0)) : luaui::toFloat(v);
+    const float eased = transition::transitioned(transitions.get(), key->name(), target,
+                                                 offset ? md::pixelEpsilon : md::fractionEpsilon);
+    return prop == VisualProp::Opacity ? std::clamp(eased, 0.0f, 1.0f) : eased; // (an easing that overshoots)
+}
+
+/// A `width` or `height` of `v` (dp, or the fill and auto values), eased by the element's transition for it when it
+/// is a fixed size. Any other value is taken at once and drops the animation, so the next fixed size starts there:
+/// fill and auto have no size to ease from. Only a table that looked up its transitions before (it had a fixed size)
+/// is read for one then: an element that never had a fixed size has no animation to drop.
+float transitionedSize(const luaui::Node& node, std::string_view name, float v) {
+    if (v > 0.0f) {
+        const float eased = transition::transitioned(transition::transitionsOf(node), name, v, md::pixelEpsilon);
+        return std::max(eased, minEasedSize); // an overshoot below 0 would read as auto or fill
+    }
+    if (const transition::Transitions* t = transition::knownTransitionsOf(node); t && t->find(name))
+        md::forget(transition::propId(t->element, name));
+    return v;
+}
+
 } // namespace
 
 bool shown(const luaui::Node& node) { return readBoolean(node, luaui::keys::visible, Slot::Visible, true) != 0.0; }
@@ -178,10 +248,10 @@ float sizeProp(const luaui::Node& node, const char* key) {
     // `width` and `height` are read for every child a layout places, every frame: through their lua::Keys, and a
     // binding once a frame.
     if (std::strcmp(key, "width") == 0) {
-        if (readBoolean(node, luaui::keys::fillWidth, Slot::FillWidth, false) != 0.0) return -1.0f;
-        v = readSize(node, luaui::keys::width, Slot::Width);
+        const bool fill = readBoolean(node, luaui::keys::fillWidth, Slot::FillWidth, false) != 0.0;
+        v = transitionedSize(node, "width", fill ? -1.0f : readSize(node, luaui::keys::width, Slot::Width));
     } else if (std::strcmp(key, "height") == 0) {
-        v = readSize(node, luaui::keys::height, Slot::Height);
+        v = transitionedSize(node, "height", readSize(node, luaui::keys::height, Slot::Height));
     } else {
         if (key[0] == 'w' && node.boolean("fillWidth", false)) return -1.0f;
         v = node.numf(key, 0.0f);
@@ -219,35 +289,16 @@ float progressFraction(double value) {
 }
 
 float visualProp(const luaui::Node& node, VisualProp prop) {
-    const lua::Key* key = &luaui::keys::opacity;
-    switch (prop) {
-    case VisualProp::Opacity: break;
-    case VisualProp::OffsetX: key = &luaui::keys::offsetX; break;
-    case VisualProp::OffsetY: key = &luaui::keys::offsetY; break;
-    case VisualProp::Scale: key = &luaui::keys::scale; break;
-    case VisualProp::ScaleX: key = &luaui::keys::scaleX; break;
-    case VisualProp::ScaleY: key = &luaui::keys::scaleY; break;
-    }
-    const float def = prop == VisualProp::OffsetX || prop == VisualProp::OffsetY ? 0.0f : 1.0f;
-    lua::State* state = node.state();
-    if (node.pushRaw(*key) == lua::Type::Nil) { // the common case: one raw lookup, no binding to resolve
-        lua::pop(state);
-        return def;
-    }
-    const lua::Type t = node.resolveTop();
-    double v = static_cast<double>(def);
-    if (t == lua::Type::Number || lua::isnumber(state, -1)) v = lua::tonumber(state, -1);
-    lua::pop(state);
-    if (!std::isfinite(v)) return def;
-    if (prop == VisualProp::Opacity) return static_cast<float>(std::clamp(v, 0.0, 1.0));
-    return luaui::toFloat(v);
+    Lookup transitions{node};
+    return readVisual(node, prop, transitions);
 }
 
 VisualProps visualProps(const luaui::Node& node) {
-    const float scale = visualProp(node, VisualProp::Scale);
-    return {visualProp(node, VisualProp::Opacity), visualProp(node, VisualProp::OffsetX),
-            visualProp(node, VisualProp::OffsetY), scale * visualProp(node, VisualProp::ScaleX),
-            scale * visualProp(node, VisualProp::ScaleY)};
+    Lookup transitions{node}; // `transition` read once for the six, and only if one is set
+    const float scale = readVisual(node, VisualProp::Scale, transitions);
+    return {readVisual(node, VisualProp::Opacity, transitions), readVisual(node, VisualProp::OffsetX, transitions),
+            readVisual(node, VisualProp::OffsetY, transitions), scale * readVisual(node, VisualProp::ScaleX, transitions),
+            scale * readVisual(node, VisualProp::ScaleY, transitions)};
 }
 
 } // namespace imlui
