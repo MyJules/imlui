@@ -397,12 +397,13 @@ Every built-in documents its type and members (`tests/element_docs_test.cpp` che
 
 ### `animatable(false)`
 
-A writable float or double property animates under the element's `transition` (the sync eases what it writes into
-the instance; see [Transitions](elements.md#transitions)). `.animatable(false)` right after the property (before or
-after its `doc()`) opts one out where an in-between value means nothing or does harm: an index, a step, a count, an
-interval, a range's ends (`Slider`'s `from`, `to` and `stepSize`, `Timer`'s `interval`). `transition = { default = ...
-}` then skips it, and an entry that names it is reported. It throws `std::invalid_argument` after a member that isn't
-a property, and `.animatable(true)` on one that isn't a writable float or double.
+A writable float, double or color (`Color`, `std::optional<Color>`) property animates under the element's
+`transition`: the sync eases what it writes into the instance (see [Transitions](elements.md#transitions)).
+`.animatable(false)` right after the property (before or after its `doc()`) opts one out where an in-between value
+means nothing or does harm: an index, a step, a count, an interval, a range's ends (`Slider`'s `from`, `to` and
+`stepSize`, `Timer`'s `interval`). `transition = { default = ... }` then skips it, and an entry that names it is
+reported. It throws `std::invalid_argument` after a member that isn't a property, and `.animatable(true)` on one that
+isn't a writable float, double or color.
 
 ```cpp
 type.property("stepSize", &Slider::stepSize, &Slider::setStepSize)

@@ -72,16 +72,17 @@ ui = {}
 ---to leave a prop out of `default`).
 ---@alias TransitionSpec number|false|TransitionOptions
 
----A tween (`duration`, `easing`) or, with `spring = true` or a `stiffness` or `damping`, a spring.
+---A tween (`duration`, `easing`) or, with `spring = true` or a `stiffness` or `damping`, a spring (`spring = false`
+---makes it a tween whatever else it gives).
 ---@class TransitionOptions
----@field duration? number ms (200).
+---@field duration? number A tween's length in ms (200; at most 60000). A spring has none.
 ---@field easing? Easing A tween's curve (`"standard"`).
 ---@field spring? boolean Moves as a spring that keeps its velocity instead of a tween.
 ---@field stiffness? number The spring's stiffness (170).
 ---@field damping? number The spring's damping ratio (1: no overshoot; below 1 it overshoots).
 
 ---The common `transition` prop: a spec per animatable prop (the visual props, `width` and `height` between fixed
----sizes, a type's number props), and `default` for every one it doesn't name.
+---sizes, a type's number and color props), and `default` for every one it doesn't name.
 ---@class Transitions
 ---@field default? TransitionSpec
 ---@field [string] TransitionSpec
@@ -108,7 +109,7 @@ ui = {}
 ---@field width? number|(fun(self: Self): number?)|Binding dp; -1 fills, < -1 fills minus |v| dp.
 ---@field height? number|(fun(self: Self): number?)|Binding dp; -1 fills, < -1 fills minus |v| dp.
 ---@field fillWidth? boolean|(fun(self: Self): boolean?)|Binding
----@field transition? Transitions|(fun(self: Self): Transitions?)|Binding Animates the props it names (the visual props, `width` / `height` between fixed sizes, the type's number props) to whatever they resolve to: `{ opacity = 150, width = { duration = 200, easing = "outCubic" }, offsetY = { spring = true } }`.
+---@field transition? Transitions|(fun(self: Self): Transitions?)|Binding Animates the props it names (the visual props, `width` / `height` between fixed sizes, the type's number and color props) to whatever they resolve to: `{ opacity = 150, width = { duration = 200, easing = "outCubic" }, offsetY = { spring = true } }`.
 ---@field anchor? Anchor|(fun(self: Self): Anchor?)|Binding Inside a `Box`: where the element sits in it (`"topLeft"` by default).
 ---@field margin? number|(fun(self: Self): number?)|Binding Inside a `Box`: dp from its anchored edges, every side.
 ---@field marginLeft? number|(fun(self: Self): number?)|Binding Inside a `Box`; overrides `margin` on that side.

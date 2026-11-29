@@ -700,7 +700,7 @@ prop the table doesn't name. The easings (`Easing` in the editor definitions): `
 `"inOutQuad"`, `"inCubic"`, `"outCubic"`, `"inOutCubic"`, `"outBack"`, `"standard"`. A tween is at most 60 s; a
 new value while it moves bends its curve and keeps its progress; for a value that changes all the time a spring suits
 better. `spring = false` makes an entry a tween whatever else it says. Animatable: the visual props, `width`/`height`
-between fixed sizes, and a type's float and double props, except those an in-between value means nothing for (a
+between fixed sizes, and a type's float, double and color props (a theme switch makes colors jump), except those an in-between value means nothing for (a
 `Slider`'s `from`/`to`/`stepSize`, an index, an interval: `default` skips them, an entry for one is reported). A
 widget's own write-back (a `bind()` it writes) isn't eased, and the script's state always holds the target, not the
 eased value. Details and limits: [Transitions](elements.md#transitions).

@@ -25,6 +25,7 @@ export module imlui.types.type_builder;
 import std;
 
 import lua;
+import imlui.color;
 import imlui.lua.errors;
 import imlui.types.lua_convert;
 import imlui.types.lua_types;
@@ -288,16 +289,17 @@ public:
     }
 
     /// Whether the property declared last (right before, or before its doc()) may be eased by the element's
-    /// `transition` (imlui.ui.transition). A writable float or double property is by default; `.animatable(false)`
-    /// opts out one where an in-between value means nothing or does harm: an index, a step, a count, an interval, a
-    /// range's ends. `default` then skips it, and an entry naming it is reported. Throws std::invalid_argument when the
-    /// member declared last isn't a property, or for `true` on one that isn't a writable float or double.
+    /// `transition` (imlui.ui.transition). A writable float, double or color property is by default;
+    /// `.animatable(false)` opts out one where an in-between value means nothing or does harm: an index, a step, a
+    /// count, an interval, a range's ends. `default` then skips it, and an entry naming it is reported. Throws
+    /// std::invalid_argument when the member declared last isn't a property, or for `true` on one that isn't a
+    /// writable float, double or color.
     TypeBuilder& animatable(bool animatable) {
         if (m_lastIsMethod || m_lastMember.empty() || !m_info.findProperty(m_lastMember) ||
             !m_info.setAnimatable(m_lastMember, animatable))
             throw std::invalid_argument{m_info.name() + ": animatable(" + (animatable ? "true" : "false") +
-                                        ") follows the property() it applies to (a writable float or double for "
-                                        "true)"};
+                                        ") follows the property() it applies to (a writable float, double or "
+                                        "color for true)"};
         return *this;
     }
 
@@ -390,8 +392,16 @@ private:
         p.mismatch = &luaMismatch<V>;
         p.takesFunction = takesLuaFunction<V>();
         p.numeric = std::is_same_v<V, float> || std::is_same_v<V, double>;
-        p.animatable = p.numeric;
+        p.color = std::is_same_v<V, Color> || std::is_same_v<V, std::optional<Color>>;
+        p.animatable = p.numeric || p.color;
         std::string where = m_info.name() + "." + p.name;
+        if constexpr (std::is_same_v<V, Color> || std::is_same_v<V, std::optional<Color>>) {
+            p.heldColor = [getter, where](const ScriptObject& o) -> std::optional<Color> {
+                return detail::guarded(where, std::optional<Color>{}, [&]() -> std::optional<Color> {
+                    return std::invoke(getter, static_cast<const T&>(o));
+                });
+            };
+        }
         p.assign = [getter, setter, where](lua::State* s, int idx, ScriptObject& o) -> TypeInfo::Assign {
             T& self = static_cast<T&>(o);
             return detail::guarded(where, TypeInfo::Assign::Unchanged, [&] {

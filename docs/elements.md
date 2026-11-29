@@ -84,7 +84,7 @@ visual ones only).
 | `opacity` | number | `1` | *Visual elements.* 0 to 1 (clamped; a value that isn't a finite number counts as unset): fades everything the element draws, its child windows (`Card`, `ScrollView`, a `Box`'s layers) included. Nested opacities multiply. At `0` the element still lays out, renders and takes input: it is only invisible, so a transition can fade it in (use `visible = false` to remove it). |
 | `offsetX`, `offsetY` | number | `0` | *Visual elements.* dp: moves what the element draws, right and down. See the notes below the table. |
 | `scale` | number | `1` | *Visual elements.* Scales what the element draws about the center of its rect. `scaleX` and `scaleY` multiply it on one axis (`scale = 2, scaleX = 0.5`: 1 x 2). |
-| `transition` | table | — | Animates the props it names to whatever value they resolve to: the visual props, `width`/`height` between two fixed sizes, and the element type's number props. A value per prop: a duration in ms, `{ duration, easing }`, `{ spring = true }` or `{ stiffness, damping }`, or `false`; `default` applies to every animatable prop it doesn't name. See [Transitions](#transitions). |
+| `transition` | table | — | Animates the props it names to whatever value they resolve to: the visual props, `width`/`height` between two fixed sizes, and the element type's number and color props. A value per prop: a duration in ms, `{ duration, easing }`, `{ spring = true }` or `{ stiffness, damping }`, or `false`; `default` applies to every animatable prop it doesn't name. See [Transitions](#transitions). |
 
 The visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`) take plain values or bindings, and
 change how the element is drawn, never its layout: it keeps its slot, its size and its place for whatever follows,
@@ -136,7 +136,10 @@ Column { padding = function() return s.dense and 4 or 16 end, transition = { pad
 - **What animates.** `opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`; `width` and `height` between two
   fixed sizes (a change to or from fill, fill-minus or automatic jumps: there is no size to ease from); and the
   element type's own float and double props (a `Slider` or `ProgressBar` `value`, a `Column`'s or `Card`'s
-  `padding`, a `Grid`'s `spacing`). Integer and choice props and strings don't, and neither do the raw props a type
+  `padding`, a `Grid`'s `spacing`), and its color props (a `Text`'s or `Icon`'s `color`, a `Card`'s, an `Image`'s
+  `tint`: each channel eased; a role, a hex or a table alike). A color that becomes or was unset (the theme's
+  default) jumps, and so does every color when the theme changes: the new theme's colors appear at once, not faded
+  in. Integer and choice props and strings don't, and neither do the raw props a type
   reads itself (a `Column`'s `spacing`), nor the number props an in-between value means nothing for: a `Slider`'s or
   `SpinBox`'s `from`, `to` and `stepSize`, a `SpinBox`'s `value`, a `RadioGroup`'s or `SegmentedButton`'s
   `currentIndex`, a `Timer`'s `interval`, a `Snackbar`'s `shownAt` and `duration`. `default` covers every prop that

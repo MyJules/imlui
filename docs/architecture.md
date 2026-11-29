@@ -109,8 +109,11 @@ that changes every frame is followed at the same pace at any frame rate. (Detail
 `src/imlui/widgets/animation.cppm`.)
 
 The common `transition` prop (`imlui.ui.transition`) eases props through that store: the readers of the visual props
-and of `width`/`height` (`imlui.ui.props`) and the property sync of float and double properties
-(`imlui.types.registry`) pass what they read through it. Each value's id is the element's identity (its instance's
+and of `width`/`height` (`imlui.ui.props`) and the property sync of float, double and color properties
+(`imlui.types.registry`) pass what they read through it. A color property eases each channel (`md::channelId` of its
+id) and is written into the instance as an exact `{r, g, b, a}` table (`Property::heldColor` reads it back: the hex a
+color pushes as is rounded); an unset color jumps, and so does every color on the first sync after a theme change
+(the sync's `themeGeneration()` moved), so a theme switch doesn't fade the whole UI. Each value's id is the element's identity (its instance's
 `objectId()`) hashed with the prop's name, independent of the ImGui ID stack, since the sync runs outside the
 element's scope; a declared property's id (`typedPropId`) is seeded apart from the common prop's of the same name
 (`Window`'s declared `width` and the `width` the layout reads ease apart). The parsed table is cached per element

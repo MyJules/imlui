@@ -6,6 +6,7 @@
 import std;
 
 import imgui;
+import imlui.color;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.theme.dpi;
@@ -14,11 +15,13 @@ import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.elements.progress_bar;
 import imlui.ui.elements.slider;
+import imlui.ui.elements.text;
 import imlui.ui.frame_request;
 import imlui.ui.props;
 import imlui.ui.transition;
 import imlui.widgets.animation;
 import imlui.test.headless_frame;
+import imlui.theme.theme;
 
 using namespace imlui;
 
@@ -73,9 +76,9 @@ public:
     float width = 0.0f;
     float widthAgain = 0.0f;
     float height = 0.0f;
-    float top = 0.0f;       ///< the y it was placed at
-    double rendered = 0.0;  ///< `value` as the last render saw it
-    mutable int reads = 0;  ///< value() calls
+    float top = 0.0f;      ///< the y it was placed at
+    double rendered = 0.0; ///< `value` as the last render saw it
+    mutable int reads = 0; ///< value() calls
     int pokes = 0;
 
 private:
@@ -89,7 +92,9 @@ private:
 /// `width` through sizeProp: the two readers of one name.
 class WideProbe final : public Element {
 public:
-    static void declare(TypeBuilder<WideProbe>& type) { type.property("width", &WideProbe::width, &WideProbe::setWidth); }
+    static void declare(TypeBuilder<WideProbe>& type) {
+        type.property("width", &WideProbe::width, &WideProbe::setWidth);
+    }
     void render(Frame& frame) override {
         common = sizeProp(frame.node(), "width");
         ImGui::Dummy({10.0f, 10.0f});
@@ -597,4 +602,75 @@ TEST_F(TransitionTest, NonAnimatablePropertiesDontEase) {
     std::ranges::sort(errors);
     EXPECT_NE(errors[0].find("Probe.transition.count: "), std::string::npos) << errors[0];
     EXPECT_NE(errors[1].find("Probe.transition.step: "), std::string::npos) << errors[1];
+}
+
+// A color property eases channel by channel: a role, a hex or a table, to another. `default` covers it too. The
+// instance holds the eased color; the table keeps the target.
+TEST_F(TransitionTest, ColorPropertyEases) {
+    run(R"(
+        s = state { on = false }
+        root = Column {
+            Text { id = "t", text = "x", color = function() return s.on and "#ff0000" or "#0000ff" end,
+                   transition = { color = { duration = 500, easing = "linear" } } },
+            Text { id = "u", text = "y", color = function() return s.on and { 1, 1, 1, 0 } or "#000000" end,
+                   transition = { default = 500 } } })");
+    frames(2);
+    const auto color = [&](std::string_view name) { return m_h.instance<Text>(name)->color().value_or(Color{}); };
+    EXPECT_EQ(color("t"), (Color{0.0f, 0.0f, 1.0f, 1.0f}));
+    run("s.on = true");
+    frames(16);
+    EXPECT_NEAR(color("t").r, 0.5f, 1e-5f);
+    EXPECT_NEAR(color("t").b, 0.5f, 1e-5f);
+    EXPECT_EQ(color("t").a, 1.0f);
+    const float standard = md::ease(md::Easing::Standard, 0.5f);
+    EXPECT_NEAR(color("u").g, standard, 1e-5f);
+    EXPECT_NEAR(color("u").a, 1.0f - standard, 1e-5f);
+    EXPECT_LT(framesUntilIdle(), 20);
+    EXPECT_EQ(color("t"), (Color{1.0f, 0.0f, 0.0f, 1.0f}));
+    EXPECT_EQ(color("u"), (Color{1.0f, 1.0f, 1.0f, 0.0f}));
+}
+
+// A theme change doesn't animate: every color jumps to the new theme's, with a transition or not. A color change
+// after it eases again.
+TEST_F(TransitionTest, ThemeChangeMakesColorsJump) {
+    run(R"(
+        s = state { role = "primary" }
+        root = Column { Text { id = "t", text = "x", color = function() return s.role end,
+                               transition = { color = 500 } } })");
+    frames(2);
+    const Theme before = theme();
+    Theme other = before;
+    other.scheme.primary = Color{0.9f, 0.2f, 0.1f, 1.0f};
+    setTheme(other);
+    ASSERT_TRUE(applyPendingTheme());
+    const bool asked = frame();
+    EXPECT_EQ(m_h.instance<Text>("t")->color(), theme().scheme.primary);
+    EXPECT_FALSE(asked);
+    run(R"(s.role = "error")");
+    frame();
+    const Color mid = m_h.instance<Text>("t")->color().value_or(Color{});
+    EXPECT_NE(mid, theme().scheme.error);
+    EXPECT_NE(mid, theme().scheme.primary);
+    setTheme(before);
+    ASSERT_TRUE(applyPendingTheme());
+    frame();
+    EXPECT_EQ(m_h.instance<Text>("t")->color(), theme().scheme.error); // mid-move: jumps to the new theme's too
+    EXPECT_FALSE(frame());
+}
+
+// A color the widget holds already is taken at once, and an unset one (nil: the theme's default) jumps: there is no
+// color to ease from.
+TEST_F(TransitionTest, UnsetColorJumps) {
+    run(R"(
+        s = state { c = nil }
+        root = Column { Text { id = "t", text = "x", color = function() return s.c end,
+                               transition = { color = 500 } } })");
+    frames(2);
+    EXPECT_FALSE(m_h.instance<Text>("t")->color().has_value());
+    run(R"(s.c = "#808080")");
+    EXPECT_FALSE(frame());
+    EXPECT_EQ(m_h.instance<Text>("t")->color(), parseHex("#808080"));
+    run("s.c = nil");
+    EXPECT_FALSE(frame());
+    EXPECT_FALSE(m_h.instance<Text>("t")->color().has_value());
 }
