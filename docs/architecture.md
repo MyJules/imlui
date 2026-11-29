@@ -133,11 +133,15 @@ set or not, by their `transition` entry or a 200 ms tween until they settle; whi
 have their `exit` values as targets, and the frame after they all reached them (or 2 s, or its longest tween) the exit
 ends (a frame is requested for it). `shown` keeps an element whose `visible` went false rendering while it exits, if
 it was rendered on the last frame (one that isn't rendered meanwhile is over at once). The renderer wraps an exiting
-element in an inert scope (`md::beginInert`) and skips its tooltip. The Lua-side `If`, `Loader` and `Repeater` copy
-their `enter`/`exit`/`transition`/`enterOnStart` into their children and, once a child has one (`__animates`), keep
-what they returned (`presenceList` in `imlui.lua`): a child that leaves their list is told to `native.presenceLeave`
-and stays in it, after what preceded it, until `native.presenceGone`; one that comes back is told
-`native.presenceReturn`. Without either prop an element pays nothing in `visualProps` (its sync's `visualKeys` say so;
+element in an inert scope (`md::beginInert`) and skips its tooltip. The Lua-side `If`, `Loader` and `Repeater`, once
+they or a child have an `enter` or `exit` (`__animates`), keep what they returned (`presenceList` in `imlui.lua`): a
+child new in their list gets their `enter`/`exit`/`transition`/`enterOnStart` (`inheritPresence`, taken back by
+`releasePresence` once it is gone); a child that leaves their list is told to `native.presenceLeave` and stays in it,
+after what preceded it, until `native.presenceGone`; one that comes back is told `native.presenceReturn`. An inline
+child (an `If` row) is never rendered itself, so those calls go to what it showed (`leaveTree`). A delegate rebuilt
+in the same place (`swap`, filled by `repeaterChildren` and the `Loader`) replaces the old one without either. The
+list they return holds exiting children weakly; `holdNow`/`holdLast` (rotated by `ui.__tick`) hold the ones rendered
+on the last two frames. Without either prop an element pays nothing in `visualProps` (its sync's `visualKeys` say so;
 two raw lookups when they can't tell) and two raw lookups in `shown` while hidden, a container one field read per call.
 
 ### Scaling

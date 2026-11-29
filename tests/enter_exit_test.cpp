@@ -23,6 +23,9 @@ namespace {
 
 constexpr float dt = 1.0f / 64.0f;
 
+/// Renders of every Probe, all frames together: a test resets it and counts the probes a frame rendered.
+int probeRenders = 0;
+
 /// A visual element that records, each frame it renders, its visual props, where it was placed, whether its item takes
 /// input and looks disabled, and counts its renders and clicks. It is a 100 x 20 px button.
 class Probe final : public Element {
@@ -37,6 +40,7 @@ public:
         looksDisabled = md::itemDisabled();
         renderedOn = ImGui::GetFrameCount();
         ++renders;
+        ++probeRenders;
     }
 
     VisualProps look;
@@ -82,6 +86,12 @@ protected:
         EXPECT_NE(p, nullptr) << name;
         static Probe none;
         return p ? *p : none;
+    }
+    /// How many probes one more frame renders.
+    int probesNextFrame() {
+        probeRenders = 0;
+        frame();
+        return probeRenders;
     }
     /// Whether the probe rendered on the frame just rendered.
     bool rendered(std::string_view name = "p") { return probe(name).renderedOn == ImGui::GetFrameCount(); }
@@ -235,9 +245,11 @@ TEST_F(EnterExitTest, IfEntersAndExits) {
     frames(2);
     EXPECT_FALSE(rendered());
     const float top = probe("after").top;
-    run("assert(rawget(p, 'enter') ~= nil and rawget(p, 'exit') ~= nil and rawget(p, 'transition') ~= nil)");
+    // Given to the child while the If shows it, not before.
+    run("assert(rawget(p, 'enter') == nil and rawget(p, 'exit') == nil and rawget(p, 'transition') == nil)");
     run("s.open = true");
     frame();
+    run("assert(rawget(p, 'enter') ~= nil and rawget(p, 'exit') ~= nil and rawget(p, 'transition') ~= nil)");
     ASSERT_TRUE(rendered());
     EXPECT_FLOAT_EQ(probe().look.opacity, 1.0f / 16.0f);
     EXPECT_EQ(probe().top, top);
@@ -256,6 +268,8 @@ TEST_F(EnterExitTest, IfEntersAndExits) {
     EXPECT_FALSE(rendered());
     EXPECT_EQ(probe("after").top, top);
     EXPECT_LE(framesUntilIdle(), 2);
+    // Gone, it is given back what it had.
+    run("assert(rawget(p, 'enter') == nil and rawget(p, 'exit') == nil and rawget(p, 'transition') == nil)");
     // Back again: its enter plays.
     run("s.open = true");
     frame();
@@ -478,4 +492,232 @@ TEST(EnterExitStateTest, ClosingTheStateMidExitLeavesNoState) {
         EXPECT_EQ(presence::entries(), 1u);
     }
     EXPECT_EQ(presence::entries(), 0u);
+}
+
+// A Repeater without a key whose model returns new item tables on every call rebuilds every row on every call: each
+// new row replaces the one at its index without an exit and without an enter, so rows don't pile up exiting and the
+// frames stop. Only a row whose index went away exits.
+TEST_F(EnterExitTest, RepeaterFreshItemsDontExitForever) {
+    run(std::string{R"(
+        s = state { names = { "a", "b", "c" } }
+        root = Column {
+            Repeater { enter = { opacity = 0 }, exit = { opacity = 0 }, )"} +
+        std::string{linear} + R"(,
+                       model = function()
+                           local t = {}
+                           for i, v in ipairs(s.names) do t[i] = { name = v } end
+                           return t
+                       end,
+                       delegate = function(it) return Probe {} end } })");
+    EXPECT_LT(framesUntilIdle(), 40); // the first frame's enter
+    EXPECT_EQ(probesNextFrame(), 3);
+    EXPECT_EQ(probesNextFrame(), 3);
+    EXPECT_FALSE(frame());
+    run(R"(s.names = { "a", "b" })");
+    EXPECT_EQ(probesNextFrame(), 3); // the third row exits
+    const int n = framesUntilIdle();
+    EXPECT_GT(n, 10);
+    EXPECT_LT(n, 30);
+    EXPECT_EQ(probesNextFrame(), 2);
+    EXPECT_EQ(probesNextFrame(), 2);
+}
+
+// A Loader whose item function builds a new element on every call: an item replaced on the call right after the one
+// that showed it is dropped without an exit, and the new one doesn't enter, so the frames stop.
+TEST_F(EnterExitTest, LoaderFreshItemDoesntExitForever) {
+    run(std::string{R"(
+        root = Column { Loader { enter = { opacity = 0 }, exit = { opacity = 0 }, )"} +
+        std::string{linear} + R"(, item = function() return Probe {} end } })");
+    EXPECT_LE(framesUntilIdle(), 3);
+    EXPECT_EQ(probesNextFrame(), 1);
+    EXPECT_EQ(probesNextFrame(), 1);
+    EXPECT_FALSE(frame());
+}
+
+// A Repeater row that is itself an inline container (an If): the Repeater's enter and exit apply to what it shows, so
+// an added row enters, a dropped row exits in its place, and the If itself gets no presence state.
+TEST_F(EnterExitTest, InlineRowsEnterAndExit) {
+    run(std::string{R"(
+        s = state { items = { "a", "b", "c" } }
+        rows = {}
+        root = Column {
+            Repeater { model = function() return s.items end, key = function(item) return item end,
+                       enter = { opacity = 0 }, exit = { opacity = 0 }, )"} +
+        std::string{linear} + R"(,
+                       delegate = function(item)
+                           local p = Probe {}
+                           rows[item] = p
+                           return If { condition = function() return true end, p }
+                       end } })");
+    frame();
+    run("pa, pb, pc = rows.a, rows.b, rows.c");
+    EXPECT_FLOAT_EQ(probe("pa").look.opacity, 1.0f / 16.0f);
+    framesUntilIdle();
+    EXPECT_EQ(presence::entries(), 3u); // the probes', not the Ifs'
+    const float topB = probe("pb").top, topC = probe("pc").top;
+    run(R"(s.items = { "a", "c" })");
+    frame();
+    ASSERT_TRUE(rendered("pb"));
+    EXPECT_TRUE(probe("pb").look.exiting);
+    EXPECT_FLOAT_EQ(probe("pb").look.opacity, 15.0f / 16.0f);
+    EXPECT_EQ(probe("pc").top, topC);
+    frames(16);
+    EXPECT_FALSE(rendered("pb"));
+    EXPECT_EQ(probe("pc").top, topB);
+    EXPECT_LE(framesUntilIdle(), 2);
+    run(R"(s.items = { "a", "d", "c" })");
+    frame();
+    run("pd = rows.d");
+    ASSERT_TRUE(rendered("pd"));
+    EXPECT_FLOAT_EQ(probe("pd").look.opacity, 1.0f / 16.0f);
+}
+
+// A container gives a child its enter, exit and transition only while it shows it, and takes them back once it is
+// gone; the child's own fields stay. A page in a shared table shown by one Loader with an exit, then by one without,
+// goes at once from the second. A container's `transition.default` covers only the visual props the enter or exit
+// names, not the child's other props.
+TEST_F(EnterExitTest, InheritedPropsAreTakenBack) {
+    run(R"(
+        s = state { a = "one", b = "none" }
+        pages = { one = Probe {}, two = Probe { exit = { scale = 0.5 } }, none = false }
+        one, two = pages.one, pages.two
+        root = Column {
+            Loader { item = function() return pages[s.a] end, enter = { opacity = 0 }, exit = { opacity = 0 },
+                     transition = { default = { duration = 250, easing = "linear" }, width = 100 } },
+            Loader { item = function() return pages[s.b] or nil end } })");
+    frames(2);
+    run(R"(assert(rawget(one, "exit") ~= nil and rawget(one, "enter") ~= nil)
+           local t = rawget(one, "transition")
+           assert(t.opacity ~= nil and t.width == nil and t.default == nil and t.scale == nil))");
+    framesUntilIdle();
+    run(R"(s.a = "two")");
+    frame();
+    EXPECT_TRUE(probe("one").look.exiting);
+    // `two` keeps its own exit, and gets the Loader's enter and a transition for both.
+    run(R"(assert(rawget(two, "exit").scale == 0.5 and rawget(two, "enter").opacity == 0)
+           local t = rawget(two, "transition")
+           assert(t.opacity ~= nil and t.scale ~= nil and t.width == nil))");
+    framesUntilIdle();
+    EXPECT_FALSE(rendered("one"));
+    run(R"(assert(rawget(one, "exit") == nil and rawget(one, "enter") == nil and rawget(one, "transition") == nil))");
+    // Shown by the second Loader, which has no exit: it goes at once.
+    run(R"(s.b = "one")");
+    frames(2);
+    EXPECT_TRUE(rendered("one"));
+    EXPECT_FALSE(probe("one").look.exiting);
+    run(R"(s.b = "none")");
+    frame();
+    EXPECT_FALSE(rendered("one"));
+    EXPECT_FALSE(frame());
+}
+
+// An exiting row whose container stops rendering (its parent hidden mid-exit) ends, and is collected even though the
+// container is kept and never renders again: a Timer in it stops.
+TEST_F(EnterExitTest, ExitingRowOfAHiddenContainerIsCollected) {
+    run(R"(
+        s = state { items = { "a", "b" }, shell = true }
+        weak = setmetatable({}, { __mode = "v" })
+        fired = 0
+        root = Column {
+            Column { visible = function() return s.shell end,
+                Repeater { model = function() return s.items end, key = function(item) return item end,
+                           exit = { opacity = 0 }, transition = { opacity = 5000 },
+                           delegate = function(item)
+                               local p = Probe {}
+                               weak[item] = p
+                               return Column { p, Timer { interval = 10, onTriggered = function()
+                                   if item == "b" then fired = fired + 1 end
+                               end } }
+                           end } } })");
+    frames(3);
+    run(R"(s.items = { "a" })");
+    frames(2);
+    run("pb = weak.b");
+    ASSERT_TRUE(rendered("pb")); // in its row, which exits
+    run("pb = nil");
+    run("s.shell = false");
+    frames(4);
+    run(R"(collectgarbage(); collectgarbage(); assert(weak.b == nil, "still alive"); firedThen = fired)");
+    frames(10);
+    run(R"(assert(fired == firedThen, "its timer still fires"))");
+    run("s.shell = true");
+    frame();
+    run(R"(assert(weak.a ~= nil and weak.b == nil))");
+}
+
+// A key that comes back while its old delegate exits gets a new delegate, which enters after the old one, while the
+// old one finishes its exit in its place.
+TEST_F(EnterExitTest, KeyBackMidExitGetsANewDelegate) {
+    run(std::string{R"(
+        s = state { items = { "a", "b", "c" } }
+        built = {}
+        root = Column {
+            Repeater { model = function() return s.items end, key = function(item) return item end,
+                       enter = { opacity = 0 }, exit = { opacity = 0 }, )"} +
+        std::string{linear} + R"(,
+                       delegate = function(item) local p = Probe {}; built[item] = p; return p end } })");
+    framesUntilIdle();
+    run("pb, pc = built.b, built.c");
+    const float topB = probe("pb").top, topC = probe("pc").top;
+    run(R"(s.items = { "a", "c" })");
+    frames(4);
+    EXPECT_TRUE(probe("pb").look.exiting);
+    run(R"(s.items = { "a", "b", "c" })");
+    frame();
+    run(R"(pb2 = built.b; assert(pb2 ~= pb))");
+    ASSERT_TRUE(rendered("pb"));
+    ASSERT_TRUE(rendered("pb2"));
+    EXPECT_TRUE(probe("pb").look.exiting);
+    EXPECT_FLOAT_EQ(probe("pb").look.opacity, 11.0f / 16.0f);
+    EXPECT_EQ(probe("pb").top, topB);
+    EXPECT_FALSE(probe("pb2").look.exiting);
+    EXPECT_FLOAT_EQ(probe("pb2").look.opacity, 1.0f / 16.0f);
+    EXPECT_GT(probe("pb2").top, topB); // after the old one
+    EXPECT_GT(probe("pc").top, topC);
+    framesUntilIdle();
+    EXPECT_FALSE(rendered("pb"));
+    EXPECT_EQ(probe("pb2").top, topB);
+    EXPECT_EQ(probe("pc").top, topC);
+}
+
+// A Repeater of 1000 rows with an exit, idle: with a model that reports no change (a count, here) a call does no
+// per-row work, and with a list (keyed) none beyond the Repeater's own walk of it. While a row exits a call allocates
+// nothing.
+TEST_F(EnterExitTest, IdleAnimatedRepeaterIsCheap) {
+    run(R"(
+        local items = {}
+        for i = 1, 1000 do items[i] = i end
+        s = state { items = items }
+        list = Repeater { model = function() return s.items end, key = function(v) return v end,
+                          exit = { opacity = 0 }, transition = { opacity = 5000 },
+                          delegate = function(i) return Probe {} end }
+        listPlain = Repeater { model = function() return s.items end, key = function(v) return v end,
+                               delegate = function(i) return Probe {} end }
+        count = Repeater { model = 1000, exit = { opacity = 0 }, delegate = function(i) return Probe {} end }
+        countPlain = Repeater { model = 1000, delegate = function(i) return Probe {} end }
+        root = Column { list, listPlain, count, countPlain })");
+    frames(2);
+    // Calls of __children outside a frame: what a rendered frame pays for the Repeater's children list.
+    auto perCall = [&](std::string_view el) {
+        const std::string name{el};
+        const auto t0 = std::chrono::steady_clock::now();
+        run("for _ = 1, 1000 do " + name + ".__children(" + name + ") end");
+        return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 1000.0;
+    };
+    const double count = perCall("count"), countPlain = perCall("countPlain");
+    const double list = perCall("list"), listPlain = perCall("listPlain");
+    run(R"(local t = {}
+           for i = 2, 1000 do t[i - 1] = i end
+           s.items = t)");
+    frame();
+    run(R"(assert(rawget(list, "__presence").exiting == 1))");
+    run("collectgarbage(); collectgarbage('stop'); kb = collectgarbage('count')");
+    const double exiting = perCall("list");
+    run(R"(local grew = collectgarbage('count') - kb; collectgarbage('restart')
+           assert(grew < 4, "allocated " .. grew .. " KiB"))");
+    std::printf("[ bench    ] Repeater of 1000 rows, us per __children call, with exit (without): count model idle "
+                "%.2f (%.2f), keyed list idle %.2f (%.2f), keyed list with one row exiting %.2f\n",
+                count, countPlain, list, listPlain, exiting);
+    EXPECT_LT(count, countPlain * 4.0 + 1.0);
+    EXPECT_LT(list, listPlain * 1.5 + 1.0);
 }

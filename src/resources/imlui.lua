@@ -704,110 +704,322 @@ end
 local function dropped() ui.__dropped = true end
 
 -- Enter and exit of the containers' children (the C++ side: imlui.ui.presence). A container's `enter`, `exit`,
--- `transition` and `enterOnStart` apply to its content: each child that doesn't set one gets the container's
--- (inheritPresence). A child with an `enter` or `exit` then makes the container keep track of what it shows
--- (`__animates`): a child that leaves its children list goes on rendering where it was while it exits, and a child
--- that comes back plays its enter (presenceList). Without either, a container pays one field read per call.
-local PRESENCE_KEYS = { "enter", "exit", "transition", "enterOnStart" }
+-- `transition` and `enterOnStart` apply to its content: each child that doesn't set one gets the container's while the
+-- container shows it (inheritPresence, releasePresence). A container with an `enter` or `exit`, or a child with one,
+-- keeps track of what it shows (`__animates`): a child that leaves its children list goes on rendering where it was
+-- while it exits, and a child that comes back plays its enter (presenceList). Without either, a container pays one
+-- field read per call.
+local WEAK_KEYS = { __mode = "k" }
+local VISUAL_PROPS = { "opacity", "offsetX", "offsetY", "scale", "scaleX", "scaleY" }
 
--- Gives element `child` the PRESENCE_KEYS of container `self` it doesn't set itself; marks `self` as animating when
--- `child` then has an `enter` or `exit`.
-local function inheritPresence(self, child)
-    if not isElement(child) then return end
-    for i = 1, #PRESENCE_KEYS do
-        local k = PRESENCE_KEYS[i]
-        local v = rawget(self, k)
-        if v ~= nil and rawget(child, k) == nil then rawset(child, k, v) end
+-- What a container wrote into a child's table, to take back when it stops showing the child: [child] = { by =
+-- container, [prop] = value }. The child's own fields are never touched, so a page kept in a table and shown by two
+-- Loaders in turn plays each one's enter and exit, not the first one's forever.
+local inherited = setmetatable({}, WEAK_KEYS)
+
+-- The exiting children that containers rendered on this frame (holdNow) and on the last one (holdLast). A container's
+-- list of what it shows (`__presence.prev`) holds its children weakly: the children of its model, branch or item are
+-- held by those, and an exiting one only by this. So one whose container stops rendering (a tab switched away from)
+-- is collectable two frames later, with whatever it holds (a Timer), even if the container never renders again.
+local holdNow, holdLast = {}, {}
+
+-- Called by ui.__tick at the start of every frame: lets go of the exiting children not rendered on the last frame (it
+-- ended their exits: imlui.ui.presence ends an exit that isn't rendered), and has the tick collect them.
+local function rotatePresenceHold()
+    if next(holdLast) == nil and next(holdNow) == nil then return end
+    for el in pairs(holdLast) do
+        if not holdNow[el] then dropped() end
+        holdLast[el] = nil
     end
-    if rawget(child, "enter") ~= nil or rawget(child, "exit") ~= nil then rawset(self, "__animates", true) end
+    holdLast, holdNow = holdNow, holdLast
 end
 
 -- Whether element `el` has an enter or an exit.
 local function hasPresence(el) return rawget(el, "enter") ~= nil or rawget(el, "exit") ~= nil end
 
--- The children list a container returns, from `list`, what it shows now. In the container's `__presence`:
---   prev     what the last call returned (a copy: a Repeater's or Loader's list is changed in place)
---   away     [child] = true while it exits, false once gone (weak keys): children that left `list`
---   exiting  how many are exiting
--- A child that left is told to native.presenceLeave: if it exits, it stays in the list, in its old place among the
--- others (after what preceded it there), until native.presenceGone says its exit ended. A child back in `list` is told
--- to native.presenceReturn: its exit turns around, or its enter plays. While nothing exits and `list` holds what the
--- last call returned, `list` itself is returned, and nothing is allocated.
-local function presenceList(self, list)
+-- Whether `spec` (an `enter` or `exit` value) names visual prop `name`.
+local function specNames(spec, name) return type(spec) == "table" and rawget(spec, name) ~= nil end
+
+-- The `transition` a child gets from its container's `tr`: the entries `tr` has for the visual props, and its `default`
+-- for the visual props the child's `enter` or `exit` names but `tr` doesn't. A container's transition is for its
+-- content's enter and exit, so its `default` doesn't ease a child's other props (`width`, a color). A binding is passed
+-- as it is. Cached in the container's presence state `st` by `tr` and the props named.
+local function childTransition(st, tr, enter, exit)
+    if type(tr) ~= "table" or rawget(tr, "__bind") then return tr end
+    local mask = 0
+    for i = 1, #VISUAL_PROPS do
+        local name = VISUAL_PROPS[i]
+        if specNames(enter, name) or specNames(exit, name) then mask = mask | (1 << (i - 1)) end
+    end
+    local memo = st.transitions
+    if memo == nil or memo.src ~= tr then
+        memo = { src = tr }
+        st.transitions = memo
+    end
+    local t = memo[mask]
+    if t == nil then
+        t = {}
+        local d = rawget(tr, "default")
+        for i = 1, #VISUAL_PROPS do
+            local name = VISUAL_PROPS[i]
+            local v = rawget(tr, name)
+            if v == nil and mask & (1 << (i - 1)) ~= 0 then v = d end
+            if v ~= nil then t[name] = v end
+        end
+        memo[mask] = t
+    end
+    return t
+end
+
+-- Takes back what a container wrote into `child` (its record `rec`): each field it set that still holds its value.
+local function takeBack(child, rec)
+    inherited[child] = nil
+    for k, v in pairs(rec) do
+        if k ~= "by" and rawget(child, k) == v then rawset(child, k, nil) end
+    end
+end
+
+-- The record of what container `self` writes into a child. Weak values: it doesn't keep the container alive (a child
+-- kept elsewhere, whose container was dropped while it showed it, keeps the fields until another container shows it).
+local function inheritRecord(self) return setmetatable({ by = self }, WEAK_VALUES) end
+
+-- Takes back what container `self` wrote into `child` (inheritPresence).
+local function releasePresence(self, child)
+    local rec = inherited[child]
+    if rec ~= nil and rec.by == self then takeBack(child, rec) end
+end
+
+-- Gives element `child`, which container `self` (presence state `st`) shows from now on, the container's `enter`,
+-- `exit`, `enterOnStart` and `transition` it doesn't set itself (not `enter` with `noEnter`: a delegate that replaces
+-- one in its place). `enterOnStart` and `transition` only when the child then has an `enter` or `exit`, and the
+-- transition by childTransition. An inline child (an If, Loader or Repeater row) gets them as its own, so they apply
+-- to its content, and tracks it. What another container wrote into it is taken back first.
+local function inheritPresence(self, st, child, noEnter)
+    if not isElement(child) then return end
+    local rec = inherited[child]
+    if rec ~= nil then
+        if rec.by == self then return end
+        takeBack(child, rec)
+        rec = nil
+    end
+    local enter, exit = rawget(child, "enter"), rawget(child, "exit")
+    local v = rawget(self, "enter")
+    if v ~= nil and enter == nil and not noEnter then
+        enter = v
+        rec = inheritRecord(self)
+        rec.enter = v
+        rawset(child, "enter", v)
+    end
+    v = rawget(self, "exit")
+    if v ~= nil and exit == nil then
+        exit = v
+        rec = rec or inheritRecord(self)
+        rec.exit = v
+        rawset(child, "exit", v)
+    end
+    if enter == nil and exit == nil then return end
+    local inline = rawget(child, "__inline")
+    if inline then rawset(child, "__animates", true) end
+    v = rawget(self, "enterOnStart")
+    if v ~= nil and rawget(child, "enterOnStart") == nil then
+        rec = rec or inheritRecord(self)
+        rec.enterOnStart = v
+        rawset(child, "enterOnStart", v)
+    end
+    v = rawget(self, "transition")
+    if v ~= nil and rawget(child, "transition") == nil then
+        if not inline then v = childTransition(st, v, enter, exit) end
+        rec = rec or inheritRecord(self)
+        rec.transition = v
+        rawset(child, "transition", v)
+    end
+    if rec ~= nil then inherited[child] = rec end
+end
+
+-- What an inline container showed last (its presenceList), and how many: its children, for those of an inline child
+-- that leaves (an If, Loader or Repeater row of another container is never rendered itself: its children are).
+local function innerShown(c)
+    local st = rawget(c, "__presence")
+    if st == nil then return EMPTY, 0 end
+    return st.prev, st.prevN
+end
+
+-- Element `c` left its container's children: whether it exits (for an inline one, whether any of its children does).
+local function leaveTree(c)
+    if rawget(c, "__inline") then
+        local list, n = innerShown(c)
+        local any = false
+        for i = 1, n do
+            local x = rawget(list, i)
+            if isElement(x) and leaveTree(x) then any = true end
+        end
+        return any
+    end
+    return hasPresence(c) and native.presenceLeave(c) or false
+end
+
+-- Whether the exit of element `c` (that leaveTree said exits) ended.
+local function goneTree(c)
+    if rawget(c, "__inline") then
+        local list, n = innerShown(c)
+        for i = 1, n do
+            local x = rawget(list, i)
+            if isElement(x) and not goneTree(x) then return false end
+        end
+        return true
+    end
+    return native.presenceGone(c)
+end
+
+-- Element `c` is back in its container's children (its exit turns around), or its exit ended or never began (its next
+-- appearance, anywhere, plays its enter).
+local function returnTree(c)
+    if rawget(c, "__inline") then
+        local list, n = innerShown(c)
+        for i = 1, n do
+            local x = rawget(list, i)
+            if isElement(x) then returnTree(x) end
+        end
+    elseif hasPresence(c) then
+        native.presenceReturn(c)
+    end
+end
+
+-- The presence state of a container (`__presence`):
+--   prev, prevN  what the last call returned (weak values, see holdNow), and how many
+--   buf, bufN    the table the next call fills (then they swap: no table a call)
+--   at           [child] = its index in prev (stale for one not there: prev[at[c]] == c tells)
+--   pos          [child] = its index in the list of this call (the same way)
+--   away         [child] = true while it exits
+--   exiting      how many exit (counted by each call: one collected meanwhile isn't)
+--   swap         filled by the container before the call: [old] = new for a delegate (or Loader item) that replaced
+--                another in its place, and [new] = false. The old one is dropped without an exit, the new one gets no
+--                enter: a model that returns new item tables on every call, or a Loader item function that builds a
+--                new element, doesn't make every call an exit and an enter.
+--   stamp        the container's stamp of its list at the last call (a Repeater's: the list changed when it moves)
+--   transitions  childTransition's cache
+local function newPresence()
+    return {
+        prev = setmetatable({}, WEAK_VALUES), prevN = 0, buf = setmetatable({}, WEAK_VALUES), bufN = 0,
+        at = setmetatable({}, WEAK_KEYS), pos = setmetatable({}, WEAK_KEYS), away = setmetatable({}, WEAK_KEYS),
+        exiting = 0, swap = {},
+    }
+end
+
+-- Element `p` left container `self` for good (its exit ended, or it had none): its C++ state forgets it was taken out,
+-- and what the container wrote into it is taken back.
+local function finishLeave(self, p)
+    returnTree(p)
+    releasePresence(self, p)
+end
+
+-- The children list a container returns, from `list`, what it shows now. `stamp`: the container's mark of `list`'s
+-- contents (nil: compare them with the last call's). A child that left is told to native.presenceLeave: if it exits,
+-- it stays in the list, in its old place among the others (after what preceded it there), until native.presenceGone
+-- says its exit ended. A child back in `list` mid-exit is told to native.presenceReturn: its exit turns around. A child
+-- new in `list` gets the container's presence props. While nothing exits and `list` holds what the last call returned,
+-- `list` itself is returned, and nothing is allocated (nor while something exits).
+local function presenceList(self, list, stamp)
     local st = rawget(self, "__presence")
     if st == nil then
         if not rawget(self, "__animates") or native.presenceLeave == nil then return list end
-        st = { prev = {}, prevN = 0, away = setmetatable({}, { __mode = "k" }), exiting = 0 }
+        st = newPresence()
         rawset(self, "__presence", st)
     end
-    local away, prev, prevN = st.away, st.prev, st.prevN
+    local prev, prevN = st.prev, st.prevN
     local n = rawlen(list)
-    if next(away) ~= nil then
-        for i = 1, n do
-            local c = rawget(list, i)
-            if type(c) == "table" and away[c] ~= nil then
-                if away[c] then st.exiting = st.exiting - 1 end
-                away[c] = nil
-                native.presenceReturn(c)
-            end
-        end
-    end
-    if st.exiting == 0 and prevN == n then
-        local same = true
-        for i = 1, n do
-            if rawget(prev, i) ~= rawget(list, i) then
-                same = false
-                break
-            end
-        end
-        if same then return list end
-    end
-    local inList = {}
-    for i = 1, n do
-        local c = rawget(list, i)
-        if type(c) == "table" then inList[c] = true end
-    end
-    local out, k, j, emitted = {}, 0, 1, {}
-    for i = 1, prevN do
-        local p = rawget(prev, i)
-        if type(p) == "table" and inList[p] then
-            -- The children of `list` up to `p`: the new ones before it come before it.
-            if not emitted[p] then
-                while j <= n do
-                    local c = rawget(list, j)
-                    j = j + 1
-                    k = k + 1
-                    out[k] = c
-                    if type(c) == "table" then emitted[c] = true end
-                    if c == p then break end
+    if st.exiting == 0 then
+        if stamp ~= nil then
+            if stamp == st.stamp then return list end
+        elseif prevN == n then
+            local same = true
+            for i = 1, n do
+                if rawget(prev, i) ~= rawget(list, i) then
+                    same = false
+                    break
                 end
             end
-        elseif isElement(p) then
-            local a = away[p]
-            if a == nil and hasPresence(p) then
-                a = native.presenceLeave(p) and true or false
-                away[p] = a
-                if a then st.exiting = st.exiting + 1 end
+            if same then return list end
+        end
+    elseif stamp ~= nil and stamp == st.stamp then
+        -- The same list while children exit: the last call's result holds until one of them is gone.
+        local ended = false
+        for p in pairs(st.away) do
+            if goneTree(p) then ended = true else holdNow[p] = true end
+        end
+        if not ended then return prev end
+    end
+    st.stamp = stamp
+    local at, pos, away, swap = st.at, st.pos, st.away, st.swap
+    for i = 1, n do
+        local c = rawget(list, i)
+        if type(c) == "table" then
+            pos[c] = i
+            local p = at[c]
+            if p == nil or rawget(prev, p) ~= c then
+                inheritPresence(self, st, c, swap[c] == false)
+            elseif away[c] then
+                away[c] = nil
+                returnTree(c)
             end
-            if a then
-                if native.presenceGone(p) then
-                    away[p] = false
-                    st.exiting = st.exiting - 1
-                    dropped()
+        end
+    end
+    local out, k, j, exiting = st.buf, 0, 1, 0
+    for i = 1, prevN do
+        local p = rawget(prev, i)
+        if type(p) == "table" then
+            local q = pos[p]
+            if q ~= nil and rawget(list, q) == p then
+                -- The children of `list` up to `p`: the new ones before it come before it.
+                while j <= q do
+                    local c = rawget(list, j)
+                    k = k + 1
+                    out[k] = c
+                    if type(c) == "table" then at[c] = k end
+                    j = j + 1
+                end
+            elseif isElement(p) then
+                local keep = false
+                if away[p] then
+                    if goneTree(p) then
+                        away[p] = nil
+                        finishLeave(self, p)
+                        dropped()
+                    else
+                        keep = true
+                    end
+                elseif swap[p] then
+                    releasePresence(self, p) -- replaced in its place: no exit
+                elseif leaveTree(p) then
+                    away[p] = true
+                    keep = true
                 else
+                    finishLeave(self, p)
+                end
+                if keep then
+                    exiting = exiting + 1
                     k = k + 1
                     out[k] = p
+                    at[p] = k
+                    holdNow[p] = true
                 end
             end
         end
     end
     while j <= n do
+        local c = rawget(list, j)
         k = k + 1
-        out[k] = rawget(list, j)
+        out[k] = c
+        if type(c) == "table" then at[c] = k end
         j = j + 1
     end
-    st.prev, st.prevN = out, k
-    if st.exiting == 0 then return list end
+    for i = k + 1, st.bufN do out[i] = nil end
+    st.buf, st.bufN = prev, prevN
+    st.prev, st.prevN, st.exiting = out, k, exiting
+    if next(swap) ~= nil then
+        for x in pairs(swap) do swap[x] = nil end
+    end
+    if exiting == 0 then return list end
     return out
 end
 
@@ -862,8 +1074,22 @@ local function buildDelegate(self, item, i, key)
     if node == nil then node = false end
     local c = { item = item, key = key, node = node }
     setParent(node, holder(self))
-    if rawget(self, "__type") == "Repeater" then inheritPresence(self, node) end
+    -- A row with an enter or exit of its own makes a Repeater track its rows (presenceList gives them its own).
+    if node and not rawget(self, "__animates") and rawget(self, "__type") == "Repeater" and isElement(node) and
+        hasPresence(node) then
+        rawset(self, "__animates", true)
+    end
     return c
+end
+
+-- With container `self` tracking its children (presenceList): `new`, built in the place of `old` (the same index
+-- without a key, the same key), replaces it without an exit and without an enter (see `swap` there).
+local function noteReplaced(self, old, new)
+    local st = rawget(self, "__presence")
+    if st ~= nil and type(old) == "table" and type(new) == "table" and old ~= new then
+        st.swap[old] = new
+        st.swap[new] = false
+    end
 end
 
 -- Item `i` of a model table (or a C++ list model), and of a numeric model (no table: the item is the index).
@@ -913,7 +1139,7 @@ end
 -- that returns fresh item tables every call doesn't rebuild them. In model order, `cache[i]` is the entry shown at
 -- index i; entries whose key went away are dropped.
 -- `fresh`: the model is a C++ list model, whose items are new tables exactly when their rows changed, so an entry is
--- kept only while its item is the same too.
+-- kept only while its item is the same too. Returns whether `list` changed.
 local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
     local at = model and rawItem or numberItem
     local oldN = #list
@@ -943,21 +1169,26 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
             local item = at(model, j)
             local k = keyOf(self, keyFn, item, j)
             local c = byKey[k]
+            local old
             if c ~= nil then
                 byKey[k] = c.nextSame
-                if fresh and c.item ~= item then c = nil end -- its row changed: a new delegate
+                if fresh and c.item ~= item then old, c = c.node, nil end -- its row changed: a new delegate
             end
             if c ~= nil then
                 c.item = item
                 reused = reused + 1
             else
-                c = { item = item, key = k } -- no node yet
+                c = { item = item, key = k, old = old } -- no node yet
             end
             taken[j - i + 1] = c
         end
         for j = i, n do
             local c = taken[j - i + 1]
-            if c.node == nil then c = buildDelegate(self, c.item, j, c.key) end
+            if c.node == nil then
+                local old = c.old
+                c = buildDelegate(self, c.item, j, c.key)
+                if old ~= nil then noteReplaced(self, old, c.node) end
+            end
             c.nextSame = nil
             cache[j] = c
             list[j] = c.node
@@ -965,9 +1196,11 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
         if reused < oldN then dropped() end
     elseif n < oldN then
         dropped()
+    else
+        return false
     end
     for j = n + 1, oldN do list[j] = nil; cache[j] = nil end
-    return list
+    return true
 end
 
 --- Builds (and caches) delegate instances for a model. Without a `key`, delegates are re-created only when the
@@ -1003,23 +1236,35 @@ local function repeaterChildren(self)
     local keyFn = keyFunction(self, model, fns, self)
     if keyFn ~= nil then
         self.__counted = nil
-        keyedChildren(self, model, n, keyFn, cache, list, fns ~= nil)
+        -- Marked before the change: after a delegate that raised, the next call may find the rest in place.
+        self.__stamp = (self.__stamp or 0) + 1
+        if not keyedChildren(self, model, n, keyFn, cache, list, fns ~= nil) then self.__stamp = self.__stamp - 1 end
     else
         -- A count that didn't change: the items are 1..n again, and every cached delegate was built for its index.
         if model == nil and self.__counted == n then return list end
         self.__counted = nil
+        local changed = false
         for i = 1, n do
             local item
             if model then item = model[i] else item = i end
             local c = cache[i]
             if not c or c.item ~= item or c.key ~= nil then
+                local old = c and c.node
                 if c then dropped() end
                 c = buildDelegate(self, item, i, nil)
                 cache[i] = c
+                if old then noteReplaced(self, old, c.node) end
             end
-            list[i] = c.node
+            if list[i] ~= c.node then
+                if not changed then self.__stamp = (self.__stamp or 0) + 1 end
+                changed = true
+                list[i] = c.node
+            end
         end
-        if #list > n then dropped() end
+        if #list > n then
+            dropped()
+            if not changed then self.__stamp = (self.__stamp or 0) + 1 end
+        end
         for i = n + 1, #list do list[i] = nil; cache[i] = nil end
         if model == nil then self.__counted = n end
     end
@@ -1036,7 +1281,11 @@ function ui.Repeater(p)
     checkProps("Repeater", p)
     p.__type = "Repeater"
     p.__inline = true
-    p.__children = function(self) return presenceList(self, repeaterChildren(self)) end
+    if hasPresence(p) then p.__animates = true end
+    p.__children = function(self)
+        local list = repeaterChildren(self)
+        return presenceList(self, list, self.__stamp)
+    end
     return finishElement(p)
 end
 
@@ -1329,8 +1578,12 @@ function ui.If(p)
     p.__type = "If"
     p.__inline = true
     local others = p.otherwise and { p.otherwise } or EMPTY
-    for i = 1, rawlen(p) do inheritPresence(p, rawget(p, i)) end
-    if p.otherwise then inheritPresence(p, p.otherwise) end
+    local animates = hasPresence(p) or (isElement(p.otherwise) and hasPresence(p.otherwise))
+    for i = 1, rawlen(p) do
+        local c = rawget(p, i)
+        if isElement(c) and hasPresence(c) then animates = true end
+    end
+    if animates then p.__animates = true end
     p.__children = function(self)
         return presenceList(self, resolve(self, self.condition) and self or others)
     end
@@ -1353,9 +1606,22 @@ function ui.Loader(p)
     p.__inline = true
     local box = {}
     p.__box = box
+    if hasPresence(p) then p.__animates = true end
+    -- Its calls, and the one that showed the current item: an item replaced on the call after the one that showed it
+    -- (an item function that builds a new element on every call) is dropped without an exit, and the new one doesn't
+    -- enter (see presenceList's `swap`).
+    local calls, shownAt = 0, 0
     p.__children = function(self)
         local item = resolve(self, self.item)
-        if item ~= box[1] then inheritPresence(self, item) end
+        calls = calls + 1
+        local old = box[1]
+        if item ~= old then
+            if isElement(item) and not rawget(self, "__animates") and hasPresence(item) then
+                rawset(self, "__animates", true)
+            end
+            if shownAt == calls - 1 then noteReplaced(self, old, item) end
+            shownAt = calls
+        end
         show(self, box, item)
         return presenceList(self, box)
     end
@@ -2184,6 +2450,7 @@ end
 function ui.__tick(now)
     -- The tree holds what it shows now; ids no longer keep their elements (see `pinned`).
     if pinned[1] ~= nil then pinned = {} end
+    rotatePresenceHold()
     if unhandled[1] ~= nil then reportUnhandled() end
     -- Collect first: callbacks may add or clear timers.
     local due = dueScratch or {}
