@@ -287,6 +287,20 @@ public:
         return *this;
     }
 
+    /// Whether the property declared last (right before, or before its doc()) may be eased by the element's
+    /// `transition` (imlui.ui.transition). A writable float or double property is by default; `.animatable(false)`
+    /// opts out one where an in-between value means nothing or does harm: an index, a step, a count, an interval, a
+    /// range's ends. `default` then skips it, and an entry naming it is reported. Throws std::invalid_argument when the
+    /// member declared last isn't a property, or for `true` on one that isn't a writable float or double.
+    TypeBuilder& animatable(bool animatable) {
+        if (m_lastIsMethod || m_lastMember.empty() || !m_info.findProperty(m_lastMember) ||
+            !m_info.setAnimatable(m_lastMember, animatable))
+            throw std::invalid_argument{m_info.name() + ": animatable(" + (animatable ? "true" : "false") +
+                                        ") follows the property() it applies to (a writable float or double for "
+                                        "true)"};
+        return *this;
+    }
+
     /// Declares the members of base class `Base` (its `declare(TypeBuilder<Base>&)`) on this type, for a
     /// subclass that extends its base: `TextArea::declare` calls `type.extends<TextField>()`, then adds its
     /// own members. They keep the base's docs (docMember() replaces one); the base's type doc isn't this type's
@@ -375,7 +389,8 @@ private:
         p.nullable = detail::isOptional<V>;
         p.mismatch = &luaMismatch<V>;
         p.takesFunction = takesLuaFunction<V>();
-        p.animatable = std::is_same_v<V, float> || std::is_same_v<V, double>;
+        p.numeric = std::is_same_v<V, float> || std::is_same_v<V, double>;
+        p.animatable = p.numeric;
         std::string where = m_info.name() + "." + p.name;
         p.assign = [getter, setter, where](lua::State* s, int idx, ScriptObject& o) -> TypeInfo::Assign {
             T& self = static_cast<T&>(o);

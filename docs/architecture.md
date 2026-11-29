@@ -112,9 +112,15 @@ The common `transition` prop (`imlui.ui.transition`) eases props through that st
 and of `width`/`height` (`imlui.ui.props`) and the property sync of float and double properties
 (`imlui.types.registry`) pass what they read through it. Each value's id is the element's identity (its instance's
 `objectId()`) hashed with the prop's name, independent of the ImGui ID stack, since the sync runs outside the
-element's scope. The parsed table is cached per element table for the frame (one raw lookup of `transition` per
-element and frame, with or without one). The sync eases only what it writes into the instance, takes a value the
-instance already holds (a widget's write-back) at once, and keeps syncing a moving static property each frame.
+element's scope; a declared property's id (`typedPropId`) is seeded apart from the common prop's of the same name
+(`Window`'s declared `width` and the `width` the layout reads ease apart). The parsed table is cached per element
+table for the frame (one raw lookup of `transition` per element and frame, with or without one); a table whose
+element eased a size stays in the cache while its animation is stored, so a size that goes to fill always drops it
+(`dropSize`). The sync eases only what it writes into the instance, takes a value the instance already holds (a
+widget's write-back) at once, starts from what the instance holds when that isn't what it assigned last (a widget
+changed it, and a handler the target), settles a property within 1/10000 of its target, and keeps syncing a moving
+static property each frame. A property declared `animatable(false)` isn't eased (`default` skips it; an entry for it,
+or for an integer or choice property, is reported).
 
 ### Scaling
 
@@ -430,7 +436,9 @@ much width it gets, before the child draws. imlui's layout is built on that: **c
 - **Convergence.** Placing a child by a size tells the cache so. When the child then renders at another size, the
   cache requests another frame. Rendering is on demand, so without this a label a `Timer` made longer would stay
   misplaced until the next input. A size that keeps changing for more than `layout::maxSettleFrames` frames stops
-  asking, so a layout that can't settle doesn't render forever.
+  asking, so a layout that can't settle doesn't render forever. A mismatch on a frame that already asked for the next
+  one (`frameRequested()`: an animation moves the size, input) doesn't count towards that: the frame the size stops
+  on must still be followed by one that fits it (a `Card` around a child whose height eased stayed a step short).
 - **Retention.** A hidden page (another `TabBar` tab, an `If` branch, a collapsed `Section`) keeps its sizes, so it
   is in place on the frame it comes back. Entries are dropped when old in both frames and time, or least recently
   used first above a size cap (limits and sweep rules: `imlui.ui.layout_cache`). Keys are the element's ImGui ID,
@@ -1382,14 +1390,14 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | Module | Purpose |
 |---|---|
 | `imlui.ui.clock` | The app clock: `clockTime()` (monotonic seconds, current between frames), `setClockSource` (tests) |
-| `imlui.ui.frame_request` | On-demand rendering: `requestFrame`, `requestFrameAfter`, `requestFramesFor`, `secondsUntilFrame`, `beginFrameRequests`, `setMinFrameInterval`, `unsyncedFrameRate` (the cap with vsync off: the refresh rate, else `fallbackFrameRate`, 240), wake handler |
+| `imlui.ui.frame_request` | On-demand rendering: `requestFrame`, `requestFrameAfter`, `requestFramesFor`, `secondsUntilFrame`, `frameRequested`, `beginFrameRequests`, `setMinFrameInterval`, `unsyncedFrameRate` (the cap with vsync off: the refresh rate, else `fallbackFrameRate`, 240), wake handler |
 | `imlui.ui.main_timers` | C++ main-thread timers: `addMainTimer(seconds, fn)` / `removeMainTimer(id)` on the app clock, no Lua state needed; the engine's loop runs the due ones (`runDueMainTimers`, outside a frame) and sleeps at most until the next (`secondsUntilMainTimer`); `clearMainTimers` drops them at shutdown. What `delay()` uses |
 | `imlui.ui.main_thread` | The main-thread queue: `post(fn)` (thread-safe, no `Engine&` needed; wakes the loop), `runPosted` (exceptions reported), `clearPosted`, `postedCount`, `setPostWakeHandler` (the engine's `Window::postEmptyEvent` while it runs). Its state is never destroyed, so a post from a thread outliving `main()` is safe |
 | `imlui.ui.background` | The background pool: `runInBackground(work, lane)` (any thread; `work(std::stop_token)` on up to `backgroundThreadLimit()` workers, started lazily, first queued first run; `BackgroundLane::Decodes`, the image decodes' lane: its own workers, newest first; a throw reported on the main thread), `shutdownBackground(wait)` (both lanes: tokens stopped, queues dropped, workers joined within `wait` or detached; `Engine::run()` calls it), `backgroundTaskCount` |
 | `imlui.ui.pointer_input` | Pen and touch beyond ImGui's mouse (namespace `imlui::pointer`): fed by the platform and the injectors (`penMotion`, `penAxis`, `penButton`, `penTouch`, `penProximity`, `touch`, `pinch`), read per frame (`penSamples`: one `PenSample` per pen update while down, `pen`, `lastPenDown`, `touchSamples`, `fingers`, `pinchScale`); what is fed while frame N is current belongs to frame N + 1, like ImGui's input queue |
 | `imlui.ui.touch_scroll` | Touch-driven scrolling (namespace `imlui::touch`): a touch press held until it moves past the slop (`pressHeld`, `heldTap` for widgets that wait), the innermost scroll view that `offer`s itself along the drag's axis taking it (`scrollDelta`, `holdActive`: ImGui's active item moves to the view), the fling after a fast release (`scrolled` stops it at an end), `claimPress` (a `Canvas` keeping its fingers) |
 | `imlui.ui.props` | Prop helpers: `sizeProp`, `labelId`, `Align` and `alignFactor`, the visual props (`VisualProp`, `visualProp`: the one reader of each, `VisualProps`, `visualProps`); both ease through the element's `transition` |
-| `imlui.ui.transition` | The common `transition` prop (namespace `imlui::transition`): `Spec`, `Transitions` (`find`), `transitionsOf` (parsed, cached per table and frame; bad entries reported once), `knownTransitionsOf`, `propId` (element identity + prop name), `animateTo`, `transitioned`, `setElementKeyOf` (the registry's hook), `cacheEntries` |
+| `imlui.ui.transition` | The common `transition` prop (namespace `imlui::transition`): `Spec`, `Transitions` (`find`), `transitionsOf` (parsed, cached per table and frame; bad entries reported once; durations cut to `maxDurationMs`), `propId` (element identity + prop name) and `typedPropId` (a declared property's, apart), `animateTo`, `transitioned`, `transitionedSize`/`dropSize` (`width`/`height`), `setElementKeyOf` (the registry's hook), `cacheEntries`, `setMinSweepForTesting` |
 | `imlui.ui.draw_transform` | The visual props on the draw lists (namespace `imlui::draw`): `DrawMark` and `mark` (where an element's drawing begins), `DrawTransform` and `transform` (its vertices' alpha and positions, its clip rects, its child windows' draw lists) |
 | `imlui.ui.item_size` | `resolveSize(requested, avail, natural)`: the one size rule (fixed, fill, fill minus, natural) for every element and Material widget |
 | `imlui.ui.layout_box` | Layout boxes (namespace `imlui::layout`): `Box` (right edge, optional bottom, optional wrap edge, `shrinkToFit`), `BoxScope` and `pushBox`/`popBox` (push a box, mirrored to ImGui's item width and text wrap position per `Mirror`), `availableWidth`, `availableHeight`, `boxRight`, `textWrapPos`, `shrinkToFit`, `claimWidth`, `regionBox`, `boxTo`, `insetBox`, `shrinkToFitBox` (auto-sized windows): the space a container gives its children (see the layout notes in [Children and inline containers](#children-and-inline-containers)) |

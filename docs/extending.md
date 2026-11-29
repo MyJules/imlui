@@ -395,6 +395,21 @@ static void declare(imlui::TypeBuilder<Gauge>& type) {
 Every built-in documents its type and members (`tests/element_docs_test.cpp` checks it, see
 [Adding an element](development.md#adding-an-element)).
 
+### `animatable(false)`
+
+A writable float or double property animates under the element's `transition` (the sync eases what it writes into
+the instance; see [Transitions](elements.md#transitions)). `.animatable(false)` right after the property (before or
+after its `doc()`) opts one out where an in-between value means nothing or does harm: an index, a step, a count, an
+interval, a range's ends (`Slider`'s `from`, `to` and `stepSize`, `Timer`'s `interval`). `transition = { default = ...
+}` then skips it, and an entry that names it is reported. It throws `std::invalid_argument` after a member that isn't
+a property, and `.animatable(true)` on one that isn't a writable float or double.
+
+```cpp
+type.property("stepSize", &Slider::stepSize, &Slider::setStepSize)
+    .animatable(false)
+    .doc("The step; ...");
+```
+
 ### `nonVisual()`, `defaultProperty(name)` and `fillsWidth()`
 
 - `type.nonVisual()` makes the element take no layout space or spacing, like `Timer` or `Dialog`.

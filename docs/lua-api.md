@@ -697,10 +697,13 @@ Card {
 Each entry is a duration in ms (the `"standard"` easing), `{ duration = ms, easing = name }`, a spring
 (`{ spring = true }`, or `{ stiffness = 170, damping = 1 }`), or `false`; `default = ...` covers every animatable
 prop the table doesn't name. The easings (`Easing` in the editor definitions): `"linear"`, `"inQuad"`, `"outQuad"`,
-`"inOutQuad"`, `"inCubic"`, `"outCubic"`, `"inOutCubic"`, `"outBack"`, `"standard"`. Animatable: the visual props,
-`width`/`height` between fixed sizes, and a type's float and double props. A widget's own write-back (a `bind()` it
-writes) isn't eased, and the script's state always holds the target, not the eased value. Details and limits:
-[Transitions](elements.md#transitions).
+`"inOutQuad"`, `"inCubic"`, `"outCubic"`, `"inOutCubic"`, `"outBack"`, `"standard"`. A tween is at most 60 s; a
+new value while it moves bends its curve and keeps its progress; for a value that changes all the time a spring suits
+better. `spring = false` makes an entry a tween whatever else it says. Animatable: the visual props, `width`/`height`
+between fixed sizes, and a type's float and double props, except those an in-between value means nothing for (a
+`Slider`'s `from`/`to`/`stepSize`, an index, an interval: `default` skips them, an entry for one is reported). A
+widget's own write-back (a `bind()` it writes) isn't eased, and the script's state always holds the target, not the
+eased value. Details and limits: [Transitions](elements.md#transitions).
 
 ## Async
 

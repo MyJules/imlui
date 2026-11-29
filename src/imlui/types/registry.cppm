@@ -614,6 +614,11 @@ std::string mismatchMessage(lua::State* state, int idx, const TypeInfo& info, co
     return luaMismatchAt(info.name() + "." + p.name, why);
 }
 
+/// The settling distance of a declared number property eased to `target`: md::fractionEpsilon for a 0..1 value, and
+/// relative to the target beyond it (a padding of 300 dp needs no 0.0015 precision; a fraction's epsilon there kept
+/// frames coming for a move no one sees).
+float propertyEpsilon(float target) { return std::max(md::fractionEpsilon, std::fabs(target) * 1e-4f); }
+
 /// Replaces the number on top of the stack, the value of animatable property `p` of b's element, with this frame's
 /// value of its transition `spec`. Returns whether it is still moving (not on the target).
 bool easeTop(lua::State* state, Box& b, const TypeInfo::Property& p, const transition::Transitions& t,
@@ -621,7 +626,7 @@ bool easeTop(lua::State* state, Box& b, const TypeInfo::Property& p, const trans
     const double target = lua::tonumber(state, -1);
     if (!std::isfinite(target)) return false;
     const auto to = static_cast<float>(target);
-    const ImGuiID id = transition::propId(t.element, p.name);
+    const ImGuiID id = transition::typedPropId(t.element, p.name);
     p.push(state, *b.object);
     const auto held = static_cast<float>(lua::tonumber(state, -1));
     lua::pop(state);
@@ -631,14 +636,31 @@ bool easeTop(lua::State* state, Box& b, const TypeInfo::Property& p, const trans
         md::jumpTo(id, to);
         return false;
     }
-    // A static property is synced only when its field changes: its animation may have been dropped meanwhile, so it
-    // moves from what the instance holds. (Not on the first sync: nothing animates on appear.)
-    if (b.complete && std::isfinite(held) && !md::hasValue(id)) md::jumpTo(id, held);
-    const float v = transition::animateTo(t, p.name, spec, to, md::fractionEpsilon);
+    // The move starts from what the instance holds when that isn't what the sync assigned last (the store's value):
+    // a widget set it itself, and the target changed before a sync saw the write-back (a handler that rounds or
+    // clamps what the user picked); or the store dropped the animation of a static property, synced only when its
+    // field changes. (Not on the first sync: nothing animates on appear.)
+    if (b.complete && std::isfinite(held))
+        if (const std::optional<float> last = md::valueOf(id); !last || *last != held) md::jumpTo(id, held);
+    const float v = transition::animateTo(id, spec, to, propertyEpsilon(to));
     if (v == to) return false; // settled: the target itself, not its float
     lua::pop(state);
     lua::pushnumber(state, static_cast<double>(v));
     return true;
+}
+
+/// Reports the entries of `t` that name a declared property of b's type that doesn't animate (an integer, a choice,
+/// one declared animatable(false)): "Slider.transition.from: ...". Luaui::reportError reports each once.
+void reportInanimate(const Box& b, const transition::Transitions& t) {
+    for (const auto& [name, spec] : t.props) {
+        if (!spec) continue;
+        const TypeInfo::Property* p = b.type->findProperty(name);
+        if (p && p->assign && !p->animatable)
+            luaui::reportError(b.type->name() + ".transition." + name + ": the property '" + name +
+                               "' doesn't animate (" +
+                               (p->numeric ? "its type declares it animatable(false)" : std::string{p->typeName}) +
+                               "); it takes its new value at once");
+    }
 }
 
 /// Writes declared property `index` of the element table `node` into b's object, eased by `t` (null: none).
@@ -694,6 +716,7 @@ void syncProperties(lua::State* state, int tbl, Box& b, bool dynamicOnly) {
         }
         return;
     }
+    if (t) reportInanimate(b, *t); // on a full sync: the entries change with the table
     const auto& properties = b.type->properties();
     for (std::size_t i = 0; i < properties.size() && b.object; ++i)
         if (properties[i].assign) syncProperty(state, node, b, i, t);

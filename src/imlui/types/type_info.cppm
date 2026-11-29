@@ -51,9 +51,11 @@ public:
         /// True when a Lua function is a value of the property (LuaFunction): the sync then passes a function field on
         /// as the value instead of calling it as a binding.
         bool takesFunction = false;
-        /// True for a writable float or double property: the element's `transition` may ease what the sync writes
-        /// into it (imlui.ui.transition).
+        /// True for a writable float or double property, unless declared TypeBuilder::animatable(false): the
+        /// element's `transition` may ease what the sync writes into it (imlui.ui.transition).
         bool animatable = false;
+        /// The property's value type is a float or a double: what animatable(true) may apply to.
+        bool numeric = false;
         /// The value nil resets the property to, captured for an object right after its construction:
         /// the declared default (TypeBuilder::property(name, get, set, defaultValue)), or else a copy of
         /// the getter's value. Empty for read-only and nullable properties, and for value types that
@@ -167,6 +169,9 @@ public:
     [[nodiscard]] bool hasSignal(std::string_view name) const;
     /// Sets Method::syncs of method `name`. Returns false when there is none.
     bool setMethodSyncs(std::string_view name, bool syncs);
+    /// Sets Property::animatable of property `name`. Returns false when there is none, or it is true for a property
+    /// that can't animate (not a writable float or double).
+    bool setAnimatable(std::string_view name, bool animatable);
 
     /// Adds a member. A name may only be used once across properties, methods and signals.
     void addProperty(Property property);
@@ -317,6 +322,16 @@ bool TypeInfo::setMethodSyncs(std::string_view name, bool syncs) {
     const Member* m = findMember(name);
     if (!m || m->kind != Member::Kind::Method) return false;
     m_methods[m->index].syncs = syncs;
+    return true;
+}
+
+bool TypeInfo::setAnimatable(std::string_view name, bool animatable) {
+    const Member* m = findMember(name);
+    if (!m || m->kind != Member::Kind::Property) return false;
+    Property& p = m_properties[m->index];
+    if (animatable && !(p.numeric && p.assign)) return false;
+    p.animatable = animatable;
+    m_animatable = std::ranges::any_of(m_properties, &Property::animatable);
     return true;
 }
 
