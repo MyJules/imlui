@@ -1,0 +1,481 @@
+// Tests for the common `enter` and `exit` props (imlui.ui.presence): an element that appears starts its visual props at
+// its `enter` values, one that goes (`visible = false`, or taken out of an If, a Loader or a Repeater) keeps rendering
+// in its slot, without input, while they move to its `exit` values, and is gone once they settle. Renders headless
+// ImGui frames (tests/support/headless_frame.cppm) 1/64 s apart, so a 250 ms linear tween moves 1/16 a frame.
+#include <gtest/gtest.h>
+
+import std;
+
+import imgui;
+import imlui.lua.errors;
+import imlui.types.element;
+import imlui.types.frame;
+import imlui.types.type_builder;
+import imlui.ui.frame_request;
+import imlui.ui.presence;
+import imlui.ui.props;
+import imlui.widgets.theme_access;
+import imlui.test.headless_frame;
+
+using namespace imlui;
+
+namespace {
+
+constexpr float dt = 1.0f / 64.0f;
+
+/// A visual element that records, each frame it renders, its visual props, where it was placed, whether its item takes
+/// input and looks disabled, and counts its renders and clicks. It is a 100 x 20 px button.
+class Probe final : public Element {
+public:
+    static void declare(TypeBuilder<Probe>&) {}
+    void render(Frame& frame) override {
+        look = visualProps(frame.node());
+        top = ImGui::GetCursorScreenPos().y;
+        left = ImGui::GetCursorScreenPos().x;
+        if (ImGui::InvisibleButton("hit", {100.0f, 20.0f})) ++clicks;
+        flagged = (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) != 0;
+        looksDisabled = md::itemDisabled();
+        renderedOn = ImGui::GetFrameCount();
+        ++renders;
+    }
+
+    VisualProps look;
+    float top = 0.0f;
+    float left = 0.0f;
+    int clicks = 0;
+    bool flagged = false;       ///< its item has the disabled flag (takes no input)
+    bool looksDisabled = false; ///< md::itemDisabled(): it would draw the disabled colors
+    int renderedOn = -1;        ///< the last frame it rendered
+    int renders = 0;
+};
+
+class EnterExitTest : public ::testing::Test {
+protected:
+    void SetUp() override {
+        m_h.registerType<Probe>("Probe");
+        luaui::clearErrors();
+    }
+    void TearDown() override {
+        if (m_expectErrors) return;
+        EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    }
+    void run(std::string_view code) { ASSERT_EQ(m_h.run(code), ""); }
+    /// One frame; returns whether it asked for another.
+    bool frame() {
+        clearFrameRequests();
+        m_h.renderFrame("root");
+        return secondsUntilFrame() == 0.0;
+    }
+    void frames(int n) {
+        for (int i = 0; i < n; ++i)
+            frame();
+    }
+    /// Frames until one asks for no other (at most `limit`); returns how many ran.
+    int framesUntilIdle(int limit = 2000) {
+        int n = 0;
+        for (bool asked = true; asked && n < limit; ++n)
+            asked = frame();
+        return n;
+    }
+    Probe& probe(std::string_view name = "p") {
+        Probe* p = m_h.instance<Probe>(name);
+        EXPECT_NE(p, nullptr) << name;
+        static Probe none;
+        return p ? *p : none;
+    }
+    /// Whether the probe rendered on the frame just rendered.
+    bool rendered(std::string_view name = "p") { return probe(name).renderedOn == ImGui::GetFrameCount(); }
+
+    test::HeadlessFrame m_h{test::HeadlessFrame::Options{.deltaTime = dt, .builtins = true}};
+    bool m_expectErrors = false;
+};
+
+/// A linear 250 ms opacity: 1/16 a frame.
+constexpr std::string_view linear = R"(transition = { opacity = { duration = 250, easing = "linear" } })";
+
+} // namespace
+
+// Shown again after it was hidden, an element starts at its `enter` values and moves to what its props resolve to:
+// `opacity` by its transition, `offsetY` (which `transition` doesn't name) by the default 200 ms tween. Then it rests,
+// and asks for no frame.
+TEST_F(EnterExitTest, EnterPlaysWhenVisibleTurnsTrue) {
+    run(std::string{R"(
+        s = state { on = false }
+        root = Column { Probe { id = "p", visible = function() return s.on end,
+                                enter = { opacity = 0, offsetY = 12 }, )"} +
+        std::string{linear} + " } }");
+    frames(2);
+    EXPECT_FALSE(rendered());
+    run("s.on = true");
+    frame();
+    ASSERT_TRUE(rendered());
+    EXPECT_FLOAT_EQ(probe().look.opacity, 1.0f / 16.0f);
+    EXPECT_GT(probe().look.offsetY, 0.0f);
+    EXPECT_LT(probe().look.offsetY, 12.0f);
+    EXPECT_FALSE(probe().look.exiting);
+    frames(7);
+    EXPECT_FLOAT_EQ(probe().look.opacity, 0.5f);
+    frames(8);
+    EXPECT_EQ(probe().look.opacity, 1.0f);
+    EXPECT_EQ(probe().look.offsetY, 0.0f);
+    EXPECT_LE(framesUntilIdle(), 2);
+}
+
+// An element's first frame plays its enter too, also on the tree's first frame (the app's start), unless it says
+// `enterOnStart = false`; an element that first appears later plays it whatever `enterOnStart` says.
+TEST_F(EnterExitTest, EnterPlaysOnFirstShow) {
+    run(std::string{R"(
+        s = state { late = false }
+        root = Column {
+            Probe { id = "p", enter = { opacity = 0 }, )"} +
+        std::string{linear} + R"( },
+            Probe { id = "q", enter = { opacity = 0 }, enterOnStart = false, )" +
+        std::string{linear} + R"( },
+            Probe { id = "r", visible = function() return s.late end, enter = { opacity = 0 }, enterOnStart = false,
+                    )" +
+        std::string{linear} + R"( } })");
+    frame();
+    EXPECT_FLOAT_EQ(probe("p").look.opacity, 1.0f / 16.0f);
+    EXPECT_EQ(probe("q").look.opacity, 1.0f);
+    EXPECT_FALSE(rendered("r"));
+    frames(3);
+    run("s.late = true");
+    frame();
+    EXPECT_FLOAT_EQ(probe("r").look.opacity, 1.0f / 16.0f);
+}
+
+// `visible = false` keeps the element rendering in its slot while its props move to the `exit` values; once there, it
+// is gone on the next frame (what follows moves up), and nothing asks for frames any more.
+TEST_F(EnterExitTest, ExitKeepsRenderingAndThenIsRemoved) {
+    run(std::string{R"(
+        s = state { on = true }
+        root = Column { Probe { id = "p", visible = function() return s.on end, exit = { opacity = 0, scale = 0.5 },
+                                )"} +
+        std::string{linear} + R"( },
+                        Probe { id = "after" } })");
+    frames(3);
+    const float afterTop = probe("after").top;
+    const float pTop = probe("p").top;
+    run("s.on = false");
+    frame();
+    ASSERT_TRUE(rendered());
+    EXPECT_TRUE(probe().look.exiting);
+    EXPECT_FLOAT_EQ(probe().look.opacity, 15.0f / 16.0f);
+    EXPECT_LT(probe().look.scaleX, 1.0f);    // the default tween
+    EXPECT_EQ(probe("after").top, afterTop); // the slot stays
+    frames(15);
+    ASSERT_TRUE(rendered());
+    EXPECT_EQ(probe().look.opacity, 0.0f);
+    EXPECT_EQ(probe("after").top, afterTop);
+    frame();
+    EXPECT_FALSE(rendered());
+    EXPECT_EQ(probe("after").top, pTop); // collapsed at once
+    EXPECT_LE(framesUntilIdle(), 2);
+    frames(3);
+    EXPECT_FALSE(rendered());
+}
+
+// While it exits, the element takes no input (a click on it does nothing) but doesn't look disabled; a disabled child
+// in it still does.
+TEST_F(EnterExitTest, NoInputWhileExiting) {
+    run(R"(
+        s = state { on = true }
+        root = Column { Probe { id = "p", visible = function() return s.on end, exit = { opacity = 0 },
+                                transition = { opacity = 500 } },
+                        Column { visible = function() return s.on end, exit = { opacity = 0 },
+                                 transition = { opacity = 500 }, Probe { id = "off", enabled = false } } })");
+    frames(2);
+    const float x = probe().left + 10.0f, y = probe().top + 10.0f;
+    m_h.click("root", x, y);
+    EXPECT_EQ(probe().clicks, 1);
+    EXPECT_FALSE(probe().flagged);
+    run("s.on = false");
+    frame();
+    ASSERT_TRUE(rendered());
+    EXPECT_TRUE(probe().flagged);
+    EXPECT_FALSE(probe().looksDisabled);
+    EXPECT_TRUE(probe("off").looksDisabled);
+    m_h.click("root", x, y);
+    ASSERT_TRUE(rendered());
+    EXPECT_EQ(probe().clicks, 1);
+}
+
+// Shown again mid-exit, the element turns around from where its props are: no jump to its target, nor to `enter`.
+TEST_F(EnterExitTest, ReverseMidExit) {
+    run(std::string{R"(
+        s = state { on = true }
+        root = Column { Probe { id = "p", visible = function() return s.on end, enter = { opacity = 0 },
+                                exit = { opacity = 0 }, )"} +
+        std::string{linear} + " } }");
+    framesUntilIdle(); // its enter, on the first frame
+    run("s.on = false");
+    frames(8);
+    EXPECT_FLOAT_EQ(probe().look.opacity, 0.5f);
+    run("s.on = true");
+    frame();
+    ASSERT_TRUE(rendered());
+    EXPECT_FALSE(probe().look.exiting);
+    EXPECT_GT(probe().look.opacity, 0.5f);
+    EXPECT_LT(probe().look.opacity, 0.6f);
+    framesUntilIdle();
+    EXPECT_EQ(probe().look.opacity, 1.0f);
+    EXPECT_TRUE(rendered());
+}
+
+// An If's `enter`, `exit` and `transition` apply to its content: it enters when the condition turns true and exits in
+// its place when it turns false, then is gone.
+TEST_F(EnterExitTest, IfEntersAndExits) {
+    run(std::string{R"(
+        s = state { open = false }
+        root = Column {
+            If { condition = function() return s.open end, enter = { opacity = 0 }, exit = { opacity = 0 },
+                 )"} +
+        std::string{linear} + R"(, Probe { id = "p" } },
+            Probe { id = "after" } })");
+    frames(2);
+    EXPECT_FALSE(rendered());
+    const float top = probe("after").top;
+    run("assert(rawget(p, 'enter') ~= nil and rawget(p, 'exit') ~= nil and rawget(p, 'transition') ~= nil)");
+    run("s.open = true");
+    frame();
+    ASSERT_TRUE(rendered());
+    EXPECT_FLOAT_EQ(probe().look.opacity, 1.0f / 16.0f);
+    EXPECT_EQ(probe().top, top);
+    framesUntilIdle();
+    const float below = probe("after").top;
+    EXPECT_GT(below, top);
+    run("s.open = false");
+    frame();
+    ASSERT_TRUE(rendered());
+    EXPECT_TRUE(probe().look.exiting);
+    EXPECT_FLOAT_EQ(probe().look.opacity, 15.0f / 16.0f);
+    EXPECT_EQ(probe("after").top, below);
+    frames(15);
+    EXPECT_TRUE(rendered());
+    frame();
+    EXPECT_FALSE(rendered());
+    EXPECT_EQ(probe("after").top, top);
+    EXPECT_LE(framesUntilIdle(), 2);
+    // Back again: its enter plays.
+    run("s.open = true");
+    frame();
+    EXPECT_FLOAT_EQ(probe().look.opacity, 1.0f / 16.0f);
+}
+
+// A Repeater row that the model drops exits where it was, between the rows around it, and the rows after it move up
+// once it is gone; a row the model adds enters in its place.
+TEST_F(EnterExitTest, RepeaterRowsExitInPlaceAndEnter) {
+    run(std::string{R"(
+        s = state { items = { "a", "b", "c" } }
+        rows = {}
+        root = Column {
+            Repeater { model = function() return s.items end, key = function(item) return item end,
+                       enter = { opacity = 0 }, exit = { opacity = 0 }, )"} +
+        std::string{linear} + R"(,
+                       delegate = function(item) local p = Probe {}; rows[item] = p; return p end } })");
+    framesUntilIdle();
+    run("pa, pb, pc = rows.a, rows.b, rows.c");
+    const float topA = probe("pa").top, topB = probe("pb").top, topC = probe("pc").top;
+    EXPECT_LT(topA, topB);
+    EXPECT_LT(topB, topC);
+    run(R"(s.items = { "a", "c" })");
+    frame();
+    ASSERT_TRUE(rendered("pb"));
+    EXPECT_TRUE(probe("pb").look.exiting);
+    EXPECT_EQ(probe("pb").top, topB); // in its place
+    EXPECT_EQ(probe("pc").top, topC);
+    frames(15);
+    EXPECT_EQ(probe("pb").look.opacity, 0.0f);
+    frame();
+    EXPECT_FALSE(rendered("pb"));
+    EXPECT_EQ(probe("pc").top, topB);
+    EXPECT_LE(framesUntilIdle(), 2);
+    run(R"(s.items = { "a", "d", "c" })");
+    frame();
+    run("pd = rows.d");
+    ASSERT_TRUE(rendered("pd"));
+    EXPECT_EQ(probe("pd").top, topB);
+    EXPECT_FLOAT_EQ(probe("pd").look.opacity, 1.0f / 16.0f);
+    EXPECT_EQ(probe("pc").top, topC);
+}
+
+// Two rows dropped at once, and one of them back before its exit ended: the other exits in its place, and the one back
+// turns around in its own.
+TEST_F(EnterExitTest, RepeaterRowBackMidExitTurnsAround) {
+    run(std::string{R"(
+        s = state { items = { "a", "b", "c" } }
+        kept = { a = Probe {}, b = Probe {}, c = Probe {} }
+        root = Column {
+            Repeater { model = function() return s.items end, exit = { opacity = 0 }, )"} +
+        std::string{linear} + R"(,
+                       delegate = function(item) return kept[item] end } }
+        pa, pb, pc = kept.a, kept.b, kept.c)");
+    framesUntilIdle();
+    const float topB = probe("pb").top, topC = probe("pc").top;
+    run(R"(s.items = { "a" })");
+    frames(4);
+    EXPECT_TRUE(probe("pb").look.exiting);
+    EXPECT_EQ(probe("pc").top, topC);
+    run(R"(s.items = { "a", "b" })");
+    frame();
+    EXPECT_FALSE(probe("pb").look.exiting);
+    EXPECT_GT(probe("pb").look.opacity, 11.0f / 16.0f);
+    EXPECT_LT(probe("pb").look.opacity, 1.0f);
+    EXPECT_EQ(probe("pb").top, topB);
+    EXPECT_TRUE(probe("pc").look.exiting);
+    EXPECT_EQ(probe("pc").top, topC);
+    framesUntilIdle();
+    EXPECT_TRUE(rendered("pb"));
+    EXPECT_FALSE(rendered("pc"));
+    EXPECT_EQ(probe("pb").look.opacity, 1.0f);
+}
+
+// A Loader that switches items: the old one exits in its slot (before the new one), the new one enters, and once the
+// exit ends the new one moves up into the old one's place.
+TEST_F(EnterExitTest, LoaderOldItemExitsNewItemEnters) {
+    run(std::string{R"(
+        s = state { page = "one" }
+        pages = { one = Probe {}, two = Probe {} }
+        one, two = pages.one, pages.two
+        root = Column { Loader { item = function() return pages[s.page] end, enter = { opacity = 0 },
+                                 exit = { opacity = 0 }, )"} +
+        std::string{linear} + " } }");
+    framesUntilIdle();
+    const float top = probe("one").top;
+    EXPECT_FALSE(rendered("two"));
+    run(R"(s.page = "two")");
+    frame();
+    ASSERT_TRUE(rendered("one"));
+    ASSERT_TRUE(rendered("two"));
+    EXPECT_TRUE(probe("one").look.exiting);
+    EXPECT_FLOAT_EQ(probe("one").look.opacity, 15.0f / 16.0f);
+    EXPECT_FLOAT_EQ(probe("two").look.opacity, 1.0f / 16.0f);
+    EXPECT_EQ(probe("one").top, top);
+    EXPECT_GT(probe("two").top, top);
+    frames(16);
+    EXPECT_FALSE(rendered("one"));
+    EXPECT_EQ(probe("two").top, top);
+    EXPECT_LE(framesUntilIdle(), 2);
+}
+
+// An exit that never settles on its own (a spring that rings a long time) ends after presence::maxExitSeconds; an
+// exiting element that stops being rendered (its parent hidden) is gone at once. Either way the frames stop.
+TEST_F(EnterExitTest, FrameRequestsStop) {
+    run(R"(
+        s = state { on = true, shell = true }
+        root = Column {
+            Probe { id = "p", visible = function() return s.on end, exit = { offsetY = 100 },
+                    transition = { offsetY = { stiffness = 2, damping = 0.05 } } },
+            Column { visible = function() return s.shell end,
+                     Probe { id = "q", visible = function() return s.on end, exit = { opacity = 0 },
+                             transition = { opacity = 5000 } } } })");
+    frames(3);
+    run("s.on = false");
+    frames(2);
+    EXPECT_TRUE(rendered("p"));
+    EXPECT_TRUE(rendered("q"));
+    run("s.shell = false");
+    frame();
+    EXPECT_FALSE(rendered("q"));
+    run("s.shell = true");
+    frame();
+    EXPECT_FALSE(rendered("q")); // its exit ended while nothing showed it
+    const int n = framesUntilIdle();
+    const auto seconds = static_cast<double>(n) * static_cast<double>(dt);
+    EXPECT_GT(seconds, presence::maxExitSeconds - 0.2);
+    EXPECT_LT(seconds, presence::maxExitSeconds + 0.5);
+    EXPECT_FALSE(rendered("p"));
+}
+
+// A bad `enter` or `exit` is reported once, however often it plays; its good entries still work.
+TEST_F(EnterExitTest, BadSpecReportedOnce) {
+    m_expectErrors = true;
+    run(std::string{R"(
+        s = state { on = true }
+        root = Column { Probe { id = "p", visible = function() return s.on end,
+                                enter = { opacity = 0, width = 10, offsetX = "far" }, exit = 5, )"} +
+        std::string{linear} + " } }");
+    for (int i = 0; i < 4; ++i) {
+        run("s.on = not s.on");
+        frames(3);
+    }
+    std::vector<std::string> errors = luaui::errors();
+    ASSERT_EQ(errors.size(), 3u);
+    std::ranges::sort(errors);
+    EXPECT_NE(errors[0].find("Probe.enter.offsetX: number expected, got string"), std::string::npos) << errors[0];
+    EXPECT_NE(errors[1].find("Probe.enter.width: only the visual props"), std::string::npos) << errors[1];
+    EXPECT_NE(errors[2].find("Probe.exit: a table of visual prop values expected, got number"), std::string::npos)
+        << errors[2];
+    // The opacity entry plays: the last toggle showed it, 3 frames in.
+    EXPECT_FLOAT_EQ(probe().look.opacity, 3.0f / 16.0f);
+}
+
+// Without `enter` and `exit` nothing changes: `visible = false` removes at once, the containers keep no bookkeeping,
+// and no state is kept.
+TEST_F(EnterExitTest, AbsentChangesNothing) {
+    run(R"(
+        s = state { on = true, items = { 1, 2 } }
+        ifc = If { condition = function() return s.on end, Probe { id = "q" } }
+        rep = Repeater { model = function() return s.items end, delegate = function() return Probe {} end }
+        root = Column {
+            Probe { id = "p", visible = function() return s.on end, opacity = 0.5, transition = { opacity = 200 } },
+            ifc, rep, Probe { id = "after" } })");
+    frames(3);
+    const float top = probe("p").top;
+    EXPECT_EQ(probe("p").look.opacity, 0.5f);
+    EXPECT_EQ(presence::entries(), 0u);
+    run("s.on = false; s.items = { 1 }");
+    EXPECT_FALSE(frame());
+    EXPECT_FALSE(rendered("p"));
+    EXPECT_FALSE(rendered("q"));
+    EXPECT_FALSE(probe("p").look.exiting);
+    EXPECT_FALSE(frame());
+    // p, q and the second row are gone at once: one row before `after`, at the top.
+    EXPECT_GT(probe("after").top, top);
+    EXPECT_EQ(presence::entries(), 0u);
+    run(R"(assert(rawget(ifc, "__presence") == nil and rawget(ifc, "__animates") == nil)
+           assert(rawget(rep, "__presence") == nil and rawget(rep, "__animates") == nil))");
+}
+
+// An exiting row is kept alive by its container until its exit ends, then collected like any dropped delegate, and
+// its state goes with its instance; closing the state mid-exit leaves no state behind either.
+TEST_F(EnterExitTest, ExitingTablesLiveUntilGoneThenAreCollected) {
+    run(std::string{R"(
+        s = state { items = { "a", "b" } }
+        weak = setmetatable({}, { __mode = "v" })
+        root = Column {
+            Repeater { model = function() return s.items end, key = function(item) return item end,
+                       exit = { opacity = 0 }, )"} +
+        std::string{linear} + R"(,
+                       delegate = function(item) local p = Probe {}; weak[item] = p; return p end } })");
+    framesUntilIdle();
+    const std::size_t withRows = presence::entries();
+    EXPECT_GE(withRows, 2u);
+    run(R"(s.items = { "a" })");
+    frames(4);
+    run(R"(collectgarbage(); collectgarbage(); assert(weak.b ~= nil, "collected mid-exit"))");
+    run("pb = weak.b");
+    EXPECT_TRUE(rendered("pb"));
+    run("pb = nil");
+    framesUntilIdle();
+    frames(2);
+    run(R"(collectgarbage(); collectgarbage(); assert(weak.b == nil, "still alive after its exit"))");
+    EXPECT_EQ(presence::entries(), withRows - 1);
+}
+
+// Closing the Lua state mid-exit (a hot reload, the app quitting) destroys the elements, and their states go with them.
+TEST(EnterExitStateTest, ClosingTheStateMidExitLeavesNoState) {
+    {
+        test::HeadlessFrame h{test::HeadlessFrame::Options{.deltaTime = dt, .builtins = true}};
+        h.registerType<Probe>("Probe");
+        ASSERT_EQ(h.run(R"(
+            s = state { on = true }
+            root = Column { Probe { visible = function() return s.on end, exit = { opacity = 0 } } })"),
+                  "");
+        h.renderFrames("root", 3);
+        ASSERT_EQ(h.run("s.on = false"), "");
+        h.renderFrame("root");
+        EXPECT_EQ(presence::entries(), 1u);
+    }
+    EXPECT_EQ(presence::entries(), 0u);
+}

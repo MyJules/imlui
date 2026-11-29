@@ -8,6 +8,8 @@
 //
 // They are also where the common `transition` prop (imlui.ui.transition) eases the visual props and `width` / `height`:
 // what a reader gets is this frame's eased value, the same on every pass (the animation store steps once a frame).
+// And where `enter` and `exit` (imlui.ui.presence) act: shown() keeps an element that exits rendering after its
+// `visible` went false, and visualProps() starts an enter from the `enter` values and moves an exit to the `exit` ones.
 export module imlui.ui.props;
 
 import std;
@@ -18,6 +20,7 @@ import imlui.theme.dpi;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.lua.value;
+import imlui.ui.presence;
 import imlui.ui.transition;
 import imlui.widgets.animation;
 
@@ -30,7 +33,9 @@ export namespace imlui {
 /// change to or from fill, fill-minus or auto jumps.
 [[nodiscard]] float sizeProp(const luaui::Node& node, const char* key);
 
-/// The element's `visible` (true when unset): whether it renders. A binding runs once a frame (see above).
+/// The element's `visible` (true when unset): whether it renders. A binding runs once a frame (see above). Also true
+/// while an element whose `visible` went false plays its `exit` (presence::exiting(): two raw lookups more on the
+/// hidden path, for an element without `enter` or `exit`).
 [[nodiscard]] bool shown(const luaui::Node& node);
 
 /// How many tables the per-frame memo of shown() and sizeProp() holds (tests: it doesn't grow while elements come and
@@ -63,7 +68,7 @@ enum class VisualProp : std::uint8_t { Opacity, OffsetX, OffsetY, Scale, ScaleX,
 /// unset, not a number or not finite; `opacity` clamped to [0, 1], a scale to +-1e4 and an offset to +-1e6 (where
 /// the vertices they move stay finite); the offsets in dp. Unset costs one raw lookup.
 /// The one place these props are read: a set one is eased here when the element's `transition` names it (an unset one
-/// is its default at once).
+/// is its default at once), and one its `enter` or `exit` names, set or not, while that plays (imlui.ui.presence).
 [[nodiscard]] float visualProp(const luaui::Node& node, VisualProp prop);
 
 /// An element's visual props together, as the renderer applies them.
@@ -73,14 +78,15 @@ struct VisualProps {
     float offsetY = 0.0f; ///< dp, moves the drawing down
     float scaleX = 1.0f;  ///< `scale` x `scaleX`, about the element's center
     float scaleY = 1.0f;  ///< `scale` x `scaleY`
+    bool exiting = false; ///< it plays its `exit`: it takes no input (the renderer makes it inert)
 
     [[nodiscard]] bool fades() const { return opacity != 1.0f; }
     [[nodiscard]] bool moves() const { return offsetX != 0.0f || offsetY != 0.0f || scaleX != 1.0f || scaleY != 1.0f; }
 };
 
-/// visualProp() of each prop, `scale` multiplied into `scaleX` and `scaleY` (the product clamped to +-1e4 again). An
-/// element with none of them set costs
-/// six raw lookups (and `transition` isn't read).
+/// visualProp() of each prop, `scale` multiplied into `scaleX` and `scaleY` (the product clamped to +-1e4 again), and
+/// whether it exits. An element with none of them set, and no `enter` or `exit`, costs eight raw lookups (and
+/// `transition` isn't read).
 [[nodiscard]] VisualProps visualProps(const luaui::Node& node);
 
 } // namespace imlui
@@ -200,8 +206,16 @@ private:
     bool m_looked = false;
 };
 
-/// visualProp() with the element's transitions looked up (once) through `transitions`.
-float readVisual(const luaui::Node& node, VisualProp prop, Lookup& transitions) {
+/// The spec that moves prop `name` while `enter` or `exit` names it: its `transition` entry (none for `false`), else
+/// the table's `default`, else presence::defaultSpec().
+const transition::Spec* presenceSpec(const transition::Transitions* t, std::string_view name) {
+    if (t && (t->names(name) || t->fallback)) return t->find(name);
+    return &presence::defaultSpec();
+}
+
+/// visualProp() with the element's transitions looked up (once) through `transitions`, and its `enter` / `exit`
+/// motion `motion` (which it notes what it reached in).
+float readVisual(const luaui::Node& node, VisualProp prop, Lookup& transitions, presence::Motion& motion) {
     const lua::Key* key = &luaui::keys::opacity;
     switch (prop) {
     case VisualProp::Opacity: break;
@@ -213,22 +227,40 @@ float readVisual(const luaui::Node& node, VisualProp prop, Lookup& transitions) 
     }
     const bool offset = prop == VisualProp::OffsetX || prop == VisualProp::OffsetY;
     const float def = offset ? 0.0f : 1.0f;
+    const auto index = static_cast<std::size_t>(prop);
+    const auto bit = static_cast<std::uint8_t>(1u << index);
+    const bool moved = (motion.eased & bit) != 0; // its enter or exit plays
     lua::State* state = node.state();
+    float target = def;
     if (node.pushRaw(*key) == lua::Type::Nil) { // the common case: one raw lookup, no binding to resolve
         lua::pop(state);
-        return def;
+        if (!moved) return def;
+    } else {
+        const lua::Type t = node.resolveTop();
+        double v = static_cast<double>(def);
+        if (t == lua::Type::Number || lua::isnumber(state, -1)) v = lua::tonumber(state, -1);
+        lua::pop(state);
+        if (std::isfinite(v)) {
+            const double limit = prop == VisualProp::Opacity ? 1.0 : offset ? maxVisualOffset : maxVisualScale;
+            target = static_cast<float>(std::clamp(v, prop == VisualProp::Opacity ? 0.0 : -limit, limit));
+        }
     }
-    const lua::Type t = node.resolveTop();
-    double v = static_cast<double>(def);
-    if (t == lua::Type::Number || lua::isnumber(state, -1)) v = lua::tonumber(state, -1);
-    lua::pop(state);
-    float target = def;
-    if (std::isfinite(v)) {
-        const double limit = prop == VisualProp::Opacity ? 1.0 : offset ? maxVisualOffset : maxVisualScale;
-        target = static_cast<float>(std::clamp(v, prop == VisualProp::Opacity ? 0.0 : -limit, limit));
+    const float epsilon = offset ? md::pixelEpsilon : md::fractionEpsilon;
+    float eased = target;
+    if (moved) {
+        const float goal = (motion.toExit & bit) != 0 ? motion.exit[index] : target;
+        eased = goal;
+        if (const transition::Spec* spec = presenceSpec(transitions.get(), key->name())) {
+            const ImGuiID id = transition::propId(motion.element, key->name());
+            // An exit starts where the prop is, also when the store dropped its value (it wasn't eased lately).
+            if (!md::hasValue(id)) md::jumpTo(id, target);
+            eased = transition::animateTo(id, *spec, goal, epsilon);
+            if (spec->kind == transition::Spec::Kind::Tween) motion.longest = std::max(motion.longest, spec->duration);
+        }
+        if (eased == goal) motion.reached = static_cast<std::uint8_t>(motion.reached | bit);
+    } else {
+        eased = transition::transitioned(transitions.get(), key->name(), target, epsilon);
     }
-    const float eased = transition::transitioned(transitions.get(), key->name(), target,
-                                                 offset ? md::pixelEpsilon : md::fractionEpsilon);
     return prop == VisualProp::Opacity ? std::clamp(eased, 0.0f, 1.0f) : eased; // (an easing that overshoots)
 }
 
@@ -247,7 +279,10 @@ float easedSize(const luaui::Node& node, std::string_view name, float v) {
 
 } // namespace
 
-bool shown(const luaui::Node& node) { return readBoolean(node, luaui::keys::visible, Slot::Visible, true) != 0.0; }
+bool shown(const luaui::Node& node) {
+    if (readBoolean(node, luaui::keys::visible, Slot::Visible, true) != 0.0) return true;
+    return presence::exiting(node);
+}
 
 std::size_t propMemoEntries() { return memos.byTable.size(); }
 
@@ -298,18 +333,27 @@ float progressFraction(double value) {
 
 float visualProp(const luaui::Node& node, VisualProp prop) {
     Lookup transitions{node};
-    return readVisual(node, prop, transitions);
+    presence::Motion motion = presence::motion(node);
+    return readVisual(node, prop, transitions, motion);
 }
 
 VisualProps visualProps(const luaui::Node& node) {
-    Lookup transitions{node}; // `transition` read once for the six, and only if one is set
-    const float scale = readVisual(node, VisualProp::Scale, transitions);
+    Lookup transitions{node}; // `transition` read once for the six, and only if one is set or moved
+    presence::Motion motion = presence::motion(node);
+    const float scale = readVisual(node, VisualProp::Scale, transitions, motion);
     const auto scaled = [&](VisualProp prop) {
         constexpr auto limit = static_cast<float>(maxVisualScale);
-        return std::clamp(scale * readVisual(node, prop, transitions), -limit, limit);
+        return std::clamp(scale * readVisual(node, prop, transitions, motion), -limit, limit);
     };
-    return {readVisual(node, VisualProp::Opacity, transitions), readVisual(node, VisualProp::OffsetX, transitions),
-            readVisual(node, VisualProp::OffsetY, transitions), scaled(VisualProp::ScaleX), scaled(VisualProp::ScaleY)};
+    VisualProps look;
+    look.opacity = readVisual(node, VisualProp::Opacity, transitions, motion);
+    look.offsetX = readVisual(node, VisualProp::OffsetX, transitions, motion);
+    look.offsetY = readVisual(node, VisualProp::OffsetY, transitions, motion);
+    look.scaleX = scaled(VisualProp::ScaleX);
+    look.scaleY = scaled(VisualProp::ScaleY);
+    look.exiting = motion.exiting;
+    if (motion.active()) presence::settle(motion);
+    return look;
 }
 
 } // namespace imlui

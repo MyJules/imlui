@@ -31,6 +31,7 @@ import imlui.ui.layout_cache;
 import imlui.ui.frame_request;
 import imlui.ui.id_map;
 import imlui.ui.item_size;
+import imlui.ui.presence;
 import imlui.types.lua_convert;
 import imlui.ui.enum_names;
 import imlui.ui.props;
@@ -533,9 +534,9 @@ const void* idKey(std::uint64_t id) {
     return reinterpret_cast<const void*>(static_cast<std::uintptr_t>(id));
 }
 
-/// Restores the Material widgets' own stacks (md::pushSurface, md::beginCard) to their depth before an element
-/// rendered, when an error unwinds its render: luaui::renderProtected recovers the ImGui stacks, but not these, and
-/// a stale surface would color what renders after it (md::surfaceColor) for the rest of the frame.
+/// Restores the Material widgets' own stacks (md::pushSurface, md::beginCard, md::beginInert) to their depth before an
+/// element rendered, when an error unwinds its render: luaui::renderProtected recovers the ImGui stacks, but not these,
+/// and a stale surface would color what renders after it (md::surfaceColor) for the rest of the frame.
 class MaterialStacksGuard {
 public:
     MaterialStacksGuard() = default;
@@ -543,6 +544,7 @@ public:
         if (std::uncaught_exceptions() == m_exceptions) return;
         md::restoreSurfaceDepth(m_surfaces);
         md::restoreCardDepth(m_cards);
+        md::restoreInertDepth(m_inert);
     }
     MaterialStacksGuard(const MaterialStacksGuard&) = delete;
     MaterialStacksGuard& operator=(const MaterialStacksGuard&) = delete;
@@ -552,6 +554,7 @@ public:
 private:
     std::size_t m_surfaces = md::surfaceDepth();
     std::size_t m_cards = md::cardDepth();
+    std::size_t m_inert = md::inertDepth();
     int m_exceptions = std::uncaught_exceptions();
 };
 
@@ -601,6 +604,7 @@ Renderer::Types::Identity Renderer::Types::identity(const Node& node) { return {
 
 bool Renderer::render(lua::State* state, int idx) {
     lua::checkstack(state, 32);
+    if (m_depth == 0) presence::noteTreeFrame(state); // the root: its tree's first frame is where enterOnStart counts
     const Node n{state, idx};
     const Types::Kind kind = m_types.kind(n);
     if (kind == Types::Kind::Unknown) {
@@ -672,7 +676,8 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     const std::uint64_t provisional = m_provisional;
     ImVec2 start{};
     // The common visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`): applied to what the
-    // element drew, after its group, never to its layout. Unset, they cost six raw lookups and no draw list work.
+    // element drew, after its group, never to its layout. Unset (and no `enter` or `exit`), they cost eight raw
+    // lookups and no draw list work.
     VisualProps look{};
     draw::DrawMark drawn{};
     if (visual) {
@@ -690,6 +695,9 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     } else {
         cull::noteNonVisual(); // it has no rect in the flow: its ancestors must not be culled
     }
+    // An element that plays its `exit` takes no input, and keeps its look (not the disabled colors).
+    const bool inert = look.exiting;
+    if (inert) md::beginInert();
     const UnwindTransform unwind{drawn, look, start, id};
     m_types.renderElement(*this, n);
     if (visual) {
@@ -710,8 +718,9 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     }
     // The text (a binding, often a formatted string) is read only while the element is hovered: the tooltip's own
     // delay, and the frames it asks for meanwhile, start there.
-    if (n.has(luaui::keys::tooltip) && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    if (!inert && n.has(luaui::keys::tooltip) && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         skin().tooltip(n.string("tooltip"));
+    if (inert) md::endInert();
     if (disabled) ImGui::EndDisabled();
     ImGui::PopID();
     return true;

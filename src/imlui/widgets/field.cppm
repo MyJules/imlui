@@ -139,7 +139,9 @@ void drawSupporting(ImVec2 at, float w, std::string_view text, bool error, bool 
     dl->PopClipRect();
 }
 
-bool scopeDisabled() { return (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0; }
+bool scopeDisabled() {
+    return (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0 && !inertOnly();
+}
 
 bool containerHovered(const FieldFrame& f) {
     // Child windows (a multiline input) count, but not popups opened from this window (a menu over the field).

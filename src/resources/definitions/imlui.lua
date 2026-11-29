@@ -58,6 +58,9 @@ ui = {}
 ---@field height? number dp; -1 fills, < -1 fills minus |v| dp, 0 is automatic.
 ---@field fillWidth? boolean
 ---@field transition? Transitions Animates the props it names to whatever they resolve to.
+---@field enter? VisualValues The visual props' values it starts from when it appears.
+---@field exit? VisualValues The visual props' values it moves to before it goes.
+---@field enterOnStart? boolean `false`: no enter on the tree's first frame (the app's start, a hot reload).
 ---@field anchor? Anchor Inside a `Box`: where the element sits in it.
 ---@field margin? number Inside a `Box`: dp from its anchored edges, every side.
 ---@field marginLeft? number
@@ -87,6 +90,15 @@ ui = {}
 ---@field default? TransitionSpec
 ---@field [string] TransitionSpec
 
+---The visual props' values of an `enter` or `exit` (only these props enter and exit).
+---@class VisualValues
+---@field opacity? number
+---@field offsetX? number dp
+---@field offsetY? number dp
+---@field scale? number
+---@field scaleX? number
+---@field scaleY? number
+
 ---Where an element sits in a `Box`: a corner, the middle of an edge, or the center.
 ---@alias Anchor "topLeft"|"top"|"topRight"|"left"|"center"|"right"|"bottomLeft"|"bottom"|"bottomRight"
 
@@ -110,6 +122,9 @@ ui = {}
 ---@field height? number|(fun(self: Self): number?)|Binding dp; -1 fills, < -1 fills minus |v| dp.
 ---@field fillWidth? boolean|(fun(self: Self): boolean?)|Binding
 ---@field transition? Transitions|(fun(self: Self): Transitions?)|Binding Animates the props it names (the visual props, `width` / `height` between fixed sizes, the type's number and color props) to whatever they resolve to: `{ opacity = 150, width = { duration = 200, easing = "outCubic" }, offsetY = { spring = true } }`.
+---@field enter? VisualValues|(fun(self: Self): VisualValues?)|Binding Where its visual props start when it appears (`visible` turns true, its first frame, added by an `If`, `Loader` or `Repeater`), moving from there by its `transition` (or a 200 ms tween): `{ opacity = 0, offsetY = 12 }`. On an `If`, `Loader` or `Repeater`: its content's.
+---@field exit? VisualValues|(fun(self: Self): VisualValues?)|Binding Where its visual props move before it goes (`visible` turns false, taken out by an `If`, `Loader` or `Repeater`): it keeps its slot, takes no input, and is removed once they settle (2 s at most). On an `If`, `Loader` or `Repeater`: its content's.
+---@field enterOnStart? boolean `false`: its `enter` doesn't play on the tree's first frame (the app's start, a hot reload); it does on any later appearance.
 ---@field anchor? Anchor|(fun(self: Self): Anchor?)|Binding Inside a `Box`: where the element sits in it (`"topLeft"` by default).
 ---@field margin? number|(fun(self: Self): number?)|Binding Inside a `Box`: dp from its anchored edges, every side.
 ---@field marginLeft? number|(fun(self: Self): number?)|Binding Inside a `Box`; overrides `margin` on that side.
@@ -672,6 +687,9 @@ function culling() end
 ---@field reportError fun(message: string)
 ---@field fullDebug boolean Internal: whether scripts get the whole `debug` library (dev builds); read once by the prelude.
 ---@field setScopeHooks fun(scopeOf: table, inScope: (fun(scope: table|false, fn: function, ...: any): ...), scopeStack?: table) Internal: called once by the prelude (`scopeStack[1]`: the scope stack in use).
+---@field presenceLeave fun(el: Element): boolean Internal: a container took `el` out of its children; true while it exits (the prelude's `If`, `Loader`, `Repeater`).
+---@field presenceGone fun(el: Element): boolean Internal: whether the exit of an element presenceLeave kept has ended.
+---@field presenceReturn fun(el: Element) Internal: `el` is back among its container's children.
 native = {}
 
 -------------------------------------------------------------------------------
