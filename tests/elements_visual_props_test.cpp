@@ -19,25 +19,39 @@ using namespace imlui;
 
 namespace {
 
-/// A w x h rect (pixels) in color `rgb` at alpha 200, recording where the layout placed it.
+/// A w x h rect (pixels) in color `rgb` at alpha 200, recording where the layout placed it and the clip rect in force.
+/// `clip` cuts it to its own rect (it draws 4px past it), `cw` x `ch` (with `cx`, `cy`: from the window's top-left)
+/// to a fixed clip rect; `fg` draws it on the foreground draw list; `boom` throws once it has drawn.
 class Swatch final : public Element {
 public:
     static void declare(TypeBuilder<Swatch>& type) {
         type.property("w", &Swatch::w, &Swatch::setW)
             .property("h", &Swatch::h, &Swatch::setH)
             .property("rgb", &Swatch::rgb, &Swatch::setRgb)
-            .property("clip", &Swatch::clip, &Swatch::setClip);
+            .property("clip", &Swatch::clip, &Swatch::setClip)
+            .property("cx", &Swatch::cx, &Swatch::setCx)
+            .property("cy", &Swatch::cy, &Swatch::setCy)
+            .property("cw", &Swatch::cw, &Swatch::setCw)
+            .property("ch", &Swatch::ch, &Swatch::setCh)
+            .property("fg", &Swatch::fg, &Swatch::setFg)
+            .property("boom", &Swatch::boom, &Swatch::setBoom);
     }
     void render(Frame& frame) override {
         m_pos = ImGui::GetCursorScreenPos();
         ImGui::Dummy({m_w, m_h});
-        ImDrawList* list = frame.drawList();
+        ImDrawList* list = m_fg ? ImGui::GetForegroundDrawList() : frame.drawList();
+        m_clipAt = list->_CmdHeader.ClipRect;
+        const ImVec2 window = ImGui::GetWindowPos();
+        const bool fixed = m_cw > 0.0f && m_ch > 0.0f;
         // A rect a little larger than the clip rect around it: cut to the swatch by its own clip rect.
         if (m_clip) list->PushClipRect(m_pos, {m_pos.x + m_w, m_pos.y + m_h}, true);
+        if (fixed) list->PushClipRect({window.x + m_cx, window.y + m_cy}, {window.x + m_cx + m_cw, window.y + m_cy + m_ch});
         const float grow = m_clip ? 4.0f : 0.0f;
         list->AddRectFilled({m_pos.x - grow, m_pos.y - grow}, {m_pos.x + m_w + grow, m_pos.y + m_h + grow},
                             color(m_rgb));
+        if (fixed) list->PopClipRect();
         if (m_clip) list->PopClipRect();
+        if (m_boom) throw std::runtime_error("swatch exploded");
     }
     /// The packed color of `rgb` (0xRRGGBB) at alpha 200.
     [[nodiscard]] static ImU32 color(int rgb) {
@@ -52,14 +66,32 @@ public:
     void setRgb(int rgb) { m_rgb = rgb; }
     [[nodiscard]] bool clip() const { return m_clip; }
     void setClip(bool clip) { m_clip = clip; }
+    [[nodiscard]] float cx() const { return m_cx; }
+    void setCx(float v) { m_cx = v; }
+    [[nodiscard]] float cy() const { return m_cy; }
+    void setCy(float v) { m_cy = v; }
+    [[nodiscard]] float cw() const { return m_cw; }
+    void setCw(float v) { m_cw = v; }
+    [[nodiscard]] float ch() const { return m_ch; }
+    void setCh(float v) { m_ch = v; }
+    [[nodiscard]] bool fg() const { return m_fg; }
+    void setFg(bool fg) { m_fg = fg; }
+    [[nodiscard]] bool boom() const { return m_boom; }
+    void setBoom(bool boom) { m_boom = boom; }
     [[nodiscard]] ImVec2 pos() const { return m_pos; }
+    /// The clip rect in force on its draw list when it rendered.
+    [[nodiscard]] ImVec4 clipAt() const { return m_clipAt; }
 
 private:
     float m_w = 40.0f;
     float m_h = 20.0f;
     int m_rgb = 0x0C2238;
     bool m_clip = false;
+    float m_cx = 0.0f, m_cy = 0.0f, m_cw = 0.0f, m_ch = 0.0f;
+    bool m_fg = false;
+    bool m_boom = false;
     ImVec2 m_pos{-1.0f, -1.0f};
+    ImVec4 m_clipAt{};
 };
 
 /// The vertices of one color in the frame's draw data, whatever their alpha.
@@ -280,6 +312,8 @@ TEST_F(VisualPropsTest, ChildWindowsFollowTheElement) {
     frames();
     const Drawn before = drawn(0x0C2238);
     ASSERT_EQ(before.count, 4);
+    const std::vector<ImVec4> unmoved = clipsOf(0x0C2238);
+    ASSERT_EQ(unmoved.size(), 1u);
     run("s.on = true");
     frames();
     const Drawn a = drawn(0x0C2238);
@@ -289,8 +323,9 @@ TEST_F(VisualPropsTest, ChildWindowsFollowTheElement) {
     // The child window's clip rects moved with it: the swatch isn't cut where the card's content was.
     const std::vector<ImVec4> clips = clipsOf(0x0C2238);
     ASSERT_EQ(clips.size(), 1u);
-    EXPECT_LE(clips[0].y, a.min.y);
-    EXPECT_GE(clips[0].w, a.max.y);
+    EXPECT_FLOAT_EQ(clips[0].x, unmoved[0].x);
+    EXPECT_FLOAT_EQ(clips[0].y, unmoved[0].y + dp(8.0f));
+    EXPECT_FLOAT_EQ(clips[0].w, unmoved[0].w + dp(8.0f));
 }
 
 TEST_F(VisualPropsTest, AMovedElementsOwnClipRectMovesWithIt) {
@@ -321,4 +356,315 @@ TEST_F(VisualPropsTest, AMovedElementsOwnClipRectMovesWithIt) {
     ASSERT_EQ(after.size(), 1u);
     EXPECT_FLOAT_EQ(after[0].x, sibling[0].x);
     EXPECT_FLOAT_EQ(after[0].z, sibling[0].z);
+}
+
+namespace {
+
+/// Whether `clip` holds all of `d`'s vertices.
+bool holds(ImVec4 clip, const Drawn& d) {
+    return clip.x <= d.min.x && clip.y <= d.min.y && clip.z >= d.max.x && clip.w >= d.max.y;
+}
+
+/// Whether `outer` holds `inner`.
+bool holds(ImVec4 outer, ImVec4 inner) {
+    return outer.x <= inner.x && outer.y <= inner.y && outer.z >= inner.z && outer.w >= inner.w;
+}
+
+/// Whether `clip` shows nothing.
+bool empty(ImVec4 clip) { return clip.z <= clip.x || clip.w <= clip.y; }
+
+/// The vertices of every draw list in the frame.
+int vertices() {
+    int n = 0;
+    for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+        n += list->VtxBuffer.Size;
+    return n;
+}
+
+bool hasError(std::string_view part) {
+    return std::ranges::any_of(luaui::errors(), [&](const std::string& e) { return e.find(part) != std::string::npos; });
+}
+
+} // namespace
+
+TEST_F(VisualPropsTest, NestedMovesCompose) {
+    run(R"(
+        s = state { on = false }
+        root = Column { Column { id = "outer", offsetX = function() return s.on and 10 or 0 end,
+                                 scale = function() return s.on and 2 or 1 end,
+            Swatch { id = "a", w = 40, h = 20, offsetX = function() return s.on and 5 or 0 end } } })");
+    frames();
+    const ImVec2 at = swatch("a").pos();
+    run("s.on = true");
+    frames();
+    // The inner offset first, then the outer scale about the outer column's center (the swatch's) and its offset.
+    const float cx = at.x + 20.0f;
+    const Drawn a = drawn(0x0C2238);
+    EXPECT_FLOAT_EQ(a.min.x, cx + (at.x + dp(5.0f) - cx) * 2.0f + dp(10.0f));
+    EXPECT_FLOAT_EQ(a.max.x, cx + (at.x + 40.0f + dp(5.0f) - cx) * 2.0f + dp(10.0f));
+    EXPECT_FLOAT_EQ(a.max.y - a.min.y, 40.0f);
+}
+
+TEST_F(VisualPropsTest, AScaledElementsClipRectScalesWithIt) {
+    run(R"(root = Column { Swatch { id = "a", w = 40, h = 20, clip = true, scale = 2, offsetX = 100, offsetY = 100 } })");
+    frames();
+    const ImVec2 at = swatch("a").pos();
+    const std::vector<ImVec4> clips = clipsOf(0x0C2238);
+    ASSERT_EQ(clips.size(), 1u);
+    // Its own rect, twice the size about its center, moved.
+    EXPECT_FLOAT_EQ(clips[0].x, at.x + 20.0f - 40.0f + dp(100.0f));
+    EXPECT_FLOAT_EQ(clips[0].z, at.x + 20.0f + 40.0f + dp(100.0f));
+    EXPECT_FLOAT_EQ(clips[0].y, at.y + 10.0f - 20.0f + dp(100.0f));
+    EXPECT_FLOAT_EQ(clips[0].w, at.y + 10.0f + 20.0f + dp(100.0f));
+}
+
+TEST_F(VisualPropsTest, ScaleZeroAndNegativeScales) {
+    run(R"(root = Column { Swatch { id = "a", w = 40, h = 20, scale = 0, offsetY = 100 },
+                           Swatch { id = "b", rgb = 0x405060, w = 40, h = 20, clip = true, scaleX = -1 } })");
+    frames();
+    // 0: every vertex at the center, nothing to see but nothing broken.
+    const ImVec2 at = swatch("a").pos();
+    const Drawn a = drawn(0x0C2238);
+    EXPECT_EQ(a.count, 4);
+    EXPECT_FLOAT_EQ(a.min.x, at.x + 20.0f);
+    EXPECT_FLOAT_EQ(a.max.x, at.x + 20.0f);
+    EXPECT_FLOAT_EQ(a.min.y, at.y + 10.0f + dp(100.0f));
+    for (const ImVec4& c : clipsOf(0x0C2238)) {
+        EXPECT_LE(c.x, c.z);
+        EXPECT_LE(c.y, c.w);
+    }
+    // Negative: mirrored about the center (the same rect here); its clip rect is a rect, not an inverted one.
+    const ImVec2 bt = swatch("b").pos();
+    const Drawn b = drawn(0x405060);
+    EXPECT_FLOAT_EQ(b.min.x, bt.x - 4.0f);
+    EXPECT_FLOAT_EQ(b.max.x, bt.x + 44.0f);
+    const std::vector<ImVec4> clips = clipsOf(0x405060);
+    ASSERT_EQ(clips.size(), 1u);
+    EXPECT_FLOAT_EQ(clips[0].x, bt.x);
+    EXPECT_FLOAT_EQ(clips[0].z, bt.x + 40.0f);
+}
+
+TEST_F(VisualPropsTest, AHugeScaleOrOffsetIsClamped) {
+    // A finite scale that would put the vertices at infinity, and an offset that would in pixels.
+    run(R"(root = Column { Swatch { id = "a", w = 40, h = 20, scale = 3e38 },
+                           Swatch { id = "b", rgb = 0x405060, offsetX = 1e300, scaleY = -1e300 } })");
+    frames();
+    const Drawn a = drawn(0x0C2238);
+    ASSERT_EQ(a.count, 4);
+    EXPECT_TRUE(std::isfinite(a.min.x) && std::isfinite(a.max.x) && std::isfinite(a.min.y) && std::isfinite(a.max.y));
+    EXPECT_FLOAT_EQ(a.max.x - a.min.x, 40.0f * 1e4f); // the scale is at most 1e4
+    const Drawn b = drawn(0x405060);
+    ASSERT_EQ(b.count, 4);
+    EXPECT_TRUE(std::isfinite(b.min.x) && std::isfinite(b.max.x) && std::isfinite(b.min.y) && std::isfinite(b.max.y));
+    EXPECT_FLOAT_EQ(b.min.x, swatch("b").pos().x + dp(1e6f)); // an offset at most 1e6 dp
+    for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+        for (const ImDrawCmd& cmd : list->CmdBuffer)
+            EXPECT_TRUE(std::isfinite(cmd.ClipRect.x) && std::isfinite(cmd.ClipRect.z));
+}
+
+TEST_F(VisualPropsTest, ABoxLayerMovedPastItsRectStillShows) {
+    // A later layer renders in a child window of its own, cut to its rect (and a bleed): moved, it is cut to the box's
+    // clip rect instead, like the inline layer.
+    run(R"(
+        s = state { y = 0 }
+        root = Column { Box { height = 300,
+            Swatch { id = "base", rgb = 0x405060, w = 300, h = 300 },
+            Swatch { id = "a", w = 40, h = 20, offsetY = bind(s, "y") } } })");
+    frames(3);
+    const Drawn before = drawn(0x0C2238);
+    ASSERT_EQ(before.count, 4);
+    run("s.y = 200");
+    frames();
+    const Drawn a = drawn(0x0C2238);
+    EXPECT_FLOAT_EQ(a.min.y, before.min.y + dp(200.0f));
+    const std::vector<ImVec4> clips = clipsOf(0x0C2238);
+    ASSERT_EQ(clips.size(), 1u);
+    EXPECT_TRUE(holds(clips[0], a)) << clips[0].y << " " << clips[0].w << " " << a.min.y;
+}
+
+TEST_F(VisualPropsTest, AMovedGridCellKeepsItsColumnsClipRect) {
+    // ImGui merges a table's column channels that drew one command into one with a clip rect of them all: a moved cell
+    // must not be (it may draw into the next column), nor widen that clip rect when it moves away.
+    run(R"(
+        s = state { x = 0 }
+        root = Column { Grid { columns = 2,
+            Swatch { id = "a", w = 40, h = 20, offsetX = bind(s, "x") },
+            Swatch { id = "b", rgb = 0x405060, w = 40, h = 20 } } })");
+    frames();
+    const std::vector<ImVec4> unmoved = clipsOf(0x405060);
+    ASSERT_EQ(unmoved.size(), 1u);
+    const ImVec4 column = swatch("a").clipAt();
+    // Into the next column: cut at its own column's edge.
+    run("s.x = (" + std::to_string(column.z - column.x) + ") / " + std::to_string(dp(1.0f)) + " - 20");
+    frames();
+    std::vector<ImVec4> clips = clipsOf(0x0C2238);
+    ASSERT_EQ(clips.size(), 1u);
+    EXPECT_LE(clips[0].z, column.z);
+    EXPECT_GE(clips[0].x, column.x);
+    // Far past the window: nothing of it shows, and the next cell's clip rect is the same.
+    run("s.x = 5000");
+    frames();
+    clips = clipsOf(0x0C2238);
+    ASSERT_EQ(clips.size(), 1u);
+    EXPECT_TRUE(holds(column, clips[0]));
+    EXPECT_GE(drawn(0x0C2238).min.x, clips[0].z);
+    const std::vector<ImVec4> b = clipsOf(0x405060);
+    ASSERT_EQ(b.size(), 1u);
+    EXPECT_FLOAT_EQ(b[0].z, unmoved[0].z);
+    EXPECT_FLOAT_EQ(b[0].x, unmoved[0].x);
+}
+
+TEST_F(VisualPropsTest, TheFirstCommandIsntTakenByWhatWasDrawnBefore) {
+    // Both swatches clip to the same rect: ImGui would draw the second into the first's command, whose clip rect
+    // stays.
+    run(R"(
+        s = state { x = 0 }
+        root = Column { Swatch { id = "p", rgb = 0x405060, cw = 300, ch = 300 },
+                        Swatch { id = "a", cw = 300, ch = 300, offsetX = bind(s, "x") } })");
+    frames();
+    run("s.x = 30");
+    frames();
+    const float left = ImGui::GetMainViewport()->Pos.x; // the harness window's
+    const std::vector<ImVec4> clips = clipsOf(0x0C2238);
+    ASSERT_FALSE(clips.empty());
+    for (const ImVec4& c : clips)
+        EXPECT_FLOAT_EQ(c.x, left + dp(30.0f));
+    const std::vector<ImVec4> p = clipsOf(0x405060);
+    ASSERT_EQ(p.size(), 1u);
+    EXPECT_FLOAT_EQ(p[0].x, left);
+}
+
+TEST_F(VisualPropsTest, TheFirstCommandIsntMergedAwayByATable) {
+    // A moved Grid: its table merges its column channels back into the draw list, into the command before the grid's
+    // first when their clip rects match. On its first frame, when its size isn't known yet and the clip rect isn't
+    // widened (AShrunkElementShowsWhatIsBelowTheWindow), its clip rect is the window's, moved and cut to the window's.
+    run(R"(root = Column { Swatch { id = "p", rgb = 0x405060 },
+                           Grid { columns = 1, offsetY = 30, Swatch { id = "a" } } })");
+    frames(1);
+    const std::vector<ImVec4> p = clipsOf(0x405060);
+    ASSERT_EQ(p.size(), 1u);
+    const std::vector<ImVec4> clips = clipsOf(0x0C2238);
+    ASSERT_EQ(clips.size(), 1u);
+    EXPECT_FLOAT_EQ(clips[0].y, p[0].y + dp(30.0f));
+    EXPECT_FLOAT_EQ(clips[0].w, p[0].w);
+}
+
+TEST_F(VisualPropsTest, AnErrorThatCutsTheRenderShortStillFadesAndMoves) {
+    run(R"(
+        boom = Swatch { id = "b", rgb = 0x405060, boom = true }
+        root = Column { Column { opacity = 0, offsetX = 10, Swatch { id = "a" }, boom },
+                        Column { opacity = 0, Grid { columns = 2, Swatch { id = "c", rgb = 0x706050 },
+                                                     Swatch { rgb = 0x102030, boom = true } } } })");
+    frames(1);
+    EXPECT_TRUE(hasError("swatch exploded"));
+    const Drawn a = drawn(0x0C2238);
+    ASSERT_EQ(a.count, 4);
+    EXPECT_EQ(a.alphas, std::set<unsigned>{0});
+    EXPECT_FLOAT_EQ(a.min.x, swatch("a").pos().x + dp(10.0f));
+    EXPECT_EQ(drawn(0x405060).alphas, std::set<unsigned>{0});
+    // In a table, with another of its draw channels in the draw list.
+    run("boom.boom = false");
+    luaui::clearErrors();
+    frames(1);
+    EXPECT_TRUE(hasError("swatch exploded"));
+    const Drawn c = drawn(0x706050);
+    ASSERT_EQ(c.count, 4);
+    EXPECT_EQ(c.alphas, std::set<unsigned>{0});
+    EXPECT_EQ(drawn(0x102030).alphas, std::set<unsigned>{0});
+    luaui::clearErrors();
+}
+
+TEST_F(VisualPropsTest, TheForegroundDrawListFollowsTheElement) {
+    // A Slider's value bubble draws on the foreground draw list.
+    run(R"(root = Column { Column { offsetX = 10, opacity = 0.5,
+                                    Swatch { id = "a", fg = true, offsetX = 5, opacity = 0.5 } },
+                           Swatch { id = "b", rgb = 0x405060, fg = true } })");
+    frames();
+    const Drawn a = drawn(0x0C2238);
+    ASSERT_EQ(a.count, 4);
+    EXPECT_FLOAT_EQ(a.min.x, swatch("a").pos().x + dp(15.0f));
+    EXPECT_EQ(a.alphas, std::set<unsigned>{50});
+    // Its clip rect stays the foreground's (the whole viewport).
+    const std::vector<ImVec4> clips = clipsOf(0x0C2238);
+    ASSERT_EQ(clips.size(), 1u);
+    EXPECT_FLOAT_EQ(clips[0].x, swatch("a").clipAt().x);
+    EXPECT_FLOAT_EQ(clips[0].z, swatch("a").clipAt().z);
+    // What is drawn there after it isn't.
+    const Drawn b = drawn(0x405060);
+    EXPECT_FLOAT_EQ(b.min.x, swatch("b").pos().x);
+    EXPECT_EQ(b.alphas, std::set<unsigned>{200});
+}
+
+TEST_F(VisualPropsTest, RenderedUnseenAMovedElementStaysUnseen) {
+    // A Box's later layer renders unseen on its first frame (its size isn't known): under an empty clip rect.
+    run(R"(root = Column { Box { height = 100, Swatch { rgb = 0x405060 },
+                                 Swatch { id = "a", opacity = 0.5, offsetX = 50, scale = 0.5 } } })");
+    frames(1);
+    const Drawn a = drawn(0x0C2238);
+    EXPECT_EQ(a.alphas, std::set<unsigned>{100});
+    const std::vector<ImVec4> clips = clipsOf(0x0C2238);
+    ASSERT_FALSE(clips.empty());
+    for (const ImVec4& c : clips)
+        EXPECT_TRUE(empty(c));
+    frames(2);
+    for (const ImVec4& c : clipsOf(0x0C2238))
+        EXPECT_FALSE(empty(c));
+}
+
+TEST_F(VisualPropsTest, TrulyUnsetPropsCostNoDrawListWork) {
+    // Unset (not a binding that returns nil): one raw lookup each and nothing done to the drawing, the same draw
+    // commands and vertices as with their defaults written out.
+    run(R"(
+        s = state { set = false }
+        local function look(t)
+            if s.set then t.opacity, t.offsetX, t.offsetY, t.scale, t.scaleX, t.scaleY = 1, 0, 0, 1, 1, 1 end
+            return t
+        end
+        tree = function(id) return Column { look(Swatch { id = id }), look(Swatch { rgb = 0x405060 }) } end
+        root = tree("a"))");
+    frames();
+    const ImVec2 at = swatch("a").pos();
+    const Drawn a = drawn(0x0C2238);
+    EXPECT_EQ(a.count, 4);
+    EXPECT_FLOAT_EQ(a.min.x, at.x);
+    EXPECT_FLOAT_EQ(a.max.y, at.y + 20.0f);
+    EXPECT_EQ(a.alphas, std::set<unsigned>{200});
+    const int unset = commands();
+    const int drawnVertices = vertices();
+    run("s.set = true; root = tree()");
+    frames();
+    EXPECT_EQ(commands(), unset);
+    EXPECT_EQ(vertices(), drawnVertices);
+    // "Raw" honours a script's own metatable (an element made from a prototype), like every property read.
+    run(R"(
+        local proto = { opacity = 0.5 }
+        root = Column { setmetatable(Swatch {}, { __index = proto }) })");
+    frames();
+    EXPECT_EQ(drawn(0x0C2238).alphas, std::set<unsigned>{100});
+}
+
+TEST_F(VisualPropsTest, AShrunkElementShowsWhatIsBelowTheWindow) {
+    // ImGui and imlui cull against the layout, not where the drawing goes: shrunk, the lower swatch, out of view in the
+    // layout, lands in view, and is drawn.
+    // Unmoved, the lower swatch is past the culling margin below the window.
+    run(R"(root = Column { scale = 0.5, offsetY = -200, spacing = 0,
+                           Swatch { id = "top", rgb = 0x405060, w = 100, h = 700 },
+                           Swatch { id = "low", w = 100, h = 300 } })");
+    frames(4);
+    const Drawn low = drawn(0x0C2238);
+    ASSERT_EQ(low.count, 4);
+    EXPECT_LT(low.min.y, ImGui::GetMainViewport()->Size.y);
+}
+
+TEST_F(VisualPropsTest, AShrunkTextShowsItsLowerLines) {
+    // The font culls the lines outside the clip rect.
+    std::string lines;
+    for (int i = 0; i < 50; ++i)
+        lines += "line " + std::to_string(i) + " abcdefghijklmnopqrstuvwxyz\\n";
+    run("s = state { k = 1 } root = Column { Text { text = \"" + lines + "\", scale = bind(s, \"k\") } }");
+    frames();
+    const int full = vertices();
+    run("s.k = 0.25");
+    frames();
+    EXPECT_GT(vertices(), full + 500);
 }

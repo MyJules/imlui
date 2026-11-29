@@ -24,6 +24,7 @@ import imlui.lua.node;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
+import imlui.ui.draw_transform;
 import imlui.ui.item_size;
 import imlui.ui.layout_box;
 import imlui.ui.renderer;
@@ -203,10 +204,14 @@ void Box::render(Frame& frame) {
                                  std::min(outerMax.y, pos.y + windowSize.y + bleed)},
                                 false);
             ImGui::PushOverrideID(seed);
+            // Moved or scaled by its visual props, the child is cut to the box window's clip rect, as the first layer
+            // is, not to this one, about its own rect: moved past it, it would show only where the two overlap.
+            draw::setLayerBound(c.id(), {outerMin.x, outerMin.y, outerMax.x, outerMax.y});
             {
                 const layout::BoxScope box{area};
                 if (!c.render()) ImGui::Dummy({0.0f, 0.0f});
             }
+            draw::setLayerBound(0, {});
             ImGui::PopID();
             ImGui::PopClipRect();
         }
