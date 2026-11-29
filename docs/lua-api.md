@@ -415,6 +415,12 @@ and `index` it was built with**: the delegate function isn't called again, so ma
 delegate shows from the item (`key = function(t) return t.id .. ":" .. t.title end`), or have it read changing data
 through a binding (a `state{}` looked up by the key) instead of from the item table.
 
+**Enter and exit.** With `enter` or `exit` (the `Repeater`'s, given to each row that doesn't set its own, or a row's),
+a row the model adds enters and a row it drops exits in its place. Without a `key`, rows are by index: a delegate
+rebuilt at an index (its item changed) replaces the old one without an exit or the `Repeater`'s `enter`, and only the
+rows past the model's new end exit. With a `key`, a row exits when its key goes. See
+[Enter and exit](elements.md#enter-and-exit).
+
 ```lua
 Repeater { model = people, delegate = function(person, i, ids)
     return Row {
@@ -555,8 +561,8 @@ If { condition = function() return s.loggedIn end,
 ```
 
 Its `enter`, `exit`, `transition` and `enterOnStart` apply to its children and `otherwise` (each that doesn't set its
-own): the children enter when the condition turns true and exit in their place when it turns false (and `otherwise`
-the other way round). See [Enter and exit](elements.md#enter-and-exit).
+own, while the `If` shows it): the children enter when the condition turns true and exit in their place when it turns
+false (and `otherwise` the other way round). See [Enter and exit](elements.md#enter-and-exit).
 
 ### `Loader { item }`
 
@@ -572,9 +578,11 @@ When the item changes, the old one is **dropped**: a `Timer` in it stops on the 
 still references it (here `pages` does, so a timer on another page keeps ticking). A `Repeater` or `ListView`
 drops the delegates it rebuilds or removes the same way. See the [`Timer` element](elements.md#timer).
 
-With `enter` and `exit` (its own, applied to each item that doesn't set them, or the item's), the old item exits in
-its slot, before the new one, which enters meanwhile; it is dropped once its exit ends. See
-[Enter and exit](elements.md#enter-and-exit).
+With `enter` and `exit` (its own, applied to each item that doesn't set them while it shows the item, or the item's),
+the old item exits in its slot, before the new one, which enters meanwhile; it is dropped once its exit ends. An item
+replaced on the call right after the one that showed it is dropped without an exit, and the new one doesn't play the
+`Loader`'s `enter`: an `item` function that builds a new element on every call doesn't animate, so give `exit` a
+stable item. See [Enter and exit](elements.md#enter-and-exit).
 
 ## Window size and adaptive layouts
 

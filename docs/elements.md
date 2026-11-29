@@ -293,18 +293,38 @@ Repeater { model = function() return s.items end, key = function(item) return it
   doesn't keep it. One that stops being rendered (culled, its parent hidden) is over at once. Then no frame is
   requested for it.
 - **On an `If`, `Loader` or `Repeater`,** `enter`, `exit`, `transition` and `enterOnStart` are its content's: each
-  child that doesn't set one gets the container's (written into the child's table: an `If`'s at its construction, a
-  `Loader`'s item when it shows it, a `Repeater`'s row when it builds it). A child's own `enter` or `exit` plays on
-  its container's changes too. The container keeps an exiting child (it references its table) until its exit ends;
-  then it is dropped like any other child. A `Repeater` row whose key comes back while its old delegate exits gets a
-  new delegate, which enters; a `Loader` item, an `If` child or a row that is the same table turns around (taken out
-  and back on the same frame, it doesn't exit on it), and one whose exit had ended already enters again.
+  child that doesn't set one gets the container's while the container shows it. They are written into the child's
+  table when the container first shows it, and taken back when it stops showing it (its exit ended, or it had none),
+  so a page kept in a table and shown by another `Loader` later gets that one's, or none. The child's own fields are
+  never changed. `enterOnStart` and `transition` are given only to a child that then has an `enter` or `exit`. The
+  container's `transition` is for the enter and exit: the child gets its entries for the visual props, and its
+  `default` only for the visual props the `enter` or `exit` names, so a container's `default` doesn't ease a child's
+  `width` or colors. (A `transition` binding is passed as it is.) A child's own `enter` or `exit` plays on its
+  container's changes too.
+- **Inline rows.** A row that is itself an `If`, `Loader` or `Repeater` (`Repeater { delegate = function(it) return
+  If { ... } end }`) gets them as its own, so they apply to what it shows: an added row's children enter, and a
+  dropped row's children exit in its place.
+- **What counts as a removal.** The container keeps an exiting child until its exit ends; then it is dropped like any
+  other child. A `Repeater` row whose key comes back while its old delegate exits gets a new delegate, which enters
+  after it; a `Loader` item, an `If` child or a row that is the same table turns around. A delegate rebuilt **in the
+  same place** replaces the old one without an exit, and doesn't play the container's `enter`: without a `key`, the
+  same index (only the rows past the model's new end exit, and the rows past its old end enter); with one, the same
+  key (a C++ list model's changed row). So a `model` that returns new item tables on every call doesn't exit and
+  rebuild every row on every frame. Give the `Repeater` a `key` to animate removals in the middle of the list.
+  A `Loader` item replaced on the call right after the one that showed it is dropped the same way (an `item` function
+  that builds a new element on every call never exits nor enters): give `exit` a stable item, kept in a table or
+  built once. A delegate's or item's **own** `enter` still plays on each new element. An item, child or row taken
+  out and back on the same frame doesn't exit on it, and one whose exit had ended already enters again.
   `ListView` rows don't exit (a removed row goes at once), and a row it builds as it scrolls in plays its own `enter`.
+- **Not rendered, not kept.** The container references an exiting child weakly once a frame goes by without it
+  rendering (its container culled, in a hidden tab): its exit is over then, the child is dropped on the container's
+  next call, and it can be collected (a `Timer` in it stops) even if the container never renders again.
 - **Errors.** An `enter` or `exit` that isn't a table, a name that isn't a visual prop, and a value that isn't a
   finite number are reported once in the error overlay; the other entries work.
 - **Cost.** Without `enter` and `exit`, an element pays nothing more per frame (its sync tells it has neither, see
   the visual props), two raw lookups while hidden, and an `If`, `Loader` or `Repeater` one field read per call. With
-  them, an element at rest costs a hash lookup.
+  them, an element at rest costs a hash lookup. A `Repeater` with them compares nothing per row while its list didn't
+  change (a call costs about what it costs without them), and allocates nothing per call while rows exit.
 
 ### Sizes
 
