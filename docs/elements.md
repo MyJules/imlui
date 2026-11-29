@@ -84,7 +84,7 @@ visual ones only).
 | `opacity` | number | `1` | *Visual elements.* 0 to 1 (clamped; a string Lua reads as a number, `"0.5"`, counts as that number, as for the sizes; anything else, or a value that isn't finite, counts as unset): fades everything the element draws, its child windows (`Card`, `ScrollView`, a `Box`'s layers) included. Nested opacities multiply. At `0` the element still lays out, renders and takes input: it is only invisible, so a transition can fade it in (use `visible = false` to remove it). |
 | `offsetX`, `offsetY` | number | `0` | *Visual elements.* dp: moves what the element draws, right and down (at most 1e6 either way). See the notes below the table. |
 | `scale` | number | `1` | *Visual elements.* Scales what the element draws about the center of its rect. `scaleX` and `scaleY` multiply it on one axis (`scale = 2, scaleX = 0.5`: 1 x 2). Each, and their product, is kept within -10000 to 10000; 0 shrinks it to a point, a negative scale mirrors it. |
-| `transition` | table | — | Animates the props it names to whatever value they resolve to: the visual props, `width`/`height` between two fixed sizes, and the element type's number props. A value per prop: a duration in ms, `{ duration, easing }`, `{ spring = true }` or `{ stiffness, damping }`, or `false`; `default` applies to every animatable prop it doesn't name. See [Transitions](#transitions). |
+| `transition` | table | — | Animates the props it names to whatever value they resolve to: the visual props, `width`/`height` between two fixed sizes, and the element type's number and color props. A value per prop: a duration in ms, `{ duration, easing }`, `{ spring = true }` or `{ stiffness, damping }`, or `false`; `default` applies to every animatable prop it doesn't name. See [Transitions](#transitions). |
 
 The visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`) take plain values or bindings, and
 change how the element is drawn, never its layout: it keeps its slot, its size and its place for whatever follows,
@@ -138,27 +138,37 @@ Column { padding = function() return s.dense and 4 or 16 end, transition = { pad
 | Entry | Meaning |
 |---|---|
 | a number | A tween of that many ms, with the `"standard"` easing (Material 3's). |
-| `{ duration = ms, easing = name }` | A tween; `duration` defaults to 200 ms, `easing` to `"standard"`. The easings: `linear`, `inQuad`, `outQuad`, `inOutQuad`, `inCubic`, `outCubic`, `inOutCubic`, `outBack` (overshoots by about 10%), `standard`. |
-| `{ spring = true }`, `{ stiffness = 300, damping = 0.8 }` | A spring that keeps its velocity, so a target that changes mid-way bends the motion instead of restarting it. `stiffness` 170 and `damping` (the ratio) 1 by default: 1 doesn't overshoot, below 1 overshoots and rings. |
+| `{ duration = ms, easing = name }` | A tween; `duration` defaults to 200 ms (at most 60 s: a longer one is cut to it), `easing` to `"standard"`. The easings: `linear`, `inQuad`, `outQuad`, `inOutQuad`, `inCubic`, `outCubic`, `inOutCubic`, `outBack` (overshoots by about 10%), `standard`. A new value while it moves bends the curve towards it and keeps its progress, so the move still ends on time. |
+| `{ spring = true }`, `{ stiffness = 300, damping = 0.8 }` | A spring that keeps its velocity, so a target that changes mid-way bends the motion instead of restarting it: the best fit for a value that changes all the time (a progress that streams in). `stiffness` 170 and `damping` (the ratio) 1 by default: 1 doesn't overshoot, below 1 overshoots and rings. A stiffness or damping makes the entry a spring, unless it says `spring = false` (a tween then). A spring has no `duration`: one given is reported and ignored. |
 | `false` | No transition for that prop (to leave it out of `default`). |
 | `default = ...` | The entry for every animatable prop the table doesn't name. |
 
 - **What animates.** `opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`; `width` and `height` between two
   fixed sizes (a change to or from fill, fill-minus or automatic jumps: there is no size to ease from); and the
   element type's own float and double props (a `Slider` or `ProgressBar` `value`, a `Column`'s or `Card`'s
-  `padding`, a `Grid`'s `spacing`). Integer and choice props, strings and colors don't, and neither do the raw
-  props a type reads itself (a `Column`'s `spacing`). A prop that is unset takes its default at once. `default`
-  covers every one of them, a type's number props included (a `Slider`'s `from` and `to`, a `RadioGroup`'s
-  `currentIndex`): name the props instead, or give the ones that mustn't move `false`.
+  `padding`, a `Grid`'s `spacing`), and its color props (a `Text`'s or `Icon`'s `color`, a `Card`'s, an `Image`'s
+  `tint`: each channel eased; a role, a hex or a table alike). A color that becomes or was unset (the theme's
+  default) jumps, and so does every color when the theme changes: the new theme's colors appear at once, not faded
+  in. Integer and choice props and strings don't, and neither do the raw props a type
+  reads itself (a `Column`'s `spacing`), nor the number props an in-between value means nothing for: a `Slider`'s or
+  `SpinBox`'s `from`, `to` and `stepSize`, a `SpinBox`'s `value`, a `RadioGroup`'s or `SegmentedButton`'s
+  `currentIndex`, a `Timer`'s `interval`, a `Snackbar`'s `shownAt` and `duration`. `default` covers every prop that
+  animates and skips the others; an entry that names one that doesn't is reported once in the error overlay, and the
+  prop takes its new value at once. A prop that is unset takes its default at once.
 - **Only what C++ reads is eased.** The table, and a `bind()`'s source, keep the target value. A value the widget sets
-  itself (a `Slider` dragged with `value = bind(s, "volume")`, a field it writes back) is taken at once, never eased.
+  itself (a `Slider` dragged with `value = bind(s, "volume")`, a field it writes back) is taken at once, never eased;
+  a handler that then changes it again (rounds what the user picked) eases from the widget's value.
 - **No animation on appear.** An element's first frame shows its values as they are; so does a new element after a
   hot reload.
 - **One value a frame.** Layouts read a size on several passes; each sees the same value, and the animation moves at
   the frame rate (frame-rate independent, frames requested while it moves, none once it settles).
 - **Not rendered, not moving.** A culled or hidden element's animation stays where it was and goes on from there when
-  the element comes back, unless that is more than 600 frames later: it then starts at its target, as if at rest. A
-  plain-value prop that moves is synced every frame until it settles.
+  the element comes back, unless that is more than 600 frames later: a visual prop or a size then starts at its
+  target, as if at rest; a type's own prop goes on from the value its element holds (where it was when it stopped
+  being rendered) to the target. A plain-value prop that moves is synced every frame until it settles.
+- **Settling.** A move ends on its target: a tween at its duration, a spring once it is close enough to it (for a
+  type's own number prop, within 1/10000 of its value), or once a frame's step no longer moves it. Then no frame is
+  requested for it any more.
 - **A `transition` binding** (`transition = function() ... end`) is read once a frame: a new spec applies from the
   next frame that reads it.
 - An easing name that isn't one of the above, or an entry that isn't a number, a table or `false`, is reported once in

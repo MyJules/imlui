@@ -70,12 +70,16 @@ void SpinBox::declare(TypeBuilder<SpinBox>& type) {
              "in `from`..`to`.\n"
              "Natural size: 200dp wide (`width`, raw), 56dp high.")
         .property("value", &SpinBox::value, &SpinBox::setValue)
+        .animatable(false)
         .doc("**Two-way.** The value (default 0), clamped to the range when the user changes it.")
         .property("from", &SpinBox::from, &SpinBox::setFrom)
+        .animatable(false)
         .doc("The low end of the range (default `-1e9`). With `from > to` the range is empty and nothing clamps.")
         .property("to", &SpinBox::to, &SpinBox::setTo)
+        .animatable(false)
         .doc("The high end of the range (default `1e9`).")
         .property("stepSize", &SpinBox::stepSize, &SpinBox::setStepSize)
+        .animatable(false)
         .doc("What the buttons add or subtract (default 1). A negative step is taken as its magnitude; 0, NaN or "
              "an infinity as 1.")
         .property("decimals", &SpinBox::decimals, &SpinBox::setDecimals)

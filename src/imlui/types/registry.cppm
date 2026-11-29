@@ -50,11 +50,12 @@
 // layout cache key, never reused, unlike the table's address. It is also what keys the element's animated props
 // (imlui.ui.transition, which finds it through the hook the registry installs).
 //
-// The element's `transition` eases the declared float and double properties it names: the sync converts this frame's
-// eased value instead of the one the table resolves to (the table, and a bind's source, keep the target: only what
-// C++ reads is eased). A value the instance holds already (a widget set it and wrote it back) is taken at once. A
-// static property that is moving is synced on every frame until it settles, although the static ones are skipped
-// otherwise.
+// The element's `transition` eases the declared float, double and color properties it names: the sync converts this
+// frame's eased value instead of the one the table resolves to (the table, and a bind's source, keep the target: only
+// what C++ reads is eased). A value the instance holds already (a widget set it and wrote it back) is taken at once,
+// and a move starts from what the instance holds when that isn't what the sync assigned last. Colors jump on the
+// first sync after a theme change. A static property that is moving is synced on every frame until it settles,
+// although the static ones are skipped otherwise.
 // Main thread only.
 export module imlui.types.registry;
 
@@ -62,6 +63,7 @@ import std;
 
 import lua;
 import imgui;
+import imlui.color;
 import imlui.lua.errors;
 import imlui.lua.listeners;
 import imlui.lua.node;
@@ -614,6 +616,11 @@ std::string mismatchMessage(lua::State* state, int idx, const TypeInfo& info, co
     return luaMismatchAt(info.name() + "." + p.name, why);
 }
 
+/// The settling distance of a declared number property eased to `target`: md::fractionEpsilon for a 0..1 value, and
+/// relative to the target beyond it (a padding of 300 dp needs no 0.0015 precision; a fraction's epsilon there kept
+/// frames coming for a move no one sees).
+float propertyEpsilon(float target) { return std::max(md::fractionEpsilon, std::fabs(target) * 1e-4f); }
+
 /// Replaces the number on top of the stack, the value of animatable property `p` of b's element, with this frame's
 /// value of its transition `spec`. Returns whether it is still moving (not on the target).
 bool easeTop(lua::State* state, Box& b, const TypeInfo::Property& p, const transition::Transitions& t,
@@ -621,7 +628,7 @@ bool easeTop(lua::State* state, Box& b, const TypeInfo::Property& p, const trans
     const double target = lua::tonumber(state, -1);
     if (!std::isfinite(target)) return false;
     const auto to = static_cast<float>(target);
-    const ImGuiID id = transition::propId(t.element, p.name);
+    const ImGuiID id = transition::typedPropId(t.element, p.name);
     p.push(state, *b.object);
     const auto held = static_cast<float>(lua::tonumber(state, -1));
     lua::pop(state);
@@ -631,19 +638,85 @@ bool easeTop(lua::State* state, Box& b, const TypeInfo::Property& p, const trans
         md::jumpTo(id, to);
         return false;
     }
-    // A static property is synced only when its field changes: its animation may have been dropped meanwhile, so it
-    // moves from what the instance holds. (Not on the first sync: nothing animates on appear.)
-    if (b.complete && std::isfinite(held) && !md::hasValue(id)) md::jumpTo(id, held);
-    const float v = transition::animateTo(t, p.name, spec, to, md::fractionEpsilon);
+    // The move starts from what the instance holds when that isn't what the sync assigned last (the store's value):
+    // a widget set it itself, and the target changed before a sync saw the write-back (a handler that rounds or
+    // clamps what the user picked); or the store dropped the animation of a static property, synced only when its
+    // field changes. (Not on the first sync: nothing animates on appear.)
+    if (b.complete && std::isfinite(held))
+        if (const std::optional<float> last = md::valueOf(id); !last || *last != held) md::jumpTo(id, held);
+    const float v = transition::animateTo(id, spec, to, propertyEpsilon(to));
     if (v == to) return false; // settled: the target itself, not its float
     lua::pop(state);
     lua::pushnumber(state, static_cast<double>(v));
     return true;
 }
 
+/// Replaces the color on top of the stack, the value of animatable color property `p` of b's element, with this
+/// frame's color of its transition `spec`: each channel eased on its own (md::channelId of the property's id), and
+/// pushed as an exact {r, g, b, a} table. Returns whether it is still moving. A color the instance holds already is
+/// taken at once, like a number (and one it doesn't hold, unset: no color to ease from); so is every color after a
+/// theme change (`themeChanged`): the roles all resolve to the new theme's colors at once, and easing them all would
+/// fade the whole UI over to it, frame by frame, for no reason.
+bool easeColorTop(lua::State* state, Box& b, const TypeInfo::Property& p, const transition::Transitions& t,
+                  const transition::Spec& spec, bool themeChanged) {
+    if (!LuaConvert<Color>::check(state, -1)) return false; // reported by the assign
+    const Color to = LuaConvert<Color>::get(state, -1);
+    const std::array<float, 4> target{to.r, to.g, to.b, to.a};
+    const ImGuiID id = transition::typedPropId(t.element, p.name);
+    std::array<ImGuiID, 4> ids{};
+    for (unsigned c = 0; c < 4; ++c)
+        ids[c] = md::channelId(id, c);
+    const std::optional<Color> held = p.heldColor(*b.object);
+    const auto jump = [&](const std::array<float, 4>& to4) {
+        for (std::size_t c = 0; c < 4; ++c)
+            md::jumpTo(ids[c], to4[c]);
+    };
+    if (!b.complete || themeChanged || !held || *held == to) {
+        jump(target);
+        return false;
+    }
+    // From what the instance holds when that isn't what the sync assigned last (see easeTop).
+    const std::array<float, 4> from{held->r, held->g, held->b, held->a};
+    for (std::size_t c = 0; c < 4; ++c) {
+        if (const std::optional<float> last = md::valueOf(ids[c]); !last || *last != from[c]) {
+            jump(from);
+            break;
+        }
+    }
+    std::array<float, 4> eased{};
+    bool moving = false;
+    for (std::size_t c = 0; c < 4; ++c) {
+        eased[c] = clampUnit(transition::animateTo(ids[c], spec, target[c], md::fractionEpsilon));
+        moving = moving || eased[c] != target[c];
+    }
+    if (!moving) return false; // settled: the color itself, as the table gives it
+    lua::pop(state);
+    lua::createtable(state, 4, 0);
+    for (std::size_t c = 0; c < 4; ++c) {
+        lua::pushnumber(state, static_cast<double>(eased[c]));
+        lua::rawseti(state, -2, static_cast<lua::Integer>(c + 1));
+    }
+    return true;
+}
+
+/// Reports the entries of `t` that name a declared property of b's type that doesn't animate (an integer, a choice,
+/// one declared animatable(false)): "Slider.transition.from: ...". Luaui::reportError reports each once.
+void reportInanimate(const Box& b, const transition::Transitions& t) {
+    for (const auto& [name, spec] : t.props) {
+        if (!spec) continue;
+        const TypeInfo::Property* p = b.type->findProperty(name);
+        if (p && p->assign && !p->animatable)
+            luaui::reportError(
+                b.type->name() + ".transition." + name + ": the property '" + name + "' doesn't animate (" +
+                (p->numeric || p->color ? "its type declares it animatable(false)" : std::string{p->typeName}) +
+                "); it takes its new value at once");
+    }
+}
+
 /// Writes declared property `index` of the element table `node` into b's object, eased by `t` (null: none).
+/// `themeChanged`: the theme changed since the element's last sync (colors jump).
 void syncProperty(lua::State* state, const Node& node, Box& b, std::size_t index,
-                  const transition::Transitions* t = nullptr) {
+                  const transition::Transitions* t = nullptr, bool themeChanged = false) {
     const TypeInfo& info = *b.type;
     const TypeInfo::Property& p = info.properties()[index];
     // A property that takes functions (LuaFunction) gets a function field as its value: not called as a binding.
@@ -664,9 +737,13 @@ void syncProperty(lua::State* state, const Node& node, Box& b, std::size_t index
         resetProperty(b, index);
         return;
     }
-    if (t && p.animatable && lua::type(state, -1) == lua::Type::Number)
-        if (const transition::Spec* spec = t->find(p.name); spec && easeTop(state, b, p, *t, *spec))
-            b.animating.push_back(static_cast<std::uint32_t>(index));
+    if (t && p.animatable && !lua::isnil(state, -1)) {
+        if (const transition::Spec* spec = t->find(p.name)) {
+            const bool moving = p.color ? easeColorTop(state, b, p, *t, *spec, themeChanged)
+                                        : lua::type(state, -1) == lua::Type::Number && easeTop(state, b, p, *t, *spec);
+            if (moving) b.animating.push_back(static_cast<std::uint32_t>(index));
+        }
+    }
     if (p.assign(state, -1, *b.object) == TypeInfo::Assign::TypeMismatch)
         luaui::reportError(mismatchMessage(state, -1, info, p));
     lua::pop(state);
@@ -677,34 +754,39 @@ void syncProperty(lua::State* state, const Node& node, Box& b, std::size_t index
 /// Stops when the object is gone, which a binding can't make happen (the box is in use: see Box::busy), but checked
 /// after each one anyway: the loop must never write to a destroyed instance.
 /// The properties that were moving go on syncing until they settle (b.animating is rebuilt as they are synced).
-void syncProperties(lua::State* state, int tbl, Box& b, bool dynamicOnly) {
+/// `themeChanged`: the theme changed since the last sync (a full one, then).
+void syncProperties(lua::State* state, int tbl, Box& b, bool dynamicOnly, bool themeChanged) {
     const Node node{state, tbl};
-    // One lookup of `transition` a sync, for a type with a float or double property.
+    // One lookup of `transition` a sync, for a type with a float, double or color property.
     const transition::Transitions* t = b.type->hasAnimatableProperty() ? transition::transitionsOf(node) : nullptr;
     std::vector<std::uint32_t> moving;
     moving.swap(b.animating);
     if (dynamicOnly) {
         for (const std::uint32_t i : b.dynamicFields) {
             if (!b.object) return;
-            syncProperty(state, node, b, i, t);
+            syncProperty(state, node, b, i, t, themeChanged);
         }
         for (const std::uint32_t i : moving) {
             if (!b.object) return;
-            if (std::ranges::find(b.dynamicFields, i) == b.dynamicFields.end()) syncProperty(state, node, b, i, t);
+            if (std::ranges::find(b.dynamicFields, i) == b.dynamicFields.end())
+                syncProperty(state, node, b, i, t, themeChanged);
         }
         return;
     }
+    if (t) reportInanimate(b, *t); // on a full sync: the entries change with the table
     const auto& properties = b.type->properties();
     for (std::size_t i = 0; i < properties.size() && b.object; ++i)
-        if (properties[i].assign) syncProperty(state, node, b, i, t);
+        if (properties[i].assign) syncProperty(state, node, b, i, t, themeChanged);
 }
 
-/// Arg 1: the Box (light userdata), arg 2: the element table, arg 3: dynamicOnly (a boolean). syncProperties in a Lua
-/// function, so that it runs protected; a C++ exception it throws becomes a Lua error.
+/// Arg 1: the Box (light userdata), arg 2: the element table, arg 3: dynamicOnly, arg 4: themeChanged (booleans).
+/// syncProperties in a Lua function, so that it runs protected; a C++ exception it throws becomes a Lua error.
 int syncPropertiesFn(lua::State* state) {
     Box& b = *static_cast<Box*>(lua::touserdata(state, 1));
     const bool dynamicOnly = lua::toboolean(state, 3);
-    luaui::catchCxx(state, [&] { syncProperties(state, 2, b, dynamicOnly); }, b.type->name(), " property sync");
+    const bool themeChanged = lua::toboolean(state, 4);
+    luaui::catchCxx(
+        state, [&] { syncProperties(state, 2, b, dynamicOnly, themeChanged); }, b.type->name(), " property sync");
     return 0;
 }
 
@@ -761,13 +843,14 @@ void syncInstance(lua::State* state, int tbl, Box& b, Sync mode = Sync::Always) 
         // Protected: an error in the loop is reported, not raised, and can't skip the reset below (`syncing` left
         // set would skip every later sync of the element). (The table at `tbl` keeps `b` alive meanwhile.) It only
         // reads the table (and the bindings), so it doesn't count as a change itself.
-        lua::checkstack(state, 5);
+        lua::checkstack(state, 6);
         lua::pushcfunction(state, &syncPropertiesFn);
         lua::pushlightuserdata(state, &b);
         lua::pushvalue(state, tbl);
         lua::pushboolean(state, dynamicOnly);
+        lua::pushboolean(state, b.complete && theme != b.syncedTheme); // a theme change: colors jump
         // An error cut the loop short: some static properties may not be applied, so the next sync is a full one.
-        ok = luaui::safeRead(state, 3, 0);
+        ok = luaui::safeRead(state, 4, 0);
     }
     b.syncing = false;
     b.staticSynced = ok;

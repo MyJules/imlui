@@ -56,6 +56,7 @@ void SegmentedButton::declare(TypeBuilder<SegmentedButton>& type) {
         .property("icons", &SegmentedButton::icons, &SegmentedButton::setIcons)
         .doc("Per-segment Material icon names, shown on the unselected segments (the selected one shows a check).")
         .property("currentIndex", &SegmentedButton::currentIndex, &SegmentedButton::setCurrentIndex)
+        .animatable(false)
         .doc("**Two-way.** The selected segment, 1-based (default 1).")
         .signal<int, std::string>("onActivated", {"index", "text"})
         .doc("Called when a segment is picked, with its 1-based index and label (after `currentIndex` was written "

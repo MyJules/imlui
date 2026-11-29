@@ -82,6 +82,7 @@ void Timer::declare(TypeBuilder<Timer>& type) {
              "until it's collected or the script reloads: use `running = false` to stop it. Periods don't drift; a "
              "frame more than a period late fires once.")
         .property("interval", &Timer::interval, &Timer::setInterval)
+        .animatable(false)
         .doc("The period in ms (1000), > 0. Another value is reported, and the timer doesn't fire until it gets a "
              "valid one.")
         .property("running", &Timer::running, &Timer::setRunning)

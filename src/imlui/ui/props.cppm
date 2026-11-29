@@ -234,15 +234,14 @@ float readVisual(const luaui::Node& node, VisualProp prop, Lookup& transitions) 
 
 /// A `width` or `height` of `v` (dp, or the fill and auto values), eased by the element's transition for it when it
 /// is a fixed size. Any other value is taken at once and drops the animation, so the next fixed size starts there:
-/// fill and auto have no size to ease from. Only a table that looked up its transitions before (it had a fixed size)
-/// is read for one then: an element that never had a fixed size has no animation to drop.
-float transitionedSize(const luaui::Node& node, std::string_view name, float v) {
+/// fill and auto have no size to ease from (transition::dropSize reads the table only for an element that eased a
+/// size before).
+float easedSize(const luaui::Node& node, std::string_view name, float v) {
     if (v > 0.0f) {
-        const float eased = transition::transitioned(transition::transitionsOf(node), name, v, md::pixelEpsilon);
-        return std::max(eased, minEasedSize); // an overshoot below 0 would read as auto or fill
+        const float eased = transition::transitionedSize(node, name, v);
+        return eased == v ? v : std::max(eased, minEasedSize); // an overshoot below 0 would read as auto or fill
     }
-    if (const transition::Transitions* t = transition::knownTransitionsOf(node); t && t->find(name))
-        md::forget(transition::propId(t->element, name));
+    transition::dropSize(node, name);
     return v;
 }
 
@@ -258,9 +257,9 @@ float sizeProp(const luaui::Node& node, const char* key) {
     // binding once a frame.
     if (std::strcmp(key, "width") == 0) {
         const bool fill = readBoolean(node, luaui::keys::fillWidth, Slot::FillWidth, false) != 0.0;
-        v = transitionedSize(node, "width", fill ? -1.0f : readSize(node, luaui::keys::width, Slot::Width));
+        v = easedSize(node, "width", fill ? -1.0f : readSize(node, luaui::keys::width, Slot::Width));
     } else if (std::strcmp(key, "height") == 0) {
-        v = transitionedSize(node, "height", readSize(node, luaui::keys::height, Slot::Height));
+        v = easedSize(node, "height", readSize(node, luaui::keys::height, Slot::Height));
     } else {
         if (key[0] == 'w' && node.boolean("fillWidth", false)) return -1.0f;
         v = node.numf(key, 0.0f);

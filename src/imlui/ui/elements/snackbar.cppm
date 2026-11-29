@@ -71,9 +71,11 @@ void Snackbar::declare(TypeBuilder<Snackbar>& type) {
         .property("actionText", &Snackbar::actionText, &Snackbar::setActionText)
         .doc("The action button's label; `\"\"` for none.")
         .property("shownAt", &Snackbar::shownAt, &Snackbar::setShownAt)
+        .animatable(false)
         .doc("Two-way. When it was shown (`ui.time()`, seconds); < 0 hides it (-1 by default). Written back as -1 "
              "once it has faded out; the action and the close icon move it back to start the fade.")
         .property("duration", &Snackbar::duration, &Snackbar::setDuration)
+        .animatable(false)
         .doc("The visible time in ms (4000), after a 0.18s slide-in and before a 0.15s fade.")
         .property("closable", &Snackbar::closable, &Snackbar::setClosable)
         .doc("Shows a close icon (`false`).")
