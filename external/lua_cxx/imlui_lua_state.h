@@ -35,3 +35,11 @@ int imlui_lua_rawgetkey(lua_State* L, int idx, int slot, const char* k);
 /// finalizer that reads fields), and free it with imlui_lua_freekeys() after.
 void* imlui_lua_keys(lua_State* L);
 void imlui_lua_freekeys(void* keys);
+
+/// A stamp of the table at `idx` for change detection, without a lookup: a hash of its metatable, the value of [1]
+/// when the array part holds it, and every key and value of its hash part (a string by its address, length and hash,
+/// as imlui_lua_strid; a table, function or userdata by its address; a number by its bits). Any write that changes
+/// what a raw read of a string key, of [1] or getmetatable returns changes it (but for hash collisions); a write that
+/// changes nothing a read sees may change it too (a resize). Never 0: 0 means the hash part has more than `maxnodes`
+/// slots and wasn't looked at. Runs no Lua and can't raise. The value at `idx` must be a table.
+unsigned long long imlui_lua_tablestamp(lua_State* L, int idx, int maxnodes);

@@ -1940,6 +1940,28 @@ TEST_F(LayoutTest, AWriteThatBypassesTheChangeCountIsSyncedBeforeTheRender) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// The sync skip compares the element table's stamp first (lua::tableStamp: its hash part, read in one scan) and
+// fingerprints its declared fields only when that moved. A table whose hash part is too big to scan, and one with a
+// field no property reads written between frames, still see a bypassing write before the render.
+TEST_F(LayoutTest, ABypassingWriteIsSeenInATableWithManyFieldsOrAnUndeclaredWrite) {
+    run("p = Probe { w = 10 } for i = 1, 100 do p['extra' .. i] = i end root = RawWriter { p }");
+    m_h.renderFrames("root", 2);
+    run("root.w = 70");
+    m_h.renderFrame("root");
+    EXPECT_FLOAT_EQ(probe("p").w(), 70.0f);
+    luaui::clearErrors();
+
+    run("q = Probe { w = 10 } root = RawWriter { q }");
+    m_h.renderFrames("root", 2);
+    run("q.note = 'a'"); // no property reads it: the next skip check fingerprints, and keeps the new stamp
+    m_h.renderFrames("root", 2);
+    EXPECT_FLOAT_EQ(probe("q").w(), 10.0f);
+    run("root.w = 80");
+    m_h.renderFrame("root");
+    EXPECT_FLOAT_EQ(probe("q").w(), 80.0f);
+    luaui::clearErrors();
+}
+
 // ------------------------------------------------------------ Element identity
 
 // An element's ImGui ID (its ID scope and its layout cache key) comes from its instance's id, never reused: an

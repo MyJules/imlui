@@ -14,12 +14,15 @@ Follow-ups not scheduled yet:
   report it upstream with a reduced repro, and re-check with the next LLVM release.
 - **Run `tidy` (and the sanitizer preset) in CI**: no CI yet, GitHub Actions deferred. When it lands, it runs `tidy`,
   `lua_check` and the `clang-debug-headless` / `clang-asan-headless` test presets (no GL smoke tests).
-- Per-child cost left after the children memo: every question that reaches the `TypeRegistry` (`fillsWidth` once a
-  frame, each `intrinsicSize`, the render) runs the sync's skip check, which takes the fingerprint of the element's
-  declared fields (~10% of a `nested` frame: `syncInstance`, `mixValue`, the raw reads); an element's own
-  `width`/`height` are read through `Frame::size` on each of its passes (not memoized when plain); a render pass over
-  a long list still reads `__type`/`__inline` of every child (the memo is per frame). A `bind(t, k)` read without the
-  pcall (a plain table or `__index` table) was tried and measured no gain (a protected call is a try/catch here).
+- Per-child cost left after the sync stamp: each question that reaches the `TypeRegistry` still pays for the skip
+  check's frame of calls (`instanceBox`'s `__native` read, a stamp scan of the element table); a stamp once a frame
+  is not enough, because a write that bypasses `luaui::changes()` (a raw `lua_setfield` from C++, a binding that
+  writes) can land between two questions of the same frame and must reach the render, and a `__newindex` can't see
+  it (element tables are plain tables: a write to a field they hold is a raw store). Tried and measured no gain: a
+  per-element memo of `Frame::size("width"/"height")`, and keeping a render pass's `__type`/`__inline` facts across
+  frames (even unchecked, the upper bound, it was within noise on `tiles`/`controls` at 5000; a safe version would
+  also need to tell a recycled table address apart). A `bind(t, k)` read without the pcall (a plain table or
+  `__index` table) was tried and measured no gain (a protected call is a try/catch here).
 - First frame of a big page: only what is in view (and 256 children below it) renders now, and elements cost about
   half as much to build (a pool allocator per Lua state, the constructors' short path: `ui.Text` ~0.6 µs against
   0.06 µs for a plain table). What's left is mostly building every `Repeater` delegate in Lua: the C++ instance's own

@@ -39,7 +39,8 @@
 // sync, unless Lua code that may have
 // changed tables ran in between (luaui::changes(): a handler, a write-back), or the element's own declared fields
 // changed since (a fingerprint of their raw values, which catches a write that bypassed the count: a raw
-// lua_setfield from C++, a binding that writes), which syncs it again. A debug build reports such a bypass.
+// lua_setfield from C++, a binding that writes), which syncs it again. The fingerprint is taken again only when the
+// table's stamp (lua::tableStamp: one scan of its hash part, no lookups) moved since it was last taken. A debug build reports such a bypass.
 // Across frames, a sync reads only the dynamic properties (bindings, binds, tables) again while the fingerprint and
 // the theme are what they were at the last full sync: the static ones (plain values) would convert to what the
 // instance holds already.
@@ -257,6 +258,9 @@ struct Box {
     int syncedFrame = -1;
     std::uint64_t syncedChanges = 0;
     std::uint64_t syncedFields = 0;
+    /// lua::tableStamp() of a state of the element table whose fingerprint() is syncedFields (0: none). While the table
+    /// stamps the same, its fingerprint is syncedFields, so the check of a sync skip reads no field (see fieldsOf).
+    std::uint64_t syncedStamp = 0;
     // What a sync may skip (see syncInstance): the instance holds every static property of the table as it was at
     // syncedFields (`staticSynced`: the last full sync ran to its end), resolved under theme generation
     // `syncedTheme`. Only the properties in `dynamicFields` (their raw value may resolve to something else with no
@@ -410,6 +414,20 @@ std::uint64_t fingerprint(lua::State* state, int tbl, const TypeInfo& info) {
         lua::pop(state);
     }
     return h;
+}
+
+/// The largest hash part lua::tableStamp() looks at: an element table holds its type, its instance and the fields a
+/// script set (a few, mostly), so a bigger one is fingerprinted field by field.
+constexpr int maxStampNodes = 64;
+
+/// fingerprint() of the element table at `tbl`, without reading its fields while it stamps as it did when b's
+/// fingerprint was taken (b.syncedStamp). `stamp` gets the table's stamp now. The stamp scans the table's hash part
+/// once, where fingerprint() looks up every declared property: an element is asked several times a frame (fillsWidth,
+/// intrinsicSize, the render), and most of its declared properties are unset.
+std::uint64_t fieldsOf(lua::State* state, int tbl, const Box& b, std::uint64_t& stamp) {
+    stamp = lua::tableStamp(state, tbl, maxStampNodes);
+    if (stamp != 0 && stamp == b.syncedStamp) return b.syncedFields;
+    return fingerprint(state, tbl, *b.type);
 }
 
 /// Collects into `out` the declared, writable properties of the element table at `tbl` whose raw value may resolve to
@@ -624,10 +642,14 @@ void syncInstance(lua::State* state, int tbl, Box& b, Sync mode = Sync::Always) 
     const int frame = currentFrame();
     // Taken before the sync: a binding that writes a declared field of its own element during the sync makes the
     // next query sync again.
-    const std::uint64_t fields = fingerprint(state, tbl, *b.type);
+    std::uint64_t stamp = 0;
+    const std::uint64_t fields = fieldsOf(state, tbl, b, stamp);
     if (mode == Sync::OncePerFrame && b.complete && frame >= 0 && b.syncedFrame == frame &&
         b.syncedChanges == luaui::changes()) {
-        if (fields == b.syncedFields) return;
+        if (fields == b.syncedFields) {
+            b.syncedStamp = stamp; // (a write to a field no property reads: the next check reads none again)
+            return;
+        }
         if constexpr (reportBypassedWrites)
             luaui::reportError(b.type->name() +
                                ": a declared field of the element table changed without luaui::changes() counting "
@@ -677,6 +699,7 @@ void syncInstance(lua::State* state, int tbl, Box& b, Sync mode = Sync::Always) 
     b.syncedFrame = frame;
     b.syncedChanges = luaui::changes(); // before componentComplete(), whose handlers may change the table
     b.syncedFields = fields;
+    b.syncedStamp = stamp;
     if (!b.complete && b.element) {
         b.complete = true;
         Element* e = b.element;

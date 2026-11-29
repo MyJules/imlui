@@ -162,3 +162,51 @@ void imlui_lua_freekeys(void* keys) {
     delete[] cache->keys;
     delete cache;
 }
+
+namespace {
+
+/// splitmix64's finalizer.
+unsigned long long stampMix(unsigned long long z) {
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+}
+
+/// What a value contributes to a stamp: its tag, and its payload unless the tag says it all (nil, the booleans);
+/// a string also by its hash and length, like imlui_lua_strid.
+unsigned long long stampValue(lu_byte tt, const Value& v) {
+    unsigned long long x = static_cast<unsigned long long>(tt) << 56;
+    if (novariant(tt) == LUA_TNIL || novariant(tt) == LUA_TBOOLEAN) return x;
+    unsigned long long bits = 0;
+    static_assert(sizeof(Value) == sizeof bits);
+    std::memcpy(&bits, &v, sizeof bits);
+    x ^= bits * 0x9E3779B97F4A7C15ull;
+    if (novariant(tt) == LUA_TSTRING) {
+        TString* ts = gco2ts(v.gc);
+        const bool shortString = tt == ctb(LUA_VSHRSTR);
+        const unsigned long long hash = shortString ? ts->hash : luaS_hashlongstr(ts);
+        x ^= (hash << 32) ^ (shortString ? ts->shrlen : ts->u.lnglen);
+    }
+    return x;
+}
+
+} // namespace
+
+unsigned long long imlui_lua_tablestamp(lua_State* L, int idx, int maxnodes) {
+    lua_lock(L);
+    const Table* t = gettable(L, idx);
+    if (static_cast<int>(sizenode(t)) > maxnodes) {
+        lua_unlock(L);
+        return 0;
+    }
+    unsigned long long h = stampMix(reinterpret_cast<unsigned long long>(t->metatable) + 0x9E3779B97F4A7C15ull);
+    if (luaH_realasize(t) > 0 && !isempty(&t->array[0]))
+        h = stampMix(h ^ stampValue(rawtt(&t->array[0]), t->array[0].value_) ^ 1);
+    for (const Node *node = gnode(t, 0), *end = gnode(t, sizenode(t)); node < end; ++node) {
+        if (isempty(gval(node))) continue; // (the collector may mark the key of an empty node dead)
+        h = stampMix(h ^ stampValue(keytt(node), keyval(node)) ^ (stampValue(rawtt(gval(node)), gval(node)->value_) *
+                                                                    0xD6E8FEB86659FD93ull));
+    }
+    lua_unlock(L);
+    return h == 0 ? 1 : h;
+}
