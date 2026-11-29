@@ -17,13 +17,14 @@ import imgui;
 import imlui.types.frame;
 import imlui.types.script_object;
 import imlui.ui.frame_request;
+import imlui.ui.presence;
 
 export namespace imlui {
 
 class Element : public ScriptObject {
 public:
     Element() = default;
-    ~Element() override; ///< stops ticking
+    ~Element() override; ///< stops ticking, drops its enter / exit state (imlui.ui.presence)
 
     /// Draws the element (Material widgets, the draw list) and its children (frame.renderChildren()).
     /// Called on every rendered frame the element is visible, after the property sync.
@@ -118,7 +119,10 @@ void sweep() {
 
 } // namespace
 
-Element::~Element() { setTicking(false); }
+Element::~Element() {
+    setTicking(false);
+    presence::forget(objectId()); // its enter / exit state, if it had one
+}
 
 std::optional<ImVec2> Element::intrinsicSize(const Frame&, float) { return std::nullopt; }
 bool Element::contentFillsWidth(const Frame&) { return false; }

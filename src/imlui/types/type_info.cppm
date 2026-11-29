@@ -7,6 +7,7 @@ export module imlui.types.type_info;
 import std;
 
 import lua;
+import imlui.color;
 import imlui.types.script_object;
 import imlui.types.element;
 import imlui.types.lua_types;
@@ -51,6 +52,18 @@ public:
         /// True when a Lua function is a value of the property (LuaFunction): the sync then passes a function field on
         /// as the value instead of calling it as a binding.
         bool takesFunction = false;
+        /// True for a writable float, double or color property (optional or not), unless declared
+        /// TypeBuilder::animatable(false): the element's `transition` may ease what the sync writes into it
+        /// (imlui.ui.transition). An optional one eases between two values; to or from unset, it jumps.
+        bool animatable = false;
+        /// The property's value type is a float or a double, or an optional one: what animatable(true) may apply to.
+        bool numeric = false;
+        /// The property's value type is a Color or std::optional<Color> (a theme role, a hex, a table): animatable
+        /// too, channel by channel.
+        bool color = false;
+        /// A color property's value on an object (nullopt: unset, or a getter that threw), exact: what the sync
+        /// eases a color from (push() gives a hex string, rounded to 8 bits a channel). Set when `color` is.
+        std::function<std::optional<Color>(const ScriptObject&)> heldColor;
         /// The value nil resets the property to, captured for an object right after its construction:
         /// the declared default (TypeBuilder::property(name, get, set, defaultValue)), or else a copy of
         /// the getter's value. Empty for read-only and nullable properties, and for value types that
@@ -150,6 +163,8 @@ public:
     [[nodiscard]] std::optional<std::size_t> defaultPropertyIndex() const;
 
     [[nodiscard]] const std::vector<Property>& properties() const;
+    /// Whether a property is Property::animatable: the sync of such a type reads the element's `transition`.
+    [[nodiscard]] bool hasAnimatableProperty() const;
     [[nodiscard]] const std::vector<Method>& methods() const;
     [[nodiscard]] const std::vector<std::string>& signals() const;
     /// The signals with their declared argument types, in declaration order (the same names as signals()).
@@ -160,8 +175,14 @@ public:
     [[nodiscard]] const Property* findProperty(std::string_view name) const;
     [[nodiscard]] const Method* findMethod(std::string_view name) const;
     [[nodiscard]] bool hasSignal(std::string_view name) const;
+    /// hasSignal("onClicked"), kept as a flag: the renderer leaves such a type's `onClicked` to it, and the type
+    /// registry's pointer keys leave it out (asked for every rendered element).
+    [[nodiscard]] bool declaresOnClicked() const { return m_declaresOnClicked; }
     /// Sets Method::syncs of method `name`. Returns false when there is none.
     bool setMethodSyncs(std::string_view name, bool syncs);
+    /// Sets Property::animatable of property `name`. Returns false when there is none, or it is true for a property
+    /// that can't animate (not a writable float, double or color).
+    bool setAnimatable(std::string_view name, bool animatable);
 
     /// Adds a member. A name may only be used once across properties, methods and signals.
     void addProperty(Property property);
@@ -211,6 +232,8 @@ private:
     bool m_fillsWidth = false;
     std::function<bool(const ScriptObject&)> m_fillsWidthWhen;
     std::string m_defaultProperty;
+    bool m_animatable = false; ///< hasAnimatableProperty()
+    bool m_declaresOnClicked = false; ///< declaresOnClicked()
     std::vector<Property> m_properties;
     std::vector<Method> m_methods;
     std::vector<std::string> m_signals;
@@ -281,6 +304,7 @@ void TypeInfo::resolveDefaultProperty() {
 }
 
 const std::vector<TypeInfo::Property>& TypeInfo::properties() const { return m_properties; }
+bool TypeInfo::hasAnimatableProperty() const { return m_animatable; }
 const std::vector<TypeInfo::Method>& TypeInfo::methods() const { return m_methods; }
 const std::vector<std::string>& TypeInfo::signals() const { return m_signals; }
 const std::vector<TypeInfo::Signal>& TypeInfo::signalDeclarations() const { return m_signalDeclarations; }
@@ -313,6 +337,16 @@ bool TypeInfo::setMethodSyncs(std::string_view name, bool syncs) {
     return true;
 }
 
+bool TypeInfo::setAnimatable(std::string_view name, bool animatable) {
+    const Member* m = findMember(name);
+    if (!m || m->kind != Member::Kind::Property) return false;
+    Property& p = m_properties[m->index];
+    if (animatable && !((p.numeric || p.color) && p.assign)) return false;
+    p.animatable = animatable;
+    m_animatable = std::ranges::any_of(m_properties, &Property::animatable);
+    return true;
+}
+
 void TypeInfo::addMember(const std::string& name, Member::Kind kind, std::size_t index) {
     // A clash would make one member unreachable (methods are looked up through the element table's
     // metatable, so a method named like a property would be read as that property's binding).
@@ -323,6 +357,7 @@ void TypeInfo::addMember(const std::string& name, Member::Kind kind, std::size_t
 void TypeInfo::addProperty(Property property) {
     addMember(property.name, Member::Kind::Property, m_properties.size());
     property.key.emplace(property.name);
+    m_animatable = m_animatable || property.animatable;
     m_properties.push_back(std::move(property));
     if (m_properties.back().name == m_defaultProperty) resolveDefaultProperty();
 }
@@ -334,6 +369,7 @@ void TypeInfo::addMethod(Method method) {
 
 void TypeInfo::addSignal(std::string name, std::optional<std::vector<Param>> args) {
     addMember(name, Member::Kind::Signal, m_signals.size());
+    m_declaresOnClicked = m_declaresOnClicked || name == "onClicked";
     m_signals.push_back(name);
     m_signalDeclarations.push_back({.name = std::move(name), .args = std::move(args), .doc = {}});
 }

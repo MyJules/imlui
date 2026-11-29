@@ -27,6 +27,10 @@ void requestFramesFor(double seconds);
 /// minimum frame interval after the last frame began (setMinFrameInterval).
 [[nodiscard]] double secondsUntilFrame();
 
+/// Whether a frame is asked for as soon as possible (requestFrame(), or the settle period after input), whatever the
+/// minimum frame interval: a requester that needs only "a next frame" needn't ask again.
+[[nodiscard]] bool frameRequested();
+
 /// The shortest time between the starts of two frames (0, the default: no limit). With vsync on, presenting a frame
 /// waits for the display, which paces an animation that asks for a frame every frame; with vsync off nothing does, so
 /// the engine sets this instead. NaN, infinite and negative values are 0.
@@ -130,6 +134,8 @@ double secondsUntilFrame() {
     if (due == infinity) return due;
     return std::max(due, lastFrameStart + minFrameInterval - now);
 }
+
+bool frameRequested() { return frameNow || clockNow() < continuousUntil; }
 
 void setMinFrameInterval(double seconds) { minFrameInterval = std::isfinite(seconds) && seconds > 0.0 ? seconds : 0.0; }
 

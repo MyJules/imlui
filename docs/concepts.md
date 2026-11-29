@@ -25,7 +25,9 @@ In an element table:
 - **Named fields are props**: `title`, `spacing`.
 - **The array part holds the children.** A positional string is the element's default prop: `Button { "OK" }` sets
   `text`.
-- **`on*` fields are signal handlers**: `onClicked`. They are called as `handler(self, ...)`.
+- **`on*` fields are signal handlers**: `onClicked`. They are called as `handler(self, ...)`. Any visual element takes
+  `onClicked(self, x, y)` and an opt-in `pressed`/`hovered` state; a press goes to the innermost element under the
+  pointer, so a `Button` in a clickable `Card` clicks only the button.
 - **`id = "name"`** makes the element reachable by name from other code (`nameField.text`).
 
 The script builds the tree **once**. It isn't re-run each frame. Changing the tree means changing state that
@@ -68,6 +70,11 @@ a frame is rendered only when something asks for one:
 
 With nothing pending, the app sleeps and uses no CPU. A binding whose value changes on its own, such as a clock, must
 call `requestFrame()` or use a timer, or the screen shows a stale value until the next input.
+
+A prop doesn't have to jump to its new value: give the element a `transition` (`transition = { width = 200 }`) and
+the prop animates to whatever its binding returns, asking for frames only while it moves. `enter` and `exit` do the
+same for an appearance and a removal (`visible`, `If`, `Loader`, `Repeater` rows): `exit = { opacity = 0 }` fades an
+element out in its slot before it goes. An element that sets none of these pays nothing for them.
 
 Reference: [Frame loop](architecture.md#frame-loop), [Timers and frames](lua-api.md#timers-and-frames).
 

@@ -2,10 +2,11 @@
 //
 // A flex layout: children that fill (Frame::Child::fillsWidth(): a fill width, a type that fills by default, wrapping
 // or aligned Text, Spacer { fill }, a Column holding a fill, a Row with fills) share the width the others leave, each
-// rendered in a layout box of its share. The others' widths and the heights (for `align`) are their intrinsic sizes
-// (a fill's with its share), else the ones of the previous frame (Frame::Child::expectedWidth / expectedHeight,
-// immediate mode); when a child renders at another size, the layout cache asks for another frame, so the row
-// settles. When every child has an intrinsic size, so has the row (intrinsicSize: the same plan).
+// rendered in a layout box of its share. The others are placed by their widths (layout::placedBySize). Those widths
+// and the heights (for `align`) are their intrinsic sizes (a fill's with its share), else the ones of the previous
+// frame (Frame::Child::expectedWidth / expectedHeight, immediate mode); when a child renders at another size, the
+// layout cache asks for another frame, so the row settles. When every child has an intrinsic size, so has the row
+// (intrinsicSize: the same plan).
 //
 // A child's first frame without either size: when the row needs its width to place the others (fills share what it
 // leaves, or `justify` isn't "start"), a wrong guess would shift its siblings far, so the row renders unseen for that
@@ -260,12 +261,14 @@ void Row::render(Frame& frame) {
             y = top + std::floor(std::max(0.0f, (plan.rowH - slot.h) * (m_align == Align::Center ? 0.5f : 1.0f)));
         ImGui::SetCursorScreenPos({x, y});
         const float right = slot.fills ? x + plan.share : std::max(x, rowRight - after[i]);
+        // A child that doesn't fill is placed by its width (layout::placedBySize: an aligned stack is as wide as its
+        // widest child, not as what the row leaves).
+        layout::Box box = layout::boxTo(right);
+        box.placedBySize = !slot.fills;
         bool rendered = false;
-        if (unseen) {
-            const layout::BoxScope box{layout::boxTo(right)};
-            rendered = c.renderUnseen();
-        } else {
-            rendered = c.render(right);
+        {
+            const layout::BoxScope scope{box};
+            rendered = unseen ? c.renderUnseen() : c.render();
         }
         // Not rendered (no instance, an unknown type, past maxDepth): no item was submitted, so the last item's rect
         // is the previous sibling's and would shift the ones after it. It takes no width (a fill keeps its share),

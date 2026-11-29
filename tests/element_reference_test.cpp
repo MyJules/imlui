@@ -160,8 +160,9 @@ TEST_F(ElementReference, ElementsMdDescribesEveryBuiltinType) {
 TEST_F(ElementReference, PropsTablesListOnlyRegisteredMembers) {
     // The common props every element takes (`width`, `height`: the rows say what they do for the type; the window's
     // initial size, read by the host, a Dialog's width, ...).
-    const std::set<std::string> common = {"id",     "visible",   "enabled", "tooltip",       "width",
-                                          "height", "fillWidth", "hovered", "onHoverChanged"};
+    const std::set<std::string> common = {"id",        "visible",         "enabled", "tooltip",        "width",
+                                          "height",    "fillWidth",       "hovered", "onHoverChanged", "pressed",
+                                          "onClicked", "onPressedChanged"};
     // A TabBar's children are Tabs: a row for their title or icon in the TabBar / Tab table is the Tab's.
     const std::set<std::string> luaSide = {"TabBar.title", "TabBar.icon"};
     // The Lua-side containers live in the prelude: every prop of theirs (a ListView's model, delegate, key) is too.

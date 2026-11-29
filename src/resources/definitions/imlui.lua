@@ -48,15 +48,58 @@ ui = {}
 ---@field tooltip? string
 ---@field hovered? boolean True while the mouse is over the element (opt-in: give it `hovered = false` or `onHoverChanged`; visual elements only).
 ---@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes (visual elements only).
+---@field pressed? boolean True while the primary pointer button, pressed on the element, is held (opt-in: give it `pressed = false` or `onPressedChanged`; visual elements only).
+---@field onPressedChanged? fun(self: Self, pressed: boolean) Called when `pressed` changes (visual elements only).
+---@field opacity? number 0 to 1: fades what the element draws (its layout stays; 0 still renders).
+---@field offsetX? number dp: moves what the element draws right (its layout and hit area stay).
+---@field offsetY? number dp: moves what the element draws down (its layout and hit area stay).
+---@field scale? number Scales what the element draws about its center (its layout and hit area stay).
+---@field scaleX? number Multiplies `scale` horizontally.
+---@field scaleY? number Multiplies `scale` vertically.
 ---@field width? number dp; -1 fills, < -1 fills minus |v| dp, 0 is automatic.
 ---@field height? number dp; -1 fills, < -1 fills minus |v| dp, 0 is automatic.
 ---@field fillWidth? boolean
+---@field transition? Transitions Animates the props it names to whatever they resolve to.
+---@field enter? VisualValues The visual props' values it starts from when it appears.
+---@field exit? VisualValues The visual props' values it moves to before it goes.
+---@field enterOnStart? boolean `false`: no enter on the tree's first frame (the app's start, a hot reload).
 ---@field anchor? Anchor Inside a `Box`: where the element sits in it.
 ---@field margin? number Inside a `Box`: dp from its anchored edges, every side.
 ---@field marginLeft? number
 ---@field marginTop? number
 ---@field marginRight? number
 ---@field marginBottom? number
+
+---An animation's curve: the progress drawn over its duration (`"standard"` is Material 3's standard easing).
+---@alias Easing "linear"|"inQuad"|"outQuad"|"inOutQuad"|"inCubic"|"outCubic"|"inOutCubic"|"outBack"|"standard"
+
+---How a prop moves to a new value: a duration in ms (with the `"standard"` easing), a table, or `false` (no transition,
+---to leave a prop out of `default`).
+---@alias TransitionSpec number|false|TransitionOptions
+
+---A tween (`duration`, `easing`) or, with `spring = true` or a `stiffness` or `damping`, a spring (`spring = false`
+---makes it a tween whatever else it gives).
+---@class TransitionOptions
+---@field duration? number A tween's length in ms (200; at most 60000). A spring has none.
+---@field easing? Easing A tween's curve (`"standard"`).
+---@field spring? boolean Moves as a spring that keeps its velocity instead of a tween.
+---@field stiffness? number The spring's stiffness (170).
+---@field damping? number The spring's damping ratio (1: no overshoot; below 1 it overshoots).
+
+---The common `transition` prop: a spec per animatable prop (the visual props, `width` and `height` between fixed
+---sizes, a type's number and color props), and `default` for every one it doesn't name.
+---@class Transitions
+---@field default? TransitionSpec
+---@field [string] TransitionSpec
+
+---The visual props' values of an `enter` or `exit` (only these props enter and exit).
+---@class VisualValues
+---@field opacity? number
+---@field offsetX? number dp
+---@field offsetY? number dp
+---@field scale? number
+---@field scaleX? number
+---@field scaleY? number
 
 ---Where an element sits in a `Box`: a corner, the middle of an edge, or the center.
 ---@alias Anchor "topLeft"|"top"|"topRight"|"left"|"center"|"right"|"bottomLeft"|"bottom"|"bottomRight"
@@ -71,9 +114,22 @@ ui = {}
 ---@field tooltip? string|(fun(self: Self): string?)|Binding
 ---@field hovered? boolean|(fun(self: Self): boolean?)|Binding Opt-in hover tracking on a visual element: imlui keeps it true while the mouse is over it.
 ---@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes; turns hover tracking on (visual elements only).
+---@field pressed? boolean|(fun(self: Self): boolean?)|Binding Opt-in press tracking on a visual element: imlui keeps it true while the primary pointer button, pressed on it, is held (only the innermost element that takes the press).
+---@field onPressedChanged? fun(self: Self, pressed: boolean) Called when `pressed` changes; turns press tracking on (visual elements only).
+---@field onClicked? fun(self: Self, x: number, y: number) A click (press and release) on a visual element whose type has no `onClicked` of its own, at (x, y) dp from its top-left corner; Space or Enter on it when focused (at its center).
+---@field opacity? number|(fun(self: Self): number?)|Binding 0 to 1 (default 1): fades what a visual element draws; its layout stays, and at 0 it still lays out and renders.
+---@field offsetX? number|(fun(self: Self): number?)|Binding dp: moves what a visual element draws right; its layout slot and hit area stay.
+---@field offsetY? number|(fun(self: Self): number?)|Binding dp: moves what a visual element draws down; its layout slot and hit area stay.
+---@field scale? number|(fun(self: Self): number?)|Binding Scales what a visual element draws about its center (default 1); its layout slot and hit area stay.
+---@field scaleX? number|(fun(self: Self): number?)|Binding Multiplies `scale` horizontally.
+---@field scaleY? number|(fun(self: Self): number?)|Binding Multiplies `scale` vertically.
 ---@field width? number|(fun(self: Self): number?)|Binding dp; -1 fills, < -1 fills minus |v| dp.
 ---@field height? number|(fun(self: Self): number?)|Binding dp; -1 fills, < -1 fills minus |v| dp.
 ---@field fillWidth? boolean|(fun(self: Self): boolean?)|Binding
+---@field transition? Transitions|(fun(self: Self): Transitions?)|Binding Animates the props it names (the visual props, `width` / `height` between fixed sizes, the type's number and color props) to whatever they resolve to: `{ opacity = 150, width = { duration = 200, easing = "outCubic" }, offsetY = { spring = true } }`.
+---@field enter? VisualValues|(fun(self: Self): VisualValues?)|Binding Where its visual props start when it appears (`visible` turns true, its first frame, added by an `If`, `Loader` or `Repeater`), moving from there by its `transition` (or a 200 ms tween): `{ opacity = 0, offsetY = 12 }`. On an `If`, `Loader` or `Repeater`: its content's.
+---@field exit? VisualValues|(fun(self: Self): VisualValues?)|Binding Where its visual props move before it goes (`visible` turns false, taken out by an `If`, `Loader` or `Repeater`): it keeps its slot, takes no input, and is removed once they settle (2 s at most). On an `If`, `Loader` or `Repeater`: its content's.
+---@field enterOnStart? boolean `false`: its `enter` doesn't play on the tree's first frame (the app's start, a hot reload); it does on any later appearance.
 ---@field anchor? Anchor|(fun(self: Self): Anchor?)|Binding Inside a `Box`: where the element sits in it (`"topLeft"` by default).
 ---@field margin? number|(fun(self: Self): number?)|Binding Inside a `Box`: dp from its anchored edges, every side.
 ---@field marginLeft? number|(fun(self: Self): number?)|Binding Inside a `Box`; overrides `margin` on that side.
@@ -636,6 +692,9 @@ function culling() end
 ---@field reportError fun(message: string)
 ---@field fullDebug boolean Internal: whether scripts get the whole `debug` library (dev builds); read once by the prelude.
 ---@field setScopeHooks fun(scopeOf: table, inScope: (fun(scope: table|false, fn: function, ...: any): ...), scopeStack?: table) Internal: called once by the prelude (`scopeStack[1]`: the scope stack in use).
+---@field presenceLeave fun(el: Element): boolean Internal: a container took `el` out of its children; true while it exits (the prelude's `If`, `Loader`, `Repeater`).
+---@field presenceGone fun(el: Element): boolean Internal: whether the exit of an element presenceLeave kept has ended.
+---@field presenceReturn fun(el: Element) Internal: `el` is back among its container's children.
 native = {}
 
 -------------------------------------------------------------------------------

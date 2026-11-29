@@ -395,6 +395,22 @@ static void declare(imlui::TypeBuilder<Gauge>& type) {
 Every built-in documents its type and members (`tests/element_docs_test.cpp` checks it, see
 [Adding an element](development.md#adding-an-element)).
 
+### `animatable(false)`
+
+A writable float, double or color (`Color`, `std::optional<Color>`) property animates under the element's
+`transition`: the sync eases what it writes into the instance (see [Transitions](elements.md#transitions)).
+`.animatable(false)` right after the property (before or after its `doc()`) opts one out where an in-between value
+means nothing or does harm: an index, a step, a count, an interval, a range's ends (`Slider`'s `from`, `to` and
+`stepSize`, `Timer`'s `interval`). `transition = { default = ... }` then skips it, and an entry that names it is
+reported. It throws `std::invalid_argument` after a member that isn't a property, and `.animatable(true)` on one that
+isn't a writable float, double or color.
+
+```cpp
+type.property("stepSize", &Slider::stepSize, &Slider::setStepSize)
+    .animatable(false)
+    .doc("The step; ...");
+```
+
 ### `nonVisual()`, `defaultProperty(name)` and `fillsWidth()`
 
 - `type.nonVisual()` makes the element take no layout space or spacing, like `Timer` or `Dialog`.
@@ -1976,6 +1992,24 @@ look changes over time by itself (a clock, an indeterminate animation, a timer) 
 `render()`: `frame.requestFrame()` for "as soon as possible", or `frame.requestFrameAfter(seconds)` for the next
 due time. The built-in `Timer` does the latter.
 
+A transition doesn't need either: the animation helpers of `imlui.widgets.animation` request frames while their value
+moves and stop once it has settled. Each is called every frame from `render()` with the current target, keyed by an
+ImGui ID (the item's, plus a small offset per value), returns this frame's value, and starts at the target on its first
+call (nothing animates on appear). They run at the same pace at any frame rate.
+
+| Function | Motion |
+|---|---|
+| `md::animate(id, target, speed = 14, epsilon)` | Exponential smoothing: a 60 Hz frame closes `speed / 60` of the distance. Pass `md::pixelEpsilon` for a value in pixels. |
+| `md::tween(id, target, seconds, easing = md::Easing::Standard)` | A fixed duration along an easing (`Linear`, `In`/`Out`/`InOutQuad`, `...Cubic`, `OutBack`, `Standard`: Material 3's, the default). A new target while it moves bends the curve and keeps its progress, so the move still ends on time; at rest (and near the curve's end, or past `OutBack`'s overshoot) it starts over from the current value. `md::easingByName("outCubic")` reads a script's name. |
+| `md::spring(id, target, stiffness = 170, damping = 1, epsilon)` | A spring that keeps its velocity, so a target that moves mid-way bends the motion; `damping` is the ratio (1 critical, below 1 overshoots). The best fit for a target that changes all the time (a value that streams in). |
+| `md::animateColor(id, ImVec4 target, speed = 14)` | `animate` per channel (each under its own id, `md::channelId(id, channel)`). |
+
+Each settles on its target once within `epsilon`, or once a frame's step no longer moves it (near a large value a
+step is below a float's resolution), and then stops requesting frames. `md::jumpTo(id, value)` puts a value at rest
+(a widget set it itself), `md::forget(id)` drops it, `md::hasValue(id)` and `md::valueOf(id)` look at the store. Two
+readers that ask for one id with different targets in the same frame each frame don't request frames forever: the
+last one's target is taken for the next frame, but only the first such frame asks for one.
+
 ## Ticking elements
 
 `render()` only runs while the element is rendered. An element that must act on its own, also when its page isn't
@@ -2086,7 +2120,8 @@ theme { design = "square" }
   `md::itemWidth(requested, natural)`). The virtuals have no default arguments, so a call means the same through any
   subclass. See each widget's declaration in `src/imlui/widgets/` for what its arguments mean.
 - **One instance draws every control**, from the main thread, through `const` functions: keep per-control state in
-  ImGui (`md::animate(id, target)`, `md::stateLayer`, the window's storage) keyed by the item's ID, not in members.
+  ImGui (`md::animate(id, target)`, `md::tween`, `md::spring`, `md::animateColor`, `md::stateLayer`, the window's
+  storage) keyed by the item's ID, not in members.
   The factory runs when the design becomes active (and again when its registration changed); the instance lives
   until another design is picked.
 - **The theme picks it between frames.** `skin()` returns the active skin: the one registered under
@@ -2205,7 +2240,7 @@ build/clang-debug/bin/imlui_gallery                               # the last pag
   `defaultConfig(argc, argv, imlui::embedded::gallery::packages())` (no paths, the entry script is
   `app:/main.lua`), registers `Gauge` and the `backend` singleton, and starts the singleton's worker thread.
 - `src/gauge.cppm` (module `gallery.gauge`): **`Gauge`**, a Material arc gauge drawn with `md::strokeArc`,
-  `md::textTop` and `md::animate`. Properties `value`, `min`, `max`, `label`, `size`, signal `onPeak` (fired by the
+  `md::textTop` and `md::animate` (the other animation helpers: [Frame requests](#frame-requests)). Properties `value`, `min`, `max`, `label`, `size`, signal `onPeak` (fired by the
   setter when the value rises past `0.9 * max`), method `reset()`, default property `value`. Clicking a gauge
   advances it by a tenth of the range and calls `notify("value")`: the first gauge is bound with
   `bind(s, "level")`, so the click writes `s.level`, and the slider and the other two gauges follow.

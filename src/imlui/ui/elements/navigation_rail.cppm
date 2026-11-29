@@ -12,6 +12,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.lua_convert;
 import imlui.types.type_builder;
+import imlui.ui.layout_box;
 
 export namespace imlui {
 
@@ -64,12 +65,17 @@ namespace imlui {
 namespace {
 
 /// Renders `child` horizontally centered in [x, x + width] at `y`, by its intrinsic width or else its width on the
-/// last frame (a child that fills: the rail's). Unseen on its first frame without either. Returns its height.
+/// last frame (a child that fills: the rail's). Unseen on its first frame without either. Returns its height. Its
+/// layout box ends at the rail's right edge, and is placed by size unless it fills (layout::placedBySize): a header
+/// Column with an `align` centers its children in its own width, not the window's.
 float renderCentered(Frame::Child& child, float x, float width, float y) {
     const bool fills = child.fillsWidth();
     const bool unseen = !fills && !child.expectedSize(width);
     const float w = fills ? width : child.expectedWidth(width, width);
     ImGui::SetCursorScreenPos({x + std::floor((width - w) * 0.5f), y});
+    layout::Box box = layout::boxTo(x + width);
+    box.placedBySize = !fills;
+    const layout::BoxScope scope{box};
     const bool rendered = unseen ? child.renderUnseen() : child.render();
     // Not rendered (no instance, an unknown type, past maxDepth): no item was submitted, so the last item's rect is
     // the previous destination's. It takes no height, and an empty item ends the cursor move.

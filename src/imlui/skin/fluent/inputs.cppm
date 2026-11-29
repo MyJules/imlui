@@ -329,7 +329,8 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
 
     // Clicking anywhere in the box (but the trailing button) focuses the input, on the next frame.
     const float trailX = b.x - dp(innerButtonMargin) - innerButtonW(look);
-    if (!active && !dis && md::field::containerHovered(f)) {
+    const bool claimContainer = !active && !dis && md::field::containerHovered(f);
+    if (claimContainer) {
         const bool onTrailing = l.trail && ImGui::GetMousePos().x >= trailX;
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemActive() && !onTrailing &&
             ImGui::IsWindowHovered()) {
@@ -362,6 +363,10 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
     drawDescription(dl, look, {a.x, a.y + l.size.y - l.headerH - descriptionHeight(o.supporting)}, l.w,
                     o.supporting, o.error, dis);
     if (keyboardFocus) drawFocusRect(dl, a, b, controlRadius(look), look);
+    // The container's padding and label are the field's (a click there focuses it on the next frame): claimed as
+    // hovered when nothing inside took it (the input, the trailing button), so an element around the field (a clickable
+    // Card's press item, submitted later) doesn't take the press there.
+    if (claimContainer && ImGui::GetCurrentContext()->HoveredId == 0) ImGui::SetHoveredID(ImGui::GetID("##container"));
 
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy(l.size);
@@ -445,13 +450,16 @@ bool spinBox(const Look& look, const char* id, double* v, double vmin, double vm
     // NumberBox's inline spin buttons: up (increment), then down (decrement).
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
     ImGui::SetCursorScreenPos({buttonsX, a.y + (l.boxH - l.buttonH) * 0.5f});
-    ImGui::BeginDisabled(*v >= vmax);
+    // BeginDisabled() only when disabled: BeginDisabled(false) still counts on ImGui's disabled stack, which an
+    // exiting element's inert scope reads (md::inertOnly) to keep its controls from looking disabled.
+    const bool atMax = *v >= vmax, atMin = *v <= vmin;
+    if (atMax) ImGui::BeginDisabled();
     if (button(look, "##inc", ButtonVariant::Text, {l.buttonW, l.buttonH}, "keyboard_arrow_up")) steps = 1;
-    ImGui::EndDisabled();
+    if (atMax) ImGui::EndDisabled();
     ImGui::SameLine(0, 0);
-    ImGui::BeginDisabled(*v <= vmin);
+    if (atMin) ImGui::BeginDisabled();
     if (button(look, "##dec", ButtonVariant::Text, {l.buttonW, l.buttonH}, "keyboard_arrow_down")) steps = -1;
-    ImGui::EndDisabled();
+    if (atMin) ImGui::EndDisabled();
     ImGui::PopStyleVar();
     const bool changed = md::spinBoxApply(v, old, steps, step, vmin, vmax);
 

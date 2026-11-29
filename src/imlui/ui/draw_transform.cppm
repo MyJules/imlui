@@ -1,0 +1,232 @@
+// Draw transforms: an element's common visual props (`opacity`, `offsetX`/`offsetY`, `scale`), applied to what it
+// drew, after it drew it. The renderer marks the current window's draw list before an element renders (mark()) and
+// rewrites what was added since (transform()): the vertices' alpha for the opacity, their positions for the offset and
+// the scale. Its layout is not involved: the element keeps its slot, its item rect and its size in the layout cache;
+// only the pixels move.
+//
+// Why the vertices and not ImGui's style Alpha: the widgets draw with explicit colors (md::col, the skins, a Canvas's
+// painter, Image's tint), converted without the style's Alpha (their disabled colors are explicit too), so a pushed
+// Alpha would fade only what ImGui's own widgets draw. Every pixel reaches the GPU as a vertex color, so scaling the
+// alpha of the vertices is right for all of them, text and images included, and nested opacities multiply (an inner
+// element's vertices are scaled again by its parent's). Overlapping shapes inside a faded element show through each
+// other (it isn't drawn to a layer first, like CSS's group opacity).
+//
+// Child windows (a Card, a ScrollView, a Box's later layers) keep their own draw lists: the windows begun as children
+// of the current one while the element rendered (and theirs) are transformed whole. Popups, menus, tooltips and other
+// top-level windows (a Dialog, a Window) are not. What is drawn on the viewport's foreground draw list while it renders
+// (a Slider's value bubble) is faded and moved with it too.
+//
+// Clip rects: a moved element's draw commands start a command of their own (mark()), so its clip rects (its own, a
+// TextField's or a Table's) move and scale with it; each is then cut to the clip rect in force where it began (its
+// parent's; a Box's later layer: the box's), so a moved element is still clipped by its parent, at its new place. That
+// first command holds a zero-area triangle, so ImGui can't drop it or merge it into the one before (it does with an
+// empty command: a clip rect pushed that matches the previous command's, a table merging its draw channels back), and
+// the element's first vertices can't end up under a clip rect that isn't moved. Nor is it ever the only command of a
+// table's column channel, so a moved element in a cell keeps its column's clip rect: ImGui merges the channels of a
+// single command into one, under one clip rect for them all.
+//
+// ImGui's own clipping (an item outside the clip rect isn't drawn, a font skips the lines outside it) and imlui's
+// culling look at the layout, not at where the drawing goes: mark() widens the clip rect while a moved element renders
+// to what lands inside its bound once moved (by its size on the last frame), so a shrunk column shows its lower
+// children and a text its lower lines. Its commands are cut back to the bound afterwards.
+export module imlui.ui.draw_transform;
+
+import std;
+
+import imgui;
+
+export namespace imlui::draw {
+
+/// Where an element's drawing begins in the current window: what was added to its draw list and its child windows
+/// after it is the element's.
+struct DrawMark {
+    ImGuiWindow* window = nullptr; ///< null: nothing marked, transform() does nothing
+    int vertices = 0;              ///< the draw list's VtxBuffer.Size
+    int commands = 0;              ///< the first of its draw commands that is the element's
+    int children = 0;              ///< the window's DC.ChildWindows.Size
+    ImVec4 bound{};                ///< the clip rect its moved clip rects are cut to
+    ImDrawList* foreground = nullptr; ///< the viewport's foreground draw list
+    int foregroundVertices = 0;       ///< its VtxBuffer.Size
+    bool widened = false;             ///< mark() pushed a wider clip rect (ImGui::PushClipRect); transform() pops it
+};
+
+/// What transform() does to the drawing, in screen pixels.
+struct DrawTransform {
+    float opacity = 1.0f; ///< multiplies every vertex's alpha (0..1)
+    ImVec2 offset{};      ///< added to every position, after the scale
+    ImVec2 scale{1.0f, 1.0f};
+    ImVec2 center{}; ///< the point the scale keeps in place
+};
+
+/// Marks the current window's draw list before element `element` (its ImGui ID) draws. `moves`: its drawing will be
+/// moved or scaled, so its first draw command starts here, apart from what was drawn before it (its clip rects are
+/// then moved with it). `expected`: the transform it will get, centered by its size on the last frame, or null when
+/// that isn't known; moved, ImGui's clip rect is widened to what lands in the bound by it, until transform().
+[[nodiscard]] DrawMark mark(ImGuiID element, bool moves, const DrawTransform* expected);
+
+/// Applies `t` to everything drawn since `m` in the same window: the vertices added to its draw list, and the whole
+/// draw lists of the child windows begun in it since (with their own child windows), and the vertices added to the
+/// foreground draw list (its clip rects, the viewport, stay). Called once per mark, in that window, before anything
+/// else is drawn there. `unwinding`: an error is unwinding the element's render (see the renderer): only the vertices
+/// change, as a table inside may still have another of its draw channels in the draw list, whose commands aren't the
+/// ones marked; a widened clip rect stays pushed (ImGui's error recovery ends the windows).
+void transform(const DrawMark& m, const DrawTransform& t, bool unwinding = false);
+
+/// The bound of element `element` (a Box's later layer, in a child window cut to its rect) when it is moved: `bound`
+/// (the box window's clip rect), not the clip rect in force, so it shows past its rect, as the box's first layer
+/// would. Taken by its mark() on this frame; `element` 0 clears it.
+void setLayerBound(ImGuiID element, ImVec4 bound);
+
+} // namespace imlui::draw
+
+module :private;
+
+namespace imlui::draw {
+
+namespace {
+
+/// The smallest scale the clip rect is widened for (mark()): smaller, the element is a speck, and widening further
+/// would only have ImGui lay out more of it for a few pixels.
+constexpr float minWidenedScale = 1.0f / 16.0f;
+
+struct LayerBound {
+    ImGuiID element = 0;
+    int frame = -1;
+    ImVec4 bound{};
+};
+LayerBound layer; // main thread only, like all rendering
+
+bool moves(const DrawTransform& t) {
+    return t.offset.x != 0.0f || t.offset.y != 0.0f || t.scale.x != 1.0f || t.scale.y != 1.0f;
+}
+
+bool empty(ImVec4 r) { return r.z <= r.x || r.w <= r.y; }
+
+ImVec2 place(ImVec2 p, const DrawTransform& t) {
+    return {t.center.x + (p.x - t.center.x) * t.scale.x + t.offset.x,
+            t.center.y + (p.y - t.center.y) * t.scale.y + t.offset.y};
+}
+
+/// The point place() takes to `p`, with each scale at least minWidenedScale in size.
+ImVec2 unplace(ImVec2 p, const DrawTransform& t) {
+    const auto atLeast = [](float s) { return std::copysign(std::max(std::abs(s), minWidenedScale), s); };
+    return {t.center.x + (p.x - t.offset.x - t.center.x) / atLeast(t.scale.x),
+            t.center.y + (p.y - t.offset.y - t.center.y) / atLeast(t.scale.y)};
+}
+
+/// A clip rect moved and scaled like the drawing (a negative scale flips it), then cut to `bound`. Cut away entirely,
+/// it is an empty rect inside `bound`: not inverted, and not outside it, where a table's merge of its column channels
+/// would grow the merged clip rect out to it.
+ImVec4 placeClip(ImVec4 r, const DrawTransform& t, ImVec4 bound) {
+    const ImVec2 a = place({r.x, r.y}, t);
+    const ImVec2 b = place({r.z, r.w}, t);
+    const float x = std::clamp(std::min(a.x, b.x), bound.x, bound.z);
+    const float y = std::clamp(std::min(a.y, b.y), bound.y, bound.w);
+    return {x, y, std::clamp(std::max(a.x, b.x), x, bound.z), std::clamp(std::max(a.y, b.y), y, bound.w)};
+}
+
+/// The vertices from `vertex` on and (`clips`) the clip rects of the commands from `command` on, of `list`.
+void transformList(ImDrawList& list, int vertex, int command, const DrawTransform& t, bool move, bool clips,
+                   ImVec4 bound) {
+    constexpr ImU32 alphaMask = ImU32{0xFF} << imgui::colAlphaShift;
+    const bool fade = t.opacity != 1.0f;
+    for (int i = vertex; i < list.VtxBuffer.Size; ++i) {
+        ImDrawVert& v = list.VtxBuffer.Data[i];
+        if (move) v.pos = place(v.pos, t);
+        if (fade) {
+            const auto alpha = static_cast<float>((v.col & alphaMask) >> imgui::colAlphaShift);
+            const auto faded = static_cast<ImU32>(alpha * t.opacity + 0.5f);
+            v.col = (v.col & ~alphaMask) | (faded << imgui::colAlphaShift);
+        }
+    }
+    if (!clips) return;
+    for (int i = command; i < list.CmdBuffer.Size; ++i)
+        list.CmdBuffer.Data[i].ClipRect = placeClip(list.CmdBuffer.Data[i].ClipRect, t, bound);
+}
+
+/// The child windows of `window` from `from` on, whole, with theirs. Popups and tooltips that are children of a window
+/// (a combo box's list, a menu) are left: they are placed as windows of their own.
+void transformChildren(const ImGuiWindow& window, int from, const DrawTransform& t, bool move, bool clips,
+                       ImVec4 bound) {
+    for (int i = from; i < window.DC.ChildWindows.Size; ++i) {
+        const ImGuiWindow* child = window.DC.ChildWindows.Data[i];
+        if (!(child->Flags & ImGuiWindowFlags_ChildWindow) ||
+            (child->Flags & (ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip)))
+            continue;
+        transformList(*child->DrawList, 0, 0, t, move, clips, bound);
+        transformChildren(*child, 0, t, move, clips, bound);
+    }
+}
+
+/// Widens the current window's clip rect (ImGui's culling and the draw list's) to also hold what `t` takes into
+/// `bound`; whether it pushed one.
+bool widen(ImGuiWindow& window, ImVec4 bound, const DrawTransform& t) {
+    const ImVec4 clip{window.ClipRect.Min.x, window.ClipRect.Min.y, window.ClipRect.Max.x, window.ClipRect.Max.y};
+    if (empty(bound) || empty(clip)) return false; // rendered unseen: it stays so
+    const ImVec2 a = unplace({bound.x, bound.y}, t);
+    const ImVec2 b = unplace({bound.z, bound.w}, t);
+    const ImVec2 min{std::min({clip.x, a.x, b.x}), std::min({clip.y, a.y, b.y})};
+    const ImVec2 max{std::max({clip.z, a.x, b.x}), std::max({clip.w, a.y, b.y})};
+    if (min.x == clip.x && min.y == clip.y && max.x == clip.z && max.y == clip.w) return false; // enlarged, or none
+    ImGui::PushClipRect(min, max, false);
+    return true;
+}
+
+} // namespace
+
+DrawMark mark(ImGuiID element, bool moves, const DrawTransform* expected) {
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    ImDrawList* list = window->DrawList;
+    ImDrawList* foreground = ImGui::GetForegroundDrawList(window->Viewport);
+    DrawMark m{window,
+               list->VtxBuffer.Size,
+               list->CmdBuffer.Size,
+               window->DC.ChildWindows.Size,
+               list->_CmdHeader.ClipRect,
+               foreground,
+               foreground->VtxBuffer.Size,
+               false};
+    if (element != 0 && layer.element == element && layer.frame == ImGui::GetFrameCount()) m.bound = layer.bound;
+    if (!moves) return m;
+    // The command the element's first vertices go into must be its own, so its clip rect can move without moving that
+    // of what was drawn before (ImGui appends to the last command while the clip rect and texture stay the same). An
+    // empty last command will do, unless it is the only one: a table's column channel starts with one, and a channel
+    // of a single command is merged with the other columns' (its clip rect replaced).
+    if (list->CmdBuffer.Size < 2 || list->CmdBuffer.back().ElemCount != 0) list->AddDrawCmd();
+    // A zero-area triangle, transparent: an empty command could be dropped (see above).
+    list->PrimReserve(3, 1);
+    const auto first = static_cast<decltype(list->IdxBuffer)::value_type>(list->_VtxCurrentIdx);
+    list->PrimWriteVtx({m.bound.x, m.bound.y}, {}, 0);
+    for (int i = 0; i < 3; ++i)
+        list->PrimWriteIdx(first);
+    m.commands = list->CmdBuffer.Size - 1; // PrimReserve() may have begun one (a new VtxOffset)
+    if (expected) m.widened = widen(*window, m.bound, *expected);
+    return m;
+}
+
+void transform(const DrawMark& m, const DrawTransform& t, bool unwinding) {
+    if (!m.window) return;
+    if (m.widened && !unwinding && ImGui::GetCurrentWindow() == m.window) ImGui::PopClipRect();
+    // The props are clamped where the vertices stay finite: a transform that isn't moves nothing.
+    const bool move = moves(t) && std::isfinite(t.offset.x) && std::isfinite(t.offset.y) && std::isfinite(t.scale.x) &&
+                      std::isfinite(t.scale.y);
+    if (!move && t.opacity == 1.0f) return;
+    const bool clips = move && !unwinding;
+    ImDrawList& list = *m.window->DrawList;
+    transformList(list, m.vertices, m.commands, t, move, clips, m.bound);
+    transformChildren(*m.window, m.children, t, move, clips, m.bound);
+    // The foreground draw list isn't cut by the windows: its clip rect is the viewport, and stays.
+    if (m.foreground) transformList(*m.foreground, m.foregroundVertices, 0, t, move, false, m.bound);
+    if (!clips || list.CmdBuffer.Size == 0) return;
+    // ImGui appends what is drawn next to the last command, taking its clip rect to be the current one: a moved one
+    // must not take it.
+    ImDrawCmd& last = list.CmdBuffer.back();
+    if (last.ElemCount != 0)
+        list.AddDrawCmd();
+    else
+        last.ClipRect = list._CmdHeader.ClipRect;
+}
+
+void setLayerBound(ImGuiID element, ImVec4 bound) { layer = {element, ImGui::GetFrameCount(), bound}; }
+
+} // namespace imlui::draw

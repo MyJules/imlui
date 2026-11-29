@@ -8,7 +8,10 @@
 // Frame::Child). When the size recorded later in the frame differs from the assumed one by more than half a pixel, the
 // layout was stale: another frame is requested, so it settles even when nothing else asks for frames (rendering is on
 // demand, a Timer or a posted change renders one frame). A size that keeps changing every frame (a layout that can't
-// settle) stops asking after a few frames in a row and is logged once at debug level.
+// settle) stops asking after a few frames in a row and is logged once at debug level. A mismatch on a frame that asked
+// for the next one already (an animation moves the size, input) doesn't count towards that streak: the size changes
+// because something moves it, and the frame it stops on must still be followed by one that fits it (a Card around a
+// child whose height eased for 300 ms stayed one step short of it).
 //
 // Retention: a page a TabBar hides, a branch an If switches off or a section that collapses keeps its sizes, so it is
 // placed right (and seen) on the frame it comes back. An entry is dropped only when it is old in frames and in time
@@ -42,7 +45,8 @@ export namespace imlui::layout {
 void assumeWidth(ImGuiID id, float size);
 void assumeHeight(ImGuiID id, float size);
 /// Records the size `id` rendered at this frame. Requests another frame when a layout assumed a size that differs by
-/// more than half a pixel (unless `id` has mismatched on too many frames in a row). `provisional`: the size came out
+/// more than half a pixel (unless `id` has mismatched on too many frames in a row that didn't ask for the next one
+/// otherwise: see maxSettleFrames). `provisional`: the size came out
 /// of a layout that placed something by a size not settled yet (below the view: an estimate, or a last size; see
 /// Renderer::noteProvisional), so it isn't settled however often it repeats: a layout may place by it (lastSize), but
 /// culling doesn't trust it (settledSize) until a render without such a placement records it.
@@ -57,7 +61,8 @@ void recordSize(ImGuiID id, ImVec2 size, bool provisional = false);
 /// Counts a stale layout that recordSize() doesn't see (Renderer::renderUnseen: drawn clipped, shown next frame).
 void noteStale();
 
-/// Consecutive frames a size may differ from the assumed one before its mismatches stop requesting frames.
+/// Consecutive frames a size may differ from the assumed one before its mismatches stop requesting frames. A frame
+/// that requested the next one already (frameRequested()) when the mismatch was found resets the count instead.
 inline constexpr int maxSettleFrames = 8;
 
 /// Retention: an entry not used for keepFrames frames and keepSeconds seconds (ImGui time) is dropped.
@@ -217,8 +222,13 @@ void recordSize(ImGuiID id, ImVec2 size, bool provisional) {
     if (!mismatch) return;
     noteStale();
     if (e.mismatchFrame == frame) return; // already counted (and requested) this frame
-    e.streak = e.mismatchFrame == frame - 1 ? e.streak + 1 : 1;
+    const bool consecutive = e.mismatchFrame == frame - 1;
     e.mismatchFrame = frame;
+    if (frameRequested()) { // the next frame comes anyway: its layout fits this size
+        e.streak = 0;
+        return;
+    }
+    e.streak = consecutive ? e.streak + 1 : 1;
     if (e.streak <= maxSettleFrames) {
         requestFrame();
     } else if (!e.logged) {

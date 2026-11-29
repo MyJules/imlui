@@ -189,6 +189,18 @@ Signals are `on*` handlers called as `handler(self, ...)`, for example `onClicke
 `onActivated(self, index, text)`. Errors in handlers are caught and shown in the error overlay. A handler field holds
 one function; to listen from several places, [`connect`](#connecttarget-signal-fn---disconnect).
 
+Every visual element also takes the renderer's pointer props ([common props](elements.md#common-props)):
+`hovered = false` and `onHoverChanged(self, hovered)`, `pressed = false` and `onPressedChanged(self, pressed)`
+(two-way, opt-in: `pressed = bind(s, "down")` gets the write), and, on a type without an `onClicked` of its own,
+`onClicked(self, x, y)` for a click on its rect (x, y in dp from its top-left corner). A press goes to the innermost
+element that takes it: a `Button` in a clickable `Card` clicks the button only
+([Presses and clicks](elements.md#presses-and-clicks)). These are Lua handlers only: `connect` doesn't take them.
+
+```lua
+Card { onClicked = function(self, x, y) s.selected = self end, pressed = bind(s, "cardDown"),
+       Text { "A clickable card" } }
+```
+
 ### `connect(target, signal, fn) -> disconnect`
 
 Adds a listener to a signal of a C++ element (built-in or [registered](extending.md#signals)) or a
@@ -403,6 +415,12 @@ and `index` it was built with**: the delegate function isn't called again, so ma
 delegate shows from the item (`key = function(t) return t.id .. ":" .. t.title end`), or have it read changing data
 through a binding (a `state{}` looked up by the key) instead of from the item table.
 
+**Enter and exit.** With `enter` or `exit` (the `Repeater`'s, given to each row that doesn't set its own, or a row's),
+a row the model adds enters and a row it drops exits in its place. Without a `key`, rows are by index: a delegate
+rebuilt at an index (its item changed) replaces the old one without an exit or the `Repeater`'s `enter`, and only the
+rows past the model's new end exit. With a `key`, a row exits when its key goes. See
+[Enter and exit](elements.md#enter-and-exit).
+
 ```lua
 Repeater { model = people, delegate = function(person, i, ids)
     return Row {
@@ -542,6 +560,10 @@ If { condition = function() return s.loggedIn end,
      otherwise = Button { text = "Log in", onClicked = login } }
 ```
 
+Its `enter`, `exit`, `transition` and `enterOnStart` apply to its children and `otherwise` (each that doesn't set its
+own, while the `If` shows it): the children enter when the condition turns true and exit in their place when it turns
+false (and `otherwise` the other way round). See [Enter and exit](elements.md#enter-and-exit).
+
 ### `Loader { item }`
 
 Shows exactly one element: `item`, or the result of calling `item`. Useful for page switching. An `item` function
@@ -555,6 +577,12 @@ Loader { item = function() return pages[nav.page] end }
 When the item changes, the old one is **dropped**: a `Timer` in it stops on the next frame unless something else
 still references it (here `pages` does, so a timer on another page keeps ticking). A `Repeater` or `ListView`
 drops the delegates it rebuilds or removes the same way. See the [`Timer` element](elements.md#timer).
+
+With `enter` and `exit` (its own, applied to each item that doesn't set them while it shows the item, or the item's),
+the old item exits in its slot, before the new one, which enters meanwhile; it is dropped once its exit ends. An item
+replaced on the call right after the one that showed it is dropped without an exit, and the new one doesn't play the
+`Loader`'s `enter`: an `item` function that builds a new element on every call doesn't animate, so give `exit` a
+stable item. See [Enter and exit](elements.md#enter-and-exit).
 
 ## Window size and adaptive layouts
 
@@ -678,6 +706,46 @@ setTimeout(function() clearTimer(id) end, 10000)
 ```
 
 For a timer declared as an element, see the [`Timer` element](elements.md#timer).
+
+### Transitions
+
+The common `transition` prop animates an element's props to whatever their values or bindings resolve to, frame by
+frame, with no timer or `requestFrame()` of your own: the frames are requested while something moves, and the app
+idles once it settles.
+
+```lua
+local s = state { open = false }
+Card {
+    height     = function() return s.open and 320 or 120 end,
+    opacity    = function() return s.open and 1 or 0 end,
+    transition = { height = { duration = 250, easing = "inOutCubic" }, opacity = 150, offsetY = { spring = true } },
+}
+```
+
+Each entry is a duration in ms (the `"standard"` easing), `{ duration = ms, easing = name }`, a spring
+(`{ spring = true }`, or `{ stiffness = 170, damping = 1 }`), or `false`; `default = ...` covers every animatable
+prop the table doesn't name. The easings (`Easing` in the editor definitions): `"linear"`, `"inQuad"`, `"outQuad"`,
+`"inOutQuad"`, `"inCubic"`, `"outCubic"`, `"inOutCubic"`, `"outBack"`, `"standard"`. A tween is at most 60 s; a
+new value while it moves bends its curve and keeps its progress; for a value that changes all the time a spring suits
+better. `spring = false` makes an entry a tween whatever else it says. Animatable: the visual props, `width`/`height`
+between fixed sizes, and a type's float, double and color props (a theme switch makes colors jump), except those an in-between value means nothing for (a
+`Slider`'s `from`/`to`/`stepSize`, an index, an interval: `default` skips them, an entry for one is reported). A
+widget's own write-back (a `bind()` it writes) isn't eased, and the script's state always holds the target, not the
+eased value. Details and limits: [Transitions](elements.md#transitions).
+
+`enter` and `exit` animate an appearance and a removal: the values a visual element's visual props start from when
+it appears (`visible` turns true, its first frame, added by an `If`, `Loader` or `Repeater`), and the values they move
+to before it goes (`visible` turns false, taken out by one of them). An exiting element keeps its slot, takes no
+input, and is removed once its props settle (at most 2 s); shown again meanwhile, it turns around. `enterOnStart =
+false` skips the enter on the tree's first frame (the app's start, a hot reload), which plays it by default.
+
+```lua
+Card { visible = function() return s.open end,
+       enter = { opacity = 0, offsetY = 12 }, exit = { opacity = 0, scale = 0.95 },
+       transition = { opacity = 150, offsetY = { spring = true }, scale = 120 } }
+```
+
+Details and limits: [Enter and exit](elements.md#enter-and-exit).
 
 ## Async
 

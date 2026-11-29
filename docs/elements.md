@@ -11,7 +11,7 @@ Every built-in element is a typed C++ class (`imlui::Element`), one module per e
 built-in and your own.
 
 - [Reading this page](#reading-this-page)
-- [Common props](#common-props): `id`, `visible`, `enabled`, `tooltip`, sizes, `menu`, stacking
+- [Common props](#common-props): `id`, `visible`, `enabled`, `tooltip`, `opacity`, `offsetX`/`offsetY`, `scale`, `transition`, sizes, `menu`, stacking
 - [Values that come back from C++](#values-that-come-back-from-c)
 - [Positional strings](#positional-strings)
 - [Windows and overlays](#windows-and-overlays): [ApplicationWindow](#applicationwindow), [Window](#window),
@@ -69,18 +69,263 @@ Each element has a short description, a props table, then **Signals** and **Two-
 
 ## Common props
 
-These are handled by the renderer (`Renderer::render`) for every element (`hovered` and `onHoverChanged` for the
-visual ones only).
+These are handled by the renderer (`Renderer::render`) for every element (`hovered`, `pressed`, a common `onClicked`
+and their handlers for the visual ones only).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `id` | string | — | Makes the element reachable by name: `nameField.text` at app level, `ids.nameField` inside a [component or delegate](lua-api.md#element-ids), which has its own scope. Ids are weak (they don't keep the element alive); a duplicate in a scope is reported, and so is an app-level id that collides with a `ui` member or a Lua global, since the name would resolve to that instead. Every constructor registers it (`ui.registerId`), the Lua-side `Repeater`, `ListView`, `If`, `Loader` and `Responsive` included: `ListView { id = "list" }` is `list`. |
 | `parent` | element | — | *Read-only, Lua side.* The element that lays this one out (inline containers are skipped), `nil` for the root: `self.parent` in a binding or handler. A weak reference, kept in a side table; assigning it has no effect (the next sync drops the field; debug builds report it). See [`self.parent`](lua-api.md#selfparent). |
-| `visible` | bool | `true` | `false` skips the element entirely: it isn't rendered and takes no space. On an inline container it hides all of its children. (A `Grid` keeps a hidden child's empty cell.) A binding runs once a frame, however many passes a layout makes over its children (so do `width`, `fillWidth` and `height` bindings); a handler that ran in between makes the next pass run it again. |
+| `visible` | bool | `true` | `false` skips the element entirely: it isn't rendered and takes no space (after its [`exit`](#enter-and-exit) plays, if it has one). On an inline container it hides all of its children. (A `Grid` keeps a hidden child's empty cell.) A binding runs once a frame, however many passes a layout makes over its children (so do `width`, `fillWidth` and `height` bindings); a handler that ran in between makes the next pass run it again. |
 | `enabled` | bool | `true` | `false` disables the element and everything inside it, with the Material disabled colors. |
 | `hovered` | bool | — | *Two-way, opt-in.* Give an element `hovered = false` (or `bind(s, "key")`, or an `onHoverChanged` handler) and imlui keeps it `true` while the mouse is over the element's rect: in its window or a child window of it (a `Card` and the button inside it are both hovered), not under a popup, and also while a control inside is held down. A `bind()` gets the write; a function binding keeps its own value, and a change is told against the state last given, not against what the function returns (so `onHoverChanged` runs once per change, not on every frame the mouse stays). Elements that don't ask get no field and cost nothing. Not updated while the element isn't rendered (hidden, culled). Visual elements only: the [non-visual](#non-visual-elements) ones (`ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ModalNavigationDrawer`, `MenuBar`, `Timer`, ...) have no rect in their parent's layout and never get it; for a `Window`, give its content a `Column { hovered = ... }`. |
 | `onHoverChanged` | function | — | `onHoverChanged(self, hovered)`, after `hovered` changed; asks for hover tracking by itself. A Lua handler only: `connect()` doesn't take it. |
-| `tooltip` | string | — | A plain tooltip (inverse surface colors, `bodySmall`) on hover, also while disabled. Read only while the element is hovered: a binding that formats the text costs nothing otherwise. |
+| `pressed` | bool | — | *Two-way, opt-in, visual elements.* Give an element `pressed = false` (or `bind(s, "key")`, or an `onPressedChanged` handler) and imlui keeps it `true` from the frame the primary button (a mouse's left button, a finger, the pen's tip) goes down on the element's rect until it is released, also while the pointer is dragged out of the rect (as a held button stays held; there's no separate "pressed inside"). Only the element the press [goes to](#presses-and-clicks) is pressed: a `Card` isn't while the `Button` inside it is. A disabled (`enabled = false`, also an ancestor's) or exiting element isn't pressed, nor is one whose press a touch scroll took. Written like `hovered`: a `bind()` gets the write, a function binding keeps its own value and a change is told against the state last given. Not from keys (Space, Enter). Elements that don't ask get no field. |
+| `onPressedChanged` | function | — | `onPressedChanged(self, pressed)`, after `pressed` changed; asks for press tracking by itself. A Lua handler only. |
+| `onClicked` | function | — | *Visual elements whose type has no `onClicked` of its own* (a `Card`, a `Column`, `Text`, `Image`, ...): `onClicked(self, x, y)` on a click, a press and a release on the element's rect (out and back in before the release still clicks), with `x`, `y` in dp from its top-left corner, as on a `Canvas`. Presses that an item inside takes don't click it (see [Presses and clicks](#presses-and-clicks)); neither does a disabled or exiting element, nor a touch drag a scroll view took (past the touch slop). With one, the element is a keyboard stop: Tab reaches it (Material's focus ring around its rect) and Space or Enter clicks it, at its center. Types that declare their own (`Button`, `IconButton`, `ListItem`, `Chip`, `Canvas`, `NavigationItem`, `RadioButton`; the [signals table](#signals)) keep theirs, with their own arguments, and the renderer doesn't call it. A Lua handler only: `connect()` doesn't take it on such an element. |
+| `tooltip` | string | — | A plain tooltip (inverse surface colors, `bodySmall`) on hover, also while disabled, and on an element with a common `onClicked` while Tab focuses it. None inside an exiting element. Read only while the element is hovered (or focused): a binding that formats the text costs nothing otherwise. |
+| `opacity` | number | `1` | *Visual elements.* 0 to 1 (clamped; a string Lua reads as a number, `"0.5"`, counts as that number, as for the sizes; anything else, or a value that isn't finite, counts as unset): fades everything the element draws, its child windows (`Card`, `ScrollView`, a `Box`'s layers) included. Nested opacities multiply. At `0` the element still lays out, renders and takes input: it is only invisible, so a transition can fade it in (use `visible = false` to remove it). |
+| `offsetX`, `offsetY` | number | `0` | *Visual elements.* dp: moves what the element draws, right and down (at most 1e6 either way). See the notes below the table. |
+| `scale` | number | `1` | *Visual elements.* Scales what the element draws about the center of its rect. `scaleX` and `scaleY` multiply it on one axis (`scale = 2, scaleX = 0.5`: 1 x 2). Each, and their product, is kept within -10000 to 10000; 0 shrinks it to a point, a negative scale mirrors it. |
+| `transition` | table | — | Animates the props it names to whatever value they resolve to: the visual props, `width`/`height` between two fixed sizes, and the element type's number and color props. A value per prop: a duration in ms, `{ duration, easing }`, `{ spring = true }` or `{ stiffness, damping }`, or `false`; `default` applies to every animatable prop it doesn't name. See [Transitions](#transitions). |
+| `enter` | table | — | *Visual elements.* The visual props' values it starts from when it appears (`visible` turns true, its first frame, added by an `If`, `Loader` or `Repeater`): `{ opacity = 0, offsetY = 12 }`. They move from there to what the props resolve to. See [Enter and exit](#enter-and-exit). |
+| `exit` | table | — | *Visual elements.* The visual props' values it moves to before it goes (`visible` turns false, taken out by an `If`, `Loader` or `Repeater`). It keeps its slot and takes no input meanwhile, and is removed once they settle. See [Enter and exit](#enter-and-exit). |
+| `enterOnStart` | bool | `true` | `false`: the `enter` doesn't play on the tree's first frame (the app's start, a hot reload). |
+
+The visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`) take plain values or bindings, and
+change how the element is drawn, never its layout: it keeps its slot, its size and its place for whatever follows,
+and the renderer rewrites the vertices it drew after it drew them (`imlui.ui.draw_transform`). So:
+
+- **Hit-testing doesn't follow.** Clicks, hover (`hovered`, `tooltip`), presses (`pressed`, a common `onClicked`) and
+  keyboard focus stay on the element's laid out rect, not where it is drawn: a button that shrinks while `pressed`
+  stays pressed under the pointer.
+- **Its parent still clips it.** A moved or scaled element is cut by the clip rect it renders in (its parent's: a
+  `ScrollView`, a `Card`, a `Grid` cell's column, the window; a `Box`'s later layer is cut by the box's, not by its
+  own rect) at its new place; its own clip rects move with it. So is an overshoot: an `outBack` tween or a spring
+  with `damping` below 1 on `offsetX`/`offsetY` or `scale` that carries the element past its parent's edge is cut
+  there. Leave room for it inside the parent (its `padding`, a margin of `Spacer`s, a track narrower than the
+  parent), or move the parent instead.
+- **What lands in view is drawn.** ImGui's own clipping (a widget outside the clip rect, the lines of a text outside
+  it) and imlui's culling (a stack's children out of view) look at the layout, not at the drawing. So while a moved
+  or scaled element renders, the clip rect they look at is widened to what its transform brings into view, placed by
+  the element's size on the last frame: `Column { scale = 0.5, ... }` shows its lower children, a shrunk `Text` its
+  lower lines, and content laid out outside the clip rect shows once moved into it. Not on the element's first frame
+  (its size isn't known yet), not past a scale of 1/16 (below it, only what 1/16 would show), and not for its parent:
+  a stack still culls a child by the child's laid-out rect, so give the offset to the container rather than to a
+  child laid out of view. Hover inside it is tested against the same wider clip rect, at the laid-out place.
+- **Child windows follow, popups don't.** The child windows the element opens (`Card`, `ScrollView`, `Box` layers,
+  a `NavigationRail`'s list) are moved, scaled and faded with it, and so is what it draws on the foreground draw list
+  (a `Slider`'s value bubble; it keeps that list's clip rect, the whole viewport); popups, menus, tooltips, a `Dialog`
+  or a `Window` are windows of their own and aren't.
+- **An error doesn't undo them.** When an error cuts the render pass short, what an element drew before it is still
+  faded and moved (its clip rects aren't moved then).
+- Unset, they cost nothing per frame: the element's sync, which checks the table's stamp anyway, tells which of them
+  (and of `enter` and `exit`) the table holds, so the others aren't looked up, and nothing is done to the drawing. A
+  field written later (also with `rawset`) is seen on the next render. An element with a metatable of its own (made
+  from a prototype, whose `__index` may answer them) reads all of them, six raw lookups a frame. `opacity = 1` with no
+  offset or scale costs no draw-list work either.
+
+### Presses and clicks
+
+A press goes to the innermost element under the pointer that takes it, so `pressed` and a common `onClicked` nest:
+
+- A control inside takes its own presses: a `Button` in a clickable `Card` clicks the button, not the card, and the
+  same goes for a `Slider`, a `TextField`, a `Switch`, a `ScrollView`'s scrollbar, or a disabled control (it takes the
+  press and does nothing with it). The card's padding and its plain content (`Text`, an `Image`) click the card.
+- A nested element with `pressed` or a common `onClicked` takes the presses on its rect before its ancestors.
+- An element with `pressed` and its own control (`Button { pressed = false }`) is pressed while its control is held.
+- An item hovered first keeps the pointer also when it allows overlap: a `Table` row in a clickable `Card` clicks
+  the row. A `TextField`'s padding and label are the field's: a press there focuses the field, not the card.
+- Disabled (`enabled` turns false) or starting its exit while held, an element is released at once, also with the
+  pointer outside it. One that stops rendering while held (hidden, removed, also by its own `onPressedChanged`) is
+  released on the next frame: `pressed = false` (a `bind()` writes its source) and `onPressedChanged(self, false)`,
+  as on a release, so a push-to-talk button always hears the end of the press.
+
+How: after an element's group, the renderer adds an item over its rect that takes no layout space (its *press item*,
+`Renderer::trackPress`) and runs ImGui's button logic on it. ImGui gives the pointer to the first item hovered in a
+frame, and to none while another is active, and everything inside the element was submitted before its press item,
+so whatever inside is hovered or active keeps the pointer. The press item's hover test sees the child windows the
+element rendered (a `Card`'s) as its own window, but not a later `Box` layer drawn over it. Hover is unaffected:
+`hovered` is still true for a card and the button inside.
+
+```lua
+local p
+p = Card { pressed = false, onClicked = function(self, x, y) print("card at", x, y) end,
+           scale = function() return p.pressed and 0.97 or 1 end, transition = { scale = 100 },
+           Text { "Tap the card" }, Button { "Not the card", onClicked = function() print("button") end } }
+```
+
+**Cost.** An element without `pressed`, `onPressedChanged`, `onClicked` (or `hovered`, `onHoverChanged`) looks none
+of them up: its sync tells by the table's stamp that it holds none (like the visual props; a table with a metatable
+of its own reads them, five raw lookups). On the frame a press starts, every visual element makes one C++ test (did
+an item inside its group just activate), so the innermost one is found. An `onClicked` on a type that declares its
+own (a `Button`) doesn't count: the type registry leaves it out of the keys it keeps (`TypeInfo::declaresOnClicked`, a
+flag), so such an element looks nothing up either.
+
+**Keyboard focus.** A click on an element with a common `onClicked` gives it the keyboard focus, as a click on a
+`Button` does. ImGui's first Tab after the mouse (while no focus ring shows) shows the ring on the focused element
+itself, the one just clicked, for a `Button` and a clickable `Card` alike; the next Tab goes on to the following stop.
+Focused, it shows its `tooltip`. A press of an element with `pressed` only (not a Tab stop) leaves the focus where it
+was.
+
+**Not supported:** `pressed` from keys (Space or Enter click a focused element but don't press it), presses of the
+other mouse buttons, and `connect(el, "onClicked", fn)` on a type that doesn't declare `onClicked`.
+
+### Transitions
+
+`transition` makes props move to a new value instead of jumping there. The props keep their usual values (plain
+values or bindings); whenever one resolves to something else, it animates from where it is to the new value:
+
+```lua
+local s = state { open = false }
+
+Card {
+    width   = function() return s.open and 400 or 200 end,
+    opacity = function() return s.open and 1 or 0.6 end,
+    offsetY = function() return s.open and 0 or 8 end,
+    transition = {
+        width   = 200,                                         -- ms, the "standard" easing
+        opacity = { duration = 150, easing = "outCubic" },
+        offsetY = { spring = true },                           -- or { stiffness = 300, damping = 0.8 }
+    },
+}
+
+ProgressBar { value = function() return s.done / s.total end, transition = { value = 300 } }
+Column { padding = function() return s.dense and 4 or 16 end, transition = { padding = 250 } }
+```
+
+| Entry | Meaning |
+|---|---|
+| a number | A tween of that many ms, with the `"standard"` easing (Material 3's). |
+| `{ duration = ms, easing = name }` | A tween; `duration` defaults to 200 ms (at most 60 s: a longer one is cut to it), `easing` to `"standard"`. The easings: `linear`, `inQuad`, `outQuad`, `inOutQuad`, `inCubic`, `outCubic`, `inOutCubic`, `outBack` (overshoots by about 10%), `standard`. A new value while it moves bends the curve towards it and keeps its progress, so the move still ends on time. |
+| `{ spring = true }`, `{ stiffness = 300, damping = 0.8 }` | A spring that keeps its velocity, so a target that changes mid-way bends the motion instead of restarting it: the best fit for a value that changes all the time (a progress that streams in). `stiffness` 170 and `damping` (the ratio) 1 by default: 1 doesn't overshoot, below 1 overshoots and rings. A stiffness or damping makes the entry a spring, unless it says `spring = false` (a tween then). A spring has no `duration`: one given is reported and ignored. |
+| `false` | No transition for that prop (to leave it out of `default`). |
+| `default = ...` | The entry for every animatable prop the table doesn't name. |
+
+- **What animates.** `opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`; `width` and `height` between two
+  fixed sizes (a change to or from fill, fill-minus or automatic jumps: there is no size to ease from); and the
+  element type's own float and double props (a `Slider` or `ProgressBar` `value`, a `Column`'s or `Card`'s
+  `padding`, a `Grid`'s `spacing`), optional ones too (a `Card`'s `rounding` and `spacing`, a `Column`'s, `Row`'s
+  or `ScrollView`'s `spacing`, a `Column`'s `paddingLeft`, ...: between two values it eases, to or from unset (the
+  type's default) it jumps), and its color props (a `Text`'s or `Icon`'s `color`, a `Card`'s, an `Image`'s
+  `tint`: each channel eased; a role, a hex or a table alike). A color that becomes or was unset (the theme's
+  default) jumps, and so does every color when the theme changes: the new theme's colors appear at once, not faded
+  in. Integer and choice props and strings don't, and neither do the raw props a type
+  reads itself (an `ApplicationWindow`'s or `Dialog`'s `spacing`), nor the number props an in-between value means nothing for: a `Slider`'s or
+  `SpinBox`'s `from`, `to` and `stepSize`, a `SpinBox`'s `value`, a `RadioGroup`'s or `SegmentedButton`'s
+  `currentIndex`, a `Timer`'s `interval`, a `Snackbar`'s `shownAt` and `duration`. `default` covers every prop that
+  animates and skips the others; an entry that names one that doesn't is reported once in the error overlay, and the
+  prop takes its new value at once. A prop that is unset takes its default at once.
+- **Only what C++ reads is eased.** The table, and a `bind()`'s source, keep the target value. A value the widget sets
+  itself (a `Slider` dragged with `value = bind(s, "volume")`, a field it writes back) is taken at once, never eased;
+  a handler that then changes it again (rounds what the user picked) eases from the widget's value.
+- **No animation on appear.** An element's first frame shows its values as they are; so does a new element after a
+  hot reload. To animate an appearance, give it an [`enter`](#enter-and-exit).
+- **One value a frame.** Layouts read a size on several passes; each sees the same value, and the animation moves at
+  the frame rate (frame-rate independent, frames requested while it moves, none once it settles).
+- **Not rendered, not moving.** A culled or hidden element's animation stays where it was and goes on from there when
+  the element comes back, unless that is more than 600 frames later: a visual prop or a size then starts at its
+  target, as if at rest; a type's own prop goes on from the value its element holds (where it was when it stopped
+  being rendered) to the target. A plain-value prop that moves is synced every frame until it settles.
+- **Settling.** A move ends on its target: a tween at its duration, a spring once it is close enough to it (for a
+  type's own number prop, within 1/10000 of its value), or once a frame's step no longer moves it. Then no frame is
+  requested for it any more.
+- **A `transition` binding** (`transition = function() ... end`) is read once a frame: a new spec applies from the
+  next frame that reads it.
+- **Cost.** Without a `transition`, an element pays one raw lookup of it where a prop could ease (a set visual prop,
+  a fixed `width` or `height` a layout reads, the sync of a type with a number or color property), and nothing for a
+  fill or auto size while no element has eased a size. With one, a hash lookup more.
+- An easing name that isn't one of the above, or an entry that isn't a number, a table or `false`, is reported once in
+  the error overlay, and that prop doesn't animate.
+
+### Enter and exit
+
+`enter` and `exit` animate an element's appearance and its removal. `enter` gives the values its visual props start
+from when it appears, and `exit` the values they move to before it goes. `transition` says how each one moves:
+
+```lua
+local s = state { open = false }
+
+Card {
+    visible    = function() return s.open end,
+    enter      = { opacity = 0, offsetY = 12 },   -- where it starts when it appears
+    exit       = { opacity = 0, scale = 0.95 },   -- where it goes before it is removed
+    transition = { opacity = 150, offsetY = { spring = true }, scale = 120 },
+}
+
+If { condition = function() return s.open end,     -- on an If, Loader or Repeater: its content's
+     enter = { opacity = 0 }, exit = { opacity = 0 }, transition = { opacity = 150 },
+     Card { ... } }
+
+Repeater { model = function() return s.items end, key = function(item) return item.id end,
+           enter = { opacity = 0, offsetX = -16 }, exit = { opacity = 0 },
+           delegate = function(item) return Row { ... } end }  -- per row added or removed
+```
+
+- **Enter.** When the element appears, each prop `enter` names starts at its `enter` value and moves to what it resolves
+  to. It appears when its `visible` turns true, on its first frame, and when an `If`, a `Loader` or a `Repeater` adds
+  it (an `If`'s condition turns true, a `Loader`'s item becomes it, a row the model added). The first frame of the
+  tree (the app's start, a hot reload) plays it too; `enterOnStart = false` skips it there, and only there.
+- **One enter at a time.** An element that appears on the same frame as its nearest ancestor with an `enter`, while
+  that ancestor's enter plays, doesn't play its own: the ancestor brings it in. This holds however they appear: the
+  tree's first frame, a page a `Loader` brings in, an `If`'s content, a `Repeater` row's content, or `visible`. (An
+  element that was shown before its parent was hidden doesn't play its own when the parent comes back either.) The
+  ancestor doesn't have to be the parent: a `Column` without an `enter` in between doesn't change it. An element that
+  appears in an ancestor shown already (a row added to a list on screen) plays its own.
+- **Exit.** When its `visible` turns false, or its `If`, `Loader` or `Repeater` takes it out (the condition turns
+  false, the item changes, the model drops the row), the element keeps rendering in its slot while each prop `exit`
+  names moves to its `exit` value. It is removed on the frame after they all settled. A `Repeater` row exits where it
+  was, between the rows around it; a `Loader`'s old item exits before the new one, which enters meanwhile.
+- **How they move.** By the prop's `transition` entry (its `default` without one); a prop `transition` doesn't name
+  moves by a 200 ms tween with the standard easing, while the enter or exit plays. `transition = { opacity = false }`
+  makes it jump, and `transition = { default = false }` makes every prop it doesn't name jump. An exit starts where
+  each prop is: a prop that moved after the enter (`offsetX` bound to a drag) exits from there. Only the visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`) enter and exit;
+  the values are clamped like the props (`opacity` 0..1, offsets in dp).
+- **No input while it exits.** Clicks, hover and keyboard don't reach it (ImGui's disabled item flag, without the
+  disabled look: it fades out as it was; a disabled element inside it still looks disabled). An item inside that
+  was active (a focused `TextField` being typed in, a held control) is released when the exit starts, and Tab skips
+  the controls inside. `hovered` is false from then on (with `onHoverChanged`), and no tooltip shows inside it:
+  neither its own `tooltip` nor that of any element in it (`md::tooltip` and the skins' tooltips skip an inert
+  scope). An `exit` with nothing to move (empty, or bad and reported) doesn't exit: the element goes at once.
+- **Its slot stays, then collapses at once.** What follows doesn't move until the exit ends. (`width` and `height`
+  don't ease to 0 in this version.)
+- **Shown again mid-exit, it turns around** from where its props are, to what they resolve to: no jump.
+- **It ends.** An exit lasts until its props settle, at most 2 s (or its longest tween, if longer): a spring that rings
+  doesn't keep it. One that stops being rendered (culled, its parent hidden) is over at once. Then no frame is
+  requested for it.
+- **On an `If`, `Loader` or `Repeater`,** `enter`, `exit`, `transition` and `enterOnStart` are its content's: each
+  child that doesn't set one gets the container's while the container shows it. They are written into the child's
+  table when the container first shows it, and taken back when it stops showing it (its exit ended, or it had none),
+  so a page kept in a table and shown by another `Loader` later gets that one's, or none. The child's own fields are
+  never changed. `enterOnStart` and `transition` are given only to a child that then has an `enter` or `exit`. The
+  container's `transition` is for the enter and exit: the child gets its entries for the visual props, and its
+  `default` only for the visual props the `enter` or `exit` names, so a container's `default` doesn't ease a child's
+  `width` or colors. (A `transition` binding is passed as it is.) A child's own `enter` or `exit` plays on its
+  container's changes too.
+- **Inline rows.** A row that is itself an `If`, `Loader` or `Repeater` (`Repeater { delegate = function(it) return
+  If { ... } end }`) gets them as its own, so they apply to what it shows: an added row's children enter, and a
+  dropped row's children exit in its place.
+- **What counts as a removal.** The container keeps an exiting child until its exit ends; then it is dropped like any
+  other child. A `Repeater` row whose key comes back while its old delegate exits gets a new delegate, which enters
+  after it; a `Loader` item, an `If` child or a row that is the same table turns around. A delegate rebuilt **in the
+  same place** replaces the old one without an exit, and doesn't play the container's `enter`: without a `key`, the
+  same index (only the rows past the model's new end exit, and the rows past its old end enter); with one, the same
+  key (a C++ list model's changed row). So a `model` that returns new item tables on every call doesn't exit and
+  rebuild every row on every frame. Give the `Repeater` a `key` to animate removals in the middle of the list.
+  A `Loader` item replaced on the call right after the one that showed it is dropped the same way (an `item` function
+  that builds a new element on every call never exits nor enters): give `exit` a stable item, kept in a table or
+  built once. A delegate's or item's **own** `enter` still plays on each new element. An item, child or row taken
+  out and back on the same frame doesn't exit on it, and one whose exit had ended already enters again.
+  `ListView` rows don't exit (a removed row goes at once), and a row it builds as it scrolls in plays its own `enter`.
+- **Not rendered, not kept.** The container references an exiting child weakly once a frame goes by without it
+  rendering (its container culled, in a hidden tab): its exit is over then, the child is dropped on the container's
+  next call, and it can be collected (a `Timer` in it stops) even if the container never renders again.
+- **Errors.** An `enter` or `exit` that isn't a table, a name that isn't a visual prop, and a value that isn't a
+  finite number are reported once in the error overlay; the other entries work.
+- **Cost.** Without `enter` and `exit`, an element pays nothing more per frame (its sync tells it has neither, see
+  the visual props), two raw lookups while hidden, and an `If`, `Loader` or `Repeater` one field read per call. With
+  them, an element at rest costs a hash lookup. A `Repeater` with them compares nothing per row while its list didn't
+  change (a call costs about what it costs without them), and allocates nothing per call while rows exit.
 
 ### Sizes
 
@@ -141,6 +386,14 @@ not shown, and appears in place on the next frame. The same goes for `Row` (see 
 would shift its siblings), `TopAppBar` actions and `NavigationRail` destinations. A size, once measured, is kept while the child is hidden (another tab, an
 `If` branch, a collapsed section, for at least a minute), so a child that comes back is in place on its first frame.
 A fill or fill-minus child needs no measured width: it is as wide as the stack, less its `-N`.
+
+**Where an aligned stack aligns.** A stack without a `width` of its own (a `Column` with an `align`) aligns its children
+in the available width when its parent lays it out in a box (a window, a `Column` with `align = "start"`, a `Card`,
+a `Row`'s fill), so `Column { align = "center", ... }` at the top of a page centers its children in the page. Where
+its parent places it by its own width (a child of a `Row` that doesn't fill, a child of an aligned stack, a
+`NavigationRail`'s `header`), it is as wide as its widest child, its intrinsic width, and aligns the children in
+that: `Row { Column { align = "center", Text { "42" }, bar, Text { "Jan" } }, ... }` is a bar chart's column, as
+wide as its bar or its labels. A stack that holds a fill fills (in a `Row`, its share) and aligns in that.
 
 ## Values that come back from C++
 
@@ -317,7 +570,8 @@ its table: `TextField`, `Card`, `Slider`, `Grid`, `ScrollView`, ...), wrapping o
 holds a fill and a `Row` that has fills or a `justify`. Each fill is laid out in its share: it fills it, a fill-minus
 width is its share minus `|v|`, wrapping text wraps at it, aligned text aligns in it. The other children keep their
 own width (their intrinsic size, else their width on the previous frame, settling within a frame) and are bounded by
-the children after them, so a fill nested inside one stops there. `align` centers (or bottom-aligns) each child
+the children after them, so a fill nested inside one stops there. An aligned `Column` without a `width` is one of
+them: as wide as its widest child, its children aligned in that (see [stacking containers](#stacking-containers)). `align` centers (or bottom-aligns) each child
 against the tallest, by the same sizes, on whole pixels.
 
 On a child's very first frame its size may not be known yet (no intrinsic size, never rendered). When the row needs
@@ -359,7 +613,7 @@ Each child takes these props (any element; elsewhere they do nothing):
 | Child prop | Type | Default | Notes |
 |---|---|---|---|
 | `anchor` | `"topLeft"` \| `"top"` \| `"topRight"` \| `"left"` \| `"center"` \| `"right"` \| `"bottomLeft"` \| `"bottom"` \| `"bottomRight"` | `"topLeft"` | Where it sits: a corner, the middle of an edge, or the center. An unknown name is reported. |
-| `margin` | number | `0` | dp between it and the box's edges, on every side: it is anchored in the box less its margins, and a fill width is the box's width less its left and right margins. |
+| `margin` | number | `0` | dp between it and the box's edges, on every side: it is anchored in the box less its margins, and a fill width is the box's width less its left and right margins. Negative: past the box's edge (see below). |
 | `marginLeft`, `marginTop`, `marginRight`, `marginBottom` | number | `margin` | One side's margin, overriding `margin` there. |
 
 ```lua
@@ -371,6 +625,22 @@ Box { height = -1, ListView { ... },                                -- a floatin
 
 Overlapping children are hit in drawing order: the topmost takes the mouse. Two children inside the *same* layer that
 overlap follow ImGui's rule instead (the first one submitted is hovered).
+
+**A child placed by its width.** A child that doesn't fill the width is placed by its own width, like a `Row`'s: an
+aligned stack without a `width` (`Column { anchor = "center", align = "center", ... }`) is as wide as its widest
+child and aligns its children in that, where its anchor put it.
+
+**Negative margins** place a child partly outside the box, as in CSS: `anchor = "topRight", margin = -6` puts a badge
+over a card's corner. The overhang doesn't count for layout (the box is as large as without it, and what follows it
+doesn't move), and it takes the mouse where it shows. It is cut by the clip rect of the window the box is in (the
+app window's, a `Card`'s, a `ScrollView`'s), so it shows only where that window has room around the box: ImGui clips
+a window's content half its padding in from its edge. Give the box room in its parent (a `Column`'s `padding`, a
+`Spacer`) for an overhang at the edge of a window or a card.
+
+```lua
+Column { padding = 8, Box { width = 200, Card { height = 80, Text "Inbox" },
+                            Chip { text = "3", anchor = "topRight", margin = -6 } } }
+```
 
 ### Grid
 
@@ -613,7 +883,8 @@ An ImGui tree node (`bodyLarge`) whose children render inside it (not stacked: n
 `Repeater`, `If`, `Loader` and `Responsive` produce children on the Lua side (`__children`), and they're
 **inline**: their parent lays the children out as its own, so a `Repeater` in a `Row` flows horizontally. On the
 C++ side they're one class (`InlineContainer`) with no props of its own; it only renders when one of them is the
-root. `visible = false` hides all of their children.
+root. `visible = false` hides all of their children. Their `enter`, `exit` and `transition` are their content's (see
+[Enter and exit](#enter-and-exit)): a child they take out exits in its place.
 
 | Element | Props (Lua side) |
 |---|---|
@@ -711,7 +982,7 @@ header.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `header` | element | — | *Raw.* Rendered centered at the top and not scrolled, e.g. a menu `IconButton` or a FAB (`Button { variant = "fab" }`). It's in drawer style, not a rail destination. |
+| `header` | element | — | *Raw.* Rendered centered at the top and not scrolled, e.g. a menu `IconButton` or a FAB (`Button { variant = "fab" }`). It's laid out in the rail's width: a header that fills is as wide as the rail, and an aligned `Column` (`Column { align = "center", ... }`) is as wide as its widest child, centered. It's in drawer style, not a rail destination. |
 | `color` | color | — | Container color. Unset: `surface`. |
 | `spacing` | number | `12` | Gap between destinations (dp). |
 | `align` | `"top"` \| `"center"` \| `"bottom"` | `"top"` | Vertical position of the destinations below the header, while they fit. |
@@ -841,8 +1112,7 @@ and drawn as a texture. It's drawn at its natural size times the DPI scale (one 
 | `width`, `height` | size | `0` | *Raw.* Unset: the natural size times the DPI scale. Only one set: the other follows the image's aspect ratio. Fill values work. |
 | `fillMode` | `"stretch"` \| `"fit"` \| `"crop"` \| `"tile"` | `"stretch"` | How the image fills its size when the aspect ratios differ: stretched; scaled to fit inside, centered; scaled to cover, centered and cut off; repeated at its natural size from the top left. QML's `"preserveAspectFit"` and `"preserveAspectCrop"` are aliases of `"fit"` and `"crop"`. An unknown name is reported (with the names) and the image keeps its fill mode. |
 | `radius` | number | `0` | Corner radius (dp). With `fit`, the corners of the drawn image; not applied to `tile`. `radius` = half the size and `crop` make a circle. |
-| `opacity` | number | `1` | 0 to 1. |
-| `tint` | color | — | Multiplies the pixels (`"primary"`, `"#FFFFFF80"`); its alpha multiplies the opacity. |
+| `tint` | color | — | Multiplies the pixels (`"primary"`, `"#FFFFFF80"`); its alpha multiplies the opacity (the [common](#common-props) `opacity`, which fades an `Image` like any element). |
 | `smooth` | bool | `true` | `false` samples the nearest pixel (pixel art, scaled-up icons) instead of filtering. |
 | `status` | `"loading"` \| `"ready"` \| `"error"` \| `"none"` | — | *Read-only* (`ImageStatus`). `"ready"`, `"error"` (missing or undecodable file), `"none"` (no source), or `"loading"` before the first render and while the file decodes. Decoding starts on the first render that needs it and runs on the background pool, so a large image doesn't stall the UI; the image takes no size until it is ready (set `width`/`height` to reserve its space), and `onStatusChanged` fires when it is. |
 | `implicitWidth`, `implicitHeight` | number | `0` | *Read-only.* The image's size in pixels (dp at its natural size); 0 until it's ready. |
@@ -1372,6 +1642,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `Section` / `Expander` | `onToggled(self, expanded)` |
 | `TopAppBar` | `onNavigation(self)` |
 | `NavigationItem`, `Button`, `IconButton`, `RadioButton`, `ListItem` | `onClicked(self)` |
+| any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoverChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
 | `MenuItem`, `Timer` | `onTriggered(self)` |
 | `Checkbox`, `Switch` | `onToggled(self, checked)` |
 | `Chip` | `onClicked(self, checked)` |

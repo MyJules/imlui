@@ -44,8 +44,18 @@ export using ::ImGuiListClipper;
 export using ::ImGuiWindow;
 export using ::ImGuiPopupData;
 export using ::ImGuiTable; // culling: a Grid row's top and height (imlui.ui.culling)
+// draw lists' vertices and commands, and a window's child windows: the common visual props (imlui.ui.draw_transform)
+export using ::ImDrawVert;
+export using ::ImDrawCmd;
+export using ::ImGuiWindowFlags_ChildWindow;
+export using ::ImGuiWindowFlags_Popup;
+export using ::ImGuiWindowFlags_Tooltip;
 export using ::ImGuiWindowFlags_Modal;
 export using ::ImGuiInputTextCallback;
+// ImGui's string and data hashes: the id of an element's animated prop, its name hashed with the element's id as the
+// seed (imlui.ui.transition), and of a color's channel (imlui.widgets.animation)
+export using ::ImHashStr;
+export using ::ImHashData;
 export using ::ImGuiInputTextCallbackData;
 
 // flag typedefs
@@ -256,9 +266,15 @@ export using ::ImGuiFocusedFlags_RootAndChildWindows;
 export using ::ImGuiItemFlags_;
 export using ::ImGuiItemFlags_Disabled;
 export using ::ImGuiItemFlags_NoTabStop;
+export using ::ImGuiItemFlags_NoNav;
+// internals: the press item of an element that asks for `pressed` or a common `onClicked` (imlui.ui.renderer)
+export using ::ImRect;
+export using ::ImGuiInputSource;
+export using ::ImGuiInputSource_Mouse;
 
 export using ::ImGuiButtonFlags_;
 export using ::ImGuiButtonFlags_EnableNav; // keyboard navigation for an InvisibleButton (Fluent controls)
+export using ::ImGuiButtonFlags_NoNavFocus; // a press that doesn't move the keyboard focus (the renderer's press item)
 
 export using ::ImGuiKey_Escape;
 export using ::ImGuiKey_Enter;
@@ -578,6 +594,10 @@ using ImGui::ClearActiveID;
 using ImGui::KeepAliveID;
 using ImGui::GetCurrentWindow;
 using ImGui::GetWindowScrollbarID;
+// internal: an element's press item, an item added over its rect without taking layout space (imlui.ui.renderer)
+using ImGui::ItemAdd;
+using ImGui::ButtonBehavior;
+using ImGui::SetHoveredID;
 } // namespace ImGui
 
 // ------------------------------------------------------- macro replacements
@@ -586,6 +606,9 @@ export namespace imgui {
 constexpr ImU32 col32(unsigned r, unsigned g, unsigned b, unsigned a = 255) {
     return IM_COL32(r, g, b, a);
 }
+
+/// IM_COL32_A_SHIFT: where a packed color (ImU32, a vertex's `col`) keeps its alpha byte.
+inline constexpr unsigned colAlphaShift = IM_COL32_A_SHIFT;
 
 /// ImGui's `-FLT_MIN` idiom: "fill the remaining width" for item widths.
 inline constexpr float fillWidth = -1.175494351e-38f;

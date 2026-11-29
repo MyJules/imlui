@@ -65,11 +65,14 @@ void Slider::declare(TypeBuilder<Slider>& type) {
         .doc("**Two-way.** The value (default 0). A stepped value is `from + k * stepSize` without binary noise, at "
              "most the last whole step in the range; with an integral `stepSize` it is an integer.")
         .property("from", &Slider::from, &Slider::setFrom)
+        .animatable(false)
         .doc("The low end of the range (default 0). An empty (`from >= to`) or non-finite range leaves `value` "
              "alone.")
         .property("to", &Slider::to, &Slider::setTo)
+        .animatable(false)
         .doc("The high end of the range (default 1).")
         .property("stepSize", &Slider::stepSize, &Slider::setStepSize)
+        .animatable(false)
         .doc("The step; `0` (default, or below, or not finite): continuous. Tick marks show with at most 40 steps.")
         .property("format", &Slider::format, &Slider::setFormat)
         .doc("The value label's printf format, with exactly one `%f`, `%e` or `%g` conversion (plus any `%%`); an "

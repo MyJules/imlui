@@ -4,7 +4,7 @@
 // Every element type ("Button", "Column", ...) is a typed Element registered with the TypeRegistry, which the
 // Renderer reaches through the Renderer::Types interface (the registry implements it; this module can't import
 // the registry, whose Frames render children through the Renderer). render() wraps each element (visible,
-// enabled, layout group, tooltip, ID scope) and lets the registry sync and render its instance.
+// enabled, layout group, the visual props, tooltip, ID scope) and lets the registry sync and render its instance.
 //
 // An element's identity is its instance's id (ScriptObject::objectId(), through Types::elementId), not its table's
 // address: Lua may collect a table and allocate a new one at the same address, which must start fresh instead of
@@ -25,11 +25,13 @@ import imlui.lua.node;
 import imlui.lua.value;
 import imlui.platform.stack;
 import imlui.ui.culling;
+import imlui.ui.draw_transform;
 import imlui.ui.layout_box;
 import imlui.ui.layout_cache;
 import imlui.ui.frame_request;
 import imlui.ui.id_map;
 import imlui.ui.item_size;
+import imlui.ui.presence;
 import imlui.types.lua_convert;
 import imlui.ui.enum_names;
 import imlui.ui.props;
@@ -47,9 +49,13 @@ public:
         /// What the element `node` is: by its instance's type once it has one (no `__type` read or name lookup),
         /// else by its `__type`.
         [[nodiscard]] virtual Kind kind(const luaui::Node& node) const = 0;
+        /// Syncs the visual element `node` for its render (once a frame, as renderElement() would) and returns which of
+        /// the fields the visual props read its table holds (imlui::visualKeys(), allVisualKeys when it can't tell).
+        /// The renderer asks it before it reads them (visualProps()). By default: no sync, allVisualKeys.
+        [[nodiscard]] virtual VisualKeys prepareRender(const luaui::Node& node);
         /// Syncs and renders the element `node`, of a registered type. Runs inside the renderer's per-element
-        /// wrapper.
-        virtual void renderElement(Renderer& renderer, const luaui::Node& node) = 0;
+        /// wrapper. `synced`: prepareRender() synced it and no Lua ran since, so the sync is skipped.
+        virtual void renderElement(Renderer& renderer, const luaui::Node& node, bool synced) = 0;
         /// Whether the element `node` fills the available width when its `width` is unset: its type's own default
         /// (TypeBuilder::fillsWidth / fillsWidthWhen) or its content (Element::contentFillsWidth). Syncs the
         /// element's properties; computed once a frame.
@@ -69,6 +75,9 @@ public:
         };
         /// By default elementId() and kind(); an implementation can answer both with one lookup of the instance.
         [[nodiscard]] virtual Identity identity(const luaui::Node& node);
+        /// Whether the element's type declares its own `onClicked` signal (TypeBuilder::signal: a Button, a Canvas):
+        /// then the renderer leaves its `onClicked` to it, and doesn't call it for a click on the element's rect.
+        [[nodiscard]] virtual bool declaresOnClicked(const luaui::Node& node) const = 0;
 
         virtual ~Types() = default;
     };
@@ -468,6 +477,17 @@ private:
     /// Keeps `hovered` (and calls `onHoverChanged(self, hovered)`) for the element whose group was just ended; `key`
     /// its elementId().
     void trackHover(const luaui::Node& node, std::uint64_t key);
+    /// On a frame the primary pointer button went down: the element whose group was just ended takes the press when
+    /// an item inside it was activated by it and no element inside took it first (the innermost one does).
+    void notePress(std::uint64_t key);
+    /// The pointer props of the element whose group was just ended: its press item (over its rect, after its
+    /// children: an item inside that is hovered or active keeps the pointer), `pressed` and `onPressedChanged`
+    /// when `pressed` (asked for), and a common `onClicked(self, x, y)` when `clicks`. Returns the press item when it
+    /// has the keyboard focus with the focus ring shown (the element's tooltip shows then), else 0.
+    ImGuiID trackPress(const luaui::Node& node, std::uint64_t key, bool pressed, bool clicks);
+    /// At the root's render: an element left `pressed` that wasn't rendered on the last frame (hidden, removed) is
+    /// released, `pressed = false` and `onPressedChanged(self, false)`, as no render will release it.
+    void releaseUnseenPress(lua::State* state);
 
     /// Culling's memo of a container's children, by an ImGui ID in the container's scope.
     struct CullMemo {
@@ -482,23 +502,49 @@ private:
         IdMap<std::unique_ptr<CullMemo>> byId; ///< (a Culling points into its memo: they stay put)
     };
 
-    /// The hover state trackHover() last gave an element whose `hovered` is a function binding, by elementId(): a
-    /// change is measured against it, not against a read of the binding, which answers with its own value whatever
-    /// was written (a change would be seen, and its handler called, on every frame). An element that isn't rendered
-    /// for a while (hidden, gone) loses its entry; it compares with the read again when it next renders.
-    struct HoverState {
-        bool hovered = false;
+    /// The state trackHover() or trackPress() last gave an element whose `hovered` or `pressed` is a function
+    /// binding, by elementId(): a change is measured against it, not against a read of the binding, which answers
+    /// with its own value whatever was written (a change would be seen, and its handler called, on every frame). An
+    /// element that isn't rendered for a while (hidden, gone) loses its entry; it compares with the read again when
+    /// it next renders.
+    struct TrackedState {
+        bool value = false;
         int frame = -1; ///< the last frame it was tracked on
     };
-    struct HoverStates {
+    struct TrackedStates {
         ImGuiContext* context = nullptr;
         int swept = 0;
-        IdMap<HoverState> byId;
+        IdMap<TrackedState> byId;
+    };
+    /// Whether the two-way bool `field` (`hovered`, `pressed`; `name` its name) of element `key` changes to `now`,
+    /// measured as above; then it is written (a bind() writes its source; a function binding keeps its own value).
+    bool writeTracked(TrackedStates& states, const luaui::Node& node, const lua::Key& field, const char* name,
+                      std::uint64_t key, bool now);
+
+    /// The element the last press of the primary pointer button went to (notePress, trackPress), and the ImGui item
+    /// that holds it: the element is pressed while that item is active from the pointer and the button is down.
+    struct Press {
+        ImGuiContext* context = nullptr;
+        int frame = -1;        ///< the frame the button went down on
+        std::uint64_t key = 0; ///< the element (elementId()), 0: none
+        ImGuiID item = 0;
+    };
+
+    /// The element whose `pressed` trackPress() last set true, until it sets it false: a registry reference to its
+    /// table in `state`, and the last frame it was tracked on (releaseUnseenPress()).
+    struct Held {
+        lua::State* state = nullptr;
+        int ref = 0;
+        std::uint64_t key = 0; ///< 0: none
+        int seen = -1;
     };
 
     Types& m_types;
     CullMemos m_cullMemos;
-    HoverStates m_hover;
+    TrackedStates m_hover;
+    TrackedStates m_pressed;
+    Press m_press;
+    Held m_held;
     ChildMemos m_childMemos;
     std::string m_title{"imlui"};
     ImageCache* m_images = nullptr;
@@ -532,9 +578,9 @@ const void* idKey(std::uint64_t id) {
     return reinterpret_cast<const void*>(static_cast<std::uintptr_t>(id));
 }
 
-/// Restores the Material widgets' own stacks (md::pushSurface, md::beginCard) to their depth before an element
-/// rendered, when an error unwinds its render: luaui::renderProtected recovers the ImGui stacks, but not these, and
-/// a stale surface would color what renders after it (md::surfaceColor) for the rest of the frame.
+/// Restores the Material widgets' own stacks (md::pushSurface, md::beginCard, md::beginInert) to their depth before an
+/// element rendered, when an error unwinds its render: luaui::renderProtected recovers the ImGui stacks, but not these,
+/// and a stale surface would color what renders after it (md::surfaceColor) for the rest of the frame.
 class MaterialStacksGuard {
 public:
     MaterialStacksGuard() = default;
@@ -542,6 +588,7 @@ public:
         if (std::uncaught_exceptions() == m_exceptions) return;
         md::restoreSurfaceDepth(m_surfaces);
         md::restoreCardDepth(m_cards);
+        md::restoreInertDepth(m_inert);
     }
     MaterialStacksGuard(const MaterialStacksGuard&) = delete;
     MaterialStacksGuard& operator=(const MaterialStacksGuard&) = delete;
@@ -551,7 +598,41 @@ public:
 private:
     std::size_t m_surfaces = md::surfaceDepth();
     std::size_t m_cards = md::cardDepth();
+    std::size_t m_inert = md::inertDepth();
     int m_exceptions = std::uncaught_exceptions();
+};
+
+/// The draw transform of an element's visual props, its rect `min`..`max` (the scale keeps its center in place).
+draw::DrawTransform drawTransform(const VisualProps& look, ImVec2 min, ImVec2 max) {
+    return {look.opacity,
+            {dp(look.offsetX), dp(look.offsetY)},
+            {look.scaleX, look.scaleY},
+            {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f}};
+}
+
+/// Applies an element's visual props to what it drew when an error unwinds its render: luaui::renderProtected skips
+/// the rest of the pass, and what was drawn so far shows (an element at opacity 0 would appear). Its vertices only
+/// (draw::transform's unwinding case), placed by its size on the last frame.
+class UnwindTransform {
+public:
+    UnwindTransform(const draw::DrawMark& mark, const VisualProps& look, ImVec2 start, ImGuiID id)
+        : m_mark{mark}, m_look{look}, m_start{start}, m_id{id} {}
+    ~UnwindTransform() {
+        if (!m_mark.window || std::uncaught_exceptions() == m_exceptions) return;
+        const ImVec2 size = layout::lastSize(m_id).value_or(ImVec2{});
+        draw::transform(m_mark, drawTransform(m_look, m_start, {m_start.x + size.x, m_start.y + size.y}), true);
+    }
+    UnwindTransform(const UnwindTransform&) = delete;
+    UnwindTransform& operator=(const UnwindTransform&) = delete;
+    UnwindTransform(UnwindTransform&&) = delete;
+    UnwindTransform& operator=(UnwindTransform&&) = delete;
+
+private:
+    const draw::DrawMark& m_mark;
+    const VisualProps& m_look;
+    ImVec2 m_start;
+    ImGuiID m_id;
+    int m_exceptions = m_mark.window ? std::uncaught_exceptions() : 0; // asked only when marked: unset props skip it
 };
 
 } // namespace
@@ -564,9 +645,14 @@ ImageCache* Renderer::images() const { return m_images; }
 void Renderer::setImages(ImageCache* images) { m_images = images; }
 
 Renderer::Types::Identity Renderer::Types::identity(const Node& node) { return {elementId(node), kind(node)}; }
+VisualKeys Renderer::Types::prepareRender(const Node&) { return allVisualKeys; }
 
 bool Renderer::render(lua::State* state, int idx) {
     lua::checkstack(state, 32);
+    if (m_depth == 0) {
+        presence::noteTreeFrame(state); // the root: its tree's first frame is where enterOnStart counts
+        if (m_held.key != 0) releaseUnseenPress(state);
+    }
     const Node n{state, idx};
     const Types::Kind kind = m_types.kind(n);
     if (kind == Types::Kind::Unknown) {
@@ -637,13 +723,40 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     if (disabled) ImGui::BeginDisabled();
     const std::uint64_t provisional = m_provisional;
     ImVec2 start{};
+    // The common visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`): applied to what the
+    // element drew, after its group, never to its layout. The render's sync comes first: it tells, by the table's
+    // stamp, which of their fields the table holds. None of them (and no `enter` or `exit`) cost no lookup and no draw
+    // list work, and no Lua runs before the render, so the render needs no second check of its sync.
+    VisualProps look{};
+    draw::DrawMark drawn{};
+    bool synced = false;
+    VisualKeys keys = allVisualKeys;
+    ImGuiID focusedPress = 0; // its press item, focused by the keyboard (trackPress)
     if (visual) {
+        keys = m_types.prepareRender(n);
+        look = visualProps(n, keys);
+        synced = (keys & lookKeys) == 0; // the pointer fields are read after the render
         start = ImGui::GetCursorScreenPos();
+        if (look.fades() || look.moves()) {
+            // Moved, ImGui's clip rect is widened to where the drawing will show, by the element's rect on the last
+            // frame (none on its first).
+            const std::optional<ImVec2> last = look.moves() ? layout::lastSize(id) : std::nullopt;
+            const draw::DrawTransform expected =
+                last ? drawTransform(look, start, {start.x + last->x, start.y + last->y}) : draw::DrawTransform{};
+            drawn = draw::mark(id, look.moves(), last ? &expected : nullptr);
+        }
         ImGui::BeginGroup();
     } else {
         cull::noteNonVisual(); // it has no rect in the flow: its ancestors must not be culled
     }
-    m_types.renderElement(*this, n);
+    // An element that plays its `exit` takes no input, and keeps its look (not the disabled colors).
+    const bool inert = look.exiting;
+    if (inert) md::beginInert();
+    // An element with an `enter`: its children know whether it enters now (they don't play their own then).
+    std::optional<presence::EnterScope> enterScope;
+    if (look.enterScope) enterScope.emplace(look.entering);
+    const UnwindTransform unwind{drawn, look, start, id};
+    m_types.renderElement(*this, n, synced);
     if (visual) {
         // An element that submitted no item (a Table without columns, a RadioGroup without a model, a Column with no
         // visual child) leaves the cursor where its group began, and ImGui would measure the group by the last item's
@@ -652,13 +765,37 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
         if (end.x == start.x && end.y == start.y) ImGui::Dummy({0.0f, 0.0f});
         ImGui::EndGroup();
         layout::recordSize(id, ImGui::GetItemRectSize(), m_provisional != provisional);
-        // Hover tracking, for the elements that ask (two raw lookups for the others).
-        if (n.has(luaui::keys::hovered) || n.has(luaui::keys::onHoverChanged)) trackHover(n, key);
+        // Scaled about the center of the element's rect, which stays where the layout put it (hit-testing too).
+        if (drawn.window) {
+            draw::transform(drawn, drawTransform(look, ImGui::GetItemRectMin(), ImGui::GetItemRectMax()));
+            drawn = {}; // done: an error from here on leaves it (UnwindTransform)
+        }
+        // Pointer tracking. Which element a press goes to: a C++ test, on the frame the button goes down. Then, for
+        // the elements that ask (hovered, pressed, a common onClicked; a table that holds none of their fields, as its
+        // stamp tells, costs no lookup), the state they asked for.
+        if (ImGui::GetIO().MouseClicked[0]) notePress(key);
+        if ((keys & pointerKeys) != 0) {
+            if (n.has(luaui::keys::hovered) || n.has(luaui::keys::onHoverChanged)) trackHover(n, key);
+            const bool pressed = n.has(luaui::keys::pressed) || n.has(luaui::keys::onPressedChanged);
+            const bool clicks = n.has(luaui::keys::onClicked) && !m_types.declaresOnClicked(n);
+            if (pressed || clicks) focusedPress = trackPress(n, key, pressed, clicks);
+        }
     }
     // The text (a binding, often a formatted string) is read only while the element is hovered: the tooltip's own
     // delay, and the frames it asks for meanwhile, start there.
-    if (n.has(luaui::keys::tooltip) && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        skin().tooltip(n.string("tooltip"));
+    // None inside an exiting element (an inert scope, its own or an ancestor's): what shows it is going. A clickable
+    // element focused by the keyboard shows it too: its press item has the focus, so it is the last item meanwhile.
+    if (md::inertDepth() == 0 && n.has(luaui::keys::tooltip)) {
+        if (focusedPress != 0) {
+            auto& last = ImGui::GetCurrentContext()->LastItemData;
+            const ImGuiID group = std::exchange(last.ID, focusedPress);
+            skin().tooltip(n.string("tooltip"));
+            last.ID = group;
+        } else if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            skin().tooltip(n.string("tooltip"));
+        }
+    }
+    if (inert) md::endInert();
     if (disabled) ImGui::EndDisabled();
     ImGui::PopID();
     return true;
@@ -670,40 +807,164 @@ void Renderer::trackHover(const Node& n, std::uint64_t key) {
     // (A disabled element is hovered too: the rect test doesn't look at item flags.)
     constexpr ImGuiHoveredFlags windowFlags = ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_NoPopupHierarchy |
                                               ImGuiHoveredFlags_AllowWhenBlockedByActiveItem;
-    const bool now =
-        ImGui::IsWindowHovered(windowFlags) && ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    // Not inside an exiting element (an inert scope): it is false from the frame its exit starts.
+    const bool now = md::inertDepth() == 0 && ImGui::IsWindowHovered(windowFlags) &&
+                     ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    if (!writeTracked(m_hover, n, luaui::keys::hovered, "hovered", key, now)) return;
+    // The handler, after the write; the frame that shows the new state is asked for, as the bindings of this one have
+    // run.
+    n.emit("onHoverChanged", {luaui::Value{now}});
+    requestFrame();
+}
+
+bool Renderer::writeTracked(TrackedStates& states, const Node& n, const lua::Key& field, const char* name,
+                            std::uint64_t key, bool now) {
     ImGuiContext* context = ImGui::GetCurrentContext();
     const int frame = ImGui::GetFrameCount();
-    if (m_hover.context != context) {
-        m_hover.byId.clear();
-        m_hover.context = context;
-        m_hover.swept = frame;
+    if (states.context != context) {
+        states.byId.clear();
+        states.context = context;
+        states.swept = frame;
     }
-    if (frame - m_hover.swept >= layout::ageSweepFrames || frame < m_hover.swept) {
-        m_hover.swept = frame;
-        m_hover.byId.eraseIf(
-            [&](std::uint64_t, const HoverState& h) { return frame - h.frame >= layout::keepFrames || h.frame > frame; });
+    if (frame - states.swept >= layout::ageSweepFrames || frame < states.swept) {
+        states.swept = frame;
+        states.byId.eraseIf([&](std::uint64_t, const TrackedState& t) {
+            return frame - t.frame >= layout::keepFrames || t.frame > frame;
+        });
     }
     // A value or a bind() holds what was written: compared with its read, so a script's write is corrected too. A
     // function binding answers with its own value whatever was written, so it is compared with what was last given
     // (first, or again after a while, with its read).
     lua::State* state = n.state();
-    const bool function = n.pushRaw(luaui::keys::hovered) == lua::Type::Function;
+    const bool function = n.pushRaw(field) == lua::Type::Function;
     lua::pop(state);
     bool was = false;
     if (function) {
-        const HoverState* last = m_hover.byId.find(key);
-        was = last ? last->hovered : n.boolean(luaui::keys::hovered, false);
-        m_hover.byId[key] = {now, frame};
+        const TrackedState* last = states.byId.find(key);
+        was = last ? last->value : n.boolean(field, false);
+        states.byId[key] = {now, frame};
     } else {
-        was = n.boolean(luaui::keys::hovered, false);
+        was = n.boolean(field, false);
     }
-    if (now == was) return;
-    // Written like a widget's write-back (a bind() writes its source; a function binding keeps its own value), then
-    // the handler; the frame that shows the new state is asked for, as the bindings of this one have run.
-    n.set("hovered", luaui::Value{now});
-    n.emit("onHoverChanged", {luaui::Value{now}});
-    requestFrame();
+    if (now == was) return false;
+    // Written like a widget's write-back: a bind() writes its source; a function binding keeps its own value.
+    n.set(name, luaui::Value{now});
+    return true;
+}
+
+namespace {
+
+/// Whether the pointer is over the current window, or over a child window of it that began this frame, so before
+/// this point: one the element just ended rendered (a Card's, a ScrollView's). A child window that begins later in
+/// the frame (a later Box layer) is drawn over this one and keeps the pointer. Not under a popup; also while an item
+/// is active.
+bool pointerOverOwnWindows(ImGuiWindow* window) {
+    constexpr ImGuiHoveredFlags flags = ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_NoPopupHierarchy |
+                                        ImGuiHoveredFlags_AllowWhenBlockedByActiveItem;
+    if (!ImGui::IsWindowHovered(flags)) return false;
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    for (const ImGuiWindow* w = g.HoveredWindow; w && w != window; w = w->ParentWindow)
+        if (w->ParentWindow == window) return w->LastFrameActive == g.FrameCount;
+    return true;
+}
+
+} // namespace
+
+void Renderer::notePress(std::uint64_t key) {
+    ImGuiContext* context = ImGui::GetCurrentContext();
+    const int frame = ImGui::GetFrameCount();
+    if (m_press.context == context && m_press.frame == frame) return; // an element inside took it
+    // The group of the element just ended holds the item the press activated (EndGroup forwards it).
+    if (!ImGui::IsItemActivated()) return;
+    m_press = {context, frame, key, ImGui::GetActiveID()};
+}
+
+void Renderer::releaseUnseenPress(lua::State* state) {
+    const int frame = ImGui::GetFrameCount();
+    if (m_held.seen >= frame - 1) return; // tracked on the last frame (or on this one): its render releases it
+    const Held held = std::exchange(m_held, Held{});
+    if (held.state != state) return; // another Lua state (a hot reload): its tables are gone with it
+    lua::checkstack(state, 2);
+    if (lua::rawgeti(state, lua::registryIndex, held.ref) == lua::Type::Table) {
+        const Node n{state, lua::gettop(state)};
+        if (writeTracked(m_pressed, n, luaui::keys::pressed, "pressed", held.key, false)) {
+            n.emit("onPressedChanged", {luaui::Value{false}});
+            requestFrame();
+        }
+    }
+    lua::pop(state);
+    lua::unref(state, held.ref);
+}
+
+ImGuiID Renderer::trackPress(const Node& n, std::uint64_t key, bool pressed, bool clicks) {
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    const ImRect rect{ImGui::GetItemRectMin(), ImGui::GetItemRectMax()};
+    // The press item: an item over the element's rect that takes no layout space, submitted after everything inside.
+    // ImGui gives the pointer to the first item hovered in a frame, and to none while another one is active, so an
+    // item inside (a Button, a Slider, a TextField, a nested element's press item, a disabled control) keeps it, and
+    // the element gets the press only where nothing inside takes it. Its hover test takes the child windows the
+    // element rendered (a Card's) for its own window, like ImGuiButtonFlags_FlattenChildren but only for those.
+    // An item hovered before it in this frame keeps the pointer also when it allows overlap (a Table row's
+    // Selectable, which ImGui would let a later item take: the row would never be hovered again), and so does a field
+    // that claims its container (md::textField's padding and label).
+    // `enabled = false` and an exit's inert scope set the disabled item flag: it takes no press then, and lets go of
+    // one under way (ImGui releases a disabled item only where it is hovered). Navigable (Tab, then Space or Enter),
+    // and focused by a click as a Button is, only for a common onClicked: a press of a `pressed`-only element doesn't
+    // move the keyboard focus to an item Tab can't reach.
+    const ImGuiID item = ImGui::GetID("##imlui.press");
+    const bool disabled = (g.CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
+    const auto lastItem = g.LastItemData; // the group stays the last item (its tooltip, its parent's layout)
+    ImGuiWindow* hoveredWindow = g.HoveredWindow;
+    g.HoveredWindow = (g.HoveredId == 0 || g.HoveredId == item) && pointerOverOwnWindows(window) ? window : nullptr;
+    bool clicked = false;
+    if (ImGui::ItemAdd(rect, item, nullptr, clicks ? 0 : ImGuiItemFlags_NoNav)) {
+        bool hovered = false, held = false;
+        clicked = ImGui::ButtonBehavior(rect, item, &hovered, &held, clicks ? 0 : ImGuiButtonFlags_NoNavFocus);
+    }
+    if (disabled && g.ActiveId == item) ImGui::ClearActiveID();
+    g.HoveredWindow = hoveredWindow;
+    g.LastItemData = lastItem;
+    if (g.ActiveId == item && g.ActiveIdIsJustActivated && g.ActiveIdSource == ImGuiInputSource_Mouse)
+        m_press = {&g, ImGui::GetFrameCount(), key, item};
+    // A key (Space, Enter on the focused element) clicks it at once, at its center.
+    const bool byKey = clicked && g.ActiveId == item && g.ActiveIdSource != ImGuiInputSource_Mouse;
+    const bool focused = clicks && g.NavId == item && g.NavCursorVisible && !md::itemDisabled();
+    if (focused) md::focusRing(window->DrawList, rect.Min, rect.Max, dp(md::shape().medium));
+
+    if (pressed) {
+        // Held: the press went to this element (an item of its own, or its press item), that item still holds it
+        // from the pointer (a touch drag a scroll view takes clears it), and the button is down.
+        // Not while disabled or exiting, also outside its rect.
+        const bool now = !disabled && m_press.context == &g && m_press.key == key && m_press.item != 0 &&
+                         g.ActiveId == m_press.item && g.ActiveIdSource == ImGuiInputSource_Mouse &&
+                         ImGui::IsMouseDown(ImGuiMouseButton_Left);
+        // Kept while it is pressed, so that it is released if it stops rendering first (releaseUnseenPress).
+        if (now) {
+            if (m_held.key != key) {
+                if (m_held.key != 0 && m_held.state == n.state()) lua::unref(m_held.state, m_held.ref);
+                lua::pushvalue(n.state(), n.index());
+                m_held = {n.state(), lua::ref(n.state()), key, -1};
+            }
+            m_held.seen = ImGui::GetFrameCount();
+        } else if (m_held.key == key) {
+            if (m_held.state == n.state()) lua::unref(m_held.state, m_held.ref);
+            m_held = {};
+        }
+        if (writeTracked(m_pressed, n, luaui::keys::pressed, "pressed", key, now)) {
+            n.emit("onPressedChanged", {luaui::Value{now}});
+            requestFrame();
+        }
+    }
+    if (clicks && clicked) {
+        const ImVec2 at =
+            byKey ? ImVec2{(rect.Min.x + rect.Max.x) * 0.5f, (rect.Min.y + rect.Max.y) * 0.5f} : ImGui::GetMousePos();
+        const float s = dpiScale();
+        n.emit("onClicked", {luaui::Value{static_cast<double>((at.x - rect.Min.x) / s)},
+                             luaui::Value{static_cast<double>((at.y - rect.Min.y) / s)}});
+        requestFrame();
+    }
+    return focused ? item : 0;
 }
 
 std::uint64_t Renderer::elementId(const Node& node) { return m_types.elementId(node); }
@@ -1013,12 +1274,21 @@ float Renderer::renderStack(const Node& node, std::optional<double> spacing, con
     // width), so `align` places the children in that width, as measured on the last frame. Not in the window's
     // width: it would follow the window, which follows the aligned children.
     const bool fit = align > 0.0f && layout::shrinkToFit();
-    const ImGuiID widestKey = fit ? ImGui::GetID("##imlui.stackWidth") : 0;
+    // Placed by its own width (a Row's child that doesn't fill, an aligned stack's child, layout::placedBySize): the
+    // stack is as wide as its widest child, its intrinsic width, and `align` places the children in that. Not in the
+    // box, which is what the parent leaves (the rest of a row): the stack would take it, and push what follows.
+    // Without an intrinsic width, the widest child of the last frame.
+    const bool bySize = align > 0.0f && !fit && layout::placedBySize();
+    const ImGuiID widestKey = fit || bySize ? ImGui::GetID("##imlui.stackWidth") : 0;
     float widest = 0.0f;
     if (fit) {
         const float last = layout::lastSize(widestKey).value_or(ImVec2{}).x;
         layout::assumeWidth(widestKey, last);
         avail = std::max(avail, last);
+    } else if (bySize) {
+        const std::optional<ImVec2> content = stackSize(node, boxAvail, spacing);
+        avail = content ? content->x : layout::lastSize(widestKey).value_or(ImVec2{}).x;
+        layout::assumeWidth(widestKey, avail);
     }
     // Culled children keep the sizes they had at the width they last rendered in: on a frame the stack's width
     // changed (a window resize), every child renders, and those whose size changed with it until they settle.
@@ -1112,6 +1382,10 @@ float Renderer::renderStack(const Node& node, std::optional<double> spacing, con
                     {x0 + std::max(0.0f, (avail - w.value_or(0.0f)) * align), ImGui::GetCursorScreenPos().y});
             }
         }
+        // A child placed by its width: an aligned stack in it aligns in its own (see bySize above).
+        std::optional<layout::BoxScope> placedBox;
+        if (align > 0.0f && !fit && !ref.fillsWidth() && !layout::placedBySize())
+            placedBox.emplace(layout::placedBySizeBox(), layout::Mirror::None);
         bool rendered = false;
         const cull::Watch watch = pins ? cull::watch() : cull::Watch{};
         if (unseen) {
@@ -1135,7 +1409,7 @@ float Renderer::renderStack(const Node& node, std::optional<double> spacing, con
         }
         first = false;
     });
-    if (fit) layout::recordSize(widestKey, {widest, 0.0f});
+    if (fit || bySize) layout::recordSize(widestKey, {widest, 0.0f});
     return right;
 }
 
@@ -1276,8 +1550,9 @@ std::optional<ImVec2> Renderer::stackSize(const Node& node, float maxWidth, std:
     if (align > 0.0f && layout::shrinkToFit()) return std::nullopt; // aligned in last frame's widest child
     lua::State* state = node.state();
     const float lineGap = ImGui::GetStyle().ItemSpacing.y;
-    float width = 0.0f, bottom = 0.0f, y = 0.0f;
-    bool first = true, known = true;
+    // The width aligned in `maxWidth` (in a box, renderStack aligns the children in its width), and the widest child.
+    float width = 0.0f, widest = 0.0f, bottom = 0.0f, y = 0.0f;
+    bool first = true, known = true, fills = false;
     forEachChild(node, [&](const ChildRef& ref) {
         if (!known || ref.kind() != Types::Kind::Visual || !ref.shown()) return;
         const int idx = ref.index();
@@ -1292,18 +1567,23 @@ std::optional<ImVec2> Renderer::stackSize(const Node& node, float maxWidth, std:
         if (align > 0.0f) {
             // Placed like renderStack places it: a fill by the box's width (less N), anything else by its own.
             const float w = ref.width();
-            const bool fills = ref.fillsWidth();
-            const float placed = fills ? resolveSize(w != 0.0f ? w : -1.0f, maxWidth, 0.0f) : size->x;
+            const bool fill = ref.fillsWidth();
+            fills = fills || fill;
+            const float placed = fill ? resolveSize(w != 0.0f ? w : -1.0f, maxWidth, 0.0f) : size->x;
             offset = std::max(0.0f, (maxWidth - placed) * align);
         }
         width = std::max(width, offset + size->x);
+        widest = std::max(widest, size->x);
         bottom = std::max(bottom, y + size->y);
         // ImGui's next line starts on a whole pixel (ItemSize truncates the cursor), from a stack that starts on one.
         y = std::trunc(y + size->y + lineGap);
         first = false;
     });
     if (!known) return std::nullopt;
-    return ImVec2{width, bottom};
+    // An aligned stack holding no fill is as wide as its widest child: what a parent placing it by its width (a Row, an
+    // aligned stack) gives it, aligning the children in that (renderStack's bySize). A stack holding a fill fills
+    // (Column::contentFillsWidth), and aligns them in the box.
+    return ImVec2{fills ? width : widest, bottom};
 }
 
 void Renderer::attachMenu(const Node& node, bool clicked) {

@@ -30,7 +30,7 @@ flowchart TD
 | **Lua script** | Builds the element tree and returns the root. It owns all state and all decisions, including theme, window title and size. |
 | **DSL prelude** (`src/resources/imlui.lua`) | Turns tables into elements (`Button {...}` tags the table with `__type`). Provides observable state, bindings, dynamic children, theme helpers, timers, the snackbar and logging. Also sets up the script environment, the `require` searcher for components and `ui.resource`. |
 | **Element tree** | Ordinary Lua tables. Props are fields, children are the array part, signals are `on*` functions. An element's identity is its C++ instance's id (see [Element identity](#element-identity)). Its ImGui ID scope is built from that id, so per-widget state (animations, focus) survives across frames and never passes to a new element. |
-| **Renderer** | Walks the tree on every rendered frame (immediate mode). For each element it applies the common props (`visible`, `enabled`, `tooltip`, the ID scope, the layout group) and hands the element to the type registry by its `__type`. An unregistered name reports "unknown element type" and takes no layout space. |
+| **Renderer** | Walks the tree on every rendered frame (immediate mode). For each element it applies the common props (`visible`, `enabled`, `tooltip`, the ID scope, the layout group) and hands the element to the type registry by its `__type`. After a visual element's group it applies the visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`) to what it drew: `draw::mark` before the group records the window draw list's vertex and command counts and its child windows, `draw::transform` after it scales the alpha of the vertices added since and moves them (about the center of the group's rect), with the child windows begun meanwhile and the foreground draw list's vertices. A moved element starts a draw command of its own, held by a zero-area triangle so ImGui can't drop or merge it, and its clip rects are moved and cut to the clip rect it began in (a `Box` layer's: the box's, `draw::setLayerBound`); while it renders, ImGui's clip rect is widened to what its transform brings into view (by its last size), so ImGui's culling and imlui's draw what will show. An error unwinding its render still applies the props to the vertices (`UnwindTransform`). The layout never sees them: the element keeps its slot and its size in the layout cache, and hit-testing stays on its laid out rect. Vertex alpha rather than ImGui's style `Alpha`, because the widgets draw with explicit colors that ignore it (`imlui.ui.draw_transform` says more). The render's sync comes first (`Types::prepareRender`): the type registry keeps which of their fields (and `enter`, `exit`) the element table holds (`imlui::visualKeys`, raw lookups) with the table's stamp it takes for the sync anyway (`lua::tableStamp`, which any write to the table moves, `rawset` too), so unset they cost no lookup and no draw-list work, and the render skips its second sync check. A table with a metatable of its own (a prototype's `__index`, which the stamp doesn't watch) reads them all. After the group come the pointer props, for the elements whose table holds one of their fields (one more bit of the same key set, `pointerKeys`): `hovered` (`trackHover`: the rect test), and `pressed`, `onPressedChanged` and a common `onClicked` (`trackPress`: a *press item* over the group's rect, `ImGui::ItemAdd` without layout space plus `ButtonBehavior`, submitted after everything inside, so an item inside that is hovered or active keeps the pointer: the innermost element wins; its hover test counts the child windows begun inside the element as its own window, a later `Box` layer not; the group stays the last item; Tab-navigable with a common `onClicked`, Space or Enter clicking it). On the frame the primary button goes down, every visual element checks whether its group holds the item just activated (`notePress`, the first one is the innermost), so `Button { pressed = ... }` is pressed by its own control and its ancestors aren't. `Types::declaresOnClicked` keeps the types' own `onClicked`. An unregistered name reports "unknown element type" and takes no layout space. |
 | **C++ type system** | `imlui.types.*`. `registerType<T>()` registers element classes (one instance per element table). `registerSingleton()` registers Lua globals. Properties, signals and methods are declared through `TypeBuilder<T>`. To render, the registry syncs the declared properties into the instance and calls `Element::render(Frame&)`. Ticking elements (`Element::setTicking`) also get `tick(now)` at the start of every frame, rendered or not. See [Registering C++ types](extending.md). |
 | **Built-in elements** | One `Element` class per module in `imlui.ui.elements.*` (`Button`, `Column`, `TabBar`, ...), registered by `registerBuiltinTypes()` exactly like an app's types. They draw and measure through the active skin (`skin().button(...)`), write two-way props back (`notify`) and emit signals. See [Elements](elements.md). |
 | **Skin** | `imlui.skin`. A `Skin` draws and measures each control. The theme's `design` picks it by name. The base class is Material. Other skins (the built-in `FluentSkin`) override some controls. See [Skins](#skins). |
@@ -80,8 +80,10 @@ Who requests frames:
 | Source | Request |
 |---|---|
 | Input and window events (mouse, keys, focus, resize, DPI change) | the 0.3 s settle period |
-| `md::animate` / `md::stateLayer` (every Material transition) | a frame while the value is still moving |
+| `md::animate` / `md::tween` / `md::spring` / `md::animateColor` / `md::stateLayer` (every Material transition) | a frame while the value is still moving |
 | Indeterminate `ProgressBar`, `CircularProgress`, `BusyIndicator` | every frame |
+| A prop moving under its element's `transition` | every frame until it settles |
+| An element's `enter` or `exit` playing | every frame until its props settle (an exit at most 2 s), and a frame when an exit ends (to lay out without it) |
 | `Canvas { animated = true }` | every frame |
 | `Timer` elements | a frame when the interval is due |
 | `ScriptObject::notify` / `ScriptObject::emit` (C++ types), `Engine::post` | a frame (waking the loop if it sleeps) |
@@ -93,8 +95,58 @@ Who requests frames:
 | `ui.requestFrame(ms?)`, `ui.setZoom`, `native.injectMouse` | a frame (or the settle period) |
 | A reload | the settle period |
 
-`md::animate` keeps its values per ImGui ID and drops values unused for a while. It caps the time step, so a
-transition starting after a long sleep doesn't jump to its end. (Details: `src/imlui/widgets/animation.cppm`.)
+`md::animate` (exponential smoothing), `md::tween` (a fixed duration along an `md::Easing`), `md::spring` (a damped
+spring that keeps its velocity) and `md::animateColor` share one store per ImGui context: each is called every frame
+with the current target, keyed by an ImGui ID, starts at its target on its first call and drops values unused for a
+while. They are frame-rate independent. The first step after a value rested is capped at 1/30 s, so a transition
+starting after a long sleep doesn't jump to its end; a value that was moving takes the real time step, so steady slow
+frames don't run it in slow motion. A value steps once a frame: asked for again in the same frame (a layout's passes,
+two widgets sharing an id) it answers with that frame's value; a different target then is taken for the next frame,
+and asks for it, unless that id was contested the frame before too (two readers that disagree every frame would ask
+forever). A value settles within its epsilon, or once a frame's step left it where it was (near a large target a step
+is below a float's resolution: a spring to 300 used to freeze 3e-4 short with a velocity above the epsilon). A tween
+whose target changes while it moves keeps its progress and bends its curve (its start is solved again), so a target
+that changes every frame is followed at the same pace at any frame rate. (Details:
+`src/imlui/widgets/animation.cppm`.)
+
+The common `transition` prop (`imlui.ui.transition`) eases props through that store: the readers of the visual props
+and of `width`/`height` (`imlui.ui.props`) and the property sync of float, double and color properties
+(`imlui.types.registry`) pass what they read through it. A color property eases each channel (`md::channelId` of its
+id) and is written into the instance as an exact `{r, g, b, a}` table (`Property::heldColor` reads it back: the hex a
+color pushes as is rounded); an unset color jumps, and so does every color on the first sync after a theme change
+(the sync's `themeGeneration()` moved), so a theme switch doesn't fade the whole UI. Each value's id is the element's identity (its instance's
+`objectId()`) hashed with the prop's name, independent of the ImGui ID stack, since the sync runs outside the
+element's scope; a declared property's id (`typedPropId`) is seeded apart from the common prop's of the same name
+(`Window`'s declared `width` and the `width` the layout reads ease apart). The parsed table is cached per element
+table for the frame; a table without a `transition` costs one raw lookup per read and gets no cache entry. A table whose
+element eased a size stays in the cache while its animation is stored, so a size that goes to fill always drops it
+(`dropSize`, which costs nothing while no entry has eased a size: a count of them). The sync eases only what it writes into the instance, takes a value the instance already holds (a
+widget's write-back) at once, starts from what the instance holds when that isn't what it assigned last (a widget
+changed it, and a handler the target), settles a property within 1/10000 of its target, and keeps syncing a moving
+static property each frame. A property declared `animatable(false)` isn't eased (`default` skips it; an entry for it,
+or for an integer or choice property, is reported).
+
+`enter` and `exit` (`imlui.ui.presence`) work through the same store and ids. Each element with one has a state by its
+identity (New, Shown, Exiting, Hidden), dropped when its instance dies. `visualProps` asks it for the frame's
+`Motion`: on an appearance it puts each prop `enter` names at its value (`md::jumpTo`), and those props are then eased,
+set or not, by their `transition` entry or a 200 ms tween until they settle; while it exits, the props `exit` names
+have their `exit` values as targets, and the frame after they all reached them (or 2 s, or its longest tween) the exit
+ends (a frame is requested for it). `shown` keeps an element whose `visible` went false rendering while it exits, if
+it was rendered on the last frame (one that isn't rendered meanwhile is over at once). The renderer wraps an exiting
+element in an inert scope (`md::beginInert`): its items take no input, an item inside that was active is released
+when the scope ends (`ActiveIdIsAlive` tells it was submitted there), and no tooltip, `hovered` or press reaches anything
+inside (`md::inertDepth`). Around the children of an element with an `enter` it opens a `presence::EnterScope`: an
+element that appears while its nearest such ancestor enters on the same frame doesn't play its own. When an enter
+settles, its props' store values go (`md::forget`), so an exit starts where each prop is. The Lua-side `If`, `Loader` and `Repeater`, once
+they or a child have an `enter` or `exit` (`__animates`), keep what they returned (`presenceList` in `imlui.lua`): a
+child new in their list gets their `enter`/`exit`/`transition`/`enterOnStart` (`inheritPresence`, taken back by
+`releasePresence` once it is gone); a child that leaves their list is told to `native.presenceLeave` and stays in it,
+after what preceded it, until `native.presenceGone`; one that comes back is told `native.presenceReturn`. An inline
+child (an `If` row) is never rendered itself, so those calls go to what it showed (`leaveTree`). A delegate rebuilt
+in the same place (`swap`, filled by `repeaterChildren` and the `Loader`) replaces the old one without either. The
+list they return holds exiting children weakly; `holdNow`/`holdLast` (rotated by `ui.__tick`) hold the ones rendered
+on the last two frames. Without either prop an element pays nothing in `visualProps` (its sync's `visualKeys` say so;
+two raw lookups when they can't tell) and two raw lookups in `shown` while hidden, a container one field read per call.
 
 ### Scaling
 
@@ -410,7 +462,9 @@ much width it gets, before the child draws. imlui's layout is built on that: **c
 - **Convergence.** Placing a child by a size tells the cache so. When the child then renders at another size, the
   cache requests another frame. Rendering is on demand, so without this a label a `Timer` made longer would stay
   misplaced until the next input. A size that keeps changing for more than `layout::maxSettleFrames` frames stops
-  asking, so a layout that can't settle doesn't render forever.
+  asking, so a layout that can't settle doesn't render forever. A mismatch on a frame that already asked for the next
+  one (`frameRequested()`: an animation moves the size, input) doesn't count towards that: the frame the size stops
+  on must still be followed by one that fits it (a `Card` around a child whose height eased stayed a step short).
 - **Retention.** A hidden page (another `TabBar` tab, an `If` branch, a collapsed `Section`) keeps its sizes, so it
   is in place on the frame it comes back. Entries are dropped when old in both frames and time, or least recently
   used first above a size cap (limits and sweep rules: `imlui.ui.layout_cache`). Keys are the element's ImGui ID,
@@ -442,6 +496,13 @@ much width it gets, before the child draws. imlui's layout is built on that: **c
 - **`Row` is a flex row.** Before rendering it asks each child whether it fills, gives the fills equal shares of
   the width the others take (their expected widths), asks the fills' heights with their share, and renders each fill
   in a box of its share. Every other child's box ends where the children after it start.
+- **Placed by size.** A parent that places a child by the child's own width (a `Row`'s child that doesn't fill, an
+  aligned stack's child, a `NavigationRail`'s `header`) marks its box `Box::placedBySize` (`layout::placedBySizeBox()`;
+  boxes made from it keep it, a box with an edge of its own doesn't). An aligned stack without a width aligns its
+  children there in its widest child, the width it was placed by (its intrinsic width from `Frame::stackSize`, else
+  last frame's widest), not in the box, which is what the parent leaves (the rest of a row): it would take that and
+  push what follows. Elsewhere it aligns them in the box. `Frame::stackSize` of an aligned stack without a fill is
+  its widest child's width.
 - **Auto-sized windows** (a `Window` with `autoResize`, a `Dialog`, menus, anchored popups, the error overlay) take
   their content's width, so nothing inside may size itself by the window's width. Otherwise a fill would keep the
   window as wide as it ever was. Their root box is **shrink-to-fit** (`layout::shrinkToFitBox(min, max)`):
@@ -1288,9 +1349,9 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | Module | Purpose |
 |---|---|
 | `imlui.widgets.common` | Umbrella of the shared helpers below (the widgets and skins import it) |
-| `imlui.widgets.theme_access` | `scheme()`, `shape()` (the current theme's), `col` (a `Color` as `ImU32`, without ImGui's style alpha), `itemDisabled`, `disabledContent`, `disabledContainer` |
+| `imlui.widgets.theme_access` | `scheme()`, `shape()` (the current theme's), `col` (a `Color` as `ImU32`, without ImGui's style alpha), `itemDisabled`, `disabledContent`, `disabledContainer`, inert scopes (`beginInert`/`endInert`: no input, through the disabled item flag, without the disabled look; `inertOnly`, `inertDepth`/`restoreInertDepth`) |
 | `imlui.widgets.labels` | `labelEnd`, `visibleLabel` (`"Text##id"` -> `"Text"`), `scopedWindowName` (and `scopedWindowId`, its allocation-free form without a title) |
-| `imlui.widgets.animation` | `animate` (a per-id value easing to a target, requesting frames while it moves; `fractionEpsilon`, `pixelEpsilon`, `animateKeepFrames`), `stateLayer` |
+| `imlui.widgets.animation` | Per-id animated values in one store, each requesting frames while it moves and stepping once a frame: `animate` (exponential smoothing to a target; `fractionEpsilon`, `pixelEpsilon`, `animateKeepFrames`), `tween` (a fixed duration along an `Easing`; `ease`, `easingNames`, `easingByName`), `spring` (stiffness and damping ratio, keeping its velocity), `animateColor` (per channel), `jumpTo`, `forget`, `hasValue`, `stateLayer` |
 | `imlui.widgets.focus` | Keyboard navigation: `navButton`, `focusVisible`, `focusRing` |
 | `imlui.widgets.popup_over` | `popupOver`, `notePopupOver`: a popup open over the current window, kept across a frame (one Escape closes one popup) |
 | `imlui.widgets.placement` | `itemWidth` (a requested width against the layout box), `windowWorkArea` |
@@ -1362,20 +1423,23 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | Module | Purpose |
 |---|---|
 | `imlui.ui.clock` | The app clock: `clockTime()` (monotonic seconds, current between frames), `setClockSource` (tests) |
-| `imlui.ui.frame_request` | On-demand rendering: `requestFrame`, `requestFrameAfter`, `requestFramesFor`, `secondsUntilFrame`, `beginFrameRequests`, `setMinFrameInterval`, `unsyncedFrameRate` (the cap with vsync off: the refresh rate, else `fallbackFrameRate`, 240), wake handler |
+| `imlui.ui.frame_request` | On-demand rendering: `requestFrame`, `requestFrameAfter`, `requestFramesFor`, `secondsUntilFrame`, `frameRequested`, `beginFrameRequests`, `setMinFrameInterval`, `unsyncedFrameRate` (the cap with vsync off: the refresh rate, else `fallbackFrameRate`, 240), wake handler |
 | `imlui.ui.main_timers` | C++ main-thread timers: `addMainTimer(seconds, fn)` / `removeMainTimer(id)` on the app clock, no Lua state needed; the engine's loop runs the due ones (`runDueMainTimers`, outside a frame) and sleeps at most until the next (`secondsUntilMainTimer`); `clearMainTimers` drops them at shutdown. What `delay()` uses |
 | `imlui.ui.main_thread` | The main-thread queue: `post(fn)` (thread-safe, no `Engine&` needed; wakes the loop), `runPosted` (exceptions reported), `clearPosted`, `postedCount`, `setPostWakeHandler` (the engine's `Window::postEmptyEvent` while it runs). Its state is never destroyed, so a post from a thread outliving `main()` is safe |
 | `imlui.ui.background` | The background pool: `runInBackground(work, lane)` (any thread; `work(std::stop_token)` on up to `backgroundThreadLimit()` workers, started lazily, first queued first run; `BackgroundLane::Decodes`, the image decodes' lane: its own workers, newest first; a throw reported on the main thread), `shutdownBackground(wait)` (both lanes: tokens stopped, queues dropped, workers joined within `wait` or detached; `Engine::run()` calls it), `backgroundTaskCount` |
 | `imlui.ui.pointer_input` | Pen and touch beyond ImGui's mouse (namespace `imlui::pointer`): fed by the platform and the injectors (`penMotion`, `penAxis`, `penButton`, `penTouch`, `penProximity`, `touch`, `pinch`), read per frame (`penSamples`: one `PenSample` per pen update while down, `pen`, `lastPenDown`, `touchSamples`, `fingers`, `pinchScale`); what is fed while frame N is current belongs to frame N + 1, like ImGui's input queue |
 | `imlui.ui.touch_scroll` | Touch-driven scrolling (namespace `imlui::touch`): a touch press held until it moves past the slop (`pressHeld`, `heldTap` for widgets that wait), the innermost scroll view that `offer`s itself along the drag's axis taking it (`scrollDelta`, `holdActive`: ImGui's active item moves to the view), the fling after a fast release (`scrolled` stops it at an end), `claimPress` (a `Canvas` keeping its fingers) |
-| `imlui.ui.props` | Prop helpers: `sizeProp`, `labelId`, `Align` and `alignFactor` |
+| `imlui.ui.props` | Prop helpers: `sizeProp`, `labelId`, `Align` and `alignFactor`, `shown` (`visible`, and an exit that plays), the visual props (`VisualProp`, `visualProp`: the one reader of each, `VisualProps` with `exiting`, `visualProps`, and `VisualKeys`/`visualKeys`: which of their fields a table holds, so `visualProps` skips the others); both ease through the element's `transition`, and play its `enter` / `exit` |
+| `imlui.ui.presence` | The common `enter` and `exit` props (namespace `imlui::presence`): a state per element with one (by its identity; dropped by `Element`'s destructor: `forget`), `motion` and `settle` (what `visualProps` does on a frame: an enter starts from the `enter` values with `md::jumpTo`, an exit moves to the `exit` ones), `exiting` (`shown` on the `visible = false` path), `leave`/`gone`/`comeBack` (the Lua-side containers' children, through `native.presenceLeave`/`presenceGone`/`presenceReturn`), `noteTreeFrame` (the tree's first frame, for `enterOnStart`), `maxExitSeconds`, `defaultSpec`, `entries` |
+| `imlui.ui.transition` | The common `transition` prop (namespace `imlui::transition`): `Spec`, `Transitions` (`find`, `names`), `transitionsOf` (parsed, cached per table and frame, one raw lookup and no entry without a `transition`; bad entries reported once; durations cut to `maxDurationMs`), `propId` (element identity + prop name) and `typedPropId` (a declared property's, apart), `animateTo`, `transitioned`, `transitionedSize`/`dropSize` (`width`/`height`), `setElementKeyOf` (the registry's hook) and `elementKey`, `cacheEntries`, `setMinSweepForTesting` |
+| `imlui.ui.draw_transform` | The visual props on the draw lists (namespace `imlui::draw`): `DrawMark` and `mark` (where an element's drawing begins), `DrawTransform` and `transform` (its vertices' alpha and positions, its clip rects, its child windows' draw lists, the foreground draw list's vertices), `setLayerBound` (a `Box` layer's bound) |
 | `imlui.ui.item_size` | `resolveSize(requested, avail, natural)`: the one size rule (fixed, fill, fill minus, natural) for every element and Material widget |
-| `imlui.ui.layout_box` | Layout boxes (namespace `imlui::layout`): `Box` (right edge, optional bottom, optional wrap edge, `shrinkToFit`), `BoxScope` and `pushBox`/`popBox` (push a box, mirrored to ImGui's item width and text wrap position per `Mirror`), `availableWidth`, `availableHeight`, `boxRight`, `textWrapPos`, `shrinkToFit`, `claimWidth`, `regionBox`, `boxTo`, `insetBox`, `shrinkToFitBox` (auto-sized windows): the space a container gives its children (see the layout notes in [Children and inline containers](#children-and-inline-containers)) |
+| `imlui.ui.layout_box` | Layout boxes (namespace `imlui::layout`): `Box` (right edge, optional bottom, optional wrap edge, `shrinkToFit`, `placedBySize`), `BoxScope` and `pushBox`/`popBox` (push a box, mirrored to ImGui's item width and text wrap position per `Mirror`), `availableWidth`, `availableHeight`, `boxRight`, `textWrapPos`, `shrinkToFit`, `placedBySize`, `claimWidth`, `regionBox`, `boxTo`, `insetBox`, `placedBySizeBox`, `shrinkToFitBox` (auto-sized windows): the space a container gives its children (see the layout notes in [Children and inline containers](#children-and-inline-containers)) |
 | `imlui.ui.culling` | Culling (namespace `imlui::cull`): `enabled`/`setEnabled` (`ui.setCulling`), `outOfView` (the clip rect, `margin`, widened during nav moves), `watch`/`held`/`noteNonVisual` and `pin`/`pinned` (children that must render: the active item, nav focus, open popups, non-visual elements), `nextTableRow`/`reserveTableRow` (`Grid` rows). See [Culling](#culling) |
 | `imlui.ui.layout_cache` | The layout cache (namespace `imlui::layout`): `lastSize`, `settledSize`, `assumeWidth`/`assumeHeight`, `recordSize`, `maxSettleFrames`, `keepFrames`/`keepSeconds`/`maxEntries`/`capTarget`/`capRetryFrames`/`capRetryGrowth`, `cacheEntries`: the last measured sizes by ImGui ID (kept while hidden, bounded by age and an LRU cap), and another frame when a layout placed something by a stale size (convergence) |
 | `imlui.ui.navigation_scope` | `NavigationScope`: the scoped navigation context (drawer, bar or rail style and destination width) that navigation containers open and `NavigationItem` reads |
 | `imlui.ui.size_class` | Material 3 window size classes: `SizeClass`, `sizeClassForWidth`, `sizeClassName`, `sizeClassFromName` |
-| `imlui.ui.renderer` | `Renderer`: `render` (the per-element wrapper, dispatching to `Renderer::Types`), `forEachChild` (`ChildRef`, `Memo`: the children memo the passes of a frame share), `renderChildren`, `renderStack`, `stackSize`, `renderUnseen`, culling (`cullsChildren`, `skipOutOfView`, `Culling`: the children by position from the last frame), `isVisual`, `fillsWidth`, `intrinsicSize`, `elementId`/`elementImGuiId`/`pushElementId` (element identity), `attachMenu`, window title, the `ImageCache` (`images`/`setImages`) |
+| `imlui.ui.renderer` | `Renderer`: `render` (the per-element wrapper, dispatching to `Renderer::Types`: `prepareRender`, the render's sync with the table's `VisualKeys`, then `renderElement`), `forEachChild` (`ChildRef`, `Memo`: the children memo the passes of a frame share), `renderChildren`, `renderStack`, `stackSize`, `renderUnseen`, culling (`cullsChildren`, `skipOutOfView`, `Culling`: the children by position from the last frame), `isVisual`, `fillsWidth`, `intrinsicSize`, `elementId`/`elementImGuiId`/`pushElementId` (element identity), `attachMenu`, window title, the `ImageCache` (`images`/`setImages`) |
 | `imlui.ui.id_map` | `IdMap<V>`: an open-addressing hash map from 64-bit ids (table addresses, ImGui IDs) for the renderer's per-container memos |
 | `imlui.ui.elements.<name>` | One built-in element class per module, named after it in snake case: `application_window` (`ApplicationWindow`), `window`, `dialog`, `snackbar`, `imgui_demo`, `column` (also `Item`), `row`, `grid`, `scroll_view`, `list_view` (extends `ScrollView`), `card`, `tab_bar`, `tab`, `section` (also `Expander`), `tree_node`, `inline_container` (`Repeater`, `If`, `Loader`, `Responsive`), `top_app_bar`, `navigation_item`, `navigation_bar`, `navigation_rail`, `modal_navigation_drawer`, `menu_bar`, `menu`, `menu_item`, `text` (also `Label`), `icon`, `image`, `link`, `divider`, `separator` (extends `Divider`), `spacer`, `button`, `icon_button`, `checkbox`, `switch_toggle` (`Switch`), `radio_button`, `radio_group`, `chip`, `segmented_button`, `list_item`, `slider`, `spin_box`, `text_field`, `text_area` (extends `TextField`), `combo_box`, `color_picker`, `progress_bar`, `circular_progress`, `busy_indicator`, `plot`, `table`, `canvas`, `timer`; and `stack_props` (`stackProps`, `rawCullProp`, `StackAlign`: the stacking containers' raw `spacing` and `cull` for the definitions, and their `align` property) |
 | `imlui.ui.elements.builtin` | `registerBuiltinTypes(TypeRegistry&)`: registers every built-in class under its Lua name and aliases |
@@ -1399,7 +1463,7 @@ See [Registering C++ types](extending.md).
 | `imlui.types.live` | `Live<T>`: a property any thread `set()`s; one apply per loop iteration through the owner's handle (latest value, then `notify`); `writer()` for workers that may outlive the owner |
 | `imlui.types.frame` | `Frame`: render-time context: children (`renderChildren`, `renderStack`, `forEachChild` with `Frame::Child` handles: `render`, `render(right)` (inside a layout box), `renderUnseen`, `isVisual`, `fillsWidth`, `node`, `type`, `id`, `pushId`, `intrinsicSize`, `expectedSize`/`expectedWidth`/`expectedHeight`, `lastWidth`/`lastHeight`, `as<T>()`), `stackSize`, element-valued props (`withElementProp`, `renderElementProp`), `attachMenu`, `size` (with the type's fill policy), `available`, `resolvedWidth`/`resolvedHeight`, `widthIn`, `labelId`, `alignFactor`, `dp`, `drawList`, `requestFrame`, theme, `images()`, `setWindowTitle`, `node()` |
 | `imlui.types.element` | `Element`: `render(Frame&)`, `intrinsicSize(frame, maxWidth)`, `contentFillsWidth(frame)`, `componentComplete()`, `destroyed()`, `tick(now)` / `setTicking(on)`; the ticking list by id (`tickingElements()`, `findTicking(id)`) |
-| `imlui.types.type_info` | `TypeInfo`: the type-erased member table (properties, methods, signals, raw properties, factory (`Factory`: size, alignment and a placement constructor, `factoryOf<T>()`), visual flag, fills-width policy), indexed by name (`findProperty`/`findMethod`/`hasSignal`; `Method::syncs`, cleared by `TypeBuilder::unsynced()`), with the members' Lua types for the editor definitions |
+| `imlui.types.type_info` | `TypeInfo`: the type-erased member table (properties, methods, signals, raw properties, factory (`Factory`: size, alignment and a placement constructor, `factoryOf<T>()`), visual flag, fills-width policy), indexed by name (`findProperty`/`findMethod`/`hasSignal`; `declaresOnClicked`, a flag; `Method::syncs`, cleared by `TypeBuilder::unsynced()`), with the members' Lua types for the editor definitions |
 | `imlui.types.type_builder` | `TypeBuilder<T>`: `property`, `signal` (or `signal<Args...>(name, argNames)`, typed for the definitions), `method` (optional parameter names), `rawProperty` (a prop the element reads from its table, declared for the definitions only), `nonVisual`, `defaultProperty`, `fillsWidth`/`fillsWidthWhen` (an unset width fills; a `Row` shares space with it), `extends<Base>` (a subclass's declaration extends its base's) |
 | `imlui.types.lua_types` | `LuaTypes`: the named types (structs, enums) a set of Lua definitions declares once (`claim`, `define`, sorted `definitions`), and the type-expression helpers (`fromName`, `grouped`, `optional`, `required`, `isIdentifier`, `quoted`); `LuaConvert<T>::luaType` and `luaTypeOf<T>` build on it |
 | `imlui.types.lua_definitions` | `luaTypeDefinitions(registry)`: the LuaLS `types.lua` of the registered types and singletons (props/element classes, constructors, signal aliases, `connect` overloads); `writeLuaDefinitions(registry, dir, prelude, plugin)` writes it, the hand-written `imlui:/definitions/imlui.lua` (`luaPreludeDefinitions`) and the editor plugin `imlui:/definitions/plugin.lua` (`luaIdPlugin`: app-level element ids as typed globals), leaving unchanged files alone |
@@ -1495,7 +1559,7 @@ See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-
     (`imlui_lua_rawgetfield`, `imlui_lua_rawgetkey` for `lua::Key`, `imlui_lua_strid`). It also tunes the string cache
     and `strcmp` (details: comments in `external/lua_cxx/imlui_lua.cpp`).
   - The fields imlui reads for every element every frame (`visible`, `enabled`, `tooltip`, `width`, `fillWidth`,
-    `__children`, `__native`, each property's name, ...) are `lua::Key`s (`luaui::keys`). `luaui::Node` takes a Key
+    `opacity`, `offsetX`, `scale`, ..., `__children`, `__native`, each property's name, ...) are `lua::Key`s (`luaui::keys`). `luaui::Node` takes a Key
     wherever it takes a name for the hot reads. `tooltip`'s text is read only while its element is hovered.
 - **SDL 3.4.20** (`external/SDL`, zlib license, tag `release-3.4.20`), built via `add_subdirectory` as a static
   library only.

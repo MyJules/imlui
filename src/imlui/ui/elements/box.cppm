@@ -14,6 +14,16 @@
 //
 // A child whose size isn't known yet (its first frame, without an intrinsic size) renders unseen, inline, and the
 // next frame (requested) places it.
+//
+// A child that doesn't fill the width is placed by its own width, so its layout box is placed by size
+// (layout::Box::placedBySize): an aligned stack in it aligns its children in its widest child, where the anchor put
+// it, not in the area from there to the box's right edge.
+//
+// A negative margin moves a child past the box's edge, as in CSS (a badge overhanging a card's corner). The overhang
+// doesn't count for layout: the box is as large as it would be without it, and the window's content doesn't grow
+// past the box for it. It is cut by the clip rect of the window the box is in (a Card's, a ScrollView's, the
+// window's inner rect, half its padding in from its edge), like anything drawn there: it shows where that window has
+// room around the box.
 export module imlui.ui.elements.box;
 
 import std;
@@ -24,6 +34,7 @@ import imlui.lua.node;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
+import imlui.ui.draw_transform;
 import imlui.ui.item_size;
 import imlui.ui.layout_box;
 import imlui.ui.renderer;
@@ -49,7 +60,7 @@ struct BoxPlacement {
 ///          tallest child with its margins)
 /// Child:   anchor = "topLeft" ("top", "topRight", "left", "center", "right", "bottomLeft", "bottom",
 ///          "bottomRight"), margin = 0 (dp on every side), marginLeft, marginTop, marginRight, marginBottom (each
-///          overrides `margin` on its side)
+///          overrides `margin` on its side; negative: past the box's edge)
 class Box final : public Element {
 public:
     static void declare(TypeBuilder<Box>& type);
@@ -91,13 +102,34 @@ BoxPlacement placementOf(const Frame& frame, const luaui::Node& child) {
                                "' (topLeft, top, topRight, left, center, right, bottomLeft, bottom, bottomRight)");
     }
     const float all = child.numf("margin", 0.0f);
-    const auto side = [&](const char* key) { return std::max(0.0f, frame.dp(child.has(key) ? child.numf(key, 0.0f) : all)); };
+    // Negative: past the box's edge (see the top of this file).
+    const auto side = [&](const char* key) { return frame.dp(child.has(key) ? child.numf(key, 0.0f) : all); };
     p.left = side("marginLeft");
     p.top = side("marginTop");
     p.right = side("marginRight");
     p.bottom = side("marginBottom");
     return p;
 }
+
+/// For a layer with a negative margin: where the window's content reached before it is where it reaches after, so its
+/// overhang (and its child window's item) doesn't widen the window's content or the box's group; the box's Dummy
+/// gives the box's own extent.
+class ContentExtentGuard {
+public:
+    explicit ContentExtentGuard(bool active)
+        : m_window{active ? ImGui::GetCurrentWindow() : nullptr}, m_max{m_window ? m_window->DC.CursorMaxPos : ImVec2{}} {}
+    ~ContentExtentGuard() {
+        if (m_window) m_window->DC.CursorMaxPos = m_max;
+    }
+    ContentExtentGuard(const ContentExtentGuard&) = delete;
+    ContentExtentGuard& operator=(const ContentExtentGuard&) = delete;
+    ContentExtentGuard(ContentExtentGuard&&) = delete;
+    ContentExtentGuard& operator=(ContentExtentGuard&&) = delete;
+
+private:
+    ImGuiWindow* m_window;
+    ImVec2 m_max;
+};
 
 /// The box's height prop in pixels: > 0 fixed, < 0 a fill, 0 automatic.
 float heightProp(const Frame& frame) { return frame.size("height"); }
@@ -158,6 +190,7 @@ void Box::render(Frame& frame) {
         }
         const bool inlineLayer = std::exchange(inlineFree, false);
         const BoxPlacement p = placementOf(frame, c.node());
+        const ContentExtentGuard keepExtent{p.left < 0.0f || p.top < 0.0f || p.right < 0.0f || p.bottom < 0.0f};
         const float areaX = start.x + p.left, areaY = start.y + p.top;
         const float areaW = std::max(0.0f, boxW - p.left - p.right);
         // Without a height of its own, the area has no bottom: a fill height inside reaches the window's.
@@ -168,6 +201,8 @@ void Box::render(Frame& frame) {
         const std::optional<ImVec2> size = c.expectedSize(areaW);
         layout::Box area = layout::boxTo(areaX + areaW);
         area.bottom = areaBottom;
+        // Placed by its own width unless it fills: an aligned stack aligns in its widest child (see the top).
+        area.placedBySize = !c.fillsWidth();
         if (!size) {
             // Its first frame: measured unseen at the area's top-left, placed on the next (requested) frame.
             ImGui::SetCursorScreenPos({areaX, areaY});
@@ -203,10 +238,14 @@ void Box::render(Frame& frame) {
                                  std::min(outerMax.y, pos.y + windowSize.y + bleed)},
                                 false);
             ImGui::PushOverrideID(seed);
+            // Moved or scaled by its visual props, the child is cut to the box window's clip rect, as the first layer
+            // is, not to this one, about its own rect: moved past it, it would show only where the two overlap.
+            draw::setLayerBound(c.id(), {outerMin.x, outerMin.y, outerMax.x, outerMax.y});
             {
                 const layout::BoxScope box{area};
                 if (!c.render()) ImGui::Dummy({0.0f, 0.0f});
             }
+            draw::setLayerBound(0, {});
             ImGui::PopID();
             ImGui::PopClipRect();
         }

@@ -20,7 +20,8 @@ export namespace imlui {
 /// A vertical stack (also registered as Item).
 ///
 /// Props:   padding = 0 (dp on every side), paddingLeft, paddingTop, paddingRight, paddingBottom (unset: `padding`),
-///          spacing = unset (ImGui item spacing), align = "start" ("center", "end"),
+///          spacing = unset (ImGui item spacing), align = "start" ("center", "end"; without a width, in the available
+///          width, or in its widest child's where the parent places it by its width: layout::placedBySize),
 ///          justify = "start" ("center", "end", "spaceBetween"; with a `height`, while no child fills the height)
 /// Raw:     width (the column's width, padding included, like a Card's; the children's layout box (`align`, fills,
 ///          wrapping) is that less the padding on each side; unset: the parent's box less the padding on each side,
@@ -119,7 +120,8 @@ void Column::declare(TypeBuilder<Column>& type) {
         .doc("The gap between visible children (dp). Unset: ImGui's item spacing.")
         .property("align", &Column::align, &Column::setAlign)
         .doc("Each child's horizontal position by its width: `\"start\"` (default), `\"center\"` or `\"end\"`. A "
-             "child that fills isn't moved.")
+             "child that fills isn't moved. Without a `width`, in the available width; where the parent places the "
+             "column by its width (in a `Row`), in its widest child's.")
         .property("justify", &Column::justify, &Column::setJustify)
         .doc("With a `height`: the children's vertical distribution in it, `\"start\"` (default), `\"center\"`, "
              "`\"end\"` or `\"spaceBetween\"`. Ignored while a child fills the height.");

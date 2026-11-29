@@ -54,6 +54,7 @@ void RadioGroup::declare(TypeBuilder<RadioGroup>& type) {
         .property("model", &RadioGroup::model, &RadioGroup::setModel)
         .doc("The option labels.")
         .property("currentIndex", &RadioGroup::currentIndex, &RadioGroup::setCurrentIndex)
+        .animatable(false)
         .doc("**Two-way.** The selected option, 1-based (default 1).")
         .property("horizontal", &RadioGroup::horizontal, &RadioGroup::setHorizontal)
         .doc("Lays the options out in a row, 16dp apart, instead of a column.")
