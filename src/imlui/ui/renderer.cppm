@@ -555,6 +555,39 @@ private:
     int m_exceptions = std::uncaught_exceptions();
 };
 
+/// The draw transform of an element's visual props, its rect `min`..`max` (the scale keeps its center in place).
+draw::DrawTransform drawTransform(const VisualProps& look, ImVec2 min, ImVec2 max) {
+    return {look.opacity,
+            {dp(look.offsetX), dp(look.offsetY)},
+            {look.scaleX, look.scaleY},
+            {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f}};
+}
+
+/// Applies an element's visual props to what it drew when an error unwinds its render: luaui::renderProtected skips
+/// the rest of the pass, and what was drawn so far shows (an element at opacity 0 would appear). Its vertices only
+/// (draw::transform's unwinding case), placed by its size on the last frame.
+class UnwindTransform {
+public:
+    UnwindTransform(const draw::DrawMark& mark, const VisualProps& look, ImVec2 start, ImGuiID id)
+        : m_mark{mark}, m_look{look}, m_start{start}, m_id{id} {}
+    ~UnwindTransform() {
+        if (!m_mark.window || std::uncaught_exceptions() == m_exceptions) return;
+        const ImVec2 size = layout::lastSize(m_id).value_or(ImVec2{});
+        draw::transform(m_mark, drawTransform(m_look, m_start, {m_start.x + size.x, m_start.y + size.y}), true);
+    }
+    UnwindTransform(const UnwindTransform&) = delete;
+    UnwindTransform& operator=(const UnwindTransform&) = delete;
+    UnwindTransform(UnwindTransform&&) = delete;
+    UnwindTransform& operator=(UnwindTransform&&) = delete;
+
+private:
+    const draw::DrawMark& m_mark;
+    const VisualProps& m_look;
+    ImVec2 m_start;
+    ImGuiID m_id;
+    int m_exceptions = m_mark.window ? std::uncaught_exceptions() : 0; // asked only when marked: unset props skip it
+};
+
 } // namespace
 
 Renderer::Renderer(Types& types) : m_types{types} {}
@@ -644,12 +677,20 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     draw::DrawMark drawn{};
     if (visual) {
         look = visualProps(n);
-        if (look.fades() || look.moves()) drawn = draw::mark(look.moves());
         start = ImGui::GetCursorScreenPos();
+        if (look.fades() || look.moves()) {
+            // Moved, ImGui's clip rect is widened to where the drawing will show, by the element's rect on the last
+            // frame (none on its first).
+            const std::optional<ImVec2> last = look.moves() ? layout::lastSize(id) : std::nullopt;
+            const draw::DrawTransform expected =
+                last ? drawTransform(look, start, {start.x + last->x, start.y + last->y}) : draw::DrawTransform{};
+            drawn = draw::mark(id, look.moves(), last ? &expected : nullptr);
+        }
         ImGui::BeginGroup();
     } else {
         cull::noteNonVisual(); // it has no rect in the flow: its ancestors must not be culled
     }
+    const UnwindTransform unwind{drawn, look, start, id};
     m_types.renderElement(*this, n);
     if (visual) {
         // An element that submitted no item (a Table without columns, a RadioGroup without a model, a Column with no
@@ -661,12 +702,8 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
         layout::recordSize(id, ImGui::GetItemRectSize(), m_provisional != provisional);
         // Scaled about the center of the element's rect, which stays where the layout put it (hit-testing too).
         if (drawn.window) {
-            const ImVec2 min = ImGui::GetItemRectMin();
-            const ImVec2 max = ImGui::GetItemRectMax();
-            draw::transform(drawn, {look.opacity,
-                                    {dp(look.offsetX), dp(look.offsetY)},
-                                    {look.scaleX, look.scaleY},
-                                    {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f}});
+            draw::transform(drawn, drawTransform(look, ImGui::GetItemRectMin(), ImGui::GetItemRectMax()));
+            drawn = {}; // done: an error from here on leaves it (UnwindTransform)
         }
         // Hover tracking, for the elements that ask (two raw lookups for the others).
         if (n.has(luaui::keys::hovered) || n.has(luaui::keys::onHoverChanged)) trackHover(n, key);

@@ -81,9 +81,9 @@ visual ones only).
 | `hovered` | bool | — | *Two-way, opt-in.* Give an element `hovered = false` (or `bind(s, "key")`, or an `onHoverChanged` handler) and imlui keeps it `true` while the mouse is over the element's rect: in its window or a child window of it (a `Card` and the button inside it are both hovered), not under a popup, and also while a control inside is held down. A `bind()` gets the write; a function binding keeps its own value, and a change is told against the state last given, not against what the function returns (so `onHoverChanged` runs once per change, not on every frame the mouse stays). Elements that don't ask get no field and cost nothing. Not updated while the element isn't rendered (hidden, culled). Visual elements only: the [non-visual](#non-visual-elements) ones (`ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ModalNavigationDrawer`, `MenuBar`, `Timer`, ...) have no rect in their parent's layout and never get it; for a `Window`, give its content a `Column { hovered = ... }`. |
 | `onHoverChanged` | function | — | `onHoverChanged(self, hovered)`, after `hovered` changed; asks for hover tracking by itself. A Lua handler only: `connect()` doesn't take it. |
 | `tooltip` | string | — | A plain tooltip (inverse surface colors, `bodySmall`) on hover, also while disabled. Read only while the element is hovered: a binding that formats the text costs nothing otherwise. |
-| `opacity` | number | `1` | *Visual elements.* 0 to 1 (clamped; a value that isn't a finite number counts as unset): fades everything the element draws, its child windows (`Card`, `ScrollView`, a `Box`'s layers) included. Nested opacities multiply. At `0` the element still lays out, renders and takes input: it is only invisible, so a transition can fade it in (use `visible = false` to remove it). |
-| `offsetX`, `offsetY` | number | `0` | *Visual elements.* dp: moves what the element draws, right and down. See the notes below the table. |
-| `scale` | number | `1` | *Visual elements.* Scales what the element draws about the center of its rect. `scaleX` and `scaleY` multiply it on one axis (`scale = 2, scaleX = 0.5`: 1 x 2). |
+| `opacity` | number | `1` | *Visual elements.* 0 to 1 (clamped; a string Lua reads as a number, `"0.5"`, counts as that number, as for the sizes; anything else, or a value that isn't finite, counts as unset): fades everything the element draws, its child windows (`Card`, `ScrollView`, a `Box`'s layers) included. Nested opacities multiply. At `0` the element still lays out, renders and takes input: it is only invisible, so a transition can fade it in (use `visible = false` to remove it). |
+| `offsetX`, `offsetY` | number | `0` | *Visual elements.* dp: moves what the element draws, right and down (at most 1e6 either way). See the notes below the table. |
+| `scale` | number | `1` | *Visual elements.* Scales what the element draws about the center of its rect. `scaleX` and `scaleY` multiply it on one axis (`scale = 2, scaleX = 0.5`: 1 x 2). Each, and their product, is kept within -10000 to 10000; 0 shrinks it to a point, a negative scale mirrors it. |
 | `transition` | table | — | Animates the props it names to whatever value they resolve to: the visual props, `width`/`height` between two fixed sizes, and the element type's number props. A value per prop: a duration in ms, `{ duration, easing }`, `{ spring = true }` or `{ stiffness, damping }`, or `false`; `default` applies to every animatable prop it doesn't name. See [Transitions](#transitions). |
 
 The visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`) take plain values or bindings, and
@@ -92,13 +92,23 @@ and the renderer rewrites the vertices it drew after it drew them (`imlui.ui.dra
 
 - **Hit-testing doesn't follow.** Clicks, hover (`hovered`, `tooltip`) and keyboard focus stay on the element's laid
   out rect, not where it is drawn.
-- **Its parent still clips it.** A moved or scaled element is cut by its parent's clip rect (a `ScrollView`, a
-  `Card`, the window) at its new place; its own clip rects move with it.
-- **Culling looks at the layout rect.** A `Column` or `ScrollView` skips a child out of view by where it is laid out,
-  so an element moved into view from outside it isn't drawn.
+- **Its parent still clips it.** A moved or scaled element is cut by the clip rect it renders in (its parent's: a
+  `ScrollView`, a `Card`, a `Grid` cell's column, the window; a `Box`'s later layer is cut by the box's, not by its
+  own rect) at its new place; its own clip rects move with it.
+- **What lands in view is drawn.** ImGui's own clipping (a widget outside the clip rect, the lines of a text outside
+  it) and imlui's culling (a stack's children out of view) look at the layout, not at the drawing. So while a moved
+  or scaled element renders, the clip rect they look at is widened to what its transform brings into view, placed by
+  the element's size on the last frame: `Column { scale = 0.5, ... }` shows its lower children, a shrunk `Text` its
+  lower lines, and content laid out outside the clip rect shows once moved into it. Not on the element's first frame
+  (its size isn't known yet), not past a scale of 1/16 (below it, only what 1/16 would show), and not for its parent:
+  a stack still culls a child by the child's laid-out rect, so give the offset to the container rather than to a
+  child laid out of view. Hover inside it is tested against the same wider clip rect, at the laid-out place.
 - **Child windows follow, popups don't.** The child windows the element opens (`Card`, `ScrollView`, `Box` layers,
-  a `NavigationRail`'s list) are moved, scaled and faded with it; popups, menus, tooltips, a `Dialog` or a `Window`
-  are windows of their own and aren't.
+  a `NavigationRail`'s list) are moved, scaled and faded with it, and so is what it draws on the foreground draw list
+  (a `Slider`'s value bubble; it keeps that list's clip rect, the whole viewport); popups, menus, tooltips, a `Dialog`
+  or a `Window` are windows of their own and aren't.
+- **An error doesn't undo them.** When an error cuts the render pass short, what an element drew before it is still
+  faded and moved (its clip rects aren't moved then).
 - Unset, they cost six raw table lookups per element and frame, and no draw-list work; `opacity = 1` with no offset
   or scale costs no draw-list work either.
 

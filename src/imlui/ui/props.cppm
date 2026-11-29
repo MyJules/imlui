@@ -60,7 +60,8 @@ enum class Align { Start, Center, End };
 enum class VisualProp : std::uint8_t { Opacity, OffsetX, OffsetY, Scale, ScaleX, ScaleY };
 
 /// One visual prop of `node`, a plain value or a binding: its default (opacity and the scales 1, the offsets 0) when
-/// unset, not a number or not finite; `opacity` clamped to [0, 1]; the offsets in dp. Unset costs one raw lookup.
+/// unset, not a number or not finite; `opacity` clamped to [0, 1], a scale to +-1e4 and an offset to +-1e6 (where
+/// the vertices they move stay finite); the offsets in dp. Unset costs one raw lookup.
 /// The one place these props are read: a set one is eased here when the element's `transition` names it (an unset one
 /// is its default at once).
 [[nodiscard]] float visualProp(const luaui::Node& node, VisualProp prop);
@@ -77,7 +78,8 @@ struct VisualProps {
     [[nodiscard]] bool moves() const { return offsetX != 0.0f || offsetY != 0.0f || scaleX != 1.0f || scaleY != 1.0f; }
 };
 
-/// visualProp() of each prop, `scale` multiplied into `scaleX` and `scaleY`. An element with none of them set costs
+/// visualProp() of each prop, `scale` multiplied into `scaleX` and `scaleY` (the product clamped to +-1e4 again). An
+/// element with none of them set costs
 /// six raw lookups (and `transition` isn't read).
 [[nodiscard]] VisualProps visualProps(const luaui::Node& node);
 
@@ -105,6 +107,11 @@ using Memo = std::array<Memoized, slotCount>;
 /// Tables are dropped when the memo has grown to twice its size after the last sweep (at least this many): a sweep
 /// walks it all, so it is amortized over as many new tables.
 constexpr std::size_t minSweep = 1024;
+
+/// The largest scale and offset (dp) a visual prop takes: a vertex 1e4 px from the center of an element scaled by 1e4
+/// is 1e8 px away, far from a float's limit (a finite 3e38 would put it at infinity).
+constexpr double maxVisualScale = 1e4;
+constexpr double maxVisualOffset = 1e6;
 
 /// The smallest size an eased `width` or `height` takes (dp): it stays a fixed size.
 constexpr float minEasedSize = 0.01f;
@@ -216,8 +223,10 @@ float readVisual(const luaui::Node& node, VisualProp prop, Lookup& transitions) 
     if (t == lua::Type::Number || lua::isnumber(state, -1)) v = lua::tonumber(state, -1);
     lua::pop(state);
     float target = def;
-    if (std::isfinite(v))
-        target = prop == VisualProp::Opacity ? static_cast<float>(std::clamp(v, 0.0, 1.0)) : luaui::toFloat(v);
+    if (std::isfinite(v)) {
+        const double limit = prop == VisualProp::Opacity ? 1.0 : offset ? maxVisualOffset : maxVisualScale;
+        target = static_cast<float>(std::clamp(v, prop == VisualProp::Opacity ? 0.0 : -limit, limit));
+    }
     const float eased = transition::transitioned(transitions.get(), key->name(), target,
                                                  offset ? md::pixelEpsilon : md::fractionEpsilon);
     return prop == VisualProp::Opacity ? std::clamp(eased, 0.0f, 1.0f) : eased; // (an easing that overshoots)
@@ -296,9 +305,12 @@ float visualProp(const luaui::Node& node, VisualProp prop) {
 VisualProps visualProps(const luaui::Node& node) {
     Lookup transitions{node}; // `transition` read once for the six, and only if one is set
     const float scale = readVisual(node, VisualProp::Scale, transitions);
+    const auto scaled = [&](VisualProp prop) {
+        constexpr auto limit = static_cast<float>(maxVisualScale);
+        return std::clamp(scale * readVisual(node, prop, transitions), -limit, limit);
+    };
     return {readVisual(node, VisualProp::Opacity, transitions), readVisual(node, VisualProp::OffsetX, transitions),
-            readVisual(node, VisualProp::OffsetY, transitions), scale * readVisual(node, VisualProp::ScaleX, transitions),
-            scale * readVisual(node, VisualProp::ScaleY, transitions)};
+            readVisual(node, VisualProp::OffsetY, transitions), scaled(VisualProp::ScaleX), scaled(VisualProp::ScaleY)};
 }
 
 } // namespace imlui
