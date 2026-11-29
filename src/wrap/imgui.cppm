@@ -44,6 +44,12 @@ export using ::ImGuiListClipper;
 export using ::ImGuiWindow;
 export using ::ImGuiPopupData;
 export using ::ImGuiTable; // culling: a Grid row's top and height (imlui.ui.culling)
+// draw lists' vertices and commands, and a window's child windows: the common visual props (imlui.ui.draw_transform)
+export using ::ImDrawVert;
+export using ::ImDrawCmd;
+export using ::ImGuiWindowFlags_ChildWindow;
+export using ::ImGuiWindowFlags_Popup;
+export using ::ImGuiWindowFlags_Tooltip;
 export using ::ImGuiWindowFlags_Modal;
 export using ::ImGuiInputTextCallback;
 export using ::ImGuiInputTextCallbackData;
@@ -586,6 +592,9 @@ export namespace imgui {
 constexpr ImU32 col32(unsigned r, unsigned g, unsigned b, unsigned a = 255) {
     return IM_COL32(r, g, b, a);
 }
+
+/// IM_COL32_A_SHIFT: where a packed color (ImU32, a vertex's `col`) keeps its alpha byte.
+inline constexpr unsigned colAlphaShift = IM_COL32_A_SHIFT;
 
 /// ImGui's `-FLT_MIN` idiom: "fill the remaining width" for item widths.
 inline constexpr float fillWidth = -1.175494351e-38f;

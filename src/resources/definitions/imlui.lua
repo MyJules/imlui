@@ -48,6 +48,12 @@ ui = {}
 ---@field tooltip? string
 ---@field hovered? boolean True while the mouse is over the element (opt-in: give it `hovered = false` or `onHoverChanged`; visual elements only).
 ---@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes (visual elements only).
+---@field opacity? number 0 to 1: fades what the element draws (its layout stays; 0 still renders).
+---@field offsetX? number dp: moves what the element draws right (its layout and hit area stay).
+---@field offsetY? number dp: moves what the element draws down (its layout and hit area stay).
+---@field scale? number Scales what the element draws about its center (its layout and hit area stay).
+---@field scaleX? number Multiplies `scale` horizontally.
+---@field scaleY? number Multiplies `scale` vertically.
 ---@field width? number dp; -1 fills, < -1 fills minus |v| dp, 0 is automatic.
 ---@field height? number dp; -1 fills, < -1 fills minus |v| dp, 0 is automatic.
 ---@field fillWidth? boolean
@@ -71,6 +77,12 @@ ui = {}
 ---@field tooltip? string|(fun(self: Self): string?)|Binding
 ---@field hovered? boolean|(fun(self: Self): boolean?)|Binding Opt-in hover tracking on a visual element: imlui keeps it true while the mouse is over it.
 ---@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes; turns hover tracking on (visual elements only).
+---@field opacity? number|(fun(self: Self): number?)|Binding 0 to 1 (default 1): fades what a visual element draws; its layout stays, and at 0 it still lays out and renders.
+---@field offsetX? number|(fun(self: Self): number?)|Binding dp: moves what a visual element draws right; its layout slot and hit area stay.
+---@field offsetY? number|(fun(self: Self): number?)|Binding dp: moves what a visual element draws down; its layout slot and hit area stay.
+---@field scale? number|(fun(self: Self): number?)|Binding Scales what a visual element draws about its center (default 1); its layout slot and hit area stay.
+---@field scaleX? number|(fun(self: Self): number?)|Binding Multiplies `scale` horizontally.
+---@field scaleY? number|(fun(self: Self): number?)|Binding Multiplies `scale` vertically.
 ---@field width? number|(fun(self: Self): number?)|Binding dp; -1 fills, < -1 fills minus |v| dp.
 ---@field height? number|(fun(self: Self): number?)|Binding dp; -1 fills, < -1 fills minus |v| dp.
 ---@field fillWidth? boolean|(fun(self: Self): boolean?)|Binding
