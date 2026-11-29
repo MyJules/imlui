@@ -102,7 +102,24 @@ public:
         RawRead read = RawRead::Bindable;
     };
 
-    using Factory = std::function<std::unique_ptr<Element>()>;
+    /// How an element type's instances are made: in place, in memory the registry provides (inside the userdata that
+    /// holds the instance, so building an element allocates once for both). `construct` default-constructs the type at
+    /// `where`, `size` bytes aligned to `align`, and returns it as an Element (which may sit at an offset into it). The
+    /// registry destroys it with std::destroy_at (its virtual destructor) and frees the memory itself.
+    struct Factory {
+        std::size_t size = 0;
+        std::size_t align = 0;
+        Element* (*construct)(void* where) = nullptr;
+
+        explicit operator bool() const { return construct != nullptr; }
+    };
+
+    /// The Factory of T.
+    template <class T>
+        requires std::derived_from<T, Element> && std::default_initializable<T>
+    static Factory factoryOf() {
+        return {sizeof(T), alignof(T), [](void* where) -> Element* { return ::new (where) T(); }};
+    }
 
     explicit TypeInfo(std::string name);
 
@@ -327,7 +344,7 @@ void TypeInfo::addRawProperty(RawProperty property) {
 }
 
 const TypeInfo::Factory& TypeInfo::factory() const { return m_factory; }
-void TypeInfo::setFactory(Factory factory) { m_factory = std::move(factory); }
+void TypeInfo::setFactory(Factory factory) { m_factory = factory; }
 
 LuaTypes::Describe TypeInfo::valueType() const { return m_valueType; }
 void TypeInfo::setValueType(LuaTypes::Describe type) { m_valueType = type; }

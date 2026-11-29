@@ -204,6 +204,22 @@ public:
     void render(Frame&) override {}
 };
 
+/// Aligned for more than Lua aligns a userdata (8 bytes): the registry pads its box to construct it at an aligned
+/// address.
+class Aligned final : public Element {
+public:
+    static void declare(TypeBuilder<Aligned>&) {}
+    Aligned() { ++counters.constructed; }
+    ~Aligned() override { ++counters.destructed; }
+    Aligned(const Aligned&) = delete;
+    Aligned& operator=(const Aligned&) = delete;
+    Aligned(Aligned&&) = delete;
+    Aligned& operator=(Aligned&&) = delete;
+    void render(Frame&) override {}
+
+    alignas(64) std::array<std::byte, 64> block{};
+};
+
 /// Registers singletons from its reload hook: the registry's list grows while install() runs the hooks.
 class Spawner final : public ScriptObject {
 public:
@@ -762,6 +778,38 @@ TEST_F(TypesTest, CollectingTheElementDestroysTheInstance) {
     m_state = nullptr;
     EXPECT_EQ(counters.destructed, 3); // closing the state destroys the rest
     EXPECT_EQ(counters.destroyedHook, 3);
+}
+
+/// Whether `p`'s `size` bytes lie inside the userdata at `idx`.
+bool insideUserdata(lua::State* state, int idx, const void* p, std::size_t size) {
+    const auto* begin = static_cast<const std::byte*>(lua::touserdata(state, idx));
+    const auto* at = static_cast<const std::byte*>(p);
+    return begin && at >= begin && at + size <= begin + static_cast<std::size_t>(lua::rawlen(state, idx));
+}
+
+// The instance is constructed in place in its `__native` userdata (one allocation for both), at its type's alignment
+// also when that is more than Lua's, and destroyed there when the table is collected.
+TEST_F(TypesTest, TheInstanceLivesInItsUserdata) {
+    m_types.registerType<Aligned>("Aligned");
+    run("p = Probe {}; a = ui.env.Aligned {}");
+    Probe* p = sync("p");
+    lua::getglobal(m_state, "a");
+    auto* a = dynamic_cast<Aligned*>(m_types.sync(Node{m_state, -1}));
+    lua::pop(m_state);
+    ASSERT_NE(p, nullptr);
+    ASSERT_NE(a, nullptr);
+    EXPECT_EQ(reinterpret_cast<std::uintptr_t>(a) % alignof(Aligned), 0u);
+    EXPECT_EQ(reinterpret_cast<std::uintptr_t>(a->block.data()) % 64, 0u);
+    for (const auto& [name, object, size] : {std::tuple{"p", static_cast<const void*>(p), sizeof(Probe)},
+                                             std::tuple{"a", static_cast<const void*>(a), sizeof(Aligned)}}) {
+        lua::getglobal(m_state, name);
+        lua::rawgetfield(m_state, -1, "__native");
+        EXPECT_TRUE(insideUserdata(m_state, -1, object, size)) << name;
+        lua::pop(m_state, 2);
+    }
+    EXPECT_EQ(counters.constructed, 2);
+    run("p, a = nil, nil; collectgarbage(); collectgarbage()");
+    EXPECT_EQ(counters.destructed, 2);
 }
 
 // A box's __gc called by a script on a userdata that isn't a box does nothing to it (boxAt checks the size and tag).

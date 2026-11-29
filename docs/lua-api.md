@@ -387,6 +387,12 @@ A delegate that returns `nil` shows nothing for its item (the item's entry in th
 Each instance's ids go to its own `ids` (a new table per instance), so every row can declare `id = "name"`. The
 delegates' [`parent`](#selfparent) is the element the `Repeater` is in.
 
+All of a `Repeater`'s delegates exist once it has rendered: its first frame builds them all (a long list that should
+build only what is in view is a [`ListView`](elements.md#listview)). While one call builds 64 delegates or more, the
+garbage collector is paused from the 64th on (`collectgarbage("isrunning")` is false in the delegate), since nearly all
+it allocates stays alive, and it resumes when the call returns, or a delegate raises, or the heap has doubled (and
+grown by 256 MiB) since the pause began. A collector the script stopped itself stays stopped.
+
 **Keys.** A `model` function that builds new item tables on every call (`map`, a query result) would rebuild every
 delegate on every call, and the delegates would lose their state (focus, a text being edited, a scroll position). Give
 the items a `key` (any value but `nil` or NaN; those fall back to the item itself, and items that are NaN themselves

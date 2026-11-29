@@ -692,7 +692,8 @@ and nested `ScrollView`s out of view, no settle frames while scrolling, `cull = 
 
 `imlui_bench` (`tests/bench/`) measures big UIs headlessly. It renders the stress scenarios of
 `tests/bench/stress.lua` (the gallery app's stress page: `tiles`, a `Grid` of `Card`s; `controls`, a `Column` of
-`Row`s of eight bound controls; `listview`, ten `ListItem`s per count unit; `table`, a hundred `Table` rows per count
+`Row`s of eight bound controls; `eager`, the same rows built by the script itself, without a `Repeater`, so its
+`build` is the constructors' time for 8 elements a row; `listview`, ten `ListItem`s per count unit; `table`, a hundred `Table` rows per count
 unit; `nested`, cards with stacks eight deep; `plots`) through the [headless frame harness](#the-headless-frame-harness)
 in a 1180 x 820 display, each inside a page-like `ScrollView`. Per scenario and count it prints the time to build the
 tree (`build`: the constructors; a `Repeater` builds its delegates on its first frame, so they count in `first`), the
@@ -714,7 +715,9 @@ list, measures memory instead: per count it builds `controls` (eight elements a 
 an empty `Column` (a page left) and collects the garbage, then calls `lua::trimMemory` as the Engine does at the start
 of a frame ([Lua memory](architecture.md#lua-memory)); it prints the process's private MiB fresh, at the peak, after
 the drop and after the trim, the Lua heap at the peak and after the drop, and the pool's reserved MiB after the trim.
-Run one count per process (`imlui_bench drop --count 10000`): the private bytes of an earlier one stay. It is built with the tests when imlui is the top-level project
+Run one count per process (`imlui_bench drop --count 10000`): the private bytes of an earlier one stay.
+On a busy machine, compare two builds interleaved (A, B, A, B, ...) over several runs and take medians, each run pinned
+to one core at a raised priority (`start /affinity 4000 /high`), since a first frame is a single measurement. It is built with the tests when imlui is the top-level project
 and never run by ctest. Take numbers from a Release build:
 
 ```sh
