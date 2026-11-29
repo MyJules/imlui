@@ -387,6 +387,160 @@ TEST_F(PointerPropsTest, SpaceClicksAFocusedClickableElement) {
         std::format("math.abs(clicks[1][1] - {}) < 1e-3 and math.abs(clicks[1][2] - {}) < 1e-3", 50.0f / s, 20.0f / s));
 }
 
+// A click gives the clicked element the keyboard focus, as it does a Button. ImGui's first Tab after the mouse
+// (no nav cursor shown) shows the cursor on the focused item, so Space then clicks the same one; the next Tab goes on
+// to the one after it.
+TEST_F(PointerPropsTest, AClickFocusesTheElementAsItDoesAButton) {
+    for (const bool buttons : {true, false}) {
+        SCOPED_TRACE(buttons ? "Button" : "onClicked");
+        const char* tag = buttons ? "b" : "c";
+        run(std::format(R"(
+            clicked = ""
+            local function item(name)
+                local onClicked = function() clicked = clicked .. name end
+                return Last {{ id = "{0}" .. name,
+                              {1} and Button {{ name, onClicked = onClicked }}
+                                  or Card {{ width = 100, height = 40, onClicked = onClicked }} }}
+            end
+            root = Column {{ item("a"), item("b"), item("c") }})",
+                        tag, buttons ? "true" : "false"));
+        frames(3);
+        click(last(std::format("{}a", tag)).center());
+        check(R"(clicked == "a")");
+        const auto press = [&](const char* key) {
+            run(std::format(R"(ui.native.injectKey("{0}", true); ui.native.injectKey("{0}", false))", key));
+            frames(4);
+        };
+        press("Tab");
+        press("Space");
+        check(R"(clicked == "aa")");
+        press("Tab");
+        press("Space");
+        check(R"(clicked == "aab")");
+    }
+}
+
+// A Table row inside a clickable Card is clicked, not the card: the row's Selectable allows overlap, and ImGui would
+// let the card's press item, submitted later, take the hover from it (the row was then never hovered again).
+TEST_F(PointerPropsTest, ATableRowInAClickableCardIsClicked) {
+    run(R"(
+        card, row = 0, 0
+        root = Column { Card { width = 300, onClicked = function() card = card + 1 end,
+                               Last { id = "t", Table { columns = { "a" }, rows = { { "1" }, { "2" } },
+                                                        onRowClicked = function(_, r) row = r end } } },
+                        Pad { id = "below", h = 200 } })");
+    frames(3);
+    const test::LastItemProbe& t = last("t");
+    click({(t.min().x + t.max().x) * 0.5f, t.max().y - 10.0f});
+    check("row == 2 and card == 0");
+}
+
+// An element that stops rendering while it is pressed (hidden, or hidden by its own onPressedChanged) is released:
+// `pressed` goes false (a bind() writes its source) and onPressedChanged(false) runs, as on a release.
+TEST_F(PointerPropsTest, ItIsReleasedWhenItStopsRenderingMidPress) {
+    for (const bool byHandler : {false, true}) {
+        SCOPED_TRACE(byHandler ? "hidden by its handler" : "hidden");
+        run(std::format(R"(
+            s = state {{ locked = false, talking = false }}
+            log = {{}}
+            root = Column {{ Pad {{ id = "{0}", pressed = bind(s, "talking"),
+                                   visible = function() return not s.locked end,
+                                   onPressedChanged = function(_, v)
+                                       log[#log + 1] = tostring(v)
+                                       if {1} and v then s.locked = true end
+                                   end }},
+                            Pad {{ h = 200 }} }})",
+                        byHandler ? "ph" : "p", byHandler ? "true" : "false"));
+        frames(2);
+        const ImVec2 at = plus(pad(byHandler ? "ph" : "p").min, 10.0f, 10.0f);
+        mouse(at.x, at.y);
+        mouse(at.x, at.y, true);
+        check("s.talking == true");
+        if (!byHandler) run("s.locked = true");
+        frames(3);
+        check("s.talking == false");
+        check(R"(table.concat(log, ",") == "true,false")");
+        mouse(at.x, at.y, false);
+        frames(2);
+        check(R"(table.concat(log, ",") == "true,false")");
+    }
+}
+
+// A press on a TextField's padding inside a clickable Card is the field's: the card isn't pressed or clicked.
+TEST_F(PointerPropsTest, APressOnATextFieldsPaddingIsntTheCards) {
+    run(R"(
+        card = 0
+        root = Column { Card { width = 300, onClicked = function() card = card + 1 end,
+                               Last { id = "f", TextField { label = "Name", width = 260 } } },
+                        Pad { id = "below", h = 200 } })");
+    frames(3);
+    const test::LastItemProbe& f = last("f");
+    click({f.min().x + 4.0f, (f.min().y + f.max().y) * 0.5f}); // left of the input, in the container's padding
+    check("card == 0");
+}
+
+// Disabled, or starting its exit, while held, an element is released, also with the pointer outside its rect.
+TEST_F(PointerPropsTest, DisabledOrExitingMidPressIsReleased) {
+    for (const bool exits : {false, true}) {
+        SCOPED_TRACE(exits ? "exiting" : "disabled");
+        run(std::format(R"(
+            s = state {{ off = false }}
+            root = Column {{ Pad {{ id = "{0}", pressed = false, {1} }},
+                            Pad {{ h = 200 }} }})",
+                        exits ? "pe" : "p", exits ? "visible = function() return not s.off end, exit = { opacity = 0 }, "
+                                "transition = { opacity = 2000 }"
+                              : "enabled = function() return not s.off end"));
+        const char* name = exits ? "pe" : "p";
+        frames(2);
+        const ImVec2 at = plus(pad(name).min, 10.0f, 10.0f);
+        mouse(at.x, at.y);
+        mouse(at.x, at.y, true);
+        check(std::format("{}.pressed == true", name));
+        mouse(at.x, at.y + 100.0f); // dragged out, still down
+        check(std::format("{}.pressed == true", name));
+        run("s.off = true");
+        frames(3);
+        check(std::format("{}.pressed == false", name));
+        mouse(at.x, at.y + 100.0f, false);
+        frames(2);
+    }
+}
+
+// A clickable element focused with Tab shows its `tooltip`, as a hovered one does.
+TEST_F(PointerPropsTest, AFocusedClickableElementShowsItsTooltip) {
+    run(R"(root = Column { Pad { id = "p", tooltip = "Hint", onClicked = function() end } })");
+    const auto tooltipShown = [] {
+        for (const ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+            if ((w->Flags & ImGuiWindowFlags_Tooltip) != 0 && w->Active) return true;
+        return false;
+    };
+    frames(2);
+    EXPECT_FALSE(tooltipShown());
+    run(R"(ui.native.injectKey("Tab", true); ui.native.injectKey("Tab", false))");
+    frames(90);
+    EXPECT_TRUE(tooltipShown());
+}
+
+// A press on an element with `pressed` only (no common onClicked, so not a Tab stop) leaves the keyboard focus where
+// it was: on the Button clicked before, which the next Tab shows and Space clicks.
+TEST_F(PointerPropsTest, APressedOnlyPressKeepsTheKeyboardFocus) {
+    run(R"(
+        clicked = ""
+        local function b(name)
+            return Last { id = name, Button { name, onClicked = function() clicked = clicked .. name end } }
+        end
+        root = Column { b("a"), b("b"), Pad { id = "p", pressed = false }, Pad { id = "below", h = 200 } })");
+    frames(3);
+    click(last("b").center());
+    click(plus(pad().min, 10.0f, 10.0f));
+    check(R"(clicked == "b")");
+    for (const char* key : {"Tab", "Space"}) {
+        run(std::format(R"(ui.native.injectKey("{0}", true); ui.native.injectKey("{0}", false))", key));
+        frames(4);
+    }
+    check(R"(clicked == "bb")");
+}
+
 // Without any of the props, nothing is written and nothing changes.
 TEST_F(PointerPropsTest, NoPropsNoChange) {
     run(R"(root = Column { Pad { id = "p" }, Last { id = "b", Button { id = "btn", "B" } },

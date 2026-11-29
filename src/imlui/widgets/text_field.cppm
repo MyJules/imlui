@@ -142,7 +142,8 @@ TextFieldResult textField(const char* id, std::string& value, const TextFieldOpt
     st->SetBool(focusKey, active);
 
     // Clicking anywhere in the container (but the trailing icon) focuses the input, on the next frame.
-    if (!active && !dis && field::containerHovered(f)) {
+    const bool claimContainer = !active && !dis && field::containerHovered(f);
+    if (claimContainer) {
         hovered = true;
         const bool onTrailing = trail && ImGui::GetMousePos().x >= f.p.x + w - dp(50);
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemActive() && !onTrailing &&
@@ -162,6 +163,10 @@ TextFieldResult textField(const char* id, std::string& value, const TextFieldOpt
     }
     field::drawFieldDecor(f, o.label, active, hovered, !value.empty(), o.error, dis, o.leadingIcon, trailing,
                           ImGui::GetID("##lbl"), o.multiline);
+    // The container's padding and label are the field's (a click there focuses it on the next frame): claimed as
+    // hovered when nothing inside took it (the input, the trailing icon), so an element around the field (a clickable
+    // Card's press item, submitted later) doesn't take the press there.
+    if (claimContainer && ImGui::GetCurrentContext()->HoveredId == 0) ImGui::SetHoveredID(ImGui::GetID("##container"));
 
     ImGui::SetCursorScreenPos(f.p);
     ImGui::Dummy({w, h});

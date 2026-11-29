@@ -113,13 +113,16 @@ bool spinBox(const char* id, double* v, double vmin, double vmax, double step, i
     field::drawFieldDecor(f, label, active, hov, true, false, dis, {}, {}, ImGui::GetID("##lbl"), false);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
     ImGui::SetCursorScreenPos({f.p.x + w - dp(96) - dp(2), f.p.y + (h - dp(48)) * 0.5f});
-    ImGui::BeginDisabled(*v <= vmin);
+    // BeginDisabled() only when disabled: BeginDisabled(false) still counts on ImGui's disabled stack, which an
+    // exiting element's inert scope reads (inertOnly) to keep its controls from looking disabled.
+    const bool atMin = *v <= vmin, atMax = *v >= vmax;
+    if (atMin) ImGui::BeginDisabled();
     if (iconButton("##dec", "remove")) steps = -1;
-    ImGui::EndDisabled();
+    if (atMin) ImGui::EndDisabled();
     ImGui::SameLine(0, 0);
-    ImGui::BeginDisabled(*v >= vmax);
+    if (atMax) ImGui::BeginDisabled();
     if (iconButton("##inc", "add")) steps = 1;
-    ImGui::EndDisabled();
+    if (atMax) ImGui::EndDisabled();
     ImGui::PopStyleVar();
     const bool changed = spinBoxApply(v, old, steps, step, vmin, vmax);
 

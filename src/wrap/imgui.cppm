@@ -274,6 +274,7 @@ export using ::ImGuiInputSource_Mouse;
 
 export using ::ImGuiButtonFlags_;
 export using ::ImGuiButtonFlags_EnableNav; // keyboard navigation for an InvisibleButton (Fluent controls)
+export using ::ImGuiButtonFlags_NoNavFocus; // a press that doesn't move the keyboard focus (the renderer's press item)
 
 export using ::ImGuiKey_Escape;
 export using ::ImGuiKey_Enter;
@@ -596,6 +597,7 @@ using ImGui::GetWindowScrollbarID;
 // internal: an element's press item, an item added over its rect without taking layout space (imlui.ui.renderer)
 using ImGui::ItemAdd;
 using ImGui::ButtonBehavior;
+using ImGui::SetHoveredID;
 } // namespace ImGui
 
 // ------------------------------------------------------- macro replacements

@@ -1,6 +1,7 @@
 // Fluent tooltip: WinUI's ToolTip. The flyout fill with a flyout-stroke border of the stroke width, the control
 // radius, 8dp x 6dp padding, caption text (bodySmall, 12dp) in the primary text color, wrapping at WinUI's 320dp
-// maximum width. When it shows is md::tooltip's: on hover after ImGui's tooltip delay, also over a disabled item.
+// maximum width. When it shows is md::tooltip's: on hover after ImGui's tooltip delay, also over a disabled item, never
+// inside an inert scope (an exiting element).
 export module imlui.skin.fluent.tooltip;
 
 import std;
@@ -12,6 +13,7 @@ import imlui.theme.fluent_colors;
 import imlui.theme.font_scope;
 import imlui.theme.typography;
 import imlui.ui.frame_request;
+import imlui.widgets.theme_access;
 
 export namespace imlui::fluent {
 
@@ -30,6 +32,7 @@ module :private;
 namespace imlui::fluent {
 
 void tooltip(const Look& look, std::string_view s) {
+    if (md::inertDepth() != 0) return; // inside an exiting element (see md::tooltip)
     if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
         // Hovered but the tooltip delay hasn't passed: keep frames coming until it shows.
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) requestFrameAfter(0.1);
