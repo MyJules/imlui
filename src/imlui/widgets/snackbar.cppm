@@ -5,6 +5,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.typography;

@@ -5,6 +5,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.typography;
@@ -12,12 +13,6 @@ import imlui.theme.icons;
 import imlui.widgets.common;
 
 export namespace imlui::md {
-
-struct ListItemOptions {
-    std::string_view headline, supporting, leadingIcon, trailingText, trailingIcon;
-    bool selected = false;
-    float width = -1.0f;
-};
 
 /// One- or two-line list item. Returns true when clicked.
 bool listItem(const char* id, const ListItemOptions& o);

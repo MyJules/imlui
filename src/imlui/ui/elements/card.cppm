@@ -5,7 +5,7 @@ import std;
 
 import imgui;
 import imlui.color;
-import imlui.widgets;
+import imlui.controls;
 import imlui.skin;
 import imlui.types.element;
 import imlui.types.frame;
@@ -31,8 +31,8 @@ public:
     /// Its width, and around its stack (Frame::stackSize) when no `height` is set.
     [[nodiscard]] std::optional<ImVec2> intrinsicSize(const Frame& frame, float maxWidth) override;
 
-    [[nodiscard]] md::CardVariant variant() const;
-    void setVariant(md::CardVariant variant);
+    [[nodiscard]] CardVariant variant() const;
+    void setVariant(CardVariant variant);
     [[nodiscard]] float padding() const; ///< dp
     void setPadding(float padding);
     [[nodiscard]] std::optional<Color> color() const; ///< container color; unset uses the variant's
@@ -47,7 +47,7 @@ public:
     void setAlign(Align align);
 
 private:
-    md::CardVariant m_variant = md::CardVariant::Elevated;
+    CardVariant m_variant = CardVariant::Elevated;
     float m_padding = 16.0f;
     std::optional<Color> m_color;
     std::optional<float> m_rounding;
@@ -105,8 +105,8 @@ std::optional<ImVec2> Card::intrinsicSize(const Frame& frame, float maxWidth) {
     return skin().cardSize(width, m_padding, 0.0f, stack->y);
 }
 
-md::CardVariant Card::variant() const { return m_variant; }
-void Card::setVariant(md::CardVariant variant) { m_variant = variant; }
+CardVariant Card::variant() const { return m_variant; }
+void Card::setVariant(CardVariant variant) { m_variant = variant; }
 float Card::padding() const { return m_padding; }
 void Card::setPadding(float padding) { m_padding = padding; }
 std::optional<Color> Card::color() const { return m_color; }

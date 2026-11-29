@@ -1,5 +1,5 @@
 // Fluent icon buttons: a square Fluent button holding one icon (WinUI's icon-only Button, AppBarButton and
-// ToggleButton), for every md::IconButtonVariant.
+// ToggleButton), for every IconButtonVariant.
 //
 //   standard            -> subtle (transparent at rest); a selected toggle keeps the subtle fill with an accent icon
 //   filled              -> accent; an unselected toggle is standard (an unchecked ToggleButton)
@@ -13,6 +13,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.skin.fluent.common;
 import imlui.theme.fluent_colors;
 import imlui.widgets.button;
@@ -21,12 +22,12 @@ import imlui.widgets.common;
 export namespace imlui::fluent {
 
 /// An icon button (md::iconButton's parameters); returns whether it was clicked.
-bool iconButton(const Look& look, const char* id, std::string_view iconName, md::IconButtonVariant variant, bool toggle,
+bool iconButton(const Look& look, const char* id, std::string_view iconName, IconButtonVariant variant, bool toggle,
                 bool selected, std::optional<Color> tint);
 /// The size iconButton() takes: controlHeight square.
 [[nodiscard]] ImVec2 iconButtonSize(const Look& look);
 /// The fill family an icon button draws with.
-[[nodiscard]] Fill iconButtonFill(md::IconButtonVariant variant, bool toggle, bool selected);
+[[nodiscard]] Fill iconButtonFill(IconButtonVariant variant, bool toggle, bool selected);
 
 } // namespace imlui::fluent
 
@@ -34,12 +35,12 @@ module :private;
 
 namespace imlui::fluent {
 
-Fill iconButtonFill(md::IconButtonVariant variant, bool toggle, bool selected) {
+Fill iconButtonFill(IconButtonVariant variant, bool toggle, bool selected) {
     switch (variant) {
-    case md::IconButtonVariant::Standard: return Fill::Subtle;
-    case md::IconButtonVariant::Filled: return toggle && !selected ? Fill::Standard : Fill::Accent;
-    case md::IconButtonVariant::Tonal:
-    case md::IconButtonVariant::Outlined: return toggle && selected ? Fill::Accent : Fill::Standard;
+    case IconButtonVariant::Standard: return Fill::Subtle;
+    case IconButtonVariant::Filled: return toggle && !selected ? Fill::Standard : Fill::Accent;
+    case IconButtonVariant::Tonal:
+    case IconButtonVariant::Outlined: return toggle && selected ? Fill::Accent : Fill::Standard;
     }
     return Fill::Subtle;
 }
@@ -49,7 +50,7 @@ ImVec2 iconButtonSize(const Look& look) {
     return {h, h};
 }
 
-bool iconButton(const Look& look, const char* id, std::string_view iconName, md::IconButtonVariant variant, bool toggle,
+bool iconButton(const Look& look, const char* id, std::string_view iconName, IconButtonVariant variant, bool toggle,
                 bool selected, std::optional<Color> tint) {
     const ImVec2 size = iconButtonSize(look);
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -58,7 +59,7 @@ bool iconButton(const Look& look, const char* id, std::string_view iconName, md:
     const State state = stateOf(item);
     ControlColors c = controlColors(look, iconButtonFill(variant, toggle, selected), state);
     if (state != State::Disabled) {
-        if (variant == md::IconButtonVariant::Standard && toggle && selected) c.text = look.colors.accentText;
+        if (variant == IconButtonVariant::Standard && toggle && selected) c.text = look.colors.accentText;
         if (tint) c.text = *tint;
     }
 

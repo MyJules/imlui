@@ -15,6 +15,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
 import imlui.theme.fluent_colors;
@@ -25,9 +26,9 @@ import imlui.widgets.list;
 export namespace imlui::fluent {
 
 /// Draws a list row (md::listItem's parameters); returns whether it was clicked.
-bool listItem(const Look& look, const char* id, const md::ListItemOptions& o);
+bool listItem(const Look& look, const char* id, const ListItemOptions& o);
 /// The size listItem() takes with the same options.
-[[nodiscard]] ImVec2 listItemSize(const Look& look, const md::ListItemOptions& o);
+[[nodiscard]] ImVec2 listItemSize(const Look& look, const ListItemOptions& o);
 
 /// Draws an expander header (md::expander's parameters); toggles `*open` and returns true when clicked.
 bool expander(const Look& look, const char* id, std::string_view title, std::string_view supporting, bool* open,
@@ -58,7 +59,7 @@ struct RowLayout {
     float w = 0, h = 0;
 };
 
-RowLayout rowLayout(const Look& look, const md::ListItemOptions& o) {
+RowLayout rowLayout(const Look& look, const ListItemOptions& o) {
     RowLayout l;
     l.lead = content(look, {}, o.leadingIcon);
     l.trail = content(look, {}, o.trailingIcon);
@@ -71,12 +72,12 @@ RowLayout rowLayout(const Look& look, const md::ListItemOptions& o) {
 
 } // namespace
 
-ImVec2 listItemSize(const Look& look, const md::ListItemOptions& o) {
+ImVec2 listItemSize(const Look& look, const ListItemOptions& o) {
     const RowLayout l = rowLayout(look, o);
     return {l.w, l.h};
 }
 
-bool listItem(const Look& look, const char* id, const md::ListItemOptions& o) {
+bool listItem(const Look& look, const char* id, const ListItemOptions& o) {
     const RowLayout l = rowLayout(look, o);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const bool clicked = invisibleButton(id, {l.w, l.h});

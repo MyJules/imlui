@@ -1,5 +1,5 @@
 // Fluent cards: WinUI's card (a translucent card fill, a 1dp card stroke, the overlay radius), for every
-// md::CardVariant.
+// CardVariant.
 //
 //   elevated (default) -> the card fill and the card stroke (Fluent marks elevation with the stroke, not a shadow)
 //   filled             -> the layer fill, no stroke
@@ -15,6 +15,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
 import imlui.theme.fluent_colors;
@@ -25,7 +26,7 @@ import imlui.widgets.surface;
 export namespace imlui::fluent {
 
 /// Begins a card (md::beginCard's parameters); pair with endCard(), also when it returns false.
-bool beginCard(const Look& look, const char* id, md::CardVariant variant, float width, float padding, float height,
+bool beginCard(const Look& look, const char* id, CardVariant variant, float width, float padding, float height,
                std::optional<Color> color, float rounding);
 void endCard(const Look& look);
 /// The size beginCard() .. endCard() takes (md::cardSize: the variant and the tokens don't change it).
@@ -37,7 +38,7 @@ struct CardColors {
     Color fill;
     Color stroke;
 };
-[[nodiscard]] CardColors cardColors(const Look& look, md::CardVariant variant);
+[[nodiscard]] CardColors cardColors(const Look& look, CardVariant variant);
 
 } // namespace imlui::fluent
 
@@ -52,23 +53,22 @@ Color overSurface(Color c) { return overlay(md::surfaceColor(), c.withAlpha(1.0f
 
 } // namespace
 
-CardColors cardColors(const Look& look, md::CardVariant variant) {
+CardColors cardColors(const Look& look, CardVariant variant) {
     const Colors& c = look.colors;
     switch (variant) {
-    case md::CardVariant::Elevated: return {overSurface(c.card), c.cardStroke};
-    case md::CardVariant::Filled: return {overSurface(c.layer), Color{0, 0, 0, 0}};
-    case md::CardVariant::Outlined: return {md::surfaceColor(), c.divider};
+    case CardVariant::Elevated: return {overSurface(c.card), c.cardStroke};
+    case CardVariant::Filled: return {overSurface(c.layer), Color{0, 0, 0, 0}};
+    case CardVariant::Outlined: return {md::surfaceColor(), c.divider};
     }
     return {overSurface(c.card), c.cardStroke};
 }
 
-bool beginCard(const Look& look, const char* id, md::CardVariant variant, float width, float padding, float height,
+bool beginCard(const Look& look, const char* id, CardVariant variant, float width, float padding, float height,
                std::optional<Color> color, float rounding) {
     const CardColors cc = cardColors(look, variant);
     const float rnd = rounding >= 0 ? rounding : look.tokens.overlayRadius;
     // Filled: md's card without a shadow or a border of its own; the fill and the radius are passed.
-    const bool visible =
-        md::beginCard(id, md::CardVariant::Filled, width, padding, height, color.value_or(cc.fill), rnd);
+    const bool visible = md::beginCard(id, CardVariant::Filled, width, padding, height, color.value_or(cc.fill), rnd);
     const float stroke = strokeWidth(look);
     if (visible && stroke > 0 && cc.stroke.a > 0) {
         const ImGuiWindow* w = ImGui::GetCurrentContext()->CurrentWindow;

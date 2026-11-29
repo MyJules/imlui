@@ -4,7 +4,7 @@ export module imlui.ui.elements.chip;
 import std;
 
 import imgui;
-import imlui.widgets;
+import imlui.controls;
 import imlui.skin;
 import imlui.types.element;
 import imlui.types.frame;
@@ -33,8 +33,8 @@ public:
     void setChecked(bool checked);
     [[nodiscard]] bool checkable() const; ///< filter chips only
     void setCheckable(bool checkable);
-    [[nodiscard]] md::ChipVariant variant() const;
-    void setVariant(md::ChipVariant variant);
+    [[nodiscard]] ChipVariant variant() const;
+    void setVariant(ChipVariant variant);
     [[nodiscard]] const std::string& icon() const; ///< optional leading Material icon
     void setIcon(std::string icon);
 
@@ -42,7 +42,7 @@ private:
     std::string m_text;
     bool m_checked = false;
     bool m_checkable = true;
-    md::ChipVariant m_variant = md::ChipVariant::Filter;
+    ChipVariant m_variant = ChipVariant::Filter;
     std::string m_icon;
 };
 
@@ -76,7 +76,7 @@ void Chip::render(Frame&) {
     const std::string label = Frame::labelId(m_text, "chip");
     const bool v = m_checked;
     if (skin().chip(label.c_str(), v, m_variant, m_icon)) {
-        if (m_variant == md::ChipVariant::Filter && m_checkable) {
+        if (m_variant == ChipVariant::Filter && m_checkable) {
             m_checked = !v;
             notify("checked");
         }
@@ -90,8 +90,8 @@ bool Chip::checked() const { return m_checked; }
 void Chip::setChecked(bool checked) { m_checked = checked; }
 bool Chip::checkable() const { return m_checkable; }
 void Chip::setCheckable(bool checkable) { m_checkable = checkable; }
-md::ChipVariant Chip::variant() const { return m_variant; }
-void Chip::setVariant(md::ChipVariant variant) { m_variant = variant; }
+ChipVariant Chip::variant() const { return m_variant; }
+void Chip::setVariant(ChipVariant variant) { m_variant = variant; }
 const std::string& Chip::icon() const { return m_icon; }
 void Chip::setIcon(std::string icon) { m_icon = std::move(icon); }
 

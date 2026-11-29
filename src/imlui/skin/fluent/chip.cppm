@@ -1,5 +1,5 @@
 // Fluent chips. WinUI has no chip; the closest Fluent control is a ToggleButton (Fluent 2's interaction tag looks the
-// same: a control-height token with the control radius), so a chip is drawn as one, for every md::ChipVariant:
+// same: a control-height token with the control radius), so a chip is drawn as one, for every ChipVariant:
 //
 //   filter, suggestion, input -> unselected: a standard toggle button (neutral fill, 1dp stroke with a darker bottom
 //                                edge); selected: a checked toggle button (accent, following `tokens.buttonFill`)
@@ -13,6 +13,7 @@ export module imlui.skin.fluent.chip;
 import std;
 
 import imgui;
+import imlui.controls;
 import imlui.skin.fluent.common;
 import imlui.widgets.common;
 import imlui.widgets.selection;
@@ -20,12 +21,12 @@ import imlui.widgets.selection;
 export namespace imlui::fluent {
 
 /// A chip (md::chip's parameters); returns whether it was clicked.
-bool chip(const Look& look, const char* label, bool selected, md::ChipVariant variant, std::string_view leadingIcon);
+bool chip(const Look& look, const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon);
 /// The size chip() takes with the same arguments.
-[[nodiscard]] ImVec2 chipSize(const Look& look, const char* label, bool selected, md::ChipVariant variant,
+[[nodiscard]] ImVec2 chipSize(const Look& look, const char* label, bool selected, ChipVariant variant,
                               std::string_view leadingIcon);
 /// The fill family a chip draws with: accent when selected (but an assist chip), else standard.
-[[nodiscard]] Fill chipFill(md::ChipVariant variant, bool selected);
+[[nodiscard]] Fill chipFill(ChipVariant variant, bool selected);
 
 } // namespace imlui::fluent
 
@@ -50,17 +51,17 @@ ChipLayout chipLayout(const Look& look, const char* label, std::string_view lead
 
 } // namespace
 
-Fill chipFill(md::ChipVariant variant, bool selected) {
-    return selected && variant != md::ChipVariant::Assist ? Fill::Accent : Fill::Standard;
+Fill chipFill(ChipVariant variant, bool selected) {
+    return selected && variant != ChipVariant::Assist ? Fill::Accent : Fill::Standard;
 }
 
 ImVec2 chipSize(const Look& look, const char* label, [[maybe_unused]] bool selected,
-                [[maybe_unused]] md::ChipVariant variant, std::string_view leadingIcon) {
+                [[maybe_unused]] ChipVariant variant, std::string_view leadingIcon) {
     const ChipLayout l = chipLayout(look, label, leadingIcon);
     return {l.w, l.h};
 }
 
-bool chip(const Look& look, const char* label, bool selected, md::ChipVariant variant, std::string_view leadingIcon) {
+bool chip(const Look& look, const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon) {
     const ChipLayout l = chipLayout(look, label, leadingIcon);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const bool clicked = invisibleButton(label, {l.w, l.h});

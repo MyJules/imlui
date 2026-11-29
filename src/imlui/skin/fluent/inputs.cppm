@@ -22,6 +22,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.skin.fluent.button;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
@@ -51,9 +52,9 @@ inline constexpr float pickerPadding = 16.0f;     ///< the color flyout's paddin
 inline constexpr float pickerWidth = 240.0f;      ///< the color picker's width (md::colorField's)
 
 /// md::textField's parameters: a Fluent text box.
-md::TextFieldResult textField(const Look& look, const char* id, std::string& value, const md::TextFieldOptions& o);
+TextFieldResult textField(const Look& look, const char* id, std::string& value, const TextFieldOptions& o);
 /// The size textField() takes with the same options.
-[[nodiscard]] ImVec2 textFieldSize(const Look& look, const md::TextFieldOptions& o);
+[[nodiscard]] ImVec2 textFieldSize(const Look& look, const TextFieldOptions& o);
 
 /// md::spinBox's parameters: a Fluent number box with inline spin buttons. Returns whether the value changed.
 bool spinBox(const Look& look, const char* id, double* v, double vmin, double vmax, double step, int decimals,
@@ -63,9 +64,9 @@ bool spinBox(const Look& look, const char* id, double* v, double vmin, double vm
 
 /// md::dropdown's parameters: a Fluent combo box. Returns whether `*current` changed.
 bool dropdown(const Look& look, const char* id, const std::vector<std::string>& items, int* current,
-              const md::DropdownOptions& o, const std::vector<std::string>& icons);
+              const DropdownOptions& o, const std::vector<std::string>& icons);
 /// The size dropdown() takes with the same options.
-[[nodiscard]] ImVec2 dropdownSize(const Look& look, const md::DropdownOptions& o);
+[[nodiscard]] ImVec2 dropdownSize(const Look& look, const DropdownOptions& o);
 
 /// md::colorField's parameters: a Fluent color drop-down. Returns whether `*c` changed.
 bool colorField(const Look& look, const char* id, Color* c, std::string_view label, bool alpha, float width);
@@ -209,7 +210,7 @@ bool flyoutRow(const Look& look, const char* id, std::string_view label, std::st
 // ---- Text field
 
 /// The trailing icon of a field with options `o`: its own, else a password's visibility toggle (md::textField's).
-std::string_view trailingIcon(const md::TextFieldOptions& o, bool reveal) {
+std::string_view trailingIcon(const TextFieldOptions& o, bool reveal) {
     if (o.password && o.trailingIcon.empty()) return reveal ? "visibility_off" : "visibility";
     return o.trailingIcon;
 }
@@ -227,7 +228,7 @@ struct TextFieldLayout {
     ImVec2 size;        ///< header, box (or what of the input overhangs it), description
 };
 
-TextFieldLayout textFieldLayout(const Look& look, const md::TextFieldOptions& o) {
+TextFieldLayout textFieldLayout(const Look& look, const TextFieldOptions& o) {
     TextFieldLayout l;
     l.w = md::itemWidth(o.width, dp(280));
     l.headerH = headerHeight(look, o.label);
@@ -267,10 +268,10 @@ float descriptionHeight(std::string_view text) {
     return text.empty() ? 0.0f : dp(descriptionGap) + linePixels(captionStyle);
 }
 
-ImVec2 textFieldSize(const Look& look, const md::TextFieldOptions& o) { return textFieldLayout(look, o).size; }
+ImVec2 textFieldSize(const Look& look, const TextFieldOptions& o) { return textFieldLayout(look, o).size; }
 
-md::TextFieldResult textField(const Look& look, const char* id, std::string& value, const md::TextFieldOptions& o) {
-    md::TextFieldResult res;
+TextFieldResult textField(const Look& look, const char* id, std::string& value, const TextFieldOptions& o) {
+    TextFieldResult res;
     const TextFieldLayout l = textFieldLayout(look, o);
     ImGui::PushID(id);
     ImGuiStorage* st = ImGui::GetStateStorage();
@@ -445,11 +446,11 @@ bool spinBox(const Look& look, const char* id, double* v, double vmin, double vm
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
     ImGui::SetCursorScreenPos({buttonsX, a.y + (l.boxH - l.buttonH) * 0.5f});
     ImGui::BeginDisabled(*v >= vmax);
-    if (button(look, "##inc", md::ButtonVariant::Text, {l.buttonW, l.buttonH}, "keyboard_arrow_up")) steps = 1;
+    if (button(look, "##inc", ButtonVariant::Text, {l.buttonW, l.buttonH}, "keyboard_arrow_up")) steps = 1;
     ImGui::EndDisabled();
     ImGui::SameLine(0, 0);
     ImGui::BeginDisabled(*v <= vmin);
-    if (button(look, "##dec", md::ButtonVariant::Text, {l.buttonW, l.buttonH}, "keyboard_arrow_down")) steps = -1;
+    if (button(look, "##dec", ButtonVariant::Text, {l.buttonW, l.buttonH}, "keyboard_arrow_down")) steps = -1;
     ImGui::EndDisabled();
     ImGui::PopStyleVar();
     const bool changed = md::spinBoxApply(v, old, steps, step, vmin, vmax);
@@ -470,7 +471,7 @@ struct DropdownLayout {
     ImVec2 size;
 };
 
-DropdownLayout dropdownLayout(const Look& look, const md::DropdownOptions& o) {
+DropdownLayout dropdownLayout(const Look& look, const DropdownOptions& o) {
     DropdownLayout l;
     l.w = md::itemWidth(o.width == 0.0f ? dp(240) : o.width, dp(240));
     l.headerH = headerHeight(look, o.label);
@@ -487,10 +488,10 @@ void drawChevron(ImDrawList* dl, const Look& look, ImVec2 a, ImVec2 b, Color c) 
 
 } // namespace
 
-ImVec2 dropdownSize(const Look& look, const md::DropdownOptions& o) { return dropdownLayout(look, o).size; }
+ImVec2 dropdownSize(const Look& look, const DropdownOptions& o) { return dropdownLayout(look, o).size; }
 
 bool dropdown(const Look& look, const char* id, const std::vector<std::string>& items, int* current,
-              const md::DropdownOptions& o, const std::vector<std::string>& icons) {
+              const DropdownOptions& o, const std::vector<std::string>& icons) {
     const DropdownLayout l = dropdownLayout(look, o);
     ImGui::PushID(id);
     ImGui::BeginGroup();
@@ -621,7 +622,7 @@ bool colorField(const Look& look, const char* id, Color* c, std::string_view lab
     // The picker and the padding on each side: the width assumed before the first open.
     const float pad = dp(pickerPadding), pw = dp(pickerWidth);
     if (beginFlyout(look, "##picker", a, b, pw + 2.0f * pad, dp(flyoutGap), {pad, pad}, md::hugeExtent)) {
-        changed = md::colorPickerBody(c, hex, alpha, pw, [&look](std::string& value, const md::TextFieldOptions& o) {
+        changed = md::colorPickerBody(c, hex, alpha, pw, [&look](std::string& value, const TextFieldOptions& o) {
             return textField(look, "##hex", value, o);
         });
         ImGui::EndPopup();

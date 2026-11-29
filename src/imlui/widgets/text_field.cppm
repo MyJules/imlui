@@ -5,6 +5,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.typography;
@@ -14,21 +15,6 @@ import imlui.widgets.field;
 import imlui.ui.frame_request;
 
 export namespace imlui::md {
-
-struct TextFieldOptions {
-    std::string_view label, placeholder, leadingIcon, trailingIcon, supporting;
-    bool outlined = false, password = false, multiline = false, readOnly = false, error = false;
-    /// resolveSize values (itemWidth): a width of 0 is the natural 280dp, -1 fills (the TextField element passes -1
-    /// when its width is unset).
-    float width = 0, height = 0;
-};
-
-struct TextFieldResult {
-    bool changed = false;
-    bool accepted = false;         ///< Enter pressed (single line)
-    bool committed = false;        ///< the input lost focus (Enter, Tab, a click elsewhere) after an edit
-    bool trailingClicked = false;  ///< trailing icon clicked
-};
 
 /// Material text field (filled or outlined) with floating label, icons and supporting text.
 TextFieldResult textField(const char* id, std::string& value, const TextFieldOptions& o);

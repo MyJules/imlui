@@ -4,7 +4,7 @@ export module imlui.ui.elements.tab_bar;
 import std;
 
 import imgui;
-import imlui.widgets;
+import imlui.controls;
 import imlui.skin;
 import imlui.types.element;
 import imlui.types.frame;
@@ -35,18 +35,18 @@ public:
     /// 1-based index of the shown tab among the visible ones.
     [[nodiscard]] int currentIndex() const;
     void setCurrentIndex(int index);
-    [[nodiscard]] md::TabsVariant variant() const;
-    void setVariant(md::TabsVariant variant);
+    [[nodiscard]] TabsVariant variant() const;
+    void setVariant(TabsVariant variant);
 
 private:
     /// Fills `tabs` with the headers of the visual children; returns the index of the current one among them.
-    int collectTabs(const Frame& frame, std::vector<md::TabInfo>& tabs) const;
+    int collectTabs(const Frame& frame, std::vector<TabInfo>& tabs) const;
 
     int m_currentIndex = 1;
-    md::TabsVariant m_variant = md::TabsVariant::Primary;
+    TabsVariant m_variant = TabsVariant::Primary;
     /// The headers, kept from frame to frame: their strings are assigned in place, so a render allocates nothing
     /// while the titles fit. Taken while in use (moved out and back), like Row's plan.
-    std::vector<md::TabInfo> m_tabs;
+    std::vector<TabInfo> m_tabs;
 };
 
 } // namespace imlui
@@ -71,14 +71,14 @@ void TabBar::declare(TypeBuilder<TabBar>& type) {
         .doc("Called when the user picks a tab, with its 1-based index.");
 }
 
-int TabBar::collectTabs(const Frame& frame, std::vector<md::TabInfo>& tabs) const {
+int TabBar::collectTabs(const Frame& frame, std::vector<TabInfo>& tabs) const {
     // The tab headers: the visual children. Non-visual ones (Timer, Dialog, ...) are no tabs; they render in place
     // below, whichever tab is shown.
     std::size_t count = 0;
     frame.forEachChild([&](Frame::Child& c) {
         if (!c.isVisual()) return;
         if (count == tabs.size()) tabs.emplace_back();
-        md::TabInfo& info = tabs[count++];
+        TabInfo& info = tabs[count++];
         if (const Tab* tab = c.as<Tab>()) {
             info.label = tab->title();
             info.icon = tab->icon();
@@ -93,9 +93,9 @@ int TabBar::collectTabs(const Frame& frame, std::vector<md::TabInfo>& tabs) cons
 }
 
 void TabBar::render(Frame& frame) {
-    std::vector<md::TabInfo> tabs = std::move(m_tabs);
+    std::vector<TabInfo> tabs = std::move(m_tabs);
     int cur = collectTabs(frame, tabs);
-    if (skin().tabs("##tabs", tabs, &cur, m_variant == md::TabsVariant::Secondary, frame.size("width"))) {
+    if (skin().tabs("##tabs", tabs, &cur, m_variant == TabsVariant::Secondary, frame.size("width"))) {
         m_currentIndex = cur + 1;
         notify("currentIndex");
         emit("onCurrentChanged", m_currentIndex);
@@ -115,9 +115,9 @@ void TabBar::render(Frame& frame) {
 }
 
 std::optional<ImVec2> TabBar::intrinsicSize(const Frame& frame, float maxWidth) {
-    std::vector<md::TabInfo> tabs = std::move(m_tabs);
+    std::vector<TabInfo> tabs = std::move(m_tabs);
     const int cur = collectTabs(frame, tabs);
-    const ImVec2 header = skin().tabsSize(tabs, m_variant == md::TabsVariant::Secondary, frame.widthIn(maxWidth));
+    const ImVec2 header = skin().tabsSize(tabs, m_variant == TabsVariant::Secondary, frame.widthIn(maxWidth));
     m_tabs = std::move(tabs);
     // The current tab's size: none without a tab (no item below the gap), else its intrinsic size.
     std::optional<std::optional<ImVec2>> content;
@@ -137,7 +137,7 @@ std::optional<ImVec2> TabBar::intrinsicSize(const Frame& frame, float maxWidth) 
 
 int TabBar::currentIndex() const { return m_currentIndex; }
 void TabBar::setCurrentIndex(int index) { m_currentIndex = index; }
-md::TabsVariant TabBar::variant() const { return m_variant; }
-void TabBar::setVariant(md::TabsVariant variant) { m_variant = variant; }
+TabsVariant TabBar::variant() const { return m_variant; }
+void TabBar::setVariant(TabsVariant variant) { m_variant = variant; }
 
 } // namespace imlui

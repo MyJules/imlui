@@ -28,7 +28,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.test.headless_frame;
-import imlui.widgets.top_app_bar;
+import imlui.controls;
 import imlui.ui.props;
 
 using namespace imlui;
@@ -264,7 +264,7 @@ TEST_F(NavigationElementsTest, TopAppBarRightAlignsActionsAndEmitsOnNavigation) 
     const TopAppBar* bar = m_h.instance<TopAppBar>("bar");
     EXPECT_EQ(bar->title(), "Inbox");
     EXPECT_EQ(bar->navigationIcon(), "menu");
-    EXPECT_EQ(bar->variant(), md::TopAppBarVariant::Small);
+    EXPECT_EQ(bar->variant(), TopAppBarVariant::Small);
     EXPECT_FALSE(bar->color().has_value());
 
     const Rect b = rects["bar"];
@@ -285,17 +285,17 @@ TEST_F(NavigationElementsTest, TopAppBarRightAlignsActionsAndEmitsOnNavigation) 
 TEST_F(NavigationElementsTest, TopAppBarReportsAnUnknownVariant) {
     run(R"(root = TopAppBar { title = "T", variant = "large" })");
     frames();
-    EXPECT_EQ(m_h.instance<TopAppBar>("root")->variant(), md::TopAppBarVariant::Large);
+    EXPECT_EQ(m_h.instance<TopAppBar>("root")->variant(), TopAppBarVariant::Large);
     run(R"(root.variant = "huge")");
     frames();
-    EXPECT_EQ(m_h.instance<TopAppBar>("root")->variant(), md::TopAppBarVariant::Large);
+    EXPECT_EQ(m_h.instance<TopAppBar>("root")->variant(), TopAppBarVariant::Large);
     ASSERT_EQ(luaui::errors().size(), 1u);
     EXPECT_TRUE(hasError(
         R"(TopAppBar.variant: TopAppBarVariant ('small'|'center'|'medium'|'large') expected, got string "huge")"))
         << luaui::errors()[0];
     run("root.variant = nil");
     frames();
-    EXPECT_EQ(m_h.instance<TopAppBar>("root")->variant(), md::TopAppBarVariant::Small);
+    EXPECT_EQ(m_h.instance<TopAppBar>("root")->variant(), TopAppBarVariant::Small);
 }
 
 // An action that doesn't render (its constructor threw) submits no item: the bar read the previous action's rect as

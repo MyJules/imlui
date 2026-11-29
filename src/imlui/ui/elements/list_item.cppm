@@ -4,7 +4,7 @@ export module imlui.ui.elements.list_item;
 import std;
 
 import imgui;
-import imlui.widgets;
+import imlui.controls;
 import imlui.skin;
 import imlui.types.element;
 import imlui.types.frame;
@@ -78,7 +78,7 @@ void ListItem::declare(TypeBuilder<ListItem>& type) {
 }
 
 void ListItem::render(Frame& frame) {
-    md::ListItemOptions o;
+    ListItemOptions o;
     o.headline = m_text;
     o.supporting = m_supportingText;
     o.leadingIcon = m_icon;
@@ -103,7 +103,7 @@ bool ListItem::selected() const { return m_selected; }
 void ListItem::setSelected(bool selected) { m_selected = selected; }
 
 std::optional<ImVec2> ListItem::intrinsicSize(const Frame& frame, float maxWidth) {
-    md::ListItemOptions o;
+    ListItemOptions o;
     o.supporting = m_supportingText;
     o.width = frame.widthIn(maxWidth);
     return skin().listItemSize(o);

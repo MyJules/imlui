@@ -5,6 +5,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.typography;
@@ -14,12 +15,6 @@ import imlui.widgets.field;
 import imlui.widgets.menu;
 
 export namespace imlui::md {
-
-struct DropdownOptions {
-    std::string_view label, leadingIcon, supporting;
-    bool outlined = false, error = false;
-    float width = 0;
-};
 
 /// Exposed dropdown menu (text-field look + menu). `current` is 0-based, -1 = none.
 bool dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,

@@ -771,9 +771,9 @@ Plot { series = { label = "cpu", points = { { x = 0, y = 1 }, { x = 1, y = 3 } }
   makes the enum an `---@alias` in the [Lua definitions](#editor-support-lua-definitions) and leads its errors
   (`Quality ('low'|'high') expected, got string "medium"`; without one, `'low'|'high' expected, ...`); an optional
   `doc` is its hover text there.
-- The built-in elements use the same traits: their enums' names are in `imlui.ui.enum_names` (`md::ButtonVariant`
+- The built-in elements use the same traits: their enums' names are in `imlui.ui.enum_names` (`imlui::ButtonVariant`
   is `ButtonVariant`, ...), so a property of yours can take one of them too (`type.property("variant", ...)` with a
-  `md::ButtonVariant` getter and setter).
+  `ButtonVariant` getter and setter).
 - `LuaFields<T>::fields` is a tuple of `imlui::field("key", &T::member)` (an `imlui::LuaField<T, M>`). An optional
   `name` replaces the default error name (`{x, y}`) and makes the struct a `---@class` in the Lua definitions. `T`
   must be default-constructible.
@@ -2036,10 +2036,10 @@ class SquareSkin : public imlui::Skin {
 public:
     std::string_view name() const override { return "square"; }
 
-    bool button(const char* label, imlui::md::ButtonVariant variant, ImVec2 size,
+    bool button(const char* label, imlui::ButtonVariant variant, ImVec2 size,
                 std::string_view icon) const override {
         using namespace imlui;
-        if (variant == md::ButtonVariant::Fab) return Skin::button(label, variant, size, icon);
+        if (variant == ButtonVariant::Fab) return Skin::button(label, variant, size, icon);
         const ImVec2 sz = buttonSize(label, variant, size, icon); // draw exactly what layouts measured
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const bool clicked = ImGui::InvisibleButton(label, sz);
@@ -2053,10 +2053,10 @@ public:
         return clicked;
     }
 
-    ImVec2 buttonSize(const char* label, imlui::md::ButtonVariant variant, ImVec2 size,
+    ImVec2 buttonSize(const char* label, imlui::ButtonVariant variant, ImVec2 size,
                       std::string_view icon) const override {
         using namespace imlui;
-        if (variant == md::ButtonVariant::Fab) return Skin::buttonSize(label, variant, size, icon);
+        if (variant == ButtonVariant::Fab) return Skin::buttonSize(label, variant, size, icon);
         const float natural = md::measure(TextStyle::LabelLarge, md::visibleLabel(label)).x + dp(32);
         return {md::itemWidth(size.x, natural), size.y > 0 ? size.y : dp(32)};
     }
@@ -2077,8 +2077,8 @@ theme { design = "square" }
   `checkboxSize`, ...). Layouts place a control by its size before it draws ([intrinsic sizes](#intrinsic-sizes)),
   so the two must agree; have the draw function call the size function, as above. Containers come as begin/end pairs
   (`beginCard`/`endCard`, `beginDialog`/`endDialog`, `beginMenu`/`endMenu`, ...): override both.
-- **The parameters are the `md::` widgets'**: the same vocabulary types (`md::ButtonVariant`,
-  `md::TextFieldOptions`, ...) and the same meaning (a width of 0 is the natural size, -1 fills: resolve it with
+- **The parameters are the `md::` widgets'**: the same vocabulary types (`ButtonVariant`, `TextFieldOptions`, ...,
+  module `imlui.controls`, namespace `imlui`: they belong to no skin) and the same meaning (a width of 0 is the natural size, -1 fills: resolve it with
   `md::itemWidth(requested, natural)`). The virtuals have no default arguments, so a call means the same through any
   subclass. See each widget's declaration in `src/imlui/widgets/` for what its arguments mean.
 - **One instance draws every control**, from the main thread, through `const` functions: keep per-control state in

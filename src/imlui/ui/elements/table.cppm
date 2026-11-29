@@ -7,8 +7,7 @@ import std;
 import lua;
 import imgui;
 import imlui.color;
-import imlui.widgets.card;
-import imlui.widgets.table;
+import imlui.controls;
 import imlui.skin;
 import imlui.lua.errors;
 import imlui.lua.node;
@@ -103,8 +102,7 @@ void Table::render(Frame& frame) {
     const Skin::TableChrome chrome = skin().tableChrome();
     const float rowH = frame.dp(static_cast<float>(m_rowHeight)), headH = chrome.headerHeight;
     if (m_outlined)
-        skin().beginCard("##tablecard", md::CardVariant::Outlined, frame.size("width"), 0.0f, 0.0f, std::nullopt,
-                         -1.0f);
+        skin().beginCard("##tablecard", CardVariant::Outlined, frame.size("width"), 0.0f, 0.0f, std::nullopt, -1.0f);
     ImGui::PushStyleColor(ImGuiCol_TableBorderLight, chrome.border.vec4());
     ImGui::PushStyleColor(ImGuiCol_TableBorderStrong, chrome.border.vec4());
     ImGui::PushStyleColor(ImGuiCol_Header, chrome.header.vec4());

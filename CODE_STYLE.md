@@ -28,7 +28,9 @@ A module exports exactly one of:
 
 - **one class**, including its nested types (`Window`, `Window::Config`), or
 - **a family of related free functions**, together with the plain option/result structs and enums those functions
-  take or return (`textField` + `TextFieldOptions` + `TextFieldResult`).
+  take or return (`sliderRange` + `SliderRange`), or
+- **a vocabulary of plain types** several families share, when no one family owns them (`imlui.controls`: the
+  variants and options every skin's controls take).
 
 If a module starts to hold two unrelated things, split it. Umbrella modules (`imlui`, `imlui.widgets`,
 `imlui.widgets.common`, `imlui.skin.fluent.common`, `imlui.ui.elements`) only `export import` other modules.

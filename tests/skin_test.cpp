@@ -6,13 +6,13 @@
 import std;
 
 import imgui;
+import imlui.controls;
 import imlui.lua.errors;
 import imlui.skin;
 import imlui.theme.theme;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
-import imlui.widgets.button;
 import imlui.test.headless_frame;
 
 using namespace imlui;
@@ -33,12 +33,12 @@ constexpr float testBarHeight = 77.0f;
 class TestSkin final : public Skin {
 public:
     [[nodiscard]] std::string_view name() const override { return "test"; }
-    bool button(const char*, md::ButtonVariant, ImVec2, std::string_view) const override {
+    bool button(const char*, ButtonVariant, ImVec2, std::string_view) const override {
         ++buttonDraws;
         ImGui::Dummy(testButton);
         return false;
     }
-    [[nodiscard]] ImVec2 buttonSize(const char*, md::ButtonVariant, ImVec2, std::string_view) const override {
+    [[nodiscard]] ImVec2 buttonSize(const char*, ButtonVariant, ImVec2, std::string_view) const override {
         ++buttonMeasures;
         return testButton;
     }

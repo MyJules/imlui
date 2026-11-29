@@ -1,4 +1,4 @@
-// Fluent buttons: the accent, standard and subtle buttons of Fluent 2, for every md::ButtonVariant.
+// Fluent buttons: the accent, standard and subtle buttons of Fluent 2, for every ButtonVariant.
 //
 //   filled, tonal      -> accent (the token buttonFill: filled, or an accent outline)
 //   outlined, elevated -> standard (a neutral fill, a stroke with a darker bottom edge)
@@ -15,6 +15,7 @@ export module imlui.skin.fluent.button;
 import std;
 
 import imgui;
+import imlui.controls;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
 import imlui.widgets.button;
@@ -23,12 +24,12 @@ import imlui.widgets.common;
 export namespace imlui::fluent {
 
 /// Draws a button (md::button's parameters); returns whether it was clicked.
-bool button(const Look& look, const char* label, md::ButtonVariant variant, ImVec2 size, std::string_view iconName);
+bool button(const Look& look, const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName);
 /// The size button() takes with the same arguments, without drawing it.
-[[nodiscard]] ImVec2 buttonSize(const Look& look, const char* label, md::ButtonVariant variant, ImVec2 size,
+[[nodiscard]] ImVec2 buttonSize(const Look& look, const char* label, ButtonVariant variant, ImVec2 size,
                                 std::string_view iconName);
 /// The fill family a variant maps to.
-[[nodiscard]] Fill variantFill(md::ButtonVariant variant);
+[[nodiscard]] Fill variantFill(ButtonVariant variant);
 
 } // namespace imlui::fluent
 
@@ -44,9 +45,9 @@ struct ButtonLayout {
     float radius = 0;
 };
 
-ButtonLayout buttonLayout(const Look& look, const char* label, md::ButtonVariant variant, ImVec2 size,
+ButtonLayout buttonLayout(const Look& look, const char* label, ButtonVariant variant, ImVec2 size,
                           std::string_view iconName) {
-    const bool fab = variant == md::ButtonVariant::Fab;
+    const bool fab = variant == ButtonVariant::Fab;
     ButtonLayout l;
     l.content = content(look, md::visibleLabel(label), iconName, bodyStyle, fab ? iconSize(look) + 4.0f : 0.0f);
     l.h = size.y > 0 ? size.y : controlHeight(look) + (fab ? dp(16) : 0.0f);
@@ -59,25 +60,24 @@ ButtonLayout buttonLayout(const Look& look, const char* label, md::ButtonVariant
 
 } // namespace
 
-Fill variantFill(md::ButtonVariant variant) {
+Fill variantFill(ButtonVariant variant) {
     switch (variant) {
-    case md::ButtonVariant::Filled:
-    case md::ButtonVariant::Tonal:
-    case md::ButtonVariant::Fab: return Fill::Accent;
-    case md::ButtonVariant::Outlined:
-    case md::ButtonVariant::Elevated: return Fill::Standard;
-    case md::ButtonVariant::Text: return Fill::Subtle;
+    case ButtonVariant::Filled:
+    case ButtonVariant::Tonal:
+    case ButtonVariant::Fab: return Fill::Accent;
+    case ButtonVariant::Outlined:
+    case ButtonVariant::Elevated: return Fill::Standard;
+    case ButtonVariant::Text: return Fill::Subtle;
     }
     return Fill::Standard;
 }
 
-ImVec2 buttonSize(const Look& look, const char* label, md::ButtonVariant variant, ImVec2 size,
-                  std::string_view iconName) {
+ImVec2 buttonSize(const Look& look, const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName) {
     const ButtonLayout l = buttonLayout(look, label, variant, size, iconName);
     return {l.w, l.h};
 }
 
-bool button(const Look& look, const char* label, md::ButtonVariant variant, ImVec2 size, std::string_view iconName) {
+bool button(const Look& look, const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName) {
     const ButtonLayout l = buttonLayout(look, label, variant, size, iconName);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const bool clicked = invisibleButton(label, {l.w, l.h});

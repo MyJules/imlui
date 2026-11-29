@@ -8,6 +8,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.lua.errors;
 import imlui.skin;
 import imlui.skin.fluent.common;
@@ -18,7 +19,6 @@ import imlui.theme.theme;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
-import imlui.widgets.list;
 import imlui.test.headless_frame;
 
 using namespace imlui;
@@ -160,7 +160,7 @@ TEST_F(FluentListsTest, ListItemSizesFollowTheTokens) {
     EXPECT_FLOAT_EQ(laidOut(R"(ListItem { "Inbox", width = 200 })").x, 200.0f);
     EXPECT_FLOAT_EQ(laidOut(R"(ListItem { "Inbox", supportingText = "3 new", width = 200 })").y, dp(56));
     inFrame([] {
-        md::ListItemOptions natural;
+        ListItemOptions natural;
         natural.width = 0;
         EXPECT_FLOAT_EQ(skin().listItemSize(natural).x, dp(320)); // md's
     });
