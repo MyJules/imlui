@@ -396,8 +396,9 @@ cmake --build --preset clang-asan
 ctest --preset clang-asan           # includes the smoke test: the test host runs under the sanitizers
 ```
 
-**Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.modes`) and the package tests that
-run the consumer app open a window with an OpenGL context, so they're labelled `gl`. Without a desktop session or a
+**Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`, `smoke.modes`)
+and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
+labelled `gl`. Without a desktop session or a
 GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test presets, which also skip
 the slow package tests (`-LE "gl|package"`). There's no CI yet; these are the presets it would run:
 
@@ -563,7 +564,11 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   empty folder under `build/<preset>/tests/smoke/` and started with `IMLUI_DEV_PATHS=0` and
   `IMLUI_EXIT_AFTER_FRAMES=5`. It must exit with 0, log that its entry script came from its embedded data, and log
   no error. In a build that doesn't embed the library (`IMLUI_EMBED_RESOURCES=OFF`), `imlui:/` comes from the
-  library's source folders, which `IMLUI_DEV_PATHS=0` doesn't skip as they're its only copy. It opens a window, so it needs a desktop session. An app can reuse `tests/smoke_run.cmake` for its own
+  library's source folders, which `IMLUI_DEV_PATHS=0` doesn't skip as they're its only copy. It opens a window, so it needs a desktop session.
+  `smoke.opengl` and `smoke.gpu` run it the same way with `IMLUI_RENDERER=opengl` and `=gpu` (the `RENDERER` option of
+  `imlui_add_smoke_test`) and also fail unless the window logged that renderer (`renderer: OpenGL 3.3`, `renderer:
+  SDL_GPU <driver>`): `smoke.gpu` fails on a machine whose GPU SDL_GPU can't drive, where the window falls back to
+  OpenGL. An app can reuse `tests/smoke_run.cmake` for its own
   executable (`cmake -DEXE=... -DWORK=... -DEXPECT=... -P vendor/imlui/tests/smoke_run.cmake`).
 - **Dev/shipped parity test** (`smoke.modes`, `tests/smoke_modes.cmake`) runs the same host three ways, each copied
   alone into its own folder under `build/<preset>/tests/smoke/smoke.modes/`, and fails unless all three see the same
@@ -591,6 +596,7 @@ that can't be queried, linked files named by their own path, a dev folder mount 
 | `IMLUI_EXIT_AFTER_FRAMES=n` | Quit after `n` rendered frames, with exit code 1 when a script error was reported (`EngineConfig::exitAfterFrames`, read by `defaultConfig`). For smoke runs. |
 | `IMLUI_DEV_PATHS=0` | Ignore the source folders compiled into a dev build's embedded packages (`ResourcePackage::sourceDir`): run from the embedded data and the files next to the executable, like a release build. Packages that aren't embedded (`IMLUI_EMBED_RESOURCES=OFF`) still mount their folder, their only copy. |
 | `IMLUI_LUA_DEFS=<dir>` | Write the Lua language-server definitions into `<dir>` and exit instead of running (`EngineConfig::luaDefinitions`, read by `defaultConfig`, like the option `--lua-defs <dir>`, which wins). See [Editor support](extending.md#editor-support-lua-definitions). |
+| `IMLUI_RENDERER=<name>` | The renderer the window opens with, whatever the root's `renderer` prop says: `opengl`, `gpu`, `direct3d12`, `vulkan`, `metal` or `auto` (`EngineConfig::renderer`, read by `defaultConfig`; an unknown name is logged and ignored). For the smoke tests and for comparing the two renderers; the window still falls back to the other one when it can't start. See [Renderers](architecture.md#renderers). |
 | `IMLUI_SMOKE_NO_EMBEDDED_APP=1` | Test host only (`imlui_smoke_host`, read by `tests/smoke_host/main.cpp`, not the library): leave the embedded smoke app out, so `app:/` comes from the archives next to the executable. For the `pak` run of `smoke.modes`. |
 
 ### Resource tools
@@ -638,6 +644,26 @@ installed modules' BMIs again (find_package), a few minutes in all. Their build 
 tests need `IMLUI_INSTALL=ON`. A sanitizer build (`clang-asan`) has only `package.subdirectory`, without the app's
 own SDL3 and spdlog but with `IMLUI_SANITIZERS` passed on: the consumer sets nothing else, so it checks that linking
 `imlui::imlui` gives the app's targets the flags importing imlui's modules needs.
+
+### Comparing the renderers
+
+The [headless frame harness](#the-headless-frame-harness) has no GPU, so what the two renderers
+([Renderers](architecture.md#renderers)) draw is compared on screen, by `tests/compare_renderers.ps1` (Windows,
+PowerShell 7, a desktop session). It runs an app once per renderer with `IMLUI_RENDERER`, by default the test host
+on `tests/data/renderer_compare.lua` (a still page: text at several sizes, icons, controls, images filtered and
+nearest, a Canvas, a Plot), puts the window on top without activating it, copies its client area from the screen, and
+compares each screenshot with the first: the largest channel difference, how many pixels differ, and the mean
+brightness, which a gamma or sRGB mistake would move. It writes the screenshots and a diff image per pair (red where
+they differ) to `build/<preset>/renderer_compare/`:
+
+```sh
+pwsh tests/compare_renderers.ps1 -Exe build/clang-debug/bin/imlui_smoke_host.exe
+pwsh tests/compare_renderers.ps1 -Exe build/clang-debug/bin/imlui_smoke_host.exe -Renderers opengl,gpu -Script my_page.lua -Title "my title"
+```
+
+On Windows 11 the expected result is about 20 differing pixels, all in the window's rounded corners (the
+compositor's), and the same mean brightness: Direct3D 12 and Vulkan draw what OpenGL does. It isn't a ctest: it
+needs the screen to itself for a few seconds.
 
 ### The headless frame harness
 

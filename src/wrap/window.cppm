@@ -1,7 +1,8 @@
-// Module wrapper around SDL3 + OpenGL 3 + the ImGui platform/renderer backends.
+// Module wrapper around SDL3 and the ImGui platform backend, with a renderer behind platform::RenderBackend: OpenGL 3.3
+// (imlui.platform.opengl_backend) or SDL_GPU (imlui.platform.gpu_backend).
 //
 // Exposes a single `imlui::platform::Window` class: create a native window
-// with an ImGui context, and drive the frame loop. No SDL / GL types leak
+// with an ImGui context, and drive the frame loop. No SDL / GL / GPU types leak
 // out of this module.
 module;
 
@@ -14,14 +15,12 @@ module;
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
-#include <SDL3/SDL_opengl.h>
 #if defined(_WIN32)
 // The native window handle, for the title bar colors (DwmSetWindowAttribute).
 #include <windows.h>
 #include <dwmapi.h>
 #endif
 #include "imgui.h"
-#include "imgui_impl_opengl3.h"
 #include "imgui_impl_sdl3.h"
 
 export module imlui.platform.window;
@@ -29,6 +28,10 @@ export module imlui.platform.window;
 import std;
 
 import imlui.log;
+import imlui.platform.gpu_backend;
+export import imlui.platform.graphics_api;
+import imlui.platform.opengl_backend;
+import imlui.platform.render_backend;
 
 export namespace imlui::platform {
 
@@ -48,10 +51,20 @@ public:
     Window(const Window&) = delete;
     Window& operator=(const Window&) = delete;
 
-    /// Creates the OS window, a GL 3.3 context and the ImGui context +
-    /// backends. Returns false (and logs why) on failure.
+    /// Starts SDL and creates the ImGui context. The OS window and its renderer come with open(): until then the
+    /// title, size and icon set are kept for it, and contentScale() is the primary monitor's. Returns false (and logs
+    /// why) on failure.
     bool create(const Config& cfg);
+    /// Creates the OS window (shown or not as the Config said) with the renderer `requested` asks for (Auto:
+    /// defaultGraphicsApi()), and the ImGui backends. When that renderer can't start (no SDL_GPU driver for the GPU,
+    /// no OpenGL 3.3), the window falls back to the other one (OpenGL for SDL_GPU, SDL_GPU for OpenGL) and logs a
+    /// warning. Returns false (and logs why) when neither starts. Once per create().
+    bool open(GraphicsApi requested);
     void destroy();
+    /// The renderer in use since open(): OpenGL, Direct3D12, Vulkan or Metal; Auto before.
+    [[nodiscard]] GraphicsApi graphicsApi() const;
+    /// The renderer in use and its device, as logged (`SDL_GPU direct3d12 (NVIDIA ...)`); empty before open().
+    [[nodiscard]] std::string rendererDescription() const;
 
     [[nodiscard]] bool shouldClose() const;
     void requestClose();
@@ -139,6 +152,10 @@ private:
     void onContentScale(float scale);
     /// The event is about the app's own window (not a secondary viewport's, and not about no window at all).
     [[nodiscard]] bool isMainWindowEvent(const SDL_Event& event) const;
+    /// Creates the OS window for `backend` and attaches it. False (the window gone again) when it can't.
+    bool openWith(RenderBackend& backend);
+    /// A renderer for `api` (OpenGL, or an SDL_GPU device: null when SDL can't make one).
+    [[nodiscard]] static std::unique_ptr<RenderBackend> makeBackend(GraphicsApi api);
 
     std::function<void()> m_refresh;
     bool m_viewports = false;
@@ -154,10 +171,14 @@ private:
     bool m_hadEvents = false;
     bool m_shouldClose = false;
     SDL_Window* m_window = nullptr;
-    SDL_GLContext m_context = nullptr;
+    std::unique_ptr<RenderBackend> m_backend; ///< attached to m_window
     bool m_sdlInitialized = false;
     bool m_watching = false;
-    bool m_backendsReady = false;
+    bool m_imguiReady = false; ///< the ImGui context exists
+    bool m_visible = true;     ///< Config::visible, for open()
+    /// The window's size in screen coordinates, set before open() (Config's, setSize, setScaledSize).
+    std::pair<int, int> m_size{1, 1};
+    std::optional<std::tuple<std::vector<std::uint8_t>, int, int>> m_icon; ///< set before open(): RGBA, width, height
     float m_scale = 1.0f;
     std::optional<int> m_refreshRate; ///< refreshRate(), until the window moves or the monitors change
     std::string m_title;
@@ -254,37 +275,17 @@ bool Window::create(const Config& cfg) {
     m_sdlInitialized = true;
     m_shouldClose = false;
 
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
-    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
-
     // The size is in dp: scaled to the content scale of the display the window opens on (the primary one), as screen
     // coordinates (pixels on Windows, points on macOS, where that scale is 1 and the pixel density does the rest).
+    // The window's own scale once it's open (contentScaleOf) may differ: open() tells the content-scale callback.
     float displayScale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
     if (displayScale <= 0.0f) displayScale = 1.0f;
+    m_scale = displayScale;
     const auto scaled = [&](int v) { return std::max(1, static_cast<int>(static_cast<float>(v) * displayScale + 0.5f)); };
-    SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-    if (!cfg.visible) flags |= SDL_WINDOW_HIDDEN;
-    m_window = SDL_CreateWindow(cfg.title.c_str(), scaled(cfg.width), scaled(cfg.height), flags);
-    if (!m_window) {
-        logSdlError("SDL_CreateWindow");
-        return false;
-    }
+    m_size = {scaled(cfg.width), scaled(cfg.height)};
     m_title = cfg.title;
-    m_context = SDL_GL_CreateContext(m_window);
-    if (!m_context) {
-        logSdlError("SDL_GL_CreateContext");
-        return false;
-    }
-    SDL_GL_MakeCurrent(m_window, m_context);
     m_vsync = cfg.vsync;
-    SDL_GL_SetSwapInterval(cfg.vsync ? 1 : 0);
-
-    m_scale = contentScaleOf(m_window);
+    m_visible = cfg.visible;
 
     // The wake event of postEmptyEvent(): registered now, as SDL forgets the registrations when it quits.
     const std::uint32_t wake = SDL_RegisterEvents(1);
@@ -296,39 +297,90 @@ bool Window::create(const Config& cfg) {
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
+    m_imguiReady = true;
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.IniFilename = nullptr; // UI layout is owned by the Lua description
+    // Both renderers update textures and draw large meshes. Said before their backends start (which set the same
+    // flags again): the fonts are loaded before the window opens, as the renderer is the script's choice, and must be
+    // built for a renderer that updates textures, as in the headless harness.
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures | ImGuiBackendFlags_RendererHasVtxOffset;
+    return true;
+}
 
-    // Clipboard and the IME are the backend's (ImGui's platform IO): it starts SDL's text input on the window while
-    // ImGui wants text (a focused text field) and stops it after, and places the IME's candidate window at the caret.
-    ImGui_ImplSDL3_InitForOpenGL(m_window, m_context);
-    ImGui_ImplOpenGL3_Init("#version 330");
-    m_backendsReady = true;
+std::unique_ptr<RenderBackend> Window::makeBackend(GraphicsApi api) {
+    if (isGpuApi(api)) return GpuBackend::create(api);
+    return std::make_unique<OpenGLBackend>();
+}
 
+bool Window::openWith(RenderBackend& backend) {
+    SDL_WindowFlags flags = backend.prepareWindow() | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    if (!m_visible) flags |= SDL_WINDOW_HIDDEN;
+    m_window = SDL_CreateWindow(m_title.c_str(), m_size.first, m_size.second, flags);
+    if (!m_window) {
+        logSdlError("SDL_CreateWindow");
+        return false;
+    }
+    if (backend.attach(m_window, m_vsync)) return true;
+    SDL_DestroyWindow(m_window); // made with the failed renderer's flags (SDL_WINDOW_OPENGL)
+    m_window = nullptr;
+    return false;
+}
+
+bool Window::open(GraphicsApi requested) {
+    if (!m_imguiReady || m_window) return false;
+    const GraphicsApi first = requested == GraphicsApi::Auto ? defaultGraphicsApi() : requested;
+    const GraphicsApi fallback = isGpuApi(first) ? GraphicsApi::OpenGL : GraphicsApi::Gpu;
+    for (const GraphicsApi api : {first, fallback}) {
+        std::unique_ptr<RenderBackend> backend = makeBackend(api);
+        if (!backend || !openWith(*backend)) {
+            log::warn("renderer {} didn't start", graphicsApiName(api));
+            continue;
+        }
+        if (api != first) log::warn("renderer {} instead of {}", graphicsApiName(api), graphicsApiName(first));
+        m_backend = std::move(backend);
+        break;
+    }
+    if (!m_backend) {
+        log::error("no renderer started (tried {} and {})", graphicsApiName(first), graphicsApiName(fallback));
+        return false;
+    }
+
+    if (m_icon) {
+        const auto [rgba, width, height] = *std::exchange(m_icon, std::nullopt);
+        setIcon(rgba, width, height);
+    }
     // While the user drags a window edge, Windows runs a modal loop inside the event poll and the app loop is stalled.
     // SDL still sends the window's events (a new size, and an expose for each step of the drag and on a timer) through
     // its event watches as they happen, so frames are rendered from there to keep the UI live (watchEvent).
     m_watching = SDL_AddEventWatch(watchEvent, this);
-    log::info("window created ({}x{}, content scale {:.2f}, pixel density {:.2f}, {})", cfg.width, cfg.height, m_scale,
-              SDL_GetWindowPixelDensity(m_window), SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "?");
+    int w = 0, h = 0;
+    SDL_GetWindowSize(m_window, &w, &h);
+    log::info("window created ({}x{}, content scale {:.2f}, pixel density {:.2f}, {}), renderer: {}", w, h,
+              contentScaleOf(m_window), SDL_GetWindowPixelDensity(m_window),
+              SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "?", m_backend->description());
+    // The script was loaded at the primary monitor's scale; the window's may be another (it opened elsewhere).
+    onContentScale(contentScaleOf(m_window));
+    m_hadEvents = false;
     return true;
 }
+
+GraphicsApi Window::graphicsApi() const { return m_backend ? m_backend->api() : GraphicsApi::Auto; }
+
+std::string Window::rendererDescription() const { return m_backend ? m_backend->description() : std::string{}; }
 
 void Window::destroy() {
     if (m_watching) {
         SDL_RemoveEventWatch(watchEvent, this);
         m_watching = false;
     }
-    if (m_backendsReady) {
-        ImGui_ImplOpenGL3_Shutdown();
-        ImGui_ImplSDL3_Shutdown();
-        ImGui::DestroyContext();
-        m_backendsReady = false;
+    if (m_backend) {
+        m_backend->detach();
+        m_backend.reset();
     }
-    if (m_context) {
-        SDL_GL_DestroyContext(m_context);
-        m_context = nullptr;
+    if (m_imguiReady) {
+        ImGui::DestroyContext();
+        m_imguiReady = false;
     }
     if (m_window) {
         SDL_DestroyWindow(m_window);
@@ -348,6 +400,7 @@ void Window::destroy() {
     m_titleBarColors.reset();
     m_titleBarDark.reset();
     m_title.clear();
+    m_icon.reset();
 }
 
 bool Window::shouldClose() const { return m_shouldClose; }
@@ -508,8 +561,10 @@ void Window::beginFrame() {
             io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;
         log::info("multi-viewports {}", m_viewports ? "on" : "off");
     }
-    ImGui_ImplOpenGL3_NewFrame();
-    ImGui_ImplSDL3_NewFrame();
+    if (m_backend) {
+        m_backend->newFrame();
+        ImGui_ImplSDL3_NewFrame();
+    }
     ImGui::NewFrame();
 }
 
@@ -520,51 +575,48 @@ void Window::endFrame(float r, float g, float b) {
 
 void Window::draw(float r, float g, float b) {
     ImGui::Render();
-    const auto [w, h] = framebufferSize();
-    glViewport(0, 0, w, h);
-    glClearColor(r, g, b, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
     // Also when the frame is drawn again before it's shown: the backend creates and updates the textures the frame
     // asked for (new glyphs, images) here.
-    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    if (m_backend) m_backend->draw(ImGui::GetDrawData(), {r, g, b});
     // Multi-viewports: creates, moves, resizes and destroys the secondary windows for this frame. ImGui needs it after
     // every frame (a frame drawn again included) while viewports are on; it returns at once while they're off.
     ImGui::UpdatePlatformWindows();
 }
 
 void Window::present() {
-    // The secondary windows show the frame draw() ended last, each with its own context (swap interval 0: no extra
-    // vertical blank per window); then the app window's context is current again.
-    if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
-        ImGui::RenderPlatformWindowsDefault();
-        SDL_GL_MakeCurrent(m_window, m_context);
-    }
+    if (!m_backend) return;
+    // The secondary windows show the frame draw() ended last (no extra vertical blank per window).
+    if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) m_backend->renderPlatformWindows();
     // A window dragged out or merged back: rare, and worth a line.
     if (const int windows = ImGui::GetPlatformIO().Viewports.Size - 1; windows != m_secondaryWindows) {
         log::info("{} window{} outside the app window", windows, windows == 1 ? "" : "s");
         m_secondaryWindows = windows;
     }
-    SDL_GL_SwapWindow(m_window);
+    m_backend->present();
     if (m_inPoll) m_presentedInPoll = framebufferSize();
 }
 
 std::pair<int, int> Window::framebufferSize() const {
     int w = 0, h = 0;
-    SDL_GetWindowSizeInPixels(m_window, &w, &h);
+    if (m_window) SDL_GetWindowSizeInPixels(m_window, &w, &h);
     return {w, h};
 }
 
 void Window::setTitle(const std::string& title) {
     if (title != m_title) {
         m_title = title;
-        SDL_SetWindowTitle(m_window, title.c_str());
+        if (m_window) SDL_SetWindowTitle(m_window, title.c_str());
     }
 }
 
 bool Window::setIcon(std::span<const std::uint8_t> rgba, int width, int height) {
-    if (!m_window) return false;
     if (width <= 0 || height <= 0 || rgba.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4)
         return false;
+    if (!m_window) { // set when open() creates it
+        if (!m_imguiReady) return false;
+        m_icon.emplace(std::vector<std::uint8_t>{rgba.begin(), rgba.end()}, width, height);
+        return true;
+    }
     // RGBA32 is R, G, B, A bytes in memory whatever the byte order. SDL copies the pixels: the surface only borrows them.
     SDL_Surface* surface = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32,
                                                  const_cast<std::uint8_t*>(rgba.data()), width * 4);
@@ -613,16 +665,24 @@ void Window::setTitleBarColors(std::array<float, 3> background, std::array<float
 #endif
 }
 
-void Window::setSize(int w, int h) { SDL_SetWindowSize(m_window, w, h); }
+void Window::setSize(int w, int h) {
+    if (m_window)
+        SDL_SetWindowSize(m_window, w, h);
+    else
+        m_size = {std::max(1, w), std::max(1, h)};
+}
 
 // m_scale is in screen coordinates already (contentScaleOf: the pixel density is left out).
 void Window::setScaledSize(int w, int h) {
-    SDL_SetWindowSize(m_window, static_cast<int>(static_cast<float>(w) * m_scale + 0.5f),
-                      static_cast<int>(static_cast<float>(h) * m_scale + 0.5f));
+    setSize(static_cast<int>(static_cast<float>(w) * m_scale + 0.5f),
+            static_cast<int>(static_cast<float>(h) * m_scale + 0.5f));
 }
-void Window::show() { SDL_ShowWindow(m_window); }
+void Window::show() {
+    if (m_window) SDL_ShowWindow(m_window);
+}
 
 void Window::center() {
+    if (!m_window) return;
     const SDL_DisplayID display = SDL_GetPrimaryDisplay();
     SDL_Rect bounds{};
     if (display == 0 || !SDL_GetDisplayBounds(display, &bounds)) return;
@@ -679,8 +739,8 @@ void Window::refreshDuringEvents(bool resized) {
     // A live resize (Windows runs it as a modal loop inside the poll) renders a frame for each step: with vsync
     // each would wait for a vertical blank, and the window's content would trail its edge. The compositor shows a
     // windowed app's frames without tearing anyway; vsync is back when the poll returns.
-    if (m_vsync && !m_vsyncPaused) {
-        SDL_GL_SetSwapInterval(0);
+    if (m_vsync && !m_vsyncPaused && m_backend) {
+        m_backend->setVsync(false);
         m_vsyncPaused = true;
     }
     m_inRefresh = true;
@@ -692,7 +752,7 @@ void Window::endPoll() {
     m_inPoll = false;
     m_presentedInPoll.reset();
     if (m_vsyncPaused) {
-        SDL_GL_SetSwapInterval(1);
+        if (m_backend) m_backend->setVsync(true);
         m_vsyncPaused = false;
     }
 }

@@ -122,8 +122,9 @@ public:
     int run();
 
 private:
-    /// run() with the window created: loads the script and runs the frame loop until quit.
-    void runWindow(const platform::Window::Config& wc);
+    /// run() with SDL and the ImGui context started: loads the script, opens the window with the renderer it asks for
+    /// and runs the frame loop until quit. False when no renderer started.
+    bool runWindow(const platform::Window::Config& wc);
     /// Undoes what runWindow() set up (wake handlers, timers, posts, the Lua state, the window, the background pool).
     /// run() calls it however the loop leaves; a second call does nothing harmful.
     void shutdown();
@@ -154,8 +155,8 @@ private:
     /// Takes m_snapshot (and m_snapshotTime) now, on the main thread (the first one, before the first load).
     void takeSnapshot();
     void reloadNow();
-    /// Applies the root element's width/height/title/icon to the native window. The icon's resource name goes into
-    /// `watched`, so editing the file reloads.
+    /// Applies the root element's width/height/title/icon to the native window and takes its `renderer`
+    /// (m_requestedRenderer). The icon's resource name goes into `watched`, so editing the file reloads.
     void applyRootWindowProps(lua::State* state, int rootRef, std::set<std::string>& watched);
     /// Reads, decodes and sets the native window's icon (a full resource name); reports why it can't.
     void applyWindowIcon(const std::string& name);
@@ -179,6 +180,10 @@ private:
     bool m_reload = false;
     int m_appliedWidth = 0;
     int m_appliedHeight = 0;
+    /// The root's `renderer` at the last load: the window opens with it (unless EngineConfig::renderer says otherwise)
+    /// after the first load; a reload that asks for another one is told it takes a restart.
+    platform::GraphicsApi m_requestedRenderer = platform::GraphicsApi::Auto;
+    std::optional<platform::GraphicsApi> m_openedWith; ///< what open() was asked for, once the window is open
     float m_themeScale = 0.0f; ///< dpiScale() the ImGui style was last built for
     float m_wheelZoom = 0.0f;  ///< Ctrl + wheel notches not yet turned into zoom steps
     std::pair<int, int> m_presentedSize{-1, -1}; ///< framebuffer size of the last presented frame
@@ -333,7 +338,7 @@ int Engine::run() {
             Engine& engine;
             ~Shutdown() { engine.shutdown(); }
         } shutdown{*this};
-        runWindow(wc);
+        if (!runWindow(wc)) return 1;
     }
     // A smoke run (exitAfterFrames) fails when the script reported an error.
     if (m_config.exitAfterFrames > 0 && !luaui::errors().empty()) {
@@ -343,7 +348,7 @@ int Engine::run() {
     return 0;
 }
 
-void Engine::runWindow(const platform::Window::Config& wc) {
+bool Engine::runWindow(const platform::Window::Config& wc) {
     // Keep drawing while the OS blocks the loop (live window resize, a modal loop on Windows): the refresh callback
     // runs only inside waitEvents(), outside any frame, so the posted functions and due C++ timers run first, as the
     // loop would (they would stall for as long as the drag lasts otherwise).
@@ -373,6 +378,14 @@ void Engine::runWindow(const platform::Window::Config& wc) {
     m_watching = m_config.hotReload && m_config.resources.mayChange();
     if (m_watching) takeSnapshot();
     reloadNow();
+    // The renderer is the script's choice, so the OS window opens only now (hidden): what the load set on it (title,
+    // size, icon) was kept for it.
+    const platform::GraphicsApi renderer = m_config.renderer.value_or(m_requestedRenderer);
+    if (!m_window.open(renderer)) {
+        log::error("failed to create the window");
+        return false;
+    }
+    m_openedWith = renderer;
     applyPendingWindowSize(); // a script that calls setWindowSize() while loading wins over its root size
     m_window.center();
     m_window.keepInWorkArea();
@@ -419,6 +432,7 @@ void Engine::runWindow(const platform::Window::Config& wc) {
             if (m_config.exitAfterFrames > 0 && ++m_framesRendered >= m_config.exitAfterFrames) m_quit = true;
         }
     }
+    return true;
 }
 
 void Engine::shutdown() {
@@ -440,6 +454,8 @@ void Engine::shutdown() {
     m_window.setRefreshCallback({});
     m_window.setContentScaleCallback({});
     m_window.destroy();
+    m_openedWith.reset();
+    m_requestedRenderer = platform::GraphicsApi::Auto;
     clearFontLibrary();
     // The background pool: tokens stopped, queued tasks dropped, workers joined (or detached after a second). After
     // the window went, so a slow task doesn't keep it on screen; after the state closed, so the elements' own tasks
@@ -760,6 +776,7 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
     double height = 0;
     std::string title;
     bool viewports = false;
+    std::string renderer;
     std::optional<std::string> icon{std::string{defaultWindowIcon}}; // nullopt: `icon = false`
     // Protected: the root table's own metatable (a script's __index) may raise.
     luaui::protectedCall(state, "the root window's properties", [&] {
@@ -769,6 +786,7 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
         height = n.number("height", 0);
         title = n.string("title", "");
         viewports = n.boolean("viewports", false);
+        renderer = n.string("renderer", "");
         const lua::Type t = n.push("icon");
         if (t == lua::Type::String)
             icon = std::string{lua::tostring(state, -1)};
@@ -781,6 +799,17 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
     // Read here, before the first frame: ImGui wants multi-viewports on from its first NewFrame. Every load sets it,
     // so a reloaded script without the prop turns them off.
     m_window.setViewports(viewports);
+    // Read before the window opens (runWindow), which is when it counts: switching renderers takes a new window.
+    const std::optional<platform::GraphicsApi> api =
+        renderer.empty() ? platform::GraphicsApi::Auto : platform::parseGraphicsApi(renderer);
+    if (!api)
+        luaui::reportError(std::format("ApplicationWindow: unknown renderer \"{}\" (\"auto\", \"opengl\", \"gpu\", "
+                                       "\"direct3d12\", \"vulkan\" or \"metal\")",
+                                       renderer));
+    m_requestedRenderer = api.value_or(platform::GraphicsApi::Auto);
+    if (m_openedWith && !m_config.renderer && m_requestedRenderer != *m_openedWith)
+        log::info("renderer \"{}\" applies when the app starts again (running on {})",
+                  platform::graphicsApiName(m_requestedRenderer), m_window.rendererDescription());
     // Size is re-applied on hot reload only when the script changed it. A script's size may be anything (math.huge,
     // NaN, 1e12): checked before the cast to int, which is undefined behaviour out of int's range.
     const int w = windowExtent(width), h = windowExtent(height);

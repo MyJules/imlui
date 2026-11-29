@@ -4,6 +4,7 @@ export module imlui.app.config;
 
 import std;
 
+import imlui.platform.graphics_api;
 import imlui.platform.window;
 import imlui.resources;
 import imlui.resources.package;
@@ -23,6 +24,11 @@ struct EngineConfig {
     /// When > 0, quit after this many rendered frames and exit with 1 if a script error was reported (smoke
     /// tests). defaultConfig() reads it from the environment variable IMLUI_EXIT_AFTER_FRAMES.
     int exitAfterFrames = 0;
+    /// When set, the renderer the window opens with, whatever the root ApplicationWindow's `renderer` prop says: a
+    /// switch for tests and for a user whose GPU driver misbehaves, not app configuration (that's the prop). Read
+    /// once, when the window opens. defaultConfig() reads it from the environment variable IMLUI_RENDERER (a value of
+    /// the prop: `opengl`, `gpu`, ...; an unknown one is logged and ignored).
+    std::optional<platform::GraphicsApi> renderer;
     /// When set, run() writes the Lua language-server definitions of the registered types into this folder
     /// (Engine::writeLuaDefinitions) and returns, without opening a window: 0 when written, 1 when not. defaultConfig()
     /// takes it from the command-line option `--lua-defs <dir>` (or `--lua-defs=<dir>`) or the environment variable

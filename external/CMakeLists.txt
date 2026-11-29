@@ -66,18 +66,24 @@ endif()
 add_library(ext::lua ALIAS imlui_ext_lua)
 
 # ---------------------------------------------------------------- SDL 3.4.20 (`SDL3-static`, see the top of this file)
-# Windowing, input and events (src/wrap/window.cppm). Trimmed to what its CMake build needs: no test/, examples/,
-# docs/, build-scripts/ or IDE projects. Only the static library, and only the parts imlui uses: video (with OpenGL)
-# and events. The other subsystems (audio, GPU, the 2D renderer, camera, joystick and gamepad, haptic, HIDAPI, power,
-# sensor, dialogs) are off; their functions still exist and fail (imgui_impl_sdl3 asks for gamepads and gets none).
+# Windowing, input and events (src/wrap/window.cppm), and the GPU API of the SDL_GPU renderer
+# (src/wrap/gpu_backend.cppm). Trimmed to what its CMake build needs: no test/, examples/, docs/, build-scripts/ or IDE
+# projects. Only the static library, and only the parts imlui uses: video (with OpenGL and Vulkan), events and GPU
+# (Direct3D 12, Vulkan and Metal, as the platform has them). The other subsystems (audio, the 2D renderer, camera,
+# joystick and gamepad, haptic, HIDAPI, power, sensor, dialogs) are off; their functions still exist and fail
+# (imgui_impl_sdl3 asks for gamepads and gets none).
 if(TARGET SDL3::SDL3)
     _imlui_use_app_library(sdl3 SDL3::SDL3)
 else()
     set(SDL_STATIC ON CACHE BOOL "" FORCE)
     foreach(option SDL_SHARED SDL_TEST_LIBRARY SDL_TESTS SDL_EXAMPLES SDL_INSTALL SDL_UNINSTALL SDL_INSTALL_DOCS
-                   SDL_AUDIO SDL_GPU SDL_RENDER SDL_CAMERA SDL_JOYSTICK SDL_HAPTIC SDL_HIDAPI SDL_POWER SDL_SENSOR
-                   SDL_DIALOG SDL_VULKAN SDL_XINPUT)
+                   SDL_AUDIO SDL_RENDER SDL_CAMERA SDL_JOYSTICK SDL_HAPTIC SDL_HIDAPI SDL_POWER SDL_SENSOR
+                   SDL_DIALOG SDL_XINPUT)
         set(${option} OFF CACHE BOOL "" FORCE)
+    endforeach()
+    # SDL_GPU and the Vulkan loader support its Vulkan driver needs (SDL loads vulkan-1 at run time: nothing to link).
+    foreach(option SDL_GPU SDL_VULKAN)
+        set(${option} ON CACHE BOOL "" FORCE)
     endforeach()
     # A GitHub archive has no REVISION.txt: without a revision SDL would ask git, which would describe imlui's checkout.
     set(SDL_REVISION "SDL-release-3.4.20" CACHE STRING "" FORCE)
@@ -105,6 +111,7 @@ add_library(imlui_ext_imgui STATIC
     ${IMGUI_DIR}/imgui_demo.cpp
     ${IMGUI_DIR}/backends/imgui_impl_sdl3.cpp
     ${IMGUI_DIR}/backends/imgui_impl_opengl3.cpp
+    ${IMGUI_DIR}/backends/imgui_impl_sdlgpu3.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/imlui_imgui_assert.cpp
 )
 target_include_directories(imlui_ext_imgui PUBLIC
