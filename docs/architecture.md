@@ -80,7 +80,7 @@ Who requests frames:
 | Source | Request |
 |---|---|
 | Input and window events (mouse, keys, focus, resize, DPI change) | the 0.3 s settle period |
-| `md::animate` / `md::stateLayer` (every Material transition) | a frame while the value is still moving |
+| `md::animate` / `md::tween` / `md::spring` / `md::animateColor` / `md::stateLayer` (every Material transition) | a frame while the value is still moving |
 | Indeterminate `ProgressBar`, `CircularProgress`, `BusyIndicator` | every frame |
 | `Canvas { animated = true }` | every frame |
 | `Timer` elements | a frame when the interval is due |
@@ -93,8 +93,12 @@ Who requests frames:
 | `ui.requestFrame(ms?)`, `ui.setZoom`, `native.injectMouse` | a frame (or the settle period) |
 | A reload | the settle period |
 
-`md::animate` keeps its values per ImGui ID and drops values unused for a while. It caps the time step, so a
-transition starting after a long sleep doesn't jump to its end. (Details: `src/imlui/widgets/animation.cppm`.)
+`md::animate` (exponential smoothing), `md::tween` (a fixed duration along an `md::Easing`), `md::spring` (a damped
+spring that keeps its velocity) and `md::animateColor` share one store per ImGui context: each is called every frame
+with the current target, keyed by an ImGui ID, starts at its target on its first call and drops values unused for a
+while. They are frame-rate independent. The first step after a value rested is capped at 1/30 s, so a transition
+starting after a long sleep doesn't jump to its end; a value that was moving takes the real time step, so steady slow
+frames don't run it in slow motion. (Details: `src/imlui/widgets/animation.cppm`.)
 
 ### Scaling
 
@@ -1290,7 +1294,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.widgets.common` | Umbrella of the shared helpers below (the widgets and skins import it) |
 | `imlui.widgets.theme_access` | `scheme()`, `shape()` (the current theme's), `col` (a `Color` as `ImU32`, without ImGui's style alpha), `itemDisabled`, `disabledContent`, `disabledContainer` |
 | `imlui.widgets.labels` | `labelEnd`, `visibleLabel` (`"Text##id"` -> `"Text"`), `scopedWindowName` (and `scopedWindowId`, its allocation-free form without a title) |
-| `imlui.widgets.animation` | `animate` (a per-id value easing to a target, requesting frames while it moves; `fractionEpsilon`, `pixelEpsilon`, `animateKeepFrames`), `stateLayer` |
+| `imlui.widgets.animation` | Per-id animated values in one store, each requesting frames while it moves: `animate` (exponential smoothing to a target; `fractionEpsilon`, `pixelEpsilon`, `animateKeepFrames`), `tween` (a fixed duration along an `Easing`; `ease`, `easingNames`, `easingByName`), `spring` (stiffness and damping ratio, keeping its velocity), `animateColor` (per channel), `stateLayer` |
 | `imlui.widgets.focus` | Keyboard navigation: `navButton`, `focusVisible`, `focusRing` |
 | `imlui.widgets.popup_over` | `popupOver`, `notePopupOver`: a popup open over the current window, kept across a frame (one Escape closes one popup) |
 | `imlui.widgets.placement` | `itemWidth` (a requested width against the layout box), `windowWorkArea` |

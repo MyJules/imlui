@@ -25,6 +25,7 @@ import imlui.theme.typography;
 // ---- (C) layout and theme: imports
 import imlui.theme.theme;
 import imlui.ui.props;
+import imlui.widgets.animation;
 // ---- end (C)
 
 // -- Button
@@ -177,5 +178,13 @@ struct imlui::EnumNames<imlui::ThemePreset> {
         {imlui::ThemePreset::ImguiLight, "imgui-light"},
         {imlui::ThemePreset::ImguiClassic, "imgui-classic"},
     };
+};
+
+// -- an animation's easing (md::tween): the names are md::easingNames, which C++ reads too (md::easingByName)
+template <>
+struct imlui::EnumNames<imlui::md::Easing> {
+    static constexpr std::string_view name = "Easing";
+    static constexpr std::string_view doc = "An animation's curve: the progress drawn over its duration.";
+    static constexpr const auto& values = imlui::md::easingNames;
 };
 // ---- end (C)
