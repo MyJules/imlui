@@ -37,8 +37,12 @@ Follow-ups not scheduled yet:
 - What SDL3 opens up, left after the SDL_GPU renderer landed ([Renderers](architecture.md#renderers)): run SDL_GPU
   on macOS (Metal) and Linux (Vulkan; Wayland and X11), and make it the default on macOS, where OpenGL is deprecated,
   once it holds there (it's been run on Windows only, Direct3D 12 and Vulkan); mobile targets (Android, iOS), not
-  buildable on the development machine (no Android NDK; they would use SDL_GPU or GLES, not desktop OpenGL 3.3); pen
-  and touch input (in progress separately; the ImGui backend already tells touch from mouse).
+  buildable on the development machine (no Android NDK; they would use SDL_GPU or GLES, not desktop OpenGL 3.3).
+  Pen and touch input landed (touch scrolling with fling, `Canvas` pointer events and gestures, the pen's pressure and
+  tilt; see [changelog](changelog.md)); left: checking it on real hardware (it was verified through injected events
+  only), overscroll feedback at a view's ends, scroll views handing a drag on to an outer one at their end (nested
+  scrolling), pinch-to-zoom outside a `Canvas`, and a pen's hover and the other pen axes (distance, slider, barrel
+  pressure) in Canvas events.
 
 ## Kept as designed
 

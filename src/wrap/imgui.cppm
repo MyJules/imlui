@@ -74,6 +74,7 @@ export using ::ImGuiKey;
 export using ::ImGuiTableBgTarget;
 export using ::ImGuiItemFlags;
 export using ::ImGuiButtonFlags;
+export using ::ImGuiMouseSource;
 
 // ------------------------------------------------------------------- enums
 export using ::ImGuiCol_;
@@ -305,6 +306,13 @@ export using ::ImGuiColorEditFlags_PickerHueBar;
 export using ::ImGuiColorEditFlags_DisplayHex;
 export using ::ImGuiColorEditFlags_NoTooltip;
 
+export using ::ImGuiMouseSource_Mouse;
+export using ::ImGuiMouseSource_TouchScreen;
+export using ::ImGuiMouseSource_Pen;
+// internal: touch scrolling asks whether a press is on a window's scrollbar (imlui.ui.touch_scroll)
+export using ::ImGuiAxis;
+export using ::ImGuiAxis_X;
+export using ::ImGuiAxis_Y;
 export using ::ImGuiHoveredFlags_;
 export using ::ImGuiHoveredFlags_None;
 export using ::ImGuiHoveredFlags_AllowWhenDisabled;
@@ -563,6 +571,13 @@ using ImGui::GetItemID;
 using ImGui::GetItemFlags;
 using ImGui::PushItemFlag;
 using ImGui::PopItemFlag;
+// internal: a touch drag that becomes a scroll takes the press from the item under the finger (imlui.ui.touch_scroll)
+using ImGui::GetActiveID;
+using ImGui::SetActiveID;
+using ImGui::ClearActiveID;
+using ImGui::KeepAliveID;
+using ImGui::GetCurrentWindow;
+using ImGui::GetWindowScrollbarID;
 } // namespace ImGui
 
 // ------------------------------------------------------- macro replacements

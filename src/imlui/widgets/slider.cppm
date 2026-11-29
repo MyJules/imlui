@@ -9,6 +9,7 @@ import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.typography;
 import imlui.log;
+import imlui.ui.touch_scroll;
 import imlui.widgets.common;
 import imlui.widgets.value_format;
 
@@ -45,6 +46,10 @@ struct SliderRange {
 /// Moves `*v` to the value under `mouseX` on a track from `x0` to `x1`: snapped to the step, clamped to the range,
 /// written only when it differs. Returns whether it did; nothing happens without a range.
 bool sliderDragTo(double* v, const SliderRange& r, float mouseX, float x0, float x1);
+/// Whether the last item, a slider held down (`active`), follows the pointer this frame: the pointer's x while it
+/// drags, none otherwise. A touch press that a scroll view may still take (touch::pressHeld()) doesn't drag yet, so a
+/// scrolling drag doesn't move the slider; lifted without scrolling, the tap is applied on release.
+[[nodiscard]] std::optional<float> sliderPointerX(bool active);
 /// Where `v` lies on the track, 0..1 (0 without a range).
 [[nodiscard]] float sliderFraction(double v, const SliderRange& r);
 /// The last tick: ticks 0..sliderStops() mark the whole steps inside the range (range 1, step 0.4: 0, 0.4, 0.8);
@@ -101,6 +106,12 @@ SliderRange sliderRange(double vmin, double vmax, double step) {
     r.ranged = std::isfinite(r.range) && r.range > 0;
     r.step = std::isfinite(step) && step > 0 ? step : 0.0;
     return r;
+}
+
+std::optional<float> sliderPointerX(bool active) {
+    if (active && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !touch::pressHeld()) return ImGui::GetMousePos().x;
+    if (ImGui::IsItemDeactivated() && touch::heldTap()) return ImGui::GetMousePos().x;
+    return std::nullopt;
 }
 
 bool sliderDragTo(double* v, const SliderRange& r, float mouseX, float x0, float x1) {
@@ -176,13 +187,14 @@ bool slider(const char* id, double* v, double vmin, double vmax, double step, fl
     bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
     const bool focused = focusVisible();
     // Held with the mouse it drags; a keyboard activation (Space, Enter) leaves the value alone, the keys step it.
-    const bool dragging = act && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    const std::optional<float> pointerX = sliderPointerX(act);
+    const bool dragging = pointerX && act;
 
     const float r = dp(10);
     const float x0 = p.x + r, x1 = p.x + w - r;
     const SliderRange range = sliderRange(vmin, vmax, step);
     const bool keyed = sliderKeys(v, range);
-    const bool changed = (dragging && sliderDragTo(v, range, ImGui::GetMousePos().x, x0, x1)) || keyed;
+    const bool changed = (pointerX && sliderDragTo(v, range, *pointerX, x0, x1)) || keyed;
     const float t = sliderFraction(*v, range);
     float tv = animate(iid + 2, t, 30.0f);
 

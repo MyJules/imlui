@@ -5,6 +5,10 @@
 // path, and moving the element elsewhere in the tree (Responsive picking another layout for a size class)
 // gives it a new path, so ImGui would start the new window at the top. The element remembers its scroll and
 // puts it back when its window appears at another path.
+//
+// A touch drag on the content scrolls it, and a fast release flings it (imlui.ui.touch_scroll decides which view a
+// drag belongs to): the view offers itself to a touch press over it, and moves its scroll by the gesture's delta
+// before its window begins, so the content follows the finger on the same frame.
 export module imlui.ui.elements.scroll_view;
 
 import std;
@@ -20,6 +24,7 @@ import imlui.ui.elements.stack_props;
 import imlui.ui.layout_box;
 import imlui.ui.enum_names;
 import imlui.ui.props;
+import imlui.ui.touch_scroll;
 
 export namespace imlui {
 
@@ -133,6 +138,17 @@ void ScrollView::render(Frame& frame) {
         m_lastFrame = frameNo;
         if (m_restoreFrames > 0) ImGui::SetNextWindowScroll(m_scroll);
     }
+    // A touch drag or fling that this view owns: the new scroll, applied as the window begins (ImGui clamps it to the
+    // range). Not while the scroll is being put back into a new window.
+    ImVec2 touchWanted{0.0f, 0.0f};
+    if (track && m_restoreFrames == 0) {
+        touchWanted = touch::scrollDelta(m_windowId);
+        if (touchWanted.x != 0.0f || touchWanted.y != 0.0f) {
+            // SetNextWindowScroll leaves an axis given as negative alone.
+            ImGui::SetNextWindowScroll({touchWanted.x != 0.0f ? std::max(0.0f, m_scroll.x + touchWanted.x) : -1.0f,
+                                        touchWanted.y != 0.0f ? std::max(0.0f, m_scroll.y + touchWanted.y) : -1.0f});
+        }
+    }
 
     // Unset: the available width (the layout box), and ImGui's default height (0: the remaining space).
     const bool visible = ImGui::BeginChild("##scroll", {frame.resolvedWidth(), frame.resolvedHeight(0.0f)}, cf);
@@ -142,6 +158,12 @@ void ScrollView::render(Frame& frame) {
 
     if (track) {
         const ImVec2 now{ImGui::GetScrollX(), ImGui::GetScrollY()};
+        touch::scrolled(m_windowId, touchWanted, {now.x - m_scroll.x, now.y - m_scroll.y});
+        touch::offer(
+            m_windowId,
+            ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem),
+            ImGui::GetScrollMaxX() > 0.0f, ImGui::GetScrollMaxY() > 0.0f);
+        touch::holdActive(m_windowId);
         if (m_restoreFrames > 0) {
             // Restoring: keep m_scroll until the window took it (or the content got too short for it).
             --m_restoreFrames;

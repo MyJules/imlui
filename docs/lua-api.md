@@ -805,6 +805,44 @@ Slider { value = bind(zoom, setZoom), from = 0.5, to = 2, stepSize = 0.1 }
 Applying the zoom on release instead avoids a jump: zooming moves the slider under the mouse while
 you drag it.
 
+## Pen and touch
+
+The mouse, a pen and a finger all drive ImGui's mouse, so every widget works with each of them: a pen taps buttons and
+drags sliders, and so does a finger. What differs:
+
+- **A finger drags scrollable content.** A finger pressed on a [`ScrollView`](elements.md#scrollview) or a
+  [`ListView`](elements.md#listview) and moved past 8dp scrolls it, and the content follows the finger. The item it
+  pressed lets go (a button doesn't click, a text field stops selecting), and a [`Slider`](elements.md#slider) inside
+  doesn't move until the drag turns out not to be a scroll (a horizontal drag in a vertical list), so a vertical drag
+  doesn't nudge it sideways; a tap on it sets the value when the finger lifts. A fast release flings: the content
+  keeps scrolling and slows down, until it stops, reaches an end, or a new press or the wheel stops it. Nested views:
+  the innermost one that scrolls along the drag's main direction takes it. The mouse and the pen never drag-scroll:
+  they select and drag like a mouse.
+- **A [`Canvas`](elements.md#canvas) gets every pointer.** `onPointerPressed`, `onPointerMoved` and
+  `onPointerReleased(self, e)` follow a mouse button, the pen's tip (every pen sample, with pressure and tilt) or each
+  finger, and `onGesture(self, g)` two fingers' pinch, rotation and pan. A canvas with any of these handlers keeps the
+  fingers that land on it: the `ScrollView` around it doesn't scroll with them.
+- **Pinch and two-finger scrolling elsewhere.** A two-finger drag on a scroll view scrolls it with the first finger.
+  Pinch and rotation are reported only to a `Canvas` (`onGesture`); a trackpad's system pinch (macOS, Wayland,
+  Android) arrives there too.
+
+```lua
+local strokes = {}
+Canvas { height = 400,
+    onPointerPressed = function(_, e) strokes[#strokes + 1] = { e.x, e.y, w = { e.pressure } } end,
+    onPointerMoved = function(_, e)
+        local s = strokes[#strokes]
+        s[#s + 1], s[#s + 2] = e.x, e.y
+        s.w[#s.w + 1] = e.pressure        -- 1 for the mouse and most fingers, 0..1 for a pen
+    end,
+    onPaint = function(_, p)
+        for _, s in ipairs(strokes) do p:polyline(s, "primary", 1 + 4 * s.w[#s.w]) end
+    end }
+```
+
+Outside a canvas, `native.pen()` and `native.touches()` read the pen and the fingers as this frame's events left
+them ([below](#native)).
+
 ## Snackbar
 
 ### `snackbar(text, opts?)`
@@ -899,5 +937,9 @@ it. The ones not wrapped are marked **native only**.
 | `native.logEnabled(level) -> bool` | Backs `log.enabled()`: whether `native.log(level, ...)` logs. |
 | `native.injectMouse(x, y, down?, wheel?)` | **Native only.** Feeds ImGui a mouse event for scripted UI tests: position in window coordinates, an optional left-button state, and an optional vertical wheel delta. See [Development](development.md#scripted-ui-tests). |
 | `native.injectKey(key, down, ctrl?, shift?, alt?)` | **Native only.** Feeds ImGui a key event for scripted UI tests, with the modifier states (sent first, so the key sees them). `key` is an ImGui key name, case-insensitive: `"Escape"`, `"Enter"`, `"Tab"`, `"Space"`, `"A"`..`"Z"`, `"0"`..`"9"`, `"F1"`..`"F12"`, `"Equal"`, `"Minus"`, `"LeftArrow"`, `"Keypad1"`, ..., or an alias (`"Esc"`, `"Return"`, `"Left"`/`"Right"`/`"Up"`/`"Down"`, `"Ctrl"`, `"Shift"`, `"Alt"`, `"="`, `"-"`). An unknown name raises an error. Starts the same settle period as real input. A press and a release sent together are seen in consecutive frames. |
+| `native.injectTouch(id, phase, x, y, pressure?)` | **Native only.** Feeds a finger event for scripted UI tests, as SDL sends one: `id` an integer finger, `phase` `"down"`, `"move"`, `"up"` or `"cancel"`, a position in window coordinates, `pressure` 0..1 (default 1). The first finger down while no other is also moves ImGui's mouse as a touch screen, like SDL's touch mouse, so widgets and touch scrolling see it. A bad argument raises an error. Starts the settle period. See [Development](development.md#scripted-ui-tests). |
+| `native.injectPen(x, y, opts?)` | **Native only.** Feeds one pen update for scripted UI tests, as SDL sends it, with the pen's mouse (the tip is the left button). `opts`: `down`, `pressure` (default 1 while down, 0 up), `tiltX`, `tiltY`, `rotation`, `eraser`, `barrel`; a field left out keeps its last value. `{ proximity = false }` takes the pen away (lifting it first). Starts the settle period. |
+| `native.pen() -> table?` | **Native only.** The pen as this frame's events left it: `{ x, y, down, pressure, tiltX, tiltY, rotation, eraser, barrel }` with `x`, `y` in dp from the window's top-left, pressure 0..1, tilts -90..90 degrees; `nil` when no pen is near the tablet. |
+| `native.touches() -> list` | **Native only.** The fingers on the screen after this frame's events, in the order they went down: `{ { id, x, y, pressure }, ... }`, in dp from the window's top-left. |
 | `native.setScopeHooks(scopes, callIn, stack?)` | **Internal.** Called once by the DSL: hands C++ the element scope table, the function that runs an element's function in its id scope, and a table whose `[1]` is the scope stack in use (C++ pushes an element's scope on it around the call), so C++ calls of handlers and bindings run in their instance's scope ([Architecture](architecture.md#element-ids-and-parent-links)). Not for scripts. |
 | `native.reportError(message)` | **Native only.** Shows `message` in the error overlay (and logs it once). `ui.reportError(message)` wraps it. |

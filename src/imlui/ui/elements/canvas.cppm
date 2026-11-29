@@ -1,6 +1,12 @@
 // Canvas: custom drawing from Lua, as a typed element. Every frame it calls the `onPaint`
 // handler with the painter object (imlui.lua.painter, registry "imlui.painter"), which draws into the canvas
 // area in dp relative to its top-left corner.
+//
+// Pointer events: onPointerPressed / onPointerMoved / onPointerReleased(self, e) follow a stroke of the mouse, the pen
+// (every pen sample of the frame, with pressure and tilt: imlui.ui.pointer_input) or each finger on it, and
+// onGesture(self, g) two or more fingers' pinch, rotation and pan (or the system's pinch). A canvas with any of those
+// handlers keeps a finger that lands on it: a scroll view around it doesn't scroll with that finger
+// (imlui.ui.touch_scroll).
 export module imlui.ui.elements.canvas;
 
 import std;
@@ -20,6 +26,8 @@ import imlui.types.lua_types;
 import imlui.types.type_builder;
 import imlui.ui.clock;
 import imlui.ui.enum_names;
+import imlui.ui.pointer_input;
+import imlui.ui.touch_scroll;
 
 export namespace imlui {
 
@@ -27,7 +35,9 @@ export namespace imlui {
 ///
 /// Props:   animated = false (render continuously, for time-dependent painting)
 /// Raw:     width (size, default fill), height (size, default 200dp)
-/// Signals: onPaint(self, p), onClicked(self, x, y)
+/// Signals: onPaint(self, p), onClicked(self, x, y), onPointerPressed(self, e), onPointerMoved(self, e),
+///          onPointerReleased(self, e) (e: a PointerEvent: mouse, pen or finger), onGesture(self, g) (two fingers'
+///          pinch, rotation and pan)
 class Canvas final : public Element {
 public:
     static void declare(TypeBuilder<Canvas>& type);
@@ -40,7 +50,21 @@ public:
     void setAnimated(bool animated);
 
 private:
+    /// The pointer events of this frame: the mouse's, the pen's samples, the fingers' (see the module comment).
+    void pointerEvents(Frame& frame, ImVec2 origin, ImVec2 size, bool hovered, bool active);
+    /// onGesture from the fingers on the canvas, and the system's pinch.
+    void gestureEvents(ImVec2 origin, bool hovered);
+
     bool m_animated = false;
+    bool m_mouseStroke = false;           ///< the mouse is held down on the canvas
+    bool m_penStroke = false;             ///< the pen's tip went down on the canvas and hasn't lifted
+    std::vector<std::uint64_t> m_fingers; ///< the fingers that went down on the canvas, in order
+    /// The last gesture frame: the fingers' centroid (ImGui coordinates), mean distance to it and the angle of the
+    /// first two, for the changes since; `gestureFingers` 0 when there was none.
+    ImVec2 m_gestureCenter{0.0f, 0.0f};
+    float m_gestureSpan = 0.0f;
+    float m_gestureAngle = 0.0f;
+    std::size_t m_gestureFingers = 0;
 };
 
 } // namespace imlui
@@ -73,13 +97,132 @@ void pushPainter(lua::State* state) {
 /// The painter `p` of `onPaint`, only to type the signal in the Lua definitions (it is built in render()).
 struct CanvasPainter {};
 
+/// What drives a pointer event.
+enum class PointerKind { Mouse, Touch, Pen };
+
+/// A pointer event of a Canvas (onPointerPressed, onPointerMoved, onPointerReleased).
+struct PointerEvent {
+    double x = 0.0, y = 0.0;
+    PointerKind pointer = PointerKind::Mouse;
+    lua::Integer id = 0;
+    double pressure = 0.0;
+    double tiltX = 0.0, tiltY = 0.0;
+    double rotation = 0.0;
+    bool eraser = false;
+    bool barrel = false;
+    bool operator==(const PointerEvent&) const = default;
+};
+
+/// A Canvas's onGesture: the change since the last one.
+struct GestureEvent {
+    double x = 0.0, y = 0.0;
+    double scale = 1.0;
+    double rotation = 0.0;
+    double dx = 0.0, dy = 0.0;
+    lua::Integer fingers = 0;
+    bool operator==(const GestureEvent&) const = default;
+};
+
+} // namespace imlui
+
+template <>
+struct imlui::EnumNames<imlui::PointerKind> {
+    static constexpr std::string_view name = "PointerKind";
+    static constexpr std::string_view doc = "What drives a pointer event: the mouse, a finger or the pen.";
+    static constexpr std::pair<imlui::PointerKind, std::string_view> values[] = {
+        {imlui::PointerKind::Mouse, "mouse"}, {imlui::PointerKind::Touch, "touch"}, {imlui::PointerKind::Pen, "pen"}};
+};
+
+template <>
+struct imlui::LuaFields<imlui::PointerEvent> {
+    static constexpr std::string_view name = "PointerEvent";
+    static constexpr std::string_view doc = "A Canvas pointer event: where, what drives it, and the pen's state.";
+    static constexpr bool outputOnly = true;
+    static constexpr std::tuple fields{
+        imlui::field("x", &imlui::PointerEvent::x).doc("Across, in dp from the canvas's left edge."),
+        imlui::field("y", &imlui::PointerEvent::y).doc("Down, in dp from the canvas's top edge."),
+        imlui::field("pointer", &imlui::PointerEvent::pointer).doc("`\"mouse\"`, `\"touch\"` or `\"pen\"`."),
+        imlui::field("id", &imlui::PointerEvent::id)
+            .doc("The finger (unique while it touches); 0 for the mouse and the pen."),
+        imlui::field("pressure", &imlui::PointerEvent::pressure)
+            .doc("0..1: the pen's pressure; 1 for a mouse button or a finger without pressure; 0 on release."),
+        imlui::field("tiltX", &imlui::PointerEvent::tiltX)
+            .doc("The pen's tilt left to right, -90..90 degrees (0 otherwise)."),
+        imlui::field("tiltY", &imlui::PointerEvent::tiltY)
+            .doc("The pen's tilt top to bottom, -90..90 degrees (0 otherwise)."),
+        imlui::field("rotation", &imlui::PointerEvent::rotation)
+            .doc("The pen's barrel rotation, degrees (0 otherwise)."),
+        imlui::field("eraser", &imlui::PointerEvent::eraser).doc("The pen's eraser end is in use."),
+        imlui::field("barrel", &imlui::PointerEvent::barrel).doc("The pen's barrel button is held.")};
+};
+
+template <>
+struct imlui::LuaFields<imlui::GestureEvent> {
+    static constexpr std::string_view name = "GestureEvent";
+    static constexpr std::string_view doc = "A Canvas's multi-touch gesture: what changed since the last onGesture.";
+    static constexpr bool outputOnly = true;
+    static constexpr std::tuple fields{
+        imlui::field("x", &imlui::GestureEvent::x).doc("The fingers' center, in dp from the canvas's left edge."),
+        imlui::field("y", &imlui::GestureEvent::y).doc("The fingers' center, in dp from the canvas's top edge."),
+        imlui::field("scale", &imlui::GestureEvent::scale).doc("The change of the fingers' spread (> 1: apart)."),
+        imlui::field("rotation", &imlui::GestureEvent::rotation)
+            .doc("The change of the first two fingers' angle, degrees clockwise."),
+        imlui::field("dx", &imlui::GestureEvent::dx).doc("The center's move across (dp)."),
+        imlui::field("dy", &imlui::GestureEvent::dy).doc("The center's move down (dp)."),
+        imlui::field("fingers", &imlui::GestureEvent::fingers)
+            .doc("The fingers on the canvas (2 for a system pinch).")};
+};
+
+namespace imlui {
+
+namespace {
+
+/// The pen state's event at `at` (ImGui coordinates), relative to `origin`.
+PointerEvent penEvent(const pointer::PenState& pen, ImVec2 origin) {
+    const ImVec2 at = pointer::toImGui(pen.x, pen.y);
+    const double s = static_cast<double>(dpiScale());
+    return {.x = static_cast<double>(at.x - origin.x) / s,
+            .y = static_cast<double>(at.y - origin.y) / s,
+            .pointer = PointerKind::Pen,
+            .id = 0,
+            .pressure = static_cast<double>(pen.pressure),
+            .tiltX = static_cast<double>(pen.tiltX),
+            .tiltY = static_cast<double>(pen.tiltY),
+            .rotation = static_cast<double>(pen.rotation),
+            .eraser = pen.eraser,
+            .barrel = (pen.buttons & 1u) != 0};
+}
+
+/// A mouse's or finger's event at `at` (ImGui coordinates), relative to `origin`.
+PointerEvent plainEvent(PointerKind kind, lua::Integer id, ImVec2 at, ImVec2 origin, double pressure) {
+    const double s = static_cast<double>(dpiScale());
+    return {.x = static_cast<double>(at.x - origin.x) / s,
+            .y = static_cast<double>(at.y - origin.y) / s,
+            .pointer = kind,
+            .id = id,
+            .pressure = pressure};
+}
+
+/// An angle difference in degrees, in -180..180.
+double angleDelta(float now, float before) {
+    double d = static_cast<double>(now - before);
+    while (d > 180.0)
+        d -= 360.0;
+    while (d < -180.0)
+        d += 360.0;
+    return d;
+}
+
+} // namespace
+
 /// The `CanvasPainter` class of the Lua definitions: the fields render() sets and the methods of imlui.lua.painter.
 template <>
 struct LuaConvert<CanvasPainter> {
     static std::string luaType(LuaTypes& types) {
         constexpr std::string_view name = "CanvasPainter";
         if (types.claim(name)) {
-            luaTypeOf<TextStyle>(types); // declares the TextStyle alias, the type of p:text's style
+            luaTypeOf<TextStyle>(types);   // declares the TextStyle alias, the type of p:text's style
+            luaTypeOf<PointerKind>(types); // and PointerKind, p.pointer's
             types.define(
                 name,
                 "---The painter `p` of `Canvas.onPaint`: draws into the canvas, clipped to it, only while `onPaint` "
@@ -93,6 +236,12 @@ struct LuaConvert<CanvasPainter> {
                 "---@field mouseY number The mouse position relative to the canvas (dp).\n"
                 "---@field hovered boolean The mouse is over the canvas.\n"
                 "---@field pressed boolean The canvas is held down.\n"
+                "---@field pointer PointerKind What drives the mouse position: `\"mouse\"`, `\"touch\"` or `\"pen\"`.\n"
+                "---@field pressure number 0..1: the pen's pressure; 1 while the mouse or a finger holds the canvas.\n"
+                "---@field tiltX number The pen's tilt left to right, -90..90 degrees.\n"
+                "---@field tiltY number The pen's tilt top to bottom, -90..90 degrees.\n"
+                "---@field eraser boolean The pen's eraser end is in use.\n"
+                "---@field barrel boolean The pen's barrel button is held.\n"
                 "---@field time number Seconds since start (needs `animated = true` to keep moving).\n"
                 "---@field line (fun(self: CanvasPainter, x1: number, y1: number, x2: number, y2: number, "
                 "color?: Color, thickness?: number)) A line (`onSurface`, 1dp); a horizontal or vertical one is a "
@@ -125,7 +274,16 @@ void Canvas::declare(TypeBuilder<Canvas>& type) {
         .signal<double, double>("onClicked", {"x", "y"})
         .doc("Called on a click, with the position in dp relative to the canvas's top-left corner.")
         .signal<CanvasPainter>("onPaint", {"p"})
-        .doc("Draws the canvas with the painter `p`, on every rendered frame (only then can `p` be used).");
+        .doc("Draws the canvas with the painter `p`, on every rendered frame (only then can `p` be used).")
+        .signal<PointerEvent>("onPointerPressed", {"e"})
+        .doc("The mouse button, the pen's tip or a finger went down on the canvas.")
+        .signal<PointerEvent>("onPointerMoved", {"e"})
+        .doc("A pressed pointer moved (every pen sample, so a stroke keeps the pen's full rate).")
+        .signal<PointerEvent>("onPointerReleased", {"e"})
+        .doc("A pressed pointer lifted (or a finger was canceled).")
+        .signal<GestureEvent>("onGesture", {"g"})
+        .doc("Two or more fingers on the canvas moved: the change of their spread, angle and center (or the system's "
+             "pinch).");
 }
 
 void Canvas::render(Frame& frame) {
@@ -138,6 +296,7 @@ void Canvas::render(Frame& frame) {
     const ImVec2 m = ImGui::GetMousePos();
     const float s = dpiScale();
     if (clicked) emit("onClicked", static_cast<double>((m.x - p.x) / s), static_cast<double>((m.y - p.y) / s));
+    pointerEvents(frame, p, {w, h}, hovered, active);
 
     if (m_animated) frame.requestFrame();
 
@@ -163,6 +322,21 @@ void Canvas::render(Frame& frame) {
     lua::setfield(state, -2, "hovered");
     lua::pushboolean(state, active);
     lua::setfield(state, -2, "pressed");
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool pen = io.MouseSource == ImGuiMouseSource_Pen;
+    const pointer::PenState& ps = pointer::pen();
+    lua::pushstring(state, pen ? "pen" : io.MouseSource == ImGuiMouseSource_TouchScreen ? "touch" : "mouse");
+    lua::setfield(state, -2, "pointer");
+    lua::pushnumber(state, pen ? static_cast<double>(ps.pressure) : active && ImGui::IsMouseDown(0) ? 1.0 : 0.0);
+    lua::setfield(state, -2, "pressure");
+    lua::pushnumber(state, pen ? static_cast<double>(ps.tiltX) : 0.0);
+    lua::setfield(state, -2, "tiltX");
+    lua::pushnumber(state, pen ? static_cast<double>(ps.tiltY) : 0.0);
+    lua::setfield(state, -2, "tiltY");
+    lua::pushboolean(state, pen && ps.eraser);
+    lua::setfield(state, -2, "eraser");
+    lua::pushboolean(state, pen && (ps.buttons & 1u) != 0);
+    lua::setfield(state, -2, "barrel");
     lua::pushnumber(state, clockTime());
     lua::setfield(state, -2, "time");
     ImDrawList* dl = frame.drawList();
@@ -174,6 +348,147 @@ void Canvas::render(Frame& frame) {
     }
     luaui::endPaint();
     dl->PopClipRect();
+}
+
+void Canvas::pointerEvents(Frame& frame, ImVec2 origin, ImVec2 size, bool hovered, bool active) {
+    const ImGuiIO& io = ImGui::GetIO();
+    // Where a pen or a finger may land on it: the canvas as far as it is in view (its window's clip rect).
+    const ImDrawList* dl = frame.drawList();
+    const ImVec2 lo{std::max(origin.x, dl->GetClipRectMin().x), std::max(origin.y, dl->GetClipRectMin().y)};
+    const ImVec2 hi{std::min(origin.x + size.x, dl->GetClipRectMax().x),
+                    std::min(origin.y + size.y, dl->GetClipRectMax().y)};
+    const auto onCanvas = [&](ImVec2 at) { return at.x >= lo.x && at.y >= lo.y && at.x < hi.x && at.y < hi.y; };
+
+    // The mouse: the canvas's own press (a pen's or a finger's mouse is theirs, below).
+    if (io.MouseSource == ImGuiMouseSource_Mouse) {
+        if (ImGui::IsItemActivated() && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            m_mouseStroke = true;
+            emit("onPointerPressed", plainEvent(PointerKind::Mouse, 0, io.MousePos, origin, 1.0));
+        } else if (m_mouseStroke && active && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)) {
+            emit("onPointerMoved", plainEvent(PointerKind::Mouse, 0, io.MousePos, origin, 1.0));
+        }
+    }
+    if (m_mouseStroke && !active) {
+        m_mouseStroke = false;
+        emit("onPointerReleased", plainEvent(PointerKind::Mouse, 0, io.MousePos, origin, 0.0));
+    }
+
+    // The pen: a stroke starts with a Down sample on the canvas while ImGui's mouse (which the pen moves) is over it;
+    // then every sample until the Up.
+    for (const pointer::PenSample& sample : pointer::penSamples()) {
+        if (!m_penStroke) {
+            if (sample.phase == pointer::PenPhase::Down && (hovered || active) &&
+                onCanvas(pointer::toImGui(sample.state.x, sample.state.y))) {
+                m_penStroke = true;
+                emit("onPointerPressed", penEvent(sample.state, origin));
+            }
+            continue;
+        }
+        switch (sample.phase) {
+        case pointer::PenPhase::Down: emit("onPointerPressed", penEvent(sample.state, origin)); break;
+        case pointer::PenPhase::Move: emit("onPointerMoved", penEvent(sample.state, origin)); break;
+        case pointer::PenPhase::Up:
+            m_penStroke = false;
+            emit("onPointerReleased", penEvent(sample.state, origin));
+            break;
+        }
+    }
+    if (m_penStroke && !pointer::pen().down) { // lifted without an Up (the input was reset)
+        m_penStroke = false;
+        emit("onPointerReleased", penEvent(pointer::pen(), origin));
+    }
+
+    // The fingers: each one that lands on the canvas (the first one moves ImGui's mouse there; another one joins a
+    // finger already on it) until it lifts.
+    for (const pointer::TouchSample& t : pointer::touchSamples()) {
+        const ImVec2 at = pointer::toImGui(t.x, t.y);
+        const auto it = std::ranges::find(m_fingers, t.id);
+        const auto id = static_cast<lua::Integer>(t.id);
+        if (t.phase == pointer::TouchPhase::Down) {
+            if (it == m_fingers.end() && onCanvas(at) && (hovered || active || !m_fingers.empty())) {
+                m_fingers.push_back(t.id);
+                emit("onPointerPressed",
+                     plainEvent(PointerKind::Touch, id, at, origin, static_cast<double>(t.pressure)));
+            }
+        } else if (it != m_fingers.end()) {
+            if (t.phase == pointer::TouchPhase::Move) {
+                emit("onPointerMoved", plainEvent(PointerKind::Touch, id, at, origin, static_cast<double>(t.pressure)));
+            } else {
+                m_fingers.erase(it);
+                emit("onPointerReleased", plainEvent(PointerKind::Touch, id, at, origin, 0.0));
+            }
+        }
+    }
+    // A finger that is gone without an event (the input was reset).
+    const std::span<const pointer::Finger> down = pointer::fingers();
+    for (std::size_t i = 0; i < m_fingers.size();) {
+        if (std::ranges::find(down, m_fingers[i], &pointer::Finger::id) != down.end()) {
+            ++i;
+            continue;
+        }
+        const auto id = static_cast<lua::Integer>(m_fingers[i]);
+        m_fingers.erase(m_fingers.begin() + static_cast<std::ptrdiff_t>(i));
+        emit("onPointerReleased", plainEvent(PointerKind::Touch, id, io.MousePos, origin, 0.0));
+    }
+    // Fingers drawing here aren't a scroll view's to take.
+    const luaui::Node& n = frame.node();
+    if (!m_fingers.empty() &&
+        (n.has("onPointerPressed") || n.has("onPointerMoved") || n.has("onPointerReleased") || n.has("onGesture")))
+        touch::claimPress();
+    gestureEvents(origin, hovered);
+}
+
+void Canvas::gestureEvents(ImVec2 origin, bool hovered) {
+    const double s = static_cast<double>(dpiScale());
+    // The system's pinch (a trackpad), over the canvas.
+    if (const float pinch = pointer::pinchScale(); pinch != 1.0f && hovered) {
+        const ImVec2 m = ImGui::GetMousePos();
+        emit("onGesture", GestureEvent{.x = static_cast<double>(m.x - origin.x) / s,
+                                       .y = static_cast<double>(m.y - origin.y) / s,
+                                       .scale = static_cast<double>(pinch),
+                                       .fingers = 2});
+    }
+    if (m_fingers.size() < 2) {
+        m_gestureFingers = 0;
+        return;
+    }
+    // The fingers on the canvas, where they are now.
+    const std::span<const pointer::Finger> down = pointer::fingers();
+    std::vector<ImVec2> at;
+    at.reserve(m_fingers.size());
+    for (const std::uint64_t id : m_fingers)
+        if (const auto it = std::ranges::find(down, id, &pointer::Finger::id); it != down.end())
+            at.push_back(pointer::toImGui(it->x, it->y));
+    if (at.size() < 2) {
+        m_gestureFingers = 0;
+        return;
+    }
+    ImVec2 center{0.0f, 0.0f};
+    for (const ImVec2& a : at)
+        center = {center.x + a.x, center.y + a.y};
+    const float count = static_cast<float>(at.size());
+    center = {center.x / count, center.y / count};
+    float span = 0.0f;
+    for (const ImVec2& a : at)
+        span += std::hypot(a.x - center.x, a.y - center.y);
+    span /= count;
+    constexpr float degrees = 180.0f / std::numbers::pi_v<float>;
+    const float angle = std::atan2(at[1].y - at[0].y, at[1].x - at[0].x) * degrees;
+    // The same fingers as last frame: the change since. A finger more or less starts over from here.
+    if (m_gestureFingers == at.size()) {
+        const GestureEvent g{.x = static_cast<double>(center.x - origin.x) / s,
+                             .y = static_cast<double>(center.y - origin.y) / s,
+                             .scale = m_gestureSpan > 0.0f ? static_cast<double>(span / m_gestureSpan) : 1.0,
+                             .rotation = angleDelta(angle, m_gestureAngle),
+                             .dx = static_cast<double>(center.x - m_gestureCenter.x) / s,
+                             .dy = static_cast<double>(center.y - m_gestureCenter.y) / s,
+                             .fingers = static_cast<lua::Integer>(at.size())};
+        if (g.scale != 1.0 || g.rotation != 0.0 || g.dx != 0.0 || g.dy != 0.0) emit("onGesture", g);
+    }
+    m_gestureCenter = center;
+    m_gestureSpan = span;
+    m_gestureAngle = angle;
+    m_gestureFingers = at.size();
 }
 
 bool Canvas::animated() const { return m_animated; }
