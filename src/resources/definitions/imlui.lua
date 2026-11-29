@@ -48,6 +48,8 @@ ui = {}
 ---@field tooltip? string
 ---@field hovered? boolean True while the mouse is over the element (opt-in: give it `hovered = false` or `onHoverChanged`; visual elements only).
 ---@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes (visual elements only).
+---@field pressed? boolean True while the primary pointer button, pressed on the element, is held (opt-in: give it `pressed = false` or `onPressedChanged`; visual elements only).
+---@field onPressedChanged? fun(self: Self, pressed: boolean) Called when `pressed` changes (visual elements only).
 ---@field opacity? number 0 to 1: fades what the element draws (its layout stays; 0 still renders).
 ---@field offsetX? number dp: moves what the element draws right (its layout and hit area stay).
 ---@field offsetY? number dp: moves what the element draws down (its layout and hit area stay).
@@ -112,6 +114,9 @@ ui = {}
 ---@field tooltip? string|(fun(self: Self): string?)|Binding
 ---@field hovered? boolean|(fun(self: Self): boolean?)|Binding Opt-in hover tracking on a visual element: imlui keeps it true while the mouse is over it.
 ---@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes; turns hover tracking on (visual elements only).
+---@field pressed? boolean|(fun(self: Self): boolean?)|Binding Opt-in press tracking on a visual element: imlui keeps it true while the primary pointer button, pressed on it, is held (only the innermost element that takes the press).
+---@field onPressedChanged? fun(self: Self, pressed: boolean) Called when `pressed` changes; turns press tracking on (visual elements only).
+---@field onClicked? fun(self: Self, x: number, y: number) A click (press and release) on a visual element whose type has no `onClicked` of its own, at (x, y) dp from its top-left corner; Space or Enter on it when focused (at its center).
 ---@field opacity? number|(fun(self: Self): number?)|Binding 0 to 1 (default 1): fades what a visual element draws; its layout stays, and at 0 it still lays out and renders.
 ---@field offsetX? number|(fun(self: Self): number?)|Binding dp: moves what a visual element draws right; its layout slot and hit area stay.
 ---@field offsetY? number|(fun(self: Self): number?)|Binding dp: moves what a visual element draws down; its layout slot and hit area stay.

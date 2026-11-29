@@ -1,0 +1,398 @@
+// The common pointer props, kept by the renderer on every visual element that asks: `pressed` (two-way, opt-in, like
+// `hovered`), `onPressedChanged(self, pressed)`, and `onClicked(self, x, y)` on the types that don't declare their own.
+// A press goes to the innermost element under the pointer that takes it: a control inside (a Button, a Slider) or a
+// nested element with its own press keeps it from the outer one. Renders headless ImGui frames
+// (tests/support/headless_frame.cppm) with the mouse, a finger and keys injected through `native`.
+#include <gtest/gtest.h>
+
+import std;
+
+import imgui;
+import imlui.lua.errors;
+import imlui.theme.dpi;
+import imlui.types.element;
+import imlui.types.frame;
+import imlui.types.type_builder;
+import imlui.ui.frame_request;
+import imlui.ui.pointer_input;
+import imlui.ui.props;
+import imlui.ui.touch_scroll;
+import imlui.test.headless_frame;
+import imlui.test.last_item_probe;
+
+using namespace imlui;
+
+namespace {
+
+/// A plain w x h element that takes no input of its own (an ImGui::Dummy), and records where it was placed and the
+/// visual props it rendered with.
+class Pad final : public Element {
+public:
+    static void declare(TypeBuilder<Pad>& type) {
+        type.property("w", &Pad::w, &Pad::setW).property("h", &Pad::h, &Pad::setH);
+    }
+    void render(Frame& frame) override {
+        look = visualProps(frame.node());
+        min = ImGui::GetCursorScreenPos();
+        ImGui::Dummy({m_w, m_h});
+    }
+    [[nodiscard]] float w() const { return m_w; }
+    void setW(float w) { m_w = w; }
+    [[nodiscard]] float h() const { return m_h; }
+    void setH(float h) { m_h = h; }
+
+    VisualProps look;
+    ImVec2 min{};
+
+private:
+    float m_w = 100.0f;
+    float m_h = 40.0f;
+};
+
+class PointerPropsTest : public ::testing::Test {
+protected:
+    void SetUp() override {
+        pointer::reset();
+        touch::reset();
+        m_h.registerType<Pad>("Pad");
+        m_h.registerType<test::LastItemProbe>("Last");
+        luaui::clearErrors();
+    }
+    void TearDown() override {
+        pointer::reset();
+        touch::reset();
+        EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    }
+    void run(std::string_view code) { ASSERT_EQ(m_h.run(code), "") << code; }
+    void check(std::string_view condition) {
+        EXPECT_EQ(m_h.run(std::format("assert({0}, [[failed: {0}]])", condition)), "");
+    }
+    void frames(int n = 1) { m_h.renderFrames("root", n); }
+    /// The mouse to (x, y), `down` pressed or released (or neither), then one frame.
+    void mouse(float x, float y, std::optional<bool> down = std::nullopt) {
+        run(std::format("native.injectMouse({}, {}{})", x, y, down ? (*down ? ", true" : ", false") : ""));
+        frames();
+    }
+    void click(ImVec2 at) {
+        mouse(at.x, at.y);
+        mouse(at.x, at.y, true);
+        mouse(at.x, at.y, false);
+        frames();
+    }
+    Pad& pad(std::string_view name = "p") {
+        Pad* p = m_h.instance<Pad>(name);
+        EXPECT_NE(p, nullptr) << name;
+        static Pad none;
+        return p ? *p : none;
+    }
+    test::LastItemProbe& last(std::string_view name) {
+        test::LastItemProbe* p = m_h.instance<test::LastItemProbe>(name);
+        EXPECT_NE(p, nullptr) << name;
+        static test::LastItemProbe none;
+        return p ? *p : none;
+    }
+    static ImVec2 plus(ImVec2 a, float x, float y) { return {a.x + x, a.y + y}; }
+
+    test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
+};
+
+} // namespace
+
+// `pressed = false` asks for it: true from the frame the button goes down on the element, also while it is dragged
+// out, false on the release; onPressedChanged runs once per change.
+TEST_F(PointerPropsTest, PressedWhileHeldAndOncePerChange) {
+    run(R"(
+        changes = {}
+        root = Column { Pad { id = "p", pressed = false,
+                              onPressedChanged = function(self, v) changes[#changes + 1] = v end },
+                        Pad { id = "below", h = 200 } })");
+    frames(2);
+    const ImVec2 at = plus(pad().min, 20.0f, 10.0f);
+    mouse(at.x, at.y);
+    check("p.pressed == false and #changes == 0");
+    mouse(at.x, at.y, true);
+    check("p.pressed == true and #changes == 1 and changes[1] == true");
+    frames(3);
+    mouse(at.x, at.y + 100.0f); // dragged out, still held
+    check("p.pressed == true and #changes == 1");
+    mouse(at.x, at.y + 100.0f, false);
+    check("p.pressed == false and #changes == 2 and changes[2] == false");
+    frames(3);
+    check("#changes == 2");
+}
+
+// onClicked on an element type that declares none: press and release on its rect, with the position in dp relative
+// to the element; a release outside cancels it.
+TEST_F(PointerPropsTest, ClickedWithPositionAndCanceledOutside) {
+    run(R"(
+        clicks = {}
+        root = Column { Pad { id = "p", onClicked = function(self, x, y) clicks[#clicks + 1] = { x, y } end },
+                        Pad { id = "below", h = 200 } })");
+    frames(2);
+    const ImVec2 at = plus(pad().min, 30.0f, 12.0f);
+    click(at);
+    check("#clicks == 1");
+    const float s = dpiScale();
+    check(
+        std::format("math.abs(clicks[1][1] - {}) < 1e-3 and math.abs(clicks[1][2] - {}) < 1e-3", 30.0f / s, 12.0f / s));
+    mouse(at.x, at.y, true);
+    mouse(at.x, at.y + 100.0f);
+    mouse(at.x, at.y + 100.0f, false);
+    frames();
+    check("#clicks == 1");
+    // Out and back in before the release: a click, as a button does.
+    mouse(at.x, at.y, true);
+    mouse(at.x, at.y + 100.0f);
+    mouse(at.x, at.y);
+    mouse(at.x, at.y, false);
+    check("#clicks == 2");
+}
+
+// A Button inside a clickable Card takes the press: the Card neither presses nor clicks. The Card's own padding does.
+TEST_F(PointerPropsTest, AnInnerButtonWins) {
+    run(R"(
+        cardClicks, btnClicks, cardPressed = 0, 0, false
+        root = Column { Last { id = "c", Card { id = "card", width = 300, pressed = false,
+                                   onPressedChanged = function(self, v) if v then cardPressed = true end end,
+                                   onClicked = function() cardClicks = cardClicks + 1 end,
+                                   Last { id = "b", Button { id = "button", "Inside", pressed = false,
+                                                             onClicked = function() btnClicks = btnClicks + 1 end } } } },
+                        Pad { id = "below", h = 200 } })");
+    frames(3);
+    const ImVec2 b = last("b").center();
+    mouse(b.x, b.y);
+    mouse(b.x, b.y, true);
+    check("button.pressed == true and card.pressed == false");
+    mouse(b.x, b.y, false);
+    frames();
+    check("btnClicks == 1 and cardClicks == 0 and not cardPressed");
+    const ImVec2 pad = {last("c").max().x - 4.0f, last("c").max().y - 4.0f};
+    click(pad);
+    check("btnClicks == 1 and cardClicks == 1 and cardPressed");
+}
+
+// A clickable Card inside another: the inner one takes the press over its rect, the outer one elsewhere.
+TEST_F(PointerPropsTest, ANestedClickableCardWins) {
+    run(R"(
+        outer, inner = 0, 0
+        root = Column { Last { id = "o", Card { width = 300, onClicked = function() outer = outer + 1 end,
+                                   Last { id = "i", Card { onClicked = function() inner = inner + 1 end,
+                                                           Text { "Inner" } } } } },
+                        Pad { id = "below", h = 200 } })");
+    frames(3);
+    click(last("i").center());
+    check("inner == 1 and outer == 0");
+    click({last("o").max().x - 4.0f, last("o").max().y - 4.0f});
+    check("inner == 1 and outer == 1");
+}
+
+// A Slider in a clickable Card: dragging it moves the slider and doesn't click the card.
+TEST_F(PointerPropsTest, AnInnerSliderWins) {
+    run(R"(
+        s, card = state { v = 0 }, 0
+        root = Column { Card { width = 300, onClicked = function() card = card + 1 end,
+                               Last { id = "sl", Slider { value = bind(s, "v"), width = 200 } } },
+                        Pad { id = "below", h = 200 } })");
+    frames(3);
+    const test::LastItemProbe& sl = last("sl");
+    const float y = sl.center().y;
+    mouse(sl.min().x + 150.0f, y);
+    mouse(sl.min().x + 150.0f, y, true);
+    mouse(sl.min().x + 160.0f, y);
+    mouse(sl.min().x + 160.0f, y, false);
+    frames();
+    check("s.v > 0.5 and card == 0");
+}
+
+// Types with their own onClicked keep it: a Button's gets no position and fires once, a Canvas's gets its own.
+TEST_F(PointerPropsTest, OwnOnClickedIsUnchanged) {
+    run(R"(
+        btn, canvas = {}, {}
+        root = Column { Last { id = "b", Button { "B", onClicked = function(self, ...) btn[#btn + 1] = select('#', ...) end } },
+                        Last { id = "cv", Canvas { height = 50, onClicked = function(self, x, y) canvas[#canvas + 1] = x end } },
+                        Pad { id = "below", h = 200 } })");
+    frames(3);
+    click(last("b").center());
+    check("#btn == 1 and btn[1] == 0");
+    click(plus(last("cv").min(), 10.0f, 10.0f));
+    check(std::format("#canvas == 1 and math.abs(canvas[1] - {}) < 1e-3", 10.0f / dpiScale()));
+}
+
+// `enabled = false` (its own or an ancestor's) takes no press and no click.
+TEST_F(PointerPropsTest, DisabledDoesntPress) {
+    run(R"(
+        clicks = 0
+        root = Column { spacing = 0,
+            Pad { id = "p", enabled = false, pressed = false, onClicked = function() clicks = clicks + 1 end },
+            Column { enabled = false, Pad { id = "q", pressed = false, onClicked = function() clicks = clicks + 1 end } },
+            Pad { id = "below", h = 200 } })");
+    frames(2);
+    for (const char* name : {"p", "q"}) {
+        const ImVec2 at = plus(pad(name).min, 10.0f, 10.0f);
+        mouse(at.x, at.y);
+        mouse(at.x, at.y, true);
+        check(std::format("{}.pressed == false", name));
+        mouse(at.x, at.y, false);
+        frames();
+    }
+    check("clicks == 0");
+}
+
+// An element that plays its `exit` is inert: no press, no click.
+TEST_F(PointerPropsTest, InertWhileExitingDoesntPress) {
+    run(R"(
+        s, clicks = state { on = true }, 0
+        root = Column { Pad { id = "p", visible = function() return s.on end, exit = { opacity = 0 },
+                              transition = { opacity = 500 }, pressed = false,
+                              onClicked = function() clicks = clicks + 1 end },
+                        Pad { id = "below", h = 200 } })");
+    frames(2);
+    const ImVec2 at = plus(pad().min, 10.0f, 10.0f);
+    click(at);
+    check("clicks == 1");
+    run("s.on = false");
+    frames();
+    ASSERT_TRUE(pad().look.exiting);
+    mouse(at.x, at.y);
+    mouse(at.x, at.y, true);
+    check("p.pressed == false");
+    mouse(at.x, at.y, false);
+    frames();
+    check("clicks == 1");
+}
+
+// A bind() gets the write.
+TEST_F(PointerPropsTest, BindGetsTheWrite) {
+    run(R"(
+        s = state { down = false }
+        root = Column { Pad { id = "p", pressed = bind(s, "down") }, Pad { id = "below", h = 200 } })");
+    frames(2);
+    const ImVec2 at = plus(pad().min, 10.0f, 10.0f);
+    mouse(at.x, at.y);
+    mouse(at.x, at.y, true);
+    check("s.down == true");
+    mouse(at.x, at.y, false);
+    check("s.down == false");
+}
+
+// A function binding keeps its own value; the handler hears of each change once, against the state last given.
+TEST_F(PointerPropsTest, AFunctionBindingHearsOfEachChangeOnce) {
+    run(R"(
+        changes = {}
+        root = Column { Pad { id = "p", pressed = function() return false end,
+                              onPressedChanged = function(self, v) changes[#changes + 1] = v end },
+                        Pad { id = "below", h = 200 } })");
+    frames(2);
+    const ImVec2 at = plus(pad().min, 10.0f, 10.0f);
+    mouse(at.x, at.y);
+    mouse(at.x, at.y, true);
+    frames(5);
+    check("#changes == 1 and changes[1] == true");
+    mouse(at.x, at.y, false);
+    frames(5);
+    check("#changes == 2 and changes[2] == false");
+}
+
+// `pressed` read by a `scale` binding with a `transition`: the scale eases to its pressed value, and back.
+TEST_F(PointerPropsTest, PressedDrivesAnEasedScale) {
+    run(R"(
+        p = Pad { id = "p", pressed = false, scale = function() return p.pressed and 0.5 or 1 end,
+                  transition = { scale = { duration = 250, easing = "linear" } } }
+        root = Column { p, Pad { id = "below", h = 200 } })");
+    frames(2);
+    const ImVec2 at = plus(pad().min, 50.0f, 20.0f);
+    mouse(at.x, at.y);
+    mouse(at.x, at.y, true);
+    frames(3);
+    EXPECT_LT(pad().look.scaleX, 1.0f);
+    EXPECT_GT(pad().look.scaleX, 0.5f);
+    frames(30); // still held: hit-testing stays on the laid-out rect, so the shrunk drawing keeps the press
+    EXPECT_FLOAT_EQ(pad().look.scaleX, 0.5f);
+    check("p.pressed == true");
+    mouse(at.x, at.y, false);
+    frames(3);
+    EXPECT_GT(pad().look.scaleX, 0.5f);
+    frames(30);
+    EXPECT_FLOAT_EQ(pad().look.scaleX, 1.0f);
+}
+
+// A touch drag that a scroll view takes doesn't click (nor stays pressed); a tap does.
+TEST_F(PointerPropsTest, ATouchScrollDoesntClick) {
+    run(R"(
+        clicks, pressedSeen = {}, false
+        local items = {}
+        for i = 1, 20 do
+            items[i] = Pad { w = 300, h = 50, pressed = false,
+                             onPressedChanged = function(self, v) if v then pressedSeen = true end end,
+                             onClicked = function() clicks[i] = (clicks[i] or 0) + 1 end }
+        end
+        root = ScrollView { id = "view", height = 200, spacing = 0, Column { spacing = 0, table.unpack(items) } })");
+    frames(2);
+    const auto touchAt = [&](std::string_view phase, float x, float y) {
+        run(std::format("native.injectTouch(1, '{}', {}, {})", phase, x, y));
+    };
+    touchAt("down", 100.0f, 150.0f);
+    frames(2);
+    for (int i = 1; i <= 10; ++i) {
+        touchAt("move", 100.0f, 150.0f - 10.0f * static_cast<float>(i));
+        frames();
+    }
+    frames(10);
+    touchAt("up", 100.0f, 50.0f);
+    frames(3);
+    run("n = 0; for _, c in pairs(clicks) do n = n + c end");
+    check("n == 0");
+    run("pressedNow = false; for _, item in ipairs(view[1]) do if item.pressed then pressedNow = true end end");
+    check("not pressedNow");
+    EXPECT_FALSE(touch::scrolling());
+
+    run("clicks = {}");
+    touchAt("down", 100.0f, 30.0f);
+    frames(2);
+    touchAt("up", 100.0f, 30.0f);
+    frames(2);
+    run("n = 0; for _, c in pairs(clicks) do n = n + c end");
+    check("n == 1");
+}
+
+// A later Box layer over a clickable element keeps the pointer: its button clicks, the element under it doesn't.
+TEST_F(PointerPropsTest, AnUpperBoxLayerKeepsThePointer) {
+    run(R"(
+        lower, top = 0, 0
+        root = Column { Box { width = 300, height = 200,
+                              Card { width = 300, height = 200, onClicked = function() lower = lower + 1 end },
+                              Last { id = "t", anchor = "center",
+                                     Button { "Top", onClicked = function() top = top + 1 end } } },
+                        Pad { id = "below", h = 200 } })");
+    for (int i = 0; i < 5; ++i)
+        frames();
+    click(last("t").center());
+    check("top == 1 and lower == 0");
+}
+
+// Keyboard: Tab reaches an element with a common onClicked, and Space clicks it at its center.
+TEST_F(PointerPropsTest, SpaceClicksAFocusedClickableElement) {
+    run(R"(
+        clicks = {}
+        root = Column { Pad { id = "p", w = 100, h = 40,
+                              onClicked = function(self, x, y) clicks[#clicks + 1] = { x, y } end } })");
+    frames(2);
+    for (const char* key : {"Tab", "Space"}) {
+        run(std::format(R"(ui.native.injectKey("{0}", true); ui.native.injectKey("{0}", false))", key));
+        frames(4);
+    }
+    check("#clicks == 1");
+    const float s = dpiScale();
+    check(
+        std::format("math.abs(clicks[1][1] - {}) < 1e-3 and math.abs(clicks[1][2] - {}) < 1e-3", 50.0f / s, 20.0f / s));
+}
+
+// Without any of the props, nothing is written and nothing changes.
+TEST_F(PointerPropsTest, NoPropsNoChange) {
+    run(R"(root = Column { Pad { id = "p" }, Last { id = "b", Button { id = "btn", "B" } },
+                           Pad { id = "below", h = 200 } })");
+    frames(2);
+    click(plus(pad().min, 10.0f, 10.0f));
+    click(last("b").center());
+    check("rawget(p, 'pressed') == nil and rawget(btn, 'pressed') == nil");
+}

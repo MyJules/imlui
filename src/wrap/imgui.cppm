@@ -266,6 +266,11 @@ export using ::ImGuiFocusedFlags_RootAndChildWindows;
 export using ::ImGuiItemFlags_;
 export using ::ImGuiItemFlags_Disabled;
 export using ::ImGuiItemFlags_NoTabStop;
+export using ::ImGuiItemFlags_NoNav;
+// internals: the press item of an element that asks for `pressed` or a common `onClicked` (imlui.ui.renderer)
+export using ::ImRect;
+export using ::ImGuiInputSource;
+export using ::ImGuiInputSource_Mouse;
 
 export using ::ImGuiButtonFlags_;
 export using ::ImGuiButtonFlags_EnableNav; // keyboard navigation for an InvisibleButton (Fluent controls)
@@ -588,6 +593,9 @@ using ImGui::ClearActiveID;
 using ImGui::KeepAliveID;
 using ImGui::GetCurrentWindow;
 using ImGui::GetWindowScrollbarID;
+// internal: an element's press item, an item added over its rect without taking layout space (imlui.ui.renderer)
+using ImGui::ItemAdd;
+using ImGui::ButtonBehavior;
 } // namespace ImGui
 
 // ------------------------------------------------------- macro replacements
