@@ -8,7 +8,7 @@
 //     The library's C functions turn their C++ exceptions into Lua errors themselves (luaui::catchCxx).
 // It also defines the additions of imlui_lua_state.h, which need Lua's internals: luaL_newstate with another allocator
 // (lauxlib's private panic and warning functions), imlui_lua_reservehash (ltable.c), imlui_lua_rawgetfield and
-// imlui_lua_strid (lapi.c's helpers, the strings' hashes).
+// imlui_lua_strid (lapi.c's helpers, the strings' hashes) and imlui_lua_tablestamp (a table's nodes).
 #include <new>
 
 #include "imlui_lua_error.h"
