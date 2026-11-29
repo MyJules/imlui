@@ -49,6 +49,31 @@ enum class Align { Start, Center, End };
 /// A progress fraction for the widgets: clamped to [0, 1], 0 when not finite (`done / total` with total == 0).
 [[nodiscard]] float progressFraction(double value);
 
+/// The common visual props of every visual element, which change how it is drawn but not its layout (the
+/// renderer's per-element wrapper applies them, imlui.ui.draw_transform).
+enum class VisualProp : std::uint8_t { Opacity, OffsetX, OffsetY, Scale, ScaleX, ScaleY };
+
+/// One visual prop of `node`, a plain value or a binding: its default (opacity and the scales 1, the offsets 0) when
+/// unset, not a number or not finite; `opacity` clamped to [0, 1]; the offsets in dp. Unset costs one raw lookup.
+/// The one place these props are read: whatever eases them (a transition) wraps it.
+[[nodiscard]] float visualProp(const luaui::Node& node, VisualProp prop);
+
+/// An element's visual props together, as the renderer applies them.
+struct VisualProps {
+    float opacity = 1.0f; ///< 0..1, multiplies the alpha of everything the element draws
+    float offsetX = 0.0f; ///< dp, moves the drawing right
+    float offsetY = 0.0f; ///< dp, moves the drawing down
+    float scaleX = 1.0f;  ///< `scale` x `scaleX`, about the element's center
+    float scaleY = 1.0f;  ///< `scale` x `scaleY`
+
+    [[nodiscard]] bool fades() const { return opacity != 1.0f; }
+    [[nodiscard]] bool moves() const { return offsetX != 0.0f || offsetY != 0.0f || scaleX != 1.0f || scaleY != 1.0f; }
+};
+
+/// visualProp() of each prop, `scale` multiplied into `scaleX` and `scaleY`. An element with none of them set costs
+/// six raw lookups.
+[[nodiscard]] VisualProps visualProps(const luaui::Node& node);
+
 } // namespace imlui
 
 module :private;
@@ -191,6 +216,38 @@ int indexValue(int index) { return std::max(index, 0); }
 float progressFraction(double value) {
     if (!std::isfinite(value)) return 0.0f;
     return static_cast<float>(std::clamp(value, 0.0, 1.0));
+}
+
+float visualProp(const luaui::Node& node, VisualProp prop) {
+    const lua::Key* key = &luaui::keys::opacity;
+    switch (prop) {
+    case VisualProp::Opacity: break;
+    case VisualProp::OffsetX: key = &luaui::keys::offsetX; break;
+    case VisualProp::OffsetY: key = &luaui::keys::offsetY; break;
+    case VisualProp::Scale: key = &luaui::keys::scale; break;
+    case VisualProp::ScaleX: key = &luaui::keys::scaleX; break;
+    case VisualProp::ScaleY: key = &luaui::keys::scaleY; break;
+    }
+    const float def = prop == VisualProp::OffsetX || prop == VisualProp::OffsetY ? 0.0f : 1.0f;
+    lua::State* state = node.state();
+    if (node.pushRaw(*key) == lua::Type::Nil) { // the common case: one raw lookup, no binding to resolve
+        lua::pop(state);
+        return def;
+    }
+    const lua::Type t = node.resolveTop();
+    double v = static_cast<double>(def);
+    if (t == lua::Type::Number || lua::isnumber(state, -1)) v = lua::tonumber(state, -1);
+    lua::pop(state);
+    if (!std::isfinite(v)) return def;
+    if (prop == VisualProp::Opacity) return static_cast<float>(std::clamp(v, 0.0, 1.0));
+    return luaui::toFloat(v);
+}
+
+VisualProps visualProps(const luaui::Node& node) {
+    const float scale = visualProp(node, VisualProp::Scale);
+    return {visualProp(node, VisualProp::Opacity), visualProp(node, VisualProp::OffsetX),
+            visualProp(node, VisualProp::OffsetY), scale * visualProp(node, VisualProp::ScaleX),
+            scale * visualProp(node, VisualProp::ScaleY)};
 }
 
 } // namespace imlui

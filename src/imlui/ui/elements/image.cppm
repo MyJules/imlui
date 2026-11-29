@@ -25,7 +25,7 @@ export namespace imlui {
 ///
 /// Props:   source = "" (positional; a resource name, relative ones resolved against the folder of the script
 ///          that created the Image), fillMode = "stretch" ("fit", "crop", "tile";
-///          "preserveAspectFit" is fit, "preserveAspectCrop" crop), radius = 0 (dp), opacity = 1,
+///          "preserveAspectFit" is fit, "preserveAspectCrop" crop), radius = 0 (dp),
 ///          tint = unset (multiplies the pixels), smooth = true (false: nearest-neighbor sampling)
 /// Read-only: status ("loading", "ready", "error", or "none" without a source), implicitWidth, implicitHeight
 ///          (the image's size in pixels, drawn as dp)
@@ -52,8 +52,6 @@ public:
     void setFillMode(FillMode fillMode);
     [[nodiscard]] float radius() const; ///< dp
     void setRadius(float radius);
-    [[nodiscard]] double opacity() const;
-    void setOpacity(double opacity);
     [[nodiscard]] const std::optional<Color>& tint() const;
     void setTint(std::optional<Color> tint);
     [[nodiscard]] bool smooth() const;
@@ -94,7 +92,6 @@ private:
     std::string m_source;
     FillMode m_fillMode = FillMode::Stretch;
     float m_radius = 0.0f;
-    double m_opacity = 1.0;
     std::optional<Color> m_tint;
     bool m_smooth = true;
     Status m_status = Status::Loading;
@@ -162,10 +159,9 @@ void Image::declare(TypeBuilder<Image>& type) {
              "QML's `\"preserveAspectFit\"` and `\"preserveAspectCrop\"` are `\"fit\"` and `\"crop\"`.")
         .property("radius", &Image::radius, &Image::setRadius)
         .doc("The corner radius (dp); not applied to `\"tile\"`. Half the size with `\"crop\"`: a circle.")
-        .property("opacity", &Image::opacity, &Image::setOpacity)
-        .doc("0 to 1.")
         .property("tint", &Image::tint, &Image::setTint)
-        .doc("Multiplies the pixels (`\"primary\"`, `\"#FFFFFF80\"`); its alpha multiplies the opacity.")
+        .doc("Multiplies the pixels (`\"primary\"`, `\"#FFFFFF80\"`); its alpha multiplies the opacity (the common "
+             "`opacity`).")
         .property("smooth", &Image::smooth, &Image::setSmooth)
         .doc("`false` samples the nearest pixel (pixel art, scaled-up icons) instead of filtering.")
         .property("status", &Image::status)
@@ -273,7 +269,7 @@ void Image::render(Frame& frame) {
     }
 
     Color color = m_tint.value_or(Color{1.0f, 1.0f, 1.0f, 1.0f});
-    color.a *= static_cast<float>(std::clamp(m_opacity, 0.0, 1.0)) * ImGui::GetStyle().Alpha; // Alpha: disabled
+    color.a *= ImGui::GetStyle().Alpha; // Alpha: disabled (`opacity`, a common prop, fades the vertices after)
     const ImU32 col = color.u32();
     const ImTextureRef texture = image->texture();
     std::vector<ImageQuad>& quads = drawQuads;
@@ -317,8 +313,6 @@ FillMode Image::fillMode() const { return m_fillMode; }
 void Image::setFillMode(FillMode fillMode) { m_fillMode = fillMode; }
 float Image::radius() const { return m_radius; }
 void Image::setRadius(float radius) { m_radius = radius; }
-double Image::opacity() const { return m_opacity; }
-void Image::setOpacity(double opacity) { m_opacity = opacity; }
 const std::optional<Color>& Image::tint() const { return m_tint; }
 void Image::setTint(std::optional<Color> tint) { m_tint = tint; }
 bool Image::smooth() const { return m_smooth; }

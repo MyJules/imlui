@@ -11,7 +11,7 @@ Every built-in element is a typed C++ class (`imlui::Element`), one module per e
 built-in and your own.
 
 - [Reading this page](#reading-this-page)
-- [Common props](#common-props): `id`, `visible`, `enabled`, `tooltip`, sizes, `menu`, stacking
+- [Common props](#common-props): `id`, `visible`, `enabled`, `tooltip`, `opacity`, `offsetX`/`offsetY`, `scale`, sizes, `menu`, stacking
 - [Values that come back from C++](#values-that-come-back-from-c)
 - [Positional strings](#positional-strings)
 - [Windows and overlays](#windows-and-overlays): [ApplicationWindow](#applicationwindow), [Window](#window),
@@ -81,6 +81,25 @@ visual ones only).
 | `hovered` | bool | — | *Two-way, opt-in.* Give an element `hovered = false` (or `bind(s, "key")`, or an `onHoverChanged` handler) and imlui keeps it `true` while the mouse is over the element's rect: in its window or a child window of it (a `Card` and the button inside it are both hovered), not under a popup, and also while a control inside is held down. A `bind()` gets the write; a function binding keeps its own value, and a change is told against the state last given, not against what the function returns (so `onHoverChanged` runs once per change, not on every frame the mouse stays). Elements that don't ask get no field and cost nothing. Not updated while the element isn't rendered (hidden, culled). Visual elements only: the [non-visual](#non-visual-elements) ones (`ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ModalNavigationDrawer`, `MenuBar`, `Timer`, ...) have no rect in their parent's layout and never get it; for a `Window`, give its content a `Column { hovered = ... }`. |
 | `onHoverChanged` | function | — | `onHoverChanged(self, hovered)`, after `hovered` changed; asks for hover tracking by itself. A Lua handler only: `connect()` doesn't take it. |
 | `tooltip` | string | — | A plain tooltip (inverse surface colors, `bodySmall`) on hover, also while disabled. Read only while the element is hovered: a binding that formats the text costs nothing otherwise. |
+| `opacity` | number | `1` | *Visual elements.* 0 to 1 (clamped; a value that isn't a finite number counts as unset): fades everything the element draws, its child windows (`Card`, `ScrollView`, a `Box`'s layers) included. Nested opacities multiply. At `0` the element still lays out, renders and takes input: it is only invisible, so a transition can fade it in (use `visible = false` to remove it). |
+| `offsetX`, `offsetY` | number | `0` | *Visual elements.* dp: moves what the element draws, right and down. See the notes below the table. |
+| `scale` | number | `1` | *Visual elements.* Scales what the element draws about the center of its rect. `scaleX` and `scaleY` multiply it on one axis (`scale = 2, scaleX = 0.5`: 1 x 2). |
+
+The visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`) take plain values or bindings, and
+change how the element is drawn, never its layout: it keeps its slot, its size and its place for whatever follows,
+and the renderer rewrites the vertices it drew after it drew them (`imlui.ui.draw_transform`). So:
+
+- **Hit-testing doesn't follow.** Clicks, hover (`hovered`, `tooltip`) and keyboard focus stay on the element's laid
+  out rect, not where it is drawn.
+- **Its parent still clips it.** A moved or scaled element is cut by its parent's clip rect (a `ScrollView`, a
+  `Card`, the window) at its new place; its own clip rects move with it.
+- **Culling looks at the layout rect.** A `Column` or `ScrollView` skips a child out of view by where it is laid out,
+  so an element moved into view from outside it isn't drawn.
+- **Child windows follow, popups don't.** The child windows the element opens (`Card`, `ScrollView`, `Box` layers,
+  a `NavigationRail`'s list) are moved, scaled and faded with it; popups, menus, tooltips, a `Dialog` or a `Window`
+  are windows of their own and aren't.
+- Unset, they cost six raw table lookups per element and frame, and no draw-list work; `opacity = 1` with no offset
+  or scale costs no draw-list work either.
 
 ### Sizes
 
@@ -841,8 +860,7 @@ and drawn as a texture. It's drawn at its natural size times the DPI scale (one 
 | `width`, `height` | size | `0` | *Raw.* Unset: the natural size times the DPI scale. Only one set: the other follows the image's aspect ratio. Fill values work. |
 | `fillMode` | `"stretch"` \| `"fit"` \| `"crop"` \| `"tile"` | `"stretch"` | How the image fills its size when the aspect ratios differ: stretched; scaled to fit inside, centered; scaled to cover, centered and cut off; repeated at its natural size from the top left. QML's `"preserveAspectFit"` and `"preserveAspectCrop"` are aliases of `"fit"` and `"crop"`. An unknown name is reported (with the names) and the image keeps its fill mode. |
 | `radius` | number | `0` | Corner radius (dp). With `fit`, the corners of the drawn image; not applied to `tile`. `radius` = half the size and `crop` make a circle. |
-| `opacity` | number | `1` | 0 to 1. |
-| `tint` | color | — | Multiplies the pixels (`"primary"`, `"#FFFFFF80"`); its alpha multiplies the opacity. |
+| `tint` | color | — | Multiplies the pixels (`"primary"`, `"#FFFFFF80"`); its alpha multiplies the opacity (the [common](#common-props) `opacity`, which fades an `Image` like any element). |
 | `smooth` | bool | `true` | `false` samples the nearest pixel (pixel art, scaled-up icons) instead of filtering. |
 | `status` | `"loading"` \| `"ready"` \| `"error"` \| `"none"` | — | *Read-only* (`ImageStatus`). `"ready"`, `"error"` (missing or undecodable file), `"none"` (no source), or `"loading"` before the first render and while the file decodes. Decoding starts on the first render that needs it and runs on the background pool, so a large image doesn't stall the UI; the image takes no size until it is ready (set `width`/`height` to reserve its space), and `onStatusChanged` fires when it is. |
 | `implicitWidth`, `implicitHeight` | number | `0` | *Read-only.* The image's size in pixels (dp at its natural size); 0 until it's ready. |

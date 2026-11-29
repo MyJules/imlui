@@ -4,7 +4,7 @@
 // Every element type ("Button", "Column", ...) is a typed Element registered with the TypeRegistry, which the
 // Renderer reaches through the Renderer::Types interface (the registry implements it; this module can't import
 // the registry, whose Frames render children through the Renderer). render() wraps each element (visible,
-// enabled, layout group, tooltip, ID scope) and lets the registry sync and render its instance.
+// enabled, layout group, the visual props, tooltip, ID scope) and lets the registry sync and render its instance.
 //
 // An element's identity is its instance's id (ScriptObject::objectId(), through Types::elementId), not its table's
 // address: Lua may collect a table and allocate a new one at the same address, which must start fresh instead of
@@ -25,6 +25,7 @@ import imlui.lua.node;
 import imlui.lua.value;
 import imlui.platform.stack;
 import imlui.ui.culling;
+import imlui.ui.draw_transform;
 import imlui.ui.layout_box;
 import imlui.ui.layout_cache;
 import imlui.ui.frame_request;
@@ -637,7 +638,13 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     if (disabled) ImGui::BeginDisabled();
     const std::uint64_t provisional = m_provisional;
     ImVec2 start{};
+    // The common visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`): applied to what the
+    // element drew, after its group, never to its layout. Unset, they cost six raw lookups and no draw list work.
+    VisualProps look{};
+    draw::DrawMark drawn{};
     if (visual) {
+        look = visualProps(n);
+        if (look.fades() || look.moves()) drawn = draw::mark(look.moves());
         start = ImGui::GetCursorScreenPos();
         ImGui::BeginGroup();
     } else {
@@ -652,6 +659,15 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
         if (end.x == start.x && end.y == start.y) ImGui::Dummy({0.0f, 0.0f});
         ImGui::EndGroup();
         layout::recordSize(id, ImGui::GetItemRectSize(), m_provisional != provisional);
+        // Scaled about the center of the element's rect, which stays where the layout put it (hit-testing too).
+        if (drawn.window) {
+            const ImVec2 min = ImGui::GetItemRectMin();
+            const ImVec2 max = ImGui::GetItemRectMax();
+            draw::transform(drawn, {look.opacity,
+                                    {dp(look.offsetX), dp(look.offsetY)},
+                                    {look.scaleX, look.scaleY},
+                                    {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f}});
+        }
         // Hover tracking, for the elements that ask (two raw lookups for the others).
         if (n.has(luaui::keys::hovered) || n.has(luaui::keys::onHoverChanged)) trackHover(n, key);
     }
