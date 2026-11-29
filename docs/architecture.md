@@ -369,7 +369,9 @@ much width it gets, before the child draws. imlui's layout is built on that: **c
   The answers are memoized per element the same way (`TypeRegistry`), so nested containers neither sync nor measure
   an element twice. `visible`, `width`, `fillWidth` and `height` bindings are memoized too (`imlui.ui.props`).
   The skip doesn't trust the count alone: a fingerprint of the element table's declared raw fields catches a write
-  that bypassed it on the same frame. A debug build reports such a write as a script error (`Gauge: a declared field
+  that bypassed it on the same frame. The check first compares a stamp of the table (`lua::tableStamp`: one scan of
+  its hash part, its `[1]` and its metatable, no lookups) with the one taken with the fingerprint, and fingerprints
+  the declared fields only when it moved, so asking an element several times a frame costs one scan per question. A debug build reports such a write as a script error (`Gauge: a declared field
   of the element table changed without luaui::changes() counting it ...`). C++ that writes Lua writes through
   `luaui::Node::set` (or calls `luaui::noteChange()`). Details: `imlui.types.registry`.
 - **Static properties sync once.** Across frames, a sync converts only the *dynamic* properties (functions,

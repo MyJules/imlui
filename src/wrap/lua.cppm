@@ -141,6 +141,10 @@ std::string_view tostring(State* state, int idx);
 /// An identity of the string (Type::String, not a number) at `idx` for change detection, cheaper than hashing its
 /// bytes: its address, length and Lua's own hash of it (see imlui_lua_strid).
 std::uint64_t strid(State* state, int idx);
+/// A stamp of the table at `idx` for change detection, read straight from the table (no lookups): a write that changes
+/// a string-keyed field, [1] or the metatable changes it (see imlui_lua_tablestamp). 0 when its hash part has more
+/// than `maxNodes` slots: not looked at.
+std::uint64_t tableStamp(State* state, int idx, int maxNodes);
 /// Like tostring but converts any value (uses __tostring); pushes nothing.
 std::string toStringAny(State* state, int idx);
 /// luaL_tolstring: converts any value (runs __tostring, which may raise) and pushes the result; returns it.
@@ -644,6 +648,7 @@ Integer tointeger(State* state, int idx) { return lua_tointegerx(state, idx, nul
 const void* topointer(State* state, int idx) { return lua_topointer(state, idx); }
 void* touserdata(State* state, int idx) { return lua_touserdata(state, idx); }
 std::uint64_t strid(State* state, int idx) { return imlui_lua_strid(state, idx); }
+std::uint64_t tableStamp(State* state, int idx, int maxNodes) { return imlui_lua_tablestamp(state, idx, maxNodes); }
 std::string_view tostring(State* state, int idx) {
     std::size_t len = 0;
     const char* s = lua_tolstring(state, idx, &len);

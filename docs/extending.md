@@ -556,7 +556,7 @@ in the same frame. Property reads (bindings, bind sources, `__children`) run thr
 count. A method called from such a read (a binding that calls `other:formatted()`) reuses the frame's sync the same
 way; called from anything else (a handler, a script), it syncs, because Lua code there may have changed what the
 bindings read without the count seeing it. `TypeRegistry::sync(node)` and `tick()` always sync. A skip also checks a fingerprint of the
-element's declared fields, so a write to them that bypassed the count is synced anyway, and a debug build reports it
+element's declared fields (taken again only when a stamp of the whole table, one scan of its hash part, moved), so a write to them that bypassed the count is synced anyway, and a debug build reports it
 as a script error: C++ that writes a Lua table writes through `luaui::Node::set` (or calls `luaui::noteChange()`
 after a raw `lua::setfield`), and a binding only reads.
 
