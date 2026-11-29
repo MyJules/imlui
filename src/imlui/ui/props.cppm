@@ -109,7 +109,9 @@ inline constexpr VisualKeys allVisualKeys = 0xFFFF;
 /// stands, see lua::tableStamp). A table with a metatable of its own, a script's whose __index may answer any of them
 /// (also from a prototype that changes later, which the table's stamp doesn't see), gets allVisualKeys; a metatable
 /// shared by a type's elements holds no properties (luaui::sharedMetaMarker, as Node::pushRaw skips it).
-[[nodiscard]] VisualKeys visualKeys(lua::State* state, int tbl);
+/// `ownClick`: the element's type declares its own `onClicked` (a Button), which then doesn't count for pointerKeys:
+/// the renderer leaves it to the type.
+[[nodiscard]] VisualKeys visualKeys(lua::State* state, int tbl, bool ownClick = false);
 
 /// visualProp() of each prop, `scale` multiplied into `scaleX` and `scaleY` (the product clamped to +-1e4 again), and
 /// whether it exits. An element with none of them set, and no `enter` or `exit`, costs eight raw lookups (and
@@ -369,7 +371,7 @@ float visualProp(const luaui::Node& node, VisualProp prop) {
     return readVisual(node, prop, transitions, motion, allVisualKeys);
 }
 
-VisualKeys visualKeys(lua::State* state, int tbl) {
+VisualKeys visualKeys(lua::State* state, int tbl, bool ownClick) {
     tbl = lua::absindex(state, tbl);
     lua::checkstack(state, 2);
     if (lua::getmetatable(state, tbl) != 0) {
@@ -389,6 +391,7 @@ VisualKeys visualKeys(lua::State* state, int tbl) {
                                                      &luaui::keys::pressed, &luaui::keys::onPressedChanged,
                                                      &luaui::keys::onClicked};
     for (const lua::Key* field : pointer) {
+        if (ownClick && field == &luaui::keys::onClicked) continue;
         const bool held = lua::rawget(state, tbl, *field) != lua::Type::Nil;
         lua::pop(state);
         if (held) return static_cast<VisualKeys>(keys | pointerKeys);

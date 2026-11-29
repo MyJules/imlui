@@ -486,7 +486,7 @@ std::uint64_t fieldsOf(lua::State* state, int tbl, const Box& b, std::uint64_t& 
 VisualKeys keysOf(lua::State* state, int tbl, Box& b, std::uint64_t stamp) {
     if (stamp == 0) return allVisualKeys;
     if (stamp != b.keysStamp) {
-        b.visualKeys = visualKeys(state, tbl);
+        b.visualKeys = visualKeys(state, tbl, b.type->declaresOnClicked());
         b.keysStamp = stamp;
     }
     return b.visualKeys;
@@ -1562,7 +1562,7 @@ Renderer::Types::Identity TypeRegistry::identity(const Node& node) {
 bool TypeRegistry::declaresOnClicked(const Node& node) const {
     const Box* b = selfBox(node.state(), node.index());
     const TypeInfo* info = b && b->element && b->type ? b->type : find(node.type());
-    return info && info->hasSignal("onClicked");
+    return info && info->declaresOnClicked();
 }
 
 Element* TypeRegistry::sync(const Node& node) const {

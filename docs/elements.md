@@ -158,8 +158,9 @@ p = Card { pressed = false, onClicked = function(self, x, y) print("card at", x,
 **Cost.** An element without `pressed`, `onPressedChanged`, `onClicked` (or `hovered`, `onHoverChanged`) looks none
 of them up: its sync tells by the table's stamp that it holds none (like the visual props; a table with a metatable
 of its own reads them, five raw lookups). On the frame a press starts, every visual element makes one C++ test (did
-an item inside its group just activate), so the innermost one is found. With `onClicked` on a type that declares its
-own, the renderer also asks the type registry, once a frame, whether the type declares it.
+an item inside its group just activate), so the innermost one is found. An `onClicked` on a type that declares its
+own (a `Button`) doesn't count: the type registry leaves it out of the keys it keeps (`TypeInfo::declaresOnClicked`, a
+flag), so such an element looks nothing up either.
 
 **Keyboard focus.** A click on an element with a common `onClicked` gives it the keyboard focus, as a click on a
 `Button` does. ImGui's first Tab after the mouse (while no focus ring shows) shows the ring on the focused element

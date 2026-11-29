@@ -175,6 +175,9 @@ public:
     [[nodiscard]] const Property* findProperty(std::string_view name) const;
     [[nodiscard]] const Method* findMethod(std::string_view name) const;
     [[nodiscard]] bool hasSignal(std::string_view name) const;
+    /// hasSignal("onClicked"), kept as a flag: the renderer leaves such a type's `onClicked` to it, and the type
+    /// registry's pointer keys leave it out (asked for every rendered element).
+    [[nodiscard]] bool declaresOnClicked() const { return m_declaresOnClicked; }
     /// Sets Method::syncs of method `name`. Returns false when there is none.
     bool setMethodSyncs(std::string_view name, bool syncs);
     /// Sets Property::animatable of property `name`. Returns false when there is none, or it is true for a property
@@ -230,6 +233,7 @@ private:
     std::function<bool(const ScriptObject&)> m_fillsWidthWhen;
     std::string m_defaultProperty;
     bool m_animatable = false; ///< hasAnimatableProperty()
+    bool m_declaresOnClicked = false; ///< declaresOnClicked()
     std::vector<Property> m_properties;
     std::vector<Method> m_methods;
     std::vector<std::string> m_signals;
@@ -365,6 +369,7 @@ void TypeInfo::addMethod(Method method) {
 
 void TypeInfo::addSignal(std::string name, std::optional<std::vector<Param>> args) {
     addMember(name, Member::Kind::Signal, m_signals.size());
+    m_declaresOnClicked = m_declaresOnClicked || name == "onClicked";
     m_signals.push_back(name);
     m_signalDeclarations.push_back({.name = std::move(name), .args = std::move(args), .doc = {}});
 }
