@@ -531,12 +531,13 @@ TEST_F(TransitionTest, DeclaredAndCommonPropsOfOneNameEaseApart) {
 }
 
 // A size that goes to fill drops its animation, so the next fixed size jumps; also when the transitions cache swept the
-// element's table just before (it was looked up on the frame before only).
+// element's table just before (it was looked up on the frame before only). (`q`'s transition: a table without one
+// gets no entry in the cache, so it makes no lookup that sweeps.)
 TEST_F(TransitionTest, FillDropsTheSizeAnimationAfterASweep) {
     run(R"(
         s = state { w = 100, x = 0 }
         root = Column {
-            Probe { id = "q", value = function() return s.x end },
+            Probe { id = "q", value = function() return s.x end, transition = { value = 100 } },
             Probe { id = "p", width = function() return s.w end, transition = { width = 250 } } })");
     frames(3);
     transition::setMinSweepForTesting(1); // the next lookup sweeps
@@ -674,6 +675,37 @@ TEST_F(TransitionTest, UnsetColorJumps) {
     run("s.c = nil");
     EXPECT_FALSE(frame());
     EXPECT_FALSE(m_h.instance<Text>("t")->color().has_value());
+}
+
+// A `transition` added to an element whose sizes were read without one eases its next fixed size; going to fill then
+// drops the animation (no other element eased a size, the early-outs of the reads must not miss it), so the next fixed
+// size jumps. Elements without a `transition` leave no entry in the cache.
+TEST_F(TransitionTest, ASizeTransitionAddedLaterEasesAndDrops) {
+    run(R"(
+        s = state { w = 100 }
+        p = Probe { id = "p", width = function() return s.w end }
+        root = Column { p, Probe { id = "q", width = 50 }, Probe { id = "r", fillWidth = true } })");
+    frames(2);
+    EXPECT_EQ(probe().width, dp(100.0f));
+    EXPECT_EQ(transition::cacheEntries(), 0u);
+    run(R"(p.transition = { width = { duration = 250, easing = "linear" } })");
+    frame(); // (the first frame a transition sees a prop shows its value)
+    run("s.w = 200");
+    frames(8);
+    EXPECT_FLOAT_EQ(probe().width, dp(150.0f));
+    EXPECT_EQ(transition::cacheEntries(), 1u);
+    frames(8);
+    EXPECT_EQ(probe().width, dp(200.0f));
+    run("s.w = -1");
+    frame();
+    EXPECT_EQ(probe().width, -1.0f);
+    run("s.w = 300");
+    frame();
+    EXPECT_EQ(probe().width, dp(300.0f)); // not eased from 200
+    run("s.w = 100");
+    frame();
+    EXPECT_GT(probe().width, dp(100.0f)); // eased again
+    EXPECT_LT(probe().width, dp(300.0f));
 }
 
 // An optional number property eases between two values like any number: a Card's `rounding` (std::optional<float>)

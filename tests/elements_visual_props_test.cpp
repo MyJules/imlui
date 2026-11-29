@@ -668,3 +668,121 @@ TEST_F(VisualPropsTest, AShrunkTextShowsItsLowerLines) {
     frames();
     EXPECT_GT(vertices(), full + 500);
 }
+
+// The renderer reads only the fields of the visual props (and `enter`, `exit`) that an element table holds, known from
+// its stamp (imlui::visualKeys(), kept by the type registry): what a table gets after it rendered without them must be
+// seen on the next frame, however it got there.
+TEST_F(VisualPropsTest, AFieldWrittenAfterTheTableRenderedWithoutItIsSeen) {
+    run(R"(
+        a = Swatch { id = "a" }
+        root = Column { a, Swatch { rgb = 0x405060 } })");
+    frames();
+    const ImVec2 at = swatch("a").pos();
+    EXPECT_EQ(drawn(0x0C2238).alphas, std::set<unsigned>{200});
+    run("a.opacity = 0.5"); // a plain write
+    frames(1);
+    EXPECT_EQ(drawn(0x0C2238).alphas, std::set<unsigned>{100});
+    run("a.opacity = nil");
+    frames(1);
+    EXPECT_EQ(drawn(0x0C2238).alphas, std::set<unsigned>{200});
+    run(R"(rawset(a, "offsetX", 10))"); // a raw one
+    frames(1);
+    EXPECT_FLOAT_EQ(drawn(0x0C2238).min.x, at.x + dp(10.0f));
+    run(R"(rawset(a, "offsetX", nil); rawset(a, "scaleY", 2))");
+    frames(1);
+    const Drawn d = drawn(0x0C2238);
+    EXPECT_FLOAT_EQ(d.min.x, at.x);
+    EXPECT_FLOAT_EQ(d.max.y - d.min.y, 40.0f);
+    EXPECT_EQ(d.alphas, std::set<unsigned>{200});
+}
+
+// A raw write during a frame, which luaui::changes() doesn't count (a binding of an element rendered before it), is seen
+// on that frame: the render's check stamps the table again.
+TEST_F(VisualPropsTest, ARawWriteDuringTheFrameIsSeenOnIt) {
+    run(R"(
+        s = state { go = false }
+        a = Swatch { id = "a" }
+        root = Column {
+            Swatch { rgb = 0x405060, w = function() if s.go then rawset(a, "opacity", 0.5) end return 40 end },
+            a })");
+    frames();
+    EXPECT_EQ(drawn(0x0C2238).alphas, std::set<unsigned>{200});
+    run("s.go = true");
+    frames(1);
+    EXPECT_EQ(drawn(0x0C2238).alphas, std::set<unsigned>{100});
+}
+
+// A table with a metatable of its own reads every field through it: a prototype that gets a visual prop later (the
+// table itself doesn't change) is seen, and so is a metatable set on a table that rendered without one.
+TEST_F(VisualPropsTest, APrototypesFieldAddedLaterIsSeen) {
+    run(R"(
+        proto = {}
+        b = Swatch { rgb = 0x405060 }
+        root = Column { setmetatable(Swatch {}, { __index = proto }), b })");
+    frames();
+    EXPECT_EQ(drawn(0x0C2238).alphas, std::set<unsigned>{200});
+    run("proto.opacity = 0.5");
+    frames(1);
+    EXPECT_EQ(drawn(0x0C2238).alphas, std::set<unsigned>{100});
+    EXPECT_EQ(drawn(0x405060).alphas, std::set<unsigned>{200});
+    run("setmetatable(b, { __index = proto })");
+    frames(1);
+    EXPECT_EQ(drawn(0x405060).alphas, std::set<unsigned>{100});
+}
+
+// A binding that returned nil (unset) and then returns a value: read every frame, as its field stays the function.
+TEST_F(VisualPropsTest, ABindingThatStartsReturningAValueIsSeen) {
+    run(R"(
+        s = state { on = false }
+        root = Column { Swatch { id = "a", opacity = function() return s.on and 0.5 or nil end } })");
+    frames();
+    EXPECT_EQ(drawn(0x0C2238).alphas, std::set<unsigned>{200});
+    run("s.on = true");
+    frames(1);
+    EXPECT_EQ(drawn(0x0C2238).alphas, std::set<unsigned>{100});
+}
+
+// A `transition` added to an element after it rendered without one eases its next change (a frame after: a prop the
+// transition first sees starts at its value, as on an element's first frame).
+TEST_F(VisualPropsTest, ATransitionAddedLaterEases) {
+    run(R"(
+        s = state { o = 1 }
+        a = Swatch { id = "a", opacity = function() return s.o end }
+        root = Column { a })");
+    frames();
+    run(R"(a.transition = { opacity = { duration = 1000, easing = "linear" } })");
+    frames(1);
+    run("s.o = 0.5");
+    frames(1);
+    const std::set<unsigned> alphas = drawn(0x0C2238).alphas;
+    ASSERT_EQ(alphas.size(), 1u);
+    EXPECT_GT(*alphas.begin(), 100u);
+    EXPECT_LT(*alphas.begin(), 200u);
+}
+
+// An `enter` and an `exit` added to an element after it rendered without them play.
+TEST_F(VisualPropsTest, EnterAndExitAddedLaterPlay) {
+    run(R"(
+        s = state { shown = true }
+        a = Swatch { id = "a", visible = function() return s.shown end }
+        root = Column { a })");
+    frames();
+    run("s.shown = false");
+    frames();
+    EXPECT_EQ(drawn(0x0C2238).count, 0);
+    run(R"(a.enter = { opacity = 0 }; a.transition = { opacity = { duration = 1000, easing = "linear" } }
+           s.shown = true)");
+    frames(1);
+    std::set<unsigned> alphas = drawn(0x0C2238).alphas;
+    ASSERT_EQ(alphas.size(), 1u);
+    EXPECT_LT(*alphas.begin(), 50u); // just begun, from 0
+    m_h.renderFrames("root", 80);
+    EXPECT_EQ(drawn(0x0C2238).alphas, std::set<unsigned>{200});
+    run(R"(a.exit = { opacity = 0 })");
+    frames();
+    run("s.shown = false");
+    frames(10);
+    alphas = drawn(0x0C2238).alphas;
+    ASSERT_EQ(alphas.size(), 1u); // still drawn, fading out
+    EXPECT_LT(*alphas.begin(), 200u);
+}

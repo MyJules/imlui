@@ -115,8 +115,11 @@ and the renderer rewrites the vertices it drew after it drew them (`imlui.ui.dra
   or a `Window` are windows of their own and aren't.
 - **An error doesn't undo them.** When an error cuts the render pass short, what an element drew before it is still
   faded and moved (its clip rects aren't moved then).
-- Unset, they cost six raw table lookups per element and frame, and no draw-list work; `opacity = 1` with no offset
-  or scale costs no draw-list work either.
+- Unset, they cost nothing per frame: the element's sync, which checks the table's stamp anyway, tells which of them
+  (and of `enter` and `exit`) the table holds, so the others aren't looked up, and nothing is done to the drawing. A
+  field written later (also with `rawset`) is seen on the next render. An element with a metatable of its own (made
+  from a prototype, whose `__index` may answer them) reads all of them, six raw lookups a frame. `opacity = 1` with no
+  offset or scale costs no draw-list work either.
 
 ### Transitions
 
@@ -179,6 +182,9 @@ Column { padding = function() return s.dense and 4 or 16 end, transition = { pad
   requested for it any more.
 - **A `transition` binding** (`transition = function() ... end`) is read once a frame: a new spec applies from the
   next frame that reads it.
+- **Cost.** Without a `transition`, an element pays one raw lookup of it where a prop could ease (a set visual prop,
+  a fixed `width` or `height` a layout reads, the sync of a type with a number or color property), and nothing for a
+  fill or auto size while no element has eased a size. With one, a hash lookup more.
 - An easing name that isn't one of the above, or an entry that isn't a number, a table or `false`, is reported once in
   the error overlay, and that prop doesn't animate.
 
@@ -237,8 +243,9 @@ Repeater { model = function() return s.items end, key = function(item) return it
   `ListView` rows don't exit (a removed row goes at once), and a row it builds as it scrolls in plays its own `enter`.
 - **Errors.** An `enter` or `exit` that isn't a table, a name that isn't a visual prop, and a value that isn't a
   finite number are reported once in the error overlay; the other entries work.
-- **Cost.** Without `enter` and `exit`, an element pays two raw lookups more per frame (and two more while hidden),
-  and an `If`, `Loader` or `Repeater` one field read per frame. With them, an element at rest costs a hash lookup.
+- **Cost.** Without `enter` and `exit`, an element pays nothing more per frame (its sync tells it has neither, see
+  the visual props), two raw lookups while hidden, and an `If`, `Loader` or `Repeater` one field read per call. With
+  them, an element at rest costs a hash lookup.
 
 ### Sizes
 

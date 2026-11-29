@@ -49,9 +49,13 @@ public:
         /// What the element `node` is: by its instance's type once it has one (no `__type` read or name lookup),
         /// else by its `__type`.
         [[nodiscard]] virtual Kind kind(const luaui::Node& node) const = 0;
+        /// Syncs the visual element `node` for its render (once a frame, as renderElement() would) and returns which of
+        /// the fields the visual props read its table holds (imlui::visualKeys(), allVisualKeys when it can't tell).
+        /// The renderer asks it before it reads them (visualProps()). By default: no sync, allVisualKeys.
+        [[nodiscard]] virtual VisualKeys prepareRender(const luaui::Node& node);
         /// Syncs and renders the element `node`, of a registered type. Runs inside the renderer's per-element
-        /// wrapper.
-        virtual void renderElement(Renderer& renderer, const luaui::Node& node) = 0;
+        /// wrapper. `synced`: prepareRender() synced it and no Lua ran since, so the sync is skipped.
+        virtual void renderElement(Renderer& renderer, const luaui::Node& node, bool synced) = 0;
         /// Whether the element `node` fills the available width when its `width` is unset: its type's own default
         /// (TypeBuilder::fillsWidth / fillsWidthWhen) or its content (Element::contentFillsWidth). Syncs the
         /// element's properties; computed once a frame.
@@ -601,6 +605,7 @@ ImageCache* Renderer::images() const { return m_images; }
 void Renderer::setImages(ImageCache* images) { m_images = images; }
 
 Renderer::Types::Identity Renderer::Types::identity(const Node& node) { return {elementId(node), kind(node)}; }
+VisualKeys Renderer::Types::prepareRender(const Node&) { return allVisualKeys; }
 
 bool Renderer::render(lua::State* state, int idx) {
     lua::checkstack(state, 32);
@@ -676,12 +681,16 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     const std::uint64_t provisional = m_provisional;
     ImVec2 start{};
     // The common visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`): applied to what the
-    // element drew, after its group, never to its layout. Unset (and no `enter` or `exit`), they cost eight raw
-    // lookups and no draw list work.
+    // element drew, after its group, never to its layout. The render's sync comes first: it tells, by the table's
+    // stamp, which of their fields the table holds. None of them (and no `enter` or `exit`) cost no lookup and no draw
+    // list work, and no Lua runs before the render, so the render needs no second check of its sync.
     VisualProps look{};
     draw::DrawMark drawn{};
+    bool synced = false;
     if (visual) {
-        look = visualProps(n);
+        const VisualKeys keys = m_types.prepareRender(n);
+        look = visualProps(n, keys);
+        synced = keys == 0;
         start = ImGui::GetCursorScreenPos();
         if (look.fades() || look.moves()) {
             // Moved, ImGui's clip rect is widened to where the drawing will show, by the element's rect on the last
@@ -699,7 +708,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     const bool inert = look.exiting;
     if (inert) md::beginInert();
     const UnwindTransform unwind{drawn, look, start, id};
-    m_types.renderElement(*this, n);
+    m_types.renderElement(*this, n, synced);
     if (visual) {
         // An element that submitted no item (a Table without columns, a RadioGroup without a model, a Column with no
         // visual child) leaves the cursor where its group began, and ImGui would measure the group by the last item's
