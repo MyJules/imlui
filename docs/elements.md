@@ -76,7 +76,7 @@ visual ones only).
 |---|---|---|---|
 | `id` | string | — | Makes the element reachable by name: `nameField.text` at app level, `ids.nameField` inside a [component or delegate](lua-api.md#element-ids), which has its own scope. Ids are weak (they don't keep the element alive); a duplicate in a scope is reported, and so is an app-level id that collides with a `ui` member or a Lua global, since the name would resolve to that instead. Every constructor registers it (`ui.registerId`), the Lua-side `Repeater`, `ListView`, `If`, `Loader` and `Responsive` included: `ListView { id = "list" }` is `list`. |
 | `parent` | element | — | *Read-only, Lua side.* The element that lays this one out (inline containers are skipped), `nil` for the root: `self.parent` in a binding or handler. A weak reference, kept in a side table; assigning it has no effect (the next sync drops the field; debug builds report it). See [`self.parent`](lua-api.md#selfparent). |
-| `visible` | bool | `true` | `false` skips the element entirely: it isn't rendered and takes no space. On an inline container it hides all of its children. (A `Grid` keeps a hidden child's empty cell.) A binding runs once a frame, however many passes a layout makes over its children (so do `width`, `fillWidth` and `height` bindings); a handler that ran in between makes the next pass run it again. |
+| `visible` | bool | `true` | `false` skips the element entirely: it isn't rendered and takes no space (after its [`exit`](#enter-and-exit) plays, if it has one). On an inline container it hides all of its children. (A `Grid` keeps a hidden child's empty cell.) A binding runs once a frame, however many passes a layout makes over its children (so do `width`, `fillWidth` and `height` bindings); a handler that ran in between makes the next pass run it again. |
 | `enabled` | bool | `true` | `false` disables the element and everything inside it, with the Material disabled colors. |
 | `hovered` | bool | — | *Two-way, opt-in.* Give an element `hovered = false` (or `bind(s, "key")`, or an `onHoverChanged` handler) and imlui keeps it `true` while the mouse is over the element's rect: in its window or a child window of it (a `Card` and the button inside it are both hovered), not under a popup, and also while a control inside is held down. A `bind()` gets the write; a function binding keeps its own value, and a change is told against the state last given, not against what the function returns (so `onHoverChanged` runs once per change, not on every frame the mouse stays). Elements that don't ask get no field and cost nothing. Not updated while the element isn't rendered (hidden, culled). Visual elements only: the [non-visual](#non-visual-elements) ones (`ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ModalNavigationDrawer`, `MenuBar`, `Timer`, ...) have no rect in their parent's layout and never get it; for a `Window`, give its content a `Column { hovered = ... }`. |
 | `onHoverChanged` | function | — | `onHoverChanged(self, hovered)`, after `hovered` changed; asks for hover tracking by itself. A Lua handler only: `connect()` doesn't take it. |
@@ -85,6 +85,9 @@ visual ones only).
 | `offsetX`, `offsetY` | number | `0` | *Visual elements.* dp: moves what the element draws, right and down (at most 1e6 either way). See the notes below the table. |
 | `scale` | number | `1` | *Visual elements.* Scales what the element draws about the center of its rect. `scaleX` and `scaleY` multiply it on one axis (`scale = 2, scaleX = 0.5`: 1 x 2). Each, and their product, is kept within -10000 to 10000; 0 shrinks it to a point, a negative scale mirrors it. |
 | `transition` | table | — | Animates the props it names to whatever value they resolve to: the visual props, `width`/`height` between two fixed sizes, and the element type's number and color props. A value per prop: a duration in ms, `{ duration, easing }`, `{ spring = true }` or `{ stiffness, damping }`, or `false`; `default` applies to every animatable prop it doesn't name. See [Transitions](#transitions). |
+| `enter` | table | — | *Visual elements.* The visual props' values it starts from when it appears (`visible` turns true, its first frame, added by an `If`, `Loader` or `Repeater`): `{ opacity = 0, offsetY = 12 }`. They move from there to what the props resolve to. See [Enter and exit](#enter-and-exit). |
+| `exit` | table | — | *Visual elements.* The visual props' values it moves to before it goes (`visible` turns false, taken out by an `If`, `Loader` or `Repeater`). It keeps its slot and takes no input meanwhile, and is removed once they settle. See [Enter and exit](#enter-and-exit). |
+| `enterOnStart` | bool | `true` | `false`: the `enter` doesn't play on the tree's first frame (the app's start, a hot reload). |
 
 The visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`) take plain values or bindings, and
 change how the element is drawn, never its layout: it keeps its slot, its size and its place for whatever follows,
@@ -159,7 +162,7 @@ Column { padding = function() return s.dense and 4 or 16 end, transition = { pad
   itself (a `Slider` dragged with `value = bind(s, "volume")`, a field it writes back) is taken at once, never eased;
   a handler that then changes it again (rounds what the user picked) eases from the widget's value.
 - **No animation on appear.** An element's first frame shows its values as they are; so does a new element after a
-  hot reload.
+  hot reload. To animate an appearance, give it an [`enter`](#enter-and-exit).
 - **One value a frame.** Layouts read a size on several passes; each sees the same value, and the animation moves at
   the frame rate (frame-rate independent, frames requested while it moves, none once it settles).
 - **Not rendered, not moving.** A culled or hidden element's animation stays where it was and goes on from there when
@@ -173,6 +176,64 @@ Column { padding = function() return s.dense and 4 or 16 end, transition = { pad
   next frame that reads it.
 - An easing name that isn't one of the above, or an entry that isn't a number, a table or `false`, is reported once in
   the error overlay, and that prop doesn't animate.
+
+### Enter and exit
+
+`enter` and `exit` animate an element's appearance and its removal. `enter` gives the values its visual props start
+from when it appears, and `exit` the values they move to before it goes. `transition` says how each one moves:
+
+```lua
+local s = state { open = false }
+
+Card {
+    visible    = function() return s.open end,
+    enter      = { opacity = 0, offsetY = 12 },   -- where it starts when it appears
+    exit       = { opacity = 0, scale = 0.95 },   -- where it goes before it is removed
+    transition = { opacity = 150, offsetY = { spring = true }, scale = 120 },
+}
+
+If { condition = function() return s.open end,     -- on an If, Loader or Repeater: its content's
+     enter = { opacity = 0 }, exit = { opacity = 0 }, transition = { opacity = 150 },
+     Card { ... } }
+
+Repeater { model = function() return s.items end, key = function(item) return item.id end,
+           enter = { opacity = 0, offsetX = -16 }, exit = { opacity = 0 },
+           delegate = function(item) return Row { ... } end }  -- per row added or removed
+```
+
+- **Enter.** When the element appears, each prop `enter` names starts at its `enter` value and moves to what it resolves
+  to. It appears when its `visible` turns true, on its first frame, and when an `If`, a `Loader` or a `Repeater` adds
+  it (an `If`'s condition turns true, a `Loader`'s item becomes it, a row the model added). The first frame of the
+  tree (the app's start, a hot reload) plays it too; `enterOnStart = false` skips it there, and only there. A child
+  that becomes visible with its parent doesn't play its own: what appears is the element whose `visible` changed.
+- **Exit.** When its `visible` turns false, or its `If`, `Loader` or `Repeater` takes it out (the condition turns
+  false, the item changes, the model drops the row), the element keeps rendering in its slot while each prop `exit`
+  names moves to its `exit` value. It is removed on the frame after they all settled. A `Repeater` row exits where it
+  was, between the rows around it; a `Loader`'s old item exits before the new one, which enters meanwhile.
+- **How they move.** By the prop's `transition` entry (its `default` without one); a prop `transition` doesn't name
+  moves by a 200 ms tween with the standard easing, while the enter or exit plays. `transition = { opacity = false }`
+  makes it jump. Only the visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`) enter and exit;
+  the values are clamped like the props (`opacity` 0..1, offsets in dp).
+- **No input while it exits.** Clicks, hover and keyboard don't reach it (ImGui's disabled item flag, without the
+  disabled look: it fades out as it was; a disabled element inside it still looks disabled). Its `tooltip` doesn't
+  show.
+- **Its slot stays, then collapses at once.** What follows doesn't move until the exit ends. (`width` and `height`
+  don't ease to 0 in this version.)
+- **Shown again mid-exit, it turns around** from where its props are, to what they resolve to: no jump.
+- **It ends.** An exit lasts until its props settle, at most 2 s (or its longest tween, if longer): a spring that rings
+  doesn't keep it. One that stops being rendered (culled, its parent hidden) is over at once. Then no frame is
+  requested for it.
+- **On an `If`, `Loader` or `Repeater`,** `enter`, `exit`, `transition` and `enterOnStart` are its content's: each
+  child that doesn't set one gets the container's (written into the child's table: an `If`'s at its construction, a
+  `Loader`'s item when it shows it, a `Repeater`'s row when it builds it). A child's own `enter` or `exit` plays on
+  its container's changes too. The container keeps an exiting child (it references its table) until its exit ends;
+  then it is dropped like any other child. A `Repeater` row whose key comes back while its old delegate exits gets a
+  new delegate, which enters; a `Loader` item, an `If` child or a row that is the same table turns around.
+  `ListView` rows don't exit (a removed row goes at once), and a row it builds as it scrolls in plays its own `enter`.
+- **Errors.** An `enter` or `exit` that isn't a table, a name that isn't a visual prop, and a value that isn't a
+  finite number are reported once in the error overlay; the other entries work.
+- **Cost.** Without `enter` and `exit`, an element pays two raw lookups more per frame (and two more while hidden),
+  and an `If`, `Loader` or `Repeater` one field read per frame. With them, an element at rest costs a hash lookup.
 
 ### Sizes
 
@@ -705,7 +766,8 @@ An ImGui tree node (`bodyLarge`) whose children render inside it (not stacked: n
 `Repeater`, `If`, `Loader` and `Responsive` produce children on the Lua side (`__children`), and they're
 **inline**: their parent lays the children out as its own, so a `Repeater` in a `Row` flows horizontally. On the
 C++ side they're one class (`InlineContainer`) with no props of its own; it only renders when one of them is the
-root. `visible = false` hides all of their children.
+root. `visible = false` hides all of their children. Their `enter`, `exit` and `transition` are their content's (see
+[Enter and exit](#enter-and-exit)): a child they take out exits in its place.
 
 | Element | Props (Lua side) |
 |---|---|

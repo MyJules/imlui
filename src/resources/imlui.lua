@@ -703,6 +703,114 @@ end
 -- referenced, e.g. a page kept in a table or by an id, is not collected and keeps ticking.)
 local function dropped() ui.__dropped = true end
 
+-- Enter and exit of the containers' children (the C++ side: imlui.ui.presence). A container's `enter`, `exit`,
+-- `transition` and `enterOnStart` apply to its content: each child that doesn't set one gets the container's
+-- (inheritPresence). A child with an `enter` or `exit` then makes the container keep track of what it shows
+-- (`__animates`): a child that leaves its children list goes on rendering where it was while it exits, and a child
+-- that comes back plays its enter (presenceList). Without either, a container pays one field read per call.
+local PRESENCE_KEYS = { "enter", "exit", "transition", "enterOnStart" }
+
+-- Gives element `child` the PRESENCE_KEYS of container `self` it doesn't set itself; marks `self` as animating when
+-- `child` then has an `enter` or `exit`.
+local function inheritPresence(self, child)
+    if not isElement(child) then return end
+    for i = 1, #PRESENCE_KEYS do
+        local k = PRESENCE_KEYS[i]
+        local v = rawget(self, k)
+        if v ~= nil and rawget(child, k) == nil then rawset(child, k, v) end
+    end
+    if rawget(child, "enter") ~= nil or rawget(child, "exit") ~= nil then rawset(self, "__animates", true) end
+end
+
+-- Whether element `el` has an enter or an exit.
+local function hasPresence(el) return rawget(el, "enter") ~= nil or rawget(el, "exit") ~= nil end
+
+-- The children list a container returns, from `list`, what it shows now. In the container's `__presence`:
+--   prev     what the last call returned (a copy: a Repeater's or Loader's list is changed in place)
+--   away     [child] = true while it exits, false once gone (weak keys): children that left `list`
+--   exiting  how many are exiting
+-- A child that left is told to native.presenceLeave: if it exits, it stays in the list, in its old place among the
+-- others (after what preceded it there), until native.presenceGone says its exit ended. A child back in `list` is told
+-- to native.presenceReturn: its exit turns around, or its enter plays. While nothing exits and `list` holds what the
+-- last call returned, `list` itself is returned, and nothing is allocated.
+local function presenceList(self, list)
+    local st = rawget(self, "__presence")
+    if st == nil then
+        if not rawget(self, "__animates") or native.presenceLeave == nil then return list end
+        st = { prev = {}, prevN = 0, away = setmetatable({}, { __mode = "k" }), exiting = 0 }
+        rawset(self, "__presence", st)
+    end
+    local away, prev, prevN = st.away, st.prev, st.prevN
+    local n = rawlen(list)
+    if next(away) ~= nil then
+        for i = 1, n do
+            local c = rawget(list, i)
+            if type(c) == "table" and away[c] ~= nil then
+                if away[c] then st.exiting = st.exiting - 1 end
+                away[c] = nil
+                native.presenceReturn(c)
+            end
+        end
+    end
+    if st.exiting == 0 and prevN == n then
+        local same = true
+        for i = 1, n do
+            if rawget(prev, i) ~= rawget(list, i) then
+                same = false
+                break
+            end
+        end
+        if same then return list end
+    end
+    local inList = {}
+    for i = 1, n do
+        local c = rawget(list, i)
+        if type(c) == "table" then inList[c] = true end
+    end
+    local out, k, j, emitted = {}, 0, 1, {}
+    for i = 1, prevN do
+        local p = rawget(prev, i)
+        if type(p) == "table" and inList[p] then
+            -- The children of `list` up to `p`: the new ones before it come before it.
+            if not emitted[p] then
+                while j <= n do
+                    local c = rawget(list, j)
+                    j = j + 1
+                    k = k + 1
+                    out[k] = c
+                    if type(c) == "table" then emitted[c] = true end
+                    if c == p then break end
+                end
+            end
+        elseif isElement(p) then
+            local a = away[p]
+            if a == nil and hasPresence(p) then
+                a = native.presenceLeave(p) and true or false
+                away[p] = a
+                if a then st.exiting = st.exiting + 1 end
+            end
+            if a then
+                if native.presenceGone(p) then
+                    away[p] = false
+                    st.exiting = st.exiting - 1
+                    dropped()
+                else
+                    k = k + 1
+                    out[k] = p
+                end
+            end
+        end
+    end
+    while j <= n do
+        k = k + 1
+        out[k] = rawget(list, j)
+        j = j + 1
+    end
+    st.prev, st.prevN = out, k
+    if st.exiting == 0 then return list end
+    return out
+end
+
 -- Building many delegates at once (a Repeater's first frame, a model that grew a lot) allocates mostly what stays
 -- alive: the incremental collector's steps meanwhile would only traverse the new elements again and again (a cycle
 -- each time the heap doubles). So once a Repeater's call has built `GC_PAUSE_MIN` delegates, the collector pauses until
@@ -754,6 +862,7 @@ local function buildDelegate(self, item, i, key)
     if node == nil then node = false end
     local c = { item = item, key = key, node = node }
     setParent(node, holder(self))
+    if rawget(self, "__type") == "Repeater" then inheritPresence(self, node) end
     return c
 end
 
@@ -919,14 +1028,15 @@ local function repeaterChildren(self)
 end
 
 --- Repeater { model = list | count | function, delegate = function(item, index, ids) ... end,
----            key = function(item, index) ... end }   -- optional: delegates are kept by key (see keyedChildren)
+---            key = function(item, index) ... end,    -- optional: delegates are kept by key (see keyedChildren)
+---            enter = {...}, exit = {...}, transition = {...} }  -- optional: each row's (see presenceList)
 --- Its delegates are laid out by the parent (inside a Row they flow horizontally), which is also their `parent`.
 --- Each delegate instance has an id scope of its own, `ids` (see ui.component).
 function ui.Repeater(p)
     checkProps("Repeater", p)
     p.__type = "Repeater"
     p.__inline = true
-    p.__children = repeaterChildren
+    p.__children = function(self) return presenceList(self, repeaterChildren(self)) end
     return finishElement(p)
 end
 
@@ -1219,9 +1329,10 @@ function ui.If(p)
     p.__type = "If"
     p.__inline = true
     local others = p.otherwise and { p.otherwise } or EMPTY
+    for i = 1, rawlen(p) do inheritPresence(p, rawget(p, i)) end
+    if p.otherwise then inheritPresence(p, p.otherwise) end
     p.__children = function(self)
-        if resolve(self, self.condition) then return self end
-        return others
+        return presenceList(self, resolve(self, self.condition) and self or others)
     end
     return finishElement(p)
 end
@@ -1243,8 +1354,10 @@ function ui.Loader(p)
     local box = {}
     p.__box = box
     p.__children = function(self)
-        show(self, box, resolve(self, self.item))
-        return box
+        local item = resolve(self, self.item)
+        if item ~= box[1] then inheritPresence(self, item) end
+        show(self, box, item)
+        return presenceList(self, box)
     end
     return finishElement(p)
 end

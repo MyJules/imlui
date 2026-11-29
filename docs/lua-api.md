@@ -542,6 +542,10 @@ If { condition = function() return s.loggedIn end,
      otherwise = Button { text = "Log in", onClicked = login } }
 ```
 
+Its `enter`, `exit`, `transition` and `enterOnStart` apply to its children and `otherwise` (each that doesn't set its
+own): the children enter when the condition turns true and exit in their place when it turns false (and `otherwise`
+the other way round). See [Enter and exit](elements.md#enter-and-exit).
+
 ### `Loader { item }`
 
 Shows exactly one element: `item`, or the result of calling `item`. Useful for page switching. An `item` function
@@ -555,6 +559,10 @@ Loader { item = function() return pages[nav.page] end }
 When the item changes, the old one is **dropped**: a `Timer` in it stops on the next frame unless something else
 still references it (here `pages` does, so a timer on another page keeps ticking). A `Repeater` or `ListView`
 drops the delegates it rebuilds or removes the same way. See the [`Timer` element](elements.md#timer).
+
+With `enter` and `exit` (its own, applied to each item that doesn't set them, or the item's), the old item exits in
+its slot, before the new one, which enters meanwhile; it is dropped once its exit ends. See
+[Enter and exit](elements.md#enter-and-exit).
 
 ## Window size and adaptive layouts
 
@@ -704,6 +712,20 @@ between fixed sizes, and a type's float, double and color props (a theme switch 
 `Slider`'s `from`/`to`/`stepSize`, an index, an interval: `default` skips them, an entry for one is reported). A
 widget's own write-back (a `bind()` it writes) isn't eased, and the script's state always holds the target, not the
 eased value. Details and limits: [Transitions](elements.md#transitions).
+
+`enter` and `exit` animate an appearance and a removal: the values a visual element's visual props start from when
+it appears (`visible` turns true, its first frame, added by an `If`, `Loader` or `Repeater`), and the values they move
+to before it goes (`visible` turns false, taken out by one of them). An exiting element keeps its slot, takes no
+input, and is removed once its props settle (at most 2 s); shown again meanwhile, it turns around. `enterOnStart =
+false` skips the enter on the tree's first frame (the app's start, a hot reload), which plays it by default.
+
+```lua
+Card { visible = function() return s.open end,
+       enter = { opacity = 0, offsetY = 12 }, exit = { opacity = 0, scale = 0.95 },
+       transition = { opacity = 150, offsetY = { spring = true }, scale = 120 } }
+```
+
+Details and limits: [Enter and exit](elements.md#enter-and-exit).
 
 ## Async
 

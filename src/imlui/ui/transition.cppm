@@ -55,6 +55,8 @@ struct Transitions {
 
     /// The spec of prop `name`: its own entry, else `default`; null for none.
     [[nodiscard]] const Spec* find(std::string_view name) const;
+    /// Whether the table has an entry of its own for prop `name` (a spec or `false`), not only `default`.
+    [[nodiscard]] bool names(std::string_view name) const;
 };
 
 /// The element's transitions, or null when it has no `transition` (or no instance). Valid until the next frame.
@@ -87,6 +89,8 @@ void dropSize(const luaui::Node& node, std::string_view name);
 /// How transitionsOf() finds an element's identity: the type registry installs it (the instance is the registry's).
 using ElementKeyOf = std::uint64_t (*)(const luaui::Node& node);
 void setElementKeyOf(ElementKeyOf keyOf);
+/// The identity of the element of `node` through that hook: 0 without an instance, or before the hook is installed.
+[[nodiscard]] std::uint64_t elementKey(const luaui::Node& node);
 
 /// How many element tables the cache holds (tests: it doesn't grow while elements come and go).
 [[nodiscard]] std::size_t cacheEntries();
@@ -296,6 +300,10 @@ const Spec* Transitions::find(std::string_view name) const {
     return fallback ? &*fallback : nullptr;
 }
 
+bool Transitions::names(std::string_view name) const {
+    return std::ranges::any_of(props, [&](const auto& p) { return p.first == name; });
+}
+
 const Transitions* transitionsOf(const luaui::Node& node) {
     ImGuiContext* context = ImGui::GetCurrentContext();
     if (!context || !elementKeyOf) return nullptr; // outside a frame nothing animates
@@ -403,6 +411,8 @@ void dropSize(const luaui::Node& node, std::string_view name) {
 }
 
 void setElementKeyOf(ElementKeyOf keyOf) { elementKeyOf = keyOf; }
+
+std::uint64_t elementKey(const luaui::Node& node) { return elementKeyOf ? elementKeyOf(node) : 0; }
 
 std::size_t cacheEntries() { return cache.byTable.size(); }
 

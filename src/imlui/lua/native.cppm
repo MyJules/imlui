@@ -27,6 +27,7 @@ import imlui.ui.culling;
 import imlui.ui.enum_names;
 import imlui.ui.frame_request;
 import imlui.ui.pointer_input;
+import imlui.ui.presence;
 import imlui.ui.size_class;
 
 export namespace imlui::luaui {
@@ -291,6 +292,24 @@ constexpr NativeFn nativeFns[] = {
     {"setZoomShortcuts",
      [](lua::State* state) -> int {
          if (auto& fn = hostHooks(state).setZoomShortcuts) fn(lua::toboolean(state, 1));
+         return 0;
+     }},
+    // The Lua-side containers' exits (imlui.ui.presence): presenceLeave(el) -> exits (the container took it out of its
+    // children; true: keep rendering it until presenceGone(el)), presenceGone(el) -> its exit ended, and
+    // presenceReturn(el) (it is back among the children). An argument that isn't a table does nothing (false, true).
+    {"presenceLeave",
+     [](lua::State* state) -> int {
+         lua::pushboolean(state, lua::istable(state, 1) && presence::leave(Node{state, 1}));
+         return 1;
+     }},
+    {"presenceGone",
+     [](lua::State* state) -> int {
+         lua::pushboolean(state, !lua::istable(state, 1) || presence::gone(Node{state, 1}));
+         return 1;
+     }},
+    {"presenceReturn",
+     [](lua::State* state) -> int {
+         if (lua::istable(state, 1)) presence::comeBack(Node{state, 1});
          return 0;
      }},
     // setCulling(on): whether containers skip the children out of view (imlui.ui.culling). On by default and again
