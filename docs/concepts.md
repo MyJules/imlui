@@ -69,6 +69,9 @@ a frame is rendered only when something asks for one:
 With nothing pending, the app sleeps and uses no CPU. A binding whose value changes on its own, such as a clock, must
 call `requestFrame()` or use a timer, or the screen shows a stale value until the next input.
 
+A prop doesn't have to jump to its new value: give the element a `transition` (`transition = { width = 200 }`) and
+the prop animates to whatever its binding returns, asking for frames only while it moves.
+
 Reference: [Frame loop](architecture.md#frame-loop), [Timers and frames](lua-api.md#timers-and-frames).
 
 ## 4. Children can be dynamic

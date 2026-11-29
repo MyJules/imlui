@@ -375,6 +375,7 @@ private:
         p.nullable = detail::isOptional<V>;
         p.mismatch = &luaMismatch<V>;
         p.takesFunction = takesLuaFunction<V>();
+        p.animatable = std::is_same_v<V, float> || std::is_same_v<V, double>;
         std::string where = m_info.name() + "." + p.name;
         p.assign = [getter, setter, where](lua::State* s, int idx, ScriptObject& o) -> TypeInfo::Assign {
             T& self = static_cast<T&>(o);

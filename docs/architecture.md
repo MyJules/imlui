@@ -82,6 +82,7 @@ Who requests frames:
 | Input and window events (mouse, keys, focus, resize, DPI change) | the 0.3 s settle period |
 | `md::animate` / `md::tween` / `md::spring` / `md::animateColor` / `md::stateLayer` (every Material transition) | a frame while the value is still moving |
 | Indeterminate `ProgressBar`, `CircularProgress`, `BusyIndicator` | every frame |
+| A prop moving under its element's `transition` | every frame until it settles |
 | `Canvas { animated = true }` | every frame |
 | `Timer` elements | a frame when the interval is due |
 | `ScriptObject::notify` / `ScriptObject::emit` (C++ types), `Engine::post` | a frame (waking the loop if it sleeps) |
@@ -98,7 +99,16 @@ spring that keeps its velocity) and `md::animateColor` share one store per ImGui
 with the current target, keyed by an ImGui ID, starts at its target on its first call and drops values unused for a
 while. They are frame-rate independent. The first step after a value rested is capped at 1/30 s, so a transition
 starting after a long sleep doesn't jump to its end; a value that was moving takes the real time step, so steady slow
-frames don't run it in slow motion. (Details: `src/imlui/widgets/animation.cppm`.)
+frames don't run it in slow motion. A value steps once a frame: asked for again in the same frame (a layout's passes,
+two widgets sharing an id) it answers with that frame's value. (Details: `src/imlui/widgets/animation.cppm`.)
+
+The common `transition` prop (`imlui.ui.transition`) eases props through that store: the readers of the visual props
+and of `width`/`height` (`imlui.ui.props`) and the property sync of float and double properties
+(`imlui.types.registry`) pass what they read through it. Each value's id is the element's identity (its instance's
+`objectId()`) hashed with the prop's name, independent of the ImGui ID stack, since the sync runs outside the
+element's scope. The parsed table is cached per element table for the frame (one raw lookup of `transition` per
+element and frame, with or without one). The sync eases only what it writes into the instance, takes a value the
+instance already holds (a widget's write-back) at once, and keeps syncing a moving static property each frame.
 
 ### Scaling
 
@@ -1294,7 +1304,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.widgets.common` | Umbrella of the shared helpers below (the widgets and skins import it) |
 | `imlui.widgets.theme_access` | `scheme()`, `shape()` (the current theme's), `col` (a `Color` as `ImU32`, without ImGui's style alpha), `itemDisabled`, `disabledContent`, `disabledContainer` |
 | `imlui.widgets.labels` | `labelEnd`, `visibleLabel` (`"Text##id"` -> `"Text"`), `scopedWindowName` (and `scopedWindowId`, its allocation-free form without a title) |
-| `imlui.widgets.animation` | Per-id animated values in one store, each requesting frames while it moves: `animate` (exponential smoothing to a target; `fractionEpsilon`, `pixelEpsilon`, `animateKeepFrames`), `tween` (a fixed duration along an `Easing`; `ease`, `easingNames`, `easingByName`), `spring` (stiffness and damping ratio, keeping its velocity), `animateColor` (per channel), `stateLayer` |
+| `imlui.widgets.animation` | Per-id animated values in one store, each requesting frames while it moves and stepping once a frame: `animate` (exponential smoothing to a target; `fractionEpsilon`, `pixelEpsilon`, `animateKeepFrames`), `tween` (a fixed duration along an `Easing`; `ease`, `easingNames`, `easingByName`), `spring` (stiffness and damping ratio, keeping its velocity), `animateColor` (per channel), `jumpTo`, `forget`, `hasValue`, `stateLayer` |
 | `imlui.widgets.focus` | Keyboard navigation: `navButton`, `focusVisible`, `focusRing` |
 | `imlui.widgets.popup_over` | `popupOver`, `notePopupOver`: a popup open over the current window, kept across a frame (one Escape closes one popup) |
 | `imlui.widgets.placement` | `itemWidth` (a requested width against the layout box), `windowWorkArea` |
@@ -1372,7 +1382,8 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.ui.background` | The background pool: `runInBackground(work, lane)` (any thread; `work(std::stop_token)` on up to `backgroundThreadLimit()` workers, started lazily, first queued first run; `BackgroundLane::Decodes`, the image decodes' lane: its own workers, newest first; a throw reported on the main thread), `shutdownBackground(wait)` (both lanes: tokens stopped, queues dropped, workers joined within `wait` or detached; `Engine::run()` calls it), `backgroundTaskCount` |
 | `imlui.ui.pointer_input` | Pen and touch beyond ImGui's mouse (namespace `imlui::pointer`): fed by the platform and the injectors (`penMotion`, `penAxis`, `penButton`, `penTouch`, `penProximity`, `touch`, `pinch`), read per frame (`penSamples`: one `PenSample` per pen update while down, `pen`, `lastPenDown`, `touchSamples`, `fingers`, `pinchScale`); what is fed while frame N is current belongs to frame N + 1, like ImGui's input queue |
 | `imlui.ui.touch_scroll` | Touch-driven scrolling (namespace `imlui::touch`): a touch press held until it moves past the slop (`pressHeld`, `heldTap` for widgets that wait), the innermost scroll view that `offer`s itself along the drag's axis taking it (`scrollDelta`, `holdActive`: ImGui's active item moves to the view), the fling after a fast release (`scrolled` stops it at an end), `claimPress` (a `Canvas` keeping its fingers) |
-| `imlui.ui.props` | Prop helpers: `sizeProp`, `labelId`, `Align` and `alignFactor`, the visual props (`VisualProp`, `visualProp`: the one reader of each, `VisualProps`, `visualProps`) |
+| `imlui.ui.props` | Prop helpers: `sizeProp`, `labelId`, `Align` and `alignFactor`, the visual props (`VisualProp`, `visualProp`: the one reader of each, `VisualProps`, `visualProps`); both ease through the element's `transition` |
+| `imlui.ui.transition` | The common `transition` prop (namespace `imlui::transition`): `Spec`, `Transitions` (`find`), `transitionsOf` (parsed, cached per table and frame; bad entries reported once), `knownTransitionsOf`, `propId` (element identity + prop name), `animateTo`, `transitioned`, `setElementKeyOf` (the registry's hook), `cacheEntries` |
 | `imlui.ui.draw_transform` | The visual props on the draw lists (namespace `imlui::draw`): `DrawMark` and `mark` (where an element's drawing begins), `DrawTransform` and `transform` (its vertices' alpha and positions, its clip rects, its child windows' draw lists) |
 | `imlui.ui.item_size` | `resolveSize(requested, avail, natural)`: the one size rule (fixed, fill, fill minus, natural) for every element and Material widget |
 | `imlui.ui.layout_box` | Layout boxes (namespace `imlui::layout`): `Box` (right edge, optional bottom, optional wrap edge, `shrinkToFit`), `BoxScope` and `pushBox`/`popBox` (push a box, mirrored to ImGui's item width and text wrap position per `Mirror`), `availableWidth`, `availableHeight`, `boxRight`, `textWrapPos`, `shrinkToFit`, `claimWidth`, `regionBox`, `boxTo`, `insetBox`, `shrinkToFitBox` (auto-sized windows): the space a container gives its children (see the layout notes in [Children and inline containers](#children-and-inline-containers)) |

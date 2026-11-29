@@ -52,6 +52,9 @@ export using ::ImGuiWindowFlags_Popup;
 export using ::ImGuiWindowFlags_Tooltip;
 export using ::ImGuiWindowFlags_Modal;
 export using ::ImGuiInputTextCallback;
+// ImGui's string hash: the id of an element's animated prop, its name hashed with the element's id as the seed
+// (imlui.ui.transition)
+export using ::ImHashStr;
 export using ::ImGuiInputTextCallbackData;
 
 // flag typedefs

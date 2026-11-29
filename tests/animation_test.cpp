@@ -221,3 +221,58 @@ TEST_F(AnimationTest, AnotherKindResetsTheValue) {
     frame(1.0f / 60.0f, [&] { after = md::tween(1, 1.0f, 1.0f, md::Easing::Linear); });
     EXPECT_NEAR(after, before + (1.0f - before) / 60.0f, 1e-5f); // 1/60 s of a 1 s tween from where it was
 }
+
+// A value asked for again in a frame doesn't step again (a layout reads a size on each of its passes): every kind
+// moves at the frame rate, however often it is read. A different target in between is taken for the next step.
+TEST_F(AnimationTest, AskedTwiceInAFrameStepsOnce) {
+    constexpr float dt = 1.0f / 64.0f;
+    frame(dt, [] {
+        md::animate(1, 0.0f);
+        md::tween(2, 0.0f, 0.5f, md::Easing::Linear);
+        md::spring(3, 0.0f);
+    });
+    float once = 0.0f, twice = 0.0f;
+    frame(dt, [&] {
+        once = md::tween(2, 1.0f, 0.5f, md::Easing::Linear);
+        twice = md::tween(2, 1.0f, 0.5f, md::Easing::Linear);
+    });
+    EXPECT_FLOAT_EQ(once, 1.0f / 32.0f);
+    EXPECT_EQ(twice, once);
+    frame(dt, [&] {
+        const float a = md::animate(1, 1.0f);
+        EXPECT_EQ(md::animate(1, 1.0f), a);
+        EXPECT_NEAR(a, 14.0f / 60.0f * 60.0f / 64.0f, 0.02f);
+        const float s = md::spring(3, 1.0f);
+        EXPECT_EQ(md::spring(3, 1.0f), s);
+        EXPECT_FLOAT_EQ(md::tween(2, 1.0f, 0.5f, md::Easing::Linear), 2.0f / 32.0f);
+        // Retargeted after its step: no step now, a restart from here on the next frame.
+        EXPECT_FLOAT_EQ(md::tween(2, 0.0f, 0.5f, md::Easing::Linear), 2.0f / 32.0f);
+    });
+    float back = 0.0f;
+    EXPECT_TRUE(frame(dt, [&] { back = md::tween(2, 0.0f, 0.5f, md::Easing::Linear); }));
+    EXPECT_FLOAT_EQ(back, 2.0f / 32.0f * (1.0f - 1.0f / 32.0f));
+    // Another kind in the same frame resets the value where it is, without a step.
+    float before = 0.0f, after = 0.0f;
+    frame(dt, [&] {
+        before = md::tween(2, 0.0f, 0.5f, md::Easing::Linear);
+        after = md::spring(2, 1.0f);
+    });
+    EXPECT_EQ(after, before);
+}
+
+// jumpTo() puts a value at rest without easing; forget() drops it, so the next call starts at its target.
+TEST_F(AnimationTest, JumpToAndForget) {
+    constexpr float dt = 1.0f / 64.0f;
+    frame(dt, [] { md::tween(1, 0.0f, 0.5f, md::Easing::Linear); });
+    EXPECT_FALSE(frame(dt, [] {
+        md::jumpTo(1, 0.75f);
+        EXPECT_TRUE(md::hasValue(1));
+    }));
+    frame(dt, [] { EXPECT_EQ(md::tween(1, 0.75f, 0.5f, md::Easing::Linear), 0.75f); });
+    frame(dt, [] { EXPECT_FLOAT_EQ(md::tween(1, 0.0f, 0.5f, md::Easing::Linear), 0.75f * (1.0f - 1.0f / 32.0f)); });
+    frame(dt, [] {
+        md::forget(1);
+        EXPECT_FALSE(md::hasValue(1));
+        EXPECT_EQ(md::tween(1, 5.0f, 0.5f, md::Easing::Linear), 5.0f);
+    });
+}
