@@ -110,7 +110,7 @@ public:
     virtual std::optional<ImVec2> intrinsicSize(const Frame& frame, float maxWidth); // size before rendering
     virtual bool contentFillsWidth(const Frame& frame); // fills because of what it holds (a container)
     virtual void componentComplete();      // once: right after the first property sync (before the first render)
-    virtual void destroyed();              // right before the instance is deleted (no Lua access any more)
+    virtual void destroyed();              // right before the instance is destroyed (no Lua access any more)
     virtual void tick(double now);         // every frame while ticking, rendered or not (see Ticking elements)
 
 protected:
@@ -562,7 +562,7 @@ after a raw `lua::setfield`), and a binding only reads.
 
 `componentComplete()` runs once, right after the first sync, wherever that happens (first render, first method
 call, or a parent's `as<T>()`). An exception thrown by `componentComplete()`, `tick()` or `destroyed()` is
-reported as a script error (`Gauge.componentComplete(): ...`) and the element carries on (or is deleted anyway,
+reported as a script error (`Gauge.componentComplete(): ...`) and the element carries on (or is destroyed anyway,
 for `destroyed()`). A Lua error during the sync itself is reported too, and the next sync runs normally. A binding
 that calls a method of its own element
 (`text = function(self) return self:describe() end`) doesn't sync it again from inside its sync. Lua never reads an
@@ -1141,7 +1141,11 @@ a model owned by an element dies with it, and a value whose model died reads as 
 
 - The DSL constructor (`Gauge { ... }`) creates the C++ instance **immediately**, through the default
   constructor, and stores it in the element table as `__native`, a full userdata with a `__gc` metamethod (hidden
-  from `getmetatable`). The userdata lives exactly as long as the table: a script that drops or overwrites
+  from `getmetatable`). The instance is constructed **in place inside that userdata** (after the registry's own
+  bookkeeping, at the type's alignment, whatever it is), so an element costs one allocation, from the Lua state's
+  memory pool for most types, and its bytes count toward Lua's heap (`collectgarbage("count")`), which paces the
+  collector. So the type's own `operator new`, if it has one, isn't used, and nothing but the registry may destroy
+  an instance. The userdata lives exactly as long as the table: a script that drops or overwrites
   `__native` gets the same instance back at the next query, never a second one. The
   element table gets the metatable all elements of the type share (`require("imlui.types").meta(name)`), whose
   `__index` finds the type's methods, which is how `cpu:reset()` works, and the read-only
@@ -1149,7 +1153,7 @@ a model owned by an element dies with it, and a value whose model died reads as 
   itself.
   Element tables otherwise stay what they always were: plain tables with `__type` and array children.
 - Nothing else holds the instance: its link back to the table is weak. When Lua collects the element table, the
-  userdata goes with it, `destroyed()` runs and the instance is deleted. Elements that the UI keeps (the tree
+  userdata goes with it: `destroyed()` runs, then the destructor, and Lua frees the memory. Elements that the UI keeps (the tree
   returned by the script, captured locals, tables) live as long as the Lua state. Ids don't count: they are
   [weak](lua-api.md#element-ids). Nor do [connections](lua-api.md#connecttarget-signal-fn---disconnect): a
   listener connected to an element never keeps it alive, even one that refers to it.

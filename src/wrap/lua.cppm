@@ -28,6 +28,7 @@ module;
 #if defined(__has_feature)
 #if __has_feature(address_sanitizer)
 #define IMLUI_LUA_PLAIN_ALLOC 1
+#include <sanitizer/asan_interface.h> // __asan_poison_memory_region: poisonUserdata
 #endif
 #endif
 
@@ -103,6 +104,11 @@ struct TrimOptions {
 /// allocation). Returns the bytes given back (0 without a pool: a state with another allocator, or under ASan).
 std::size_t trimMemory(State* state, const TrimOptions& options = {});
 [[nodiscard]] MemoryStats memoryStats(State* state);
+/// Under AddressSanitizer, for a state newstate() made: marks the `size` bytes at `p`, inside a full userdata the state
+/// still holds, unaddressable until Lua frees the userdata, so an access to what an object destroyed in place there
+/// left behind is reported like a use after free. A no-op otherwise: without ASan, or for a state with another
+/// allocator (which may hand the block out again, poisoned).
+void poisonUserdata(State* state, const void* p, std::size_t size);
 /// The main thread of the state `state` belongs to (`state` itself unless it is a coroutine): it lives as long as the
 /// state, unlike a coroutine.
 State* mainthread(State* state);
@@ -572,8 +578,24 @@ Pool* poolOf(State* state) {
 
 // ---------------------------------------------------------------- state
 #ifdef IMLUI_LUA_PLAIN_ALLOC
-State* newstate() { return luaL_newstate(); }
+namespace {
+/// newstate()'s allocator under ASan: lauxlib's (realloc and free), under a name of its own, so poisonUserdata() knows
+/// a state whose freed blocks go back to the C heap (to ASan, which unpoisons what it hands out again).
+void* heapAlloc(void*, void* ptr, std::size_t, std::size_t nsize) noexcept {
+    if (nsize == 0) {
+        std::free(ptr);
+        return nullptr;
+    }
+    return std::realloc(ptr, nsize);
+}
+} // namespace
+State* newstate() { return imlui_lua_newstate(&heapAlloc, nullptr); }
+void poisonUserdata(State* state, const void* p, std::size_t size) {
+    void* ud = nullptr;
+    if (lua_getallocf(state, &ud) == &heapAlloc) __asan_poison_memory_region(p, size);
+}
 #else
+void poisonUserdata(State*, const void*, std::size_t) {}
 State* newstate() {
     auto* pool = new (std::nothrow) Pool;
     if (!pool) return nullptr;

@@ -20,13 +20,15 @@ Follow-ups not scheduled yet:
   `width`/`height` are read through `Frame::size` on each of its passes (not memoized when plain); a render pass over
   a long list still reads `__type`/`__inline` of every child (the memo is per frame). A `bind(t, k)` read without the
   pcall (a plain table or `__index` table) was tried and measured no gain (a protected call is a try/catch here).
-- First frame of a big page: only what is in view (and 256 children below it) renders now, and elements cost about
-  half as much to build (a pool allocator per Lua state, the constructors' short path: `ui.Text` ~0.6 µs against
-  0.06 µs for a plain table). What's left is mostly building every `Repeater` delegate in Lua: the C++ instance's own
-  heap allocation (`operator new` through `TypeInfo::Factory`; an in-place construction in the userdata would need a
-  factory that knows the type's size), Lua's incremental GC steps and the `Box` userdata. A lazily built `Repeater`
-  would change what it means (all its children exist), so long lists stay `ListView`'s job.
-- Lua's generational GC made no measurable difference on the bench (tried; not switched).
+- First frame of a big page: only what is in view (and 256 children below it) renders now, elements cost about half
+  as much to build (a pool allocator per Lua state, the constructors' short path), a `Repeater`'s bulk build runs
+  without the collector (from its 64th delegate, bounded by the heap's growth), and an element's C++ instance lives
+  in its `__native` userdata (one allocation per element): `tiles`/`controls` at 5000 about 18% faster than before
+  those two. What's left: the Lua side of building a delegate (tables, closures, `state`/`bind`, the scope), the
+  `Box` (272 bytes per element, some of it singleton-only), and pausing the collector for a script's own bulk build
+  too (`ui.__load` of a page built eagerly: the bench's `eager`). Lua's generational GC made no measurable difference
+  (tried; not switched). A lazily built `Repeater` would change what it means (all its children exist), so long lists
+  stay `ListView`'s job.
 - What SDL3 opens up: a renderer on SDL_GPU (Direct3D 12 / Vulkan / Metal) next to OpenGL 3.3, mobile targets
   (Android, iOS), and pen and touch input (the ImGui backend already tells touch from mouse).
 

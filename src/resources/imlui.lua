@@ -703,10 +703,52 @@ end
 -- referenced, e.g. a page kept in a table or by an id, is not collected and keeps ticking.)
 local function dropped() ui.__dropped = true end
 
+-- Building many delegates at once (a Repeater's first frame, a model that grew a lot) allocates mostly what stays
+-- alive: the incremental collector's steps meanwhile would only traverse the new elements again and again (a cycle
+-- each time the heap doubles). So once a Repeater's call has built `GC_PAUSE_MIN` delegates, the collector pauses until
+-- the call returns, and then resumes (the cycle it was in goes on as before). Few of those allocations are garbage
+-- (the bench's pages peak at the same memory with or without the pause), but delegates that make a lot of it mustn't
+-- grow the heap without bound: once it has doubled, and grown by `GC_PAUSE_GROWTH` at least, since the pause began,
+-- the collector resumes for the rest of the call. Only the outermost call counts, and a collector a script stopped
+-- itself stays stopped.
+local GC_PAUSE_MIN = 64
+local GC_CHECK_EVERY = 128 -- delegates between checks of the heap size while paused
+local GC_PAUSE_GROWTH = 256 * 1024 -- KiB
+local bulk = false         -- a Repeater's call is building its delegates (beginBulk)
+local bulkBuilt = 0        -- delegates built in it
+local gcLimit = nil        -- KiB: while paused, the heap size that resumes the collector
+local function resumeGc()
+    if gcLimit then
+        gcLimit = nil
+        collectgarbage("restart")
+    end
+end
+-- A to-be-closed value that ends the bulk build and resumes the collector, however the call is left (a delegate that
+-- raises included).
+local BULK_END = setmetatable({}, { __close = function() bulk = false; resumeGc() end })
+-- BULK_END for the outermost call, nil for a nested one.
+local function beginBulk()
+    if bulk then return nil end
+    bulk, bulkBuilt = true, 0
+    return BULK_END
+end
+-- Counts a delegate built in a bulk build: pauses the collector at the GC_PAUSE_MIN-th, and checks the bound after.
+local function noteBuilt()
+    bulkBuilt = bulkBuilt + 1
+    if gcLimit then
+        if bulkBuilt % GC_CHECK_EVERY == 0 and collectgarbage("count") > gcLimit then resumeGc() end
+    elseif bulkBuilt == GC_PAUSE_MIN and collectgarbage("isrunning") then
+        local kb = collectgarbage("count")
+        gcLimit = kb + math.max(kb, GC_PAUSE_GROWTH)
+        collectgarbage("stop")
+    end
+end
+
 -- Builds the delegate for `item` at index `i` in its own id scope, parented to the container's holder. A delegate
 -- that returns nil shows nothing for the item: its node is `false`, so the child list has no hole (`#list` and the
 -- renderer's rawlen would stop there) and a keyed entry isn't rebuilt every call.
 local function buildDelegate(self, item, i, key)
+    if bulk then noteBuilt() end
     local scope = newScope(rawget(self, "__type") .. " delegate", self.delegate)
     local node = inScope(scope, self.delegate, item, i, scope.ids)
     if node == nil then node = false end
@@ -848,6 +890,7 @@ local function repeaterChildren(self)
     end
     -- Remembered once the list is complete: after a delegate that raised, the next call finishes it.
     self.__model = nil
+    local _ <close> = beginBulk()
     local keyFn = keyFunction(self, model, fns, self)
     if keyFn ~= nil then
         self.__counted = nil

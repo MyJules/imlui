@@ -4,8 +4,9 @@
 //
 //  * `require("imlui.types")`: { names(), isType(name), attach(element), meta(name), tick(now), tickingCount(),
 //    listen(target, signal), setDispatch(fn), parents }. The DSL's constructors call attach() for registered types,
-//    which creates the C++ instance right away and stores it in the element table as `__native`, a full userdata whose
-//    __gc deletes the instance. The table gets the metatable all elements of its type share (meta(name)): its __index
+//    which creates the C++ instance right away and stores it in the element table as `__native`, a full userdata that
+//    holds the instance itself (constructed in place after the Box: one allocation for both) and whose __gc destroys
+//    it. The table gets the metatable all elements of its type share (meta(name)): its __index
 //    finds the type's methods, so `element:reset()` works, and `element.parent` in `parents` (weak keys and values,
 //    filled by the DSL). The instance holds only a weak link back to the table, so collecting the table destroys the
 //    instance. The userdata lives exactly as long as its table: an ephemeron table (weak keys) holds it too, so a
@@ -82,7 +83,7 @@ public:
         requires std::derived_from<T, Element> && std::default_initializable<T>
     TypeInfo& registerType(std::string name) {
         auto info = std::make_unique<TypeInfo>(std::move(name));
-        info->setFactory([] { return std::unique_ptr<Element>{std::make_unique<T>()}; });
+        info->setFactory(TypeInfo::factoryOf<T>());
         declareType<T>(*info);
         return addType(std::move(info));
     }
@@ -311,9 +312,27 @@ private:
     Box& m_box;
 };
 
-/// Pushes a new box userdata (with `userValues` user values) and returns its Box.
-Box* newBox(lua::State* state, int userValues) {
-    auto* p = static_cast<std::byte*>(lua::newuserdata(state, boxUserdataSize, userValues));
+/// An element box holds its instance too, after the Box (instanceStorage): one allocation for both. Lua aligns the
+/// Box's end like the Box, for LUAI_MAXALIGN; a type aligned for more gets the padding to align it.
+constexpr std::size_t userdataAlign = 8;
+static_assert(boxUserdataSize % userdataAlign == 0);
+
+/// The bytes past the Box that an instance of `factory`'s type needs.
+std::size_t instanceBytes(const TypeInfo::Factory& factory) {
+    return factory.size + (factory.align > userdataAlign ? factory.align - userdataAlign : 0);
+}
+
+/// Where the instance of the element box `b` lives: right after the Box, aligned to `align`.
+void* instanceStorage(Box* b, std::size_t align) {
+    auto* end = reinterpret_cast<std::byte*>(b + 1);
+    const auto misalign = reinterpret_cast<std::uintptr_t>(end) % align;
+    return misalign == 0 ? end : end + (align - misalign);
+}
+
+/// Pushes a new box userdata (with `userValues` user values and `extra` bytes after the Box, for an element's
+/// instance) and returns its Box.
+Box* newBox(lua::State* state, int userValues, std::size_t extra = 0) {
+    auto* p = static_cast<std::byte*>(lua::newuserdata(state, boxUserdataSize + extra, userValues));
     const void* tag = &boxTag;
     std::memcpy(p, &tag, sizeof tag);
     return new (p + boxOffset) Box{};
@@ -471,13 +490,14 @@ ScriptObject* liveObject(Box& b) {
     lua::error(state, "singleton '" + b->type->name() + (replaced ? "' was replaced" : "' was destroyed"));
 }
 
-/// The Box at `idx`, or nullptr if the value isn't one of ours. Recognized by its size and its tag, not by its
+/// The Box at `idx`, or nullptr if the value isn't one of ours. Recognized by its size (an element's box is bigger: its
+/// instance follows the Box) and its tag, not by its
 /// metatable: Lua code can set a metatable's fields and (`debug.setmetatable`) give any userdata a box's metatable,
 /// and a box finalized at lua_close may outlive the state's bookkeeping. It runs several times per element and
 /// frame, and reads no table.
 Box* boxAt(lua::State* state, int idx) {
     if (lua::type(state, idx) != lua::Type::UserData ||
-        lua::rawlen(state, idx) != static_cast<lua::Integer>(boxUserdataSize))
+        lua::rawlen(state, idx) < static_cast<lua::Integer>(boxUserdataSize))
         return nullptr;
     auto* p = static_cast<std::byte*>(lua::touserdata(state, idx));
     const void* tag = nullptr;
@@ -520,9 +540,11 @@ int instanceGc(lua::State* state) {
     if (!b || b->busy > 0) return 0;
     Element* e = b->owned ? b->element : nullptr;
     const TypeInfo* type = b->type;
+    // The instance's bytes in the userdata (attachInstance), taken before the Box is cleared.
+    void* storage = e ? instanceStorage(b, type->factory().align) : nullptr;
     clearBox(b);
     if (!e) return 0;
-    // A finalizer must not raise: an exception from destroyed() is reported, and the instance is deleted anyway.
+    // A finalizer must not raise: an exception from destroyed() is reported, and the instance is destroyed anyway.
     luaui::reportCxx(
         [e] {
             e->detach();
@@ -530,7 +552,10 @@ int instanceGc(lua::State* state) {
             e->destroyed();
         },
         type ? std::string_view{type->name()} : std::string_view{"element"}, ".destroyed()");
-    delete e;
+    // Destroyed in place: Lua frees the userdata after this finalizer (later, when another finalizer resurrected it:
+    // the cleared Box then reads as "no instance", so nothing reaches the bytes left, which ASan checks).
+    std::destroy_at(e);
+    lua::poisonUserdata(state, storage, type->factory().size);
     return 0;
 }
 
@@ -908,27 +933,32 @@ Box* attachInstance(lua::State* state, int tbl, const TypeInfo& info) {
     if (Box* b = restoreBox(state, tbl)) return b;
     if (!info.factory() || failed) return nullptr;
 
-    // The userdata first, so a Lua memory error can't leak a constructed instance.
-    Box* b = newBox(state, 0);
+    // The userdata first, with the instance's memory after the Box: one allocation for both, and a Lua memory error
+    // can't leak a constructed instance. Its finalizer destroys the instance in place (instanceGc).
+    const TypeInfo::Factory& factory = info.factory();
+    Box* b = newBox(state, 0, instanceBytes(factory));
     const int ud = lua::gettop(state);
     lua::getfield(state, lua::registryIndex, instanceMetaKey);
     lua::setmetatable(state, ud);
-    try {
-        b->element = info.factory()().release();
-        // Right after construction: what nil resets each property to.
-        if (b->element) b->defaults = info.sharedDefaults(*b->element);
-    } catch (const lua::Raised&) {
-        delete b->element; // a Lua error (a constructor that called into Lua): not ours to report, it propagates
+    // An instance constructed before what follows it threw (sharedDefaults) is destroyed again. (A constructor that
+    // throws constructed nothing.)
+    const auto discard = [&] {
+        if (b->element) std::destroy_at(b->element);
         b->element = nullptr;
+    };
+    try {
+        b->element = factory.construct(instanceStorage(b, factory.align));
+        // Right after construction: what nil resets each property to.
+        b->defaults = info.sharedDefaults(*b->element);
+    } catch (const lua::Raised&) {
+        discard(); // a Lua error (a constructor that called into Lua): not ours to report, it propagates
         throw;
     } catch (const std::exception& e) {
         luaui::reportError(info.name() + ": constructor failed: " + e.what());
-        delete b->element;
-        b->element = nullptr;
+        discard();
     } catch (...) {
         luaui::reportError(info.name() + ": constructor failed: unknown C++ exception");
-        delete b->element;
-        b->element = nullptr;
+        discard();
     }
     if (!b->element) {
         lua::pop(state);

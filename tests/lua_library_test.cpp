@@ -362,6 +362,53 @@ TEST_F(LuaLibraryTest, RepeaterKeysThatCantIndexATable) {
     )");
 }
 
+// A Repeater that builds many delegates in one call pauses the collector from its 64th delegate on, and resumes it
+// when the call returns, also when a delegate raised. Fewer delegates don't pause it, nor does a nested Repeater's
+// call, and a collector the script stopped stays stopped.
+TEST_F(LuaLibraryTest, ABulkRepeaterBuildPausesTheCollector) {
+    run(R"(
+        local running = {}
+        local fail = false
+        local function repeater(n)
+            return ui.Repeater { model = function() return n end, delegate = function(i)
+                running[i] = collectgarbage("isrunning")
+                if fail and i == 100 then error("delegate failed") end
+                return ui.Text {}
+            end }
+        end
+        local function build(rep) running = {}; return rep.__children(rep) end
+
+        assert(#build(repeater(200)) == 200)
+        assert(running[1] and running[63], "paused before the 64th delegate")
+        assert(not running[64] and not running[200], "not paused")
+        assert(collectgarbage("isrunning"), "not resumed")
+
+        build(repeater(63))
+        assert(running[63], "a short list paused the collector")
+
+        fail = true
+        assert(not pcall(build, repeater(200)))
+        assert(not running[100] and collectgarbage("isrunning"), "not resumed after a delegate raised")
+        fail = false
+
+        -- A nested call (here from inside a delegate) doesn't end the outer call's pause.
+        local inner = repeater(100)
+        local outer = ui.Repeater { model = 100, delegate = function(i)
+            if i == 80 then inner.__children(inner) end
+            running.outer = collectgarbage("isrunning")
+            return ui.Text {}
+        end }
+        outer.__children(outer)
+        assert(not running.outer and collectgarbage("isrunning"))
+
+        collectgarbage("stop")
+        build(repeater(200))
+        assert(not collectgarbage("isrunning"), "a stopped collector was restarted")
+        collectgarbage("restart")
+        assert(#reported == 0, tostring(reported[1]))
+    )");
+}
+
 // A keyed ListView over a plain Lua table counts the model's keys again only when an item changed: each render then
 // asks only for the keys of the items it shows. The list __range returns is reused by the next call.
 TEST_F(LuaLibraryTest, AKeyedListViewOverALuaTableCountsKeysOnlyWhenItemsChange) {

@@ -379,7 +379,7 @@ ModelResult runModelScenario(const std::string& scenario, const Options& options
     if (!error.empty()) std::cerr << "imlui_bench: " << error << "\n";
     std::cerr << "usage: imlui_bench [scenario...] [--count n[,n...]] [--rows n] [--frames n] [--warmup n] "
                  "[--size WxH]\n"
-                 "scenarios: tiles controls listview table nested plots, and the list-model ones model modelkey "
+                 "scenarios: tiles controls eager listview table nested plots, and the list-model ones model modelkey "
                  "luarows luarowskey (--rows rows; default: all), and drop (the memory after leaving a big page; not "
                  "in the default list)\n";
     std::exit(2);
@@ -426,7 +426,7 @@ Options parseArgs(int argc, char** argv) {
         }
     }
     if (o.scenarios.empty())
-        o.scenarios = {"tiles",   "controls", "listview",   "table",    "nested",     "plots",
+        o.scenarios = {"tiles",   "controls", "eager",   "listview",   "table",    "nested",     "plots",
                        "model",   "modelkey", "luarows",    "luarowskey", "modelend", "modelsparse"};
     return o;
 }

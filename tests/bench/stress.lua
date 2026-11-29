@@ -33,27 +33,36 @@ local function tiles(count)
     }
 end
 
+-- A row of mixed controls, bound to its own state.
+local function controlRow(i)
+    local item = state { done = i % 4 == 0, picked = false, amount = i % 100, on = false }
+    return Row {
+        spacing = 12,
+        Checkbox { checked = bind(item, "done") },
+        Text { text = function() return ("Row %d · %.2f"):format(i, phase(i)) end, width = 140 },
+        Chip { "Tag " .. (i % 9), checked = bind(item, "picked") },
+        Slider { value = bind(item, "amount"), from = 0, to = 100, stepSize = 1 },
+        IconButton { icon = "star", checked = bind(item, "on") },
+        Switch { checked = bind(item, "on"), icons = false },
+        CircularProgress { value = function() return phase(i) end, size = 24 },
+    }
+end
+
 -- Rows of mixed controls, each bound to its own state.
 local function controls(count)
     return Column {
         spacing = 4,
-        Repeater {
-            model = function() return count end,
-            delegate = function(i)
-                local item = state { done = i % 4 == 0, picked = false, amount = i % 100, on = false }
-                return Row {
-                    spacing = 12,
-                    Checkbox { checked = bind(item, "done") },
-                    Text { text = function() return ("Row %d · %.2f"):format(i, phase(i)) end, width = 140 },
-                    Chip { "Tag " .. (i % 9), checked = bind(item, "picked") },
-                    Slider { value = bind(item, "amount"), from = 0, to = 100, stepSize = 1 },
-                    IconButton { icon = "star", checked = bind(item, "on") },
-                    Switch { checked = bind(item, "on"), icons = false },
-                    CircularProgress { value = function() return phase(i) end, size = 24 },
-                }
-            end,
-        },
+        Repeater { model = function() return count end, delegate = controlRow },
     }
+end
+
+-- `controls` built by the script itself, without a Repeater: its rows exist before the first frame, so `build` is the
+-- constructors' time (the Lua tables and the C++ instances), and `first` the first frame's without building them.
+local function eager(count)
+    local rows = {}
+    for i = 1, count do rows[i] = controlRow(i) end
+    rows.spacing = 4
+    return Column(rows)
 end
 
 -- A ListView with ten items per count unit.
@@ -127,12 +136,13 @@ local function plots(count)
 end
 
 local builders = {
-    tiles = tiles, controls = controls, listview = list, table = tableView, nested = nested, plots = plots,
+    tiles = tiles, controls = controls, eager = eager, listview = list, table = tableView, nested = nested,
+    plots = plots,
 }
 
 stress = {
     s = s,
-    scenarios = { "tiles", "controls", "listview", "table", "nested", "plots" },
+    scenarios = { "tiles", "controls", "eager", "listview", "table", "nested", "plots" },
     build = function(name, count)
         local builder = builders[name]
         if not builder then error("unknown scenario '" .. tostring(name) .. "'", 2) end
