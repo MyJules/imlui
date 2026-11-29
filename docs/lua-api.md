@@ -189,6 +189,18 @@ Signals are `on*` handlers called as `handler(self, ...)`, for example `onClicke
 `onActivated(self, index, text)`. Errors in handlers are caught and shown in the error overlay. A handler field holds
 one function; to listen from several places, [`connect`](#connecttarget-signal-fn---disconnect).
 
+Every visual element also takes the renderer's pointer props ([common props](elements.md#common-props)):
+`hovered = false` and `onHoverChanged(self, hovered)`, `pressed = false` and `onPressedChanged(self, pressed)`
+(two-way, opt-in: `pressed = bind(s, "down")` gets the write), and, on a type without an `onClicked` of its own,
+`onClicked(self, x, y)` for a click on its rect (x, y in dp from its top-left corner). A press goes to the innermost
+element that takes it: a `Button` in a clickable `Card` clicks the button only
+([Presses and clicks](elements.md#presses-and-clicks)). These are Lua handlers only: `connect` doesn't take them.
+
+```lua
+Card { onClicked = function(self, x, y) s.selected = self end, pressed = bind(s, "cardDown"),
+       Text { "A clickable card" } }
+```
+
 ### `connect(target, signal, fn) -> disconnect`
 
 Adds a listener to a signal of a C++ element (built-in or [registered](extending.md#signals)) or a

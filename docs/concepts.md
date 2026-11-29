@@ -25,7 +25,9 @@ In an element table:
 - **Named fields are props**: `title`, `spacing`.
 - **The array part holds the children.** A positional string is the element's default prop: `Button { "OK" }` sets
   `text`.
-- **`on*` fields are signal handlers**: `onClicked`. They are called as `handler(self, ...)`.
+- **`on*` fields are signal handlers**: `onClicked`. They are called as `handler(self, ...)`. Any visual element takes
+  `onClicked(self, x, y)` and an opt-in `pressed`/`hovered` state; a press goes to the innermost element under the
+  pointer, so a `Button` in a clickable `Card` clicks only the button.
 - **`id = "name"`** makes the element reachable by name from other code (`nameField.text`).
 
 The script builds the tree **once**. It isn't re-run each frame. Changing the tree means changing state that

@@ -69,8 +69,8 @@ Each element has a short description, a props table, then **Signals** and **Two-
 
 ## Common props
 
-These are handled by the renderer (`Renderer::render`) for every element (`hovered` and `onHoverChanged` for the
-visual ones only).
+These are handled by the renderer (`Renderer::render`) for every element (`hovered`, `pressed`, a common `onClicked`
+and their handlers for the visual ones only).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -80,6 +80,9 @@ visual ones only).
 | `enabled` | bool | `true` | `false` disables the element and everything inside it, with the Material disabled colors. |
 | `hovered` | bool | — | *Two-way, opt-in.* Give an element `hovered = false` (or `bind(s, "key")`, or an `onHoverChanged` handler) and imlui keeps it `true` while the mouse is over the element's rect: in its window or a child window of it (a `Card` and the button inside it are both hovered), not under a popup, and also while a control inside is held down. A `bind()` gets the write; a function binding keeps its own value, and a change is told against the state last given, not against what the function returns (so `onHoverChanged` runs once per change, not on every frame the mouse stays). Elements that don't ask get no field and cost nothing. Not updated while the element isn't rendered (hidden, culled). Visual elements only: the [non-visual](#non-visual-elements) ones (`ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ModalNavigationDrawer`, `MenuBar`, `Timer`, ...) have no rect in their parent's layout and never get it; for a `Window`, give its content a `Column { hovered = ... }`. |
 | `onHoverChanged` | function | — | `onHoverChanged(self, hovered)`, after `hovered` changed; asks for hover tracking by itself. A Lua handler only: `connect()` doesn't take it. |
+| `pressed` | bool | — | *Two-way, opt-in, visual elements.* Give an element `pressed = false` (or `bind(s, "key")`, or an `onPressedChanged` handler) and imlui keeps it `true` from the frame the primary button (a mouse's left button, a finger, the pen's tip) goes down on the element's rect until it is released, also while the pointer is dragged out of the rect (as a held button stays held; there's no separate "pressed inside"). Only the element the press [goes to](#presses-and-clicks) is pressed: a `Card` isn't while the `Button` inside it is. A disabled (`enabled = false`, also an ancestor's) or exiting element isn't pressed, nor is one whose press a touch scroll took. Written like `hovered`: a `bind()` gets the write, a function binding keeps its own value and a change is told against the state last given. Not from keys (Space, Enter). Elements that don't ask get no field. |
+| `onPressedChanged` | function | — | `onPressedChanged(self, pressed)`, after `pressed` changed; asks for press tracking by itself. A Lua handler only. |
+| `onClicked` | function | — | *Visual elements whose type has no `onClicked` of its own* (a `Card`, a `Column`, `Text`, `Image`, ...): `onClicked(self, x, y)` on a click, a press and a release on the element's rect (out and back in before the release still clicks), with `x`, `y` in dp from its top-left corner, as on a `Canvas`. Presses that an item inside takes don't click it (see [Presses and clicks](#presses-and-clicks)); neither does a disabled or exiting element, nor a touch drag a scroll view took (past the touch slop). With one, the element is a keyboard stop: Tab reaches it (Material's focus ring around its rect) and Space or Enter clicks it, at its center. Types that declare their own (`Button`, `IconButton`, `ListItem`, `Chip`, `Canvas`, `NavigationItem`, `RadioButton`; the [signals table](#signals)) keep theirs, with their own arguments, and the renderer doesn't call it. A Lua handler only: `connect()` doesn't take it on such an element. |
 | `tooltip` | string | — | A plain tooltip (inverse surface colors, `bodySmall`) on hover, also while disabled. Read only while the element is hovered: a binding that formats the text costs nothing otherwise. |
 | `opacity` | number | `1` | *Visual elements.* 0 to 1 (clamped; a string Lua reads as a number, `"0.5"`, counts as that number, as for the sizes; anything else, or a value that isn't finite, counts as unset): fades everything the element draws, its child windows (`Card`, `ScrollView`, a `Box`'s layers) included. Nested opacities multiply. At `0` the element still lays out, renders and takes input: it is only invisible, so a transition can fade it in (use `visible = false` to remove it). |
 | `offsetX`, `offsetY` | number | `0` | *Visual elements.* dp: moves what the element draws, right and down (at most 1e6 either way). See the notes below the table. |
@@ -93,8 +96,9 @@ The visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`) tak
 change how the element is drawn, never its layout: it keeps its slot, its size and its place for whatever follows,
 and the renderer rewrites the vertices it drew after it drew them (`imlui.ui.draw_transform`). So:
 
-- **Hit-testing doesn't follow.** Clicks, hover (`hovered`, `tooltip`) and keyboard focus stay on the element's laid
-  out rect, not where it is drawn.
+- **Hit-testing doesn't follow.** Clicks, hover (`hovered`, `tooltip`), presses (`pressed`, a common `onClicked`) and
+  keyboard focus stay on the element's laid out rect, not where it is drawn: a button that shrinks while `pressed`
+  stays pressed under the pointer.
 - **Its parent still clips it.** A moved or scaled element is cut by the clip rect it renders in (its parent's: a
   `ScrollView`, a `Card`, a `Grid` cell's column, the window; a `Box`'s later layer is cut by the box's, not by its
   own rect) at its new place; its own clip rects move with it. So is an overshoot: an `outBack` tween or a spring
@@ -120,6 +124,39 @@ and the renderer rewrites the vertices it drew after it drew them (`imlui.ui.dra
   field written later (also with `rawset`) is seen on the next render. An element with a metatable of its own (made
   from a prototype, whose `__index` may answer them) reads all of them, six raw lookups a frame. `opacity = 1` with no
   offset or scale costs no draw-list work either.
+
+### Presses and clicks
+
+A press goes to the innermost element under the pointer that takes it, so `pressed` and a common `onClicked` nest:
+
+- A control inside takes its own presses: a `Button` in a clickable `Card` clicks the button, not the card, and the
+  same goes for a `Slider`, a `TextField`, a `Switch`, a `ScrollView`'s scrollbar, or a disabled control (it takes the
+  press and does nothing with it). The card's padding and its plain content (`Text`, an `Image`) click the card.
+- A nested element with `pressed` or a common `onClicked` takes the presses on its rect before its ancestors.
+- An element with `pressed` and its own control (`Button { pressed = false }`) is pressed while its control is held.
+
+How: after an element's group, the renderer adds an item over its rect that takes no layout space (its *press item*,
+`Renderer::trackPress`) and runs ImGui's button logic on it. ImGui gives the pointer to the first item hovered in a
+frame, and to none while another is active, and everything inside the element was submitted before its press item,
+so whatever inside is hovered or active keeps the pointer. The press item's hover test sees the child windows the
+element rendered (a `Card`'s) as its own window, but not a later `Box` layer drawn over it. Hover is unaffected:
+`hovered` is still true for a card and the button inside.
+
+```lua
+local p
+p = Card { pressed = false, onClicked = function(self, x, y) print("card at", x, y) end,
+           scale = function() return p.pressed and 0.97 or 1 end, transition = { scale = 100 },
+           Text { "Tap the card" }, Button { "Not the card", onClicked = function() print("button") end } }
+```
+
+**Cost.** An element without `pressed`, `onPressedChanged`, `onClicked` (or `hovered`, `onHoverChanged`) looks none
+of them up: its sync tells by the table's stamp that it holds none (like the visual props; a table with a metatable
+of its own reads them, five raw lookups). On the frame a press starts, every visual element makes one C++ test (did
+an item inside its group just activate), so the innermost one is found. With `onClicked` on a type that declares its
+own, the renderer also asks the type registry, once a frame, whether the type declares it.
+
+**Not supported:** `pressed` from keys (Space or Enter click a focused element but don't press it), presses of the
+other mouse buttons, and `connect(el, "onClicked", fn)` on a type that doesn't declare `onClicked`.
 
 ### Transitions
 
@@ -1546,6 +1583,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `Section` / `Expander` | `onToggled(self, expanded)` |
 | `TopAppBar` | `onNavigation(self)` |
 | `NavigationItem`, `Button`, `IconButton`, `RadioButton`, `ListItem` | `onClicked(self)` |
+| any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoverChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
 | `MenuItem`, `Timer` | `onTriggered(self)` |
 | `Checkbox`, `Switch` | `onToggled(self, checked)` |
 | `Chip` | `onClicked(self, checked)` |

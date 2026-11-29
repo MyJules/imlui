@@ -89,11 +89,16 @@ struct VisualProps {
 };
 
 /// Which of the fields visualProps() reads an element table holds: a bit per VisualProp (`1 << prop`), and enterKey,
-/// exitKey. allVisualKeys says "not known": every field is read.
-using VisualKeys = std::uint8_t;
+/// exitKey; and pointerKeys, whether it holds one of the fields the renderer's pointer tracking reads after the
+/// element's group (`hovered`, `onHoverChanged`, `pressed`, `onPressedChanged`, `onClicked`). allVisualKeys says "not
+/// known": every field is read.
+using VisualKeys = std::uint16_t;
 inline constexpr VisualKeys enterKey = 1u << 6;
 inline constexpr VisualKeys exitKey = 1u << 7;
-inline constexpr VisualKeys allVisualKeys = 0xFF;
+inline constexpr VisualKeys pointerKeys = 1u << 8;
+/// The keys visualProps() reads (all but pointerKeys).
+inline constexpr VisualKeys lookKeys = 0xFF;
+inline constexpr VisualKeys allVisualKeys = 0xFFFF;
 
 /// The VisualKeys of the element table at `tbl`, by its own fields (raw lookups, which run no Lua): what visualProps()
 /// may skip while the table holds what it holds now (the type registry keeps the answer while the table's stamp
@@ -376,13 +381,21 @@ VisualKeys visualKeys(lua::State* state, int tbl) {
         if (lua::rawget(state, tbl, *fields[i]) != lua::Type::Nil) keys = static_cast<VisualKeys>(keys | (1u << i));
         lua::pop(state);
     }
+    constexpr std::array<const lua::Key*, 5> pointer{&luaui::keys::hovered, &luaui::keys::onHoverChanged,
+                                                     &luaui::keys::pressed, &luaui::keys::onPressedChanged,
+                                                     &luaui::keys::onClicked};
+    for (const lua::Key* field : pointer) {
+        const bool held = lua::rawget(state, tbl, *field) != lua::Type::Nil;
+        lua::pop(state);
+        if (held) return static_cast<VisualKeys>(keys | pointerKeys);
+    }
     return keys;
 }
 
 VisualProps visualProps(const luaui::Node& node) { return visualProps(node, allVisualKeys); }
 
 VisualProps visualProps(const luaui::Node& node, VisualKeys keys) {
-    if (keys == 0) return {}; // none of them: the defaults, nothing read
+    if ((keys & lookKeys) == 0) return {}; // none of them: the defaults, nothing read
     Lookup transitions{node}; // `transition` read once for the six, and only if one is set or moved
     // Neither `enter` nor `exit`: presence::motion() would find nothing to do.
     presence::Motion motion = (keys & (enterKey | exitKey)) != 0 ? presence::motion(node) : presence::Motion{};

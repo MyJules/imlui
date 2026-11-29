@@ -154,6 +154,7 @@ public:
                                                       float maxWidth) override;
     [[nodiscard]] std::uint64_t elementId(const luaui::Node& node) override;
     [[nodiscard]] Identity identity(const luaui::Node& node) override;
+    [[nodiscard]] bool declaresOnClicked(const luaui::Node& node) const override;
 
     /// The instance of the element table `node`, created now if the table has none yet. Then syncs
     /// the declared properties into it (and calls componentComplete() after the first sync). nullptr if
@@ -1556,6 +1557,12 @@ Renderer::Types::Identity TypeRegistry::identity(const Node& node) {
     const Box* b = instanceBox(*this, node);
     if (!b || !b->type) return {0, kind(node)};
     return {b->element->objectId(), b->type->visual() ? Kind::Visual : Kind::NonVisual};
+}
+
+bool TypeRegistry::declaresOnClicked(const Node& node) const {
+    const Box* b = selfBox(node.state(), node.index());
+    const TypeInfo* info = b && b->element && b->type ? b->type : find(node.type());
+    return info && info->hasSignal("onClicked");
 }
 
 Element* TypeRegistry::sync(const Node& node) const {
