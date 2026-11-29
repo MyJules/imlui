@@ -16,6 +16,7 @@ import imlui.ui.presence;
 import imlui.ui.props;
 import imlui.widgets.theme_access;
 import imlui.test.headless_frame;
+import imlui.test.last_item_probe;
 
 using namespace imlui;
 
@@ -53,6 +54,7 @@ class EnterExitTest : public ::testing::Test {
 protected:
     void SetUp() override {
         m_h.registerType<Probe>("Probe");
+        m_h.registerType<test::LastItemProbe>("Last");
         luaui::clearErrors();
     }
     void TearDown() override {
@@ -198,6 +200,267 @@ TEST_F(EnterExitTest, NoInputWhileExiting) {
     m_h.click("root", x, y);
     ASSERT_TRUE(rendered());
     EXPECT_EQ(probe().clicks, 1);
+}
+
+// No tooltip shows inside an exiting element: neither its own nor one of an element inside it (whose hover test allows
+// disabled items, which the inert scope's are).
+TEST_F(EnterExitTest, NoTooltipInsideAnExitingElement) {
+    run(R"(
+        s = state { on = true }
+        root = Column { Column { visible = function() return s.on end, exit = { opacity = 0 },
+                                 transition = { opacity = 2000 },
+                                 Probe { id = "p", tooltip = "Remove" } },
+                        Probe { id = "own", tooltip = "Dismiss", visible = function() return s.on end,
+                                exit = { opacity = 0 }, transition = { opacity = 2000 } } })");
+    const auto tooltipShown = [] {
+        for (const ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+            if ((w->Flags & ImGuiWindowFlags_Tooltip) != 0 && w->Active) return true;
+        return false;
+    };
+    frames(2);
+    for (const char* name : {"p", "own"}) {
+        SCOPED_TRACE(name);
+        run("s.on = true");
+        framesUntilIdle();
+        run(std::format("native.injectMouse({}, {})", probe(name).left + 10.0f, probe(name).top + 10.0f));
+        frames(60);
+        EXPECT_TRUE(tooltipShown()); // shown, it has its tooltip
+        run("s.on = false");
+        frames(3);
+        ASSERT_TRUE(rendered(name)); // exiting
+        EXPECT_FALSE(tooltipShown());
+        run("native.injectMouse(700, 500)");
+        frames(2);
+    }
+}
+
+// An element that appears together with its nearest ancestor that has an `enter`, while that one enters, doesn't play
+// its own enter: on the tree's first frame, in a page a Loader brings in (also a grandchild in an element without an
+// enter), and shown with its parent by `visible`. One that appears in a parent already shown plays its own.
+TEST_F(EnterExitTest, AChildEnteringWithItsParentDoesntPlayItsOwnEnter) {
+    run(R"(
+        s = state { page = "one", items = {}, open = true }
+        local function fade(t)
+            t.enter = { opacity = 0 }
+            t.transition = { opacity = { duration = 250, easing = "linear" } }
+            return t
+        end
+        rows = {}
+        pages = { one = fade(Column { fade(Probe { id = "a" }) }),
+                  two = fade(Column { fade(Probe { id = "b" }), Column { fade(Probe { id = "c" }) } }) }
+        root = Column {
+            fade(Column { fade(Probe { id = "f" }),
+                Repeater { model = function() return s.items end,
+                           delegate = function(item) local p = fade(Probe {}); rows[item] = p; return p end } }),
+            fade(Column { visible = function() return s.open end, exit = { opacity = 0 }, fade(Probe { id = "v" }) }),
+            Loader { item = function() return pages[s.page] end } })");
+    frame();
+    EXPECT_EQ(probe("f").look.opacity, 1.0f);
+    EXPECT_EQ(probe("v").look.opacity, 1.0f);
+    EXPECT_EQ(probe("a").look.opacity, 1.0f);
+    framesUntilIdle();
+    run(R"(s.page = "two")");
+    frame();
+    ASSERT_TRUE(rendered("b"));
+    EXPECT_EQ(probe("b").look.opacity, 1.0f);
+    EXPECT_EQ(probe("c").look.opacity, 1.0f);
+    framesUntilIdle();
+    run("s.open = false");
+    framesUntilIdle();
+    EXPECT_FALSE(rendered("v"));
+    run("s.open = true");
+    frame();
+    ASSERT_TRUE(rendered("v"));
+    EXPECT_EQ(probe("v").look.opacity, 1.0f);
+    framesUntilIdle();
+    // A row added to the Column, shown already, plays its own enter.
+    run(R"(s.items = { "x" })");
+    frame();
+    run("px = rows.x");
+    ASSERT_TRUE(rendered("px"));
+    EXPECT_FLOAT_EQ(probe("px").look.opacity, 1.0f / 16.0f);
+}
+
+// A focused TextField inside an element that starts its exit stops taking keys: the inert scope releases the active
+// item submitted in it (the disabled item flag alone doesn't). Tab doesn't reach a control in an exiting element.
+TEST_F(EnterExitTest, AnExitingTextFieldStopsTyping) {
+    run(R"(
+        s = state { open = true, t = "" }
+        clicks = 0
+        root = Column { Button { id = "before", "Before" },
+                        Column { visible = function() return s.open end, exit = { opacity = 0 },
+                                 transition = { opacity = 2000 },
+                                 Last { id = "f", TextField { text = bind(s, "t"), width = 300 } },
+                                 Button { "Inside", onClicked = function() clicks = clicks + 1 end } } })");
+    frames(2);
+    test::LastItemProbe* f = m_h.instance<test::LastItemProbe>("f");
+    ASSERT_NE(f, nullptr);
+    m_h.click("root", f->center().x, f->center().y, 2);
+    ImGui::GetIO().AddInputCharacter('h');
+    frames(2);
+    run(R"(assert(s.t == "h", s.t))");
+    run("native.injectMouse(700, 500)"); // typing with the pointer elsewhere (over the field, ImGui would release it)
+    frames(2);
+    run("s.open = false");
+    frame();
+    ImGui::GetIO().AddInputCharacter('i');
+    frames(2);
+    run(R"(assert(s.t == "h", s.t))");
+    EXPECT_EQ(ImGui::GetActiveID(), 0u);
+    // Tab from the field (or wherever the focus is) doesn't land inside the exiting Column.
+    for (const char* key : {"Tab", "Tab", "Space"}) {
+        run(std::format(R"(ui.native.injectKey("{0}", true); ui.native.injectKey("{0}", false))", key));
+        frames(3);
+    }
+    run("assert(clicks == 0, clicks)");
+}
+
+// An exit starts where a prop is: a prop that `transition` doesn't name, moved after its enter settled (a drag),
+// exits from there, not from where the enter left it in the animation store.
+TEST_F(EnterExitTest, AnExitStartsWhereAMovedPropIs) {
+    run(R"(
+        s = state { open = true, dragX = 0 }
+        root = Column { Probe { id = "p", visible = function() return s.open end,
+                                offsetX = function() return s.dragX end,
+                                enter = { offsetX = -40 }, exit = { offsetX = 400, opacity = 0 } } })");
+    framesUntilIdle();
+    EXPECT_EQ(probe().look.offsetX, 0.0f);
+    run("s.dragX = 150");
+    frames(3);
+    EXPECT_EQ(probe().look.offsetX, 150.0f);
+    run("s.open = false");
+    frame();
+    ASSERT_TRUE(rendered());
+    EXPECT_GE(probe().look.offsetX, 150.0f);
+    EXPECT_LT(probe().look.offsetX, 400.0f);
+}
+
+// Hover doesn't reach an exiting element: `hovered` goes false (with onHoverChanged) when its exit starts.
+TEST_F(EnterExitTest, HoverIsFalseWhileExiting) {
+    run(R"(
+        s = state { on = true }
+        log = {}
+        root = Column { Probe { id = "p", hovered = false, visible = function() return s.on end,
+                                exit = { opacity = 0 }, transition = { opacity = 2000 },
+                                onHoverChanged = function(_, h) log[#log + 1] = tostring(h) end } })");
+    frames(2);
+    run(std::format("native.injectMouse({}, {})", probe().left + 10.0f, probe().top + 10.0f));
+    frames(2);
+    run("assert(p.hovered == true)");
+    run("s.on = false");
+    frames(2);
+    ASSERT_TRUE(rendered());
+    run(R"(assert(p.hovered == false and table.concat(log, ",") == "true,false", table.concat(log, ",")))");
+}
+
+// BeginDisabled(false) inside an exiting element (a SpinBox's buttons between its bounds) doesn't give its controls
+// the disabled look: what the exiting element draws keeps its colors.
+TEST_F(EnterExitTest, ASpinBoxKeepsItsLookWhileExiting) {
+    run(R"(
+        s = state { on = true }
+        root = Column { Column { visible = function() return s.on end, exit = { offsetX = 1 },
+                                 transition = { offsetX = 2000 },
+                                 SpinBox { value = 5, from = 0, to = 10 } } })");
+    const auto colors = [] {
+        std::multiset<ImU32> out;
+        const ImDrawData* d = ImGui::GetDrawData();
+        for (const ImDrawList* l : d->CmdLists)
+            for (const ImDrawVert& v : l->VtxBuffer)
+                if ((v.col >> 24) != 0) out.insert(v.col); // not the antialiasing fringes
+        return out;
+    };
+    frames(3);
+    const std::multiset<ImU32> shown = colors();
+    run("s.on = false");
+    frames(2);
+    const std::multiset<ImU32> exiting = colors();
+    std::vector<ImU32> diff;
+    std::ranges::set_symmetric_difference(shown, exiting, std::back_inserter(diff));
+    EXPECT_TRUE(diff.empty()) << std::format("{} colors differ, first {:08x}", diff.size(), diff.empty() ? 0u : diff[0]);
+}
+
+// Taken out of its container and back on the same frame, an element doesn't render inert on it.
+TEST_F(EnterExitTest, OutAndBackInTheSameFrameIsntInert) {
+    run(R"(
+        s = state { flip = false }
+        p = Probe { exit = { opacity = 0 }, transition = { opacity = 500 } }
+        root = Column { __children = function()
+            if s.flip then native.presenceLeave(p); native.presenceReturn(p) end
+            return { p }
+        end })");
+    framesUntilIdle();
+    run("s.flip = true");
+    frame();
+    ASSERT_TRUE(rendered());
+    EXPECT_FALSE(probe().look.exiting);
+    EXPECT_FALSE(probe().flagged);
+}
+
+// `transition = { default = false }` makes the enter and the exit jump, as it makes every other prop.
+TEST_F(EnterExitTest, DefaultFalseMakesEnterAndExitJump) {
+    run(R"(
+        s = state { on = false }
+        root = Column { Probe { id = "p", visible = function() return s.on end, enter = { opacity = 0 },
+                                exit = { opacity = 0 }, transition = { default = false } } })");
+    frames(2);
+    run("s.on = true");
+    frame();
+    ASSERT_TRUE(rendered());
+    EXPECT_EQ(probe().look.opacity, 1.0f);
+    run("s.on = false");
+    frame();
+    frame();
+    EXPECT_FALSE(rendered());
+}
+
+// An exit with nothing to move (bad, reported; or empty) doesn't keep the element an inert frame: it goes at once.
+TEST_F(EnterExitTest, AnExitWithNothingToMoveGoesAtOnce) {
+    m_expectErrors = true;
+    run(R"(
+        s = state { on = true }
+        root = Column { Probe { id = "p", visible = function() return s.on end, exit = 5 },
+                        Probe { id = "q", visible = function() return s.on end, exit = {} } })");
+    frames(2);
+    run("s.on = false");
+    frame();
+    EXPECT_FALSE(rendered("p"));
+    EXPECT_FALSE(rendered("q"));
+}
+
+// Back in its container after its exit ended (before the container asked whether it is gone), an element plays its
+// enter again, from its `enter` values: it doesn't turn around from its `exit` values.
+TEST_F(EnterExitTest, BackAfterItsExitEndedPlaysItsEnter) {
+    run(std::string{R"(
+        p = Probe { enter = { opacity = 0.5 }, exit = { opacity = 0 }, )"} +
+        std::string{linear} + R"( }
+        root = Column { __children = function() return { p } end })");
+    framesUntilIdle();
+    run("assert(native.presenceLeave(p))");
+    frames(20); // the exit ended (16 frames); nothing asked presenceGone
+    EXPECT_EQ(probe().look.opacity, 0.0f);
+    run("native.presenceReturn(p)");
+    frame();
+    EXPECT_FLOAT_EQ(probe().look.opacity, 0.5f + 1.0f / 32.0f);
+}
+
+// `enterOnStart = false` skips the enter on the tree's first frame only: a Repeater row added later plays it.
+TEST_F(EnterExitTest, EnterOnStartFalseRowAddedLaterPlays) {
+    run(std::string{R"(
+        s = state { items = { "a" } }
+        rows = {}
+        root = Column { Repeater { model = function() return s.items end, key = function(item) return item end,
+                                   enter = { opacity = 0 }, enterOnStart = false, )"} +
+        std::string{linear} + R"(,
+                                   delegate = function(item) local p = Probe {}; rows[item] = p; return p end } })");
+    frame();
+    run("pa = rows.a");
+    EXPECT_EQ(probe("pa").look.opacity, 1.0f);
+    framesUntilIdle();
+    run(R"(s.items = { "a", "b" })");
+    frame();
+    run("pb = rows.b");
+    ASSERT_TRUE(rendered("pb"));
+    EXPECT_FLOAT_EQ(probe("pb").look.opacity, 1.0f / 16.0f);
 }
 
 // Shown again mid-exit, the element turns around from where its props are: no jump to its target, nor to `enter`.

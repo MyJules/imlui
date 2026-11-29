@@ -482,8 +482,12 @@ private:
     void notePress(std::uint64_t key);
     /// The pointer props of the element whose group was just ended: its press item (over its rect, after its
     /// children: an item inside that is hovered or active keeps the pointer), `pressed` and `onPressedChanged`
-    /// when `pressed` (asked for), and a common `onClicked(self, x, y)` when `clicks`.
-    void trackPress(const luaui::Node& node, std::uint64_t key, bool pressed, bool clicks);
+    /// when `pressed` (asked for), and a common `onClicked(self, x, y)` when `clicks`. Returns the press item when it
+    /// has the keyboard focus with the focus ring shown (the element's tooltip shows then), else 0.
+    ImGuiID trackPress(const luaui::Node& node, std::uint64_t key, bool pressed, bool clicks);
+    /// At the root's render: an element left `pressed` that wasn't rendered on the last frame (hidden, removed) is
+    /// released, `pressed = false` and `onPressedChanged(self, false)`, as no render will release it.
+    void releaseUnseenPress(lua::State* state);
 
     /// Culling's memo of a container's children, by an ImGui ID in the container's scope.
     struct CullMemo {
@@ -526,11 +530,21 @@ private:
         ImGuiID item = 0;
     };
 
+    /// The element whose `pressed` trackPress() last set true, until it sets it false: a registry reference to its
+    /// table in `state`, and the last frame it was tracked on (releaseUnseenPress()).
+    struct Held {
+        lua::State* state = nullptr;
+        int ref = 0;
+        std::uint64_t key = 0; ///< 0: none
+        int seen = -1;
+    };
+
     Types& m_types;
     CullMemos m_cullMemos;
     TrackedStates m_hover;
     TrackedStates m_pressed;
     Press m_press;
+    Held m_held;
     ChildMemos m_childMemos;
     std::string m_title{"imlui"};
     ImageCache* m_images = nullptr;
@@ -635,7 +649,10 @@ VisualKeys Renderer::Types::prepareRender(const Node&) { return allVisualKeys; }
 
 bool Renderer::render(lua::State* state, int idx) {
     lua::checkstack(state, 32);
-    if (m_depth == 0) presence::noteTreeFrame(state); // the root: its tree's first frame is where enterOnStart counts
+    if (m_depth == 0) {
+        presence::noteTreeFrame(state); // the root: its tree's first frame is where enterOnStart counts
+        if (m_held.key != 0) releaseUnseenPress(state);
+    }
     const Node n{state, idx};
     const Types::Kind kind = m_types.kind(n);
     if (kind == Types::Kind::Unknown) {
@@ -714,6 +731,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     draw::DrawMark drawn{};
     bool synced = false;
     VisualKeys keys = allVisualKeys;
+    ImGuiID focusedPress = 0; // its press item, focused by the keyboard (trackPress)
     if (visual) {
         keys = m_types.prepareRender(n);
         look = visualProps(n, keys);
@@ -734,6 +752,9 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     // An element that plays its `exit` takes no input, and keeps its look (not the disabled colors).
     const bool inert = look.exiting;
     if (inert) md::beginInert();
+    // An element with an `enter`: its children know whether it enters now (they don't play their own then).
+    std::optional<presence::EnterScope> enterScope;
+    if (look.enterScope) enterScope.emplace(look.entering);
     const UnwindTransform unwind{drawn, look, start, id};
     m_types.renderElement(*this, n, synced);
     if (visual) {
@@ -757,13 +778,23 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
             if (n.has(luaui::keys::hovered) || n.has(luaui::keys::onHoverChanged)) trackHover(n, key);
             const bool pressed = n.has(luaui::keys::pressed) || n.has(luaui::keys::onPressedChanged);
             const bool clicks = n.has(luaui::keys::onClicked) && !m_types.declaresOnClicked(n);
-            if (pressed || clicks) trackPress(n, key, pressed, clicks);
+            if (pressed || clicks) focusedPress = trackPress(n, key, pressed, clicks);
         }
     }
     // The text (a binding, often a formatted string) is read only while the element is hovered: the tooltip's own
     // delay, and the frames it asks for meanwhile, start there.
-    if (!inert && n.has(luaui::keys::tooltip) && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        skin().tooltip(n.string("tooltip"));
+    // None inside an exiting element (an inert scope, its own or an ancestor's): what shows it is going. A clickable
+    // element focused by the keyboard shows it too: its press item has the focus, so it is the last item meanwhile.
+    if (md::inertDepth() == 0 && n.has(luaui::keys::tooltip)) {
+        if (focusedPress != 0) {
+            auto& last = ImGui::GetCurrentContext()->LastItemData;
+            const ImGuiID group = std::exchange(last.ID, focusedPress);
+            skin().tooltip(n.string("tooltip"));
+            last.ID = group;
+        } else if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            skin().tooltip(n.string("tooltip"));
+        }
+    }
     if (inert) md::endInert();
     if (disabled) ImGui::EndDisabled();
     ImGui::PopID();
@@ -776,8 +807,9 @@ void Renderer::trackHover(const Node& n, std::uint64_t key) {
     // (A disabled element is hovered too: the rect test doesn't look at item flags.)
     constexpr ImGuiHoveredFlags windowFlags = ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_NoPopupHierarchy |
                                               ImGuiHoveredFlags_AllowWhenBlockedByActiveItem;
-    const bool now =
-        ImGui::IsWindowHovered(windowFlags) && ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    // Not inside an exiting element (an inert scope): it is false from the frame its exit starts.
+    const bool now = md::inertDepth() == 0 && ImGui::IsWindowHovered(windowFlags) &&
+                     ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     if (!writeTracked(m_hover, n, luaui::keys::hovered, "hovered", key, now)) return;
     // The handler, after the write; the frame that shows the new state is asked for, as the bindings of this one have
     // run.
@@ -847,7 +879,24 @@ void Renderer::notePress(std::uint64_t key) {
     m_press = {context, frame, key, ImGui::GetActiveID()};
 }
 
-void Renderer::trackPress(const Node& n, std::uint64_t key, bool pressed, bool clicks) {
+void Renderer::releaseUnseenPress(lua::State* state) {
+    const int frame = ImGui::GetFrameCount();
+    if (m_held.seen >= frame - 1) return; // tracked on the last frame (or on this one): its render releases it
+    const Held held = std::exchange(m_held, Held{});
+    if (held.state != state) return; // another Lua state (a hot reload): its tables are gone with it
+    lua::checkstack(state, 2);
+    if (lua::rawgeti(state, lua::registryIndex, held.ref) == lua::Type::Table) {
+        const Node n{state, lua::gettop(state)};
+        if (writeTracked(m_pressed, n, luaui::keys::pressed, "pressed", held.key, false)) {
+            n.emit("onPressedChanged", {luaui::Value{false}});
+            requestFrame();
+        }
+    }
+    lua::pop(state);
+    lua::unref(state, held.ref);
+}
+
+ImGuiID Renderer::trackPress(const Node& n, std::uint64_t key, bool pressed, bool clicks) {
     ImGuiContext& g = *ImGui::GetCurrentContext();
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     const ImRect rect{ImGui::GetItemRectMin(), ImGui::GetItemRectMax()};
@@ -856,32 +905,52 @@ void Renderer::trackPress(const Node& n, std::uint64_t key, bool pressed, bool c
     // item inside (a Button, a Slider, a TextField, a nested element's press item, a disabled control) keeps it, and
     // the element gets the press only where nothing inside takes it. Its hover test takes the child windows the
     // element rendered (a Card's) for its own window, like ImGuiButtonFlags_FlattenChildren but only for those.
-    // `enabled = false` and an exit's inert scope set the disabled item flag: it takes no press then. Navigable (Tab,
-    // then Space or Enter) only for a common onClicked.
+    // An item hovered before it in this frame keeps the pointer also when it allows overlap (a Table row's
+    // Selectable, which ImGui would let a later item take: the row would never be hovered again), and so does a field
+    // that claims its container (md::textField's padding and label).
+    // `enabled = false` and an exit's inert scope set the disabled item flag: it takes no press then, and lets go of
+    // one under way (ImGui releases a disabled item only where it is hovered). Navigable (Tab, then Space or Enter),
+    // and focused by a click as a Button is, only for a common onClicked: a press of a `pressed`-only element doesn't
+    // move the keyboard focus to an item Tab can't reach.
     const ImGuiID item = ImGui::GetID("##imlui.press");
+    const bool disabled = (g.CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
     const auto lastItem = g.LastItemData; // the group stays the last item (its tooltip, its parent's layout)
     ImGuiWindow* hoveredWindow = g.HoveredWindow;
-    g.HoveredWindow = pointerOverOwnWindows(window) ? window : nullptr;
+    g.HoveredWindow = (g.HoveredId == 0 || g.HoveredId == item) && pointerOverOwnWindows(window) ? window : nullptr;
     bool clicked = false;
     if (ImGui::ItemAdd(rect, item, nullptr, clicks ? 0 : ImGuiItemFlags_NoNav)) {
         bool hovered = false, held = false;
-        clicked = ImGui::ButtonBehavior(rect, item, &hovered, &held, 0);
+        clicked = ImGui::ButtonBehavior(rect, item, &hovered, &held, clicks ? 0 : ImGuiButtonFlags_NoNavFocus);
     }
+    if (disabled && g.ActiveId == item) ImGui::ClearActiveID();
     g.HoveredWindow = hoveredWindow;
     g.LastItemData = lastItem;
     if (g.ActiveId == item && g.ActiveIdIsJustActivated && g.ActiveIdSource == ImGuiInputSource_Mouse)
         m_press = {&g, ImGui::GetFrameCount(), key, item};
     // A key (Space, Enter on the focused element) clicks it at once, at its center.
     const bool byKey = clicked && g.ActiveId == item && g.ActiveIdSource != ImGuiInputSource_Mouse;
-    if (clicks && g.NavId == item && g.NavCursorVisible && !md::itemDisabled())
-        md::focusRing(window->DrawList, rect.Min, rect.Max, dp(md::shape().medium));
+    const bool focused = clicks && g.NavId == item && g.NavCursorVisible && !md::itemDisabled();
+    if (focused) md::focusRing(window->DrawList, rect.Min, rect.Max, dp(md::shape().medium));
 
     if (pressed) {
         // Held: the press went to this element (an item of its own, or its press item), that item still holds it
         // from the pointer (a touch drag a scroll view takes clears it), and the button is down.
-        const bool now = m_press.context == &g && m_press.key == key && m_press.item != 0 &&
+        // Not while disabled or exiting, also outside its rect.
+        const bool now = !disabled && m_press.context == &g && m_press.key == key && m_press.item != 0 &&
                          g.ActiveId == m_press.item && g.ActiveIdSource == ImGuiInputSource_Mouse &&
                          ImGui::IsMouseDown(ImGuiMouseButton_Left);
+        // Kept while it is pressed, so that it is released if it stops rendering first (releaseUnseenPress).
+        if (now) {
+            if (m_held.key != key) {
+                if (m_held.key != 0 && m_held.state == n.state()) lua::unref(m_held.state, m_held.ref);
+                lua::pushvalue(n.state(), n.index());
+                m_held = {n.state(), lua::ref(n.state()), key, -1};
+            }
+            m_held.seen = ImGui::GetFrameCount();
+        } else if (m_held.key == key) {
+            if (m_held.state == n.state()) lua::unref(m_held.state, m_held.ref);
+            m_held = {};
+        }
         if (writeTracked(m_pressed, n, luaui::keys::pressed, "pressed", key, now)) {
             n.emit("onPressedChanged", {luaui::Value{now}});
             requestFrame();
@@ -895,6 +964,7 @@ void Renderer::trackPress(const Node& n, std::uint64_t key, bool pressed, bool c
                              luaui::Value{static_cast<double>((at.y - rect.Min.y) / s)}});
         requestFrame();
     }
+    return focused ? item : 0;
 }
 
 std::uint64_t Renderer::elementId(const Node& node) { return m_types.elementId(node); }

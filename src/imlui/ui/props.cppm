@@ -83,6 +83,10 @@ struct VisualProps {
     float scaleX = 1.0f;  ///< `scale` x `scaleX`, about the element's center
     float scaleY = 1.0f;  ///< `scale` x `scaleY`
     bool exiting = false; ///< it plays its `exit`: it takes no input (the renderer makes it inert)
+    /// It has an `enter`: the renderer renders its children in a presence::EnterScope, entering when it appeared on
+    /// this frame with an enter playing (its children then don't play their own).
+    bool enterScope = false;
+    bool entering = false;
 
     [[nodiscard]] bool fades() const { return opacity != 1.0f; }
     [[nodiscard]] bool moves() const { return offsetX != 0.0f || offsetY != 0.0f || scaleX != 1.0f || scaleY != 1.0f; }
@@ -233,9 +237,9 @@ private:
 };
 
 /// The spec that moves prop `name` while `enter` or `exit` names it: its `transition` entry (none for `false`), else
-/// the table's `default`, else presence::defaultSpec().
+/// the table's `default` (none for `default = false`), else presence::defaultSpec().
 const transition::Spec* presenceSpec(const transition::Transitions* t, std::string_view name) {
-    if (t && (t->names(name) || t->fallback)) return t->find(name);
+    if (t && (t->names(name) || t->fallbackGiven)) return t->find(name);
     return &presence::defaultSpec();
 }
 
@@ -411,6 +415,8 @@ VisualProps visualProps(const luaui::Node& node, VisualKeys keys) {
     look.scaleX = scaled(VisualProp::ScaleX);
     look.scaleY = scaled(VisualProp::ScaleY);
     look.exiting = motion.exiting;
+    look.enterScope = motion.enterScope;
+    look.entering = motion.entering;
     if (motion.active()) presence::settle(motion);
     return look;
 }

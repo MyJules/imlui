@@ -16,6 +16,12 @@
 //    ease to their `exit` values, and ends the frame after they all settled (or after maxExitSeconds). Shown again
 //    meanwhile (visible, or back in its container), it turns around from where its props are.
 //  * Hidden: not rendered, the next appearance plays its enter.
+// An element that appears together with its nearest ancestor that has an `enter`, while that ancestor's enter plays (or
+// is carried by its own ancestor's), doesn't play its own: the ancestor's enter brings it in. The renderer opens an
+// EnterScope around the children of each element with an `enter`, so motion() can tell. This holds however both
+// appear: a first frame, `visible`, an If, a Loader or a Repeater. (A child that was shown before its parent was hidden
+// is still Shown when the parent comes back, so it doesn't play its own either.)
+//
 // The readers are imlui::shown() (exiting(), on the `visible = false` path only) and imlui::visualProps() (motion(),
 // settle()). An element with neither prop pays two raw lookups in exiting(), and none in visualProps() when the
 // renderer knows its table holds neither (imlui::visualKeys()): nothing here runs for it.
@@ -52,6 +58,8 @@ struct Motion {
     std::uint8_t toExit = 0;             ///< props whose target is their `exit` value
     std::array<float, propCount> exit{}; ///< the `exit` values (offsets in dp)
     bool exiting = false;                ///< it exits: it takes no input
+    bool enterScope = false;             ///< it has an `enter`: the renderer opens an EnterScope for its children
+    bool entering = false;               ///< it appeared on this frame with an enter playing (its own or an ancestor's)
     std::uint8_t reached = 0;            ///< eased props on their target this frame (the reader sets them)
     float longest = 0.0f;                ///< the longest tween among them, in seconds (the reader sets it)
 
@@ -62,6 +70,22 @@ struct Motion {
 /// return mid-exit turns around. Called again in the same frame, it answers the same. Two raw lookups and nothing else
 /// for an element without `enter` or `exit`.
 [[nodiscard]] Motion motion(const luaui::Node& node);
+/// Open while the children of an element with an `enter` render (Motion::enterScope), so motion() knows whether the
+/// nearest such ancestor is entering on this frame (Motion::entering): an element that appears with it doesn't play
+/// its own enter. Closed with its scopes inside when an error unwinds the render.
+class EnterScope {
+public:
+    explicit EnterScope(bool entering);
+    ~EnterScope();
+    EnterScope(const EnterScope&) = delete;
+    EnterScope& operator=(const EnterScope&) = delete;
+    EnterScope(EnterScope&&) = delete;
+    EnterScope& operator=(EnterScope&&) = delete;
+
+private:
+    std::size_t m_depth; ///< the scopes open below this one
+};
+
 /// After the props were read with `m`: an exit whose props all reached their `exit` values (or past its time) ends,
 /// from the next frame on (a frame is requested for it); an enter whose props all settled stops easing them.
 void settle(const Motion& m);
@@ -111,6 +135,7 @@ struct State {
     int rendered = -1;      ///< the last frame its visual props were read (motion())
     int hiddenAt = -1;      ///< the last frame exiting() kept it rendering
     int doneAt = -1;        ///< the frame its exit ended: it renders on it, and is gone from the next
+    int enteredAt = -1;     ///< the frame it appeared with an enter playing (its own or an ancestor's)
     double exitStart = 0.0; ///< clockTime() when its exit began
 };
 
@@ -124,6 +149,9 @@ Store store; // main thread only, like all rendering
 /// Its address is the registry key of a state's first rendered frame (noteTreeFrame). Not const: identical const
 /// objects may be folded into one address.
 char treeFrameKey = 0;
+
+/// The open EnterScopes, innermost last: whether each one's element is entering on this frame. Main thread only.
+std::vector<bool> enterScopes;
 
 /// The states of the current context: emptied when the context changed (or its frame count went back: a new one where
 /// a destroyed one was), as their frames are another context's.
@@ -206,6 +234,10 @@ Values parse(const luaui::Node& node, const lua::Key& key) {
     lua::pop(state);
     return out;
 }
+
+/// Whether the `exit` of `node` names a prop to move (a bad one, reported, or an empty one doesn't: the element goes at
+/// once, without an inert frame).
+bool exitPlays(const luaui::Node& node) { return parse(node, luaui::keys::exit).mask != 0; }
 
 /// Whether `node` has field `key` (raw: the table's own, as every common prop is read).
 bool hasRaw(const luaui::Node& node, const lua::Key& key) {
@@ -291,10 +323,13 @@ Motion motion(const luaui::Node& node) {
             // It appears (its first frame, or after it was hidden or gone): its enter plays from the `enter` values.
             const Values enter = hasEnter ? parse(node, luaui::keys::enter) : Values{};
             const Values exit = hasExit ? parse(node, luaui::keys::exit) : Values{};
-            bool play = enter.mask != 0;
+            // Brought in by the nearest ancestor with an enter, entering now: its own doesn't play.
+            const bool carried = !enterScopes.empty() && enterScopes.back();
+            bool play = enter.mask != 0 && !carried;
             if (play && st->phase == Phase::New && treeStarting(node.state()) &&
                 !node.boolean(luaui::keys::enterOnStart, true))
                 play = false;
+            if (play || carried) st->enteredAt = frame;
             const std::uint8_t entering = play ? enter.mask : 0;
             // A prop its last exit left at its `exit` value (stored, as its transition keeps it) starts where it
             // resolves to: the enter, or no motion at all, decides how it appears.
@@ -307,8 +342,16 @@ Motion motion(const luaui::Node& node) {
         }
         if (st->easing) m.eased = st->easedMask;
     }
+    m.enterScope = hasEnter;
+    m.entering = st->enteredAt == frame;
     st->rendered = frame;
     return m;
+}
+
+EnterScope::EnterScope(bool entering) : m_depth{enterScopes.size()} { enterScopes.push_back(entering); }
+
+EnterScope::~EnterScope() {
+    if (enterScopes.size() > m_depth) enterScopes.resize(m_depth);
 }
 
 void settle(const Motion& m) {
@@ -327,6 +370,12 @@ void settle(const Motion& m) {
         }
     } else if (st.easing && (m.reached & st.easedMask) == st.easedMask) {
         st.easing = false;
+        // Settled: the store's values go. A prop `transition` doesn't name isn't stepped from here on, so its value
+        // would stay as it is now while the prop moves (a drag), and an exit or a turnaround would start from there;
+        // without one, they start where the prop is (readVisual's jumpTo). A prop `transition` names starts again at
+        // its target, where it is.
+        forEachBit(st.easedMask,
+                   [&](std::size_t i) { md::forget(transition::propId(m.element, propNames[i])); });
     }
 }
 
@@ -338,7 +387,7 @@ bool exiting(const luaui::Node& node) {
     const int frame = ImGui::GetFrameCount();
     switch (st->phase) {
     case Phase::Shown:
-        if (hasExit && st->rendered >= frame - 1) {
+        if (hasExit && st->rendered >= frame - 1 && exitPlays(node)) {
             beginExit(*st, frame);
             return true;
         }
@@ -365,7 +414,7 @@ bool leave(const luaui::Node& node) {
     const int frame = ImGui::GetFrameCount();
     st->away = true;
     if (st->phase == Phase::Exiting && !exitOver(*st, frame)) return true; // its `visible` went false already
-    if (st->phase == Phase::Shown && hasExit && st->rendered >= frame - 1) {
+    if (st->phase == Phase::Shown && hasExit && st->rendered >= frame - 1 && exitPlays(node)) {
         beginExit(*st, frame);
         return true;
     }
@@ -382,7 +431,14 @@ bool gone(const luaui::Node& node) {
 }
 
 void comeBack(const luaui::Node& node) {
-    if (State* st = findState(node)) st->away = false;
+    State* st = findState(node);
+    if (!st) return;
+    st->away = false;
+    if (st->phase != Phase::Exiting) return;
+    // Taken out and back in the same frame: not exiting on it (its props turn around). An exit that ended already
+    // (its container hadn't asked gone() yet) is over: it appears again, with its enter.
+    st->hiddenAt = -1;
+    if (exitOver(*st, ImGui::GetFrameCount())) st->phase = Phase::Hidden;
 }
 
 void noteTreeFrame(lua::State* state) {
