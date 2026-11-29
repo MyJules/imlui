@@ -25,6 +25,7 @@ Save the script while the app is running and it reloads immediately.
 
 | Page | What it covers |
 |---|---|
+| [Concepts](concepts.md) | Start here: the mental model in eight short sections (element tables, bindings and what they cost, on-demand frames, dynamic children, culling, C++ element types, skins, errors) |
 | [Getting started](getting-started.md) | Prerequisites, using imlui in your app (adding it with `add_subdirectory`, `FetchContent` or `find_package`; `src/CMakeLists.txt`, `main.cpp`, `src/resources/`), the imlui-example app, hot reload, dev and ship builds (`IMLUI_DEV_PATHS`, `IMLUI_EMBED_RESOURCES`), shipping, a first script, building imlui on its own |
 | [Architecture](architecture.md) | Layers, the frame loop, property resolution, signals, inline containers, hot reload, resources, the repository and install layouts, the module map, third-party wrappers |
 | [Lua API](lua-api.md) | The script environment: `state`, `watch`, `bind`, `component`, `Repeater`/`ListView`/`If`/`Loader`, theme functions, timers, snackbar, logging, `native` |

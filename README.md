@@ -20,7 +20,7 @@ return ApplicationWindow {
 
 ## Documentation
 
-Full docs are in [`docs/`](docs/README.md): [getting started](docs/getting-started.md),
+Full docs are in [`docs/`](docs/README.md). Start with [concepts](docs/concepts.md), then [getting started](docs/getting-started.md),
 [architecture](docs/architecture.md), [Lua API](docs/lua-api.md), [elements](docs/elements.md),
 [registering C++ types](docs/extending.md),
 [theming](docs/theming.md), [development](docs/development.md) and [status / changelog](docs/changelog.md).
