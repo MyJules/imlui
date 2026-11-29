@@ -1976,6 +1976,18 @@ look changes over time by itself (a clock, an indeterminate animation, a timer) 
 `render()`: `frame.requestFrame()` for "as soon as possible", or `frame.requestFrameAfter(seconds)` for the next
 due time. The built-in `Timer` does the latter.
 
+A transition doesn't need either: the animation helpers of `imlui.widgets.animation` request frames while their value
+moves and stop once it has settled. Each is called every frame from `render()` with the current target, keyed by an
+ImGui ID (the item's, plus a small offset per value), returns this frame's value, and starts at the target on its first
+call (nothing animates on appear). They run at the same pace at any frame rate.
+
+| Function | Motion |
+|---|---|
+| `md::animate(id, target, speed = 14, epsilon)` | Exponential smoothing: a 60 Hz frame closes `speed / 60` of the distance. Pass `md::pixelEpsilon` for a value in pixels. |
+| `md::tween(id, target, seconds, md::Easing::OutCubic)` | A fixed duration along an easing (`Linear`, `In`/`Out`/`InOutQuad`, `...Cubic`, `OutBack`, `Standard`); a new target restarts from the current value. `md::easingByName("outCubic")` reads a script's name. |
+| `md::spring(id, target, stiffness = 170, damping = 1, epsilon)` | A spring that keeps its velocity, so a target that moves mid-way bends the motion; `damping` is the ratio (1 critical, below 1 overshoots). |
+| `md::animateColor(id, ImVec4 target, speed = 14)` | `animate` per channel. |
+
 ## Ticking elements
 
 `render()` only runs while the element is rendered. An element that must act on its own, also when its page isn't
@@ -2086,7 +2098,8 @@ theme { design = "square" }
   `md::itemWidth(requested, natural)`). The virtuals have no default arguments, so a call means the same through any
   subclass. See each widget's declaration in `src/imlui/widgets/` for what its arguments mean.
 - **One instance draws every control**, from the main thread, through `const` functions: keep per-control state in
-  ImGui (`md::animate(id, target)`, `md::stateLayer`, the window's storage) keyed by the item's ID, not in members.
+  ImGui (`md::animate(id, target)`, `md::tween`, `md::spring`, `md::animateColor`, `md::stateLayer`, the window's
+  storage) keyed by the item's ID, not in members.
   The factory runs when the design becomes active (and again when its registration changed); the instance lives
   until another design is picked.
 - **The theme picks it between frames.** `skin()` returns the active skin: the one registered under
@@ -2205,7 +2218,7 @@ build/clang-debug/bin/imlui_gallery                               # the last pag
   `defaultConfig(argc, argv, imlui::embedded::gallery::packages())` (no paths, the entry script is
   `app:/main.lua`), registers `Gauge` and the `backend` singleton, and starts the singleton's worker thread.
 - `src/gauge.cppm` (module `gallery.gauge`): **`Gauge`**, a Material arc gauge drawn with `md::strokeArc`,
-  `md::textTop` and `md::animate`. Properties `value`, `min`, `max`, `label`, `size`, signal `onPeak` (fired by the
+  `md::textTop` and `md::animate` (the other animation helpers: [Frame requests](#frame-requests)). Properties `value`, `min`, `max`, `label`, `size`, signal `onPeak` (fired by the
   setter when the value rises past `0.9 * max`), method `reset()`, default property `value`. Clicking a gauge
   advances it by a tenth of the range and calls `notify("value")`: the first gauge is bound with
   `bind(s, "level")`, so the click writes `s.level`, and the slider and the other two gauges follow.
