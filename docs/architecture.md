@@ -100,7 +100,13 @@ with the current target, keyed by an ImGui ID, starts at its target on its first
 while. They are frame-rate independent. The first step after a value rested is capped at 1/30 s, so a transition
 starting after a long sleep doesn't jump to its end; a value that was moving takes the real time step, so steady slow
 frames don't run it in slow motion. A value steps once a frame: asked for again in the same frame (a layout's passes,
-two widgets sharing an id) it answers with that frame's value. (Details: `src/imlui/widgets/animation.cppm`.)
+two widgets sharing an id) it answers with that frame's value; a different target then is taken for the next frame,
+and asks for it, unless that id was contested the frame before too (two readers that disagree every frame would ask
+forever). A value settles within its epsilon, or once a frame's step left it where it was (near a large target a step
+is below a float's resolution: a spring to 300 used to freeze 3e-4 short with a velocity above the epsilon). A tween
+whose target changes while it moves keeps its progress and bends its curve (its start is solved again), so a target
+that changes every frame is followed at the same pace at any frame rate. (Details:
+`src/imlui/widgets/animation.cppm`.)
 
 The common `transition` prop (`imlui.ui.transition`) eases props through that store: the readers of the visual props
 and of `width`/`height` (`imlui.ui.props`) and the property sync of float and double properties

@@ -101,7 +101,9 @@ TEST_F(AnimationTest, EasingsRunFromZeroToOne) {
     for (const auto& [easing, name] : md::easingNames) {
         EXPECT_TRUE(md::easingByName(name) == easing) << name;
         EXPECT_EQ(md::ease(easing, 0.0f), 0.0f) << name;
-        EXPECT_NEAR(md::ease(easing, 1.0f), 1.0f, 1e-6f) << name;
+        EXPECT_EQ(md::ease(easing, 1.0f), 1.0f) << name;
+        // The curve itself ends at 1 (ease(1) is 1 by its guard, whatever the curve): no jump on the last frame.
+        EXPECT_NEAR(md::ease(easing, std::nextafter(1.0f, 0.0f)), 1.0f, 1e-5f) << name;
         EXPECT_NEAR(md::ease(easing, 0.999f), 1.0f, 0.01f) << name;
         EXPECT_EQ(md::ease(easing, std::numeric_limits<float>::quiet_NaN()), 0.0f) << name;
         EXPECT_EQ(md::ease(easing, 2.0f), 1.0f) << name;
@@ -129,13 +131,18 @@ TEST_F(AnimationTest, TweenReachesItsTargetAtItsDuration) {
     EXPECT_TRUE(requested[30]);
     EXPECT_EQ(values[31], 100.0f); // 0.5 s
     EXPECT_FALSE(requested[31]);
-    // A new target restarts from where it is, for the whole duration.
+    // A new target at rest starts from where it is, for the whole duration; one while it moves bends the curve and
+    // keeps its progress: half way from 100 to 0 (at 50), a target of 100 again goes on from 50 along the curve from
+    // 0 (the start that passes through 50 at half the time) and ends at the first move's end.
     float mid = 0.0f, retargeted = 0.0f;
     for (int i = 0; i < 16; ++i)
         frame(dt, [&] { mid = md::tween(1, 0.0f, 0.5f, md::Easing::Linear); });
     EXPECT_FLOAT_EQ(mid, 50.0f); // halfway back
     frame(dt, [&] { retargeted = md::tween(1, 100.0f, 0.5f, md::Easing::Linear); });
-    EXPECT_FLOAT_EQ(retargeted, 50.0f + 50.0f / 32.0f);
+    EXPECT_FLOAT_EQ(retargeted, 100.0f * 17.0f / 32.0f);
+    for (int i = 18; i < 32; ++i)
+        EXPECT_TRUE(frame(dt, [&] { md::tween(1, 100.0f, 0.5f, md::Easing::Linear); })) << i;
+    EXPECT_FALSE(frame(dt, [&] { EXPECT_EQ(md::tween(1, 100.0f, 0.5f, md::Easing::Linear), 100.0f); }));
 }
 
 // A spring settles on its target, at rest, and then stops asking for frames; an underdamped one overshoots first.
@@ -245,12 +252,13 @@ TEST_F(AnimationTest, AskedTwiceInAFrameStepsOnce) {
         const float s = md::spring(3, 1.0f);
         EXPECT_EQ(md::spring(3, 1.0f), s);
         EXPECT_FLOAT_EQ(md::tween(2, 1.0f, 0.5f, md::Easing::Linear), 2.0f / 32.0f);
-        // Retargeted after its step: no step now, a restart from here on the next frame.
+        // Retargeted after its step: no step now; the curve bends towards it from the next frame on (from the start
+        // that passes through 2/32 at 2/32 of the time on the way to 0: 1/15).
         EXPECT_FLOAT_EQ(md::tween(2, 0.0f, 0.5f, md::Easing::Linear), 2.0f / 32.0f);
     });
     float back = 0.0f;
     EXPECT_TRUE(frame(dt, [&] { back = md::tween(2, 0.0f, 0.5f, md::Easing::Linear); }));
-    EXPECT_FLOAT_EQ(back, 2.0f / 32.0f * (1.0f - 1.0f / 32.0f));
+    EXPECT_FLOAT_EQ(back, 1.0f / 15.0f * (1.0f - 3.0f / 32.0f));
     // Another kind in the same frame resets the value where it is, without a step.
     float before = 0.0f, after = 0.0f;
     frame(dt, [&] {
@@ -275,4 +283,101 @@ TEST_F(AnimationTest, JumpToAndForget) {
         EXPECT_FALSE(md::hasValue(1));
         EXPECT_EQ(md::tween(1, 5.0f, 0.5f, md::Easing::Linear), 5.0f);
     });
+}
+
+// A spring and animate() settle at any magnitude with the fraction's epsilon: near a large target a substep's move is
+// below a float's resolution, so the value froze a hair off the target with a velocity above the epsilon, and asked
+// for frames forever (0 to 300 stuck at 299.99973).
+TEST_F(AnimationTest, SettlesAtLargeMagnitudes) {
+    ImGuiID id = 1;
+    for (float target : {300.0f, 1000.0f, 5000.0f, 1e5f, -1e5f}) {
+        for (int kind = 0; kind < 2; ++kind, ++id) {
+            const auto call = [&](float to) {
+                return kind == 0 ? md::spring(id, to, 170.0f, 1.0f, md::fractionEpsilon)
+                                 : md::animate(id, to, 14.0f, md::fractionEpsilon);
+            };
+            frame(1.0f / 60.0f, [&] { call(0.0f); });
+            float v = 0.0f;
+            int frames = 0;
+            for (bool moving = true; moving && frames < 2000; ++frames)
+                moving = frame(1.0f / 60.0f, [&] { v = call(target); });
+            EXPECT_LT(frames, 600) << target << " kind " << kind;
+            EXPECT_EQ(v, target) << target << " kind " << kind;
+            EXPECT_FALSE(frame(1.0f / 60.0f, [&] { call(target); })) << target << " kind " << kind;
+        }
+    }
+}
+
+// A tween whose target moves every frame (a progress ramp) keeps its progress on a retarget and bends towards the new
+// target, so it follows at the same pace at any frame rate. It restarted on every change, which at a high frame rate
+// barely moved it (a ramp read 0.93 at 30 Hz and 0.32 at 240 Hz).
+TEST_F(AnimationTest, TweenFollowsAMovingTargetAtAnyFrameRate) {
+    // (Not OutBack: past its overshoot the curve can't bend, and a new target starts it over: see md::tween.)
+    for (md::Easing easing : {md::Easing::Standard, md::Easing::Linear, md::Easing::OutCubic, md::Easing::InOutCubic}) {
+        std::vector<float> after;
+        ImGuiID id = 100u + 10u * static_cast<ImGuiID>(easing);
+        for (float hz : {30.0f, 60.0f, 144.0f, 240.0f}) {
+            frame(1.0f / hz, [&] { md::tween(id, 0.0f, 0.3f, easing); });
+            float v = 0.0f;
+            const int frames = static_cast<int>(std::lround(0.4f * hz));
+            for (int i = 1; i <= frames; ++i) {
+                const float target = static_cast<float>(i) / hz / 0.5f; // 0 to 1 in 0.5 s: 0.8 at the end
+                frame(1.0f / hz, [&] { v = md::tween(id, target, 0.3f, easing); });
+            }
+            after.push_back(v);
+            ++id;
+        }
+        for (float v : after)
+            EXPECT_NEAR(v, after[1], 0.03f) << static_cast<int>(easing);
+        EXPECT_GT(after[1], 0.5f) << static_cast<int>(easing); // following, not stalled
+    }
+}
+
+// animateColor()'s channels have ids of their own: an adjacent id's channels don't collide with them.
+TEST_F(AnimationTest, AnimateColorChannelsOfAdjacentIdsAreApart) {
+    frame(1.0f / 60.0f, [] {
+        const ImVec4 a = md::animateColor(10, {0.2f, 0.4f, 0.6f, 0.8f});
+        const ImVec4 b = md::animateColor(11, {0.1f, 0.3f, 0.5f, 0.7f});
+        EXPECT_EQ(a.y, 0.4f);
+        EXPECT_EQ(b.x, 0.1f);
+        EXPECT_EQ(b.y, 0.3f);
+    });
+}
+
+// Two readers that keep asking for one id with different targets in a frame: the last one's target is taken for the
+// next frame, but they don't request frames forever.
+TEST_F(AnimationTest, TwoTargetsInAFrameDontRequestFramesForever) {
+    for (int kind = 0; kind < 3; ++kind) {
+        const ImGuiID id = 20u + static_cast<ImGuiID>(kind);
+        const auto call = [&](float to) {
+            if (kind == 0) return md::animate(id, to);
+            if (kind == 1) return md::tween(id, to, 0.2f);
+            return md::spring(id, to);
+        };
+        int frames = 0;
+        for (bool asked = true; asked && frames < 1000; ++frames)
+            asked = frame(1.0f / 60.0f, [&] {
+                call(0.0f);
+                call(1.0f);
+            });
+        EXPECT_LT(frames, 100) << kind;
+    }
+    // A target that changes once in between (a handler ran after the first read) still asks for the frame that moves
+    // it there.
+    for (int kind = 0; kind < 3; ++kind) {
+        const ImGuiID id = 30u + static_cast<ImGuiID>(kind);
+        const auto call = [&](float to) {
+            if (kind == 0) return md::animate(id, to);
+            if (kind == 1) return md::tween(id, to, 0.2f);
+            return md::spring(id, to);
+        };
+        frame(1.0f / 60.0f, [&] { call(0.0f); });
+        EXPECT_TRUE(frame(1.0f / 60.0f, [&] {
+            EXPECT_EQ(call(0.0f), 0.0f);
+            EXPECT_EQ(call(0.5f), 0.0f);
+        })) << kind;
+        float v = 0.0f;
+        EXPECT_TRUE(frame(1.0f / 60.0f, [&] { v = call(0.5f); })) << kind;
+        EXPECT_GT(v, 0.0f) << kind;
+    }
 }
