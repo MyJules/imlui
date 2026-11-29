@@ -95,7 +95,7 @@ resource `app:/main.lua`, e.g. `imlui::defaultConfig(argc, argv, imlui::embedded
 
 | Path | What |
 |---|---|
-| `src/wrap/` | third-party wrappers: `lua` (+ `lua.stack_guard`), `imgui`, `imlui.log` (spdlog), `imlui.platform.window` (SDL3 + OpenGL3 + ImGui backends) |
+| `src/wrap/` | third-party wrappers: `lua` (+ `lua.stack_guard`), `imgui`, `imlui.log` (spdlog), `imlui.platform.window` (SDL3 + the ImGui platform backend), its renderers `imlui.platform.opengl_backend` (OpenGL 3.3) and `imlui.platform.gpu_backend` (SDL_GPU: Direct3D 12, Vulkan, Metal) behind `imlui.platform.render_backend` |
 | `src/imlui/color/` | `imlui.color.*`: colors and hex, OKLCH, tonal palettes |
 | `src/imlui/theme/` | `imlui.theme.*`: Material 3 scheme from a seed, typography, icons, DPI, mapping onto ImGuiStyle |
 | `src/imlui/lua/` | `imlui.lua.*`: Lua bridge (`Node` bindings and signals, values, errors, theme tables, Canvas painter, `imlui.native`) |

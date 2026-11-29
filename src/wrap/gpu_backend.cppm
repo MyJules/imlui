@@ -1,0 +1,221 @@
+// The SDL_GPU renderer (Direct3D 12, Vulkan or Metal): an SDL GPU device that claims the window, imgui_impl_sdlgpu3
+// and imgui_impl_sdl3 for SDL_GPU. The only module that includes SDL_gpu.h.
+module;
+
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_gpu.h>
+#include "imgui.h"
+#include "imgui_impl_sdl3.h"
+#include "imgui_impl_sdlgpu3.h"
+
+export module imlui.platform.gpu_backend;
+
+import std;
+
+import imlui.log;
+import imlui.platform.graphics_api;
+import imlui.platform.render_backend;
+
+export namespace imlui::platform {
+
+class GpuBackend final : public RenderBackend {
+public:
+    /// A device for `requested` (GraphicsApi::Gpu: the driver SDL picks, Direct3D 12 first on Windows), or null (and
+    /// a warning logged) when SDL has no such driver or the GPU can't run it.
+    [[nodiscard]] static std::unique_ptr<GpuBackend> create(GraphicsApi requested);
+
+    ~GpuBackend() override;
+    GpuBackend(const GpuBackend&) = delete;
+    GpuBackend& operator=(const GpuBackend&) = delete;
+
+    [[nodiscard]] GraphicsApi api() const override;
+    [[nodiscard]] std::string description() const override;
+    SDL_WindowFlags prepareWindow() override;
+
+    bool attach(SDL_Window* window, bool vsync) override;
+    void detach() override;
+
+    void setVsync(bool on) override;
+    void newFrame() override;
+    void draw(ImDrawData* data, std::array<float, 3> clear) override;
+    void renderPlatformWindows() override;
+    void present() override;
+
+private:
+    explicit GpuBackend(SDL_GPUDevice* device);
+    /// The present mode for vsync on (VSYNC) or off (MAILBOX, else IMMEDIATE, where the window supports them).
+    [[nodiscard]] SDL_GPUPresentMode presentMode(bool vsync) const;
+
+    SDL_GPUDevice* m_device = nullptr;
+    SDL_Window* m_window = nullptr;
+    bool m_claimed = false;
+    bool m_platformReady = false;
+    bool m_rendererReady = false;
+    ImDrawData* m_drawData = nullptr; ///< what draw() was given last: ImGui's, valid until the next NewFrame
+    std::array<float, 3> m_clear{};
+    bool m_failureLogged = false; ///< a frame that couldn't be presented was logged once
+};
+
+} // namespace imlui::platform
+
+module :private;
+
+namespace imlui::platform {
+
+std::unique_ptr<GpuBackend> GpuBackend::create(GraphicsApi requested) {
+    const char* driver = nullptr;
+    switch (requested) {
+    case GraphicsApi::Direct3D12: driver = "direct3d12"; break;
+    case GraphicsApi::Vulkan: driver = "vulkan"; break;
+    case GraphicsApi::Metal: driver = "metal"; break;
+    default: break; // SDL's order: Metal, Direct3D 12, Vulkan (the first the platform has and the GPU runs)
+    }
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    // The shader formats imgui_impl_sdlgpu3 ships (imgui_impl_sdlgpu3_shaders.h): one of them for each driver.
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_DXBC_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_MSL_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_METALLIB_BOOLEAN, true);
+    // The debug layers aren't installed on a user's machine (and SDL fails over them only for some drivers).
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, false);
+    // A software Vulkan (lavapipe) is slower than OpenGL on the same machine, which the window falls back to.
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_REQUIRE_HARDWARE_ACCELERATION_BOOLEAN, true);
+    if (driver) SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, driver);
+    SDL_GPUDevice* device = SDL_CreateGPUDeviceWithProperties(props);
+    SDL_DestroyProperties(props);
+    if (!device) {
+        log::write(log::Level::Warn,
+                   std::format("SDL_GPU ({}): no device: {}", driver ? driver : "any driver", SDL_GetError()), "sdl");
+        return nullptr;
+    }
+    return std::unique_ptr<GpuBackend>{new GpuBackend{device}};
+}
+
+GpuBackend::GpuBackend(SDL_GPUDevice* device) : m_device{device} {}
+
+GpuBackend::~GpuBackend() {
+    detach();
+    if (m_device) SDL_DestroyGPUDevice(m_device);
+}
+
+GraphicsApi GpuBackend::api() const {
+    const std::string_view driver = SDL_GetGPUDeviceDriver(m_device);
+    if (driver == "direct3d12") return GraphicsApi::Direct3D12;
+    if (driver == "vulkan") return GraphicsApi::Vulkan;
+    if (driver == "metal") return GraphicsApi::Metal;
+    return GraphicsApi::Gpu; // a driver SDL added later
+}
+
+std::string GpuBackend::description() const {
+    const char* driver = SDL_GetGPUDeviceDriver(m_device);
+    const char* name =
+        SDL_GetStringProperty(SDL_GetGPUDeviceProperties(m_device), SDL_PROP_GPU_DEVICE_NAME_STRING, nullptr);
+    return name ? std::format("SDL_GPU {} ({})", driver ? driver : "?", name)
+                : std::format("SDL_GPU {}", driver ? driver : "?");
+}
+
+SDL_WindowFlags GpuBackend::prepareWindow() {
+    // Any window will do: SDL_ClaimWindowForGPUDevice makes the swapchain (and for Metal the view) itself.
+    return 0;
+}
+
+bool GpuBackend::attach(SDL_Window* window, bool vsync) {
+    if (!SDL_ClaimWindowForGPUDevice(m_device, window)) {
+        log::write(log::Level::Warn, std::format("SDL_ClaimWindowForGPUDevice: {}", SDL_GetError()), "sdl");
+        return false;
+    }
+    m_window = window;
+    m_claimed = true;
+    // SDR: an 8-bit UNORM swapchain (B8G8R8A8 on Direct3D 12 and most Vulkan drivers), not an sRGB one, so the
+    // colors are written as they are, as OpenGL's default framebuffer has them: both renderers show the same pixels.
+    setVsync(vsync);
+
+    ImGui_ImplSDLGPU3_InitInfo info{};
+    info.Device = m_device;
+    info.ColorTargetFormat = SDL_GetGPUSwapchainTextureFormat(m_device, window);
+    info.MSAASamples = SDL_GPU_SAMPLECOUNT_1;
+    info.SwapchainComposition = SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
+    // The secondary viewports' windows: no vertical blank of their own, like OpenGL's (swap interval 0).
+    info.PresentMode = presentMode(false);
+    m_platformReady = ImGui_ImplSDL3_InitForSDLGPU(window);
+    m_rendererReady = m_platformReady && ImGui_ImplSDLGPU3_Init(&info);
+    if (!m_rendererReady) {
+        log::warn("the ImGui SDL_GPU backends didn't start");
+        detach();
+        return false;
+    }
+    return true;
+}
+
+void GpuBackend::detach() {
+    // Nothing of the device's may still be in use by a frame in flight when the backend releases its objects.
+    if (m_device && (m_rendererReady || m_claimed)) SDL_WaitForGPUIdle(m_device);
+    if (m_rendererReady) ImGui_ImplSDLGPU3_Shutdown();
+    if (m_platformReady) ImGui_ImplSDL3_Shutdown();
+    m_rendererReady = m_platformReady = false;
+    if (m_claimed) SDL_ReleaseWindowFromGPUDevice(m_device, m_window);
+    m_claimed = false;
+    m_window = nullptr;
+    m_drawData = nullptr;
+}
+
+SDL_GPUPresentMode GpuBackend::presentMode(bool vsync) const {
+    if (vsync || !m_window) return SDL_GPU_PRESENTMODE_VSYNC;
+    // MAILBOX shows the newest frame at the next vertical blank without waiting for it and without tearing;
+    // IMMEDIATE may tear (a windowed app's frames go through the compositor on Windows and macOS anyway).
+    if (SDL_WindowSupportsGPUPresentMode(m_device, m_window, SDL_GPU_PRESENTMODE_MAILBOX))
+        return SDL_GPU_PRESENTMODE_MAILBOX;
+    if (SDL_WindowSupportsGPUPresentMode(m_device, m_window, SDL_GPU_PRESENTMODE_IMMEDIATE))
+        return SDL_GPU_PRESENTMODE_IMMEDIATE;
+    return SDL_GPU_PRESENTMODE_VSYNC; // every driver has it
+}
+
+void GpuBackend::setVsync(bool on) {
+    if (!m_claimed) return;
+    if (!SDL_SetGPUSwapchainParameters(m_device, m_window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, presentMode(on)))
+        log::write(log::Level::Warn, std::format("SDL_SetGPUSwapchainParameters: {}", SDL_GetError()), "sdl");
+}
+
+void GpuBackend::newFrame() { ImGui_ImplSDLGPU3_NewFrame(); }
+
+void GpuBackend::draw(ImDrawData* data, std::array<float, 3> clear) {
+    // The frame is recorded in present(): a frame drawn again before it's shown only replaces the draw data. The
+    // textures it asked for are created and updated now (each upload is a command buffer of its own), so a frame
+    // that is replaced still gets its new glyphs and images, and a texture to destroy goes, as with OpenGL.
+    m_drawData = data;
+    m_clear = clear;
+    if (data && data->Textures)
+        for (ImTextureData* texture : *data->Textures)
+            if (texture->Status != ImTextureStatus_OK) ImGui_ImplSDLGPU3_UpdateTexture(texture);
+}
+
+void GpuBackend::renderPlatformWindows() { ImGui::RenderPlatformWindowsDefault(); }
+
+void GpuBackend::present() {
+    SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(m_device);
+    if (!commands) {
+        if (!std::exchange(m_failureLogged, true))
+            log::write(log::Level::Warn, std::format("SDL_AcquireGPUCommandBuffer: {}", SDL_GetError()), "sdl");
+        return;
+    }
+    // Waits for a swapchain image (the vertical blank with vsync). None while the window is minimized or hidden.
+    SDL_GPUTexture* target = nullptr;
+    if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, m_window, &target, nullptr, nullptr) &&
+        !std::exchange(m_failureLogged, true))
+        log::write(log::Level::Warn, std::format("SDL_WaitAndAcquireGPUSwapchainTexture: {}", SDL_GetError()), "sdl");
+    if (target && m_drawData) {
+        // The vertices and indices go up in a copy pass, which can't be inside the render pass.
+        ImGui_ImplSDLGPU3_PrepareDrawData(m_drawData, commands);
+        SDL_GPUColorTargetInfo color{};
+        color.texture = target;
+        color.clear_color = SDL_FColor{m_clear[0], m_clear[1], m_clear[2], 1.0f};
+        color.load_op = SDL_GPU_LOADOP_CLEAR;
+        color.store_op = SDL_GPU_STOREOP_STORE;
+        SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(commands, &color, 1, nullptr);
+        ImGui_ImplSDLGPU3_RenderDrawData(m_drawData, commands, pass);
+        SDL_EndGPURenderPass(pass);
+    }
+    SDL_SubmitGPUCommandBuffer(commands);
+}
+
+} // namespace imlui::platform

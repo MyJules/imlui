@@ -16,7 +16,7 @@ flowchart TD
     C --> W
     W --> TH["Theme<br/>imlui.theme.*, imlui.color.*"]
     W --> I["Dear ImGui 1.92<br/>(import imgui)"]
-    I --> G["SDL3 + OpenGL 3.3<br/>imlui.platform.window"]
+    I --> G["SDL3 + OpenGL 3.3 or SDL_GPU<br/>imlui.platform.window"]
     E["Engine<br/>imlui.app.engine"] -.owns.-> G
     E -.runs.-> S
     E -.drives.-> R
@@ -34,15 +34,17 @@ flowchart TD
 | **Skin** | `imlui.skin`. A `Skin` draws and measures each control. The theme's `design` picks it by name. The base class is Material. Other skins (the built-in `FluentSkin`) override some controls. See [Skins](#skins). |
 | **Material widgets** | Material 3 controls drawn with ImGui primitives (`InvisibleButton` plus the draw list), using the current `imlui::theme()`. |
 | **Resources** | `imlui.resources`. Every file the engine and scripts load (Lua, fonts, data) is a resource named `prefix:/path`, served by stacked mounts. See [Resources](#resources). |
-| **ImGui / platform** | Dear ImGui with the SDL3 and OpenGL 3 backends, behind the `imgui` and `imlui.platform.window` modules. SDL3 handles window, input and events. Rendering is OpenGL 3.3 core. |
+| **ImGui / platform** | Dear ImGui with the SDL3 platform backend and a renderer backend, behind the `imgui` and `imlui.platform.window` modules. SDL3 handles window, input and events. Rendering is OpenGL 3.3 core or SDL_GPU (Direct3D 12, Vulkan, Metal), as the root's `renderer` prop asks (see [Renderers](#renderers)). |
 
 ## Frame loop
 
 `Engine::run()` does the following:
 
-1. Creates the window **hidden**, sets the content scale, loads Roboto and Material Icons from `imlui:/fonts/`,
-   applies the default theme, and loads the entry script.
-2. Applies the root element's `title` and `width`/`height` (in dp) to the native window, centers it and shows it.
+1. Starts SDL and the ImGui context, sets the content scale (the primary monitor's), loads Roboto and Material Icons
+   from `imlui:/fonts/`, applies the default theme, and loads the entry script.
+2. Opens the native window **hidden**, with the renderer the root's `renderer` prop asks for (see
+   [Renderers](#renderers)), applies the root element's `title`, `icon` and `width`/`height` (in dp) to it, centers
+   it and shows it.
 3. Each loop iteration:
    - Every 400 ms, checks the watched resources for changes on the background pool. A change, or a `reload()` call,
      triggers `reloadNow()` (see [Hot reload](#hot-reload)).
@@ -118,7 +120,7 @@ scaled by `dpiScale()`. (Details: `imlui.theme.dpi`, `src/wrap/window.cppm`.)
 5. Renders **overlays**: the children of `ui.__overlays`, protected the same way. Today that's the app-wide
    `Snackbar` driven by `snackbar()`. Overlays draw above everything else.
 6. Draws the **error overlay** if any script errors were recorded.
-7. `window.endFrame()`: clears to `WindowBg`, renders the ImGui draw data and swaps buffers.
+7. `window.endFrame()`: clears to `WindowBg`, renders the ImGui draw data and presents it (the renderer's).
 8. Sets the native window title from `Renderer::windowTitle()`: the root `ApplicationWindow`'s `title`, else the
    last `ui.setTitle()`, else `"imlui"`.
 
@@ -171,6 +173,55 @@ C++ exceptions are converted at the library's C functions:
 A constructor that throws is reported once as `<Type>: constructor failed: <what>`. The element then renders
 nothing, with zero size. (Details: `src/imlui/types/registry.cppm`, `src/imlui/ui/renderer.cppm`.) The property sync
 of a typed element runs as a protected call, so a Lua error inside it is reported, not raised.
+
+### Renderers
+
+The window draws through one of two renderers, both behind `platform::RenderBackend` (`imlui.platform.render_backend`)
+in `src/wrap/`:
+
+| Renderer | Module | ImGui backend | What it holds |
+|---|---|---|---|
+| OpenGL 3.3 core | `imlui.platform.opengl_backend` (`OpenGLBackend`) | `imgui_impl_opengl3` | an SDL GL context on the window |
+| SDL_GPU: Direct3D 12, Vulkan or Metal | `imlui.platform.gpu_backend` (`GpuBackend`) | `imgui_impl_sdlgpu3` | an SDL GPU device that claims the window (its swapchain) |
+
+`platform::Window` owns the SDL window, the events and the ImGui context, and calls the backend for everything that
+touches the GPU: the window flags it needs (`prepareWindow`), the context or claim and the ImGui backends
+(`attach`/`detach`), vsync, and each frame's `newFrame`, `draw` and `present`. Nothing outside these two modules
+calls a graphics API: fonts and images are `ImTextureData` the ImGui backend creates and updates, Canvas and Plot
+draw into ImGui draw lists, and `Image { smooth = false }` uses ImGui's standard sampler callbacks
+(`DrawCallback_SetSamplerNearest`/`Linear`), which both backends implement.
+
+**Choosing one.** The root `ApplicationWindow`'s `renderer` prop (`"auto"`, `"opengl"`, `"gpu"`, `"direct3d12"`,
+`"vulkan"`, `"metal"`; [Elements](elements.md#applicationwindow)) is app configuration, so it's in Lua like the rest.
+A window's renderer is fixed when it's created (an OpenGL window is made with `SDL_WINDOW_OPENGL`), so the engine
+opens the OS window only after the first load: `Window::create()` starts SDL and ImGui (the fonts and the theme are
+loaded into it, built for a renderer that updates textures), the script runs and sets the title, size and icon, which
+the window keeps until it exists, and `Window::open(GraphicsApi)` creates it with that renderer. A reload that asks
+for another renderer is logged: it applies at the next start. `EngineConfig::renderer` (`IMLUI_RENDERER`) overrides
+the prop, for the tests and for a user's broken driver.
+
+**Fallback.** `Window::open` tries the renderer asked for, then the other one: an SDL_GPU request falls back to
+OpenGL when `SDL_CreateGPUDevice` fails (no such driver on the platform, a GPU without the features SDL_GPU needs, a
+software-only Vulkan, which is refused) or the device can't claim the window; an OpenGL request falls back to SDL_GPU
+when no OpenGL 3.3 core context can be made. Each failure is a warning; only both failing stops
+`run()`. The window is created again for the second try, since its flags were the first renderer's.
+
+**The default.** `"auto"` is OpenGL (`defaultGraphicsApi()`). SDL_GPU draws the same pixels (checked by comparing
+screenshots of both on Windows: Direct3D 12 and Vulkan match OpenGL but for a handful of anti-aliased edge pixels,
+the same mean brightness, so no gamma difference), but it has only been run on Windows, and creating its device and
+pipeline adds about 0.3 s to the start (Direct3D 12 or Vulkan against OpenGL, measured on the debug build). macOS is
+the platform where SDL_GPU (Metal) should become the default, once checked there: Apple's OpenGL is deprecated.
+
+**Same pixels on both.** The SDL_GPU swapchain is `SDL_GPU_SWAPCHAINCOMPOSITION_SDR` (8-bit UNORM, not sRGB): colors
+are written as they are, as into OpenGL's default framebuffer, so neither renderer converts gamma.
+
+**Frames.** OpenGL draws in `draw()` and swaps in `present()`. SDL_GPU can't take back a frame once it's submitted,
+so its `draw()` only keeps the draw data and creates and updates the textures the frame asked for (each upload is a
+command buffer of its own), and `present()` records the frame (copy pass, render pass) into a command buffer and
+submits it with the swapchain image. A frame drawn again before it's shown (a resize's extra passes) only replaces
+the draw data. Vsync is the present mode: `VSYNC`, or `MAILBOX` (else `IMMEDIATE`) while vsync is off or paused for a
+live resize, where OpenGL sets the swap interval. Multi-viewports work on both (each secondary window gets its own
+context or claim from the ImGui backend).
 
 ### Lua memory
 
@@ -690,8 +741,9 @@ Lua sees resources in several ways (`imlui.lua.resources`):
 - The `Image` constructor in `src/resources/imlui.lua` stores the creating script's name as `__base`. The element
   resolves `source` against it at every render.
 - The cache keys images by normalized name and decodes each once with stb_image (PNG and JPEG).
-- Pixels become an `ImTextureData` registered with `ImGui::RegisterUserTexture`. The OpenGL backend creates the GL
-  texture before the first frame that draws it, so no GL call happens outside the backend.
+- Pixels become an `ImTextureData` registered with `ImGui::RegisterUserTexture`. The renderer's ImGui backend
+  (OpenGL or SDL_GPU) creates the texture before the first frame that draws it, so no graphics call happens outside
+  the backend, and images work the same on both renderers.
 - Once uploaded, `collect()` frees the CPU copy, so an image costs its pixels once, on the GPU.
 - A failure (missing file, not an image) is cached too and reported once.
 
@@ -1108,7 +1160,7 @@ library's own rules in `src/CMakeLists.txt`):
 | `lib/imlui/` | The vendored static libraries the library needs: `imlui::ext_lua`, `ext_imgui`, `ext_sdl3` (with `ext_sdl3_headers`), `ext_spdlog` (compiled, `SPDLOG_COMPILED_LIB`, bundled fmt), `ext_stb_image`, `ext_zstd` (the decompressor). Link-only for the app, except through the modules' BMIs. |
 | `lib/cmake/imlui/` | `imluiConfig.cmake` (finds Threads and OpenGL, includes the targets and the helpers), `imluiConfigVersion.cmake` (`SameMinorVersion`: 0.1 accepts 0.1.*, not 0.2), `imluiTargets*.cmake`, `cxx-modules/` (which module each interface unit provides, per configuration), `ImluiResources.cmake`, `ImluiWarnings.cmake`, `ImluiStd.cmake` (builds the module `std` in the app, below). |
 | `include/imlui/modules/` | The module interface units, as laid out in `src/` (`imlui/...`, `wrap/...`). Not `imlui.embedded.imlui`: in an install it's private to `imlui_files`, whose archive holds the blob. |
-| `include/imlui/ext/<name>/` | The vendored headers the wrappers include in their global module fragments: `lua/` (`lua.h`, `lualib.h`, `lauxlib.h`, `luaconf.h`), `imgui/` (the ImGui headers, the SDL3 and OpenGL3 backend headers, `imlui_imconfig.h`), `SDL/SDL3/` (with the `SDL_revision.h` the build generated), `spdlog/spdlog/` (with the bundled fmt), `stb/stb_image.h`, `zstd/` (`zstd.h`, `zstd_errors.h`). Each is its `imlui::ext_*` target's include folder; under `imlui/` so they never meet another copy of the same library. |
+| `include/imlui/ext/<name>/` | The vendored headers the wrappers include in their global module fragments: `lua/` (`lua.h`, `lualib.h`, `lauxlib.h`, `luaconf.h`), `imgui/` (the ImGui headers, the SDL3, OpenGL3 and SDL_GPU backend headers, `imlui_imconfig.h`), `SDL/SDL3/` (with the `SDL_revision.h` the build generated), `spdlog/spdlog/` (with the bundled fmt), `stb/stb_image.h`, `zstd/` (`zstd.h`, `zstd_errors.h`). Each is its `imlui::ext_*` target's include folder; under `imlui/` so they never meet another copy of the same library. |
 | `share/imlui/licenses/` | imlui's own license (`imlui.txt`, MIT), the vendored code's licenses and the fonts'. |
 
 C++20 modules aren't installed as BMIs: a BMI belongs to one compiler version and one set of flags. The interface
@@ -1155,7 +1207,11 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `stb_image` | stb_image (PNG and JPEG only, from memory) in namespace `stbi`; the implementation is compiled in `external/imlui_stb_image.c` |
 | `stb_truetype` | A private, static copy of ImGui's stb_truetype (`imstb_truetype.h`) for `imlui.theme.font_check`, in namespace `stbtt`: `initFont`, `findGlyphIndex`, `getGlyphBox`, `getGlyphShape`, `freeShape`, and `AssertWatch`, which tells whether an `STBTT_assert` tripped (recorded in `errno` instead of aborting). ImGui's own copy is `STBTT_STATIC` inside `imgui_draw.cpp` and aborts on an assert, so this one is compiled separately |
 | `imlui.log` | spdlog behind a `std::format` API: `imlui::log::info(...)` (`trace` to `critical`), `write(level, msg, source)`, `addFileSink(path)` (any file name on Windows; false when it can't be opened; safe while other threads log), `setLevel`, `enabled(level)` (checked before formatting, also by Lua's `log.*` through `native.logEnabled`) |
-| `imlui.platform.window` | `platform::Window` + `Window::Config`: SDL3 window, GL 3.3 context, ImGui context and backends, refresh and content-scale callbacks, `waitEvents`, `postEmptyEvent`, `setScaledSize`, `refreshRate` (of the window's monitor, cached), `setTitleBarColors` (DWM on Windows: dark mode, caption and text colors), `setIcon` (RGBA pixels, `SDL_SetWindowIcon`), `setViewports` (ImGui's multi-viewports; turned on before the first `NewFrame` only) |
+| `imlui.platform.window` | `platform::Window` + `Window::Config`: SDL3 window, ImGui context, the ImGui platform backend and a `RenderBackend` (`create()` starts SDL and ImGui, `open(GraphicsApi)` makes the OS window with a renderer, falling back to the other one; `graphicsApi()`, `rendererDescription()`), refresh and content-scale callbacks, `waitEvents`, `postEmptyEvent`, `setScaledSize`, `refreshRate` (of the window's monitor, cached), `setTitleBarColors` (DWM on Windows: dark mode, caption and text colors), `setIcon` (RGBA pixels, `SDL_SetWindowIcon`), `setViewports` (ImGui's multi-viewports; turned on before the first `NewFrame` only) |
+| `imlui.platform.graphics_api` | `GraphicsApi` (`Auto`, `OpenGL`, `Gpu`, `Direct3D12`, `Vulkan`, `Metal`): the renderer asked for or in use; `parseGraphicsApi`/`graphicsApiName` (the `renderer` prop's names), `defaultGraphicsApi()` (what `Auto` is), `isGpuApi` |
+| `imlui.platform.render_backend` | `RenderBackend`, what `Window` draws through: `prepareWindow()` (window flags), `attach(window, vsync)`/`detach()` (the context or device claim and the ImGui backends), `setVsync`, `newFrame`, `draw(drawData, clear)`, `renderPlatformWindows`, `present`. SDL and ImGui types in its interface, so only the wrappers use it |
+| `imlui.platform.opengl_backend` | `OpenGLBackend`: an SDL GL 3.3 core context, `imgui_impl_opengl3`. The only module with GL headers |
+| `imlui.platform.gpu_backend` | `GpuBackend`: `create(GraphicsApi)` makes an SDL_GPU device (null when SDL can't), which claims the window; `imgui_impl_sdlgpu3`. The only module with `SDL_gpu.h` |
 | `imlui.platform.system_fonts` | `systemFontFolder()`: the OS's font folder (`SHGetKnownFolderPath(FOLDERID_Fonts)` on Windows; nullopt elsewhere). See [System fonts](#system-fonts) |
 | `imlui.platform.memory` | `privateBytes()` (the process's private bytes: `GetProcessMemoryInfo` on Windows; nullopt elsewhere), for the Engine's log line after a Lua memory trim and `imlui_bench drop` |
 | `imlui.platform.process` | `executablePath()` (from the OS: `GetModuleFileNameW`, `/proc/self/exe`), `processArguments(argc, argv)` (`ProcessArguments`: the arguments as paths, from the UTF-16 command line on Windows when `argv` is the process's own, and whether it is) |
@@ -1401,8 +1457,8 @@ never includes their headers directly. Only the wrapper modules above do, in the
 See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-imlui-to-your-project).
 
 - **Dear ImGui 1.92.9b, docking branch** (`v1.92.9b-docking`, the core files and both backends unchanged from that
-  tag; docking and multi-viewports are compiled in but not enabled). Built with the SDL3 (`imgui_impl_sdl3`) and
-  OpenGL 3 backends, `IMGUI_DISABLE_OBSOLETE_FUNCTIONS`, and a user config (`external/imlui_imconfig.h`). The config
+  tag; docking and multi-viewports are compiled in but not enabled), plus `imgui_impl_sdlgpu3` (`.cpp`, `.h` and
+  `_shaders.h`) from the same tag. Built with the SDL3 (`imgui_impl_sdl3`), OpenGL 3 and SDL_GPU backends, `IMGUI_DISABLE_OBSOLETE_FUNCTIONS`, and a user config (`external/imlui_imconfig.h`). The config
   routes `IM_ASSERT` to a handler that reports the failing expression and the ImGui window, then aborts. ImGui 1.92
   rasterizes glyphs on demand, so every text and icon size stays sharp.
 - **Lua 5.4.8**, compiled as C++ in one translation unit (`external/lua_cxx/imlui_lua.cpp` includes Lua's
@@ -1422,8 +1478,10 @@ See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-
   library only.
   - The tree is trimmed to what that build needs (no `test/`, `examples/`, `docs/`, `build-scripts/`, `VisualC*/`,
     `Xcode/`, `android-project/`, `src/test/`).
-  - Only video (with OpenGL) and events are used. Audio, GPU, the 2D renderer, camera, joystick and gamepad, haptic,
-    HIDAPI, power, sensor, dialogs and Vulkan are off (their functions exist and fail).
+  - Only video (with OpenGL and Vulkan), events and GPU (SDL_GPU: Direct3D 12, Vulkan and Metal, where the
+    platform has them) are used. Audio, the 2D renderer, camera, joystick and gamepad, haptic, HIDAPI, power, sensor
+    and dialogs are off (their functions exist and fail). Vulkan needs no SDK: SDL carries the headers and loads the
+    loader (`vulkan-1`) at run time.
   - `SDL_REVISION` is set, as the archive has no `REVISION.txt`.
   - imlui sets `SDL_HINT_VIDEO_ALLOW_SCREENSAVER` and `SDL_HINT_NO_SIGNAL_HANDLERS` (a UI app leaves the screen saver
     and Ctrl+C alone), defines `SDL_MAIN_HANDLED` and calls `SDL_SetMainReady()`, so apps keep their plain `main`, and

@@ -1,0 +1,130 @@
+// The OpenGL 3.3 core renderer: an SDL GL context on the window, imgui_impl_opengl3 and imgui_impl_sdl3 for OpenGL.
+// The only module that includes GL headers.
+module;
+
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_opengl.h>
+#include "imgui.h"
+#include "imgui_impl_opengl3.h"
+#include "imgui_impl_sdl3.h"
+
+export module imlui.platform.opengl_backend;
+
+import std;
+
+import imlui.log;
+import imlui.platform.graphics_api;
+import imlui.platform.render_backend;
+
+export namespace imlui::platform {
+
+class OpenGLBackend final : public RenderBackend {
+public:
+    OpenGLBackend() = default;
+    ~OpenGLBackend() override;
+    OpenGLBackend(const OpenGLBackend&) = delete;
+    OpenGLBackend& operator=(const OpenGLBackend&) = delete;
+
+    [[nodiscard]] GraphicsApi api() const override { return GraphicsApi::OpenGL; }
+    [[nodiscard]] std::string description() const override;
+    SDL_WindowFlags prepareWindow() override;
+
+    bool attach(SDL_Window* window, bool vsync) override;
+    void detach() override;
+
+    void setVsync(bool on) override;
+    void newFrame() override;
+    void draw(ImDrawData* data, std::array<float, 3> clear) override;
+    void renderPlatformWindows() override;
+    void present() override;
+
+private:
+    SDL_Window* m_window = nullptr;
+    SDL_GLContext m_context = nullptr;
+    bool m_platformReady = false;
+    bool m_rendererReady = false;
+    std::string m_device; ///< GL_RENDERER, for description()
+};
+
+} // namespace imlui::platform
+
+module :private;
+
+namespace imlui::platform {
+
+OpenGLBackend::~OpenGLBackend() { detach(); }
+
+std::string OpenGLBackend::description() const {
+    return m_device.empty() ? std::string{"OpenGL 3.3"} : std::format("OpenGL 3.3 ({})", m_device);
+}
+
+SDL_WindowFlags OpenGLBackend::prepareWindow() {
+    // Read by SDL_CreateWindow (the pixel format) and when the context is created; they stay set for the
+    // multi-viewport windows imgui_impl_sdl3 creates.
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+    return SDL_WINDOW_OPENGL;
+}
+
+bool OpenGLBackend::attach(SDL_Window* window, bool vsync) {
+    m_context = SDL_GL_CreateContext(window);
+    if (!m_context) {
+        log::write(log::Level::Warn, std::format("SDL_GL_CreateContext: {}", SDL_GetError()), "sdl");
+        return false;
+    }
+    m_window = window;
+    SDL_GL_MakeCurrent(window, m_context);
+    SDL_GL_SetSwapInterval(vsync ? 1 : 0);
+    if (const auto* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER))) m_device = renderer;
+
+    // Clipboard and the IME are the platform backend's (ImGui's platform IO): it starts SDL's text input on the window
+    // while ImGui wants text (a focused text field) and stops it after, and places the IME's candidate window at the
+    // caret.
+    m_platformReady = ImGui_ImplSDL3_InitForOpenGL(window, m_context);
+    m_rendererReady = m_platformReady && ImGui_ImplOpenGL3_Init("#version 330");
+    if (!m_rendererReady) {
+        log::warn("the ImGui OpenGL backends didn't start");
+        detach();
+        return false;
+    }
+    return true;
+}
+
+void OpenGLBackend::detach() {
+    if (m_rendererReady) ImGui_ImplOpenGL3_Shutdown();
+    if (m_platformReady) ImGui_ImplSDL3_Shutdown();
+    m_rendererReady = m_platformReady = false;
+    if (m_context) SDL_GL_DestroyContext(m_context);
+    m_context = nullptr;
+    m_window = nullptr;
+}
+
+void OpenGLBackend::setVsync(bool on) { SDL_GL_SetSwapInterval(on ? 1 : 0); }
+
+void OpenGLBackend::newFrame() { ImGui_ImplOpenGL3_NewFrame(); }
+
+void OpenGLBackend::draw(ImDrawData* data, std::array<float, 3> clear) {
+    int w = 0, h = 0;
+    SDL_GetWindowSizeInPixels(m_window, &w, &h);
+    glViewport(0, 0, w, h);
+    glClearColor(clear[0], clear[1], clear[2], 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    // The textures the frame asked for are created and updated in here.
+    ImGui_ImplOpenGL3_RenderDrawData(data);
+}
+
+void OpenGLBackend::renderPlatformWindows() {
+    // Each secondary window has a context of its own (swap interval 0: no extra vertical blank per window); then the
+    // app window's is current again.
+    ImGui::RenderPlatformWindowsDefault();
+    SDL_GL_MakeCurrent(m_window, m_context);
+}
+
+void OpenGLBackend::present() { SDL_GL_SwapWindow(m_window); }
+
+} // namespace imlui::platform

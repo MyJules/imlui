@@ -27,8 +27,11 @@ Follow-ups not scheduled yet:
   factory that knows the type's size), Lua's incremental GC steps and the `Box` userdata. A lazily built `Repeater`
   would change what it means (all its children exist), so long lists stay `ListView`'s job.
 - Lua's generational GC made no measurable difference on the bench (tried; not switched).
-- What SDL3 opens up: a renderer on SDL_GPU (Direct3D 12 / Vulkan / Metal) next to OpenGL 3.3, mobile targets
-  (Android, iOS), and pen and touch input (the ImGui backend already tells touch from mouse).
+- What SDL3 opens up, left after the SDL_GPU renderer landed ([Renderers](architecture.md#renderers)): run SDL_GPU
+  on macOS (Metal) and Linux (Vulkan; Wayland and X11), and make it the default on macOS, where OpenGL is deprecated,
+  once it holds there (it's been run on Windows only, Direct3D 12 and Vulkan); mobile targets (Android, iOS), not
+  buildable on the development machine (no Android NDK; they would use SDL_GPU or GLES, not desktop OpenGL 3.3); pen
+  and touch input (in progress separately; the ImGui backend already tells touch from mouse).
 
 ## Kept as designed
 

@@ -7,6 +7,7 @@ module imlui.app.config;
 import std;
 
 import imlui.log;
+import imlui.platform.graphics_api;
 import imlui.platform.process;
 import imlui.resources;
 import imlui.resources.directory_mount;
@@ -170,6 +171,10 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
 
     if (const std::string frames = environment("IMLUI_EXIT_AFTER_FRAMES"); !frames.empty())
         cfg.exitAfterFrames = std::max(0, std::atoi(frames.c_str()));
+    if (const std::string renderer = environment("IMLUI_RENDERER"); !renderer.empty()) {
+        cfg.renderer = platform::parseGraphicsApi(renderer);
+        if (!cfg.renderer) log::warn("IMLUI_RENDERER: unknown renderer '{}' (ignored)", renderer);
+    }
     cfg.luaDefinitions = std::move(luaDefinitions);
     return cfg;
 }

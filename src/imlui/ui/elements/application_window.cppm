@@ -25,8 +25,9 @@ export namespace imlui {
 ///          0: no limit; applied every frame while the prop exists, else the cache's 256 MiB default stands)
 /// Raw:     menuBar (a MenuBar), spacing, cull; width, height (the initial window size), viewports (multi-viewports:
 ///          Windows dragged out become OS windows), icon (the native window's icon: a PNG or JPEG resource name,
-///          relative to the entry script's folder; false: none set; unset: imlui's own); the last four read by the
-///          engine at load
+///          relative to the entry script's folder; false: none set; unset: imlui's own), renderer ("auto", "opengl",
+///          "gpu", "direct3d12", "vulkan", "metal": what the window renders with, from the first load only); the last
+///          five read by the engine at load
 ///
 /// Without a `title` prop, the last ui.setTitle() (or "imlui") sticks.
 class ApplicationWindow final : public Element, public StackAlign {
@@ -87,6 +88,13 @@ void ApplicationWindow::declare(TypeBuilder<ApplicationWindow>& type) {
              "sets none (the OS default, on Windows the executable's icon). Read by the engine when the script loads "
              "(and on every reload, also when the file changes), so a binding is read once; an icon already set stays "
              "when a reload asks for none.")
+        .rawProperty("renderer", "\"auto\"|\"opengl\"|\"gpu\"|\"direct3d12\"|\"vulkan\"|\"metal\"")
+        .doc("What the window renders with: `\"opengl\"` (OpenGL 3.3), `\"gpu\"` (SDL_GPU with the platform's driver: "
+             "Direct3D 12 on Windows, Metal on Apple, Vulkan elsewhere), or one SDL_GPU driver, `\"direct3d12\"`, "
+             "`\"vulkan\"` or `\"metal\"`. Unset or `\"auto\"`: OpenGL. When the one asked for can't start, the "
+             "window falls back to the other (OpenGL or SDL_GPU) and logs a warning. Read by the engine when the "
+             "script first loads, before the window opens; a reload that changes it applies at the next start. The "
+             "environment variable `IMLUI_RENDERER` overrides it.")
         .rawProperty<bool>("viewports")
         .doc("`true`: a `Window` dragged out of the app window becomes an OS window of its own (ImGui's "
              "multi-viewports), and merges back when dropped inside it. Read by the engine when the script loads "

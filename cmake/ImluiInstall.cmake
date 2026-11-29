@@ -43,6 +43,7 @@ install(FILES ${ext}/lua/lua.h ${ext}/lua/lualib.h ${ext}/lua/lauxlib.h ${ext}/l
 install(FILES ${ext}/imgui/imgui.h ${ext}/imgui/imconfig.h ${ext}/imgui/imgui_internal.h
               ${ext}/imgui/imstb_rectpack.h ${ext}/imgui/imstb_textedit.h ${ext}/imgui/imstb_truetype.h
               ${ext}/imgui/backends/imgui_impl_sdl3.h ${ext}/imgui/backends/imgui_impl_opengl3.h
+              ${ext}/imgui/backends/imgui_impl_sdlgpu3.h
               ${ext}/imlui_imconfig.h
         DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/imgui)
 # SDL's public headers, and the SDL_revision.h its build generated in place of the source tree's placeholder.

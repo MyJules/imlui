@@ -58,15 +58,24 @@ imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
 # empty folder and started with IMLUI_DEV_PATHS=0 (no source tree) and IMLUI_EXIT_AFTER_FRAMES (quit after a few
 # frames, exit 1 on a script error), so it must run from its embedded Lua, fonts and app script alone (the library's
 # imlui:/ files from its source folders when the build doesn't embed them, IMLUI_EMBED_RESOURCES=OFF).
-# Label `gl`: they open a window with an OpenGL context, which a CI runner doesn't have (`ctest -LE gl` skips them,
-# like the `-headless` test presets, clang-debug-headless and clang-asan-headless).
+# Label `gl`: they open a window with an OpenGL context or an SDL_GPU device, which a CI runner doesn't have
+# (`ctest -LE gl` skips them, like the `-headless` test presets, clang-debug-headless and clang-asan-headless).
+# RENDERER (optional): run with IMLUI_RENDERER set to it, and fail unless the window logged EXPECT_RENDERER.
 function(imlui_add_smoke_test name target expect)
+    cmake_parse_arguments(PARSE_ARGV 3 arg "" "RENDERER;EXPECT_RENDERER" "")
     add_test(NAME ${name}
              COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:${target}> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/${name}
-                     -DEXPECT=${expect} -P ${CMAKE_CURRENT_SOURCE_DIR}/smoke_run.cmake)
+                     -DEXPECT=${expect} -DRENDERER=${arg_RENDERER} -DEXPECT_RENDERER=${arg_EXPECT_RENDERER}
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/smoke_run.cmake)
     set_tests_properties(${name} PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 endfunction()
+# The renderer the smoke app's root asks for (none: the default, OpenGL), then each renderer by IMLUI_RENDERER. The
+# SDL_GPU one fails on a machine whose GPU SDL_GPU can't drive (the window would fall back to OpenGL).
 imlui_add_smoke_test(smoke.imlui_smoke_host imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua")
+imlui_add_smoke_test(smoke.opengl imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
+                     RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3")
+imlui_add_smoke_test(smoke.gpu imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
+                     RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU ")
 
 # smoke.modes (smoke_modes.cmake): the smoke app run three ways, from the source folders over the embedded copy (the
 # build's defaults: dev builds only), from the embedded copy alone (IMLUI_DEV_PATHS=0) and from an archive of the same
