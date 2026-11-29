@@ -10,6 +10,10 @@
 // what a reader gets is this frame's eased value, the same on every pass (the animation store steps once a frame).
 // And where `enter` and `exit` (imlui.ui.presence) act: shown() keeps an element that exits rendering after its
 // `visible` went false, and visualProps() starts an enter from the `enter` values and moves an exit to the `exit` ones.
+//
+// The renderer reads the visual props of every visual element on every frame, and most set none of them: it passes
+// visualProps() the VisualKeys the type registry keeps by the table's stamp, and fields known to be absent aren't
+// looked up.
 export module imlui.ui.props;
 
 import std;
@@ -84,10 +88,27 @@ struct VisualProps {
     [[nodiscard]] bool moves() const { return offsetX != 0.0f || offsetY != 0.0f || scaleX != 1.0f || scaleY != 1.0f; }
 };
 
+/// Which of the fields visualProps() reads an element table holds: a bit per VisualProp (`1 << prop`), and enterKey,
+/// exitKey. allVisualKeys says "not known": every field is read.
+using VisualKeys = std::uint8_t;
+inline constexpr VisualKeys enterKey = 1u << 6;
+inline constexpr VisualKeys exitKey = 1u << 7;
+inline constexpr VisualKeys allVisualKeys = 0xFF;
+
+/// The VisualKeys of the element table at `tbl`, by its own fields (raw lookups, which run no Lua): what visualProps()
+/// may skip while the table holds what it holds now (the type registry keeps the answer while the table's stamp
+/// stands, see lua::tableStamp). A table with a metatable of its own, a script's whose __index may answer any of them
+/// (also from a prototype that changes later, which the table's stamp doesn't see), gets allVisualKeys; a metatable
+/// shared by a type's elements holds no properties (luaui::sharedMetaMarker, as Node::pushRaw skips it).
+[[nodiscard]] VisualKeys visualKeys(lua::State* state, int tbl);
+
 /// visualProp() of each prop, `scale` multiplied into `scaleX` and `scaleY` (the product clamped to +-1e4 again), and
 /// whether it exits. An element with none of them set, and no `enter` or `exit`, costs eight raw lookups (and
 /// `transition` isn't read).
 [[nodiscard]] VisualProps visualProps(const luaui::Node& node);
+/// visualProps() reading only the fields `keys` says the table may hold: the others read as unset, without a lookup.
+/// No keys (the common case, known from the table's stamp) cost nothing at all.
+[[nodiscard]] VisualProps visualProps(const luaui::Node& node, VisualKeys keys);
 
 } // namespace imlui
 
@@ -215,7 +236,8 @@ const transition::Spec* presenceSpec(const transition::Transitions* t, std::stri
 
 /// visualProp() with the element's transitions looked up (once) through `transitions`, and its `enter` / `exit`
 /// motion `motion` (which it notes what it reached in).
-float readVisual(const luaui::Node& node, VisualProp prop, Lookup& transitions, presence::Motion& motion) {
+float readVisual(const luaui::Node& node, VisualProp prop, Lookup& transitions, presence::Motion& motion,
+                 VisualKeys keys) {
     const lua::Key* key = &luaui::keys::opacity;
     switch (prop) {
     case VisualProp::Opacity: break;
@@ -232,8 +254,9 @@ float readVisual(const luaui::Node& node, VisualProp prop, Lookup& transitions, 
     const bool moved = (motion.eased & bit) != 0; // its enter or exit plays
     lua::State* state = node.state();
     float target = def;
-    if (node.pushRaw(*key) == lua::Type::Nil) { // the common case: one raw lookup, no binding to resolve
-        lua::pop(state);
+    const bool held = (keys & bit) != 0; // the table may hold it (else it is known to be unset: no lookup)
+    if (!held || node.pushRaw(*key) == lua::Type::Nil) { // the common case: no binding to resolve
+        if (held) lua::pop(state);
         if (!moved) return def;
     } else {
         const lua::Type t = node.resolveTop();
@@ -334,21 +357,44 @@ float progressFraction(double value) {
 float visualProp(const luaui::Node& node, VisualProp prop) {
     Lookup transitions{node};
     presence::Motion motion = presence::motion(node);
-    return readVisual(node, prop, transitions, motion);
+    return readVisual(node, prop, transitions, motion, allVisualKeys);
 }
 
-VisualProps visualProps(const luaui::Node& node) {
+VisualKeys visualKeys(lua::State* state, int tbl) {
+    tbl = lua::absindex(state, tbl);
+    lua::checkstack(state, 2);
+    if (lua::getmetatable(state, tbl) != 0) {
+        const bool shared = lua::rawget(state, -1, luaui::keys::sharedMeta) != lua::Type::Nil;
+        lua::pop(state, 2);
+        if (!shared) return allVisualKeys; // its own __index may answer any of them
+    }
+    constexpr std::array<const lua::Key*, 8> fields{&luaui::keys::opacity, &luaui::keys::offsetX, &luaui::keys::offsetY,
+                                                    &luaui::keys::scale,   &luaui::keys::scaleX,  &luaui::keys::scaleY,
+                                                    &luaui::keys::enter,   &luaui::keys::exit};
+    VisualKeys keys = 0;
+    for (std::size_t i = 0; i < fields.size(); ++i) {
+        if (lua::rawget(state, tbl, *fields[i]) != lua::Type::Nil) keys = static_cast<VisualKeys>(keys | (1u << i));
+        lua::pop(state);
+    }
+    return keys;
+}
+
+VisualProps visualProps(const luaui::Node& node) { return visualProps(node, allVisualKeys); }
+
+VisualProps visualProps(const luaui::Node& node, VisualKeys keys) {
+    if (keys == 0) return {}; // none of them: the defaults, nothing read
     Lookup transitions{node}; // `transition` read once for the six, and only if one is set or moved
-    presence::Motion motion = presence::motion(node);
-    const float scale = readVisual(node, VisualProp::Scale, transitions, motion);
+    // Neither `enter` nor `exit`: presence::motion() would find nothing to do.
+    presence::Motion motion = (keys & (enterKey | exitKey)) != 0 ? presence::motion(node) : presence::Motion{};
+    const float scale = readVisual(node, VisualProp::Scale, transitions, motion, keys);
     const auto scaled = [&](VisualProp prop) {
         constexpr auto limit = static_cast<float>(maxVisualScale);
-        return std::clamp(scale * readVisual(node, prop, transitions, motion), -limit, limit);
+        return std::clamp(scale * readVisual(node, prop, transitions, motion, keys), -limit, limit);
     };
     VisualProps look;
-    look.opacity = readVisual(node, VisualProp::Opacity, transitions, motion);
-    look.offsetX = readVisual(node, VisualProp::OffsetX, transitions, motion);
-    look.offsetY = readVisual(node, VisualProp::OffsetY, transitions, motion);
+    look.opacity = readVisual(node, VisualProp::Opacity, transitions, motion, keys);
+    look.offsetX = readVisual(node, VisualProp::OffsetX, transitions, motion, keys);
+    look.offsetY = readVisual(node, VisualProp::OffsetY, transitions, motion, keys);
     look.scaleX = scaled(VisualProp::ScaleX);
     look.scaleY = scaled(VisualProp::ScaleY);
     look.exiting = motion.exiting;

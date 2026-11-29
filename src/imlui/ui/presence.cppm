@@ -17,7 +17,8 @@
 //    meanwhile (visible, or back in its container), it turns around from where its props are.
 //  * Hidden: not rendered, the next appearance plays its enter.
 // The readers are imlui::shown() (exiting(), on the `visible = false` path only) and imlui::visualProps() (motion(),
-// settle()). An element with neither prop pays two raw lookups in each: nothing here runs for it.
+// settle()). An element with neither prop pays two raw lookups in exiting(), and none in visualProps() when the
+// renderer knows its table holds neither (imlui::visualKeys()): nothing here runs for it.
 export module imlui.ui.presence;
 
 import std;

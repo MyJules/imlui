@@ -72,7 +72,7 @@ call `requestFrame()` or use a timer, or the screen shows a stale value until th
 A prop doesn't have to jump to its new value: give the element a `transition` (`transition = { width = 200 }`) and
 the prop animates to whatever its binding returns, asking for frames only while it moves. `enter` and `exit` do the
 same for an appearance and a removal (`visible`, `If`, `Loader`, `Repeater` rows): `exit = { opacity = 0 }` fades an
-element out in its slot before it goes.
+element out in its slot before it goes. An element that sets none of these pays nothing for them.
 
 Reference: [Frame loop](architecture.md#frame-loop), [Timers and frames](lua-api.md#timers-and-frames).
 

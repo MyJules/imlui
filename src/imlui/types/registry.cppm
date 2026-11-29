@@ -42,6 +42,8 @@
 // changed since (a fingerprint of their raw values, which catches a write that bypassed the count: a raw
 // lua_setfield from C++, a binding that writes), which syncs it again. The fingerprint is taken again only when the
 // table's stamp (lua::tableStamp: one scan of its hash part, no lookups) moved since it was last taken. A debug build reports such a bypass.
+// The render's sync (prepareRender) also answers which of the fields the visual props read the table holds
+// (imlui::visualKeys), kept with the stamp they were taken at: the renderer looks up none of them on a steady frame.
 // Across frames, a sync reads only the dynamic properties (bindings, binds, tables) again while the fingerprint and
 // the theme are what they were at the last full sync: the static ones (plain values) would convert to what the
 // instance holds already.
@@ -69,6 +71,7 @@ import imlui.lua.listeners;
 import imlui.lua.node;
 import imlui.theme.theme;
 import imlui.ui.layout_box;
+import imlui.ui.props;
 import imlui.ui.renderer;
 import imlui.ui.transition;
 import imlui.widgets.animation;
@@ -144,7 +147,8 @@ public:
 
     // Renderer::Types: the Renderer renders every element through these.
     [[nodiscard]] Kind kind(const luaui::Node& node) const override;
-    void renderElement(Renderer& renderer, const luaui::Node& node) override;
+    [[nodiscard]] VisualKeys prepareRender(const luaui::Node& node) override;
+    void renderElement(Renderer& renderer, const luaui::Node& node, bool synced) override;
     [[nodiscard]] bool fillsWidth(Renderer& renderer, const luaui::Node& node) override;
     [[nodiscard]] std::optional<ImVec2> intrinsicSize(Renderer& renderer, const luaui::Node& node,
                                                       float maxWidth) override;
@@ -215,6 +219,10 @@ private:
 
     /// What Frames use to resolve typed children (Frame::Child::as): renderSync(node).
     Frame::InstanceLookup m_instances;
+    /// The element table prepareRender() last synced, and its box (a Box, private to the implementation): the
+    /// renderElement() right after it, with nothing run in between, takes the box from here instead of `__native`.
+    const void* m_preparedTable = nullptr;
+    void* m_preparedBox = nullptr;
     /// Never shrinks: Lua states hold raw pointers to these until they close.
     std::vector<std::unique_ptr<TypeInfo>> m_infos;
     /// The current element types by name (a re-registration replaces).
@@ -262,6 +270,9 @@ struct Box {
     std::shared_ptr<const bool> registered;
     bool complete = false; ///< componentComplete() was called
     bool syncing = false;  ///< a sync is running (a binding that calls a method of its own element)
+    /// Which of the fields the visual props read the table held when it stamped `keysStamp` (imlui::visualKeys()):
+    /// the renderer skips the others' lookups (all of them, mostly) while the table stamps the same.
+    VisualKeys visualKeys = allVisualKeys;
     /// C++ code is using the instance (InUse): a sync, a method, a render, a tick. The collector never finalizes the box
     /// meanwhile (its table, on the stack, keeps it alive), so a finalizer call then comes from a script and is ignored.
     int busy = 0;
@@ -273,6 +284,8 @@ struct Box {
     /// lua::tableStamp() of a state of the element table whose fingerprint() is syncedFields (0: none). While the table
     /// stamps the same, its fingerprint is syncedFields, so the check of a sync skip reads no field (see fieldsOf).
     std::uint64_t syncedStamp = 0;
+    /// lua::tableStamp() of the table when `visualKeys` was taken (0: never).
+    std::uint64_t keysStamp = 0;
     // What a sync may skip (see syncInstance): the instance holds every static property of the table as it was at
     // syncedFields (`staticSynced`: the last full sync ran to its end), resolved under theme generation
     // `syncedTheme`. Only the properties in `dynamicFields` (their raw value may resolve to something else with no
@@ -281,8 +294,11 @@ struct Box {
     std::uint64_t syncedTheme = 0;
     std::vector<std::uint32_t> dynamicFields; ///< indices into TypeInfo::properties()
     /// The properties a transition was moving at the last sync (indices into TypeInfo::properties()): synced again
-    /// until they settle, static or not.
-    std::vector<std::uint32_t> animating;
+    /// until they settle, static or not. Allocated by the first one that moves: most elements never animate one, and
+    /// an empty vector in every box would take three words.
+    std::unique_ptr<std::vector<std::uint32_t>> animating;
+
+    [[nodiscard]] bool animates() const { return animating && !animating->empty(); }
     /// What layouts asked this frame (fillsWidth, intrinsicSize): a container composes its children's sizes, and its
     /// parent asks it too, so each element answers once a frame per question. See LayoutMemo.
     struct LayoutMemo {
@@ -461,6 +477,18 @@ std::uint64_t fieldsOf(lua::State* state, int tbl, const Box& b, std::uint64_t& 
     stamp = lua::tableStamp(state, tbl, maxStampNodes);
     if (stamp != 0 && stamp == b.syncedStamp) return b.syncedFields;
     return fingerprint(state, tbl, *b.type);
+}
+
+/// imlui::visualKeys() of the element table at `tbl`, which stamps `stamp` now: b's, while it stamped so when they were
+/// taken. A write to the table (rawset too), and a metatable set on it, changes the stamp; a table too big to stamp
+/// (0) reads all the fields.
+VisualKeys keysOf(lua::State* state, int tbl, Box& b, std::uint64_t stamp) {
+    if (stamp == 0) return allVisualKeys;
+    if (stamp != b.keysStamp) {
+        b.visualKeys = visualKeys(state, tbl);
+        b.keysStamp = stamp;
+    }
+    return b.visualKeys;
 }
 
 /// Collects into `out` the declared, writable properties of the element table at `tbl` whose raw value may resolve to
@@ -747,7 +775,10 @@ void syncProperty(lua::State* state, const Node& node, Box& b, std::size_t index
         if (const transition::Spec* spec = t->find(p.name)) {
             const bool moving = p.color ? easeColorTop(state, b, p, *t, *spec, themeChanged)
                                         : lua::type(state, -1) == lua::Type::Number && easeTop(state, b, p, *t, *spec);
-            if (moving) b.animating.push_back(static_cast<std::uint32_t>(index));
+            if (moving) {
+                if (!b.animating) b.animating = std::make_unique<std::vector<std::uint32_t>>();
+                b.animating->push_back(static_cast<std::uint32_t>(index));
+            }
         }
     }
     if (p.assign(state, -1, *b.object) == TypeInfo::Assign::TypeMismatch)
@@ -766,7 +797,7 @@ void syncProperties(lua::State* state, int tbl, Box& b, bool dynamicOnly, bool t
     // One lookup of `transition` a sync, for a type with a float, double or color property.
     const transition::Transitions* t = b.type->hasAnimatableProperty() ? transition::transitionsOf(node) : nullptr;
     std::vector<std::uint32_t> moving;
-    moving.swap(b.animating);
+    if (b.animating) moving.swap(*b.animating);
     if (dynamicOnly) {
         for (const std::uint32_t i : b.dynamicFields) {
             if (!b.object) return;
@@ -800,7 +831,10 @@ int syncPropertiesFn(lua::State* state) {
 /// componentComplete() if this was the first sync. Skipped while a sync of the same element runs.
 /// Never raises: an error in the sync (a metamethod of the table, a binding's source, ...) or an exception
 /// from componentComplete() is reported.
-void syncInstance(lua::State* state, int tbl, Box& b, Sync mode = Sync::Always) {
+/// `keys`, when given, gets the table's keysOf() (the render's sync: it stamps the table anyway): as the table was
+/// before the sync, or after it when Lua that the sync ran counted a change (luaui::changes()).
+void syncInstance(lua::State* state, int tbl, Box& b, Sync mode = Sync::Always, VisualKeys* keys = nullptr) {
+    if (keys) *keys = allVisualKeys;
     if (b.syncing || !b.element) return;
     const InUse inUse{b};
     tbl = lua::absindex(state, tbl);
@@ -809,6 +843,13 @@ void syncInstance(lua::State* state, int tbl, Box& b, Sync mode = Sync::Always) 
     // next query sync again.
     std::uint64_t stamp = 0;
     const std::uint64_t fields = fieldsOf(state, tbl, b, stamp);
+    if (keys) *keys = keysOf(state, tbl, b, stamp);
+    const std::uint64_t changesBefore = luaui::changes();
+    // The keys again after Lua that the sync ran wrote (counted): that write may have been to this table.
+    const auto rekey = [&] {
+        if (keys && luaui::changes() != changesBefore)
+            *keys = keysOf(state, tbl, b, lua::tableStamp(state, tbl, maxStampNodes));
+    };
     if (mode == Sync::OncePerFrame && b.complete && frame >= 0 && b.syncedFrame == frame &&
         b.syncedChanges == luaui::changes()) {
         if (fields == b.syncedFields) {
@@ -843,7 +884,7 @@ void syncInstance(lua::State* state, int tbl, Box& b, Sync mode = Sync::Always) 
     bool ok = true;
     // Nothing to read (every property static and already applied): no protected call. The most common case on a
     // steady frame (plain Text, Icon, Button).
-    if (!dynamicOnly || !b.dynamicFields.empty() || !b.animating.empty()) {
+    if (!dynamicOnly || !b.dynamicFields.empty() || b.animates()) {
         b.staticSynced = false; // until this sync gets to its end
         b.syncing = true;
         // Protected: an error in the loop is reported, not raised, and can't skip the reset below (`syncing` left
@@ -871,6 +912,7 @@ void syncInstance(lua::State* state, int tbl, Box& b, Sync mode = Sync::Always) 
         Element* e = b.element;
         luaui::reportCxx([e] { e->componentComplete(); }, b.type->name(), ".componentComplete()");
     }
+    rekey();
 }
 
 /// ScriptObject::PropertyPusher: pushes property `name` of `object`, whose TypeInfo is `type`. ScriptObject::notify
@@ -1434,8 +1476,31 @@ TypeRegistry::Kind TypeRegistry::kind(const Node& node) const {
     return info->visual() ? Kind::Visual : Kind::NonVisual;
 }
 
-void TypeRegistry::renderElement(Renderer& renderer, const Node& node) {
-    Box* b = syncBox(*this, node, Sync::OncePerFrame);
+VisualKeys TypeRegistry::prepareRender(const Node& node) {
+    m_preparedTable = nullptr;
+    Box* b = instanceBox(*this, node);
+    if (!b) return allVisualKeys;
+    VisualKeys keys = allVisualKeys;
+    syncInstance(node.state(), node.index(), *b, Sync::OncePerFrame, &keys);
+    if (b->element) {
+        m_preparedTable = node.ptr();
+        m_preparedBox = b;
+    }
+    return keys;
+}
+
+void TypeRegistry::renderElement(Renderer& renderer, const Node& node, bool synced) {
+    // `synced`: prepareRender() synced it, and nothing ran since: its sync holds, as the check below would find, and
+    // its box is the one it found (no second stamp of the table, no `__native` lookup). Unless componentComplete()'s
+    // handlers counted a change after the sync.
+    Box* b = nullptr;
+    if (synced && m_preparedTable && m_preparedTable == node.ptr()) {
+        b = static_cast<Box*>(m_preparedBox);
+        const int frame = currentFrame();
+        if (!b->element || frame < 0 || b->syncedFrame != frame || b->syncedChanges != luaui::changes()) b = nullptr;
+    }
+    m_preparedTable = nullptr;
+    if (!b) b = syncBox(*this, node, Sync::OncePerFrame);
     if (!b) return;
     const InUse inUse{*b}; // (the table, `node`, keeps the box alive)
     Frame frame{renderer, node, &m_instances, b->type->fillsWidth(b->element)};

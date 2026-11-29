@@ -297,6 +297,9 @@ float animate(ImGuiID id, float target, float speed, float epsilon) {
     if (!std::isfinite(target)) return ignoreTarget(a);
     if (!std::isfinite(a.value)) a.value = target;
     a.target = target;
+    // At rest on the target (a state layer that isn't hovered, every frame): what the step below would settle on,
+    // without its exp and log.
+    if (a.value == target && epsilon > 0.0f) return settle(a, target, true);
     const float before = a.value;
     a.value += (target - a.value) * smoothShare(speed, dt);
     return settle(a, target, std::fabs(a.value - target) < epsilon || stuck(a, before, target, dt, epsilon));

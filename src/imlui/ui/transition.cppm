@@ -14,9 +14,10 @@
 // `fillWidth`; on one id the two readers reset and contested each other's value.
 //
 // The parsed table is cached per element table for the frame while luaui::changes() stands still, and kept across
-// frames while the raw field is the same plain table and nothing ran that may have changed it. So an element costs one
-// raw lookup of `transition` a frame, with or without one, and a hash map find for each animatable prop it sets. A
-// binding is called once a frame; its new spec applies from the frame that reads it.
+// frames while the raw field is the same plain table and nothing ran that may have changed it. An element without a
+// `transition` costs one raw lookup of it per read, and has no entry in the cache; one with it a hash map find more. A
+// binding is called once a frame; its new spec applies from the frame that reads it. dropSize(), which every auto or
+// fill size read calls, costs nothing while no element has eased a size.
 export module imlui.ui.transition;
 
 import std;
@@ -122,6 +123,8 @@ constexpr std::size_t defaultMinSweep = 1024;
 struct Cache {
     ImGuiContext* context = nullptr;
     std::unordered_map<const void*, Entry> byTable;
+    std::size_t sized = 0; ///< entries with `sized` set: none, and dropSize() has nothing to look for
+    int lastFrame = 0;     ///< the frame of the last lookup
     std::size_t minSweep = defaultMinSweep; ///< setMinSweepForTesting()
     std::size_t sweepAt = defaultMinSweep;
 };
@@ -282,12 +285,32 @@ bool sizeAnimated(std::uint64_t element) {
     return md::hasValue(propId(element, "width")) || md::hasValue(propId(element, "height"));
 }
 
+/// Sets e.sized, keeping cache.sized.
+void setSized(Entry& e, bool sized) {
+    if (e.sized == sized) return;
+    e.sized = sized;
+    if (sized)
+        ++cache.sized;
+    else
+        --cache.sized;
+}
+
+/// Empties the cache (another context, or one whose frame count went back: a new one where a destroyed one was).
+void clearCache(ImGuiContext* context) {
+    cache.byTable.clear();
+    cache.sized = 0;
+    cache.context = context;
+    cache.sweepAt = cache.minSweep;
+}
+
 /// Drops the tables not looked up on `frame`: what this frame returned stays valid. A table whose element eased a size
 /// stays while the store holds that animation: dropSize() must find it when the size goes to fill.
 void sweep(int frame) {
     std::erase_if(cache.byTable, [&](const auto& e) {
         const Entry& entry = e.second;
-        return entry.frame != frame && !(entry.sized && sizeAnimated(entry.transitions.element));
+        const bool drop = entry.frame != frame && !(entry.sized && sizeAnimated(entry.transitions.element));
+        if (drop && entry.sized) --cache.sized;
+        return drop;
     });
     cache.sweepAt = std::max(cache.minSweep, cache.byTable.size() * 2);
 }
@@ -308,17 +331,23 @@ const Transitions* transitionsOf(const luaui::Node& node) {
     ImGuiContext* context = ImGui::GetCurrentContext();
     if (!context || !elementKeyOf) return nullptr; // outside a frame nothing animates
     lua::State* state = node.state();
-    if (cache.context != context) {
-        cache.byTable.clear();
-        cache.context = context;
-        cache.sweepAt = cache.minSweep;
-    }
     const int frame = ImGui::GetFrameCount();
+    if (cache.context != context || frame < cache.lastFrame) clearCache(context);
+    cache.lastFrame = frame;
+    // The common case: no `transition`, one raw lookup, and no entry in the cache (a find costs more than the lookup).
+    const lua::Type raw = node.pushRaw(luaui::keys::transition);
+    if (raw == lua::Type::Nil) {
+        lua::pop(state);
+        return nullptr;
+    }
     const std::uint64_t changes = luaui::changes();
     const void* table = node.ptr();
     if (const auto it = cache.byTable.find(table); it != cache.byTable.end()) {
         const Entry& e = it->second;
-        if (e.frame == frame && e.changes == changes) return e.present ? &e.transitions : nullptr;
+        if (e.frame == frame && e.changes == changes) {
+            lua::pop(state);
+            return e.present ? &e.transitions : nullptr;
+        }
     }
     if (cache.byTable.size() >= cache.sweepAt) sweep(frame);
     Entry& e = cache.byTable[table];
@@ -327,15 +356,6 @@ const Transitions* transitionsOf(const luaui::Node& node) {
     // (An insert keeps it where it is: the map's nodes don't move.)
     const bool fresh = e.frame < 0;
     e.frame = frame;
-    const lua::Type raw = node.pushRaw(luaui::keys::transition);
-    if (raw == lua::Type::Nil) { // the common case: remembered as none for the frame, so the next prop reads no field
-        lua::pop(state);
-        e.frame = frame;
-        e.changes = changes;
-        e.raw = nullptr;
-        e.parsed = e.present = false;
-        return nullptr;
-    }
     const bool binding = raw == lua::Type::Function || (raw == lua::Type::Table && luaui::isBind(state, -1));
     const void* source = binding ? nullptr : lua::topointer(state, -1);
     // The same plain table, and nothing ran since it was parsed that may have changed it: the parse holds.
@@ -392,12 +412,12 @@ float transitionedSize(const luaui::Node& node, std::string_view name, float v) 
     const Transitions* t = transitionsOf(node);
     const Spec* spec = t ? t->find(name) : nullptr;
     if (!spec) return v;
-    cache.byTable[node.ptr()].sized = true; // (transitionsOf() put it there)
+    setSized(cache.byTable[node.ptr()], true); // (transitionsOf() put it there)
     return animateTo(propId(t->element, name), *spec, v, md::pixelEpsilon);
 }
 
 void dropSize(const luaui::Node& node, std::string_view name) {
-    if (cache.context != ImGui::GetCurrentContext()) return;
+    if (cache.sized == 0 || cache.context != ImGui::GetCurrentContext()) return; // no element eased a size
     const auto it = cache.byTable.find(node.ptr());
     if (it == cache.byTable.end() || !it->second.sized) return; // never eased a size: nothing stored to drop
     const std::uint64_t before = it->second.transitions.element;
@@ -407,7 +427,7 @@ void dropSize(const luaui::Node& node, std::string_view name) {
     const Transitions* t = transitionsOf(node);
     if (t && t->element != before) md::forget(propId(t->element, name));
     Entry& e = cache.byTable[node.ptr()];
-    e.sized = sizeAnimated(e.transitions.element);
+    setSized(e, sizeAnimated(e.transitions.element));
 }
 
 void setElementKeyOf(ElementKeyOf keyOf) { elementKeyOf = keyOf; }
