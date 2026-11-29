@@ -26,6 +26,7 @@ import imlui.ui.clock;
 import imlui.ui.culling;
 import imlui.ui.enum_names;
 import imlui.ui.frame_request;
+import imlui.ui.pointer_input;
 import imlui.ui.size_class;
 
 export namespace imlui::luaui {
@@ -128,6 +129,60 @@ log::Level levelArg(lua::State* state, int idx) {
            : lv == "warn"  ? log::Level::Warn
            : lv == "error" ? log::Level::Error
                            : log::Level::Info;
+}
+
+/// injectTouch's finger that moves the mouse, as SDL's first finger does (SDL_TOUCH_MOUSEID).
+std::optional<std::uint64_t> touchMouseFinger;
+/// injectPen's time stamps: each call is one pen update.
+std::uint64_t penInjectTime = 0;
+/// injectPen's pen, as the calls so far left it.
+struct InjectedPen {
+    bool down = false, eraser = false, barrel = false;
+};
+InjectedPen injectedPen;
+
+/// Field `key` of the table at `idx` as a number, or `fallback` when it isn't one (or there is no table).
+float numberField(lua::State* state, int idx, const char* key, float fallback) {
+    if (!lua::istable(state, idx)) return fallback;
+    lua::getfield(state, idx, key);
+    const float v = lua::isnumber(state, -1) ? toFloat(lua::tonumber(state, -1)) : fallback;
+    lua::pop(state);
+    return v;
+}
+
+/// Field `key` of the table at `idx` as a boolean, or `fallback` when it is nil (or there is no table).
+bool boolField(lua::State* state, int idx, const char* key, bool fallback) {
+    if (!lua::istable(state, idx)) return fallback;
+    lua::getfield(state, idx, key);
+    const bool v = lua::isnoneornil(state, -1) ? fallback : lua::toboolean(state, -1);
+    lua::pop(state);
+    return v;
+}
+
+void setNumber(lua::State* state, const char* key, double v) {
+    lua::pushnumber(state, v);
+    lua::setfield(state, -2, key);
+}
+
+void setBool(lua::State* state, const char* key, bool v) {
+    lua::pushboolean(state, v);
+    lua::setfield(state, -2, key);
+}
+
+/// ImGui's mouse at window pixels (x, y), from `source`.
+void mouseAt(ImGuiMouseSource source, float x, float y) {
+    ImGuiIO& io = ImGui::GetIO();
+    // Window pixels: ImGui's are screen coordinates with multi-viewports on (see injectMouse).
+    const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+    io.AddMouseSourceEvent(source);
+    io.AddMousePosEvent(origin.x + x, origin.y + y);
+}
+
+/// ImGui's left button, from `source`.
+void mouseButton(ImGuiMouseSource source, bool down) {
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMouseSourceEvent(source);
+    io.AddMouseButtonEvent(0, down);
 }
 
 struct NativeFn {
@@ -373,6 +428,133 @@ constexpr NativeFn nativeFns[] = {
          requestFramesFor(0.3); // like real input: let the UI react and settle
          return 0;
      }},
+    // injectTouch(id, phase, x, y [, pressure]) — feeds a finger event in window pixels (for UI tests), as SDL sends
+    // one: `phase` is "down", "move", "up" or "cancel". The first finger down (while no other is) also moves ImGui's
+    // mouse as a touch screen (ImGuiMouseSource_TouchScreen), like SDL's touch mouse.
+    {"injectTouch",
+     [](lua::State* state) -> int {
+         if (!lua::isinteger(state, 1)) lua::error(state, "injectTouch expects a finger id (an integer)");
+         if (lua::type(state, 2) != lua::Type::String)
+             lua::error(state, "injectTouch expects a phase: \"down\", \"move\", \"up\" or \"cancel\"");
+         if (!lua::isnumber(state, 3) || !lua::isnumber(state, 4))
+             lua::error(state, "injectTouch expects a position (x, y in window pixels)");
+         const auto id = static_cast<std::uint64_t>(lua::tointeger(state, 1));
+         const std::string_view name = lua::tostring(state, 2);
+         pointer::TouchPhase phase = pointer::TouchPhase::Move;
+         if (name == "down")
+             phase = pointer::TouchPhase::Down;
+         else if (name == "up")
+             phase = pointer::TouchPhase::Up;
+         else if (name == "cancel")
+             phase = pointer::TouchPhase::Cancel;
+         else if (name != "move")
+             lua::error(state, "injectTouch: unknown phase '" + std::string{name} + "' (down, move, up or cancel)");
+         const float x = toFloat(lua::tonumber(state, 3)), y = toFloat(lua::tonumber(state, 4));
+         const float pressure = lua::isnumber(state, 5) ? toFloat(lua::tonumber(state, 5)) : 1.0f;
+         pointer::touch(phase, id, x, y, pressure);
+         if (phase == pointer::TouchPhase::Down && !touchMouseFinger) {
+             touchMouseFinger = id;
+             mouseAt(ImGuiMouseSource_TouchScreen, x, y);
+             mouseButton(ImGuiMouseSource_TouchScreen, true);
+         } else if (touchMouseFinger == id) {
+             mouseAt(ImGuiMouseSource_TouchScreen, x, y);
+             if (phase == pointer::TouchPhase::Up || phase == pointer::TouchPhase::Cancel) {
+                 mouseButton(ImGuiMouseSource_TouchScreen, false);
+                 touchMouseFinger.reset();
+             }
+         }
+         requestFramesFor(0.3); // like real input: let the UI react and settle
+         return 0;
+     }},
+    // injectPen(x, y [, opts]) — feeds one pen update in window pixels (for UI tests), as SDL sends it, with the
+    // pen's mouse (ImGuiMouseSource_Pen; the tip is the left button). `opts`: down, pressure, tiltX, tiltY, rotation,
+    // eraser, barrel; a field left out keeps its last value (pressure: 1 while down, 0 up). `proximity = false` takes
+    // the pen away (lifting it).
+    {"injectPen",
+     [](lua::State* state) -> int {
+         if (!lua::isnumber(state, 1) || !lua::isnumber(state, 2))
+             lua::error(state, "injectPen expects a position (x, y in window pixels)");
+         if (!lua::isnoneornil(state, 3) && !lua::istable(state, 3))
+             lua::error(state, "injectPen: the options must be a table");
+         const float x = toFloat(lua::tonumber(state, 1)), y = toFloat(lua::tonumber(state, 2));
+         const std::uint64_t time = ++penInjectTime;
+         InjectedPen& pen = injectedPen;
+         if (!boolField(state, 3, "proximity", true)) {
+             if (pen.down) mouseButton(ImGuiMouseSource_Pen, false);
+             pen = {};
+             pointer::penProximity(false);
+             requestFramesFor(0.3);
+             return 0;
+         }
+         const bool down = boolField(state, 3, "down", pen.down);
+         pen.eraser = boolField(state, 3, "eraser", pen.eraser);
+         pen.barrel = boolField(state, 3, "barrel", pen.barrel);
+         // SDL's order: a lift first, then the motion, buttons and axes, a contact last.
+         if (pen.down && !down) {
+             pointer::penTouch(false, pen.eraser);
+             mouseButton(ImGuiMouseSource_Pen, false);
+         }
+         pointer::penMotion(x, y, time);
+         mouseAt(ImGuiMouseSource_Pen, x, y);
+         pointer::penButton(1, pen.barrel, time);
+         const float pressure = numberField(state, 3, "pressure", -1.0f);
+         if (pressure >= 0.0f || down != pen.down)
+             pointer::penAxis(pointer::PenAxis::Pressure, pressure >= 0.0f ? pressure : down ? 1.0f : 0.0f, time);
+         for (const auto& [key, axis] :
+              {std::pair{"tiltX", pointer::PenAxis::TiltX}, std::pair{"tiltY", pointer::PenAxis::TiltY},
+               std::pair{"rotation", pointer::PenAxis::Rotation}}) {
+             const float v = numberField(state, 3, key, std::numeric_limits<float>::quiet_NaN());
+             if (!std::isnan(v)) pointer::penAxis(axis, v, time);
+         }
+         if (!pen.down && down) {
+             pointer::penTouch(true, pen.eraser);
+             mouseButton(ImGuiMouseSource_Pen, true);
+         }
+         pen.down = down;
+         requestFramesFor(0.3); // like real input: let the UI react and settle
+         return 0;
+     }},
+    // pen() -> {x, y, down, pressure, tiltX, tiltY, rotation, eraser, barrel} in dp from the window's top-left, or nil
+    // when no pen is near the tablet: the pen as this frame's events left it.
+    {"pen",
+     [](lua::State* state) -> int {
+         const pointer::PenState& p = pointer::pen();
+         if (!p.inProximity) {
+             lua::pushnil(state);
+             return 1;
+         }
+         const double scale = static_cast<double>(dpiScale());
+         lua::createtable(state, 0, 9);
+         setNumber(state, "x", static_cast<double>(p.x) / scale);
+         setNumber(state, "y", static_cast<double>(p.y) / scale);
+         setBool(state, "down", p.down);
+         setNumber(state, "pressure", static_cast<double>(p.pressure));
+         setNumber(state, "tiltX", static_cast<double>(p.tiltX));
+         setNumber(state, "tiltY", static_cast<double>(p.tiltY));
+         setNumber(state, "rotation", static_cast<double>(p.rotation));
+         setBool(state, "eraser", p.eraser);
+         setBool(state, "barrel", (p.buttons & 1u) != 0);
+         return 1;
+     }},
+    // touches() -> { {id, x, y, pressure}, ... }: the fingers on the screen after this frame's events, in dp from the
+    // window's top-left, in the order they went down.
+    {"touches",
+     [](lua::State* state) -> int {
+         const std::span<const pointer::Finger> fingers = pointer::fingers();
+         const double scale = static_cast<double>(dpiScale());
+         lua::createtable(state, static_cast<int>(fingers.size()), 0);
+         lua::Integer i = 0;
+         for (const pointer::Finger& f : fingers) {
+             lua::createtable(state, 0, 4);
+             lua::pushinteger(state, static_cast<lua::Integer>(f.id));
+             lua::setfield(state, -2, "id");
+             setNumber(state, "x", static_cast<double>(f.x) / scale);
+             setNumber(state, "y", static_cast<double>(f.y) / scale);
+             setNumber(state, "pressure", static_cast<double>(f.pressure));
+             lua::rawseti(state, -2, ++i);
+         }
+         return 1;
+     }},
     // injectKey(key, down [, ctrl, shift, alt]) — feeds ImGui a key event (for UI tests). `key` is a key
     // name ("Escape", "Enter", "Tab", "A", "0", "Equal", ...). The modifier states are sent first, so the key
     // sees them. A press and a release queued in the same frame are seen in consecutive frames.
@@ -416,6 +598,9 @@ int openNative(lua::State* state) {
 
 void registerNative(lua::State* state, NativeHooks* hooks) {
     cull::setEnabled(true); // a new state (a reload) starts with the default
+    // And with no injected finger or pen held (a test's state doesn't reach the next one).
+    touchMouseFinger.reset();
+    injectedPen = {};
     lua::pushlightuserdata(state, hooks);
     lua::setfield(state, lua::registryIndex, hooksKey);
     lua::getglobal(state, "package");

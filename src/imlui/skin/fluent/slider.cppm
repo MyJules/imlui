@@ -84,13 +84,14 @@ bool slider(const Look& look, const char* id, double* v, double vmin, double vma
     const ItemState item = itemState();
     const State state = stateOf(item);
     // Held with the mouse it drags; a keyboard activation (Space, Enter) only focuses.
-    const bool dragging = item.pressed && ImGui::IsMouseDown(ImGuiMouseButton_Left);
+    const std::optional<float> pointerX = md::sliderPointerX(item.pressed);
+    const bool dragging = pointerX && item.pressed;
 
     const float r = dp(sliderThumbDp) * 0.5f;
     const float x0 = p.x + r, x1 = p.x + w - r;
     const md::SliderRange range = md::sliderRange(vmin, vmax, step);
     const bool keyed = md::sliderKeys(v, range);
-    const bool changed = (dragging && md::sliderDragTo(v, range, ImGui::GetMousePos().x, x0, x1)) || keyed;
+    const bool changed = (pointerX && md::sliderDragTo(v, range, *pointerX, x0, x1)) || keyed;
     const float t = md::sliderFraction(*v, range);
     const float tv = md::animate(item.id + 2, t, 30.0f);
 

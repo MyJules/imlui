@@ -405,6 +405,11 @@ vertical scroll offset into it, retrying for a few frames until it sticks (a new
 on its first frame, and a content now too short for the offset clamps it). If one element is rendered twice in a
 frame, only the first place is tracked.
 
+**Touch.** A finger dragged on the content scrolls it (past an 8dp slop; the item it pressed lets go), and a fast
+release flings it, slowing down until it stops or reaches an end; a tap still clicks. The innermost view that scrolls
+along the drag's direction takes it; a press on a scrollbar drags the scrollbar. The mouse and the pen don't
+drag-scroll. A `ListView` scrolls the same way. See [Pen and touch](lua-api.md#pen-and-touch).
+
 ### ListView
 
 A `ScrollView` whose children come from `model` / `delegate` (built on the Lua side and cached like a
@@ -1056,6 +1061,10 @@ the focus on; Space or Enter don't change the value.
 released after the drag or click changed the value (a click on the current value emits neither).
 **Two-way:** `value`.
 
+Inside a scroll view, a finger on the slider waits until it is clear whether the drag scrolls: a drag along the
+view's scroll direction scrolls and leaves the value, a drag across it moves the handle, and a tap sets the value
+when the finger lifts. A mouse or a pen drags at once, as anywhere.
+
 ### SpinBox
 
 A numeric field (56dp) with decrement and increment icon buttons.
@@ -1223,15 +1232,45 @@ changes over time (it reads `p.time`) needs `animated = true`.
 | `animated` | bool | `false` | Requests a frame every frame while the canvas is rendered, so time-based drawing keeps moving. |
 
 **Signals:** `onPaint(self, p)` draws with the painter `p`; `onClicked(self, x, y)`, with the position in dp
-relative to the canvas.
+relative to the canvas; `onPointerPressed(self, e)`, `onPointerMoved(self, e)` and `onPointerReleased(self, e)` for
+a pointer stroke on it; `onGesture(self, g)` for two or more fingers.
+
+**Pointer events.** A stroke is a mouse button held on the canvas, the pen's tip touching it, or each finger that
+lands on it: `onPointerPressed` when it goes down, `onPointerMoved` as it moves (for a pen, every sample the tablet
+sent since the last frame, so a stroke keeps the pen's rate and pressure curve), `onPointerReleased` when it lifts.
+A stroke that starts beside the canvas isn't its own. `e` is a `PointerEvent`:
+
+| Field | Meaning |
+|---|---|
+| `e.x`, `e.y` | Position in dp relative to the canvas. |
+| `e.pointer` | `"mouse"`, `"touch"` or `"pen"`. |
+| `e.id` | The finger (unique while it touches, so several fingers draw several strokes); `0` for the mouse and the pen. |
+| `e.pressure` | 0..1: the pen's pressure; `1` for a mouse button and a finger without pressure; `0` on release. |
+| `e.tiltX`, `e.tiltY` | The pen's tilt, -90..90 degrees (left to right, top to bottom); `0` otherwise. |
+| `e.rotation` | The pen's barrel rotation in degrees; `0` otherwise. |
+| `e.eraser` | The pen's eraser end is in use. |
+| `e.barrel` | The pen's barrel button is held. |
+
+**Gestures.** While two or more fingers are on the canvas, `onGesture(self, g)` reports, each frame they moved, what
+changed since the last one: `g.scale` (the fingers' spread, `> 1` apart), `g.rotation` (the first two fingers' angle,
+degrees clockwise), `g.dx`, `g.dy` (their center's move, dp), at `g.x`, `g.y` (the center, relative to the canvas),
+with `g.fingers` the count. A trackpad's system pinch (macOS, Wayland, Android) over the canvas arrives as a gesture
+with only `scale` (and `fingers = 2`). Multiply `scale` and add `rotation`, `dx`, `dy` up for a zoomable view.
+
+A canvas with any of the four pointer handlers keeps the fingers that land on it: a `ScrollView` around it doesn't
+scroll with them ([Pen and touch](lua-api.md#pen-and-touch)). The pen and the fingers drive ImGui's mouse too, so
+`onClicked` and the painter's mouse fields follow them.
 
 **Painter fields** (dp, plain numbers):
 
 | Field | Meaning |
 |---|---|
 | `p.width`, `p.height` | Canvas size. |
-| `p.mouseX`, `p.mouseY` | Mouse position relative to the canvas. |
+| `p.mouseX`, `p.mouseY` | Mouse position relative to the canvas (the pen's or the first finger's while they drive it). |
 | `p.hovered`, `p.pressed` | Mouse state over the canvas. |
+| `p.pointer` | What drives the mouse: `"mouse"`, `"touch"` or `"pen"`. |
+| `p.pressure` | The pen's pressure (0..1); `1` while the mouse or a finger holds the canvas, else `0`. |
+| `p.tiltX`, `p.tiltY`, `p.eraser`, `p.barrel` | The pen's tilt, eraser end and barrel button while it drives the mouse (also hovering: a brush preview); `0` and `false` otherwise. |
 | `p.time` | Seconds since start. |
 
 **Painter methods** (`src/imlui/lua/painter.cppm`). Coordinates are in dp from the canvas's top-left corner;
@@ -1341,7 +1380,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `TextField`, `TextArea` | `onTextChanged(self, text)`, `onAccepted(self, text)`, `onTrailingClicked(self)` |
 | `ColorPicker` | `onColorChanged(self, hex)` |
 | `Table` | `onRowClicked(self, row)` |
-| `Canvas` | `onPaint(self, p)`, `onClicked(self, x, y)` |
+| `Canvas` | `onPaint(self, p)`, `onClicked(self, x, y)`, `onPointerPressed(self, e)`, `onPointerMoved(self, e)`, `onPointerReleased(self, e)`, `onGesture(self, g)` |
 | `Image` | `onStatusChanged(self, status)` |
 
 ### Non-visual elements

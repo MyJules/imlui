@@ -680,6 +680,16 @@ work (every task destroyed once); promise copies settling and reporting from sev
 against settling futures; `Live` writers against their owner's death. Their outcomes vary; the checks hold for every
 interleaving.
 
+`pointer_input_test.cpp` covers pen and touch through `native.injectTouch` / `native.injectPen`: touch drags
+scrolling a `ScrollView` and a `ListView` (the pressed button not clicking), a tap clicking, the fling and a press
+stopping it, a `Slider` in a scroll view waiting for the drag to decide (and a tap applied on release), the mouse and
+the pen not drag-scrolling, the pen driving a slider and a button, a `Canvas`'s mouse, pen (pressure, tilt, eraser,
+barrel, three samples in one frame) and finger strokes, a pen stroke that starts beside it, the two-finger gesture,
+a canvas in a scroll view keeping its finger, the painter's pen fields, `native.pen()` / `native.touches()`, the
+injectors' argument checks, and `imlui.ui.pointer_input` itself (one sample per pen update, the frame a sample
+belongs to, fingers and the system pinch). It resets `pointer::reset()` and `touch::reset()` around each test (both
+are global, like ImGui's context).
+
 `frame_test.cpp` (Frame, child handles, re-registration, unknown types), `element_test.cpp`
 (`componentComplete`/`render` lifecycle, lazy sync, built-in defaults, Escape closing a `Dialog` and a
 `ModalNavigationDrawer` through `native.injectKey`) and one `elements_<family>_test.cpp` per element family
@@ -804,6 +814,26 @@ setTimeout(function()
     quit()
 end, 800)
 ```
+
+`native.injectTouch(id, phase, x, y, pressure?)` feeds a finger (`phase` `"down"`, `"move"`, `"up"` or `"cancel"`)
+and `native.injectPen(x, y, opts?)` one pen update (`{ down, pressure, tiltX, tiltY, rotation, eraser, barrel }`, a
+field left out keeping its value, `{ proximity = false }` taking the pen away), each the way SDL sends them: into
+`imlui.ui.pointer_input` (what a `Canvas` and `native.pen()` / `native.touches()` read) and into ImGui's mouse, as a
+touch screen (the first finger only) or as the pen. A touch press reaches ImGui a frame after its position (ImGui's
+"no hover before a touch press"), so give a finger two frames before it moves:
+
+```lua
+native.injectTouch(1, "down", 200, 300)          -- then two frames
+native.injectTouch(1, "move", 200, 250)          -- a frame per move: drag-scrolls a ScrollView under it
+native.injectTouch(1, "up", 200, 250)
+native.injectPen(100, 100)                       -- hovering
+native.injectPen(100, 100, { down = true, pressure = 0.3, tiltX = 20 })
+native.injectPen(140, 100, { pressure = 0.8 })   -- several updates in one frame are several samples
+native.injectPen(140, 100, { down = false })
+```
+
+`tests/pointer_input_test.cpp` drives them through the headless harness. Pen and touch hardware isn't needed for any
+test; what the platform layer (`imlui.platform.pointer_events`) does with SDL's own events is checked only by hand.
 
 ImGui processes a press and its release in different frames, so leave at least a frame between them, as above.
 `injectMouse` starts the same 0.3 s settle period as real input, so the UI renders and reacts without real input.

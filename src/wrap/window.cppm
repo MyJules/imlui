@@ -29,6 +29,7 @@ export module imlui.platform.window;
 import std;
 
 import imlui.log;
+import imlui.platform.pointer_events;
 
 export namespace imlui::platform {
 
@@ -396,7 +397,10 @@ void Window::handleEvent(const SDL_Event& event) {
         wakePending = false;
         return; // only wakes the loop: not input
     }
+    const int queued = imguiQueuedEvents();
     ImGui_ImplSDL3_ProcessEvent(&event);
+    // Pen, finger and pinch events (imlui.ui.pointer_input), and the pen's mouse events marked as the pen's.
+    if (forwardPointerEvent(event, m_window, queued)) m_hadEvents = true;
     switch (event.type) {
     case SDL_EVENT_QUIT: m_shouldClose = true; break;
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
