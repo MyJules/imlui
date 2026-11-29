@@ -5,6 +5,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.typography;
@@ -12,16 +13,6 @@ import imlui.widgets.common;
 import imlui.widgets.surface;
 
 export namespace imlui::md {
-
-struct ChartOptions {
-    float min = 0, max = 1;
-    bool autoRange = true;
-    bool bars = false;
-    bool fill = true;
-    float width = -1.0f, height = 0.0f;
-    std::optional<Color> color;
-    std::string_view title;
-};
 
 /// Line / bar chart with grid, gradient area and hover readout.
 void chart(const char* id, const std::vector<float>& values, const ChartOptions& o);

@@ -27,7 +27,7 @@ import imlui.widgets.snackbar;
 import imlui.widgets.surface;
 import imlui.widgets.text;
 import imlui.test.headless_frame;
-import imlui.widgets.top_app_bar;
+import imlui.controls;
 
 using namespace imlui;
 
@@ -175,7 +175,6 @@ TEST_F(FluentContainersTest, CardSizeFollowsThePadding) {
 TEST_F(FluentContainersTest, CardVariantsMapToFluentFills) {
     const fluent::Look look = fluentSkin().look();
     const fluent::Colors& c = look.colors;
-    using md::CardVariant;
     EXPECT_EQ(fluent::cardColors(look, CardVariant::Elevated).stroke, c.cardStroke);
     EXPECT_EQ(fluent::cardColors(look, CardVariant::Filled).stroke.a, 0.0f);
     EXPECT_EQ(fluent::cardColors(look, CardVariant::Outlined).stroke, c.divider);
@@ -334,7 +333,7 @@ TEST_F(FluentContainersTest, DividerTableAndChartKeepTheirSizes) {
     EXPECT_FLOAT_EQ(laidOut("Divider { width = 120 }").y, dp(1));
     inFrame([&] {
         EXPECT_FLOAT_EQ(fluentSkin().dividerSize(120.0f).y, md::dividerSize(120.0f).y);
-        md::ChartOptions o;
+        ChartOptions o;
         o.width = 0.0f;
         EXPECT_FLOAT_EQ(fluentSkin().chartSize(o).x, dp(320));
         EXPECT_FLOAT_EQ(fluentSkin().chartSize(o).y, dp(160));
@@ -368,7 +367,6 @@ TEST_F(FluentContainersTest, ChromeHooksGiveFluentValues) {
     EXPECT_EQ(table.selectedText, c.text);
     EXPECT_FLOAT_EQ(table.cellPaddingX, dp(12));
     EXPECT_FLOAT_EQ(table.headerHeight, dp(32));
-    using md::TopAppBarVariant;
     for (const auto& [name, variant, height] :
          {std::tuple{"small", TopAppBarVariant::Small, 48.0f}, std::tuple{"center", TopAppBarVariant::Center, 48.0f},
           std::tuple{"medium", TopAppBarVariant::Medium, 104.0f},

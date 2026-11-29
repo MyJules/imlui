@@ -5,6 +5,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.ui.layout_cache;
@@ -12,9 +13,6 @@ import imlui.widgets.common;
 import imlui.widgets.surface;
 
 export namespace imlui::md {
-
-/// A card's container style; its Lua names ("elevated", "filled", "outlined") are in imlui.ui.enum_names.
-enum class CardVariant { Elevated, Filled, Outlined };
 
 /// Begins a card container (auto-height unless `height` > 0). Pair with endCard(), also when it returns false.
 /// `width` follows resolveSize (itemWidth): 0 is the natural 320dp, -1 fills (the Card element passes -1 when its

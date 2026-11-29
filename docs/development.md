@@ -13,7 +13,7 @@ them. In short:
 - **Third-party code goes through wrappers** in `src/wrap/` (`lua`, `imgui`, `imlui.log`,
   `imlui.platform.window`).
 - **One thing per module**: one class with its nested types, or one family of free functions with their
-  option/result structs. Umbrella modules (`imlui`, `imlui.widgets`, `imlui.widgets.common`,
+  option/result structs, or a vocabulary of plain types several families share (`imlui.controls`). Umbrella modules (`imlui`, `imlui.widgets`, `imlui.widgets.common`,
   `imlui.skin.fluent.common`, `imlui.ui.elements`) only `export import`.
 - **Naming**: `PascalCase` types and enumerators, `camelCase` functions, variables and constants, `m_` +
   `camelCase` for private data members (the only prefix), `lower_case` namespaces, dotted lowercase module names,
@@ -57,7 +57,7 @@ const std::string& Example::name() const { return m_name; }
   with the modules ([Architecture](architecture.md#embedding-or-not)).
 - **No module re-exports another** (umbrellas aside). Import the module that defines each type you name, for
   example `imlui.theme.scheme` for `Scheme` or `imlui.color` for `Color`.
-- Namespaces: `imlui` (core), `imlui::md` (widgets), `imlui::luaui` (Lua bridge), `imlui::log`,
+- Namespaces: `imlui` (core, and the control vocabulary of `imlui.controls`), `imlui::md` (Material widgets), `imlui::luaui` (Lua bridge), `imlui::log`,
   `imlui::platform`, `lua`.
 - `src/CMakeLists.txt` picks up `src/**/*.cppm` with a `CONFIGURE_DEPENDS` glob. New module files need no CMake
   edits, but you do need to re-run the build (which re-checks the glob). Keep `.cppm` files out of

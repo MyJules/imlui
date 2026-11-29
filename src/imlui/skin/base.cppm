@@ -45,7 +45,7 @@ import imlui.widgets.table;
 import imlui.widgets.tabs;
 import imlui.widgets.text;
 import imlui.widgets.text_field;
-import imlui.widgets.top_app_bar;
+import imlui.controls;
 
 export namespace imlui {
 
@@ -60,10 +60,10 @@ public:
     [[nodiscard]] virtual std::string_view name() const;
 
     // Buttons
-    virtual bool button(const char* label, md::ButtonVariant variant, ImVec2 size, std::string_view iconName) const;
-    [[nodiscard]] virtual ImVec2 buttonSize(const char* label, md::ButtonVariant variant, ImVec2 size,
+    virtual bool button(const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName) const;
+    [[nodiscard]] virtual ImVec2 buttonSize(const char* label, ButtonVariant variant, ImVec2 size,
                                             std::string_view iconName) const;
-    virtual bool iconButton(const char* id, std::string_view iconName, md::IconButtonVariant variant, bool toggle,
+    virtual bool iconButton(const char* id, std::string_view iconName, IconButtonVariant variant, bool toggle,
                             bool selected, std::optional<Color> tint) const;
     [[nodiscard]] virtual ImVec2 iconButtonSize() const;
 
@@ -74,8 +74,8 @@ public:
     [[nodiscard]] virtual ImVec2 radioSize(const char* label) const;
     virtual bool switchToggle(const char* label, bool* v, bool withIcons) const;
     [[nodiscard]] virtual ImVec2 switchSize(const char* label) const;
-    virtual bool chip(const char* label, bool selected, md::ChipVariant variant, std::string_view leadingIcon) const;
-    [[nodiscard]] virtual ImVec2 chipSize(const char* label, bool selected, md::ChipVariant variant,
+    virtual bool chip(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon) const;
+    [[nodiscard]] virtual ImVec2 chipSize(const char* label, bool selected, ChipVariant variant,
                                           std::string_view leadingIcon) const;
     virtual bool segmented(const char* id, const std::vector<std::string>& items, int* current, float width,
                            const std::vector<std::string>& icons) const;
@@ -91,20 +91,20 @@ public:
     [[nodiscard]] virtual ImVec2 circularProgressSize(float diameter) const;
 
     // Inputs
-    virtual md::TextFieldResult textField(const char* id, std::string& value, const md::TextFieldOptions& o) const;
-    [[nodiscard]] virtual ImVec2 textFieldSize(const md::TextFieldOptions& o) const;
+    virtual TextFieldResult textField(const char* id, std::string& value, const TextFieldOptions& o) const;
+    [[nodiscard]] virtual ImVec2 textFieldSize(const TextFieldOptions& o) const;
     virtual bool spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals,
                          std::string_view label, float width, bool outlined) const;
     [[nodiscard]] virtual ImVec2 spinBoxSize(std::string_view label, float width, bool outlined) const;
-    virtual bool dropdown(const char* id, const std::vector<std::string>& items, int* current,
-                          const md::DropdownOptions& o, const std::vector<std::string>& icons) const;
-    [[nodiscard]] virtual ImVec2 dropdownSize(const md::DropdownOptions& o) const;
+    virtual bool dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,
+                          const std::vector<std::string>& icons) const;
+    [[nodiscard]] virtual ImVec2 dropdownSize(const DropdownOptions& o) const;
     virtual bool colorField(const char* id, Color* c, std::string_view label, bool alpha, float width) const;
     [[nodiscard]] virtual ImVec2 colorFieldSize(Color c, std::string_view label, float width) const;
 
     // Lists and menus
-    virtual bool listItem(const char* id, const md::ListItemOptions& o) const;
-    [[nodiscard]] virtual ImVec2 listItemSize(const md::ListItemOptions& o) const;
+    virtual bool listItem(const char* id, const ListItemOptions& o) const;
+    [[nodiscard]] virtual ImVec2 listItemSize(const ListItemOptions& o) const;
     virtual bool expander(const char* id, std::string_view title, std::string_view supporting, bool* open,
                           float width) const;
     [[nodiscard]] virtual ImVec2 expanderSize(std::string_view supporting, float width) const;
@@ -118,9 +118,9 @@ public:
     virtual void endAnchoredMenu() const;
 
     // Navigation
-    virtual bool tabs(const char* id, const std::vector<md::TabInfo>& items, int* current, bool secondary,
+    virtual bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool secondary,
                       float width) const;
-    [[nodiscard]] virtual ImVec2 tabsSize(const std::vector<md::TabInfo>& items, bool secondary, float width) const;
+    [[nodiscard]] virtual ImVec2 tabsSize(const std::vector<TabInfo>& items, bool secondary, float width) const;
     virtual bool navigationItem(const char* id, std::string_view iconName, std::string_view label, bool selected,
                                 std::string_view badge, float width) const;
     [[nodiscard]] virtual ImVec2 navigationItemSize(float width) const;
@@ -136,7 +136,7 @@ public:
     virtual void endModalDrawer() const;
 
     // Containers and messages
-    virtual bool beginCard(const char* id, md::CardVariant variant, float width, float padding, float height,
+    virtual bool beginCard(const char* id, CardVariant variant, float width, float padding, float height,
                            std::optional<Color> color, float rounding) const;
     virtual void endCard() const;
     [[nodiscard]] virtual ImVec2 cardSize(float width, float padding, float height, float contentHeight) const;
@@ -151,8 +151,8 @@ public:
     [[nodiscard]] virtual ImVec2 dividerSize(float width) const;
     virtual void tableHeaderCell(std::string_view text, float rowH) const;
     virtual void tableCell(std::string_view text, float rowH, std::optional<Color> color) const;
-    virtual void chart(const char* id, const std::vector<float>& values, const md::ChartOptions& o) const;
-    [[nodiscard]] virtual ImVec2 chartSize(const md::ChartOptions& o) const;
+    virtual void chart(const char* id, const std::vector<float>& values, const ChartOptions& o) const;
+    [[nodiscard]] virtual ImVec2 chartSize(const ChartOptions& o) const;
     /// The placeholder of an Image whose file is missing or can't be decoded, filling [a, b] (pixels) with corner
     /// radius `radius` (pixels): a container with a broken-image icon of at most 24dp. The size is the element's.
     virtual void brokenImage(ImVec2 a, ImVec2 b, float radius) const;
@@ -200,7 +200,7 @@ public:
     [[nodiscard]] virtual Color navigationBarColor() const;
     /// The NavigationRail's container color when it has no `color`.
     [[nodiscard]] virtual Color navigationRailColor() const;
-    [[nodiscard]] virtual TopAppBarChrome topAppBarChrome(md::TopAppBarVariant variant) const;
+    [[nodiscard]] virtual TopAppBarChrome topAppBarChrome(TopAppBarVariant variant) const;
     [[nodiscard]] virtual TableChrome tableChrome() const;
     /// A Separator's label color.
     [[nodiscard]] virtual Color separatorTextColor() const;
@@ -217,14 +217,14 @@ namespace imlui {
 
 std::string_view Skin::name() const { return "material"; }
 
-bool Skin::button(const char* label, md::ButtonVariant variant, ImVec2 size, std::string_view iconName) const {
+bool Skin::button(const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName) const {
     return md::button(label, variant, size, iconName);
 }
-ImVec2 Skin::buttonSize(const char* label, md::ButtonVariant variant, ImVec2 size, std::string_view iconName) const {
+ImVec2 Skin::buttonSize(const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName) const {
     return md::buttonSize(label, variant, size, iconName);
 }
-bool Skin::iconButton(const char* id, std::string_view iconName, md::IconButtonVariant variant, bool toggle,
-                      bool selected, std::optional<Color> tint) const {
+bool Skin::iconButton(const char* id, std::string_view iconName, IconButtonVariant variant, bool toggle, bool selected,
+                      std::optional<Color> tint) const {
     return md::iconButton(id, iconName, variant, toggle, selected, tint);
 }
 ImVec2 Skin::iconButtonSize() const { return md::iconButtonSize(); }
@@ -237,10 +237,10 @@ bool Skin::switchToggle(const char* label, bool* v, bool withIcons) const {
     return md::switchToggle(label, v, withIcons);
 }
 ImVec2 Skin::switchSize(const char* label) const { return md::switchSize(label); }
-bool Skin::chip(const char* label, bool selected, md::ChipVariant variant, std::string_view leadingIcon) const {
+bool Skin::chip(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon) const {
     return md::chip(label, selected, variant, leadingIcon);
 }
-ImVec2 Skin::chipSize(const char* label, bool selected, md::ChipVariant variant, std::string_view leadingIcon) const {
+ImVec2 Skin::chipSize(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon) const {
     return md::chipSize(label, selected, variant, leadingIcon);
 }
 bool Skin::segmented(const char* id, const std::vector<std::string>& items, int* current, float width,
@@ -263,10 +263,10 @@ void Skin::circularProgress(float fraction, float diameter, float thickness) con
 }
 ImVec2 Skin::circularProgressSize(float diameter) const { return md::circularProgressSize(diameter); }
 
-md::TextFieldResult Skin::textField(const char* id, std::string& value, const md::TextFieldOptions& o) const {
+TextFieldResult Skin::textField(const char* id, std::string& value, const TextFieldOptions& o) const {
     return md::textField(id, value, o);
 }
-ImVec2 Skin::textFieldSize(const md::TextFieldOptions& o) const { return md::textFieldSize(o); }
+ImVec2 Skin::textFieldSize(const TextFieldOptions& o) const { return md::textFieldSize(o); }
 bool Skin::spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals,
                    std::string_view label, float width, bool outlined) const {
     return md::spinBox(id, v, vmin, vmax, step, decimals, label, width, outlined);
@@ -274,11 +274,11 @@ bool Skin::spinBox(const char* id, double* v, double vmin, double vmax, double s
 ImVec2 Skin::spinBoxSize(std::string_view label, float width, bool outlined) const {
     return md::spinBoxSize(label, width, outlined);
 }
-bool Skin::dropdown(const char* id, const std::vector<std::string>& items, int* current, const md::DropdownOptions& o,
+bool Skin::dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,
                     const std::vector<std::string>& icons) const {
     return md::dropdown(id, items, current, o, icons);
 }
-ImVec2 Skin::dropdownSize(const md::DropdownOptions& o) const { return md::dropdownSize(o); }
+ImVec2 Skin::dropdownSize(const DropdownOptions& o) const { return md::dropdownSize(o); }
 bool Skin::colorField(const char* id, Color* c, std::string_view label, bool alpha, float width) const {
     return md::colorField(id, c, label, alpha, width);
 }
@@ -286,8 +286,8 @@ ImVec2 Skin::colorFieldSize(Color c, std::string_view label, float width) const 
     return md::colorFieldSize(c, label, width);
 }
 
-bool Skin::listItem(const char* id, const md::ListItemOptions& o) const { return md::listItem(id, o); }
-ImVec2 Skin::listItemSize(const md::ListItemOptions& o) const { return md::listItemSize(o); }
+bool Skin::listItem(const char* id, const ListItemOptions& o) const { return md::listItem(id, o); }
+ImVec2 Skin::listItemSize(const ListItemOptions& o) const { return md::listItemSize(o); }
 bool Skin::expander(const char* id, std::string_view title, std::string_view supporting, bool* open,
                     float width) const {
     return md::expander(id, title, supporting, open, width);
@@ -306,11 +306,10 @@ bool Skin::beginAnchoredMenu(const char* popupId, ImVec2 a, ImVec2 b, float minW
 }
 void Skin::endAnchoredMenu() const { md::endAnchoredMenu(); }
 
-bool Skin::tabs(const char* id, const std::vector<md::TabInfo>& items, int* current, bool secondary,
-                float width) const {
+bool Skin::tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool secondary, float width) const {
     return md::tabs(id, items, current, secondary, width);
 }
-ImVec2 Skin::tabsSize(const std::vector<md::TabInfo>& items, bool secondary, float width) const {
+ImVec2 Skin::tabsSize(const std::vector<TabInfo>& items, bool secondary, float width) const {
     return md::tabsSize(items, secondary, width);
 }
 bool Skin::navigationItem(const char* id, std::string_view iconName, std::string_view label, bool selected,
@@ -334,7 +333,7 @@ bool Skin::beginModalDrawer(const char* id, bool* open, float width) const {
 }
 void Skin::endModalDrawer() const { md::endModalDrawer(); }
 
-bool Skin::beginCard(const char* id, md::CardVariant variant, float width, float padding, float height,
+bool Skin::beginCard(const char* id, CardVariant variant, float width, float padding, float height,
                      std::optional<Color> color, float rounding) const {
     return md::beginCard(id, variant, width, padding, height, color, rounding);
 }
@@ -357,10 +356,10 @@ void Skin::tableHeaderCell(std::string_view text, float rowH) const { md::tableH
 void Skin::tableCell(std::string_view text, float rowH, std::optional<Color> color) const {
     md::tableCell(text, rowH, color);
 }
-void Skin::chart(const char* id, const std::vector<float>& values, const md::ChartOptions& o) const {
+void Skin::chart(const char* id, const std::vector<float>& values, const ChartOptions& o) const {
     md::chart(id, values, o);
 }
-ImVec2 Skin::chartSize(const md::ChartOptions& o) const { return md::chartSize(o); }
+ImVec2 Skin::chartSize(const ChartOptions& o) const { return md::chartSize(o); }
 void Skin::brokenImage(ImVec2 a, ImVec2 b, float radius) const {
     const Scheme& s = md::scheme();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -389,12 +388,12 @@ float Skin::scrollViewRounding() const { return dp(md::shape().medium); }
 Color Skin::navigationBarColor() const { return md::scheme().surfaceContainer; }
 Color Skin::navigationRailColor() const { return md::scheme().surface; }
 
-Skin::TopAppBarChrome Skin::topAppBarChrome(md::TopAppBarVariant variant) const {
+Skin::TopAppBarChrome Skin::topAppBarChrome(TopAppBarVariant variant) const {
     const float row = dp(64);
     return {.rowHeight = row,
-            .height = variant == md::TopAppBarVariant::Medium  ? dp(112)
-                      : variant == md::TopAppBarVariant::Large ? dp(152)
-                                                               : row,
+            .height = variant == TopAppBarVariant::Medium  ? dp(112)
+                      : variant == TopAppBarVariant::Large ? dp(152)
+                                                           : row,
             .background = md::surfaceColor(),
             .title = md::scheme().onSurface};
 }

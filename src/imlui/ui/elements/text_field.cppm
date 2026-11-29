@@ -5,7 +5,7 @@ export module imlui.ui.elements.text_field;
 import std;
 
 import imgui;
-import imlui.widgets.text_field;
+import imlui.controls;
 import imlui.skin;
 import imlui.types.element;
 import imlui.types.frame;
@@ -130,7 +130,7 @@ void TextField::declare(TypeBuilder<TextField>& type) {
 }
 
 void TextField::render(Frame& frame) {
-    md::TextFieldOptions o;
+    TextFieldOptions o;
     o.label = m_label;
     o.placeholder = m_placeholderText;
     o.leadingIcon = m_leadingIcon;
@@ -147,7 +147,7 @@ void TextField::render(Frame& frame) {
     // buffer only on an edit (and grows it through the resize callback), which `changed` reports, and the skins' text
     // fields run no Lua, so nothing else touches m_text during the call. Lua runs after it: notify() and the signals
     // (a handler may set `text` again; the sync assigns m_text, and the field shows it on the next frame).
-    const md::TextFieldResult res = skin().textField("##tf", m_text, o);
+    const TextFieldResult res = skin().textField("##tf", m_text, o);
     if (res.changed) notify("text"); // writes the text back and emits onTextChanged(text)
     if (res.accepted) emit("onAccepted", m_text);
     if (res.trailingClicked) emit("onTrailingClicked");
@@ -180,7 +180,7 @@ bool TextField::multiline() const { return m_multiline; }
 std::optional<ImVec2> TextField::intrinsicSize(const Frame& frame, float maxWidth) {
     const float height = frame.size("height");
     if (height < 0) return std::nullopt; // fills a height known only where it renders
-    md::TextFieldOptions o;
+    TextFieldOptions o;
     o.label = m_label;
     o.trailingIcon = m_trailingIcon;
     o.supporting = m_supportingText;

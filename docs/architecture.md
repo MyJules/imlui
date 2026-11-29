@@ -12,6 +12,8 @@ flowchart TD
     C["App C++ types and singletons<br/>registerType / registerSingleton"] --> TY
     EL --> SK["Skin<br/>imlui.skin: the active look (theme design): Material, Fluent"]
     SK --> W["Material widgets<br/>imlui.widgets.* (namespace imlui::md)"]
+    SK --> CV["Control vocabulary<br/>imlui.controls: ButtonVariant, TextFieldOptions, ..."]
+    W --> CV
     TY --> N["Lua bridge<br/>imlui.lua.node / value / errors / painter / native"]
     C --> W
     W --> TH["Theme<br/>imlui.theme.*, imlui.color.*"]
@@ -918,7 +920,10 @@ The engine's error overlay draws its buttons through the skin too.
 - the widgets' own stacks: the surface stack (`pushSurface`/`popSurface`/`surfaceColor`), and `cardDepth`/
   `surfaceDepth` with their restores.
 
-The vocabulary types (`md::ButtonVariant`, `md::TextFieldOptions`, ...) are the skin functions' parameter types.
+The vocabulary types (`ButtonVariant`, `TextFieldOptions`, ...) are the skin functions' parameter types. They
+belong to no skin: `imlui.controls` declares them in namespace `imlui`, below the widgets and the skins, which both
+import it. Types that come with a shared `md::` behaviour (`md::SliderRange`, `md::ChartPalette`, `md::HexField`,
+`md::AnchoredPopup`, `md::ModalDrawerFrame`) stay with their functions in `md::`.
 Inside, the Material widgets keep calling each other (`md::snackbar` draws its action with `md::button`). Another
 skin overrides such a composite whole (`snackbar`, `spinBox`, `dropdown`, `colorField`) rather than threading the skin
 through `md::`.
@@ -1205,6 +1210,12 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.lua.native` | `NativeHooks` (quit, reload, title, zoom, window size) and `registerNative`: the `imlui.native` Lua library |
 | `imlui.lua.resources` | `registerResources(state, resources, loaded)`: the `imlui.resource` Lua library (`resolve`, `read`, `exists`, `load`, `find`) and the `package.searchers` entry for `imlui:/` |
 
+### Controls (`src/imlui/controls/`, namespace `imlui`)
+
+| Module | Purpose |
+|---|---|
+| `imlui.controls` | The control vocabulary every skin takes: `ButtonVariant`, `IconButtonVariant`, `ChipVariant`, `CardVariant`, `TabsVariant` (the TabBar's `variant`), `TopAppBarVariant` (the TopAppBar element draws the bar; `Skin::topAppBarChrome` takes the variant), `TabInfo`, `TextFieldOptions`, `TextFieldResult` (`changed`, `accepted` on Enter, `committed` when the input lost focus after an edit, `trailingClicked`), `DropdownOptions`, `ListItemOptions`, `ChartOptions`. Their Lua names are in `imlui.ui.enum_names` |
+
 ### Widgets (`src/imlui/widgets/`, namespace `imlui::md`)
 
 | Module | Purpose |
@@ -1219,27 +1230,26 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.widgets.draw` | `pi`, `hugeExtent`; text/icon/shadow drawing (`measure`, `drawText`, `drawTextV`, `textTop`, `drawIcon`, `drawShadow`), the shape helpers, all culled to the clip rect (`rectVisible`) |
 | `imlui.widgets.surface` | Surface stack (`pushSurface`, `popSurface`, `surfaceColor`) for cutouts on cards and dialogs |
 | `imlui.widgets.text` | `text`, `textSize`, `icon`, `iconSize`, `tooltip`, `divider` |
-| `imlui.widgets.button` | `button`, `buttonSize` (+ `ButtonVariant`), `iconButton`, `iconButtonSize` (+ `IconButtonVariant`) |
-| `imlui.widgets.selection` | `checkbox`, `radio`, `switchToggle`, `chip` (+ `ChipVariant`), `segmented` |
+| `imlui.widgets.button` | `button`, `buttonSize`, `iconButton`, `iconButtonSize` |
+| `imlui.widgets.selection` | `checkbox`, `radio`, `switchToggle`, `chip`, `segmented` |
 | `imlui.widgets.slider` | `slider`, `sliderSize`; shared with the Fluent slider: `checkedSliderFormat` (an invalid format reported once), `snapToStep`, and the value logic `sliderRange` (+ `SliderRange`), `sliderDragTo`, `sliderFraction`, `sliderStops`, `sliderStopAt`, and `sliderKeys` (the keyboard of a focused slider) |
 | `imlui.widgets.progress` | `progress` (linear), `circularProgress` |
 | `imlui.widgets.field` | Shared text-field plumbing (`FieldFrame`, decoration, background, supporting text) |
-| `imlui.widgets.text_field` | `textField` (+ `TextFieldOptions`, `TextFieldResult`: `changed`, `accepted` on Enter, `committed` when the input lost focus after an edit, `trailingClicked`) |
+| `imlui.widgets.text_field` | `textField`, `textFieldSize` |
 | `imlui.widgets.anchored_popup` | `placeAnchoredPopup` (below the anchor, kept in the main viewport, the shadow at last frame's size; a shadow radius for other skins) and `trackAnchoredPopup` (+ `AnchoredPopup`): the menus', dropdowns' and pickers' placement, the Fluent flyouts' too |
 | `imlui.widgets.menu` | Menu styling, `menuItem`, `menuDivider`, `beginMenu`/`endMenu` (menu-bar menus, submenus), `beginAnchoredMenu`/`endAnchoredMenu` |
-| `imlui.widgets.dropdown` | `dropdown` (+ `DropdownOptions`) |
+| `imlui.widgets.dropdown` | `dropdown`, `dropdownSize` |
 | `imlui.widgets.spin_box` | `spinBox`; its value rules, shared with the Fluent number box: `spinStepSize` and `spinBoxApply` |
 | `imlui.widgets.color_field` | `colorField` (swatch and picker popup); shared with the Fluent color field: `colorPickerBody` (the popup's picker and hex box, + `HexField`, the skin's box) and `applyHexInput` |
-| `imlui.widgets.tabs` | `tabs`, `tabsSize` (+ `TabInfo`, `TabsVariant`: the TabBar's `variant`) |
+| `imlui.widgets.tabs` | `tabs`, `tabsSize` |
 | `imlui.widgets.navigation` | Navigation destinations: `navigationItem` (drawer), `navigationBarItem`, `navigationRailItem`; `navigationBarSize` (the bar's 80dp) |
 | `imlui.widgets.navigation_drawer` | `beginModalDrawer`/`endModalDrawer`: scrim and sliding sheet in a window above the app; shared with the Fluent pane: `beginModalDrawerWindow` (+ `ModalDrawerFrame`) and `beginModalDrawerSheet` |
-| `imlui.widgets.list` | `listItem` (+ `ListItemOptions`), `expander` |
-| `imlui.widgets.card` | `beginCard`/`endCard` (+ `CardVariant`) |
+| `imlui.widgets.list` | `listItem`, `expander` |
+| `imlui.widgets.card` | `beginCard`/`endCard` |
 | `imlui.widgets.dialog` | `beginDialog`/`endDialog`; shared with the Fluent dialog: `beginModal` (open, center, size limits) and `closeModalOnRequest` (`*open` turned false, or Escape when no popup over it takes the key) |
 | `imlui.widgets.snackbar` | `snackbar` |
-| `imlui.widgets.chart` | `chart` (+ `ChartOptions`), `chartSize`, `chartAxis` (+ `ChartAxis`: the y axis); `drawChart` with a `ChartPalette` (a skin's colors, bar radius and readout) draws every skin's chart |
+| `imlui.widgets.chart` | `chart`, `chartSize`, `chartAxis` (+ `ChartAxis`: the y axis); `drawChart` with a `ChartPalette` (a skin's colors, bar radius and readout) draws every skin's chart |
 | `imlui.widgets.table` | `tableHeaderCell`, `tableCell` |
-| `imlui.widgets.top_app_bar` | `TopAppBarVariant` (the TopAppBar element draws the bar; `Skin::topAppBarChrome` takes the variant) |
 | `imlui.widgets` | Umbrella: `export import` of all widget modules |
 
 ### Skin (`src/imlui/skin/`)

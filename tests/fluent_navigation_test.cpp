@@ -8,6 +8,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.lua.errors;
 import imlui.skin;
 import imlui.skin.fluent.common;
@@ -173,7 +174,7 @@ TEST_F(FluentNavigationTest, BarAndRailDestinationsSelect) {
 
 // Both variants: controlHeight + 8dp, the tabs share the width; a click picks a tab two-way.
 TEST_F(FluentNavigationTest, TabsPickTheirTabInBothVariants) {
-    const std::vector<md::TabInfo> items{{"One", ""}, {"Second", "home"}};
+    const std::vector<TabInfo> items{{"One", ""}, {"Second", "home"}};
     inFrame([&] {
         const fluent::Look l = look();
         EXPECT_FLOAT_EQ(fluent::tabsSize(l, items, false, 300).y, dp(40));

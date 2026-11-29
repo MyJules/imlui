@@ -4,8 +4,8 @@ export module imlui.ui.elements.button;
 import std;
 
 import imgui;
+import imlui.controls;
 import imlui.theme.font_face_scope;
-import imlui.widgets;
 import imlui.skin;
 import imlui.types.element;
 import imlui.types.frame;
@@ -30,8 +30,8 @@ public:
 
     [[nodiscard]] const std::string& text() const;
     void setText(std::string text);
-    [[nodiscard]] md::ButtonVariant variant() const;
-    void setVariant(md::ButtonVariant variant);
+    [[nodiscard]] ButtonVariant variant() const;
+    void setVariant(ButtonVariant variant);
     [[nodiscard]] const std::string& icon() const; ///< optional leading Material icon
     void setIcon(std::string icon);
     [[nodiscard]] const std::string& font() const; ///< the label's font (see Text::font)
@@ -39,7 +39,7 @@ public:
 
 private:
     std::string m_text;
-    md::ButtonVariant m_variant = md::ButtonVariant::Filled;
+    ButtonVariant m_variant = ButtonVariant::Filled;
     std::string m_icon;
     std::string m_font;
 };
@@ -94,8 +94,8 @@ std::optional<ImVec2> Button::intrinsicSize(const Frame& frame, float maxWidth) 
 
 const std::string& Button::text() const { return m_text; }
 void Button::setText(std::string text) { m_text = std::move(text); }
-md::ButtonVariant Button::variant() const { return m_variant; }
-void Button::setVariant(md::ButtonVariant variant) { m_variant = variant; }
+ButtonVariant Button::variant() const { return m_variant; }
+void Button::setVariant(ButtonVariant variant) { m_variant = variant; }
 const std::string& Button::icon() const { return m_icon; }
 void Button::setIcon(std::string icon) { m_icon = std::move(icon); }
 const std::string& Button::font() const { return m_font; }

@@ -13,6 +13,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.skin.fluent.button;
 import imlui.skin.fluent.common;
 import imlui.skin.fluent.icon_button;
@@ -91,8 +92,7 @@ SnackbarLayout snackbarLayout(const Look& look, std::string_view message, std::s
     const float iconPx = dp(iconSize(look));
     const float start = dp(padStart) + iconPx + dp(iconGap);
     const float end = closeIcon ? dp(padEndClose) : dp(padEnd);
-    if (!action.empty())
-        l.actionSize = buttonSize(look, snackbarActionLabel(action), md::ButtonVariant::Outlined, {}, {});
+    if (!action.empty()) l.actionSize = buttonSize(look, snackbarActionLabel(action), ButtonVariant::Outlined, {}, {});
     if (closeIcon) l.closeSize = iconButtonSize(look);
     float right = 0;
     if (!action.empty()) right += dp(actionGap) + l.actionSize.x;
@@ -147,11 +147,11 @@ bool snackbar(const Look& look, std::string_view message, std::string_view actio
     bool clicked = false;
     if (!action.empty()) {
         ImGui::SetCursorPos(l.actionPos);
-        clicked = button(look, snackbarActionLabel(action), md::ButtonVariant::Outlined, l.actionSize, {});
+        clicked = button(look, snackbarActionLabel(action), ButtonVariant::Outlined, l.actionSize, {});
     }
     if (closeIcon) {
         ImGui::SetCursorPos(l.closePos);
-        if (iconButton(look, "##snack_close", "close", md::IconButtonVariant::Standard, false, false, {}) && closed)
+        if (iconButton(look, "##snack_close", "close", IconButtonVariant::Standard, false, false, {}) && closed)
             *closed = true;
     }
     fade(dl, from, ease);

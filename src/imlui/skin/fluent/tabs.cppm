@@ -15,6 +15,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
 import imlui.theme.fluent_colors;
@@ -24,10 +25,10 @@ import imlui.widgets.tabs;
 export namespace imlui::fluent {
 
 /// Draws a tab bar (md::tabs' parameters); returns true when the user picked another tab.
-bool tabs(const Look& look, const char* id, const std::vector<md::TabInfo>& items, int* current, bool secondary,
+bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, int* current, bool secondary,
           float width);
 /// The size tabs() takes with the same arguments.
-[[nodiscard]] ImVec2 tabsSize(const Look& look, const std::vector<md::TabInfo>& items, bool secondary, float width);
+[[nodiscard]] ImVec2 tabsSize(const Look& look, const std::vector<TabInfo>& items, bool secondary, float width);
 
 } // namespace imlui::fluent
 
@@ -44,12 +45,12 @@ struct TabsLayout {
 };
 
 /// The bar's layout; with `contents`, each tab's measured content too (tabs() draws them).
-TabsLayout tabsLayout(const Look& look, const std::vector<md::TabInfo>& items, float width,
+TabsLayout tabsLayout(const Look& look, const std::vector<TabInfo>& items, float width,
                       std::vector<Content>* contents = nullptr) {
     TabsLayout l;
     float widest = 0;
     if (contents) contents->clear();
-    for (const md::TabInfo& t : items) {
+    for (const TabInfo& t : items) {
         const Content c = content(look, t.label, t.icon);
         widest = std::max(widest, c.width);
         if (contents) contents->push_back(c);
@@ -63,12 +64,12 @@ TabsLayout tabsLayout(const Look& look, const std::vector<md::TabInfo>& items, f
 
 } // namespace
 
-ImVec2 tabsSize(const Look& look, const std::vector<md::TabInfo>& items, bool, float width) {
+ImVec2 tabsSize(const Look& look, const std::vector<TabInfo>& items, bool, float width) {
     const TabsLayout l = tabsLayout(look, items, width);
     return {l.w, l.h};
 }
 
-bool tabs(const Look& look, const char* id, const std::vector<md::TabInfo>& items, int* current, bool secondary,
+bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, int* current, bool secondary,
           float width) {
     if (items.empty()) return false;
     // Reused from bar to bar (the UI runs on one thread): no allocation per frame.

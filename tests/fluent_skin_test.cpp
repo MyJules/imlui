@@ -23,7 +23,7 @@ import imlui.types.type_builder;
 import imlui.widgets.button;
 import imlui.widgets.common;
 import imlui.test.headless_frame;
-import imlui.widgets.top_app_bar;
+import imlui.controls;
 
 using namespace imlui;
 
@@ -180,12 +180,12 @@ TEST_F(FluentSkinTest, ButtonSizesFollowTheTokens) {
 
 // filled/tonal -> accent, outlined/elevated -> standard, text -> subtle, fab -> accent and larger.
 TEST_F(FluentSkinTest, VariantsMapToFluentFills) {
-    EXPECT_EQ(fluent::variantFill(md::ButtonVariant::Filled), fluent::Fill::Accent);
-    EXPECT_EQ(fluent::variantFill(md::ButtonVariant::Tonal), fluent::Fill::Accent);
-    EXPECT_EQ(fluent::variantFill(md::ButtonVariant::Outlined), fluent::Fill::Standard);
-    EXPECT_EQ(fluent::variantFill(md::ButtonVariant::Elevated), fluent::Fill::Standard);
-    EXPECT_EQ(fluent::variantFill(md::ButtonVariant::Text), fluent::Fill::Subtle);
-    EXPECT_EQ(fluent::variantFill(md::ButtonVariant::Fab), fluent::Fill::Accent);
+    EXPECT_EQ(fluent::variantFill(ButtonVariant::Filled), fluent::Fill::Accent);
+    EXPECT_EQ(fluent::variantFill(ButtonVariant::Tonal), fluent::Fill::Accent);
+    EXPECT_EQ(fluent::variantFill(ButtonVariant::Outlined), fluent::Fill::Standard);
+    EXPECT_EQ(fluent::variantFill(ButtonVariant::Elevated), fluent::Fill::Standard);
+    EXPECT_EQ(fluent::variantFill(ButtonVariant::Text), fluent::Fill::Subtle);
+    EXPECT_EQ(fluent::variantFill(ButtonVariant::Fab), fluent::Fill::Accent);
 
     applyTheme(R"(theme { design = "fluent" })");
     const fluent::Look look = fluentSkin().look();
@@ -308,7 +308,6 @@ TEST_F(FluentSkinTest, MaterialChromeIsTheElementsOldLook) {
     EXPECT_FLOAT_EQ(material.scrollViewRounding(), dp(theme().shape.medium));
     EXPECT_EQ(material.navigationBarColor(), s.surfaceContainer);
     EXPECT_EQ(material.navigationRailColor(), s.surface);
-    using md::TopAppBarVariant;
     for (const auto& [name, variant, height] :
          {std::tuple{"small", TopAppBarVariant::Small, 64.0f}, std::tuple{"center", TopAppBarVariant::Center, 64.0f},
           std::tuple{"medium", TopAppBarVariant::Medium, 112.0f},

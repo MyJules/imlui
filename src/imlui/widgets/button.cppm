@@ -5,6 +5,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.typography;
@@ -12,9 +13,6 @@ import imlui.theme.icons;
 import imlui.widgets.common;
 
 export namespace imlui::md {
-
-/// A common button's emphasis; its Lua names ("filled", "tonal", ...) are in imlui.ui.enum_names.
-enum class ButtonVariant { Filled, Tonal, Outlined, Text, Elevated, Fab };
 
 /// Common button. `iconName` is an optional leading Material icon.
 /// A FAB with an empty label is a regular 56dp FAB, otherwise extended.
@@ -27,9 +25,6 @@ bool button(const char* label, ButtonVariant variant = ButtonVariant::Filled, Im
 
 /// The size of iconButton(): the 48dp touch target.
 [[nodiscard]] ImVec2 iconButtonSize();
-
-/// An icon button's emphasis; its Lua names ("standard", "filled", ...) are in imlui.ui.enum_names.
-enum class IconButtonVariant { Standard, Filled, Tonal, Outlined };
 
 /// Icon button (40dp container, 48dp touch target). `toggle` enables the
 /// selected/unselected look.

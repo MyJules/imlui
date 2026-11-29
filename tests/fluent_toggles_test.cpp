@@ -6,6 +6,7 @@
 import std;
 
 import imgui;
+import imlui.controls;
 import imlui.lua.errors;
 import imlui.skin;
 import imlui.skin.fluent.chip;
@@ -147,7 +148,7 @@ TEST_F(FluentTogglesTest, MarksToggleOnClicksAndNotWhenDisabled) {
 
 // filter, suggestion, input -> accent when selected, standard otherwise; assist -> standard.
 TEST_F(FluentTogglesTest, ChipsAreToggleButtons) {
-    using fluent::Fill, md::ChipVariant;
+    using fluent::Fill;
     for (const ChipVariant v : {ChipVariant::Filter, ChipVariant::Suggestion, ChipVariant::Input}) {
         EXPECT_EQ(fluent::chipFill(v, true), Fill::Accent);
         EXPECT_EQ(fluent::chipFill(v, false), Fill::Standard);
@@ -209,7 +210,7 @@ TEST_F(FluentTogglesTest, SegmentedSizesAndSelection) {
 // standard -> subtle; filled -> accent (an unselected toggle: standard); tonal, outlined -> standard (a selected
 // toggle: accent). A controlHeight square.
 TEST_F(FluentTogglesTest, IconButtonVariantsAndSize) {
-    using fluent::Fill, md::IconButtonVariant;
+    using fluent::Fill;
     EXPECT_EQ(fluent::iconButtonFill(IconButtonVariant::Standard, false, false), Fill::Subtle);
     EXPECT_EQ(fluent::iconButtonFill(IconButtonVariant::Standard, true, true), Fill::Subtle);
     EXPECT_EQ(fluent::iconButtonFill(IconButtonVariant::Filled, false, false), Fill::Accent);

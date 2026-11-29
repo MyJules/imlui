@@ -1,5 +1,5 @@
-// The Lua names of the built-in enums that live below the element layer (the md:: widgets' vocabulary, the theme's,
-// the image's): an EnumNames<E> per enum, so an element property or a function argument of that type reads and
+// The Lua names of the built-in enums that live below the element layer (the controls' vocabulary, the theme's, the
+// image's): an EnumNames<E> per enum, so an element property or a function argument of that type reads and
 // pushes its names as strings, a script's typo is reported with the names it takes, and the Lua definitions get an
 // `---@alias` of the enum's name (the editor completes the names). An enum declared in an element's own module
 // (ListView::Position) has its EnumNames there. An enum several elements share that has no lower home is declared
@@ -15,12 +15,8 @@ export module imlui.ui.enum_names;
 import std;
 
 import imlui.types.lua_convert;
-import imlui.widgets.button;
 // ---- (A) controls: imports
-import imlui.widgets.card;
-import imlui.widgets.selection;
-import imlui.widgets.tabs;
-import imlui.widgets.top_app_bar;
+import imlui.controls;
 // ---- end (A)
 // ---- (B) inputs, text and data: imports
 import imlui.image.fill_mode;
@@ -33,76 +29,76 @@ import imlui.ui.props;
 
 // -- Button
 template <>
-struct imlui::EnumNames<imlui::md::ButtonVariant> {
+struct imlui::EnumNames<imlui::ButtonVariant> {
     static constexpr std::string_view name = "ButtonVariant";
     static constexpr std::string_view doc = "A Button's emphasis.";
-    static constexpr std::pair<imlui::md::ButtonVariant, std::string_view> values[] = {
-        {imlui::md::ButtonVariant::Filled, "filled"},     {imlui::md::ButtonVariant::Tonal, "tonal"},
-        {imlui::md::ButtonVariant::Outlined, "outlined"}, {imlui::md::ButtonVariant::Text, "text"},
-        {imlui::md::ButtonVariant::Elevated, "elevated"}, {imlui::md::ButtonVariant::Fab, "fab"},
+    static constexpr std::pair<imlui::ButtonVariant, std::string_view> values[] = {
+        {imlui::ButtonVariant::Filled, "filled"},     {imlui::ButtonVariant::Tonal, "tonal"},
+        {imlui::ButtonVariant::Outlined, "outlined"}, {imlui::ButtonVariant::Text, "text"},
+        {imlui::ButtonVariant::Elevated, "elevated"}, {imlui::ButtonVariant::Fab, "fab"},
     };
 };
 
 // ---- (A) controls
 // -- IconButton
 template <>
-struct imlui::EnumNames<imlui::md::IconButtonVariant> {
+struct imlui::EnumNames<imlui::IconButtonVariant> {
     static constexpr std::string_view name = "IconButtonVariant";
     static constexpr std::string_view doc = "An IconButton's emphasis.";
-    static constexpr std::pair<imlui::md::IconButtonVariant, std::string_view> values[] = {
-        {imlui::md::IconButtonVariant::Standard, "standard"},
-        {imlui::md::IconButtonVariant::Filled, "filled"},
-        {imlui::md::IconButtonVariant::Tonal, "tonal"},
-        {imlui::md::IconButtonVariant::Outlined, "outlined"},
+    static constexpr std::pair<imlui::IconButtonVariant, std::string_view> values[] = {
+        {imlui::IconButtonVariant::Standard, "standard"},
+        {imlui::IconButtonVariant::Filled, "filled"},
+        {imlui::IconButtonVariant::Tonal, "tonal"},
+        {imlui::IconButtonVariant::Outlined, "outlined"},
     };
 };
 
 // -- Card
 template <>
-struct imlui::EnumNames<imlui::md::CardVariant> {
+struct imlui::EnumNames<imlui::CardVariant> {
     static constexpr std::string_view name = "CardVariant";
     static constexpr std::string_view doc = "A Card's container style.";
-    static constexpr std::pair<imlui::md::CardVariant, std::string_view> values[] = {
-        {imlui::md::CardVariant::Elevated, "elevated"},
-        {imlui::md::CardVariant::Filled, "filled"},
-        {imlui::md::CardVariant::Outlined, "outlined"},
+    static constexpr std::pair<imlui::CardVariant, std::string_view> values[] = {
+        {imlui::CardVariant::Elevated, "elevated"},
+        {imlui::CardVariant::Filled, "filled"},
+        {imlui::CardVariant::Outlined, "outlined"},
     };
 };
 
 // -- Chip
 template <>
-struct imlui::EnumNames<imlui::md::ChipVariant> {
+struct imlui::EnumNames<imlui::ChipVariant> {
     static constexpr std::string_view name = "ChipVariant";
     static constexpr std::string_view doc = "A Chip's kind: only a filter chip toggles.";
-    static constexpr std::pair<imlui::md::ChipVariant, std::string_view> values[] = {
-        {imlui::md::ChipVariant::Filter, "filter"},
-        {imlui::md::ChipVariant::Assist, "assist"},
-        {imlui::md::ChipVariant::Suggestion, "suggestion"},
-        {imlui::md::ChipVariant::Input, "input"},
+    static constexpr std::pair<imlui::ChipVariant, std::string_view> values[] = {
+        {imlui::ChipVariant::Filter, "filter"},
+        {imlui::ChipVariant::Assist, "assist"},
+        {imlui::ChipVariant::Suggestion, "suggestion"},
+        {imlui::ChipVariant::Input, "input"},
     };
 };
 
 // -- TabBar
 template <>
-struct imlui::EnumNames<imlui::md::TabsVariant> {
+struct imlui::EnumNames<imlui::TabsVariant> {
     static constexpr std::string_view name = "TabBarVariant";
     static constexpr std::string_view doc = "A TabBar's style.";
-    static constexpr std::pair<imlui::md::TabsVariant, std::string_view> values[] = {
-        {imlui::md::TabsVariant::Primary, "primary"},
-        {imlui::md::TabsVariant::Secondary, "secondary"},
+    static constexpr std::pair<imlui::TabsVariant, std::string_view> values[] = {
+        {imlui::TabsVariant::Primary, "primary"},
+        {imlui::TabsVariant::Secondary, "secondary"},
     };
 };
 
 // -- TopAppBar
 template <>
-struct imlui::EnumNames<imlui::md::TopAppBarVariant> {
+struct imlui::EnumNames<imlui::TopAppBarVariant> {
     static constexpr std::string_view name = "TopAppBarVariant";
     static constexpr std::string_view doc = "A TopAppBar's size and title placement.";
-    static constexpr std::pair<imlui::md::TopAppBarVariant, std::string_view> values[] = {
-        {imlui::md::TopAppBarVariant::Small, "small"},
-        {imlui::md::TopAppBarVariant::Center, "center"},
-        {imlui::md::TopAppBarVariant::Medium, "medium"},
-        {imlui::md::TopAppBarVariant::Large, "large"},
+    static constexpr std::pair<imlui::TopAppBarVariant, std::string_view> values[] = {
+        {imlui::TopAppBarVariant::Small, "small"},
+        {imlui::TopAppBarVariant::Center, "center"},
+        {imlui::TopAppBarVariant::Medium, "medium"},
+        {imlui::TopAppBarVariant::Large, "large"},
     };
 };
 // ---- end (A)

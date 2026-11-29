@@ -4,7 +4,7 @@ export module imlui.ui.elements.combo_box;
 import std;
 
 import imgui;
-import imlui.widgets.dropdown;
+import imlui.controls;
 import imlui.skin;
 import imlui.types.element;
 import imlui.types.frame;
@@ -90,7 +90,7 @@ void ComboBox::declare(TypeBuilder<ComboBox>& type) {
 }
 
 void ComboBox::render(Frame& frame) {
-    md::DropdownOptions o;
+    DropdownOptions o;
     o.label = m_label;
     o.leadingIcon = m_leadingIcon;
     o.supporting = m_supportingText;
@@ -125,7 +125,7 @@ bool ComboBox::error() const { return m_error; }
 void ComboBox::setError(bool error) { m_error = error; }
 
 std::optional<ImVec2> ComboBox::intrinsicSize(const Frame& frame, float maxWidth) {
-    md::DropdownOptions o;
+    DropdownOptions o;
     o.supporting = m_supportingText;
     o.width = frame.widthIn(maxWidth);
     return skin().dropdownSize(o);

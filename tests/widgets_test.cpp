@@ -6,6 +6,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.skin.fluent.common;
 import imlui.skin.fluent.segmented;
 import imlui.theme.dpi;
@@ -80,7 +81,7 @@ TEST_F(WidgetsTest, IconSizeIsFiniteAndMatchesWhatIsDrawn) {
 TEST_F(WidgetsTest, AZeroWidthIsTheNaturalWidth) {
     float card = 0.0f, field = 0.0f, slider = 0.0f, filled = 0.0f;
     frame([&] {
-        md::beginCard("##card", md::CardVariant::Filled);
+        md::beginCard("##card", CardVariant::Filled);
         md::endCard();
         card = ImGui::GetItemRectSize().x;
         std::string text;
@@ -245,7 +246,7 @@ TEST_F(WidgetsTest, ChartSkipsNonFiniteValues) {
             ImGui::GetIO().AddMousePosEvent(x, 60.0f);
             std::vector<Vertex> drawn;
             frame([&] {
-                md::ChartOptions options;
+                ChartOptions options;
                 options.bars = bars;
                 drawn = verticesOf([&] { md::chart("##chart", values, options); });
             });
@@ -281,7 +282,7 @@ TEST_F(WidgetsTest, ChartAreaIndicesReachTheirVertices) {
                 EXPECT_EQ(dl->VtxBuffer[static_cast<int>(vertex)].pos.y, expected[i].y) << padding << ", corner " << i;
             }
             // And a whole filled chart past the boundary: every index reaches a vertex of its command.
-            md::ChartOptions o;
+            ChartOptions o;
             o.fill = true;
             md::chart("##chart", {1.0f, 4.0f, 2.0f, 5.0f, 3.0f}, o);
             for (const auto& c : dl->CmdBuffer)
@@ -321,7 +322,7 @@ TEST_F(WidgetsTest, PixelValuesSettleWithinAQuarterPixel) {
 // ------------------------------------------------------------------ Tabs
 
 TEST_F(WidgetsTest, TabIndicatorMovesWithTheBar) {
-    const std::vector<md::TabInfo> items{{"One", ""}, {"Two", ""}, {"Three", ""}};
+    const std::vector<TabInfo> items{{"One", ""}, {"Two", ""}, {"Three", ""}};
     const Color primary = md::scheme().primary;
     int current = 1;
     const auto tabsAt = [&](float x) {
@@ -400,7 +401,7 @@ TEST_F(WidgetsTest, ShortMultilineTextFieldKeepsItsHeight) {
     std::string text = "hello";
     float height = 0.0f;
     frame([&] {
-        md::TextFieldOptions options;
+        TextFieldOptions options;
         options.multiline = true;
         options.height = dp(20);
         md::textField("##field", text, options);
@@ -419,7 +420,7 @@ TEST_F(WidgetsTest, NarrowFieldsKeepTheirInputInside) {
     frame([&] {
         x0 = ImGui::GetCursorScreenPos().x;
         std::string text = "hello";
-        md::TextFieldOptions options;
+        TextFieldOptions options;
         options.width = w;
         md::textField("##field", text, options);
         field = ImGui::GetItemRectMax().x;
@@ -591,8 +592,8 @@ TEST_F(WidgetsTest, ColorPickerBodyCommitsShortHexWhenTheEditEnds) {
     const auto render = [&] {
         frame([&] {
             std::string hex = toHex(c);
-            const md::HexField box = [&](std::string& value, const md::TextFieldOptions&) {
-                md::TextFieldResult r;
+            const md::HexField box = [&](std::string& value, const TextFieldOptions&) {
+                TextFieldResult r;
                 if (!typed.empty()) {
                     value = typed;
                     r.changed = true;
@@ -637,7 +638,7 @@ TEST_F(WidgetsTest, ChartHoverFindsTheNearestFinitePoint) {
         std::vector<Vertex> drawn;
         frame([&] {
             const ImVec2 p = ImGui::GetCursorScreenPos();
-            md::ChartOptions o;
+            ChartOptions o;
             o.width = 400.0f;
             x0 = p.x + dp(40);
             x1 = p.x + 400.0f - dp(8);
@@ -670,7 +671,7 @@ TEST_F(WidgetsTest, ChartDecimatesLinesWiderThanItsPixels) {
     many[1234] = std::numeric_limits<float>::quiet_NaN(); // a gap
     std::vector<Vertex> drawn, few;
     frame([&] {
-        md::ChartOptions o;
+        ChartOptions o;
         o.width = 400.0f;
         drawn = verticesOf([&] { md::chart("##many", many, o); });
         few = verticesOf([&] { md::chart("##few", std::vector<float>(many.begin(), many.begin() + 700), o); });
@@ -773,8 +774,8 @@ std::vector<CulledWidget> culledWidgets() {
         {"chip", [] { md::chip("Chip##chip", true); }},
         {"segmented", [] { md::segmented("##segmented", segments, &segment); }},
         {"slider", [] { md::slider("##slider", &value, 0.0, 100.0, 10.0); }},
-        {"iconButton", [] { md::iconButton("##iconButton", "star", md::IconButtonVariant::Outlined); }},
-        {"button", [] { md::button("Button##button", md::ButtonVariant::Elevated, {0, 0}, "add"); }},
+        {"iconButton", [] { md::iconButton("##iconButton", "star", IconButtonVariant::Outlined); }},
+        {"button", [] { md::button("Button##button", ButtonVariant::Elevated, {0, 0}, "add"); }},
         {"circularProgress", [] { md::circularProgress(0.4f, dp(24)); }},
         {"progress", [] { md::progress(0.4f, dp(200)); }},
         {"icon", [] { md::icon("star"); }},
@@ -782,7 +783,7 @@ std::vector<CulledWidget> culledWidgets() {
         {"lineChart", [] { md::chart("##lines", series, {}); }},
         {"barChart",
          [] {
-             md::ChartOptions o;
+             ChartOptions o;
              o.bars = true;
              md::chart("##bars", series, o);
          }},

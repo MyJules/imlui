@@ -8,6 +8,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
 import imlui.theme.fluent_colors;
@@ -19,9 +20,9 @@ import imlui.widgets.surface;
 export namespace imlui::fluent {
 
 /// Draws a chart (md::chart's parameters).
-void chart(const Look& look, const char* id, const std::vector<float>& values, const md::ChartOptions& o);
+void chart(const Look& look, const char* id, const std::vector<float>& values, const ChartOptions& o);
 /// The size of chart() with the same options: md::chartSize (320dp x 160dp natural).
-[[nodiscard]] ImVec2 chartSize(const Look& look, const md::ChartOptions& o);
+[[nodiscard]] ImVec2 chartSize(const Look& look, const ChartOptions& o);
 
 } // namespace imlui::fluent
 
@@ -29,9 +30,9 @@ module :private;
 
 namespace imlui::fluent {
 
-ImVec2 chartSize(const Look&, const md::ChartOptions& o) { return md::chartSize(o); }
+ImVec2 chartSize(const Look&, const ChartOptions& o) { return md::chartSize(o); }
 
-void chart(const Look& look, const char* id, const std::vector<float>& values, const md::ChartOptions& o) {
+void chart(const Look& look, const char* id, const std::vector<float>& values, const ChartOptions& o) {
     const Colors& cs = look.colors;
     const Color c = o.color.value_or(cs.accent);
     md::ChartPalette palette;

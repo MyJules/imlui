@@ -5,8 +5,8 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.theme.typography;
-import imlui.widgets;
 import imlui.skin;
 import imlui.types.element;
 import imlui.types.frame;
@@ -36,8 +36,8 @@ public:
     /// An icon name; empty for none.
     [[nodiscard]] const std::string& navigationIcon() const;
     void setNavigationIcon(std::string icon);
-    [[nodiscard]] md::TopAppBarVariant variant() const;
-    void setVariant(md::TopAppBarVariant variant);
+    [[nodiscard]] TopAppBarVariant variant() const;
+    void setVariant(TopAppBarVariant variant);
     /// The container color; unset: the current surface.
     [[nodiscard]] const std::optional<Color>& color() const;
     void setColor(std::optional<Color> color);
@@ -45,7 +45,7 @@ public:
 private:
     std::string m_title;
     std::string m_navigationIcon;
-    md::TopAppBarVariant m_variant = md::TopAppBarVariant::Small;
+    TopAppBarVariant m_variant = TopAppBarVariant::Small;
     std::optional<Color> m_color;
 };
 
@@ -75,7 +75,7 @@ void TopAppBar::declare(TypeBuilder<TopAppBar>& type) {
 }
 
 void TopAppBar::render(Frame& frame) {
-    const bool medium = m_variant == md::TopAppBarVariant::Medium, large = m_variant == md::TopAppBarVariant::Large;
+    const bool medium = m_variant == TopAppBarVariant::Medium, large = m_variant == TopAppBarVariant::Large;
     const Skin::TopAppBarChrome chrome = skin().topAppBarChrome(m_variant);
     const float barH = chrome.rowHeight;
     const float h = chrome.height;
@@ -88,7 +88,7 @@ void TopAppBar::render(Frame& frame) {
     float titleX = p.x + frame.dp(16);
     if (!m_navigationIcon.empty()) {
         ImGui::SetCursorScreenPos({p.x + frame.dp(4), p.y + (barH - frame.dp(48)) * 0.5f});
-        if (skin().iconButton("##nav", m_navigationIcon, md::IconButtonVariant::Standard, false, false, std::nullopt))
+        if (skin().iconButton("##nav", m_navigationIcon, IconButtonVariant::Standard, false, false, std::nullopt))
             emit("onNavigation");
         titleX = p.x + frame.dp(56);
     }
@@ -124,7 +124,7 @@ void TopAppBar::render(Frame& frame) {
     } else {
         const TextStyle ts = TextStyle::TitleLarge;
         const ImVec2 tsz = font(ts)->CalcTextSizeA(fontPixels(ts), 3.4e38f, 0.0f, m_title.c_str());
-        const float tx = m_variant == md::TopAppBarVariant::Center ? p.x + (w - tsz.x) * 0.5f : titleX;
+        const float tx = m_variant == TopAppBarVariant::Center ? p.x + (w - tsz.x) * 0.5f : titleX;
         dl->AddText(font(ts), fontPixels(ts), {tx, p.y + (barH - tsz.y) * 0.5f}, titleColor, m_title.c_str());
     }
     ImGui::SetCursorScreenPos(p);
@@ -152,8 +152,8 @@ const std::string& TopAppBar::title() const { return m_title; }
 void TopAppBar::setTitle(std::string title) { m_title = std::move(title); }
 const std::string& TopAppBar::navigationIcon() const { return m_navigationIcon; }
 void TopAppBar::setNavigationIcon(std::string icon) { m_navigationIcon = std::move(icon); }
-md::TopAppBarVariant TopAppBar::variant() const { return m_variant; }
-void TopAppBar::setVariant(md::TopAppBarVariant variant) { m_variant = variant; }
+TopAppBarVariant TopAppBar::variant() const { return m_variant; }
+void TopAppBar::setVariant(TopAppBarVariant variant) { m_variant = variant; }
 const std::optional<Color>& TopAppBar::color() const { return m_color; }
 void TopAppBar::setColor(std::optional<Color> color) { m_color = color; }
 

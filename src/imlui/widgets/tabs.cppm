@@ -5,6 +5,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.typography;
@@ -12,14 +13,6 @@ import imlui.theme.icons;
 import imlui.widgets.common;
 
 export namespace imlui::md {
-
-/// A tabs header's style; its Lua names ("primary", "secondary") are in imlui.ui.enum_names. md::tabs and the skin take
-/// it as `secondary`.
-enum class TabsVariant { Primary, Secondary };
-
-struct TabInfo {
-    std::string label, icon;
-};
 
 /// Material tabs header. `current` 0-based. `secondary` = secondary tabs style. Returns true when changed.
 bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool secondary = false, float width = -1.0f);

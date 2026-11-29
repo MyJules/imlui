@@ -5,6 +5,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.typography;
@@ -25,9 +26,6 @@ bool radio(const char* label, bool selected);
 bool switchToggle(const char* label, bool* v, bool withIcons = true);
 /// The size of switchToggle(label).
 [[nodiscard]] ImVec2 switchSize(const char* label);
-
-/// A chip's kind; its Lua names ("filter", "assist", ...) are in imlui.ui.enum_names.
-enum class ChipVariant { Filter, Assist, Suggestion, Input };
 
 /// Chip. Returns true when clicked.
 bool chip(const char* label, bool selected, ChipVariant v = ChipVariant::Filter, std::string_view leadingIcon = {});

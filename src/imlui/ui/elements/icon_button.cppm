@@ -5,7 +5,7 @@ import std;
 
 import imgui;
 import imlui.color;
-import imlui.widgets;
+import imlui.controls;
 import imlui.skin;
 import imlui.types.element;
 import imlui.types.frame;
@@ -35,8 +35,8 @@ public:
     void setIcon(std::optional<std::string> icon);
     [[nodiscard]] const std::optional<std::string>& checkedIcon() const; ///< the icon while checked
     void setCheckedIcon(std::optional<std::string> icon);
-    [[nodiscard]] md::IconButtonVariant variant() const;
-    void setVariant(md::IconButtonVariant variant);
+    [[nodiscard]] IconButtonVariant variant() const;
+    void setVariant(IconButtonVariant variant);
     [[nodiscard]] bool checked() const;
     void setChecked(bool checked);
     [[nodiscard]] const std::optional<Color>& color() const; ///< icon tint
@@ -46,7 +46,7 @@ private:
     std::string m_text;
     std::optional<std::string> m_icon;
     std::optional<std::string> m_checkedIcon;
-    md::IconButtonVariant m_variant = md::IconButtonVariant::Standard;
+    IconButtonVariant m_variant = IconButtonVariant::Standard;
     bool m_checked = false;
     std::optional<Color> m_color;
 };
@@ -107,8 +107,8 @@ const std::optional<std::string>& IconButton::icon() const { return m_icon; }
 void IconButton::setIcon(std::optional<std::string> icon) { m_icon = std::move(icon); }
 const std::optional<std::string>& IconButton::checkedIcon() const { return m_checkedIcon; }
 void IconButton::setCheckedIcon(std::optional<std::string> icon) { m_checkedIcon = std::move(icon); }
-md::IconButtonVariant IconButton::variant() const { return m_variant; }
-void IconButton::setVariant(md::IconButtonVariant variant) { m_variant = variant; }
+IconButtonVariant IconButton::variant() const { return m_variant; }
+void IconButton::setVariant(IconButtonVariant variant) { m_variant = variant; }
 bool IconButton::checked() const { return m_checked; }
 void IconButton::setChecked(bool checked) { m_checked = checked; }
 const std::optional<Color>& IconButton::color() const { return m_color; }

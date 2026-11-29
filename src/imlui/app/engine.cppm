@@ -20,6 +20,7 @@ import std;
 import lua;
 import imgui;
 import lua.stack_guard;
+import imlui.controls;
 import imlui.log;
 import imlui.platform.memory;
 import imlui.platform.window;
@@ -619,9 +620,9 @@ void Engine::drawErrors() {
         ImGui::Spacing();
     }
     ImGui::EndChild();
-    if (skin().button("Dismiss", md::ButtonVariant::Text, {0, 0}, {})) luaui::clearErrors();
+    if (skin().button("Dismiss", ButtonVariant::Text, {0, 0}, {})) luaui::clearErrors();
     ImGui::SameLine();
-    if (skin().button("Reload", md::ButtonVariant::Text, {0, 0}, {})) m_reload = true;
+    if (skin().button("Reload", ButtonVariant::Text, {0, 0}, {})) m_reload = true;
     layout::popBox();
     ImGui::End();
     ImGui::PopStyleVar(2);
