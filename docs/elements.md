@@ -97,7 +97,10 @@ and the renderer rewrites the vertices it drew after it drew them (`imlui.ui.dra
   out rect, not where it is drawn.
 - **Its parent still clips it.** A moved or scaled element is cut by the clip rect it renders in (its parent's: a
   `ScrollView`, a `Card`, a `Grid` cell's column, the window; a `Box`'s later layer is cut by the box's, not by its
-  own rect) at its new place; its own clip rects move with it.
+  own rect) at its new place; its own clip rects move with it. So is an overshoot: an `outBack` tween or a spring
+  with `damping` below 1 on `offsetX`/`offsetY` or `scale` that carries the element past its parent's edge is cut
+  there. Leave room for it inside the parent (its `padding`, a margin of `Spacer`s, a track narrower than the
+  parent), or move the parent instead.
 - **What lands in view is drawn.** ImGui's own clipping (a widget outside the clip rect, the lines of a text outside
   it) and imlui's culling (a stack's children out of view) look at the layout, not at the drawing. So while a moved
   or scaled element renders, the clip rect they look at is widened to what its transform brings into view, placed by
@@ -149,11 +152,13 @@ Column { padding = function() return s.dense and 4 or 16 end, transition = { pad
 - **What animates.** `opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`; `width` and `height` between two
   fixed sizes (a change to or from fill, fill-minus or automatic jumps: there is no size to ease from); and the
   element type's own float and double props (a `Slider` or `ProgressBar` `value`, a `Column`'s or `Card`'s
-  `padding`, a `Grid`'s `spacing`), and its color props (a `Text`'s or `Icon`'s `color`, a `Card`'s, an `Image`'s
+  `padding`, a `Grid`'s `spacing`), optional ones too (a `Card`'s `rounding` and `spacing`, a `Column`'s, `Row`'s
+  or `ScrollView`'s `spacing`, a `Column`'s `paddingLeft`, ...: between two values it eases, to or from unset (the
+  type's default) it jumps), and its color props (a `Text`'s or `Icon`'s `color`, a `Card`'s, an `Image`'s
   `tint`: each channel eased; a role, a hex or a table alike). A color that becomes or was unset (the theme's
   default) jumps, and so does every color when the theme changes: the new theme's colors appear at once, not faded
   in. Integer and choice props and strings don't, and neither do the raw props a type
-  reads itself (a `Column`'s `spacing`), nor the number props an in-between value means nothing for: a `Slider`'s or
+  reads itself (an `ApplicationWindow`'s or `Dialog`'s `spacing`), nor the number props an in-between value means nothing for: a `Slider`'s or
   `SpinBox`'s `from`, `to` and `stepSize`, a `SpinBox`'s `value`, a `RadioGroup`'s or `SegmentedButton`'s
   `currentIndex`, a `Timer`'s `interval`, a `Snackbar`'s `shownAt` and `duration`. `default` covers every prop that
   animates and skips the others; an entry that names one that doesn't is reported once in the error overlay, and the
@@ -294,6 +299,14 @@ not shown, and appears in place on the next frame. The same goes for `Row` (see 
 would shift its siblings), `TopAppBar` actions and `NavigationRail` destinations. A size, once measured, is kept while the child is hidden (another tab, an
 `If` branch, a collapsed section, for at least a minute), so a child that comes back is in place on its first frame.
 A fill or fill-minus child needs no measured width: it is as wide as the stack, less its `-N`.
+
+**Where an aligned stack aligns.** A stack without a `width` of its own (a `Column` with an `align`) aligns its children
+in the available width when its parent lays it out in a box (a window, a `Column` with `align = "start"`, a `Card`,
+a `Row`'s fill), so `Column { align = "center", ... }` at the top of a page centers its children in the page. Where
+its parent places it by its own width (a child of a `Row` that doesn't fill, a child of an aligned stack, a
+`NavigationRail`'s `header`), it is as wide as its widest child, its intrinsic width, and aligns the children in
+that: `Row { Column { align = "center", Text { "42" }, bar, Text { "Jan" } }, ... }` is a bar chart's column, as
+wide as its bar or its labels. A stack that holds a fill fills (in a `Row`, its share) and aligns in that.
 
 ## Values that come back from C++
 
@@ -470,7 +483,8 @@ its table: `TextField`, `Card`, `Slider`, `Grid`, `ScrollView`, ...), wrapping o
 holds a fill and a `Row` that has fills or a `justify`. Each fill is laid out in its share: it fills it, a fill-minus
 width is its share minus `|v|`, wrapping text wraps at it, aligned text aligns in it. The other children keep their
 own width (their intrinsic size, else their width on the previous frame, settling within a frame) and are bounded by
-the children after them, so a fill nested inside one stops there. `align` centers (or bottom-aligns) each child
+the children after them, so a fill nested inside one stops there. An aligned `Column` without a `width` is one of
+them: as wide as its widest child, its children aligned in that (see [stacking containers](#stacking-containers)). `align` centers (or bottom-aligns) each child
 against the tallest, by the same sizes, on whole pixels.
 
 On a child's very first frame its size may not be known yet (no intrinsic size, never rendered). When the row needs
@@ -865,7 +879,7 @@ header.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `header` | element | — | *Raw.* Rendered centered at the top and not scrolled, e.g. a menu `IconButton` or a FAB (`Button { variant = "fab" }`). It's in drawer style, not a rail destination. |
+| `header` | element | — | *Raw.* Rendered centered at the top and not scrolled, e.g. a menu `IconButton` or a FAB (`Button { variant = "fab" }`). It's laid out in the rail's width: a header that fills is as wide as the rail, and an aligned `Column` (`Column { align = "center", ... }`) is as wide as its widest child, centered. It's in drawer style, not a rail destination. |
 | `color` | color | — | Container color. Unset: `surface`. |
 | `spacing` | number | `12` | Gap between destinations (dp). |
 | `align` | `"top"` \| `"center"` \| `"bottom"` | `"top"` | Vertical position of the destinations below the header, while they fit. |

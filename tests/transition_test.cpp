@@ -13,6 +13,7 @@ import imlui.theme.dpi;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
+import imlui.ui.elements.card;
 import imlui.ui.elements.progress_bar;
 import imlui.ui.elements.slider;
 import imlui.ui.elements.text;
@@ -673,4 +674,48 @@ TEST_F(TransitionTest, UnsetColorJumps) {
     run("s.c = nil");
     EXPECT_FALSE(frame());
     EXPECT_FALSE(m_h.instance<Text>("t")->color().has_value());
+}
+
+// An optional number property eases between two values like any number: a Card's `rounding` (std::optional<float>)
+// and `spacing` (std::optional<double>), by name or by `default`, with no "doesn't animate" report. To or from unset
+// (the type's default) it jumps: there is no number to ease from, or to.
+TEST_F(TransitionTest, OptionalNumberPropertyEasesBetweenValues) {
+    run(R"(
+        s = state { r = 4, gap = nil }
+        root = Column {
+            Card { id = "c", rounding = function() return s.r end, spacing = function() return s.gap end,
+                   transition = { rounding = { duration = 500, easing = "linear" }, default = 500 },
+                   Text { "a" }, Text { "b" } } })");
+    frames(2);
+    const auto card = [&] { return m_h.instance<Card>("c"); };
+    ASSERT_NE(card(), nullptr);
+    EXPECT_EQ(card()->rounding(), 4.0f);
+    run("s.r = 20");
+    frames(16);
+    ASSERT_TRUE(card()->rounding().has_value());
+    EXPECT_NEAR(*card()->rounding(), 12.0f, 1e-4f); // halfway, linear
+    EXPECT_LT(framesUntilIdle(), 40);
+    EXPECT_EQ(card()->rounding(), 20.0f);
+    // Unset -> set: jumps.
+    run("s.gap = 10");
+    EXPECT_FALSE(frame());
+    EXPECT_EQ(card()->spacing(), 10.0);
+    // Set -> set: eases (by `default`).
+    run("s.gap = 30");
+    EXPECT_TRUE(frame());
+    ASSERT_TRUE(card()->spacing().has_value());
+    EXPECT_GT(*card()->spacing(), 10.0);
+    EXPECT_LT(*card()->spacing(), 30.0);
+    EXPECT_LT(framesUntilIdle(), 40);
+    EXPECT_EQ(card()->spacing(), 30.0);
+    // Set -> unset: jumps, also mid-move.
+    run("s.r = 0");
+    frame();
+    run("s.r = nil");
+    EXPECT_FALSE(frame());
+    EXPECT_FALSE(card()->rounding().has_value());
+    // And back: jumps to the value, then eases from it.
+    run("s.r = 8");
+    EXPECT_FALSE(frame());
+    EXPECT_EQ(card()->rounding(), 8.0f);
 }

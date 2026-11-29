@@ -1075,12 +1075,21 @@ float Renderer::renderStack(const Node& node, std::optional<double> spacing, con
     // width), so `align` places the children in that width, as measured on the last frame. Not in the window's
     // width: it would follow the window, which follows the aligned children.
     const bool fit = align > 0.0f && layout::shrinkToFit();
-    const ImGuiID widestKey = fit ? ImGui::GetID("##imlui.stackWidth") : 0;
+    // Placed by its own width (a Row's child that doesn't fill, an aligned stack's child, layout::placedBySize): the
+    // stack is as wide as its widest child, its intrinsic width, and `align` places the children in that. Not in the
+    // box, which is what the parent leaves (the rest of a row): the stack would take it, and push what follows.
+    // Without an intrinsic width, the widest child of the last frame.
+    const bool bySize = align > 0.0f && !fit && layout::placedBySize();
+    const ImGuiID widestKey = fit || bySize ? ImGui::GetID("##imlui.stackWidth") : 0;
     float widest = 0.0f;
     if (fit) {
         const float last = layout::lastSize(widestKey).value_or(ImVec2{}).x;
         layout::assumeWidth(widestKey, last);
         avail = std::max(avail, last);
+    } else if (bySize) {
+        const std::optional<ImVec2> content = stackSize(node, boxAvail, spacing);
+        avail = content ? content->x : layout::lastSize(widestKey).value_or(ImVec2{}).x;
+        layout::assumeWidth(widestKey, avail);
     }
     // Culled children keep the sizes they had at the width they last rendered in: on a frame the stack's width
     // changed (a window resize), every child renders, and those whose size changed with it until they settle.
@@ -1174,6 +1183,10 @@ float Renderer::renderStack(const Node& node, std::optional<double> spacing, con
                     {x0 + std::max(0.0f, (avail - w.value_or(0.0f)) * align), ImGui::GetCursorScreenPos().y});
             }
         }
+        // A child placed by its width: an aligned stack in it aligns in its own (see bySize above).
+        std::optional<layout::BoxScope> placedBox;
+        if (align > 0.0f && !fit && !ref.fillsWidth() && !layout::placedBySize())
+            placedBox.emplace(layout::placedBySizeBox(), layout::Mirror::None);
         bool rendered = false;
         const cull::Watch watch = pins ? cull::watch() : cull::Watch{};
         if (unseen) {
@@ -1197,7 +1210,7 @@ float Renderer::renderStack(const Node& node, std::optional<double> spacing, con
         }
         first = false;
     });
-    if (fit) layout::recordSize(widestKey, {widest, 0.0f});
+    if (fit || bySize) layout::recordSize(widestKey, {widest, 0.0f});
     return right;
 }
 
@@ -1338,8 +1351,9 @@ std::optional<ImVec2> Renderer::stackSize(const Node& node, float maxWidth, std:
     if (align > 0.0f && layout::shrinkToFit()) return std::nullopt; // aligned in last frame's widest child
     lua::State* state = node.state();
     const float lineGap = ImGui::GetStyle().ItemSpacing.y;
-    float width = 0.0f, bottom = 0.0f, y = 0.0f;
-    bool first = true, known = true;
+    // The width aligned in `maxWidth` (in a box, renderStack aligns the children in its width), and the widest child.
+    float width = 0.0f, widest = 0.0f, bottom = 0.0f, y = 0.0f;
+    bool first = true, known = true, fills = false;
     forEachChild(node, [&](const ChildRef& ref) {
         if (!known || ref.kind() != Types::Kind::Visual || !ref.shown()) return;
         const int idx = ref.index();
@@ -1354,18 +1368,23 @@ std::optional<ImVec2> Renderer::stackSize(const Node& node, float maxWidth, std:
         if (align > 0.0f) {
             // Placed like renderStack places it: a fill by the box's width (less N), anything else by its own.
             const float w = ref.width();
-            const bool fills = ref.fillsWidth();
-            const float placed = fills ? resolveSize(w != 0.0f ? w : -1.0f, maxWidth, 0.0f) : size->x;
+            const bool fill = ref.fillsWidth();
+            fills = fills || fill;
+            const float placed = fill ? resolveSize(w != 0.0f ? w : -1.0f, maxWidth, 0.0f) : size->x;
             offset = std::max(0.0f, (maxWidth - placed) * align);
         }
         width = std::max(width, offset + size->x);
+        widest = std::max(widest, size->x);
         bottom = std::max(bottom, y + size->y);
         // ImGui's next line starts on a whole pixel (ItemSize truncates the cursor), from a stack that starts on one.
         y = std::trunc(y + size->y + lineGap);
         first = false;
     });
     if (!known) return std::nullopt;
-    return ImVec2{width, bottom};
+    // An aligned stack holding no fill is as wide as its widest child: what a parent placing it by its width (a Row, an
+    // aligned stack) gives it, aligning the children in that (renderStack's bySize). A stack holding a fill fills
+    // (Column::contentFillsWidth), and aligns them in the box.
+    return ImVec2{fills ? width : widest, bottom};
 }
 
 void Renderer::attachMenu(const Node& node, bool clicked) {

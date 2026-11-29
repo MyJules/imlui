@@ -2317,6 +2317,129 @@ TEST_F(LayoutTest, ARowShowsAChildWithAnUnknownHeightOnItsFirstFrame) {
     EXPECT_GT(secondsUntilFrame(), 0.0);
 }
 
+// An aligned Column without a width in a Row is as wide as its widest child (its intrinsic width) and aligns its
+// children in that width, not in what the row leaves: it used to report (and take) about half the row, so the
+// children after it were pushed right, and its size changed on every frame.
+TEST_F(LayoutTest, AnAlignedColumnInARowIsAsWideAsItsWidestChild) {
+    run(R"(
+        a1 = Probe { w = 20, h = 10, intrinsic = true } a2 = Probe { w = 40, h = 30, intrinsic = true }
+        b1 = Probe { w = 30, h = 10, intrinsic = true } b2 = Probe { w = 10, h = 50, intrinsic = true }
+        after = Probe { w = 10, h = 10, intrinsic = true }
+        root = Row { spacing = 10, align = "bottom",
+                     Column { align = "center", spacing = 0, a1, a2 },
+                     Column { align = "end", spacing = 0, b1, b2 }, after })");
+    const float x0 = ImGui::GetStyle().WindowPadding.x;
+    const auto placed = [&] {
+        EXPECT_FLOAT_EQ(probe("a1").pos().x, x0 + 10.0f);
+        EXPECT_FLOAT_EQ(probe("a2").pos().x, x0);
+        EXPECT_FLOAT_EQ(probe("b1").pos().x, x0 + 50.0f);
+        EXPECT_FLOAT_EQ(probe("b2").pos().x, x0 + 50.0f + 20.0f);
+        EXPECT_FLOAT_EQ(probe("after").pos().x, x0 + 50.0f + 30.0f + 10.0f);
+    };
+    m_h.renderFrame("root");
+    placed();                            // on its first frame
+    EXPECT_GT(secondsUntilFrame(), 0.0); // and settled
+    m_h.renderFrames("root", 3);
+    placed();
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// The same nested: a centered Column in a centered Column (placed by its width, and centering its children in it),
+// and in a Column in a Row (as wide as its content there too).
+TEST_F(LayoutTest, ANestedAlignedColumnAlignsInItsOwnWidth) {
+    run(R"(
+        n1 = Probe { w = 20, intrinsic = true } n2 = Probe { w = 40, intrinsic = true }
+        c1 = Probe { w = 20, intrinsic = true } c2 = Probe { w = 40, intrinsic = true }
+        after = Probe { w = 10, intrinsic = true }
+        root = Column {
+            Column { align = "center", Column { align = "center", n1, n2 } },
+            Row { spacing = 0, Column { Column { align = "center", c1, c2 } }, after } })");
+    const float x0 = ImGui::GetStyle().WindowPadding.x;
+    m_h.renderFrame("root");
+    renderWhileRequested("root");
+    EXPECT_FLOAT_EQ(probe("n1").pos().x, x0 + (contentWidth() - 20.0f) * 0.5f);
+    EXPECT_FLOAT_EQ(probe("n2").pos().x, x0 + (contentWidth() - 40.0f) * 0.5f);
+    EXPECT_FLOAT_EQ(probe("c2").pos().x, x0);
+    EXPECT_FLOAT_EQ(probe("c1").pos().x, x0 + 10.0f);
+    EXPECT_FLOAT_EQ(probe("after").pos().x, x0 + 40.0f);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// The showcase's bar chart: in a ScrollView, a Card holding a bottom-aligned, centered Row of bars, each a centered
+// Column of a value, a bar (a Card whose height springs) and a label. The bars are as wide as their widest part and
+// evenly spaced, and the layout settles in a frame or two (it used to change size for frames in a row and push the
+// last bar far right).
+TEST_F(LayoutTest, AChartOfAlignedColumnsInARowSettles) {
+    run(R"(
+        values = { 40, 90, 15, 60, 75, 30 }
+        local bars = {}
+        for i = 1, #values do
+            _ENV["label" .. i] = Probe { w = 24, h = 14, intrinsic = true }
+            bars[i] = Column { align = "center", spacing = 6,
+                Text { text = function() return tostring(values[i]) end, style = "labelSmall" },
+                Card { variant = "filled", width = 36, padding = 0, rounding = 8,
+                       height = function() return math.max(4, values[i] * 2) end,
+                       transition = { height = { stiffness = 220, damping = 0.75 } } },
+                _ENV["label" .. i] }
+        end
+        root = ScrollView { Card {
+            Row { spacing = 10, align = "bottom", justify = "center", table.unpack(bars) } } })");
+    m_h.renderFrame("root");
+    EXPECT_LE(renderWhileRequested("root"), 3);
+    const auto label = [&](int i) { return probe("label" + std::to_string(i)).pos(); };
+    for (int i = 2; i <= 6; ++i)
+        EXPECT_FLOAT_EQ(label(i).x - label(i - 1).x, 36.0f + 10.0f) << i;
+    // Centered in the window: as far from the left edge as the last bar is from the right one (within the card's
+    // padding, the same on both sides).
+    const float left = label(1).x - 6.0f, right = label(6).x + 30.0f;
+    EXPECT_NEAR(left, 800.0f - right, 2.0f);
+    // A value change springs the bar heights: the widths stay, and it settles again.
+    run("values = { 10, 20, 30, 40, 50, 100 }");
+    m_h.renderFrame("root");
+    EXPECT_LE(renderWhileRequested("root", 200), 199);
+    for (int i = 2; i <= 6; ++i)
+        EXPECT_FLOAT_EQ(label(i).x - label(i - 1).x, 46.0f) << i;
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A NavigationRail lays its header out in the rail's width: a centered header Column centers its children in the
+// rail (it used to center them in the window, and widen the rail in a Row to the window's middle).
+TEST_F(LayoutTest, ANavigationRailHeaderIsLaidOutInTheRailsWidth) {
+    run(R"(
+        h1 = Probe { w = 20, intrinsic = true } h2 = Probe { w = 40, intrinsic = true }
+        g1 = Probe { w = 20, intrinsic = true } g2 = Probe { w = 40, intrinsic = true }
+        after = Probe { w = 10, intrinsic = true }
+        root = Column {
+            Row { spacing = 0, align = "top",
+                  NavigationRail { height = 300, header = Column { align = "center", h1, h2 },
+                                   NavigationItem { "Home", icon = "home" } },
+                  after },
+            NavigationRail { height = 200, header = Column { align = "center", g1, g2 } } })");
+    m_h.renderFrame("root");
+    EXPECT_LE(renderWhileRequested("root"), 2);
+    const float x0 = ImGui::GetStyle().WindowPadding.x;
+    const float rail = 80.0f * dpiScale();
+    for (const char* wide : {"h2", "g2"}) {
+        EXPECT_FLOAT_EQ(probe(wide).pos().x, x0 + std::floor((rail - 40.0f) * 0.5f)) << wide;
+    }
+    EXPECT_FLOAT_EQ(probe("h1").pos().x, probe("h2").pos().x + 10.0f);
+    EXPECT_FLOAT_EQ(probe("g1").pos().x, probe("g2").pos().x + 10.0f);
+    EXPECT_FLOAT_EQ(probe("after").pos().x, x0 + rail);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A Text with a width and an `align` is a box of its own in a Row: as wide as its width, its text aligned in it.
+TEST_F(LayoutTest, AnAlignedTextWithAWidthInARowTakesItsWidth) {
+    run(R"(
+        after = Probe { w = 10, intrinsic = true }
+        root = Row { spacing = 0, Text { "Jan", width = 36, align = "center" }, after })");
+    m_h.renderFrame("root");
+    const float x0 = ImGui::GetStyle().WindowPadding.x;
+    EXPECT_FLOAT_EQ(probe("after").pos().x, x0 + 36.0f);
+    EXPECT_GT(secondsUntilFrame(), 0.0);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // ------------------------------------------------------------------ cycles
 
 namespace {

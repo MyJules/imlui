@@ -14,6 +14,13 @@
 // window's minimum content width, widened to the widest claimWidth() of the last frame (menu rows), never to the
 // window's current width, so the window's width depends on its content only. Content may still grow past it (a
 // long label), up to the maximum width, where text wraps.
+//
+// A parent that places a child by the child's own width (a Row's child that doesn't fill, an aligned stack's child,
+// a NavigationRail's header) gives it a box placed by size (Box::placedBySize): an aligned stack without a width of
+// its own aligns its children there in its widest child, the width it was placed by, not in the box's width (which
+// is what the parent leaves, the rest of a row). Everywhere else (a window, a Column's child, a Row's fill) it aligns
+// them in the box, as wide as the box. Boxes made from the current one (insetBox()) keep it; a box with an edge of
+// its own (a fixed width, a Row's share) doesn't.
 export module imlui.ui.layout_box;
 
 import std;
@@ -35,6 +42,9 @@ struct Box {
     /// An auto-sized window's box (shrinkToFitBox(), or insetBox() inside one): pushing it widens `right` to the
     /// widest claimWidth() of the last frame (up to wrapRight).
     bool shrinkToFit = false;
+    /// The box of a child its parent places by the child's own width (see the top of this file): an aligned stack
+    /// without a width aligns its children in its widest child.
+    bool placedBySize = false;
 };
 
 /// The ImGui content region at the cursor as a box (what the queries use where no box was pushed).
@@ -46,6 +56,8 @@ struct Box {
 [[nodiscard]] Box shrinkToFitBox(float minWidth, float maxWidth);
 /// The current box, `inset` pixels narrower on the right (still shrink-to-fit in an auto-sized window).
 [[nodiscard]] Box insetBox(float inset);
+/// The current box, placed by size (Box::placedBySize): for a child its parent places by its own width.
+[[nodiscard]] Box placedBySizeBox();
 
 /// Right edge of the current box (screen x): where a fill ends.
 [[nodiscard]] float boxRight();
@@ -56,6 +68,8 @@ struct Box {
 [[nodiscard]] float textWrapPos();
 /// Whether the current box is in an auto-sized window, whose width follows its content.
 [[nodiscard]] bool shrinkToFit();
+/// Whether the current box is placed by size (Box::placedBySize).
+[[nodiscard]] bool placedBySize();
 /// The width of a fill that needs at least `natural` pixels (a menu row): max(natural, availableWidth()). In a
 /// shrink-to-fit box it also widens the box's fill width to cover it from the next frame on (asking for a frame
 /// when that changes), so every fill in an auto-sized window (the other rows) matches the widest.
@@ -181,6 +195,12 @@ Box insetBox(float inset) {
     return b;
 }
 
+Box placedBySizeBox() {
+    Box b = current();
+    b.placedBySize = true;
+    return b;
+}
+
 float boxRight() { return current().right; }
 
 float availableWidth() { return std::max(0.0f, current().right - ImGui::GetCursorScreenPos().x); }
@@ -201,6 +221,11 @@ float textWrapPos() {
 bool shrinkToFit() {
     const Entry* e = top();
     return e && e->box.shrinkToFit;
+}
+
+bool placedBySize() {
+    const Entry* e = top();
+    return e && e->box.placedBySize;
 }
 
 float claimWidth(float natural) {

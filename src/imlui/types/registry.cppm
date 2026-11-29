@@ -622,7 +622,8 @@ std::string mismatchMessage(lua::State* state, int idx, const TypeInfo& info, co
 float propertyEpsilon(float target) { return std::max(md::fractionEpsilon, std::fabs(target) * 1e-4f); }
 
 /// Replaces the number on top of the stack, the value of animatable property `p` of b's element, with this frame's
-/// value of its transition `spec`. Returns whether it is still moving (not on the target).
+/// value of its transition `spec`. Returns whether it is still moving (not on the target). An optional number the
+/// instance holds unset jumps to the target (and a target that is nil isn't eased: syncProperty).
 bool easeTop(lua::State* state, Box& b, const TypeInfo::Property& p, const transition::Transitions& t,
              const transition::Spec& spec) {
     const double target = lua::tonumber(state, -1);
@@ -630,8 +631,13 @@ bool easeTop(lua::State* state, Box& b, const TypeInfo::Property& p, const trans
     const auto to = static_cast<float>(target);
     const ImGuiID id = transition::typedPropId(t.element, p.name);
     p.push(state, *b.object);
+    const bool unset = lua::isnil(state, -1); // an optional number (Card's `rounding`): no number to ease from
     const auto held = static_cast<float>(lua::tonumber(state, -1));
     lua::pop(state);
+    if (unset) {
+        md::jumpTo(id, to);
+        return false;
+    }
     // The instance holds the target: at rest there, or a widget set it itself and wrote it back (a bind, a plain
     // field): taken at once, never eased.
     if (held == to) {
