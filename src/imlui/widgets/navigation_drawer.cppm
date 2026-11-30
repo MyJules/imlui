@@ -27,8 +27,8 @@ struct ModalDrawerFrame {
 };
 /// beginModalDrawer()'s behaviour, shared with the other skins' drawers: slides the sheet (`width` dp, at most 80% of
 /// the viewport) by `*open`, and begins the window over the viewport, focused when it appears. A click on the scrim
-/// right of the sheet, or Escape (unless a popup over the drawer takes it), sets `*open` to false. nullopt when it
-/// is closed (nothing begun). The caller draws the scrim and the sheet, then calls beginModalDrawerSheet().
+/// right of the sheet, or Escape (unless a popup over the drawer takes it), sets `*open` to false, unless it is inert
+/// (beginInert: an exiting element). nullopt when it is closed (nothing begun). The caller draws the scrim and the sheet, then calls beginModalDrawerSheet().
 [[nodiscard]] std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* open, float width);
 /// Begins the sheet's scrolling region, `padding` inside it, over `surface` (pushSurface()); endModalDrawer() ends it.
 void beginModalDrawerSheet(const ModalDrawerFrame& f, float padding, Color surface);
@@ -82,8 +82,8 @@ std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* ope
     const ImVec2 scrim{std::max(1.0f, f.viewportMax.x - f.sheetMax.x), std::max(1.0f, vp->Size.y)};
     if (ImGui::InvisibleButton("##scrim", scrim)) *open = false;
     // Escape closes it too, unless a menu or popup opened from the drawer takes the key first (or took it: ImGui's
-    // nav closes a menu in NewFrame).
-    if (*open && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+    // nav closes a menu in NewFrame), or it is inert (an exiting element: the scrim's button is disabled by then).
+    if (*open && inertDepth() == 0 && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
         !popupOver(ImGuiPopupFlags_AnyPopup) && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
         *open = false;
     return f;

@@ -652,3 +652,23 @@ TEST_F(LuaLibraryTest, CheckIdReportsWhatTheChunkEnvironmentFindsFirst) {
         assert(not ui.checkId("state") and not ui.checkId("io"))
     )");
 }
+
+// A themeState made inside a component instance re-applies on every change also once the instance is gone: its
+// watcher is the app's, not the instance's (a component's own watchers go with it).
+TEST_F(LuaLibraryTest, AThemeStateMadeInAComponentOutlivesIt) {
+    run(R"(
+        local applied = 0
+        ui.native.setTheme = function(t) applied = applied + 1; return {} end
+        local ts
+        local C = ui.component(function()
+            ts = ui.themeState { dark = true }
+            return ui.Text {}
+        end)
+        local inst = C {}
+        assert(applied == 1, applied)
+        inst = nil
+        collectgarbage(); collectgarbage()
+        ts.dark = false
+        assert(applied == 2, "the themeState stopped re-applying: " .. applied)
+    )");
+}

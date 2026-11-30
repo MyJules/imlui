@@ -392,7 +392,11 @@ probed a few per frame rather than visited in full. Details, including negative 
 **Heights by row.** `__count` returns a C++ list model as its second result. When the model's revision moved, the
 element reads the model's change log (`ListModel::changesSince`) and moves its known heights with the rows:
 insertions, removals, moves, sorts (`rowsRemapped`) and resets. Pinned indices move with their rows. A log that
-doesn't reach back far enough leaves the heights per index. Without a delegate, `followBottom` and
+doesn't reach back far enough leaves the heights per index. A pin also remembers its delegate's identity, and renders
+only while the delegate at its index is that one: with a plain Lua table model and a `key`, a held delegate that rows
+inserted or removed above moved to another index is looked for up to 32 indices away and followed there. Without a
+`key`, delegates are kept by index and those whose item changed are rebuilt, so the held one is gone (an edit in it
+ends) and its index renders nothing for it. Without a delegate, `followBottom` and
 `positionViewAtIndex` steer the own children's `ScrollView` stack, found by stacking the visible children's cached
 sizes as `Renderer::renderStack` does.
 
@@ -587,6 +591,10 @@ identity across time; the id is. It identifies an element wherever something out
   text edit). A container that renders a child's children itself pushes the child's scope with
   `Frame::Child::pushId()` (`TabBar`'s pages). An element without an instance (its constructor threw, which is
   reported) isn't rendered.
+- **Culling's memo.** `Renderer::Culling` remembers a container's children by position from the last frame, by
+  table address and the instance's id together (read without creating an instance), so a new element at a dead
+  one's address and position isn't taken for it (its kind, key and size). Whether a child's subtree holds a
+  non-visual element is remembered while `luaui::changes()` stands still.
 - **Ticking.** The ticking list holds `(id, Element*)`. `Element::findTicking(id)` returns the element only while
   that very element lives and ticks, so a `tick()` that destroys an element and creates another at its address
   can't make the loop tick the newcomer. An element that starts ticking mid-loop ticks from the next frame on.

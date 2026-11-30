@@ -545,21 +545,25 @@ void pushValue(lua::State* state, const ListModel& model, std::shared_ptr<ListMo
 }
 
 /// The states where a script connected to a model's signal (main threads): a notification looks for listeners there.
-/// A state leaves it as it closes (closeSentinelKey's finalizer).
-std::vector<lua::State*> listeningStates;
+/// A state leaves it as it closes (closeSentinelKey's finalizer). Allocated once and never destroyed: a host that
+/// keeps its Engine in static storage closes the state during static destruction, and the finalizer then runs.
+std::vector<lua::State*>& listeningStates() {
+    static auto* const states = new std::vector<lua::State*>; // never deleted
+    return *states;
+}
 
 /// Registry key of the userdata whose finalizer takes its state off listeningStates.
 constexpr const char* closeSentinelKey = "imlui.listmodel.listening";
 
 int sentinelGc(lua::State* state) {
-    std::erase(listeningStates, lua::mainthread(state));
+    std::erase(listeningStates(), lua::mainthread(state));
     return 0;
 }
 
-/// Adds the main thread of `state` to listeningStates, once.
+/// Adds the main thread of `state` to listeningStates(), once.
 void addListeningState(lua::State* state) {
     lua::State* main = lua::mainthread(state);
-    if (std::ranges::find(listeningStates, main) != listeningStates.end()) return;
+    if (std::ranges::find(listeningStates(), main) != listeningStates().end()) return;
     lua::checkstack(state, 3);
     lua::newuserdata(state, 1, 0);
     lua::createtable(state, 0, 1);
@@ -567,7 +571,7 @@ void addListeningState(lua::State* state) {
     lua::setfield(state, -2, "__gc");
     lua::setmetatable(state, -2);
     lua::setfield(state, lua::registryIndex, closeSentinelKey);
-    listeningStates.push_back(main);
+    listeningStates().push_back(main);
 }
 
 } // namespace
@@ -646,10 +650,10 @@ void ListModel::emitChange(const Change& change) const {
     const ScriptObject::Handle life = const_cast<ListModel*>(this)->handle(); // its liveness, not a change to it
     const std::uint64_t id = objectId();
     // A copy: a listener may make another state listen, or close one.
-    const std::vector<lua::State*> states = listeningStates;
+    const std::vector<lua::State*> states = listeningStates();
     for (lua::State* state : states) {
         if (!life.alive()) return; // a listener destroyed the model
-        if (std::ranges::find(listeningStates, state) == listeningStates.end()) continue;
+        if (std::ranges::find(listeningStates(), state) == listeningStates().end()) continue;
         luaui::protectedCall(state, signal, [&] {
             lua::checkstack(state, 8);
             pushValues(state);

@@ -151,7 +151,7 @@ Button "OK"      -- a non-table argument becomes the first positional value: { "
 
 For a type registered from C++ with `Engine::registerType<T>()`, the constructor also creates the C++ instance
 (stored in the table as `__native`, an opaque userdata whose metatable `getmetatable` doesn't return; it lives as
-long as the table, even if a script clears the field), and the type's shared metatable makes its methods callable:
+long as the table, even if a script clears the field or copies another element's `__native` into it), and the type's shared metatable makes its methods callable:
 `gauge:reset()`. Singleton globals hide their metatable the same way. (`Repeater`, `ListView`, `If`, `Loader` and `Responsive` get the metatable at once and their
 instance at their first render.) See [Registering C++ types](extending.md).
 
@@ -503,7 +503,8 @@ end)
 ```
 
 A listener may read and edit the model (an edit it makes is signalled in turn). The connections hold the model's Lua
-value, so `connect(backend:query("..."), ...)` keeps a model that Lua owns alive until it is disconnected. For
+value, so `connect(backend:query("..."), ...)` keeps a model that Lua owns alive until it is disconnected; one made in
+a component instance or delegate, only while that lives (a page rebuilt again and again leaves no model behind). For
 "scroll to the end as rows come", a `ListView`'s `followBottom` needs no signal.
 
 ### `ListView`
@@ -649,7 +650,7 @@ See [Theming](theming.md) for the table fields and the color roles.
 | `theme(t) -> scheme` | Applies theme table `t` **at the start of the next frame**. Returns the scheme `t` produces, as `{ role = "#RRGGBB" }`. Also stores `t` in `ui.__theme`. Fonts in `t.fonts` are loaded at once and errors reported (see [Fonts](theming.md#fonts)). |
 | `scheme() -> scheme` | The scheme of the theme **currently in effect**. Right after `theme{}` it still returns the old scheme until the next frame. Cheap enough for a binding: the table is built once per theme and each call returns a fresh copy of it (changing your copy changes nothing else). |
 | `schemeFor(t) -> scheme` | The scheme `t` would produce, without applying it. |
-| `themeState(init) -> state` | A `state` that applies itself as the theme now and on every change. Bind controls straight to it. |
+| `themeState(init) -> state` | A `state` that applies itself as the theme now and on every change. Bind controls straight to it. Made in a component instance, it still applies once the instance is gone. |
 
 ```lua
 local look = themeState { seed = "#6750A4", dark = true, fontScale = 1.0 }

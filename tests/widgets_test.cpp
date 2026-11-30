@@ -9,6 +9,7 @@ import imlui.color;
 import imlui.controls;
 import imlui.skin.fluent.common;
 import imlui.skin.fluent.segmented;
+import imlui.skin.fluent.tabs;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.typography;
@@ -369,6 +370,53 @@ TEST_F(WidgetsTest, TabIndicatorMovesWithTheBar) {
         EXPECT_FALSE(hasColor(tabsAt(310.0f), primary)) << "frame " << i;
 }
 
+// A zoom (or a monitor's DPI) change moves the indicator with the tabs at once: it animates in dp, not in pixels, so it
+// doesn't slide over from where the old scale put it. (The bar is 270dp wide: its tabs scale with the zoom exactly.)
+TEST_F(WidgetsTest, TabIndicatorFollowsAZoomAtOnce) {
+    const std::vector<TabInfo> items{{"One", ""}, {"Two", ""}, {"Three", ""}};
+    for (const bool fluentSkin : {false, true}) {
+        const char* skin = fluentSkin ? "fluent" : "material";
+        int current = 1;
+        const auto indicatorSpan = [&] {
+            const fluent::Look look{fluent::themeTokens(), fluent::themeColors()};
+            const Color c = fluentSkin ? look.colors.accent : md::scheme().primary;
+            std::vector<Vertex> drawn;
+            ImVec2 size{};
+            frame([&] {
+                ImGui::SetCursorScreenPos({10.0f, 20.0f});
+                const float w = dp(270.0f);
+                drawn = verticesOf([&] {
+                    if (fluentSkin)
+                        fluent::tabs(look, "##tabs", items, &current, false, w);
+                    else
+                        md::tabs("##tabs", items, &current, false, w);
+                });
+                size = fluentSkin ? fluent::tabsSize(look, items, false, w) : md::tabsSize(items, false, w);
+            });
+            float minX = std::numeric_limits<float>::max(), maxX = 0.0f;
+            for (const Vertex& v : drawn)
+                if (v.col == md::col(c) && v.pos.y > 20.0f + size.y * 0.8f) { // the indicator, not the label
+                    minX = std::min(minX, v.pos.x);
+                    maxX = std::max(maxX, v.pos.x);
+                }
+            return std::pair{minX, maxX};
+        };
+        setZoom(1.0f);
+        for (int i = 0; i < 60; ++i)
+            indicatorSpan();
+        setZoom(2.0f);
+        const auto [minX, maxX] = indicatorSpan();
+        std::pair<float, float> settled;
+        for (int i = 0; i < 60; ++i)
+            settled = indicatorSpan();
+        EXPECT_GT(maxX, minX) << skin;
+        // Already where it settles, at the new scale.
+        EXPECT_NEAR(minX, settled.first, 0.5f) << skin;
+        EXPECT_NEAR(maxX, settled.second, 0.5f) << skin;
+        setZoom(1.0f);
+    }
+}
+
 // ------------------------------------------------------------------ Fields
 
 TEST_F(WidgetsTest, FieldDisabledScopeIsTheItemFlagNotTheAlpha) {
@@ -571,6 +619,78 @@ TEST_F(WidgetsTest, SliderValueLogic) {
         EXPECT_FALSE(md::sliderDragTo(&v, empty, 50.0f, 0.0f, 100.0f));
         EXPECT_EQ(v, 0.5);
         EXPECT_EQ(md::sliderFraction(v, empty), 0.0f);
+    }
+}
+
+// A keyboard-focused slider inside an inert scope (an exiting element) takes no keys: ImGui keeps its nav focus, and
+// the inert scope only sets the disabled item flag (itemDisabled() is false there, so the keys read the flag itself).
+TEST_F(WidgetsTest, FocusedSliderIgnoresKeysWhileInertOrDisabled) {
+    const md::SliderRange r = md::sliderRange(0.0, 10.0, 1.0);
+    double v = 5.0;
+    bool changed = false;
+    const auto sliderFrame = [&](bool focus, int scope) {
+        frame([&] {
+            if (focus) ImGui::SetKeyboardFocusHere();
+            if (scope == 1) md::beginInert();
+            if (scope == 2) ImGui::BeginDisabled();
+            md::navButton("##slider", {200.0f, 20.0f});
+            changed = md::sliderKeys(&v, r);
+            if (scope == 2) ImGui::EndDisabled();
+            if (scope == 1) md::endInert();
+        });
+    };
+    const auto pressRight = [&](int scope) {
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_RightArrow, true);
+        sliderFrame(false, scope);
+        const bool pressed = changed;
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_RightArrow, false);
+        sliderFrame(false, 0);
+        return pressed;
+    };
+    sliderFrame(true, 0);
+    sliderFrame(false, 0);
+    sliderFrame(false, 0);
+    EXPECT_TRUE(pressRight(0)); // focused: the key steps it
+    EXPECT_EQ(v, 6.0);
+    EXPECT_FALSE(pressRight(1)); // inert
+    EXPECT_EQ(v, 6.0);
+    EXPECT_FALSE(pressRight(2)); // disabled
+    EXPECT_EQ(v, 6.0);
+    EXPECT_TRUE(pressRight(0)); // still focused after both
+    EXPECT_EQ(v, 7.0);
+}
+
+// Escape doesn't close a Dialog or a ModalNavigationDrawer inside an inert scope (an exiting element): it takes no
+// input, and the close would write `open` and emit onClosed on an element that is going.
+TEST_F(WidgetsTest, EscapeDoesntCloseAnInertDialogOrDrawer) {
+    for (const bool drawer : {false, true}) {
+        bool open = true;
+        const auto modalFrame = [&](bool inert) {
+            frame([&] {
+                if (inert) md::beginInert();
+                if (!drawer && md::beginDialog("##dialog", &open)) {
+                    ImGui::Dummy({100.0f, 40.0f});
+                    md::endDialog();
+                }
+                if (drawer && md::beginModalDrawer("##drawer", &open)) {
+                    ImGui::Dummy({100.0f, 40.0f});
+                    md::endModalDrawer();
+                }
+                if (inert) md::endInert();
+            });
+        };
+        const auto pressEscape = [&](bool inert) {
+            ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);
+            modalFrame(inert);
+            ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
+            modalFrame(inert);
+        };
+        for (int i = 0; i < 3; ++i)
+            modalFrame(false);
+        pressEscape(true);
+        EXPECT_TRUE(open) << (drawer ? "drawer" : "dialog");
+        pressEscape(false); // not inert: Escape closes it
+        EXPECT_FALSE(open) << (drawer ? "drawer" : "dialog");
     }
 }
 

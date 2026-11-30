@@ -1261,3 +1261,31 @@ TEST(PropertyExceptionTest, ThrowingSettersAndGettersAreReported) {
     luaui::clearErrors();
     clearFrameRequests();
 }
+
+// A table whose `__native` a script set to another element's box (`a.__native = b.__native`, same type) doesn't take
+// that element's instance: it keeps its own (put back), so the two never share fields, an id or method calls.
+TEST_F(TypesTest, AnotherElementsNativeIsNotTaken) {
+    run("a = Probe { value = 1, name = 'a' }; b = Probe { value = 2, name = 'b' }");
+    Probe* pa = sync("a");
+    Probe* pb = sync("b");
+    ASSERT_NE(pa, nullptr);
+    ASSERT_NE(pb, nullptr);
+    ASSERT_NE(pa, pb);
+    run("rawset(a, '__native', rawget(b, '__native'))");
+    EXPECT_EQ(sync("a"), pa);
+    EXPECT_EQ(sync("b"), pb);
+    EXPECT_DOUBLE_EQ(pb->value(), 2);
+    EXPECT_EQ(pb->name(), "b");
+    run("assert(rawget(a, '__native') ~= rawget(b, '__native'), 'a got its own instance back')");
+    // A method finds the table's own instance too.
+    run("rawset(a, '__native', rawget(b, '__native')); assert(a:add(0, 0) == 1); assert(b:add(0, 0) == 2)");
+    // A plain table holding an element's box gets no instance from it (it isn't an element).
+    run("c = { __native = rawget(b, '__native') }; local add = b.add; assert(not pcall(add, c, 0, 0))");
+    EXPECT_EQ(counters.constructed, 2);
+    // b's table may go while `a.__native` still holds its box: the box keeps it, so its address isn't reused.
+    run("rawset(a, '__native', rawget(b, '__native')); b = nil; c = nil; collectgarbage(); collectgarbage()");
+    EXPECT_EQ(sync("a"), pa);
+    run("rawset(a, '__native', nil); collectgarbage(); collectgarbage()");
+    EXPECT_EQ(counters.destructed, 1);
+    EXPECT_TRUE(luaui::errors().empty());
+}

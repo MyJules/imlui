@@ -1088,3 +1088,19 @@ TEST(LuaDefinitions, DefaultConfigTakesTheOption) {
         EXPECT_EQ(defaultConfigWith(2, argv2, {}, {}).luaDefinitions, std::filesystem::path{"joined"});
     }
 }
+
+// IMLUI_LUA_DEFS naming a folder outside ASCII: on Windows getenv's copy is in the ANSI code page, not UTF-8, and
+// reading it as UTF-8 threw (the process ended at startup). The folder is read as the OS spells it.
+TEST(LuaDefinitions, DefaultConfigTakesANonAsciiEnvironmentFolder) {
+    const test::ScopedEnv noDev{"IMLUI_DEV_PATHS", "0"};
+    test::TempDir dir;
+    std::string exe = (dir.path() / "app.exe").string();
+    // "José" in the ANSI code page (Windows-1252 and most others put é at 0xE9): not valid UTF-8.
+    const test::ScopedEnv env{"IMLUI_LUA_DEFS", "defs/Jos\xE9"};
+    char* argv[] = {exe.data()};
+    std::filesystem::path defs;
+    EXPECT_NO_THROW(defs = defaultConfigWith(1, argv, {}, {}).luaDefinitions);
+    EXPECT_EQ(defs.parent_path(), std::filesystem::path{"defs"});
+    EXPECT_TRUE(defs.filename().native().starts_with(std::filesystem::path{"Jos"}.native()));
+    EXPECT_EQ(defs.filename().native().size(), std::filesystem::path{"Jos?"}.native().size()); // é is one character
+}

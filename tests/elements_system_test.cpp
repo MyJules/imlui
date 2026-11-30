@@ -225,6 +225,22 @@ TEST_F(SystemTest, TimerRejectsAnIntervalThatIsntPositive) {
     EXPECT_EQ(number("n"), 1);
 }
 
+// An interval far shorter than a frame (positive, so valid) fires once a frame and keeps firing: the periods it
+// skips don't overflow its arithmetic (a period start gone infinite would never fire again).
+TEST_F(SystemTest, TimerWithATinyIntervalKeepsFiring) {
+    for (const char* interval : {"1e-300", "1e-310", "5e-324", "1e-9"}) {
+        luaui::clearErrors();
+        run(std::string{R"(
+            n = 0
+            t = Timer { interval = )"} + interval + R"(, onTriggered = function() n = n + 1 end }
+            root = Column { })");
+        m_h.renderFrames("root", 6);
+        EXPECT_EQ(number("n"), 5) << interval; // the first frame starts it
+        EXPECT_TRUE(luaui::errors().empty()) << interval;
+        run("t.running = false; t = nil; collectgarbage(); collectgarbage()");
+    }
+}
+
 // A one-shot can't write false into a function binding: it stays stopped until the function returns false, then
 // true again.
 TEST_F(SystemTest, TimerOneShotUnderAFunctionBindingStaysStopped) {

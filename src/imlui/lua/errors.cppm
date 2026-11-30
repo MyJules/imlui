@@ -120,7 +120,12 @@ namespace imlui::luaui {
 
 namespace {
 
-std::vector<std::string> recorded;
+/// Allocated once and never destroyed: a finalizer reports through reportError(), and a host that keeps its Engine
+/// in static storage closes its Lua state (running the finalizers) during static destruction.
+std::vector<std::string>& recorded() {
+    static auto* const list = new std::vector<std::string>; // never deleted
+    return *list;
+}
 std::uint64_t changeCount = 0; // main thread only, like all Lua code
 int readDepth = 0;             ///< safeRead() calls running
 
@@ -192,15 +197,16 @@ std::string describeException(std::string_view where, std::string_view detail, c
 } // namespace
 
 void reportError(std::string msg) {
-    for (const auto& e : recorded)
+    std::vector<std::string>& list = recorded();
+    for (const auto& e : list)
         if (e == msg) return;
     log::write(log::Level::Error, msg, "lua");
-    if (recorded.size() >= 32) recorded.erase(recorded.begin());
-    recorded.push_back(std::move(msg));
+    if (list.size() >= 32) list.erase(list.begin());
+    list.push_back(std::move(msg));
 }
 
-const std::vector<std::string>& errors() { return recorded; }
-void clearErrors() { recorded.clear(); }
+const std::vector<std::string>& errors() { return recorded(); }
+void clearErrors() { recorded().clear(); }
 
 int tracebackHandler(lua::State* state) {
     // A message handler mustn't raise: Lua would call it again with the new error, which replaces the one being

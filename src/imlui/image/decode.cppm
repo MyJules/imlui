@@ -77,6 +77,12 @@ bool progressiveJpeg(std::span<const std::byte> bytes) {
     return false;
 }
 
+/// Why stb_image failed, as decodeImage() reports it.
+std::string decoderError() {
+    const char* reason = stbi::stbi_failure_reason();
+    return std::string{"not a PNG or JPEG image ("} + (reason ? reason : "unknown error") + ")";
+}
+
 } // namespace
 
 bool DecodedImage::ok() const { return error.empty() && width > 0 && height > 0; }
@@ -94,8 +100,14 @@ DecodedImage decodeImage(std::span<const std::byte> bytes) {
     const auto* data = reinterpret_cast<const stbi::stbi_uc*>(bytes.data());
     const int size = static_cast<int>(bytes.size());
     int channels = 0;
-    // The header alone gives the size (a file whose header doesn't parse fails in the decoder, with its reason).
-    if (int w = 0, h = 0; stbi::stbi_info_from_memory(data, size, &w, &h, &channels) && w > 0 && h > 0) {
+    // The header alone gives the size, checked before decoding. A header that doesn't parse fails here: the decoder
+    // parses the same header first (stbi_info reads what stbi_load does, for both formats built in: PNG and JPEG).
+    int w = 0, h = 0;
+    if (!stbi::stbi_info_from_memory(data, size, &w, &h, &channels)) {
+        out.error = decoderError();
+        return out;
+    }
+    if (w > 0 && h > 0) {
         const bool progressive = progressiveJpeg(bytes);
         const std::size_t limit = progressive ? maxProgressiveJpegBytes : maxImageBytes;
         if (static_cast<std::uint64_t>(w) * static_cast<std::uint64_t>(h) * 4 > limit) {
@@ -106,8 +118,7 @@ DecodedImage decodeImage(std::span<const std::byte> bytes) {
     }
     stbi::stbi_uc* pixels = stbi::stbi_load_from_memory(data, size, &out.width, &out.height, &channels, 4);
     if (!pixels) {
-        const char* reason = stbi::stbi_failure_reason();
-        out.error = std::string{"not a PNG or JPEG image ("} + (reason ? reason : "unknown error") + ")";
+        out.error = decoderError();
         out.width = out.height = 0;
         return out;
     }

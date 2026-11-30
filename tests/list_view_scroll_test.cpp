@@ -955,3 +955,42 @@ TEST_F(ListViewScrollTest, PositionViewAtIndexWorksWithItsOwnChildren) {
 }
 
 } // namespace
+
+// ------------------------------------------------------------ held delegates
+
+// A delegate held out of view (here by a non-visual element; the active item, a TextField being edited, alike) keeps
+// rendering after rows above it were removed from a Lua table model: with a `key`, the held row is followed to its new
+// index. Without one the delegates are kept by index and those below the removal are built again, so nothing is held
+// any more; the index it was at doesn't render the row that is there now.
+TEST_F(ListViewScrollTest, AHeldDelegateFollowsItsKeyedRowInALuaModel) {
+    for (const bool keyed : {true, false}) {
+        run(std::string{"keyed = "} + (keyed ? "true" : "false") + R"(
+            items = {}
+            for i = 1, 1000 do items[i] = "r" .. i end
+            made = {}
+            list = ListView { height = 200, spacing = 0, model = items,
+                              key = keyed and function(item) return item end or nil,
+                              delegate = function(item)
+                                  made[item] = Bar { h = 20 }
+                                  if item == "r5" then return If { condition = true, made[item], Timer { interval = 1000 } } end
+                                  return made[item]
+                              end })");
+        settle("list");
+        run(R"(list:positionViewAtIndex(500))");
+        settle("list");
+        ASSERT_GT(list().renderedRange().first, 10) << keyed;
+        run("held, shifted = made.r5, made.r7");
+        const int held = m_h.instance<Bar>("held")->renders();
+        const int shifted = m_h.instance<Bar>("shifted")->renders();
+        m_h.renderFrame("list");
+        ASSERT_EQ(m_h.instance<Bar>("held")->renders(), held + 1) << keyed; // pinned
+        run("table.remove(items, 1); table.remove(items, 1)");
+        m_h.renderFrames("list", 2);
+        if (keyed) EXPECT_EQ(m_h.instance<Bar>("held")->renders(), held + 3);
+        // r7 is at the held row's old index now (the delegate it had, or one built for it there): not rendered.
+        run("now = made.r7");
+        EXPECT_EQ(m_h.instance<Bar>("now")->renders(), m_h.run("assert(now == shifted)").empty() ? shifted : 0)
+            << keyed;
+        EXPECT_TRUE(luaui::errors().empty()) << keyed;
+    }
+}

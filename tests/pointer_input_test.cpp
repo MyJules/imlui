@@ -12,6 +12,8 @@ import imgui;
 import imlui.lua.errors;
 import imlui.theme.dpi;
 import imlui.types.element;
+import imlui.types.frame;
+import imlui.types.type_builder;
 import imlui.ui.elements.list_view;
 import imlui.ui.elements.scroll_view;
 import imlui.ui.elements.slider;
@@ -492,4 +494,60 @@ TEST_F(PointerTest, PenSamplesFollowUpdatesAndFrames) {
     frames();
     EXPECT_TRUE(pointer::fingers().empty());
     EXPECT_FLOAT_EQ(pointer::pinchScale(), 1.0f);
+}
+
+namespace {
+
+/// Scrolls the window it renders in to `y` with ImGui::SetScrollY when `y` >= 0, as a ListView's anchor correction or
+/// positionViewAtIndex does: ImGui applies it as the window begins on the next frame.
+class ScrollSetter final : public Element {
+public:
+    static void declare(TypeBuilder<ScrollSetter>& type) {
+        type.property("y", &ScrollSetter::y, &ScrollSetter::setY).nonVisual();
+    }
+    void render(Frame&) override {
+        if (m_y >= 0.0f) ImGui::SetScrollY(m_y);
+    }
+    [[nodiscard]] float y() const { return m_y; }
+    void setY(float y) { m_y = y; }
+
+private:
+    float m_y = -1.0f;
+};
+
+} // namespace
+
+// The content moving the scroll during a touch drag (a ListView correcting for rows measured at another height than
+// estimated, positionViewAtIndex) isn't undone by the drag: the finger's delta adds to where the content scrolled.
+TEST_F(PointerTest, TouchDragComposesWithTheContentsOwnScroll) {
+    m_h.registerType<ScrollSetter>("ScrollSetter");
+    run(std::string{scrollOfButtons} + R"(
+        jump = state { y = -1 }
+        table.insert(root, 1, ScrollSetter { y = function() return jump.y end }))");
+    frames(2);
+    ScrollView* view = m_h.instance<ScrollView>("view");
+    ASSERT_NE(view, nullptr);
+    touchAt(1, "down", 100.0f, 150.0f);
+    frames(2);
+    float y = 150.0f;
+    for (int i = 0; i < 4; ++i) {
+        y -= 10.0f;
+        touchAt(1, "move", 100.0f, y);
+        frames();
+    }
+    ASSERT_TRUE(touch::scrolling());
+    const float before = view->scroll().y;
+    EXPECT_GT(before, 10.0f);
+    run("jump.y = 1000");
+    y -= 10.0f;
+    touchAt(1, "move", 100.0f, y);
+    frames(); // the content asks for 1000 (taken as the window begins on the next frame)
+    run("jump.y = -1");
+    y -= 10.0f;
+    touchAt(1, "move", 100.0f, y);
+    frames();
+    EXPECT_NEAR(view->scroll().y, 1010.0f, 1.0f);
+    touchAt(1, "up", 100.0f, y);
+    frames();
+    EXPECT_TRUE(luaui::errors().empty());
 }

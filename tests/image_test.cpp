@@ -151,6 +151,11 @@ TEST(ImageDecode, ReportsUndecodableData) {
     // A truncated PNG: the header is fine, the data isn't.
     const auto png = testFile("rgba_4x2.png");
     EXPECT_FALSE(decodeImage(std::span{png}.first(40)).ok());
+    // Cut inside its header: it fails there, before the size check and the decoder, with the decoder's reason.
+    const DecodedImage cut = decodeImage(std::span{png}.first(20));
+    EXPECT_TRUE(cut.error.starts_with("not a PNG or JPEG image (") && cut.error.ends_with(")")) << cut.error;
+    EXPECT_EQ(cut.width, 0);
+    EXPECT_TRUE(cut.rgba.empty());
 }
 
 // A flat 16384 x 16384 PNG is about 1 MiB and would decode to 1 GiB (and its texture take as much again, where an

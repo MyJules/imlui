@@ -1193,3 +1193,41 @@ TEST_F(ListModelTest, TheDefinitionsTypeModelsAsListModelOfTheirRows) {
         << defs;
     EXPECT_NE(defs.find("---@class LogLine"), std::string::npos);
 }
+
+// ------------------------------------------------------------ connections' lifetimes
+
+// A connection made in a component instance goes with it, and so does what it held: the model's value (a shared model
+// it held is destroyed) and the model's entry, so a page rebuilt again and again leaks no model. One made at app level
+// holds its model until it is disconnected.
+TEST_F(ListModelTest, AComponentsModelConnectionsLetTheModelGo) {
+    run(R"(hits, appHits = 0, 0
+        Page = component(function()
+            connect(backend:query(3), "onRowsInserted", function() end)
+            connect(backend.logs, "onRowsInserted", function() hits = hits + 1 end)
+            return Box {}
+        end)
+        page = Page {}
+        root = Column {})");
+    EXPECT_FALSE(m_backend.lastQuery.expired());
+    m_backend.add("one");
+    check("hits == 1");
+    run("page = nil");
+    m_h->renderFrame("root"); // ui.__tick
+    run("collectgarbage(); collectgarbage()");
+    EXPECT_TRUE(m_backend.lastQuery.expired()); // the component's connection no longer holds it
+    m_backend.add("two");
+    check("hits == 1");
+    // At app level the connection holds the model's value until it is disconnected.
+    run("stop = connect(backend:query(2), 'onRowsInserted', function() end); collectgarbage(); collectgarbage()");
+    EXPECT_FALSE(m_backend.lastQuery.expired());
+    run("stop(); stop = nil; collectgarbage(); collectgarbage()");
+    EXPECT_TRUE(m_backend.lastQuery.expired());
+    // Pages rebuilt many times: the dead connections' records don't pile up in a long-lived model's lists.
+    run(R"(for _ = 1, 50 do page = Page {} end
+        page = nil)");
+    m_h->renderFrame("root");
+    run("collectgarbage(); collectgarbage()");
+    m_backend.add("three");
+    check("hits == 1");
+    EXPECT_TRUE(luaui::errors().empty());
+}

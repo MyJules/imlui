@@ -144,7 +144,12 @@ struct Store {
     int lastFrame = 0;
     std::unordered_map<std::uint64_t, State> byId;
 };
-Store store; // main thread only, like all rendering
+/// Main thread only, like all rendering. Never deleted: ~Element forgets its state here, also from a Lua state closed
+/// during static destruction (a host keeping an Engine in static storage).
+Store& store() {
+    static auto* const s = new Store; // never deleted
+    return *s;
+}
 
 /// Its address is the registry key of a state's first rendered frame (noteTreeFrame). Not const: identical const
 /// objects may be folded into one address.
@@ -157,12 +162,13 @@ std::vector<bool> enterScopes;
 /// a destroyed one was), as their frames are another context's.
 std::unordered_map<std::uint64_t, State>& states() {
     const int frame = ImGui::GetFrameCount();
-    if (store.context != ImGui::GetCurrentContext() || frame < store.lastFrame) {
-        store.byId.clear();
-        store.context = ImGui::GetCurrentContext();
+    Store& s = store();
+    if (s.context != ImGui::GetCurrentContext() || frame < s.lastFrame) {
+        s.byId.clear();
+        s.context = ImGui::GetCurrentContext();
     }
-    store.lastFrame = frame;
-    return store.byId;
+    s.lastFrame = frame;
+    return s.byId;
 }
 
 /// An element's `enter` or `exit` values.
@@ -452,10 +458,10 @@ void noteTreeFrame(lua::State* state) {
 }
 
 void forget(std::uint64_t element) {
-    if (!store.byId.empty()) store.byId.erase(element);
+    if (auto& byId = store().byId; !byId.empty()) byId.erase(element);
 }
 
-std::size_t entries() { return store.byId.size(); }
+std::size_t entries() { return store().byId.size(); }
 
 const transition::Spec& defaultSpec() {
     static const transition::Spec spec{.duration = static_cast<float>(transition::defaultDurationMs / 1000.0)};

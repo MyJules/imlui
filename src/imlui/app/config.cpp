@@ -2,6 +2,12 @@
 // than the interface's private module fragment: a module with a private fragment can have no other unit
 // ([module.private.frag]), and default_config.cpp is one, compiled into another target (see defaultConfigWith()).
 // Module-only translation unit (headers only in the global module fragment).
+module;
+
+#if defined(_WIN32)
+#include <stdlib.h> // _wgetenv: the environment in UTF-16, not in `import std`
+#endif
+
 module imlui.app.config;
 
 import std;
@@ -38,29 +44,69 @@ std::string environment(const char* name) {
     return value ? std::string{value} : std::string{};
 }
 
+/// The value of environment variable `name` (ASCII) as a path, empty when unset. On Windows from the UTF-16
+/// environment: getenv's copy is in the ANSI code page, not UTF-8, and loses what that can't spell. Elsewhere the
+/// bytes as they are, the file system's own encoding.
+fs::path environmentPath(std::string_view name) {
+#if defined(_WIN32)
+    const std::wstring wideName{name.begin(), name.end()};
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations" // like getenv in environment()
+    const wchar_t* value = _wgetenv(wideName.c_str());
+#pragma clang diagnostic pop
+    return value ? fs::path{value} : fs::path{};
+#else
+    return fs::path{environment(std::string{name}.c_str())};
+#endif
+}
+
 bool isDirectory(const fs::path& p) {
     std::error_code ec;
     return fs::is_directory(p, ec);
 }
 
-std::string utf8(const fs::path& p) {
-    const std::u8string s = p.generic_u8string();
-    return std::string{s.begin(), s.end()};
+/// `p` in UTF-8, nullopt when it has none: on Windows a name may hold an unpaired surrogate, which the file system
+/// allows and generic_u8string() throws on.
+std::optional<std::string> utf8(const fs::path& p) {
+    try {
+        const std::u8string s = p.generic_u8string();
+        return std::string{s.begin(), s.end()};
+    } catch (const std::system_error&) {
+        return std::nullopt;
+    }
+}
+
+/// `p` in UTF-8 with U+FFFD for each unpaired surrogate (see utf8()), to show it.
+std::string utf8Lossy(const fs::path& p) {
+    if (std::optional<std::string> s = utf8(p)) return *std::move(s);
+    std::u16string units;
+    for (const auto c : p.generic_string<wchar_t>()) units.push_back(static_cast<char16_t>(c));
+    for (std::size_t i = 0; i < units.size(); ++i) {
+        const bool high = units[i] >= 0xD800 && units[i] <= 0xDBFF;
+        const bool low = units[i] >= 0xDC00 && units[i] <= 0xDFFF;
+        if (high && i + 1 < units.size() && units[i + 1] >= 0xDC00 && units[i + 1] <= 0xDFFF)
+            ++i; // a pair
+        else if (high || low)
+            units[i] = u'�';
+    }
+    return utf8(fs::path{units}).value_or("?");
 }
 
 fs::path pathFromUtf8(std::string_view s) { return fs::path{std::u8string{s.begin(), s.end()}}; }
 
 /// Takes `--lua-defs <dir>` / `--lua-defs=<dir>` out of `args` (after args[0]) and returns its folder ("" without it).
 fs::path takeLuaDefsOption(std::vector<fs::path>& args) {
-    static constexpr std::u8string_view option = u8"--lua-defs";
+    // Compared in the OS's encoding: an argument with no UTF-8 form (an unpaired surrogate on Windows) isn't it, and
+    // converting it would throw.
+    const fs::path::string_type option = fs::path{"--lua-defs"}.native();
     fs::path dir;
     for (std::size_t i = 1; i < args.size();) {
-        const std::u8string arg = args[i].u8string();
+        const fs::path::string_type& arg = args[i].native();
         if (arg == option && i + 1 < args.size()) {
             dir = args[i + 1];
             args.erase(args.begin() + static_cast<std::ptrdiff_t>(i),
                        args.begin() + static_cast<std::ptrdiff_t>(i + 2));
-        } else if (arg.size() > option.size() && arg.starts_with(option) && arg[option.size()] == u8'=') {
+        } else if (arg.size() > option.size() && arg.starts_with(option) && arg[option.size()] == '=') {
             dir = fs::path{arg.substr(option.size() + 1)};
             args.erase(args.begin() + static_cast<std::ptrdiff_t>(i));
         } else {
@@ -115,7 +161,7 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
     platform::ProcessArguments args = platform::processArguments(argc, argv);
     // Dev options first, so that they're never taken for the script.
     fs::path luaDefinitions = takeLuaDefsOption(args.args);
-    if (luaDefinitions.empty()) luaDefinitions = pathFromUtf8(environment("IMLUI_LUA_DEFS"));
+    if (luaDefinitions.empty()) luaDefinitions = environmentPath("IMLUI_LUA_DEFS");
     fs::path exe = args.args.empty() ? fs::path{} : args.args[0];
     if (args.ofThisProcess)
         if (auto real = platform::executablePath()) exe = std::move(*real);
@@ -124,7 +170,7 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
     // The script is the first argument that isn't an option: one starting with `-` is the host's or the OS's (macOS
     // passes `-psn_...` to an app started from the Finder), never a script (`./-x.lua` names one that starts so).
     const auto scriptIt = std::ranges::find_if(args.args.begin() + (args.args.empty() ? 0 : 1), args.args.end(),
-                                               [](const fs::path& a) { return !a.u8string().starts_with(u8'-'); });
+                                               [](const fs::path& a) { return !a.native().starts_with('-'); });
     const bool scriptArg = scriptIt != args.args.end();
     // A script on the command line is the app: nothing else is mounted at app:/.
     const std::string_view replaced = scriptArg ? "app" : "";
@@ -166,7 +212,15 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
     if (scriptArg) {
         const fs::path script = resolveScript(*scriptIt, exeDir); // UTF-16 on Windows: any file name works
         res.mount("app:/", std::make_shared<DirectoryMount>(script.parent_path()));
-        cfg.entry = "app:/" + utf8(script.filename());
+        if (std::optional<std::string> name = utf8(script.filename())) {
+            cfg.entry = "app:/" + *name;
+        } else {
+            // A resource name is UTF-8: this one can't be loaded. The engine then reports it missing, under its name
+            // as shown here.
+            cfg.entry = "app:/" + utf8Lossy(script.filename());
+            log::error("can't load the script '{}': its file name isn't valid Unicode (an unpaired surrogate)",
+                       utf8Lossy(script));
+        }
     }
 
     if (const std::string frames = environment("IMLUI_EXIT_AFTER_FRAMES"); !frames.empty())

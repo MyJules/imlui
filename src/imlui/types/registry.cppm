@@ -12,6 +12,9 @@
 //    instance. The userdata lives exactly as long as its table: an ephemeron table (weak keys) holds it too, so a
 //    script that drops `__native` can't get it collected while the table, and C++ code that uses the instance (a sync,
 //    a method, a render, a tick: all run with the table on the stack), still needs it; the next query puts it back.
+//    A box knows its table (Box::table, kept alive by the box's user value), and `__native` counts only when it holds
+//    the table's own box: one a script copied from another element (`a.__native = b.__native`) is replaced by the
+//    table's own at the next query too, so two tables never share an instance.
 //    Its metatable is hidden (`__metatable = false`), so `getmetatable(el.__native).__gc` can't reach the finalizer,
 //    and a finalizer that a script calls anyway (debug.getmetatable) on an instance in use does nothing.
 //  * one global per singleton: a userdata whose __index reads properties (getters) and methods, and
@@ -262,6 +265,10 @@ struct Box {
     ScriptObject* object = nullptr;
     Element* element = nullptr; ///< set for owned element instances
     const TypeInfo* type = nullptr;
+    /// An element box's: its element table (lua::topointer), which its user value keeps alive, so the address can't
+    /// name another table. selfBox() takes the box from `__native` only for this table: a script can copy another
+    /// element's box there (`a.__native = b.__native`), and the two tables would share b's instance.
+    const void* table = nullptr;
     /// What nil resets each property to: the type's (TypeInfo::sharedDefaults), a singleton's own. Null: none.
     std::shared_ptr<const TypeInfo::Defaults> defaults;
     bool owned = false;
@@ -531,8 +538,12 @@ int currentFrame() { return ImGui::GetCurrentContext() ? ImGui::GetFrameCount() 
 /// Runs the Box destructor and leaves an empty Box in the userdata memory, so a finalized userdata that
 /// is still reachable (resurrected by another finalizer) reads as "no object" instead of freed memory.
 void clearBox(Box* b) {
+    // The table stays: a finalized box still belongs to it, so its table reads it as "no instance" (one it may get
+    // again), not as another table's box. Its user value keeps the table alive as long as the box is reachable.
+    const void* table = b->table;
     std::destroy_at(b);
     std::construct_at(b);
+    b->table = table;
 }
 
 void* asVoid(const void* p) { return const_cast<void*>(p); }
@@ -566,13 +577,14 @@ Box* boxAt(lua::State* state, int idx) {
     return tag == &boxTag ? std::launder(static_cast<Box*>(static_cast<void*>(p + boxOffset))) : nullptr;
 }
 
-/// The Box of an element table (`__native`) or of a singleton userdata.
+/// The Box of an element table (`__native`, when it is the table's own: see Box::table) or of a singleton userdata.
+/// nullptr for an element table whose `__native` a script dropped or replaced: restoreBox() puts its own back.
 Box* selfBox(lua::State* state, int idx) {
     if (lua::istable(state, idx)) {
         lua::rawget(state, idx, luaui::keys::native);
         Box* b = boxAt(state, -1);
         lua::pop(state);
-        return b;
+        return b && b->table == lua::topointer(state, idx) ? b : nullptr;
     }
     return boxAt(state, idx);
 }
@@ -936,7 +948,7 @@ int methodTrampoline(lua::State* state) {
     const auto* info = static_cast<const TypeInfo*>(lua::touserdata(state, lua::upvalueindex(1)));
     const auto index = static_cast<std::size_t>(lua::tointeger(state, lua::upvalueindex(2)));
     Box* b = selfBox(state, 1);
-    if (!b && lua::istable(state, 1)) b = restoreBox(state, 1); // a script dropped `__native`
+    if (!b && lua::istable(state, 1)) b = restoreBox(state, 1); // a script dropped or replaced `__native`
     if (!b || b->type != info) lua::error(state, "method called without its object (use obj:method())");
     if (!liveObject(*b)) {
         if (b->life) raiseDeadSingleton(state, b);
@@ -1132,6 +1144,7 @@ Box* attachInstance(lua::State* state, int tbl, const TypeInfo& info) {
     // One read of `__native` for both questions (selfBox, constructionFailed): this runs for every element built.
     lua::rawget(state, tbl, luaui::keys::native);
     Box* existing = lua::isnil(state, -1) ? nullptr : boxAt(state, -1);
+    if (existing && existing->table != lua::topointer(state, tbl)) existing = nullptr; // another table's (selfBox)
     const bool failed = lua::isboolean(state, -1) && !lua::toboolean(state, -1);
     lua::pop(state);
     if (existing) return existing;
@@ -1143,7 +1156,7 @@ Box* attachInstance(lua::State* state, int tbl, const TypeInfo& info) {
     // The userdata first, with the instance's memory after the Box: one allocation for both, and a Lua memory error
     // can't leak a constructed instance. Its finalizer destroys the instance in place (instanceGc).
     const TypeInfo::Factory& factory = info.factory();
-    Box* b = newBox(state, 0, instanceBytes(factory));
+    Box* b = newBox(state, 1, instanceBytes(factory)); // user value 1: the table (Box::table)
     const int ud = lua::gettop(state);
     lua::getfield(state, lua::registryIndex, instanceMetaKey);
     lua::setmetatable(state, ud);
@@ -1177,6 +1190,9 @@ Box* attachInstance(lua::State* state, int tbl, const TypeInfo& info) {
     b->object = b->element;
     b->type = &info;
     b->owned = true;
+    b->table = lua::topointer(state, tbl);
+    lua::pushvalue(state, tbl); // the box keeps its table: Box::table names no other while the box lives
+    lua::setiuservalue(state, ud, 1);
 
     lua::pushstring(state, "__native");
     lua::pushvalue(state, ud);

@@ -304,7 +304,8 @@ Repeater { model = function() return s.items end, key = function(item) return it
   container's changes too.
 - **Inline rows.** A row that is itself an `If`, `Loader` or `Repeater` (`Repeater { delegate = function(it) return
   If { ... } end }`) gets them as its own, so they apply to what it shows: an added row's children enter, and a
-  dropped row's children exit in its place.
+  dropped row's children exit in its place. Taken back, they are taken back from what it shows too, so an inline
+  page (an `If` kept in a table) shown by another `Loader` later passes on that one's, or none.
 - **What counts as a removal.** The container keeps an exiting child until its exit ends; then it is dropped like any
   other child. A `Repeater` row whose key comes back while its old delegate exits gets a new delegate, which enters
   after it; a `Loader` item, an `If` child or a row that is the same table turns around. A delegate rebuilt **in the
@@ -730,7 +731,10 @@ What virtualization changes:
   through the whole list) stops at the last built item.
 - **An item that holds the active item** (a `TextField` being edited, a `Slider` being dragged), the nav focus, an
   open popup or a non-visual element (a `Dialog`, a `Timer`) keeps rendering, at its place, after it scrolled out of
-  range, like a culled child would ([culling](#stacking-containers)'s rules); at most 16 such items per list.
+  range, like a culled child would ([culling](#stacking-containers)'s rules); at most 16 such items per list. Rows
+  inserted or removed above it move it along with a C++ list model, or with a Lua table model and a `key` (up to 32
+  rows away). Without a `key`, a Lua table model's delegates are kept by index, so the ones below a removal are
+  built again: the held item is lost (a `TextField`'s edit ends).
 - **A model shows at most 4,194,304 (2^22) items.** A longer one (a numeric `model = math.huge`, a count gone wrong)
   shows its first 2^22 items, and the excess is reported once: the measured heights of more would take gigabytes
   (20 bytes an item with measured heights).

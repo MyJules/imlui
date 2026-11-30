@@ -7,6 +7,7 @@ import imgui;
 import imlui.color;
 import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
+import imlui.theme.style_fields;
 import imlui.theme.theme;
 import imlui.lua.errors;
 import imlui.lua.theme_table;
@@ -169,6 +170,23 @@ TEST_F(ThemeTableTest, BadStyleValuesAreReported) {
           "theme.style.WindowPadding: not a finite number", "theme.style.ScrollbarSize: expected a number or {x, y}"})
         EXPECT_TRUE(hasError(error)) << error;
     EXPECT_EQ(luaui::errors().size(), 10u);
+}
+
+// The text alignments are fractions of the free space (0 left or top, 1 right or bottom): both components in 0..1.
+TEST_F(ThemeTableTest, TextAlignmentsAreFractions) {
+    Theme t = parse(R"(return { style = {
+        WindowTitleAlign = { 1.5, 0.5 }, ButtonTextAlign = { 0.5, -0.1 }, SelectableTextAlign = 2,
+        SeparatorTextAlign = { 0.5, 0.5 },
+    } })");
+    ASSERT_EQ(t.style.size(), 1u);
+    EXPECT_EQ(t.style[0].name, "SeparatorTextAlign");
+    for (const char* error : {"theme.style.WindowTitleAlign: must be in 0..1",
+                              "theme.style.ButtonTextAlign: must be in 0..1",
+                              "theme.style.SelectableTextAlign: must be in 0..1"})
+        EXPECT_TRUE(hasError(error)) << error;
+    EXPECT_EQ(luaui::errors().size(), 3u);
+    EXPECT_EQ(styleValueProblem("ButtonTextAlign", {0.0f, 1.0f}), "");
+    EXPECT_EQ(styleValueProblem("ButtonTextAlign", {0.0f, 1.01f}), "must be in 0..1");
 }
 
 // A number beyond the float range is narrowed like every other Lua number (toFloat), not by a cast (undefined

@@ -151,6 +151,9 @@ Rules:
 - **Debug hardening** (`imlui_set_hardening`): our targets build with `-ftrapv` in Debug, so signed overflow
   traps. Debug uses `/MDd`, which turns on the MSVC STL's checked iterators (`_ITERATOR_DEBUG_LEVEL=2`).
   Vendored Lua doesn't get `-ftrapv`, because it relies on wrapping integer arithmetic.
+- **clang-cl** (clang's MSVC-style driver, `CMAKE_CXX_COMPILER_FRONTEND_VARIANT` `MSVC`) takes the same flags with
+  two spelled differently: `/W4` for `-Wall -Wextra` (its `-Wall` is cl's `/Wall`, which is clang's `-Weverything`),
+  and `/clang:-ftrapv` (`imlui_trapv_flag`). The presets use `clang++`; clang-cl is not tested.
 - **Run the sanitizer preset before merging larger changes** (`cmake --preset clang-asan`, then build and
   `ctest --preset clang-asan`, and start the app once). It builds everything, vendored libraries included, with
   AddressSanitizer and UndefinedBehaviorSanitizer. See [Development](docs/development.md#building-and-testing).

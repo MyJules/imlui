@@ -133,7 +133,9 @@ std::optional<std::string> PakMount::readMountPoint(const fs::path& file, std::s
             std::error_code ec;
             const std::uintmax_t size = fs::file_size(file, ec);
             if (ec) return failed("can't read it");
-            length = static_cast<std::size_t>(std::min<std::uintmax_t>(length, size - pakHeaderFixedSize));
+            // The file may have shrunk since the read (below the header even): nothing more to read then.
+            const std::uintmax_t rest = size > pakHeaderFixedSize ? size - pakHeaderFixedSize : 0;
+            length = static_cast<std::size_t>(std::min<std::uintmax_t>(length, rest));
             head.resize(pakHeaderFixedSize + length);
             in.read(reinterpret_cast<char*>(head.data() + pakHeaderFixedSize), static_cast<std::streamsize>(length));
             head.resize(pakHeaderFixedSize + static_cast<std::size_t>(in.gcount()));

@@ -58,10 +58,11 @@ bool sliderDragTo(double* v, const SliderRange& r, float mouseX, float x0, float
 /// Where tick `i` lies on the track, 0..1.
 [[nodiscard]] float sliderStopAt(const SliderRange& r, int i);
 /// The keyboard of the last item, a slider, while it has the nav focus (after Tab, the arrows, or a click) and isn't
-/// disabled: Left/Right step `*v` down/up by the step (a hundredth of the range when continuous), PageDown/PageUp by
-/// a tenth of the range (whole steps, at least one), Home/End go to the ends. The slider owns those keys meanwhile, so
-/// they don't move the nav focus; Up/Down and Tab still do. A key press shows the focus indicator. Writes `*v` (snapped
-/// and clamped like sliderDragTo()) and returns true only when it changed; nothing happens without a range.
+/// disabled or inert (beginInert: an exiting element): Left/Right step `*v` down/up by the step (a hundredth of the
+/// range when continuous), PageDown/PageUp by a tenth of the range (whole steps, at least one), Home/End go to the
+/// ends. The slider owns those keys meanwhile, so they don't move the nav focus; Up/Down and Tab still do. A key press
+/// shows the focus indicator. Writes `*v` (snapped and clamped like sliderDragTo()) and returns true only when it
+/// changed; nothing happens without a range.
 bool sliderKeys(double* v, const SliderRange& r);
 
 } // namespace imlui::md
@@ -140,7 +141,9 @@ float sliderStopAt(const SliderRange& r, int i) {
 }
 
 bool sliderKeys(double* v, const SliderRange& r) {
-    if (!r.ranged || itemDisabled() || !ImGui::IsItemFocused()) return false;
+    // The item flag itself, not itemDisabled(): an inert scope (an exiting element) takes no input either. ImGui keeps
+    // a disabled item's nav focus, and IsItemFocused() / IsKeyPressed() don't read the flag.
+    if (!r.ranged || (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) != 0 || !ImGui::IsItemFocused()) return false;
     const ImGuiID id = ImGui::GetItemID();
     constexpr std::array keys{ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_Home,
                               ImGuiKey_End,       ImGuiKey_PageUp,     ImGuiKey_PageDown};
