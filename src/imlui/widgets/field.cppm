@@ -23,6 +23,22 @@ struct FieldFrame {
     bool outlined = false;
 };
 
+/// Where a filled single-line field puts its floating label and its line of text, from the container's top.
+struct FilledLayout {
+    float labelTop = 0;   ///< the floated label's top (bodySmall)
+    float lineCenter = 0; ///< the center of the text's line under it
+    /// False when the field is too short to hold both: the label then shows only at rest (an empty, unfocused field,
+    /// like a placeholder) and fades out instead of floating, and the text is centered as in a field without a label.
+    bool floats = true;
+};
+
+/// The floating label's and the text's places in a filled field `h` tall. From Material's 56dp up: the label 8dp
+/// below the top, the text's 24dp line 8dp above the bottom (the label's height doesn't matter). Shorter (a small
+/// `controlHeight` token, `density` < 1): the label's and the text's glyphs keep their sizes, and the space left
+/// (28dp at 56dp: 8dp above the label, 8dp between, 12dp below the text) shrinks in the same proportions, so they
+/// never overlap. Below about 2dp between them the label doesn't float (`floats` false).
+[[nodiscard]] FilledLayout filledLayout(float h);
+
 /// Draws the container, label, icons and indicator of a text-field-like
 /// control. `focused` drives the active colors, `filled` = has content.
 void drawFieldDecor(const FieldFrame& f, std::string_view label, bool focused, bool hovered, bool filled, bool error,
@@ -52,6 +68,29 @@ module :private;
 
 namespace imlui::md::field {
 
+FilledLayout filledLayout(float h) {
+    FilledLayout l;
+    if (h >= dp(56)) {
+        // Material's own geometry, as it always was: the same expressions, so the default is the same to the bit.
+        l.labelTop = dp(8);
+        l.lineCenter = h - dp(20);
+        return l;
+    }
+    const float small = fontPixels(TextStyle::BodySmall), big = linePixels(TextStyle::BodyLarge);
+    // The free space split as at 56dp with the default fonts: 8 above the label, 8 between, 12 below the text.
+    const float slack = h - small - big;
+    const float gap = slack * (2.0f / 7.0f);
+    if (gap < dp(2)) {
+        l.floats = false;
+        l.labelTop = (h - small) * 0.5f;
+        l.lineCenter = h * 0.5f;
+        return l;
+    }
+    l.labelTop = gap;
+    l.lineCenter = gap + small + gap + big * 0.5f;
+    return l;
+}
+
 void drawFieldDecor(const FieldFrame& f, std::string_view label, bool focused, bool hovered, bool filled, bool error,
                     bool dis, std::string_view leadingIcon, std::string_view trailingIcon, ImGuiID animId,
                     bool multiline) {
@@ -74,14 +113,18 @@ void drawFieldDecor(const FieldFrame& f, std::string_view label, bool focused, b
     float labelGapX0 = 0, labelGapX1 = 0;
     if (!label.empty()) {
         const float big = fontPixels(TextStyle::BodyLarge), small = fontPixels(TextStyle::BodySmall);
-        const float size = big + (small - big) * labelT;
+        // A filled field too short for a floating label keeps it at rest and fades it out instead (filledLayout).
+        const FilledLayout filledAt = filledLayout(f.h);
+        const bool floats = f.outlined || multiline || filledAt.floats;
+        const float size = floats ? big + (small - big) * labelT : big;
         ImFont* fnt = font(TextStyle::BodyLarge);
         const float restY = multiline ? p.y + dp(16) : p.y + (f.h - big) * 0.5f;
-        const float topY = f.outlined ? p.y - small * 0.5f : p.y + dp(8);
-        const float y = restY + (topY - restY) * labelT;
+        const float topY = f.outlined ? p.y - small * 0.5f : p.y + (multiline ? dp(8) : filledAt.labelTop);
+        const float y = floats ? restY + (topY - restY) * labelT : restY;
         float x = f.inputX;
         if (f.outlined && labelT > 0.0f) x = f.inputX + ((p.x + controlPadding(16)) - f.inputX) * labelT;
         Color lc = dis ? s.onSurface.withAlpha(0.38f) : (error ? s.error : (focused ? s.primary : s.onSurfaceVariant));
+        if (!floats) lc = lc.withAlpha(lc.a * (1.0f - labelT));
         float tw = fnt->CalcTextSizeA(size, hugeExtent, 0.0f, label.data(), label.data() + label.size()).x;
         if (f.outlined && labelT > 0.0f) {
             labelGapX0 = x - dp(4);

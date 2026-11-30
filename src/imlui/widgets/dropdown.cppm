@@ -65,8 +65,9 @@ bool dropdown(const char* id, const std::vector<std::string>& items, int* curren
     if (has) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const Scheme& s = scheme();
-        // Under a filled field's floating label: the center of a 24dp line 8dp above the bottom.
-        float y = (o.label.empty() || o.outlined) ? f.p.y + h * 0.5f : f.p.y + h - dp(20);
+        // Under a filled field's floating label: the center of a 24dp line 8dp above the bottom, closer in a shorter
+        // field (field::filledLayout).
+        float y = (o.label.empty() || o.outlined) ? f.p.y + h * 0.5f : f.p.y + field::filledLayout(h).lineCenter;
         dl->PushClipRect({f.inputX, f.p.y}, {f.inputX + f.inputW, f.p.y + h}, true);
         drawTextV(dl, TextStyle::BodyLarge, f.inputX, y, dis ? disabledContent() : s.onSurface, items[static_cast<std::size_t>(*current)]);
         dl->PopClipRect();
