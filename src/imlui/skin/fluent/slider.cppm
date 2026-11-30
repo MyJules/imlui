@@ -52,19 +52,13 @@ constexpr float tickDp = 4.0f;
 /// The value tooltip above the thumb at (x, top), on the foreground: a flyout with the formatted value.
 void drawValueTip(const Look& look, float x, float top, double value, const char* valueFormat) {
     char buf[64] = {};
-    const char* format = md::checkedSliderFormat(valueFormat);
-    // The format is the Slider's `format` prop, chosen by the script, so it can't be a literal.
-    // md::checkedSliderFormat() only lets through a format with exactly one floating conversion (and `%%`), which
-    // matches the one double argument, so -Wformat-nonliteral is off for this call only.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wformat-nonliteral"
-    if (std::snprintf(buf, sizeof buf, format, value) < 0) buf[0] = char{};
-#pragma clang diagnostic pop
+    md::formatSliderValue(buf, valueFormat, value);
     constexpr TextStyle style = TextStyle::BodySmall;
     const ImVec2 ts = md::measure(style, buf);
     const float bw = ts.x + 2.0f * dp(8), bh = ts.y + dp(12);
     const ImVec2 a{std::round(x - bw * 0.5f), std::round(top - dp(8) - bh)}, b{a.x + bw, a.y + bh};
-    ImDrawList* fg = ImGui::GetForegroundDrawList();
+    // The window's own viewport: a window dragged out of the main one draws there.
+    ImDrawList* fg = ImGui::GetForegroundDrawList(ImGui::GetWindowViewport());
     drawFlyout(fg, a, b, controlRadius(look), look);
     md::drawText(fg, style, {x - ts.x * 0.5f, md::textTop(style, (a.y + b.y) * 0.5f)}, look.colors.text, buf);
 }

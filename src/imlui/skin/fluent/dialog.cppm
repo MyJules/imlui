@@ -58,22 +58,15 @@ bool beginDialog(const Look& look, const char* title, bool* open, float width, s
     ImGui::PopStyleVar(4);
     ImGui::PopStyleColor(3);
     if (!shown || md::closeModalOnRequest(open)) return false;
-    md::pushSurface(c.layer);
-    const float pad = 2.0f * dp(dialogPadding);
-    layout::pushBox(layout::shrinkToFitBox(minW - pad, maxW - pad));
-    const bool hero = hasIcon(heroIcon);
-    const std::string_view t = md::visibleLabel(title);
-    if (!t.empty()) layout::claimWidth(md::measure(dialogTitleStyle, t).x);
-    if (hero) {
-        const float avail = layout::availableWidth();
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, avail - dp(24)) * 0.5f);
-        md::icon(heroIcon, 24.0f, c.accent);
-        ImGui::Dummy({0, dp(4)});
-    }
-    if (!t.empty()) {
-        md::text(t, dialogTitleStyle, c.text, false, hero ? 0.5f : 0.0f);
-        ImGui::Dummy({0, dp(12)});
-    }
+    md::beginDialogContent(title, heroIcon,
+                           {.surface = c.layer,
+                            .minW = minW,
+                            .maxW = maxW,
+                            .padding = dp(dialogPadding),
+                            .titleStyle = dialogTitleStyle,
+                            .titleColor = c.text,
+                            .heroColor = c.accent,
+                            .titleGap = dp(12)});
     return true;
 }
 

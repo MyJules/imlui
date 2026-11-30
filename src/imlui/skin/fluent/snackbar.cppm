@@ -66,17 +66,6 @@ constexpr float linePad = 14.0f;       ///< dp above and below the lines
 constexpr float minHeight = 48.0f;     ///< dp, InfoBar's minimum
 constexpr float slideDistance = 24.0f; ///< dp the bar slides in from
 
-/// Multiplies the alpha of the vertices `dl` got from `from` on by `alpha` (the bar's fade: its parts draw with
-/// explicit colors, which ignore ImGui's style alpha).
-void fade(ImDrawList* dl, int from, float alpha) {
-    if (alpha >= 1.0f) return;
-    for (int i = from; i < dl->VtxBuffer.Size; ++i) {
-        ImU32& col = dl->VtxBuffer.Data[i].col;
-        const auto a = static_cast<float>(col >> 24) * std::clamp(alpha, 0.0f, 1.0f);
-        col = (col & 0x00FFFFFFu) | (static_cast<ImU32>(std::lround(a)) << 24);
-    }
-}
-
 } // namespace
 
 const char* snackbarActionLabel(std::string_view action) {
@@ -154,7 +143,7 @@ bool snackbar(const Look& look, std::string_view message, std::string_view actio
         if (iconButton(look, "##snack_close", "close", IconButtonVariant::Standard, false, false, {}) && closed)
             *closed = true;
     }
-    fade(dl, from, ease);
+    md::fadeVertices(dl, from, ease); // its parts draw with explicit colors, which ignore the style alpha
     md::popSurface();
     ImGui::End();
     return clicked;

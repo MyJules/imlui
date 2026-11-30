@@ -209,12 +209,6 @@ bool flyoutRow(const Look& look, const char* id, std::string_view label, std::st
 
 // ---- Text field
 
-/// The trailing icon of a field with options `o`: its own, else a password's visibility toggle (md::textField's).
-std::string_view trailingIcon(const TextFieldOptions& o, bool reveal) {
-    if (o.password && o.trailingIcon.empty()) return reveal ? "visibility_off" : "visibility";
-    return o.trailingIcon;
-}
-
 struct TextFieldLayout {
     float w = 0;
     float headerH = 0;
@@ -245,7 +239,7 @@ TextFieldLayout textFieldLayout(const Look& look, const TextFieldOptions& o) {
     l.inputDy = (ch - l.lineH) * 0.5f;
     if (o.multiline) l.inputH = std::max(l.boxH - 2.0f * l.inputDy, l.lineH);
     l.lead = hasIcon(o.leadingIcon);
-    l.trail = hasIcon(trailingIcon(o, false));
+    l.trail = hasIcon(md::textFieldTrailingIcon(o, false));
     const float px = paddingX(look);
     const float icon = dp(iconSize(look));
     l.leadX = px + icon * 0.5f;
@@ -274,12 +268,8 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
     TextFieldResult res;
     const TextFieldLayout l = textFieldLayout(look, o);
     ImGui::PushID(id);
-    ImGuiStorage* st = ImGui::GetStateStorage();
-    const ImGuiID focusKey = ImGui::GetID("##focused"), revealKey = ImGui::GetID("##reveal");
-    const ImGuiID clickFocusKey = ImGui::GetID("##clickFocus");
-    const bool focused = st->GetBool(focusKey, false);
-    const bool reveal = st->GetBool(revealKey, false);
-    const std::string_view trailing = trailingIcon(o, reveal);
+    md::TextFieldState st = md::textFieldState();
+    const std::string_view trailing = md::textFieldTrailingIcon(o, st.reveal);
 
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const ImVec2 a{p.x, p.y + l.headerH}, b{p.x + l.w, a.y + l.boxH};
@@ -295,49 +285,19 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
     ImGui::BeginGroup();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const bool scopeDis = md::field::scopeDisabled();
-    drawInputBox(dl, look, a, b, focused, md::field::containerHovered(f) && !focused, scopeDis);
+    drawInputBox(dl, look, a, b, st.focused, md::field::containerHovered(f) && !st.focused, scopeDis);
 
     ImGui::SetCursorScreenPos({inputX, a.y + l.inputDy});
     pushInputStyle(look, o.error, scopeDis);
-    ImGuiInputTextFlags flags = ImGuiInputTextFlags_CallbackResize;
-    if (o.password && !reveal) flags |= ImGuiInputTextFlags_Password;
-    if (o.readOnly) flags |= ImGuiInputTextFlags_ReadOnly;
-    if (st->GetBool(clickFocusKey, false)) {
-        st->SetBool(clickFocusKey, false);
-        ImGui::SetKeyboardFocusHere();
-    }
-    if (o.multiline) {
-        res.changed = ImGui::InputTextMultiline("##input", value.data(), value.capacity() + 1, {inputW, l.inputH},
-                                                flags, md::field::inputResizeCallback, &value);
-    } else {
-        flags |= ImGuiInputTextFlags_EnterReturnsTrue;
-        ImGui::SetNextItemWidth(inputW);
-        // The header is above the box, so the placeholder shows whenever the text is empty (WinUI's).
-        // A C string for ImGui, in a buffer reused across fields and frames (the UI runs on one thread).
-        static std::string hint;
-        hint.assign(o.placeholder);
-        res.accepted = ImGui::InputTextWithHint("##input", hint.c_str(), value.data(), value.capacity() + 1, flags,
-                                                md::field::inputResizeCallback, &value);
-        res.changed = ImGui::IsItemEdited();
-    }
-    res.committed = ImGui::IsItemDeactivatedAfterEdit();
-    const bool active = ImGui::IsItemActive();
-    const bool dis = md::itemDisabled();
+    // The header is above the box, so the placeholder shows whenever the text is empty (WinUI's).
+    md::textFieldInput(st, value, o, {inputW, l.inputH}, o.placeholder, res);
+    const bool active = st.active, dis = st.disabled;
     const bool keyboardFocus = focusVisible() && !active;
     popInputStyle();
-    st->SetBool(focusKey, active);
 
     // Clicking anywhere in the box (but the trailing button) focuses the input, on the next frame.
     const float trailX = b.x - dp(innerButtonMargin) - innerButtonW(look);
-    const bool claimContainer = !active && !dis && md::field::containerHovered(f);
-    if (claimContainer) {
-        const bool onTrailing = l.trail && ImGui::GetMousePos().x >= trailX;
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemActive() && !onTrailing &&
-            ImGui::IsWindowHovered()) {
-            st->SetBool(clickFocusKey, true);
-            requestFrame();
-        }
-    }
+    const bool claimContainer = md::textFieldContainerClick(st, f, l.trail, trailX);
     const Colors& c = look.colors;
     const Color iconColor = dis ? c.textDisabled : c.textSecondary;
     const float iconCy = a.y + controlHeight(look) * 0.5f; // on the first line
@@ -346,12 +306,7 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
         const ImVec2 ta{trailX, a.y + dp(innerButtonMargin)};
         const ImVec2 tb{ta.x + innerButtonW(look), ta.y + innerButtonH(look)};
         ImGui::SetCursorScreenPos(ta);
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
-        if (ImGui::InvisibleButton("##trailing", {tb.x - ta.x, tb.y - ta.y})) {
-            res.trailingClicked = true;
-            if (o.password && o.trailingIcon.empty()) st->SetBool(revealKey, !reveal);
-        }
-        ImGui::PopStyleVar();
+        md::textFieldTrailingButton(st, o, {tb.x - ta.x, tb.y - ta.y}, res);
         const ControlColors tc = controlColors(look, Fill::Subtle, stateOf(itemState()));
         drawControl(dl, ta, tb, controlRadius(look), tc, 0.0f);
         md::drawIcon(dl, trailing, {(ta.x + tb.x) * 0.5f, (ta.y + tb.y) * 0.5f}, iconSize(look),
@@ -363,10 +318,7 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
     drawDescription(dl, look, {a.x, a.y + l.size.y - l.headerH - descriptionHeight(o.supporting)}, l.w,
                     o.supporting, o.error, dis);
     if (keyboardFocus) drawFocusRect(dl, a, b, controlRadius(look), look);
-    // The container's padding and label are the field's (a click there focuses it on the next frame): claimed as
-    // hovered when nothing inside took it (the input, the trailing button), so an element around the field (a clickable
-    // Card's press item, submitted later) doesn't take the press there.
-    if (claimContainer && ImGui::GetCurrentContext()->HoveredId == 0) ImGui::SetHoveredID(ImGui::GetID("##container"));
+    md::textFieldClaimHover(claimContainer);
 
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy(l.size);
@@ -424,23 +376,16 @@ bool spinBox(const Look& look, const char* id, double* v, double vmin, double vm
     const double old = *v;
     int steps = 0;
     // The input's focus from the last frame: the box is drawn before the input, to stay under its text.
-    ImGuiStorage* st = ImGui::GetStateStorage();
-    const ImGuiID focusKey = ImGui::GetID("##focused");
-    const bool focused = st->GetBool(focusKey, false);
+    const bool focused = md::spinBoxFocused();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const bool scopeDis = md::field::scopeDisabled();
     drawInputBox(dl, look, a, b, focused, md::field::containerHovered(f) && !focused, scopeDis);
 
     ImGui::SetCursorScreenPos({inputX, a.y + l.inputDy});
     pushInputStyle(look, false, scopeDis);
-    ImGui::SetNextItemWidth(inputW);
-    char fmt[16];
-    std::snprintf(fmt, sizeof fmt, "%%.%df", std::max(0, decimals));
-    ImGui::InputScalar("##value", ImGuiDataType_Double, v, nullptr, nullptr, fmt); // md::spinBoxApply() checks it
-    const bool active = ImGui::IsItemActive();
-    const bool dis = md::itemDisabled();
+    const md::SpinBoxInput in = md::spinBoxInput(v, decimals, inputW);
+    const bool active = in.active, dis = in.disabled;
     const bool keyboardFocus = focusVisible() && !active;
-    st->SetBool(focusKey, active);
     popInputStyle();
 
     drawInputState(dl, look, a, b, active, false, dis);

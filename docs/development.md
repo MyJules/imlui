@@ -80,7 +80,8 @@ using `imlui.widgets.common`:
 - `navButton(id, size)` for interaction: an `InvisibleButton` that keyboard navigation reaches (Tab, arrows; Space or
   Enter activate it) without ImGui's nav rectangle. Right after it, `const bool focused = focusVisible();`, and
   `if (focused) focusRing(dl, a, b, radius);` last, around what the state layer covers (Material's focus indicator,
-  shown for keyboard focus only). A plain `ImGui::InvisibleButton` only for what isn't a tab stop (a scrim, a text
+  shown for keyboard focus only). A control that draws several items in a loop (tabs, segments) remembers the focused
+  one's rect and draws its ring after the loop, so the next item doesn't paint over it. A plain `ImGui::InvisibleButton` only for what isn't a tab stop (a scrim, a text
   field's trailing icon).
 - `scheme()` and `shape()` for colors and radii.
 - `stateLayer(id, hovered, active)` for the hover and press overlay.

@@ -84,6 +84,8 @@ bool segmented(const Look& look, const char* id, const std::vector<std::string>&
     drawControl(dl, p, {p.x + w, p.y + h}, controlRadius(look),
                 {col.controlAlt, col.controlStroke, col.controlStroke, {}}, stroke);
     bool changed = false;
+    // The focused segment: its focus rect goes on after the loop, so the next segment doesn't paint over it.
+    std::optional<std::pair<ImVec2, ImVec2>> ring;
     for (int i = 0; i < n; ++i) {
         const ImVec2 a{p.x + inset + segW * static_cast<float>(i), p.y + inset}, b{a.x + segW, p.y + h - inset};
         ImGui::SetCursorScreenPos(a);
@@ -115,8 +117,9 @@ bool segmented(const Look& look, const char* id, const std::vector<std::string>&
         const auto idx = static_cast<std::size_t>(i);
         const Content c = content(look, items[idx], iconAt(icons, idx));
         drawContent(dl, c, a.x + (segW - c.width) * 0.5f, (a.y + b.y) * 0.5f, subtle.text);
-        if (item.focused) drawFocusRect(dl, a, b, segRadius, look);
+        if (item.focused) ring = std::pair{a, b};
     }
+    if (ring) drawFocusRect(dl, ring->first, ring->second, segRadius, look);
     ImGui::PopID();
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy({w, h});

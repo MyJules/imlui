@@ -36,6 +36,9 @@ inline constexpr float maxIconPixels = 1024.0f;
 void drawIcon(ImDrawList* dl, std::string_view name, ImVec2 c, float size, Color color);
 /// Top y at which to draw `style` text so that its cap height is centered on `cy`, on a whole pixel.
 [[nodiscard]] float textTop(TextStyle style, float cy);
+/// Multiplies the alpha of the vertices `dl` got from vertex `from` on by `alpha` (0..1): fades what was drawn since,
+/// explicit colors included, which ImGui's style alpha leaves alone (a snackbar's fade).
+void fadeVertices(ImDrawList* dl, int from, float alpha);
 /// Soft elevation shadow behind the rect [a, b]. `level` 0 = none.
 void drawShadow(ImDrawList* dl, ImVec2 a, ImVec2 b, float rounding, float level);
 
@@ -95,17 +98,68 @@ void drawTextV(ImDrawList* dl, TextStyle style, float x, float cy, Color c, std:
     drawText(dl, style, {x, textTop(style, cy)}, c, s);
 }
 
+namespace {
+
+/// A font at a size, for capCenter()'s cache. The font's FontId and the ImGui context tell a font apart from another
+/// one that later took its address.
+struct CapKey {
+    const ImGuiContext* context = nullptr;
+    const ImFont* font = nullptr;
+    ImGuiID fontId = 0;
+    float size = 0;
+    bool operator==(const CapKey&) const = default;
+};
+
+struct CapKeyHash {
+    std::size_t operator()(const CapKey& k) const noexcept {
+        std::size_t h = std::hash<const void*>{}(k.context);
+        const auto mix = [&h](std::size_t v) { h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); };
+        mix(std::hash<const void*>{}(k.font));
+        mix(std::hash<ImGuiID>{}(k.fontId));
+        mix(std::hash<float>{}(k.size));
+        return h;
+    }
+};
+
+/// capCenter()'s results: textTop() runs for every centered text, and the baked font and glyph lookups add up.
+std::unordered_map<CapKey, float, CapKeyHash> capCenters;
+
+/// The cap height's center below the line top ('H' spans cap top to baseline) of `f` at `size` pixels, or none when
+/// the font has no 'H'.
+std::optional<float> capCenter(ImFont* f, float size) {
+    const CapKey key{ImGui::GetCurrentContext(), f, f->FontId, size};
+    if (const auto it = capCenters.find(key); it != capCenters.end()) return it->second;
+    ImFontBaked* baked = f->GetFontBaked(size);
+    const ImFontGlyph* g = baked ? baked->FindGlyphNoFallback('H') : nullptr;
+    if (!g || !(baked->Size > 0.0f)) return std::nullopt; // not cached: a font without 'H' is rare
+    const float center = (g->Y0 + g->Y1) * 0.5f * (size / baked->Size);
+    // Sizes are few (the text styles at a scale); a zoom animation passes through many, so the cache starts over now
+    // and then rather than grow.
+    if (capCenters.size() >= 512) capCenters.clear();
+    capCenters.emplace(key, center);
+    return center;
+}
+
+} // namespace
+
 float textTop(TextStyle style, float cy) {
     const float size = fontPixels(style);
     // Centering the line box (ascent + descent) puts Roboto's capitals a little low, and ImGui truncates the text
-    // position, which can add a pixel. Center the cap height ('H' spans cap top to baseline) and round instead.
+    // position, which can add a pixel. Center the cap height and round instead.
     float center = size * 0.5f;
-    if (ImFont* f = font(style)) {
-        ImFontBaked* baked = f->GetFontBaked(size);
-        const ImFontGlyph* g = baked ? baked->FindGlyphNoFallback('H') : nullptr;
-        if (g && baked->Size > 0.0f) center = (g->Y0 + g->Y1) * 0.5f * (size / baked->Size);
-    }
+    if (ImFont* f = font(style))
+        if (const std::optional<float> c = capCenter(f, size)) center = *c;
     return std::floor(cy - center + 0.5f);
+}
+
+void fadeVertices(ImDrawList* dl, int from, float alpha) {
+    if (alpha >= 1.0f) return;
+    const float a = std::clamp(alpha, 0.0f, 1.0f);
+    for (int i = std::max(0, from); i < dl->VtxBuffer.Size; ++i) {
+        ImU32& c = dl->VtxBuffer.Data[i].col;
+        const auto fa = static_cast<float>(c >> 24) * a;
+        c = (c & 0x00FFFFFFu) | (static_cast<ImU32>(std::lround(fa)) << 24);
+    }
 }
 
 void drawIcon(ImDrawList* dl, std::string_view name, ImVec2 c, float size, Color color) {

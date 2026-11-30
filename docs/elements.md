@@ -841,7 +841,7 @@ selected tab's content.
 
 | `Tab` prop | Type | Default | Notes |
 |---|---|---|---|
-| `title` | string | `"Tab"` | Header label. |
+| `title` | string | `"Tab"` | Header label, clipped to its tab when wider. |
 | `icon` | icon | `""` | Header icon. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
@@ -943,7 +943,7 @@ the indicator.
 | `text` | string | `""` | Positional. Label. |
 | `icon` | icon | `""` | Icon. |
 | `selected` | bool | `false` | Selected look. |
-| `badge` | string | `""` | Drawer: trailing text. Bar and rail: a small `error` badge on the icon with this text, or a 6dp dot for `"."` (or `"•"`). |
+| `badge` | string | `""` | Drawer: trailing text. Bar and rail: a small `error` badge on the icon with this text, or a 6dp dot for `"."` (or `"•"`); disabled, the badge takes the disabled colors. |
 | `width` | size | `0` (fill) | *Raw.* Drawer items only; in a bar or rail the container sets the width. |
 
 **Signals:** `onClicked(self)`.

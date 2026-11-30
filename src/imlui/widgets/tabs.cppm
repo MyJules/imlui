@@ -55,6 +55,9 @@ bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool 
     // The indicator's ends relative to the bar's left edge, so it doesn't lag behind when the bar moves (scrolling,
     // resizing); none while no tab is selected.
     std::optional<std::pair<float, float>> indicator;
+    bool indicatorDisabled = false; // the selected tab is disabled: M3's disabled content color
+    // The focused tab's rect: its ring goes on after the loop, so the next tab doesn't paint over its right edge.
+    std::optional<std::pair<ImVec2, ImVec2>> ring;
     for (int i = 0; i < static_cast<int>(items.size()); ++i) {
         const ImVec2 a{p.x + tw * static_cast<float>(i), p.y};
         ImGui::SetCursorScreenPos(a);
@@ -74,6 +77,8 @@ bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool 
         ImVec2 ts = measure(TextStyle::TitleSmall, t.label);
         const bool ic = hasIcon(t.icon);
         float contentW = ts.x;
+        // A label wider than its tab is clipped to it rather than running into the next one.
+        dl->PushClipRect(a, {a.x + tw, a.y + h}, true);
         if (stacked) {
             if (ic) drawIcon(dl, t.icon, {a.x + tw * 0.5f, a.y + dp(10) + dp(12)}, 24.0f, fg);
             drawText(dl, TextStyle::TitleSmall, {a.x + (tw - ts.x) * 0.5f, a.y + dp(38)}, fg, t.label);
@@ -84,8 +89,10 @@ bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool 
             if (ic) drawIcon(dl, t.icon, {x + dp(12), a.y + h * 0.5f}, 24.0f, fg);
             drawText(dl, TextStyle::TitleSmall, {x + iw, textTop(TextStyle::TitleSmall, a.y + h * 0.5f)}, fg, t.label);
         }
-        if (focused) focusRing(dl, a, {a.x + tw, a.y + h}, 0.0f);
+        dl->PopClipRect();
+        if (focused) ring = std::pair{a, ImVec2{a.x + tw, a.y + h}};
         if (sel) {
+            indicatorDisabled = dis;
             contentW = std::max(contentW, dp(24));
             const float left = tw * static_cast<float>(i);
             if (secondary)
@@ -104,9 +111,10 @@ bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool 
         const float x1 = p.x + dp(animate(k + 1, indicator->second / scale, 16.0f, epsilon));
         float ih = secondary ? dp(2) : dp(3);
         if (x1 > x0)
-            fillRoundRect(dl, {x0, p.y + h - ih}, {x1, p.y + h}, secondary ? 0.0f : dp(3), s.primary,
-                          ImDrawFlags_RoundCornersTop);
+            fillRoundRect(dl, {x0, p.y + h - ih}, {x1, p.y + h}, secondary ? 0.0f : dp(3),
+                          indicatorDisabled ? disabledContent() : s.primary, ImDrawFlags_RoundCornersTop);
     }
+    if (ring) focusRing(dl, ring->first, ring->second, 0.0f);
     ImGui::PopID();
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy({w, h});
