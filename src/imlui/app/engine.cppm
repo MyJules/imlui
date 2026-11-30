@@ -52,6 +52,7 @@ import imlui.ui.layout_cache;
 import imlui.ui.main_thread;
 import imlui.ui.main_timers;
 import imlui.ui.renderer;
+import imlui.ui.touch_scroll;
 import imlui.ui.elements.builtin;
 import imlui.types.script_object;
 import imlui.types.element;
@@ -143,7 +144,7 @@ private:
     void syncScale();
     /// Adds the fonts the current theme declares to the resources watched for hot reload.
     void watchThemeFonts();
-    /// Ctrl + =/+, Ctrl + -, Ctrl + 0 and Ctrl + wheel. Call after beginFrame().
+    /// Ctrl + =/+, Ctrl + -, Ctrl + 0 and Ctrl + wheel (unless a zoomable view took it). Call after renderTree().
     void handleZoomShortcuts();
     /// How long the loop may sleep before it has to check for changed files.
     [[nodiscard]] double secondsUntilFileCheck() const;
@@ -548,9 +549,9 @@ void Engine::renderPass() {
     beginFrameRequests(); // requests made from here on are for the next frame
     syncScale();
     m_window.beginFrame();
-    handleZoomShortcuts();
     renderTree();
     drawErrors();
+    handleZoomShortcuts(); // after the tree: a zoomable view under the mouse takes Ctrl + wheel first
     const ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput) requestFrameAfter(caretBlinkSeconds);
     // Held buttons: repeat buttons, drags that pause, press animations.
@@ -616,9 +617,12 @@ void Engine::handleZoomShortcuts() {
     if (ImGui::IsKeyPressed(ImGuiKey_Equal) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd)) ++steps;
     if (ImGui::IsKeyPressed(ImGuiKey_Minus) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract)) --steps;
     if (ImGui::IsKeyPressed(ImGuiKey_0, false) || ImGui::IsKeyPressed(ImGuiKey_Keypad0, false)) reset = true;
-    // ImGui doesn't scroll on Ctrl + wheel, so the wheel is free for zooming.
-    // Touchpads send fractions of a notch: accumulate them.
-    m_wheelZoom += io.MouseWheel;
+    // ImGui doesn't scroll on Ctrl + wheel, so the wheel is free for zooming, unless a zoomable view under the mouse
+    // zoomed with it (touch::claimWheelZoom). Touchpads send fractions of a notch: accumulate them.
+    if (touch::wheelZoomClaimed())
+        m_wheelZoom = 0.0f;
+    else
+        m_wheelZoom += io.MouseWheel;
     while (m_wheelZoom >= 1.0f) {
         ++steps;
         m_wheelZoom -= 1.0f;

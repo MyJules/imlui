@@ -45,8 +45,7 @@ Follow-ups not scheduled yet:
   Pen and touch input landed (touch scrolling with fling, nested scrolling and overscroll, `Canvas` pointer, hover and
   gesture events with every pen axis, a zoomable `ScrollView`; see [changelog](changelog.md)); left: checking it all on
   real hardware (it was verified through injected events only: the SDL event translation, the feel of the fling, the
-  rubber band and the spring, and which axes real pens report), and, if wanted, Ctrl+wheel zooming a zoomable view
-  with the mouse.
+  rubber band and the spring, and which axes real pens report).
 
 ## Kept as designed
 

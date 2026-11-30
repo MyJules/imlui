@@ -1,8 +1,9 @@
 // Touch follow-ups to pointer_input_test.cpp, driven the same way (native.injectTouch, native.injectPen and
 // native.injectMouse through the headless frame harness): nested scroll views handing a drag and a fling on to the one
 // around them at their end, the overscroll at a view's ends (its rubber band, bound, spring back and fling bounce, and
-// how it draws: stretched, shifted or not at all), a zoomable ScrollView's pinch (two fingers and the system's), and
-// a Canvas's hover events and the pen's other axes.
+// how it draws: stretched, shifted or not at all), a zoomable ScrollView's pinch (two fingers and the system's) and
+// Ctrl + wheel zoom (native.injectKey, native.injectMouse's wheel), and a Canvas's hover events and the pen's other
+// axes.
 #include <gtest/gtest.h>
 
 import std;
@@ -84,6 +85,18 @@ protected:
         frames(still);
         if (!lift) return;
         touchAt(1, "up", x + dx * static_cast<float>(steps), y + dy * static_cast<float>(steps));
+        frames();
+    }
+    /// Holds Ctrl down (and Alt with it when `alt`), or lets go of both; one frame.
+    void ctrl(bool down, bool alt = false) {
+        run(std::format("native.injectKey('Ctrl', {}, {}, false, {})", down, down, alt));
+        frames();
+    }
+    /// The mouse to (x, y), then `notches` of the wheel there (positive: up), each followed by one frame.
+    void wheel(float x, float y, float notches) {
+        run(std::format("native.injectMouse({}, {})", x, y));
+        frames();
+        run(std::format("native.injectMouse({}, {}, nil, {})", x, y, notches));
         frames();
     }
     void pen(float x, float y, const std::string& opts = "") {
@@ -515,6 +528,124 @@ TEST_F(TouchGestureTest, SystemPinchGoesToTheInnerZoomableView) {
     pointer::pinch(1.5f);
     frames(3);
     check("s.inner == 1.5 and s.outer == 1");
+}
+
+// ------------------------------------------------------------------ Ctrl + wheel zoom
+
+// Ctrl + the wheel over a zoomable view zooms it about the mouse: wheelZoomStep per notch up, its inverse per notch
+// down, a fraction of a notch as that power; the content point under the mouse stays there; the view doesn't scroll
+// with the wheel meanwhile.
+TEST_F(TouchGestureTest, CtrlWheelZoomsAboutTheMouse) {
+    run(std::string{zoomable});
+    frames(3);
+    const float top = m_h.instance<Probe>("probe")->min().y;
+    ctrl(true);
+    wheel(100.0f, 100.0f, 1.0f);
+    EXPECT_TRUE(touch::wheelZoomClaimed()); // the app's own Ctrl + wheel zoom leaves it
+    check("math.abs(s.zoom - 1.2) < 1e-5 and s.changes == 1");
+    frames(5);
+    EXPECT_NEAR(view("view").scroll().y, (100.0f - top) * 0.2f, 1.0f); // the point under the mouse stays
+    frames();
+    EXPECT_FALSE(touch::wheelZoomClaimed()); // only on the wheel's frame
+    // A notch down undoes it (the scroll back to the top).
+    wheel(100.0f, 100.0f, -1.0f);
+    check("math.abs(s.zoom - 1) < 1e-5 and s.changes == 2");
+    frames(5);
+    EXPECT_NEAR(view("view").scroll().y, 0.0f, 1.0f);
+    // Half a notch (a high-resolution wheel, a touchpad).
+    wheel(100.0f, 100.0f, 0.5f);
+    check(std::format("math.abs(s.zoom - {}) < 1e-5", std::sqrt(touch::wheelZoomStep)));
+    frames(5);
+    // Zoomed out from there about a point lower down: the content point under it stays.
+    const float before = view("view").scroll().y;
+    wheel(100.0f, 250.0f, -2.0f);
+    check(std::format("math.abs(s.zoom - {}) < 1e-5", std::pow(touch::wheelZoomStep, -1.5f)));
+    frames(5);
+    const float k = 1.0f / (touch::wheelZoomStep * touch::wheelZoomStep);
+    EXPECT_NEAR(view("view").scroll().y, std::max(0.0f, (before + 250.0f - top) * k - (250.0f - top)), 1.0f);
+    ctrl(false);
+    check("s.clicks == 0");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// Ctrl + wheel keeps the zoom within minZoom..maxZoom.
+TEST_F(TouchGestureTest, CtrlWheelZoomIsClamped) {
+    run(std::string{zoomable});
+    frames(3);
+    ctrl(true);
+    wheel(100.0f, 100.0f, 20.0f);
+    check("s.zoom == 3"); // maxZoom
+    wheel(100.0f, 100.0f, 1.0f);
+    check("s.zoom == 3 and s.changes == 1"); // at the end: no change
+    wheel(100.0f, 100.0f, -40.0f);
+    check("s.zoom == 0.5"); // minZoom
+    ctrl(false);
+}
+
+// While Ctrl is held the wheel scrolls neither the zoomable view nor the view around it; without Ctrl it scrolls as
+// usual and doesn't zoom. Ctrl + Alt (AltGr) doesn't zoom.
+TEST_F(TouchGestureTest, CtrlWheelDoesntScroll) {
+    run(R"(
+        s = state { zoom = 1 }
+        root = ScrollView { id = "outer", height = 300, spacing = 0, Column { spacing = 0,
+            ScrollView { id = "inner", height = 200, spacing = 0, zoomable = true, zoom = bind(s, "zoom"),
+                         Column { spacing = 0, Spacer { height = function() return 600 * s.zoom end } } },
+            Spacer { height = 1000 } } })");
+    frames(3);
+    ctrl(true);
+    wheel(100.0f, 150.0f, -3.0f); // zooms out
+    frames(3);
+    EXPECT_NEAR(view("inner").scroll().y, 0.0f, 0.5f);
+    EXPECT_NEAR(view("outer").scroll().y, 0.0f, 0.5f);
+    check("s.zoom < 1");
+    run("s.zoom = 1");
+    frames(2);
+    // Ctrl + Alt: no zoom (and no scroll).
+    ctrl(true, true);
+    wheel(100.0f, 150.0f, -1.0f);
+    frames(3);
+    check("s.zoom == 1");
+    EXPECT_FALSE(touch::wheelZoomClaimed());
+    EXPECT_NEAR(view("inner").scroll().y, 0.0f, 0.5f);
+    // Without Ctrl: the wheel scrolls the inner view, the zoom stays.
+    ctrl(false);
+    wheel(100.0f, 150.0f, -1.0f);
+    frames(3);
+    EXPECT_GT(view("inner").scroll().y, 10.0f);
+    check("s.zoom == 1");
+}
+
+// Of nested zoomable views, the inner one under the mouse takes Ctrl + wheel; beside it the outer one zooms.
+TEST_F(TouchGestureTest, CtrlWheelGoesToTheInnerZoomableView) {
+    run(R"(
+        s = state { outer = 1, inner = 1 }
+        root = ScrollView { id = "outer", height = 400, spacing = 0, zoomable = true, zoom = bind(s, "outer"),
+            Column { spacing = 0,
+                ScrollView { id = "inner", height = 200, spacing = 0, zoomable = true, zoom = bind(s, "inner"),
+                             Column { Spacer { height = 600 } } },
+                Spacer { height = 1000 } } })");
+    frames(3);
+    ctrl(true);
+    wheel(100.0f, 100.0f, 1.0f);
+    check("math.abs(s.inner - 1.2) < 1e-5 and s.outer == 1");
+    wheel(100.0f, 300.0f, 1.0f); // below the inner view
+    check("math.abs(s.inner - 1.2) < 1e-5 and math.abs(s.outer - 1.2) < 1e-5");
+    ctrl(false);
+}
+
+// Over a view that isn't zoomable, Ctrl + wheel is as before: no zoom, no scroll, and nothing takes it (the app's own
+// Ctrl + wheel zoom does).
+TEST_F(TouchGestureTest, CtrlWheelOverAViewThatIsntZoomable) {
+    run(std::string{zoomable});
+    run("sv.zoomable = false");
+    frames(3);
+    ctrl(true);
+    wheel(100.0f, 100.0f, -1.0f);
+    EXPECT_FALSE(touch::wheelZoomClaimed());
+    frames(3);
+    check("s.zoom == 1 and s.changes == 0");
+    EXPECT_NEAR(view("view").scroll().y, 0.0f, 0.5f);
+    ctrl(false);
 }
 
 // ------------------------------------------------------------------ Canvas hover and pen axes

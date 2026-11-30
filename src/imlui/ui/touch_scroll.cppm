@@ -31,6 +31,10 @@
 // Zoom: the innermost offered view that zooms (offer()'s `zoomable`) is the press's zoomView(); while two fingers are
 // down it may take the press (takePress()), which stops a drag and holds the active item like one.
 //
+// Ctrl + the mouse wheel zooms a zoomable view about the mouse (wheelZoom()), the innermost one under it
+// (claimWheelZoom()); the app's own Ctrl + wheel zoom (Engine) runs after the tree rendered and leaves a claimed wheel
+// alone. ImGui itself never scrolls with Ctrl held.
+//
 // A widget that wants the finger for itself (a Canvas with pointer handlers) claims the press (claimPress()): no view
 // takes it, scrolls with it or zooms with it. The pen and the mouse never scroll this way: they select and drag like a
 // mouse. Main thread only.
@@ -57,6 +61,8 @@ inline constexpr float overscrollDp = 48.0f;
 inline constexpr float overscrollFraction = 0.15f;
 /// The rubber band's stiffness: a pull of x (well below the limit) shows as about x * overscrollResistance.
 inline constexpr float overscrollResistance = 0.55f;
+/// How much one notch of Ctrl + the mouse wheel zooms a zoomable view (a factor).
+inline constexpr float wheelZoomStep = 1.2f;
 /// The spring back's natural frequency (radians per second; critically damped: settles in about 0.3 s).
 inline constexpr float springOmega = 15.0f;
 
@@ -97,6 +103,15 @@ void takePress(ImGuiID view);
 void claimPinch();
 /// Whether something took this frame's system pinch (claimPinch()).
 [[nodiscard]] bool pinchClaimed();
+/// How much Ctrl + the mouse wheel zooms on this frame (a factor; 1: no zoom): wheelZoomStep per notch up, its
+/// inverse per notch down, a fraction of a notch (a high-resolution wheel, a touchpad) as that power of it. 1 without
+/// Ctrl, or with Alt too (Ctrl + Alt is AltGr on many layouts).
+[[nodiscard]] float wheelZoom();
+/// This frame's Ctrl + wheel zoom is the caller's: the innermost zoomable view under the mouse takes it, the views
+/// around it (which ask after their content rendered) and the app's own zoom leave it.
+void claimWheelZoom();
+/// Whether something took this frame's Ctrl + wheel zoom (claimWheelZoom()).
+[[nodiscard]] bool wheelZoomClaimed();
 /// A scroll view follows a finger or flings.
 [[nodiscard]] bool scrolling();
 /// The view that follows a finger, flings or zooms (0: none).
@@ -164,6 +179,7 @@ struct Overscroll {
 Gesture gesture;
 Overscroll over;
 int pinchClaimFrame = -1; ///< the frame whose system pinch was taken
+int wheelClaimFrame = -1; ///< the frame whose Ctrl + wheel zoom was taken
 
 /// The finger's velocity over the last tenth of a second of `history` (pixels per second).
 ImVec2 releaseVelocity(const std::deque<Sample>& history) {
@@ -524,6 +540,17 @@ void claimPinch() { pinchClaimFrame = update().frame; }
 
 bool pinchClaimed() { return pinchClaimFrame == update().frame; }
 
+float wheelZoom() {
+    if (!ImGui::GetCurrentContext()) return 1.0f;
+    const ImGuiIO& io = ImGui::GetIO();
+    if (!io.KeyCtrl || io.KeyAlt || io.MouseWheel == 0.0f || !std::isfinite(io.MouseWheel)) return 1.0f;
+    return std::pow(wheelZoomStep, io.MouseWheel);
+}
+
+void claimWheelZoom() { wheelClaimFrame = update().frame; }
+
+bool wheelZoomClaimed() { return wheelClaimFrame == update().frame; }
+
 bool scrolling() {
     const Gesture& g = update();
     return g.phase == Phase::Dragging || g.phase == Phase::Fling;
@@ -535,6 +562,7 @@ void reset() {
     gesture = Gesture{};
     over = Overscroll{};
     pinchClaimFrame = -1;
+    wheelClaimFrame = -1;
 }
 
 } // namespace imlui::touch

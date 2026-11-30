@@ -730,7 +730,9 @@ rubber band and bound, dragging back, the spring back and its frames, the end of
 wheel not overscrolling) and how it is drawn (a `DrawMarker` test element compares where it was drawn with where it
 was laid out: stretched from the pulled edge by default, shifted with `"bounce"` and under Fluent, not at all with
 `"none"`), a zoomable `ScrollView`'s pinch (the zoom, the point under the fingers kept, the range, no click, a
-two-finger pan, a view that isn't zoomable, the system pinch, a `Canvas` keeping its pinch), and a `Canvas`'s
+two-finger pan, a view that isn't zoomable, the system pinch, a `Canvas` keeping its pinch) and its Ctrl + wheel zoom
+(`native.injectKey` holding Ctrl, `native.injectMouse`'s wheel: about the mouse, in and out and by a fraction of a
+notch, the range, no scrolling while Ctrl is held, Ctrl + Alt, nested zoomable views, a view that isn't zoomable), and a `Canvas`'s
 `onPointerHovered` / `onPointerLeft` (the pen's hover samples, a press and a lift, leaving the canvas and the range;
 the mouse), the pen's distance, slider and tangential pressure, and the hover samples of `imlui.ui.pointer_input`.
 
