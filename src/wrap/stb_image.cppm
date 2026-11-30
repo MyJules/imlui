@@ -11,6 +11,7 @@ export namespace stbi {
 using ::stbi_failure_reason;
 using ::stbi_image_free;
 using ::stbi_info_from_memory;
+using ::stbi_is_16_bit_from_memory;
 using ::stbi_load_from_memory;
 using ::stbi_uc;
 

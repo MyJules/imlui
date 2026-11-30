@@ -835,12 +835,14 @@ decodes are done, for tests and tools without a frame loop. The default is synch
 
 **Refresh and budget.**
 
-- `refresh()` drops changed images. An uploaded texture is destroyed by the backend after the next frame.
+- `refresh()` drops changed images. An uploaded texture is destroyed by the backend after the next frame. An image
+  still loading is left alone: its decode reads the file's time (on the worker, not the main thread) before its
+  bytes, so a change made during the decode is caught by the next refresh.
 - Decoded pixels are kept within a byte budget (`ImageCache::setBudget`, default `defaultBudget` = 256 MiB, `0` for
   no limit). The root `ApplicationWindow`'s `imageCacheBudget` prop sets it. `collect()` evicts the least recently
   drawn images, never one drawn in the current or previous frame.
-- `decodeImage` rejects an image too large to decode safely (`maxImageBytes`, less for progressive JPEGs) from its
-  header, before decoding (details: `imlui.image.decode`).
+- `decodeImage` rejects an image too large to decode safely (`maxImageBytes`, half that for progressive JPEGs,
+  16-bit and interlaced PNGs) from its header, before decoding (details: `imlui.image.decode`).
 - Failures are capped (`ImageCache::maxFailures`), so a script making up missing names can't grow the cache.
 - An evicted image is decoded again by its next `get()`.
 - The decode isn't scaled to the drawn size: one texture per name is shared by every element showing it.
@@ -1489,7 +1491,7 @@ See [Registering C++ types](extending.md).
 | `imlui.resources.selection` | `ResourceSelection`: a manifest group's `files`, `include`, `exclude` and `unmatched` paths; `contains(path)`, `mayContainUnder(folder)` |
 | `imlui.resources.packed_mount` | `PackedMount` + `PackedMount::Entry`: an immutable table of stored or zstd-compressed files, decompressed on first read and cached; `entries()`, `decompressedCount()` |
 | `imlui.resources.embedded_mount` | `EmbeddedMount` + `EmbeddedMount::Record`: files compiled into the executable (the generated `imlui.embedded.<name>` modules build it) |
-| `imlui.resources.pak_format` | The `.pak` layout: `writePak(mountPoint, files)`, `parsePak(bytes, error)`, `parsePakMountPoint(head, error)` (the header alone, `pakHeaderFixedSize`), `PakFile`, `PakIndex`, `PakIndexEntry`, `pakMaxFileSize`, `pakMaxTotalSize`, `pakMaxArchiveSize` |
+| `imlui.resources.pak_format` | The `.pak` layout: `writePak(mountPoint, files)`, `parsePak(bytes, error)`, `parsePakMountPoint(head, error)` (the header alone, `pakHeaderFixedSize`), `PakFile`, `PakIndex`, `PakIndexEntry`, `pakMaxFileSize`, `pakMaxTotalSize`, `pakMaxArchiveSize`, `pakMaxFileCount` (2^20; an index declaring more files than the archive has room for, `pakMinIndexEntrySize` each, is rejected before it is read) |
 | `imlui.resources.package` | `ResourcePackage`: an embedded group's mount point, files, dev source folder and its `ResourceSelection`; `imlui::embedded::<name>::packages()` returns one per manifest group |
 | `imlui.resources.pak_mount` | `PakMount`: a `.pak` archive in memory; `open(file, error)`, `fromBytes(bytes, name, error)`, `mountPoint()`, `readMountPoint(file, error)` (the header alone, `parsePakMountPoint`) |
 | `imlui.resources` | `Resources`: mount points with stacked mounts; `read`, `readText`, `exists`, `list`, `listRecursive` (a folder name with or without its trailing `/`, like `list`), `modified`, `origin`, `mayChange` (whether any mount's files can change), `prefixes`, `describe` |
@@ -1498,7 +1500,7 @@ See [Registering C++ types](extending.md).
 
 | Module | Purpose |
 |---|---|
-| `imlui.image.decode` | `decodeImage(bytes)`: PNG/JPEG to RGBA8, at most `maxImageBytes` (256 MiB) of pixels (`maxProgressiveJpegBytes`, 128 MiB, for a progressive JPEG) (`DecodedImage`, move-only: `width`, `height`, `rgba` (a view of the decoder's buffer, `pixels`, not a copy), `error`) |
+| `imlui.image.decode` | `decodeImage(bytes)`: PNG/JPEG to RGBA8, at most `maxImageBytes` (256 MiB) of pixels (`maxHeavyImageBytes`, 128 MiB, for a progressive JPEG, a 16-bit or an interlaced PNG) (`DecodedImage`, move-only: `width`, `height`, `rgba` (a view of the decoder's buffer, `pixels`, not a copy), `error`) |
 | `imlui.image.fill_mode` | `FillMode` (`Stretch`, `Fit`, `Crop`, `Tile`; its Lua names are in `imlui.ui.enum_names`), `imageSize(natural, scale, w, h)` (natural size x dp, aspect from one side), `placeImage` (the `ImageQuad`s: screen rects and texture coordinates per fill mode) |
 | `imlui.image.image_cache` | `ImageCache`: one decode per normalized resource name, kept as an ImGui user texture over the decoder's buffer (`get`, `contains`, `names`, `refresh` for changed files, also with times read beforehand, `clear`, `collect`, which frees the CPU pixels once uploaded), within a byte budget (`budget`/`setBudget`, `bytes`, `defaultBudget`: the least recently drawn images are evicted after a frame) and at most `maxFailures` failures; optionally decoded on the background pool (`setAsync`, `Image::loading`, `pendingCount`, `waitForPending`) |
 

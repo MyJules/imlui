@@ -70,7 +70,8 @@ public:
         int m_width = 0;
         int m_height = 0;
         std::string m_error;
-        std::optional<ResourceTime> m_modified; ///< the file's time when it was decoded (or the decode started)
+        /// The file's time, read before its bytes were (by the background decode, so not while loading()).
+        std::optional<ResourceTime> m_modified;
         Texture m_texture;
         int m_lastUsed = 0;         ///< the ImGui frame of the last get()
         std::size_t m_bytes = 0;    ///< the pixels' size; 0 on error and while loading
@@ -125,8 +126,9 @@ public:
     [[nodiscard]] std::size_t bytes() const;
 
     /// Drops every image whose file changed since it was decoded (Resources::modified differs, or the file
-    /// appeared or vanished), so the next get() decodes it again; an image still loading too (its result is then
-    /// ignored). Returns how many were dropped. Call between frames.
+    /// appeared or vanished), so the next get() decodes it again. An image still loading is left as it is: its decode
+    /// reads the file's time before its bytes, so a change made after that read is dropped by a later refresh().
+    /// Returns how many were dropped. Call between frames.
     std::size_t refresh();
     /// refresh() with the files' times read beforehand (off the main thread: the engine's hot-reload scan), by name;
     /// the images whose names aren't in `times` are left as they are (they weren't asked about).
@@ -196,6 +198,7 @@ struct ImageCache::Inbox {
         std::uint64_t ticket = 0;
         bool found = false;     ///< the file was read
         bool cancelled = false; ///< dropped unrun (a shutdown of the pool) or stopped
+        std::optional<ResourceTime> modified; ///< the file's time, read before its bytes
         DecodedImage decoded;
     };
     std::mutex mutex;
@@ -221,7 +224,7 @@ public:
     ~DecodeJob() {
         if (m_delivered) return;
         try {
-            deliver(false, {}, true);
+            deliver(false, std::nullopt, {}, true);
         } catch (...) { // NOLINT(bugprone-empty-catch): out of memory in a destructor; nothing else to do
         }
     }
@@ -229,23 +232,26 @@ public:
     void run(const std::stop_token& stop) {
         // Stopped, or the image was dropped meanwhile (its result would be ignored): nothing to read or decode.
         if (stop.stop_requested() || !m_wanted->load(std::memory_order_relaxed)) {
-            deliver(false, {}, true);
+            deliver(false, std::nullopt, {}, true);
             return;
         }
-        // Off the main thread: the read (a directory mount's file, a compressed file's decompression) and the decode.
+        // Off the main thread: the file's time (a directory mount times the file on disk), the read (a directory
+        // mount's file, a compressed file's decompression) and the decode. The time is read first, so a change made
+        // after it gives the file a later time than the image's and refresh() picks it up.
+        auto modified = m_resources.modified(m_name);
         const auto bytes = m_resources.read(m_name);
         DecodedImage decoded = bytes ? decodeImage(bytes->bytes()) : DecodedImage{};
-        deliver(bytes.has_value(), std::move(decoded), false);
+        deliver(bytes.has_value(), std::move(modified), std::move(decoded), false);
     }
 
 private:
-    void deliver(bool found, DecodedImage decoded, bool cancelled) {
+    void deliver(bool found, std::optional<ResourceTime> modified, DecodedImage decoded, bool cancelled) {
         m_delivered = true;
         bool first = false;
         {
             std::scoped_lock lock{m_inbox->mutex};
             first = m_inbox->results.empty();
-            m_inbox->results.push_back({m_name, m_ticket, found, cancelled, std::move(decoded)});
+            m_inbox->results.push_back({m_name, m_ticket, found, cancelled, modified, std::move(decoded)});
             m_inbox->ready.store(true, std::memory_order_release);
         }
         // Wakes the loop (post() does) and asks for the frame that shows the image; requestFrame() is main-thread
@@ -375,6 +381,7 @@ void ImageCache::takeResults() {
         Image& image = it->second;
         image.m_ticket = 0;
         image.m_wanted.reset();
+        image.m_modified = r.modified;
         if (r.cancelled) {
             // Not this image's fault: kept as an error for now (the reference get() gave may still be in use this
             // frame), and refresh() drops it so it is decoded again.
@@ -406,7 +413,6 @@ const ImageCache::Image& ImageCache::get(std::string_view name) {
     Image& image = m_images.emplace(std::string{key}, Image{}).first->second;
     image.m_lastUsed = frame;
     image.m_name = std::string{key};
-    image.m_modified = m_resources.modified(key);
     ++m_decodes;
     if (m_async) {
         image.m_ticket = m_nextTicket++;
@@ -421,6 +427,7 @@ const ImageCache::Image& ImageCache::get(std::string_view name) {
         runInBackground([job = std::move(job)](std::stop_token stop) { job->run(stop); }, BackgroundLane::Decodes);
         return image;
     }
+    image.m_modified = m_resources.modified(key); // before the bytes, as the background decode does
     const auto bytes = m_resources.read(key);
     finish(image, bytes.has_value(), bytes ? decodeImage(bytes->bytes()) : DecodedImage{});
     return image;
@@ -475,7 +482,9 @@ ImageCache::Images::iterator ImageCache::drop(Images::iterator it) {
 std::size_t ImageCache::refresh() {
     std::size_t dropped = 0;
     for (auto it = m_images.begin(); it != m_images.end();) {
-        if (!it->second.m_stale && m_resources.modified(it->first) == it->second.m_modified) {
+        // A loading image's time isn't known yet (see m_modified).
+        if (!it->second.m_stale &&
+            (it->second.loading() || m_resources.modified(it->first) == it->second.m_modified)) {
             ++it;
             continue;
         }
@@ -489,7 +498,8 @@ std::size_t ImageCache::refresh(const std::map<std::string, std::optional<Resour
     std::size_t dropped = 0;
     for (auto it = m_images.begin(); it != m_images.end();) {
         const auto time = times.find(it->first);
-        if (!it->second.m_stale && (time == times.end() || time->second == it->second.m_modified)) {
+        if (!it->second.m_stale &&
+            (time == times.end() || it->second.loading() || time->second == it->second.m_modified)) {
             ++it;
             continue;
         }

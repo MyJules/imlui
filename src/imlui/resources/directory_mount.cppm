@@ -147,6 +147,7 @@ private:
     std::filesystem::path m_root;
     std::optional<ResourceSelection> m_selection; ///< its `files` and `unmatched` sorted and unique
     std::vector<std::string> m_scanRoots;         ///< globScanRoots() of the selection's `include`
+    /// Guards the read cache; not held while a file is opened or read (another thread's reads go on).
     mutable std::mutex m_mutex;
     mutable Cache m_cache;                                   ///< the latest buffer of the files read, while it lives
     mutable std::uint64_t m_reads = 0;                       ///< the clock of Cached::lastRead
@@ -156,6 +157,7 @@ private:
     mutable std::mutex m_foldersMutex;
     mutable std::map<std::string, Folder, std::less<>> m_folders; ///< by path ("" is the root)
     mutable std::set<std::string, std::less<>> m_misspelled;      ///< paths already warned about
+    /// Guards m_holding; not held while a folder is timed or listed.
     mutable std::mutex m_holdingMutex;
     mutable std::map<std::string, Holding, std::less<>> m_holding; ///< by path ("" is the root), for holdsSelected()
 };
@@ -301,10 +303,10 @@ bool DirectoryMount::mayHoldSelected(std::string_view path, std::size_t linkEnd)
 bool DirectoryMount::holdsSelected(std::string_view path, const fs::path& folder, std::size_t linkEnd) const {
     if (!m_selection) return true;
     if (!mayHoldSelected(path, linkEnd)) return false;
-    std::scoped_lock lock{m_holdingMutex};
     // Depth first over the folders the selection can reach, each one's own entries from m_holding while its time is
     // unchanged (as in spelledAsOnDisk(), a listing read within a tick of that time may miss an entry added in the same
-    // tick, so it is read again).
+    // tick, so it is read again). m_holdingMutex is held only to look an entry up and to store one: folders are timed
+    // and listed without it, so a deep walk doesn't hold up another thread's.
     struct Pending {
         std::string path;
         fs::path onDisk;
@@ -319,12 +321,19 @@ bool DirectoryMount::holdsSelected(std::string_view path, const fs::path& folder
         const ResourceTime time = fs::last_write_time(onDisk, ec);
         if (ec) {
             // Gone, or can't be checked: holds nothing (as the walk this replaces found nothing there).
+            std::scoped_lock lock{m_holdingMutex};
             if (const auto it = m_holding.find(current); it != m_holding.end()) m_holding.erase(it);
             continue;
         }
-        auto it = m_holding.find(current);
-        if (it == m_holding.end() || it->second.time != time || it->second.listedAt - it->second.time < timeTick ||
-            it->second.linkEnd != currentLinkEnd) {
+        std::optional<Holding> holding; // a copy of the kept entry, while it is current
+        {
+            std::scoped_lock lock{m_holdingMutex};
+            if (const auto it = m_holding.find(current); it != m_holding.end() && it->second.time == time &&
+                                                         it->second.listedAt - it->second.time >= timeTick &&
+                                                         it->second.linkEnd == currentLinkEnd)
+                holding = it->second;
+        }
+        if (!holding) {
             Holding listed{time, fs::file_time_type::clock::now(), false, currentLinkEnd, {}, {}};
             for (auto entry = fs::directory_iterator(onDisk, ec); !ec && entry != fs::directory_iterator();
                  entry.increment(ec)) {
@@ -343,13 +352,19 @@ bool DirectoryMount::holdsSelected(std::string_view path, const fs::path& folder
             }
             if (ec && !listed.selectedFile) continue; // can't be listed: not cached, holds nothing for now
             std::ranges::sort(listed.links);
-            it = m_holding.insert_or_assign(current, std::move(listed)).first;
+            holding = listed;
+            // Another thread may have listed the folder meanwhile: the listing read last is kept.
+            std::scoped_lock lock{m_holdingMutex};
+            const auto it = m_holding.find(current);
+            if (it == m_holding.end())
+                m_holding.emplace(current, std::move(listed));
+            else if (it->second.listedAt <= listed.listedAt)
+                it->second = std::move(listed);
         }
-        if (it->second.selectedFile) return true;
-        const Holding& holding = it->second;
-        for (const std::string& sub : holding.subfolders) {
+        if (holding->selectedFile) return true;
+        for (const std::string& sub : holding->subfolders) {
             std::string child = joined(current, sub);
-            const bool link = std::ranges::binary_search(holding.links, sub);
+            const bool link = std::ranges::binary_search(holding->links, sub);
             const std::size_t childLinkEnd = link ? child.size() : currentLinkEnd;
             if (!mayHoldSelected(child, childLinkEnd)) continue;
             const auto subPath = pathFromUtf8(sub);
@@ -480,27 +495,77 @@ std::optional<ResourceData> DirectoryMount::readFile(std::string_view path) cons
     const ResourceTime time = regular ? fs::last_write_time(*filePath, ec) : ResourceTime{};
     const std::uintmax_t size = regular && !ec ? fs::file_size(*filePath, ec) : 0;
 
-    std::scoped_lock lock{m_mutex};
-    const auto cached = m_cache.find(path);
-    if (!regular || ec) {
-        // A removed (or renamed) file: its last bytes go with their last handle.
-        if (cached != m_cache.end()) forget(cached);
-        if (const auto it = m_unreadable.find(path); it != m_unreadable.end()) m_unreadable.erase(it);
-        return std::nullopt;
-    }
-    // The previous buffer, when something (the cache or a handle) still holds it.
-    const Buffer previous = cached != m_cache.end() ? cached->second.bytes.lock() : nullptr;
-    if (previous && cached->second.time == time && cached->second.size == size) {
-        cached->second.stale = false;
-        retain(cached, previous);
-        return ResourceData{*previous, previous};
+    // m_mutex is held only to look the cache up and to store what was read: the file is opened and read without it,
+    // so a large read on a worker holds up neither another thread's reads nor a hot-reload poll's modified().
+    Buffer previous; // the previous buffer, when something (the cache or a handle) still holds it
+    ResourceTime previousTime;
+    std::uintmax_t previousSize = 0;
+    {
+        std::scoped_lock lock{m_mutex};
+        const auto cached = m_cache.find(path);
+        if (!regular || ec) {
+            // A removed (or renamed) file: its last bytes go with their last handle.
+            if (cached != m_cache.end()) forget(cached);
+            if (const auto it = m_unreadable.find(path); it != m_unreadable.end()) m_unreadable.erase(it);
+            return std::nullopt;
+        }
+        if (cached != m_cache.end()) {
+            previous = cached->second.bytes.lock();
+            previousTime = cached->second.time;
+            previousSize = cached->second.size;
+        }
+        if (previous && previousTime == time && previousSize == size) {
+            cached->second.stale = false;
+            retain(cached, previous);
+            return ResourceData{*previous, previous};
+        }
     }
 
-    // The file is there but doesn't open (an editor saving it without sharing) or doesn't fit in memory: serve the
-    // previous version, marked stale so modified() keeps reporting its time and the next poll tries again. Without
-    // one (never read, or released since), it is missing until it can be read.
-    const auto unreadable = [&]() -> std::optional<ResourceData> {
-        if (!previous) {
+    // The file's bytes, or null when it doesn't open (an editor saving it without sharing) or doesn't fit in memory.
+    const auto load = [&]() -> Buffer {
+        std::ifstream in{*filePath, std::ios::binary};
+        if (!in) return nullptr;
+        std::vector<std::byte> buffer;
+        try {
+            buffer.resize(static_cast<std::size_t>(size));
+        } catch (const std::bad_alloc&) {
+            log::error("resource '{}' ({}): out of memory reading {} bytes", path, origin(), size);
+            return nullptr;
+        }
+        in.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(size));
+        if (in.bad()) return nullptr;
+        buffer.resize(static_cast<std::size_t>(in.gcount())); // the file may have shrunk since file_size()
+        return std::make_shared<const std::vector<std::byte>>(std::move(buffer));
+    };
+    const Buffer bytes = load();
+
+    std::scoped_lock lock{m_mutex};
+    // Another thread may have changed the entry meanwhile. One that read this same version is served from its buffer,
+    // so the file's bytes are held once.
+    auto cached = m_cache.find(path);
+    if (cached != m_cache.end() && !cached->second.stale && cached->second.time == time &&
+        cached->second.size == size) {
+        if (const Buffer current = cached->second.bytes.lock()) {
+            retain(cached, current);
+            if (const auto it = m_unreadable.find(path); it != m_unreadable.end()) m_unreadable.erase(it);
+            return ResourceData{*current, current};
+        }
+    }
+
+    if (!bytes) {
+        // Unreadable now: serve the previous version, marked stale so modified() keeps reporting its time and the next
+        // poll tries again. Without one (never read, or released since), it is missing until it can be read.
+        Buffer fallback = cached != m_cache.end() ? cached->second.bytes.lock() : nullptr;
+        if (!fallback && previous) { // the entry went meanwhile (another thread found the file gone): put it back
+            if (cached != m_cache.end()) forget(cached);
+            Cached restored;
+            restored.time = previousTime;
+            restored.size = previousSize;
+            restored.bytes = previous;
+            cached = m_cache.emplace(std::string{path}, std::move(restored)).first;
+            fallback = previous;
+        }
+        if (!fallback) {
             if (cached != m_cache.end()) forget(cached);
             if (m_unreadable.emplace(path).second)
                 log::warn("resource '{}' ({}): the file can't be read now (another program may hold it open); not "
@@ -509,23 +574,13 @@ std::optional<ResourceData> DirectoryMount::readFile(std::string_view path) cons
             return std::nullopt;
         }
         cached->second.stale = true;
-        retain(cached, previous);
-        return ResourceData{*previous, previous};
-    };
-    std::ifstream in{*filePath, std::ios::binary};
-    if (!in) return unreadable();
-    std::vector<std::byte> buffer;
-    try {
-        buffer.resize(static_cast<std::size_t>(size));
-    } catch (const std::bad_alloc&) {
-        log::error("resource '{}' ({}): out of memory reading {} bytes", path, origin(), size);
-        return unreadable();
+        retain(cached, fallback);
+        return ResourceData{*fallback, fallback};
     }
-    in.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(size));
-    if (in.bad()) return unreadable();
-    buffer.resize(static_cast<std::size_t>(in.gcount())); // the file may have shrunk since file_size()
-    // The cache drops its reference to the previous buffer; handles still holding it keep it alive.
-    auto bytes = std::make_shared<const std::vector<std::byte>>(std::move(buffer));
+
+    if (const auto it = m_unreadable.find(path); it != m_unreadable.end()) m_unreadable.erase(it);
+    // The read made last is kept, as file times can go back (a file restored from a backup). The cache drops its
+    // reference to the previous buffer; handles still holding it keep it alive.
     if (cached != m_cache.end()) forget(cached);
     prune(); // so the cache doesn't grow with every file ever read
     Cached fresh;
@@ -534,7 +589,6 @@ std::optional<ResourceData> DirectoryMount::readFile(std::string_view path) cons
     fresh.bytes = bytes;
     const auto entry = m_cache.emplace(std::string{path}, std::move(fresh)).first;
     retain(entry, bytes);
-    if (const auto it = m_unreadable.find(path); it != m_unreadable.end()) m_unreadable.erase(it);
     return ResourceData{*bytes, bytes};
 }
 
