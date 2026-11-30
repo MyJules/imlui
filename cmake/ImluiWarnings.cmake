@@ -12,8 +12,15 @@ include_guard(GLOBAL)
 function(imlui_set_warnings target)
     set_target_properties(${target} PROPERTIES COMPILE_WARNING_AS_ERROR ON)
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        set(flags
-            -Wall -Wextra -Wpedantic -Werror
+        if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+            # clang-cl reads -Wall as cl's /Wall, which is clang's -Weverything, and has no -Wextra. Its /W4 is
+            # clang's -Wall -Wextra; the other -W flags below are clang's own, which clang-cl takes as they are.
+            set(flags /W4)
+        else()
+            set(flags -Wall -Wextra)
+        endif()
+        list(APPEND flags
+            -Wpedantic -Werror
             -Wshadow
             -Wconversion -Wsign-conversion
             -Wold-style-cast
@@ -39,7 +46,21 @@ endfunction()
 #   built differently, so the imlui library passes it on to whatever links it (src/CMakeLists.txt): an app's targets
 #   that import imlui get it in Debug whether they call this or not.
 function(imlui_set_hardening target)
-    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        target_compile_options(${target} PRIVATE $<$<CONFIG:Debug>:-ftrapv>)
+    imlui_trapv_flag(trapv)
+    if(trapv)
+        target_compile_options(${target} PRIVATE $<$<CONFIG:Debug>:${trapv}>)
+    endif()
+endfunction()
+
+# imlui_trapv_flag(<out-var>)
+#   The flag imlui_set_hardening adds in Debug, spelled for the compiler's command line: -ftrapv, or /clang:-ftrapv for
+#   clang-cl (which doesn't take -ftrapv itself). Empty when the compiler isn't clang.
+function(imlui_trapv_flag out)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        set(${out} "" PARENT_SCOPE)
+    elseif(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+        set(${out} /clang:-ftrapv PARENT_SCOPE)
+    else()
+        set(${out} -ftrapv PARENT_SCOPE)
     endif()
 endfunction()

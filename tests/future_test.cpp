@@ -1003,6 +1003,31 @@ TEST_F(LuaFutureTest, CancellingAnAsyncFunctionCancelsWhatItAwaits) {
     EXPECT_EQ(m_h->run("assert(reached == nil)"), "");
 }
 
+// A handler of a cancelled async function's future that settles the future the function awaits doesn't resume it:
+// cancelling it stops the function before anything else sees the cancellation, though its handlers still run first.
+TEST_F(LuaFutureTest, AHandlerOfACancelledAsyncFunctionCannotResumeIt) {
+    ASSERT_EQ(m_h->run(R"(
+        local gate = future()
+        local resumed, closed, caught = false, false, nil
+        local task = async(function()
+            local _ <close> = setmetatable({}, { __close = function() closed = true end })
+            await(gate)
+            resumed = true
+        end)()
+        async(function()
+            local ok, err = pcall(await, task)
+            caught = err
+            gate:resolve()
+        end)()
+        assert(task:cancel())
+        assert(caught == "cancelled", tostring(caught))
+        assert(gate.state == "done")
+        assert(not resumed, "the cancelled async function was resumed")
+        assert(closed and task.state == "cancelled")
+    )"),
+              "");
+}
+
 TEST_F(LuaFutureTest, NextAndCatchChain) {
     test::PostWaiter posts;
     ASSERT_EQ(m_h->run(R"(

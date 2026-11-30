@@ -140,10 +140,12 @@ bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, i
             md::hLine(dl, p.x, p.x + l.w, y, k.divider, stroke);
         }
     } else if (indicator) {
-        // The sliding indicator, its ends relative to the bar's left edge (no lag when the bar moves), like md's.
+        // The sliding indicator, its ends relative to the bar's left edge (no lag when the bar moves) and in dp (none
+        // when the zoom or the monitor changes), like md's.
         const ImGuiID key = ImGui::GetID("##ind");
-        const float x0 = p.x + md::animate(key, indicator->first, 16.0f, md::pixelEpsilon);
-        const float x1 = p.x + md::animate(key + 1, indicator->second, 16.0f, md::pixelEpsilon);
+        const float scale = dpiScale(), epsilon = md::pixelEpsilon / scale;
+        const float x0 = p.x + dp(md::animate(key, indicator->first / scale, 16.0f, epsilon));
+        const float x1 = p.x + dp(md::animate(key + 1, indicator->second / scale, 16.0f, epsilon));
         const float th = std::max(1.0f, std::round(dp(indicatorThickness)));
         if (x1 > x0)
             drawIndicator(dl, {(x0 + x1) * 0.5f, p.y + l.h - dp(plateInsetX) - th * 0.5f}, x1 - x0, false,

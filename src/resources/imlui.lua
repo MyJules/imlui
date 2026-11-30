@@ -534,6 +534,20 @@ local function removeFrom(list, fn)
     end
 end
 
+-- Adds the watcher record `rec` to the watchers `w` of a state, for `key`. Returns the function that removes it.
+local function addWatcher(w, key, rec)
+    local list = w[key]
+    if list == nil then
+        list = {}
+        w[key] = list
+    end
+    addRecord(list, rec)
+    return function()
+        dropRecord(rec)
+        removeFrom(list, rec)
+    end
+end
+
 --- Calls fn(new, old, key) whenever state[key] changes ("*" = any key).
 --- Returns a function that removes the watcher: local stop = ui.watch(...); stop()
 --- A watcher added inside a component instance or delegate runs in its id scope and is dropped with it (when its
@@ -543,17 +557,7 @@ function ui.watch(state, key, fn)
     if w == nil then error("watch: not a ui.state table, got " .. type(state), 2) end
     if key == nil or key ~= key then error("watch: a key expected, got " .. tostring(key), 2) end
     if type(fn) ~= "function" then error("watch: a function expected, got " .. type(fn), 2) end
-    local list = w[key]
-    if list == nil then
-        list = {}
-        w[key] = list
-    end
-    local rec = newRecord(fn)
-    addRecord(list, rec)
-    return function()
-        dropRecord(rec)
-        removeFrom(list, rec)
-    end
+    return addWatcher(w, key, newRecord(fn))
 end
 
 --- Raw (non-proxy) contents of a state table, e.g. for serialization.
@@ -592,9 +596,39 @@ end
 -- is a record (see newRecord): one made in a component instance or delegate scope goes with the scope.
 -- Disconnecting empties the record, so a dispatch that took it already skips it.
 local connections = setmetatable({}, { __mode = "k" })
--- The same for C++ list models (imlui.types.list_model), with strong keys: a model's Lua value is found again by the
--- model only while Lua holds it, so its connections hold it until they are disconnected.
-local modelConnections = {}
+-- The same for C++ list models (imlui.types.list_model). A model's Lua value is found again by the model only while Lua
+-- holds it, so each connection holds it (modelHolds) while the connection lasts: one made at app level until it is
+-- disconnected, one made in a component instance or delegate scope while the scope lives. Once none holds it (and
+-- nothing else does), the value goes, with its entry here, and a shared model it owned (ModelRef.owner) is destroyed:
+-- a page rebuilt again and again leaves no model behind.
+local modelConnections = setmetatable({}, { __mode = "k" })
+-- What holds a model's value for its connections: [record] = model for an app-level record, and [scope] = { [record]
+-- = model } for a scope's (weak keys: an ephemeron, it holds the model while the scope lives, like ownedFns).
+local appModelHolds = {}
+local scopeModelHolds = setmetatable({}, { __mode = "k" })
+
+-- Has connection record `rec` (see newRecord) hold `model` while it lasts.
+local function holdModel(rec, model)
+    local scope = rec[2]
+    if scope == nil then
+        appModelHolds[rec] = model
+        return
+    end
+    local holds = scopeModelHolds[scope]
+    if holds == nil then
+        holds = {}
+        scopeModelHolds[scope] = holds
+    end
+    holds[rec] = model
+end
+
+-- Record `rec` was disconnected: it no longer holds its model. (Before dropRecord, which forgets its scope.)
+local function releaseModel(rec)
+    appModelHolds[rec] = nil
+    local scope = rec[2]
+    local holds = scope ~= nil and scopeModelHolds[scope] or nil
+    if holds ~= nil then holds[rec] = nil end
+end
 
 -- The functions of a C++ list model's value (see modelFns below), or nil.
 local function modelFnsOf(v)
@@ -635,33 +669,38 @@ function ui.connect(target, signal, fn)
         signals[signal] = list
     end
     addRecord(list, rec)
+    if mfns ~= nil then holdModel(rec, target) end
     return function()
+        if mfns ~= nil then releaseModel(rec) end
         dropRecord(rec)
         removeFrom(list, rec)
-        -- A model's last connection gone: its value no longer needs holding.
-        if mfns ~= nil and #list == 0 and signals[signal] == list then
+        if #list == 0 and signals[signal] == list then
             signals[signal] = nil
-            if next(signals) == nil and modelConnections[target] == signals then modelConnections[target] = nil end
+            if next(signals) == nil and all[target] == signals then all[target] = nil end
         end
     end
 end
 
 -- dispatch(target, signal, ...): ScriptObject::emit and notify call it after the handler, once the object has had a
 -- listener (imlui.lua.listeners), and a list model after each notification. Calls the listeners connected when it
--- starts. Returns whether one ran without an error.
+-- starts. Returns whether one ran without an error. The records of collected scopes it meets are pruned after, and
+-- a signal left with none is forgotten.
 local function dispatch(target, signal, ...)
     local signals = connections[target] or modelConnections[target]
     local list = signals and signals[signal]
     local n = list and #list or 0
     if n == 0 then return false end
     local taken = n == 1 and list or table.move(list, 1, n, 1, {}) -- one listener: its record is read before it runs
-    local ran = false
+    local ran, dead = false, false
     for i = 1, n do
         local fn = listenerOf(taken[i])
         if fn ~= nil then
             if callReporting(fn, ...) then ran = true end
+        else
+            dead = true
         end
     end
+    if dead and pruneRecords(list) == 0 and signals[signal] == list then signals[signal] = nil end
     return ran
 end
 if types ~= nil then types.setDispatch(dispatch) end
@@ -703,6 +742,10 @@ end
 -- referenced, e.g. a page kept in a table or by an id, is not collected and keeps ticking.)
 local function dropped() ui.__dropped = true end
 
+-- A to-be-closed value that calls dropped() when its block is left by an error: what was built in the block (the
+-- delegates of a rebuild a delegate's error cut short) is let go, so the next tick collects it.
+local DROP_ON_ERROR = setmetatable({}, { __close = function(_, err) if err ~= nil then dropped() end end })
+
 -- Enter and exit of the containers' children (the C++ side: imlui.ui.presence). A container's `enter`, `exit`,
 -- `transition` and `enterOnStart` apply to its content: each child that doesn't set one gets the container's while the
 -- container shows it (inheritPresence, releasePresence). A container with an `enter` or `exit`, or a child with one,
@@ -713,7 +756,8 @@ local WEAK_KEYS = { __mode = "k" }
 local VISUAL_PROPS = { "opacity", "offsetX", "offsetY", "scale", "scaleX", "scaleY" }
 
 -- What a container wrote into a child's table, to take back when it stops showing the child: [child] = { by =
--- container, [prop] = value }. The child's own fields are never touched, so a page kept in a table and shown by two
+-- container, [prop] = value } (and `__animates` for an inline child, see INHERITED). The child's own fields are never
+-- touched, so a page kept in a table and shown by two
 -- Loaders in turn plays each one's enter and exit, not the first one's forever.
 local inherited = setmetatable({}, WEAK_KEYS)
 
@@ -771,11 +815,33 @@ local function childTransition(st, tr, enter, exit)
     return t
 end
 
--- Takes back what a container wrote into `child` (its record `rec`): each field it set that still holds its value.
+-- The `__animates` of an inline child that a container gave it (inheritPresence), taken back with the rest. One the
+-- child sets for itself (its own `enter` or `exit`, or a child of its own with one) is `true`, and stays.
+local INHERITED = "inherited"
+
+local releasePresence, returnTree
+
+-- Takes back what a container wrote into `child` (its record `rec`): each field it set that still holds its value. An
+-- inline child passed them on to what it shows (with records of its own, by = child): those are taken back too, and
+-- its presence state goes (an exit still running in it is ended), so the container that shows it next passes on its
+-- own, or none, and one that leaves it no `__animates` leaves it untracked.
 local function takeBack(child, rec)
     inherited[child] = nil
     for k, v in pairs(rec) do
         if k ~= "by" and rawget(child, k) == v then rawset(child, k, nil) end
+    end
+    local st = rawget(child, "__presence")
+    if st ~= nil and rawget(child, "__inline") then
+        rawset(child, "__presence", nil)
+        if st.exiting > 0 then
+            for c in pairs(st.away) do returnTree(c) end
+            dropped()
+        end
+        local prev = st.prev
+        for i = 1, st.prevN do
+            local c = rawget(prev, i)
+            if isElement(c) then releasePresence(child, c) end
+        end
     end
 end
 
@@ -784,7 +850,7 @@ end
 local function inheritRecord(self) return setmetatable({ by = self }, WEAK_VALUES) end
 
 -- Takes back what container `self` wrote into `child` (inheritPresence).
-local function releasePresence(self, child)
+function releasePresence(self, child)
     local rec = inherited[child]
     if rec ~= nil and rec.by == self then takeBack(child, rec) end
 end
@@ -819,7 +885,11 @@ local function inheritPresence(self, st, child, noEnter)
     end
     if enter == nil and exit == nil then return end
     local inline = rawget(child, "__inline")
-    if inline then rawset(child, "__animates", true) end
+    if inline and not rawget(child, "__animates") then
+        rec = rec or inheritRecord(self)
+        rec.__animates = INHERITED
+        rawset(child, "__animates", INHERITED)
+    end
     v = rawget(self, "enterOnStart")
     if v ~= nil and rawget(child, "enterOnStart") == nil then
         rec = rec or inheritRecord(self)
@@ -873,7 +943,7 @@ end
 
 -- Element `c` is back in its container's children (its exit turns around), or its exit ended or never began (its next
 -- appearance, anywhere, plays its enter).
-local function returnTree(c)
+function returnTree(c)
     if rawget(c, "__inline") then
         local list, n = innerShown(c)
         for i = 1, n do
@@ -1074,8 +1144,9 @@ local function buildDelegate(self, item, i, key)
     if node == nil then node = false end
     local c = { item = item, key = key, node = node }
     setParent(node, holder(self))
-    -- A row with an enter or exit of its own makes a Repeater track its rows (presenceList gives them its own).
-    if node and not rawget(self, "__animates") and rawget(self, "__type") == "Repeater" and isElement(node) and
+    -- A row with an enter or exit of its own makes a Repeater track its rows (presenceList gives them its own), also
+    -- once a container that gave it `__animates` takes it back.
+    if node and rawget(self, "__animates") ~= true and rawget(self, "__type") == "Repeater" and isElement(node) and
         hasPresence(node) then
         rawset(self, "__animates", true)
     end
@@ -1164,7 +1235,7 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
             end
         end
         local reused = i - 1
-        local taken = {}
+        local taken, items = {}, {}
         for j = i, n do
             local item = at(model, j)
             local k = keyOf(self, keyFn, item, j)
@@ -1175,21 +1246,34 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
                 if fresh and c.item ~= item then old, c = c.node, nil end -- its row changed: a new delegate
             end
             if c ~= nil then
-                c.item = item
                 reused = reused + 1
             else
                 c = { item = item, key = k, old = old } -- no node yet
             end
-            taken[j - i + 1] = c
+            taken[j - i + 1], items[j - i + 1] = c, item
+        end
+        -- The chains are only for the matching: none is left behind, also when a delegate below raises.
+        for j = i, oldN do cache[j].nextSame = nil end
+        -- Build every new delegate before changing anything: one that raises leaves `cache` and `list` as they were
+        -- (an entry moved to an earlier index would otherwise be at both, and the next call would chain it to itself
+        -- and hand one delegate to two items), and the next call starts over from them. The delegates built before
+        -- it are let go then (DROP_ON_ERROR).
+        do
+            local _ <close> = DROP_ON_ERROR
+            for idx = 1, n - i + 1 do
+                local c = taken[idx]
+                if c.node == nil then c.built = buildDelegate(self, c.item, i + idx - 1, c.key) end
+            end
         end
         for j = i, n do
             local c = taken[j - i + 1]
-            if c.node == nil then
-                local old = c.old
-                c = buildDelegate(self, c.item, j, c.key)
-                if old ~= nil then noteReplaced(self, old, c.node) end
+            local built = c.built
+            if built ~= nil then
+                if c.old ~= nil then noteReplaced(self, c.old, built.node) end
+                c = built
+            else
+                c.item = items[j - i + 1]
             end
-            c.nextSame = nil
             cache[j] = c
             list[j] = c.node
         end
@@ -1616,7 +1700,7 @@ function ui.Loader(p)
         calls = calls + 1
         local old = box[1]
         if item ~= old then
-            if isElement(item) and not rawget(self, "__animates") and hasPresence(item) then
+            if isElement(item) and rawget(self, "__animates") ~= true and hasPresence(item) then
                 rawset(self, "__animates", true)
             end
             if shownAt == calls - 1 then noteReplaced(self, old, item) end
@@ -1727,10 +1811,12 @@ function ui.scheme() return native.scheme() end
 --- Scheme a theme table *would* produce, without applying it.
 function ui.schemeFor(t) return native.schemeFor(t) end
 
+-- The theme is the app's: a themeState made in a component instance re-applies on every change also once the instance
+-- is gone, so its watcher is an app record (appRecord), not one of the instance (as ui.watch's would be).
 local function themeStateFor(init, script)
     local s = ui.state(init)
     local function apply() applyTheme(ui.raw(s), script) end
-    ui.watch(s, "*", apply)
+    addWatcher(watchers[s], "*", appRecord(apply))
     apply()
     return s
 end
@@ -2155,7 +2241,9 @@ function ui.await(f)
     if f.state == "pending" then
         task.waiting = f
         onSettle(f, function()
-            if not task.cancelled then step(task) end
+            -- Not once the task's future settled: cancel() settles it (running its handlers) before it stops the
+            -- task, and a handler that settles `f` must not resume a cancelled function.
+            if not task.cancelled and task.future.state == "pending" then step(task) end
         end)
         coroutine.yield()
     else

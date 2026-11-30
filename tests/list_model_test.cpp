@@ -1082,6 +1082,34 @@ TEST_F(ListModelTest, AListenerMayDestroyTheModelInACappedEdit) {
     m_h.reset(); // before `doomed`
 }
 
+// The same through an appender: the apply's listener destroys the model (and its owner), and onApplied, which may use
+// the owner, doesn't run on it.
+TEST_F(ListModelTest, AnAppendersOnAppliedDoesntRunWhenAListenerDestroyedTheModel) {
+    class Doomed final : public ScriptObject {
+    public:
+        static void declare(TypeBuilder<Doomed>& type) {
+            type.method("model", &Doomed::model).method("destroy", &Doomed::destroy);
+        }
+        VectorModel<int>& model() { return *rows; }
+        void destroy() { rows.reset(); }
+        std::unique_ptr<VectorModel<int>> rows = std::make_unique<VectorModel<int>>();
+    } doomed;
+    m_h.reset();
+    m_h.emplace(test::HeadlessFrame::Options{.builtins = true});
+    m_h->types().registerSingleton("doomed", doomed);
+    run(R"(inserted = 0
+        connect(doomed:model(), "onRowsInserted", function() inserted = inserted + 1; doomed:destroy() end))");
+    int applied = 0;
+    const auto out = doomed.rows->appender([&applied](std::size_t, std::size_t) { ++applied; });
+    std::thread{[out] { out.append(1); }}.join();
+    EXPECT_EQ(runPosted(), 1u);
+    EXPECT_EQ(doomed.rows, nullptr);
+    check("inserted == 1");
+    EXPECT_EQ(applied, 0);
+    EXPECT_TRUE(luaui::errors().empty());
+    m_h.reset(); // before `doomed`
+}
+
 // A notification that doesn't match the bookkeeping renumbers the rows once and is logged as a single Reset: one
 // revision, as for any notification. reset() is one Reset too.
 TEST(ListModelRows, ARepairIsOneResetInTheLog) {
@@ -1164,4 +1192,42 @@ TEST_F(ListModelTest, TheDefinitionsTypeModelsAsListModelOfTheirRows) {
     EXPECT_NE(defs.find("---@field query (fun(self: backend, n: integer): ListModel<LogLine>?)"), std::string::npos)
         << defs;
     EXPECT_NE(defs.find("---@class LogLine"), std::string::npos);
+}
+
+// ------------------------------------------------------------ connections' lifetimes
+
+// A connection made in a component instance goes with it, and so does what it held: the model's value (a shared model
+// it held is destroyed) and the model's entry, so a page rebuilt again and again leaks no model. One made at app level
+// holds its model until it is disconnected.
+TEST_F(ListModelTest, AComponentsModelConnectionsLetTheModelGo) {
+    run(R"(hits, appHits = 0, 0
+        Page = component(function()
+            connect(backend:query(3), "onRowsInserted", function() end)
+            connect(backend.logs, "onRowsInserted", function() hits = hits + 1 end)
+            return Box {}
+        end)
+        page = Page {}
+        root = Column {})");
+    EXPECT_FALSE(m_backend.lastQuery.expired());
+    m_backend.add("one");
+    check("hits == 1");
+    run("page = nil");
+    m_h->renderFrame("root"); // ui.__tick
+    run("collectgarbage(); collectgarbage()");
+    EXPECT_TRUE(m_backend.lastQuery.expired()); // the component's connection no longer holds it
+    m_backend.add("two");
+    check("hits == 1");
+    // At app level the connection holds the model's value until it is disconnected.
+    run("stop = connect(backend:query(2), 'onRowsInserted', function() end); collectgarbage(); collectgarbage()");
+    EXPECT_FALSE(m_backend.lastQuery.expired());
+    run("stop(); stop = nil; collectgarbage(); collectgarbage()");
+    EXPECT_TRUE(m_backend.lastQuery.expired());
+    // Pages rebuilt many times: the dead connections' records don't pile up in a long-lived model's lists.
+    run(R"(for _ = 1, 50 do page = Page {} end
+        page = nil)");
+    m_h->renderFrame("root");
+    run("collectgarbage(); collectgarbage()");
+    m_backend.add("three");
+    check("hits == 1");
+    EXPECT_TRUE(luaui::errors().empty());
 }

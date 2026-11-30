@@ -984,3 +984,57 @@ TEST_F(EnterExitTest, IdleAnimatedRepeaterIsCheap) {
     EXPECT_LT(count, countPlain * 4.0 + 1.0);
     EXPECT_LT(list, listPlain * 1.5 + 1.0);
 }
+
+// An inline page (an If) in a shared table passes its container's enter and exit on to what it shows; once that
+// container stops showing it, they are taken back from its children too (and its tracking with them), so another
+// Loader that shows it later gives them its own, or none.
+TEST_F(EnterExitTest, AnInlinePageShownByAnotherLoaderPassesOnThatOnesProps) {
+    run(std::string{R"(
+        s = state { a = "page", b = "none", c = "none", show = true }
+        p = Probe {}
+        pages = { page = If { condition = function() return s.show end, p }, none = false }
+        page = pages.page
+        root = Column {
+            Loader { item = function() return pages[s.a] or nil end, exit = { opacity = 0 }, )"} +
+        std::string{linear} + R"( },
+            Loader { item = function() return pages[s.b] or nil end, enter = { opacity = 0 }, )" +
+        std::string{linear} + R"( },
+            Loader { item = function() return pages[s.c] or nil end } })");
+    framesUntilIdle();
+    ASSERT_TRUE(rendered());
+    run(R"(assert(rawget(p, "exit") ~= nil and rawget(page, "__animates")))");
+    // The first Loader lets it go (its exit plays and ends): nothing it gave stays, in the If or in what it showed.
+    run(R"(s.a = "none")");
+    frame();
+    EXPECT_TRUE(probe().look.exiting);
+    framesUntilIdle();
+    EXPECT_FALSE(rendered());
+    run(R"(assert(rawget(p, "exit") == nil and rawget(p, "transition") == nil)
+           assert(rawget(page, "exit") == nil and rawget(page, "__animates") == nil and rawget(page, "__presence") == nil))");
+    // Shown by the second Loader, which has an enter and no exit: hidden by the If it goes at once, and shown again it
+    // plays the second Loader's enter.
+    run(R"(s.b = "page")");
+    framesUntilIdle();
+    ASSERT_TRUE(rendered());
+    run(R"(s.show = false)");
+    frame();
+    EXPECT_FALSE(rendered());
+    run(R"(s.show = true)");
+    frame();
+    ASSERT_TRUE(rendered());
+    EXPECT_FLOAT_EQ(probe().look.opacity, 1.0f / 16.0f);
+    framesUntilIdle();
+    // Then by the third, which has neither: no enter, no exit, no tracking.
+    run(R"(s.b = "none")");
+    framesUntilIdle();
+    run(R"(s.c = "page")");
+    framesUntilIdle();
+    run(R"(assert(rawget(p, "enter") == nil and rawget(page, "enter") == nil and rawget(page, "__animates") == nil))");
+    run(R"(s.show = false)");
+    frame();
+    EXPECT_FALSE(rendered());
+    run(R"(s.show = true)");
+    frame();
+    ASSERT_TRUE(rendered());
+    EXPECT_FLOAT_EQ(probe().look.opacity, 1.0f);
+}

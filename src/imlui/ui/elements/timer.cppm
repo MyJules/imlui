@@ -113,6 +113,11 @@ namespace {
 
 [[nodiscard]] bool validInterval(double ms) { return std::isfinite(ms) && ms > 0.0; }
 
+/// The shortest period tick() works with (seconds). Any period shorter than a frame fires once a frame anyway; a much
+/// shorter one (a denormal interval, 1e-310 ms) would make the periods skipped, (now - m_last) / interval, infinite
+/// (or 0 / 0 for one that underflows to 0), and the period start infinite or NaN: the timer would never fire again.
+constexpr double minPeriod = 1e-6;
+
 } // namespace
 
 void Timer::tick(double now) {
@@ -120,7 +125,7 @@ void Timer::tick(double now) {
         m_started = false;
         return;
     }
-    const double interval = m_interval / 1000.0;
+    const double interval = std::max(m_interval / 1000.0, minPeriod);
     if (!m_started) {
         m_started = true;
         m_last = now;

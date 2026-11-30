@@ -54,7 +54,9 @@ shows and follows every theme change. Other platforms keep their own title bar.
 `{x, y}` sets a vector field (a number sets both of its components; a table needs both).
 
 Values are checked, since ImGui asserts on some of them: every component must be a finite number of at most 10000
-in magnitude, `Alpha` and `DisabledAlpha` must be in 0..1, and both components of `WindowMinSize` at least 1. A style
+in magnitude, `Alpha` and `DisabledAlpha` must be in 0..1, both components of the text alignments (`WindowTitleAlign`,
+`ButtonTextAlign`, `SelectableTextAlign`, `SeparatorTextAlign`: 0 is left or top, 1 right or bottom) in 0..1, and
+both components of `WindowMinSize` at least 1. A style
 value, `spacing`, `fontScale` or a radius out of its range, or one that isn't a number, reports an error
 (`theme.style.Alpha: must be in 0..1`) and is ignored: the field keeps its default. A `Theme` built in C++ is held to the same limits by `setTheme`, which
 clamps `fontScale`, `spacing`, the radii and every color (`seed`, the scheme's roles, `imguiColors`: to 0..1, NaN as 0) and drops style overrides it can't apply (`styleValueProblem`). Sizes are

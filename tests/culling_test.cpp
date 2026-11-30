@@ -469,3 +469,48 @@ TEST_F(CullingTest, OldPinsAreDropped) {
     EXPECT_TRUE(cull::pinned(next - 1));                 // pinned on the last frame
     EXPECT_FALSE(cull::pinned(next - 2 * perFrame - 1)); // two frames ago
 }
+
+// The memo of a container's children (Renderer::Culling) remembers them by position and table address, which Lua
+// reuses once a table is collected (imlui.lua collects after drops): a new element at a dead one's address and
+// position is another element, not the one remembered. Simulated deterministically: the culled table is emptied, loses
+// its instance and takes a Dialog's contents, as a table reallocated at its address would. The Dialog isn't taken for
+// the culled Box it replaced (visual, of the Box's key and size): it renders, and opens.
+TEST_F(CullingTest, ANewElementAtARecycledTableAddressIsntTakenForTheDeadOne) {
+    m_h.emplace(test::HeadlessFrame::Options{.builtins = true, .fullDebug = true});
+    m_h->registerType<Box>("Box");
+    run(R"(
+        slot = Box { h = 30 }
+        root = ScrollView { height = 200,
+            Repeater { model = 100, delegate = function(i) return Box { h = 30 } end },
+            slot })");
+    m_h->renderFrames("root", 4); // `slot` is culled, at its settled size
+    run(R"(
+        local new = Dialog { open = true, title = "T", Box { id = "inDialog" } }
+        debug.getregistry()["imlui.anchors"][slot] = nil
+        for k in next, slot do rawset(slot, k, nil) end
+        for k, v in next, new do if k ~= "__native" then rawset(slot, k, v) end end
+        setmetatable(slot, getmetatable(new)))");
+    m_h->renderFrames("root", 3);
+    EXPECT_GT(box("inDialog").renders(), 0);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// Whether a child's subtree holds a non-visual element is remembered with its memo entry; a child list that changed
+// since (a Dialog added to a column below the view, never measured yet) is walked again, so the Dialog renders at
+// once instead of the column being laid out at an estimate until it converges.
+TEST_F(CullingTest, ADialogAddedBelowTheViewBeforeItWasMeasuredOpens) {
+    for (const char* layout : {"Column", "Grid"}) {
+        start();
+        run(std::string{"Layout = "} + layout + R"(
+            last = Column { Box { id = "last" } }
+            root = ScrollView { height = 200,
+                Layout { columns = 2,
+                    Repeater { model = 1000, delegate = function(i) return Box { h = 30 } end },
+                    last } })");
+        m_h->renderFrame("root");
+        run(R"(table.insert(last, Dialog { open = true, title = "T", Box { id = "inDialog" } }))");
+        m_h->renderFrames("root", 2);
+        EXPECT_GT(box("inDialog").renders(), 0) << layout;
+        EXPECT_TRUE(luaui::errors().empty()) << layout;
+    }
+}

@@ -37,8 +37,9 @@ imlui_set_warnings(imlui_lua)
 # imlui_set_hardening's -ftrapv is part of how a module is compiled: clang refuses to import a BMI built with a
 # different setting. So for the library it's a usage requirement (imlui_core links imlui_lua PUBLIC): whatever imports
 # its modules in Debug is compiled with it too, and the BMIs an app rebuilds from an installed package match the app.
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    target_compile_options(imlui_lua PUBLIC $<$<CONFIG:Debug>:-ftrapv>)
+imlui_trapv_flag(imlui_trapv)
+if(imlui_trapv)
+    target_compile_options(imlui_lua PUBLIC $<$<CONFIG:Debug>:${imlui_trapv}>)
 endif()
 # The same for sanitizers (IMLUI_SANITIZERS, cmake/ImluiSanitizers.cmake): a module compiled with -fsanitize=address
 # can't be imported by a translation unit compiled without it, and its objects need the sanitizer runtime at link time.

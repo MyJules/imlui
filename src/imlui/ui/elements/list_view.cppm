@@ -235,10 +235,18 @@ private:
     std::int64_t m_first = 0;
     std::int64_t m_last = -1;
     int m_unsettled = 0; ///< consecutive frames on which heights changed
-    /// Indices (0-based) that held the active item, the nav focus, an open popup or a non-visual element when they
-    /// last rendered: they render out of range too (cull::held), at most maxPinned.
-    std::vector<std::size_t> m_pinned;
+    /// An item that held the active item, the nav focus, an open popup or a non-visual element when it last rendered:
+    /// it renders out of range too (cull::held), while the delegate at its index is the one that held.
+    struct Pin {
+        std::size_t index; ///< 0-based
+        std::uint64_t id;  ///< the delegate's element identity (Renderer::elementId; 0: unknown)
+    };
+    /// At most maxPinned.
+    std::vector<Pin> m_pinned;
     static constexpr std::size_t maxPinned = 16;
+    /// With a `key` (a plain Lua model), a held delegate no longer at its index is looked for this many indices above
+    /// and below it (rows inserted or removed above it), nearest first, on the frame it moved.
+    static constexpr std::size_t pinReach = 32;
 };
 
 } // namespace imlui
@@ -416,7 +424,9 @@ void ListView::followRows(const ListModel& model) {
     const auto at = [&h](std::size_t i) { return h.begin() + static_cast<std::ptrdiff_t>(i); };
     bool reset = false; // everything is new: no height is known
     // The pinned items follow their rows too; one whose row went is dropped.
-    std::vector<std::optional<std::size_t>> pins(m_pinned.begin(), m_pinned.end());
+    std::vector<std::optional<std::size_t>> pins;
+    for (const Pin& p : m_pinned)
+        pins.emplace_back(p.index);
     const auto shiftPins = [&](auto&& to) {
         for (std::optional<std::size_t>& p : pins)
             if (p) p = to(*p);
@@ -488,9 +498,10 @@ void ListView::followRows(const ListModel& model) {
         pins.clear();
     }
     m_heights = std::move(h);
-    m_pinned.clear();
-    for (const std::optional<std::size_t>& p : pins)
-        if (p) m_pinned.push_back(*p);
+    std::vector<Pin> kept;
+    for (std::size_t k = 0; k < pins.size(); ++k)
+        if (pins[k]) kept.push_back({*pins[k], m_pinned[k].id});
+    m_pinned = std::move(kept);
     recount();
 }
 
@@ -970,11 +981,17 @@ void ListView::renderContent(Frame& frame) {
     // the cursor after each item, so an item's measured height (its group's bottom) depended on the fraction of the y
     // it was placed at, which follows the estimate; the estimate moved with the heights measured, and the two could
     // keep each other changing for frames (a list that follows its bottom lost it). Whole pixels measure the same.
-    std::vector<std::size_t> pinned;
+    // A delegate's element identity (Renderer::elementId, which gives an inline one that splices its children, an If,
+    // its instance), 0 for a delegate that returned nil.
+    const auto delegateId = [&](int idx) -> std::uint64_t {
+        return lua::istable(state, idx) ? frame.renderer().elementId(luaui::Node{state, idx}) : 0;
+    };
+    std::vector<Pin> pinned;
     const auto renderIndex = [&](std::size_t i, float y) -> float {
+        const int item = lua::gettop(state);
         const cull::Watch before = cull::watch();
         const float h = renderItem(std::floor(y));
-        if (cull::held(before) && pinned.size() < maxPinned) pinned.push_back(i);
+        if (cull::held(before) && pinned.size() < maxPinned) pinned.push_back({i, delegateId(item)});
         return h;
     };
 
@@ -1101,19 +1118,51 @@ void ListView::renderContent(Frame& frame) {
             lua::settop(state, list - 1);
         }
 
-        // Items held last frame (see renderIndex) that are out of range now keep rendering, at their place.
-        for (const std::size_t i : m_pinned) {
-            if (shrank || i >= n || (i >= first && i < end)) continue;
+        // Items held last frame (see renderIndex) that are out of range now keep rendering, at their place, while the
+        // delegate at their index is the one that held: rows inserted or removed above it move it to another index.
+        // A C++ model's change log moved the pins along already (followRows). With a `key`, a plain Lua model's
+        // delegate is kept by its key wherever its row went, and found again nearby. Without one, delegates are kept
+        // by index, and those whose index now holds another item are built anew: the held one is gone, and the item
+        // at its index (another row) isn't rendered for it.
+        const bool keyed = !count->model && node.pushRaw("key") == lua::Type::Function;
+        lua::pop(state);
+        // Indices outside [first, end) asked of `__range` on this frame: a keyed delegate is given once a render (the
+        // next ask for its key would build another, for a repeated key), so none is asked twice.
+        std::vector<std::size_t> asked;
+        const auto unasked = [&](std::size_t i) {
+            return i < n && (i < first || i >= end) && std::ranges::find(asked, i) == asked.end();
+        };
+        // Renders the delegate at index `i` when it is the one with identity `id`; whether it did.
+        const auto renderHeld = [&](std::size_t i, std::uint64_t id) {
+            asked.push_back(i);
             std::size_t to = i + 1;
-            if (!pushSpan(i, to)) continue;
+            if (!pushSpan(i, to)) return false;
             const int list = lua::gettop(state);
+            bool rendered = false;
             if (to > i) {
                 lua::rawgeti(state, list, 1);
-                const float at = fixed ? static_cast<float>(i) * fixedStep : top(i, gap, est);
-                const float h = renderIndex(i, origin.y + at);
-                if (!fixed) changed = setHeight(i, h) || changed;
+                if (id == 0 || delegateId(list + 1) == id) {
+                    const float at = fixed ? static_cast<float>(i) * fixedStep : top(i, gap, est);
+                    const float h = renderIndex(i, origin.y + at);
+                    if (!fixed) changed = setHeight(i, h) || changed;
+                    rendered = true;
+                }
             }
             lua::settop(state, list - 1);
+            return rendered;
+        };
+        for (const Pin& pin : m_pinned) {
+            if (shrank) break;
+            const std::size_t i = pin.index;
+            if (i < n && (i >= first && i < end)) continue; // rendered in range
+            if (unasked(i) && renderHeld(i, pin.id)) continue;
+            // Moved (or gone). Rendered in range already, held still: pinned again there.
+            if (!keyed || pin.id == 0 || std::ranges::any_of(pinned, [&](const Pin& p) { return p.id == pin.id; }))
+                continue;
+            for (std::size_t d = 1; d <= pinReach && !shrank; ++d) {
+                if (d <= i && unasked(i - d) && renderHeld(i - d, pin.id)) break;
+                if (unasked(i + d) && renderHeld(i + d, pin.id)) break;
+            }
         }
     }
     lua::settop(state, stackTop);

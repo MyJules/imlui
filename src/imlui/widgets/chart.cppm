@@ -47,7 +47,7 @@ struct ChartAxis {
     int divisions;
 };
 /// The y axis chart() draws for `values` with `o` (another skin's chart uses it too): `o.min`..`o.max`, or with
-/// `o.autoRange` a "nice" range around the finite values (from 0 for bars) in steps of 1, 2, 2.5 or 5 x 10^n.
+/// `o.autoRange` a "nice" range around the finite values (including 0 for bars) in steps of 1, 2, 2.5 or 5 x 10^n.
 [[nodiscard]] ChartAxis chartAxis(const std::vector<float>& values, const ChartOptions& o);
 
 } // namespace imlui::md
@@ -69,7 +69,10 @@ ChartAxis chartAxis(const std::vector<float>& values, const ChartOptions& o) {
                 hi = std::max(hi, static_cast<double>(v));
             }
         if (lo > hi) lo = hi = 0.0; // no finite values
-        if (o.bars) lo = std::min(lo, 0.0);
+        if (o.bars) { // bars stand on 0: all-negative bars hang from it, as all-positive ones stand on it
+            lo = std::min(lo, 0.0);
+            hi = std::max(hi, 0.0);
+        }
     }
     if (!std::isfinite(lo) || !std::isfinite(hi)) {
         lo = 0.0;
@@ -195,10 +198,12 @@ void drawChart(const char* id, const std::vector<float>& values, const ChartOpti
         for (int i = 0; i < n; ++i) {
             if (!finite(i)) continue;
             float x = px(i);
-            float y = py(value(i)), y0 = py(std::max(mn, 0.0f));
+            // From 0, or the axis' nearer end when a fixed range leaves 0 out. The far end is rounded: the top of a
+            // positive bar, the bottom of a negative one.
+            float y = py(value(i)), y0 = py(std::clamp(0.0f, mn, mx));
             fillRoundRect(dl, {x - bw * 0.5f, std::min(y, y0)}, {x + bw * 0.5f, std::max(y, y0)},
                           std::min(bw * 0.5f, palette.barRadius), i == hoverIdx ? palette.barHover : c,
-                          ImDrawFlags_RoundCornersTop);
+                          y > y0 ? ImDrawFlags_RoundCornersBottom : ImDrawFlags_RoundCornersTop);
         }
     } else {
         const ImU32 cTop = col(c.withAlpha(palette.areaAlpha)), cBot = col(c.withAlpha(0.0f));

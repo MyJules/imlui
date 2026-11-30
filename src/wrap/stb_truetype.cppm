@@ -66,6 +66,6 @@ void freeShape(const stbtt_fontinfo* info, stbtt_vertex* vertices) { stbtt_FreeS
 
 AssertWatch::AssertWatch() : m_saved{errno} { errno = 0; }
 AssertWatch::~AssertWatch() { errno = m_saved; }
-bool AssertWatch::tripped() const { return errno != 0; }
+bool AssertWatch::tripped() const { return errno == -1; } // a libc errno (ENOMEM) set inside stbtt is no assert
 
 } // namespace stbtt

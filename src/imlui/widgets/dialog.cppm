@@ -31,7 +31,8 @@ void endDialog();
 bool beginModal(const char* title, bool* open, float minW, float maxW);
 /// After beginModal() returned true: closes and ends the modal when `*open` turned false, or on Escape unless a popup
 /// over it takes the key (a nested dialog, a menu opened from it, or one that the press closed: ImGui's nav did, in
-/// NewFrame). Returns true when it closed (`*open` false): the caller draws nothing then.
+/// NewFrame) or it is inert (beginInert: an exiting element). Returns true when it closed (`*open` false): the caller
+/// draws nothing then.
 bool closeModalOnRequest(bool* open);
 
 } // namespace imlui::md
@@ -54,7 +55,10 @@ bool beginModal(const char* title, bool* open, float minW, float maxW) {
 }
 
 bool closeModalOnRequest(bool* open) {
-    if (*open && !(ImGui::IsKeyPressed(ImGuiKey_Escape) && !popupOver(ImGuiPopupFlags_AnyPopupId))) return false;
+    // Not inside an inert scope (an exiting element): it takes no input, and ImGui's keys don't read the item flag.
+    const bool escape =
+        inertDepth() == 0 && ImGui::IsKeyPressed(ImGuiKey_Escape) && !popupOver(ImGuiPopupFlags_AnyPopupId);
+    if (*open && !escape) return false;
     *open = false;
     ImGui::CloseCurrentPopup();
     notePopupOver(ImGuiPopupFlags_AnyPopupId); // nothing is over it now: no stale record when it opens again

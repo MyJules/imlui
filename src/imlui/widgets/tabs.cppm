@@ -95,11 +95,13 @@ bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool 
         }
     }
     hLine(dl, p.x, p.x + w, p.y + h - dp(1), s.surfaceVariant, dp(1));
-    // Sliding indicator: its ends in pixels, so they settle within a quarter pixel (pixelEpsilon).
+    // Sliding indicator: its ends in dp, so a zoom or a monitor change moves it with the tabs at once instead of
+    // sliding it over; they settle within a quarter pixel (pixelEpsilon, converted to dp).
     const ImGuiID k = ImGui::GetID("##ind");
     if (indicator) {
-        const float x0 = p.x + animate(k, indicator->first, 16.0f, pixelEpsilon);
-        const float x1 = p.x + animate(k + 1, indicator->second, 16.0f, pixelEpsilon);
+        const float scale = dpiScale(), epsilon = pixelEpsilon / scale;
+        const float x0 = p.x + dp(animate(k, indicator->first / scale, 16.0f, epsilon));
+        const float x1 = p.x + dp(animate(k + 1, indicator->second / scale, 16.0f, epsilon));
         float ih = secondary ? dp(2) : dp(3);
         if (x1 > x0)
             fillRoundRect(dl, {x0, p.y + h - ih}, {x1, p.y + h}, secondary ? 0.0f : dp(3), s.primary,

@@ -362,6 +362,55 @@ TEST_F(LuaLibraryTest, RepeaterKeysThatCantIndexATable) {
     )");
 }
 
+// A keyed Repeater whose delegate raises while it rebuilds keeps the list it had: none of the delegates built or moved
+// before the error is committed (one moved to an earlier index isn't left at both, so the next call can't chain an entry
+// to itself and hand one delegate to two items), the ones built are let go (the next tick collects them), and the next
+// call rebuilds from that list.
+TEST_F(LuaLibraryTest, AKeyedRepeaterWhoseDelegateRaisesKeepsItsList) {
+    run(R"(
+        local fail = false
+        local items = { "A", "B", "C", "D" }
+        local rep = ui.Repeater { model = function() return items end, key = function(item) return item end,
+                                  delegate = function(item)
+                                      if fail and item == "X" then error("X failed") end
+                                      return ui.Text { text = item }
+                                  end }
+        local function snapshot()
+            local list, copy = rep.__children(rep), {}
+            for i, node in ipairs(list) do copy[i] = node end
+            copy.n = #list
+            return copy
+        end
+        local before = snapshot()
+        local node = {}
+        for i, item in ipairs(items) do node[item] = before[i] end
+
+        fail = true
+        for _, model in ipairs({ { "C", "X", "B" }, { "N", "X" } }) do
+            items = model
+            ui.__dropped = false
+            local ok, err = pcall(rep.__children, rep)
+            assert(not ok and tostring(err):find("X failed"), tostring(err))
+            local after = rep.__list
+            assert(#after == 4, #after .. " delegates after the error")
+            for i = 1, 4 do assert(after[i] == before[i], "delegate " .. i .. " changed by the failed rebuild") end
+            assert(model[1] ~= "N" or ui.__dropped, "the delegate built before the error isn't let go")
+        end
+
+        fail = false
+        items = { "D", "C", "X" }
+        local list = snapshot()
+        assert(list.n == 3, list.n)
+        assert(list[1] == node.D and list[2] == node.C, "a kept delegate was rebuilt or misplaced")
+        assert(list[3] ~= node.D and list[3] ~= node.C and list[3].text == "X")
+        items = { "C", "C", "D" }
+        list = snapshot()
+        assert(list.n == 3 and list[1] == node.C and list[2] ~= node.C and list[3] == node.D,
+               "one delegate handed to two items")
+        assert(#reported == 0, tostring(reported[1]))
+    )");
+}
+
 // A Repeater that builds many delegates in one call pauses the collector from its 64th delegate on, and resumes it
 // when the call returns, also when a delegate raised. Fewer delegates don't pause it, nor does a nested Repeater's
 // call, and a collector the script stopped stays stopped.
@@ -601,5 +650,25 @@ TEST_F(LuaLibraryTest, CheckIdReportsWhatTheChunkEnvironmentFindsFirst) {
         assert(not ui.checkId("helper"))
         assert(reported[#reported]:find("collides with script global 'helper'", 1, true), reported[#reported])
         assert(not ui.checkId("state") and not ui.checkId("io"))
+    )");
+}
+
+// A themeState made inside a component instance re-applies on every change also once the instance is gone: its
+// watcher is the app's, not the instance's (a component's own watchers go with it).
+TEST_F(LuaLibraryTest, AThemeStateMadeInAComponentOutlivesIt) {
+    run(R"(
+        local applied = 0
+        ui.native.setTheme = function(t) applied = applied + 1; return {} end
+        local ts
+        local C = ui.component(function()
+            ts = ui.themeState { dark = true }
+            return ui.Text {}
+        end)
+        local inst = C {}
+        assert(applied == 1, applied)
+        inst = nil
+        collectgarbage(); collectgarbage()
+        ts.dark = false
+        assert(applied == 2, "the themeState stopped re-applying: " .. applied)
     )");
 }

@@ -102,19 +102,28 @@ struct Entry {
     std::uint64_t sequence;
 };
 
-std::unordered_map<std::uint64_t, Ticking> live;
-std::vector<Entry> order;
-std::uint64_t nextSequence = 0;
+struct TickingList {
+    std::unordered_map<std::uint64_t, Ticking> live;
+    std::vector<Entry> order;
+    std::uint64_t nextSequence = 0;
 
-bool isLive(const Entry& e) {
-    const auto it = live.find(e.id);
-    return it != live.end() && it->second.sequence == e.sequence;
-}
+    [[nodiscard]] bool isLive(const Entry& e) const {
+        const auto it = live.find(e.id);
+        return it != live.end() && it->second.sequence == e.sequence;
+    }
 
-/// Drops the stale entries of `order` once they are more than the live ones (and more than a few).
-void sweep() {
-    if (order.size() < 16 || order.size() - live.size() <= live.size()) return;
-    std::erase_if(order, [](const Entry& e) { return !isLive(e); });
+    /// Drops the stale entries of `order` once they are more than the live ones (and more than a few).
+    void sweep() {
+        if (order.size() < 16 || order.size() - live.size() <= live.size()) return;
+        std::erase_if(order, [this](const Entry& e) { return !isLive(e); });
+    }
+};
+
+/// Allocated once and never destroyed: ~Element reads it, and a host that keeps its Engine in static storage closes
+/// its Lua state (whose finalizers destroy the elements) during static destruction, maybe after this file's statics.
+TickingList& ticking() {
+    static auto* const list = new TickingList; // never deleted
+    return *list;
 }
 
 } // namespace
@@ -130,7 +139,7 @@ void Element::componentComplete() {}
 void Element::destroyed() {}
 void Element::tick(double) {}
 
-bool Element::isTicking() const { return live.contains(objectId()); }
+bool Element::isTicking() const { return ticking().live.contains(objectId()); }
 
 std::vector<std::uint64_t> Element::tickingElements() {
     std::vector<std::uint64_t> ids;
@@ -139,28 +148,31 @@ std::vector<std::uint64_t> Element::tickingElements() {
 }
 
 void Element::tickingElements(std::vector<std::uint64_t>& out) {
+    const TickingList& list = ticking();
     out.clear();
-    out.reserve(live.size());
-    for (const Entry& e : order)
-        if (isLive(e)) out.push_back(e.id);
+    out.reserve(list.live.size());
+    for (const Entry& e : list.order)
+        if (list.isLive(e)) out.push_back(e.id);
 }
 
 Element* Element::findTicking(std::uint64_t id) {
-    const auto it = live.find(id);
-    return it == live.end() ? nullptr : it->second.element;
+    const TickingList& list = ticking();
+    const auto it = list.live.find(id);
+    return it == list.live.end() ? nullptr : it->second.element;
 }
 
 void Element::setTicking(bool on) {
     const std::uint64_t id = objectId();
+    TickingList& list = ticking();
     if (on) {
-        if (live.contains(id)) return;
+        if (list.live.contains(id)) return;
         // `order` first: if it throws (out of memory), `live` has no entry without its place in the order.
-        const std::uint64_t sequence = nextSequence++;
-        order.push_back({id, sequence});
-        live.emplace(id, Ticking{this, sequence});
+        const std::uint64_t sequence = list.nextSequence++;
+        list.order.push_back({id, sequence});
+        list.live.emplace(id, Ticking{this, sequence});
         requestFrame(); // frames are on demand: nothing else would run the first tick()
-    } else if (live.erase(id) != 0) {
-        sweep();
+    } else if (list.live.erase(id) != 0) {
+        list.sweep();
     }
 }
 

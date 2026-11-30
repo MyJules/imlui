@@ -76,6 +76,7 @@ private:
 
     ImVec2 m_scroll{0.0f, 0.0f}; ///< what the user scrolled to
     ImGuiID m_windowId = 0;      ///< the child window's ID last frame (0: never rendered)
+    ImGuiID m_childWindow = 0;   ///< the child window's own ImGuiWindow::ID last frame (its name's hash)
     int m_lastFrame = -1;        ///< ImGui frame of the last render
     int m_restoreFrames = 0;     ///< frames left to put m_scroll back into a new window
 };
@@ -93,6 +94,34 @@ namespace {
 constexpr int restoreAttempts = 4;
 
 bool near(float a, float b) { return a - b < 0.5f && b - a < 0.5f; }
+
+/// One axis of the scroll a window takes as it begins on this frame: where a SetScrollY (or X) the content made last
+/// frame asked for (a ListView's anchor correction, positionViewAtIndex, keyboard navigation scrolling to an item),
+/// else where it is. As ImGui's Begin computes it from the pending target (CalcNextScrollFromScrollTargetAndClamp).
+float pendingScroll(float scroll, float target, float ratio, float snapDist, float scrollMax, float size, float deco) {
+    if (target >= std::numeric_limits<float>::max()) return scroll; // no target (FLT_MAX)
+    if (snapDist > 0.0f) {
+        // CalcScrollEdgeSnap: a target near an end goes to the end.
+        const float snapMax = scrollMax + size - deco;
+        if (target <= snapDist)
+            target = target * ratio;
+        else if (target >= snapMax - snapDist)
+            target = target + (snapMax - target) * ratio;
+    }
+    return std::clamp(std::round(target - ratio * (size - deco)), 0.0f, std::max(0.0f, scrollMax));
+}
+
+/// The scroll the child window (`id`, its ImGuiWindow::ID; 0: none yet) takes as it begins, without a touch delta;
+/// `last` when there is no such window.
+ImVec2 pendingScroll(ImGuiID id, ImVec2 last) {
+    const auto* w =
+        id != 0 ? static_cast<const ImGuiWindow*>(ImGui::GetCurrentContext()->WindowsById.GetVoidPtr(id)) : nullptr;
+    if (!w) return last;
+    return {pendingScroll(w->Scroll.x, w->ScrollTarget.x, w->ScrollTargetCenterRatio.x, w->ScrollTargetEdgeSnapDist.x,
+                          w->ScrollMax.x, w->SizeFull.x, w->DecoOuterSizeX1 + w->DecoInnerSizeX1 + w->DecoOuterSizeX2),
+            pendingScroll(w->Scroll.y, w->ScrollTarget.y, w->ScrollTargetCenterRatio.y, w->ScrollTargetEdgeSnapDist.y,
+                          w->ScrollMax.y, w->SizeFull.y, w->DecoOuterSizeY1 + w->DecoInnerSizeY1 + w->DecoOuterSizeY2)};
+}
 
 } // namespace
 
@@ -139,14 +168,18 @@ void ScrollView::render(Frame& frame) {
         if (m_restoreFrames > 0) ImGui::SetNextWindowScroll(m_scroll);
     }
     // A touch drag or fling that this view owns: the new scroll, applied as the window begins (ImGui clamps it to the
-    // range). Not while the scroll is being put back into a new window.
+    // range). Not while the scroll is being put back into a new window. The finger's delta adds to the scroll the
+    // window would take anyway (`base`), not to last frame's: the content may have moved it since (a ListView keeping
+    // its anchor row in place as rows above it are measured), and SetNextWindowScroll replaces that target.
     ImVec2 touchWanted{0.0f, 0.0f};
+    ImVec2 base = m_scroll;
     if (track && m_restoreFrames == 0) {
         touchWanted = touch::scrollDelta(m_windowId);
         if (touchWanted.x != 0.0f || touchWanted.y != 0.0f) {
+            base = pendingScroll(m_childWindow, m_scroll);
             // SetNextWindowScroll leaves an axis given as negative alone.
-            ImGui::SetNextWindowScroll({touchWanted.x != 0.0f ? std::max(0.0f, m_scroll.x + touchWanted.x) : -1.0f,
-                                        touchWanted.y != 0.0f ? std::max(0.0f, m_scroll.y + touchWanted.y) : -1.0f});
+            ImGui::SetNextWindowScroll({touchWanted.x != 0.0f ? std::max(0.0f, base.x + touchWanted.x) : -1.0f,
+                                        touchWanted.y != 0.0f ? std::max(0.0f, base.y + touchWanted.y) : -1.0f});
         }
     }
 
@@ -157,8 +190,10 @@ void ScrollView::render(Frame& frame) {
     if (pad > 0) ImGui::PopStyleVar();
 
     if (track) {
+        m_childWindow = ImGui::GetCurrentWindow()->ID;
         const ImVec2 now{ImGui::GetScrollX(), ImGui::GetScrollY()};
-        touch::scrolled(m_windowId, touchWanted, {now.x - m_scroll.x, now.y - m_scroll.y});
+        // Measured from `base`: a content scroll isn't taken for the fling hitting an end.
+        touch::scrolled(m_windowId, touchWanted, {now.x - base.x, now.y - base.y});
         touch::offer(
             m_windowId,
             ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem),

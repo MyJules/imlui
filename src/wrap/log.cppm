@@ -70,7 +70,8 @@ std::mutex loggerMutex; ///< serializes the changes of the logger (addFileSink, 
 /// open the current one doesn't (the copy shares its sinks), and only addFileSink adds one, a handful per process.
 /// So writers need no lock and no reference count: one atomic load (current()), on every message, enabled or not.
 std::vector<std::shared_ptr<spdlog::logger>>& loggers() {
-    static std::vector<std::shared_ptr<spdlog::logger>> all = [] {
+    // Never deleted: errors reported from Lua finalizers during static destruction still log through it.
+    static auto* const all = new std::vector<std::shared_ptr<spdlog::logger>>([] {
         auto sink = std::make_shared<spdlog::sinks::stderr_color_sink_mt>();
         auto lg = std::make_shared<spdlog::logger>("imlui", sink);
         lg->set_pattern("%^[%H:%M:%S.%e] [%n] [%l]%$ %v");
@@ -78,8 +79,8 @@ std::vector<std::shared_ptr<spdlog::logger>>& loggers() {
         std::vector<std::shared_ptr<spdlog::logger>> list;
         list.push_back(std::move(lg));
         return list;
-    }();
-    return all;
+    }()); // never deleted
+    return *all;
 }
 
 /// The current logger: loggers().back(), published for the writers.

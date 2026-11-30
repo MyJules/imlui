@@ -19,7 +19,9 @@ inline constexpr float maxStyleValue = 10000.0f;
 
 /// Why `value` can't set ImGuiStyle field `name` ("" when it can, or when `name` isn't a field): a component that
 /// isn't finite or whose magnitude exceeds maxStyleValue, an `Alpha` or `DisabledAlpha` outside 0..1, or a
-/// `WindowMinSize` below 1 (ImGui asserts on those). A scalar field uses `value.x` only.
+/// `WindowMinSize` below 1 (ImGui asserts on those), or a text alignment (`WindowTitleAlign`, `ButtonTextAlign`,
+/// `SelectableTextAlign`, `SeparatorTextAlign`: fractions) with a component outside 0..1. A scalar field uses `value.x`
+/// only.
 [[nodiscard]] std::string styleValueProblem(std::string_view name, ImVec2 value);
 
 /// Sets ImGuiStyle field `name` of `style` to `value` (a scalar field takes `value.x`); nothing when `name` isn't a
@@ -102,7 +104,10 @@ std::string styleValueProblem(std::string_view name, ImVec2 value) {
         if (std::abs(v) > maxStyleValue) return "larger than " + std::to_string(static_cast<int>(maxStyleValue));
         if (scalar) break;
     }
-    if ((name == "Alpha" || name == "DisabledAlpha") && !(value.x >= 0.0f && value.x <= 1.0f)) return "must be in 0..1";
+    const auto fraction = [](float v) { return v >= 0.0f && v <= 1.0f; };
+    if ((name == "Alpha" || name == "DisabledAlpha") && !fraction(value.x)) return "must be in 0..1";
+    // The text alignments: fractions of the free space (0 left or top, 1 right or bottom).
+    if (name.ends_with("Align") && !(fraction(value.x) && fraction(value.y))) return "must be in 0..1";
     if (name == "WindowMinSize" && !(value.x >= 1.0f && value.y >= 1.0f)) return "must be at least 1";
     return {};
 }

@@ -32,6 +32,7 @@ import imlui.ui.frame_request;
 import imlui.ui.id_map;
 import imlui.ui.item_size;
 import imlui.ui.presence;
+import imlui.ui.transition;
 import imlui.types.lua_convert;
 import imlui.ui.enum_names;
 import imlui.ui.props;
@@ -339,24 +340,28 @@ public:
         /// a frame its width changed (a resize, a scrollbar that appeared), where only they may be culled: by their
         /// last sizes (at the old width) or, never measured, by an estimate, which place nothing in view.
         [[nodiscard]] bool cullsBelow() const { return m_cullsBelow; }
-        /// Moves to the next child; returns whether it is visual (isVisual()), from the memo when its table is the one
-        /// at this position last frame.
+        /// Moves to the next child; returns whether it is visual (isVisual()), from the memo when it is the element
+        /// at this position last frame: the same table, with the same instance. The table's address alone isn't
+        /// enough: Lua reuses a collected table's address (imlui.lua collects after drops), and a new element there
+        /// would take the dead one's kind and key (a Dialog culled at the size of the Box it replaced). The
+        /// instance's id (elementId()) is never reused; it is read without creating one (0 when there is none yet).
         bool next(const ChildRef& child);
         /// The current child's elementImGuiId(): from the memo when it may be culled (`fresh` false), else looked
-        /// up (and remembered). A memo entry can only be stale for a table Lua collected and reallocated at the
-        /// same address and position since the last frame: then a culled child is laid out at the dead one's size
-        /// until it comes into view, where it renders and is looked up afresh.
+        /// up (and remembered).
         ImGuiID key(const ChildRef& child, bool fresh);
         /// Whether the current child's subtree holds a non-visual element (Renderer::holdsNonVisual), remembered
-        /// with its memo entry: walked once per child table.
+        /// with its memo entry while luaui::changes() stands still: a handler that ran since may have changed the
+        /// subtree (a Dialog added to a column), so it is walked again. Asked only of children never measured yet.
         bool holdsNonVisual(const luaui::Node& child);
 
         /// A child as the memo remembers it.
         struct Child {
             const void* table = nullptr;
+            std::uint64_t id = 0; ///< its instance's elementId(), 0: none when it was met
             ImGuiID key = 0;
             bool visual = false;
             std::int8_t nonVisual = -1; ///< holdsNonVisual(): -1 not walked yet, else 0 / 1
+            std::uint64_t walkedAt = 0; ///< the luaui::changes() `nonVisual` was walked at
         };
 
     private:
@@ -1446,9 +1451,11 @@ Renderer::Culling::Culling(Renderer& renderer, const Node& node, float width)
     if (memos.context != ImGui::GetCurrentContext()) {
         memos.byId.clear();
         memos.context = ImGui::GetCurrentContext();
+        memos.swept = frame;
     }
-    // Containers that stopped rendering leave their memo: dropped once it is old, checked every keepFrames.
-    if (frame - memos.swept >= layout::keepFrames) {
+    // Containers that stopped rendering leave their memo: dropped once it is old, checked every keepFrames (and at
+    // once when the frame count went back: a context whose frames count from 0 again).
+    if (frame - memos.swept >= layout::keepFrames || frame < memos.swept) {
         memos.swept = frame;
         memos.byId.eraseIf(
             [&](std::uint64_t, const std::unique_ptr<CullMemo>& m) { return frame - m->frame >= layout::keepFrames; });
@@ -1477,31 +1484,42 @@ bool Renderer::Culling::next(const ChildRef& child) {
         return child.kind() == Types::Kind::Visual;
     }
     const void* table = lua::topointer(m_state, child.index());
+    // One raw read of `__native` (the hook the type registry installs): no instance is created for a culled child.
+    const std::uint64_t id = transition::elementKey(child.node());
     const std::size_t i = m_index++;
-    if (i < m_children->size() && (*m_children)[i].table == table) {
+    if (i < m_children->size() && (*m_children)[i].table == table && (*m_children)[i].id == id) {
         m_hit = true;
         return (*m_children)[i].visual;
     }
     m_hit = false;
     const bool visual = child.kind() == Types::Kind::Visual;
     if (i >= m_children->size()) m_children->resize(i + 1);
-    (*m_children)[i] = {table, 0, visual};
+    (*m_children)[i] = {.table = table, .id = id, .visual = visual};
     return visual;
 }
 
 ImGuiID Renderer::Culling::key(const ChildRef& child, bool fresh) {
     Child* c = m_children && m_index > 0 ? &(*m_children)[m_index - 1] : nullptr;
     if (c && m_hit && !fresh && c->key != 0) return c->key;
-    const ImGuiID id = imguiId(child.identity().id);
-    if (c) c->key = id;
-    return id;
+    const std::uint64_t id = child.identity().id; // may create the instance: remembered, so the next frame hits
+    const ImGuiID key = imguiId(id);
+    if (c) {
+        c->key = key;
+        c->id = id;
+    }
+    return key;
 }
 
 bool Renderer::Culling::holdsNonVisual(const Node& child) {
     Child* c = m_children && m_index > 0 ? &(*m_children)[m_index - 1] : nullptr;
-    if (c && c->nonVisual >= 0) return c->nonVisual != 0;
+    const std::uint64_t changes = luaui::changes();
+    if (c && c->nonVisual >= 0 && c->walkedAt == changes) return c->nonVisual != 0;
     const bool holds = m_renderer.holdsNonVisual(child);
-    if (c) c->nonVisual = holds ? 1 : 0;
+    // Kept only when nothing the walk ran counted as a change (like ChildRef's facts).
+    if (c && luaui::changes() == changes) {
+        c->nonVisual = holds ? 1 : 0;
+        c->walkedAt = changes;
+    }
     return holds;
 }
 
