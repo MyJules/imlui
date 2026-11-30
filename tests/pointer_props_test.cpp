@@ -466,6 +466,31 @@ TEST_F(PointerPropsTest, ItIsReleasedWhenItStopsRenderingMidPress) {
     }
 }
 
+// An element that stops asking for `pressed` while held and keeps rendering is forgotten: when it stops rendering
+// later, nothing writes `pressed = false` onto it or calls onPressedChanged.
+TEST_F(PointerPropsTest, ItIsForgottenWhenItStopsAskingMidPress) {
+    run(R"(
+        s = state { shown = true }
+        log = {}
+        root = Column { Pad { id = "p", pressed = false, visible = function() return s.shown end,
+                              onPressedChanged = function(_, v) log[#log + 1] = tostring(v) end },
+                        Pad { h = 200 } })");
+    frames(2);
+    const ImVec2 at = plus(pad().min, 10.0f, 10.0f);
+    mouse(at.x, at.y);
+    mouse(at.x, at.y, true);
+    check("p.pressed == true");
+    run("handler = p.onPressedChanged; p.pressed = nil; p.onPressedChanged = nil");
+    frames(2); // still held, rendered, no longer asking
+    run("p.onPressedChanged = handler; s.shown = false"); // a handler again, but it no longer renders
+    frames(3);
+    check("p.pressed == nil");
+    check(R"(table.concat(log, ",") == "true")");
+    mouse(at.x, at.y, false);
+    frames(2);
+    check(R"(table.concat(log, ",") == "true")");
+}
+
 // A press on a TextField's padding inside a clickable Card is the field's: the card isn't pressed or clicked.
 TEST_F(PointerPropsTest, APressOnATextFieldsPaddingIsntTheCards) {
     run(R"(

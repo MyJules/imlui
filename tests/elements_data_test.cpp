@@ -189,6 +189,22 @@ TEST_F(DataTest, TableColumnsAreCappedAtImGuisLimit) {
     EXPECT_NE(luaui::errors()[0].find("at most 511"), std::string::npos) << luaui::errors()[0];
 }
 
+// A rowHeight below 1 is reported (once) and taken as 1; NaN or infinity as the default 52.
+TEST_F(DataTest, TableRowHeightIsClampedAndReported) {
+    run(R"(
+        t = Table { columns = { "A" }, rows = { { 1 }, { 2 }, { 3 } }, rowHeight = -5, outlined = false }
+        root = Probe { t })");
+    frames(3);
+    EXPECT_NEAR(probe().max().y - probe().min().y, 56.0f + 3 * 1.0f, 2.0f);
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    EXPECT_NE(luaui::errors()[0].find("Table.rowHeight: -5"), std::string::npos) << luaui::errors()[0];
+    run("t.rowHeight = 0/0");
+    frames(3);
+    EXPECT_NEAR(probe().max().y - probe().min().y, 56.0f + 3 * 52.0f, 2.0f);
+    EXPECT_EQ(luaui::errors().size(), 2u); // NaN: reported once, though it never equals itself
+    luaui::clearErrors();
+}
+
 // `width` applies with or without the card.
 TEST_F(DataTest, TableWidthAppliesWithoutTheCard) {
     run(R"(root = Probe { Table { columns = { "A", "B" }, rows = { { 1, 2 } }, outlined = false, width = 300 } })");

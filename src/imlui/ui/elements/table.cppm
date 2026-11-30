@@ -26,6 +26,7 @@ export namespace imlui {
 ///
 /// A row that isn't a list renders empty and is reported as a script error (when it is in view: only the rows in
 /// view are submitted, through ImGuiListClipper). At most 511 columns (ImGui's limit) are shown; more are reported.
+/// A rowHeight below 1 is reported and taken as 1 (NaN or infinity: 52).
 class Table final : public Element {
 public:
     static void declare(TypeBuilder<Table>& type);
@@ -45,7 +46,7 @@ private:
     void renderRows(const Frame& frame, float rowHeight, int columnCount, Color selectedText);
 
     std::vector<std::string> m_columns;
-    double m_rowHeight = 52.0;
+    double m_rowHeight = 52.0; ///< as set; rowHeightToUse() is what render() uses
     bool m_outlined = true;
     int m_currentRow = 0;
     std::string m_message; ///< the buffer error messages are formatted into (see reportFormatted)
@@ -60,6 +61,14 @@ namespace imlui {
 namespace {
 
 constexpr std::size_t maxColumns = 511; // BeginTable() asserts columns < IMGUI_TABLE_MAX_COLUMNS (512)
+constexpr double defaultRowHeight = 52.0;
+/// The smallest row height used: ImGuiListClipper measures the rows by it, and at 0 (or close) every row is in view.
+constexpr double minRowHeight = 1.0;
+
+/// The row height render() uses for `height` (dp): at least minRowHeight, the default for NaN or infinity.
+[[nodiscard]] double rowHeightToUse(double height) {
+    return std::isfinite(height) ? std::max(height, minRowHeight) : defaultRowHeight;
+}
 
 /// Reports an error (luaui::reportError) that a render meets on every frame while it lasts: formatted into `buffer`,
 /// which keeps its capacity (no allocation once it has grown), and passed on, as a copy, only when it isn't
@@ -80,7 +89,8 @@ void Table::declare(TypeBuilder<Table>& type) {
     type.property("columns", &Table::columns, &Table::setColumns)
         .doc("The header labels; they set the column count (nothing is drawn without columns). At most 511 are shown.")
         .property("rowHeight", &Table::rowHeight, &Table::setRowHeight)
-        .doc("Every row's height (dp), 52 by default.")
+        .doc("Every row's height (dp), 52 by default. Below 1 it is reported and 1 is used (52 for NaN or "
+             "infinity).")
         .property("outlined", &Table::outlined, &Table::setOutlined)
         .doc("Wraps the table in an outlined card (`true`).")
         .property("currentRow", &Table::currentRow, &Table::setCurrentRow)
@@ -100,7 +110,7 @@ void Table::render(Frame& frame) {
         reportFormatted(m_message, "Table: {} columns, at most {} are shown", m_columns.size(), maxColumns);
     const int columnCount = static_cast<int>(std::min(m_columns.size(), maxColumns));
     const Skin::TableChrome chrome = skin().tableChrome();
-    const float rowH = frame.dp(static_cast<float>(m_rowHeight)), headH = chrome.headerHeight;
+    const float rowH = frame.dp(static_cast<float>(rowHeightToUse(m_rowHeight))), headH = chrome.headerHeight;
     if (m_outlined)
         skin().beginCard("##tablecard", CardVariant::Outlined, frame.size("width"), 0.0f, 0.0f, std::nullopt, -1.0f);
     ImGui::PushStyleColor(ImGuiCol_TableBorderLight, chrome.border.vec4());
@@ -151,11 +161,15 @@ void Table::renderRows(const Frame& frame, float rowH, int columnCount, Color se
                 ImGui::TableNextRow(0, rowH);
                 for (int c = 0; c < columnCount; ++c) {
                     ImGui::TableNextColumn();
-                    std::string cell;
+                    // Drawn from the Lua string, kept on the stack until then: no std::string per cell and frame.
+                    std::string_view cell{""}; // not a null data(): ImGui takes a null text start for none
+                    int pushed = 0;
                     if (isRow) {
-                        lua::rawgeti(state, -1, c + 1);
-                        if (!lua::isnil(state, -1)) cell = lua::toStringAny(state, -1);
-                        lua::pop(state);
+                        pushed = 1;
+                        if (lua::rawgeti(state, -1, c + 1) != lua::Type::Nil) {
+                            cell = lua::pushToString(state, -1);
+                            pushed = 2;
+                        }
                     }
                     if (c == 0) {
                         ImGui::PushID(static_cast<int>(i));
@@ -169,6 +183,7 @@ void Table::renderRows(const Frame& frame, float rowH, int columnCount, Color se
                     }
                     skin().tableCell(cell, rowH,
                                      selected == i ? std::optional<Color>{selectedText} : std::nullopt);
+                    lua::pop(state, pushed);
                 }
                 lua::pop(state);
             }
@@ -185,7 +200,14 @@ void Table::renderRows(const Frame& frame, float rowH, int columnCount, Color se
 const std::vector<std::string>& Table::columns() const { return m_columns; }
 void Table::setColumns(std::vector<std::string> columns) { m_columns = std::move(columns); }
 double Table::rowHeight() const { return m_rowHeight; }
-void Table::setRowHeight(double height) { m_rowHeight = height; }
+void Table::setRowHeight(double height) {
+    // The sync calls the setter only on a changed value, but NaN never equals itself: report it once.
+    const bool same = height == m_rowHeight || (std::isnan(height) && std::isnan(m_rowHeight));
+    m_rowHeight = height;
+    if (!same && rowHeightToUse(height) != height)
+        luaui::reportError(std::format("Table.rowHeight: {} dp is not a number >= {}, {} is used", height,
+                                       minRowHeight, rowHeightToUse(height)));
+}
 bool Table::outlined() const { return m_outlined; }
 void Table::setOutlined(bool outlined) { m_outlined = outlined; }
 int Table::currentRow() const { return m_currentRow; }

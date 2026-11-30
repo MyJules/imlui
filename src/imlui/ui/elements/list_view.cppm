@@ -922,8 +922,10 @@ void ListView::renderContent(Frame& frame) {
         float x = origin.x;
         float inset = 0.0f;
         if (align > 0.0f) {
+            // `width` read once: child.fillsWidth() would read it again (an item's ref has no memo to keep it).
             const float width = sizeProp(child.node(), "width");
-            if (width != 0.0f ? width < 0.0f : child.fillsWidth()) {
+            const luaui::Node& node = child.node();
+            if (width != 0.0f ? width < 0.0f : frame.renderer().fillsWidth(node.state(), node.index())) {
                 inset = std::max(0.0f, (boxWidth - resolveSize(width != 0.0f ? width : -1.0f, boxWidth, 0.0f)) * align);
                 x += inset;
             } else {

@@ -183,6 +183,32 @@ TEST_F(CombinatorTest, MainTimersAddedWhileRunningWaitAndThrowsAreReported) {
     luaui::clearErrors();
 }
 
+TEST_F(CombinatorTest, MainTimersRunInOrderWhileFunctionsAddAndRemove) {
+    // Each function adds many zero-delay timers (left for the next call) and the first removes a timer still due: the
+    // run resumes after the last timer it ran, so it neither runs the new ones nor the removed one, and keeps the order.
+    std::vector<int> ran;
+    int added = 0;
+    MainTimerId third = 0;
+    addMainTimer(0.0, [&] {
+        ran.push_back(1);
+        for (int i = 0; i < 1000; ++i)
+            addMainTimer(0.0, [&] { ++added; });
+        EXPECT_TRUE(removeMainTimer(third));
+    });
+    addMainTimer(0.0, [&] {
+        ran.push_back(2);
+        for (int i = 0; i < 1000; ++i)
+            addMainTimer(0.0, [&] { ++added; });
+    });
+    third = addMainTimer(0.0, [&] { ran.push_back(3); });
+    addMainTimer(0.0, [&] { ran.push_back(4); });
+    EXPECT_EQ(runDueMainTimers(), 3u);
+    EXPECT_EQ(ran, (std::vector{1, 2, 4}));
+    EXPECT_EQ(added, 0);
+    EXPECT_EQ(runDueMainTimers(), 2000u);
+    EXPECT_EQ(added, 2000);
+}
+
 // ---- delay
 
 TEST_F(CombinatorTest, DelayIsDoneAfterItsTime) {

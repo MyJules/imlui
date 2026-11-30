@@ -4,6 +4,8 @@
 // (exact in binary), so a 250 ms timer fires exactly every 4 frames.
 #include <gtest/gtest.h>
 
+import std;
+
 import lua;
 import imgui;
 import imlui.lua.errors;
@@ -574,6 +576,25 @@ TEST_F(SystemTest, SnackbarShownBetweenFramesStartsNow) {
     run("ui.snackbar('Saved')");
     EXPECT_DOUBLE_EQ(number("snack.shownAt"), m_h.time());
     EXPECT_DOUBLE_EQ(number("ui.time()"), m_h.time());
+}
+
+// A duration that isn't a finite number >= 0 is reported once, and the default (4000 ms) is used: the bar still hides.
+TEST_F(SystemTest, SnackbarInvalidDurationIsReportedAndTheDefaultUsed) {
+    for (const char* duration : {"0/0", "-1", "math.huge"}) {
+        SCOPED_TRACE(duration);
+        luaui::clearErrors();
+        run(std::format("bar = Snackbar {{ duration = {} }}", duration));
+        m_h.renderFrames("bar", 2);
+        ASSERT_EQ(luaui::errors().size(), 1u);
+        EXPECT_NE(luaui::errors()[0].find("Snackbar.duration"), std::string::npos) << luaui::errors()[0];
+        m_h.advanceTime(10.0); // the clock past 4.2 s
+        // (The harness can't draw a visible bar, see above: only the expiry is looked at.)
+        run("bar.shownAt = ui.time() - 4.2");
+        m_h.renderFrame("bar");
+        EXPECT_EQ(number("bar.shownAt"), -1.0); // past 4 s and the fade
+        EXPECT_EQ(luaui::errors().size(), 1u);
+    }
+    luaui::clearErrors();
 }
 
 TEST_F(SystemTest, SnackbarDefaults) {

@@ -493,6 +493,8 @@ private:
     /// At the root's render: an element left `pressed` that wasn't rendered on the last frame (hidden, removed) is
     /// released, `pressed = false` and `onPressedChanged(self, false)`, as no render will release it.
     void releaseUnseenPress(lua::State* state);
+    /// Forgets m_held without writing anything (unrefs its table when it belongs to `state`).
+    void dropHeld(lua::State* state);
 
     /// Culling's memo of a container's children, by an ImGui ID in the container's scope.
     struct CullMemo {
@@ -779,12 +781,16 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
         // the elements that ask (hovered, pressed, a common onClicked; a table that holds none of their fields, as its
         // stamp tells, costs no lookup), the state they asked for.
         if (ImGui::GetIO().MouseClicked[0]) notePress(key);
+        bool pressed = false;
         if ((keys & pointerKeys) != 0) {
             if (n.has(luaui::keys::hovered) || n.has(luaui::keys::onHoverChanged)) trackHover(n, key);
-            const bool pressed = n.has(luaui::keys::pressed) || n.has(luaui::keys::onPressedChanged);
+            pressed = n.has(luaui::keys::pressed) || n.has(luaui::keys::onPressedChanged);
             const bool clicks = n.has(luaui::keys::onClicked) && !m_types.declaresOnClicked(n);
             if (pressed || clicks) focusedPress = trackPress(n, key, pressed, clicks);
         }
+        // Held, but it no longer asks for `pressed` (the script stopped binding it): forgotten, nothing written.
+        // Kept, releaseUnseenPress() would write pressed = false (and call onPressedChanged) once it stops rendering.
+        if (!pressed && m_held.key == key) dropHeld(n.state());
     }
     // The text (a binding, often a formatted string) is read only while the element is hovered: the tooltip's own
     // delay, and the frames it asks for meanwhile, start there.
@@ -884,6 +890,11 @@ void Renderer::notePress(std::uint64_t key) {
     m_press = {context, frame, key, ImGui::GetActiveID()};
 }
 
+void Renderer::dropHeld(lua::State* state) {
+    if (m_held.state == state) lua::unref(state, m_held.ref); // another state (a hot reload): gone with its tables
+    m_held = {};
+}
+
 void Renderer::releaseUnseenPress(lua::State* state) {
     const int frame = ImGui::GetFrameCount();
     if (m_held.seen >= frame - 1) return; // tracked on the last frame (or on this one): its render releases it
@@ -953,8 +964,7 @@ ImGuiID Renderer::trackPress(const Node& n, std::uint64_t key, bool pressed, boo
             }
             m_held.seen = ImGui::GetFrameCount();
         } else if (m_held.key == key) {
-            if (m_held.state == n.state()) lua::unref(m_held.state, m_held.ref);
-            m_held = {};
+            dropHeld(n.state());
         }
         if (writeTracked(m_pressed, n, luaui::keys::pressed, "pressed", key, now)) {
             n.emit("onPressedChanged", {luaui::Value{now}});
@@ -1363,9 +1373,10 @@ float Renderer::renderStack(const Node& node, std::optional<double> spacing, con
             }
         }
         const ImGuiID key = pins ? culling.key(ref, true) : align > 0.0f ? imguiId(ref.identity().id) : 0;
+        const bool fills = align > 0.0f && ref.fillsWidth(); // asked once: it is read again below
         if (align > 0.0f) {
             const float width = ref.width();
-            if (ref.fillsWidth()) {
+            if (fills) {
                 // A fill or fill-minus child's width is known up front: the box's width (less N). It is placed by it
                 // and rendered in a box that starts where it does and is as wide as the stack's, so it resolves to
                 // that width again: settled on its first frame, with no cached width (which, read back through its
@@ -1389,7 +1400,7 @@ float Renderer::renderStack(const Node& node, std::optional<double> spacing, con
         }
         // A child placed by its width: an aligned stack in it aligns in its own (see bySize above).
         std::optional<layout::BoxScope> placedBox;
-        if (align > 0.0f && !fit && !ref.fillsWidth() && !layout::placedBySize())
+        if (align > 0.0f && !fit && !fills && !layout::placedBySize())
             placedBox.emplace(layout::placedBySizeBox(), layout::Mirror::None);
         bool rendered = false;
         const cull::Watch watch = pins ? cull::watch() : cull::Watch{};
