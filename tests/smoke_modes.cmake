@@ -16,7 +16,7 @@
 file(REMOVE_RECURSE ${WORK})
 cmake_path(GET EXE PARENT_PATH bin)
 cmake_path(GET EXE FILENAME exeName)
-file(GLOB dlls ${bin}/*.dll)
+file(GLOB dlls ${bin}/*.dll ${bin}/*.pak) # and the archives a packed build ships (imlui.pak)
 
 # Runs the executable in WORK/<mode> with the files in ARGN next to it; sets summary_<mode> to its summary lines.
 function(run_mode mode expect)

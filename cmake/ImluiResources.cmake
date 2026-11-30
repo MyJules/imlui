@@ -24,6 +24,11 @@
 #              resource file needs no build. OFF needs DEV_PATHS ON.
 #       DEV_PATHS  whether the embedded packages name their source folders (default: the option IMLUI_DEV_PATHS).
 #              imlui's install embeds its own files with DEV_PATHS OFF (src/CMakeLists.txt).
+#       PACK   when not embedding, whether to write the files to the archive <name>.pak next to the executables, as
+#              imlui_add_pak does (default: the option IMLUI_PACK_RESOURCES). With DEV_PATHS OFF the module then has
+#              only the mount points (`files` null, no source folder): defaultConfig() mounts the archive with the
+#              other *.pak there, and reports a package no archive provides; `mount()` mounts the archive. Several
+#              targets may pack one manifest under one name.
 #       PRIVATE    for a library <target>: the module is private to it (a PRIVATE file set: not importable by what
 #              links <target>, not installed). An executable's always is.
 #     The generated files go to <current binary dir>/imlui_resources/<target>/, so two targets may each generate a
@@ -74,15 +79,21 @@ endif()
 # Dev builds bake each embedded block's source folder into it (imlui_add_resources), and defaultConfig() mounts those
 # folders over the embedded copies, so editing an app's scripts hot-reloads. OFF for a release: no source paths.
 option(IMLUI_DEV_PATHS "Mount the source folders of embedded files over them (hot reload while editing)" ON)
+# Whether imlui_add_resources ships the files as .pak archives next to the executables instead of embedding them
+# (unless a call says PACK ON|OFF): a smaller executable, and the files can be replaced without relinking it.
+option(IMLUI_PACK_RESOURCES
+       "Write the files of resource manifests to .pak archives next to the executables instead of embedding them" OFF)
 # Whether imlui_add_resources embeds the files (unless a call says EMBED ON|OFF). Dev builds don't by default: they
 # load the files from the source folders anyway, so editing a Lua file, an image or a font needs no build at all.
-# Without embedding the source folders are the only copy, so OFF needs IMLUI_DEV_PATHS=ON.
-if(IMLUI_DEV_PATHS)
+# Packed builds don't either: the archives hold them. Otherwise the source folders are the only copy, so OFF needs
+# IMLUI_DEV_PATHS=ON.
+if(IMLUI_DEV_PATHS OR IMLUI_PACK_RESOURCES)
     set(_imlui_embed_default OFF)
 else()
     set(_imlui_embed_default ON)
 endif()
-option(IMLUI_EMBED_RESOURCES "Embed the files of resource manifests (default: OFF with IMLUI_DEV_PATHS, else ON)"
+option(IMLUI_EMBED_RESOURCES
+       "Embed the files of resource manifests (default: OFF with IMLUI_DEV_PATHS or IMLUI_PACK_RESOURCES, else ON)"
        ${_imlui_embed_default})
 unset(_imlui_embed_default)
 # The default stays ON for every build type (a Release build you test locally still hot-reloads), so a plain Release
@@ -98,10 +109,15 @@ if(IMLUI_DEV_PATHS AND NOT IMLUI_DEV_PATHS_RELEASE_OK AND CMAKE_BUILD_TYPE MATCH
                     "ship, configure with -DIMLUI_DEV_PATHS=OFF (imlui's `clang-ship` preset does). To keep dev paths "
                     "in this build on purpose, set -DIMLUI_DEV_PATHS_RELEASE_OK=ON.")
 endif()
-if(NOT IMLUI_EMBED_RESOURCES AND NOT IMLUI_DEV_PATHS)
-    message(FATAL_ERROR "IMLUI_EMBED_RESOURCES=OFF needs IMLUI_DEV_PATHS=ON: without the embedded files and without "
-                        "the source folders an executable would have no resources. For a build you ship, set "
-                        "-DIMLUI_DEV_PATHS=OFF -DIMLUI_EMBED_RESOURCES=ON (a fresh build folder gets ON by default).")
+if(IMLUI_EMBED_RESOURCES AND IMLUI_PACK_RESOURCES)
+    message(FATAL_ERROR "IMLUI_EMBED_RESOURCES and IMLUI_PACK_RESOURCES are both ON: the files are shipped one way. "
+                        "For .pak archives, set -DIMLUI_EMBED_RESOURCES=OFF (imlui's `clang-pak` preset does).")
+endif()
+if(NOT IMLUI_EMBED_RESOURCES AND NOT IMLUI_DEV_PATHS AND NOT IMLUI_PACK_RESOURCES)
+    message(FATAL_ERROR "IMLUI_EMBED_RESOURCES=OFF needs IMLUI_DEV_PATHS=ON or IMLUI_PACK_RESOURCES=ON: without the "
+                        "embedded files, the source folders or the archives an executable would have no resources. "
+                        "For a build you ship, set -DIMLUI_DEV_PATHS=OFF and either -DIMLUI_EMBED_RESOURCES=ON (a "
+                        "fresh build folder gets ON by default) or -DIMLUI_PACK_RESOURCES=ON.")
 endif()
 
 # The absolute path of manifest argument <manifest> (relative to the current source dir), in <out>.
@@ -131,7 +147,7 @@ function(_imlui_manifest_listing out manifest file target)
 endfunction()
 
 function(imlui_add_resources target manifest)
-    cmake_parse_arguments(PARSE_ARGV 2 opt "PRIVATE" "NAME;EMBED;DEV_PATHS" "")
+    cmake_parse_arguments(PARSE_ARGV 2 opt "PRIVATE" "NAME;EMBED;DEV_PATHS;PACK" "")
     if(opt_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "imlui_add_resources(${target}): unknown arguments ${opt_UNPARSED_ARGUMENTS}")
     endif()
@@ -154,13 +170,33 @@ function(imlui_add_resources target manifest)
     if(DEFINED opt_DEV_PATHS)
         set(dev_paths ${opt_DEV_PATHS})
     endif()
-    if(NOT embed AND NOT dev_paths)
-        message(FATAL_ERROR "imlui_add_resources(${target}): EMBED OFF needs DEV_PATHS ON (the source folders "
-                            "would be the only copy of the files)")
+    # Packed only when not embedded: a call that embeds (imlui's install, EMBED ON) carries its files itself.
+    set(pack ${IMLUI_PACK_RESOURCES})
+    if(DEFINED opt_PACK)
+        set(pack ${opt_PACK})
+    endif()
+    if(embed)
+        set(pack OFF)
+    endif()
+    if(NOT embed AND NOT dev_paths AND NOT pack)
+        message(FATAL_ERROR "imlui_add_resources(${target}): EMBED OFF needs DEV_PATHS ON or PACK ON (the source "
+                            "folders would be the only copy of the files)")
     endif()
 
     set(dir ${CMAKE_CURRENT_BINARY_DIR}/imlui_resources/${target})
-    if(embed)
+    if(pack)
+        _imlui_add_packed_resources(${target} ${manifest} ${name})
+    endif()
+    if(pack AND NOT dev_paths)
+        # Only the mount points: the files are in <name>.pak next to the executables.
+        add_custom_command(
+            OUTPUT ${dir}/${name}.cppm
+            COMMAND imlui::imlui_rc --packed ${manifest} ${name} ${dir}
+            DEPENDS imlui::imlui_rc ${manifest}
+            COMMENT "Listing the mount points of ${manifest} (imlui.embedded.${name}, packed into ${name}.pak)"
+            VERBATIM
+        )
+    elseif(embed)
         # Dev builds bake each group's base folder into the generated module (ResourcePackage::sourceDir):
         # defaultConfig() mounts it over the embedded copy, so editing a file hot-reloads.
         set(flags)
@@ -250,6 +286,39 @@ function(imlui_set_app_icon target icon)
     _imlui_app_icon_depends(${target})
 endfunction()
 
+# The folder the executables go to, in <out>: the runtime output folder, else the current binary dir. A
+# multi-config generator puts them in a folder per configuration under it, unless that already names the
+# configuration with a generator expression.
+function(_imlui_executables_folder out)
+    set(folder ${CMAKE_CURRENT_BINARY_DIR})
+    if(CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+        set(folder ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    endif()
+    get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if(multi_config AND NOT folder MATCHES [[\$<]])
+        string(APPEND folder "/$<CONFIG>")
+    endif()
+    set(${out} ${folder} PARENT_SCOPE)
+endfunction()
+
+# The archive imlui_add_resources writes for <target> in a packed build (IMLUI_PACK_RESOURCES=ON): <name>.pak next to
+# the executables, where defaultConfig() and the generated module's mount() look for it. Several targets may pack the
+# same manifest under the same name (one archive serves them all); another manifest under a name already packed
+# would overwrite it, which is an error.
+function(_imlui_add_packed_resources target manifest name)
+    set(pak imlui_resources_pak_${name})
+    get_property(packed GLOBAL PROPERTY _IMLUI_PACKED_${name})
+    if(NOT packed)
+        _imlui_executables_folder(folder)
+        imlui_add_pak(${pak} ${manifest} OUTPUT ${folder}/${name}.pak)
+        set_property(GLOBAL PROPERTY _IMLUI_PACKED_${name} ${manifest})
+    elseif(NOT packed STREQUAL manifest)
+        message(FATAL_ERROR "imlui_add_resources(${target}): ${name}.pak already holds ${packed}; give ${manifest} "
+                            "another NAME")
+    endif()
+    add_dependencies(${target} ${pak})
+endfunction()
+
 function(imlui_add_pak name manifest)
     cmake_parse_arguments(PARSE_ARGV 2 opt "" "OUTPUT" "")
     if(opt_UNPARSED_ARGUMENTS)
@@ -262,15 +331,7 @@ function(imlui_add_pak name manifest)
     get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
     set(output ${opt_OUTPUT})
     if(NOT output)
-        # Next to the executables. A multi-config generator puts them in a folder per configuration under the runtime
-        # output folder, unless that already names the configuration with a generator expression.
-        set(folder ${CMAKE_CURRENT_BINARY_DIR})
-        if(CMAKE_RUNTIME_OUTPUT_DIRECTORY)
-            set(folder ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
-        endif()
-        if(multi_config AND NOT folder MATCHES [[\$<]])
-            string(APPEND folder "/$<CONFIG>")
-        endif()
+        _imlui_executables_folder(folder)
         set(output ${folder}/${name}.pak)
     endif()
     cmake_path(ABSOLUTE_PATH output BASE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR} NORMALIZE)

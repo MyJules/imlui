@@ -801,6 +801,25 @@ TEST(ResourceCompiler, TheModuleNamesItsManifestRelativeToTheOutput) {
     }
 }
 
+// --packed (IMLUI_PACK_RESOURCES=ON): the module has the mount points only, no files and no folders (so no absolute
+// path), and its mount() opens <name>.pak next to the executable.
+TEST(ResourceCompiler, PackedModuleHasTheMountPointsAndNamesItsArchive) {
+    test::TempDir dir;
+    dir.write("src/main.lua", "return 1");
+    dir.write("src/resources.lua", R"(return { prefix = "app", include = { "*.lua" } })");
+    const std::string manifestPath = tools::utf8(dir.path() / "src" / "resources.lua");
+    const std::string out = tools::utf8(dir.path() / "build" / "out");
+    ASSERT_EQ(tools::runRc({"--packed", manifestPath, "res", out}), 0);
+    EXPECT_FALSE(fs::exists(dir.path() / "build" / "out" / "res.bin")) << "nothing embedded";
+    const auto module = tools::readFile(dir.path() / "build" / "out" / "res.cppm");
+    ASSERT_TRUE(module);
+    const std::string text{reinterpret_cast<const char*>(module->data()), module->size()};
+    EXPECT_NE(text.find("export module imlui.embedded.res;"), std::string::npos);
+    EXPECT_NE(text.find(R"({"app:/", nullptr, "", std::nullopt},)"), std::string::npos) << text;
+    EXPECT_NE(text.find(R"("res.pak")"), std::string::npos) << text;
+    EXPECT_EQ(text.find(tools::utf8(dir.path())), std::string::npos) << "an absolute path";
+}
+
 // ------------------------------------------------------------------ .pak archives of several groups
 
 TEST(ResourceManifest, GroupsMergeIntoOneArchiveUnderTheirCommonFolder) {
@@ -871,7 +890,8 @@ namespace {
 /// Checks generated `packages` against manifest `file`: one package per group, at its mount point. Embedded, each
 /// holds exactly the group's files (and, with IMLUI_DEV_PATHS=ON, names the group's base folder); not embedded, it
 /// has no files and names the base folder, its only copy.
-void expectMatchesManifest(const std::vector<ResourcePackage>& packages, const fs::path& file, bool embedded) {
+void expectMatchesManifest(const std::vector<ResourcePackage>& packages, const fs::path& file, bool embedded,
+                           bool packed = false) {
     std::string error;
     const auto m = tools::loadManifest(file, error);
     ASSERT_TRUE(m) << error;
@@ -881,6 +901,10 @@ void expectMatchesManifest(const std::vector<ResourcePackage>& packages, const f
         EXPECT_EQ(packages[i].mountPoint, group.mountPoint);
         if (!embedded) {
             EXPECT_EQ(packages[i].files, nullptr) << group.mountPoint;
+            if (packed) { // the mount point alone: the files are in an archive
+                EXPECT_TRUE(packages[i].sourceDir.empty()) << group.mountPoint;
+                continue;
+            }
             ASSERT_FALSE(packages[i].sourceDir.empty()) << group.mountPoint;
             EXPECT_TRUE(fs::equivalent(fs::path{packages[i].sourceDir}, group.base)) << group.mountPoint;
             continue;
@@ -902,6 +926,11 @@ constexpr bool libraryEmbedded = true;
 #else
 constexpr bool libraryEmbedded = false;
 #endif
+#ifdef IMLUI_TEST_PACKED_RESOURCES
+constexpr bool libraryPacked = true;
+#else
+constexpr bool libraryPacked = false;
+#endif
 
 } // namespace
 
@@ -910,7 +939,7 @@ constexpr bool libraryEmbedded = false;
 // copy, imlui_files_install, is checked by the package tests).
 TEST(ResourceManifest, EmbeddedLibraryMatchesItsManifest) {
     expectMatchesManifest(embedded::imlui::packages(), fs::path{IMLUI_RESOURCES_DIR} / "resources.lua",
-                          libraryEmbedded);
+                          libraryEmbedded, libraryPacked);
     // With a source folder, each package carries its group's selection; the manifest lies in the first group's
     // folder, where no pattern matches it (no imlui:/resources.lua in dev builds either).
     const auto packages = embedded::imlui::packages();

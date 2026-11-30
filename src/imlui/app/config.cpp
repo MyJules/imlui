@@ -128,7 +128,8 @@ std::string_view prefixOf(std::string_view point) { return point.substr(0, point
 
 } // namespace
 
-int mountPaks(Resources& resources, const fs::path& folder, std::string_view skipPrefix) {
+int mountPaks(Resources& resources, const fs::path& folder, std::string_view skipPrefix,
+              std::vector<std::string>* mountPoints) {
     std::vector<fs::path> paks;
     std::error_code ec;
     for (auto it = fs::directory_iterator(folder, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
@@ -149,7 +150,10 @@ int mountPaks(Resources& resources, const fs::path& folder, std::string_view ski
             continue;
         }
         const std::string at = pak->mountPoint(); // before the move below: argument order is unspecified
-        if (resources.mount(at, std::move(pak))) ++mounted;
+        if (resources.mount(at, std::move(pak))) {
+            ++mounted;
+            if (mountPoints) mountPoints->push_back(at);
+        }
     }
     return mounted;
 }
@@ -188,8 +192,17 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
     // Bottom of the stack: what the executable carries (nothing for a package that isn't embedded).
     for (const ResourcePackage& p : packages)
         if (p.files) res.mount(p.mountPoint, p.files);
-    // Archives next to the executable override embedded files.
-    mountPaks(res, exeDir, replaced);
+    // Archives next to the executable override embedded files. A packed package (IMLUI_PACK_RESOURCES=ON: no files,
+    // no source folder) has nothing else: one of them must hold its mount point.
+    std::vector<std::string> pakPoints;
+    mountPaks(res, exeDir, replaced, &pakPoints);
+    for (const ResourcePackage& p : packages) {
+        if (p.files || !p.sourceDir.empty()) continue;
+        if (std::ranges::none_of(pakPoints, [&](const std::string& at) { return p.mountPoint.starts_with(at); }))
+            log::error("the files of {} are packed (IMLUI_PACK_RESOURCES=ON), but no .pak archive next to the "
+                       "executable in '{}' provides them",
+                       p.mountPoint, utf8Lossy(exeDir));
+    }
     // Loose files next to the executable override both: <exe folder>/<prefix>/ at <prefix>:/.
     for (const std::string& prefix : prefixes)
         if (prefix != replaced && isDirectory(exeDir / prefix))
@@ -199,6 +212,7 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
     const bool devPaths = environment("IMLUI_DEV_PATHS") != "0";
     for (const ResourcePackage& p : packages) {
         if (p.files && (!devPaths || p.sourceDir.empty())) continue;
+        if (p.sourceDir.empty()) continue; // packed: its archive, checked above
         const fs::path dir = pathFromUtf8(p.sourceDir);
         // Only what the manifest selects, as embedded: a file the build wouldn't ship fails in development too.
         if (isDirectory(dir))

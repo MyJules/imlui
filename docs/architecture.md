@@ -963,10 +963,31 @@ reload picks it up. Changing the manifest regenerates the module.
 
 - `EMBED ON|OFF` overrides the option for one call. The library's `imlui_smoke_host` always embeds, so its smoke test
   runs it alone in every configuration.
-- Not embedding needs `IMLUI_DEV_PATHS=ON`, since the source folders are then the only copy. `IMLUI_EMBED_RESOURCES=OFF`
-  with `IMLUI_DEV_PATHS=OFF` is a configure error, and so is `EMBED OFF` with `DEV_PATHS OFF` (which defaults to
-  `IMLUI_DEV_PATHS`).
+- Not embedding needs `IMLUI_DEV_PATHS=ON` or `IMLUI_PACK_RESOURCES=ON`, since the source folders or the archives are
+  then the only copy. `IMLUI_EMBED_RESOURCES=OFF` with both `OFF` is a configure error, and so is `EMBED OFF` with
+  `DEV_PATHS OFF` and `PACK OFF` (which default to the options). `IMLUI_EMBED_RESOURCES` and `IMLUI_PACK_RESOURCES`
+  both `ON` is a configure error too.
 - `imlui_add_pak` always packs.
+
+#### Packed builds
+
+With `IMLUI_PACK_RESOURCES=ON` (the `clang-pak` preset: Release, `IMLUI_DEV_PATHS=OFF`, `IMLUI_EMBED_RESOURCES=OFF`),
+each `imlui_add_resources` call that doesn't embed also writes the manifest's files to `<name>.pak` next to the
+executables (`imlui_add_pak` with that output; the target depends on it), and `imlui_rc --packed` generates a module
+with the mount points alone: `files` null, no source folder, no selection, so no absolute path. The executable carries
+no files, and its archives can be replaced without relinking it.
+
+- `defaultConfig()` mounts the archives with every other `*.pak` next to the executable (`mountPaks`, which reports
+  the mount points it mounted). A package without files and without a source folder must be under one of them;
+  otherwise an error names it, as for a missing source folder.
+- The module's `mount()` opens `<name>.pak` in the executable's folder (`platform::executablePath()`) and mounts it at
+  the mount point it stores, logging an error when it can't.
+- Several targets may pack one manifest under one name (one archive serves them all); another manifest under a name
+  already packed is a configure error. An explicit `EMBED ON` (`imlui_files_install`, the test host) still embeds.
+- With `IMLUI_DEV_PATHS=ON` too, the module names the source folders (`--source-dirs`) and the archive is written as
+  well: the folders win, the archive is what would ship.
+- Shipping means copying the executable with its `*.pak`: the smoke and package tests copy the `.pak` files with the
+  executable, so in this preset they check that the archives are enough.
 - Generated files go to `imlui_resources/<target>/` in the current binary folder, so two targets may generate a
   module of the same name (as the library's two variants below do).
 
@@ -1237,7 +1258,7 @@ submodule), `FetchContent`, or `find_package` on an installed copy (see
 | Path | What |
 |---|---|
 | `CMakeLists.txt` | Project setup: `project(imlui VERSION 0.1.0)`, the options `IMLUI_BUILD_TESTS` and `IMLUI_INSTALL` (both default `ON` only at the top level), the CMake helpers, the install folders (`GNUInstallDirs`), `external/`, `src/` (`add_subdirectory(src)`), the tools, the install rules (`IMLUI_INSTALL`), the tests and the `tidy` target (top level only). Paths are relative to the project (`PROJECT_SOURCE_DIR`, `CMAKE_CURRENT_*`), so it works as a subproject. It sets `CMAKE_RUNTIME_OUTPUT_DIRECTORY` (`bin/`) and `CMAKE_EXPORT_COMPILE_COMMANDS` only at the top level, and no global flags. |
-| `cmake/` | `ImluiResources.cmake` (`imlui_add_resources`, which on Windows also adds a generated `app_icon.rc` with the file icon to an executable; `imlui_set_app_icon`, `imlui_add_pak`, and the options `IMLUI_DEV_PATHS` and `IMLUI_EMBED_RESOURCES`: default the opposite of `IMLUI_DEV_PATHS`, both `OFF` is a configure error; `IMLUI_DEV_PATHS=ON` in a `Release`/`MinSizeRel` build is a configure warning unless `IMLUI_DEV_PATHS_RELEASE_OK`), `ImluiWarnings.cmake` (`imlui_set_warnings`, `imlui_set_hardening`), `ImluiSanitizers.cmake` (`IMLUI_SANITIZERS`), `ImluiStd.cmake` (`imlui_add_std_module`), `ImluiLuaDefinitions.cmake` (`imlui_add_lua_definitions`), `ImluiTidy.cmake` (the `tidy` target, which runs `ImluiTidyFile.cmake` on each file), `ImluiLuaCheck.cmake` (the `lua_check` target), `ImluiInstall.cmake` and `imluiConfig.cmake.in` (the install rules and the package, see [Install layout](#install-layout)). The functions are global once included, so a parent project calls them after `add_subdirectory`; the installed package's config includes `ImluiResources.cmake` and `ImluiWarnings.cmake` the same way. Each file meant for `include()` has an include guard (`include_guard(GLOBAL)`); `ImluiTidyFile.cmake` has none: it is a script `ImluiTidy.cmake` runs with `cmake -P`, once per file it checks. The sanitizer flags are also usage requirements of `imlui_lua` (so of everything that links imlui), as importing a module needs the flags it was built with; an app includes `ImluiSanitizers.cmake` itself before `add_subdirectory` only to instrument its targets that don't link imlui. |
+| `cmake/` | `ImluiResources.cmake` (`imlui_add_resources`, which on Windows also adds a generated `app_icon.rc` with the file icon to an executable; `imlui_set_app_icon`, `imlui_add_pak`, and the options `IMLUI_DEV_PATHS`, `IMLUI_PACK_RESOURCES` and `IMLUI_EMBED_RESOURCES`: default `OFF` with either of the others, else `ON`; `OFF` with both others `OFF`, or `ON` with `IMLUI_PACK_RESOURCES`, is a configure error; `IMLUI_DEV_PATHS=ON` in a `Release`/`MinSizeRel` build is a configure warning unless `IMLUI_DEV_PATHS_RELEASE_OK`), `ImluiWarnings.cmake` (`imlui_set_warnings`, `imlui_set_hardening`), `ImluiSanitizers.cmake` (`IMLUI_SANITIZERS`), `ImluiStd.cmake` (`imlui_add_std_module`), `ImluiLuaDefinitions.cmake` (`imlui_add_lua_definitions`), `ImluiTidy.cmake` (the `tidy` target, which runs `ImluiTidyFile.cmake` on each file), `ImluiLuaCheck.cmake` (the `lua_check` target), `ImluiInstall.cmake` and `imluiConfig.cmake.in` (the install rules and the package, see [Install layout](#install-layout)). The functions are global once included, so a parent project calls them after `add_subdirectory`; the installed package's config includes `ImluiResources.cmake` and `ImluiWarnings.cmake` the same way. Each file meant for `include()` has an include guard (`include_guard(GLOBAL)`); `ImluiTidyFile.cmake` has none: it is a script `ImluiTidy.cmake` runs with `cmake -P`, once per file it checks. The sanitizer flags are also usage requirements of `imlui_lua` (so of everything that links imlui), as importing a module needs the flags it was built with; an app includes `ImluiSanitizers.cmake` itself before `add_subdirectory` only to instrument its targets that don't link imlui. |
 | `src/CMakeLists.txt` | The library targets: `imlui_lua` (`wrap/lua.cppm`), `imlui_glob` (`imlui/resources/glob.cppm`, shared with the resource tools), `imlui_core` (every other `.cppm` under `src/`, globbed, and the implementation unit `imlui/app/config.cpp`), `imlui` (alias `imlui::imlui`: the library's own files, `imlui_add_resources(imlui resources/resources.lua NAME imlui)`, and `imlui/app/default_config.cpp`, linking `imlui_core`), with `IMLUI_INSTALL=ON` the install's embedded copy `imlui_files_install` (see [Embedding or not](#embedding-or-not)), and their install rules (CMake records a module file set's install folder only from rules in the target's own directory). |
 | `src/imlui/`, `src/wrap/` | The library's modules (see the module map below). |
 | `src/resources/` | The library's resources: `resources.lua` (the manifest), the Lua side (`imlui.lua`) and the editor definitions of the DSL and the editor plugin (`definitions/imlui.lua`, `definitions/plugin.lua`, which `--lua-defs` copies out), embedded at `imlui:/`. No `.cppm` here, so the module globs never see it. |

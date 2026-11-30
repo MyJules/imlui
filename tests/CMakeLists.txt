@@ -40,6 +40,10 @@ endif()
 if(IMLUI_EMBED_RESOURCES)
     target_compile_definitions(imlui_tests PRIVATE IMLUI_TEST_EMBED_RESOURCES=1)
 endif()
+# A packed build (IMLUI_PACK_RESOURCES=ON) writes the library's files to imlui.pak next to the tests instead.
+if(IMLUI_PACK_RESOURCES AND NOT IMLUI_EMBED_RESOURCES AND NOT IMLUI_DEV_PATHS)
+    target_compile_definitions(imlui_tests PRIVATE IMLUI_TEST_PACKED_RESOURCES=1)
+endif()
 
 include(GoogleTest)
 gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST)

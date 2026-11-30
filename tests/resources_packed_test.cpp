@@ -47,9 +47,32 @@ constexpr bool libraryEmbedded = true;
 constexpr bool libraryEmbedded = false;
 #endif
 
-/// How the origin of a library file starts: `embedded 'imlui (imlui:/fonts/)'` or `directory '`.
+/// Whether the library's own files are in imlui.pak next to the tests (IMLUI_PACK_RESOURCES=ON).
+#ifdef IMLUI_TEST_PACKED_RESOURCES
+constexpr bool libraryPacked = true;
+#else
+constexpr bool libraryPacked = false;
+#endif
+
+/// The mounts defaultConfig() makes for the library's files: its two packages, or the one imlui.pak.
+constexpr std::size_t libraryMounts = libraryPacked ? 1 : 2;
+
+/// Copies the library's imlui.pak (next to the test executable) into `folder`, as shipping a packed build
+/// (IMLUI_PACK_RESOURCES=ON) puts it next to the app; nothing in other builds, whose library files are embedded or in
+/// their source folders.
+void shipLibraryTo(const std::filesystem::path& folder) {
+    if (!libraryPacked) return;
+    const std::optional<std::filesystem::path> self = platform::executablePath();
+    ASSERT_TRUE(self);
+    std::filesystem::create_directories(folder);
+    std::filesystem::copy_file(self->parent_path() / "imlui.pak", folder / "imlui.pak",
+                               std::filesystem::copy_options::overwrite_existing);
+}
+
+/// How the origin of a library file starts: `embedded 'imlui (imlui:/fonts/)'`, `pak '` or `directory '`.
 std::string libraryOrigin(std::string_view mountPoint) {
-    return libraryEmbedded ? "embedded 'imlui (" + std::string{mountPoint} + ")'" : std::string{"directory '"};
+    if (libraryEmbedded) return "embedded 'imlui (" + std::string{mountPoint} + ")'";
+    return libraryPacked ? "pak '" : "directory '";
 }
 
 /// Text that zstd compresses well (well over the 64-byte minimum).
@@ -721,8 +744,9 @@ TEST(EmbeddedLibrary, CarriesTheLuaSideAndTheFonts) {
     EXPECT_TRUE(res.origin("imlui:/imlui.lua").starts_with(libraryOrigin("imlui:/")));
     const auto packages = embedded::imlui::packages();
     ASSERT_EQ(packages.size(), 2U);
-    if (!libraryEmbedded) { // the source folders, mounted by mount()
+    if (!libraryEmbedded) { // the source folders, or imlui.pak, mounted by mount()
         EXPECT_EQ(packages[1].files, nullptr);
+        EXPECT_EQ(packages[1].sourceDir.empty(), libraryPacked);
         return;
     }
     // Text and fonts are worth compressing.
@@ -790,6 +814,7 @@ TEST(DefaultConfig, ReleaseRunsFromEmbeddedDataAlone) {
     test::TempDir dir;
     std::string exe = (dir.path() / "app.exe").string();
     char* argv[] = {exe.data()};
+    shipLibraryTo(dir.path());
 
     const EngineConfig cfg = defaultConfig(1, argv, {testApp()});
     EXPECT_EQ(cfg.entry, "app:/main.lua");
@@ -797,12 +822,12 @@ TEST(DefaultConfig, ReleaseRunsFromEmbeddedDataAlone) {
     // Not embedded (dev builds), the library's source folders are its only copy, mounted despite IMLUI_DEV_PATHS=0.
     EXPECT_TRUE(cfg.resources.origin("imlui:/imlui.lua").starts_with(libraryOrigin("imlui:/")));
     EXPECT_TRUE(cfg.resources.origin("imlui:/fonts/Roboto-Regular.ttf").starts_with(libraryOrigin("imlui:/fonts/")));
-    EXPECT_EQ(cfg.resources.describe().size(), 3U); // imlui:/, imlui:/fonts/, the app: no folders, no archives
+    EXPECT_EQ(cfg.resources.describe().size(), libraryMounts + 1); // the library and the app: no folders
 
     // No app package: the library alone, and the entry is still app:/main.lua (reported missing by the Engine).
     const EngineConfig bare = defaultConfig(1, argv);
     EXPECT_EQ(bare.entry, "app:/main.lua");
-    EXPECT_EQ(bare.resources.describe().size(), 2U);
+    EXPECT_EQ(bare.resources.describe().size(), libraryMounts);
 }
 
 // PakMount::readMountPoint() reads the header alone, so mountPaks() skips an archive at a skipped prefix (a script on
@@ -886,11 +911,12 @@ TEST(DefaultConfig, CombinesThePackagesOfSeveralModules) {
          std::make_shared<test::MemoryMount>(
              std::initializer_list<std::pair<const std::string, std::string>>{{"chart.lua", "-- chart"}}, "plugin"),
          ""}};
+    shipLibraryTo(dir.path());
 
     const EngineConfig cfg = defaultConfig(1, argv, {app, plugin});
     EXPECT_EQ(text(cfg.resources.read("app:/main.lua")), "return Text { text = 'embedded app' }");
     EXPECT_EQ(text(cfg.resources.read("plugin:/charts/chart.lua")), "-- chart");
-    EXPECT_EQ(cfg.resources.describe().size(), 4U); // the library's two packages, the app, the plugin
+    EXPECT_EQ(cfg.resources.describe().size(), libraryMounts + 2); // the library, the app, the plugin
 }
 
 TEST(DefaultConfig, ArchivesThenPrefixFoldersOverrideEmbeddedFiles) {
@@ -909,6 +935,7 @@ TEST(DefaultConfig, ArchivesThenPrefixFoldersOverrideEmbeddedFiles) {
     dir.write("imlui/extra.lua", "-- loose");
     dir.write("imlui/fonts/extra.txt", "loose font folder");
     dir.write("app/pak.txt", "loose");
+    shipLibraryTo(dir.path()); // imlui.pak, after a.pak: it has neither pak.lua nor extra.lua
 
     const EngineConfig cfg = defaultConfig(1, argv, {testApp()});
     const Resources& res = cfg.resources;
@@ -920,8 +947,8 @@ TEST(DefaultConfig, ArchivesThenPrefixFoldersOverrideEmbeddedFiles) {
     EXPECT_EQ(text(res.read("app:/main.lua")), "return Text { text = 'embedded app' }");
     EXPECT_EQ(text(res.read("app:/data.txt")), "b.pak");
     EXPECT_EQ(text(res.read("app:/pak.txt")), "loose");
-    // embedded x3, two archives, two folders
-    EXPECT_EQ(res.describe().size(), 7U);
+    // the library, the embedded app, two archives, two folders
+    EXPECT_EQ(res.describe().size(), libraryMounts + 5);
 }
 
 TEST(DefaultConfig, DevSourceFoldersGoOnTop) {
@@ -1018,6 +1045,27 @@ TEST(DefaultConfig, PackagesWithoutFilesMountTheirSourceFolder) {
     EXPECT_EQ(moved.resources.describe().size(), cfg.resources.describe().size() - 1);
 }
 
+// A packed package (IMLUI_PACK_RESOURCES=ON: no files, no source folder) is served by the archive next to the
+// executable that holds its mount point; without one, nothing is mounted for it (and an error names it).
+TEST(DefaultConfig, PackedPackagesComeFromTheirArchive) {
+    const test::ScopedEnv noDev{"IMLUI_DEV_PATHS", "0"};
+    test::TempDir dir;
+    std::string exe = (dir.path() / "app.exe").string();
+    char* argv[] = {exe.data()};
+    const std::vector<ResourcePackage> packed{{"app:/", nullptr, ""}, {"app:/images/", nullptr, ""}};
+
+    const EngineConfig missing = defaultConfig(1, argv, packed);
+    EXPECT_FALSE(missing.resources.exists("app:/main.lua"));
+
+    writeFile(dir.path() / "app.pak",
+              makePak(dir, "app:/", {{"main.lua", "return Text { text = 'packed' }"}, {"images/a.txt", "image"}}));
+    std::filesystem::remove_all(dir.path() / "pak_src");
+    const EngineConfig cfg = defaultConfig(1, argv, packed);
+    EXPECT_EQ(text(cfg.resources.read("app:/main.lua")), "return Text { text = 'packed' }");
+    EXPECT_EQ(text(cfg.resources.read("app:/images/a.txt")), "image");
+    EXPECT_TRUE(cfg.resources.origin("app:/main.lua").starts_with("pak '"));
+}
+
 TEST(DefaultConfig, ScriptArgumentReplacesTheApp) {
     const test::ScopedEnv dev{"IMLUI_DEV_PATHS", "1"};
     test::TempDir dir;
@@ -1027,6 +1075,7 @@ TEST(DefaultConfig, ScriptArgumentReplacesTheApp) {
     writeFile(dir.path() / "bin" / "app.pak", makePak(dir, "app:/", {{"data.txt", "pak data"}}));
     dir.write("other/counter.lua", "return Text { text = 'other' }");
     const std::string source = (dir.path() / "src").string();
+    shipLibraryTo(dir.path() / "bin");
 
     std::string script = (dir.path() / "other" / "counter.lua").string();
     char* argv[] = {exe.data(), script.data()};

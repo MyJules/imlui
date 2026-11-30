@@ -377,6 +377,7 @@ Presets (`CMakePresets.json`), all clang + Ninja, build into `build/<preset>/`:
 | `clang-debug` | Debug, `/MDd` (STL checked iterators), `-ftrapv` on our targets. The everyday build. |
 | `clang-release` | Release, still a dev build (`IMLUI_DEV_PATHS=ON`, with `IMLUI_DEV_PATHS_RELEASE_OK=ON` so the configure doesn't warn about it). Build it too before merging: optimization can surface other warnings. |
 | `clang-ship` | Release with `IMLUI_DEV_PATHS=OFF`: everything embedded, no source paths, as shipped or installed. |
+| `clang-pak` | Release with `IMLUI_DEV_PATHS=OFF` and `IMLUI_PACK_RESOURCES=ON`: nothing embedded, every manifest written to a `.pak` next to the executables (`bin/imlui.pak` for the library's files). See [Packed builds](architecture.md#packed-builds). |
 | `clang-asan` | Debug code with AddressSanitizer + UndefinedBehaviorSanitizer on every target, vendored ones included. |
 | `clang-fuzz` | RelWithDebInfo with ASan + UBSan + libFuzzer coverage on every target, and the libFuzzer executables. See [Fuzzing](#fuzzing). |
 
@@ -391,6 +392,10 @@ cmake --build --preset clang-release
 cmake --preset clang-ship
 cmake --build --preset clang-ship
 ctest --preset clang-ship
+
+cmake --preset clang-pak
+cmake --build --preset clang-pak
+ctest --preset clang-pak
 
 cmake --preset clang-asan
 cmake --build --preset clang-asan
@@ -410,7 +415,7 @@ ctest --preset clang-debug-headless
 ctest --preset clang-asan-headless
 ```
 
-The presets but `clang-ship` are dev builds (`IMLUI_DEV_PATHS=ON`), so `imlui_add_resources` doesn't embed
+The presets but `clang-ship` and `clang-pak` are dev builds (`IMLUI_DEV_PATHS=ON`), so `imlui_add_resources` doesn't embed
 (`IMLUI_EMBED_RESOURCES` defaults to `OFF`), the library's own files included: the target `imlui` (what the tests and
 the tools link) has an `imlui.embedded.imlui` that only names `src/resources/` and `external/fonts/`, as in an app's
 dev build. Built on its own, imlui has its install rules on (`IMLUI_INSTALL`), so the build also has an embedded copy
@@ -424,6 +429,7 @@ merging resource changes, also build and test the embedded configurations:
 ```sh
 cmake --preset clang-debug -B build/embed-on -DIMLUI_EMBED_RESOURCES=ON   # dev paths over embedded copies
 cmake --preset clang-ship                                                 # as shipped: embedded, no source paths
+cmake --preset clang-pak                                                  # as shipped with archives: imlui.pak
 ```
 
 Our targets build with a strict warning set and `-Werror`, so any warning fails the build. See

@@ -50,8 +50,9 @@ struct EngineConfig {
 /// Mounts every `*.pak` archive in `folder` (the extension in any case), in file name order, each at the mount point
 /// stored in it. Archives that can't be read or aren't valid (logged: junk, a truncated or oversized file) are
 /// skipped, and so are those whose mount point is in prefix `skipPrefix`, which are read no further than their
-/// header; never throws. Returns how many were mounted.
-int mountPaks(Resources& resources, const std::filesystem::path& folder, std::string_view skipPrefix = {});
+/// header; never throws. Returns how many were mounted, and adds their mount points to `mountPoints` when given.
+int mountPaks(Resources& resources, const std::filesystem::path& folder, std::string_view skipPrefix = {},
+              std::vector<std::string>* mountPoints = nullptr);
 
 /// defaultConfig() with the library's own packages given: `library` and then `app`. defaultConfig() passes
 /// `imlui::embedded::imlui::packages()`. It's defined (default_config.cpp, an implementation unit of this module) by
@@ -69,7 +70,9 @@ int mountPaks(Resources& resources, const std::filesystem::path& folder, std::st
 ///  1. the embedded files of every package (none for a package built with IMLUI_EMBED_RESOURCES=OFF);
 ///  2. every `*.pak` next to the executable (mountPaks()). The executable's folder is where the OS says it runs from
 ///     when argv is the process's own command line (not argv[0], which may be a bare name found through PATH), or
-///     the folder of argv[0] when the host passes a list of its own;
+///     the folder of argv[0] when the host passes a list of its own. A package built with IMLUI_PACK_RESOURCES=ON
+///     (no files, no source folder) has its files in one of them; when none provides its mount point, an error
+///     names it;
 ///  3. override folders next to the executable, named after a prefix, where they exist: `<exe folder>/app/` at
 ///     `app:/`, `<exe folder>/imlui/` at `imlui:/`, and likewise for the prefix of every package;
 ///  4. dev builds (IMLUI_DEV_PATHS=ON): each package's source folder at its mount point, where it exists, so editing

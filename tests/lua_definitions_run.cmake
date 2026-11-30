@@ -9,7 +9,7 @@ file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK})
 cmake_path(GET EXE PARENT_PATH bin)
 cmake_path(GET EXE FILENAME exeName)
-file(GLOB dlls ${bin}/*.dll)
+file(GLOB dlls ${bin}/*.dll ${bin}/*.pak) # and the archives a packed build ships
 file(COPY ${EXE} ${dlls} DESTINATION ${WORK})
 set(ENV{IMLUI_DEV_PATHS} 0)
 
