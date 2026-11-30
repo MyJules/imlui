@@ -869,6 +869,13 @@ allocated, again only to compare equal. Strings, numbers, `bool`, `std::optional
 `LuaFunction` have one; `imlui::luaEquals<T>(s, idx, v)` uses it, or `check`/`get` and `==` for a type without one
 (a struct's fields, inside a vector of structs).
 
+Optionally, check and read in one pass with `static std::optional<T> tryGet(lua::State*, int idx)`: the value `get`
+would return, or `std::nullopt` exactly when `check` would fail (count the levels like `check`). A property whose
+value changed and a method argument are read with `imlui::luaTryGet<T>(s, idx)`, which uses it, or `check` then `get`
+without it; a table type that walks its elements twice (and each nested table at every level below) gains from it.
+`std::optional`, `std::vector`, the maps, `std::variant` and structs have one, reading their elements with
+`luaTryGet`.
+
 Optionally, say *why* a value doesn't convert with `static std::string mismatch(lua::State*, int idx)`. It is only
 called after `check` returned false, and like `check` must not raise or leave anything on the stack. Return
 `"<what> expected, got <what>"`, or for a part inside the value that part's path first: `".x: number expected, got

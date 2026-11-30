@@ -1444,12 +1444,14 @@ TypeInfo& TypeRegistry::addSingleton(std::string name, ScriptObject& object, std
     // The singleton this one replaces leaves the installed states: unlinked if it lives on (its notify() no longer
     // reaches them, and it can't be left pointing at a state that closes later), and destroyed here if the registry
     // owned it. Their global sees that through its box (Box::registered, Box::life) and raises on access either way.
-    // The same object again keeps its globals.
+    // The same object again keeps its globals, and its owner: re-registering a registry-owned object by reference
+    // mustn't destroy it when the old entry is erased below.
     std::shared_ptr<bool> registered = std::make_shared<bool>(true);
     for (const Singleton& s : m_singletons) {
         if (s.name != name) continue;
         if (s.object == &object) {
             registered = s.registered;
+            if (!owner) owner = s.owner;
             continue;
         }
         *s.registered = false;

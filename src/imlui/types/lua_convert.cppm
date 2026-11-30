@@ -10,6 +10,7 @@
 //   static std::string mismatch(lua::State*, int idx); // optional: why check() failed (see below)
 //   static std::string luaType(LuaTypes&);         // optional: the LuaLS type expression (see below)
 //   static bool equals(lua::State*, int idx, const T&); // optional: in-place comparison (see below)
+//   static std::optional<T> tryGet(lua::State*, int idx); // optional: check() and get() in one pass (see below)
 //
 // Push-only types (std::string_view, const char*) leave out check/get. Built in: bool, integers, floats, strings,
 // Color, std::optional, std::vector, std::map / std::unordered_map with string keys, std::pair, std::tuple,
@@ -36,6 +37,12 @@
 // return a value equal to the one given, read without building it (false when unsure: the caller then converts as
 // usual). bool, numbers, strings, std::optional, std::vector, std::variant and LuaFunction have one; luaEquals falls
 // back to check() and get() for the others (structs, maps, tuples).
+//
+// One-pass reading. check() then get() walks a table twice (and each nested table at every level below), so a value
+// that does change (a property set to a new table, a method argument) is read with luaTryGet<T>(): the value get()
+// would return, or nullopt exactly when check() would fail. It is LuaConvert<T>::tryGet() when the specialization has
+// one (std::optional, std::vector, the maps, std::variant and structs: each reads its elements with luaTryGet), else
+// check() and get().
 //
 // Error messages. Where a value doesn't convert (a method argument, a property, a LuaFunction result), the message
 // comes from luaMismatch<T>(): LuaConvert<T>::mismatch() when the specialization has one, else
@@ -133,6 +140,25 @@ bool luaEquals(lua::State* s, int idx, const T& v) {
         return LuaConvert<T>::check(s, idx) && LuaConvert<T>::get(s, idx) == v;
     else
         return false;
+}
+
+/// Whether LuaConvert<T> reads in one pass (has tryGet()).
+template <class T>
+concept LuaTryReadable = requires(lua::State* s, int idx) {
+    { LuaConvert<T>::tryGet(s, idx) } -> std::same_as<std::optional<T>>;
+};
+
+/// The value at `idx` read as a T, or nullopt when it doesn't convert (where LuaConvert<T>::check() fails), in one pass
+/// over a table (see the module comment): LuaConvert<T>::tryGet() when the specialization has one, else check() and
+/// get().
+template <class T>
+std::optional<T> luaTryGet(lua::State* s, int idx) {
+    if constexpr (LuaTryReadable<T>) {
+        return LuaConvert<T>::tryGet(s, idx);
+    } else {
+        if (!LuaConvert<T>::check(s, idx)) return std::nullopt;
+        return std::optional<T>{std::in_place, LuaConvert<T>::get(s, idx)};
+    }
 }
 
 /// The LuaLS type expression of T's values (see the module comment): LuaConvert<T>::luaType(types) or luaType() when
@@ -393,6 +419,12 @@ struct LuaConvert<std::optional<T>> {
         if (lua::isnoneornil(s, idx)) return std::nullopt;
         return LuaConvert<T>::get(s, idx);
     }
+    static std::optional<std::optional<T>> tryGet(lua::State* s, int idx) {
+        if (lua::isnoneornil(s, idx)) return std::optional<std::optional<T>>{std::in_place};
+        std::optional<T> v = luaTryGet<T>(s, idx);
+        if (!v) return std::nullopt;
+        return std::optional<std::optional<T>>{std::in_place, std::move(v)};
+    }
     static std::string mismatch(lua::State* s, int idx) { return luaMismatch<T>(s, idx); }
     static bool equals(lua::State* s, int idx, const std::optional<T>& v)
         requires std::equality_comparable<T>
@@ -558,6 +590,15 @@ T getElement(lua::State* s, int tbl, lua::Integer i) {
     return v;
 }
 
+/// luaTryGet<T> of t[i] for the table at `tbl` (absolute), read raw.
+template <class T>
+std::optional<T> tryGetElement(lua::State* s, int tbl, lua::Integer i) {
+    lua::rawgeti(s, tbl, i);
+    std::optional<T> v = luaTryGet<T>(s, -1);
+    lua::pop(s);
+    return v;
+}
+
 /// Sets `why` to t[i]'s mismatch and returns true when t[i] (the table at `tbl`, absolute) doesn't convert to T.
 template <class T>
 bool elementFails(lua::State* s, int tbl, lua::Integer i, std::string& why) {
@@ -624,6 +665,25 @@ struct MapConvert {
         lua::pushnil(s);
         while (lua::next(s, idx) != 0) {
             out.insert_or_assign(std::string{lua::tostring(s, -2)}, LuaConvert<Value>::get(s, -1));
+            lua::pop(s);
+        }
+        return out;
+    }
+    /// check() and get() in one pass.
+    static std::optional<Map> tryGet(lua::State* s, int idx) {
+        const LuaNesting nesting;
+        if (!nesting.ok() || !lua::istable(s, idx) || !lua::checkstack(s, 3)) return std::nullopt;
+        idx = lua::absindex(s, idx);
+        Map out;
+        lua::pushnil(s);
+        while (lua::next(s, idx) != 0) {
+            std::optional<Value> v;
+            if (lua::type(s, -2) == lua::Type::String) v = luaTryGet<Value>(s, -1);
+            if (!v) {
+                lua::pop(s, 2);
+                return std::nullopt;
+            }
+            out.insert_or_assign(std::string{lua::tostring(s, -2)}, std::move(*v));
             lua::pop(s);
         }
         return out;
@@ -741,6 +801,23 @@ struct LuaConvert<std::vector<T>> {
         out.reserve(static_cast<std::size_t>(n));
         for (lua::Integer i = 1; i <= n; ++i)
             out.push_back(lua_convert_detail::getElement<T>(s, idx, i));
+        return out;
+    }
+    /// check() and get() in one pass.
+    static std::optional<std::vector<T>> tryGet(lua::State* s, int idx) {
+        const LuaNesting nesting;
+        if (!nesting.ok() || !lua::istable(s, idx) || !lua::checkstack(s, 3)) return std::nullopt;
+        idx = lua::absindex(s, idx);
+        const std::optional<lua::Integer> length = lua_convert_detail::sequenceLength(s, idx);
+        if (!length) return std::nullopt;
+        const lua::Integer n = *length;
+        std::vector<T> out;
+        out.reserve(static_cast<std::size_t>(n));
+        for (lua::Integer i = 1; i <= n; ++i) {
+            std::optional<T> e = lua_convert_detail::tryGetElement<T>(s, idx, i);
+            if (!e) return std::nullopt;
+            out.push_back(std::move(*e));
+        }
         return out;
     }
     /// One pass over the table (lua::next), comparing each element in place: a key for each of v's elements but its
@@ -911,6 +988,20 @@ struct LuaConvert<T> {
         std::apply([&](const auto&... f) { (getField(s, idx, out.*(f.member), f.name), ...); }, LuaFields<T>::fields);
         return out;
     }
+    /// check() and get() in one pass.
+    static std::optional<T> tryGet(lua::State* s, int idx) {
+        const LuaNesting nesting;
+        if (!nesting.ok() || !lua::istable(s, idx) || !lua::checkstack(s, 2)) return std::nullopt;
+        idx = lua::absindex(s, idx);
+        std::optional<T> out{std::in_place};
+        T& value = *out;
+        // `&&` stops at the first field that doesn't convert.
+        const bool ok =
+            std::apply([&](const auto&... f) { return (tryGetField(s, idx, value.*(f.member), f.name) && ...); },
+                       LuaFields<T>::fields);
+        if (!ok) return std::nullopt;
+        return out;
+    }
 
 private:
     static constexpr bool declaredOutputOnly() {
@@ -968,6 +1059,19 @@ private:
             why = lua_convert_detail::prefixPath(std::string{"."} + f.name, luaMismatch<M>(s, -1));
         lua::pop(s);
         return !why.empty();
+    }
+    /// getField() for a field that may not convert: returns false then.
+    template <class M>
+    static bool tryGetField(lua::State* s, int tbl, M& out, const char* key) {
+        const lua::Type t = lua::rawgetfield(s, tbl, key);
+        bool ok = true;
+        if (t != lua::Type::Nil || lua_convert_detail::isOptional<M>) {
+            std::optional<M> v = luaTryGet<M>(s, -1);
+            ok = v.has_value();
+            if (ok) out = std::move(*v);
+        }
+        lua::pop(s);
+        return ok;
     }
     /// A nil field keeps `out`'s default, unless it's a std::optional (nil is std::nullopt).
     template <class M>
@@ -1040,6 +1144,13 @@ struct LuaConvert<std::variant<Ts...>> {
         static_cast<void>((getAs<Ts>(s, idx, out) || ...));
         return out ? std::move(*out) : std::variant<Ts...>{};
     }
+    /// check() and get() in one pass: the first alternative that reads the value.
+    static std::optional<std::variant<Ts...>> tryGet(lua::State* s, int idx) {
+        std::optional<std::variant<Ts...>> out;
+        // `||` stops at the first alternative that reads it.
+        static_cast<void>((tryGetAs<Ts>(s, idx, out) || ...));
+        return out;
+    }
     /// get() takes the first alternative whose check() passes: equal when none before v's alternative takes the value
     /// and v's alternative compares equal to it.
     static bool equals(lua::State* s, int idx, const std::variant<Ts...>& v)
@@ -1065,6 +1176,13 @@ private:
         return LuaConvert<A>::check(s, idx); // an earlier alternative takes it: not equal (`equal` stays false)
     }
 
+    template <class A>
+    static bool tryGetAs(lua::State* s, int idx, std::optional<std::variant<Ts...>>& out) {
+        std::optional<A> v = luaTryGet<A>(s, idx);
+        if (!v) return false;
+        out.emplace(std::in_place_type<A>, std::move(*v));
+        return true;
+    }
     template <class A>
     static bool getAs(lua::State* s, int idx, std::optional<std::variant<Ts...>>& out) {
         if (!LuaConvert<A>::check(s, idx)) return false;

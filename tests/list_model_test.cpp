@@ -274,6 +274,24 @@ TEST(ListModelRows, KeyedReplaceKeepsRowsByKeyAndValue) {
     EXPECT_EQ(std::get<std::string>(*named.key(0)), "x");
 }
 
+// Old rows that share a key are matched to the new rows with that key in order: the first new one to the first old
+// one, and so on (each old row once).
+TEST(ListModelRows, KeyedReplaceMatchesDuplicateKeysInOrder) {
+    VectorModel<LogLine> m{&idOf};
+    m.appendRows({{1, "a"}, {2, "b"}, {1, "c"}, {1, "d"}});
+    std::vector<std::uint64_t> a;
+    for (std::size_t i = 0; i < m.size(); ++i)
+        a.push_back(m.rowId(i));
+    m.replace({{1, "a"}, {1, "x"}, {1, "d"}, {2, "b"}, {1, "e"}});
+    EXPECT_EQ(m.rowId(0), a[0]); // 1st key 1 <- old 1st key 1, equal: kept
+    EXPECT_NE(m.rowId(1), a[2]); // 2nd <- old 2nd ("c"), differs: new
+    EXPECT_EQ(m.rowId(2), a[3]); // 3rd <- old 3rd ("d"), equal: kept
+    EXPECT_EQ(m.rowId(3), a[1]);
+    EXPECT_NE(m.rowId(4), a[0]); // no old row with key 1 left: new
+    EXPECT_NE(m.rowId(4), a[2]);
+    EXPECT_NE(m.rowId(4), a[3]);
+}
+
 // A subclass that changed its rows without the notification gets new ids for all of them (and a new revision).
 TEST(ListModelRows, AMissedNotificationRenumbersTheRows) {
     struct Raw final : ListModel {
@@ -1053,6 +1071,28 @@ TEST_F(ListModelTest, AListenerOfACappedEditRunsAfterTheWholeEdit) {
     run("seen = nil");
     m_backend.logsModel.appendRows(lines(8000, 8004));
     EXPECT_EQ(m_backend.logsModel.size(), 20u);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A listener's edit while held notifications go out is heard after the ones still waiting: the listeners hear every
+// notification in the order the changes happened (the edit's came first before, ahead of the held rowsInserted).
+TEST_F(ListModelTest, AListenersEditIsHeardAfterTheHeldNotifications) {
+    m_backend.logsModel.setMaxRows(20);
+    run(R"(heard, added = {}, false
+        connect(backend.logs, "onRowsRemoved", function(first, n)
+            heard[#heard + 1] = "removed " .. first .. " " .. n
+            if not added then
+                added = true
+                backend:add("from the listener")
+            end
+        end)
+        connect(backend.logs, "onRowsInserted", function(first, n)
+            heard[#heard + 1] = "inserted " .. first .. " " .. n
+        end))");
+    m_backend.logsModel.append({7000, "x"});
+    check(R"(table.concat(heard, ", ") == "removed 1 1, inserted 20 1, removed 1 1, inserted 20 1")");
+    EXPECT_EQ(m_backend.logsModel.size(), 20u);
+    EXPECT_EQ(m_backend.logsModel.rows().back().text, "from the listener");
     EXPECT_TRUE(luaui::errors().empty());
 }
 
