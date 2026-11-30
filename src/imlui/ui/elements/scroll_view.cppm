@@ -47,6 +47,7 @@ import imlui.ui.layout_box;
 import imlui.ui.enum_names;
 import imlui.ui.draw_transform;
 import imlui.ui.frame_request;
+import imlui.ui.owned_windows;
 import imlui.ui.pointer_input;
 import imlui.ui.props;
 import imlui.ui.touch_scroll;
@@ -176,6 +177,7 @@ private:
     std::size_t m_pinchFingers = 0;
     ImVec2 m_pinchCenter{0.0f, 0.0f};
     float m_pinchSpan = 0.0f;
+    windows::Owner m_windows; ///< its child windows, deleted once it is gone (imlui.ui.owned_windows)
 };
 
 } // namespace imlui
@@ -360,6 +362,7 @@ void ScrollView::render(Frame& frame) {
     // than the view shows a horizontal scrollbar, as content taller shows a vertical one.
     const bool visible = ImGui::BeginChild("##scroll", {frame.resolvedWidth(), frame.resolvedHeight(0.0f)}, cf,
                                            ImGuiWindowFlags_HorizontalScrollbar);
+    m_windows.note();
     ImGui::PopStyleVar();
     if (m_color) ImGui::PopStyleColor();
     if (pad > 0) ImGui::PopStyleVar();

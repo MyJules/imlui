@@ -13,6 +13,7 @@ import imlui.types.type_builder;
 import imlui.ui.enum_names;
 import imlui.ui.elements.stack_props;
 import imlui.ui.layout_box;
+import imlui.ui.owned_windows;
 import imlui.ui.enum_names;
 import imlui.ui.props;
 
@@ -53,6 +54,7 @@ private:
     std::optional<float> m_rounding;
     std::optional<double> m_spacing;
     Align m_align = Align::Start;
+    windows::Owner m_windows; ///< its child window, deleted once it is gone (imlui.ui.owned_windows)
 };
 
 } // namespace imlui
@@ -86,8 +88,10 @@ void Card::render(Frame& frame) {
     // Clipped away (scrolled out of view): the content isn't rendered, so its sizes in the layout cache stay what
     // they were, instead of the near-zero sizes items get under SkipItems (settle frames now, a misplaced frame
     // when it scrolls back).
-    if (skin().beginCard("##card", m_variant, frame.size("width"), m_padding, frame.resolvedHeight(0.0f), m_color,
-                         m_rounding.value_or(-1.0f))) {
+    const bool visible = skin().beginCard("##card", m_variant, frame.size("width"), m_padding,
+                                          frame.resolvedHeight(0.0f), m_color, m_rounding.value_or(-1.0f));
+    m_windows.note(); // the card's child window, current until endCard()
+    if (visible) {
         const layout::BoxScope box{layout::regionBox(), layout::Mirror::None};
         frame.renderStack(m_spacing);
     }
