@@ -19,7 +19,8 @@ export namespace imlui {
 
 /// A table-based grid: the children fill `columns` equal-width cells per row. A hidden child keeps its empty
 /// cell; non-visual children take none. At most 511 columns (ImGui's limit); more are reported. Cells out of view
-/// are culled by whole rows unless `cull = false`.
+/// are culled by whole rows unless `cull = false`. A negative spacing is reported and taken as 0 (NaN or infinity:
+/// 8).
 ///
 /// Props:   columns = 2, spacing = 8, border = false
 /// Raw:     width, cull (default true)
@@ -38,7 +39,7 @@ public:
 
 private:
     int m_columns = 2;
-    float m_spacing = 8.0f;
+    float m_spacing = 8.0f; ///< as set; spacingToUse() is what render() uses
     bool m_border = false;
     std::string m_message; ///< the buffer the `columns` error is formatted into (see render)
 };
@@ -52,6 +53,12 @@ namespace imlui {
 namespace {
 
 constexpr int maxColumns = 511; // BeginTable() asserts columns < IMGUI_TABLE_MAX_COLUMNS (512)
+constexpr float defaultSpacing = 8.0f;
+
+/// The spacing render() uses for `spacing` (dp): at least 0 (ImGui's cell padding), the default for NaN or infinity.
+[[nodiscard]] float spacingToUse(float spacing) {
+    return std::isfinite(spacing) ? std::max(spacing, 0.0f) : defaultSpacing;
+}
 
 } // namespace
 
@@ -63,7 +70,8 @@ void Grid::declare(TypeBuilder<Grid>& type) {
     type.property("columns", &Grid::columns, &Grid::setColumns)
         .doc("The column count (2), 1 to 511 (ImGui's table limit): a larger value is reported and capped.")
         .property("spacing", &Grid::spacing, &Grid::setSpacing)
-        .doc("The gap between cells (dp), 8 by default.")
+        .doc("The gap between cells (dp), 8 by default. A negative one is reported and 0 is used (8 for NaN or "
+             "infinity).")
         .property("border", &Grid::border, &Grid::setBorder)
         .doc("Draws cell borders (`false`).")
         .rawProperty<bool>("cull")
@@ -83,7 +91,7 @@ void Grid::render(Frame& frame) {
     const int cols = std::clamp(m_columns, 1, maxColumns);
     ImGuiTableFlags f = ImGuiTableFlags_SizingStretchSame;
     if (m_border) f |= ImGuiTableFlags_Borders;
-    const float pad = frame.dp(m_spacing) * 0.5f;
+    const float pad = frame.dp(spacingToUse(m_spacing)) * 0.5f;
     ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, {pad, pad});
     const float width = frame.resolvedWidth();
     Renderer& r = frame.renderer();
@@ -188,7 +196,14 @@ void Grid::render(Frame& frame) {
 int Grid::columns() const { return m_columns; }
 void Grid::setColumns(int columns) { m_columns = columns; }
 float Grid::spacing() const { return m_spacing; }
-void Grid::setSpacing(float spacing) { m_spacing = spacing; }
+void Grid::setSpacing(float spacing) {
+    // The sync calls the setter only on a changed value, but NaN never equals itself: report it once.
+    const bool same = spacing == m_spacing || (std::isnan(spacing) && std::isnan(m_spacing));
+    m_spacing = spacing;
+    if (!same && spacingToUse(spacing) != spacing)
+        luaui::reportError(std::format("Grid.spacing: {} dp is not a number >= 0, {} is used",
+                                       static_cast<double>(spacing), static_cast<double>(spacingToUse(spacing))));
+}
 bool Grid::border() const { return m_border; }
 void Grid::setBorder(bool border) { m_border = border; }
 

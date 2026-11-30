@@ -5,6 +5,7 @@ export module imlui.ui.elements.snackbar;
 import std;
 
 import imgui;
+import imlui.lua.errors;
 import imlui.widgets;
 import imlui.skin;
 import imlui.types.element;
@@ -22,7 +23,8 @@ export namespace imlui {
 /// Two-way: shownAt
 ///
 /// It slides in at `shownAt`, fades out after `duration` and then writes shownAt = -1. The action or the close
-/// icon start the fade-out (they move `shownAt` back).
+/// icon start the fade-out (they move `shownAt` back). A duration that isn't a finite number >= 0 is reported, and the
+/// default (4000) is used.
 class Snackbar final : public Element {
 public:
     static void declare(TypeBuilder<Snackbar>& type);
@@ -44,7 +46,7 @@ private:
     std::string m_text;
     std::string m_actionText;
     double m_shownAt = -1.0;
-    double m_duration = 4000.0;
+    double m_duration = 4000.0; ///< as set; render() uses the default for an invalid one
     bool m_closable = false;
 };
 
@@ -58,6 +60,10 @@ namespace {
 
 constexpr double slideInSeconds = 0.18;
 constexpr double fadeOutSeconds = 0.15;
+constexpr double defaultDuration = 4000.0; // ms
+
+/// NaN or infinity would never end the visible time (the bar would never hide), a negative one would end it early.
+[[nodiscard]] bool validDuration(double ms) { return std::isfinite(ms) && ms >= 0.0; }
 
 } // namespace
 
@@ -76,18 +82,20 @@ void Snackbar::declare(TypeBuilder<Snackbar>& type) {
              "once it has faded out; the action and the close icon move it back to start the fade.")
         .property("duration", &Snackbar::duration, &Snackbar::setDuration)
         .animatable(false)
-        .doc("The visible time in ms (4000), after a 0.18s slide-in and before a 0.15s fade.")
+        .doc("The visible time in ms (4000), after a 0.18s slide-in and before a 0.15s fade. Another value than a "
+             "finite number >= 0 is reported, and 4000 is used.")
         .property("closable", &Snackbar::closable, &Snackbar::setClosable)
         .doc("Shows a close icon (`false`).")
         .signal<>("onAction")
-        .doc("Called when the action is clicked (the snackbar then fades out).")
+        .doc("Called when the action is clicked (the snackbar then fades out; a handler that shows it again, "
+             "`ui.snackbar()`, keeps it shown).")
         .nonVisual();
 }
 
 void Snackbar::render(Frame& frame) {
     if (m_shownAt < 0) return;
     const double now = clockTime();
-    const double dur = m_duration / 1000.0;
+    const double dur = (validDuration(m_duration) ? m_duration : defaultDuration) / 1000.0;
     const double age = now - m_shownAt;
     float t = static_cast<float>(std::min(1.0, age / slideInSeconds));
     if (age > dur) t = static_cast<float>(std::max(0.0, 1.0 - (age - dur) / fadeOutSeconds));
@@ -102,15 +110,14 @@ void Snackbar::render(Frame& frame) {
     else
         frame.requestFrameAfter(dur - age);
     bool closed = false;
-    if (skin().snackbar(m_text, m_actionText, t, m_closable, &closed)) {
-        emit("onAction");
-        closed = true;
-    }
-    if (closed) {
+    const bool acted = skin().snackbar(m_text, m_actionText, t, m_closable, &closed);
+    if (closed || acted) {
         // fade out now
         m_shownAt = now - dur;
         notify("shownAt");
     }
+    // After the fade's write: a handler that shows the bar again (ui.snackbar sets shownAt) has the last word.
+    if (acted) emit("onAction");
 }
 
 const std::string& Snackbar::text() const { return m_text; }
@@ -120,7 +127,14 @@ void Snackbar::setActionText(std::string actionText) { m_actionText = std::move(
 double Snackbar::shownAt() const { return m_shownAt; }
 void Snackbar::setShownAt(double shownAt) { m_shownAt = shownAt; }
 double Snackbar::duration() const { return m_duration; }
-void Snackbar::setDuration(double duration) { m_duration = duration; }
+void Snackbar::setDuration(double duration) {
+    // The sync calls the setter only on a changed value, but NaN never equals itself: report it once.
+    const bool same = duration == m_duration || (std::isnan(duration) && std::isnan(m_duration));
+    m_duration = duration;
+    if (!same && !validDuration(duration))
+        luaui::reportError(
+            std::format("Snackbar.duration: {} ms is not a finite number >= 0, {} is used", duration, defaultDuration));
+}
 bool Snackbar::closable() const { return m_closable; }
 void Snackbar::setClosable(bool closable) { m_closable = closable; }
 

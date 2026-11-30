@@ -845,6 +845,23 @@ TEST_F(LayoutTest, GridColumnsAreCappedAtImGuisLimit) {
     EXPECT_NE(luaui::errors()[0].find("at most 511"), std::string::npos) << luaui::errors()[0];
 }
 
+// A negative spacing is reported (once) and taken as 0: laid out as `spacing = 0` is.
+TEST_F(LayoutTest, GridNegativeSpacingIsClampedAndReported) {
+    run(R"(
+        a = Probe {} b = Probe {}
+        root = Column { Grid { columns = 2, spacing = 0, a, b } })");
+    m_h.renderFrames("root", 2);
+    const ImVec2 zero = probe("b").pos();
+    run(R"(
+        a = Probe {} b = Probe {}
+        root = Column { Grid { columns = 2, spacing = -40, a, b } })");
+    m_h.renderFrames("root", 3);
+    EXPECT_FLOAT_EQ(probe("b").pos().x, zero.x);
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    EXPECT_NE(luaui::errors()[0].find("Grid.spacing: -40"), std::string::npos) << luaui::errors()[0];
+    luaui::clearErrors();
+}
+
 // ------------------------------------------------------------ ScrollView / ListView
 
 TEST_F(LayoutTest, ScrollViewDefaultsPaddingAndListView) {

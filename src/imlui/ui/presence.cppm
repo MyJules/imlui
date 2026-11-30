@@ -36,6 +36,7 @@ import imlui.lua.node;
 import imlui.lua.value;
 import imlui.ui.clock;
 import imlui.ui.frame_request;
+import imlui.ui.id_map;
 import imlui.ui.transition;
 import imlui.widgets.animation;
 
@@ -142,7 +143,10 @@ struct State {
 struct Store {
     ImGuiContext* context = nullptr;
     int lastFrame = 0;
-    std::unordered_map<std::uint64_t, State> byId;
+    /// Looked up for every element with an `enter` or `exit` rendered. Each State in a node of its own: a pointer to
+    /// one is kept across Lua calls (parse() reads bindings), where a collected element's ~Element may forget() another
+    /// one, and an IdMap erase moves its values.
+    IdMap<std::unique_ptr<State>> byId;
 };
 /// Main thread only, like all rendering. Never deleted: ~Element forgets its state here, also from a Lua state closed
 /// during static destruction (a host keeping an Engine in static storage).
@@ -160,7 +164,7 @@ std::vector<bool> enterScopes;
 
 /// The states of the current context: emptied when the context changed (or its frame count went back: a new one where
 /// a destroyed one was), as their frames are another context's.
-std::unordered_map<std::uint64_t, State>& states() {
+IdMap<std::unique_ptr<State>>& states() {
     const int frame = ImGui::GetFrameCount();
     Store& s = store();
     if (s.context != ImGui::GetCurrentContext() || frame < s.lastFrame) {
@@ -252,12 +256,19 @@ bool hasRaw(const luaui::Node& node, const lua::Key& key) {
     return has;
 }
 
+/// The state of element `id`, created when it has none.
+State& stateFor(std::uint64_t id) {
+    std::unique_ptr<State>& st = states()[id];
+    if (!st) st = std::make_unique<State>();
+    return *st;
+}
+
 /// The state of the element of `node`, created when it has none; null outside a frame or without an instance.
 State* stateOf(const luaui::Node& node) {
     if (!ImGui::GetCurrentContext()) return nullptr;
     const std::uint64_t id = transition::elementKey(node);
     if (id == 0) return nullptr;
-    return &states()[id];
+    return &stateFor(id);
 }
 
 /// The state of the element of `node` if it has one.
@@ -265,9 +276,8 @@ State* findState(const luaui::Node& node) {
     if (!ImGui::GetCurrentContext()) return nullptr;
     const std::uint64_t id = transition::elementKey(node);
     if (id == 0) return nullptr;
-    auto& byId = states();
-    const auto it = byId.find(id);
-    return it == byId.end() ? nullptr : &it->second;
+    const std::unique_ptr<State>* st = states().find(id);
+    return st ? st->get() : nullptr;
 }
 
 /// Starts an exit on this frame.
@@ -306,7 +316,7 @@ Motion motion(const luaui::Node& node) {
     if (!hasEnter && !hasExit) return {};
     const std::uint64_t id = ImGui::GetCurrentContext() ? transition::elementKey(node) : 0;
     if (id == 0) return {};
-    State* st = &states()[id];
+    State* st = &stateFor(id);
     const int frame = ImGui::GetFrameCount();
     Motion m;
     m.element = id;
@@ -362,10 +372,9 @@ EnterScope::~EnterScope() {
 
 void settle(const Motion& m) {
     if (m.element == 0 || !ImGui::GetCurrentContext()) return;
-    auto& byId = states();
-    const auto it = byId.find(m.element);
-    if (it == byId.end()) return;
-    State& st = it->second;
+    const std::unique_ptr<State>* found = states().find(m.element);
+    if (!found) return;
+    State& st = **found;
     if (m.exiting) {
         if (st.doneAt >= 0) return;
         const bool there = (m.reached & m.toExit) == m.toExit;

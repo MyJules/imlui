@@ -16,6 +16,7 @@ import std;
 
 import imgui;
 import imlui.theme.dpi;
+import imlui.ui.id_map;
 
 export namespace imlui::cull {
 
@@ -84,12 +85,12 @@ constexpr std::size_t minPinSweep = 256;
 
 struct Pins {
     ImGuiContext* context = nullptr;
-    std::unordered_map<ImGuiID, int> frames; ///< child ID -> last frame it was pinned
+    IdMap<int> frames;                       ///< child ID -> last frame it was pinned (looked up for every child)
     std::size_t sweepAt = minPinSweep;       ///< frames.size() that makes pin() sweep
 };
 Pins pins; // main thread only, like all ImGui code
 
-std::unordered_map<ImGuiID, int>& pinFrames() {
+IdMap<int>& pinFrames() {
     ImGuiContext* context = ImGui::GetCurrentContext();
     if (pins.context != context) {
         pins.frames.clear();
@@ -175,7 +176,7 @@ void pin(ImGuiID id) {
     auto& frames = pinFrames();
     const int frame = ImGui::GetFrameCount();
     if (frames.size() >= pins.sweepAt) {
-        std::erase_if(frames, [&](const auto& e) { return frame - e.second > 1; });
+        frames.eraseIf([&](std::uint64_t, int pinnedAt) { return frame - pinnedAt > 1; });
         pins.sweepAt = std::max(minPinSweep, frames.size() * 2);
     }
     frames[id] = frame;
@@ -184,8 +185,8 @@ void pin(ImGuiID id) {
 bool pinned(ImGuiID id) {
     auto& frames = pinFrames();
     if (frames.empty()) return false;
-    const auto it = frames.find(id);
-    return it != frames.end() && ImGui::GetFrameCount() - it->second <= 1;
+    const int* pinnedAt = frames.find(id);
+    return pinnedAt && ImGui::GetFrameCount() - *pinnedAt <= 1;
 }
 
 std::size_t pinCount() { return pinFrames().size(); }

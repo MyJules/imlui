@@ -298,6 +298,26 @@ TEST_F(FluentContainersTest, SnackbarActionAndCloseWork) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// An onAction handler that shows the bar again (as ui.snackbar() does, setting shownAt) keeps it shown: the fade the
+// action starts is written to shownAt before the handler runs, not over what it set.
+TEST_F(FluentContainersTest, ASnackbarShownAgainByItsActionStaysShown) {
+    m_h.advanceTime(1000.0);
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    fluent::SnackbarLayout l;
+    inFrame([&] { l = fluent::snackbarLayout(fluentSkin().look(), "Saved", "Undo", false, display.x); });
+    const ImVec2 bar{(display.x - l.width) * 0.5f, display.y - dp(16) - l.height};
+    run(R"(
+        snack = Snackbar { text = "Saved", actionText = "Undo", duration = 60000,
+                           onAction = function(self) self.shownAt = ui.time(); again = self.shownAt end }
+        snack.shownAt = ui.time())");
+    m_h.renderFrames("snack", 20); // past the slide-in
+    m_h.click("snack", bar.x + l.actionPos.x + l.actionSize.x * 0.5f, bar.y + l.actionPos.y + 16.0f, 2);
+    run("assert(again and snack.shownAt == again, 'shownAt ' .. snack.shownAt .. ', again ' .. tostring(again))");
+    m_h.renderFrames("snack", 2);
+    run("assert(snack.shownAt == again, 'shownAt ' .. snack.shownAt)");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // A long message wraps like md::snackbar's: the bar grows by 20dp a line.
 TEST_F(FluentContainersTest, ALongSnackbarMessageWraps) {
     const std::string words = [] {
