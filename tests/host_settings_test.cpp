@@ -108,6 +108,15 @@ TEST_F(HostSettingsTest, SuccessfulLoadKeepsWhatTheScriptSet) {
     EXPECT_EQ(m_settings.takePendingWindowSize(), std::nullopt);
 }
 
+// A script that no longer sets a title doesn't keep the last script's: the load starts without one (the Engine then
+// shows its configured title).
+TEST_F(HostSettingsTest, LoadStartsWithoutATitle) {
+    ASSERT_TRUE(load("native.setTitle('Old')"));
+    EXPECT_EQ(m_frame.renderer().windowTitle(), "Old");
+    ASSERT_TRUE(load("local x = 1"));
+    EXPECT_EQ(m_frame.renderer().windowTitle(), "");
+}
+
 TEST_F(HostSettingsTest, ZoomIsClamped) {
     m_settings.setZoom(100.0f);
     EXPECT_FLOAT_EQ(m_settings.zoom(), maxZoom);

@@ -28,8 +28,9 @@ public:
     void install(luaui::NativeHooks& hooks);
 
     /// Runs `attempt` (it creates a Lua state and runs the script in it; true when that succeeded) as one
-    /// transaction: the theme starts from Theme{} and the zoom shortcuts on, before the script runs, so a script can
-    /// change them at its top level. When `attempt` returns false, the theme, culling, window title, zoom shortcuts
+    /// transaction: the theme starts from Theme{}, the zoom shortcuts on and the window title unset (the owner shows
+    /// its configured one) before the script runs, so a script can change them at its top level, and a script that no
+    /// longer sets one doesn't keep the last script's. When `attempt` returns false, the theme, culling, window title, zoom shortcuts
     /// and pending zoom and window size are put back as they were before. Returns what `attempt` returned.
     bool reload(const std::function<bool()>& attempt);
 
@@ -82,6 +83,7 @@ bool HostSettings::reload(const std::function<bool()>& attempt) {
     // Defaults before the script runs: what its top level sets wins. (Culling is reset by registerNative.)
     setTheme(Theme{});
     m_zoomShortcuts = true;
+    m_renderer.setWindowTitle({});
     if (attempt()) return true;
 
     setTheme(std::move(theme));

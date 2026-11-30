@@ -99,3 +99,37 @@ TEST(FileSnapshot, ALockedEditReloadsOnceTheFileCanBeRead) {
         EXPECT_FALSE(poll());
     }
 }
+
+// scanResources lists every `.lua` file of the mounted prefixes, except in the unscanned ones (a script given on the
+// command line: its folder may be a home folder or a repository), where only the watched names are timed.
+TEST(FileSnapshot, ScanSkipsTheFoldersOfUnscannedPrefixes) {
+    test::TempDir app;
+    app.write("main.lua", "return {}");
+    app.write("node_modules/pkg/deep.lua", "return {}");
+    test::TempDir lib;
+    lib.write("imlui.lua", "return {}");
+    Resources res;
+    res.mount("app:/", std::make_shared<DirectoryMount>(app.path()));
+    res.mount("imlui:/", std::make_shared<DirectoryMount>(lib.path()));
+    const std::set<std::string> watched{"app:/main.lua", "app:/Missing.lua"};
+
+    const FileSnapshot all = scanResources(res, watched);
+    EXPECT_TRUE(all.contains("app:/node_modules/pkg/deep.lua"));
+    EXPECT_TRUE(all.contains("imlui:/imlui.lua"));
+
+    const std::vector<std::string> unscanned{"app"};
+    const FileSnapshot some = scanResources(res, watched, unscanned);
+    EXPECT_FALSE(some.contains("app:/node_modules/pkg/deep.lua"));
+    EXPECT_TRUE(some.contains("imlui:/imlui.lua")) << "other prefixes are still walked";
+    ASSERT_TRUE(some.contains("app:/main.lua"));
+    EXPECT_TRUE(some.at("app:/main.lua").has_value());
+    ASSERT_TRUE(some.contains("app:/Missing.lua")) << "a watched name is timed, found or not";
+    EXPECT_FALSE(some.at("app:/Missing.lua").has_value());
+
+    // Creating the missing file is a change; one that nothing watches isn't seen.
+    app.write("Missing.lua", "return {}");
+    app.write("node_modules/pkg/other.lua", "return {}");
+    const FileSnapshot after = scanResources(res, watched, unscanned);
+    EXPECT_TRUE(resourcesChanged(some, after, watched, ResourceTime::clock::now()));
+    EXPECT_FALSE(after.contains("app:/node_modules/pkg/other.lua"));
+}

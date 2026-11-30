@@ -118,7 +118,9 @@ struct FoundModule {
 
 /// Module `module` (`a.b`: `a/b.lua`, then `a/b/init.lua`) in `folder`, or nullopt; `tried` gets one line per name
 /// looked at, in the format package.searchers expects. A candidate counts when it reads as a file: a folder named
-/// `a/b.lua` doesn't stop the search before `a/b/init.lua`. The code is read once, for the search and the load.
+/// `a/b.lua` doesn't stop the search before `a/b/init.lua`. The code is read once, for the search and the load. Every
+/// name looked at is remembered: creating a module a `require` didn't find (or one that would now be found first)
+/// reloads, also where hot reload doesn't walk the folders (EngineConfig::unscannedPrefixes).
 std::optional<FoundModule> findModule(const Context& ctx, std::string_view module, std::string_view folder,
                                       std::string& tried) {
     std::string path{module};
@@ -130,6 +132,7 @@ std::optional<FoundModule> findModule(const Context& ctx, std::string_view modul
             tried += "\n\tno resource " + quotedName(path + suffix) + " in " + quotedName(folder);
             continue;
         }
+        remember(ctx, *name);
         if (auto code = ctx.resources->read(*name)) return FoundModule{std::move(*name), std::move(*code)};
         tried += "\n\tno resource " + quotedName(*name);
     }
@@ -163,7 +166,12 @@ int existsFn(lua::State* state) {
     const std::string_view name = lua::tostring(state, 1);
     bool exists = false;
     try {
-        exists = context(state).resources->exists(name);
+        const Context ctx = context(state);
+        // Watched whether or not it exists: a script that only checks a file reloads when it appears or goes.
+        if (const auto canonical = normalizeName(name)) {
+            remember(ctx, *canonical);
+            exists = ctx.resources->exists(*canonical);
+        }
     } catch (const std::exception&) { // out of memory: reads as missing, exists() never raises
     }
     lua::pushboolean(state, exists);

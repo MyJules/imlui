@@ -9,7 +9,9 @@
 import std;
 
 import imgui;
+import lua;
 import imlui.lua.errors;
+import imlui.lua.native;
 import imlui.theme.dpi;
 import imlui.types.element;
 import imlui.types.frame;
@@ -112,6 +114,38 @@ TEST_F(PointerTest, TouchTapOnAScrollViewClicks) {
     frames(2);
     check("clicks[1] == 1");
     EXPECT_FLOAT_EQ(m_h.instance<ScrollView>("view")->scroll().y, 0.0f);
+}
+
+// A new Lua state (a reload) forgets the injected finger and pen. When that load fails, the old state keeps running,
+// so what they held down is let go too: ImGui's left button mustn't stay pressed for it.
+TEST_F(PointerTest, ANewStateLetsGoOfInjectedButtons) {
+    run("root = Column { Text { 'x' } }");
+    frames(2);
+    const auto newState = [] {
+        luaui::NativeHooks hooks;
+        lua::State* state = lua::newstate();
+        lua::openlibs(state);
+        luaui::registerNative(state, &hooks);
+        lua::close(state); // its load failed
+    };
+    touchAt(1, "down", 10.0f, 10.0f);
+    frames(2);
+    ASSERT_TRUE(ImGui::IsMouseDown(0));
+    newState();
+    frames();
+    EXPECT_FALSE(ImGui::IsMouseDown(0)) << "the finger's press";
+    touchAt(1, "up", 10.0f, 10.0f); // the old state's lift: nothing to let go any more
+    frames();
+    EXPECT_FALSE(ImGui::IsMouseDown(0));
+
+    pen(10.0f, 10.0f, "{ down = true }");
+    frames(2);
+    ASSERT_TRUE(ImGui::IsMouseDown(0));
+    newState();
+    frames();
+    EXPECT_FALSE(ImGui::IsMouseDown(0)) << "the pen's press";
+    pen(10.0f, 10.0f, "{ proximity = false }");
+    frames();
 }
 
 // Lifted while moving, the content keeps going, slows down and stops, asking for frames meanwhile.

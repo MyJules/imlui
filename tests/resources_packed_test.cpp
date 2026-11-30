@@ -1022,6 +1022,9 @@ TEST(DefaultConfig, ScriptArgumentReplacesTheApp) {
     const EngineConfig plain = defaultConfig(2, onlyOption, {testApp(source)});
     EXPECT_EQ(plain.entry, "app:/main.lua");
     EXPECT_EQ(text(plain.resources.read("app:/data.txt")), "source data") << "the app's own files, not replaced";
+    // Hot reload doesn't walk a command-line script's folder (any folder: a home folder, a repository), only the app's.
+    EXPECT_EQ(optioned.unscannedPrefixes, std::vector<std::string>{"app"});
+    EXPECT_TRUE(plain.unscannedPrefixes.empty());
 
     // A missing script is still mounted where it was looked for, so the Engine reports it there.
     std::string missing = (dir.path() / "nowhere" / "main.lua").string();

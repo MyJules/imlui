@@ -652,8 +652,8 @@ Both are kept by the DSL (`src/resources/imlui.lua`). C++ calls element function
 
 1. **Save the host settings.** It clears recorded errors. Through `HostSettings::reload` it remembers what a script
    can change: the theme, culling, the window title, the zoom shortcuts, a pending zoom or window size. Then it resets
-   the theme to `Theme{}` (seed `#6750A4`, dark) and turns the zoom shortcuts on, so whatever the script's top level
-   sets wins.
+   the theme to `Theme{}` (seed `#6750A4`, dark), turns the zoom shortcuts on and clears the `ui.setTitle` title, so
+   whatever the script's top level sets wins.
 2. **Create a new `lua_State`.** It opens the standard libraries, registers `imlui.native` (a `package.preload`
    entry) and the Canvas painter metatable, and installs the registered C++ types and singletons
    (`TypeRegistry::install`). Before relinking a singleton, `install` calls its `scriptReloading()` while it is still
@@ -668,8 +668,10 @@ Both are kept by the DSL (`src/resources/imlui.lua`). C++ calls element function
    `ui.__overlays`.
 5. **On failure** (syntax error, runtime error, non-table return), it closes the new state, points the singletons
    back at the old one, restores the settings from step 1 and keeps the old UI. **On success**, it replaces the old
-   state and applies the window title, the size (only if it changed since the last load) and the icon (the root's raw
-   `icon`, else `imlui:/icon/icon.png`; the file is watched too).
+   state and applies the window title (the root's `title`, else the script's `ui.setTitle`, else
+   `EngineConfig::window.title`, so a script that dropped its title doesn't keep the last one), the size (only if it
+   changed since the last load) and the icon (the root's raw `icon`, else `imlui:/icon/icon.png`; the file is watched
+   too).
 
 Consequences to keep in mind:
 
@@ -688,13 +690,20 @@ wants the whole library with an installed imlui sets the field itself.
 
 **The watcher.** It polls `Resources::modified` for:
 
-- every `.lua` file in the mounted prefixes,
-- every resource the current Lua state read or loaded,
+- every `.lua` file in the mounted prefixes, except those in `EngineConfig::unscannedPrefixes`,
+- every resource the current Lua state read or loaded, and every name it looked for and didn't find (the candidates
+  of a `require`, `ui.resource.exists`), so creating such a file reloads,
 - the current theme's fonts.
 
-The scan runs on the background pool every 400 ms after the previous one returned, and wakes the main loop with its
-result. The first scan runs on the main thread before the first load, so edits made during startup are seen. When no
-mount can change (`Mount::mayChange` is false for embedded data and `.pak` archives), nothing is polled.
+`defaultConfig` puts `app` in `unscannedPrefixes` for a script given on the command line: its folder may be any folder
+(a home folder, a repository with `.git` and `node_modules`), which a walk every 400 ms would cost too much for, and
+where an unrelated `.lua` file would reload the script. There only the names above are watched.
+
+The scan (`scanResources`, `imlui.app.file_snapshot`) runs on a thread of the engine's own, 400 ms after the previous
+one returned, and wakes the main loop with its result. It doesn't use the background pool, where an app's
+long-running `runAsync` tasks would hold it up. The first scan runs on the main thread before the first load, so
+edits made during startup are seen. When no mount can change (`Mount::mayChange` is false for embedded data and
+`.pak` archives), nothing is polled.
 
 Each load records its own reads. On success they replace the watched names, so a file the new script no longer reads
 stops triggering reloads. After a failure they are added to the running script's names, so fixing the failing file
@@ -1508,8 +1517,8 @@ See [Registering C++ types](extending.md).
 |---|---|
 | `imlui.app.config` | `EngineConfig` (resources, entry name, window config, hot reload, `exitAfterFrames`, `luaDefinitions`: `--lua-defs <dir>` / `IMLUI_LUA_DEFS`), `defaultConfig(argc, argv, std::vector<ResourcePackage>)` and `defaultConfig(argc, argv, {a::packages(), b::packages()})`, `mountPaks(resources, folder, skipPrefix)`. Declarations only: the definitions are in the implementation units `config.cpp` (in `imlui_core`) and `default_config.cpp` (in the target that holds the library's files), so the module has no private module fragment, which would forbid other units |
 | `imlui.app.host_settings` | `HostSettings`: what a script sets on its host through `imlui.native` (`install(hooks)`: title, zoom, zoom shortcuts, window size; the zoom and size are taken between frames with `takePendingZoom`/`takePendingWindowSize`), and `reload(attempt)`: a load as a transaction that starts from the default theme and zoom shortcuts and, when it fails, puts the theme, culling, title, zoom shortcuts and pending zoom and size back |
-| `imlui.app.file_snapshot` | `FileSnapshot` (watched resource names and their modification times) and `resourcesChanged(before, after, loaded, beforeTakenAt)`: the rule the hot reload compares two scans by (see [Hot reload](#hot-reload)) |
-| `imlui.app.engine` | `Engine`: window, Lua state, frame loop, hot reload, error overlay; `registerType<T>`, `registerSingleton`, `types()`, `resources()`, `post` (thread-safe), `requestQuit`, `requestReload`, `window()`, `writeLuaDefinitions(dir)`, `run()` (writes the Lua definitions instead, without a window, when `EngineConfig::luaDefinitions` is set) |
+| `imlui.app.file_snapshot` | `FileSnapshot` (watched resource names and their modification times), `resourcesChanged(before, after, loaded, beforeTakenAt)`: the rule the hot reload compares two scans by, and `scanResources(resources, watched, unscanned)`: one scan (see [Hot reload](#hot-reload)) |
+| `imlui.app.engine` | `Engine`: window, Lua state, frame loop, hot reload, error overlay; `registerType<T>`, `registerSingleton`, `types()`, `resources()`, `post` (thread-safe), `requestQuit`, `requestReload`, `window()`, `writeLuaDefinitions(dir)`, `run()` (writes the Lua definitions instead, without a window, when `EngineConfig::luaDefinitions` is set; may be called again after it returned, and starts over) |
 | `imlui` | Umbrella for apps: `import imlui;` |
 
 The host is the app's `main.cpp`, outside this repository. It has no `#include`, only `import imlui;` and

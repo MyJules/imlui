@@ -10,6 +10,9 @@
 //    shows, and where the layout probe (`Probe`, the last element of the app's column) was rendered;
 //  * IMLUI_SMOKE_NO_EMBEDDED_APP=1 (a test-only switch of this host, not of the library) leaves the embedded app out,
 //    so app:/ comes only from the archives next to the executable.
+//
+// IMLUI_SMOKE_RUNS=<n> (another test-only switch; smoke.rerun) calls Engine::run() n times on the same Engine, as a
+// host that reopens its window would: each run must render the app again, and the host fails when one doesn't.
 import std;
 import imgui;
 import imlui;
@@ -91,7 +94,18 @@ int main(int argc, char** argv) {
     if (environment("IMLUI_SMOKE_NO_EMBEDDED_APP") != "1") app = imlui::embedded::smoke_app::packages();
     imlui::Engine engine{imlui::defaultConfig(argc, argv, std::move(app))};
     engine.registerType<LayoutProbe>("Probe");
-    const int result = engine.run();
+    const std::string runsVar = environment("IMLUI_SMOKE_RUNS");
+    const int runs = std::max(1, std::atoi(runsVar.c_str()));
+    int result = 0;
+    for (int run = 1; run <= runs && result == 0; ++run) {
+        const int before = probeReading.renders;
+        result = engine.run();
+        // Only when asked: a run that writes the Lua definitions (--lua-defs) renders nothing.
+        if (!runsVar.empty() && result == 0 && probeReading.renders == before) {
+            std::cout << std::format("smoke: run {} of {} rendered nothing\n", run, runs);
+            result = 1;
+        }
+    }
     printSummary(engine.resources());
     return result;
 }
