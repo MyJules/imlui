@@ -30,7 +30,7 @@ struct DockLayout {
         double ratio = 0.5;               ///< a split's: the share of the `split` side (`children[0]`)
         std::vector<Node> children;       ///< a split's two parts: the one on the `split` side, then the rest
         std::string area;                 ///< an area's name ("": none)
-        std::vector<std::string> windows; ///< an area's Windows (their titles), in tab order
+        std::vector<std::string> windows; ///< an area's Windows (layoutName, else title), in tab order
         std::string selected;             ///< an area's selected Window ("": unset)
     };
 
@@ -114,11 +114,11 @@ void readNames(lua::State* state, int table, const char* key, const std::string&
             if (lua::rawgeti(state, list, i) == lua::Type::String)
                 out.emplace_back(lua::tostring(state, -1));
             else
-                errors.push_back(std::format("{}.{}[{}] must be a window title (a string)", path, key, i));
+                errors.push_back(std::format("{}.{}[{}] must be a window name (a string)", path, key, i));
             lua::pop(state, 1);
         }
     } else if (t != lua::Type::Nil) {
-        errors.push_back(std::format("{}.{} must be a list of window titles", path, key));
+        errors.push_back(std::format("{}.{} must be a list of window names", path, key));
     }
     lua::pop(state, 1);
 }
@@ -545,8 +545,9 @@ std::string LuaConvert<DockLayout>::luaType(LuaTypes& types) {
                      "---An area of a `DockSpace` layout.\n"
                      "---@class DockArea\n"
                      "---@field area? string Its name, what `Window { dock }` names.\n"
-                     "---@field windows? string[] The `Window`s docked there as tabs (their titles), in tab order.\n"
-                     "---@field selected? string The selected tab's window title.\n"
+                     "---@field windows? string[] The `Window`s docked there as tabs (each its `layoutName`, else its "
+                     "`title`), in tab order.\n"
+                     "---@field selected? string The selected tab's window (its `layoutName`, else its `title`).\n"
                      "---@field floating? string[] On the root only: the `Window`s the layout leaves floating.\n");
         types.define("DockSplit",
                      "---A split of a `DockSpace` area in two: `[1]` on the `split` side, taking `ratio` of it, "

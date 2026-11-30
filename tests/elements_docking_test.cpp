@@ -2,7 +2,7 @@
 // Window { dock } docks into an area or the central one (and fills it), docks again after resetLayout(), floats while
 // its area isn't rendered, and the errors (docking off, a bad layout, a name used twice). Saved layouts: saveLayout,
 // loadLayout (a round trip, tab order and selection, missing and new windows, floating ones, malformed input), a
-// layout's `windows`, and onLayoutChanged.
+// layout's `windows`, onLayoutChanged, and Window { layoutName } (a stable identity, duplicates reported).
 #include <gtest/gtest.h>
 
 import std;
@@ -188,7 +188,7 @@ TEST_F(DockingTest, DefaultsAndProps) {
 
 namespace {
 
-/// The ImGui window of the Window element titled `title`.
+/// The ImGui window of the Window element named `title` (its layoutName, else its title).
 ImGuiWindow* imguiWindow(std::string_view title) {
     for (const docking::NamedWindow& w : docking::namedWindows())
         if (w.key == title && w.context == ImGui::GetCurrentContext()) return ImGui::FindWindowByID(w.window);
@@ -202,7 +202,7 @@ void moveWindow(std::string_view title, ImGuiID node) {
     ImGui::DockBuilderDockWindow(w->Name, node);
 }
 
-/// The titles of the tabs of dock node `node`, in order.
+/// The names (layoutName, else title) of the tabs of dock node `node`, in order.
 std::vector<std::string> tabTitles(const ImGuiDockNode* node) {
     std::vector<std::string> out;
     if (!node || !node->TabBar) return out;
@@ -358,7 +358,7 @@ TEST_F(DockingTest, AMalformedLayoutIsReportedAndChangesNothing) {
     run(R"(assert(ds:loadLayout { split = "diagonal", "a", "b" } == false))");
     EXPECT_TRUE(hasError("loadLayout.split must be"));
     run(R"(assert(ds:loadLayout { area = "a", windows = "Scene" } == false))");
-    EXPECT_TRUE(hasError("loadLayout.windows must be a list of window titles"));
+    EXPECT_TRUE(hasError("loadLayout.windows must be a list of window names"));
     m_h.renderFrames("root", 2);
     run("assert(ds:saveLayoutText() == before, ds:saveLayoutText())");
     EXPECT_TRUE(window("console")->docked());
@@ -425,4 +425,56 @@ TEST_F(DockingTest, ALayoutLoadedBeforeTheFirstFrameIsBuiltInsteadOfTheProp) {
     ASSERT_NE(scene->DockNode, nullptr);
     EXPECT_GT(scene->DockNode->Pos.x, 400.0f); // on the right, not the prop's left
     EXPECT_EQ(tabTitles(scene->DockNode), (std::vector<std::string>{"Scene", "View"}));
+}
+
+TEST_F(DockingTest, ALayoutNameIsTheWindowsIdentityInASavedLayout) {
+    run(R"(
+        s = state { title = "main.lua" }
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", name = "editor", layout = { split = "left", ratio = 0.3, "side", "main" } },
+            Window { id = "doc", title = function() return s.title end, layoutName = "document", dock = "main" },
+            Window { id = "out1", title = "Output", layoutName = "build", dock = "side" },
+            Window { id = "out2", title = "Output", layoutName = "tests", dock = "side" },
+        })");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    // Saved by layoutName: the two "Output" windows are told apart.
+    run(R"(local l = ds:saveLayout()
+           assert(l[1].windows[1] == "build" and l[1].windows[2] == "tests", ds:saveLayoutText())
+           assert(l[2].windows[1] == "document", ds:saveLayoutText()))");
+    // Rearranged: "tests" moves to the main area. The title changes, the place stays.
+    moveWindow("tests", areaNode("ds", "main")->ID);
+    m_h.renderFrames("root", 3);
+    run(R"(saved = ds:saveLayoutText()
+           s.title = "main.lua*")");
+    m_h.renderFrames("root", 2);
+    run("ds:resetLayout()");
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(tabTitles(areaNode("ds", "side")), (std::vector<std::string>{"build", "tests"}));
+    run("assert(ds:loadLayout(saved))");
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(tabTitles(areaNode("ds", "side")), (std::vector<std::string>{"build"}));
+    EXPECT_EQ(tabTitles(areaNode("ds", "main")), (std::vector<std::string>{"document", "tests"}));
+    EXPECT_TRUE(window("doc")->docked());
+    EXPECT_EQ(imguiWindow("document")->DockId, areaNode("ds", "main")->ID);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+TEST_F(DockingTest, ALayoutNameUsedTwiceIsReported) {
+    run(R"(
+        root = ApplicationWindow {
+            DockSpace { id = "ds", layout = { split = "left", "a", "b" } },
+            Window { id = "w1", title = "One", layoutName = "same", dock = "a" },
+            Window { id = "w2", title = "Two", layoutName = "same", dock = "b" },
+            Window { id = "w3", title = "Three", dock = "b" },
+            Window { id = "w4", title = "Three", dock = "b" }, -- the same title without layoutName: not an error
+        })");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(hasError("Window \"Two\": the layoutName \"same\" is used twice"));
+    EXPECT_FALSE(hasError("Window \"One\""));
+    EXPECT_FALSE(hasError("\"Three\""));
+    // The first keeps the name: it is the one saved.
+    run(R"(local l = ds:saveLayout()
+           assert(l[1].windows[1] == "same" and #l[1].windows == 1, ds:saveLayoutText()))");
 }

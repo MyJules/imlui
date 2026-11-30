@@ -8,8 +8,8 @@
 //
 // A layout may also place Windows by name (a saved layout, `layout`'s `windows`): a DockSpace publishes those places
 // like its areas, and a Window docks at its place once per generation, before its `dock`. Windows name themselves here
-// (their title, ImGui window and `dock`) while they live, so a DockSpace can tell which Window is docked where when it
-// saves its layout.
+// (their layoutName or title, ImGui window and `dock`) while they live, so a DockSpace can tell which Window is docked
+// where when it saves its layout.
 export module imlui.ui.docking;
 
 import std;
@@ -59,20 +59,24 @@ struct Placement {
 /// False when another owner placed the same Window on this frame (the first stays).
 bool place(std::string_view key, ImGuiID space, ImGuiID node, std::uint64_t generation, const void* owner);
 
-/// Where the Window titled `key` is placed, if a DockSpace published it on this frame or the last.
+/// Where the Window named `key` (its layoutName, else its title) is placed, if a DockSpace published it on this frame
+/// or the last.
 [[nodiscard]] std::optional<Placement> placement(std::string_view key);
 
 /// A Window as layouts know it.
 struct NamedWindow {
     const void* owner = nullptr;           ///< the Window element
     const ImGuiContext* context = nullptr; ///< the ImGui context it renders in
-    std::string key;                       ///< its title
+    std::string key;                       ///< its layoutName, else its title: what a saved layout names it by
+    bool named = false;                    ///< `key` is a layoutName (unique: a second one is refused)
     ImGuiID window = 0;                    ///< its ImGui window's ID
     std::string dock;                      ///< its `dock` prop
 };
 
-/// Names the Window `owner` (on every frame it renders): titled `key`, the ImGui window `window`, docking at `dock`.
-void nameWindow(const void* owner, std::string_view key, ImGuiID window, std::string_view dock);
+/// Names the Window `owner` (on every frame it renders): `key` (its layoutName when `named`, else its title), the ImGui
+/// window `window`, docking at `dock`. False when `named` and another live Window of this context has that layoutName
+/// (a duplicate: reported by the caller; the first keeps it).
+bool nameWindow(const void* owner, std::string_view key, bool named, ImGuiID window, std::string_view dock);
 
 /// Forgets the Window `owner` (it is destroyed).
 void forgetWindow(const void* owner);
@@ -192,20 +196,33 @@ std::optional<Placement> placement(std::string_view key) {
                      .current = e->frame == ImGui::GetFrameCount()};
 }
 
-void nameWindow(const void* owner, std::string_view key, ImGuiID window, std::string_view dock) {
+bool nameWindow(const void* owner, std::string_view key, bool named, ImGuiID window, std::string_view dock) {
     const ImGuiContext* context = ImGui::GetCurrentContext();
     auto& list = windows();
+    if (named && std::ranges::any_of(list, [&](const NamedWindow& w) {
+            return w.owner != owner && w.named && w.context == context && w.key == key;
+        })) {
+        // Another Window has this layoutName: this one goes by nothing (it is neither saved nor placed).
+        std::erase_if(list, [&](const NamedWindow& w) { return w.owner == owner; });
+        return false;
+    }
     auto it = std::ranges::find(list, owner, &NamedWindow::owner);
     if (it == list.end()) {
-        list.push_back(NamedWindow{
-            .owner = owner, .context = context, .key = std::string{key}, .window = window, .dock = std::string{dock}});
-        return;
+        list.push_back(NamedWindow{.owner = owner,
+                                   .context = context,
+                                   .key = std::string{key},
+                                   .named = named,
+                                   .window = window,
+                                   .dock = std::string{dock}});
+        return true;
     }
     // Every frame: assigned only when changed (no allocation while it stays).
     it->context = context;
     it->window = window;
+    it->named = named;
     if (it->key != key) it->key = key;
     if (it->dock != dock) it->dock = dock;
+    return true;
 }
 
 void forgetWindow(const void* owner) {
