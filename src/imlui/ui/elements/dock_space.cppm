@@ -31,7 +31,7 @@ export namespace imlui {
 ///
 /// The layout is built on the first frame the element renders (so again after a reload), and by resetLayout().
 /// Its area names, and `name` itself (the central area), are what `Window { dock }` names. A layout may also put
-/// Windows (by title) into its areas as tabs, and leave some floating: a saved layout does.
+/// Windows (by layoutName, else title) into its areas as tabs, and leave some floating: a saved layout does.
 class DockSpace final : public Element {
 public:
     static void declare(TypeBuilder<DockSpace>& type);
@@ -94,7 +94,7 @@ private:
     std::uint64_t m_generation = 0;
     std::vector<std::pair<std::string, ImGuiID>> m_areas;
     std::optional<DockLayout> m_loaded;                        ///< loadLayout's, built on the next frame
-    std::vector<std::pair<std::string, ImGuiID>> m_placements; ///< Window title, dock node (0: floating)
+    std::vector<std::pair<std::string, ImGuiID>> m_placements; ///< Window layoutName or title, dock node (0: floating)
     std::vector<Tabs> m_tabs;
     int m_settle = 0; ///< frames left to settle the tabs after a build
     int m_quiet = 0;  ///< frames left whose changes aren't the user's (a build, a resize)
@@ -128,7 +128,7 @@ bool contains(const ImGuiDockNode* node, const ImGuiDockNode* target) {
     return contains(node->ChildNodes[0], target) || contains(node->ChildNodes[1], target);
 }
 
-/// The title of the named Window whose ImGui window is `window`, in this context ("": none).
+/// The layoutName (else the title) of the named Window whose ImGui window is `window`, in this context ("": none).
 std::string_view windowKey(const ImGuiWindow* window) {
     if (!window) return {};
     const ImGuiContext* context = ImGui::GetCurrentContext();
@@ -161,7 +161,7 @@ void DockSpace::declare(TypeBuilder<DockSpace>& type) {
              "}` makes it the whole window).\n"
              "Windows docked in it show only while it renders: a hidden DockSpace hides them.\n"
              "The arrangement the user makes can be saved (`saveLayout`, `onLayoutChanged`) and loaded again "
-             "(`loadLayout`): windows are named by their `title`.");
+             "(`loadLayout`): windows are named by their `layoutName`, else their `title`.");
     type.fillsWidth(); // an unset width fills
     type.property("name", &DockSpace::name, &DockSpace::setName)
         .doc("The name `Window { dock }` refers to (the central area), app-wide: two DockSpaces can't share it, nor "
@@ -177,7 +177,8 @@ void DockSpace::declare(TypeBuilder<DockSpace>& type) {
              "area of it again.")
         .method("saveLayout", &DockSpace::saveLayout)
         .doc("The current arrangement, in `layout`'s form: the splits and their ratios, each area's name and its "
-             "`Window`s (by `title`) in tab order with the selected one, and the `floating` windows that name an area "
+             "`Window`s (by `layoutName`, else `title`) in tab order with the selected one, and the `floating` windows "
+             "that name an area "
              "of it in `dock`. `nil` before the DockSpace first rendered.")
         .method("saveLayoutText", &DockSpace::saveLayoutText)
         .doc("`saveLayout()` as text (a Lua table constructor), to store; `loadLayout` reads it back.")
@@ -194,8 +195,8 @@ void DockSpace::declare(TypeBuilder<DockSpace>& type) {
         "The initial layout, built on the first frame (so again after a reload) and by `resetLayout()`: an "
         "area name, or `{ split = \"left\"|\"right\"|\"up\"|\"down\", ratio = 0.5, first, second }`, which splits "
         "the area in two: `first` on the `split` side, taking `ratio` of it, `second` the rest; each an area "
-        "name or another split. An area may also be `{ area = \"name\", windows = { titles }, selected = "
-        "\"title\" }`: the `Window`s docked there as tabs. `Window { dock }` names an area.");
+        "name or another split. An area may also be `{ area = \"name\", windows = { names }, selected = "
+        "\"name\" }`: the `Window`s docked there as tabs. `Window { dock }` names an area.");
 }
 
 void DockSpace::render(Frame& frame) {

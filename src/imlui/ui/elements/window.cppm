@@ -22,7 +22,8 @@ export namespace imlui {
 ///
 /// Props:   title = "Window", open = true, x = 60, y = 60, width = 0, height = 0, autoResize = unset,
 ///          titleBar = true, resizable = true, movable = true, align = "start" ("center", "end"; the children's,
-///          StackAlign), dock = unset (a DockSpace's name or area: docks the window there), dockable = true
+///          StackAlign), dock = unset (a DockSpace's name or area: docks the window there), dockable = true,
+///          layoutName = unset (what a saved dock layout names the window by; unset: its title)
 /// Raw:     menuBar (a MenuBar), spacing, cull
 /// Signals: onClosed(self)
 /// Two-way: open
@@ -68,6 +69,10 @@ public:
     void setDock(std::string dock);
     [[nodiscard]] bool dockable() const;
     void setDockable(bool dockable);
+    [[nodiscard]] const std::string& layoutName() const;
+    void setLayoutName(std::string layoutName);
+    /// What a dock layout names the window by: layoutName, else the title.
+    [[nodiscard]] const std::string& layoutKey() const;
     /// Whether the window was docked when it rendered last.
     [[nodiscard]] bool docked() const;
 
@@ -88,6 +93,7 @@ private:
     bool m_movable = true;
     std::string m_dock;
     bool m_dockable = true;
+    std::string m_layoutName;
     bool m_docked = false;
     std::string m_dockedTo;           ///< the `dock` it docked to last
     std::uint64_t m_dockedGeneration = 0; ///< that area's layout generation then
@@ -140,10 +146,15 @@ void Window::declare(TypeBuilder<Window>& type) {
         .doc("Docks the window into a `DockSpace`: its `name` (the central area) or an area of its `layout`. It docks "
              "when it first renders with the area there, and again when the area's layout is built again (a "
              "`resetLayout()`); in between, the user may undock it. Changing it docks the window anew. A layout "
-             "that places the window by its `title` (a saved one, `DockSpace:loadLayout`) wins over `dock`.")
+             "that places the window by its `layoutName` or `title` (a saved one, `DockSpace:loadLayout`) wins over "
+             "`dock`.")
         .property("dockable", &Window::dockable, &Window::setDockable)
         .doc("The user can dock the window, into a `DockSpace` or onto another window (`true`). Needs "
              "`ApplicationWindow { docking = true }`.")
+        .property("layoutName", &Window::layoutName, &Window::setLayoutName)
+        .doc("What a saved `DockSpace` layout names the window by (in an area's `windows`, `selected`, "
+             "`floating`): a stable identity, kept when the title changes. Unset: the `title`. App-wide: two "
+             "windows with the same `layoutName` are reported.")
         .signal<>("onClosed")
         .doc("Called after the close button wrote `open = false`.")
         .rawProperty("menuBar", "Element|false")
@@ -160,7 +171,8 @@ void Window::render(Frame& frame) {
         m_nameTitle = m_title;
         m_windowId = ImHashStr(m_name.c_str(), 0, 0); // ImGui's window ID: the part after "###"
     }
-    if (docking::enabled()) docking::nameWindow(this, m_title, m_windowId, m_dock);
+    if (docking::enabled() && !docking::nameWindow(this, layoutKey(), !m_layoutName.empty(), m_windowId, m_dock))
+        luaui::reportError(std::format("Window \"{}\": the layoutName \"{}\" is used twice", m_title, m_layoutName));
     const std::string& title = m_name;
     // x, y are relative to the app window: with multi-viewports ImGui places windows in screen coordinates, and the
     // main viewport's position is where the app window is (0, 0 without them).
@@ -254,6 +266,9 @@ const std::string& Window::dock() const { return m_dock; }
 void Window::setDock(std::string dock) { m_dock = std::move(dock); }
 bool Window::dockable() const { return m_dockable; }
 void Window::setDockable(bool dockable) { m_dockable = dockable; }
+const std::string& Window::layoutName() const { return m_layoutName; }
+void Window::setLayoutName(std::string layoutName) { m_layoutName = std::move(layoutName); }
+const std::string& Window::layoutKey() const { return m_layoutName.empty() ? m_title : m_layoutName; }
 bool Window::docked() const { return m_docked; }
 
 bool Window::dockIfDue() {
@@ -269,8 +284,8 @@ bool Window::dockIfDue() {
         }
         area = docking::find(m_dock);
     }
-    // A layout that places the window by its title (a saved one) comes first, once per build.
-    if (const std::optional<docking::Placement> placed = docking::placement(m_title);
+    // A layout that places the window by its layoutName or title (a saved one) comes first, once per build.
+    if (const std::optional<docking::Placement> placed = docking::placement(layoutKey());
         placed && placed->generation != m_placedGeneration) {
         if (!placed->current) {
             luaui::reportError(
