@@ -742,7 +742,8 @@ and nested `ScrollView`s out of view, no settle frames while scrolling, `cull = 
 `build` is the constructors' time for 8 elements a row; `listview`, ten `ListItem`s per count unit; `table`, a hundred `Table` rows per count
 unit; `nested`, cards with stacks eight deep; `plots`) through the [headless frame harness](#the-headless-frame-harness)
 in a 1180 x 820 display, each inside a page-like `ScrollView`. Per scenario and count it prints the time to build the
-tree (`build`: the constructors; a `Repeater` builds its delegates on its first frame, so they count in `first`), the
+tree (`build`: `ui.__load` of `tests/bench/page.lua`, the page script, as an app loads its main script, so the
+constructors; a `Repeater` builds its delegates on its first frame, so they count in `first`), the
 first frame, and the median and mean time per frame over 100 frames (after 10 to settle) twice: `anim`, with a `Timer`
 that changes a value every item reads through a binding on every frame, and `idle`, with nothing changing (a forced
 frame: what any redraw costs). `resize` is the median and max over 100 frames whose display width changes by a few

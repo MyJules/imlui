@@ -26,14 +26,20 @@ Follow-ups not scheduled yet:
   also need to tell a recycled table address apart). A `bind(t, k)` read without the pcall (a plain table or
   `__index` table) was tried and measured no gain (a protected call is a try/catch here).
 - First frame of a big page: only what is in view (and 256 children below it) renders now, elements cost about half
-  as much to build (a pool allocator per Lua state, the constructors' short path), a `Repeater`'s bulk build runs
-  without the collector (from its 64th delegate, bounded by the heap's growth), and an element's C++ instance lives
-  in its `__native` userdata (one allocation per element): `tiles`/`controls` at 5000 about 18% faster than before
-  those two. What's left: the Lua side of building a delegate (tables, closures, `state`/`bind`, the scope), the
-  `Box` (272 bytes per element, some of it singleton-only), and pausing the collector for a script's own bulk build
-  too (`ui.__load` of a page built eagerly: the bench's `eager`). Lua's generational GC made no measurable difference
-  (tried; not switched). A lazily built `Repeater` would change what it means (all its children exist), so long lists
-  stay `ListView`'s job.
+  as much to build (a pool allocator per Lua state, the constructors' short path), a bulk build runs without the
+  collector (a `Repeater`'s from its 64th delegate, `ui.__load`'s from the 64th element its script builds, bounded
+  by the heap's growth), an element's C++ instance lives in its `__native` userdata (one allocation per element),
+  and the `Box` is 216 bytes instead of 272 (the singleton-only fields out of line). What's left: the constructors
+  themselves (`ui.element`'s path, `attachInstance`, the instance's own constructor) are about three quarters of the
+  `eager` build, the rows' `state`s, `bind`s and closures the rest (measured: the rows without them took about 60 of
+  75 ms, the rows' tables with them but without constructors about 20); a profile of `attachInstance` is next. Tried and measured no gain on the Lua side of a
+  delegate: one shared metatable for the scopes' `ids`, a scope named without a closure per scope (`what`), a
+  state's watcher and write-count tables made by its first watch or write, and its `__pairs`/`__len` shared instead
+  of a closure each (tiles 64.4 → 69.8 ms, eager 81.3 → 83.1, median of 20, within noise). Lua's generational GC
+  made no measurable difference (tried; not switched). A lazily built `Repeater` would change what it means (all
+  its children exist), so long lists stay `ListView`'s job. The `__load` pause checks the heap at elements only: a
+  script's top level that makes a lot of garbage with no element built in between grows the heap until the next one
+  or the load's end (a count hook would catch it, but slows every instruction while set).
 - What SDL3 opens up, left after the SDL_GPU renderer landed ([Renderers](architecture.md#renderers)): run SDL_GPU
   on macOS (Metal) and Linux (Vulkan; Wayland and X11), and make it the default on macOS, where OpenGL is deprecated,
   once it holds there (it's been run on Windows only, Direct3D 12 and Vulkan); mobile targets (Android, iOS), not

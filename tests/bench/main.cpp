@@ -28,6 +28,8 @@ import imgui;
 import lua;
 import imlui.lua.errors;
 import imlui.platform.memory;
+import imlui.resources;
+import imlui.resources.directory_mount;
 import imlui.types.lua_convert;
 import imlui.types.script_object;
 import imlui.types.type_builder;
@@ -131,13 +133,15 @@ void check(imlui::test::HeadlessFrame& h, std::string_view code) {
 
 Result runScenario(const std::string& script, const std::string& scenario, int count, const Options& options) {
     imlui::test::HeadlessFrame h{{.width = options.width, .height = options.height, .builtins = true}};
+    // `app:/` holds page.lua, the page script: the tree is built by ui.__load, as an app's main script is.
+    h.resources().mount("app:/", std::make_shared<imlui::DirectoryMount>(IMLUI_BENCH_DIR));
     check(h, script);
     Result r;
     r.scenario = scenario;
     r.count = count;
 
     auto start = Clock::now();
-    check(h, std::format("root = stress.build('{}', {})", scenario, count));
+    check(h, std::format("benchScenario, benchCount = '{}', {}; root = ui.__load('app:/page.lua')", scenario, count));
     r.buildMs = msSince(start);
     start = Clock::now();
     h.renderFrame("root");
