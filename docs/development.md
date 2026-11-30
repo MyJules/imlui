@@ -735,6 +735,11 @@ two-finger pan, a view that isn't zoomable, the system pinch, a `Canvas` keeping
 notch, the range, no scrolling while Ctrl is held, Ctrl + Alt, nested zoomable views, a view that isn't zoomable), and a `Canvas`'s
 `onPointerHovered` / `onPointerLeft` (the pen's hover samples, a press and a lift, leaving the canvas and the range;
 the mouse), the pen's distance, slider and tangential pressure, and the hover samples of `imlui.ui.pointer_input`.
+`scroll_view_position_test.cpp` covers a `ScrollView`'s position from a script and its scrollbars: `contentX` /
+`contentY` following the wheel and setting the scroll (bound or not, clamped and written back, NaN ignored, no frames
+asked for once settled), `scrollTo` / `scrollToTop` / `scrollToBottom` (also before the first render), a position set
+with a `zoom` landing once the content grew, a position stopping a fling, a `ListView`'s `positionViewAtIndex` and
+`scrollTo` replacing each other, and the horizontal scrollbar shown only for content wider than the view.
 
 `frame_test.cpp` (Frame, child handles, re-registration, unknown types), `element_test.cpp`
 (`componentComplete`/`render` lifecycle, lazy sync, built-in defaults, Escape closing a `Dialog` and a

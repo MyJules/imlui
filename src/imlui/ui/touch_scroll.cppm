@@ -112,6 +112,9 @@ void claimPinch();
 void claimWheelZoom();
 /// Whether something took this frame's Ctrl + wheel zoom (claimWheelZoom()).
 [[nodiscard]] bool wheelZoomClaimed();
+/// The scroll view `view` was scrolled by the app (a script setting its position): a fling of a chain it is part of
+/// stops, and moves none of its views on this frame. A finger dragging it keeps dragging.
+void stopFling(ImGuiID view);
 /// A scroll view follows a finger or flings.
 [[nodiscard]] bool scrolling();
 /// The view that follows a finger, flings or zooms (0: none).
@@ -550,6 +553,14 @@ float wheelZoom() {
 void claimWheelZoom() { wheelClaimFrame = update().frame; }
 
 bool wheelZoomClaimed() { return wheelClaimFrame == update().frame; }
+
+void stopFling(ImGuiID view) {
+    Gesture& g = update();
+    if (g.phase != Phase::Fling || view == 0 || !link(g, view)) return;
+    stop();
+    for (Link& l : g.chain)
+        l.delta = {0.0f, 0.0f};
+}
 
 bool scrolling() {
     const Gesture& g = update();

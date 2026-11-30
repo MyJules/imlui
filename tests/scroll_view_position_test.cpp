@@ -1,0 +1,239 @@
+// A ScrollView's scroll position from a script and its scrollbars: the two-way contentX / contentY (dp) following the
+// scroll and setting it, scrollTo / scrollToTop / scrollToBottom, clamping, a position set together with a zoom (it
+// waits for the content), a position stopping a fling, a ListView's positionViewAtIndex and scrollTo replacing each
+// other, and the horizontal scrollbar shown only while the content is wider than the view.
+#include <gtest/gtest.h>
+
+import std;
+
+import imgui;
+import imlui.lua.errors;
+import imlui.theme.dpi;
+import imlui.ui.elements.scroll_view;
+import imlui.ui.frame_request;
+import imlui.ui.pointer_input;
+import imlui.ui.touch_scroll;
+import imlui.test.headless_frame;
+
+using namespace imlui;
+
+namespace {
+
+class ScrollPositionTest : public ::testing::Test {
+protected:
+    void SetUp() override {
+        pointer::reset();
+        touch::reset();
+    }
+    void TearDown() override {
+        pointer::reset();
+        touch::reset();
+    }
+
+    void run(const std::string& code) { ASSERT_EQ(m_h.run(code), "") << code; }
+    void check(const std::string& condition) {
+        ASSERT_EQ(m_h.run("assert(" + condition + ", 'failed: ' .. [[" + condition + "]])"), "");
+    }
+    void frames(int n = 1) { m_h.renderFrames("root", n); }
+    [[nodiscard]] ScrollView& view(const char* id = "view") {
+        ScrollView* v = m_h.instance<ScrollView>(id);
+        EXPECT_NE(v, nullptr) << id;
+        return *v;
+    }
+    /// The ScrollView's child window (the only one in these tests).
+    [[nodiscard]] static ImGuiWindow* scrollWindow() {
+        for (ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+            if ((w->Flags & ImGuiWindowFlags_ChildWindow) && w->Active &&
+                std::string_view{w->Name}.find("##scroll") != std::string_view::npos)
+                return w;
+        return nullptr;
+    }
+    test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
+};
+
+/// A ScrollView 200 x 300 over 300 x 1000dp, its position bound to s.x / s.y.
+constexpr std::string_view tall = R"(
+    s = state { x = 0, y = 0, changes = 0 }
+    root = ScrollView { id = "view", width = 300, height = 200, spacing = 0,
+                        contentX = bind(s, "x"), contentY = bind(s, "y"),
+                        onContentYChanged = function() s.changes = s.changes + 1 end,
+        Column { spacing = 0, Spacer { width = 100, height = 1000 } } })";
+
+} // namespace
+
+// The wheel scrolls the view and contentY follows it (bind writes s.y), in dp; told once per change.
+TEST_F(ScrollPositionTest, ContentYFollowsTheScroll) {
+    run(std::string{tall});
+    frames(3);
+    check("s.y == 0 and s.changes == 0");
+    run("native.injectMouse(100, 100)");
+    frames();
+    run("native.injectMouse(100, 100, nil, -2)"); // two notches down
+    frames(3);
+    const float y = view().scroll().y;
+    EXPECT_GT(y, 0.0f);
+    check(std::format("math.abs(s.y - {}) < 1e-4", y / dp(1.0f)));
+    check("s.changes == 1");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// Setting contentY (through the bound state, or the prop itself) scrolls there on the next frame; past the end it is
+// clamped, and the clamped position is written back; a negative one is 0, NaN is ignored.
+TEST_F(ScrollPositionTest, SettingContentYScrollsClamped) {
+    run(std::string{tall});
+    frames(3);
+    run("s.y = 120");
+    frames(2);
+    EXPECT_FLOAT_EQ(view().scroll().y, std::round(dp(120.0f)));
+    check("s.y == 120");
+    // Past the end (1000 - 200): at the end once it settled, and s.y says so.
+    run("s.y = 5000");
+    frames(6);
+    const float max = view().scroll().y;
+    EXPECT_NEAR(max, dp(800.0f), 1.0f);
+    check(std::format("math.abs(s.y - {}) < 1e-4", max / dp(1.0f)));
+    frames(2);
+    EXPECT_FALSE(frameRequested()); // settled: the bound value agrees, nothing is asked again
+    run("s.y = 300.25"); // a fraction of a pixel isn't a change to ask again for either
+    frames(3);
+    EXPECT_FLOAT_EQ(view().scroll().y, std::round(dp(300.25f)));
+    check("s.y == 300.25");
+    EXPECT_FALSE(frameRequested());
+    run("s.y = -50");
+    frames(2);
+    EXPECT_FLOAT_EQ(view().scroll().y, 0.0f);
+    check("s.y == 0");
+    run("s.y = 0/0");
+    frames(2);
+    EXPECT_FLOAT_EQ(view().scroll().y, 0.0f);
+    // Without a binding: the prop itself.
+    run(R"(root = ScrollView { id = "plain", height = 200, spacing = 0, Spacer { height = 1000 } })");
+    frames(2);
+    run("plain.contentY = 300");
+    frames(2);
+    EXPECT_FLOAT_EQ(view("plain").scroll().y, std::round(dp(300.0f)));
+    check("plain.contentY == 300");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// scrollTo (nil keeps an axis), scrollToTop, scrollToBottom; they work before the first render too.
+TEST_F(ScrollPositionTest, ScrollMethods) {
+    run(R"(
+        root = ScrollView { id = "view", width = 200, height = 200, spacing = 0,
+            Column { spacing = 0, Spacer { width = 700, height = 1000 } } }
+        view:scrollTo(nil, 100))");
+    frames(6); // never rendered: lands once the content is known
+    EXPECT_FLOAT_EQ(view().scroll().y, std::round(dp(100.0f)));
+    EXPECT_FLOAT_EQ(view().scroll().x, 0.0f);
+    run("view:scrollTo(50)");
+    frames(2);
+    EXPECT_FLOAT_EQ(view().scroll().x, std::round(dp(50.0f)));
+    EXPECT_FLOAT_EQ(view().scroll().y, std::round(dp(100.0f)));
+    check("view.contentX == 50 and view.contentY == 100");
+    run("view:scrollToBottom()");
+    frames(6);
+    const ImGuiWindow* w = scrollWindow();
+    ASSERT_NE(w, nullptr);
+    EXPECT_FLOAT_EQ(view().scroll().y, w->ScrollMax.y);
+    EXPECT_FLOAT_EQ(view().scroll().x, std::round(dp(50.0f)));
+    check(std::format("math.abs(view.contentY - {}) < 1e-4", w->ScrollMax.y / dp(1.0f)));
+    run("view:scrollToTop()");
+    frames(2);
+    EXPECT_FLOAT_EQ(view().scroll().x, 0.0f);
+    EXPECT_FLOAT_EQ(view().scroll().y, 0.0f);
+    check("view.contentX == 0 and view.contentY == 0");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A zoom and a position set together: the position is past last frame's range, and lands once the content grew.
+TEST_F(ScrollPositionTest, PositionWithAZoomWaitsForTheContent) {
+    run(R"(
+        s = state { zoom = 1 }
+        root = ScrollView { id = "view", width = 300, height = 300, spacing = 0, zoomable = true,
+                            zoom = bind(s, "zoom"), maxZoom = 3,
+            Column { spacing = 0, Spacer { width = 100, height = function() return 1000 * s.zoom end } } })");
+    frames(3);
+    run("s.zoom = 2; view:scrollTo(nil, 1500)"); // the range was 700, it is 1700 at zoom 2
+    frames(6);
+    EXPECT_FLOAT_EQ(view().scroll().y, std::round(dp(1500.0f)));
+    check("view.contentY == 1500");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A position set while the view flings stops the fling there.
+TEST_F(ScrollPositionTest, SettingThePositionStopsAFling) {
+    run(std::string{tall});
+    frames(3);
+    run("native.injectTouch(1, 'down', 100, 180)");
+    frames(2);
+    for (int i = 1; i <= 6; ++i) {
+        run(std::format("native.injectTouch(1, 'move', 100, {})", 180 - 20 * i));
+        frames();
+    }
+    run("native.injectTouch(1, 'up', 100, 60)");
+    frames();
+    ASSERT_TRUE(touch::scrolling()); // flinging
+    run("view:scrollTo(nil, 10)");
+    frames(3);
+    EXPECT_FALSE(touch::scrolling());
+    EXPECT_FLOAT_EQ(view().scroll().y, std::round(dp(10.0f)));
+    frames(10);
+    EXPECT_FLOAT_EQ(view().scroll().y, std::round(dp(10.0f))); // nothing moves it on
+    check("s.y == 10");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// On a ListView the last of positionViewAtIndex and scrollTo wins.
+TEST_F(ScrollPositionTest, ListViewPositionAndScrollToReplaceEachOther) {
+    run(R"(
+        root = ListView { id = "view", height = 200, spacing = 0, itemHeight = 20, model = 200,
+            delegate = function(i) return Spacer { height = 20 } end })");
+    frames(3);
+    run("view:positionViewAtIndex(100); view:scrollTo(nil, 40)");
+    frames(8);
+    EXPECT_FLOAT_EQ(view().scroll().y, std::round(dp(40.0f)));
+    run("view:scrollTo(nil, 40); view:positionViewAtIndex(51)");
+    frames(8);
+    EXPECT_NEAR(view().scroll().y, dp(1000.0f), 1.0f); // item 51's top
+    check("math.abs(view.contentY - 1000) < 1");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// Content wider than the view shows a horizontal scrollbar, and only then; a vertical scrollbar appearing doesn't
+// leave one behind.
+TEST_F(ScrollPositionTest, HorizontalScrollbarOnlyForWideContent) {
+    run(R"(
+        s = state { w = 100, h = 100 }
+        root = ScrollView { id = "view", width = 300, height = 200, spacing = 0,
+            Column { spacing = 0, Spacer { width = function() return s.w end, height = function() return s.h end },
+                     Text { "fills" }, Spacer { height = 1 } } })");
+    frames(3);
+    ImGuiWindow* w = scrollWindow();
+    ASSERT_NE(w, nullptr);
+    EXPECT_FALSE(w->ScrollbarX);
+    EXPECT_FALSE(w->ScrollbarY);
+    // Taller: a vertical scrollbar, and no horizontal one once it settled (on the frames it asks for).
+    run("s.h = 1000");
+    for (int i = 0; i < 10 && frameRequested(); ++i)
+        frames();
+    frames(2);
+    w = scrollWindow();
+    EXPECT_TRUE(w->ScrollbarY);
+    EXPECT_FALSE(w->ScrollbarX);
+    // Wider: a horizontal one, and it scrolls sideways.
+    run("s.w = 900");
+    frames(3);
+    w = scrollWindow();
+    EXPECT_TRUE(w->ScrollbarX);
+    EXPECT_GT(w->ScrollMax.x, 0.0f);
+    run("view:scrollTo(200)");
+    frames(2);
+    EXPECT_FLOAT_EQ(view().scroll().x, std::round(dp(200.0f)));
+    // Narrow again: gone.
+    run("s.w = 100");
+    frames(3);
+    w = scrollWindow();
+    EXPECT_FALSE(w->ScrollbarX);
+    EXPECT_FLOAT_EQ(view().scroll().x, 0.0f);
+    EXPECT_TRUE(luaui::errors().empty());
+}

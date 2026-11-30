@@ -94,6 +94,9 @@ public:
 
 protected:
     void renderContent(Frame& frame) override;
+    /// A position set from a script (contentY, scrollTo...) drops a positionViewAtIndex() that hasn't landed: the
+    /// last request wins.
+    void scrollRequested() override;
 
 private:
     /// renderContent() without a delegate: the own children, stacked by ScrollView, with followBottom and positions.
@@ -368,9 +371,11 @@ void ListView::setCacheSize(int cacheSize) { m_cacheSize = std::max(0, cacheSize
 std::int64_t ListView::firstVisibleIndex() const { return m_firstVisible; }
 
 void ListView::positionViewAtIndex(std::int64_t index, std::optional<Position> mode) {
+    dropScrollRequest(); // the last request wins
     m_position = PendingPosition{index, mode.value_or(Position::Beginning), 0};
     requestFrame();
 }
+void ListView::scrollRequested() { m_position.reset(); }
 void ListView::positionViewAtBeginning() { positionViewAtIndex(1, Position::Beginning); }
 void ListView::positionViewAtEnd() { positionViewAtIndex(std::numeric_limits<std::int64_t>::max(), Position::End); }
 

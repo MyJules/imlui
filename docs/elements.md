@@ -791,8 +791,21 @@ A scrolling child region that stacks its children.
 | `zoomable` | bool | `false` | A two-finger pinch (or a trackpad's pinch, or Ctrl + mouse wheel) zooms the view: see **Zoom** below. |
 | `zoom` | number | `1` | **two-way.** The zoom factor a pinch or Ctrl + wheel writes, within `minZoom`..`maxZoom`. The view scales nothing itself: its content reads `zoom`. |
 | `minZoom`, `maxZoom` | number | `0.5`, `4` | The range a pinch or Ctrl + wheel keeps `zoom` in. |
+| `contentX`, `contentY` | number | `0` | **two-way.** The scroll position: dp from the content's left edge and top, written as the view scrolls. Setting one scrolls there: see [Scrolling a ScrollView from a script](#scrolling-a-scrollview-from-a-script). |
 
-**Two-way:** `zoom` (`onZoomChanged(self, zoom)`).
+| Method | Notes |
+|---|---|
+| `scrollTo(x, y)` | Scrolls to `x`, `y` (dp, as `contentX`, `contentY`) on the next frame, clamped to the range; `nil` leaves that axis where it is. |
+| `scrollToTop()` | `scrollTo(0, 0)`. |
+| `scrollToBottom()` | Scrolls to the end of the content (the horizontal position stays). |
+
+**Two-way:** `zoom` (`onZoomChanged(self, zoom)`), `contentX`, `contentY` (`onContentXChanged(self, x)`,
+`onContentYChanged(self, y)`).
+
+**Scrollbars.** Content taller than the view shows a vertical scrollbar, and content wider than it (a zoomed image,
+a `Row` of fixed widths, a `Canvas` wider than the view) a horizontal one, at the bottom; each only while it's needed.
+Children that fill the width (the default for most) never make it wider. The mouse wheel scrolls vertically,
+Shift + wheel (or a horizontal wheel, a touchpad) horizontally.
 
 A ScrollView **keeps its scroll position when it moves**. When the same element is rendered somewhere else (under
 another parent, for example after a [`Responsive`](lua-api.md#responsive--compact-medium-expanded-large-extralarge-)
@@ -840,12 +853,42 @@ The second finger stops a drag of the first, and the item the first one pressed 
 handlers inside keeps its fingers (its own `onGesture`); among nested zoomable views, the innermost one under the
 first finger zooms.
 
+#### Scrolling a ScrollView from a script
+
+`contentX` and `contentY` are the scroll position in dp, **two-way**: the view writes them as it scrolls (wheel,
+scrollbar, keyboard, touch, a zoom about a point), so `bind(s, "y")` follows it and `onContentYChanged(self, y)` is
+told each change; a value the script sets scrolls the view there on the next frame. So does `scrollTo(x, y)`
+(either may be `nil`), `scrollToTop()` and `scrollToBottom()`.
+
+- **Clamped to the range.** A position past the end scrolls to the end (`scrollToBottom()` is "as far as it goes"),
+  a negative one to 0; `contentX`/`contentY` are then written back with where the view really is. NaN is ignored.
+- **It waits for the content.** ImGui clamps a scroll to the content size of the frame before, so the position is
+  set again on the next few frames until it sticks, like the [restore after a move](#scrollview). Setting `zoom` and a
+  position together (to zoom about a point of your own) works: the content grows to the new zoom on the first frame
+  and the position lands once it has. The properties keep the last position the view reported until then, and are
+  written once it settled (at most 4 frames later).
+- **It stops a fling** (the view's, or the one of a chain of nested views it is part of); a finger still dragging the
+  view keeps dragging it from there.
+- **The last request wins**: a later `scrollTo` replaces an earlier one not applied yet, and on a `ListView`
+  `positionViewAtIndex` and `scrollTo` (or `contentY`) replace each other.
+- A function binding (`contentY = function() return s.y end`) owns the value, as for any two-way prop: the view
+  scrolls back to it on the next frame after the user scrolled. Use `bind(s, "y")` to have both.
+
+```lua
+local s = state { y = 0 }
+ScrollView { id = "page", contentY = bind(s, "y"), --[[ ... ]] }
+Button { "Top", onClicked = function() page:scrollToTop() end }   -- or s.y = 0
+Text { text = function() return ("%d dp down"):format(s.y) end }
+```
+
 ### ListView
 
 A `ScrollView` whose children come from `model` / `delegate` (built on the Lua side and cached like a
 `Repeater`'s), **virtualized**: only the items in view, and a margin of half the view's height above and below,
 are built and rendered; the rest of the content is empty space of the right height. Without `delegate`, its own
-array children are used, like a `ScrollView`. It takes every `ScrollView` prop. See [ListView](lua-api.md#listview).
+array children are used, like a `ScrollView`. It takes every `ScrollView` prop and method: `contentX`, `contentY`,
+`scrollTo(x, y)`, `scrollToTop()` and `scrollToBottom()` scroll it by position (the item heights it doesn't know yet
+are estimates, so prefer `positionViewAtIndex` to reach an item). See [ListView](lua-api.md#listview).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|

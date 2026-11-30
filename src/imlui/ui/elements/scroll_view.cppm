@@ -18,6 +18,14 @@
 // it, about the mouse (the innermost zoomable view under the mouse takes it; the app's own Ctrl + wheel zoom then
 // doesn't run). The view doesn't scale anything
 // itself: its content reads `zoom` (a binding) for its sizes, so it lays out and takes clicks at the zoomed size.
+//
+// Content wider than the view shows a horizontal scrollbar, as content taller shows a vertical one.
+//
+// A script reads and sets the scroll position through the two-way `contentX` / `contentY` (dp) and the methods
+// scrollTo(x, y), scrollToTop(), scrollToBottom(). A position set is put through the same restore as a move (ImGui
+// clamps a scroll to last frame's content, which may grow on this frame: a zoom set together with it), stops a
+// fling, and is told back (`notify`) once it settled, clamped to the range. The properties read the value last told
+// or set, not a target being restored, so a sync meanwhile (a bind() is read every frame) doesn't set it again.
 export module imlui.ui.elements.scroll_view;
 
 import std;
@@ -27,6 +35,7 @@ import imlui.color;
 import imlui.controls;
 import imlui.skin;
 import imlui.widgets;
+import imlui.theme.dpi;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
@@ -34,6 +43,7 @@ import imlui.ui.elements.stack_props;
 import imlui.ui.layout_box;
 import imlui.ui.enum_names;
 import imlui.ui.draw_transform;
+import imlui.ui.frame_request;
 import imlui.ui.pointer_input;
 import imlui.ui.props;
 import imlui.ui.touch_scroll;
@@ -45,9 +55,11 @@ export namespace imlui {
 ///
 /// Props:   padding = 0, color = unset (transparent), rounding = unset (theme shape.medium), border = false,
 ///          spacing = unset, align = "start", overscroll = unset (the skin's), zoomable = false, zoom = 1,
-///          minZoom = 0.5, maxZoom = 4
+///          minZoom = 0.5, maxZoom = 4, contentX = 0, contentY = 0
 /// Raw:     width, height, cull (default true: children out of view are skipped, Renderer::skipOutOfView)
-/// Two-way: zoom (written by a pinch on a zoomable view; onZoomChanged)
+/// Two-way: zoom (written by a pinch on a zoomable view; onZoomChanged), contentX, contentY (the scroll position in
+///          dp, written as it scrolls; onContentXChanged, onContentYChanged)
+/// Methods: scrollTo(x, y) (dp; nil keeps that axis), scrollToTop(), scrollToBottom()
 class ScrollView : public Element {
 public:
     static void declare(TypeBuilder<ScrollView>& type);
@@ -82,6 +94,20 @@ public:
     [[nodiscard]] double maxZoom() const;
     void setMaxZoom(double maxZoom);
 
+    /// The horizontal scroll position (dp), two-way: the value last told to Lua (notifyScroll) or set from it. Setting
+    /// it scrolls there on the next render (clamped to the range), stopping a fling.
+    [[nodiscard]] double contentX() const;
+    void setContentX(double x);
+    /// The vertical scroll position (dp), as contentX.
+    [[nodiscard]] double contentY() const;
+    void setContentY(double y);
+    /// Scrolls to (x, y) dp on the next render, clamped to the range; nil leaves that axis where it is.
+    void scrollTo(std::optional<double> x, std::optional<double> y);
+    /// Scrolls to the top left.
+    void scrollToTop();
+    /// Scrolls to the bottom (the horizontal position stays).
+    void scrollToBottom();
+
     /// The scroll offset in pixels when the element was last rendered.
     [[nodiscard]] ImVec2 scroll() const;
 
@@ -92,6 +118,11 @@ protected:
     /// Whether the scroll position is being put back into a new window (see render()): a subclass that moves the
     /// scroll itself leaves it alone meanwhile.
     [[nodiscard]] bool restoringScroll() const;
+    /// A script set the position (contentX/Y, scrollTo...): a subclass drops its own pending scroll (a ListView's
+    /// positionViewAtIndex), so the last request wins.
+    virtual void scrollRequested() {}
+    /// Drops a position a script set that hasn't been applied yet (the subclass's own request came after it).
+    void dropScrollRequest();
 
 private:
     /// The two-finger pinch of this frame, before the window begins: zoom and scroll.
@@ -103,6 +134,11 @@ private:
     /// Zooms by `factor` (clamped to the range) about a point that moves from `from` to `to` (ImGui coordinates): the
     /// content point under `from` ends up under `to`.
     void zoomBy(double factor, ImVec2 from, ImVec2 to);
+    /// Asks for a scroll position (pixels per axis; nullopt leaves it), applied by the next render.
+    void requestScroll(std::optional<float> x, std::optional<float> y);
+    /// Tells Lua the position (contentX, contentY) where it changed since it was last told, once it isn't being
+    /// restored.
+    void notifyScroll();
 
     float m_padding = 0.0f;
     std::optional<Color> m_color;
@@ -117,6 +153,14 @@ private:
     double m_maxZoom = 4.0;
 
     ImVec2 m_scroll{0.0f, 0.0f};          ///< what the user scrolled to
+    /// What contentX/Y read: the value last told Lua or set from it (dp), and the scroll it stands for (pixels; -1 when
+    /// a value set was clamped, so the view's real position is told once it settled).
+    double m_toldX = 0.0, m_toldY = 0.0;
+    ImVec2 m_toldPx{0.0f, 0.0f};
+    std::optional<float> m_requestX;      ///< a position a script set (pixels), for the next render
+    std::optional<float> m_requestY;      ///< ... vertical
+    bool m_scrollbarX = false;            ///< last frame: the window showed a horizontal scrollbar
+    bool m_scrollbarY = false;            ///< ... a vertical one
     ImGuiID m_windowId = 0;               ///< the child window's ID last frame (0: never rendered)
     ImGuiID m_childWindow = 0;            ///< the child window's own ImGuiWindow::ID last frame (its name's hash)
     int m_lastFrame = -1;                 ///< ImGui frame of the last render
@@ -144,6 +188,18 @@ namespace {
 constexpr int restoreAttempts = 4;
 
 bool near(float a, float b) { return a - b < 0.5f && b - a < 0.5f; }
+
+/// The farthest scroll a script can ask for (pixels): ImGui rounds a scroll target through an int.
+constexpr float maxScrollRequest = 1.0e9f;
+
+/// A scroll position a script asked for (dp, not NaN), in pixels: whole (so the restore sees it taken), within 0 and
+/// maxScrollRequest. `clamped` says whether it was outside.
+float requestedPixels(double dpValue, bool* clamped = nullptr) {
+    const double px = std::round(dpValue * static_cast<double>(dp(1.0f)));
+    const double in = std::clamp(px, 0.0, static_cast<double>(maxScrollRequest));
+    if (clamped) *clamped = in != px;
+    return static_cast<float>(in);
+}
 
 /// One axis of the scroll a window takes as it begins on this frame: where a SetScrollY (or X) the content made last
 /// frame asked for (a ListView's anchor correction, positionViewAtIndex, keyboard navigation scrolling to an item),
@@ -227,7 +283,20 @@ void ScrollView::declare(TypeBuilder<ScrollView>& type) {
         .property("minZoom", &ScrollView::minZoom, &ScrollView::setMinZoom)
         .doc("The smallest `zoom` a pinch or Ctrl + wheel sets (0.5).")
         .property("maxZoom", &ScrollView::maxZoom, &ScrollView::setMaxZoom)
-        .doc("The largest `zoom` a pinch or Ctrl + wheel sets (4).");
+        .doc("The largest `zoom` a pinch or Ctrl + wheel sets (4).")
+        .property("contentX", &ScrollView::contentX, &ScrollView::setContentX)
+        .doc("**Two-way.** The horizontal scroll position (dp from the content's left edge), written as the view "
+             "scrolls. Setting it scrolls there on the next frame, clamped to the range, and stops a fling.")
+        .property("contentY", &ScrollView::contentY, &ScrollView::setContentY)
+        .doc("**Two-way.** The vertical scroll position (dp from the content's top), written as the view scrolls. "
+             "Setting it scrolls there on the next frame, clamped to the range, and stops a fling.")
+        .method("scrollTo", &ScrollView::scrollTo, {"x", "y"})
+        .doc("Scrolls to `x`, `y` (dp, as `contentX`, `contentY`) on the next frame, clamped to the range; `nil` "
+             "leaves that axis. Stops a fling.")
+        .method("scrollToTop", &ScrollView::scrollToTop)
+        .doc("Scrolls to the top left: `scrollTo(0, 0)`.")
+        .method("scrollToBottom", &ScrollView::scrollToBottom)
+        .doc("Scrolls to the bottom, the end of the content (the horizontal position stays).");
     rawCullProp(type);
 }
 
@@ -252,6 +321,16 @@ void ScrollView::render(Frame& frame) {
         m_windowId = id;
         m_lastFrame = frameNo;
         if (m_zoomable) pinch();
+        if (m_requestX || m_requestY) {
+            // A position a script set: through the restore (the content may change size on this frame: a zoom set
+            // with it), and the fling it interrupts stops.
+            const ImVec2 base = pendingScroll(m_childWindow, m_scroll);
+            m_scroll = {m_requestX.value_or(base.x), m_requestY.value_or(base.y)};
+            m_requestX.reset();
+            m_requestY.reset();
+            m_restoreFrames = restoreAttempts;
+            touch::stopFling(id);
+        }
         if (m_restoreFrames > 0) ImGui::SetNextWindowScroll(m_scroll);
     }
     // A touch drag or fling that this view owns: the new scroll, applied as the window begins (ImGui clamps it to the
@@ -270,8 +349,10 @@ void ScrollView::render(Frame& frame) {
         }
     }
 
-    // Unset: the available width (the layout box), and ImGui's default height (0: the remaining space).
-    const bool visible = ImGui::BeginChild("##scroll", {frame.resolvedWidth(), frame.resolvedHeight(0.0f)}, cf);
+    // Unset: the available width (the layout box), and ImGui's default height (0: the remaining space). Content wider
+    // than the view shows a horizontal scrollbar, as content taller shows a vertical one.
+    const bool visible = ImGui::BeginChild("##scroll", {frame.resolvedWidth(), frame.resolvedHeight(0.0f)}, cf,
+                                           ImGuiWindowFlags_HorizontalScrollbar);
     ImGui::PopStyleVar();
     if (m_color) ImGui::PopStyleColor();
     if (pad > 0) ImGui::PopStyleVar();
@@ -301,6 +382,12 @@ void ScrollView::render(Frame& frame) {
         } else {
             m_scroll = now;
         }
+        notifyScroll();
+        // A scrollbar that came or went changes the room the content has: lay it out again (frames are on demand),
+        // so a horizontal scrollbar shown for the one frame a vertical one appeared doesn't stay.
+        if (window->ScrollbarX != m_scrollbarX || window->ScrollbarY != m_scrollbarY) frame.requestFrame();
+        m_scrollbarX = window->ScrollbarX;
+        m_scrollbarY = window->ScrollbarY;
     }
 
     // Clipped away (scrolled out of view): the content isn't rendered, so its sizes in the layout cache stay what they
@@ -410,6 +497,62 @@ void ScrollView::zoomBy(double factor, ImVec2 from, ImVec2 to) {
     // scroll to the last frame's range, so it is set again until it sticks.
     m_scroll = target;
     m_restoreFrames = restoreAttempts;
+}
+
+void ScrollView::requestScroll(std::optional<float> x, std::optional<float> y) {
+    if (!x && !y) return;
+    if (x) m_requestX = x;
+    if (y) m_requestY = y;
+    scrollRequested();
+    requestFrame();
+}
+
+void ScrollView::notifyScroll() {
+    if (m_restoreFrames > 0) return; // a target, not where it is yet
+    const double unit = static_cast<double>(dp(1.0f));
+    if (m_scroll.x != m_toldPx.x) {
+        m_toldPx.x = m_scroll.x;
+        m_toldX = static_cast<double>(m_scroll.x) / unit;
+        notify("contentX");
+    }
+    if (m_scroll.y != m_toldPx.y) {
+        m_toldPx.y = m_scroll.y;
+        m_toldY = static_cast<double>(m_scroll.y) / unit;
+        notify("contentY");
+    }
+}
+
+// The setters keep the value set as what the getters read, so the sync, which calls a setter when the Lua value differs
+// from the getter's, doesn't set it again on every frame while it lands (a bind() is read each frame). NaN is ignored.
+double ScrollView::contentX() const { return m_toldX; }
+void ScrollView::setContentX(double x) {
+    if (std::isnan(x)) return;
+    bool clamped = false;
+    const float px = requestedPixels(x, &clamped);
+    m_toldX = x;
+    m_toldPx.x = clamped ? -1.0f : px;
+    requestScroll(px, std::nullopt);
+}
+double ScrollView::contentY() const { return m_toldY; }
+void ScrollView::setContentY(double y) {
+    if (std::isnan(y)) return;
+    bool clamped = false;
+    const float px = requestedPixels(y, &clamped);
+    m_toldY = y;
+    m_toldPx.y = clamped ? -1.0f : px;
+    requestScroll(std::nullopt, px);
+}
+void ScrollView::scrollTo(std::optional<double> x, std::optional<double> y) {
+    if (x && std::isnan(*x)) x.reset();
+    if (y && std::isnan(*y)) y.reset();
+    requestScroll(x ? std::optional{requestedPixels(*x)} : std::nullopt,
+                  y ? std::optional{requestedPixels(*y)} : std::nullopt);
+}
+void ScrollView::scrollToTop() { requestScroll(0.0f, 0.0f); }
+void ScrollView::scrollToBottom() { requestScroll(std::nullopt, maxScrollRequest); }
+void ScrollView::dropScrollRequest() {
+    m_requestX.reset();
+    m_requestY.reset();
 }
 
 void ScrollView::renderContent(Frame& frame) { frame.renderStack(m_spacing); }
