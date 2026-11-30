@@ -750,7 +750,10 @@ drag-scroll. A `ListView` scrolls the same way. See [Pen and touch](lua-api.md#p
 
 **Zoom.** With `zoomable = true`, two fingers that land on the view pinch-zoom it: their spread multiplies `zoom`
 (kept within `minZoom`..`maxZoom`) and their center pans, and the view scrolls so that the content under the fingers
-stays under them. A trackpad's pinch (macOS, Wayland, Android) zooms about the mouse. The view doesn't scale its
+stays under them. Only the fingers that landed on the view count: a second finger elsewhere on the screen doesn't
+zoom it. A trackpad's pinch (macOS, Wayland, Android) zooms about the mouse; the innermost element under the mouse
+that handles it takes it, so a `Canvas` with `onGesture` there gets it (as `onGesture`) and the view doesn't zoom,
+and of nested zoomable views the inner one zooms. The view doesn't scale its
 content: the content reads `zoom` for its sizes, so it lays out, scrolls and takes clicks at the zoomed size:
 
 ```lua

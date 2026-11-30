@@ -451,6 +451,72 @@ TEST_F(TouchGestureTest, CanvasInAZoomableViewKeepsItsPinch) {
     frames(2);
 }
 
+// Only the fingers that landed on the view pinch it: a second finger below it, on the window, doesn't zoom it; a
+// third one on the view then pinches with the first.
+TEST_F(TouchGestureTest, PinchCountsOnlyFingersOnTheView) {
+    run(std::string{zoomable});
+    frames(3);
+    const float bottom = m_h.instance<Probe>("probe")->max().y;
+    touchAt(1, "down", 100.0f, 200.0f);
+    frames(2);
+    touchAt(2, "down", 200.0f, bottom + 100.0f);
+    frames();
+    touchAt(2, "move", 400.0f, bottom + 150.0f);
+    frames(2);
+    check("s.zoom == 1 and s.changes == 0");
+    touchAt(3, "down", 200.0f, 200.0f);
+    frames();
+    touchAt(3, "move", 300.0f, 200.0f); // their spread from the center grows from 50 to 100
+    frames();
+    check("math.abs(s.zoom - 2) < 1e-6");
+    touchAt(3, "up", 300.0f, 200.0f);
+    touchAt(2, "up", 400.0f, bottom + 150.0f);
+    touchAt(1, "up", 100.0f, 200.0f);
+    frames(3);
+    check("s.clicks == 0");
+}
+
+// A trackpad's pinch goes to the innermost element under the mouse that handles it: a Canvas with onGesture inside a
+// zoomable view gets it and the view doesn't zoom; beside the canvas the view zooms.
+TEST_F(TouchGestureTest, SystemPinchGoesToACanvasUnderTheMouse) {
+    run(R"(
+        s = state { zoom = 1, scale = 1 }
+        root = ScrollView { id = "view", height = 400, spacing = 0, zoomable = true, zoom = bind(s, "zoom"),
+            Column { spacing = 0, Probe { id = "probe", Canvas { height = 200,
+                                      onGesture = function(_, g) s.scale = s.scale * g.scale end } },
+                     Spacer { height = 1000 } } })");
+    frames(3);
+    const ImVec2 c = m_h.instance<Probe>("probe")->center();
+    run(std::format("native.injectMouse({}, {})", c.x, c.y));
+    frames(2);
+    pointer::pinch(1.5f);
+    frames(3);
+    check("s.zoom == 1 and math.abs(s.scale - 1.5) < 1e-6");
+    // Below the canvas: the view's.
+    run(std::format("native.injectMouse({}, {})", c.x, m_h.instance<Probe>("probe")->max().y + 50.0f));
+    frames(2);
+    pointer::pinch(2.0f);
+    frames(3);
+    check("s.zoom == 2 and math.abs(s.scale - 1.5) < 1e-6");
+}
+
+// Of nested zoomable views, the inner one under the mouse takes a trackpad's pinch.
+TEST_F(TouchGestureTest, SystemPinchGoesToTheInnerZoomableView) {
+    run(R"(
+        s = state { outer = 1, inner = 1 }
+        root = ScrollView { id = "outer", height = 400, spacing = 0, zoomable = true, zoom = bind(s, "outer"),
+            Column { spacing = 0,
+                ScrollView { id = "inner", height = 200, spacing = 0, zoomable = true, zoom = bind(s, "inner"),
+                             Column { Spacer { height = 600 } } },
+                Spacer { height = 1000 } } })");
+    frames(3);
+    run("native.injectMouse(100, 100)");
+    frames(2);
+    pointer::pinch(1.5f);
+    frames(3);
+    check("s.inner == 1.5 and s.outer == 1");
+}
+
 // ------------------------------------------------------------------ Canvas hover and pen axes
 
 namespace {

@@ -907,8 +907,10 @@ drags sliders, and so does a finger. What differs:
   it: the `ScrollView` around it doesn't scroll or zoom with them.
 - **Pinch-to-zoom elsewhere: a zoomable [`ScrollView`](elements.md#scrollview).** `ScrollView { zoomable = true,
   zoom = bind(s, "zoom") }` (a `ListView` too) turns two fingers' pinch into its two-way `zoom`, panning with their
-  center and keeping the content under them in place; its content reads `zoom` for its sizes, so layout and clicks
-  stay exact (nothing is scaled as pixels). A trackpad's system pinch over it zooms about the mouse. Without
+  center and keeping the content under them in place (only fingers that landed on the view count); its content reads
+  `zoom` for its sizes, so layout and clicks stay exact (nothing is scaled as pixels). A trackpad's system pinch over
+  it zooms about the mouse, unless the innermost element under the mouse takes it: a `Canvas` with `onGesture` gets
+  it instead, as with fingers. Without
   `zoomable`, a two-finger drag on a scroll view scrolls it with the first finger, and pinch and rotation are reported
   only to a `Canvas` (`onGesture`).
 

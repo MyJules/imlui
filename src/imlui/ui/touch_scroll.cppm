@@ -91,6 +91,12 @@ void claimPress();
 /// The zoom view takes the current touch press (a second finger landed): a drag or fling of it stops, the item under
 /// the finger lets go, and no view scrolls with the press any more.
 void takePress(ImGuiID view);
+/// This frame's system pinch (a trackpad's) is the caller's: the innermost element under the mouse that handles it
+/// takes it (a Canvas with onGesture, a zoomable view), and the views around it, which ask after their content
+/// rendered, leave it.
+void claimPinch();
+/// Whether something took this frame's system pinch (claimPinch()).
+[[nodiscard]] bool pinchClaimed();
 /// A scroll view follows a finger or flings.
 [[nodiscard]] bool scrolling();
 /// The view that follows a finger, flings or zooms (0: none).
@@ -157,6 +163,7 @@ struct Overscroll {
 
 Gesture gesture;
 Overscroll over;
+int pinchClaimFrame = -1; ///< the frame whose system pinch was taken
 
 /// The finger's velocity over the last tenth of a second of `history` (pixels per second).
 ImVec2 releaseVelocity(const std::deque<Sample>& history) {
@@ -513,6 +520,10 @@ void takePress(ImGuiID view) {
     g.owner = view;
 }
 
+void claimPinch() { pinchClaimFrame = update().frame; }
+
+bool pinchClaimed() { return pinchClaimFrame == update().frame; }
+
 bool scrolling() {
     const Gesture& g = update();
     return g.phase == Phase::Dragging || g.phase == Phase::Fling;
@@ -523,6 +534,7 @@ ImGuiID owner() { return update().owner; }
 void reset() {
     gesture = Gesture{};
     over = Overscroll{};
+    pinchClaimFrame = -1;
 }
 
 } // namespace imlui::touch
