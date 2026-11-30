@@ -54,10 +54,18 @@ inline constexpr std::uint64_t pakMaxTotalSize = std::uint64_t{1} << 32;
 inline constexpr std::size_t pakMaxPathLength = 4096;
 /// Paths with more `/`-separated segments than this are rejected, for the same reason.
 inline constexpr std::size_t pakMaxPathSegments = 256;
+/// Archives with more files than this aren't written or opened: far more than an app ships, and each file's index
+/// entry takes several times its 33 bytes or more in the archive once parsed, so a small hostile archive declaring
+/// millions of empty files can't make a mount that takes gigabytes.
+inline constexpr std::uint64_t pakMaxFileCount = std::uint64_t{1} << 20;
+/// The fewest bytes a file's index entry takes: the path's length, a path of one byte, the offset, both sizes and the
+/// flags. An index declaring more files than the rest of the archive has room for is rejected before it is read.
+inline constexpr std::size_t pakMinIndexEntrySize = 4 + 1 + 8 + 8 + 8 + 4;
 
 /// The bytes of an archive holding `files`, mounted at `mountPoint`. nullopt (with a reason in `error`, when given)
-/// when the archive couldn't be read back: a string or the file count doesn't fit its u32 field, a file is larger
-/// than pakMaxFileSize or a stored one's size isn't its stored size, the files add up to more than pakMaxTotalSize,
+/// when the archive couldn't be read back: a string doesn't fit its u32 field, there are more files than
+/// pakMaxFileCount, a file is larger than pakMaxFileSize or a stored one's size isn't its stored size, the files add
+/// up to more than pakMaxTotalSize,
 /// two files have the same path, a path is a file and a folder (`a` and `a/b`), a path is longer than
 /// pakMaxPathLength or has more than pakMaxPathSegments segments, or the archive would be larger than
 /// pakMaxArchiveSize. Whether the paths and the mount point are normalized isn't checked here (parsePak() does).
@@ -65,7 +73,8 @@ inline constexpr std::size_t pakMaxPathSegments = 256;
 writePak(std::string_view mountPoint, std::span<const PakFile> files, std::string* error = nullptr);
 
 /// Parses and checks the header and index of `archive`: the magic and version, a mount point that is a canonical
-/// full folder name (`app:/`, `imlui:/fonts/`: not `app:/main.lua`), normalized paths without duplicates and none
+/// full folder name (`app:/`, `imlui:/fonts/`: not `app:/main.lua`), at most pakMaxFileCount files, and no more than
+/// the archive has room for (pakMinIndexEntrySize bytes each), normalized paths without duplicates and none
 /// that is both a file and a folder, none longer than pakMaxPathLength or deeper than pakMaxPathSegments, every file's
 /// bytes inside the archive, past the index and overlapping no other
 /// file's, and at most pakMaxTotalSize bytes in all once decompressed. nullopt (with a reason in `error`, when given)
@@ -172,18 +181,26 @@ std::optional<std::string> readHeaderAfterMagic(Reader& in, std::uint64_t& count
     return mountPoint;
 }
 
-/// The first path of `paths` (a sorted, unique set) that is also a folder of another one (`a` with `a/b`), or nullopt.
+/// `paths`, sorted, and the first path that is in it twice (nullopt when none is). A sorted vector of views rather
+/// than a set: one allocation for the lot, not a node and a copy of the path per file.
+std::optional<std::string_view> sortAndFindDuplicate(std::vector<std::string_view>& paths) {
+    std::ranges::sort(paths);
+    if (const auto it = std::ranges::adjacent_find(paths); it != paths.end()) return *it;
+    return std::nullopt;
+}
+
+/// The first path of `paths` (sorted, unique) that is also a folder of another one (`a` with `a/b`), or nullopt.
 /// One lookup per path: the paths under folder `p` are those from `p/` up, sorted together right there, so the first
 /// path at or after `p/` starts with it when any does (`a-b` sorts between `a` and `a/b`, but not after `a/`). Looking
 /// up every prefix of every path instead costs O(length²) per path, minutes for a 1 MiB `a/a/a/...` from a hostile
 /// archive (now also capped by pakMaxPathLength).
-template <class Paths>
-std::optional<std::string_view> fileAndFolder(const Paths& paths) {
+std::optional<std::string_view> fileAndFolder(std::span<const std::string_view> paths) {
     std::string folder;
     for (const std::string_view path : paths) {
         folder.assign(path);
         folder += '/';
-        if (const auto it = paths.lower_bound(folder); it != paths.end() && std::string_view{*it}.starts_with(folder))
+        if (const auto it = std::ranges::lower_bound(paths, std::string_view{folder});
+            it != paths.end() && it->starts_with(folder))
             return path;
     }
     return std::nullopt;
@@ -217,8 +234,11 @@ std::optional<std::vector<std::byte>> writePak(std::string_view mountPoint, std:
                                                std::string* error) {
     // Everything the reader would reject or the fields would truncate fails here, not in the shipped archive.
     if (mountPoint.size() > u32Max) return failed(error, "the mount point is too long");
-    if (files.size() > u32Max) return failed(error, "too many files (" + std::to_string(files.size()) + ")");
-    std::set<std::string_view> paths;
+    if (files.size() > pakMaxFileCount)
+        return failed(error, "too many files (" + std::to_string(files.size()) + ", at most " +
+                                 std::to_string(pakMaxFileCount) + ")");
+    std::vector<std::string_view> paths;
+    paths.reserve(files.size());
     for (const auto& f : files) {
         if (const std::string problem = pathLimitProblem(f.path); !problem.empty())
             return failed(error, "'" + shown(f.path) + "' " + problem);
@@ -226,8 +246,10 @@ std::optional<std::vector<std::byte>> writePak(std::string_view mountPoint, std:
             return failed(error, "'" + f.path + "' is too large (" + std::to_string(f.size) + " bytes, at most " +
                                      std::to_string(pakMaxFileSize) + ")");
         if (!f.compressed && f.size != f.stored.size()) return failed(error, "'" + f.path + "' has an invalid size");
-        if (!paths.insert(f.path).second) return failed(error, "'" + f.path + "' is listed twice");
+        paths.push_back(f.path);
     }
+    if (const auto twice = sortAndFindDuplicate(paths))
+        return failed(error, "'" + std::string{*twice} + "' is listed twice");
     if (const auto both = fileAndFolder(paths))
         return failed(error, "'" + std::string{*both} + "' is both a file and a folder");
     std::uint64_t declared = 0;
@@ -275,9 +297,15 @@ std::optional<PakIndex> parsePak(std::span<const std::byte> archive, std::string
     std::uint64_t count = 0;
     auto mountPoint = readHeaderAfterMagic(in, count, error);
     if (!mountPoint) return std::nullopt;
+    // The count is checked before anything is allocated for it: millions of 33-byte entries would take several times
+    // their size once parsed.
+    if (count > pakMaxFileCount)
+        return failed(error, "too many files (" + std::to_string(count) + ", at most " +
+                                 std::to_string(pakMaxFileCount) + ")");
+    if (count * pakMinIndexEntrySize > archive.size() - in.position()) return failed(error, "truncated index");
     PakIndex index;
     index.mountPoint = std::move(*mountPoint);
-    std::set<std::string, std::less<>> seen;
+    index.entries.reserve(static_cast<std::size_t>(count));
     std::uint64_t declared = 0;
 
     for (std::uint64_t i = 0; i < count; ++i) {
@@ -300,14 +328,20 @@ std::optional<PakIndex> parsePak(std::span<const std::byte> archive, std::string
             return failed(error, "'" + e.path + "' lies outside the archive (truncated?)");
         if (e.size > pakMaxFileSize || (!e.compressed && e.size != e.storedSize))
             return failed(error, "'" + e.path + "' has an invalid size");
-        if (!seen.insert(e.path).second) return failed(error, "'" + e.path + "' is in the index twice");
         declared += e.size;
         if (declared > pakMaxTotalSize)
             return failed(error, "the files are too large together (more than " + std::to_string(pakMaxTotalSize) +
                                      " bytes)");
         index.entries.push_back(std::move(e));
     }
-    if (const auto both = fileAndFolder(seen))
+    // Views into the entries, which no longer move.
+    std::vector<std::string_view> paths;
+    paths.reserve(index.entries.size());
+    for (const auto& e : index.entries)
+        paths.push_back(e.path);
+    if (const auto twice = sortAndFindDuplicate(paths))
+        return failed(error, "'" + std::string{*twice} + "' is in the index twice");
+    if (const auto both = fileAndFolder(paths))
         return failed(error, "'" + std::string{*both} + "' is both a file and a folder");
 
     // Every file's bytes lie past the index, and no two files share any: a file's bytes are its own.

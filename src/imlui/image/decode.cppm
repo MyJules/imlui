@@ -30,15 +30,19 @@ struct DecodedImage {
 /// the header before anything is decoded.
 inline constexpr std::size_t maxImageBytes = std::size_t{256} << 20;
 
-/// The most bytes of RGBA pixels decodeImage() decodes a progressive JPEG to: 128 MiB, about 5792 x 5792 pixels. stb_image
-/// keeps every DCT coefficient of a progressive JPEG until its last scan, 2 bytes per sample (6 per pixel at full
-/// chroma resolution), next to its per-component planes and the output: about twice a baseline JPEG's peak memory,
-/// so half the pixels give about the same peak.
-inline constexpr std::size_t maxProgressiveJpegBytes = maxImageBytes / 2;
+/// The most bytes of RGBA pixels decodeImage() decodes an image to that takes stb_image about twice the usual peak
+/// memory: 128 MiB, about 5792 x 5792 pixels, so half the pixels give about the same peak.
+/// - A progressive JPEG: stb_image keeps every DCT coefficient until its last scan, 2 bytes per sample (6 per pixel at
+///   full chroma resolution), next to its per-component planes and the output.
+/// - A 16-bit PNG: its inflated data and its decoded image are 16 bits per sample, twice an 8-bit PNG's, before
+///   they are converted to the 8-bit output.
+/// - An interlaced PNG: each of its 7 passes is decoded into a buffer of its own, next to the inflated data and the
+///   output.
+inline constexpr std::size_t maxHeavyImageBytes = maxImageBytes / 2;
 
 /// Decodes a PNG or JPEG file held in `bytes`. Any other format, a damaged file, one larger than 16384 pixels on a
-/// side or one whose pixels would take more than maxImageBytes (maxProgressiveJpegBytes for a progressive JPEG) gives an
-/// image with `error` set and no pixels.
+/// side or one whose pixels would take more than maxImageBytes (maxHeavyImageBytes for a progressive JPEG, a 16-bit
+/// or an interlaced PNG) gives an image with `error` set and no pixels.
 [[nodiscard]] DecodedImage decodeImage(std::span<const std::byte> bytes);
 
 } // namespace imlui
@@ -77,6 +81,27 @@ bool progressiveJpeg(std::span<const std::byte> bytes) {
     return false;
 }
 
+/// Whether `bytes` is an interlaced PNG (Adam7): the interlace method in its IHDR, the chunk every PNG starts with.
+bool interlacedPng(std::span<const std::byte> bytes) {
+    constexpr std::array<unsigned, 8> signature{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+    // The signature, then IHDR: length (4), "IHDR", width (4), height (4), bit depth, color type, compression,
+    // filter, interlace (byte 28).
+    if (bytes.size() < 29) return false;
+    const auto at = [&](std::size_t i) { return std::to_integer<unsigned>(bytes[i]); };
+    for (std::size_t i = 0; i < signature.size(); ++i)
+        if (at(i) != signature[i]) return false;
+    if (at(12) != 'I' || at(13) != 'H' || at(14) != 'D' || at(15) != 'R') return false;
+    return at(28) == 1;
+}
+
+/// Why the size limit is maxHeavyImageBytes for `bytes` ("" when it is maxImageBytes), as the error message says it.
+std::string_view heavyImage(std::span<const std::byte> bytes, const stbi::stbi_uc* data, int size) {
+    if (progressiveJpeg(bytes)) return " from a progressive JPEG";
+    if (stbi::stbi_is_16_bit_from_memory(data, size)) return " from a 16-bit PNG";
+    if (interlacedPng(bytes)) return " from an interlaced PNG";
+    return "";
+}
+
 /// Why stb_image failed, as decodeImage() reports it.
 std::string decoderError() {
     const char* reason = stbi::stbi_failure_reason();
@@ -108,11 +133,11 @@ DecodedImage decodeImage(std::span<const std::byte> bytes) {
         return out;
     }
     if (w > 0 && h > 0) {
-        const bool progressive = progressiveJpeg(bytes);
-        const std::size_t limit = progressive ? maxProgressiveJpegBytes : maxImageBytes;
+        const std::string_view heavy = heavyImage(bytes, data, size);
+        const std::size_t limit = heavy.empty() ? maxImageBytes : maxHeavyImageBytes;
         if (static_cast<std::uint64_t>(w) * static_cast<std::uint64_t>(h) * 4 > limit) {
             out.error = std::format("too large ({} x {} pixels; at most {} MiB of pixels are decoded{})", w, h,
-                                    limit >> 20, progressive ? " from a progressive JPEG" : "");
+                                    limit >> 20, heavy);
             return out;
         }
     }

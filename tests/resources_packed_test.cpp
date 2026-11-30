@@ -560,6 +560,41 @@ TEST(PakMount, RejectsCorruptAndTruncatedArchives) {
     EXPECT_FALSE(PakMount::fromBytes(duplicated, "twice", &error));
     EXPECT_NE(error.find("'a.txt' is in the index twice"), std::string::npos) << error;
 
+    // A file count the archive has no room for, or more than pakMaxFileCount: rejected before the index is read (a
+    // small archive declaring millions of files would take gigabytes once parsed).
+    const auto withCount = [&](std::uint32_t count) {
+        auto patched = *writePak("app:/", twice);
+        for (std::size_t i = 0; i < 4; ++i) // the u32 after the magic and the version
+            patched[pakMagic.size() + 4 + i] = static_cast<std::byte>((count >> (8 * i)) & 0xFFU);
+        return patched;
+    };
+    EXPECT_TRUE(parsePak(withCount(2), &error)) << error;
+    EXPECT_FALSE(parsePak(withCount(3), &error));
+    EXPECT_EQ(error, "truncated index");
+    EXPECT_FALSE(parsePak(withCount(static_cast<std::uint32_t>(pakMaxFileCount + 1)), &error));
+    EXPECT_EQ(error, "too many files (1048577, at most 1048576)");
+    EXPECT_FALSE(parsePak(withCount(0xFFFFFFFFU), &error));
+    EXPECT_TRUE(error.starts_with("too many files")) << error;
+    {
+        // Room for them all: every entry is checked (one path twice here), not merely counted.
+        std::vector<PakFile> many;
+        std::vector<std::string> names;
+        for (int i = 0; i < 2000; ++i)
+            names.push_back("f" + std::to_string(i));
+        for (const auto& name : names)
+            many.push_back({name, {}, 0, false});
+        auto archive = *writePak("app:/", many);
+        const auto parsed = parsePak(archive, &error);
+        ASSERT_TRUE(parsed) << error;
+        EXPECT_EQ(parsed->entries.size(), 2000u);
+        EXPECT_EQ(parsed->entries[1].path, "f1") << "the index's order";
+        const auto last = std::ranges::search(archive, bytesOf("f1999"));
+        ASSERT_FALSE(last.empty());
+        std::ranges::copy(bytesOf("f1998"), last.begin());
+        EXPECT_FALSE(parsePak(archive, &error));
+        EXPECT_EQ(error, "'f1998' is in the index twice");
+    }
+
     // Compressed data that doesn't decompress: the archive opens, the file reads as missing, also when read again
     // (the failure is remembered: reported once, not decompressed again).
     const std::string notZstd = repetitive("not zstd", 20);

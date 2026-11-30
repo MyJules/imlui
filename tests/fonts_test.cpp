@@ -250,6 +250,23 @@ TEST_F(FontsTest, ReapplyingReusesAtlasFonts) {
     EXPECT_EQ(libraryFontCount(), cached);
 }
 
+// The atlas fonts are keyed by the normalized names: two spellings of one file (and of its fallbacks) are one font.
+TEST_F(FontsTest, SpellingsOfOneFileShareAnAtlasFont) {
+    const std::string theme = R"(ui.theme { fonts = { regular = "app:/fonts/Roboto-Medium.ttf",
+        mono = "app://fonts/./Roboto-Medium.ttf", fallback = { "app:/fonts/MaterialIconsRound-Regular.otf" } } })";
+    apply(theme);
+    EXPECT_TRUE(luaui::errors().empty());
+    EXPECT_EQ(namedFont("mono"), regularFace());
+    apply(theme); // the fonts of the set used before (the fixture's) leave the atlas
+    const int fonts = atlasFonts();
+    const std::size_t cached = libraryFontCount();
+    apply(R"(ui.theme { fonts = { regular = "app:/fonts//Roboto-Medium.ttf", mono = "app:/fonts/Roboto-Medium.ttf",
+        fallback = { "app:/fonts/../fonts/MaterialIconsRound-Regular.otf" } } })");
+    EXPECT_TRUE(luaui::errors().empty());
+    EXPECT_EQ(atlasFonts(), fonts);
+    EXPECT_EQ(libraryFontCount(), cached);
+}
+
 // A font no set needs any more leaves the atlas, its bytes with it: every theme with other fallbacks (or faces) added
 // atlas fonts for good, so going through themes grew the atlas and the memory until the next resetFontLibrary(). The
 // fonts of the set used before stay, so going back and forth between two themes reuses them (above).
