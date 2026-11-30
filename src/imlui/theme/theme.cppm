@@ -45,8 +45,8 @@ struct Theme {
     /// Overrides of the design's SkinTokens, by name, applied in order over its defaults (the skin's tokens():
     /// materialTokensFor() or fluentTokensFor()). Each must pass tokenProblem(); setTheme() drops one that doesn't.
     std::vector<TokenOverride> tokens;
-    /// Under Material, design "fluent" maps the Fluent colors and its tokens onto ImGuiStyle instead of the Material
-    /// scheme mapping.
+    /// Under Material, ImGuiStyle maps the scheme and the Material tokens (materialTokensFor()); design "fluent" maps
+    /// the Fluent colors and its tokens instead.
     ThemePreset preset = ThemePreset::Material;
     Color seed = *parseHex("#6750A4");
     bool dark = true;
@@ -221,6 +221,42 @@ void applyMaterial(const Theme& t, ImGuiStyle& st) {
     set(ImGuiCol_DockingEmptyBg, s.surface);
 }
 
+/// Any design but "fluent" under the "material" preset: the tokens the Material skin draws with (materialTokensFor(),
+/// Skin::tokens()'s default) over applyMaterial()'s geometry. Each value is Material's relative to its token, as the
+/// md:: widgets' metrics are (a padding scales with paddingX, Material's 24dp being 1; a height moves with
+/// controlHeight), so with no token overrides the style is applyMaterial()'s exactly. The theme's `spacing` and
+/// `shape` still set the rest.
+void applyMaterialTokens(const Theme& t, ImGuiStyle& st) {
+    const SkinTokens k = materialTokensFor(t);
+    const SkinTokens m = materialTokens();
+    const float sp = t.spacing;
+    const float d = k.density;
+    const float padding = k.paddingX / m.paddingX * d;
+    // ImGui's frame is as much taller or shorter than Material's as the control height is.
+    st.FramePadding = {sp * 1.5f * padding, std::max(0.0f, sp + (k.controlHeight - m.controlHeight) * 0.5f) * d};
+    st.CellPadding = {sp * padding, sp * 0.5f * d};
+    st.ItemInnerSpacing.x = sp * (k.gap / m.gap) * d;
+    // Full corners (controlRadius at least half of controlHeight, Material's 20 of 40, as md::controlRounding has it)
+    // can't make a pill of every frame (a multi-line input, a list box): the frames, tabs and grabs keep the shape
+    // scale's corners then. Below that they take controlRadius.
+    if (k.controlRadius * 2.0f < k.controlHeight * d) {
+        st.FrameRounding = k.controlRadius;
+        st.TabRounding = k.controlRadius;
+        st.GrabRounding = k.controlRadius;
+    }
+    // overlayRadius defaults to shape.extraLarge, the largest of the scale; below it, it caps the containers' corners.
+    if (k.overlayRadius < t.shape.extraLarge) {
+        st.WindowRounding = std::min(st.WindowRounding, k.overlayRadius);
+        st.ChildRounding = std::min(st.ChildRounding, k.overlayRadius);
+        st.PopupRounding = std::min(st.PopupRounding, k.overlayRadius);
+    }
+    // The lines Material draws (a child window's outline, the tab bar's and a SeparatorText's rule); the windows,
+    // popups, frames and tabs it leaves without one stay without.
+    st.ChildBorderSize = k.strokeWidth;
+    st.TabBarBorderSize = k.strokeWidth;
+    st.SeparatorTextBorderSize = k.strokeWidth;
+}
+
 /// Design "fluent" under the "material" preset: the Material mapping, then the Fluent colors and the tokens' geometry
 /// over it, so raw ImGui (scrollbars, popups, InputText, trees, menu bars) matches the Fluent controls.
 void applyFluent(const Theme& t, ImGuiStyle& st) {
@@ -311,8 +347,10 @@ void applyNow(const Theme& t) {
     case ThemePreset::Material:
         if (t.design == fluent::designName)
             applyFluent(t, st);
-        else
+        else {
             applyMaterial(t, st);
+            applyMaterialTokens(t, st);
+        }
         break;
     }
 
