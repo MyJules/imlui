@@ -73,6 +73,7 @@ TEST_F(DockChromeTest, MaterialIsThePaneLayout) {
     EXPECT_TRUE(sameColor(c.pane, skin().windowChrome().background));
     EXPECT_FLOAT_EQ(c.paneRounding, dp(12));
     EXPECT_TRUE(sameColor(c.background, s.surface)); // the app's background: ImGui's WindowBg under Material
+    EXPECT_FALSE(c.dockSpace.has_value());           // a DockSpace shows the app's background
     EXPECT_TRUE(sameColor(c.divider, s.outlineVariant));
     EXPECT_FLOAT_EQ(c.dividerSize, std::max(1.0f, std::round(dp(1))));
     // Secondary tabs: a straight primary line under the whole tab.
@@ -92,7 +93,10 @@ TEST_F(DockChromeTest, FluentIsATabListOnPanes) {
     EXPECT_TRUE(sameColor(c.pane, f.neutralBackground1));
     EXPECT_TRUE(sameColor(c.pane, skin().windowChrome().background));
     EXPECT_FLOAT_EQ(c.paneRounding, dp(8)); // borderRadiusXLarge, a Window's
-    EXPECT_TRUE(sameColor(c.background, f.neutralBackground2));
+    // The panes lie on neutralBackground3, a step under the app's neutralBackground2, in a DockSpace too.
+    EXPECT_TRUE(sameColor(c.background, f.neutralBackground3));
+    ASSERT_TRUE(c.dockSpace.has_value());
+    EXPECT_TRUE(sameColor(*c.dockSpace, f.neutralBackground3));
     EXPECT_FLOAT_EQ(c.dividerSize, 0.0f);
     EXPECT_TRUE(sameColor(c.indicator, f.compoundBrandStroke));
     EXPECT_FLOAT_EQ(c.indicatorSize, std::round(dp(3)));
@@ -216,6 +220,32 @@ TEST_F(DockChromeTest, TheGapBetweenAreasIsTheBackground) {
             (v.col >> imgui::colAlphaShift) != 0)
             ++inGap;
     EXPECT_EQ(inGap, 0);
+}
+
+// Under Fluent a DockSpace paints neutralBackground3 under its areas: the panes stand out from the app's
+// neutralBackground2 (light: white on #F5F5F5, not on #FAFAFA).
+TEST_F(DockChromeTest, AFluentDockSpaceLiesOnNeutralBackground3) {
+    useDesign("fluent", false);
+    run(editor);
+    for (const bool dark : {false, true}) {
+        useDesign("fluent", dark);
+        m_h.renderFrames("root", 4);
+        const ImGuiDockNode* side = areaNode("ds", "side");
+        ASSERT_NE(side, nullptr);
+        // The root node (the DockSpace's rect) is filled with it, corner to corner.
+        const ImGuiDockNode* root = side->ParentNode;
+        ASSERT_TRUE(root->IsDockSpace());
+        const ImU32 under = fluentColorsFor(theme()).neutralBackground3.u32();
+        const ImVec2 a = root->Pos, b{root->Pos.x + root->Size.x, root->Pos.y + root->Size.y};
+        bool topLeft = false, bottomRight = false;
+        for (const ImDrawVert& v : root->HostWindow->DrawList->VtxBuffer) {
+            if (v.col != under) continue;
+            topLeft |= std::fabs(v.pos.x - a.x) <= 1.0f && std::fabs(v.pos.y - a.y) <= 1.0f;
+            bottomRight |= std::fabs(v.pos.x - b.x) <= 1.0f && std::fabs(v.pos.y - b.y) <= 1.0f;
+        }
+        EXPECT_TRUE(topLeft && bottomRight) << (dark ? "dark" : "light");
+        EXPECT_TRUE(luaui::errors().empty());
+    }
 }
 
 TEST_F(DockChromeTest, AHoveredSplitterShowsItsHandle) {

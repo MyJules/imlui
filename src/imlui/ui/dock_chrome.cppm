@@ -6,12 +6,12 @@
 // while ImGui updates the host (pushHostStyle() around ImGui::DockSpace(); swapped into the style during NewFrame,
 // where ImGui updates the floating groups), each docked window's tab colors (the DockStyle ImGui keeps per window and
 // applies to its tab, set transparent on the frame before), a docked Window's background (imlui.ui.elements.window).
-// Then a pass at the end of each frame (ImGui's EndFramePre context hook) draws, for each visible dock tree: a
-// floating group's background and each area's pane into the background channel; a floating group's frame (its
-// outline or shadow), each tab bar's divider, its tabs (Skin::dockTab) and the selected tab's indicator, sliding
-// between tabs, and a hovered or dragged splitter's handle into the foreground one. A tab whose window's tab colors
-// weren't transparent on this frame (docked on this very frame, or in a group being dragged, whose tabs ImGui's
-// docking preview shows) keeps ImGui's look.
+// Then a pass at the end of each frame (ImGui's EndFramePre context hook) draws, for each visible dock tree: a floating
+// group's background (a DockSpace's, when the skin gives one) and each area's pane into the background channel; a
+// floating group's frame (its outline or shadow), each tab bar's divider, its tabs (Skin::dockTab) and the selected
+// tab's indicator, sliding between tabs, and a hovered or dragged splitter's handle into the foreground one. A tab
+// whose window's tab colors weren't transparent on this frame (docked on this very frame, or in a group being dragged,
+// whose tabs ImGui's docking preview shows) keeps ImGui's look.
 export module imlui.ui.dock_chrome;
 
 import std;
@@ -215,6 +215,10 @@ struct Pass {
         const ImRect r = host->Rect();
         const float rounding = host->ViewportOwned ? 0.0f : chrome.paneRounding;
         if (floating) md::fillRoundRect(dl, r.Min, r.Max, rounding, chrome.background);
+        // A DockSpace: its own background when the skin gives one (square: the DockSpace's rect).
+        else if (chrome.dockSpace)
+            md::fillRoundRect(dl, root.Pos, {root.Pos.x + root.Size.x, root.Pos.y + root.Size.y}, 0.0f,
+                              *chrome.dockSpace);
         backgrounds(root);
         dl->PopClipRect();
 

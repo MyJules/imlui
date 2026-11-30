@@ -233,9 +233,11 @@ public:
 
     /// A dock area's look.
     struct DockChrome {
-        Color pane;                   ///< an area's surface: its tab bar and its docked window lie on it
-        float paneRounding = 0;       ///< the pane's corner radius
-        Color background;             ///< under a floating group's areas, its gaps (a DockSpace's show what's under it)
+        Color pane;             ///< an area's surface: its tab bar and its docked window lie on it
+        float paneRounding = 0; ///< the pane's corner radius
+        Color background;       ///< under a floating group's areas, its gaps
+        /// Under a DockSpace's areas, its gaps; none: they show what is under the DockSpace (the app's background).
+        std::optional<Color> dockSpace;
         Color divider;                ///< the line along the bottom of a tab bar, the pane's width
         float dividerSize = 0;        ///< its thickness; 0: none
         Color indicator;              ///< the selected tab's line along the bottom of its tab
@@ -634,6 +636,7 @@ Skin::DockChrome Skin::dockChrome() const {
     return {.pane = windowChrome().background,
             .paneRounding = dp(md::shape().medium),
             .background = applicationBackground().value_or(Color{windowBg.x, windowBg.y, windowBg.z, windowBg.w}),
+            .dockSpace = std::nullopt, // the app's background shows
             .divider = s.outlineVariant,
             .dividerSize = std::max(1.0f, std::round(dp(1))),
             .indicator = s.primary,
