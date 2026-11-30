@@ -480,9 +480,9 @@ TEST_F(PointerTest, InjectionChecksItsArguments) {
 TEST_F(PointerTest, PenSamplesFollowUpdatesAndFrames) {
     run("root = Column {}");
     frames();
-    pointer::penMotion(10.0f, 10.0f, 1); // hovering: no sample
+    pointer::penMotion(10.0f, 10.0f, 1); // hovering: a hover sample, unless this update is the contact's
     pointer::penAxis(pointer::PenAxis::Pressure, 0.3f, 1);
-    pointer::penTouch(true, false); // the contact, last of its update
+    pointer::penTouch(true, false, 1); // the contact, last of its update
     pointer::penMotion(12.0f, 10.0f, 2);
     pointer::penAxis(pointer::PenAxis::Pressure, 0.4f, 2);
     pointer::penAxis(pointer::PenAxis::TiltX, 5.0f, 2);
@@ -504,13 +504,15 @@ TEST_F(PointerTest, PenSamplesFollowUpdatesAndFrames) {
     EXPECT_TRUE(pointer::pen().down);
     EXPECT_FLOAT_EQ(pointer::lastPenDown().x, 10.0f);
 
-    // The lift comes first in its update: the motion after it is hover, not a sample.
-    pointer::penTouch(false, false);
+    // The lift comes first in its update: the motion after it is a hover sample.
+    pointer::penTouch(false, false, 4);
     pointer::penMotion(20.0f, 10.0f, 4);
     frames();
-    ASSERT_EQ(pointer::penSamples().size(), 1u);
+    ASSERT_EQ(pointer::penSamples().size(), 2u);
     EXPECT_EQ(pointer::penSamples()[0].phase, pointer::PenPhase::Up);
     EXPECT_FLOAT_EQ(pointer::penSamples()[0].state.x, 14.0f);
+    EXPECT_EQ(pointer::penSamples()[1].phase, pointer::PenPhase::Hover);
+    EXPECT_FLOAT_EQ(pointer::penSamples()[1].state.x, 20.0f);
     EXPECT_FALSE(pointer::pen().down);
     EXPECT_FLOAT_EQ(pointer::pen().x, 20.0f);
     frames();

@@ -125,6 +125,8 @@ public:
     [[nodiscard]] std::optional<Color> applicationBackground() const override;
     [[nodiscard]] WindowChrome windowChrome() const override;
     [[nodiscard]] float scrollViewRounding() const override;
+    /// Fluent shifts the content (the Windows touch rubber band).
+    [[nodiscard]] Overscroll overscroll() const override;
     // -- (C1) lists, menus, navigation
     bool listItem(const char* id, const ListItemOptions& o) const override;
     [[nodiscard]] ImVec2 listItemSize(const ListItemOptions& o) const override;
@@ -264,6 +266,7 @@ ImVec2 FluentSkin::colorFieldSize(Color c, std::string_view label, float width) 
 std::optional<Color> FluentSkin::applicationBackground() const { return fluent::applicationBackground(look()); }
 Skin::WindowChrome FluentSkin::windowChrome() const { return fluent::windowChrome(look()); }
 float FluentSkin::scrollViewRounding() const { return fluent::scrollViewRounding(look()); }
+Overscroll FluentSkin::overscroll() const { return Overscroll::Bounce; }
 // -- (C1) lists, menus, navigation
 bool FluentSkin::listItem(const char* id, const ListItemOptions& o) const { return fluent::listItem(look(), id, o); }
 ImVec2 FluentSkin::listItemSize(const ListItemOptions& o) const { return fluent::listItemSize(look(), o); }

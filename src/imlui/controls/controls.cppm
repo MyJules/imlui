@@ -31,6 +31,10 @@ enum class TabsVariant { Primary, Secondary };
 /// TopAppBar element draws the bar itself, with the skin's Skin::topAppBarChrome for this variant.
 enum class TopAppBarVariant { Small, Center, Medium, Large };
 
+/// How a scroll view shows a touch pulling it past its end; its Lua names ("stretch", "bounce", "none") are in
+/// imlui.ui.enum_names. The skin picks one (Skin::overscroll) when the view's `overscroll` is unset.
+enum class Overscroll { Stretch, Bounce, None };
+
 /// One tab of a tabs header.
 struct TabInfo {
     std::string label, icon;

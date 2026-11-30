@@ -687,8 +687,8 @@ function culling() end
 ---@field injectMouse fun(x: number, y: number, down?: boolean, wheel?: number)
 ---@field injectKey fun(key: string, down: boolean, ctrl?: boolean, shift?: boolean, alt?: boolean)
 ---@field injectTouch fun(id: integer, phase: "down"|"move"|"up"|"cancel", x: number, y: number, pressure?: number) A finger event in window pixels (UI tests); the first finger also moves the mouse, as a touch screen.
----@field injectPen fun(x: number, y: number, opts?: { down?: boolean, pressure?: number, tiltX?: number, tiltY?: number, rotation?: number, eraser?: boolean, barrel?: boolean, proximity?: boolean }) One pen update in window pixels (UI tests), with the pen's mouse; a field left out keeps its value.
----@field pen fun(): { x: number, y: number, down: boolean, pressure: number, tiltX: number, tiltY: number, rotation: number, eraser: boolean, barrel: boolean }? The pen in dp from the window's top-left, or nil when none is near the tablet.
+---@field injectPen fun(x: number, y: number, opts?: { down?: boolean, pressure?: number, tiltX?: number, tiltY?: number, rotation?: number, distance?: number, slider?: number, tangentialPressure?: number, eraser?: boolean, barrel?: boolean, proximity?: boolean }) One pen update in window pixels (UI tests), with the pen's mouse; a field left out keeps its value.
+---@field pen fun(): { x: number, y: number, down: boolean, pressure: number, tiltX: number, tiltY: number, rotation: number, distance: number, slider: number, tangentialPressure: number, eraser: boolean, barrel: boolean }? The pen in dp from the window's top-left, or nil when none is near the tablet.
 ---@field touches fun(): { id: integer, x: number, y: number, pressure: number }[] The fingers on the screen, in dp from the window's top-left, in the order they went down.
 ---@field reportError fun(message: string)
 ---@field fullDebug boolean Internal: whether scripts get the whole `debug` library (dev builds); read once by the prelude.

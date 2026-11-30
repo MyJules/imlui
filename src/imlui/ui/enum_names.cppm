@@ -102,6 +102,17 @@ struct imlui::EnumNames<imlui::TopAppBarVariant> {
         {imlui::TopAppBarVariant::Large, "large"},
     };
 };
+
+// -- ScrollView
+template <>
+struct imlui::EnumNames<imlui::Overscroll> {
+    static constexpr std::string_view name = "Overscroll";
+    static constexpr std::string_view doc =
+        "How a scroll view shows a finger pulling it past its end: stretching its content, shifting it, or not at all.";
+    static constexpr std::pair<imlui::Overscroll, std::string_view> values[] = {{imlui::Overscroll::Stretch, "stretch"},
+                                                                                {imlui::Overscroll::Bounce, "bounce"},
+                                                                                {imlui::Overscroll::None, "none"}};
+};
 // ---- end (A)
 
 // ---- (B) inputs, text and data
