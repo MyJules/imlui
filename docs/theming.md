@@ -29,7 +29,7 @@ theme {
 |---|---|---|---|
 | `design` | string | `"material"` | The skin that draws and measures the controls: `"material"`, `"fluent"`, or a skin the app registered in C++. An unknown name (or a value that isn't a string) reports an error (`theme.design: unknown design 'x' (registered: 'fluent', 'material')`) and keeps `"material"`. See [Designs](#designs). |
 | `tokens` | `{ token = value }` | the design's | Overrides of the design's metrics: control height, radii, strokes, focus and underline styles, padding, density. Both Material and Fluent draw with them. An unknown token, or a value of the wrong kind or out of range, reports an error and keeps the default. See [Tokens](#tokens). |
-| `preset` | string | `"material"` | `"material"` maps the scheme onto `ImGuiStyle` (under design `"fluent"`: the Fluent colors and the tokens, see [The Fluent design](#the-fluent-design)). `"imgui-dark"`, `"imgui-light"` and `"imgui-classic"` use ImGui's stock styles instead. The skins always draw with the scheme. Another name (or a value that isn't a string) reports an error (`theme.preset: unknown preset 'x' (one of: 'material', 'imgui-dark', 'imgui-light', 'imgui-classic')`) and keeps `"material"`. |
+| `preset` | string | `"material"` | `"material"` maps the scheme and the tokens onto `ImGuiStyle` (see [Tokens under Material](#tokens-under-material); under design `"fluent"`: the Fluent colors and its tokens, see [The Fluent design](#the-fluent-design)). `"imgui-dark"`, `"imgui-light"` and `"imgui-classic"` use ImGui's stock styles instead. The skins always draw with the scheme. Another name (or a value that isn't a string) reports an error (`theme.preset: unknown preset 'x' (one of: 'material', 'imgui-dark', 'imgui-light', 'imgui-classic')`) and keeps `"material"`. |
 | `seed` | color | `"#6750A4"` | Seed color: hex, `{r,g,b,a}`, or a role (`"primary"`, `"tertiary/1"`) of the theme currently in effect. An invalid value reports an error and keeps the default. |
 | `dark` | bool | `true` | Dark or light scheme. |
 | `spacing` | number | `8` | Base unit for ImGui paddings and spacings. It's also the default gap in `Column` and `Row`. 0 to 10000. |
@@ -202,7 +202,24 @@ every size is Material 3's.
 
 What the tokens don't cover keeps Material 3's metrics: the checkbox, radio and switch marks, the slider, the progress
 indicators, the navigation bar and rail, the snackbar, cards' and dialogs' padding, the FAB's own padding and icon.
-Under Material the ImGui style (`"material"` preset) stays the scheme mapping; it doesn't follow the tokens.
+ImGui's own style (the `"material"` preset, under design `"material"` or any design but `"fluent"`) follows the same
+tokens, Material's values being the defaults, so without overrides it is the scheme, `spacing` and `shape` mapping it
+always was. `spacing` and `shape` still set it; each token moves a field relative to Material's value:
+
+| ImGuiStyle field | Token |
+|---|---|
+| `FramePadding` | x: `spacing` × 1.5 scaled with `paddingX` (24dp is 1); y: `spacing` plus half of what `controlHeight` adds to 40dp (an ImGui frame grows and shrinks with the controls; never below 0). Both times `density`. |
+| `CellPadding` | x: `spacing` scaled with `paddingX`; y: `spacing` / 2. Both times `density`. |
+| `ItemInnerSpacing.x` | `spacing` scaled with `gap` (8dp is 1), times `density`. |
+| `FrameRounding`, `GrabRounding`, `TabRounding` | `controlRadius` below full corners (less than half of `controlHeight` × `density`, as the buttons have it). At full corners (Material's 20 of 40) they keep `shape.extraSmall`, a full round grab and `shape.small`: ImGui frames (a multi-line input, a list box) can't all be pills. |
+| `WindowRounding`, `ChildRounding`, `PopupRounding` | `shape.large`, `shape.medium`, `shape.extraSmall`, capped at `overlayRadius` when it is below `shape.extraLarge` (its default). A larger one doesn't round them further. |
+| `ChildBorderSize`, `TabBarBorderSize`, `SeparatorTextBorderSize` | `strokeWidth` (the lines Material draws; 0: none). The window, popup, frame and tab borders stay 0. |
+
+`ItemSpacing`, `WindowPadding`, `IndentSpacing`, the scrollbar, grab and docking sizes stay on `spacing` alone (the
+space between controls and inside windows, which no token covers), `ScrollbarRounding` full, `TabBarOverlineSize` 2dp;
+`compactHeight`, `iconSize`, the focus and underline tokens and `buttonFill` have no ImGui counterpart. `style`
+overrides still apply after the mapping. The tokens are `materialTokensFor(theme)`, `Skin::tokens()`'s default; a
+skin subclass that overrides `tokens()` restyles its controls, not ImGui's style.
 
 ### Fluent colors
 

@@ -1,5 +1,5 @@
 // Skin tokens: the metrics of a flat design (control height, corner radii, stroke widths, focus and underline styles,
-// paddings, density), so the skins (Material and Fluent) and the ImGui style under Fluent read one set of numbers, and
+// paddings, density), so the skins (Material and Fluent) and the ImGui style under either read one set of numbers, and
 // a script restyles them with `theme { tokens = { ... } }` (Theme::tokens).
 //
 // Each design has its defaults (materialTokens(), fluentTokens()); a theme's overrides are applied over them by name

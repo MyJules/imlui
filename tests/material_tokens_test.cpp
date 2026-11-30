@@ -1,7 +1,8 @@
 // The Material skin is token-driven: its tokens() are Material 3's metrics with the theme's `tokens` overrides (the
 // overlay radius following `shape.extraLarge`), every md:: widget it forwards to draws with them, the defaults are
 // Material 3's own sizes, a Skin subclass overriding tokens() restyles the Material controls, and an md:: call outside
-// a skin keeps Material's defaults whatever the theme overrides.
+// a skin keeps Material's defaults whatever the theme overrides. Under the "material" preset ImGui's own style follows
+// the same tokens, and is the scheme and shape mapping it always was without overrides.
 #include <gtest/gtest.h>
 
 import std;
@@ -12,7 +13,9 @@ import imlui.controls;
 import imlui.lua.errors;
 import imlui.skin;
 import imlui.theme.dpi;
+import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
+import imlui.theme.style_fields;
 import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.widgets;
@@ -256,4 +259,146 @@ TEST_F(MaterialTokensTest, DirectWidgetCallsKeepTheDefaults) {
     });
     EXPECT_FLOAT_EQ(direct.y, dp(40));
     EXPECT_FLOAT_EQ(skinned.y, dp(50));
+}
+
+namespace {
+
+/// The "material" preset's geometry before it followed the tokens (dp, before the DPI scale), as `style` overrides:
+/// every ImGuiStyle field the preset set that a theme's `style` can.
+std::vector<Theme::StyleOverride> materialGeometryBeforeTokens(const Theme& t) {
+    const float sp = t.spacing;
+    const Theme::Shape& sh = t.shape;
+    const auto v = [](float x) { return ImVec2{x, x}; };
+    return {
+        {"WindowPadding", {sp * 2, sp * 2}}, {"FramePadding", {sp * 1.5f, sp}},
+        {"ItemSpacing", {sp, sp}},           {"ItemInnerSpacing", {sp, sp * 0.5f}},
+        {"CellPadding", {sp, sp * 0.5f}},    {"IndentSpacing", v(sp * 3)},
+        {"ScrollbarSize", v(sp * 1.5f)},     {"GrabMinSize", v(sp * 1.5f)},
+        {"WindowRounding", v(sh.large)},     {"ChildRounding", v(sh.medium)},
+        {"PopupRounding", v(sh.extraSmall)}, {"FrameRounding", v(sh.extraSmall)},
+        {"ScrollbarRounding", v(99.0f)},     {"GrabRounding", v(99.0f)},
+        {"TabRounding", v(sh.small)},        {"WindowBorderSize", v(0)},
+        {"ChildBorderSize", v(1)},           {"PopupBorderSize", v(0)},
+        {"FrameBorderSize", v(0)},           {"TabBorderSize", v(0)},
+        {"TabBarBorderSize", v(1)},          {"TabBarOverlineSize", v(2)},
+        {"SeparatorTextBorderSize", v(1)},   {"WindowTitleAlign", {0.0f, 0.5f}},
+        {"DisabledAlpha", v(0.38f)},
+    };
+}
+
+/// The ImGuiStyle `t` gives once applied.
+ImGuiStyle styleOf(Theme t) {
+    setTheme(std::move(t));
+    applyPendingTheme();
+    return ImGui::GetStyle();
+}
+
+/// The fields of `a` and `b` that a theme's `style` can set or the preset sets, and the colors, compared one by one.
+void expectSameStyle(const ImGuiStyle& a, const ImGuiStyle& b, std::string_view what) {
+    for (const std::string_view name : styleFieldNames()) {
+        const ImVec2 x = styleField(a, name), y = styleField(b, name);
+        EXPECT_EQ(x.x, y.x) << what << ": " << name;
+        EXPECT_EQ(x.y, y.y) << what << ": " << name;
+    }
+    EXPECT_EQ(a.ScrollbarPadding, b.ScrollbarPadding) << what;
+    EXPECT_EQ(a.DockingSeparatorSize, b.DockingSeparatorSize) << what;
+    EXPECT_EQ(a.WindowMenuButtonPosition, b.WindowMenuButtonPosition) << what;
+    EXPECT_EQ(a.WindowBorderHoverPadding, b.WindowBorderHoverPadding) << what;
+    EXPECT_EQ(a.FontScaleMain, b.FontScaleMain) << what;
+    for (int i = 0; i < ImGuiCol_COUNT; ++i) {
+        const ImVec4 x = a.Colors[i], y = b.Colors[i];
+        EXPECT_TRUE(x.x == y.x && x.y == y.y && x.z == y.z && x.w == y.w)
+            << what << ": " << ImGui::GetStyleColorName(i);
+    }
+}
+
+} // namespace
+
+// Without token overrides the "material" preset's ImGuiStyle is, field by field, what it was before it followed the
+// tokens, whatever the spacing, shape, font scale and scheme.
+TEST_F(MaterialTokensTest, ImGuiStyleWithoutOverridesIsUnchanged) {
+    Theme spaced;
+    spaced.spacing = 5.0f;
+    spaced.shape = {.extraSmall = 2, .small = 6, .medium = 10, .large = 40, .extraLarge = 20};
+    spaced.fontScale = 1.5f;
+    spaced.dark = false;
+    spaced.scheme = generateScheme(spaced.seed, false);
+    Theme flat;
+    flat.spacing = 0.0f;
+    flat.shape = {.extraSmall = 0, .small = 0, .medium = 0, .large = 0, .extraLarge = 0};
+    for (const auto& [what, t] :
+         {std::pair{"defaults", Theme{}}, std::pair{"spaced", spaced}, std::pair{"flat", flat}}) {
+        Theme before = t;
+        before.style = materialGeometryBeforeTokens(t);
+        expectSameStyle(styleOf(t), styleOf(before), what);
+    }
+}
+
+// Token overrides restyle ImGui's own style under the "material" preset, relative to Material's values.
+TEST_F(MaterialTokensTest, ImGuiStyleFollowsTheTokens) {
+    const auto px = [](float v) { return std::trunc(dp(v)); }; // ScaleAllSizes truncates
+    const auto line = [](float v) { return std::max(1.0f, std::round(dp(v))); };
+    const ImGuiStyle& st = ImGui::GetStyle();
+
+    // controlHeight moves the frame's height (8dp more: 4dp more padding above and below), paddingX scales the
+    // horizontal paddings (12dp is half Material's 24dp), gap the inner spacing, strokeWidth Material's lines.
+    applyTheme(R"(theme { tokens = { controlHeight = 48, paddingX = 12, gap = 4, strokeWidth = 2 } })");
+    EXPECT_TRUE(luaui::errors().empty());
+    EXPECT_FLOAT_EQ(st.FramePadding.x, px(6));
+    EXPECT_FLOAT_EQ(st.FramePadding.y, px(12));
+    EXPECT_FLOAT_EQ(st.CellPadding.x, px(4));
+    EXPECT_FLOAT_EQ(st.CellPadding.y, px(4));
+    EXPECT_FLOAT_EQ(st.ItemInnerSpacing.x, px(4));
+    EXPECT_FLOAT_EQ(st.ItemInnerSpacing.y, px(4));
+    EXPECT_FLOAT_EQ(st.ItemSpacing.x, px(8)); // between controls: the theme's spacing
+    EXPECT_FLOAT_EQ(st.ChildBorderSize, line(2));
+    EXPECT_FLOAT_EQ(st.TabBarBorderSize, line(2));
+    EXPECT_FLOAT_EQ(st.SeparatorTextBorderSize, line(2));
+    EXPECT_FLOAT_EQ(st.FrameBorderSize, 0.0f); // Material's frames have no outline
+    EXPECT_FLOAT_EQ(st.WindowBorderSize, 0.0f);
+    // controlRadius 20 is no longer half the height: the frames, grabs and tabs take it, as the buttons do.
+    EXPECT_FLOAT_EQ(st.FrameRounding, px(20));
+    EXPECT_FLOAT_EQ(st.GrabRounding, px(20));
+    EXPECT_FLOAT_EQ(st.TabRounding, px(20));
+
+    // A shorter control (32dp: 4dp less padding), a control radius below full corners, a smaller overlay radius.
+    applyTheme(R"(theme { tokens = { controlHeight = 32, controlRadius = 6, overlayRadius = 10, strokeWidth = 0 } })");
+    EXPECT_FLOAT_EQ(st.FramePadding.y, px(4));
+    EXPECT_FLOAT_EQ(st.FrameRounding, px(6));
+    EXPECT_FLOAT_EQ(st.GrabRounding, px(6));
+    EXPECT_FLOAT_EQ(st.TabRounding, px(6));
+    EXPECT_FLOAT_EQ(st.WindowRounding, px(10)); // shape.large 16, capped
+    EXPECT_FLOAT_EQ(st.ChildRounding, px(10));  // shape.medium 12, capped
+    EXPECT_FLOAT_EQ(st.PopupRounding, px(4));   // shape.extraSmall, under the cap
+    EXPECT_FLOAT_EQ(st.ChildBorderSize, 0.0f);
+    EXPECT_FLOAT_EQ(st.TabBarBorderSize, 0.0f);
+    EXPECT_FLOAT_EQ(st.SeparatorTextBorderSize, 0.0f);
+
+    // An overlay radius above shape.extraLarge doesn't round the containers further than `shape` does.
+    applyTheme(R"(theme { tokens = { overlayRadius = 40 } })");
+    EXPECT_FLOAT_EQ(st.WindowRounding, px(16));
+    EXPECT_FLOAT_EQ(st.PopupRounding, px(4));
+
+    // density multiplies the paddings and the inner spacing, not the radii and strokes. Full corners (20 of 20dp):
+    // the frames, grabs and tabs keep the shape scale's.
+    applyTheme(R"(theme { tokens = { density = 0.5 } })");
+    EXPECT_FLOAT_EQ(st.FramePadding.x, px(6));
+    EXPECT_FLOAT_EQ(st.FramePadding.y, px(4));
+    EXPECT_FLOAT_EQ(st.CellPadding.x, px(4));
+    EXPECT_FLOAT_EQ(st.CellPadding.y, px(2));
+    EXPECT_FLOAT_EQ(st.ItemInnerSpacing.x, px(4));
+    EXPECT_FLOAT_EQ(st.FrameRounding, px(4));
+    EXPECT_FLOAT_EQ(st.GrabRounding, px(99));
+    EXPECT_FLOAT_EQ(st.TabRounding, px(8));
+    EXPECT_FLOAT_EQ(st.ChildBorderSize, line(1));
+    // A frame's padding never goes negative.
+    applyTheme(R"(theme { tokens = { controlHeight = 8 } })");
+    EXPECT_FLOAT_EQ(st.FramePadding.y, 0.0f);
+
+    // `style` overrides still win, and the stock presets ignore the tokens.
+    applyTheme(R"(theme { tokens = { controlRadius = 6 }, style = { FrameRounding = 9 } })");
+    EXPECT_FLOAT_EQ(st.FrameRounding, px(9));
+    applyTheme(R"(theme { preset = "imgui-dark", tokens = { controlRadius = 6, paddingX = 48 } })");
+    EXPECT_FLOAT_EQ(st.FrameRounding, px(ImGuiStyle{}.FrameRounding));
+    EXPECT_FLOAT_EQ(st.FramePadding.x, px(ImGuiStyle{}.FramePadding.x));
 }

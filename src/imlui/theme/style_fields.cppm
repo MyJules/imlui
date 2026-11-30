@@ -27,6 +27,8 @@ inline constexpr float maxStyleValue = 10000.0f;
 /// Sets ImGuiStyle field `name` of `style` to `value` (a scalar field takes `value.x`); nothing when `name` isn't a
 /// field.
 void setStyleField(ImGuiStyle& style, std::string_view name, ImVec2 value);
+/// ImGuiStyle field `name` of `style` (a scalar field in `x`, `y` 0); {0, 0} when `name` isn't a field.
+[[nodiscard]] ImVec2 styleField(const ImGuiStyle& style, std::string_view name);
 
 /// Looks up an ImGuiCol index by its name ("WindowBg", "Text", ...); -1 if unknown.
 [[nodiscard]] int imguiColorIndex(std::string_view name);
@@ -120,6 +122,13 @@ void setStyleField(ImGuiStyle& style, std::string_view name, ImVec2 value) {
         else
             style.*std::get<VecField>(f.member) = value;
     }
+}
+
+ImVec2 styleField(const ImGuiStyle& style, std::string_view name) {
+    const auto field = std::ranges::find(styleFields, name, &StyleField::name);
+    if (field == std::ranges::end(styleFields)) return {0.0f, 0.0f};
+    if (const auto* fp = std::get_if<FloatField>(&field->member)) return {style.*(*fp), 0.0f};
+    return style.*std::get<VecField>(field->member);
 }
 
 int imguiColorIndex(std::string_view name) {

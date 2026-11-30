@@ -7,8 +7,6 @@ records what landed.
 
 Follow-ups not scheduled yet:
 
-- Skins: under Material the ImGui style (`"material"` preset) still maps the scheme and `shape` only; it could follow
-  the tokens as it does under Fluent (`FrameRounding` from `controlRadius`, `FramePadding` from `controlHeight`, ...).
 - clang-tidy 22.1.7 crashes in `readability-identifier-naming` on some modules, a clang-tidy bug triggered by the
   mix of global-module-fragment includes and `import std` (see [Development](development.md#clang-tidy-and-clice)):
   report it upstream with a reduced repro, and re-check with the next LLVM release.
