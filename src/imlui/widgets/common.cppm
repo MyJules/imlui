@@ -10,3 +10,4 @@ export import imlui.widgets.focus;
 export import imlui.widgets.popup_over;
 export import imlui.widgets.placement;
 export import imlui.widgets.draw;
+export import imlui.widgets.row_text;

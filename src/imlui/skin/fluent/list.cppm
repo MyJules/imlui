@@ -5,7 +5,9 @@
 // (plateInsetX/plateInsetY from its edges, the control radius). Selected, subtleBackgroundSelected and a brand pill
 // (the selection indicator) sits at the plate's left edge, 10dp long while pressed. Height: controlHeight + 8dp (40dp),
 // with a supporting line controlHeight + 24dp (56dp), the extras scaled by the density. Natural width 320dp, md's
-// (the ListItem element measures a row by its supporting text and width alone).
+// (the ListItem element measures a row by its supporting text and width alone). The headline and the supporting line
+// end the gap token before the trailing text, cut with an ellipsis; when tight the trailing text yields first
+// (md::fitRowText).
 //
 // An expander header is Fluent 2's AccordionHeader (size medium, its expand icon at the start, v9's default): no fill
 // (transparentBackground; v9's header shows no hover), controlHeight + 12dp high (44dp, the header's minHeight; with a
@@ -118,21 +120,24 @@ bool listItem(const Look& look, const char* id, const ListItemOptions& o) {
         drawContent(dl, l.trail, right - l.trail.iconPx, cy, secondary);
         right -= l.trail.iconPx + gap(look);
     }
-    if (l.trailingTextW > 0) {
-        md::drawText(dl, captionStyle, {right - l.trailingTextW, md::textTop(captionStyle, cy)}, secondary,
-                     o.trailingText);
-        right -= l.trailingTextW + gap(look);
+    // The headline and supporting line share what is left with the trailing text, the gap token apart; each is cut
+    // with an ellipsis, and the trailing text yields first (md::fitRowText).
+    const float textW = std::max(md::measure(bodyStyle, o.headline).x,
+                                 o.supporting.empty() ? 0.0f : md::measure(captionStyle, o.supporting).x);
+    const md::RowTextFit fit = md::fitRowText(right - x, textW, l.trailingTextW, gap(look));
+    if (fit.trailing > 0) {
+        const std::string trailing = md::fitText(captionStyle, o.trailingText, fit.trailing);
+        md::drawText(dl, captionStyle, {right - md::measure(captionStyle, trailing).x, md::textTop(captionStyle, cy)},
+                     secondary, trailing);
     }
-    dl->PushClipRect({x, p.y}, {std::max(x, right), p.y + l.h}, true);
     if (o.supporting.empty()) {
-        md::drawText(dl, bodyStyle, {x, md::textTop(bodyStyle, cy)}, c.text, o.headline);
+        md::drawTextFit(dl, bodyStyle, {x, md::textTop(bodyStyle, cy)}, fit.text, c.text, o.headline);
     } else {
         const float hh = md::measure(bodyStyle, "Ag").y, sh = md::measure(captionStyle, "Ag").y;
         const float y = std::round(cy - (hh + sh) * 0.5f);
-        md::drawText(dl, bodyStyle, {x, y}, c.text, o.headline);
-        md::drawText(dl, captionStyle, {x, y + hh}, secondary, o.supporting);
+        md::drawTextFit(dl, bodyStyle, {x, y}, fit.text, c.text, o.headline);
+        md::drawTextFit(dl, captionStyle, {x, y + hh}, fit.text, secondary, o.supporting);
     }
-    dl->PopClipRect();
     if (item.focused) drawFocusRect(dl, a, b, radius, look);
     return clicked;
 }
@@ -161,16 +166,16 @@ bool expander(const Look& look, const char* id, std::string_view title, std::str
     md::drawIcon(dl, *open ? "expand_more" : "chevron_right", {ix + iconPx * 0.5f, cy}, expandIconSize, fg);
 
     const float x = ix + iconPx + dp(expandIconGap);
-    dl->PushClipRect({x, p.y}, {std::max(x, q.x - dp(headerPadEnd)), q.y}, true);
+    // The title and supporting line end at the end padding, cut with an ellipsis.
+    const float room = q.x - dp(headerPadEnd) - x;
     if (supporting.empty()) {
-        md::drawText(dl, bodyStyle, {x, md::textTop(bodyStyle, cy)}, fg, title);
+        md::drawTextFit(dl, bodyStyle, {x, md::textTop(bodyStyle, cy)}, room, fg, title);
     } else {
         const float th = md::measure(bodyStyle, "Ag").y, sh = md::measure(captionStyle, "Ag").y;
         const float y = std::round(cy - (th + sh) * 0.5f);
-        md::drawText(dl, bodyStyle, {x, y}, fg, title);
-        md::drawText(dl, captionStyle, {x, y + th}, secondary, supporting);
+        md::drawTextFit(dl, bodyStyle, {x, y}, room, fg, title);
+        md::drawTextFit(dl, captionStyle, {x, y + th}, room, secondary, supporting);
     }
-    dl->PopClipRect();
     if (item.focused) drawFocusRect(dl, p, q, controlRadius(look), look);
     return clicked;
 }

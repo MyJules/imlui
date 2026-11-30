@@ -223,11 +223,13 @@ bool navigationItem(const Look& look, const char* id, std::string_view iconName,
         drawBadge(dl, {isDot(badge) ? right - dp(badgeDot) : right, cy}, badge, false, pl.item.disabled, look);
         right -= badgeWidth(badge) + gap(look);
     }
+    // The badge keeps its width; the label ends the gap token before it, cut with an ellipsis.
     dl->PushClipRect({x, pl.a.y}, {std::max(x, right), pl.b.y}, true);
     if (hasIcon(iconName)) md::drawIcon(dl, iconName, {x + iconPx * 0.5f, cy}, navIconDp(look), pl.colors.icon);
-    const TextStyle style = selected ? selectedDrawerStyle : bodyStyle;
-    md::drawText(dl, style, {x + iconPx + dp(drawerIconGap), md::textTop(style, cy)}, pl.colors.text, label);
     dl->PopClipRect();
+    const TextStyle style = selected ? selectedDrawerStyle : bodyStyle;
+    const float labelX = x + iconPx + dp(drawerIconGap);
+    md::drawTextFit(dl, style, {labelX, md::textTop(style, cy)}, right - labelX, pl.colors.text, label);
     if (pl.item.focused) drawFocusRect(dl, pl.a, pl.b, controlRadius(look), look);
     return pl.clicked;
 }

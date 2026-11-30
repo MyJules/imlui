@@ -1081,7 +1081,8 @@ TabBar { currentIndex = bind(s, "tab"),
 ### Section / Expander
 
 A collapsible header (48dp, or 64dp with supporting text). The children are indented 16dp while expanded.
-`Expander` is an alias.
+`Expander` is an alias. The title and supporting text end 16dp before the expand icon (Fluent: at the end padding),
+cut with an ellipsis when longer.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -1153,7 +1154,8 @@ A navigation destination. It takes the look of the navigation container it's ren
 
 - **by default** (a `ScrollView` used as a standard drawer, a `ModalNavigationDrawer`, a rail's `header`,
   anywhere else): a drawer item, a 56dp pill with a leading icon, a `labelLarge` label and an optional trailing
-  badge text;
+  badge text (the badge keeps its width; the label ends 12dp before it, Fluent's the `gap` token, cut with an
+  ellipsis when longer);
 - **in a `NavigationBar`**: a bar destination, an 80dp tall cell with a 24dp icon in a 64x32dp pill indicator and a
   `labelMedium` label below;
 - **in a `NavigationRail`**: a rail destination, 56dp tall, with a 56x32dp indicator and the label below.
@@ -1526,12 +1528,18 @@ Row { spacing = 8,
 
 A one-line (56dp) or two-line (72dp) list item.
 
+The headline and the supporting text get the room the leading icon, the trailing icon and the trailing text leave,
+16dp from the trailing text (Fluent: the `gap` token), and are cut with an ellipsis when longer. When the room is
+tight the trailing text yields first: the headline keeps at least 64dp (or its whole width when shorter), the trailing
+text is cut with an ellipsis to make that room, and below 32dp it is dropped and the headline takes its place. Icons
+keep their size.
+
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `text` | string | `""` | Positional. Headline (`bodyLarge`). |
 | `supportingText` | string | `""` | Second line; makes the item two-line. |
 | `icon` | icon | `""` | Leading icon. |
-| `trailingText` | string | `""` | Trailing label (`labelSmall`). |
+| `trailingText` | string | `""` | Trailing label (`labelSmall`). Cut, then dropped, before the headline is cut below 64dp (above). |
 | `trailingIcon` | icon | `""` | Trailing icon. |
 | `selected` | bool | `false` | Selected look. |
 | `width` | size | `0` (fill) | *Raw.* |

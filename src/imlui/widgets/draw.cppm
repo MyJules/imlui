@@ -26,8 +26,12 @@ inline constexpr float hugeExtent = 3.4e38f;
 
 [[nodiscard]] ImVec2 measure(TextStyle style, std::string_view s);
 void drawText(ImDrawList* dl, TextStyle style, ImVec2 pos, Color c, std::string_view s);
-/// Draws `s` at `pos`, cut to `maxWidth` pixels: a line too long for it ends in the font's ellipsis. Returns the width
-/// drawn. Unlike ImGui::RenderTextEllipsis it takes the style's font, not the current one.
+/// `s` cut to `maxWidth` pixels in `style`: unchanged when it fits, else its longest prefix (cut between code points,
+/// trailing spaces dropped) followed by the font's ellipsis. Empty when not even the ellipsis fits.
+[[nodiscard]] std::string fitText(TextStyle style, std::string_view s, float maxWidth);
+/// Draws `s` at `pos`, cut to `maxWidth` pixels like fitText(): a line too long for it ends in the font's ellipsis,
+/// and nothing is drawn when not even the ellipsis fits. Returns the width drawn. Unlike ImGui::RenderTextEllipsis it
+/// takes the style's font, not the current one.
 float drawTextFit(ImDrawList* dl, TextStyle style, ImVec2 pos, float maxWidth, Color c, std::string_view s);
 /// Draws `s` vertically centered on `cy`, starting at x.
 void drawTextV(ImDrawList* dl, TextStyle style, float x, float cy, Color c, std::string_view s);
@@ -94,14 +98,10 @@ void drawText(ImDrawList* dl, TextStyle style, ImVec2 pos, Color c, std::string_
     dl->AddText(font(style), fontPixels(style), pos, col(c), s.data(), s.data() + s.size());
 }
 
-float drawTextFit(ImDrawList* dl, TextStyle style, ImVec2 pos, float maxWidth, Color c, std::string_view s) {
-    const float full = measure(style, s).x;
-    if (full <= maxWidth) {
-        drawText(dl, style, pos, c, s);
-        return full;
-    }
+std::string fitText(TextStyle style, std::string_view s, float maxWidth) {
+    if (measure(style, s).x <= maxWidth) return std::string{s};
     ImFont* f = font(style);
-    if (!f || !(maxWidth > 0.0f)) return 0.0f;
+    if (!f || !(maxWidth > 0.0f)) return {};
     // The font's ellipsis (ImGui bakes U+2026 from three dots when the font lacks it), as UTF-8.
     const auto ch = static_cast<std::uint32_t>(f->EllipsisChar != 0 ? f->EllipsisChar : 0x2026);
     std::string ellipsis;
@@ -114,6 +114,7 @@ float drawTextFit(ImDrawList* dl, TextStyle style, ImVec2 pos, float maxWidth, C
                     static_cast<char>(0x80 | (ch & 0x3F))};
     }
     const float room = maxWidth - measure(style, ellipsis).x;
+    if (room < 0.0f) return {};
     // The longest prefix, cut between code points, that fits before the ellipsis: a binary search over the cuts.
     std::vector<std::size_t> cuts;
     for (std::size_t i = 0; i < s.size(); ++i)
@@ -128,6 +129,17 @@ float drawTextFit(ImDrawList* dl, TextStyle style, ImVec2 pos, float maxWidth, C
         head.remove_suffix(1);
     std::string line{head};
     line += ellipsis;
+    return line;
+}
+
+float drawTextFit(ImDrawList* dl, TextStyle style, ImVec2 pos, float maxWidth, Color c, std::string_view s) {
+    const float full = measure(style, s).x;
+    if (full <= maxWidth) {
+        drawText(dl, style, pos, c, s);
+        return full;
+    }
+    const std::string line = fitText(style, s, maxWidth);
+    if (line.empty()) return 0.0f;
     drawText(dl, style, pos, c, line);
     return measure(style, line).x;
 }
