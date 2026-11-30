@@ -54,6 +54,7 @@ import imlui.ui.layout_box;
 import imlui.ui.layout_cache;
 import imlui.ui.main_thread;
 import imlui.ui.main_timers;
+import imlui.ui.owned_windows;
 import imlui.ui.renderer;
 import imlui.ui.touch_scroll;
 import imlui.ui.elements.builtin;
@@ -501,6 +502,7 @@ void Engine::shutdown() {
     // The cached images' textures go with the window (its backend destroys them): dropped first, so a second run()
     // decodes them again instead of drawing textures of a context that's gone.
     m_images.clear();
+    windows::clear(); // what the closed state's elements released: their windows go with the context
     m_window.destroy();
     m_openedWith.reset();
     m_requestedRenderer = platform::GraphicsApi::Auto;
@@ -548,6 +550,7 @@ void Engine::renderFrame() {
     m_presentedSize = size;
     m_presentedScale = dpiScale();
     m_images.collect(); // textures the backend destroyed while drawing this frame
+    windows::collect(); // the child windows of elements that died (imlui.ui.owned_windows)
     if (!m_renderer.windowTitle().empty()) m_window.setTitle(m_renderer.windowTitle());
     applyPendingWindowSize();
 }

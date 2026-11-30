@@ -497,6 +497,7 @@ using ImGui::DockBuilderSplitNode;
 using ImGui::DockBuilderFinish;
 using ImGui::DockBuilderDockWindow; // tests: moves a window as the user dragging it would
 using ImGui::FindWindowByID; // a saved dock layout: where each Window is docked
+using ImGui::FindWindowByName; // tests: a window by its name (owned_windows_test)
 using ImGui::FocusWindow;    // a restored dock layout: the selected tab of the focused node
 // layout
 using ImGui::GetContentRegionAvail;
@@ -678,6 +679,19 @@ inline constexpr ImTextureID invalidTextureId = ImTextureID_Invalid;
 /// child window a layout opens) makes IDs there the ones they would be outside it.
 ImGuiID currentIdSeed();
 
+/// Deletes the child windows `ids[0..*count)` of the current context, each with the child windows under it, and the
+/// tables and tab bars in them. ImGui itself never deletes a window: one whose ID is never submitted again (an element
+/// that died, whose IDs no other element will make) keeps its ImGuiWindow, draw list and state for good, and every
+/// NewFrame walks it. Call between frames only (does nothing inside one). A window is left alone, its ID kept in
+/// `ids` (compacted to the front, *count updated) to try again later, while it or a child window under it is in use:
+/// drawn in the current or the previous frame, focused, hovered, moved, active, holding an open popup or a dock node.
+/// IDs with no window, or of a window that isn't a child window, are dropped. Other windows' links to the deleted
+/// ones (a popup's or tooltip's parent, the last child window the navigation came from) are cleared. Returns how many
+/// windows were deleted.
+int discardChildWindows(ImGuiID* ids, int* count);
+/// The current context's windows (ImGui's g.Windows): what discardChildWindows() shrinks.
+int windowCount();
+
 /// DOCKING_HOST_DRAW_CHANNEL_BG / _FG: a dock host window's draw list is split in two while the frame is built, the
 /// areas' backgrounds in the first channel and their tab bars (and splitters) in the second.
 inline constexpr int dockHostChannelBackground = DOCKING_HOST_DRAW_CHANNEL_BG;
@@ -696,5 +710,143 @@ module :private;
 namespace imgui {
 
 ImGuiID currentIdSeed() { return ImGui::GetCurrentWindowRead()->IDStack.back(); }
+
+namespace {
+
+/// Whether `window` holds on to something that a deletion would leave dangling or cut short: it was drawn in the
+/// current or the previous frame (draw data, items), or the context points at it (focus, hover, a move, an active
+/// item, navigation, an open popup, a dock node, a viewport, a box selection).
+bool windowInUse(const ImGuiContext& g, const ImGuiWindow* w) {
+    if (w->Active || w->WasActive || w->LastFrameActive >= g.FrameCount - 1) return true;
+    if (w->DockNode || w->DockNodeAsHost || w->DockIsActive) return true;
+    if (w == g.CurrentWindow || w == g.HoveredWindow || w == g.HoveredWindowUnderMovingWindow ||
+        w == g.HoveredWindowBeforeClear || w == g.MovingWindow || w == g.WheelingWindow || w == g.ActiveIdWindow ||
+        w == g.NavWindow || w == g.NavWindowingTarget || w == g.NavWindowingTargetAnim ||
+        w == g.NavWindowingListWindow || w == g.LogWindow || w == g.BoxSelectState.Window)
+        return true;
+    for (const ImGuiPopupData& p : g.OpenPopupStack)
+        if (p.Window == w || p.RestoreNavWindow == w) return true;
+    for (const ImGuiPopupData& p : g.BeginPopupStack)
+        if (p.Window == w || p.RestoreNavWindow == w) return true;
+    for (const ImGuiViewportP* v : g.Viewports)
+        if (v->Window == w) return true;
+    for (int i = 0; i < g.DockContext.Nodes.Data.Size; ++i) {
+        const auto* node = static_cast<const ImGuiDockNode*>(g.DockContext.Nodes.Data[i].val_p);
+        if (node &&
+            (node->HostWindow == w || node->VisibleWindow == w || node->Windows.contains(const_cast<ImGuiWindow*>(w))))
+            return true;
+    }
+    return false;
+}
+
+} // namespace
+
+int discardChildWindows(ImGuiID* ids, int* count) {
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    if (!ctx || ctx->WithinFrameScope || *count <= 0) return 0;
+    ImGuiContext& g = *ctx;
+
+    // The windows to delete: each child window asked for, with the child windows under it (their parent chain of child
+    // windows reaches it), all of them unused. A popup or tooltip begun from inside one isn't under it (ImGui shares
+    // tooltips, and reuses a popup by its ID): only its links to it are cleared below.
+    ImGuiStorage doomedSet; // window ID -> 1
+    ImVector<ImGuiWindow*> doomed;
+    ImVector<ImGuiWindow*> subtree;
+    int kept = 0;
+    for (int i = 0; i < *count; ++i) {
+        ImGuiWindow* root = ImGui::FindWindowByID(ids[i]);
+        if (!root || !(root->Flags & ImGuiWindowFlags_ChildWindow) || doomedSet.GetInt(root->ID) != 0) continue;
+        subtree.resize(0);
+        bool busy = false;
+        for (ImGuiWindow* w : g.Windows) {
+            bool under = false;
+            for (ImGuiWindow* p = w; p; p = (p->Flags & ImGuiWindowFlags_ChildWindow) ? p->ParentWindow : nullptr)
+                if (p == root) {
+                    under = true;
+                    break;
+                }
+            if (!under) continue;
+            if (windowInUse(g, w)) {
+                busy = true;
+                break;
+            }
+            subtree.push_back(w);
+        }
+        if (busy) {
+            ids[kept++] = ids[i];
+            continue;
+        }
+        for (ImGuiWindow* w : subtree)
+            if (doomedSet.GetInt(w->ID) == 0) {
+                doomedSet.SetInt(w->ID, 1);
+                doomed.push_back(w);
+            }
+    }
+    *count = kept;
+    if (doomed.empty()) return 0;
+    const auto isDoomed = [&](const ImGuiWindow* w) { return w != nullptr && doomedSet.GetInt(w->ID) != 0; };
+
+    // Tables and tab bars kept in the pools with a pointer to a window that goes: their IDs were made in that window,
+    // so nothing will submit them again either.
+    for (int i = 0; i < g.Tables.GetMapSize(); ++i)
+        if (ImGuiTable* t = g.Tables.TryGetMapData(i); t && (isDoomed(t->OuterWindow) || isDoomed(t->InnerWindow)))
+            ImGui::TableRemove(t);
+    for (int i = 0; i < g.TabBars.GetMapSize(); ++i)
+        if (ImGuiTabBar* b = g.TabBars.TryGetMapData(i); b && isDoomed(b->Window)) g.TabBars.Remove(b->ID, b);
+    for (int i = 0; i < g.MultiSelectStorage.GetMapSize(); ++i)
+        if (ImGuiMultiSelectState* s = g.MultiSelectStorage.TryGetMapData(i); s && isDoomed(s->Window))
+            s->Window = nullptr;
+
+    // The links of the windows that stay. A root link points at the window itself when its target goes (what it is for
+    // a window with no parent); the others are nullable.
+    for (ImGuiWindow* w : g.Windows) {
+        if (isDoomed(w)) continue;
+        if (isDoomed(w->ParentWindow)) w->ParentWindow = nullptr;
+        if (isDoomed(w->ParentWindowInBeginStack)) w->ParentWindowInBeginStack = nullptr;
+        if (isDoomed(w->ParentWindowForFocusRoute)) w->ParentWindowForFocusRoute = nullptr;
+        if (isDoomed(w->NavLastChildNavWindow)) w->NavLastChildNavWindow = nullptr;
+        if (isDoomed(w->RootWindow)) w->RootWindow = w;
+        if (isDoomed(w->RootWindowPopupTree)) w->RootWindowPopupTree = w;
+        if (isDoomed(w->RootWindowDockTree)) w->RootWindowDockTree = w;
+        if (isDoomed(w->RootWindowForTitleBarHighlight)) w->RootWindowForTitleBarHighlight = w;
+        if (isDoomed(w->RootWindowForNav)) w->RootWindowForNav = w;
+        for (int j = w->DC.ChildWindows.Size - 1; j >= 0; --j)
+            if (isDoomed(w->DC.ChildWindows[j])) w->DC.ChildWindows.erase(w->DC.ChildWindows.Data + j);
+    }
+    ImGuiNavItemData* const navResults[] = {&g.NavInitResult, &g.NavMoveResultLocal, &g.NavMoveResultLocalVisible,
+                                            &g.NavMoveResultOther, &g.NavTabbingResultFirst};
+    for (ImGuiNavItemData* r : navResults)
+        if (isDoomed(r->Window)) r->Clear();
+    if (isDoomed(g.TooltipPreviousWindow)) g.TooltipPreviousWindow = nullptr;
+
+    // Out of the context's lists, then deleted. The ID map is rebuilt once, sorted (a removal per entry would move the
+    // rest of it each time).
+    int focusRemoved = 0;
+    for (int i = g.WindowsFocusOrder.Size - 1; i >= 0; --i)
+        if (isDoomed(g.WindowsFocusOrder[i])) {
+            g.WindowsFocusOrder.erase(g.WindowsFocusOrder.Data + i);
+            ++focusRemoved;
+        }
+    if (focusRemoved > 0)
+        for (int i = 0; i < g.WindowsFocusOrder.Size; ++i)
+            g.WindowsFocusOrder[i]->FocusOrder = static_cast<short>(i);
+    int out = 0;
+    for (ImGuiWindow* w : g.Windows)
+        if (!isDoomed(w)) g.Windows[out++] = w;
+    g.Windows.resize(out);
+    g.WindowsTempSortBuffer.resize(0);
+    g.WindowsById.Data.resize(0);
+    for (ImGuiWindow* w : g.Windows)
+        g.WindowsById.Data.push_back(ImGuiStoragePair(w->ID, static_cast<void*>(w)));
+    g.WindowsById.BuildSortByKey();
+    for (ImGuiWindow* w : doomed)
+        IM_DELETE(w);
+    return doomed.Size;
+}
+
+int windowCount() {
+    const ImGuiContext* ctx = ImGui::GetCurrentContext();
+    return ctx ? ctx->Windows.Size : 0;
+}
 
 } // namespace imgui

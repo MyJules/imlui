@@ -50,6 +50,7 @@ import imlui.theme.typography;
 import imlui.ui.clock;
 import imlui.ui.frame_request;
 import imlui.ui.main_timers;
+import imlui.ui.owned_windows;
 import imlui.ui.renderer;
 import imlui.ui.elements.builtin;
 import imlui.types.element;
@@ -215,6 +216,7 @@ HeadlessFrame::~HeadlessFrame() {
     // The Lua state first: closing it destroys the element instances and detaches the singletons.
     if (m_state) lua::close(m_state);
     clearFontLibrary(); // its fonts are this context's, its resources this harness's
+    windows::clear();   // the windows the closed state's elements released go with the context
     ImGui::DestroyContext(m_context);
     luaui::clearErrors();
     clearFrameRequests();
@@ -323,6 +325,7 @@ void HeadlessFrame::renderFrame(std::string_view root) {
     ImGui::End();
     ImGui::Render();
     m_images.collect(); // after the frame, like the Engine: destroyed textures, the budget
+    windows::collect(); // and the child windows of the elements that died
     ++m_frames;
 }
 

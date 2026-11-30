@@ -37,6 +37,7 @@ import imlui.types.type_builder;
 import imlui.ui.draw_transform;
 import imlui.ui.item_size;
 import imlui.ui.layout_box;
+import imlui.ui.owned_windows;
 import imlui.ui.renderer;
 
 export namespace imlui {
@@ -69,6 +70,9 @@ public:
     /// Its width (the available width unless set), and its height: fixed, or the tallest child with its margins when
     /// every visual child has an intrinsic size. None for a fill height.
     [[nodiscard]] std::optional<ImVec2> intrinsicSize(const Frame& frame, float maxWidth) override;
+
+private:
+    windows::Owner m_windows; ///< its later layers' child windows, deleted once it is gone (imlui.ui.owned_windows)
 };
 
 } // namespace imlui
@@ -232,7 +236,9 @@ void Box::render(Frame& frame) {
         const ImVec2 outerMin = outer->GetClipRectMin(), outerMax = outer->GetClipRectMax();
         const float bleed = frame.dp(16.0f);
         const ImVec2 windowSize{std::max(1.0f, std::ceil(size->x)), std::max(1.0f, std::ceil(size->y))};
-        if (ImGui::BeginChild(windowId, windowSize, childFlags, windowFlags)) {
+        const bool shown = ImGui::BeginChild(windowId, windowSize, childFlags, windowFlags);
+        m_windows.note();
+        if (shown) {
             ImGui::PushClipRect({std::max(outerMin.x, pos.x - bleed), std::max(outerMin.y, pos.y - bleed)},
                                 {std::min(outerMax.x, pos.x + windowSize.x + bleed),
                                  std::min(outerMax.y, pos.y + windowSize.y + bleed)},
