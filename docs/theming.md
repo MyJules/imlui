@@ -200,6 +200,16 @@ every size is Material 3's.
 | `iconSize` | The icons of buttons, chips and segmented buttons (18dp). The 24dp icons of icon buttons, fields, lists, menus, tabs and navigation stay 24dp. |
 | `density` | Multiplies all of the heights, paddings and gaps above. |
 
+**Short filled fields.** A filled text field, combo box, spin box or color picker floats its label 8dp below the top
+and puts its text on a 24dp line 8dp above the bottom, from Material's 56dp up. Shorter (a smaller `controlHeight`,
+`density` < 1) the label and the text keep their sizes and move closer: the space left between their glyphs (28dp at
+56dp: 8dp above the label, 8dp between, 12dp below the text) shrinks in those proportions, so they never overlap
+(`controlHeight = 32, density = 0.85`, a 40.8dp field, leaves about 3.7dp each above and between). A field too short
+for both (less than 2dp would be left between them: below about 35dp with the default fonts) doesn't float its label:
+the label shows at rest, in an empty field that isn't focused, and fades out as the field takes focus or a value,
+while the text is centered (a spin box, always holding a value, then shows no label). Outlined fields, whose label
+sits on the outline, and multi-line ones are unaffected (`md::field::filledLayout`).
+
 What the tokens don't cover keeps Material 3's metrics: the checkbox, radio and switch marks, the slider, the progress
 indicators, the navigation bar and rail, the snackbar, cards' and dialogs' padding, the FAB's own padding and icon.
 ImGui's own style (the `"material"` preset, under design `"material"` or any design but `"fluent"`) follows the same

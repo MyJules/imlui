@@ -350,6 +350,18 @@ sees the current Lua values even if the element never rendered.
 A method whose result arrives later returns an [`imlui::Future<T>`](#futures): the script gets a future it can
 `await`.
 
+**Several results.** A method returning `imlui::Results<Ts...>` (module `imlui.types.results`, a `std::tuple<Ts...>`
+named `values`) returns one Lua value per type, each converted by its `LuaConvert` (an empty `std::optional` is
+`nil`), and the Lua definitions list one result type each (`fun(self: DockSpace, layout: ...): boolean, string?`).
+The usual shape is `ok, why`, a failure the caller handles rather than a script error:
+
+```cpp
+imlui::Results<bool, std::optional<std::string>> Store::load(std::string text) {
+    if (!valid(text)) return {{false, "not a saved store"}};
+    return {{true, std::nullopt}};
+}
+```
+
 **Overloads.** `&T::fn` of an overloaded member doesn't name one function. Pick one by its parameter types with
 `imlui::overload<Args...>` (non-`const` members) or `imlui::constOverload<Args...>` (`const` members), from module
 `imlui.types.overload`. The class and the return type are deduced; no `static_cast` to the full member pointer

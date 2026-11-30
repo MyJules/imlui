@@ -19,6 +19,7 @@ import imlui.types.lua_definitions;
 import imlui.types.lua_function;
 import imlui.types.lua_types;
 import imlui.types.registry;
+import imlui.types.results;
 import imlui.types.script_object;
 import imlui.types.type_builder;
 import imlui.types.type_info;
@@ -747,6 +748,26 @@ private:
 };
 
 } // namespace
+
+namespace {
+
+class Loader final : public ScriptObject {
+public:
+    static void declare(TypeBuilder<Loader>& type) { type.method("load", &Loader::load, {"text"}); }
+    Results<bool, std::optional<std::string>, std::variant<int, std::string>> load(std::string) { return {}; }
+};
+
+} // namespace
+
+// A method returning Results<...> has one result type per value, each grouped ("(integer|string)").
+TEST(LuaDefinitions, SeveralResultsAreListed) {
+    TypeRegistry registry;
+    registry.registerSingleton("loader", std::make_shared<Loader>());
+    const std::string text = luaTypeDefinitions(registry);
+    EXPECT_NE(text.find("---@field load (fun(self: loader, text: string): boolean, string?, (integer|string))"), std::string::npos)
+        << text;
+    EXPECT_EQ(compileError(text, "types.lua"), "");
+}
 
 TEST(LuaDefinitions, FlowsDecideOptionalFields) {
     TypeRegistry registry;

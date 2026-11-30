@@ -13,6 +13,7 @@ import imlui.lua.storage;
 import imlui.storage;
 import imlui.types.element;
 import imlui.types.frame;
+import imlui.types.results;
 import imlui.types.type_builder;
 import imlui.ui.dock_layout;
 import imlui.ui.docking;
@@ -31,7 +32,8 @@ export namespace imlui {
 ///          height (size, default: the remaining height)
 /// Methods: resetLayout() (builds the layout again on the next frame, and docks the Windows that name an area anew),
 ///          saveLayout() (the current arrangement as a layout table), saveLayoutText() (the same as text),
-///          loadLayout(layout) (builds a saved layout on the next frame)
+///          loadLayout(layout) (builds a saved layout on the next frame; a malformed one changes nothing and returns
+///          false and why, unreported: the `layout` prop's errors are reported)
 /// Signals: onLayoutChanged(self, layout) (the user changed the arrangement; at the end of a drag)
 ///
 /// The layout is built on the first frame the element renders (so again after a reload), and by resetLayout().
@@ -66,9 +68,10 @@ public:
     [[nodiscard]] std::optional<DockLayoutText> saveLayout() const;
     /// The same as text (a Lua table constructor that loadLayout reads back).
     [[nodiscard]] std::optional<std::string> saveLayoutText() const;
-    /// Builds `layout` (a saved one) on the next frame instead of the `layout` prop. A layout with errors is reported
-    /// and changes nothing: false.
-    bool loadLayout(DockLayout layout);
+    /// Builds `layout` (a saved one) on the next frame instead of the `layout` prop: true. A layout with errors changes
+    /// nothing and isn't reported (a stored layout gone stale is the caller's to handle): false and its errors, joined
+    /// by "; ".
+    Results<bool, std::optional<std::string>> loadLayout(DockLayout layout);
 
     /// The areas of the layout built last (name, dock node), `name`'s not included.
     [[nodiscard]] const std::vector<std::pair<std::string, ImGuiID>>& areas() const;
@@ -216,7 +219,9 @@ void DockSpace::declare(TypeBuilder<DockSpace>& type) {
         .doc("Builds `layout` (a table, or the text of `saveLayoutText()`) on the next frame instead of the `layout` "
              "prop, and docks the `Window`s it names where it says. A window it doesn't name docks at its `dock`; an "
              "area name of the `layout` prop it lacks is the central area; a window it names that doesn't exist is "
-             "ignored. A malformed layout is reported and changes nothing: `false`.")
+             "ignored. Returns `true`; a malformed layout changes nothing and returns `false` and why (a message naming "
+             "where: `loadLayout.split must be ...`), without reporting it: a stored layout that no longer reads is "
+             "the app's to handle (`if not ok then log.warn(why) end`).")
         .signal<DockLayoutText>("onLayoutChanged", {"layout"})
         .doc("The user changed the arrangement (moved a splitter, docked, undocked or moved a window, selected a "
              "tab): `layout` is `saveLayout()`'s. Told once the mouse button is up, not while dragging; not for a "
@@ -547,16 +552,18 @@ std::optional<std::string> DockSpace::saveLayoutText() const {
     return text;
 }
 
-bool DockSpace::loadLayout(DockLayout layout) {
+Results<bool, std::optional<std::string>> DockSpace::loadLayout(DockLayout layout) {
     if (!layout.errors.empty()) {
+        // Not reported: the caller gets the reason and decides (a stale saved layout is expected, not a script error).
+        std::string why;
         for (const std::string& e : layout.errors)
-            luaui::reportError("DockSpace: " + e);
-        return false;
+            why += (why.empty() ? "" : "; ") + e;
+        return {{false, std::move(why)}};
     }
     m_loaded = std::move(layout);
     m_built = false;
     m_saveAfterBuild = true;
-    return true;
+    return {{true, std::nullopt}};
 }
 
 const std::string& DockSpace::name() const { return m_name; }

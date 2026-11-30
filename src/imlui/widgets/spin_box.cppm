@@ -52,8 +52,11 @@ namespace {
 
 /// The input's top in a spin box `h` tall, for a `lineH` line.
 float spinInputY(std::string_view label, bool outlined, float h, float lineH) {
-    // Under a filled field's floating label: a 24dp line 8dp above the bottom.
-    return (!label.empty() && !outlined) ? h - dp(32) + (dp(24) - lineH) * 0.5f : (h - lineH) * 0.5f;
+    // Under a filled field's floating label: a 24dp line 8dp above the bottom, closer in a shorter field
+    // (field::filledLayout).
+    if (label.empty() || outlined) return (h - lineH) * 0.5f;
+    if (h >= dp(56)) return h - dp(32) + (dp(24) - lineH) * 0.5f;
+    return field::filledLayout(h).lineCenter - lineH * 0.5f;
 }
 
 } // namespace

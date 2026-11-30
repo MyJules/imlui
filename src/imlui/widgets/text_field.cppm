@@ -86,8 +86,10 @@ TextFieldLayout textFieldLayout(const TextFieldOptions& o) {
     l.lineH = linePixels(TextStyle::BodyLarge); // GetFontSize() inside pushFont(BodyLarge), without the push
     const bool hasLabel = !o.label.empty();
     if (o.multiline) l.inputY = (hasLabel && !o.outlined) ? dp(24) : dp(16);
-    // Under the floating label: a 24dp line 8dp above the bottom (at 24dp in Material's 56dp field).
-    else if (hasLabel && !o.outlined) l.inputY = l.h - dp(32) + (dp(24) - l.lineH) * 0.5f;
+    // Under the floating label: a 24dp line 8dp above the bottom (at 24dp in Material's 56dp field), closer in a
+    // shorter field, centered in one too short for a floating label (field::filledLayout).
+    else if (hasLabel && !o.outlined && l.h >= dp(56)) l.inputY = l.h - dp(32) + (dp(24) - l.lineH) * 0.5f;
+    else if (hasLabel && !o.outlined) l.inputY = field::filledLayout(l.h).lineCenter - l.lineH * 0.5f;
     else l.inputY = (l.h - l.lineH) * 0.5f;
     // The items textField() submits: the input (at least a line), the trailing button, the container's dummy and
     // the supporting text's below it.

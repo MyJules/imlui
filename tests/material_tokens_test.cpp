@@ -402,3 +402,51 @@ TEST_F(MaterialTokensTest, ImGuiStyleFollowsTheTokens) {
     EXPECT_FLOAT_EQ(st.FrameRounding, px(ImGuiStyle{}.FrameRounding));
     EXPECT_FLOAT_EQ(st.FramePadding.x, px(ImGuiStyle{}.FramePadding.x));
 }
+
+// A filled field's floating label and its text: Material's places from 56dp up (the same expressions as before, so the
+// default field is the same to the bit), closer together in a shorter field without overlapping, and no floating label
+// in one too short for both (the text centered instead).
+TEST_F(MaterialTokensTest, FilledFieldsPlaceTheLabelAndTextByTheirHeight) {
+    const float small = fontPixels(TextStyle::BodySmall), big = linePixels(TextStyle::BodyLarge);
+    md::field::FilledLayout l;
+    frame([&] { l = md::field::filledLayout(dp(56)); });
+    EXPECT_EQ(l.labelTop, dp(8));
+    EXPECT_EQ(l.lineCenter, dp(56) - dp(20));
+    EXPECT_TRUE(l.floats);
+    frame([&] { l = md::field::filledLayout(dp(72)); });
+    EXPECT_EQ(l.labelTop, dp(8));
+    EXPECT_EQ(l.lineCenter, dp(72) - dp(20));
+
+    // Shorter: the label's glyphs end above the text's, the text inside the field, down to where it stops floating.
+    bool stopped = false;
+    for (float h = 55.0f; h >= 20.0f; h -= 0.5f) {
+        frame([&] { l = md::field::filledLayout(dp(h)); });
+        if (!l.floats) {
+            stopped = true;
+            EXPECT_FLOAT_EQ(l.lineCenter, dp(h) * 0.5f) << h;
+            EXPECT_LT(dp(h), small + big + dp(7)) << h; // only once less than 2dp would be left between them
+            continue;
+        }
+        EXPECT_FALSE(stopped) << "floats again at " << h;
+        EXPECT_GE(l.labelTop, 0.0f) << h;
+        EXPECT_LE(l.labelTop + small + dp(2) - 0.01f, l.lineCenter - big * 0.5f) << h;
+        EXPECT_LE(l.lineCenter + big * 0.5f, dp(h)) << h;
+        EXPECT_LT(l.lineCenter - big * 0.5f - (l.labelTop + small), dp(8) + 0.01f) << h; // no more than at 56dp
+    }
+    EXPECT_TRUE(stopped);
+
+    // The case that overlapped: controlHeight 32 at density 0.85, a 40.8dp field. Its label floats, and the text
+    // sits on the field (it doesn't make the field taller).
+    applyTheme(R"(theme { tokens = { controlHeight = 32, density = 0.85 } })");
+    const Sizes z = sizes(skin());
+    EXPECT_FLOAT_EQ(z.textField.y, dp(40.8f));
+    EXPECT_FLOAT_EQ(z.spinBox.y, dp(40.8f));
+    frame([&] { l = md::field::filledLayout(dp(40.8f)); });
+    EXPECT_TRUE(l.floats);
+    // A field too short for both: no floating label (density 0.6, 28.8dp).
+    applyTheme(R"(theme { tokens = { controlHeight = 32, density = 0.6 } })");
+    EXPECT_FLOAT_EQ(sizes(skin()).textField.y, dp(28.8f));
+    frame([&] { l = md::field::filledLayout(dp(28.8f)); });
+    EXPECT_FALSE(l.floats);
+    EXPECT_TRUE(luaui::errors().empty());
+}

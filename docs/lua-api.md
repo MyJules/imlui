@@ -613,6 +613,10 @@ Scrolling from a script (see [Scrolling a ListView from a script](elements.md#sc
   never built: it scrolls by the known heights and corrects over the next frames as the items there are measured.
   `list:positionViewAtBeginning()`, `list:positionViewAtEnd()`. They work before the first render.
 - `list.firstVisibleIndex` (read-only) is the first item in view, with `onFirstVisibleIndexChanged(self, index)`.
+- By position, like any `ScrollView` (see [Scrolling a ScrollView from a script](elements.md#scrolling-a-scrollview-from-a-script)):
+  the two-way `contentX` / `contentY` (dp; `bind(s, "y")` follows the scroll, setting it scrolls there),
+  `view:scrollTo(x, y)` (`nil` keeps an axis), `view:scrollToTop()`, `view:scrollToBottom()`; clamped to the range,
+  they stop a fling, and the last of them and `positionViewAtIndex` wins.
 - Without `delegate`, `followBottom` and `positionViewAtIndex` work on its own children (the visible ones, an inline
   container's spliced in, counted from 1); `firstVisibleIndex` stays 0.
 
