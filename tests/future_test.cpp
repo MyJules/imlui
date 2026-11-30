@@ -1551,12 +1551,13 @@ TEST_F(LuaFutureTest, CancellingADerivedFutureStopsTheCxxWork) {
     EXPECT_TRUE(holdSawStop);
 }
 
+// An input cancelled cancels `all`, which then releases the other inputs, as cancelling `all` itself does.
 TEST_F(LuaFutureTest, AllIsCancelledByAnInputAndReleasesItsInputs) {
     EXPECT_EQ(m_h->run(R"(
         local a, b = future(), future()
         local both = all({ a, b })
         a:cancel()
-        assert(both.state == "cancelled" and b.state == "pending")
+        assert(both.state == "cancelled" and b.state == "cancelled")
 
         local kept, alone = future(), future()
         kept:next(function() end) -- another consumer

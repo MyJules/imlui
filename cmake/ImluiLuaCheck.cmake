@@ -11,6 +11,7 @@
 # server: tests/lua_check_ids.cmake runs it on the scripts in tests/lua_check/ids and compares the diagnostics with
 # their `-- expect:` marks. lua-language-server's logs go to <build>/lua-check/. Skipped when lua-language-server
 # isn't found. See docs/development.md, "Lua definitions check".
+include_guard(GLOBAL)
 find_program(IMLUI_LUA_LANGUAGE_SERVER NAMES lua-language-server)
 if(NOT IMLUI_LUA_LANGUAGE_SERVER)
     message(STATUS "lua-language-server not found: no `lua_check` target")

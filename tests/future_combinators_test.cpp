@@ -841,3 +841,43 @@ TEST_F(LuaCombinatorTest, LuaRaceTakesTheFirstAndReleasesTheRest) {
     m_h->renderFrame("root");
     EXPECT_TRUE(luaui::errors().empty());
 }
+
+TEST_F(LuaCombinatorTest, LuaAllReleasesTheRestWhenAnInputFailsOrIsCancelled) {
+    EXPECT_EQ(m_h->run(R"(
+        a, b, c = future(), future(), future()
+        c:next(function() end) -- another consumer
+        r = all({ a, b, c, 1 })
+        r:catch(function() end)
+        a:reject("a failed")
+        assert(r.state == "failed" and r.error == "a failed")
+        assert(b.state == "cancelled" and c.state == "pending")
+
+        d, e = future(), future()
+        s = all({ d, e })
+        e:cancel()
+        assert(s.state == "cancelled" and d.state == "cancelled")
+
+        -- An input settled already: the inputs after it are released too.
+        x = future(); x:reject("early")
+        p, q = future(), future()
+        early = all({ p, x, q })
+        early:catch(function() end)
+        assert(early.state == "failed" and early.error == "early")
+        assert(p.state == "cancelled" and q.state == "cancelled")
+
+        -- Done inputs don't release anything; the result still waits on the rest.
+        g, h = future(), future()
+        w = all({ g, h })
+        g:resolve(1)
+        assert(w.state == "pending" and h.state == "pending")
+        h:resolve(2)
+        assert(w.state == "done" and w.value[1] == 1 and w.value[2] == 2)
+    )"),
+              "");
+    // A C++ input whose sibling fails has its work cancelled.
+    ASSERT_EQ(m_h->run("v = future(); r2 = all({ t:promised(), v }); r2:catch(function() end); v:reject('v')"), "");
+    ASSERT_TRUE(lastPromise.has_value());
+    EXPECT_TRUE(lastPromise->stopToken().stop_requested());
+    m_h->renderFrame("root");
+    EXPECT_TRUE(luaui::errors().empty());
+}

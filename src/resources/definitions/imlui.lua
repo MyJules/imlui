@@ -520,7 +520,8 @@ function await(f) end
 ---@return Future<nil>
 function sleep(ms) end
 
----A future done with the list of the first values of `list` once all are done.
+---A future done with the list of the first values of `list` once all are done; failed or cancelled like the first
+---input that fails or is cancelled, and then the others are released.
 ---@param list any[]
 ---@return Future<any[]>
 function all(list) end
