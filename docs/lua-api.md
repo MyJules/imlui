@@ -386,10 +386,15 @@ without a script reload.
 ## Storage
 
 `ui.storage` keeps the app's own files between runs: settings, a [dock layout](elements.md#saving-the-arrangement),
-recent files. They live in one per-user folder the OS gives the app, named by the root window:
+recent files. They live in one per-user folder the OS gives the app, which the entry script names first, before
+any `require`:
 
 ```lua
-return ApplicationWindow { org = "MyCompany", app = "MyApp", ... }
+-- main.lua
+ui.app { org = "MyCompany", app = "MyApp" }
+local settings = require "settings" -- may use ui.storage at its top level
+...
+return ApplicationWindow { ... }
 ```
 
 | OS | Folder |
@@ -432,11 +437,14 @@ case.
 caller's line (`main.lua:12: ui.storage.write: the name "a/b" has a '/': it must be a plain file name, without folders`). What the disk does (a file that
 can't be read, a full disk) is a result, `nil`/`false` and a message, never an error.
 
-**When it works.** `ApplicationWindow { app }` names the app when the window is made, so `ui.storage` works from then
-on: in handlers, components, bindings, timers, a `DockSpace`'s `persist`. Code that runs before can't use it: a
-script's top level above `return ApplicationWindow { ... }`, and the window's children's tables (built before the
-window). Make the window first (`local root = ApplicationWindow { ... }`, the reads, then `return root`), or read in
-a function that runs later. Each load (a hot reload too) starts with no app named, until its window is made.
+**`ui.app { org, app }`** names the app, and `ui.storage` works from the next line on: in the entry script's top
+level, in every module it requires, in handlers, components, bindings, a `DockSpace`'s `persist`. Call it first in
+the entry script. A bad `org` or `app` raises an error there. `ApplicationWindow { org = ..., app = ... }` is a
+shorthand for it, which takes effect only when the window is made (after the script's top level and the window's
+children's tables ran), enough for an app that uses storage only in handlers or `persist`. Naming the app twice in
+one load (`ui.app` twice, or `ui.app` and the window) must give the same names, else it raises an error at the second
+one (`ApplicationWindow { app = "B" } doesn't match the app already named { app = "A" } (by ui.app)`). Each load (a hot
+reload too, and a failed one leaves the running script's) starts with no app named.
 
 **Tests and CI.** The environment variable `IMLUI_STORAGE_DIR=<dir>` (`EngineConfig::storageDir`) puts the files in
 `<dir>` instead, whatever `org` and `app` say (`app` is still required): a test runs with fresh, throwaway storage,

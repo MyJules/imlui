@@ -1456,7 +1456,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.lua.painter` | Canvas painter: `registerPainter`, `beginPaint`, `endPaint`; `setPainterFaultForTesting` (tests: throws inside the methods' C++-exception guard) |
 | `imlui.lua.native` | `NativeHooks` (quit, reload, title, zoom, window size) and `registerNative`: the `imlui.native` Lua library |
 | `imlui.lua.resources` | `registerResources(state, resources, loaded)`: the `imlui.resource` Lua library (`resolve`, `read`, `exists`, `load`, `find`) and the `package.searchers` entry for `imlui:/` |
-| `imlui.lua.storage` | `registerStorage(state, storage)`: the `imlui.storage` Lua library behind `ui.storage` (`setApp`, which the prelude's `ApplicationWindow` constructor calls; `problem`, which the prelude checks first to raise misuse at the caller's line; `read`, `write`, `remove`, `exists`, `list`, `folder`), and `storageOf(state)`, the state's `Storage` (`DockSpace { persist }`) |
+| `imlui.lua.storage` | `registerStorage(state, storage)`: the `imlui.storage` Lua library behind `ui.storage` (`setApp`, which the prelude's `ui.app` and `ApplicationWindow` constructor call, once per load: the prelude checks that a second naming agrees; `problem`, which the prelude checks first to raise misuse at the caller's line; `read`, `write`, `remove`, `exists`, `list`, `folder`), and `storageOf(state)`, the state's `Storage` (`DockSpace { persist }`) |
 
 ### Controls (`src/imlui/controls/`, namespace `imlui`)
 

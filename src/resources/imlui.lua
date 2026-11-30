@@ -2908,22 +2908,48 @@ function ui.storage.folder()
     return dir, err
 end
 
--- ApplicationWindow { org, app } names the app's storage as soon as the window is made, so the handlers, components
--- and bindings can use ui.storage. Code that runs before (a script's top level above `return ApplicationWindow`, the
--- window's children tables) can't: make the window first, or read in a function.
+-- The app this load named (ui.app or ApplicationWindow { org, app }): { org = string|nil, app = string }, nil until
+-- then. Each load is a new Lua state, so a hot reload names its app anew.
+local namedApp = nil
+
+-- Names the app's storage: `who` ("ui.app", "ApplicationWindow") for messages, `level` the stack level of the script
+-- line to blame (from this function). A second naming in one load must agree with the first.
+local function nameApp(who, org, app, level)
+    level = level + 1
+    if app == nil then error(who .. ": `org` needs `app` (the app's name) too", level) end
+    if type(app) ~= "string" then error(who .. ": `app` must be a string, got " .. type(app), level) end
+    if org ~= nil and type(org) ~= "string" then error(who .. ": `org` must be a string, got " .. type(org), level) end
+    if org == "" then org = nil end
+    if namedApp ~= nil then
+        if namedApp.org ~= org or namedApp.app ~= app then
+            local function show(o, a) return o and (("org = %q, app = %q"):format(o, a)) or ("app = %q"):format(a) end
+            error(("%s { %s } doesn't match the app already named { %s } (by %s): name it once, or the same"):format(
+                who, show(org, app), show(namedApp.org, namedApp.app), namedApp.by), level)
+        end
+        return
+    end
+    if storage ~= nil then
+        local err = storage.setApp(org, app)
+        if err then error(who .. ": " .. err, level) end
+    end
+    namedApp = { org = org, app = app, by = who }
+end
+
+--- Names the app whose files ui.storage keeps: `ui.app { org = "MyCompany", app = "MyApp" }` (`org` optional). Call it
+--- first in the entry script, before any require: ui.storage works from then on. `ApplicationWindow { org, app }` is
+--- a shorthand for it; naming the app again in one load must give the same names.
+function ui.app(t)
+    if type(t) ~= "table" then error("ui.app: expected a table { org = ..., app = ... }, got " .. type(t), 2) end
+    nameApp("ui.app", t.org, t.app, 2)
+end
+
+-- ApplicationWindow { org, app }: the shorthand for ui.app, taking effect when the window is made (code that runs
+-- before it, a script's top level above `return ApplicationWindow`, can't use ui.storage unless ui.app named the app).
 local applicationWindow = ui.ApplicationWindow
 function ui.ApplicationWindow(props)
     props = applicationWindow(props)
     local org, app = rawget(props, "org"), rawget(props, "app")
-    if storage ~= nil and (org ~= nil or app ~= nil) then
-        if app == nil then error("ApplicationWindow: `org` needs `app` (the app's name) too", 2) end
-        if type(app) ~= "string" then error("ApplicationWindow: `app` must be a string, got " .. type(app), 2) end
-        if org ~= nil and type(org) ~= "string" then
-            error("ApplicationWindow: `org` must be a string, got " .. type(org), 2)
-        end
-        local err = storage.setApp(org, app)
-        if err then error("ApplicationWindow: " .. err, 2) end
-    end
+    if org ~= nil or app ~= nil then nameApp("ApplicationWindow", org, app, 2) end
     return props
 end
 

@@ -2,12 +2,15 @@
 // are, atomic replacement (no temporary file left, the old contents kept when the replace fails), name validation
 // (absolute paths, `..`, separators, drive letters, Windows' reserved names), a missing app, the OS's own folder
 // (SDL_GetPrefPath), ApplicationWindow { org, app }, the Lua errors at the caller's line, and IMLUI_STORAGE_DIR.
+// ui.app: storage from the entry script's first line and in a required module, a mismatch with ApplicationWindow,
+// and a second ui.app with other names.
 #include <gtest/gtest.h>
 
 import std;
 
 import imlui.app.config;
 import imlui.lua.errors;
+import imlui.resources.directory_mount;
 import imlui.storage;
 import imlui.test.file_lock;
 import imlui.test.headless_frame;
@@ -173,7 +176,7 @@ TEST(Storage, WithoutAnAppNothingWorks) {
     test::TempDir dir;
     Storage s{dir.path()};
     EXPECT_FALSE(s.hasApp());
-    EXPECT_NE(s.problem("x").find("ApplicationWindow { app = \"MyApp\" }"), std::string::npos) << s.problem("x");
+    EXPECT_NE(s.problem("x").find("ui.app { app = \"MyApp\" }"), std::string::npos) << s.problem("x");
     EXPECT_NE(s.appProblem(), "");
     EXPECT_THROW((void)s.read("x"), std::invalid_argument);
     EXPECT_THROW((void)s.write("x", "y"), std::invalid_argument);
@@ -268,7 +271,7 @@ TEST_F(LuaStorageTest, RoundTripThroughUiStorage) {
 TEST_F(LuaStorageTest, WithoutAnAppItRaisesAtTheCaller) {
     const std::string error = run("local x = 1\nui.storage.read('prefs.lua')");
     EXPECT_NE(error.find("test:2: ui.storage.read: the app has no storage folder yet"), std::string::npos) << error;
-    EXPECT_NE(error.find("ApplicationWindow { app = \"MyApp\" }"), std::string::npos) << error;
+    EXPECT_NE(error.find("ui.app { app = \"MyApp\" }"), std::string::npos) << error;
     EXPECT_NE(run("ui.storage.list()").find("ui.storage.list: the app has no storage folder"), std::string::npos);
     // An ApplicationWindow without `app` names none.
     ASSERT_EQ(run("root = ApplicationWindow {}"), "");
@@ -295,4 +298,57 @@ TEST_F(LuaStorageTest, ApplicationWindowChecksOrgAndApp) {
     EXPECT_NE(run("ApplicationWindow { app = 42 }").find("`app` must be a string"), std::string::npos);
     EXPECT_NE(run("ApplicationWindow { app = 'x', org = '..' }").find("the org name"), std::string::npos);
     EXPECT_NE(run("ui.storage.read('x')"), "") << "a refused app names none";
+}
+
+TEST_F(LuaStorageTest, UiAppNamesTheAppFromTheScriptsFirstLine) {
+    // An entry script that names the app first, then requires a module that uses storage at its top level.
+    test::TempDir app;
+    app.write("main.lua", R"(
+        ui.app { org = "Org", app = "LuaStorageTest" }
+        assert(ui.storage.write("top.txt", "from main"))
+        local settings = require "settings"
+        return ApplicationWindow { org = "Org", app = "LuaStorageTest", Text { text = settings.value } })");
+    app.write("settings.lua", R"(
+        assert(ui.storage.write("module.txt", "from the module"))
+        return { value = ui.storage.read("top.txt") })");
+    m_h.resources().mount("app:/", std::make_shared<DirectoryMount>(app.path()));
+    ASSERT_EQ(run(R"(root = ui.__load("app:/main.lua"))"), "");
+    ASSERT_EQ(run(R"(assert(root[1].text == "from main", root[1].text))"), "");
+    EXPECT_EQ(entries(m_dir.path()), (std::vector<std::string>{"module.txt", "top.txt"}));
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+TEST_F(LuaStorageTest, ApplicationWindowMustAgreeWithUiApp) {
+    ASSERT_EQ(run(R"(ui.app { org = "Org", app = "A" })"), "");
+    ASSERT_EQ(run(R"(ApplicationWindow { org = "Org", app = "A" })"), "") << "the same names agree";
+    ASSERT_EQ(run(R"(ApplicationWindow {})"), "") << "a window that names none agrees";
+    const std::string error = run(R"(ApplicationWindow { app = "B" })");
+    EXPECT_NE(error.find("test:1: ApplicationWindow { app = \"B\" } doesn't match the app already named "
+                         "{ org = \"Org\", app = \"A\" } (by ui.app)"),
+              std::string::npos)
+        << error;
+    EXPECT_NE(run(R"(ApplicationWindow { app = "A" })").find("doesn't match"), std::string::npos) << "org differs";
+    // Storage stays the first app's.
+    ASSERT_EQ(run(R"(assert(ui.storage.write("x", "y")))"), "");
+    EXPECT_TRUE(fs::exists(m_dir.path() / "x"));
+}
+
+TEST_F(LuaStorageTest, UiAppTwiceMustGiveTheSameNames) {
+    ASSERT_EQ(run(R"(ui.app { app = "A" })"), "");
+    ASSERT_EQ(run(R"(ui.app { app = "A" })"), "") << "the same again is fine";
+    ASSERT_EQ(run(R"(ui.app { org = "", app = "A" })"), "") << "an empty org is none";
+    EXPECT_NE(run(R"(ui.app { app = "B" })")
+                  .find("ui.app { app = \"B\" } doesn't match the app already named "
+                        "{ app = \"A\" } (by ui.app)"),
+              std::string::npos);
+    EXPECT_NE(run(R"(ui.app { org = "O", app = "A" })").find("doesn't match"), std::string::npos);
+    EXPECT_NE(run(R"(ApplicationWindow { app = "C" })").find("(by ui.app)"), std::string::npos);
+    EXPECT_NE(run("ui.app 'A'").find("ui.app: expected a table"), std::string::npos);
+    EXPECT_NE(run("ui.app { org = 'O' }").find("ui.app: `org` needs `app`"), std::string::npos);
+}
+
+TEST_F(LuaStorageTest, AWindowFirstThenUiAppMustAgreeToo) {
+    ASSERT_EQ(run(R"(ApplicationWindow { app = "A" })"), "");
+    EXPECT_NE(run(R"(ui.app { app = "B" })").find("(by ApplicationWindow)"), std::string::npos);
+    ASSERT_EQ(run(R"(ui.app { app = "A" })"), "");
 }

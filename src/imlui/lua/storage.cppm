@@ -11,7 +11,7 @@ export namespace imlui::luaui {
 
 /// Makes `require("imlui.storage")` the library over `storage` in `state`, and storageOf(state) return it. `storage`
 /// must outlive the state. Its functions:
-///  * `setApp(org, app)`: names the app (ApplicationWindow's constructor calls it); nil, or what's wrong.
+///  * `setApp(org, app)`: names the app (the prelude's ui.app and ApplicationWindow constructor call it, once per load); nil, or what's wrong.
 ///  * `problem(name)`: nil when `name` can be used now, else why not (no app named yet, an invalid name, not a
 ///    string); without a name, only whether the app is named. The prelude checks it first, to raise its error at
 ///    the script's line.
