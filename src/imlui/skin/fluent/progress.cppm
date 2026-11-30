@@ -1,11 +1,13 @@
-// Fluent progress: a ProgressBar and a spinner ring (brandStroke1), for md::progress and md::circularProgress (same
+// Fluent progress: Fluent UI React v9's ProgressBar and Spinner, for md::progress and md::circularProgress (same
 // parameters: `fraction` < 0 is indeterminate).
 //
-//   progress         -> a 1dp neutralBackground6 track under a 3dp compoundBrandBackground bar with round ends,
-//                       3dp high, 240dp natural width; indeterminate: two bars sweeping across
-//   circularProgress -> an accent arc `thickness` dp wide from the top, clockwise, 32dp across unless `diameter`
-//                       sets it, with no track (WinUI's ring has a transparent background); indeterminate: a
-//                       spinning arc that grows and shrinks
+//   progress         -> a 2dp neutralBackground6 track (v9's medium thickness) with the compoundBrandBackground bar
+//                       over it, both with round ends, 240dp natural width; indeterminate: a third of the width
+//                       sweeping from -33% to 100% in 3 s, its ends fading into the track (v9's gradient)
+//   circularProgress -> v9's Spinner: a brandStroke2 (brandStroke2Contrast) track ring with a brandStroke1 arc
+//                       `thickness` dp wide, 32dp across unless `diameter` sets it; determinate the arc runs clockwise
+//                       from the top; indeterminate v9's motion: the ring turns once in 1.5 s while the arc grows from
+//                       30 to 255 degrees and back (the tail's ease-in-out keyframes)
 export module imlui.skin.fluent.progress;
 
 import std;
@@ -29,9 +31,9 @@ void circularProgress(const Look& look, float fraction, float diameter, float th
 /// The size circularProgress() takes with `diameter` (0 or less: 32dp).
 [[nodiscard]] ImVec2 circularProgressSize(const Look& look, float diameter);
 
-/// The bar's height, dp (WinUI's ProgressBar minimum height).
-inline constexpr float progressBarDp = 3.0f;
-/// The ring's diameter when none is given, dp (WinUI's ProgressRing default).
+/// The bar's height, dp (v9's medium thickness).
+inline constexpr float progressBarDp = 2.0f;
+/// The ring's diameter when none is given, dp (v9's medium Spinner).
 inline constexpr float progressRingDp = 32.0f;
 
 } // namespace imlui::fluent
@@ -43,7 +45,6 @@ namespace imlui::fluent {
 namespace {
 
 constexpr float naturalWidthDp = 240.0f;
-constexpr float trackDp = 1.0f;
 
 } // namespace
 
@@ -63,29 +64,25 @@ void progress(const Look& look, float fraction, float width) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::Dummy(size);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float x1 = p.x + w, cy = p.y + h * 0.5f;
-    const float track = std::max(1.0f, std::round(dp(trackDp)));
-    md::fillRoundRect(dl, {p.x, std::round(cy - track * 0.5f)}, {x1, std::round(cy - track * 0.5f) + track},
-                      track * 0.5f, c.neutralBackground6);
-    const auto bar = [&](float a, float b) {
-        a = std::max(a, p.x);
-        b = std::min(b, x1);
-        if (b - a > 0.5f) md::fillRoundRect(dl, {a, p.y}, {b, p.y + h}, h * 0.5f, c.compoundBrandBackground);
-    };
+    const float x1 = p.x + w;
+    md::fillRoundRect(dl, p, {x1, p.y + h}, h * 0.5f, c.neutralBackground6);
     if (fraction >= 0.0f) {
-        bar(p.x, p.x + w * std::clamp(fraction, 0.0f, 1.0f));
+        const float b = p.x + w * std::clamp(fraction, 0.0f, 1.0f);
+        if (b - p.x > 0.5f) md::fillRoundRect(dl, p, {b, p.y + h}, h * 0.5f, c.compoundBrandBackground);
         return;
     }
     requestFrame(); // indeterminate: animates continuously
-    // Two bars, the second shorter and faster, sweeping in from the left (WinUI's indeterminate storyboard), in md's
-    // timing: a period of 1 / 0.55 s.
-    const float t = static_cast<float>(std::fmod(ImGui::GetTime() * 0.55, 1.0));
-    const auto ease = [](float x) {
-        x = std::clamp(x, 0.0f, 1.0f);
-        return x * x * (3 - 2 * x);
-    };
-    bar(p.x + w * ease(t * 1.4f - 0.1f), p.x + w * ease(t * 1.4f + 0.25f));
-    bar(p.x + w * ease(t * 1.6f - 0.9f), p.x + w * ease(t * 1.6f - 0.55f));
+    // v9: a bar a third of the width, its left edge from -33% to 100% in 3 s, linear; its ends fade into the track
+    // (a gradient neutralBackground6 -> brand -> neutralBackground6).
+    const auto t = static_cast<float>(std::fmod(ImGui::GetTime() / 3.0, 1.0));
+    const float bw = w / 3.0f;
+    const float a = p.x - bw + (w + bw) * t;
+    const float mid = a + bw * 0.5f;
+    dl->PushClipRect(p, {x1, p.y + h}, true);
+    const ImU32 track = c.neutralBackground6.u32(), brand = c.compoundBrandBackground.u32();
+    dl->AddRectFilledMultiColor({a, p.y}, {mid, p.y + h}, track, brand, brand, track);
+    dl->AddRectFilledMultiColor({mid, p.y}, {a + bw, p.y + h}, brand, track, track, brand);
+    dl->PopClipRect();
 }
 
 void circularProgress(const Look& look, float fraction, float diameter, float thickness) {
@@ -97,22 +94,30 @@ void circularProgress(const Look& look, float fraction, float diameter, float th
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 center{p.x + d * 0.5f, p.y + d * 0.5f};
     const float r = d * 0.5f - th * 0.5f;
+    if (r <= 0) return;
     const float top = -md::pi * 0.5f;
     const Color accent = look.colors.brandStroke1;
+    md::strokeCircle(dl, center, r, look.colors.brandStroke2, th);
     const auto arc = [&](float a0, float a1) {
-        if (a1 - a0 >= 0.01f && r > 0) md::strokeArc(dl, center, r, a0, a1, accent, th);
+        if (a1 - a0 >= 0.01f) md::strokeArc(dl, center, r, a0, a1, accent, th);
     };
     if (fraction >= 0.0f) {
         arc(top, top + std::clamp(fraction, 0.0f, 1.0f) * 2 * md::pi);
         return;
     }
     requestFrame();
+    // v9's Spinner (react-spinner): the whole turns once per 1.5 s, linear; the tail turns -135 -> 0 -> 225 degrees
+    // and the arc's head 0 -> 225 -> 0 past its 135 degree wedge, each half ease-in-out; the tail's mask hides its
+    // first 105 degrees. So the arc runs from 105 to 135 + head degrees in the tail's frame.
     // The periodic math in double: a float time loses the sub-frame precision after a few hours.
-    constexpr double turn = 2.0 * std::numbers::pi;
-    const double time = ImGui::GetTime();
-    const auto a0 = static_cast<float>(std::fmod(time * 5.0, turn));
-    const auto wave = static_cast<float>(std::sin(std::fmod(time * 2.6, turn)));
-    arc(a0, a0 + 0.35f + 0.5f * (1.0f + wave) * md::pi * 0.65f);
+    const auto t = static_cast<float>(std::fmod(ImGui::GetTime() / 1.5, 1.0));
+    const bool first = t < 0.5f;
+    const float e = md::ease(md::Easing::InOutCubic, first ? 2.0f * t : 2.0f * t - 1.0f);
+    const float tail = first ? -135.0f + 135.0f * e : 225.0f * e;
+    const float head = first ? 225.0f * e : 225.0f * (1.0f - e);
+    constexpr float degree = md::pi / 180.0f;
+    const float frame = top + (360.0f * t + tail) * degree;
+    arc(frame + 105.0f * degree, frame + (135.0f + head) * degree);
 }
 
 } // namespace imlui::fluent

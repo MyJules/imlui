@@ -7,17 +7,19 @@ records what landed.
 
 Design `"fluent"` follows Fluent 2's web flavour (Fluent UI React v9), the same on every OS. Step 1, the foundation
 (Fluent 2's alias color tokens and brand ramp, the medium tokens, Selawik, Fluent UI System Icons, the type ramp,
-ImGui's style), landed ([changelog](changelog.md)); the controls still have their earlier WinUI-based shapes. Next,
-each against Fluent UI React v9's component styles (microsoft/fluentui `packages/react-components/*/library/src`):
+ImGui's style), and step 2, the controls (buttons, toggle buttons, checkbox, radio, switch, slider, progress bar,
+spinner, the inputs as v9's Field / Input / SpinButton / Dropdown with its listbox, chips as v9's InteractionTag,
+segmented buttons as a group of v9 ToggleButtons), landed ([changelog](changelog.md)). Next, each against Fluent UI
+React v9's component styles (microsoft/fluentui `packages/react-components/*/library/src`):
 
-1. **Step 2: controls.** Buttons: Semibold labels (`body1Strong`), v9's paddings (5dp x 12dp, icon spacing 6dp), a
-   96dp minimum width (64dp small), a subtle button's brand icon on hover (`neutralForeground2BrandHover`), the
-   toggle button's checked fills. Checkbox (16dp box, 2dp radius, 8dp label padding), radio (16dp, the
-   `compoundBrandStroke` ring and dot), switch (40 x 20dp track, 14dp thumb, the checked thumb on brand), slider
-   (v9's rail, the thumb ring and `compoundBrandBackground` dot sizes), progress bar (2dp, `borderRadiusMedium`) and
-   spinner (v9's sizes). Inputs: v9's field label and hint, the underline's grow-in animation, the dropdown's
-   listbox, `statusDanger` validation messages with their icon. Chips as v9's Tag / InteractionTag, segmented
-   buttons as a v9 TabList or ToggleButton group, icon buttons with v9's icon-only paddings.
+1. **Step 2: controls** (done). Left for later, each small: v9 swaps a subtle button's, a checked toggle's and an
+   outline tag's Regular icon for the Filled one on hover (imlui bundles Regular icons only, so only the color
+   changes); the validation message's icon is the Regular `error_circle`, not v9's DiamondDismiss12Filled; v9's small
+   size also sets caption1 text and Regular button labels, which the size tokens don't (the `font` props or
+   `fontScale` do); `CircularProgress` and `BusyIndicator` keep their 4dp `thickness` default (v9's medium spinner is
+   3dp); v9's Checkbox `mixed` state, the Field's horizontal orientation and required marker, and the tag's dismiss
+   button have no imlui counterpart yet. The combo box's flyout surface (v9's listbox: `borderRadiusMedium`,
+   `shadow16`) is step 3's.
 2. **Step 3: containers.** Fluent's shadows (`shadow2`..`shadow64`: an ambient and a key layer) drawn by a Fluent
    helper, replacing the interim `neutralStroke2` strokes: cards (`shadow4`, `borderRadiusMedium`), menus and combo
    flyouts (`shadow16`, 4dp radius), tooltips (`shadow8`, or the inverted tooltip), dialogs (`shadow64`,

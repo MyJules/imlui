@@ -79,13 +79,19 @@ protected:
         return {across("a", "b"), down("c", "d")};
     }
 
+    [[nodiscard]] static fluent::Look fluentLook() {
+        const auto* f = dynamic_cast<const FluentSkin*>(&skin());
+        EXPECT_NE(f, nullptr);
+        return f->look();
+    }
+
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
 };
 
-/// A header's height: a body line and the gap.
-float header(float gapDp = 8.0f) { return fontPixels(TextStyle::BodyMedium) + dp(gapDp); }
-/// A description's height: 4dp and a caption line.
-float description() { return dp(4) + fontPixels(TextStyle::BodySmall); }
+/// A label's height (v9's Field): 2dp, a body line of at least 20dp, 4dp; the spacings times the density.
+float header(float density = 1.0f) { return std::max(linePixels(TextStyle::BodyMedium), dp(20)) + dp(6.0f * density); }
+/// A hint's height: 2dp and a caption line of at least 16dp.
+float description() { return dp(2) + std::max(linePixels(TextStyle::BodySmall), dp(16)); }
 
 } // namespace
 
@@ -103,7 +109,7 @@ TEST_F(FluentInputsTest, TextFieldSizesFollowTheTokens) {
 
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 40, density = 1.5 } })");
     EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300 })").y, dp(60));
-    EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, label = "Name" })").y, header(12) + dp(60));
+    EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, label = "Name" })").y, header(1.5f) + dp(60));
     EXPECT_TRUE(luaui::errors().empty());
 }
 
@@ -177,8 +183,8 @@ TEST_F(FluentInputsTest, TextFieldTrailingButtonEmitsTrailingClicked) {
                                    onTrailingClicked = function() clicks = clicks + 1 end } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
-    // The inner button: 30dp wide, 4dp inside the box's right edge.
-    click(b.x - dp(fluent::innerButtonMargin) - dp(fluent::innerButtonWidth) * 0.5f, (a.y + b.y) * 0.5f);
+    // The inner button, around the icon: paddingX - 2dp from the box's right edge to the 20dp icon.
+    click(b.x - dp(10) - dp(10), (a.y + b.y) * 0.5f);
     run(R"(assert(clicks == 1, clicks))");
     // It doesn't focus the input.
     ImGui::GetIO().AddInputCharacter('x');
@@ -218,16 +224,17 @@ TEST_F(FluentInputsTest, SpinBoxStepsAndClamps) {
                                  onValueModified = function(_, v) got = v end } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
-    const float cy = (a.y + b.y) * 0.5f, bw = dp(fluent::innerButtonWidth), m = dp(fluent::innerButtonMargin);
-    const float inc = b.x - m - bw * 1.5f, dec = b.x - m - bw * 0.5f; // up, then down
-    click(inc, cy);                                                   // 4 + 2, clamped to 5
+    // v9's SpinButton: a 24dp column at the right edge, the increment button over the decrement one.
+    const float x = b.x - fluent::spinButtonWidth(fluentLook()) * 0.5f;
+    const float inc = a.y + (b.y - a.y) * 0.25f, dec = b.y - (b.y - a.y) * 0.25f;
+    click(x, inc); // 4 + 2, clamped to 5
     run(R"(assert(s.v == 5 and math.type(s.v) == "integer", tostring(s.v)))");
     run(R"(assert(got == 5, tostring(got)))");
-    click(inc, cy); // disabled at `to`
+    click(x, inc); // disabled at `to`
     run(R"(assert(s.v == 5, tostring(s.v)))");
-    click(dec, cy); // 5 - 2, clamped to 3
+    click(x, dec); // 5 - 2, clamped to 3
     run(R"(assert(s.v == 3, tostring(s.v)))");
-    click(dec, cy); // disabled at `from`
+    click(x, dec); // disabled at `from`
     run(R"(assert(s.v == 3, tostring(s.v)))");
 }
 
@@ -239,15 +246,16 @@ TEST_F(FluentInputsTest, SpinBoxStepSizeIsChecked) {
         root = Probe { box })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
-    const float cy = (a.y + b.y) * 0.5f, bw = dp(fluent::innerButtonWidth), m = dp(fluent::innerButtonMargin);
-    const float inc = b.x - m - bw * 1.5f, dec = b.x - m - bw * 0.5f;
-    click(inc, cy);
+    // v9's SpinButton: a 24dp column at the right edge, the increment button over the decrement one.
+    const float x = b.x - fluent::spinButtonWidth(fluentLook()) * 0.5f;
+    const float inc = a.y + (b.y - a.y) * 0.25f, dec = b.y - (b.y - a.y) * 0.25f;
+    click(x, inc);
     run(R"(assert(s.v == 6, tostring(s.v)))");
     run("box.stepSize = 0/0");
-    click(dec, cy);
+    click(x, dec);
     run(R"(assert(s.v == 5, tostring(s.v)))");
     run("box.stepSize = 0");
-    click(dec, cy);
+    click(x, dec);
     run(R"(assert(s.v == 4, tostring(s.v)))");
     EXPECT_TRUE(luaui::errors().empty());
 }
@@ -272,7 +280,7 @@ TEST_F(FluentInputsTest, DisabledSpinBoxDoesntReact) {
         root = Probe { SpinBox { value = bind(s, "v"), enabled = false } })");
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
-    click(b.x - dp(fluent::innerButtonMargin) - dp(fluent::innerButtonWidth) * 1.5f, (a.y + b.y) * 0.5f);
+    click(b.x - dp(12), a.y + (b.y - a.y) * 0.25f); // the increment button
     run(R"(assert(s.v == 1, tostring(s.v)))");
 }
 
@@ -298,16 +306,19 @@ TEST_F(FluentInputsTest, ComboBoxPickingAnItemWritesBackAndEmitsActivated) {
     const ImVec2 a = probe().min(), b = probe().max();
     click((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f); // opens the flyout
     frames(3);                                     // laid out hidden on its first frame
-    // The flyout opens 4dp below the box; its rows (controlHeight) start 2dp inside it: the second row's middle.
+    // The flyout opens 4dp below the box; its rows (controlHeight, 2dp apart) start 4dp inside it: the second row's
+    // middle.
     const float rowH = dp(32);
-    click(a.x + 40.0f, b.y + dp(fluent::flyoutGap) + dp(fluent::flyoutPaddingY) + rowH * 1.5f);
+    const float second =
+        b.y + dp(fluent::flyoutGap) + dp(fluent::listboxPadding) + rowH * 1.5f + dp(fluent::listboxRowGap);
+    click(a.x + 40.0f, second);
     run(R"(assert(s.i == 2 and math.type(s.i) == "integer", tostring(s.i)))");
     run(R"(assert(got == "2 b", tostring(got)))");
     // Picking the current item again changes nothing.
     run("got = nil");
     click((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
     frames(3);
-    click(a.x + 40.0f, b.y + dp(fluent::flyoutGap) + dp(fluent::flyoutPaddingY) + rowH * 1.5f);
+    click(a.x + 40.0f, second);
     run(R"(assert(s.i == 2 and got == nil, tostring(s.i) .. " " .. tostring(got)))");
     EXPECT_TRUE(luaui::errors().empty());
 }
@@ -321,15 +332,15 @@ TEST_F(FluentInputsTest, DisabledComboBoxDoesntOpen) {
     click((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
     frames(3);
     EXPECT_FALSE(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup));
-    click(a.x + 40.0f, b.y + dp(fluent::flyoutGap) + dp(fluent::flyoutPaddingY) + dp(32) * 1.5f);
+    click(a.x + 40.0f, b.y + dp(fluent::flyoutGap) + dp(fluent::listboxPadding) + dp(32) * 1.5f);
     run(R"(assert(s.i == 1, tostring(s.i)))");
 }
 
 TEST_F(FluentInputsTest, ColorPickerSizes) {
     const ImVec2 plain = laidOut(R"(ColorPicker { color = "#336699" })");
-    // paddingX, the swatch, a gap, the hex, a gap, the chevron, paddingX.
+    // paddingX, the swatch, a gap, the hex, a gap, the chevron, paddingX - 2dp (v9's Dropdown).
     const float natural = dp(12) + (dp(32) - 2.0f * dp(fluent::swatchInset)) + dp(8) +
-                          md::measure(fluent::bodyStyle, "#336699").x + dp(8) + dp(20) + dp(12);
+                          md::measure(fluent::bodyStyle, "#336699").x + dp(8) + dp(20) + dp(10);
     EXPECT_FLOAT_EQ(plain.x, natural);
     EXPECT_FLOAT_EQ(plain.y, dp(32));
     EXPECT_FLOAT_EQ(laidOut(R"(ColorPicker { color = "#336699", label = "Seed" })").y, header() + dp(32));
@@ -366,4 +377,62 @@ TEST_F(FluentInputsTest, DisabledColorPickerDoesntOpen) {
     frames(3);
     EXPECT_FALSE(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup));
     run(R"(assert(s.c == "#FFFFFF", tostring(s.c)))");
+}
+
+// v9's focus underline: a 2dp line scaled from the middle (scaleX 0 -> 1), growing in in durationNormal (200ms) and
+// shrinking out in durationUltraFast (50ms).
+TEST_F(FluentInputsTest, UnderlineGrowsFromTheMiddleAndBack) {
+    using fluent::underlineSpan;
+    EXPECT_EQ(underlineSpan(100.0f, 300.0f, 0.0f), (std::pair{200.0f, 200.0f}));
+    EXPECT_EQ(underlineSpan(100.0f, 300.0f, 0.5f), (std::pair{150.0f, 250.0f}));
+    EXPECT_EQ(underlineSpan(100.0f, 300.0f, 1.0f), (std::pair{100.0f, 300.0f}));
+    EXPECT_EQ(underlineSpan(100.0f, 300.0f, 2.0f), (std::pair{100.0f, 300.0f}));
+    EXPECT_FLOAT_EQ(fluent::underlineGrowSeconds, 0.2f);
+    EXPECT_FLOAT_EQ(fluent::underlineShrinkSeconds, 0.05f);
+
+    // In 10ms frames: starts hidden, grows over 200ms, is whole from then on; shrinks over 50ms.
+    const auto frame = [](bool focused) {
+        ImGui::GetIO().DeltaTime = 0.01f;
+        ImGui::NewFrame();
+        const float v = fluent::underlineProgress(77, focused);
+        ImGui::Render();
+        return v;
+    };
+    EXPECT_FLOAT_EQ(frame(false), 0.0f);
+    const float first = frame(true);
+    EXPECT_GT(first, 0.0f);
+    EXPECT_LT(first, 0.5f);
+    float v = first;
+    for (int i = 1; i < 19; ++i) {
+        const float next = frame(true);
+        EXPECT_GE(next, v) << i;
+        v = next;
+    }
+    EXPECT_LT(v, 1.0f);
+    EXPECT_FLOAT_EQ(frame(true), 1.0f); // 200ms
+    EXPECT_FLOAT_EQ(frame(true), 1.0f);
+    const float shrinking = frame(false);
+    EXPECT_GT(shrinking, 0.0f);
+    EXPECT_LT(shrinking, 1.0f);
+    for (int i = 1; i < 4; ++i)
+        frame(false);
+    EXPECT_FLOAT_EQ(frame(false), 0.0f); // 50ms
+}
+
+// v9's Field: the label above (2dp, a 20dp line, 4dp), the hint below (2dp, a 16dp line); the Dropdown's chevron
+// inset, and the listbox's padding and gaps.
+TEST_F(FluentInputsTest, FieldAndListboxMetrics) {
+    const fluent::Look look = fluentLook();
+    EXPECT_FLOAT_EQ(fluent::headerHeight(look, ""), 0.0f);
+    EXPECT_FLOAT_EQ(fluent::headerHeight(look, "Name"), dp(26));
+    EXPECT_FLOAT_EQ(fluent::descriptionHeight(""), 0.0f);
+    EXPECT_FLOAT_EQ(fluent::descriptionHeight("Help"), dp(18));
+    EXPECT_FLOAT_EQ(fluent::flyoutRowHeight(look), dp(32));
+    EXPECT_FLOAT_EQ(fluent::spinButtonWidth(look), dp(24));
+    EXPECT_FLOAT_EQ(fluent::listboxPadding, 4.0f);
+    EXPECT_FLOAT_EQ(fluent::listboxRowGap, 2.0f);
+    // The small size preset: 24dp controls, 18dp spin buttons.
+    applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 24, paddingX = 8, iconSize = 16 } })");
+    EXPECT_FLOAT_EQ(fluent::spinButtonWidth(fluentLook()), dp(18));
+    EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 200 })").y, dp(24));
 }

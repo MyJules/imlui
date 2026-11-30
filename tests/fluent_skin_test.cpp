@@ -17,6 +17,7 @@ import imlui.theme.fluent_colors;
 import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
 import imlui.theme.theme;
+import imlui.theme.typography;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
@@ -191,10 +192,13 @@ TEST_F(FluentSkinTest, DesignFluentResolvesTheFluentSkin) {
 
 TEST_F(FluentSkinTest, ButtonSizesFollowTheTokens) {
     applyTheme(R"(theme { design = "fluent" })");
+    const auto strong = [](std::string_view t) { return md::measure(fluent::strongStyle, t).x; };
     const ImVec2 ok = laidOut(R"(Button { "OK" })");
     EXPECT_FLOAT_EQ(ok.y, dp(32));
-    // paddingX on both sides of the label, at least as wide as high.
-    EXPECT_FLOAT_EQ(ok.x, std::max(md::measure(fluent::bodyStyle, "OK").x + 2.0f * dp(12), dp(32)));
+    // v9's medium button: at least 96dp wide; past that paddingX on both sides of the Semibold label.
+    EXPECT_FLOAT_EQ(ok.x, dp(96));
+    const std::string longLabel = "A rather long button label";
+    EXPECT_FLOAT_EQ(laidOut(std::format(R"(Button {{ "{}" }})", longLabel)).x, strong(longLabel) + 2.0f * dp(12));
 
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 40 } })");
     EXPECT_FLOAT_EQ(skin().tokens().controlHeight, 40.0f);
@@ -203,15 +207,47 @@ TEST_F(FluentSkinTest, ButtonSizesFollowTheTokens) {
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 30, density = 2, paddingX = 0 } })");
     const ImVec2 dense = laidOut(R"(Button { "OK" })");
     EXPECT_FLOAT_EQ(dense.y, dp(60));
-    EXPECT_FLOAT_EQ(dense.x, dp(60)); // no padding: the label is narrower than the height
+    EXPECT_FLOAT_EQ(dense.x, dp(60)); // no padding, so no minimum: the label is narrower than the height
     EXPECT_TRUE(luaui::errors().empty());
 
-    // A fixed size wins; an icon adds its size and the gap.
+    // A fixed size wins; an icon adds its size and 6dp.
     applyTheme(R"(theme { design = "fluent" })");
     EXPECT_FLOAT_EQ(laidOut(R"(Button { "OK", width = 150, height = 20 })").x, 150.0f);
     EXPECT_FLOAT_EQ(laidOut(R"(Button { "OK", width = 150, height = 20 })").y, 20.0f);
-    const float withIcon = laidOut(R"(Button { "OK", icon = "add" })").x;
-    EXPECT_FLOAT_EQ(withIcon, ok.x + dp(20) + dp(8));
+    EXPECT_FLOAT_EQ(laidOut(std::format(R"(Button {{ "{}", icon = "add" }})", longLabel)).x,
+                    strong(longLabel) + dp(20) + dp(6) + 2.0f * dp(12));
+    // Icon-only (v9's iconOnly): a controlHeight square.
+    const ImVec2 iconOnly = laidOut(R"(Button { "", icon = "add" })");
+    EXPECT_FLOAT_EQ(iconOnly.x, dp(32));
+    EXPECT_FLOAT_EQ(iconOnly.y, dp(32));
+}
+
+// v9's Button metrics: the label in body1Strong (Semibold), 6dp icon spacing, a 96dp minimum width (64dp at the
+// small preset, still 96dp at the large one).
+TEST_F(FluentSkinTest, ButtonMetricsAreV9s) {
+    applyTheme(R"(theme { design = "fluent" })");
+    EXPECT_EQ(fluent::strongStyle, TextStyle::LabelLarge);
+    EXPECT_EQ(textStyleInfo(fluent::strongStyle).weight, Weight::Medium); // Selawik Semibold under Fluent
+    EXPECT_FLOAT_EQ(textStyleInfo(fluent::strongStyle).size, 14.0f);
+    EXPECT_FLOAT_EQ(fluent::buttonMinWidth(fluentSkin().look()), dp(96));
+    EXPECT_FLOAT_EQ(fluent::buttonIconSpacing(fluentSkin().look()), dp(6));
+    applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 24, paddingX = 8, iconSize = 16 } })");
+    EXPECT_FLOAT_EQ(fluent::buttonMinWidth(fluentSkin().look()), dp(64));
+    EXPECT_FLOAT_EQ(laidOut(R"(Button { "OK" })").x, dp(64));
+    EXPECT_FLOAT_EQ(laidOut(R"(Button { "OK" })").y, dp(24));
+    applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 40, paddingX = 16, iconSize = 24 } })");
+    EXPECT_FLOAT_EQ(fluent::buttonMinWidth(fluentSkin().look()), dp(96));
+
+    // A subtle button's icon turns brand on hover and press; a primary button's disabled border is transparent.
+    applyTheme(R"(theme { design = "fluent" })");
+    const fluent::Look look = fluentSkin().look();
+    using fluent::Fill, fluent::State;
+    const Color rest = fluent::controlColors(look, Fill::Subtle, State::Rest).text;
+    EXPECT_EQ(fluent::subtleIconColor(look, State::Rest, rest), rest);
+    EXPECT_EQ(fluent::subtleIconColor(look, State::Hover, rest), look.colors.neutralForeground2BrandHover);
+    EXPECT_EQ(fluent::subtleIconColor(look, State::Pressed, rest), look.colors.neutralForeground2BrandPressed);
+    EXPECT_EQ(fluent::controlColors(look, Fill::Accent, State::Disabled).stroke.a, 0.0f);
+    EXPECT_TRUE(luaui::errors().empty());
 }
 
 // filled/tonal -> accent, outlined/elevated -> standard, text -> subtle, fab -> accent and larger.

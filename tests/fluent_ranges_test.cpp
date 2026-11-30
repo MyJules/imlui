@@ -75,6 +75,12 @@ protected:
     }
     void check(std::string_view lua) { EXPECT_EQ(m_h.run(lua), "") << lua; }
 
+    [[nodiscard]] static fluent::Look look() {
+        const auto* f = dynamic_cast<const FluentSkin*>(&skin());
+        EXPECT_NE(f, nullptr);
+        return f->look();
+    }
+
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
 };
 
@@ -91,7 +97,20 @@ TEST_F(FluentRangesTest, SliderSizes) {
     EXPECT_FLOAT_EQ(laidOut(R"(Slider { width = 250 })").y, dp(40));
     // Never lower than the thumb.
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 10 } })");
-    EXPECT_FLOAT_EQ(laidOut(R"(Slider { width = 250 })").y, dp(fluent::sliderThumbDp));
+    EXPECT_FLOAT_EQ(laidOut(R"(Slider { width = 250 })").y, dp(fluent::sliderThumbDp(look())));
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// v9's medium slider: a 20dp thumb and a 4dp rail; the small preset (iconSize 16) gives v9's small 16dp and 2dp.
+TEST_F(FluentRangesTest, SliderThumbAndRailFollowTheIconSize) {
+    EXPECT_FLOAT_EQ(fluent::sliderThumbDp(look()), 20.0f);
+    EXPECT_FLOAT_EQ(fluent::sliderRailDp(look()), 4.0f);
+    applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 24, paddingX = 8, iconSize = 16 } })");
+    EXPECT_FLOAT_EQ(fluent::sliderThumbDp(look()), 16.0f);
+    EXPECT_FLOAT_EQ(fluent::sliderRailDp(look()), 2.0f);
+    EXPECT_FLOAT_EQ(laidOut(R"(Slider { width = 250 })").y, dp(24));
+    applyTheme(R"(theme { design = "fluent", tokens = { iconSize = 8 } })");
+    EXPECT_FLOAT_EQ(fluent::sliderRailDp(look()), 1.0f); // at least 1dp
     EXPECT_TRUE(luaui::errors().empty());
 }
 
@@ -106,7 +125,7 @@ TEST_F(FluentRangesTest, SliderClicksStepAndDisabledDoesnt) {
         s2, Slider { value = bind(s, "off"), from = 0, to = 10, stepSize = 1, width = 300, enabled = false } })");
     m_h.renderFrames("root", 2);
     // The track runs between the thumb's radii (10dp), as md's.
-    const float r = dp(fluent::sliderThumbDp) * 0.5f, x0 = r, x1 = 300.0f - r;
+    const float r = dp(fluent::sliderThumbDp(look())) * 0.5f, x0 = r, x1 = 300.0f - r;
     clickAfter("s1", x0 + 0.7f * (x1 - x0), dp(16));
     clickAfter("s2", x0 + 0.7f * (x1 - x0), dp(16));
     check(R"(assert(s.v == 7 and math.type(s.v) == "integer" and moved == 1 and s.off == 2,
@@ -123,6 +142,7 @@ TEST_F(FluentRangesTest, ProgressSizes) {
     const ImVec2 bar = laidOut(R"(ProgressBar { value = 0.5, width = 0 })");
     EXPECT_FLOAT_EQ(bar.x, dp(240));
     EXPECT_FLOAT_EQ(bar.y, dp(fluent::progressBarDp));
+    EXPECT_FLOAT_EQ(fluent::progressBarDp, 2.0f); // v9's medium thickness
     EXPECT_FLOAT_EQ(laidOut(R"(ProgressBar { value = 0.5, width = 120 })").x, 120.0f);
     EXPECT_FLOAT_EQ(laidOut(R"(ProgressBar { indeterminate = true, width = -1 })", 300.0f).x, 298.0f);
 
