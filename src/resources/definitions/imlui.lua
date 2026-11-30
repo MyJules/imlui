@@ -351,6 +351,12 @@ function storage.folder() end
 
 ui.storage = storage
 
+---Names the app whose files `ui.storage` keeps, in its per-user folder: call it first in the entry script, before any
+---`require`, and `ui.storage` works from the next line on. `ApplicationWindow { org, app }` is a shorthand (taking effect
+---only when the window is made); naming the app again in one load must give the same names, else it's an error.
+---@param t { org?: string, app: string }
+function ui.app(t) end
+
 -------------------------------------------------------------------------------
 -- Window size and adaptive layouts
 -------------------------------------------------------------------------------

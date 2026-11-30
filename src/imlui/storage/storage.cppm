@@ -1,6 +1,7 @@
 // Storage: the app's own files that persist between runs (settings, dock layouts, recent files), in one per-user folder
-// the OS gives the app (SDL_GetPrefPath, through imlui.platform.pref_path), named by the root
-// `ApplicationWindow { org, app }`. Scripts reach it as `ui.storage` (imlui.lua.storage); `DockSpace { persist }` too.
+// the OS gives the app (SDL_GetPrefPath, through imlui.platform.pref_path), named by
+// `ui.app { org, app }` (or its shorthand, the root `ApplicationWindow { org, app }`). Scripts reach it as `ui.storage`
+// (imlui.lua.storage); `DockSpace { persist }` too.
 //
 // Names are plain file names inside that folder: no folders, nothing that leaves it, nothing a file system on one of
 // the target OSes refuses or reads differently (see nameProblem). Writes replace a file atomically
@@ -206,8 +207,8 @@ std::string Storage::nameProblem(std::string_view name) {
 
 std::string Storage::appProblem() const {
     if (hasApp()) return {};
-    return "the app has no storage folder yet: ApplicationWindow { app = \"MyApp\" } names it when the window is "
-           "made (code that runs before that, such as a script's top level, can't use storage)";
+    return "the app has no storage folder yet: name it first, with ui.app { app = \"MyApp\" } at the top of the "
+           "entry script (or ApplicationWindow { app = \"MyApp\" }, which names it only when the window is made)";
 }
 
 std::string Storage::problem(std::string_view name) const {
