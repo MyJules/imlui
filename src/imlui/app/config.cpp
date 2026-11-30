@@ -246,6 +246,7 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
         if (!cfg.renderer) log::warn("IMLUI_RENDERER: unknown renderer '{}' (ignored)", renderer);
     }
     cfg.luaDefinitions = std::move(luaDefinitions);
+    cfg.storageDir = environmentPath("IMLUI_STORAGE_DIR");
     return cfg;
 }
 

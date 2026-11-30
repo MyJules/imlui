@@ -2841,6 +2841,93 @@ function ui.Image(props)
 end
 
 -------------------------------------------------------------------------------
+-- Storage
+-------------------------------------------------------------------------------
+
+-- The app's own files that persist between runs (settings, layouts, recent files), in the per-user folder the OS gives
+-- the app that `ApplicationWindow { org, app }` names (imlui.lua.storage). The native library is absent when the
+-- library runs without an engine.
+local storageOk, storage = pcall(require, "imlui.storage")
+if not storageOk then storage = nil end
+
+-- Raises, at the caller of the ui.storage function `fn` calling this, why it can't run: no storage, no app named, or
+-- (when `hasName`) a bad `name`. Stack: 1 = checkStorage, 2 = the ui.storage function, 3 = its caller.
+local function checkStorage(fn, hasName, name)
+    if storage == nil then error("ui.storage." .. fn .. ": no storage (the library runs without an engine)", 3) end
+    local problem
+    if hasName then problem = storage.problem(name) else problem = storage.problem() end
+    if problem then error("ui.storage." .. fn .. ": " .. problem, 3) end
+end
+
+--- ui.storage: the app's own files, kept between runs in its per-user folder (`ApplicationWindow { org, app }`).
+--- Names are plain file names (`"settings.lua"`): no folders. Writes replace a file atomically. Bytes in, bytes out.
+ui.storage = {}
+
+--- The contents of `name`; nil when there is no such file; nil and a message when it can't be read.
+function ui.storage.read(name)
+    checkStorage("read", true, name)
+    local bytes, err = storage.read(name)
+    return bytes, err
+end
+
+--- Replaces the contents of `name` with `bytes` (a string), atomically. true, or false and a message.
+function ui.storage.write(name, bytes)
+    checkStorage("write", true, name)
+    if type(bytes) ~= "string" then
+        error("ui.storage.write: the contents must be a string, got " .. type(bytes), 2)
+    end
+    local ok, err = storage.write(name, bytes)
+    return ok, err
+end
+
+--- Deletes `name`. true (also when there was none), or false and a message.
+function ui.storage.remove(name)
+    checkStorage("remove", true, name)
+    local ok, err = storage.remove(name)
+    return ok, err
+end
+
+--- Whether `name` is a file in the app's storage.
+function ui.storage.exists(name)
+    checkStorage("exists", true, name)
+    local found = storage.exists(name)
+    return found
+end
+
+--- The names of the app's stored files, sorted; nil and a message when the folder can't be read.
+function ui.storage.list()
+    checkStorage("list", false)
+    local names, err = storage.list()
+    return names, err
+end
+
+--- The storage folder as an OS path (to show the user), or nil and a message.
+function ui.storage.folder()
+    checkStorage("folder", false)
+    local dir, err = storage.folder()
+    return dir, err
+end
+
+-- ApplicationWindow { org, app } names the app's storage as soon as the window is made, so the handlers, components
+-- and bindings can use ui.storage. Code that runs before (a script's top level above `return ApplicationWindow`, the
+-- window's children tables) can't: make the window first, or read in a function.
+local applicationWindow = ui.ApplicationWindow
+function ui.ApplicationWindow(props)
+    props = applicationWindow(props)
+    local org, app = rawget(props, "org"), rawget(props, "app")
+    if storage ~= nil and (org ~= nil or app ~= nil) then
+        if app == nil then error("ApplicationWindow: `org` needs `app` (the app's name) too", 2) end
+        if type(app) ~= "string" then error("ApplicationWindow: `app` must be a string, got " .. type(app), 2) end
+        if org ~= nil and type(org) ~= "string" then
+            error("ApplicationWindow: `org` must be a string, got " .. type(org), 2)
+        end
+        local err = storage.setApp(org, app)
+        if err then error("ApplicationWindow: " .. err, 2) end
+    end
+    return props
+end
+
+-------------------------------------------------------------------------------
 -- Script loading
 -------------------------------------------------------------------------------
 

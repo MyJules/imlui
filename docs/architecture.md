@@ -317,6 +317,13 @@ modal drawer, the snackbars) are `NoDocking`.
   once ImGui has made them. `layout` area names the loaded layout lacks are published at node 0, which `find` resolves
   to the central node. `onLayoutChanged` compares the text each frame with the last one told; a change waits for the
   left mouse button to be up, and a build or a resize of the DockSpace only re-baselines it.
+- **Persisting.** `DockSpace { persist = name }` keeps the text form in the app's storage (`imlui.storage`, the
+  Lua state's `Storage`, `luaui::storageOf`): before its first build the DockSpace reads it and, when it parses
+  without errors, builds it instead of `layout` (a `loadLayout` before the first frame wins); a missing file is
+  `layout`, and an unreadable or malformed one is a `log::warn`, not a script error (the file is the app's, not the
+  script). It writes the text before each `onLayoutChanged`, and once a `loadLayout` build has settled; `resetLayout`
+  deletes the file on the next frame (where the storage is known). A `persist` name the storage refuses (no
+  `ApplicationWindow { app }`) is reported once per reason.
 
 ### Lua memory
 
@@ -1392,6 +1399,8 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.platform.system_fonts` | `systemFontFolder()`: the OS's font folder (`SHGetKnownFolderPath(FOLDERID_Fonts)` on Windows; nullopt elsewhere). See [System fonts](#system-fonts) |
 | `imlui.platform.memory` | `privateBytes()` (the process's private bytes: `GetProcessMemoryInfo` on Windows; nullopt elsewhere), for the Engine's log line after a Lua memory trim and `imlui_bench drop` |
 | `imlui.platform.process` | `executablePath()` (from the OS: `GetModuleFileNameW`, `/proc/self/exe`), `processArguments(argc, argv)` (`ProcessArguments`: the arguments as paths, from the UTF-16 command line on Windows when `argv` is the process's own, and whether it is) |
+| `imlui.platform.pref_path` | `prefPath(org, app, error)`: the per-user folder the OS gives an app, created when missing (`SDL_GetPrefPath`: `%APPDATA%\org\app` on Windows, `~/Library/Application Support/org/app` on macOS, `$XDG_DATA_HOME/org/app` elsewhere), for `imlui.storage` |
+| `imlui.platform.atomic_file` | `replaceFileAtomically(target, temp, bytes)`: writes a temporary file in the target's folder, flushes it to the disk (`FlushFileBuffers`; `fsync`, `F_FULLFSYNC` on Apple) and renames it over the target (`MoveFileExW` with `MOVEFILE_REPLACE_EXISTING \| MOVEFILE_WRITE_THROUGH`; `rename`, then the folder flushed), so a crash or a power cut leaves the old file or the new one; on failure the temporary file is removed and the old file stays |
 | `imlui.platform.stack` | `stackRemaining()`: the bytes of the calling thread's stack left below the caller (Windows and Linux; nullopt elsewhere), which the renderer checks per level (`Renderer::stackReserve`) |
 | `zstd` | The zstd decompressor: `zstd::contentSize(frame)`, `zstd::decompress(frame, out)`. The tools wrap the compressor themselves (`zstd.compress`, in `tools/lib/`). |
 
@@ -1437,6 +1446,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.lua.painter` | Canvas painter: `registerPainter`, `beginPaint`, `endPaint`; `setPainterFaultForTesting` (tests: throws inside the methods' C++-exception guard) |
 | `imlui.lua.native` | `NativeHooks` (quit, reload, title, zoom, window size) and `registerNative`: the `imlui.native` Lua library |
 | `imlui.lua.resources` | `registerResources(state, resources, loaded)`: the `imlui.resource` Lua library (`resolve`, `read`, `exists`, `load`, `find`) and the `package.searchers` entry for `imlui:/` |
+| `imlui.lua.storage` | `registerStorage(state, storage)`: the `imlui.storage` Lua library behind `ui.storage` (`setApp`, which the prelude's `ApplicationWindow` constructor calls; `problem`, which the prelude checks first to raise misuse at the caller's line; `read`, `write`, `remove`, `exists`, `list`, `folder`), and `storageOf(state)`, the state's `Storage` (`DockSpace { persist }`) |
 
 ### Controls (`src/imlui/controls/`, namespace `imlui`)
 
@@ -1589,6 +1599,12 @@ See [Registering C++ types](extending.md).
 | `imlui.resources.pak_mount` | `PakMount`: a `.pak` archive in memory; `open(file, error)`, `fromBytes(bytes, name, error)`, `mountPoint()`, `readMountPoint(file, error)` (the header alone, `parsePakMountPoint`) |
 | `imlui.resources` | `Resources`: mount points with stacked mounts; `read`, `readText`, `exists`, `list`, `listRecursive` (a folder name with or without its trailing `/`, like `list`), `modified`, `origin`, `mayChange` (whether any mount's files can change), `prefixes`, `describe` |
 
+### Storage (`src/imlui/storage/`)
+
+| Module | Purpose |
+|---|---|
+| `imlui.storage` | `Storage`: the app's own files between runs (`ui.storage`), in the per-user folder of the app `setApp(org, app)` names (`imlui.platform.pref_path`), or in the folder given to the constructor (`EngineConfig::storageDir`, `IMLUI_STORAGE_DIR`); `read`, `write` (atomic: `imlui.platform.atomic_file`, through `<name>.<random>.imlui-tmp`), `remove`, `exists`, `list`, `folder`; `nameProblem` (a plain file name, portable: no separators, `..`, drive letters, Windows' reserved characters and device names, invalid UTF-8), `appProblem`, `problem`. A refused name or a missing app throws `std::invalid_argument`; what the disk does is a result. The Engine makes one per Lua state (`reloadNow`), so each load names its app anew |
+
 ### Images (`src/imlui/image/`)
 
 | Module | Purpose |
@@ -1601,7 +1617,7 @@ See [Registering C++ types](extending.md).
 
 | Module | Purpose |
 |---|---|
-| `imlui.app.config` | `EngineConfig` (resources, entry name, window config, hot reload, `exitAfterFrames`, `luaDefinitions`: `--lua-defs <dir>` / `IMLUI_LUA_DEFS`), `defaultConfig(argc, argv, std::vector<ResourcePackage>)` and `defaultConfig(argc, argv, {a::packages(), b::packages()})`, `mountPaks(resources, folder, skipPrefix)`. Declarations only: the definitions are in the implementation units `config.cpp` (in `imlui_core`) and `default_config.cpp` (in the target that holds the library's files), so the module has no private module fragment, which would forbid other units |
+| `imlui.app.config` | `EngineConfig` (resources, entry name, window config, hot reload, `exitAfterFrames`, `luaDefinitions`: `--lua-defs <dir>` / `IMLUI_LUA_DEFS`, `storageDir`: `IMLUI_STORAGE_DIR`), `defaultConfig(argc, argv, std::vector<ResourcePackage>)` and `defaultConfig(argc, argv, {a::packages(), b::packages()})`, `mountPaks(resources, folder, skipPrefix)`. Declarations only: the definitions are in the implementation units `config.cpp` (in `imlui_core`) and `default_config.cpp` (in the target that holds the library's files), so the module has no private module fragment, which would forbid other units |
 | `imlui.app.host_settings` | `HostSettings`: what a script sets on its host through `imlui.native` (`install(hooks)`: title, zoom, zoom shortcuts, window size; the zoom and size are taken between frames with `takePendingZoom`/`takePendingWindowSize`), and `reload(attempt)`: a load as a transaction that starts from the default theme and zoom shortcuts and, when it fails, puts the theme, culling, title, zoom shortcuts and pending zoom and size back |
 | `imlui.app.file_snapshot` | `FileSnapshot` (watched resource names and their modification times), `resourcesChanged(before, after, loaded, beforeTakenAt)`: the rule the hot reload compares two scans by, and `scanResources(resources, watched, unscanned)`: one scan (see [Hot reload](#hot-reload)) |
 | `imlui.app.engine` | `Engine`: window, Lua state, frame loop, hot reload, error overlay; `registerType<T>`, `registerSingleton`, `types()`, `resources()`, `post` (thread-safe), `requestQuit`, `requestReload`, `window()`, `writeLuaDefinitions(dir)`, `run()` (writes the Lua definitions instead, without a window, when `EngineConfig::luaDefinitions` is set; may be called again after it returned, and starts over) |

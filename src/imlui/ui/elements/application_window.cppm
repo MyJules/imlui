@@ -27,7 +27,8 @@ export namespace imlui {
 ///          Windows dragged out become OS windows), docking (Windows dock into DockSpaces and onto each other), icon (the native window's icon: a PNG or JPEG resource name,
 ///          relative to the entry script's folder; false: none set; unset: imlui's own), renderer ("auto", "opengl",
 ///          "gpu", "direct3d12", "vulkan", "metal": what the window renders with, from the first load only); the last
-///          six read by the engine at load
+///          six read by the engine at load; org, app (the app's ui.storage folder: read by the prelude's constructor,
+///          imlui.lua.storage)
 ///
 /// Without a `title` prop, the last ui.setTitle() (or "imlui") sticks.
 class ApplicationWindow final : public Element, public StackAlign {
@@ -103,6 +104,13 @@ void ApplicationWindow::declare(TypeBuilder<ApplicationWindow>& type) {
         .doc("`true`: `Window`s dock, into a `DockSpace` or onto each other (dragged by the title bar onto another "
              "window: tabs, or side by side). Needed by `DockSpace`. Read by the engine when the script loads (and on "
              "every reload), so a binding is read once.")
+        .rawProperty<std::string>("app")
+        .doc("The app's name, which names its `ui.storage` folder: the per-user folder the OS gives the app "
+             "(`%APPDATA%\\org\\app` on Windows, `~/Library/Application Support/org/app` on macOS, "
+             "`~/.local/share/org/app` elsewhere). A plain folder name. Read when the window is made: `ui.storage` "
+             "works from then on, not in code that runs before.")
+        .rawProperty<std::string>("org")
+        .doc("The organisation the app's `ui.storage` folder is under (optional; needs `app`). A plain folder name.")
         .nonVisual();
     stackProps(type);
 }

@@ -6,8 +6,11 @@ import std;
 import lua;
 
 import imgui;
+import imlui.log;
 import imlui.lua.errors;
 import imlui.lua.node;
+import imlui.lua.storage;
+import imlui.storage;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
@@ -20,7 +23,9 @@ export namespace imlui {
 /// from the start. Needs `ApplicationWindow { docking = true }`.
 ///
 /// Props:   name = "dockspace" (what Windows dock to; app-wide), resizable = true (the splitters move),
-///          splittable = true (a window can be docked beside another, not only as a tab), autoHideTabBar = false
+///          splittable = true (a window can be docked beside another, not only as a tab), autoHideTabBar = false,
+///          persist = unset (a ui.storage name: the arrangement is restored from it at the first build and saved to it
+///          on every change; resetLayout() deletes it)
 /// Raw:     layout (the initial split: an area name, an area { area, windows, selected }, or
 ///          { split = "left"|"right"|"up"|"down", ratio = 0.5, a, b }; DockLayout), width (size, default fill),
 ///          height (size, default: the remaining height)
@@ -32,6 +37,10 @@ export namespace imlui {
 /// The layout is built on the first frame the element renders (so again after a reload), and by resetLayout().
 /// Its area names, and `name` itself (the central area), are what `Window { dock }` names. A layout may also put
 /// Windows (by layoutName, else title) into its areas as tabs, and leave some floating: a saved layout does.
+///
+/// With `persist`, the saved arrangement is the app's own file (Storage, `ui.storage`): one that can't be read or is
+/// malformed (an older version's, a cut-short one) is logged as a warning and `layout` is built, never reported as a
+/// script error. A `persist` name storage refuses (no `ApplicationWindow { app }`, an invalid name) is reported.
 class DockSpace final : public Element {
 public:
     static void declare(TypeBuilder<DockSpace>& type);
@@ -47,8 +56,11 @@ public:
     void setSplittable(bool splittable);
     [[nodiscard]] bool autoHideTabBar() const;
     void setAutoHideTabBar(bool autoHideTabBar);
+    /// The storage name the arrangement persists in ("": none).
+    [[nodiscard]] const std::string& persist() const;
+    void setPersist(std::string persist);
 
-    /// Builds the layout again on the next frame.
+    /// Builds the layout again on the next frame; with `persist`, deletes the saved arrangement.
     void resetLayout();
     /// The current arrangement in `layout`'s form; nullopt before the dock space first rendered.
     [[nodiscard]] std::optional<DockLayoutText> saveLayout() const;
@@ -82,13 +94,26 @@ private:
     /// Whether `name` is this DockSpace's name or one of its areas'.
     [[nodiscard]] bool names(std::string_view name) const;
     /// Emits onLayoutChanged when the arrangement changed since it was last told (not while a mouse button is down,
-    /// nor for a build or a resize of the dock space).
+    /// nor for a build or a resize of the dock space), and saves it with `persist`.
     void trackChanges(ImVec2 size);
+    /// Before the first build: takes the state's Storage, deletes the saved arrangement after a resetLayout(), and
+    /// otherwise loads it into m_loaded (unless loadLayout() gave one).
+    void restore(lua::State* state);
+    /// m_storage when `persist` is set and storage takes it; reports why not (once per reason) otherwise.
+    Storage* persistStorage();
+    /// Saves `text` under `persist` (a failure is logged).
+    void persistText(std::string_view text);
 
     std::string m_name{"dockspace"};
     bool m_resizable = true;
     bool m_splittable = true;
     bool m_autoHideTabBar = false;
+    std::string m_persist;
+    Storage* m_storage = nullptr;  ///< the state's (luaui::storageOf), taken at the first render
+    bool m_restored = false;       ///< restore() ran
+    bool m_forget = false;         ///< resetLayout(): delete the saved arrangement on the next frame
+    bool m_saveAfterBuild = false; ///< loadLayout(): save what it built once that settled
+    std::string m_persistProblem;  ///< the reason persistStorage() reported last ("": none)
     bool m_built = false;
     std::string m_builtName; ///< the name the layout was built for: a new name builds it again
     std::uint64_t m_generation = 0;
@@ -172,9 +197,14 @@ void DockSpace::declare(TypeBuilder<DockSpace>& type) {
         .doc("A window can be docked beside another, splitting the area, not only as a tab (`true`).")
         .property("autoHideTabBar", &DockSpace::autoHideTabBar, &DockSpace::setAutoHideTabBar)
         .doc("An area holding a single window shows no tab bar (`false`).")
+        .property("persist", &DockSpace::persist, &DockSpace::setPersist)
+        .doc("A `ui.storage` name (`\"layout.lua\"`): the arrangement is restored from it when the DockSpace is first "
+             "built (instead of `layout`), saved to it whenever the user changes it (and after `loadLayout`), and "
+             "`resetLayout()` deletes it. Needs `ApplicationWindow { app }`. A saved arrangement that can't be read or "
+             "is malformed is logged and `layout` is built instead.")
         .method("resetLayout", &DockSpace::resetLayout)
         .doc("Builds `layout` again on the next frame, undocking every window, and docks the `Window`s that name an "
-             "area of it again.")
+             "area of it again. With `persist`, deletes the saved arrangement, so the reset holds at the next start.")
         .method("saveLayout", &DockSpace::saveLayout)
         .doc("The current arrangement, in `layout`'s form: the splits and their ratios, each area's name and its "
              "`Window`s (by `layoutName`, else `title`) in tab order with the selected one, and the `floating` windows "
@@ -209,6 +239,7 @@ void DockSpace::render(Frame& frame) {
         return;
     }
     const ImGuiID space = docking::spaceId(m_name);
+    if (!m_restored || m_forget) restore(frame.node().state());
     if (!m_built || m_builtName != m_name) build(frame, space, size);
     ImGuiDockNodeFlags flags = ImGuiDockNodeFlags_None;
     if (!m_resizable) flags |= ImGuiDockNodeFlags_NoResize;
@@ -440,13 +471,68 @@ void DockSpace::trackChanges(ImVec2 size) {
         // A build, or a resize (the ratios follow the size): not the user's change, the new arrangement to compare to.
         m_quiet = std::max(m_quiet - 1, 0);
         m_lastText = m_text;
+        // A layout the script loaded is the arrangement now: saved once it settled, as the user's changes are.
+        if (m_quiet == 0 && m_settle == 0 && std::exchange(m_saveAfterBuild, false)) persistText(m_text);
         return;
     }
     if (m_text == m_lastText) return;
     // Mid-drag (a splitter, a window being docked): told at the drag's end.
     if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) return;
     m_lastText = m_text;
+    persistText(m_text); // before the signal: a handler may change the arrangement or the element
     emit("onLayoutChanged", DockLayoutText{m_text});
+}
+
+void DockSpace::restore(lua::State* state) {
+    if (!m_restored) m_storage = luaui::storageOf(state);
+    m_restored = true;
+    Storage* storage = persistStorage();
+    if (!storage) {
+        m_forget = false;
+        return;
+    }
+    if (std::exchange(m_forget, false)) {
+        if (const std::string error = storage->remove(m_persist); !error.empty())
+            log::warn("DockSpace: can't delete the saved layout \"{}\": {}", m_persist, error);
+        return;
+    }
+    if (m_loaded) return; // loadLayout() before the first frame wins
+    std::string error;
+    const std::optional<std::string> text = storage->read(m_persist, &error);
+    if (!text) {
+        if (!error.empty())
+            log::warn("DockSpace: can't read the saved layout \"{}\" ({}): building `layout`", m_persist, error);
+        return;
+    }
+    // The app's own file, not the script: whatever is wrong with it (an older version's, a cut-short one, edited by
+    // hand) is a warning, and the declared layout is built.
+    DockLayout layout = readDockLayoutText(state, *text, m_persist);
+    if (!layout.errors.empty()) {
+        log::warn("DockSpace: the saved layout \"{}\" is malformed ({}): building `layout`", m_persist,
+                  layout.errors.front());
+        return;
+    }
+    m_loaded = std::move(layout);
+}
+
+Storage* DockSpace::persistStorage() {
+    if (m_persist.empty()) return nullptr;
+    std::string problem = m_storage ? m_storage->problem(m_persist) : std::string{"this host has no ui.storage"};
+    if (problem.empty()) {
+        m_persistProblem.clear();
+        return m_storage;
+    }
+    if (problem != m_persistProblem)
+        luaui::reportError(std::format("DockSpace: persist = \"{}\": {}", m_persist, problem));
+    m_persistProblem = std::move(problem);
+    return nullptr;
+}
+
+void DockSpace::persistText(std::string_view text) {
+    Storage* storage = persistStorage();
+    if (!storage) return;
+    if (const std::string error = storage->write(m_persist, text); !error.empty())
+        log::warn("DockSpace: can't save the layout to \"{}\": {}", m_persist, error);
 }
 
 std::optional<DockLayoutText> DockSpace::saveLayout() const {
@@ -469,6 +555,7 @@ bool DockSpace::loadLayout(DockLayout layout) {
     }
     m_loaded = std::move(layout);
     m_built = false;
+    m_saveAfterBuild = true;
     return true;
 }
 
@@ -480,9 +567,15 @@ bool DockSpace::splittable() const { return m_splittable; }
 void DockSpace::setSplittable(bool splittable) { m_splittable = splittable; }
 bool DockSpace::autoHideTabBar() const { return m_autoHideTabBar; }
 void DockSpace::setAutoHideTabBar(bool autoHideTabBar) { m_autoHideTabBar = autoHideTabBar; }
+const std::string& DockSpace::persist() const { return m_persist; }
+void DockSpace::setPersist(std::string persist) { m_persist = std::move(persist); }
 void DockSpace::resetLayout() {
     m_built = false;
     m_loaded.reset();
+    m_saveAfterBuild = false;
+    // The saved arrangement goes too, so the reset holds at the next start: deleted on the next frame, where the
+    // storage is known (restore()).
+    m_forget = !m_persist.empty();
 }
 const std::vector<std::pair<std::string, ImGuiID>>& DockSpace::areas() const { return m_areas; }
 

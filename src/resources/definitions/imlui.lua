@@ -305,6 +305,53 @@ function resource.exists(name) end
 ui.resource = resource
 
 -------------------------------------------------------------------------------
+-- Storage
+-------------------------------------------------------------------------------
+
+---The app's own files, kept between runs in the per-user folder the OS gives the app named by
+---`ApplicationWindow { org, app }` (`%APPDATA%\org\app` on Windows, `~/Library/Application Support/org/app` on macOS,
+---`~/.local/share/org/app` elsewhere). Names are plain file names (`"settings.lua"`): no folders, no `..`, no drive.
+---A bad name, or a call before the ApplicationWindow named the app, raises an error.
+---@class ui.storage
+local storage = {}
+
+---The contents of `name`; nil when there is no such file; nil and a message when it can't be read.
+---@param name string
+---@return string? bytes
+---@return string? error
+function storage.read(name) end
+
+---Replaces the contents of `name` with `bytes`, atomically (a crash leaves the old contents or the new ones).
+---@param name string
+---@param bytes string
+---@return boolean ok
+---@return string? error
+function storage.write(name, bytes) end
+
+---Deletes `name` (true also when there was none).
+---@param name string
+---@return boolean ok
+---@return string? error
+function storage.remove(name) end
+
+---Whether `name` is a file in the app's storage.
+---@param name string
+---@return boolean
+function storage.exists(name) end
+
+---The names of the app's stored files, sorted; nil and a message when the folder can't be read.
+---@return string[]? names
+---@return string? error
+function storage.list() end
+
+---The storage folder as an OS path, to show the user; nil and a message when the OS gives none.
+---@return string? folder
+---@return string? error
+function storage.folder() end
+
+ui.storage = storage
+
+-------------------------------------------------------------------------------
 -- Window size and adaptive layouts
 -------------------------------------------------------------------------------
 

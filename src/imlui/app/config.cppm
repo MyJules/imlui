@@ -45,6 +45,11 @@ struct EngineConfig {
     /// library's files (the build tree's `imlui` with IMLUI_DEV_PATHS=ON), never with an installed imlui; an app may
     /// set it itself.
     bool fullDebugLibrary = false;
+    /// When set, `ui.storage` (and `DockSpace { persist }`) keep the app's files in this folder (created when missing)
+    /// instead of the per-user folder the OS gives the app named by `ApplicationWindow { org, app }`; `app` is still
+    /// required. For tests and CI, and to try an app with fresh settings. defaultConfig() reads it from the environment
+    /// variable IMLUI_STORAGE_DIR.
+    std::filesystem::path storageDir;
 };
 
 /// Mounts every `*.pak` archive in `folder` (the extension in any case), in file name order, each at the mount point
