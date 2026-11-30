@@ -125,8 +125,13 @@ bool ComboBox::error() const { return m_error; }
 void ComboBox::setError(bool error) { m_error = error; }
 
 std::optional<ImVec2> ComboBox::intrinsicSize(const Frame& frame, float maxWidth) {
+    // The options render() draws with: the label too (a Fluent field's header is above the box).
     DropdownOptions o;
+    o.label = m_label;
+    o.leadingIcon = m_leadingIcon;
     o.supporting = m_supportingText;
+    o.outlined = m_variant == FieldVariant::Outlined;
+    o.error = m_error;
     o.width = frame.widthIn(maxWidth);
     return skin().dropdownSize(o);
 }

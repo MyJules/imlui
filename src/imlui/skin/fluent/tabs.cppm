@@ -183,9 +183,12 @@ bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, i
         // The sliding indicator, its ends relative to the bar's left edge (no lag when the bar moves) and in dp (none
         // when the zoom or the monitor changes), like md's.
         const ImGuiID key = ImGui::GetID("##ind");
-        const float scale = dpiScale(), epsilon = md::pixelEpsilon / scale;
-        const float x0 = p.x + dp(md::animate(key, indicator->first / scale, 16.0f, epsilon));
-        const float x1 = p.x + dp(md::animate(key + 1, indicator->second / scale, 16.0f, epsilon));
+        const float scale = dpiScale();
+        // v9's TabList: the indicator slides over durationSlow along curveDecelerateMax.
+        const float x0 =
+            p.x + dp(md::tween(key, indicator->first / scale, motion::durationSlow, motion::curveDecelerateMax));
+        const float x1 =
+            p.x + dp(md::tween(key + 1, indicator->second / scale, motion::durationSlow, motion::curveDecelerateMax));
         drawBar(dl, x0, x1, p.y + l.h, indicatorColor(look, selectedState, true));
     }
     if (ring) drawFocusRect(dl, ring->first, ring->second, radius, look);

@@ -159,7 +159,8 @@ bool checkbox(const Look& look, const char* label, bool* v) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = markOrigin(p, l), b{a.x + l.markW, a.y + l.markH};
     const float radius = controlRadius(look) * 0.5f;
-    const float t = md::animate(item.id + 1, *v ? 1.0f : 0.0f, 20.0f);
+    // v9's checkbox has no transition: the check shows at once.
+    const float t = *v ? 1.0f : 0.0f;
     // Unchecked: the outline; checked: the brand fill and border (disabled: the disabled outline, no fill).
     const Color off = strongStroke(look, state);
     const Color on = dis ? look.colors.neutralStrokeDisabled : accentToggleFill(look, state);
@@ -186,7 +187,8 @@ bool radio(const Look& look, const char* label, bool selected) {
     const ImVec2 a = markOrigin(p, l);
     const float r = l.markW * 0.5f;
     const ImVec2 c{a.x + r, a.y + r};
-    const float t = md::animate(item.id + 1, selected ? 1.0f : 0.0f, 18.0f);
+    // v9's radio has no transition: the dot shows at once.
+    const float t = selected ? 1.0f : 0.0f;
     Color ring = col.compoundBrandStroke, dot = col.compoundBrandForeground1;
     switch (state) {
     case State::Hover:
@@ -206,8 +208,7 @@ bool radio(const Look& look, const char* label, bool selected) {
     if (strokeWidth(look) > 0)
         md::strokeCircle(dl, c, r - strokeWidth(look) * 0.5f, mix(strongStroke(look, state), ring, t),
                          strokeWidth(look));
-    // In dp (as the switch's thumb), so a zoom or a monitor change resizes the dot at once instead of animating it.
-    const float dotR = dp(md::animate(item.id + 2, selected ? radioDotDp(look) * 0.5f : 0.0f, 18.0f, md::pixelEpsilon));
+    const float dotR = selected ? dp(radioDotDp(look) * 0.5f) : 0.0f;
     if (dotR > 0.5f) md::fillCircle(dl, c, dotR, faded(dot, t));
     drawLabel(dl, look, l, p, markLabelColor(look, state, selected));
     if (item.focused) drawFocusRect(dl, p, {p.x + l.w, p.y + l.h}, controlRadius(look), look);
@@ -227,10 +228,16 @@ bool switchToggle(const Look& look, const char* label, bool* v, [[maybe_unused]]
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = markOrigin(p, l), b{a.x + l.markW, a.y + l.markH};
     const float pill = l.markH * 0.5f;
-    const float t = md::animate(item.id + 1, *v ? 1.0f : 0.0f, 16.0f);
+    // v9: the thumb's slide and the track's colors over durationNormal along curveEasyEase.
+    const float t = md::tween(item.id + 1, *v ? 1.0f : 0.0f, motion::durationNormal, motion::curveEasyEase);
     // Off: the strong outline, the thumb in its color; on: the brand fill, no border, the inverted thumb.
-    const Color offStroke = strongStroke(look, state);
-    const Color onFill = dis ? col.neutralBackgroundDisabled : accentToggleFill(look, state);
+    const StateFade f = fadeState(item.id, state, motion::durationNormal, motion::curveEasyEase);
+    const Color offStroke = dis ? strongStroke(look, state)
+                                : blend(strongStroke(look, State::Rest), strongStroke(look, State::Hover),
+                                        strongStroke(look, State::Pressed), f);
+    const Color onFill = dis ? col.neutralBackgroundDisabled
+                             : blend(accentToggleFill(look, State::Rest), accentToggleFill(look, State::Hover),
+                                     accentToggleFill(look, State::Pressed), f);
     if (t > 0.01f) md::fillRoundRect(dl, a, b, pill, faded(onFill, t));
     if (t < 0.99f) {
         const Color stroke = faded(offStroke, 1 - t);

@@ -6,6 +6,9 @@
 // (Button elements), so they draw through fluent::button; v9's actions row (end-aligned, 8dp apart) is the script's
 // Row.
 //
+// It enters as v9's DialogSurfaceMotion: faded in and scaled up from 0.85 over durationGentle (250ms) along
+// curveDecelerateMid; it closes at once (v9 scales it out over durationGentle along curveAccelerateMin).
+//
 // Everything else is md::beginDialog's: `*open` drives the popup, Escape closes the top-most popup only, the content
 // renders in a shrink-to-fit layout box at least as wide as the title, and the dialog pushes its fill as the surface.
 export module imlui.skin.fluent.dialog;
@@ -63,6 +66,11 @@ bool beginDialog(const Look& look, const char* title, bool* open, float width, s
     ImGui::PopStyleVar(4);
     ImGui::PopStyleColor(3);
     if (!shown || md::closeModalOnRequest(open)) return false;
+    // v9's DialogSurfaceMotion: in from 0.85 of its size, faded, over durationGentle along curveDecelerateMid.
+    beginSurfaceMotion({.seconds = motion::durationGentle,
+                        .curve = motion::curveDecelerateMid,
+                        .offset = {},
+                        .scale = motion::dialogOutScale});
     drawWindowShadow(c.shadow64, overlayRadius(look));
     // The header without ImGui's item spacing: the title's 28dp line (subtitle1's: its 20dp text and half the 8dp of
     // leading above and below it), then exactly DIALOG_GAP.
@@ -83,6 +91,9 @@ bool beginDialog(const Look& look, const char* title, bool* open, float width, s
     return true;
 }
 
-void endDialog(const Look&) { md::endDialog(); }
+void endDialog(const Look&) {
+    endSurfaceMotion();
+    md::endDialog();
+}
 
 } // namespace imlui::fluent

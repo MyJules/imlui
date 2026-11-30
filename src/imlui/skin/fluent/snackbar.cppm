@@ -7,7 +7,11 @@
 // underlined while hovered); the close button a standard icon button (fluent::iconButton: subtle, as high as a
 // control).
 //
-// md::snackbar's behavior: `t` slides it in from 24dp lower and fades it, it returns whether the action was clicked
+// It comes and goes as v9's toast does (CollapseDelayed): a fade over durationSlower (400ms) along curveEasyEase, in
+// place (FluentSkin::snackbarTiming(): `t` runs over 400ms each way). v9 first opens the toast's room in the stack
+// (200ms) and closes it after the fade: a lone floating toast has no neighbours to push, so that phase is left out.
+//
+// md::snackbar's behavior otherwise: `t` fades it, it returns whether the action was clicked
 // and sets `*closed` when the close button was; the width comes from the content within 344-672dp, at most the
 // viewport less 16dp on each side (md::snackbarWidth), and a message wider than its room wraps (md::snackbarLines),
 // the toast growing by 20dp (a line) a line from 46dp.
@@ -61,14 +65,13 @@ namespace imlui::fluent {
 
 namespace {
 
-constexpr float padding = 13.0f;       ///< dp: the Toast's 12dp padding inside its 1dp border
-constexpr float padEndClose = 6.0f;    ///< dp after the close button (its glyph then lies about 12dp inside)
-constexpr float iconDp = 16.0f;        ///< the intent icon's size (ToastTitle's media)
-constexpr float iconGap = 8.0f;        ///< dp between the icon and the message
-constexpr float actionGap = 12.0f;     ///< dp between the message and the action
-constexpr float closeGap = 4.0f;       ///< dp before the close button
-constexpr float lineHeight = 20.0f;    ///< dp a message line
-constexpr float slideDistance = 24.0f; ///< dp the bar slides in from
+constexpr float padding = 13.0f;    ///< dp: the Toast's 12dp padding inside its 1dp border
+constexpr float padEndClose = 6.0f; ///< dp after the close button (its glyph then lies about 12dp inside)
+constexpr float iconDp = 16.0f;     ///< the intent icon's size (ToastTitle's media)
+constexpr float iconGap = 8.0f;     ///< dp between the icon and the message
+constexpr float actionGap = 12.0f;  ///< dp between the message and the action
+constexpr float closeGap = 4.0f;    ///< dp before the close button
+constexpr float lineHeight = 20.0f; ///< dp a message line
 
 } // namespace
 
@@ -114,10 +117,9 @@ bool snackbar(const Look& look, std::string_view message, std::string_view actio
     if (t <= 0.001f) return false;
     const Colors& c = look.colors;
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    const float ease = 1.0f - (1.0f - t) * (1.0f - t);
+    const float ease = md::ease(motion::curveEasyEase, t);
     const SnackbarLayout l = snackbarLayout(look, message, action, closeIcon, vp->WorkSize.x);
-    ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x * 0.5f,
-                             vp->WorkPos.y + vp->WorkSize.y - dp(16) + dp(slideDistance) * (1 - ease)},
+    ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y - dp(16)},
                             ImGuiCond_Always, {0.5f, 1.0f});
     ImGui::SetNextWindowSize({l.width, l.height});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});

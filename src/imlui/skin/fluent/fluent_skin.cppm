@@ -125,6 +125,7 @@ public:
     [[nodiscard]] std::optional<Color> applicationBackground() const override;
     [[nodiscard]] WindowChrome windowChrome() const override;
     void windowShadow() const override;
+    [[nodiscard]] SnackbarTiming snackbarTiming() const override;
     [[nodiscard]] float scrollViewRounding() const override;
     /// Fluent shifts the content (the Windows touch rubber band).
     [[nodiscard]] Overscroll overscroll() const override;
@@ -267,6 +268,10 @@ ImVec2 FluentSkin::colorFieldSize(Color c, std::string_view label, float width) 
 std::optional<Color> FluentSkin::applicationBackground() const { return fluent::applicationBackground(look()); }
 Skin::WindowChrome FluentSkin::windowChrome() const { return fluent::windowChrome(look()); }
 void FluentSkin::windowShadow() const { fluent::windowShadow(look()); }
+Skin::SnackbarTiming FluentSkin::snackbarTiming() const {
+    const auto fade = static_cast<double>(fluent::motion::toastFade);
+    return {.enterSeconds = fade, .exitSeconds = fade};
+}
 float FluentSkin::scrollViewRounding() const { return fluent::scrollViewRounding(look()); }
 Overscroll FluentSkin::overscroll() const { return Overscroll::Bounce; }
 // -- (C1) lists, menus, navigation

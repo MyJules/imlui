@@ -63,6 +63,15 @@ inline constexpr std::pair<Easing, std::string_view> easingNames[] = {
 /// The eased progress at `t`: 0 at or before 0 (and for NaN), 1 at or after 1. OutBack passes 1 in between.
 [[nodiscard]] float ease(Easing easing, float t);
 
+/// A CSS cubic-bezier(x1, y1, x2, y2) timing function (a design system's motion curve, Fluent 2's curveEasyEase):
+/// x1 and x2 in 0..1, so the curve's time grows with its parameter.
+struct CubicBezier {
+    float x1 = 0, y1 = 0, x2 = 1, y2 = 1;
+    friend bool operator==(const CubicBezier&, const CubicBezier&) = default;
+};
+/// The eased progress of `curve` at `t`: 0 at or before 0 (and for NaN), 1 at or after 1.
+[[nodiscard]] float ease(const CubicBezier& curve, float t);
+
 /// Moves a per-id stored value to `target` in `durationSeconds`, along `easing`. A target that changes while it moves
 /// bends the curve towards the new one and keeps its progress: the move still ends when the first one would have, and
 /// a target that changes every frame (a progress ramp) is followed at the same pace at any frame rate. Near the curve's
@@ -71,6 +80,9 @@ inline constexpr std::pair<Easing, std::string_view> easingNames[] = {
 /// has passed, the first call starts at `target`, a non-finite target is ignored. For a target that moves all the time
 /// spring() suits better: it keeps its velocity, where a tween's curve starts over at rest after each duration.
 float tween(ImGuiID id, float target, float durationSeconds, Easing easing = Easing::Standard);
+/// tween() along a cubic-bezier `curve`. A move whose curve changes on the way (an exit curve after an enter one)
+/// bends from where it is along the new curve, without a jump.
+float tween(ImGuiID id, float target, float durationSeconds, const CubicBezier& curve);
 
 /// Moves a per-id stored value to `target` as a spring that keeps its velocity: a target that changes mid-way bends
 /// the motion instead of restarting it. `stiffness` is k in a = -k (x - target) - c v; `damping` is the damping ratio
@@ -128,6 +140,8 @@ struct Animated {
     int contested = -1;    ///< the last frame a repeated call changed the target (see repeated())
     Kind kind = Kind::Smooth;
     Easing easing = Easing::Linear; ///< tween: of the current move
+    bool bezier = false;            ///< tween: the current move follows `curve`, not `easing`
+    CubicBezier curve{};            ///< tween: the current move's cubic-bezier, when `bezier`
     bool moving = false;            ///< it requested a frame when last asked for
 };
 
@@ -198,10 +212,13 @@ Step animatedValue(ImGuiID id, float initial, Kind kind) {
 /// rate restarted the curve's slow start more often, and hardly moved.) Near the curve's end the solved start runs off
 /// (1 - e goes to 0, and below it past OutBack's overshoot): there, and at rest, it starts over for a whole duration.
 /// A value that is on the new target already rests there.
+/// The eased progress of a tween's current move at `t`.
+float easeOf(const Animated& a, float t);
+
 void retarget(Animated& a, float target) {
     constexpr float minRemaining = 0.02f;
     if (a.value != target && a.elapsed < a.duration) {
-        const float e = ease(a.easing, a.elapsed / a.duration);
+        const float e = easeOf(a, a.elapsed / a.duration);
         if (1.0f - e >= minRemaining) {
             a.from = (a.value - target * e) / (1.0f - e);
             a.target = target;
@@ -332,14 +349,22 @@ float ease(Easing easing, float t) {
     return t;
 }
 
-float tween(ImGuiID id, float target, float durationSeconds, Easing easing) {
+namespace {
+
+float easeOf(const Animated& a, float t) { return a.bezier ? ease(a.curve, t) : ease(a.easing, t); }
+
+/// tween()'s step along `easing`, or `curve` when given. The curve is taken before a new target bends the move, so a
+/// move that changes curve on the way (an exit after an enter) is solved along the new one: no jump.
+float tweenAlong(ImGuiID id, float target, float durationSeconds, Easing easing, const CubicBezier* curve) {
     auto [a, dt, again] = animatedValue(id, target, Kind::Tween);
     if (again) return repeated(a, target);
     if (!std::isfinite(target)) return ignoreTarget(a);
     if (!std::isfinite(a.value)) a = atRest(target, a.used, Kind::Tween);
+    a.easing = easing;
+    a.bezier = curve != nullptr;
+    if (curve) a.curve = *curve;
     if (target != a.target) retarget(a, target); // (along the curve the value is on)
     a.duration = durationSeconds;
-    a.easing = easing;
     if (a.elapsed == done) return settle(a, target, true); // at rest there
     a.elapsed += dt;
     // Not `elapsed >= duration`: a duration that isn't positive, or is NaN, is done at once too.
@@ -347,8 +372,24 @@ float tween(ImGuiID id, float target, float durationSeconds, Easing easing) {
         a.elapsed = done;
         return settle(a, target, true);
     }
-    a.value = a.from + (target - a.from) * ease(easing, a.elapsed / durationSeconds);
+    a.value = a.from + (target - a.from) * easeOf(a, a.elapsed / durationSeconds);
     return settle(a, target, false);
+}
+
+} // namespace
+
+float tween(ImGuiID id, float target, float durationSeconds, Easing easing) {
+    return tweenAlong(id, target, durationSeconds, easing, nullptr);
+}
+
+float tween(ImGuiID id, float target, float durationSeconds, const CubicBezier& curve) {
+    return tweenAlong(id, target, durationSeconds, Easing::Linear, &curve);
+}
+
+float ease(const CubicBezier& curve, float t) {
+    if (!(t > 0.0f)) return 0.0f;
+    if (!(t < 1.0f)) return 1.0f;
+    return cubicBezier(curve.x1, curve.y1, curve.x2, curve.y2, t);
 }
 
 float spring(ImGuiID id, float target, float stiffness, float damping, float epsilon) {

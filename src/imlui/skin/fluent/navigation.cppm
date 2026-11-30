@@ -131,7 +131,8 @@ Plate plate(const Look& look, const char* id, bool selected, ImVec2 size, float 
     const ImVec2 p = ImGui::GetCursorScreenPos();
     pl.clicked = invisibleButton(id, size);
     pl.item = itemState();
-    pl.selected = md::animate(pl.item.id + 3, selected ? 1.0f : 0.0f, 18.0f);
+    // v9's NavItem: its background and indicator over durationFaster, linear.
+    pl.selected = md::tween(pl.item.id + 3, selected ? 1.0f : 0.0f, motion::durationFaster, motion::curveLinear);
     pl.colors = navColors(look, stateOf(pl.item), selected);
     pl.a = {p.x + insetStart, p.y + insetY};
     pl.b = {p.x + size.x - insetEnd, p.y + size.y - insetY};

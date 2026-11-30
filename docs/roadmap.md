@@ -5,42 +5,30 @@ records what landed.
 
 ## Fluent 2 (cross-platform)
 
-Design `"fluent"` follows Fluent 2's web flavour (Fluent UI React v9), the same on every OS. Step 1, the foundation
-(Fluent 2's alias color tokens and brand ramp, the medium tokens, Selawik, Fluent UI System Icons, the type ramp,
-ImGui's style), step 2, the controls (buttons, toggle buttons, checkbox, radio, switch, slider, progress bar,
-spinner, the inputs as v9's Field / Input / SpinButton / Dropdown with its listbox, chips as v9's InteractionTag,
-segmented buttons as a group of v9 ToggleButtons), and step 3, the containers, landed ([changelog](changelog.md)).
-Next, each against Fluent UI React v9's component styles (microsoft/fluentui
-`packages/react-components/*/library/src`):
+Design `"fluent"` follows Fluent 2's web flavour (Fluent UI React v9), the same on every OS. All four steps landed
+([changelog](changelog.md)): the foundation (colors, tokens, Selawik, Fluent UI System Icons, the type ramp, ImGui's
+style), the controls, the containers (shadows, cards, menus, flyouts, tooltips, dialogs, the toast, TabList, NavItem,
+the drawer, accordions, tables, windows) and the polish (v9's motion, Fluent 2's line heights, the small / medium /
+large presets checked in light and dark). Left for later, each small:
 
-1. **Step 2: controls** (done). Left for later, each small: v9 swaps a subtle button's, a checked toggle's and an
-   outline tag's Regular icon for the Filled one on hover (imlui bundles Regular icons only, so only the color
-   changes); the validation message's icon is the Regular `error_circle`, not v9's DiamondDismiss12Filled; v9's small
-   size also sets caption1 text and Regular button labels, which the size tokens don't (the `font` props or
-   `fontScale` do); `CircularProgress` and `BusyIndicator` keep their 4dp `thickness` default (v9's medium spinner is
-   3dp); v9's Checkbox `mixed` state, the Field's horizontal orientation and required marker, and the tag's dismiss
-   button have no imlui counterpart yet.
-2. **Step 3: containers.** Done: Fluent's shadows (`imlui.skin.fluent.shadow`), cards, menus and flyouts, tooltips,
-   dialogs, the snackbar as a Toast, NavItem and the NavDrawer, TabList, the AccordionHeader, the Table's rows, the
-   window chrome ([changelog](changelog.md)). Left for later:
-   - The Dialog's actions row: imlui's `Dialog` has no actions slot, so v9's DialogActions (end-aligned, 8dp apart,
-     stacked under 480dp) is the script's `Row`; a `Dialog { actions = ... }` prop would draw it.
-   - The tooltip's `inverted` appearance and the Toast's intents (success, warning, error) and title / body split:
-     no prop picks them yet; v9's inline MessageBar has no element.
-   - Card sizes: v9's small (8dp, borderRadiusSmall) and large (16dp, borderRadiusLarge) cards; a card's padding is
-     still the element's (Material's 16dp by default, v9's medium is 12dp).
-   - Menus: v9's MenuItemCheckbox / Radio checkmark slot (a 16dp check before the icon; imlui shows the check in the
-     icon slot), a submenu row's icon slot alignment with iconed rows, `subText`, split items.
-   - ImGui's own docking tab bars keep ImGui's tab shape (no TabList indicator under the focused node's tab); only
-     their colors are Fluent's.
-   - The `ModalNavigationDrawer` stacks its children with the stack's spacing; v9's 2dp row gap is the items' own, so
-     a drawer with `spacing = 0` matches v9. `Section` indents its content by Material's 16dp (v9's panel: 12dp).
-   - List rows (`ListItem`): Fluent 2's ListItem leaves its look to its content, so rows keep WinUI's subtle highlight
-     and selection pill; v9's selectable List (a checkbox per row) isn't drawn.
-   - A shadow is cut where its parent clips (a card at a `ScrollView`'s edge), as Material's is.
-3. **Step 4: polish.** v9's motion (durations and curves of `global/durations.ts`, `curves.ts`), high-contrast
-   behaviour where it matters (the transparent strokes), Fluent's line heights for multi-line text, a check of
-   every control at small / large token presets and in dark, screenshots against Fluent UI React's storybook.
+- **Controls**: v9 swaps a subtle button's, a checked toggle's and an outline tag's Regular icon for the Filled one on
+  hover (imlui bundles Regular icons only); the validation message's icon is the Regular `error_circle`, not v9's
+  DiamondDismiss12Filled (the icon subset has Regular 16 / 20 / 24 only); v9's small size also sets caption1 text and
+  Regular button labels, which the size tokens don't; v9's Checkbox `mixed` state, the Field's horizontal orientation
+  and required marker, the tag's dismiss button.
+- **Containers**: a `Dialog { actions = ... }` slot for v9's DialogActions; the tooltip's `inverted` appearance and the
+  Toast's intents and title / body; card sizes (small, large) and v9's 12dp medium padding; the menu's checkmark slot
+  (MenuItemCheckbox), `subText`, split items; a TabList indicator on ImGui's docking tab bars; `Section`'s 12dp panel
+  indent; `ListItem` keeps WinUI's row look and v9's selectable List isn't drawn; the drawer's items take the stack's
+  spacing (v9's 2dp gap is `spacing = 0`); a shadow is cut where its parent clips.
+- **Motion**: exit motion for the dialog (v9 scales it out over 250ms) and the toast's stack room (CollapseDelayed's
+  size phase); a reduced-motion setting (imlui has none: no OS query, no theme switch), which v9 honours with
+  `prefers-reduced-motion`.
+- **High contrast**: v9 makes its transparent strokes visible in Windows' forced-colors mode; imlui has no
+  high-contrast signal yet, so the strokes stay transparent.
+- **Text**: a `TextArea`'s editing lines keep ImGui's spacing (ImGui's multi-line input lays them out); text of more
+  than 2000 bytes without wrapping too.
+- Screenshots against Fluent UI React's storybook, side by side.
 
 ## Next
 

@@ -27,10 +27,13 @@ void progress(const Look& look, float fraction, float width);
 /// The size progress() takes with `width` (0: the natural 240dp).
 [[nodiscard]] ImVec2 progressSize(const Look& look, float width);
 /// A progress ring (md::circularProgress's parameters; `thickness` in dp).
+/// `thickness` in dp; 0 or less (a CircularProgress or BusyIndicator without one): spinnerThicknessDp.
 void circularProgress(const Look& look, float fraction, float diameter, float thickness);
 /// The size circularProgress() takes with `diameter` (0 or less: 32dp).
 [[nodiscard]] ImVec2 circularProgressSize(const Look& look, float diameter);
 
+/// The ring's stroke when none is given, dp (v9's medium Spinner: strokeWidthThicker).
+inline constexpr float spinnerThicknessDp = 3.0f;
 /// The bar's height, dp (v9's medium thickness).
 inline constexpr float progressBarDp = 2.0f;
 /// The ring's diameter when none is given, dp (v9's medium Spinner).
@@ -88,7 +91,7 @@ void progress(const Look& look, float fraction, float width) {
 void circularProgress(const Look& look, float fraction, float diameter, float thickness) {
     const ImVec2 size = circularProgressSize(look, diameter);
     const float d = size.x;
-    const float th = dp(thickness);
+    const float th = dp(thickness > 0.0f ? thickness : spinnerThicknessDp);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::Dummy(size);
     ImDrawList* dl = ImGui::GetWindowDrawList();

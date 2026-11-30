@@ -1667,7 +1667,7 @@ A Material 3 (2024) linear indicator, with a gap and a stop indicator.
 | `value` | number | `0` | 0..1. Clamped; NaN shows 0. |
 | `indeterminate` | bool | `false` | Spinning. |
 | `size` | number | `0` (48dp) | *Raw.* Diameter (dp); not > 0 is 48dp. Not a size: `"fill"` doesn't apply. |
-| `thickness` | number | `4` | Stroke width (dp). |
+| `thickness` | number | `4` | Stroke width (dp). Unset: the design's, 4dp under Material and 3dp under Fluent (v9's medium Spinner). |
 
 ### BusyIndicator
 
@@ -1677,7 +1677,7 @@ An indeterminate circular indicator.
 |---|---|---|---|
 | `running` | bool | `true` | While `false`, the space is still reserved. |
 | `size` | number | `0` (48dp) | *Raw.* Diameter (dp); not > 0 is 48dp. Not a size: `"fill"` doesn't apply. |
-| `thickness` | number | `4` | Stroke width (dp). |
+| `thickness` | number | `4` | Stroke width (dp). Unset: the design's, 4dp under Material and 3dp under Fluent (v9's medium Spinner). |
 
 ### Plot
 
