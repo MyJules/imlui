@@ -1,6 +1,8 @@
 // Docking through the headless frame harness: DockSpace builds its `layout` into dock nodes of the right sizes,
 // Window { dock } docks into an area or the central one (and fills it), docks again after resetLayout(), floats while
-// its area isn't rendered, and the errors (docking off, a bad layout, a name used twice).
+// its area isn't rendered, and the errors (docking off, a bad layout, a name used twice). Saved layouts: saveLayout,
+// loadLayout (a round trip, tab order and selection, missing and new windows, floating ones, malformed input), a
+// layout's `windows`, and onLayoutChanged.
 #include <gtest/gtest.h>
 
 import std;
@@ -9,6 +11,7 @@ import imgui;
 import imlui.lua.errors;
 import imlui.ui.elements.dock_space;
 import imlui.ui.elements.window;
+import imlui.ui.docking;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
@@ -180,3 +183,246 @@ TEST_F(DockingTest, DefaultsAndProps) {
     EXPECT_FALSE(window("w")->docked());
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Saved layouts: saveLayout / saveLayoutText / loadLayout, the `windows` of a layout's areas, onLayoutChanged.
+
+namespace {
+
+/// The ImGui window of the Window element titled `title`.
+ImGuiWindow* imguiWindow(std::string_view title) {
+    for (const docking::NamedWindow& w : docking::namedWindows())
+        if (w.key == title && w.context == ImGui::GetCurrentContext()) return ImGui::FindWindowByID(w.window);
+    return nullptr;
+}
+
+/// Moves the Window titled `title` into dock node `node` (0: undocks it), as the user dragging it would.
+void moveWindow(std::string_view title, ImGuiID node) {
+    ImGuiWindow* w = imguiWindow(title);
+    ASSERT_NE(w, nullptr) << title;
+    ImGui::DockBuilderDockWindow(w->Name, node);
+}
+
+/// The titles of the tabs of dock node `node`, in order.
+std::vector<std::string> tabTitles(const ImGuiDockNode* node) {
+    std::vector<std::string> out;
+    if (!node || !node->TabBar) return out;
+    for (const ImGuiTabItem& tab : node->TabBar->Tabs)
+        for (const docking::NamedWindow& w : docking::namedWindows())
+            if (tab.Window && w.window == tab.Window->ID) out.push_back(w.key);
+    return out;
+}
+
+/// The title of the selected tab of dock node `node`.
+std::string selectedTitle(const ImGuiDockNode* node) {
+    if (!node || !node->TabBar) return {};
+    for (const ImGuiTabItem& tab : node->TabBar->Tabs)
+        if (tab.ID == node->TabBar->SelectedTabId)
+            for (const docking::NamedWindow& w : docking::namedWindows())
+                if (tab.Window && w.window == tab.Window->ID) return w.key;
+    return {};
+}
+
+} // namespace
+
+TEST_F(DockingTest, SaveLayoutDescribesTheArrangement) {
+    run(editor);
+    run("assert(ds:saveLayout() == nil, 'nothing before the first frame')");
+    m_h.renderFrames("root", 3);
+    run(R"(
+        local l = ds:saveLayout()
+        assert(l.split == "left" and math.abs(l.ratio - 0.25) < 0.01, ds:saveLayoutText())
+        assert(l[1].area == "scene" and l[1].windows[1] == "Scene" and l[1].selected == "Scene", ds:saveLayoutText())
+        local rest = l[2]
+        assert(rest.split == "down" and math.abs(rest.ratio - 0.5) < 0.01, ds:saveLayoutText())
+        assert(rest[1].area == "console" and rest[1].windows[1] == "Console", ds:saveLayoutText())
+        -- the central area: the View window docked at `dock = "editor"`
+        assert(rest[2].area == "view" and rest[2].windows[1] == "View", ds:saveLayoutText())
+        assert(l.floating == nil)
+        assert(type(ds:saveLayoutText()) == "string")
+    )");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+TEST_F(DockingTest, ASavedLayoutRoundTripsAfterTheUserRearrangedIt) {
+    run(editor);
+    m_h.renderFrames("root", 3);
+    // The user drags Console onto the scene area: a tab after Scene. ImGui merges the emptied console area away
+    // (into its parent, with the central view area).
+    moveWindow("Console", areaNode("ds", "scene")->ID);
+    m_h.renderFrames("root", 3);
+    ASSERT_EQ(tabTitles(areaNode("ds", "scene")), (std::vector<std::string>{"Scene", "Console"}));
+    run(R"(saved = ds:saveLayoutText()
+           local l = ds:saveLayout()
+           assert(l[1].windows[2] == "Console" and l[2].windows[1] == "View" and not l[2].split, saved))");
+
+    // The declared layout again, then the saved one loaded.
+    run("ds:resetLayout()");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(window("console")->docked());
+    EXPECT_EQ(imguiWindow("Console")->DockId, areaNode("ds", "console")->ID);
+    run("assert(ds:loadLayout(saved) == true)");
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(imguiWindow("Console")->DockId, areaNode("ds", "scene")->ID);
+    EXPECT_EQ(tabTitles(areaNode("ds", "scene")), (std::vector<std::string>{"Scene", "Console"}));
+    run("again = ds:saveLayoutText()");
+    run("assert(again == saved, again .. ' ~= ' .. saved)");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+TEST_F(DockingTest, ALoadedLayoutSetsTheRatiosTheTabOrderAndTheSelectedTab) {
+    run(editor);
+    m_h.renderFrames("root", 3);
+    run(R"(assert(ds:loadLayout {
+        split = "right", ratio = 0.4,
+        { area = "scene", windows = { "Console", "Scene" }, selected = "Scene" },
+        { area = "view", windows = { "View" } },
+    }))");
+    m_h.renderFrames("root", 4);
+    const ImGuiDockNode* scene = areaNode("ds", "scene");
+    ASSERT_NE(scene, nullptr);
+    // 40 % of the width less the gap, on the right.
+    const float sep = ImGui::GetStyle().DockingSeparatorSize;
+    EXPECT_NEAR(scene->Size.x, (800.0f - sep) * 0.4f, 2.0f);
+    EXPECT_GT(scene->Pos.x, 400.0f);
+    EXPECT_EQ(tabTitles(scene), (std::vector<std::string>{"Console", "Scene"}));
+    EXPECT_EQ(selectedTitle(scene), "Scene");
+    run(R"(local l = ds:saveLayout()
+           assert(l.split == "right" and math.abs(l.ratio - 0.4) < 0.01, ds:saveLayoutText())
+           assert(l[1].windows[1] == "Console" and l[1].windows[2] == "Scene" and l[1].selected == "Scene",
+                  ds:saveLayoutText()))");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+TEST_F(DockingTest, ALayoutPropPutsWindowsIntoItsAreas) {
+    run(R"(
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", layout = { split = "up", ratio = 0.3,
+                                              { area = "top", windows = { "A", "B" }, selected = "A" }, nil } },
+            Window { id = "a", title = "A" },
+            Window { id = "b", title = "B", dock = "elsewhere" },
+        })");
+    m_h.renderFrames("root", 4);
+    EXPECT_TRUE(window("a")->docked());
+    EXPECT_TRUE(window("b")->docked()); // the layout's place wins over `dock`
+    EXPECT_EQ(tabTitles(areaNode("ds", "top")), (std::vector<std::string>{"A", "B"}));
+    EXPECT_EQ(selectedTitle(areaNode("ds", "top")), "A");
+}
+
+TEST_F(DockingTest, ALoadedLayoutIgnoresMissingWindowsAndNewOnesDockAtTheirArea) {
+    run(editor);
+    m_h.renderFrames("root", 3);
+    // Saved by an older version of the app: no console area (merged away), a window the app no longer has, and
+    // neither Console nor View in it.
+    run(R"(assert(ds:loadLayout('{ split = "left", ratio = 0.3, { area = "scene", windows = { "Scene", "Ghost" } }, {} }')))");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    EXPECT_EQ(tabTitles(areaNode("ds", "scene")), (std::vector<std::string>{"Scene"}));
+    // Console names the area "console" the loaded layout lacks: the central area. View docks at the central one.
+    const ImGuiDockNode* central = ImGui::DockBuilderGetCentralNode(docking::spaceId("editor"));
+    ASSERT_NE(central, nullptr);
+    EXPECT_TRUE(window("console")->docked());
+    EXPECT_TRUE(window("view")->docked());
+    EXPECT_EQ(imguiWindow("Console")->DockId, central->ID);
+    EXPECT_EQ(imguiWindow("View")->DockId, central->ID);
+}
+
+TEST_F(DockingTest, AFloatingWindowIsSavedAndStaysFloating) {
+    run(editor);
+    m_h.renderFrames("root", 3);
+    moveWindow("Console", 0); // the user drags it out
+    m_h.renderFrames("root", 3);
+    EXPECT_FALSE(window("console")->docked());
+    run(R"(saved = ds:saveLayoutText()
+           local l = ds:saveLayout()
+           assert(l.floating and l.floating[1] == "Console", saved))");
+    run("ds:resetLayout()");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(window("console")->docked());
+    run("ds:loadLayout(saved)");
+    m_h.renderFrames("root", 3);
+    EXPECT_FALSE(window("console")->docked());
+    EXPECT_TRUE(window("scene")->docked());
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+TEST_F(DockingTest, AMalformedLayoutIsReportedAndChangesNothing) {
+    run(editor);
+    m_h.renderFrames("root", 3);
+    run("before = ds:saveLayoutText()");
+    run(R"(assert(ds:loadLayout('{ split = "left", ratio = ') == false))");
+    EXPECT_TRUE(hasError("loadLayout: malformed layout text"));
+    run(R"(assert(ds:loadLayout('scene') == false))"); // an area name alone isn't the text form
+    run(R"(assert(ds:loadLayout('{ split = "left" } trailing') == false))");
+    run(R"(assert(ds:loadLayout('{ split = os.exit() }') == false))"); // only literals: nothing runs
+    run(R"(assert(ds:loadLayout { split = "diagonal", "a", "b" } == false))");
+    EXPECT_TRUE(hasError("loadLayout.split must be"));
+    run(R"(assert(ds:loadLayout { area = "a", windows = "Scene" } == false))");
+    EXPECT_TRUE(hasError("loadLayout.windows must be a list of window titles"));
+    m_h.renderFrames("root", 2);
+    run("assert(ds:saveLayoutText() == before, ds:saveLayoutText())");
+    EXPECT_TRUE(window("console")->docked());
+    EXPECT_EQ(imguiWindow("Console")->DockId, areaNode("ds", "console")->ID);
+}
+
+TEST_F(DockingTest, TheLayoutTextReadsLuaLiterals) {
+    run(editor);
+    m_h.renderFrames("root", 3);
+    // Comments, single quotes, escapes, ["key"] fields, semicolons and trailing separators.
+    run(R"(assert(ds:loadLayout([==[
+        -- saved by hand
+        { ["split"] = 'up'; ratio = 0.5e0, { area = "sc\101ne", windows = { "Scene", }, }, nil, }
+    ]==])))");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    EXPECT_EQ(tabTitles(areaNode("ds", "scene")), (std::vector<std::string>{"Scene"}));
+}
+
+TEST_F(DockingTest, OnLayoutChangedTellsTheUsersChangesAtTheEndOfADrag) {
+    run(editor);
+    run(R"(changes = 0
+           ds.onLayoutChanged = function(self, layout) changes = changes + 1; last = layout end)");
+    m_h.renderFrames("root", 5);
+    run("assert(changes == 0, 'not for the first build')");
+    // Mid-drag: not yet.
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    moveWindow("Console", areaNode("ds", "scene")->ID);
+    m_h.renderFrames("root", 3);
+    run("assert(changes == 0, 'not while the mouse button is down')");
+    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    m_h.renderFrames("root", 3);
+    run(R"(assert(changes == 1, changes)
+           assert(last[1].windows[2] == "Console", ds:saveLayoutText()))");
+    // Not for a build, nor for a resize.
+    run("ds:resetLayout()");
+    m_h.renderFrames("root", 4);
+    m_h.setSize(1000.0f, 700.0f);
+    m_h.renderFrames("root", 4);
+    run("assert(changes == 1, changes)");
+    // Another move is another change.
+    moveWindow("View", areaNode("ds", "console")->ID);
+    m_h.renderFrames("root", 3);
+    run("assert(changes == 2, changes)");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+TEST_F(DockingTest, ALayoutLoadedBeforeTheFirstFrameIsBuiltInsteadOfTheProp) {
+    // As an app starts: the saved layout read and loaded while the script builds the tree.
+    run(R"(
+        local ds = DockSpace { name = "editor", layout = { split = "left", "scene", "rest" } }
+        assert(ds:loadLayout('{ split = "right", ratio = 0.3, { area = "scene", windows = { "Scene", "View" } }, {} }'))
+        root = ApplicationWindow {
+            padding = 0, scrollable = false, ds,
+            Window { id = "scene", title = "Scene", dock = "scene" },
+            Window { id = "view", title = "View", dock = "rest" },
+        })");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    EXPECT_TRUE(window("scene")->docked());
+    EXPECT_TRUE(window("view")->docked());
+    const ImGuiWindow* scene = imguiWindow("Scene");
+    ASSERT_NE(scene, nullptr);
+    ASSERT_NE(scene->DockNode, nullptr);
+    EXPECT_GT(scene->DockNode->Pos.x, 400.0f); // on the right, not the prop's left
+    EXPECT_EQ(tabTitles(scene->DockNode), (std::vector<std::string>{"Scene", "View"}));
+}

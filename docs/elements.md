@@ -477,7 +477,7 @@ when the title changes.
 | `width`, `height` | number | `0` | Size, applied when the window first appears (if either is `> 0`). With `autoResize`, the minimum size. |
 | `autoResize` | bool | — | Fits the window to its content, every frame: it grows and shrinks back with it. Unset: `true` when neither `width` nor `height` is set. Inside, a fill (`width = -1`, a `TextField`, a `Divider`, ...) is `width` wide less the padding, or 240dp when `width` is unset, never the window's current width (which follows the content); text wraps where the window would reach the app window's right edge (a window dragged out of it: its monitor's). |
 | `titleBar`, `resizable`, `movable` | bool | `true` | Window chrome. |
-| `dock` | string | — | Docks the window into a [`DockSpace`](#dockspace): its `name` (the central area) or an area of its `layout`. It docks on the first frame the area is rendered, and again when the layout is built again (`resetLayout()`, a reload); in between the user may undock it, or dock it elsewhere. Changing `dock` docks it anew. While the area isn't rendered the window floats (a name no DockSpace renders is logged as a warning). The window must render **after** its DockSpace (later in the tree): ImGui undocks a window submitted before its dock space, so that is reported as an error. |
+| `dock` | string | — | Docks the window into a [`DockSpace`](#dockspace): its `name` (the central area) or an area of its `layout`. It docks on the first frame the area is rendered, and again when the layout is built again (`resetLayout()`, a reload); in between the user may undock it, or dock it elsewhere. Changing `dock` docks it anew. While the area isn't rendered the window floats (a name no DockSpace renders is logged as a warning). The window must render **after** its DockSpace (later in the tree): ImGui undocks a window submitted before its dock space, so that is reported as an error. A layout that names the window by its `title` (a [saved one](#saving-the-arrangement), or an area's `windows`) places it there instead, once per build. |
 | `dockable` | bool | `true` | The user can dock the window (needs the root's `docking = true`). |
 | `menuBar` | element | — | *Raw.* A [`MenuBar`](#menubar-menu-menuitem). |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
@@ -514,18 +514,74 @@ return ApplicationWindow {
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `name` | string | `"dockspace"` | What `Window { dock }` names for the central area. App-wide, like the area names: two DockSpaces can't share a name, nor an area name (reported). |
-| `layout` | string \| table | — | *Raw.* The initial layout: an area name, or `{ split = "left"\|"right"\|"up"\|"down", ratio = 0.5, first, second }`, which splits the area in two, `first` on the `split` side taking `ratio` of it, `second` the rest; each an area name, another split, or `nil` (an area without a name). Built on the first frame the DockSpace renders (so again after a reload, which makes new elements) and by `resetLayout()`. A bad `split` or `ratio` (not between 0 and 1) is reported. |
+| `layout` | string \| table | — | *Raw.* The initial layout: an area name, or `{ split = "left"\|"right"\|"up"\|"down", ratio = 0.5, first, second }`, which splits the area in two, `first` on the `split` side taking `ratio` of it, `second` the rest; each an area name, another split, or `nil` (an area without a name). An area may also be a table, `{ area = "name", windows = { "Title", ... }, selected = "Title" }` (each field optional): the `Window`s with those titles dock there as tabs, in that order, the `selected` one in front; and the root may have `floating = { "Title", ... }`, windows left floating. Built on the first frame the DockSpace renders (so again after a reload, which makes new elements) and by `resetLayout()`. A bad `split` or `ratio` (not between 0 and 1), or a bad area field, is reported. |
 | `resizable` | bool | `true` | The splitters move. |
 | `splittable` | bool | `true` | A window can be docked beside another (splitting the area), not only as a tab. |
 | `autoHideTabBar` | bool | `false` | An area holding one window shows no tab bar. |
 | `width`, `height` | size | fill | *Raw.* See [sizes](#sizes); unset, the available width and the remaining height. |
 
-**Methods:** `resetLayout()`: builds `layout` again on the next frame (reading it then, so a changed layout applies),
-undocking every window, then docks the `Window`s that name an area of it again.
+**Methods:**
+
+- `resetLayout()`: builds `layout` again on the next frame (reading it then, so a changed layout applies),
+  undocking every window, then docks the `Window`s that name an area of it again.
+- `saveLayout() -> table`: the current arrangement, in `layout`'s form (see [below](#saving-the-arrangement)); `nil`
+  before the DockSpace first rendered.
+- `saveLayoutText() -> string`: the same as text, a Lua table constructor, to store.
+- `loadLayout(layout) -> bool`: builds `layout` (a table, or the text of `saveLayoutText()`) on the next frame instead
+  of the `layout` prop. A malformed one is reported and changes nothing: `false`.
+
+**Signals:** `onLayoutChanged(self, layout)`: the user changed the arrangement (moved a splitter, docked, undocked or
+moved a window, selected a tab); `layout` is `saveLayout()`'s. Told once the mouse button is up (at the end of a
+drag, not during it), and not for a build (the first frame, `resetLayout()`, `loadLayout()`) nor for a resize of the
+DockSpace (the ratios follow its size).
+
+#### Saving the arrangement
+
+imlui keeps no `imgui.ini`: each start builds `layout`, and what the user arranged is lost unless the app saves it.
+`saveLayout()` describes the arrangement in `layout`'s form, with the windows in it: the splits and their ratios,
+each area's name (where the build named it), its `Window`s by `title` in tab order and the selected one, and at the
+root the `floating` windows whose `dock` names this DockSpace or one of its areas.
+
+```lua
+{ split = "left", ratio = 0.25,
+  { area = "scene", windows = { "Scene", "Console" }, selected = "Scene" },
+  { area = "editor.view", windows = { "Viewport", "Properties" }, selected = "Viewport" },
+  floating = { "Log" } }
+```
+
+`loadLayout()` builds it again and docks each window it names where it says (a placement by title wins over the
+window's `dock`). It degrades gracefully when the app changed since the save:
+
+- a window it names that doesn't exist (any more) is ignored;
+- a window it doesn't name docks at its `dock`, as with the `layout` prop;
+- an area name of the `layout` prop it lacks (the user emptied that area, which ImGui merges away, or the app added
+  it since) is the central area, so a window docking there doesn't float.
+
+Where the layout is stored is the app's choice: imlui has no settings store, and the host knows no paths. With the
+Lua `io` library, for example:
+
+```lua
+local file = "layout.lua" -- the app's own choice of place
+local ds = DockSpace {
+    name = "editor", layout = defaultLayout,
+    onLayoutChanged = function(self)
+        local f = io.open(file, "w")
+        if f then f:write(self:saveLayoutText()); f:close() end
+    end,
+}
+local f = io.open(file)
+if f then ds:loadLayout(f:read("a")); f:close() end -- before the first frame: built instead of `layout`
+return ApplicationWindow { docking = true, padding = 0, scrollable = false, ds, --[[ the Windows ]] }
+```
+
+Windows are named by their `title`: two windows with the same title share a place, and a window whose title changed
+since the save docks at its `dock`. The text form is read without running Lua (only literals: tables, strings,
+numbers, booleans, `nil`, and comments); an area name alone is not text (`loadLayout("scene")` is reported).
 
 - Windows docked in a DockSpace show only while it renders: a hidden DockSpace (`visible = false`, another page) hides
   them; they come back with it.
-- The arrangement isn't saved between runs (imlui keeps no `imgui.ini`): each start builds `layout`.
+- The arrangement isn't saved between runs by itself (imlui keeps no `imgui.ini`): each start builds `layout`, unless
+  the app [saves it](#saving-the-arrangement) and loads it again.
 - Look: docked windows have no outline; a gap (`spacing` x 0.75) separates the areas, showing the background until a
   splitter is hovered or dragged (`primary`). An area's tab bar is a title bar (`surfaceContainer`); the selected tab
   takes the window's color (`surfaceContainerLow`) with a `primary` line along its top (`outlineVariant` while another
@@ -1767,6 +1823,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `Table` | `onRowClicked(self, row)` |
 | `Canvas` | `onPaint(self, p)`, `onClicked(self, x, y)`, `onPointerPressed(self, e)`, `onPointerMoved(self, e)`, `onPointerReleased(self, e)`, `onPointerHovered(self, e)`, `onPointerLeft(self, e)`, `onGesture(self, g)` |
 | `Image` | `onStatusChanged(self, status)` |
+| `DockSpace` | `onLayoutChanged(self, layout)` |
 
 ### Non-visual elements
 
