@@ -528,8 +528,12 @@ return ApplicationWindow {
 - `saveLayout() -> table`: the current arrangement, in `layout`'s form (see [below](#saving-the-arrangement)); `nil`
   before the DockSpace first rendered.
 - `saveLayoutText() -> string`: the same as text, a Lua table constructor, to store.
-- `loadLayout(layout) -> bool`: builds `layout` (a table, or the text of `saveLayoutText()`) on the next frame instead
-  of the `layout` prop. A malformed one is reported and changes nothing: `false`.
+- `loadLayout(layout) -> ok, why`: builds `layout` (a table, or the text of `saveLayoutText()`) on the next frame
+  instead of the `layout` prop: `true`. A malformed one changes nothing and returns `false` and why (the errors,
+  each naming where, joined by `"; "`: `loadLayout: malformed layout text`), **without reporting it**: a stored
+  layout that no longer reads (an older version's, a damaged file) is the app's to handle, so a quiet check leaves no
+  error overlay, and an `IMLUI_EXIT_AFTER_FRAMES` run doesn't fail over it. The `layout` prop is the app's own code:
+  its errors are reported.
 
 **Signals:** `onLayoutChanged(self, layout)`: the user changed the arrangement (moved a splitter, docked, undocked or
 moved a window, selected a tab); `layout` is `saveLayout()`'s. Told once the mouse button is up (at the end of a
@@ -571,7 +575,10 @@ local ds = DockSpace {
     end,
 }
 local f = io.open(file)
-if f then ds:loadLayout(f:read("a")); f:close() end -- before the first frame: built instead of `layout`
+if f then -- before the first frame: built instead of `layout`
+    local ok, why = ds:loadLayout(f:read("a")); f:close()
+    if not ok then log.warn("ignoring the saved layout: %s", why) end -- `layout` is built instead
+end
 return ApplicationWindow { docking = true, padding = 0, scrollable = false, ds, --[[ the Windows ]] }
 ```
 
@@ -581,7 +588,7 @@ or isn't unique: the place is kept by the `layoutName`, and two windows with the
 `layoutName`s get places of their own. Without one, two windows with the same title share a place, and a window
 whose title changed since the save docks at its `dock`. A `layoutName` is app-wide: a second window with the same one
 is reported (and isn't saved). The text form is read without running Lua (only literals: tables, strings,
-numbers, booleans, `nil`, and comments); an area name alone is not text (`loadLayout("scene")` is reported).
+numbers, booleans, `nil`, and comments); an area name alone is not text (`loadLayout("scene")` returns `false`).
 
 - Windows docked in a DockSpace show only while it renders: a hidden DockSpace (`visible = false`, another page) hides
   them; they come back with it.

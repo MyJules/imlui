@@ -29,6 +29,7 @@ import imlui.color;
 import imlui.lua.errors;
 import imlui.types.lua_convert;
 import imlui.types.lua_types;
+import imlui.types.results;
 import imlui.types.script_object;
 import imlui.types.type_info;
 
@@ -36,6 +37,33 @@ namespace imlui::detail {
 
 template <class F>
 struct MethodTraits;
+
+/// Whether R is a Results<Ts...>: a method's several Lua results.
+template <class R>
+inline constexpr bool isResults = false;
+template <class... Ts>
+inline constexpr bool isResults<Results<Ts...>> = true;
+
+/// Pushes each of `r`'s values; returns how many.
+template <class... Ts>
+int pushResults(lua::State* s, const Results<Ts...>& r) {
+    std::apply([&](const Ts&... v) { (LuaConvert<Ts>::push(s, v), ...); }, r.values);
+    return static_cast<int>(sizeof...(Ts));
+}
+
+/// The Lua definitions' type of a method's results: one type, or a Results' list of them ("boolean, string?").
+template <class R>
+std::string resultsType(LuaTypes& types) {
+    if constexpr (isResults<R>) {
+        return []<class... Ts>(LuaTypes& t, Results<Ts...>*) {
+            std::string out;
+            ((out += (out.empty() ? "" : ", ") + LuaTypes::grouped(luaTypeOf<Ts>(t))), ...);
+            return out;
+        }(types, static_cast<R*>(nullptr));
+    } else {
+        return luaTypeOf<R>(types);
+    }
+}
 
 template <class C, class R, class... A>
 struct MethodTraits<R (C::*)(A...)> {
@@ -101,6 +129,8 @@ int invokeMethod(const Fn& fn, T& self, lua::State* s, int first, [[maybe_unused
     if constexpr (std::is_void_v<R>) {
         std::invoke(fn, self, std::move(*std::get<I>(args))...);
         return 0;
+    } else if constexpr (isResults<std::remove_cvref_t<R>>) {
+        return pushResults(s, std::invoke(fn, self, std::move(*std::get<I>(args))...));
     } else {
         LuaConvert<std::remove_cvref_t<R>>::push(s, std::invoke(fn, self, std::move(*std::get<I>(args))...));
         return 1;
@@ -265,7 +295,7 @@ public:
         TypeInfo::Method m;
         m.name = std::move(name);
         m.params = detail::tupleParams(where, paramNames, static_cast<Args*>(nullptr));
-        if constexpr (!std::is_void_v<R>) m.result = luaTypeDescriber<R>();
+        if constexpr (!std::is_void_v<R>) m.result = [](LuaTypes& types) { return detail::resultsType<R>(types); };
         // A C++ exception becomes the Lua error "Gauge:reset: what".
         m.call = [fn, where](lua::State* s, ScriptObject& o, int first) -> int {
             return luaui::catchCxx(

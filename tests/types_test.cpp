@@ -20,6 +20,7 @@ import imlui.types.type_info;
 import imlui.types.type_builder;
 import imlui.types.registry;
 import imlui.types.overload;
+import imlui.types.results;
 
 using namespace imlui;
 using luaui::Node;
@@ -53,6 +54,7 @@ public:
             .method("limitOr", &Probe::limitOr)
             .method("peek", &Probe::peek)
             .unsynced()
+            .method("check", &Probe::check)
             .defaultProperty("value");
     }
 
@@ -97,6 +99,11 @@ public:
     void setQuietly(double v) { m_value = v; }
     /// `value` as the instance holds it: an unsynced method (the table isn't synced first).
     [[nodiscard]] double peek() const { return m_value; }
+    /// Several results: ok, and why not when it isn't.
+    [[nodiscard]] Results<bool, std::optional<std::string>, int> check(double v) const {
+        if (v < 0) return {{false, "negative", 2}};
+        return {{true, std::nullopt, 1}};
+    }
     /// notify() of a name that isn't a property.
     void notifyUnknown() { notify("nope"); }
     /// `limit`, or `fallback` for nil: an optional argument that may also be left out.
@@ -403,6 +410,12 @@ TEST_F(TypesTest, MethodsConvertArgumentsAndResults) {
     run(R"(
         p = Probe { name = "P" }
         assert(p:add(1.5, 2) == 3.5)
+        -- Results<...>: one Lua value each, an empty optional as nil
+        local ok, why, n = p:check(-1)
+        assert(ok == false and why == "negative" and n == 2)
+        assert(select("#", p:check(1)) == 3)
+        ok, why, n = p:check(1)
+        assert(ok == true and why == nil and n == 1)
         assert(p:greet("you") == "hello you from P") -- never rendered: synced before the call
         p.name = "Q"
         assert(p:greet("you") == "hello you from Q") -- changed since: synced again

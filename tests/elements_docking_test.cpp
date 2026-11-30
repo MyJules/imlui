@@ -346,19 +346,30 @@ TEST_F(DockingTest, AFloatingWindowIsSavedAndStaysFloating) {
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 
-TEST_F(DockingTest, AMalformedLayoutIsReportedAndChangesNothing) {
+// loadLayout of a malformed layout changes nothing and returns false and why, without reporting it (a stored layout
+// gone stale is the app's to handle; under IMLUI_EXIT_AFTER_FRAMES a report would fail the run). A good one returns
+// true alone.
+TEST_F(DockingTest, AMalformedLayoutChangesNothingAndSaysWhyQuietly) {
     run(editor);
     m_h.renderFrames("root", 3);
     run("before = ds:saveLayoutText()");
-    run(R"(assert(ds:loadLayout('{ split = "left", ratio = ') == false))");
-    EXPECT_TRUE(hasError("loadLayout: malformed layout text"));
-    run(R"(assert(ds:loadLayout('scene') == false))"); // an area name alone isn't the text form
-    run(R"(assert(ds:loadLayout('{ split = "left" } trailing') == false))");
-    run(R"(assert(ds:loadLayout('{ split = os.exit() }') == false))"); // only literals: nothing runs
-    run(R"(assert(ds:loadLayout { split = "diagonal", "a", "b" } == false))");
-    EXPECT_TRUE(hasError("loadLayout.split must be"));
-    run(R"(assert(ds:loadLayout { area = "a", windows = "Scene" } == false))");
-    EXPECT_TRUE(hasError("loadLayout.windows must be a list of window names"));
+    const auto rejects = [&](std::string_view layout, std::string_view why) {
+        run(std::format(R"(local ok, why = ds:loadLayout({})
+                           assert(ok == false and type(why) == "string", tostring(why))
+                           assert(why:find("{}", 1, true), why))",
+                        layout, why));
+    };
+    rejects(R"('{ split = "left", ratio = ')", "loadLayout: malformed layout text");
+    rejects("'scene'", "loadLayout"); // an area name alone isn't the text form
+    rejects(R"('{ split = "left" } trailing')", "loadLayout");
+    rejects("'{ split = os.exit() }'", "loadLayout"); // only literals: nothing runs
+    rejects(R"({ split = "diagonal", "a", "b" })", "loadLayout.split must be");
+    rejects(R"({ area = "a", windows = "Scene" })", "loadLayout.windows must be a list of window names");
+    // Two errors at once: both, joined.
+    rejects(R"({ split = "left", ratio = 7, "a", { split = "up", 1 } })", "between 0 and 1 (got 7); loadLayout[2][1]");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    run(R"(local n = select("#", ds:loadLayout(before)); assert(n == 2, n))"); // true, nil
+    run(R"(local ok, why = ds:loadLayout(before); assert(ok == true and why == nil))");
     m_h.renderFrames("root", 2);
     run("assert(ds:saveLayoutText() == before, ds:saveLayoutText())");
     EXPECT_TRUE(window("console")->docked());
