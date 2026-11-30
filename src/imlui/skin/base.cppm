@@ -191,12 +191,16 @@ public:
         Color selectedText;     ///< the selected row's text
         float cellPaddingX = 0; ///< pixels
         float headerHeight = 0; ///< pixels
+        float rowHeight = 0;    ///< the rows' height when the Table sets no `rowHeight`, pixels; 0: its 52dp
     };
 
     /// The ApplicationWindow's background when it has no `color`; nullopt: the ImGui style's WindowBg (what the
     /// preset and the `imgui` overrides made it).
     [[nodiscard]] virtual std::optional<Color> applicationBackground() const;
     [[nodiscard]] virtual WindowChrome windowChrome() const;
+    /// Draws a floating Window's shadow, from inside the window right after its Begin (a docked one has none). Here
+    /// (Material): none, its windows have their outline.
+    virtual void windowShadow() const;
     /// A ScrollView's corner radius when it has no `rounding`, pixels.
     [[nodiscard]] virtual float scrollViewRounding() const;
     /// How a ScrollView without `overscroll` shows a finger pulling it past its end: Material stretches the content
@@ -213,7 +217,6 @@ public:
     /// A Link's text color; nullopt: the ImGui style's TextLink.
     [[nodiscard]] virtual std::optional<Color> linkColor() const;
 };
-
 
 } // namespace imlui
 
@@ -530,6 +533,7 @@ Skin::WindowChrome Skin::windowChrome() const {
             .borderSize = dp(1)};
 }
 
+void Skin::windowShadow() const {}
 float Skin::scrollViewRounding() const { return dp(md::shape().medium); }
 Overscroll Skin::overscroll() const { return Overscroll::Stretch; }
 Color Skin::navigationBarColor() const { return md::scheme().surfaceContainer; }

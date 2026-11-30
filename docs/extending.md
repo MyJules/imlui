@@ -2215,11 +2215,12 @@ them too; the Material defaults are what those elements always drew:
 |---|---|---|
 | `applicationBackground()` | `ApplicationWindow` without `color` | `nullopt`: the ImGui style's `WindowBg` |
 | `windowChrome()` (`Skin::WindowChrome`: `background`, `titleBar`, `titleBarActive`, `border`, `borderSize`) | `Window` | `surfaceContainerLow`, `surfaceContainer`, `surfaceContainerHigh`, `outlineVariant`, 1dp |
+| `windowShadow()` | a floating `Window`, from inside it right after its Begin | none (Fluent: `shadow28`) |
 | `scrollViewRounding()` | `ScrollView` without `rounding` | `shape.medium` |
 | `navigationBarColor()` | `NavigationBar` without `color` | `surfaceContainer` |
 | `navigationRailColor()` | `NavigationRail` without `color` | `surface` |
 | `topAppBarChrome(variant)` (`Skin::TopAppBarChrome`: `rowHeight`, `height`, `background`, `title`) | `TopAppBar` | 64dp row; 64, 112 or 152dp; the current surface; `onSurface` |
-| `tableChrome()` (`Skin::TableChrome`: `border`, `header`, `selectedText`, `cellPaddingX`, `headerHeight`) | `Table` | `outlineVariant`, `secondaryContainer`, `onSecondaryContainer`, 16dp, 56dp |
+| `tableChrome()` (`Skin::TableChrome`: `border`, `header`, `selectedText`, `cellPaddingX`, `headerHeight`, `rowHeight`: the rows' height when the Table sets no `rowHeight`, 0 for its 52dp) | `Table` | `outlineVariant`, `secondaryContainer`, `onSecondaryContainer`, 16dp, 56dp, 0 |
 | `separatorTextColor()` | `Separator` with text | `onSurfaceVariant` |
 | `linkColor()` | `Link` | `nullopt`: the ImGui style's `TextLink` |
 

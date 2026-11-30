@@ -212,6 +212,7 @@ void Window::render(Frame& frame) {
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(4);
     m_docked = ImGui::IsWindowDocked();
+    if (shown && !m_docked) skin().windowShadow();
     if (shown) {
         md::pushSurface(chrome.background);
         if (menu) frame.renderElementProp("menuBar");

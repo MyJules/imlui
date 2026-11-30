@@ -12,10 +12,12 @@ import imlui.controls;
 import imlui.lua.errors;
 import imlui.skin;
 import imlui.skin.fluent.common;
+import imlui.skin.fluent.navigation;
 import imlui.skin.fluent.tabs;
 import imlui.theme.dpi;
 import imlui.theme.fluent_colors;
 import imlui.theme.theme;
+import imlui.theme.typography;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
@@ -112,21 +114,22 @@ protected:
 
 } // namespace
 
-// Drawer item: controlHeight + 8dp; rail: + 24dp; bar: the NavigationBar's 80dp. The extras scale with the density.
+// Drawer item: v9's 40dp NavItem and the drawer body's 2dp row gap, 260dp natural width (NavDrawer's), scaled by the
+// density; rail: controlHeight + 24dp; bar: the NavigationBar's 80dp.
 TEST_F(FluentNavigationTest, DestinationSizesFollowTheTokens) {
-    EXPECT_FLOAT_EQ(laidOut(R"(NavigationItem { icon = "home", "Home", width = 200 })").y, dp(40));
+    EXPECT_FLOAT_EQ(laidOut(R"(NavigationItem { icon = "home", "Home", width = 200 })").y, dp(42));
     EXPECT_FLOAT_EQ(laidOut(R"(NavigationItem { icon = "home", "Home", width = 200 })").x, 200.0f);
-    inFrame([] { EXPECT_FLOAT_EQ(skin().navigationItemSize(0).x, dp(280)); });
+    inFrame([] { EXPECT_FLOAT_EQ(skin().navigationItemSize(0).x, dp(260)); });
     EXPECT_FLOAT_EQ(skin().navigationRailItemSize(80).y, dp(56));
     EXPECT_FLOAT_EQ(skin().navigationRailItemSize(80).x, 80.0f);
     EXPECT_FLOAT_EQ(skin().navigationBarItemSize(100).y, dp(80));
     EXPECT_FLOAT_EQ(skin().navigationBarItemSize(100).x, 100.0f);
 
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 40 } })");
-    EXPECT_FLOAT_EQ(laidOut(R"(NavigationItem { icon = "home", "Home", width = 200 })").y, dp(48));
+    EXPECT_FLOAT_EQ(laidOut(R"(NavigationItem { icon = "home", "Home", width = 200 })").y, dp(42));
     EXPECT_FLOAT_EQ(skin().navigationRailItemSize(80).y, dp(64));
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 30, density = 2 } })");
-    EXPECT_FLOAT_EQ(laidOut(R"(NavigationItem { icon = "home", "Home", width = 200 })").y, dp(60 + 16));
+    EXPECT_FLOAT_EQ(laidOut(R"(NavigationItem { icon = "home", "Home", width = 200 })").y, dp(84));
     EXPECT_FLOAT_EQ(skin().navigationRailItemSize(80).y, dp(60 + 48));
     EXPECT_FLOAT_EQ(skin().navigationBarItemSize(100).y, dp(80));
     expectNoErrors();
@@ -172,19 +175,21 @@ TEST_F(FluentNavigationTest, BarAndRailDestinationsSelect) {
     expectNoErrors();
 }
 
-// Both variants: controlHeight + 8dp, the tabs share the width; a click picks a tab two-way.
+// Both variants (v9's TabList, medium): controlHeight + 12dp (44dp), the tabs share the width; a click picks a tab
+// two-way.
 TEST_F(FluentNavigationTest, TabsPickTheirTabInBothVariants) {
     const std::vector<TabInfo> items{{"One", ""}, {"Second", "home"}};
     inFrame([&] {
         const fluent::Look l = look();
-        EXPECT_FLOAT_EQ(fluent::tabsSize(l, items, false, 300).y, dp(40));
+        EXPECT_FLOAT_EQ(fluent::tabsSize(l, items, false, 300).y, dp(44));
         EXPECT_FLOAT_EQ(fluent::tabsSize(l, items, true, 300).x, 300.0f);
-        // Natural: each tab as wide as the widest content plus paddingX on both sides.
-        const float widest = dp(20) + dp(8) + md::measure(fluent::bodyStyle, "Second").x;
+        // Natural: each tab as wide as the widest content (measured Semibold, the selected label's; the icon 6dp
+        // before it) plus 12dp on both sides.
+        const float widest = dp(20) + dp(6) + md::measure(fluent::tabSelectedStyle, "Second").x;
         EXPECT_FLOAT_EQ(fluent::tabsSize(l, items, false, 0).x, 2.0f * (widest + 2.0f * dp(12)));
     });
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 20, density = 1.5 } })");
-    inFrame([&] { EXPECT_FLOAT_EQ(fluent::tabsSize(look(), items, false, 300).y, dp(30 + 12)); });
+    inFrame([&] { EXPECT_FLOAT_EQ(fluent::tabsSize(look(), items, false, 300).y, dp(30 + 18)); });
     applyTheme(R"(theme { design = "fluent" })");
 
     for (const char* variant : {"primary", "secondary"}) {
@@ -212,6 +217,55 @@ TEST_F(FluentNavigationTest, TabsPickTheirTabInBothVariants) {
     expectNoErrors();
 }
 
+// The selected tab's indicator is v9's: 3dp (strokeWidthThicker) of compoundBrandStroke along the tab's bottom edge,
+// 12dp in from its sides (spacingHorizontalM). The selected label is Semibold, its icon compoundBrandForeground1; an
+// unselected tab's content is neutralForeground2.
+TEST_F(FluentNavigationTest, TheTabIndicatorIsV9s) {
+    run(R"(
+        a = Spot {}
+        root = Column { spacing = 0, a,
+            TabBar { width = 400, currentIndex = 2, Tab { title = "One", icon = "home" }, Tab { title = "Two" } } })");
+    frames(40); // the indicator slides to its tab
+    const fluent::Look l = look();
+    const ImU32 brand = l.colors.compoundBrandStroke.u32();
+    ImVec2 lo{1e9f, 1e9f}, hi{-1e9f, -1e9f};
+    for (const ImDrawList* dl : ImGui::GetDrawData()->CmdLists)
+        for (const ImDrawVert& v : dl->VtxBuffer)
+            if (v.col == brand) {
+                lo = {std::min(lo.x, v.pos.x), std::min(lo.y, v.pos.y)};
+                hi = {std::max(hi.x, v.pos.x), std::max(hi.y, v.pos.y)};
+            }
+    const ImVec2 at{spot("a").pos().x, spot("a").pos().y + 1.0f};
+    // The opaque part of an anti-aliased shape lies half a pixel inside its edge.
+    EXPECT_NEAR(hi.y - lo.y, dp(fluent::tabIndicatorThickness) - 1.0f, 0.6f);
+    EXPECT_NEAR(hi.y, at.y + dp(44) - 0.5f, 0.6f);
+    EXPECT_NEAR(lo.x, at.x + 200.0f + dp(fluent::tabIndicatorInset) + 0.5f, 0.6f);
+    EXPECT_NEAR(hi.x, at.x + 400.0f - dp(fluent::tabIndicatorInset) - 0.5f, 0.6f);
+
+    EXPECT_EQ(fluent::tabColors(l, fluent::State::Rest, true).icon, l.colors.compoundBrandForeground1);
+    EXPECT_EQ(fluent::tabColors(l, fluent::State::Rest, true).label, l.colors.neutralForeground1);
+    EXPECT_EQ(fluent::tabColors(l, fluent::State::Rest, false).label, l.colors.neutralForeground2);
+    EXPECT_EQ(fluent::tabColors(l, fluent::State::Hover, false).label, l.colors.neutralForeground2Hover);
+    EXPECT_EQ(fluent::tabSelectedStyle, TextStyle::LabelLarge); // body1Strong
+    expectNoErrors();
+}
+
+// A drawer item is v9's NavItem: no fill when selected (the indicator, the Semibold label and the brand icon mark
+// it), the subtle fills on hover and press.
+TEST_F(FluentNavigationTest, NavItemColorsAreV9s) {
+    const fluent::Look l = look();
+    const fluent::Colors& c = l.colors;
+    EXPECT_EQ(fluent::navColors(l, fluent::State::Rest, true).fill.a, 0.0f);
+    EXPECT_EQ(fluent::navColors(l, fluent::State::Rest, true).icon, c.neutralForeground2BrandSelected);
+    EXPECT_EQ(fluent::navColors(l, fluent::State::Rest, true).text, c.neutralForeground2);
+    EXPECT_EQ(fluent::navColors(l, fluent::State::Rest, false).icon, c.neutralForeground2);
+    EXPECT_EQ(fluent::navColors(l, fluent::State::Hover, true).fill, c.subtleBackgroundHover);
+    EXPECT_EQ(fluent::navColors(l, fluent::State::Pressed, false).fill, c.subtleBackgroundPressed);
+    EXPECT_EQ(fluent::navColors(l, fluent::State::Disabled, true).text, c.neutralForegroundDisabled);
+    EXPECT_FLOAT_EQ(fluent::navIndicatorThickness, 4.0f);
+    EXPECT_FLOAT_EQ(fluent::navIndicatorLength, 20.0f);
+}
+
 TEST_F(FluentNavigationTest, ModalDrawerOpensAndClosesOnEscapeAndTheSmoke) {
     run(R"(
         s = state { open = false }
@@ -226,8 +280,8 @@ TEST_F(FluentNavigationTest, ModalDrawerOpensAndClosesOnEscapeAndTheSmoke) {
     run("s.open = true");
     frames(30); // the pane slides in
     EXPECT_GT(spot("content").renders(), 0);
-    // The content starts at the pane's padding.
-    EXPECT_NEAR(spot("content").pos().x, dp(4), 1.0f);
+    // The content starts at the pane's edge: the navigation items carry NavDrawerBody's padding.
+    EXPECT_NEAR(spot("content").pos().x, 0.0f, 1.0f);
     pressEscape();
     check("s.open == false");
     check("closed == 1");

@@ -772,8 +772,10 @@ and nested `ScrollView`s out of view, no settle frames while scrolling, `cull = 
 `tests/bench/stress.lua` (the gallery app's stress page: `tiles`, a `Grid` of `Card`s; `controls`, a `Column` of
 `Row`s of eight bound controls; `eager`, the same rows built by the script itself, without a `Repeater`, so its
 `build` is the constructors' time for 8 elements a row; `listview`, ten `ListItem`s per count unit; `table`, a hundred `Table` rows per count
-unit; `nested`, cards with stacks eight deep; `plots`) through the [headless frame harness](#the-headless-frame-harness)
-in a 1180 x 820 display, each inside a page-like `ScrollView`. Per scenario and count it prints the time to build the
+unit; `nested`, cards with stacks eight deep; `plots`; `cards`, a `Grid` of elevated `Card`s, each drawing its shadow
+every frame) through the [headless frame harness](#the-headless-frame-harness)
+in a 1180 x 820 display (`--size`), each inside a page-like `ScrollView`, under the default design (`--design fluent`:
+another design's look, `theme { design = ... }` before each scenario). Per scenario and count it prints the time to build the
 tree (`build`: `ui.__load` of `tests/bench/page.lua`, the page script, as an app loads its main script, so the
 constructors; a `Repeater` builds its delegates on its first frame, so they count in `first`), the
 first frame, and the median and mean time per frame over 100 frames (after 10 to settle) twice: `anim`, with a `Timer`
@@ -805,6 +807,7 @@ cmake --build --preset clang-release --target imlui_bench
 build/clang-release/bin/imlui_bench                                  # every scenario at counts 1000 and 5000
 build/clang-release/bin/imlui_bench controls listview --count 1000   # some scenarios, one count
 build/clang-release/bin/imlui_bench nested --count 100,1000 --frames 300 --warmup 20 --size 1920x1080
+build/clang-release/bin/imlui_bench cards --count 200 --design fluent --size 1600x3200   # every card in view
 build/clang-release/bin/imlui_bench model modelkey luarows luarowskey modelend modelsparse --rows 100000
 build/clang-release/bin/imlui_bench drop --count 10000                # memory after leaving a big page
 ```

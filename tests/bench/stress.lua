@@ -135,14 +135,31 @@ local function plots(count)
     }
 end
 
+-- Cards: elevated cards (their shadow drawn every frame) with a title and a line that changes while animating.
+local function cards(count)
+    return Grid {
+        columns = 6, spacing = 16,
+        Repeater {
+            model = function() return count end,
+            delegate = function(i)
+                return Card {
+                    padding = 12, spacing = 4,
+                    Text { text = "Card " .. i, style = "titleSmall" },
+                    Text { text = function() return ("tick %d"):format(s.tick) end },
+                }
+            end,
+        },
+    }
+end
+
 local builders = {
     tiles = tiles, controls = controls, eager = eager, listview = list, table = tableView, nested = nested,
-    plots = plots,
+    plots = plots, cards = cards,
 }
 
 stress = {
     s = s,
-    scenarios = { "tiles", "controls", "eager", "listview", "table", "nested", "plots" },
+    scenarios = { "tiles", "controls", "eager", "listview", "table", "nested", "plots", "cards" },
     build = function(name, count)
         local builder = builders[name]
         if not builder then error("unknown scenario '" .. tostring(name) .. "'", 2) end

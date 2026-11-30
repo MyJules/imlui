@@ -25,8 +25,9 @@ bool snackbar(std::string_view message, std::string_view action, float t, bool c
 /// `viewportWidth` wide: within 344-672dp, and at most the viewport less 16dp on each side, which wins.
 [[nodiscard]] float snackbarWidth(float content, float viewportWidth);
 
-/// The lines `message` takes in a snackbar with `width` pixels for it (word-wrapped, and at each newline).
-[[nodiscard]] std::vector<std::string_view> snackbarLines(std::string_view message, float width);
+/// The lines `message` takes in a snackbar with `width` pixels for it (word-wrapped, and at each newline), in `style`.
+[[nodiscard]] std::vector<std::string_view> snackbarLines(std::string_view message, float width,
+                                                          TextStyle style = TextStyle::BodyMedium);
 
 } // namespace imlui::md
 
@@ -34,10 +35,10 @@ module :private;
 
 namespace imlui::md {
 
-std::vector<std::string_view> snackbarLines(std::string_view message, float width) {
+std::vector<std::string_view> snackbarLines(std::string_view message, float width, TextStyle style) {
     std::vector<std::string_view> lines;
-    ImFont* f = font(TextStyle::BodyMedium);
-    const float size = fontPixels(TextStyle::BodyMedium);
+    ImFont* f = font(style);
+    const float size = fontPixels(style);
     const char* p = message.data();
     const char* const end = p + message.size();
     while (p < end) {

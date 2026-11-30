@@ -89,8 +89,8 @@ void Table::declare(TypeBuilder<Table>& type) {
     type.property("columns", &Table::columns, &Table::setColumns)
         .doc("The header labels; they set the column count (nothing is drawn without columns). At most 511 are shown.")
         .property("rowHeight", &Table::rowHeight, &Table::setRowHeight)
-        .doc("Every row's height (dp), 52 by default. Below 1 it is reported and 1 is used (52 for NaN or "
-             "infinity).")
+        .doc("Every row's height (dp), 52 by default (unset, a skin may use its own: Fluent's 44dp). Below 1 it is "
+             "reported and 1 is used (52 for NaN or infinity).")
         .property("outlined", &Table::outlined, &Table::setOutlined)
         .doc("Wraps the table in an outlined card (`true`).")
         .property("currentRow", &Table::currentRow, &Table::setCurrentRow)
@@ -110,7 +110,11 @@ void Table::render(Frame& frame) {
         reportFormatted(m_message, "Table: {} columns, at most {} are shown", m_columns.size(), maxColumns);
     const int columnCount = static_cast<int>(std::min(m_columns.size(), maxColumns));
     const Skin::TableChrome chrome = skin().tableChrome();
-    const float rowH = frame.dp(static_cast<float>(rowHeightToUse(m_rowHeight))), headH = chrome.headerHeight;
+    // A skin's own row height (Fluent's DataGrid rows) unless the script set one.
+    const float rowH = chrome.rowHeight > 0 && !frame.node().has("rowHeight")
+                           ? chrome.rowHeight
+                           : frame.dp(static_cast<float>(rowHeightToUse(m_rowHeight)));
+    const float headH = chrome.headerHeight;
     if (m_outlined)
         skin().beginCard("##tablecard", CardVariant::Outlined, frame.size("width"), 0.0f, 0.0f, std::nullopt, -1.0f);
     ImGui::PushStyleColor(ImGuiCol_TableBorderLight, chrome.border.vec4());

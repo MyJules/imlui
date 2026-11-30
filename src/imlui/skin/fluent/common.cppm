@@ -8,3 +8,4 @@ export import imlui.skin.fluent.control_colors;
 export import imlui.skin.fluent.draw;
 export import imlui.skin.fluent.rows;
 export import imlui.skin.fluent.flyout;
+export import imlui.skin.fluent.shadow;

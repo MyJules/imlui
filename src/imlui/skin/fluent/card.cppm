@@ -1,13 +1,15 @@
-// Fluent cards (neutralBackground1, the overlay radius), for every CardVariant. Fluent 2's card has a shadow4 and no
-// stroke; until the shadows land (docs/roadmap.md, Fluent 2 step 3) a neutralStroke2 stroke marks its edge.
+// Fluent cards: Fluent 2's Card (Fluent UI React v9, size medium: borderRadiusMedium, the control radius), for every
+// CardVariant:
 //
-//   elevated (default) -> neutralBackground1 and the neutralStroke2 stroke
-//   filled             -> neutralBackground1, no stroke
-//   outlined           -> no fill of its own (the surface it is on), a neutralStroke2 stroke
+//   elevated (default) -> v9's `filled` card: neutralBackground1 and a `shadow4`, no stroke
+//   filled             -> v9's `filled-alternative`: neutralBackground2 and a `shadow4`, no stroke
+//   outlined           -> v9's `outline`: no fill of its own (the surface it is on), a neutralStroke1 stroke, no shadow
 //
-// A `color` replaces the fill; `rounding` (dp) replaces the overlay radius. The card is md::beginCard's child window
+// A `color` replaces the fill; `rounding` (dp) replaces the control radius. The card is md::beginCard's child window
 // with these colors, so its sizes (md::cardSize: 320dp natural width, the content plus the padding), its card stack
-// (md::cardDepth, what the renderer restores after an error) and its surface push are Material's. The stroke is drawn
+// (md::cardDepth, what the renderer restores after an error) and its surface push are Material's. The shadow is drawn
+// in the parent's draw list before the child begins (under the child's window), with the card's height from the last
+// frame, like md's elevated card (layout::assumeHeight asks for another frame when it changed). The stroke is drawn
 // over the child's background when it begins, like ImGui draws a child's border.
 export module imlui.skin.fluent.card;
 
@@ -19,6 +21,7 @@ import imlui.controls;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
 import imlui.theme.fluent_colors;
+import imlui.ui.layout_cache;
 import imlui.widgets.card;
 import imlui.widgets.common;
 import imlui.widgets.surface;
@@ -33,10 +36,11 @@ void endCard(const Look& look);
 [[nodiscard]] ImVec2 cardSize(const Look& look, float width, float padding, float height, float contentHeight);
 
 /// What a card of `variant` is painted with: its fill (opaque: a translucent fill over the current surface, which
-/// it pushes as its surface) and its stroke (transparent: none).
+/// it pushes as its surface), its stroke (transparent: none) and whether it has its shadow (`shadow4`).
 struct CardColors {
     Color fill;
     Color stroke;
+    bool shadow = false;
 };
 [[nodiscard]] CardColors cardColors(const Look& look, CardVariant variant);
 
@@ -56,17 +60,28 @@ Color overSurface(Color c) { return overlay(md::surfaceColor(), c.withAlpha(1.0f
 CardColors cardColors(const Look& look, CardVariant variant) {
     const Colors& c = look.colors;
     switch (variant) {
-    case CardVariant::Elevated: return {overSurface(c.neutralBackground1), c.neutralStroke2};
-    case CardVariant::Filled: return {overSurface(c.neutralBackground1), Color{0, 0, 0, 0}};
-    case CardVariant::Outlined: return {md::surfaceColor(), c.neutralStroke2};
+    case CardVariant::Elevated: return {overSurface(c.neutralBackground1), c.transparentStroke, true};
+    case CardVariant::Filled: return {overSurface(c.neutralBackground2), c.transparentStroke, true};
+    case CardVariant::Outlined: return {md::surfaceColor(), c.neutralStroke1, false};
     }
-    return {overSurface(c.neutralBackground1), c.neutralStroke2};
+    return {overSurface(c.neutralBackground1), c.transparentStroke, true};
 }
 
 bool beginCard(const Look& look, const char* id, CardVariant variant, float width, float padding, float height,
                std::optional<Color> color, float rounding) {
     const CardColors cc = cardColors(look, variant);
-    const float rnd = rounding >= 0 ? rounding : look.tokens.overlayRadius;
+    const float rnd = rounding >= 0 ? rounding : look.tokens.controlRadius;
+    if (cc.shadow) {
+        const ImGuiID key = ImGui::GetID(id);
+        // Before the child exists: the last frame's height (md::beginCard records it under the same ID).
+        const float lastH = height > 0 ? height : layout::lastSize(key).value_or(ImVec2{}).y;
+        if (height <= 0) layout::assumeHeight(key, lastH);
+        if (lastH > 0) {
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            const float w = md::cardSize(width, padding, height, 0.0f).x;
+            drawShadow(ImGui::GetWindowDrawList(), p, {p.x + w, p.y + std::trunc(lastH)}, dp(rnd), look.colors.shadow4);
+        }
+    }
     // Filled: md's card without a shadow or a border of its own; the fill and the radius are passed.
     const bool visible = md::beginCard(id, CardVariant::Filled, width, padding, height, color.value_or(cc.fill), rnd);
     const float stroke = strokeWidth(look);

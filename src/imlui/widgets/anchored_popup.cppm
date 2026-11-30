@@ -24,10 +24,12 @@ struct AnchoredPopup {
 /// edges instead and/or opens above the anchor, and clamps to the viewport as a last resort. Also draws the
 /// popup's elevation shadow at that position, with Material's extra-small corner radius.
 AnchoredPopup placeAnchoredPopup(const char* popupId, ImVec2 a, ImVec2 b, float minWidth, float gap);
-/// The same with the shadow's corner radius `shadowRadius` (pixels): a skin whose popups have other corners (the
-/// Fluent flyouts).
+/// The same with the shadow's corner radius `shadowRadius` (pixels): a skin whose popups have other corners.
+/// noPopupShadow draws none (a skin that draws its own: the Fluent flyouts, from inside the popup).
 AnchoredPopup placeAnchoredPopup(const char* popupId, ImVec2 a, ImVec2 b, float minWidth, float gap,
                                  float shadowRadius);
+/// A shadowRadius for placeAnchoredPopup() that draws no shadow.
+inline constexpr float noPopupShadow = -1.0f;
 
 /// Records the popup's size for the next frame's placement and shadow. Call right after BeginPopup() with its
 /// result (while inside the popup when it is open).
@@ -80,7 +82,7 @@ AnchoredPopup placeAnchoredPopup(const char* popupId, ImVec2 a, ImVec2 b, float 
     const ImVec2 pos = placeInViewport(a, b, size, gap);
     ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
 
-    if (ImGui::IsPopupOpen(popupId) && st->GetBool(popup.key + shownSlot, false) && size.y > 0) {
+    if (shadowRadius >= 0 && ImGui::IsPopupOpen(popupId) && st->GetBool(popup.key + shownSlot, false) && size.y > 0) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->PushClipRectFullScreen();
         drawShadow(dl, pos, {pos.x + size.x, pos.y + size.y}, shadowRadius, 2.0f);

@@ -9,6 +9,7 @@
 //   build/clang-release/bin/imlui_bench                          # every scenario at 1000 and 5000
 //   build/clang-release/bin/imlui_bench controls --count 1000    # one scenario, one count
 //   build/clang-release/bin/imlui_bench model luarows --rows 100000
+//   build/clang-release/bin/imlui_bench cards --count 200 --design fluent   # under another design
 //
 // The list-model scenarios (model, modelkey, luarows, luarowskey) show one ListView of `--rows` rows: a VectorModel
 // without and with keys, or a Lua list of row tables without and with a `key` function. They print the first frame,
@@ -35,6 +36,7 @@ import imlui.types.script_object;
 import imlui.types.type_builder;
 import imlui.types.vector_model;
 import imlui.ui.layout_cache;
+import imlui.theme.theme;
 import imlui.test.headless_frame;
 
 namespace bench {
@@ -72,6 +74,7 @@ struct Options {
     int warmup = 10;
     float width = 1180.0f;
     float height = 820.0f;
+    std::string design; ///< `theme { design = ... }` before each scenario ("": the default, Material)
 };
 
 struct Series {
@@ -136,6 +139,10 @@ Result runScenario(const std::string& script, const std::string& scenario, int c
     // `app:/` holds page.lua, the page script: the tree is built by ui.__load, as an app's main script is.
     h.resources().mount("app:/", std::make_shared<imlui::DirectoryMount>(IMLUI_BENCH_DIR));
     check(h, script);
+    if (!options.design.empty()) {
+        check(h, std::format("theme {{ design = '{}' }}", options.design));
+        imlui::applyPendingTheme();
+    }
     Result r;
     r.scenario = scenario;
     r.count = count;
@@ -382,10 +389,10 @@ ModelResult runModelScenario(const std::string& scenario, const Options& options
 [[noreturn]] void usage(std::string_view error) {
     if (!error.empty()) std::cerr << "imlui_bench: " << error << "\n";
     std::cerr << "usage: imlui_bench [scenario...] [--count n[,n...]] [--rows n] [--frames n] [--warmup n] "
-                 "[--size WxH]\n"
-                 "scenarios: tiles controls eager listview table nested plots, and the list-model ones model modelkey "
-                 "luarows luarowskey (--rows rows; default: all), and drop (the memory after leaving a big page; not "
-                 "in the default list)\n";
+                 "[--size WxH] [--design name]\n"
+                 "scenarios: tiles controls eager listview table nested plots cards, and the list-model ones model "
+                 "modelkey luarows luarowskey (--rows rows; default: all), and drop (the memory after leaving a big "
+                 "page; not in the default list)\n";
     std::exit(2);
 }
 
@@ -421,6 +428,8 @@ Options parseArgs(int argc, char** argv) {
             if (x == std::string_view::npos) usage("--size takes WxH");
             o.width = static_cast<float>(parseInt(v.substr(0, x)));
             o.height = static_cast<float>(parseInt(v.substr(x + 1)));
+        } else if (a == "--design") {
+            o.design = value();
         } else if (a == "--help" || a == "-h") {
             usage("");
         } else if (a.starts_with("-")) {
@@ -430,8 +439,8 @@ Options parseArgs(int argc, char** argv) {
         }
     }
     if (o.scenarios.empty())
-        o.scenarios = {"tiles",   "controls", "eager",   "listview",   "table",    "nested",     "plots",
-                       "model",   "modelkey", "luarows",    "luarowskey", "modelend", "modelsparse"};
+        o.scenarios = {"tiles", "controls", "eager",    "listview", "table",      "nested",   "plots",
+                       "cards", "model",    "modelkey", "luarows",  "luarowskey", "modelend", "modelsparse"};
     return o;
 }
 
