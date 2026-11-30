@@ -22,7 +22,7 @@ public:
     static void declare(TypeBuilder<Separator>& type);
 
     void render(Frame& frame) override;
-    /// A plain rule's (Divider); none with a text: ImGui draws that to the window's edge, not the layout box's.
+    /// A plain rule's (Divider); none with a text: that fills the layout box's width.
     [[nodiscard]] std::optional<ImVec2> intrinsicSize(const Frame& frame, float maxWidth) override;
 
     [[nodiscard]] const std::string& text() const;
@@ -57,11 +57,15 @@ void Separator::render(Frame& frame) {
     }
     const FontScope font{TextStyle::TitleSmall};
     ImGui::PushStyleColor(ImGuiCol_Text, skin().separatorTextColor().vec4());
-    // ImGui draws the rule to the window's edge: clip it to the layout box's.
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    ImGui::PushClipRect({p.x, p.y}, {layout::boxRight(), p.y + ImGui::GetFrameHeight() * 2.0f}, true);
+    // ImGui lays out the rule, and reports its item, to the window's work rect: end it at the layout box's edge. Not
+    // only for the look: a window that may scroll sideways (a ScrollView) keeps its work rect as wide as last frame's
+    // content, so a rule reaching the work rect's edge would hold the content at a width it once had, past the view
+    // (a horizontal scrollbar that never leaves once the view narrowed or a vertical scrollbar appeared).
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    const float workRight = window->WorkRect.Max.x;
+    window->WorkRect.Max.x = std::max(ImGui::GetCursorScreenPos().x, std::min(workRight, layout::boxRight()));
     ImGui::SeparatorText(m_text.c_str());
-    ImGui::PopClipRect();
+    window->WorkRect.Max.x = workRight;
     ImGui::PopStyleColor();
 }
 

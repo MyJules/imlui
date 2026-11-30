@@ -1,7 +1,8 @@
 // A ScrollView's scroll position from a script and its scrollbars: the two-way contentX / contentY (dp) following the
 // scroll and setting it, scrollTo / scrollToTop / scrollToBottom, clamping, a position set together with a zoom (it
 // waits for the content), a position stopping a fling, a ListView's positionViewAtIndex and scrollTo replacing each
-// other, and the horizontal scrollbar shown only while the content is wider than the view.
+// other, and the horizontal scrollbar shown only while the content is wider than the view (never for elements that
+// fill the width).
 #include <gtest/gtest.h>
 
 import std;
@@ -9,6 +10,7 @@ import std;
 import imgui;
 import imlui.lua.errors;
 import imlui.theme.dpi;
+import imlui.theme.theme;
 import imlui.ui.elements.scroll_view;
 import imlui.ui.frame_request;
 import imlui.ui.pointer_input;
@@ -236,4 +238,64 @@ TEST_F(ScrollPositionTest, HorizontalScrollbarOnlyForWideContent) {
     EXPECT_FALSE(w->ScrollbarX);
     EXPECT_FLOAT_EQ(view().scroll().x, 0.0f);
     EXPECT_TRUE(luaui::errors().empty());
+}
+
+// Elements that fill the width inside a ScrollView keep its content within the view: no horizontal scrollbar, at any
+// padding, directly in the view or in a filling Column, under either design, also once the view got narrower and a
+// vertical scrollbar appeared. (A labeled Separator didn't: ImGui's SeparatorText reaches the window's work rect, which
+// a window that may scroll sideways keeps as wide as last frame's content, so content once that wide stayed so.)
+TEST_F(ScrollPositionTest, FillingElementsDontScrollSideways) {
+    const std::array<std::string_view, 16> elements{
+        R"(Separator { "A" })",
+        R"(Separator { "Advanced settings" })",
+        R"(Separator {})",
+        R"(Divider {})",
+        R"(Divider { inset = 16, insetEnd = 16 })",
+        R"(ProgressBar { value = 0.5 })",
+        R"(Slider { value = 0.5 })",
+        R"(TextField { width = -1, text = "x" })",
+        R"(TextArea { text = "x" })",
+        R"(ComboBox { model = { "a", "b" } })",
+        R"(Table { columns = { "A", "B" }, rows = { { "1", "2" } } })",
+        R"(Grid { columns = 2, Text { "a" }, Text { "b" } })",
+        R"(TreeNode { "Files", expanded = true, Text { "a" } })",
+        R"(Section { "Advanced", Text { "a" } })",
+        R"(ListItem { "Inbox" })",
+        R"(TabBar { Tab { title = "A", Text { "a" } }, Tab { title = "B", Text { "b" } } })",
+    };
+    const auto check = [&](std::string_view element, std::string_view design, float pad, bool inColumn,
+                           std::string_view width) {
+        const std::string content = inColumn ? std::format(R"(Column {{ width = -1, {}, Text {{ "x" }} }})", element)
+                                             : std::format(R"({}, Text {{ "x" }})", element);
+        run(std::format(R"(s = state {{ w = 400, h = 0 }}
+            root = ScrollView {{ {}height = 200, padding = {}, {}, Spacer {{ height = function() return s.h end }} }})",
+                        width, pad, content));
+        frames(3);
+        // Narrower, and a vertical scrollbar: the width the content had mustn't hold it there.
+        run("s.w = 300; s.h = 400");
+        frames(3);
+        for (int i = 0; i < 10 && frameRequested(); ++i)
+            frames();
+        frames(2);
+        const ImGuiWindow* w = scrollWindow();
+        ASSERT_NE(w, nullptr) << element;
+        const std::string what =
+            std::format("{} in {} ({}padding {}, {}): content {}, inner {}", element, inColumn ? "a Column" : "the view",
+                        width, pad, design, w->ContentSize.x, w->InnerRect.GetWidth());
+        EXPECT_FALSE(w->ScrollbarX) << what;
+        EXPECT_LE(w->ContentSize.x + w->WindowPadding.x * 2.0f, w->InnerRect.GetWidth() + 0.5f) << what;
+        EXPECT_EQ(w->ScrollMax.x, 0.0f) << what;
+    };
+    for (const std::string_view design : {"material", "fluent"}) {
+        run(std::format(R"(theme {{ design = "{}" }})", design));
+        applyPendingTheme();
+        for (const float pad : {0.0f, 4.0f, 16.0f})
+            for (const bool inColumn : {false, true})
+                for (const std::string_view width : {"", "width = function() return s.w end, "})
+                    for (const std::string_view element : elements)
+                        check(element, design, pad, inColumn, width);
+    }
+    setTheme(Theme{});
+    applyPendingTheme();
+    EXPECT_TRUE(luaui::errors().empty()) << (luaui::errors().empty() ? "" : luaui::errors().front());
 }
