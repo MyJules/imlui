@@ -81,12 +81,13 @@ struct TextFieldLayout {
 TextFieldLayout textFieldLayout(const TextFieldOptions& o) {
     TextFieldLayout l;
     l.w = itemWidth(o.width, dp(280));
-    l.h = o.multiline ? (o.height > 0 ? o.height : dp(120)) : dp(56);
+    l.h = o.multiline ? (o.height > 0 ? o.height : dp(120)) : controlHeight(16);
     l.trail = hasIcon(textFieldTrailingIcon(o, false));
     l.lineH = linePixels(TextStyle::BodyLarge); // GetFontSize() inside pushFont(BodyLarge), without the push
     const bool hasLabel = !o.label.empty();
     if (o.multiline) l.inputY = (hasLabel && !o.outlined) ? dp(24) : dp(16);
-    else if (hasLabel && !o.outlined) l.inputY = dp(24) + (dp(24) - l.lineH) * 0.5f;
+    // Under the floating label: a 24dp line 8dp above the bottom (at 24dp in Material's 56dp field).
+    else if (hasLabel && !o.outlined) l.inputY = l.h - dp(32) + (dp(24) - l.lineH) * 0.5f;
     else l.inputY = (l.h - l.lineH) * 0.5f;
     // The items textField() submits: the input (at least a line), the trailing button, the container's dummy and
     // the supporting text's below it.
@@ -190,10 +191,10 @@ TextFieldResult textField(const char* id, std::string& value, const TextFieldOpt
     f.w = w;
     f.h = h;
     f.outlined = o.outlined;
-    f.inputX = f.p.x + (lead ? dp(52) : dp(16));
+    f.inputX = f.p.x + (lead ? dp(52) : controlPadding(16));
     // At least a pixel, also in a field narrower than its insets: ImGui takes a width <= 0 as "the available width
     // minus that", which would stretch the input past the field, over its siblings.
-    f.inputW = std::max(1.0f, w - (f.inputX - f.p.x) - (trail ? dp(52) : dp(16)));
+    f.inputW = std::max(1.0f, w - (f.inputX - f.p.x) - (trail ? dp(52) : controlPadding(16)));
 
     ImGui::BeginGroup();
     field::drawFieldBackground(f, st.focused, field::containerHovered(f), field::scopeDisabled());

@@ -47,7 +47,7 @@ ImVec2 colorFieldSizeOf(std::string_view hex, std::string_view label, float widt
     const float natural = dp(8) + dp(40) + dp(16) +
                           std::max(measure(TextStyle::BodyLarge, hex).x, measure(TextStyle::BodySmall, label).x) +
                           dp(16) + dp(24) + dp(16);
-    return {itemWidth(width, natural), dp(56)};
+    return {itemWidth(width, natural), controlHeight(16)};
 }
 
 /// The hex box being edited, and its text. The box's buffer is made from the color each frame, so a short form
@@ -129,17 +129,21 @@ bool colorField(const char* id, Color* c, std::string_view label, bool alpha, fl
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float rnd = dp(shape().medium);
-    strokeRoundRect(dl, p, {p.x + w, p.y + h}, rnd, dis ? disabledContainer() : (open ? s.primary : s.outlineVariant),
-                    open ? dp(2) : dp(1));
+    // strokeWidth, inputUnderlineWidth while open (unless inputUnderline is off).
+    const float th = open ? focusedIndicatorWidth(strokeWidth()) : strokeWidth();
+    if (th > 0)
+        strokeRoundRect(dl, p, {p.x + w, p.y + h}, rnd,
+                        dis ? disabledContainer() : (open ? s.primary : s.outlineVariant), th);
     float layer = dis ? 0.0f : stateLayer(iid, hov, act);
     if (layer > 0) fillRoundRect(dl, p, {p.x + w, p.y + h}, rnd, s.onSurface.withAlpha(layer));
-    const ImVec2 sw{p.x + dp(8), p.y + dp(8)};
+    const float dy = (h - dp(56)) * 0.5f; // the content is centered: Material's 56dp field, moved
+    const ImVec2 sw{p.x + dp(8), p.y + dy + dp(8)};
     fillRoundRect(dl, sw, {sw.x + dp(40), sw.y + dp(40)}, dp(shape().small), c->withAlpha(1.0f));
     strokeRoundRect(dl, sw, {sw.x + dp(40), sw.y + dp(40)}, dp(shape().small), s.outlineVariant, dp(1));
     const float tx = sw.x + dp(40) + dp(16);
     if (!label.empty()) {
-        drawText(dl, TextStyle::BodySmall, {tx, p.y + dp(9)}, dis ? disabledContent() : s.onSurfaceVariant, label);
-        drawText(dl, TextStyle::BodyLarge, {tx, p.y + dp(26)}, dis ? disabledContent() : s.onSurface, hex);
+        drawText(dl, TextStyle::BodySmall, {tx, p.y + dy + dp(9)}, dis ? disabledContent() : s.onSurfaceVariant, label);
+        drawText(dl, TextStyle::BodyLarge, {tx, p.y + dy + dp(26)}, dis ? disabledContent() : s.onSurface, hex);
     } else {
         drawTextV(dl, TextStyle::BodyLarge, tx, p.y + h * 0.5f, dis ? disabledContent() : s.onSurface, hex);
     }

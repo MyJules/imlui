@@ -3,6 +3,7 @@
 export module imlui.widgets.common;
 
 export import imlui.widgets.theme_access;
+export import imlui.widgets.tokens;
 export import imlui.widgets.labels;
 export import imlui.widgets.animation;
 export import imlui.widgets.focus;

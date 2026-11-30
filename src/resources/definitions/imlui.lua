@@ -345,7 +345,7 @@ function setWindowSize(w, h) end
 ---A theme table (docs/theming.md). Every field is optional.
 ---@class ThemeTable
 ---@field design? "material"|"fluent"|string The skin that draws the controls: `"material"` (default), `"fluent"` or one the app registered in C++ (`registerSkin`). An unknown name reports an error and keeps `"material"`.
----@field tokens? ThemeTokens Overrides of the design's metrics (control height, radii, strokes, ...); Fluent draws with them, Material ignores them.
+---@field tokens? ThemeTokens Overrides of the design's metrics (control height, radii, strokes, ...); Material and Fluent both draw with them.
 ---@field preset? "material"|"imgui-dark"|"imgui-light"|"imgui-classic" How ImGui's own style is set (default `"material"`).
 ---@field seed? Color The color the scheme is generated from (default `"#6750A4"`).
 ---@field dark? boolean Dark or light scheme (default `true`).

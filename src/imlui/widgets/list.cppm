@@ -31,11 +31,11 @@ module :private;
 namespace imlui::md {
 
 ImVec2 listItemSize(const ListItemOptions& o) {
-    return {itemWidth(o.width, dp(320)), dp(o.supporting.empty() ? 56 : 72)};
+    return {itemWidth(o.width, dp(320)), controlHeight(o.supporting.empty() ? 16 : 32)};
 }
 
 ImVec2 expanderSize(std::string_view supporting, float width) {
-    return {itemWidth(width, dp(320)), dp(supporting.empty() ? 48 : 64)};
+    return {itemWidth(width, dp(320)), controlHeight(supporting.empty() ? 8 : 24)};
 }
 
 bool listItem(const char* id, const ListItemOptions& o) {
@@ -61,14 +61,15 @@ bool listItem(const char* id, const ListItemOptions& o) {
     if (layer > 0) fillRoundRect(dl, p, {p.x + w, p.y + h}, rnd, s.onSurface.withAlpha(layer));
 
     const float cy = p.y + h * 0.5f;
-    float x = p.x + dp(16);
+    const float pad = controlPadding(16);
+    float x = p.x + pad;
     Color fg = dis ? disabledContent() : (o.selected ? s.onSecondaryContainer : s.onSurface);
     Color sub = dis ? disabledContent() : s.onSurfaceVariant;
     if (hasIcon(o.leadingIcon)) {
         drawIcon(dl, o.leadingIcon, {x + dp(12), cy}, 24.0f, o.selected ? fg : sub);
         x += dp(24) + dp(16);
     }
-    float right = p.x + w - dp(16);
+    float right = p.x + w - pad;
     if (hasIcon(o.trailingIcon)) {
         drawIcon(dl, o.trailingIcon, {right - dp(12), cy}, 24.0f, sub);
         right -= dp(24) + dp(16);
@@ -107,16 +108,17 @@ bool expander(const char* id, std::string_view title, std::string_view supportin
     if (layer > 0) fillRoundRect(dl, p, {p.x + w, p.y + h}, rnd, s.onSurface.withAlpha(layer));
     const float cy = p.y + h * 0.5f;
     const Color fg = dis ? disabledContent() : s.onSurface;
+    const float pad = controlPadding(16);
     if (two) {
         float th = measure(TextStyle::TitleMedium, title).y, sh = measure(TextStyle::BodyMedium, supporting).y;
         float y = cy - (th + sh) * 0.5f;
-        drawText(dl, TextStyle::TitleMedium, {p.x + dp(16), y}, fg, title);
-        drawText(dl, TextStyle::BodyMedium, {p.x + dp(16), y + th}, dis ? disabledContent() : s.onSurfaceVariant,
+        drawText(dl, TextStyle::TitleMedium, {p.x + pad, y}, fg, title);
+        drawText(dl, TextStyle::BodyMedium, {p.x + pad, y + th}, dis ? disabledContent() : s.onSurfaceVariant,
                  supporting);
     } else {
-        drawTextV(dl, TextStyle::TitleMedium, p.x + dp(16), cy, fg, title);
+        drawTextV(dl, TextStyle::TitleMedium, p.x + pad, cy, fg, title);
     }
-    drawIcon(dl, *open ? "expand_less" : "expand_more", {p.x + w - dp(16) - dp(12), cy}, 24.0f,
+    drawIcon(dl, *open ? "expand_less" : "expand_more", {p.x + w - pad - dp(12), cy}, 24.0f,
              dis ? disabledContent() : s.onSurfaceVariant);
     if (focused) focusRing(dl, p, {p.x + w, p.y + h}, rnd);
     return clicked;

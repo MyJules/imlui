@@ -2161,10 +2161,13 @@ overrides such a composite (`snackbar`, `spinBox`, `dropdown`, `colorField`) who
 
 `Skin::tokens()` returns the skin's metrics, a `SkinTokens` (module `imlui.theme.skin_tokens`): control and compact
 heights, the control and overlay radii, the stroke, focus and underline widths, `buttonFill`, `paddingX`, `gap`,
-`iconSize`, `density` ([Tokens](theming.md#tokens)). The Material skin returns `materialTokens()`, informational.
-`FluentSkin` returns `fluentTokensFor(theme())`: `fluentTokens()` with the theme's `tokens` overrides applied
-(`applyTokenOverrides`), made again whenever the theme changes, and its controls draw from it. A token-driven skin of
-your own can do the same with its own defaults:
+`iconSize`, `density` ([Tokens](theming.md#tokens)). Both skins draw from it. The Material skin (the `Skin` base
+class) returns `materialTokensFor(theme())`: `materialTokens()` (its overlay radius the theme's `shape.extraLarge`)
+with the theme's `tokens` overrides applied (`applyTokenOverrides`), made again whenever the theme changes. Each of its
+forwards makes `tokens()` the `md::` widgets' tokens for the call (`md::pushTokens`/`md::popTokens`, module
+`imlui.widgets.tokens`), so a `Skin` subclass that overrides `tokens()` restyles every Material control it keeps; an
+`md::` call outside a skin draws with `materialTokens()`. `FluentSkin` returns `fluentTokensFor(theme())` the same way,
+and its controls draw from it. A skin of your own can change the defaults:
 
 ```cpp
 class RoundSkin : public imlui::FluentSkin {
@@ -2188,7 +2191,7 @@ private:
 ```
 
 Every Fluent control reads `look()` (`{tokens(), colors()}`), so overriding `tokens()` or `colors()` restyles all
-of them. Under design `"fluent"` the ImGui style follows `fluentTokensFor(theme())`; a skin registered under another
+of them; on a Material subclass, overriding `tokens()` restyles the Material controls the same way. Under design `"fluent"` the ImGui style follows `fluentTokensFor(theme())`; a skin registered under another
 name gets the Material mapping of the ImGui style (the theme layer can't ask a skin; set `style` overrides for it).
 
 ### Element chrome

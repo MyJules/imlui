@@ -16,8 +16,8 @@ export namespace imlui::md {
 
 /// Material tabs header. `current` 0-based. `secondary` = secondary tabs style. Returns true when changed.
 bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool secondary = false, float width = -1.0f);
-/// The size tabs() takes with the same arguments: 48dp high, 64dp for primary tabs with an icon; `width` resolved like
-/// itemWidth() (natural: 90dp a tab). {0, 0} without items.
+/// The size tabs() takes with the same arguments: controlHeight + 8dp high (48dp), + 24dp (64dp) for primary tabs
+/// with an icon; `width` resolved like itemWidth() (natural: 90dp a tab). {0, 0} without items.
 [[nodiscard]] ImVec2 tabsSize(const std::vector<TabInfo>& items, bool secondary = false, float width = -1.0f);
 
 } // namespace imlui::md
@@ -38,7 +38,8 @@ bool stackedTabs(const std::vector<TabInfo>& items, bool secondary) {
 
 ImVec2 tabsSize(const std::vector<TabInfo>& items, bool secondary, float width) {
     if (items.empty()) return {0.0f, 0.0f};
-    return {itemWidth(width, dp(90) * static_cast<float>(items.size())), dp(stackedTabs(items, secondary) ? 64 : 48)};
+    return {itemWidth(width, dp(90) * static_cast<float>(items.size())),
+            controlHeight(stackedTabs(items, secondary) ? 24 : 8)};
 }
 
 bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool secondary, float width) {
@@ -80,8 +81,10 @@ bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool 
         // A label wider than its tab is clipped to it rather than running into the next one.
         dl->PushClipRect(a, {a.x + tw, a.y + h}, true);
         if (stacked) {
-            if (ic) drawIcon(dl, t.icon, {a.x + tw * 0.5f, a.y + dp(10) + dp(12)}, 24.0f, fg);
-            drawText(dl, TextStyle::TitleSmall, {a.x + (tw - ts.x) * 0.5f, a.y + dp(38)}, fg, t.label);
+            // Material's 64dp layout, centered in the tab.
+            const float dy = (h - dp(64)) * 0.5f;
+            if (ic) drawIcon(dl, t.icon, {a.x + tw * 0.5f, a.y + dy + dp(10) + dp(12)}, 24.0f, fg);
+            drawText(dl, TextStyle::TitleSmall, {a.x + (tw - ts.x) * 0.5f, a.y + dy + dp(38)}, fg, t.label);
         } else {
             const float iw = ic ? dp(24) + dp(8) : 0.0f;
             contentW = ts.x + iw;

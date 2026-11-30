@@ -42,8 +42,8 @@ struct Theme {
     /// Only the name is kept here: the widgets import the theme and the skins import the widgets, so imlui.skin
     /// resolves it (skin(), after the theme changed). An unknown name draws Material.
     std::string design = "material";
-    /// Overrides of the design's SkinTokens, by name, applied in order over its defaults (a token-driven skin's
-    /// tokens(); the Material skin ignores them). Each must pass tokenProblem(); setTheme() drops one that doesn't.
+    /// Overrides of the design's SkinTokens, by name, applied in order over its defaults (the skin's tokens():
+    /// materialTokensFor() or fluentTokensFor()). Each must pass tokenProblem(); setTheme() drops one that doesn't.
     std::vector<TokenOverride> tokens;
     /// Under Material, design "fluent" maps the Fluent colors and its tokens onto ImGuiStyle instead of the Material
     /// scheme mapping.
@@ -73,6 +73,9 @@ inline constexpr float maxFontScale = 4.0f;
 
 /// The tokens design "fluent" draws with under `t`: fluentTokens() with `t.tokens` applied.
 [[nodiscard]] SkinTokens fluentTokensFor(const Theme& t);
+/// The tokens the Material skin draws with under `t`: materialTokens() with the overlay radius of `t.shape`
+/// (extraLarge, a dialog's corners), then `t.tokens` applied.
+[[nodiscard]] SkinTokens materialTokensFor(const Theme& t);
 
 /// The fonts `t` draws with (applyPendingTheme() uses them): its `fonts`, and under design "fluent" the Segoe faces for
 /// the type-scale faces it leaves unset, where the system has them (systemFont(); the Regular one for Medium too
@@ -352,6 +355,12 @@ void applyNow(const Theme& t) {
 
 const Theme& theme() { return currentTheme; }
 SkinTokens fluentTokensFor(const Theme& t) { return applyTokenOverrides(fluentTokens(), t.tokens); }
+
+SkinTokens materialTokensFor(const Theme& t) {
+    SkinTokens base = materialTokens();
+    base.overlayRadius = t.shape.extraLarge;
+    return applyTokenOverrides(base, t.tokens);
+}
 std::uint64_t themeGeneration() { return generation; }
 
 void setTheme(Theme t) {

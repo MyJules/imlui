@@ -13,7 +13,8 @@ import imlui.widgets.common;
 
 export namespace imlui::md {
 
-/// Navigation drawer item: 56dp pill with icon, label and optional badge text. Returns true when clicked.
+/// Navigation drawer item: a controlHeight + 16dp (56dp) pill with icon, label and optional badge text. Returns true
+/// when clicked.
 bool navigationItem(const char* id, std::string_view iconName, std::string_view label, bool selected,
                     std::string_view badge = {}, float width = -1.0f);
 /// The size of navigationItem() with `width` (resolved like itemWidth(): 0 is the natural 280dp).
@@ -41,7 +42,7 @@ module :private;
 
 namespace imlui::md {
 
-ImVec2 navigationItemSize(float width) { return {itemWidth(width, dp(280)), dp(56)}; }
+ImVec2 navigationItemSize(float width) { return {itemWidth(width, dp(280)), controlHeight(16)}; }
 
 bool navigationItem(const char* id, std::string_view iconName, std::string_view label, bool selected,
                     std::string_view badge, float width) {
@@ -55,7 +56,7 @@ bool navigationItem(const char* id, std::string_view iconName, std::string_view 
     const ImGuiID iid = ImGui::GetItemID();
     const bool focused = focusVisible();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float rnd = h * 0.5f;
+    const float rnd = controlRounding(h);
     float t = animate(iid + 3, selected ? 1.0f : 0.0f, 18.0f);
     if (t > 0.01f) {
         // Indicator grows from the center.
@@ -69,7 +70,7 @@ bool navigationItem(const char* id, std::string_view iconName, std::string_view 
     if (layer > 0)
         fillRoundRect(dl, p, {p.x + w, p.y + h}, rnd,
                       (selected ? s.onSecondaryContainer : s.onSurface).withAlpha(layer));
-    float x = p.x + dp(16);
+    float x = p.x + controlPadding(16);
     const float cy = p.y + h * 0.5f;
     if (hasIcon(iconName)) {
         drawIcon(dl, iconName, {x + dp(12), cy}, 24.0f, fg);
@@ -78,7 +79,7 @@ bool navigationItem(const char* id, std::string_view iconName, std::string_view 
     drawTextV(dl, TextStyle::LabelLarge, x, cy, fg, label);
     if (!badge.empty()) {
         float bw = measure(TextStyle::LabelLarge, badge).x;
-        drawTextV(dl, TextStyle::LabelLarge, p.x + w - dp(24) - bw, cy, fg, badge);
+        drawTextV(dl, TextStyle::LabelLarge, p.x + w - controlPadding(24) - bw, cy, fg, badge);
     }
     if (focused) focusRing(dl, p, {p.x + w, p.y + h}, rnd);
     return clicked;

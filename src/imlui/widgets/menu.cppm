@@ -19,8 +19,9 @@ export namespace imlui::md {
 void pushMenuStyle();
 void popMenuStyle();
 
-/// One menu row (48dp). Must be inside a popup/menu. Returns true when chosen. Every row is as wide as the widest
-/// (layout::claimWidth in the menu's shrink-to-fit box), so the menu shrinks back when its rows get shorter.
+/// One menu row (controlHeight + 8dp, 48dp). Must be inside a popup/menu. Returns true when chosen. Every row is as
+/// wide as the widest (layout::claimWidth in the menu's shrink-to-fit box), so the menu shrinks back when its rows get
+/// shorter.
 bool menuItem(const char* id, std::string_view label, std::string_view leadingIcon = {}, std::string_view trailing = {},
               bool selected = false, bool closeOnClick = true, bool reserveIcon = false);
 
@@ -68,9 +69,9 @@ void popMenuStyle() {
 bool menuItem(const char* id, std::string_view label, std::string_view leadingIcon, std::string_view trailing,
               bool selected, bool closeOnClick, bool reserveIcon) {
     const Scheme& s = scheme();
-    const float h = dp(48);
+    const float h = controlHeight(8), pad = controlPadding(12);
     const bool lead = hasIcon(leadingIcon) || reserveIcon;
-    float natural = dp(12) + (lead ? dp(24) + dp(12) : 0.0f) + measure(TextStyle::BodyLarge, label).x + dp(12);
+    float natural = pad + (lead ? dp(24) + dp(12) : 0.0f) + measure(TextStyle::BodyLarge, label).x + pad;
     if (!trailing.empty()) natural += dp(32) + measure(TextStyle::LabelLarge, trailing).x;
     natural = std::max(natural, dp(160));
     const float w = layout::claimWidth(natural);
@@ -87,7 +88,7 @@ bool menuItem(const char* id, std::string_view label, std::string_view leadingIc
     const bool focused = focusVisible();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float cy = p.y + h * 0.5f;
-    float x = p.x + dp(12);
+    float x = p.x + pad;
     Color fg = dis ? disabledContent() : (selected ? s.onSecondaryContainer : s.onSurface);
     if (lead) {
         drawIcon(dl, leadingIcon, {x + dp(12), cy}, 24.0f,
@@ -97,13 +98,13 @@ bool menuItem(const char* id, std::string_view label, std::string_view leadingIc
     drawTextV(dl, TextStyle::BodyLarge, x, cy, fg, label);
     if (!trailing.empty()) {
         float tw = measure(TextStyle::LabelLarge, trailing).x;
-        drawTextV(dl, TextStyle::LabelLarge, p.x + w - dp(12) - tw, cy, dis ? disabledContent() : s.onSurfaceVariant,
+        drawTextV(dl, TextStyle::LabelLarge, p.x + w - pad - tw, cy, dis ? disabledContent() : s.onSurfaceVariant,
                   trailing);
     }
     // Inside the row: the rows touch, and the menu has no side padding, so a ring outside it would be cut off and
     // painted over by the next row.
     if (focused) {
-        const float in = std::round(dp(2)) + std::max(1.0f, std::round(dp(3)));
+        const float in = focusRingOffset() + focusRingWidth();
         focusRing(dl, {p.x + in, p.y + in}, {p.x + w - in, p.y + h - in}, 0.0f);
     }
     return clicked;
@@ -138,7 +139,7 @@ void endMenu() {
 
 bool beginAnchoredMenu(const char* popupId, ImVec2 a, ImVec2 b, float minWidth) {
     const AnchoredPopup popup = placeAnchoredPopup(popupId, a, b, minWidth, dp(2));
-    ImGui::SetNextWindowSizeConstraints({minWidth, 0}, {hugeExtent, dp(48) * 8 + dp(16)});
+    ImGui::SetNextWindowSizeConstraints({minWidth, 0}, {hugeExtent, controlHeight(8) * 8 + dp(16)}); // 8 rows
     pushMenuStyle();
     bool open = ImGui::BeginPopup(popupId, ImGuiWindowFlags_NoMove);
     popMenuStyle();

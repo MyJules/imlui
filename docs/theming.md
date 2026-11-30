@@ -11,7 +11,7 @@ from the default theme on every (re)load: `design = "material"`, seed `#6750A4`,
 ```lua
 theme {
     design    = "material",   -- the skin that draws the controls: "material" or "fluent"; see Designs
-    tokens    = { controlHeight = 32, controlRadius = 4 }, -- a token-driven design's metrics; see Tokens
+    tokens    = { controlHeight = 32, controlRadius = 4 }, -- the design's metrics; see Tokens
     preset    = "material",   -- or "imgui-dark" | "imgui-light" | "imgui-classic"
     seed      = "#6750A4",    -- any color spec; the scheme is generated from it
     dark      = true,
@@ -28,7 +28,7 @@ theme {
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `design` | string | `"material"` | The skin that draws and measures the controls: `"material"`, `"fluent"`, or a skin the app registered in C++. An unknown name (or a value that isn't a string) reports an error (`theme.design: unknown design 'x' (registered: 'fluent', 'material')`) and keeps `"material"`. See [Designs](#designs). |
-| `tokens` | `{ token = value }` | the design's | Overrides of the design's metrics: control height, radii, strokes, focus and underline styles, padding, density. Fluent draws with them; Material ignores them. An unknown token, or a value of the wrong kind or out of range, reports an error and keeps the default. See [Tokens](#tokens). |
+| `tokens` | `{ token = value }` | the design's | Overrides of the design's metrics: control height, radii, strokes, focus and underline styles, padding, density. Both Material and Fluent draw with them. An unknown token, or a value of the wrong kind or out of range, reports an error and keeps the default. See [Tokens](#tokens). |
 | `preset` | string | `"material"` | `"material"` maps the scheme onto `ImGuiStyle` (under design `"fluent"`: the Fluent colors and the tokens, see [The Fluent design](#the-fluent-design)). `"imgui-dark"`, `"imgui-light"` and `"imgui-classic"` use ImGui's stock styles instead. The skins always draw with the scheme. Another name (or a value that isn't a string) reports an error (`theme.preset: unknown preset 'x' (one of: 'material', 'imgui-dark', 'imgui-light', 'imgui-classic')`) and keeps `"material"`. |
 | `seed` | color | `"#6750A4"` | Seed color: hex, `{r,g,b,a}`, or a role (`"primary"`, `"tertiary/1"`) of the theme currently in effect. An invalid value reports an error and keeps the default. |
 | `dark` | bool | `true` | Dark or light scheme. |
@@ -160,9 +160,9 @@ theme { design = "fluent", tokens = { controlHeight = 40, controlRadius = 8, den
 | `controlHeight` | number | 8..200 | 32 | 40 | A standard control's height: buttons, text fields, combo boxes. |
 | `compactHeight` | number | 8..200 | 24 | 32 | A compact control's height: menu rows, small buttons. |
 | `controlRadius` | number | 0..100 | 4 | 20 | The corner radius of controls. |
-| `overlayRadius` | number | 0..100 | 8 | 28 | The corner radius of overlays and containers: cards, flyouts, dialogs. |
+| `overlayRadius` | number | 0..100 | 8 | 28 (`shape.extraLarge`) | The corner radius of overlays and containers: cards, flyouts, dialogs. |
 | `strokeWidth` | number | 0..8 | 1 | 1 | A control's border width; 0: none. |
-| `focusStrokeWidth` | number | 0..8 | 2 | 2 | The keyboard focus rectangle's outer stroke; 0: none. |
+| `focusStrokeWidth` | number | 0..8 | 2 | 3 | The keyboard focus indicator's (outer) stroke; 0: none. |
 | `focusOffset` | number | 0..16 | 3 | 2 | How far the focus rectangle lies outside the control. |
 | `inputUnderline` | boolean | | `true` | `true` | Inputs carry an accent underline at their bottom edge when focused. |
 | `inputUnderlineWidth` | number | 0..8 | 2 | 2 | The focused underline's width (1dp at rest). |
@@ -172,13 +172,37 @@ theme { design = "fluent", tokens = { controlHeight = 40, controlRadius = 8, den
 | `iconSize` | number | 8..64 | 16 | 18 | The size of icons inside controls. |
 | `density` | number | 0.5..2 | 1 | 1 | Multiplies heights, paddings and gaps (not radii or strokes): below 1 compact, above 1 roomy. |
 
-Under Fluent every token takes effect. Under Material they are **informational**: the Material widgets keep
-Material 3's own metrics, and `skin().tokens()` reports them (the Material column) whatever the theme overrides.
-A wrong token reports an error and is ignored, the token keeping its default: `theme.tokens: unknown token 'x'
+Every token takes effect under both designs; `skin().tokens()` returns the design's defaults with the theme's
+overrides. Without overrides, Material draws exactly Material 3's metrics. A wrong token reports an error and is ignored, the token keeping its default: `theme.tokens: unknown token 'x'
 (known: controlHeight, ...)`, `theme.tokens.controlHeight: expected a number in 8..200`,
 `theme.tokens.inputUnderline: expected a boolean`, `theme.tokens.buttonFill: expected "filled" or "outline"`. A
 `Theme` built in C++ is held to the same rules by `setTheme`, which drops an override with a problem
 (`tokenProblem`).
+
+#### Tokens under Material
+
+The Material controls draw their metrics from the tokens, Material 3's being the defaults: a height is the token
+plus what that control adds to it, and a padding scales with `paddingX` (Material's 24dp is 1), so with the defaults
+every size is Material 3's.
+
+| Token | Under Material |
+|---|---|
+| `controlHeight` | Buttons (40dp), segmented buttons, the checkbox, radio button and switch rows (and their state layer); `+ 8dp`: the icon button's touch target (its container is `controlHeight`), a button's minimum width, menu rows (48dp), tabs (48dp), a `Section` header (48dp; 64dp with `supportingText`, `+ 24dp`); `+ 16dp`: text fields, spin boxes, combo boxes and color pickers (56dp), one-line list items (56dp; two-line 72dp, `+ 32dp`), navigation drawer items (56dp), the FAB (56dp), table headers; `+ 24dp`: tabs with icons (64dp). |
+| `compactHeight` | Chips (32dp). |
+| `controlRadius` | Buttons, icon buttons, segmented buttons and navigation drawer items. At half of `controlHeight` or more (Material's 20 of 40) the corners are full: a pill (a circle for icon buttons) whatever the control's actual height. The other corners follow `shape` (chips `small`, cards and list items `medium`, text fields and menus `extraSmall`, the FAB `large`). |
+| `overlayRadius` | Dialogs. Its default is `shape.extraLarge`, so `shape` still sets it. |
+| `strokeWidth` | The outline of outlined buttons, icon buttons, chips, segmented buttons (and their dividers), outlined cards, outlined text fields and color pickers at rest. 0: none. The checkbox, radio and switch keep their 2dp strokes. |
+| `focusStrokeWidth`, `focusOffset` | The focus ring: 3dp wide, 2dp outside the control. 0: no ring. |
+| `inputUnderline`, `inputUnderlineWidth` | A focused filled field's active indicator (2dp; 1dp at rest) and a focused outlined field's (and open color picker's) outline. `inputUnderline = false`: the indicator keeps its rest width when focused, only its color changes. |
+| `buttonFill` | `"outline"`: `filled` and `tonal` buttons are a `primary` outline with `primary` text, no container, no elevation. |
+| `paddingX` | Buttons (24dp; 16dp beside an icon, 12dp for `text`), chips (16dp; 8dp beside an icon), segmented buttons, the insets of text fields, spin boxes, combo boxes, list items, `Section` headers, navigation drawer items (16dp) and menu rows (12dp), table cells. |
+| `gap` | Between a button's, chip's or segmented button's icon and label (8dp). |
+| `iconSize` | The icons of buttons, chips and segmented buttons (18dp). The 24dp icons of icon buttons, fields, lists, menus, tabs and navigation stay 24dp. |
+| `density` | Multiplies all of the heights, paddings and gaps above. |
+
+What the tokens don't cover keeps Material 3's metrics: the checkbox, radio and switch marks, the slider, the progress
+indicators, the navigation bar and rail, the snackbar, cards' and dialogs' padding, the FAB's own padding and icon.
+Under Material the ImGui style (`"material"` preset) stays the scheme mapping; it doesn't follow the tokens.
 
 ### Fluent colors
 
