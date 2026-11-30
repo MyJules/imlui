@@ -375,7 +375,8 @@ code loaded from a string) finds the calling script from the caller's chunk name
 raises an error for a relative name in `return ui.resource.read("x")`, where Lua drops the caller's frame: use a full
 name, a local, or parentheses (`return (ui.resource.read("x"))`) there.
 
-Every resource a script reads or loads is watched for hot reload when it comes from a folder on disk.
+Every resource a script reads or loads is watched for hot reload when it comes from a folder on disk, and so is
+every name it checks with `exists()` or a `require` looks for: creating the file reloads too.
 
 [`Image`](elements.md#image) takes a resource name as its `source`, resolved the same way against the script that
 creates the `Image`: `Image { source = "img/logo.png" }`. So do the font names of
@@ -973,7 +974,9 @@ Script errors are logged at error level automatically.
 | `textSize(text, style?, font?) -> w, h` | Size of `text` (a string or number; anything else raises an error) in dp, for a [text style](theming.md#typography) (default `"bodyLarge"`; any other value raises an error naming the styles), in a [named font](theming.md#fonts) when `font` is given. Uses the fonts in effect: right after `theme{}` the old ones until the next frame. |
 
 > **Note.** The native title comes from, in order: the root `ApplicationWindow`'s `title` prop (re-read every
-> frame, so it can be a binding), the last `setTitle()` call, and then the default `"imlui"`. A script that calls
+> frame, so it can be a binding), the last `setTitle()` call, and then the default `"imlui"` (the host's configured
+> title). Each load starts without a `setTitle()` title, so a reloaded script that no longer calls it shows the
+> default again. A script that calls
 > `setTitle()` should leave `title` off its `ApplicationWindow`.
 
 ## `native`

@@ -6,8 +6,9 @@
 //    settle period), and while animations, timers or scripts request frames
 //  * keeps the UI scaled to the monitor DPI times the user zoom
 //  * hot-reloads when a .lua resource in a mutable mount (a directory) changes; a changed image is decoded again
-//    without a reload. The files are scanned on the background pool every 400 ms, and not at all when no mount can
-//    change (only embedded files and .pak archives)
+//    without a reload. The files are scanned on a thread of the engine's own every 400 ms (not the background pool,
+//    whose long-running tasks would hold it up), and not at all when no mount can change (only embedded files and
+//    .pak archives)
 //  * exposes `imlui.native` to Lua (theme, colors, time, quit, ...)
 //  * owns the TypeRegistry: C++ element types and singletons registered with registerType<T>() and
 //    registerSingleton(), installed into every new Lua state
@@ -149,11 +150,13 @@ private:
     void renderTree();
     void drawErrors();
 
-    /// Starts a scan of the watched files on the background pool every 400 ms, and takes the result of the last one:
-    /// drops the changed images and sets m_reload when a watched resource changed (see resourcesChanged).
+    /// Starts a scan of the watched files on m_scanThread every 400 ms, and takes the result of the last one: drops
+    /// the changed images and sets m_reload when a watched resource changed (see resourcesChanged).
     void checkForChanges();
     /// Takes m_snapshot (and m_snapshotTime) now, on the main thread (the first one, before the first load).
     void takeSnapshot();
+    /// Stops m_scanThread and waits for a scan in progress; forgets its request and result (a new inbox).
+    void stopScanThread();
     void reloadNow();
     /// Applies the root element's width/height/title/icon to the native window and takes its `renderer`
     /// (m_requestedRenderer). The icon's resource name goes into `watched`, so editing the file reloads.
@@ -191,9 +194,13 @@ private:
     FileSnapshot m_snapshot;
     ResourceTime m_snapshotTime; ///< when the scan of m_snapshot started
     struct ScanInbox;
-    /// Where the background scan leaves its result; shared with it (it may finish after the Engine is gone).
+    /// Where checkForChanges() leaves a scan request and m_scanThread its result; shared with the thread.
     std::shared_ptr<ScanInbox> m_scanInbox;
-    bool m_scanning = false; ///< a background scan runs: the loop waits for its post, not for the next check
+    /// Runs the scans (ScanInbox::scanLoop), started by the first one. Its own thread, not the background pool: an
+    /// app's long-running runAsync tasks there would hold the scans up for as long as they run, and hot reload would
+    /// stop.
+    std::jthread m_scanThread;
+    bool m_scanning = false; ///< a scan was requested: the loop waits for its post, not for the next check
     bool m_watching = false; ///< hot reload is on and some mount's files may change (Resources::mayChange)
     /// The resources the current Lua state read or loaded, and the current theme's fonts: watched for hot reload.
     /// Each load starts a set of its own (its state holds a pointer to it, see registerResources), which replaces this
@@ -250,33 +257,59 @@ void trimLuaMemory(lua::State* state) {
               mib(released), mib(stats.reserved), mib(stats.free), mib(platform::privateBytes().value_or(0)));
 }
 
-/// The times of every .lua file in the mounted prefixes and of every name in `watched` (what Lua has loaded or read,
-/// the theme's fonts). Any thread: Resources is safe to read from any.
-FileSnapshot scanFiles(const Resources& res, const std::set<std::string>& watched) {
-    FileSnapshot out;
-    for (const auto& prefix : res.prefixes())
-        for (auto& name : res.listRecursive(prefix + ":/"))
-            if (name.ends_with(".lua")) out.emplace(std::move(name), std::nullopt);
-    for (const auto& name : watched)
-        out.emplace(name, std::nullopt);
-    for (auto& [name, time] : out)
-        time = res.modified(name);
-    return out;
-}
-
 } // namespace
 
-/// One background scan's result: the watched files' times, and the cached images' (ImageCache::refresh).
+/// One scan's request (copies: the scan thread shares nothing else with the loop) and its result: the watched files'
+/// times, and the cached images' (ImageCache::refresh).
 struct Engine::ScanInbox {
+    struct Request {
+        Resources resources; ///< a copy: the mounts are shared and safe from any thread
+        std::set<std::string> watched;
+        std::vector<std::string> images;
+        std::vector<std::string> unscanned; ///< EngineConfig::unscannedPrefixes
+    };
     struct Result {
         FileSnapshot files;
         std::map<std::string, std::optional<ResourceTime>> images;
         ResourceTime takenAt; ///< when the scan started
-        bool ok = false;      ///< false: the scan failed (out of memory) or was dropped; nothing to compare
+        bool ok = false;      ///< false: the scan failed (out of memory); nothing to compare
     };
     std::mutex mutex;
-    std::optional<Result> result; ///< guarded by `mutex`: set when the scan ended
+    std::condition_variable_any wake; ///< a request was left
+    std::optional<Request> request;   ///< guarded by `mutex`: set by checkForChanges(), taken by the scan thread
+    std::optional<Result> result;     ///< guarded by `mutex`: set when the scan ended
+
+    /// The scan thread: runs each request and leaves its result, until `stop`.
+    static void scanLoop(const std::shared_ptr<ScanInbox>& inbox, const std::stop_token& stop);
 };
+
+void Engine::ScanInbox::scanLoop(const std::shared_ptr<ScanInbox>& inbox, const std::stop_token& stop) {
+    for (;;) {
+        std::optional<Request> request;
+        {
+            std::unique_lock lock{inbox->mutex};
+            if (!inbox->wake.wait(lock, stop, [&] { return inbox->request.has_value(); })) return; // stopped
+            request.swap(inbox->request);
+        }
+        Result result;
+        result.takenAt = ResourceTime::clock::now(); // before the scan: an edit during it counts as after
+        try {
+            result.files = scanResources(request->resources, request->watched, request->unscanned);
+            for (const auto& name : request->images)
+                result.images.emplace(name, request->resources.modified(name));
+            result.ok = true;
+        } catch (const std::exception& e) { // out of memory: no result this time, the next scan tries again
+            log::error("hot reload: scanning the files failed: {}", e.what());
+        }
+        request.reset(); // its copies go here, not under the lock
+        if (stop.stop_requested()) return;
+        {
+            std::scoped_lock lock{inbox->mutex};
+            inbox->result = std::move(result);
+        }
+        imlui::post([] {}); // wakes the loop (the free function: Engine::post would need `this`)
+    }
+}
 
 Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{std::make_shared<ScanInbox>()} {
     registerBuiltinTypes(m_types);
@@ -288,7 +321,10 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
     m_settings.install(m_hooks); // title, zoom, zoom shortcuts, window size
 }
 
-Engine::~Engine() { closeState(m_state); }
+Engine::~Engine() {
+    stopScanThread();
+    closeState(m_state);
+}
 
 TypeRegistry& Engine::types() { return m_types; }
 Resources& Engine::resources() { return m_config.resources; }
@@ -349,6 +385,7 @@ int Engine::run() {
 }
 
 bool Engine::runWindow(const platform::Window::Config& wc) {
+    m_framesRendered = 0; // the run before this one counted its own (shutdown() resets the rest)
     // Keep drawing while the OS blocks the loop (live window resize, a modal loop on Windows): the refresh callback
     // runs only inside waitEvents(), outside any frame, so the posted functions and due C++ timers run first, as the
     // loop would (they would stall for as long as the drag lasts otherwise).
@@ -453,6 +490,9 @@ void Engine::shutdown() {
     clearFrameRequests();
     m_window.setRefreshCallback({});
     m_window.setContentScaleCallback({});
+    // The cached images' textures go with the window (its backend destroys them): dropped first, so a second run()
+    // decodes them again instead of drawing textures of a context that's gone.
+    m_images.clear();
     m_window.destroy();
     m_openedWith.reset();
     m_requestedRenderer = platform::GraphicsApi::Auto;
@@ -461,11 +501,22 @@ void Engine::shutdown() {
     // the window went, so a slow task doesn't keep it on screen; after the state closed, so the elements' own tasks
     // were already stopped by their deaths. What they posted meanwhile is dropped (their objects are dead or unused).
     shutdownBackground();
+    // A scan still in flight is waited for and forgotten (its post is dropped just below).
+    stopScanThread();
     clearPosted();
     clearMainTimers();
-    // A scan still in flight (or dropped by the shutdown) is forgotten: a new inbox for the next run().
-    m_scanning = false;
-    m_scanInbox = std::make_shared<ScanInbox>();
+    // What this run left, so a second run() on the same Engine starts as the first did. The frame count is reset when
+    // the next run starts: run() reports it after this.
+    m_quit = false;
+    m_reload = false;
+    m_rootRef = m_tickRef = m_overlayRef = lua::noRef; // references into the state closed above
+    m_appliedWidth = m_appliedHeight = 0;               // the next window gets the root's size again
+    m_watching = false;
+    m_snapshot.clear();
+    m_loaded = std::make_unique<std::set<std::string>>();
+    m_wheelZoom = 0.0f;
+    m_presentedSize = {-1, -1};
+    m_presentedScale = 0.0f;
 }
 
 // ------------------------------------------------------------ frame
@@ -668,34 +719,32 @@ void Engine::checkForChanges() {
     }
     if (std::chrono::steady_clock::now() - m_lastCheck < std::chrono::duration<double>(fileCheckSeconds)) return;
     // Off the main thread: listing a directory mount walks its folders and checks every file against its selection,
-    // and timing every watched file is a stat each. The scan works on copies (the mounts are shared and safe from any
-    // thread) and leaves its result in the inbox; its post wakes the loop, whose next checkForChanges() takes it.
+    // and timing every watched file is a stat each. The scan works on copies and leaves its result in the inbox; its
+    // post wakes the loop, whose next checkForChanges() takes it.
+    if (!m_scanThread.joinable())
+        m_scanThread = std::jthread{[inbox = m_scanInbox](std::stop_token stop) { ScanInbox::scanLoop(inbox, stop); }};
+    {
+        std::scoped_lock lock{m_scanInbox->mutex};
+        m_scanInbox->request =
+            ScanInbox::Request{m_config.resources, *m_loaded, m_images.names(), m_config.unscannedPrefixes};
+    }
+    m_scanInbox->wake.notify_one();
     m_scanning = true;
-    runInBackground([inbox = m_scanInbox, res = m_config.resources, watched = *m_loaded,
-                     images = m_images.names()](std::stop_token stop) {
-        ScanInbox::Result result;
-        result.takenAt = ResourceTime::clock::now(); // before the scan: an edit during it counts as after
-        try {
-            if (!stop.stop_requested()) {
-                result.files = scanFiles(res, watched);
-                for (const auto& name : images)
-                    result.images.emplace(name, res.modified(name));
-                result.ok = true;
-            }
-        } catch (const std::exception& e) { // out of memory: no result this time, the next scan tries again
-            log::error("hot reload: scanning the files failed: {}", e.what());
-        }
-        {
-            std::scoped_lock lock{inbox->mutex};
-            inbox->result = std::move(result);
-        }
-        imlui::post([] {}); // wakes the loop (the free function: Engine::post would need `this`)
-    });
 }
 
 void Engine::takeSnapshot() {
     m_snapshotTime = ResourceTime::clock::now(); // before the scan: an edit during it counts as after
-    m_snapshot = scanFiles(m_config.resources, *m_loaded);
+    m_snapshot = scanResources(m_config.resources, *m_loaded, m_config.unscannedPrefixes);
+}
+
+void Engine::stopScanThread() {
+    if (m_scanThread.joinable()) {
+        m_scanThread.request_stop(); // wakes its wait; a scan in progress ends first (a walk and a stat per file)
+        m_scanThread.join();
+    }
+    m_scanThread = {};
+    m_scanning = false;
+    m_scanInbox = std::make_shared<ScanInbox>();
 }
 
 void Engine::reloadNow() {
@@ -820,7 +869,11 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
         m_window.setScaledSize(w, h);
         m_window.keepInWorkArea();
     }
-    if (!title.empty()) m_window.setTitle(title);
+    // A script that no longer names a title (nor calls ui.setTitle, which HostSettings::reload cleared) shows the
+    // configured one again, not the last script's.
+    m_window.setTitle(!title.empty()                      ? title
+                      : !m_renderer.windowTitle().empty() ? m_renderer.windowTitle()
+                                                          : m_config.window.title);
     // Every load sets it again: the file may be what changed. A relative name is the entry script's folder's.
     if (icon) {
         if (const std::optional<std::string> name = resolveName(m_config.entry, *icon)) {

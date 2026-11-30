@@ -212,6 +212,8 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
     if (scriptArg) {
         const fs::path script = resolveScript(*scriptIt, exeDir); // UTF-16 on Windows: any file name works
         res.mount("app:/", std::make_shared<DirectoryMount>(script.parent_path()));
+        // Any folder, possibly huge: hot reload watches what the script reads instead of walking it.
+        cfg.unscannedPrefixes.emplace_back("app");
         if (std::optional<std::string> name = utf8(script.filename())) {
             cfg.entry = "app:/" + *name;
         } else {

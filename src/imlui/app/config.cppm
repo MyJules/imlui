@@ -21,6 +21,12 @@ struct EngineConfig {
     /// Reload when a Lua file in a mutable mount (a directory) changes: scanned on the background pool every 400 ms,
     /// and not at all when no mount can change (Resources::mayChange: only embedded files and .pak archives).
     bool hotReload = true;
+    /// Prefixes (`app`) whose folders hot reload doesn't walk for new `.lua` files: it watches only the files the
+    /// script read, loaded or looked for (a `require` that found nothing, `ui.resource.exists`), so creating one of
+    /// those still reloads. defaultConfig() puts `app` here for a script given on the command line, whose folder may be
+    /// any folder (a home folder, a repository with `.git` and `node_modules`): walking it every 400 ms would cost
+    /// more than the app, and a `.lua` file anywhere under it would reload the script.
+    std::vector<std::string> unscannedPrefixes;
     /// When > 0, quit after this many rendered frames and exit with 1 if a script error was reported (smoke
     /// tests). defaultConfig() reads it from the environment variable IMLUI_EXIT_AFTER_FRAMES.
     int exitAfterFrames = 0;
@@ -77,7 +83,8 @@ int mountPaks(Resources& resources, const std::filesystem::path& folder, std::st
 /// IMLUI_LUA_DEFS=<dir> sets it. Other arguments starting with `-` are ignored (the host's options, macOS's
 /// `-psn_...`; `./-x.lua` names a script starting so). A script given as the first other argument replaces the app:
 /// nothing above is mounted
-/// at `app:/`, the script's folder is mounted there instead, and the entry is `app:/<file name>`. A relative script is
+/// at `app:/`, the script's folder is mounted there instead, and the entry is `app:/<file name>` (hot reload doesn't
+/// walk that folder: `app` goes into EngineConfig::unscannedPrefixes). A relative script is
 /// resolved against the current folder, or the executable's folder when it doesn't exist there (so scripts shipped
 /// next to the executable, `my_app scripts/tool.lua`, run from anywhere). On Windows it's read from the UTF-16 command
 /// line, so a file name outside the ANSI code page works.

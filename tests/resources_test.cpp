@@ -830,6 +830,26 @@ TEST_F(LuaResourcesTest, RequireFindsInitFilesAndReportsWhatItTried) {
     )");
 }
 
+// Hot reload watches the names a script looked for but didn't find (a `require` that failed, `exists()` on a file that
+// isn't there yet), so creating the file reloads, also where the engine doesn't walk the folders for new scripts
+// (EngineConfig::unscannedPrefixes: a script given on the command line).
+TEST_F(LuaResourcesTest, NamesLookedForAreWatched) {
+    run(R"(
+        ui.__load("app:/main.lua")
+        assert(not pcall(require, "Nope"))
+        assert(not ui.resource.exists("later.txt"))
+        assert(ui.resource.exists("data.json"))
+        assert(not require("imlui.resource").exists("app:/x/../other.txt"))
+    )");
+    const std::set<std::string>& loaded = m_frame.loadedResources();
+    EXPECT_TRUE(loaded.contains("app:/Nope.lua"));
+    EXPECT_TRUE(loaded.contains("app:/Nope/init.lua"));
+    EXPECT_TRUE(loaded.contains("imlui:/Nope.lua"));
+    EXPECT_TRUE(loaded.contains("app:/later.txt"));
+    EXPECT_TRUE(loaded.contains("app:/data.json"));
+    EXPECT_TRUE(loaded.contains("app:/other.txt")) << "the normalized name";
+}
+
 // `require` reads resources only: Lua's stock file searcher (which on Windows looks in `.\?.lua` first) and the C
 // searchers (DLLs on package.cpath) are gone, and package.path, package.cpath and package.loadlib can't bring them
 // back. Run from a folder holding Stray.lua, the stock searcher would have found it.
