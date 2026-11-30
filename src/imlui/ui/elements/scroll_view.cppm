@@ -14,7 +14,9 @@
 //
 // Zoom (`zoomable`): two fingers that landed on the view and pinch (or a trackpad's system pinch over it, unless
 // something inside under the mouse takes it: a Canvas with onGesture, an inner zoomable view) change its two-way
-// `zoom`, and its scroll so that the content under the fingers stays under them. The view doesn't scale anything
+// `zoom`, and its scroll so that the content under the fingers stays under them. So does Ctrl + the mouse wheel over
+// it, about the mouse (the innermost zoomable view under the mouse takes it; the app's own Ctrl + wheel zoom then
+// doesn't run). The view doesn't scale anything
 // itself: its content reads `zoom` (a binding) for its sizes, so it lays out and takes clicks at the zoomed size.
 export module imlui.ui.elements.scroll_view;
 
@@ -96,6 +98,8 @@ private:
     void pinch();
     /// The system's pinch of this frame, after the content rendered (which may have taken it).
     void systemPinch(Frame& frame);
+    /// Ctrl + the mouse wheel on this frame, after the content rendered (an inner zoomable view may have taken it).
+    void wheelZoom(Frame& frame);
     /// Zooms by `factor` (clamped to the range) about a point that moves from `from` to `to` (ImGui coordinates): the
     /// content point under `from` ends up under `to`.
     void zoomBy(double factor, ImVec2 from, ImVec2 to);
@@ -214,15 +218,16 @@ void ScrollView::declare(TypeBuilder<ScrollView>& type) {
              "content stretches from that end), `\"bounce\"` (it shifts) or `\"none\"`. Unset: the skin's (Material "
              "stretches, Fluent bounces). Touch only.")
         .property("zoomable", &ScrollView::zoomable, &ScrollView::setZoomable)
-        .doc("A two-finger pinch on the view (or a trackpad's pinch over it) zooms it: writes `zoom`, and scrolls so "
-             "the content under the fingers stays under them. The content reads `zoom` for its sizes.")
+        .doc("A two-finger pinch on the view (or a trackpad's pinch, or Ctrl + the mouse wheel, over it) zooms it: "
+             "writes `zoom`, and scrolls so the content under the fingers (or the mouse) stays under them. The content "
+             "reads `zoom` for its sizes.")
         .property("zoom", &ScrollView::zoom, &ScrollView::setZoom)
-        .doc("**Two-way.** The zoom factor (1). A pinch on a `zoomable` view writes it, within "
+        .doc("**Two-way.** The zoom factor (1). A pinch (or Ctrl + wheel) on a `zoomable` view writes it, within "
              "`minZoom`..`maxZoom`; the view itself doesn't scale anything.")
         .property("minZoom", &ScrollView::minZoom, &ScrollView::setMinZoom)
-        .doc("The smallest `zoom` a pinch sets (0.5).")
+        .doc("The smallest `zoom` a pinch or Ctrl + wheel sets (0.5).")
         .property("maxZoom", &ScrollView::maxZoom, &ScrollView::setMaxZoom)
-        .doc("The largest `zoom` a pinch sets (4).");
+        .doc("The largest `zoom` a pinch or Ctrl + wheel sets (4).");
     rawCullProp(type);
 }
 
@@ -314,7 +319,10 @@ void ScrollView::render(Frame& frame) {
         if (overscrolled)
             draw::transform(mark, overscrollTransform(effect, pulled, ImGui::GetCurrentWindow()->InnerRect));
     }
-    if (track && m_zoomable) systemPinch(frame);
+    if (track && m_zoomable) {
+        systemPinch(frame);
+        wheelZoom(frame);
+    }
     ImGui::EndChild();
 }
 
@@ -371,6 +379,16 @@ void ScrollView::systemPinch(Frame& frame) {
     touch::claimPinch();
     const ImVec2 m = ImGui::GetMousePos();
     zoomBy(static_cast<double>(scale), m, m);
+    frame.requestFrame();
+}
+
+void ScrollView::wheelZoom(Frame& frame) {
+    // About the mouse, as a trackpad's pinch; ImGui doesn't scroll with Ctrl held, so the wheel only zooms.
+    const float factor = touch::wheelZoom();
+    if (factor == 1.0f || !m_hovered || touch::wheelZoomClaimed()) return;
+    touch::claimWheelZoom();
+    const ImVec2 m = ImGui::GetMousePos();
+    zoomBy(static_cast<double>(factor), m, m);
     frame.requestFrame();
 }
 

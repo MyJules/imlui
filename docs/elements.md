@@ -720,9 +720,9 @@ A scrolling child region that stacks its children.
 | `border` | bool | `false` | Border. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers). |
 | `overscroll` | `"stretch"`, `"bounce"` or `"none"` | the skin's | How a finger pulling the view past its end shows (see **Touch** below). Unset: Material stretches, Fluent bounces. |
-| `zoomable` | bool | `false` | A two-finger pinch (or a trackpad's pinch) zooms the view: see **Zoom** below. |
-| `zoom` | number | `1` | **two-way.** The zoom factor a pinch writes, within `minZoom`..`maxZoom`. The view scales nothing itself: its content reads `zoom`. |
-| `minZoom`, `maxZoom` | number | `0.5`, `4` | The range a pinch keeps `zoom` in. |
+| `zoomable` | bool | `false` | A two-finger pinch (or a trackpad's pinch, or Ctrl + mouse wheel) zooms the view: see **Zoom** below. |
+| `zoom` | number | `1` | **two-way.** The zoom factor a pinch or Ctrl + wheel writes, within `minZoom`..`maxZoom`. The view scales nothing itself: its content reads `zoom`. |
+| `minZoom`, `maxZoom` | number | `0.5`, `4` | The range a pinch or Ctrl + wheel keeps `zoom` in. |
 
 **Two-way:** `zoom` (`onZoomChanged(self, zoom)`).
 
@@ -753,8 +753,13 @@ drag-scroll. A `ListView` scrolls the same way. See [Pen and touch](lua-api.md#p
 stays under them. Only the fingers that landed on the view count: a second finger elsewhere on the screen doesn't
 zoom it. A trackpad's pinch (macOS, Wayland, Android) zooms about the mouse; the innermost element under the mouse
 that handles it takes it, so a `Canvas` with `onGesture` there gets it (as `onGesture`) and the view doesn't zoom,
-and of nested zoomable views the inner one zooms. The view doesn't scale its
-content: the content reads `zoom` for its sizes, so it lays out, scrolls and takes clicks at the zoomed size:
+and of nested zoomable views the inner one zooms. **Ctrl + mouse wheel** over the view zooms it about the mouse too,
+by 1.2 per notch (wheel up zooms in; a high-resolution wheel's or a touchpad's fraction of a notch zooms by that power
+of 1.2), and the content under the mouse stays under it. The innermost zoomable view under the mouse takes it, and
+while Ctrl is held the wheel scrolls neither it nor the views around it (ImGui never scrolls with Ctrl held); the
+app's own Ctrl + wheel zoom ([`setZoomShortcuts`](lua-api.md#scaling-and-zoom)) doesn't run then. Over a view that
+isn't zoomable Ctrl + wheel is the app's zoom as before; Ctrl + Alt (AltGr) + wheel doesn't zoom a view. The view
+doesn't scale its content: the content reads `zoom` for its sizes, so it lays out, scrolls and takes clicks at the zoomed size:
 
 ```lua
 local s = state { zoom = 1 }

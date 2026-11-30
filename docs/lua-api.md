@@ -877,6 +877,8 @@ by the zoom) when the native window size is set. A size that isn't a finite posi
 
 **Built-in shortcuts:** Ctrl + `=` or `+` zooms in, Ctrl + `-` zooms out, Ctrl + `0` resets to 100 %, and
 Ctrl + mouse wheel zooms in and out. The steps are 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250 and 300 %.
+Over a zoomable [`ScrollView`](elements.md#scrollview) or `ListView`, Ctrl + wheel zooms that view instead (its `zoom`),
+and the app's zoom stays.
 
 ```lua
 Slider { value = bind(zoom, setZoom), from = 0.5, to = 2, stepSize = 0.1 }
@@ -911,7 +913,8 @@ drags sliders, and so does a finger. What differs:
   center and keeping the content under them in place (only fingers that landed on the view count); its content reads
   `zoom` for its sizes, so layout and clicks stay exact (nothing is scaled as pixels). A trackpad's system pinch over
   it zooms about the mouse, unless the innermost element under the mouse takes it: a `Canvas` with `onGesture` gets
-  it instead, as with fingers. Without
+  it instead, as with fingers. Ctrl + mouse wheel over it zooms it about the mouse as well (1.2 per notch; the
+  innermost zoomable view under the mouse takes it, instead of the app's own Ctrl + wheel zoom). Without
   `zoomable`, a two-finger drag on a scroll view scrolls it with the first finger, and pinch and rotation are reported
   only to a `Canvas` (`onGesture`).
 
