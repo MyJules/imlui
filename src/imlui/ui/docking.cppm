@@ -5,6 +5,11 @@
 // ImGui context. A Window must render after its DockSpace in the frame (ImGui undocks a window submitted before its
 // dock space's host window): `Area::current` tells. Each layout build has a new generation: a Window docks again when
 // its area's generation is not the one it docked at (the layout was built again: a reset, a reload).
+//
+// A layout may also place Windows by name (a saved layout, `layout`'s `windows`): a DockSpace publishes those places
+// like its areas, and a Window docks at its place once per generation, before its `dock`. Windows name themselves here
+// (their title, ImGui window and `dock`) while they live, so a DockSpace can tell which Window is docked where when it
+// saves its layout.
 export module imlui.ui.docking;
 
 import std;
@@ -37,6 +42,44 @@ bool publish(std::string_view name, ImGuiID space, ImGuiID node, std::uint64_t g
 /// The area `name`, if it was published on this frame or the last.
 [[nodiscard]] std::optional<Area> find(std::string_view name);
 
+/// Withdraws what `owner` (a DockSpace being destroyed) published: its names and places. A later DockSpace, maybe at
+/// the same address in a new ImGui context at the same frame count (a test's), doesn't find them as its own.
+void withdraw(const void* owner);
+
+/// Where a layout puts a Window.
+struct Placement {
+    ImGuiID node = 0;             ///< the dock node it docks into (0 when floating)
+    bool floating = false;        ///< the layout leaves it floating: it isn't docked, also not at its `dock`
+    std::uint64_t generation = 0; ///< the layout build that placed it
+    bool current = false;         ///< published on this frame (else on the last: its DockSpace renders later)
+};
+
+/// Publishes for this frame that the layout of the dock space `space` built at `generation` (by `owner`) puts the
+/// Window titled `key` into `node` (a node gone falls back to the central one), or leaves it floating (`node` 0).
+/// False when another owner placed the same Window on this frame (the first stays).
+bool place(std::string_view key, ImGuiID space, ImGuiID node, std::uint64_t generation, const void* owner);
+
+/// Where the Window titled `key` is placed, if a DockSpace published it on this frame or the last.
+[[nodiscard]] std::optional<Placement> placement(std::string_view key);
+
+/// A Window as layouts know it.
+struct NamedWindow {
+    const void* owner = nullptr;           ///< the Window element
+    const ImGuiContext* context = nullptr; ///< the ImGui context it renders in
+    std::string key;                       ///< its title
+    ImGuiID window = 0;                    ///< its ImGui window's ID
+    std::string dock;                      ///< its `dock` prop
+};
+
+/// Names the Window `owner` (on every frame it renders): titled `key`, the ImGui window `window`, docking at `dock`.
+void nameWindow(const void* owner, std::string_view key, ImGuiID window, std::string_view dock);
+
+/// Forgets the Window `owner` (it is destroyed).
+void forgetWindow(const void* owner);
+
+/// The named Windows (of every context: check `context`), in the order they were first named.
+[[nodiscard]] const std::vector<NamedWindow>& namedWindows();
+
 } // namespace imlui::docking
 
 module :private;
@@ -53,9 +96,54 @@ struct Entry {
     int frame = -1;
 };
 
-std::map<std::string, Entry, std::less<>>& entries() {
-    static std::map<std::string, Entry, std::less<>> map;
-    return map;
+using Entries = std::map<std::string, Entry, std::less<>>;
+
+// Allocated once and never destroyed, like windows() below: withdraw() may run during static destruction.
+Entries& entries() {
+    static auto* const map = new Entries; // never deleted
+    return *map;
+}
+
+Entries& placements() {
+    static auto* const map = new Entries; // never deleted
+    return *map;
+}
+
+/// Allocated once and never destroyed: a Window's destroyed() reads it, maybe during static destruction (a host that
+/// keeps its Engine in static storage closes its Lua state then), after this file's statics.
+std::vector<NamedWindow>& windows() {
+    static auto* const list = new std::vector<NamedWindow>; // never deleted
+    return *list;
+}
+
+/// Publishes `name` in `map` (see publish()).
+bool publishIn(Entries& map, std::string_view name, ImGuiID space, ImGuiID node, std::uint64_t generation,
+               const void* owner) {
+    const ImGuiContext* context = ImGui::GetCurrentContext();
+    const int frame = ImGui::GetFrameCount();
+    auto it = map.find(name);
+    if (it == map.end()) it = map.emplace(std::string{name}, Entry{}).first;
+    Entry& e = it->second;
+    if (e.owner != owner && e.context == context && e.frame == frame) return false;
+    e = Entry{
+        .space = space, .node = node, .generation = generation, .owner = owner, .context = context, .frame = frame};
+    return true;
+}
+
+/// `name`'s entry in `map` when it was published on this frame or the last, in this context.
+const Entry* findIn(const Entries& map, std::string_view name) {
+    const auto it = map.find(name);
+    if (it == map.end()) return nullptr;
+    const Entry& e = it->second;
+    if (e.context != ImGui::GetCurrentContext() || e.frame < ImGui::GetFrameCount() - 1) return nullptr;
+    return &e;
+}
+
+/// `node`, or when the user merged it away (or it is 0), the central node of the dock space `space`.
+ImGuiID nodeOrCentral(ImGuiID node, ImGuiID space) {
+    if (node && ImGui::DockBuilderGetNode(node)) return node;
+    const ImGuiDockNode* central = ImGui::DockBuilderGetCentralNode(space);
+    return central ? central->ID : space;
 }
 
 } // namespace
@@ -74,30 +162,56 @@ std::uint64_t nextGeneration() {
 }
 
 bool publish(std::string_view name, ImGuiID space, ImGuiID node, std::uint64_t generation, const void* owner) {
-    const ImGuiContext* context = ImGui::GetCurrentContext();
-    const int frame = ImGui::GetFrameCount();
-    auto& map = entries();
-    auto it = map.find(name);
-    if (it == map.end()) it = map.emplace(std::string{name}, Entry{}).first;
-    Entry& e = it->second;
-    if (e.owner != owner && e.context == context && e.frame == frame) return false;
-    e = Entry{.space = space, .node = node, .generation = generation, .owner = owner, .context = context, .frame = frame};
-    return true;
+    return publishIn(entries(), name, space, node, generation, owner);
 }
 
 std::optional<Area> find(std::string_view name) {
-    const auto& map = entries();
-    const auto it = map.find(name);
-    if (it == map.end()) return std::nullopt;
-    const Entry& e = it->second;
-    if (e.context != ImGui::GetCurrentContext() || e.frame < ImGui::GetFrameCount() - 1) return std::nullopt;
-    ImGuiID node = e.node;
-    if (!ImGui::DockBuilderGetNode(node)) {
-        // The user emptied the area and ImGui merged it into its sibling: its dock space's central node instead.
-        const ImGuiDockNode* central = ImGui::DockBuilderGetCentralNode(e.space);
-        node = central ? central->ID : e.space;
-    }
-    return Area{.node = node, .generation = e.generation, .current = e.frame == ImGui::GetFrameCount()};
+    const Entry* e = findIn(entries(), name);
+    if (!e) return std::nullopt;
+    // The user emptied the area and ImGui merged it into its sibling: its dock space's central node instead.
+    return Area{.node = nodeOrCentral(e->node, e->space),
+                .generation = e->generation,
+                .current = e->frame == ImGui::GetFrameCount()};
 }
+
+void withdraw(const void* owner) {
+    std::erase_if(entries(), [&](const auto& e) { return e.second.owner == owner; });
+    std::erase_if(placements(), [&](const auto& e) { return e.second.owner == owner; });
+}
+
+bool place(std::string_view key, ImGuiID space, ImGuiID node, std::uint64_t generation, const void* owner) {
+    return publishIn(placements(), key, space, node, generation, owner);
+}
+
+std::optional<Placement> placement(std::string_view key) {
+    const Entry* e = findIn(placements(), key);
+    if (!e) return std::nullopt;
+    return Placement{.node = e->node ? nodeOrCentral(e->node, e->space) : 0,
+                     .floating = e->node == 0,
+                     .generation = e->generation,
+                     .current = e->frame == ImGui::GetFrameCount()};
+}
+
+void nameWindow(const void* owner, std::string_view key, ImGuiID window, std::string_view dock) {
+    const ImGuiContext* context = ImGui::GetCurrentContext();
+    auto& list = windows();
+    auto it = std::ranges::find(list, owner, &NamedWindow::owner);
+    if (it == list.end()) {
+        list.push_back(NamedWindow{
+            .owner = owner, .context = context, .key = std::string{key}, .window = window, .dock = std::string{dock}});
+        return;
+    }
+    // Every frame: assigned only when changed (no allocation while it stays).
+    it->context = context;
+    it->window = window;
+    if (it->key != key) it->key = key;
+    if (it->dock != dock) it->dock = dock;
+}
+
+void forgetWindow(const void* owner) {
+    std::erase_if(windows(), [&](const NamedWindow& w) { return w.owner == owner; });
+}
+
+const std::vector<NamedWindow>& namedWindows() { return windows(); }
 
 } // namespace imlui::docking

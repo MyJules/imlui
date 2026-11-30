@@ -45,6 +45,9 @@ export using ::ImGuiWindow;
 export using ::ImGuiPopupData;
 export using ::ImGuiTable; // culling: a Grid row's top and height (imlui.ui.culling)
 export using ::ImGuiDockNode; // DockSpace: its layout, built with the DockBuilder functions (imlui.ui.docking)
+// a dock node's tabs: a DockSpace saves and restores their order and the selected one (imlui.ui.elements.dock_space)
+export using ::ImGuiTabBar;
+export using ::ImGuiTabItem;
 // draw lists' vertices and commands, and a window's child windows: the common visual props (imlui.ui.draw_transform)
 export using ::ImDrawVert;
 export using ::ImDrawCmd;
@@ -477,6 +480,9 @@ using ImGui::DockBuilderRemoveNode;
 using ImGui::DockBuilderSetNodeSize;
 using ImGui::DockBuilderSplitNode;
 using ImGui::DockBuilderFinish;
+using ImGui::DockBuilderDockWindow; // tests: moves a window as the user dragging it would
+using ImGui::FindWindowByID; // a saved dock layout: where each Window is docked
+using ImGui::FocusWindow;    // a restored dock layout: the selected tab of the focused node
 // layout
 using ImGui::GetContentRegionAvail;
 using ImGui::GetCursorScreenPos;

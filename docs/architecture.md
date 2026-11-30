@@ -300,8 +300,23 @@ modal drawer, the snackbars) are `NoDocking`.
   reported instead of docked: the DockSpace must come first in the tree.
 - **Size.** A docked window (`IsWindowDocked`, kept from its last frame) gets no auto-resize and lays its content out
   in its region, like a sized window.
-- **Not saved.** There is no `imgui.ini` (`IniFilename` is null): the arrangement lasts while the app runs, and each
-  start builds `layout` again.
+- **Saving.** There is no `imgui.ini` (`IniFilename` is null, and imlui's windows are `NoSavedSettings`): ImGui saves
+  nothing, and each start builds `layout` again unless the app saves the arrangement itself, from Lua.
+  `DockSpace:saveLayout()` walks the dock node tree into imlui's own form, the `layout` prop's extended with each
+  area's windows (`imlui.ui.dock_layout`: `{ area, windows, selected }` leaves, a root `floating` list), rather than
+  ImGui's ini section: that keys windows and nodes by ImGui IDs (hashes of scope paths, not names an app can read or
+  keep stable across versions), stores nothing for `NoSavedSettings` windows, and isn't the form `layout` takes.
+  Each split is written so the central node stays in `second`, the side `DockBuilderSplitNode` gives it, and its ratio
+  is the first child's share of the size less the separator, as the build divides it. Windows are named by `title`:
+  every `Window` names itself to `imlui.ui.docking` while it lives (`nameWindow`: its title, its ImGui window ID, its
+  `dock`), and the walk lists the named windows whose `DockId` is a leaf (closed ones keep theirs), ordered by the
+  leaf's tab bar. The text form (`saveLayoutText`) is the same value as a Lua table constructor, read back by a
+  parser of literals (no Lua runs). `loadLayout` builds it like `layout`, and the leaves' windows become *places*:
+  the DockSpace publishes them by title each frame like its areas (`place`), and a `Window` docks at its place once
+  per generation before its `dock`; the tabs are ordered and the selected one chosen on the frames after the build,
+  once ImGui has made them. `layout` area names the loaded layout lacks are published at node 0, which `find` resolves
+  to the central node. `onLayoutChanged` compares the text each frame with the last one told; a change waits for the
+  left mouse button to be up, and a build or a resize of the DockSpace only re-baselines it.
 
 ### Lua memory
 
@@ -1519,7 +1534,8 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.ui.presence` | The common `enter` and `exit` props (namespace `imlui::presence`): a state per element with one (by its identity; dropped by `Element`'s destructor: `forget`), `motion` and `settle` (what `visualProps` does on a frame: an enter starts from the `enter` values with `md::jumpTo`, an exit moves to the `exit` ones), `exiting` (`shown` on the `visible = false` path), `leave`/`gone`/`comeBack` (the Lua-side containers' children, through `native.presenceLeave`/`presenceGone`/`presenceReturn`), `noteTreeFrame` (the tree's first frame, for `enterOnStart`), `maxExitSeconds`, `defaultSpec`, `entries` |
 | `imlui.ui.transition` | The common `transition` prop (namespace `imlui::transition`): `Spec`, `Transitions` (`find`, `names`), `transitionsOf` (parsed, cached per table and frame, one raw lookup and no entry without a `transition`; bad entries reported once; durations cut to `maxDurationMs`), `propId` (element identity + prop name) and `typedPropId` (a declared property's, apart), `animateTo`, `transitioned`, `transitionedSize`/`dropSize` (`width`/`height`), `setElementKeyOf` (the registry's hook) and `elementKey`, `cacheEntries`, `setMinSweepForTesting` |
 | `imlui.ui.draw_transform` | The visual props on the draw lists (namespace `imlui::draw`): `DrawMark` and `mark` (where an element's drawing begins), `DrawTransform` and `transform` (its vertices' alpha and positions, its clip rects, its child windows' draw lists, the foreground draw list's vertices), `setLayerBound` (a `Box` layer's bound) |
-| `imlui.ui.docking` | The named dock areas (namespace `imlui::docking`): `spaceId` (a dock space's ImGui ID from its name, app-wide), `enabled`, `publish` (a `DockSpace` publishes its name and its layout's areas every frame it renders; a name another DockSpace published on the same frame is refused), `find` (a name published on this frame or the last: its dock node, its layout generation and whether its DockSpace has rendered yet this frame; a node the user merged away falls back to the central one), `nextGeneration` |
+| `imlui.ui.docking` | The named dock areas (namespace `imlui::docking`): `spaceId` (a dock space's ImGui ID from its name, app-wide), `enabled`, `publish` (a `DockSpace` publishes its name and its layout's areas every frame it renders; a name another DockSpace published on the same frame is refused), `find` (a name published on this frame or the last: its dock node, its layout generation and whether its DockSpace has rendered yet this frame; a node the user merged away falls back to the central one), `nextGeneration`; a layout's places for windows by title (`place`, `placement`), the live `Window`s by title (`nameWindow`, `forgetWindow`, `namedWindows`), `withdraw` (a destroyed DockSpace's names) |
+| `imlui.ui.dock_layout` | `DockLayout`: a DockSpace layout as data (splits, areas with their windows and selected tab, the floating windows), read from Lua leniently (`readDockLayout`, errors collected), written and read as text (`writeDockLayout`, `readDockLayoutText`: a parser of Lua literals, no code runs), `LuaConvert<DockLayout>` (a table or the text) and `DockLayoutText` (pushed as the table) |
 | `imlui.ui.item_size` | `resolveSize(requested, avail, natural)`: the one size rule (fixed, fill, fill minus, natural) for every element and Material widget |
 | `imlui.ui.layout_box` | Layout boxes (namespace `imlui::layout`): `Box` (right edge, optional bottom, optional wrap edge, `shrinkToFit`, `placedBySize`), `BoxScope` and `pushBox`/`popBox` (push a box, mirrored to ImGui's item width and text wrap position per `Mirror`), `availableWidth`, `availableHeight`, `boxRight`, `textWrapPos`, `shrinkToFit`, `placedBySize`, `claimWidth`, `regionBox`, `boxTo`, `insetBox`, `placedBySizeBox`, `shrinkToFitBox` (auto-sized windows): the space a container gives its children (see the layout notes in [Children and inline containers](#children-and-inline-containers)) |
 | `imlui.ui.culling` | Culling (namespace `imlui::cull`): `enabled`/`setEnabled` (`ui.setCulling`), `outOfView` (the clip rect, `margin`, widened during nav moves), `watch`/`held`/`noteNonVisual` and `pin`/`pinned` (children that must render: the active item, nav focus, open popups, non-visual elements), `nextTableRow`/`reserveTableRow` (`Grid` rows). See [Culling](#culling) |
