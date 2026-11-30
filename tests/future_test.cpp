@@ -1239,6 +1239,33 @@ TEST_F(FutureTest, AFuturePushedIntoTwoStatesSettlesBoth) {
     old.reset();
 }
 
+// A Lua cancel in one state cancels the future in every state holding it: the other state's awaiter hears (it hung
+// before, as the cancel told no Lua state at all).
+TEST_F(FutureTest, ALuaCancelReachesTheOtherStates) {
+    class Source final : public ScriptObject {
+    public:
+        static void declare(TypeBuilder<Source>& type) { type.method("pending", &Source::pending); }
+        [[nodiscard]] Future<int> pending() const { return future; }
+        Future<int> future;
+    } source;
+    auto [promise, future] = makePromise<int>();
+    source.future = future;
+    test::HeadlessFrame old{test::HeadlessFrame::Options{.builtins = true}};
+    old.types().registerSingleton("source", source);
+    ASSERT_EQ(old.run("async(function() local ok, e = pcall(await, source:pending()); outcome = tostring(e) end)()"),
+              "");
+    {
+        test::HeadlessFrame fresh{test::HeadlessFrame::Options{.builtins = true}};
+        fresh.types().registerSingleton("source", source);
+        ASSERT_EQ(fresh.run("f = source:pending(); f:cancel(); assert(f.state == 'cancelled')"), "");
+        EXPECT_EQ(future.status(), FutureStatus::Cancelled);
+    }
+    runPosted();
+    EXPECT_EQ(old.run("assert(source:pending().state == 'cancelled')"), "");
+    EXPECT_EQ(old.run("assert(outcome and outcome:find('cancelled'), tostring(outcome))"), "");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // ---- Progress
 
 TEST_F(FutureTest, ProgressIsCoalescedAndTheLatestWins) {
@@ -1524,12 +1551,13 @@ TEST_F(LuaFutureTest, CancellingADerivedFutureStopsTheCxxWork) {
     EXPECT_TRUE(holdSawStop);
 }
 
+// An input cancelled cancels `all`, which then releases the other inputs, as cancelling `all` itself does.
 TEST_F(LuaFutureTest, AllIsCancelledByAnInputAndReleasesItsInputs) {
     EXPECT_EQ(m_h->run(R"(
         local a, b = future(), future()
         local both = all({ a, b })
         a:cancel()
-        assert(both.state == "cancelled" and b.state == "pending")
+        assert(both.state == "cancelled" and b.state == "cancelled")
 
         local kept, alone = future(), future()
         kept:next(function() end) -- another consumer

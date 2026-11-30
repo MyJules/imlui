@@ -30,6 +30,7 @@ import imgui;
 import imlui.log;
 import imlui.theme.dpi;
 import imlui.ui.frame_request;
+import imlui.ui.id_map;
 
 export namespace imlui::layout {
 
@@ -116,18 +117,18 @@ struct Cache {
     int ageSweptFrame = -1;
     int capBlockedFrame = -1;      ///< frame of the last drop over the cap that left the cache above it (-1: none)
     std::size_t capBlockedSize = 0; ///< the cache's size after it
-    std::unordered_map<ImGuiID, Entry> entries;
+    IdMap<Entry> entries; ///< looked up for every element rendered (and every placement), thousands of times a frame
 };
 
 Cache cache; // main thread only, like all ImGui code
 
 /// Drops the entries that are old in frames and in time (every ageSweepFrames), then, above maxEntries, the least
 /// recently used ones that aren't live.
-void sweep(std::unordered_map<ImGuiID, Entry>& map, int frame, double now) {
+void sweep(IdMap<Entry>& map, int frame, double now) {
     if (cache.ageSweptFrame < 0 || frame - cache.ageSweptFrame >= ageSweepFrames || frame < cache.ageSweptFrame) {
         cache.ageSweptFrame = frame;
-        std::erase_if(map, [&](const auto& e) {
-            return frame - e.second.touched >= keepFrames && now - e.second.touchedTime >= keepSeconds;
+        map.eraseIf([&](std::uint64_t, const Entry& e) {
+            return frame - e.touched >= keepFrames && now - e.touchedTime >= keepSeconds;
         });
     }
     if (map.size() <= maxEntries) return;
@@ -136,9 +137,10 @@ void sweep(std::unordered_map<ImGuiID, Entry>& map, int frame, double now) {
         return; // the last try found too few entries that may go (see capRetryFrames)
     // (last frame used, id) of the entries that may go. Not reserved for the whole map: on a page whose entries are
     // mostly live, few may go.
-    std::vector<std::pair<int, ImGuiID>> old;
-    for (const auto& [id, e] : map)
+    std::vector<std::pair<int, std::uint64_t>> old;
+    map.forEach([&](std::uint64_t id, const Entry& e) {
         if (frame - e.touched >= liveFrames) old.emplace_back(e.touched, id);
+    });
     const std::size_t drop = std::min(old.size(), map.size() - capTarget);
     std::ranges::nth_element(old, old.begin() + static_cast<std::ptrdiff_t>(drop));
     for (std::size_t i = 0; i < drop; ++i)
@@ -149,7 +151,7 @@ void sweep(std::unordered_map<ImGuiID, Entry>& map, int frame, double now) {
 }
 
 /// The entries of the current ImGui context, swept once per frame.
-std::unordered_map<ImGuiID, Entry>& entries() {
+IdMap<Entry>& entries() {
     ImGuiContext* context = ImGui::GetCurrentContext();
     if (cache.context != context) {
         cache.entries.clear();
@@ -186,20 +188,18 @@ void assume(ImGuiID id, std::size_t axis, float size) {
 } // namespace
 
 std::optional<ImVec2> lastSize(ImGuiID id) {
-    auto& map = entries();
-    const auto it = map.find(id);
-    if (it == map.end()) return std::nullopt;
-    markUsed(it->second);
-    return it->second.size;
+    Entry* e = entries().find(id);
+    if (!e) return std::nullopt;
+    markUsed(*e);
+    return e->size;
 }
 
 std::optional<ImVec2> settledSize(ImGuiID id) {
-    auto& map = entries();
-    const auto it = map.find(id);
-    if (it == map.end()) return std::nullopt;
-    markUsed(it->second);
-    if (!it->second.settled || it->second.scale != dpiScale()) return std::nullopt;
-    return it->second.size;
+    Entry* e = entries().find(id);
+    if (!e) return std::nullopt;
+    markUsed(*e);
+    if (!e->settled || e->scale != dpiScale()) return std::nullopt;
+    return e->size;
 }
 
 void assumeWidth(ImGuiID id, float size) { assume(id, 0, size); }

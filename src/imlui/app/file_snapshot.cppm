@@ -4,6 +4,7 @@ export module imlui.app.file_snapshot;
 
 import std;
 
+import imlui.resources;
 import imlui.resources.mount;
 
 export namespace imlui {
@@ -22,6 +23,12 @@ using FileSnapshot = std::map<std::string, std::optional<ResourceTime>>;
 ///    the next scan, or one a running script read). At worst that reloads once more than needed.
 [[nodiscard]] bool resourcesChanged(const FileSnapshot& before, const FileSnapshot& after,
                                     const std::set<std::string>& loaded, ResourceTime beforeTakenAt);
+
+/// The times of every `.lua` file in the mounted prefixes, except those in `unlisted` (whose folders aren't walked:
+/// EngineConfig::unscannedPrefixes), and of every name in `watched` (what the Lua state read, loaded or looked for,
+/// the theme's fonts). Any thread: Resources is safe to read from any.
+[[nodiscard]] FileSnapshot scanResources(const Resources& res, const std::set<std::string>& watched,
+                                         std::span<const std::string> unlisted = {});
 
 } // namespace imlui
 
@@ -42,6 +49,21 @@ bool resourcesChanged(const FileSnapshot& before, const FileSnapshot& after, con
     for (const auto& [name, time] : before)
         if (!after.contains(name) && name.ends_with(".lua")) return true;
     return false;
+}
+
+FileSnapshot scanResources(const Resources& res, const std::set<std::string>& watched,
+                           std::span<const std::string> unlisted) {
+    FileSnapshot out;
+    for (const auto& prefix : res.prefixes()) {
+        if (std::ranges::find(unlisted, prefix) != unlisted.end()) continue;
+        for (auto& name : res.listRecursive(prefix + ":/"))
+            if (name.ends_with(".lua")) out.emplace(std::move(name), std::nullopt);
+    }
+    for (const auto& name : watched)
+        out.emplace(name, std::nullopt);
+    for (auto& [name, time] : out)
+        time = res.modified(name);
+    return out;
 }
 
 } // namespace imlui

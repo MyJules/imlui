@@ -652,8 +652,8 @@ Both are kept by the DSL (`src/resources/imlui.lua`). C++ calls element function
 
 1. **Save the host settings.** It clears recorded errors. Through `HostSettings::reload` it remembers what a script
    can change: the theme, culling, the window title, the zoom shortcuts, a pending zoom or window size. Then it resets
-   the theme to `Theme{}` (seed `#6750A4`, dark) and turns the zoom shortcuts on, so whatever the script's top level
-   sets wins.
+   the theme to `Theme{}` (seed `#6750A4`, dark), turns the zoom shortcuts on and clears the `ui.setTitle` title, so
+   whatever the script's top level sets wins.
 2. **Create a new `lua_State`.** It opens the standard libraries, registers `imlui.native` (a `package.preload`
    entry) and the Canvas painter metatable, and installs the registered C++ types and singletons
    (`TypeRegistry::install`). Before relinking a singleton, `install` calls its `scriptReloading()` while it is still
@@ -668,8 +668,10 @@ Both are kept by the DSL (`src/resources/imlui.lua`). C++ calls element function
    `ui.__overlays`.
 5. **On failure** (syntax error, runtime error, non-table return), it closes the new state, points the singletons
    back at the old one, restores the settings from step 1 and keeps the old UI. **On success**, it replaces the old
-   state and applies the window title, the size (only if it changed since the last load) and the icon (the root's raw
-   `icon`, else `imlui:/icon/icon.png`; the file is watched too).
+   state and applies the window title (the root's `title`, else the script's `ui.setTitle`, else
+   `EngineConfig::window.title`, so a script that dropped its title doesn't keep the last one), the size (only if it
+   changed since the last load) and the icon (the root's raw `icon`, else `imlui:/icon/icon.png`; the file is watched
+   too).
 
 Consequences to keep in mind:
 
@@ -684,17 +686,28 @@ unless `EngineConfig::fullDebugLibrary` is set. `defaultConfig()` sets it only i
 (the build tree's `imlui` with `IMLUI_DEV_PATHS=ON`), never in an installed imlui. The decision is compiled into
 `default_config.cpp` per variant (`IMLUI_FULL_DEBUG_LIBRARY`), not into the shared `imlui_core`. It reaches the DSL as
 `NativeHooks::fullDebug`. Without it, a script can't reach the registry, upvalues or hidden metatables. An app that
-wants the whole library with an installed imlui sets the field itself.
+wants the whole library with an installed imlui sets the field itself. Without it the prelude also wraps `load`,
+`loadfile` and `dofile` to load text chunks only (mode `"t"`, whatever the caller asks for): Lua 5.4 doesn't verify
+bytecode, so a crafted binary chunk (`string.dump`) could read and write memory past the hidden `debug`. The wrappers'
+upvalues (the original functions) are out of a script's reach without `debug`. `require` loads text only in every
+build (`imlui.lua.resources`).
 
 **The watcher.** It polls `Resources::modified` for:
 
-- every `.lua` file in the mounted prefixes,
-- every resource the current Lua state read or loaded,
+- every `.lua` file in the mounted prefixes, except those in `EngineConfig::unscannedPrefixes`,
+- every resource the current Lua state read or loaded, and every name it looked for and didn't find (the candidates
+  of a `require`, `ui.resource.exists`), so creating such a file reloads,
 - the current theme's fonts.
 
-The scan runs on the background pool every 400 ms after the previous one returned, and wakes the main loop with its
-result. The first scan runs on the main thread before the first load, so edits made during startup are seen. When no
-mount can change (`Mount::mayChange` is false for embedded data and `.pak` archives), nothing is polled.
+`defaultConfig` puts `app` in `unscannedPrefixes` for a script given on the command line: its folder may be any folder
+(a home folder, a repository with `.git` and `node_modules`), which a walk every 400 ms would cost too much for, and
+where an unrelated `.lua` file would reload the script. There only the names above are watched.
+
+The scan (`scanResources`, `imlui.app.file_snapshot`) runs on a thread of the engine's own, 400 ms after the previous
+one returned, and wakes the main loop with its result. It doesn't use the background pool, where an app's
+long-running `runAsync` tasks would hold it up. The first scan runs on the main thread before the first load, so
+edits made during startup are seen. When no mount can change (`Mount::mayChange` is false for embedded data and
+`.pak` archives), nothing is polled.
 
 Each load records its own reads. On success they replace the watched names, so a file the new script no longer reads
 stops triggering reloads. After a failure they are added to the running script's names, so fixing the failing file
@@ -835,12 +848,14 @@ decodes are done, for tests and tools without a frame loop. The default is synch
 
 **Refresh and budget.**
 
-- `refresh()` drops changed images. An uploaded texture is destroyed by the backend after the next frame.
+- `refresh()` drops changed images. An uploaded texture is destroyed by the backend after the next frame. An image
+  still loading is left alone: its decode reads the file's time (on the worker, not the main thread) before its
+  bytes, so a change made during the decode is caught by the next refresh.
 - Decoded pixels are kept within a byte budget (`ImageCache::setBudget`, default `defaultBudget` = 256 MiB, `0` for
   no limit). The root `ApplicationWindow`'s `imageCacheBudget` prop sets it. `collect()` evicts the least recently
   drawn images, never one drawn in the current or previous frame.
-- `decodeImage` rejects an image too large to decode safely (`maxImageBytes`, less for progressive JPEGs) from its
-  header, before decoding (details: `imlui.image.decode`).
+- `decodeImage` rejects an image too large to decode safely (`maxImageBytes`, half that for progressive JPEGs,
+  16-bit and interlaced PNGs) from its header, before decoding (details: `imlui.image.decode`).
 - Failures are capped (`ImageCache::maxFailures`), so a script making up missing names can't grow the cache.
 - An evicted image is decoded again by its next `get()`.
 - The decode isn't scaled to the drawn size: one texture per name is shared by every element showing it.
@@ -948,10 +963,31 @@ reload picks it up. Changing the manifest regenerates the module.
 
 - `EMBED ON|OFF` overrides the option for one call. The library's `imlui_smoke_host` always embeds, so its smoke test
   runs it alone in every configuration.
-- Not embedding needs `IMLUI_DEV_PATHS=ON`, since the source folders are then the only copy. `IMLUI_EMBED_RESOURCES=OFF`
-  with `IMLUI_DEV_PATHS=OFF` is a configure error, and so is `EMBED OFF` with `DEV_PATHS OFF` (which defaults to
-  `IMLUI_DEV_PATHS`).
+- Not embedding needs `IMLUI_DEV_PATHS=ON` or `IMLUI_PACK_RESOURCES=ON`, since the source folders or the archives are
+  then the only copy. `IMLUI_EMBED_RESOURCES=OFF` with both `OFF` is a configure error, and so is `EMBED OFF` with
+  `DEV_PATHS OFF` and `PACK OFF` (which default to the options). `IMLUI_EMBED_RESOURCES` and `IMLUI_PACK_RESOURCES`
+  both `ON` is a configure error too.
 - `imlui_add_pak` always packs.
+
+#### Packed builds
+
+With `IMLUI_PACK_RESOURCES=ON` (the `clang-pak` preset: Release, `IMLUI_DEV_PATHS=OFF`, `IMLUI_EMBED_RESOURCES=OFF`),
+each `imlui_add_resources` call that doesn't embed also writes the manifest's files to `<name>.pak` next to the
+executables (`imlui_add_pak` with that output; the target depends on it), and `imlui_rc --packed` generates a module
+with the mount points alone: `files` null, no source folder, no selection, so no absolute path. The executable carries
+no files, and its archives can be replaced without relinking it.
+
+- `defaultConfig()` mounts the archives with every other `*.pak` next to the executable (`mountPaks`, which reports
+  the mount points it mounted). A package without files and without a source folder must be under one of them;
+  otherwise an error names it, as for a missing source folder.
+- The module's `mount()` opens `<name>.pak` in the executable's folder (`platform::executablePath()`) and mounts it at
+  the mount point it stores, logging an error when it can't.
+- Several targets may pack one manifest under one name (one archive serves them all); another manifest under a name
+  already packed is a configure error. An explicit `EMBED ON` (`imlui_files_install`, the test host) still embeds.
+- With `IMLUI_DEV_PATHS=ON` too, the module names the source folders (`--source-dirs`) and the archive is written as
+  well: the folders win, the archive is what would ship.
+- Shipping means copying the executable with its `*.pak`: the smoke and package tests copy the `.pak` files with the
+  executable, so in this preset they check that the archives are enough.
 - Generated files go to `imlui_resources/<target>/` in the current binary folder, so two targets may generate a
   module of the same name (as the library's two variants below do).
 
@@ -1222,7 +1258,7 @@ submodule), `FetchContent`, or `find_package` on an installed copy (see
 | Path | What |
 |---|---|
 | `CMakeLists.txt` | Project setup: `project(imlui VERSION 0.1.0)`, the options `IMLUI_BUILD_TESTS` and `IMLUI_INSTALL` (both default `ON` only at the top level), the CMake helpers, the install folders (`GNUInstallDirs`), `external/`, `src/` (`add_subdirectory(src)`), the tools, the install rules (`IMLUI_INSTALL`), the tests and the `tidy` target (top level only). Paths are relative to the project (`PROJECT_SOURCE_DIR`, `CMAKE_CURRENT_*`), so it works as a subproject. It sets `CMAKE_RUNTIME_OUTPUT_DIRECTORY` (`bin/`) and `CMAKE_EXPORT_COMPILE_COMMANDS` only at the top level, and no global flags. |
-| `cmake/` | `ImluiResources.cmake` (`imlui_add_resources`, which on Windows also adds a generated `app_icon.rc` with the file icon to an executable; `imlui_set_app_icon`, `imlui_add_pak`, and the options `IMLUI_DEV_PATHS` and `IMLUI_EMBED_RESOURCES`: default the opposite of `IMLUI_DEV_PATHS`, both `OFF` is a configure error; `IMLUI_DEV_PATHS=ON` in a `Release`/`MinSizeRel` build is a configure warning unless `IMLUI_DEV_PATHS_RELEASE_OK`), `ImluiWarnings.cmake` (`imlui_set_warnings`, `imlui_set_hardening`), `ImluiSanitizers.cmake` (`IMLUI_SANITIZERS`), `ImluiTidy.cmake`, `ImluiInstall.cmake` and `imluiConfig.cmake.in` (the install rules and the package, see [Install layout](#install-layout)). The functions are global once included, so a parent project calls them after `add_subdirectory`; the installed package's config includes `ImluiResources.cmake` and `ImluiWarnings.cmake` the same way. Each file has an include guard. The sanitizer flags are also usage requirements of `imlui_lua` (so of everything that links imlui), as importing a module needs the flags it was built with; an app includes `ImluiSanitizers.cmake` itself before `add_subdirectory` only to instrument its targets that don't link imlui. |
+| `cmake/` | `ImluiResources.cmake` (`imlui_add_resources`, which on Windows also adds a generated `app_icon.rc` with the file icon to an executable; `imlui_set_app_icon`, `imlui_add_pak`, and the options `IMLUI_DEV_PATHS`, `IMLUI_PACK_RESOURCES` and `IMLUI_EMBED_RESOURCES`: default `OFF` with either of the others, else `ON`; `OFF` with both others `OFF`, or `ON` with `IMLUI_PACK_RESOURCES`, is a configure error; `IMLUI_DEV_PATHS=ON` in a `Release`/`MinSizeRel` build is a configure warning unless `IMLUI_DEV_PATHS_RELEASE_OK`), `ImluiWarnings.cmake` (`imlui_set_warnings`, `imlui_set_hardening`), `ImluiSanitizers.cmake` (`IMLUI_SANITIZERS`), `ImluiStd.cmake` (`imlui_add_std_module`), `ImluiLuaDefinitions.cmake` (`imlui_add_lua_definitions`), `ImluiTidy.cmake` (the `tidy` target, which runs `ImluiTidyFile.cmake` on each file), `ImluiLuaCheck.cmake` (the `lua_check` target), `ImluiInstall.cmake` and `imluiConfig.cmake.in` (the install rules and the package, see [Install layout](#install-layout)). The functions are global once included, so a parent project calls them after `add_subdirectory`; the installed package's config includes `ImluiResources.cmake` and `ImluiWarnings.cmake` the same way. Each file meant for `include()` has an include guard (`include_guard(GLOBAL)`); `ImluiTidyFile.cmake` has none: it is a script `ImluiTidy.cmake` runs with `cmake -P`, once per file it checks. The sanitizer flags are also usage requirements of `imlui_lua` (so of everything that links imlui), as importing a module needs the flags it was built with; an app includes `ImluiSanitizers.cmake` itself before `add_subdirectory` only to instrument its targets that don't link imlui. |
 | `src/CMakeLists.txt` | The library targets: `imlui_lua` (`wrap/lua.cppm`), `imlui_glob` (`imlui/resources/glob.cppm`, shared with the resource tools), `imlui_core` (every other `.cppm` under `src/`, globbed, and the implementation unit `imlui/app/config.cpp`), `imlui` (alias `imlui::imlui`: the library's own files, `imlui_add_resources(imlui resources/resources.lua NAME imlui)`, and `imlui/app/default_config.cpp`, linking `imlui_core`), with `IMLUI_INSTALL=ON` the install's embedded copy `imlui_files_install` (see [Embedding or not](#embedding-or-not)), and their install rules (CMake records a module file set's install folder only from rules in the target's own directory). |
 | `src/imlui/`, `src/wrap/` | The library's modules (see the module map below). |
 | `src/resources/` | The library's resources: `resources.lua` (the manifest), the Lua side (`imlui.lua`) and the editor definitions of the DSL and the editor plugin (`definitions/imlui.lua`, `definitions/plugin.lua`, which `--lua-defs` copies out), embedded at `imlui:/`. No `.cppm` here, so the module globs never see it. |
@@ -1242,7 +1278,7 @@ library's own rules in `src/CMakeLists.txt`):
 | `bin/` | `imlui_rc`, `imlui_pack`: imported as `imlui::imlui_rc`, `imlui::imlui_pack`, which the helpers run. |
 | `lib/` | `imlui_core` (the modules, exported as `imlui::imlui`, which an app links), `imlui_files` (the library's own files, embedded, and `defaultConfig()`: `imlui::imlui_files`, linked by `imlui::imlui`), `imlui_lua` (`imlui::imlui_lua`), `imlui_glob` (`imlui::imlui_glob`), all static. The build tree's target `imlui` isn't installed. |
 | `lib/imlui/` | The vendored static libraries the library needs: `imlui::ext_lua`, `ext_imgui`, `ext_sdl3` (with `ext_sdl3_headers`), `ext_spdlog` (compiled, `SPDLOG_COMPILED_LIB`, bundled fmt), `ext_stb_image`, `ext_zstd` (the decompressor). Link-only for the app, except through the modules' BMIs. |
-| `lib/cmake/imlui/` | `imluiConfig.cmake` (finds Threads and OpenGL, includes the targets and the helpers), `imluiConfigVersion.cmake` (`SameMinorVersion`: 0.1 accepts 0.1.*, not 0.2), `imluiTargets*.cmake`, `cxx-modules/` (which module each interface unit provides, per configuration), `ImluiResources.cmake`, `ImluiWarnings.cmake`, `ImluiStd.cmake` (builds the module `std` in the app, below). |
+| `lib/cmake/imlui/` | `imluiConfig.cmake` (finds Threads and OpenGL, includes the targets and the helpers), `imluiConfigVersion.cmake` (`SameMinorVersion`: 0.1 accepts 0.1.*, not 0.2), `imluiTargets*.cmake`, `cxx-modules/` (which module each interface unit provides, per configuration), `ImluiResources.cmake`, `ImluiWarnings.cmake`, `ImluiLuaDefinitions.cmake`, `ImluiStd.cmake` (builds the module `std` in the app, below), `imlui_icon.ico` (the Windows executable icon `imlui_add_resources` compiles into an app). |
 | `include/imlui/modules/` | The module interface units, as laid out in `src/` (`imlui/...`, `wrap/...`). Not `imlui.embedded.imlui`: in an install it's private to `imlui_files`, whose archive holds the blob. |
 | `include/imlui/ext/<name>/` | The vendored headers the wrappers include in their global module fragments: `lua/` (`lua.h`, `lualib.h`, `lauxlib.h`, `luaconf.h`), `imgui/` (the ImGui headers, the SDL3, OpenGL3 and SDL_GPU backend headers, `imlui_imconfig.h`), `SDL/SDL3/` (with the `SDL_revision.h` the build generated), `spdlog/spdlog/` (with the bundled fmt), `stb/stb_image.h`, `zstd/` (`zstd.h`, `zstd_errors.h`). Each is its `imlui::ext_*` target's include folder; under `imlui/` so they never meet another copy of the same library. |
 | `share/imlui/licenses/` | imlui's own license (`imlui.txt`, MIT), the vendored code's licenses and the fonts'. |
@@ -1363,26 +1399,26 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.widgets.focus` | Keyboard navigation: `navButton`, `focusVisible`, `focusRing` |
 | `imlui.widgets.popup_over` | `popupOver`, `notePopupOver`: a popup open over the current window, kept across a frame (one Escape closes one popup) |
 | `imlui.widgets.placement` | `itemWidth` (a requested width against the layout box), `windowWorkArea` |
-| `imlui.widgets.draw` | `pi`, `hugeExtent`; text/icon/shadow drawing (`measure`, `drawText`, `drawTextV`, `textTop`, `drawIcon`, `drawShadow`), the shape helpers, all culled to the clip rect (`rectVisible`) |
+| `imlui.widgets.draw` | `pi`, `hugeExtent`; text/icon/shadow drawing (`measure`, `drawText`, `drawTextV`, `textTop` (the cap center cached per font and size), `drawIcon`, `drawShadow`), the shape helpers, all culled to the clip rect (`rectVisible`); `fadeVertices` (fades what was drawn since a vertex, explicit colors included: the snackbars' fade) |
 | `imlui.widgets.surface` | Surface stack (`pushSurface`, `popSurface`, `surfaceColor`) for cutouts on cards and dialogs |
 | `imlui.widgets.text` | `text`, `textSize`, `icon`, `iconSize`, `tooltip`, `divider` |
 | `imlui.widgets.button` | `button`, `buttonSize`, `iconButton`, `iconButtonSize` |
 | `imlui.widgets.selection` | `checkbox`, `radio`, `switchToggle`, `chip`, `segmented` |
-| `imlui.widgets.slider` | `slider`, `sliderSize`; shared with the Fluent slider: `checkedSliderFormat` (an invalid format reported once), `snapToStep`, and the value logic `sliderRange` (+ `SliderRange`), `sliderDragTo`, `sliderFraction`, `sliderStops`, `sliderStopAt`, and `sliderKeys` (the keyboard of a focused slider) |
+| `imlui.widgets.slider` | `slider`, `sliderSize`; shared with the Fluent slider: `checkedSliderFormat` (an invalid format reported once), `formatSliderValue` (the value label's text), `snapToStep`, and the value logic `sliderRange` (+ `SliderRange`), `sliderDragTo`, `sliderFraction`, `sliderStops`, `sliderStopAt`, and `sliderKeys` (the keyboard of a focused slider) |
 | `imlui.widgets.progress` | `progress` (linear), `circularProgress` |
 | `imlui.widgets.field` | Shared text-field plumbing (`FieldFrame`, decoration, background, supporting text) |
-| `imlui.widgets.text_field` | `textField`, `textFieldSize` |
+| `imlui.widgets.text_field` | `textField`, `textFieldSize`; the input logic, shared with the Fluent text box: `textFieldState` (+ `TextFieldState`: last frame's focus, the reveal toggle), `textFieldInput` (the input, single or multiline, password, click-to-focus), `textFieldContainerClick`, `textFieldTrailingButton`, `textFieldClaimHover`, `textFieldTrailingIcon` |
 | `imlui.widgets.anchored_popup` | `placeAnchoredPopup` (below the anchor, kept in the main viewport, the shadow at last frame's size; a shadow radius for other skins) and `trackAnchoredPopup` (+ `AnchoredPopup`): the menus', dropdowns' and pickers' placement, the Fluent flyouts' too |
 | `imlui.widgets.menu` | Menu styling, `menuItem`, `menuDivider`, `beginMenu`/`endMenu` (menu-bar menus, submenus), `beginAnchoredMenu`/`endAnchoredMenu` |
 | `imlui.widgets.dropdown` | `dropdown`, `dropdownSize` |
-| `imlui.widgets.spin_box` | `spinBox`; its value rules, shared with the Fluent number box: `spinStepSize` and `spinBoxApply` |
+| `imlui.widgets.spin_box` | `spinBox`; shared with the Fluent number box: its value rules `spinStepSize` and `spinBoxApply`, and its input `spinBoxInput` (+ `SpinBoxInput`) with `spinBoxFocused` |
 | `imlui.widgets.color_field` | `colorField` (swatch and picker popup); shared with the Fluent color field: `colorPickerBody` (the popup's picker and hex box, + `HexField`, the skin's box) and `applyHexInput` |
 | `imlui.widgets.tabs` | `tabs`, `tabsSize` |
 | `imlui.widgets.navigation` | Navigation destinations: `navigationItem` (drawer), `navigationBarItem`, `navigationRailItem`; `navigationBarSize` (the bar's 80dp) |
 | `imlui.widgets.navigation_drawer` | `beginModalDrawer`/`endModalDrawer`: scrim and sliding sheet in a window above the app; shared with the Fluent pane: `beginModalDrawerWindow` (+ `ModalDrawerFrame`) and `beginModalDrawerSheet` |
 | `imlui.widgets.list` | `listItem`, `expander` |
 | `imlui.widgets.card` | `beginCard`/`endCard` |
-| `imlui.widgets.dialog` | `beginDialog`/`endDialog`; shared with the Fluent dialog: `beginModal` (open, center, size limits) and `closeModalOnRequest` (`*open` turned false, or Escape when no popup over it takes the key) |
+| `imlui.widgets.dialog` | `beginDialog`/`endDialog`; shared with the Fluent dialog: `beginModal` (open, center, size limits), `closeModalOnRequest` (`*open` turned false, or Escape when no popup over it takes the key) and `beginDialogContent` (+ `DialogHeader`: the surface, the layout box, the hero icon and the title in the skin's styles) |
 | `imlui.widgets.snackbar` | `snackbar` |
 | `imlui.widgets.chart` | `chart`, `chartSize`, `chartAxis` (+ `ChartAxis`: the y axis); `drawChart` with a `ChartPalette` (a skin's colors, bar radius and readout) draws every skin's chart |
 | `imlui.widgets.table` | `tableHeaderCell`, `tableCell` |
@@ -1448,7 +1484,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.ui.navigation_scope` | `NavigationScope`: the scoped navigation context (drawer, bar or rail style and destination width) that navigation containers open and `NavigationItem` reads |
 | `imlui.ui.size_class` | Material 3 window size classes: `SizeClass`, `sizeClassForWidth`, `sizeClassName`, `sizeClassFromName` |
 | `imlui.ui.renderer` | `Renderer`: `render` (the per-element wrapper, dispatching to `Renderer::Types`: `prepareRender`, the render's sync with the table's `VisualKeys`, then `renderElement`), `forEachChild` (`ChildRef`, `Memo`: the children memo the passes of a frame share), `renderChildren`, `renderStack`, `stackSize`, `renderUnseen`, culling (`cullsChildren`, `skipOutOfView`, `Culling`: the children by position from the last frame), `isVisual`, `fillsWidth`, `intrinsicSize`, `elementId`/`elementImGuiId`/`pushElementId` (element identity), `attachMenu`, window title, the `ImageCache` (`images`/`setImages`) |
-| `imlui.ui.id_map` | `IdMap<V>`: an open-addressing hash map from 64-bit ids (table addresses, ImGui IDs) for the renderer's per-container memos |
+| `imlui.ui.id_map` | `IdMap<V>`: an open-addressing hash map from 64-bit ids (table addresses, ImGui IDs) for the renderer's per-container memos, the layout cache, culling's pins and the enter/exit states |
 | `imlui.ui.elements.<name>` | One built-in element class per module, named after it in snake case: `application_window` (`ApplicationWindow`), `window`, `dialog`, `snackbar`, `imgui_demo`, `column` (also `Item`), `row`, `grid`, `scroll_view`, `list_view` (extends `ScrollView`), `card`, `tab_bar`, `tab`, `section` (also `Expander`), `tree_node`, `inline_container` (`Repeater`, `If`, `Loader`, `Responsive`), `top_app_bar`, `navigation_item`, `navigation_bar`, `navigation_rail`, `modal_navigation_drawer`, `menu_bar`, `menu`, `menu_item`, `text` (also `Label`), `icon`, `image`, `link`, `divider`, `separator` (extends `Divider`), `spacer`, `button`, `icon_button`, `checkbox`, `switch_toggle` (`Switch`), `radio_button`, `radio_group`, `chip`, `segmented_button`, `list_item`, `slider`, `spin_box`, `text_field`, `text_area` (extends `TextField`), `combo_box`, `color_picker`, `progress_bar`, `circular_progress`, `busy_indicator`, `plot`, `table`, `canvas`, `timer`; and `stack_props` (`stackProps`, `rawCullProp`, `StackAlign`: the stacking containers' raw `spacing` and `cull` for the definitions, and their `align` property) |
 | `imlui.ui.elements.builtin` | `registerBuiltinTypes(TypeRegistry&)`: registers every built-in class under its Lua name and aliases |
 | `imlui.ui.elements` | Umbrella: `export import` of all element modules, including `builtin` |
@@ -1489,7 +1525,7 @@ See [Registering C++ types](extending.md).
 | `imlui.resources.selection` | `ResourceSelection`: a manifest group's `files`, `include`, `exclude` and `unmatched` paths; `contains(path)`, `mayContainUnder(folder)` |
 | `imlui.resources.packed_mount` | `PackedMount` + `PackedMount::Entry`: an immutable table of stored or zstd-compressed files, decompressed on first read and cached; `entries()`, `decompressedCount()` |
 | `imlui.resources.embedded_mount` | `EmbeddedMount` + `EmbeddedMount::Record`: files compiled into the executable (the generated `imlui.embedded.<name>` modules build it) |
-| `imlui.resources.pak_format` | The `.pak` layout: `writePak(mountPoint, files)`, `parsePak(bytes, error)`, `parsePakMountPoint(head, error)` (the header alone, `pakHeaderFixedSize`), `PakFile`, `PakIndex`, `PakIndexEntry`, `pakMaxFileSize`, `pakMaxTotalSize`, `pakMaxArchiveSize` |
+| `imlui.resources.pak_format` | The `.pak` layout: `writePak(mountPoint, files)`, `parsePak(bytes, error)`, `parsePakMountPoint(head, error)` (the header alone, `pakHeaderFixedSize`), `PakFile`, `PakIndex`, `PakIndexEntry`, `pakMaxFileSize`, `pakMaxTotalSize`, `pakMaxArchiveSize`, `pakMaxFileCount` (2^20; an index declaring more files than the archive has room for, `pakMinIndexEntrySize` each, is rejected before it is read) |
 | `imlui.resources.package` | `ResourcePackage`: an embedded group's mount point, files, dev source folder and its `ResourceSelection`; `imlui::embedded::<name>::packages()` returns one per manifest group |
 | `imlui.resources.pak_mount` | `PakMount`: a `.pak` archive in memory; `open(file, error)`, `fromBytes(bytes, name, error)`, `mountPoint()`, `readMountPoint(file, error)` (the header alone, `parsePakMountPoint`) |
 | `imlui.resources` | `Resources`: mount points with stacked mounts; `read`, `readText`, `exists`, `list`, `listRecursive` (a folder name with or without its trailing `/`, like `list`), `modified`, `origin`, `mayChange` (whether any mount's files can change), `prefixes`, `describe` |
@@ -1498,7 +1534,7 @@ See [Registering C++ types](extending.md).
 
 | Module | Purpose |
 |---|---|
-| `imlui.image.decode` | `decodeImage(bytes)`: PNG/JPEG to RGBA8, at most `maxImageBytes` (256 MiB) of pixels (`maxProgressiveJpegBytes`, 128 MiB, for a progressive JPEG) (`DecodedImage`, move-only: `width`, `height`, `rgba` (a view of the decoder's buffer, `pixels`, not a copy), `error`) |
+| `imlui.image.decode` | `decodeImage(bytes)`: PNG/JPEG to RGBA8, at most `maxImageBytes` (256 MiB) of pixels (`maxHeavyImageBytes`, 128 MiB, for a progressive JPEG, a 16-bit or an interlaced PNG) (`DecodedImage`, move-only: `width`, `height`, `rgba` (a view of the decoder's buffer, `pixels`, not a copy), `error`) |
 | `imlui.image.fill_mode` | `FillMode` (`Stretch`, `Fit`, `Crop`, `Tile`; its Lua names are in `imlui.ui.enum_names`), `imageSize(natural, scale, w, h)` (natural size x dp, aspect from one side), `placeImage` (the `ImageQuad`s: screen rects and texture coordinates per fill mode) |
 | `imlui.image.image_cache` | `ImageCache`: one decode per normalized resource name, kept as an ImGui user texture over the decoder's buffer (`get`, `contains`, `names`, `refresh` for changed files, also with times read beforehand, `clear`, `collect`, which frees the CPU pixels once uploaded), within a byte budget (`budget`/`setBudget`, `bytes`, `defaultBudget`: the least recently drawn images are evicted after a frame) and at most `maxFailures` failures; optionally decoded on the background pool (`setAsync`, `Image::loading`, `pendingCount`, `waitForPending`) |
 
@@ -1508,8 +1544,8 @@ See [Registering C++ types](extending.md).
 |---|---|
 | `imlui.app.config` | `EngineConfig` (resources, entry name, window config, hot reload, `exitAfterFrames`, `luaDefinitions`: `--lua-defs <dir>` / `IMLUI_LUA_DEFS`), `defaultConfig(argc, argv, std::vector<ResourcePackage>)` and `defaultConfig(argc, argv, {a::packages(), b::packages()})`, `mountPaks(resources, folder, skipPrefix)`. Declarations only: the definitions are in the implementation units `config.cpp` (in `imlui_core`) and `default_config.cpp` (in the target that holds the library's files), so the module has no private module fragment, which would forbid other units |
 | `imlui.app.host_settings` | `HostSettings`: what a script sets on its host through `imlui.native` (`install(hooks)`: title, zoom, zoom shortcuts, window size; the zoom and size are taken between frames with `takePendingZoom`/`takePendingWindowSize`), and `reload(attempt)`: a load as a transaction that starts from the default theme and zoom shortcuts and, when it fails, puts the theme, culling, title, zoom shortcuts and pending zoom and size back |
-| `imlui.app.file_snapshot` | `FileSnapshot` (watched resource names and their modification times) and `resourcesChanged(before, after, loaded, beforeTakenAt)`: the rule the hot reload compares two scans by (see [Hot reload](#hot-reload)) |
-| `imlui.app.engine` | `Engine`: window, Lua state, frame loop, hot reload, error overlay; `registerType<T>`, `registerSingleton`, `types()`, `resources()`, `post` (thread-safe), `requestQuit`, `requestReload`, `window()`, `writeLuaDefinitions(dir)`, `run()` (writes the Lua definitions instead, without a window, when `EngineConfig::luaDefinitions` is set) |
+| `imlui.app.file_snapshot` | `FileSnapshot` (watched resource names and their modification times), `resourcesChanged(before, after, loaded, beforeTakenAt)`: the rule the hot reload compares two scans by, and `scanResources(resources, watched, unscanned)`: one scan (see [Hot reload](#hot-reload)) |
+| `imlui.app.engine` | `Engine`: window, Lua state, frame loop, hot reload, error overlay; `registerType<T>`, `registerSingleton`, `types()`, `resources()`, `post` (thread-safe), `requestQuit`, `requestReload`, `window()`, `writeLuaDefinitions(dir)`, `run()` (writes the Lua definitions instead, without a window, when `EngineConfig::luaDefinitions` is set; may be called again after it returned, and starts over) |
 | `imlui` | Umbrella for apps: `import imlui;` |
 
 The host is the app's `main.cpp`, outside this repository. It has no `#include`, only `import imlui;` and

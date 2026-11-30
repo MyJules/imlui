@@ -31,6 +31,9 @@ bool slider(const char* id, double* v, double vmin, double vmax, double step = 0
 /// slider()'s format check, shared with the other skins' sliders: `format` when isValidFloatFormat(), else
 /// defaultValueFormat, an invalid format being reported once (whichever slider meets it first).
 [[nodiscard]] const char* checkedSliderFormat(const char* format);
+/// A slider's value as its value label shows it: `v` printed with checkedSliderFormat(`valueFormat`) into `buf`
+/// (truncated to fit, empty when printing fails). Returns `buf`.
+const char* formatSliderValue(std::span<char> buf, const char* valueFormat, double v);
 /// slider()'s snapping: `vmin + k * step` for the step nearest to `v` and at most `vmax`, rounded to 15 significant
 /// digits. `step` > 0, the range finite and not empty.
 [[nodiscard]] double snapToStep(double v, double vmin, double vmax, double step);
@@ -84,6 +87,19 @@ const char* checkedSliderFormat(const char* format) {
         log::warn("Slider: invalid format \"{}\" (expected one %f, %e or %g conversion); using \"{}\"", format,
                   defaultValueFormat);
     return defaultValueFormat;
+}
+
+const char* formatSliderValue(std::span<char> buf, const char* valueFormat, double v) {
+    if (buf.empty()) return "";
+    const char* format = checkedSliderFormat(valueFormat);
+    // The format is the Slider's `format` prop, chosen by the script, so it can't be a literal.
+    // checkedSliderFormat() only lets through a format with exactly one floating conversion (and `%%`), which
+    // matches the one double argument, so -Wformat-nonliteral is off for this call only.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wformat-nonliteral"
+    if (std::snprintf(buf.data(), buf.size(), format, v) < 0) buf[0] = char{};
+#pragma clang diagnostic pop
+    return buf.data();
 }
 
 /// `vmin + k * step` for the step nearest to `v` and at most `vmax`, rounded to 15 significant digits: that drops
@@ -220,16 +236,10 @@ bool slider(const char* id, double* v, double vmin, double vmax, double step, fl
 
     if (dragging && valueFormat && *valueFormat) {
         char buf[64] = {};
-        const char* format = checkedSliderFormat(valueFormat);
-        // The format is the Slider's `format` prop, chosen by the script, so it can't be a literal.
-        // checkedSliderFormat() only lets through a format with exactly one floating conversion (and `%%`), which
-        // matches the one double argument, so -Wformat-nonliteral is off for this call only.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wformat-nonliteral"
-        if (std::snprintf(buf, sizeof buf, format, *v) < 0) buf[0] = char{};
-#pragma clang diagnostic pop
+        formatSliderValue(buf, valueFormat, *v);
         ImVec2 ts = measure(TextStyle::LabelMedium, buf);
-        ImDrawList* fg = ImGui::GetForegroundDrawList();
+        // The window's own viewport: a window dragged out of the main one draws there.
+        ImDrawList* fg = ImGui::GetForegroundDrawList(ImGui::GetWindowViewport());
         float bw = std::max(ts.x + dp(16), dp(28)), bh = dp(28);
         ImVec2 ba{hx - bw * 0.5f, cy - r - dp(8) - bh};
         fillRoundRect(fg, ba, {ba.x + bw, ba.y + bh}, bh * 0.5f, s.inverseSurface);

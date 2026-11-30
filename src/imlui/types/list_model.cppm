@@ -143,7 +143,8 @@ protected:
     /// While one lives, the Lua listeners of the model's notifications wait: its destructor calls them, in order, for
     /// an edit made of several notifications (erase the oldest rows, then append), so that no listener runs, edits
     /// the model or destroys it, before the edit is complete. The notifications themselves (row ids, log, revision)
-    /// happen at once. Main thread; nests (the outermost one calls them).
+    /// happen at once. Main thread; nests (the outermost one calls them). An edit a listener makes meanwhile is
+    /// signalled after the held ones.
     class HeldSignals {
     public:
         explicit HeldSignals(ListModel& model);
@@ -630,12 +631,20 @@ ListModel::HeldSignals::HeldSignals(ListModel& model) : m_model{&model}, m_life{
 
 ListModel::HeldSignals::~HeldSignals() {
     if (!m_life.alive()) return;
-    if (--m_model->m_signalHolds > 0) return;
-    const std::vector<Change> held = std::exchange(m_model->m_heldSignals, {});
-    for (const Change& change : held) {
-        if (!m_life.alive()) return; // a listener destroyed the model
-        m_model->emitChange(change);
+    ListModel& model = *m_model;
+    if (model.m_signalHolds > 1) {
+        --model.m_signalHolds;
+        return;
     }
+    // The hold stays raised while the held notifications go out: a change a listener makes queues behind the ones
+    // still waiting, so every listener hears them in the order they happened.
+    for (std::size_t i = 0; i < model.m_heldSignals.size(); ++i) {
+        const Change change = model.m_heldSignals[i]; // a copy: a listener's change may grow the list
+        model.emitChange(change);
+        if (!m_life.alive()) return; // a listener destroyed the model
+    }
+    model.m_heldSignals.clear();
+    --model.m_signalHolds;
 }
 
 bool ListModel::listen(lua::State* state, std::string_view signal) const {

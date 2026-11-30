@@ -7,7 +7,11 @@
 #
 #   cmake -DMODE=<subdirectory|fetchcontent|find_package|fetchcontent_find> -DSOURCE=<imlui source> -DWORK=<folder>
 #         -DGENERATOR=<...> -DMAKE_PROGRAM=<...> -DC_COMPILER=<...> -DCXX_COMPILER=<...> -DBUILD_TYPE=<...>
-#         [-DPREFIX=<installed imlui>] [-DMSVC_RUNTIME=<...>] [-DOWN_DEPS=ON] [-DSANITIZERS=<list>] -P run.cmake
+#         [-DPREFIX=<installed imlui>] [-DMSVC_RUNTIME=<...>] [-DOWN_DEPS=ON] [-DSANITIZERS=<list>] [-DPACK=ON]
+#         -P run.cmake
+#
+# PACK: the consumer is configured with IMLUI_PACK_RESOURCES=ON and IMLUI_DEV_PATHS=OFF, so its files (and, unless
+# imlui is installed, the library's) are in .pak archives next to it, which are copied with it.
 set(consumer ${CMAKE_CURRENT_LIST_DIR}/consumer)
 set(build ${WORK}/build)
 
@@ -26,6 +30,9 @@ endif()
 if(PREFIX)
     # An installed imlui embeds its own files; the app's are embedded too, so the executable runs on its own.
     list(APPEND args -DCMAKE_PREFIX_PATH=${PREFIX} -DIMLUI_DEV_PATHS=OFF)
+endif()
+if(PACK)
+    list(APPEND args -DIMLUI_DEV_PATHS=OFF -DIMLUI_EMBED_RESOURCES=OFF -DIMLUI_PACK_RESOURCES=ON)
 endif()
 
 function(run)
@@ -53,7 +60,7 @@ endif()
 set(ENV{IMLUI_DEV_PATHS} 0)
 # What the app's main.lua expects of `debug`: an installed imlui gives scripts debug.traceback alone, whatever the
 # build it was installed from; one built with the app as a subproject follows the app's IMLUI_DEV_PATHS (ON here).
-if(PREFIX)
+if(PREFIX OR PACK)
     set(ENV{IMLUI_CONSUMER_FULL_DEBUG} 0)
 else()
     set(ENV{IMLUI_CONSUMER_FULL_DEBUG} 1)

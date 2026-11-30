@@ -30,7 +30,7 @@ An app's repository looks like this (the names are up to you; `vendor/imlui` onl
 ```
 my_app/
   CMakeLists.txt        project setup, imlui (see below), add_subdirectory(src)
-  CMakePresets.json     clang-debug, clang-release, clang-ship, clang-asan (copy imlui's)
+  CMakePresets.json     clang-debug, clang-release, clang-ship, clang-pak, clang-asan (copy imlui's)
   src/
     CMakeLists.txt      the app's targets and imlui_add_resources
     main.cpp            the host, and the app's own C++ modules (registered types)
@@ -131,14 +131,15 @@ the install either way.
 | What | Notes |
 |---|---|
 | target `imlui::imlui` | The library, with its C++20 modules (`import imlui;`, also `imgui` and the other wrappers) and its own embedded files (`src/resources/imlui.lua`, the fonts). Linking it is enough, also for modules that `import imgui;`. In Debug it adds `-ftrapv` to the targets that link it: a BMI records that setting, and clang refuses to import a module built with a different one. As a subproject the target is also called `imlui`. |
-| `imlui_add_resources(<target> <manifest> [NAME <name>] [EMBED ON\|OFF] [DEV_PATHS ON\|OFF])` | Embeds the files a manifest lists into `<target>` as module `imlui.embedded.<name>` ([Shipping an app](#shipping-an-app)); in dev builds it only records their folders ([Dev and ship builds](#dev-and-ship-builds)). `EMBED` and `DEV_PATHS` override `IMLUI_EMBED_RESOURCES` and `IMLUI_DEV_PATHS` for this call. On Windows it also compiles the file icon (Explorer, a pinned task bar button) into an executable `<target>`: imlui's own unless `imlui_set_app_icon` says otherwise. |
+| `imlui_add_resources(<target> <manifest> [NAME <name>] [EMBED ON\|OFF] [DEV_PATHS ON\|OFF] [PACK ON\|OFF])` | Embeds the files a manifest lists into `<target>` as module `imlui.embedded.<name>` ([Shipping an app](#shipping-an-app)); in dev builds it only records their folders ([Dev and ship builds](#dev-and-ship-builds)); in a packed build it writes them to `<name>.pak` next to the executables instead. `EMBED`, `DEV_PATHS` and `PACK` override `IMLUI_EMBED_RESOURCES`, `IMLUI_DEV_PATHS` and `IMLUI_PACK_RESOURCES` for this call. On Windows it also compiles the file icon (Explorer, a pinned task bar button) into an executable `<target>`: imlui's own unless `imlui_set_app_icon` says otherwise. |
 | `imlui_set_app_icon(<target> <file.ico>\|NONE)` | The `.ico` compiled into executable `<target>` on Windows instead of imlui's own (before or after `imlui_add_resources`); `NONE` compiles none in, for an app whose own `.rc` has an icon (id 1 would clash). Does nothing elsewhere. The window's own icon is the root's [`icon`](elements.md#applicationwindow) prop. |
 | `imlui_add_pak(<name> <manifest> [OUTPUT <file>])` | A target that builds a `.pak` archive (default: `<name>.pak` in `CMAKE_RUNTIME_OUTPUT_DIRECTORY`). |
 | `imlui_set_warnings(<target>)`, `imlui_set_hardening(<target>)` | imlui's warning policy (strict flags, `-Werror`) and Debug hardening ([CODE_STYLE.md](../CODE_STYLE.md#warnings-and-compiler-checks)), only on the targets you call them on. |
 | targets `imlui::imlui_rc`, `imlui::imlui_pack` | The build-time resource tools the functions above run: built on demand from source (a, b), or the installed executables (c). |
 | option `IMLUI_DEV_PATHS` (default `ON`) | Dev builds bake each embedded group's source folder in, for hot reload; `OFF` for a build you ship ([Dev and ship builds](#dev-and-ship-builds)). Applies to the app's `imlui_add_resources` calls, and as a subproject to the library's own files too. |
 | option `IMLUI_DEV_PATHS_RELEASE_OK` (default `OFF`) | Silences the configure warning about `IMLUI_DEV_PATHS=ON` in a `Release` or `MinSizeRel` build ([Dev and ship builds](#dev-and-ship-builds)). |
-| option `IMLUI_EMBED_RESOURCES` (default: the opposite of `IMLUI_DEV_PATHS`) | Whether `imlui_add_resources` embeds the files: `OFF` in dev builds, so editing a resource needs no build; `ON` for a build you ship. `OFF` needs `IMLUI_DEV_PATHS=ON`. |
+| option `IMLUI_EMBED_RESOURCES` (default: `OFF` with `IMLUI_DEV_PATHS` or `IMLUI_PACK_RESOURCES`, else `ON`) | Whether `imlui_add_resources` embeds the files: `OFF` in dev builds, so editing a resource needs no build; `ON` for a build you ship. `OFF` needs `IMLUI_DEV_PATHS=ON` or `IMLUI_PACK_RESOURCES=ON`. |
+| option `IMLUI_PACK_RESOURCES` (default `OFF`) | Ship the files as `.pak` archives next to the executables instead of embedding them ([Dev and ship builds](#dev-and-ship-builds)). As a subproject, the library's own files too (`imlui.pak`). |
 | variable `imlui_VERSION` | `0.1.0`: the `project()` version, or the found package's. |
 | options `IMLUI_BUILD_TESTS`, `IMLUI_INSTALL` | As a subproject (a, b): default `OFF` (`ON` when imlui is the top-level project). |
 | cache variable `IMLUI_SANITIZERS` | As a subproject: e.g. `address,undefined` (see `cmake/ImluiSanitizers.cmake`). The flags reach imlui, its vendored libraries and every target that links `imlui::imlui`. On Windows ASan also needs `CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL` (as in the `clang-asan` preset). |
@@ -264,7 +265,9 @@ and type checks in your scripts: see [Editor support: Lua definitions](extending
 
 While the app runs, the engine checks every 400 ms for changed `.lua` files: those in the app's folders (`app:/`,
 including subfolders) and the library (`imlui:/`, `src/resources/`), and every file the running script read through
-`ui.resource` (a file it no longer reads after a reload stops being watched).
+`ui.resource` (a file it no longer reads after a reload stops being watched), looked for with `ui.resource.exists` or
+tried to `require` without finding it (creating it reloads). A script given on the command line (`my_app tool.lua`)
+is watched only that way: its folder's subfolders aren't searched for new `.lua` files, since it may be any folder.
 When a file changes, it builds a **fresh Lua state** and runs the script again:
 
 - Lua state (all `state{}` tables, element-local values, timers) starts over, and the theme resets to the default
@@ -282,14 +285,16 @@ Two options decide where a build reads its files from; the second follows the fi
 ```sh
 cmake --preset clang-debug   # dev: source folders, nothing embedded
 cmake --preset clang-ship    # ship: Release, everything embedded, no source paths (IMLUI_DEV_PATHS=OFF)
+cmake --preset clang-pak     # ship with archives: Release, files in .pak next to the executable (IMLUI_PACK_RESOURCES=ON)
 ```
 
 | | `IMLUI_DEV_PATHS` | `IMLUI_EMBED_RESOURCES` | Files come from |
 |---|---|---|---|
 | Dev build (default, also the `clang-release` preset) | `ON` | `OFF` | the source folders: editing a Lua file, an image or a font hot-reloads and needs no build (`ninja: no work to do`) |
 | Build you ship (the `clang-ship` preset) | `OFF` | `ON` | the executable alone, plus whatever `.pak` or folder you put next to it |
+| Build you ship with archives (the `clang-pak` preset, `IMLUI_PACK_RESOURCES=ON`) | `OFF` | `OFF` | the `.pak` archives the build writes next to the executable (`<name>.pak` per `imlui_add_resources`, `imlui.pak` for the library's files when imlui is a subproject): ship the executable with them. A smaller executable, and the files can be replaced without relinking it |
 | Dev build that embeds (`-DIMLUI_EMBED_RESOURCES=ON`) | `ON` | `ON` | the source folders over the embedded copies; editing a file re-embeds on the next build. Run it with the environment variable `IMLUI_DEV_PATHS=0` to try it as it would ship |
-| (error at configure) | `OFF` | `OFF` | nothing: the configure stops |
+| (error at configure) | `OFF` | `OFF` | nothing, unless `IMLUI_PACK_RESOURCES=ON`: the configure stops |
 
 `clang-ship` is `clang-release` with `IMLUI_DEV_PATHS=OFF` (`IMLUI_EMBED_RESOURCES` then defaults to `ON`); the other
 presets set neither option, so `clang-release` is an optimized dev build. Without the preset, configure a build you

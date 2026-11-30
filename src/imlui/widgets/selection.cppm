@@ -257,6 +257,12 @@ bool segmented(const char* id, const std::vector<std::string>& items, int* curre
     bool changed = false;
     const int n = static_cast<int>(items.size());
     bool anyDisabled = false;
+    // The focused segment and its corners: its ring goes on after the loop and the outline, which would paint over it.
+    struct Ring {
+        ImVec2 a, b;
+        ImDrawFlags corners;
+    };
+    std::optional<Ring> ring;
     for (int i = 0; i < n; ++i) {
         ImVec2 a{p.x + segW * static_cast<float>(i), p.y}, b{a.x + segW, p.y + h};
         ImGui::SetCursorScreenPos(a);
@@ -290,9 +296,10 @@ bool segmented(const char* id, const std::vector<std::string>& items, int* curre
         drawText(dl, TextStyle::LabelLarge, {x + iconW, textTop(TextStyle::LabelLarge, p.y + h * 0.5f)}, fg,
                  items[idx]);
         if (i > 0) vLine(dl, a.x, a.y, b.y, anyDisabled ? disabledContainer() : s.outline, dp(1));
-        if (focused) focusRing(dl, a, b, h * 0.5f, corners);
+        if (focused) ring = Ring{a, b, corners};
     }
     strokeRoundRect(dl, p, {p.x + w, p.y + h}, h * 0.5f, anyDisabled ? disabledContainer() : s.outline, dp(1));
+    if (ring) focusRing(dl, ring->a, ring->b, h * 0.5f, ring->corners);
     ImGui::PopID();
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy({w, h});

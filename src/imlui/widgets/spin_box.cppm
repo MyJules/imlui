@@ -29,6 +29,19 @@ bool spinBox(const char* id, double* v, double vmin, double vmax, double step, i
 /// (vmin > vmax or a NaN bound: like the Slider, the value is left alone). Returns whether `*v` differs from `old`.
 bool spinBoxApply(double* v, double old, int steps, double step, double vmin, double vmax);
 
+/// Whether the spin box's input was being edited last frame, under the current ID scope (the box's PushID(id)): its
+/// container is drawn before the input, to stay under its text.
+[[nodiscard]] bool spinBoxFocused();
+/// The input item of a spin box.
+struct SpinBoxInput {
+    bool active = false; ///< being edited
+    bool hovered = false;
+    bool disabled = false; ///< itemDisabled()
+};
+/// Submits the spin box's input ("##value") at the cursor, `width` wide, in the skin's pushed style: `*v` with
+/// `decimals` decimals (spinBoxApply() then checks what was typed). Stores whether it is active, for spinBoxFocused().
+SpinBoxInput spinBoxInput(double* v, int decimals, float width);
+
 } // namespace imlui::md
 
 module :private;
@@ -60,6 +73,21 @@ bool spinBoxApply(double* v, double old, int steps, double step, double vmin, do
     return !same();
 }
 
+bool spinBoxFocused() { return ImGui::GetStateStorage()->GetBool(ImGui::GetID("##focused"), false); }
+
+SpinBoxInput spinBoxInput(double* v, int decimals, float width) {
+    ImGui::SetNextItemWidth(width);
+    char fmt[16];
+    std::snprintf(fmt, sizeof fmt, "%%.%df", std::max(0, decimals));
+    ImGui::InputScalar("##value", ImGuiDataType_Double, v, nullptr, nullptr, fmt); // spinBoxApply() checks the value
+    SpinBoxInput in;
+    in.active = ImGui::IsItemActive();
+    in.hovered = ImGui::IsItemHovered();
+    in.disabled = itemDisabled();
+    ImGui::GetStateStorage()->SetBool(ImGui::GetID("##focused"), in.active);
+    return in;
+}
+
 ImVec2 spinBoxSize(std::string_view label, float width, bool outlined) {
     const float w = itemWidth(width == 0.0f ? dp(200) : width, dp(200));
     const float h = dp(56);
@@ -86,9 +114,7 @@ bool spinBox(const char* id, double* v, double vmin, double vmax, double step, i
     const double old = *v;
     int steps = 0;
     // The input's focus from the last frame: the container is drawn before the input, to stay under its text.
-    ImGuiStorage* st = ImGui::GetStateStorage();
-    const ImGuiID focusKey = ImGui::GetID("##focused");
-    field::drawFieldBackground(f, st->GetBool(focusKey, false), field::containerHovered(f), field::scopeDisabled());
+    field::drawFieldBackground(f, spinBoxFocused(), field::containerHovered(f), field::scopeDisabled());
 
     pushFont(TextStyle::BodyLarge);
     const float lineH = linePixels(TextStyle::BodyLarge);
@@ -98,19 +124,13 @@ bool spinBox(const char* id, double* v, double vmin, double vmax, double step, i
     ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, Color{0, 0, 0, 0}.vec4());
     ImGui::PushStyleColor(ImGuiCol_FrameBgActive, Color{0, 0, 0, 0}.vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {0, 0});
-    ImGui::SetNextItemWidth(f.inputW);
-    char fmt[16];
-    std::snprintf(fmt, sizeof fmt, "%%.%df", std::max(0, decimals));
-    ImGui::InputScalar("##value", ImGuiDataType_Double, v, nullptr, nullptr, fmt); // spinBoxApply() checks the value
-    const bool active = ImGui::IsItemActive();
-    const bool hov = ImGui::IsItemHovered();
-    const bool dis = itemDisabled();
-    st->SetBool(focusKey, active);
+    const SpinBoxInput in = spinBoxInput(v, decimals, f.inputW);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(3);
     ImGui::PopFont();
 
-    field::drawFieldDecor(f, label, active, hov, true, false, dis, {}, {}, ImGui::GetID("##lbl"), false);
+    field::drawFieldDecor(f, label, in.active, in.hovered, true, false, in.disabled, {}, {}, ImGui::GetID("##lbl"),
+                          false);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
     ImGui::SetCursorScreenPos({f.p.x + w - dp(96) - dp(2), f.p.y + (h - dp(48)) * 0.5f});
     // BeginDisabled() only when disabled: BeginDisabled(false) still counts on ImGui's disabled stack, which an

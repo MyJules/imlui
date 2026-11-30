@@ -35,6 +35,21 @@ bool beginModal(const char* title, bool* open, float minW, float maxW);
 /// draws nothing then.
 bool closeModalOnRequest(bool* open);
 
+/// How a skin's dialog draws its header, for beginDialogContent().
+struct DialogHeader {
+    Color surface;            ///< the dialog's fill, pushed as the surface (pushSurface)
+    float minW = 0, maxW = 0; ///< the dialog's width limits, pixels (beginModal()'s)
+    float padding = 0;        ///< the dialog's padding on each side, pixels
+    TextStyle titleStyle = TextStyle::HeadlineSmall;
+    Color titleColor;
+    Color heroColor;    ///< the hero icon's
+    float titleGap = 0; ///< below the title, pixels
+};
+/// beginDialog()'s content, shared with the other skins' dialogs, after closeModalOnRequest() returned false: pushes
+/// the surface and the shrink-to-fit layout box (at least as wide as the title; endDialog() pops both), then draws the
+/// hero icon (24dp, centered) and the title (centered under a hero icon), in the skin's styles.
+void beginDialogContent(const char* title, std::string_view heroIcon, const DialogHeader& h);
+
 } // namespace imlui::md
 
 module :private;
@@ -79,24 +94,36 @@ bool beginDialog(const char* title, bool* open, float width, std::string_view he
     ImGui::PopStyleVar(4);
     ImGui::PopStyleColor(2);
     if (!shown || closeModalOnRequest(open)) return false;
-    pushSurface(s.surfaceContainerHigh);
-    const float pad = 2.0f * dp(24);
-    layout::pushBox(layout::shrinkToFitBox(minW - pad, maxW - pad));
+    beginDialogContent(title, heroIcon,
+                       {.surface = s.surfaceContainerHigh,
+                        .minW = minW,
+                        .maxW = maxW,
+                        .padding = dp(24),
+                        .titleStyle = TextStyle::HeadlineSmall,
+                        .titleColor = s.onSurface,
+                        .heroColor = s.secondary,
+                        .titleGap = dp(8)});
+    return true;
+}
+
+void beginDialogContent(const char* title, std::string_view heroIcon, const DialogHeader& h) {
+    pushSurface(h.surface);
+    const float pad = 2.0f * h.padding;
+    layout::pushBox(layout::shrinkToFitBox(h.minW - pad, h.maxW - pad));
     const bool hero = hasIcon(heroIcon);
-    std::string_view t = visibleLabel(title);
+    const std::string_view t = visibleLabel(title);
     // A fill is at least as wide as the title, which the hero icon and the title center over.
-    if (!t.empty()) layout::claimWidth(measure(TextStyle::HeadlineSmall, t).x);
+    if (!t.empty()) layout::claimWidth(measure(h.titleStyle, t).x);
     if (hero) {
         const float avail = layout::availableWidth();
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, avail - dp(24)) * 0.5f);
-        icon(heroIcon, 24.0f, s.secondary);
+        icon(heroIcon, 24.0f, h.heroColor);
         ImGui::Dummy({0, dp(4)});
     }
     if (!t.empty()) {
-        text(t, TextStyle::HeadlineSmall, s.onSurface, false, hero ? 0.5f : 0.0f);
-        ImGui::Dummy({0, dp(8)});
+        text(t, h.titleStyle, h.titleColor, false, hero ? 0.5f : 0.0f);
+        ImGui::Dummy({0, h.titleGap});
     }
-    return true;
 }
 
 void endDialog() {

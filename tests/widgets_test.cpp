@@ -9,6 +9,7 @@ import imlui.color;
 import imlui.controls;
 import imlui.skin.fluent.common;
 import imlui.skin.fluent.segmented;
+import imlui.skin.fluent.snackbar;
 import imlui.skin.fluent.tabs;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
@@ -885,6 +886,170 @@ TEST_F(WidgetsTest, DisabledSelectedNavigationItemLooksDisabled) {
         EXPECT_FALSE(hasColor(drawn, s.onSecondaryContainer));
         EXPECT_FALSE(hasColor(drawn, s.secondaryContainer));
     }
+}
+
+TEST_F(WidgetsTest, DisabledSelectedListItemLooksDisabled) {
+    ImGui::GetStyle().DisabledAlpha = 1.0f; // compare the widgets' own colors
+    const Scheme& s = md::scheme();
+    ListItemOptions o;
+    o.headline = "Inbox";
+    o.selected = true;
+    for (int i = 0; i < 2; ++i) { // the second frame: the selection's animation has its stored value
+        std::vector<Vertex> drawn;
+        frame([&] {
+            ImGui::BeginDisabled();
+            drawn = verticesOf([&] { md::listItem("##item", o); });
+            ImGui::EndDisabled();
+        });
+        EXPECT_TRUE(hasColor(drawn, md::disabledContainer())) << "selection";
+        EXPECT_FALSE(hasColor(drawn, s.secondaryContainer));
+    }
+}
+
+TEST_F(WidgetsTest, DisabledSelectedTabHasADisabledIndicator) {
+    ImGui::GetStyle().DisabledAlpha = 1.0f;
+    const std::vector<TabInfo> items{{"One", ""}, {"Two", ""}};
+    int current = 0;
+    for (int i = 0; i < 2; ++i) {
+        std::vector<Vertex> drawn;
+        frame([&] {
+            ImGui::BeginDisabled();
+            drawn = verticesOf([&] { md::tabs("##tabs", items, &current, false, 300.0f); });
+            ImGui::EndDisabled();
+        });
+        EXPECT_FALSE(hasColor(drawn, md::scheme().primary)) << "frame " << i;
+    }
+}
+
+TEST_F(WidgetsTest, DisabledBadgeAndTableHeaderLookDisabled) {
+    ImGui::GetStyle().DisabledAlpha = 1.0f;
+    const Scheme& s = md::scheme();
+    for (const std::string_view badge : {std::string_view{"3"}, std::string_view{"."}}) {
+        std::vector<Vertex> drawn;
+        frame([&] {
+            ImGui::BeginDisabled();
+            drawn = verticesOf([&] { md::navigationBarItem("##dest", "home", "Home", false, badge, 100.0f); });
+            ImGui::EndDisabled();
+        });
+        EXPECT_FALSE(hasColor(drawn, s.error)) << badge;
+        EXPECT_FALSE(hasColor(drawn, s.onError)) << badge;
+    }
+    std::vector<Vertex> header;
+    frame([&] {
+        ImGui::BeginDisabled();
+        header = verticesOf([&] { md::tableHeaderCell("Name", dp(56)); });
+        ImGui::EndDisabled();
+    });
+    EXPECT_TRUE(hasColor(header, md::disabledContent()));
+    EXPECT_FALSE(hasColor(header, s.onSurfaceVariant));
+}
+
+// ------------------------------------------------------------------ Focus indicators
+
+namespace {
+
+/// Whether the last of `drawn` belong to the focus indicator (the vertices of `colors`, whatever their alpha: the
+/// anti-aliased fringe), and there are some.
+bool endsWithFocus(const std::vector<Vertex>& drawn, std::initializer_list<Color> colors) {
+    const auto isFocus = [&](const Vertex& v) {
+        return std::ranges::any_of(colors,
+                                   [&](Color c) { return (v.col & 0x00FFFFFFu) == (md::col(c) & 0x00FFFFFFu); });
+    };
+    return !drawn.empty() && isFocus(drawn.back());
+}
+
+} // namespace
+
+// The focus indicator of a control drawn item by item (tabs, segments) is drawn after them all: the next item (and the
+// outline, the indicator) used to paint over the focused one's.
+TEST_F(WidgetsTest, LoopedControlsDrawTheirFocusIndicatorLast) {
+    const fluent::Look look{fluent::themeTokens(), fluent::themeColors()};
+    const std::vector<TabInfo> tabs{{"One", ""}, {"Two", ""}, {"Three", ""}};
+    const std::vector<std::string> segments{"A", "B", "C"};
+    const std::initializer_list<Color> md{md::scheme().secondary};
+    const std::initializer_list<Color> fl{look.colors.focusOuter, look.colors.focusInner};
+    for (int which = 0; which < 4; ++which) {
+        int current = 1;
+        std::vector<Vertex> drawn;
+        for (int i = 0; i < 4; ++i) {
+            frame([&] {
+                if (i == 0) ImGui::SetKeyboardFocusHere(); // the first tab or segment
+                ImGui::SetNavCursorVisible(true);
+                drawn = verticesOf([&] {
+                    switch (which) {
+                    case 0: md::tabs("##tabs", tabs, &current, false, 300.0f); break;
+                    case 1: md::segmented("##seg", segments, &current, 300.0f, {}); break;
+                    case 2: fluent::tabs(look, "##tabs", tabs, &current, false, 300.0f); break;
+                    default: fluent::segmented(look, "##seg", segments, &current, 300.0f, {}); break;
+                    }
+                });
+            });
+        }
+        EXPECT_TRUE(endsWithFocus(drawn, which < 2 ? md : fl)) << "control " << which;
+    }
+}
+
+TEST_F(WidgetsTest, MenuItemDrawsItsFocusRing) {
+    std::vector<Vertex> drawn;
+    for (int i = 0; i < 4; ++i) {
+        frame([&] {
+            if (i == 0) ImGui::SetKeyboardFocusHere();
+            ImGui::SetNavCursorVisible(true);
+            drawn = verticesOf([&] { md::menuItem("##open", "Open"); });
+        });
+    }
+    EXPECT_TRUE(endsWithFocus(drawn, {md::scheme().secondary}));
+}
+
+// ------------------------------------------------------------------ Snackbar fade
+
+// Everything a fading snackbar draws fades with it: its close button and action too, which draw with explicit colors
+// (ImGui's style alpha leaves them alone), not only the bar and the message.
+TEST_F(WidgetsTest, SnackbarFadesAllItsParts) {
+    const fluent::Look look{fluent::themeTokens(), fluent::themeColors()};
+    constexpr float t = 0.5f;
+    const float ease = 1.0f - (1.0f - t) * (1.0f - t);
+    const auto most = static_cast<ImU32>(std::lround(255.0f * ease)) + 1;
+    for (const bool fluentSkin : {false, true}) {
+        ImU32 alpha = 0;
+        int count = 0;
+        frame([&] {
+            bool closed = false;
+            if (fluentSkin)
+                fluent::snackbar(look, "Saved", "Undo", t, true, &closed);
+            else
+                md::snackbar("Saved", "Undo", t, true, &closed);
+            ImGui::Begin(md::scopedWindowName("", "snackbar").c_str()); // appends to the snackbar's window
+            const ImDrawList* dl = ImGui::GetWindowDrawList();
+            count = dl->VtxBuffer.Size;
+            for (const Vertex& v : dl->VtxBuffer)
+                alpha = std::max(alpha, v.col >> 24);
+            ImGui::End();
+        });
+        EXPECT_GT(count, 0);
+        EXPECT_LE(alpha, most) << (fluentSkin ? "fluent" : "material");
+    }
+}
+
+// ------------------------------------------------------------------ Shared helpers
+
+TEST_F(WidgetsTest, FormatSliderValue) {
+    char buf[64] = {};
+    EXPECT_STREQ(md::formatSliderValue(buf, "%.1f%%", 12.5), "12.5%");
+    EXPECT_STREQ(md::formatSliderValue(buf, "%d", 1.5), "1.50"); // invalid: defaultValueFormat
+    char small[4] = {};
+    EXPECT_STREQ(md::formatSliderValue(small, "%.3f", 1.23456), "1.2"); // truncated to fit
+}
+
+TEST_F(WidgetsTest, TextTopIsTheSameFromTheCache) {
+    frame([&] {
+        for (const TextStyle style : {TextStyle::BodyLarge, TextStyle::LabelSmall, TextStyle::HeadlineSmall}) {
+            const float first = md::textTop(style, 100.0f);
+            EXPECT_EQ(md::textTop(style, 100.0f), first);
+            EXPECT_EQ(md::textTop(style, 110.0f), first + 10.0f);
+            EXPECT_LT(first, 100.0f);
+        }
+    });
 }
 
 // ------------------------------------------------------------------ Culling

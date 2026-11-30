@@ -14,12 +14,14 @@ folder. Globals, app-level ids and fields set on `ui` are shared by all scripts,
 
 A free name `x` in a script is looked up in this order:
 
-1. **`ui.x`**: everything on this page, plus the built-in element constructors. `ui` itself is also available.
-2. **Lua globals** (`_G`): `math`, `string`, `table`, `os`, `io`, `require`, ..., and the
+1. **Globals the scripts assigned**: `count = 0` at a script's top level (or in any function it runs) sets a global
+   in `ui.env`, shared by all scripts, and it wins over everything below, `ui.*` names included.
+2. **`ui.x`**: everything on this page, plus the built-in element constructors. `ui` itself is also available.
+3. **Lua globals** (`_G`): `math`, `string`, `table`, `os`, `io`, `require`, ..., and the
    [C++ singletons](extending.md#singletons) the app registered (for example `backend`).
-3. **App-level element ids**: `TextField { id = "nameField" }` makes `nameField` refer to that element table, QML
+4. **App-level element ids**: `TextField { id = "nameField" }` makes `nameField` refer to that element table, QML
    style (see [Element ids](#element-ids)).
-4. **Any other Capitalized name** becomes an element constructor (`ui.element(name)`), so elements registered
+5. **Any other Capitalized name** becomes an element constructor (`ui.element(name)`), so elements registered
    from C++ work without any Lua changes. For a [registered C++ type](extending.md) it's a typed constructor.
    The constructor stays below the ids: a name read before an element registers it as an id (a binding that runs
    before a `Loader` builds `Card { id = "Details" }`) is the id from then on, not stuck as a constructor.
@@ -318,10 +320,14 @@ files from disk or loads DLLs (`package.path` and `package.cpath` are `""`, `pac
 module that isn't found is an error that lists each resource name looked at. Errors and tracebacks name the file as a
 resource: `app:/StatCard.lua:3: ...`.
 
-Scripts have Lua's standard libraries, with `require` limited as above. The `debug` library is whole only in a dev
-build (`IMLUI_DEV_PATHS=ON`); a shipped build (`IMLUI_DEV_PATHS=OFF`) gives scripts `debug.traceback` alone (as
-`debug` and as `require "debug"`), so use `debug.traceback` for diagnostics and nothing else from `debug` in code that
-ships.
+Scripts have Lua's standard libraries, with `require` limited as above. The `debug` library is whole only when the
+host asks for it (`EngineConfig::fullDebugLibrary`): `defaultConfig()` does in an app built against imlui's own build
+tree with `IMLUI_DEV_PATHS=ON` (a dev build), never against an installed imlui (whose files are compiled without it,
+whatever `IMLUI_DEV_PATHS` says) or with `IMLUI_DEV_PATHS=OFF`. Otherwise, as shipped, scripts get `debug.traceback`
+alone (as `debug` and as `require "debug"`), so use `debug.traceback` for diagnostics and nothing else from `debug` in
+code that ships. A shipped build also loads **text chunks only**: `load`, `loadfile` and `dofile` refuse a precompiled
+(binary, `string.dump`) chunk whatever `mode` they're given, since Lua doesn't verify bytecode and a crafted chunk
+could get around the restriction (`require` loads text only in every build).
 
 ```lua
 -- StatCard.lua
@@ -369,7 +375,8 @@ code loaded from a string) finds the calling script from the caller's chunk name
 raises an error for a relative name in `return ui.resource.read("x")`, where Lua drops the caller's frame: use a full
 name, a local, or parentheses (`return (ui.resource.read("x"))`) there.
 
-Every resource a script reads or loads is watched for hot reload when it comes from a folder on disk.
+Every resource a script reads or loads is watched for hot reload when it comes from a folder on disk, and so is
+every name it checks with `exists()` or a `require` looks for: creating the file reloads too.
 
 [`Image`](elements.md#image) takes a resource name as its `source`, resolved the same way against the script that
 creates the `Image`: `Image { source = "img/logo.png" }`. So do the font names of
@@ -502,7 +509,8 @@ connect(backend.logs, "onRowsInserted", function(first, count)
 end)
 ```
 
-A listener may read and edit the model (an edit it makes is signalled in turn). The connections hold the model's Lua
+A listener may read and edit the model (an edit it makes is signalled in turn, after the notifications of the change
+being signalled: every listener hears them in the order the changes happened). The connections hold the model's Lua
 value, so `connect(backend:query("..."), ...)` keeps a model that Lua owns alive until it is disconnected; one made in
 a component instance or delegate, only while that lives (a page rebuilt again and again leaves no model behind). For
 "scroll to the end as rows come", a `ListView`'s `followBottom` needs no signal.
@@ -779,7 +787,7 @@ Text { text = function() return s.status end }
 | `async(fn) -> function` | Calling the result runs `fn(...)` in a new coroutine and returns a future of `fn`'s results (as soon as `fn` first awaits, or returns). An error `fn` raises fails the future. The coroutine runs in the [scope](#element-ids) the function was called in, like a timer. |
 | `await(f) -> values...` | Only inside an async function (raises otherwise, also in a plain coroutine inside one). Waits until future `f` settles and returns its values, or raises its error: a Lua error, catchable with `pcall(await, f)`, `"cancelled"` for a cancelled future. A value that isn't a future is returned as it is. |
 | `sleep(ms) -> future` | Done after `ms` milliseconds, a timer like `setTimeout` (same check on `ms`). Cancelling it clears the timer. The timer belongs to the future, not to the [scope](#element-ids) it was made in (see the lifetime note below). |
-| `all({f1, f2, ...}) -> future` | Done with the list of their values (the first value of each, in order, `n` = the count) once all are; failed or cancelled like the first input that fails or is cancelled. Values that aren't futures are taken as they are. Cancelling it cancels the inputs. |
+| `all({f1, f2, ...}) -> future` | Done with the list of their values (the first value of each, in order, `n` = the count) once all are; failed or cancelled like the first input that fails or is cancelled. Values that aren't futures are taken as they are. When an input fails or is cancelled, the other inputs are **released** (each one nothing else consumes is cancelled), as they are when `all`'s future is cancelled. |
 | `timeout(f, ms) -> future` | Settles like future `f` (all its values, its error, its cancellation; its progress is forwarded), unless `f` is still pending after `ms` milliseconds (a timer like `sleep`'s, same check on `ms`): then it fails with `"timed out after <ms> ms"` and **releases** `f` (cancelled unless something else consumes it). Cancelling it clears the timer and releases `f`. |
 | `race({f1, f2, ...}) -> future` | Settles like the first of them to settle, **whichever way** (done with all its values, failed or cancelled). An input settled already, or a value that isn't a future, wins at once (the first in order). The others are then released, as they are when the race is cancelled. An empty list gives a cancelled future. |
 | `future() -> f` | A pending future the script settles: `f:resolve(values...)`, `f:reject(err)` (each returns whether it settled it; only futures made by `future()` take them); `f:report(p)` reports its progress. |
@@ -794,7 +802,7 @@ A future `f`:
 | `f.progress` | The last progress reported while pending (a number, by convention 0..1), or `nil` before the first. Reporting requests a frame, so bindings update. A C++ job's reports are coalesced: at most one per loop iteration, the latest. |
 | `f:next(onValue, onError) -> future` | When `f` is done, `onValue(values...)`; when it failed, `onError(err)`. The new future settles with what the handler returns (a future it returns is followed) or fails with what it raises. A missing handler passes the outcome on. When `f` is cancelled, the new future is cancelled (no handler runs). Handlers run in the scope `next` was called in. |
 | `f:catch(onError) -> future` | `f:next(nil, onError)`. It doesn't see cancellation: that isn't an error. |
-| `f:cancel() -> boolean` | Settles a pending `f` as cancelled (a future from C++: its C++ side first, so its C++ `onSettled` handlers have run and a `pending` property backed by it reads `false` when the Lua awaiters and handlers run), which cancels the futures `next`/`catch` made from it, and stops what it waits on: the C++ work behind it (its stop token), a `sleep`'s timer, an async function (it never resumes; its to-be-closed variables are closed). What it waits on as a consumer (`next`'s source or the future its handler returned, what an async function awaits, `all`'s inputs) is **released**: cancelled when nothing else consumes it. `false` when `f` already settled. |
+| `f:cancel() -> boolean` | Settles a pending `f` as cancelled (a future from C++: its C++ side first, so its C++ `onSettled` handlers have run and a `pending` property backed by it reads `false` when the Lua awaiters and handlers run), which cancels the futures `next`/`catch` made from it, and stops what it waits on: the C++ work behind it (its stop token), a `sleep`'s timer, an async function (it never resumes; its to-be-closed variables are closed). What it waits on as a consumer (`next`'s source or the future its handler returned, what an async function awaits, `all`'s inputs) is **released**: cancelled when nothing else consumes it. `false` when `f` already settled. A future from C++ that another Lua state holds too (pushed into the new state of a hot reload) is cancelled there as well. |
 | `f:onProgress(fn) -> f` | Calls `fn(progress)` at each progress reported from now until `f` settles (`f.progress` is the current one). Returns `f`, to chain: `backend:fetch(url):onProgress(show):next(use)`. `fn` runs in the scope `onProgress` was called in. Progress isn't forwarded through `next`. |
 | `f:report(p) -> boolean` | Only for a future made by `future()`: reports progress `p` (a number). `false` once settled. |
 
@@ -966,7 +974,9 @@ Script errors are logged at error level automatically.
 | `textSize(text, style?, font?) -> w, h` | Size of `text` (a string or number; anything else raises an error) in dp, for a [text style](theming.md#typography) (default `"bodyLarge"`; any other value raises an error naming the styles), in a [named font](theming.md#fonts) when `font` is given. Uses the fonts in effect: right after `theme{}` the old ones until the next frame. |
 
 > **Note.** The native title comes from, in order: the root `ApplicationWindow`'s `title` prop (re-read every
-> frame, so it can be a binding), the last `setTitle()` call, and then the default `"imlui"`. A script that calls
+> frame, so it can be a binding), the last `setTitle()` call, and then the default `"imlui"` (the host's configured
+> title). Each load starts without a `setTitle()` title, so a reloaded script that no longer calls it shows the
+> default again. A script that calls
 > `setTitle()` should leave `title` off its `ApplicationWindow`.
 
 ## `native`

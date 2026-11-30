@@ -10,6 +10,7 @@
 # reference, so the target depends on the targets that build them: the BMIs are current when it runs. Each file is
 # its own command, so Ninja runs them in parallel; a file is checked again when it, or any module (the library),
 # changed. See docs/development.md, "clang-tidy".
+include_guard(GLOBAL)
 find_program(IMLUI_CLANG_TIDY NAMES clang-tidy)
 if(NOT IMLUI_CLANG_TIDY)
     message(STATUS "clang-tidy not found: no `tidy` target")

@@ -1009,6 +1009,33 @@ TEST(SharedSingletonTest, TheRegistryKeepsASharedSingletonAlive) {
     clearFrameRequests();
 }
 
+// Re-registering a registry-owned singleton by reference keeps it owned: erasing the old entry dropped the only
+// shared_ptr and destroyed the object before its defaults were captured (a use after free).
+TEST(SharedSingletonTest, ReRegisteringByReferenceKeepsTheOwner) {
+    std::weak_ptr<Backend> weak;
+    {
+        TypeRegistry types;
+        {
+            auto backend = std::make_shared<Backend>();
+            weak = backend;
+            types.registerSingleton("shared", std::move(backend));
+        }
+        Backend* raw = weak.lock().get(); // no shared_ptr of the test's own holds it during the call
+        types.registerSingleton("shared", *raw);
+        ASSERT_FALSE(weak.expired());
+        lua::State* state = lua::newstate();
+        lua::openlibs(state);
+        types.install(state);
+        ASSERT_EQ(lua::loadbuffer(state, "assert(shared.level == 0.5); shared.level = 0.7", "=test"), lua::ok);
+        ASSERT_EQ(lua::pcall(state, 0, 0, 0), lua::ok) << lua::tostring(state, -1);
+        ASSERT_FALSE(weak.expired());
+        EXPECT_DOUBLE_EQ(weak.lock()->level(), 0.7);
+        lua::close(state);
+    }
+    EXPECT_TRUE(weak.expired());
+    clearFrameRequests();
+}
+
 /// Runs `code` in `state` and returns the error it raised ("" if none).
 std::string luaError(lua::State* state, std::string_view code) {
     EXPECT_EQ(lua::loadbuffer(state, code, "=test"), lua::ok);

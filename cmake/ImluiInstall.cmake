@@ -4,13 +4,17 @@
 # the top-level project). See docs/architecture.md, "Install layout".
 #
 #   <prefix>/
-#     bin/                       imlui_rc, imlui_pack                  (imported executables imlui::imlui_rc, ...)
-#     lib/                       imlui, imlui_core, imlui_lua, imlui_glob (imlui::imlui, imlui::imlui_core, ...)
-#     lib/imlui/                 the vendored static libraries         (imlui::ext_lua, ext_imgui, ext_sdl3, ...)
-#     lib/cmake/imlui/           imluiConfig.cmake, imluiConfigVersion.cmake, imluiTargets*.cmake, the helpers
-#                                (ImluiResources.cmake, ImluiLuaDefinitions.cmake, ImluiWarnings.cmake, ImluiStd.cmake:
-#                                the config builds the module `std` in the app) and cxx-modules/ (module metadata)
-#     include/imlui/modules/     the module interface units (src/ as it is laid out, embedded/imlui.cppm + .bin)
+#     bin/                       imlui_rc, imlui_pack            (imported executables imlui::imlui_rc, imlui::imlui_pack)
+#     lib/                       imlui_core (the modules, exported as imlui::imlui), imlui_files (the library's own
+#                                files, embedded, and defaultConfig(): imlui::imlui_files), imlui_lua, imlui_glob; all
+#                                static. The build tree's target `imlui` isn't installed.
+#     lib/imlui/                 the vendored static libraries   (imlui::ext_lua, ext_imgui, ext_sdl3, ...)
+#     lib/cmake/imlui/           imluiConfig.cmake, imluiConfigVersion.cmake, imluiTargets*.cmake, cxx-modules/
+#                                (module metadata), the helpers (ImluiResources.cmake, ImluiWarnings.cmake,
+#                                ImluiLuaDefinitions.cmake, ImluiStd.cmake: the config builds the module `std` in the
+#                                app) and imlui_icon.ico (the executable icon ImluiResources.cmake compiles in)
+#     include/imlui/modules/     the module interface units, as laid out in src/ (imlui/..., wrap/...); not
+#                                imlui.embedded.imlui, private to imlui_files, whose archive holds the blob
 #     include/imlui/ext/<name>/  the vendored headers the modules include: lua, imgui, SDL, spdlog, stb, zstd
 #     share/imlui/licenses/      imlui's license, the vendored code's and the fonts'
 #
@@ -20,6 +24,7 @@
 # their headers under include/imlui/ext/ (a private folder: they don't clash with another copy of the same library),
 # and why an install carries the library's own files embedded (imlui_files_install, src/CMakeLists.txt): the generated
 # module imlui.embedded.imlui and its blob are installed, the source folders aren't.
+include_guard(GLOBAL)
 include(CMakePackageConfigHelpers)
 
 set(IMLUI_INSTALL_CMAKEDIR ${CMAKE_INSTALL_LIBDIR}/cmake/imlui)

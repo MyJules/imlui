@@ -140,10 +140,19 @@ std::optional<std::string> checkOnce(const ResourceData& bytes) {
     return problem;
 }
 
+/// The face and its fallbacks by their normalized names (an invalid one as given), so `app:/fonts/Inter.ttf` and
+/// `app://fonts/Inter.ttf`, one file, are one atlas font.
 std::string cacheKey(std::string_view name, std::span<const std::string> fallback) {
-    std::string key{name};
-    for (const auto& f : fallback)
-        key.append("\n").append(f);
+    const auto append = [](std::string& key, std::string_view n) {
+        const auto normalized = normalizeName(n);
+        key.append(normalized ? std::string_view{*normalized} : n);
+    };
+    std::string key;
+    append(key, name);
+    for (const auto& f : fallback) {
+        key.append("\n");
+        append(key, f);
+    }
     return key;
 }
 

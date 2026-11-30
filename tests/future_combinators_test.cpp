@@ -183,6 +183,32 @@ TEST_F(CombinatorTest, MainTimersAddedWhileRunningWaitAndThrowsAreReported) {
     luaui::clearErrors();
 }
 
+TEST_F(CombinatorTest, MainTimersRunInOrderWhileFunctionsAddAndRemove) {
+    // Each function adds many zero-delay timers (left for the next call) and the first removes a timer still due: the
+    // run resumes after the last timer it ran, so it neither runs the new ones nor the removed one, and keeps the order.
+    std::vector<int> ran;
+    int added = 0;
+    MainTimerId third = 0;
+    addMainTimer(0.0, [&] {
+        ran.push_back(1);
+        for (int i = 0; i < 1000; ++i)
+            addMainTimer(0.0, [&] { ++added; });
+        EXPECT_TRUE(removeMainTimer(third));
+    });
+    addMainTimer(0.0, [&] {
+        ran.push_back(2);
+        for (int i = 0; i < 1000; ++i)
+            addMainTimer(0.0, [&] { ++added; });
+    });
+    third = addMainTimer(0.0, [&] { ran.push_back(3); });
+    addMainTimer(0.0, [&] { ran.push_back(4); });
+    EXPECT_EQ(runDueMainTimers(), 3u);
+    EXPECT_EQ(ran, (std::vector{1, 2, 4}));
+    EXPECT_EQ(added, 0);
+    EXPECT_EQ(runDueMainTimers(), 2000u);
+    EXPECT_EQ(added, 2000);
+}
+
 // ---- delay
 
 TEST_F(CombinatorTest, DelayIsDoneAfterItsTime) {
@@ -812,6 +838,46 @@ TEST_F(LuaCombinatorTest, LuaRaceTakesTheFirstAndReleasesTheRest) {
     ASSERT_TRUE(lastPromise.has_value());
     EXPECT_TRUE(lastPromise->stopToken().stop_requested());
     EXPECT_NE(m_h->run("race(1)").find("race: a list of futures expected"), std::string::npos);
+    m_h->renderFrame("root");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+TEST_F(LuaCombinatorTest, LuaAllReleasesTheRestWhenAnInputFailsOrIsCancelled) {
+    EXPECT_EQ(m_h->run(R"(
+        a, b, c = future(), future(), future()
+        c:next(function() end) -- another consumer
+        r = all({ a, b, c, 1 })
+        r:catch(function() end)
+        a:reject("a failed")
+        assert(r.state == "failed" and r.error == "a failed")
+        assert(b.state == "cancelled" and c.state == "pending")
+
+        d, e = future(), future()
+        s = all({ d, e })
+        e:cancel()
+        assert(s.state == "cancelled" and d.state == "cancelled")
+
+        -- An input settled already: the inputs after it are released too.
+        x = future(); x:reject("early")
+        p, q = future(), future()
+        early = all({ p, x, q })
+        early:catch(function() end)
+        assert(early.state == "failed" and early.error == "early")
+        assert(p.state == "cancelled" and q.state == "cancelled")
+
+        -- Done inputs don't release anything; the result still waits on the rest.
+        g, h = future(), future()
+        w = all({ g, h })
+        g:resolve(1)
+        assert(w.state == "pending" and h.state == "pending")
+        h:resolve(2)
+        assert(w.state == "done" and w.value[1] == 1 and w.value[2] == 2)
+    )"),
+              "");
+    // A C++ input whose sibling fails has its work cancelled.
+    ASSERT_EQ(m_h->run("v = future(); r2 = all({ t:promised(), v }); r2:catch(function() end); v:reject('v')"), "");
+    ASSERT_TRUE(lastPromise.has_value());
+    EXPECT_TRUE(lastPromise->stopToken().stop_requested());
     m_h->renderFrame("root");
     EXPECT_TRUE(luaui::errors().empty());
 }

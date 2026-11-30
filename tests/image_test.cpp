@@ -65,7 +65,7 @@ std::size_t countErrors(std::string_view part) {
 /// The start of a PNG declaring a `width` x `height` RGBA image: the signature, the IHDR chunk and an empty IDAT
 /// chunk (stb_image's header scan reads up to the first IDAT). Enough for the size check, which reads the header
 /// only; the decoder fails on it (no pixel data).
-std::string pngHeader(std::uint32_t width, std::uint32_t height) {
+std::string pngHeader(std::uint32_t width, std::uint32_t height, int bitDepth = 8, bool interlaced = false) {
     std::string png = "\x89PNG\r\n\x1a\n";
     const auto be32 = [&png](std::uint32_t v) {
         for (int shift = 24; shift >= 0; shift -= 8)
@@ -75,8 +75,10 @@ std::string pngHeader(std::uint32_t width, std::uint32_t height) {
     png += "IHDR";
     be32(width);
     be32(height);
-    png += std::string{"\x08\x06\x00\x00\x00", 5}; // 8 bits, RGBA, deflate, adaptive filters, not interlaced
-    be32(0);                                       // the CRC: stb_image doesn't check it
+    png += static_cast<char>(bitDepth);
+    png += std::string{"\x06\x00\x00", 3}; // RGBA, deflate, adaptive filters
+    png += static_cast<char>(interlaced ? 1 : 0);
+    be32(0); // the CRC: stb_image doesn't check it
     be32(0);
     png += "IDAT";
     be32(0);
@@ -196,9 +198,9 @@ std::string jpegHeader(std::uint16_t width, std::uint16_t height, bool progressi
 } // namespace
 
 // stb_image keeps every coefficient of a progressive JPEG until its last scan, about twice a baseline JPEG's peak
-// memory, so a progressive JPEG gets half the pixels (maxProgressiveJpegBytes), told apart by its frame header.
+// memory, so a progressive JPEG gets half the pixels (maxHeavyImageBytes), told apart by its frame header.
 TEST(ImageDecode, AllowsProgressiveJpegsHalfThePixels) {
-    static_assert(maxProgressiveJpegBytes == maxImageBytes / 2);
+    static_assert(maxHeavyImageBytes == maxImageBytes / 2);
     const std::string progressive = jpegHeader(6000, 6000, true); // 137 MiB of pixels
     DecodedImage image = decodeImage(std::as_bytes(std::span{progressive.data(), progressive.size()}));
     EXPECT_EQ(image.error, "too large (6000 x 6000 pixels; at most 128 MiB of pixels are decoded from a progressive "
@@ -209,6 +211,25 @@ TEST(ImageDecode, AllowsProgressiveJpegsHalfThePixels) {
     const std::string small = jpegHeader(4000, 4000, true);
     image = decodeImage(std::as_bytes(std::span{small.data(), small.size()}));
     EXPECT_TRUE(image.error.starts_with("not a PNG or JPEG image")) << image.error;
+}
+
+// A 16-bit PNG (its data and decoded image are twice an 8-bit one's) and an interlaced PNG (a buffer per pass) take
+// about twice the memory too: half the pixels, told apart by the IHDR.
+TEST(ImageDecode, AllowsWidePngsAndInterlacedPngsHalfThePixels) {
+    const auto decode = [](const std::string& png) {
+        return decodeImage(std::as_bytes(std::span{png.data(), png.size()}));
+    };
+    DecodedImage image = decode(pngHeader(6000, 6000, 16)); // 137 MiB of pixels
+    EXPECT_EQ(image.error, "too large (6000 x 6000 pixels; at most 128 MiB of pixels are decoded from a 16-bit PNG)");
+    image = decode(pngHeader(6000, 6000, 8, true));
+    EXPECT_EQ(image.error,
+              "too large (6000 x 6000 pixels; at most 128 MiB of pixels are decoded from an interlaced PNG)");
+    image = decode(pngHeader(6000, 6000));
+    EXPECT_TRUE(image.error.starts_with("not a PNG or JPEG image")) << "decoded (and failed: no data): " << image.error;
+    for (const auto& small : {pngHeader(4000, 4000, 16), pngHeader(4000, 4000, 8, true)}) {
+        image = decode(small);
+        EXPECT_TRUE(image.error.starts_with("not a PNG or JPEG image")) << image.error;
+    }
 }
 
 // ------------------------------------------------------------------ sizes and fill modes
@@ -692,25 +713,36 @@ TEST(ImageCache, DecodesInTheBackground) {
     EXPECT_EQ(secondsUntilFrame(), 0.0);
     clearFrameRequests();
 
-    // A file that changes while it decodes: refresh() drops the image, and the late result is ignored.
+    // A file that changes while it decodes: refresh() leaves the loading image alone (its time isn't known yet: the
+    // decode reads it, off the main thread, before the bytes). Whichever version the decode read, the image ends up
+    // as the new one: the old one carries the old time, which the next refresh() sees differ.
     const auto& other = cache.get("app:/other.png");
     EXPECT_TRUE(other.loading());
     dir.write("other.png", asText(testFile("rgba_4x2.png")));
     dir.touch("other.png", 10);
-    EXPECT_EQ(cache.refresh(), 1u);
-    EXPECT_FALSE(cache.contains("app:/other.png"));
+    EXPECT_EQ(cache.refresh(), 0u) << "still loading";
+    EXPECT_TRUE(cache.contains("app:/other.png"));
     ASSERT_TRUE(cache.waitForPending());
-    EXPECT_FALSE(cache.contains("app:/other.png")) << "the dropped decode's result went nowhere";
+    cache.refresh(); // drops it when the decode read the old version
     const auto& again = cache.get("app:/other.png");
     ASSERT_TRUE(cache.waitForPending());
     ASSERT_TRUE(again.ready()) << again.error();
     EXPECT_EQ(again.width(), 4);
+    EXPECT_EQ(cache.refresh(), 0u) << "decoded with the new version's time";
+
+    // The time comes with the result: a file changed after its decode finished is dropped by refresh().
+    dir.touch("other.png", 20);
+    EXPECT_EQ(cache.refresh(), 1u);
+    EXPECT_FALSE(cache.contains("app:/other.png"));
 
     // collect() (after each frame) takes finished results too.
     cache.clear();
     const auto& late = cache.get("app:/pic.png");
-    for (int i = 0; i < 1000 && backgroundTaskCount() > 0; ++i)
+    // Not waitForPending(): it would take the result itself. Without the decode finished the rest tests nothing.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{30};
+    while (backgroundTaskCount() > 0 && std::chrono::steady_clock::now() < deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds{5});
+    ASSERT_EQ(backgroundTaskCount(), 0u) << "the decode didn't finish in 30 s";
     EXPECT_TRUE(late.loading());
     h.renderFrame("nothing");
     EXPECT_TRUE(late.ready()) << late.error();

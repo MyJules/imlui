@@ -94,17 +94,20 @@ struct DestinationLayout {
     float labelCenter; ///< vertical center of the label
 };
 
-/// Small M3 badge on the icon's top-right: a 6dp dot for "•", else a 16dp pill with labelSmall text.
-void drawBadge(ImDrawList* dl, ImVec2 iconCenter, std::string_view badge) {
+/// Small M3 badge on the icon's top-right: a 6dp dot for "•", else a 16dp pill with labelSmall text. Disabled: the
+/// dot in the disabled content color (the disabled container's 12% would all but hide it), the pill in the disabled
+/// container with its text in the disabled content color.
+void drawBadge(ImDrawList* dl, ImVec2 iconCenter, std::string_view badge, bool disabled) {
     const Scheme& s = scheme();
     if (badge == "\xE2\x80\xA2" || badge == ".") {
-        fillCircle(dl, {iconCenter.x + dp(9), iconCenter.y - dp(9)}, dp(3), s.error);
+        fillCircle(dl, {iconCenter.x + dp(9), iconCenter.y - dp(9)}, dp(3), disabled ? disabledContent() : s.error);
         return;
     }
     const float tw = measure(TextStyle::LabelSmall, badge).x;
     const float bw = std::max(dp(16), tw + dp(8)), x0 = iconCenter.x + dp(4), y0 = iconCenter.y - dp(14);
-    fillRoundRect(dl, {x0, y0}, {x0 + bw, y0 + dp(16)}, dp(8), s.error);
-    drawTextV(dl, TextStyle::LabelSmall, x0 + (bw - tw) * 0.5f, y0 + dp(8), s.onError, badge);
+    fillRoundRect(dl, {x0, y0}, {x0 + bw, y0 + dp(16)}, dp(8), disabled ? disabledContainer() : s.error);
+    drawTextV(dl, TextStyle::LabelSmall, x0 + (bw - tw) * 0.5f, y0 + dp(8), disabled ? disabledContent() : s.onError,
+              badge);
 }
 
 constexpr DestinationLayout barDestination{.height = 80, .indicatorWidth = 64, .indicatorTop = 12, .labelCenter = 56};
@@ -142,7 +145,7 @@ bool destination(const char* id, std::string_view iconName, std::string_view lab
     const ImVec2 ic{cx, (ia.y + ib.y) * 0.5f};
     const Color iconColor = dis ? disabledContent() : (selected ? s.onSecondaryContainer : s.onSurfaceVariant);
     drawIcon(dl, iconName, ic, 24.0f, iconColor);
-    if (!badge.empty()) drawBadge(dl, ic, badge);
+    if (!badge.empty()) drawBadge(dl, ic, badge, dis);
 
     if (!label.empty()) {
         const Color labelColor = dis ? disabledContent() : (selected ? s.onSurface : s.onSurfaceVariant);

@@ -617,7 +617,12 @@ int openNative(lua::State* state) {
 
 void registerNative(lua::State* state, NativeHooks* hooks) {
     cull::setEnabled(true); // a new state (a reload) starts with the default
-    // And with no injected finger or pen held (a test's state doesn't reach the next one).
+    // And with no injected finger or pen held (a test's state doesn't reach the next one). What they pressed is let go:
+    // when this state's load fails, the old one keeps running, and ImGui's left button mustn't stay down for it.
+    if (ImGui::GetCurrentContext()) {
+        if (touchMouseFinger) mouseButton(ImGuiMouseSource_TouchScreen, false);
+        if (injectedPen.down) mouseButton(ImGuiMouseSource_Pen, false);
+    }
     touchMouseFinger.reset();
     injectedPen = {};
     lua::pushlightuserdata(state, hooks);

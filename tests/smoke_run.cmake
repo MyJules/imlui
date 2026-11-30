@@ -1,22 +1,27 @@
-# Runs an executable alone, like a shipped release: copied into an empty folder with only the DLLs that sit next to
-# it in the build (the ASan runtime in sanitizer builds), no source tree (IMLUI_DEV_PATHS=0; only packages that aren't
-# embedded still read their source folders), quitting after a few frames (IMLUI_EXIT_AFTER_FRAMES; the exit code is 1
-# when a script error was reported). Fails unless it exits with 0, logged EXPECT (where the entry script came from),
-# and logged no error. With RENDERER, it runs with IMLUI_RENDERER=<RENDERER> and must also log EXPECT_RENDERER.
+# Runs an executable alone, like a shipped release: copied into an empty folder with only the DLLs and .pak archives
+# that sit next to it in the build (the ASan runtime in sanitizer builds; the library's imlui.pak in a packed build,
+# IMLUI_PACK_RESOURCES=ON), no source tree (IMLUI_DEV_PATHS=0; only packages that aren't embedded still read their
+# source folders), quitting after a few frames (IMLUI_EXIT_AFTER_FRAMES; the exit code is 1 when a script error was
+# reported). Fails unless it exits with 0, logged EXPECT (where the entry script came from),
+# and logged no error. With RENDERER, it runs with IMLUI_RENDERER=<RENDERER> and must also log EXPECT_RENDERER. With
+# RUNS, it runs with IMLUI_SMOKE_RUNS=<RUNS> (the test host runs its Engine that many times).
 #
 #   cmake -DEXE=<executable> -DWORK=<scratch folder> -DEXPECT=<text> [-DRENDERER=gpu -DEXPECT_RENDERER=<text>]
-#         -P smoke_run.cmake
+#         [-DRUNS=2] -P smoke_run.cmake
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK})
 cmake_path(GET EXE PARENT_PATH bin)
 cmake_path(GET EXE FILENAME exeName)
-file(GLOB dlls ${bin}/*.dll)
+file(GLOB dlls ${bin}/*.dll ${bin}/*.pak)
 file(COPY ${EXE} ${dlls} DESTINATION ${WORK})
 
 set(ENV{IMLUI_DEV_PATHS} 0)
 set(ENV{IMLUI_EXIT_AFTER_FRAMES} 5)
 if(RENDERER)
     set(ENV{IMLUI_RENDERER} ${RENDERER})
+endif()
+if(RUNS)
+    set(ENV{IMLUI_SMOKE_RUNS} ${RUNS})
 endif()
 execute_process(COMMAND ${WORK}/${exeName}
                 WORKING_DIRECTORY ${WORK}

@@ -101,12 +101,17 @@ std::size_t runDueMainTimers() {
     const double now = clockTime();
     const MainTimerId newest = t.lastId; // timers added from here on wait for the next call
     std::size_t ran = 0;
+    // The scan resumes after the last timer run: everything before it ran, was removed, or was added meanwhile (a
+    // timer added now is due at `now` or later, and sorts after the ones due with it, which have smaller ids). Not from
+    // the start every time: a function that adds zero-delay timers would make every later one walk past them all.
+    std::optional<std::pair<double, MainTimerId>> last;
     for (;;) {
         // The earliest due timer that existed when the call began (one added meanwhile has a larger id).
-        auto it = t.byDue.begin();
+        auto it = last ? t.byDue.upper_bound(*last) : t.byDue.begin();
         while (it != t.byDue.end() && it->first <= now && it->second > newest)
             ++it;
         if (it == t.byDue.end() || it->first > now) break;
+        last = *it;
         const MainTimerId id = it->second;
         t.byDue.erase(it);
         const auto timer = t.byId.find(id);

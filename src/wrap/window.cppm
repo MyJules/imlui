@@ -71,7 +71,9 @@ public:
     void requestClose();
 
     /// Called to render one complete frame (beginFrame ... endFrame) while
-    /// events are being processed, e.g. during a live resize.
+    /// events are being processed, e.g. during a live resize. What it throws (or the content scale callback, called
+    /// from the same place) can't pass through SDL's and the OS's C frames: it is held, no refresh runs for the rest
+    /// of that poll, and pollEvents() or waitEvents() rethrows it when the poll is over.
     void setRefreshCallback(std::function<void()> fn);
 
     /// Called when the monitor content scale of the window changes (moved to
@@ -146,10 +148,14 @@ private:
     void refreshDuringEvents(bool resized);
     /// SDL's event watch: sees each event as it's sent, also from inside the OS's modal loops (a live resize).
     static bool watchEvent(void* self, SDL_Event* event);
+    /// watchEvent() for an event about the main window or the displays; may throw (the callbacks).
+    void watchMainEvent(const SDL_Event& event);
     /// An event taken from the queue: to ImGui, and the window's own state.
     void handleEvent(const SDL_Event& event);
     /// After an event poll: resumes vsync (refreshDuringEvents) and forgets the frames it presented.
     void endPoll();
+    /// endPoll(), then rethrows what a callback threw inside the event watch (m_eventError), if anything.
+    void finishPoll();
     void onContentScale(float scale);
     /// The event is about the app's own window (not a secondary viewport's, and not about no window at all).
     [[nodiscard]] bool isMainWindowEvent(const SDL_Event& event) const;
@@ -163,6 +169,9 @@ private:
     int m_secondaryWindows = 0; ///< OS windows of ImGui windows dragged out, as last logged
     std::function<void(float)> m_onContentScale;
     bool m_inPoll = false, m_inRefresh = false;
+    /// What a callback threw inside watchEvent(), which SDL (and on Windows the OS's modal loop) called: held there,
+    /// rethrown by finishPoll() once the poll returned to this code.
+    std::exception_ptr m_eventError;
     bool m_vsync = true;
     /// Vsync is off for the rest of this event poll: while a live resize renders frames from inside it.
     bool m_vsyncPaused = false;
@@ -419,16 +428,27 @@ bool Window::watchEvent(void* userdata, SDL_Event* event) {
     // size, repaint and monitor aren't the app window's.
     if (event->type >= SDL_EVENT_WINDOW_FIRST && event->type <= SDL_EVENT_WINDOW_LAST && !self->isMainWindowEvent(*event))
         return true;
-    switch (event->type) {
+    // Called from C (SDL, and the OS's modal loop of a live resize): an exception must not unwind through those frames
+    // (SDL holds its event watch lock here). Only the main thread's events run callbacks, so only it gets here with one.
+    try {
+        self->watchMainEvent(*event);
+    } catch (...) {
+        if (!self->m_eventError) self->m_eventError = std::current_exception();
+    }
+    return true;
+}
+
+void Window::watchMainEvent(const SDL_Event& event) {
+    switch (event.type) {
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         // A resize step sends both: the new size, then an expose at that size, rendered only once.
-        self->m_hadEvents = true;
-        self->refreshDuringEvents(true);
+        m_hadEvents = true;
+        refreshDuringEvents(true);
         break;
-    case SDL_EVENT_WINDOW_EXPOSED: self->refreshDuringEvents(false); break;
+    case SDL_EVENT_WINDOW_EXPOSED: refreshDuringEvents(false); break;
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
         // Here rather than from the queue: moving a window to another monitor is a modal loop on Windows too.
-        if (self->m_window) self->onContentScale(contentScaleOf(self->m_window));
+        if (m_window) onContentScale(contentScaleOf(m_window));
         break;
     case SDL_EVENT_WINDOW_MOVED:
     case SDL_EVENT_WINDOW_RESIZED:
@@ -438,11 +458,10 @@ bool Window::watchEvent(void* userdata, SDL_Event* event) {
     case SDL_EVENT_DISPLAY_MOVED:
     case SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED:
     case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
-        self->m_refreshRate.reset(); // may now overlap another monitor most, or the monitor changed its mode
+        m_refreshRate.reset(); // may now overlap another monitor most, or the monitor changed its mode
         break;
     default: break;
     }
-    return true;
 }
 
 void Window::handleEvent(const SDL_Event& event) {
@@ -503,29 +522,39 @@ void Window::onContentScale(float scale) {
 
 void Window::pollEvents() {
     m_inPoll = true;
-    SDL_Event event;
-    while (SDL_PollEvent(&event))
-        handleEvent(event);
-    if (minimized()) {
-        // Don't spin while minimized.
-        if (SDL_WaitEventTimeout(&event, 100)) handleEvent(event);
+    try {
+        SDL_Event event;
+        while (SDL_PollEvent(&event))
+            handleEvent(event);
+        if (minimized()) {
+            // Don't spin while minimized.
+            if (SDL_WaitEventTimeout(&event, 100)) handleEvent(event);
+        }
+    } catch (...) {
+        endPoll();
+        throw;
     }
-    endPoll();
+    finishPoll();
 }
 
 bool Window::waitEvents(double seconds) {
     m_inPoll = true;
-    SDL_Event event;
-    // Whole milliseconds, rounded up: waking early would only poll again until the time is due.
-    if (seconds >= 1e9 ? SDL_WaitEvent(&event)
-        : seconds > 0.0 ? SDL_WaitEventTimeout(&event, static_cast<Sint32>(std::min(std::ceil(seconds * 1000.0), 2.0e9)))
-                        : false)
-        handleEvent(event);
-    while (SDL_PollEvent(&event))
-        handleEvent(event);
-    endPoll();
-    const bool had = m_hadEvents;
-    m_hadEvents = false;
+    try {
+        SDL_Event event;
+        // Whole milliseconds, rounded up: waking early would only poll again until the time is due.
+        if (seconds >= 1e9 ? SDL_WaitEvent(&event)
+            : seconds > 0.0
+                ? SDL_WaitEventTimeout(&event, static_cast<Sint32>(std::min(std::ceil(seconds * 1000.0), 2.0e9)))
+                : false)
+            handleEvent(event);
+        while (SDL_PollEvent(&event))
+            handleEvent(event);
+    } catch (...) {
+        endPoll();
+        throw;
+    }
+    const bool had = std::exchange(m_hadEvents, false);
+    finishPoll();
     return had;
 }
 
@@ -735,8 +764,9 @@ int Window::refreshRate() {
 }
 
 void Window::refreshDuringEvents(bool resized) {
-    // Only from inside pollEvents(): no frame is in progress then.
-    if (!m_inPoll || m_inRefresh || !m_refresh) return;
+    // Only from inside pollEvents(): no frame is in progress then. Not after one threw (rethrown when the poll ends):
+    // the app's state may be half-way through a frame.
+    if (!m_inPoll || m_inRefresh || !m_refresh || m_eventError) return;
     // The repaint that follows a resize step, at the size just presented: that frame shows it already. Rendering it
     // again would wait for another vertical blank on every step of the drag.
     if (!resized && m_presentedInPoll == framebufferSize()) return;
@@ -748,8 +778,11 @@ void Window::refreshDuringEvents(bool resized) {
         m_vsyncPaused = true;
     }
     m_inRefresh = true;
+    struct Reset {
+        bool& flag;
+        ~Reset() { flag = false; }
+    } reset{m_inRefresh};
     m_refresh();
-    m_inRefresh = false;
 }
 
 void Window::endPoll() {
@@ -759,6 +792,11 @@ void Window::endPoll() {
         if (m_backend) m_backend->setVsync(true);
         m_vsyncPaused = false;
     }
+}
+
+void Window::finishPoll() {
+    endPoll();
+    if (m_eventError) std::rethrow_exception(std::exchange(m_eventError, nullptr));
 }
 
 } // namespace imlui::platform

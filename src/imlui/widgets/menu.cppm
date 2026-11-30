@@ -78,10 +78,13 @@ bool menuItem(const char* id, std::string_view label, std::string_view leadingIc
     ImGui::PushStyleColor(ImGuiCol_Header, s.secondaryContainer.vec4());
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, s.onSurface.withAlpha(0.08f).vec4());
     ImGui::PushStyleColor(ImGuiCol_HeaderActive, s.onSurface.withAlpha(0.12f).vec4());
+    // The row draws its own focus ring (focusRing()), like every md control: ImGui's nav rectangle is hidden.
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4{0, 0, 0, 0});
     bool clicked = ImGui::Selectable(
         id, selected, closeOnClick ? ImGuiSelectableFlags_None : ImGuiSelectableFlags_NoAutoClosePopups, {w, h});
-    ImGui::PopStyleColor(3);
+    ImGui::PopStyleColor(4);
     const bool dis = itemDisabled();
+    const bool focused = focusVisible();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float cy = p.y + h * 0.5f;
     float x = p.x + dp(12);
@@ -96,6 +99,12 @@ bool menuItem(const char* id, std::string_view label, std::string_view leadingIc
         float tw = measure(TextStyle::LabelLarge, trailing).x;
         drawTextV(dl, TextStyle::LabelLarge, p.x + w - dp(12) - tw, cy, dis ? disabledContent() : s.onSurfaceVariant,
                   trailing);
+    }
+    // Inside the row: the rows touch, and the menu has no side padding, so a ring outside it would be cut off and
+    // painted over by the next row.
+    if (focused) {
+        const float in = std::round(dp(2)) + std::max(1.0f, std::round(dp(3)));
+        focusRing(dl, {p.x + in, p.y + in}, {p.x + w - in, p.y + h - in}, 0.0f);
     }
     return clicked;
 }

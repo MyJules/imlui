@@ -139,7 +139,8 @@ A press goes to the innermost element under the pointer that takes it, so `press
 - Disabled (`enabled` turns false) or starting its exit while held, an element is released at once, also with the
   pointer outside it. One that stops rendering while held (hidden, removed, also by its own `onPressedChanged`) is
   released on the next frame: `pressed = false` (a `bind()` writes its source) and `onPressedChanged(self, false)`,
-  as on a release, so a push-to-talk button always hears the end of the press.
+  as on a release, so a push-to-talk button always hears the end of the press. One that keeps rendering but stops
+  asking for it while held (its `pressed` and `onPressedChanged` set to `nil`) is forgotten: nothing is written.
 
 How: after an element's group, the renderer adds an item over its rect that takes no layout space (its *press item*,
 `Renderer::trackPress`) and runs ImGui's button logic on it. ImGui gives the pointer to the first item hovered in a
@@ -522,7 +523,7 @@ create one. Non-visual.
 | `text` | string | `""` | Message. |
 | `actionText` | string | `""` | Action button label; empty for none. |
 | `shownAt` | number | `-1` | Time it was shown (`ui.time()`, seconds); `< 0` hides it. Written back as `-1` once it has faded out; the action and the close icon move it back to start the fade. |
-| `duration` | number | `4000` | Visible time in ms, after a 0.18s slide-in and before a 0.15s fade. |
+| `duration` | number | `4000` | Visible time in ms, after a 0.18s slide-in and before a 0.15s fade. A value that isn't a finite number >= 0 is reported, and `4000` is used. |
 | `closable` | bool | `false` | Shows a close icon. |
 
 The bar is as wide as its content (the message, the action, the close icon and 16dp padding on each side), 344–672dp,
@@ -531,7 +532,7 @@ long for the widest bar wraps in what the bar leaves it (word by word, and at `\
 line (68dp for two, as Material 3 specifies) and keeps the action and the close icon on the right, vertically
 centered. Its width doesn't change with the wrapping.
 
-**Signals:** `onAction(self)` when the action is clicked (the snackbar then fades out).
+**Signals:** `onAction(self)` when the action is clicked (the snackbar then fades out; the fade is written to `shownAt` before the handler runs, so a handler that shows a new snackbar keeps it).
 **Two-way:** `shownAt`.
 
 ### ImGuiDemo
@@ -652,7 +653,7 @@ non-visual children take no cell.
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `columns` | integer | `2` | Column count, 1 to 511 (ImGui's table limit). A larger value is reported as a script error and capped. |
-| `spacing` | number | `8` | Gap between cells (dp). |
+| `spacing` | number | `8` | Gap between cells (dp). A negative one is reported and `0` is used (`8` for NaN or infinity). |
 | `border` | bool | `false` | Cell borders. |
 | `width` | size | `0` (fill) | *Raw.* |
 | `cull` | bool | `true` | *Raw.* `false` renders every cell; by default a row of cells out of view is skipped like a [stack's](#stacking-containers) child (its height is kept; the last row always renders). |
@@ -841,7 +842,7 @@ selected tab's content.
 
 | `Tab` prop | Type | Default | Notes |
 |---|---|---|---|
-| `title` | string | `"Tab"` | Header label. |
+| `title` | string | `"Tab"` | Header label, clipped to its tab when wider. |
 | `icon` | icon | `""` | Header icon. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
@@ -943,7 +944,7 @@ the indicator.
 | `text` | string | `""` | Positional. Label. |
 | `icon` | icon | `""` | Icon. |
 | `selected` | bool | `false` | Selected look. |
-| `badge` | string | `""` | Drawer: trailing text. Bar and rail: a small `error` badge on the icon with this text, or a 6dp dot for `"."` (or `"•"`). |
+| `badge` | string | `""` | Drawer: trailing text. Bar and rail: a small `error` badge on the icon with this text, or a 6dp dot for `"."` (or `"•"`); disabled, the badge takes the disabled colors. |
 | `width` | size | `0` (fill) | *Raw.* Drawer items only; in a bar or rail the container sets the width. |
 
 **Signals:** `onClicked(self)`.
@@ -1482,7 +1483,7 @@ A Material data table: a 56dp header and selectable rows, inside an outlined car
 | `columns` | list of strings | `{}` | Header labels; sets the column count. Nothing is drawn without columns. At most 511 are shown (ImGui's table limit); more are reported as a script error. |
 | `rows` | list of lists | — | *Raw.* Cell values, converted to strings (`nil` is empty). Only the rows in view are drawn and read (`ImGuiListClipper`; every row is `rowHeight` tall), so a long table costs what its visible rows do; the table still takes the height of all of them. A row that isn't a list draws empty and is reported as a script error when it comes into view. |
 | `currentRow` | integer | `0` | **two-way.** The selected row; `0` means none. |
-| `rowHeight` | number | `52` | Row height (dp). |
+| `rowHeight` | number | `52` | Row height (dp). Below 1 it is reported and `1` is used (`52` for NaN or infinity). |
 | `outlined` | bool | `true` | Wraps the table in an outlined card. |
 | `width` | size | `0` (fill) | *Raw.* With or without the card. |
 
