@@ -52,7 +52,11 @@ bool listItem(const char* id, const ListItemOptions& o) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float rnd = dp(shape().medium);
     float st = animate(iid + 3, o.selected ? 1.0f : 0.0f, 18.0f);
-    if (st > 0.01f) fillRoundRect(dl, p, {p.x + w, p.y + h}, rnd, s.secondaryContainer.withAlpha(st));
+    if (st > 0.01f) {
+        // Disabled: the disabled container, faded in with its own (12%) alpha like the enabled one (navigationItem).
+        const Color sel = dis ? disabledContainer() : s.secondaryContainer;
+        fillRoundRect(dl, p, {p.x + w, p.y + h}, rnd, sel.withAlpha(sel.a * st));
+    }
     float layer = dis ? 0.0f : stateLayer(iid, hov, act);
     if (layer > 0) fillRoundRect(dl, p, {p.x + w, p.y + h}, rnd, s.onSurface.withAlpha(layer));
 

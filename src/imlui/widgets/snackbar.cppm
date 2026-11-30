@@ -96,6 +96,9 @@ bool snackbar(std::string_view message, std::string_view action, float t, bool c
     pushSurface(s.inverseSurface);
     bool clicked = false;
     ImDrawList* dl = ImGui::GetWindowDrawList();
+    // The window's background fades with the style alpha; its content (explicit colors, which ignore it) with the
+    // vertices, below.
+    const int from = dl->VtxBuffer.Size;
     // The message wraps in what the bar leaves for it (only when the bar is at its widest): 48dp for one line, 20dp
     // more for each further one (M3: 68dp for two), with 14dp above and below the lines.
     const float msgRoom = std::max(dp(48), width - 2.0f * padX - right);
@@ -108,8 +111,8 @@ bool snackbar(std::string_view message, std::string_view action, float t, bool c
     ImGui::Dummy({msgBoxW, h});
     const float firstCenter = lines.size() == 1 ? h * 0.5f : dp(14) + lineH * 0.5f;
     for (std::size_t i = 0; i < lines.size(); ++i)
-        drawTextV(dl, TextStyle::BodyMedium, p.x, p.y + firstCenter + lineH * static_cast<float>(i),
-                  s.inverseOnSurface.withAlpha(ease), lines[i]);
+        drawTextV(dl, TextStyle::BodyMedium, p.x, p.y + firstCenter + lineH * static_cast<float>(i), s.inverseOnSurface,
+                  lines[i]);
     const float spacer = width - 2.0f * padX - msgBoxW - right;
     if (spacer > 0) {
         ImGui::SameLine(0, 0);
@@ -125,7 +128,7 @@ bool snackbar(std::string_view message, std::string_view action, float t, bool c
         float layer = stateLayer(ImGui::GetItemID(), ImGui::IsItemHovered(), ImGui::IsItemActive());
         if (focusVisible()) focusRing(dl, bp, {bp.x + bw, bp.y + dp(40)}, dp(20));
         if (layer > 0) fillRoundRect(dl, bp, {bp.x + bw, bp.y + dp(40)}, dp(20), s.inversePrimary.withAlpha(layer));
-        drawTextV(dl, TextStyle::LabelLarge, bp.x + dp(12), bp.y + dp(20), s.inversePrimary.withAlpha(ease), action);
+        drawTextV(dl, TextStyle::LabelLarge, bp.x + dp(12), bp.y + dp(20), s.inversePrimary, action);
     }
     if (closeIcon) {
         ImGui::SameLine(0, closeGap);
@@ -134,6 +137,7 @@ bool snackbar(std::string_view message, std::string_view action, float t, bool c
             closed)
             *closed = true;
     }
+    fadeVertices(dl, from, ease);
     popSurface();
     ImGui::End();
     return clicked;

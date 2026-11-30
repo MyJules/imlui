@@ -21,6 +21,44 @@ TextFieldResult textField(const char* id, std::string& value, const TextFieldOpt
 /// The size of textField() with the same options (`o.width` resolved like itemWidth()).
 [[nodiscard]] ImVec2 textFieldSize(const TextFieldOptions& o);
 
+// The input logic of textField(), shared with the other skins' text fields, which draw around it. Inside the field's
+// ID scope (PushID(id)): textFieldState() first, then the skin draws its container (with `focused`, last frame's),
+// pushes its input style and calls textFieldInput(), then textFieldContainerClick(), textFieldTrailingButton() (when
+// the field has a trailing icon) and, after drawing the rest, textFieldClaimHover().
+
+/// A text field's state, from the ImGui storage under the current ID scope.
+struct TextFieldState {
+    ImGuiStorage* storage = nullptr;
+    ImGuiID focusKey = 0, revealKey = 0, clickFocusKey = 0;
+    bool focused = false; ///< the input was being edited last frame (the container is drawn before the input)
+    bool reveal = false;  ///< a password field shows its text (its visibility toggle)
+    // Set by textFieldInput(), of the input item:
+    bool active = false;   ///< being edited
+    bool disabled = false; ///< itemDisabled()
+    bool hovered = false;
+};
+/// Reads the field's focus and reveal state.
+[[nodiscard]] TextFieldState textFieldState();
+/// The trailing icon of a field with options `o`: its own, else a password's visibility toggle.
+[[nodiscard]] std::string_view textFieldTrailingIcon(const TextFieldOptions& o, bool reveal);
+/// Submits the input ("##input") at the cursor: `size.x` wide, and `size.y` high when multiline (a single line takes
+/// the font's height). `hint` is a single line's placeholder. A password hides its text unless revealed, a click in
+/// the container last frame focuses the input, the value grows as typed. Fills `res` (changed, accepted, committed)
+/// and `st` (active, disabled, hovered), and stores whether the input is active.
+void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptions& o, ImVec2 size,
+                    std::string_view hint, TextFieldResult& res);
+/// Whether the container claims the pointer: hovered (field::containerHovered) while the input isn't active and the
+/// field isn't disabled. A click there, but on the trailing button (from `trailingX` on, when `trailing`), focuses
+/// the input on the next frame.
+bool textFieldContainerClick(const TextFieldState& st, const field::FieldFrame& f, bool trailing, float trailingX);
+/// The trailing icon's button ("##trailing", `size`, at the cursor, not a tab stop): sets `res.trailingClicked`, and
+/// toggles a password's reveal when the icon is its visibility toggle.
+void textFieldTrailingButton(const TextFieldState& st, const TextFieldOptions& o, ImVec2 size, TextFieldResult& res);
+/// When `claim` (textFieldContainerClick()) and nothing inside took the hover (the input, the trailing button), claims
+/// it for the container: a click there is the field's (it focuses it), so an element around the field (a clickable
+/// Card's press item, submitted later) doesn't take the press.
+void textFieldClaimHover(bool claim);
+
 } // namespace imlui::md
 
 module :private;
@@ -40,17 +78,11 @@ struct TextFieldLayout {
                          ///< supporting text below
 };
 
-/// The trailing icon of a field with options `o`: its own, else a password's visibility toggle.
-std::string_view trailingIcon(const TextFieldOptions& o, bool reveal) {
-    if (o.password && o.trailingIcon.empty()) return reveal ? "visibility_off" : "visibility";
-    return o.trailingIcon;
-}
-
 TextFieldLayout textFieldLayout(const TextFieldOptions& o) {
     TextFieldLayout l;
     l.w = itemWidth(o.width, dp(280));
     l.h = o.multiline ? (o.height > 0 ? o.height : dp(120)) : dp(56);
-    l.trail = hasIcon(trailingIcon(o, false));
+    l.trail = hasIcon(textFieldTrailingIcon(o, false));
     l.lineH = linePixels(TextStyle::BodyLarge); // GetFontSize() inside pushFont(BodyLarge), without the push
     const bool hasLabel = !o.label.empty();
     if (o.multiline) l.inputY = (hasLabel && !o.outlined) ? dp(24) : dp(16);
@@ -69,6 +101,77 @@ TextFieldLayout textFieldLayout(const TextFieldOptions& o) {
 
 ImVec2 textFieldSize(const TextFieldOptions& o) { return textFieldLayout(o).size; }
 
+std::string_view textFieldTrailingIcon(const TextFieldOptions& o, bool reveal) {
+    if (o.password && o.trailingIcon.empty()) return reveal ? "visibility_off" : "visibility";
+    return o.trailingIcon;
+}
+
+TextFieldState textFieldState() {
+    TextFieldState st;
+    st.storage = ImGui::GetStateStorage();
+    st.focusKey = ImGui::GetID("##focused");
+    st.revealKey = ImGui::GetID("##reveal");
+    st.clickFocusKey = ImGui::GetID("##clickFocus");
+    st.focused = st.storage->GetBool(st.focusKey, false);
+    st.reveal = st.storage->GetBool(st.revealKey, false);
+    return st;
+}
+
+void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptions& o, ImVec2 size,
+                    std::string_view hint, TextFieldResult& res) {
+    ImGuiInputTextFlags flags = ImGuiInputTextFlags_CallbackResize;
+    if (o.password && !st.reveal) flags |= ImGuiInputTextFlags_Password;
+    if (o.readOnly) flags |= ImGuiInputTextFlags_ReadOnly;
+    if (st.storage->GetBool(st.clickFocusKey, false)) {
+        st.storage->SetBool(st.clickFocusKey, false);
+        ImGui::SetKeyboardFocusHere();
+    }
+    if (o.multiline) {
+        res.changed = ImGui::InputTextMultiline("##input", value.data(), value.capacity() + 1, size, flags,
+                                                field::inputResizeCallback, &value);
+    } else {
+        flags |= ImGuiInputTextFlags_EnterReturnsTrue;
+        ImGui::SetNextItemWidth(size.x);
+        // ImGui takes a C string; one buffer, reused (the UI runs on one thread), saves an allocation per field and
+        // frame.
+        static std::string hintBuffer;
+        hintBuffer.assign(hint);
+        res.accepted = ImGui::InputTextWithHint("##input", hintBuffer.c_str(), value.data(), value.capacity() + 1,
+                                                flags, field::inputResizeCallback, &value);
+        res.changed = ImGui::IsItemEdited();
+    }
+    res.committed = ImGui::IsItemDeactivatedAfterEdit();
+    st.active = ImGui::IsItemActive();
+    st.disabled = itemDisabled();
+    st.hovered = ImGui::IsItemHovered();
+    st.storage->SetBool(st.focusKey, st.active);
+}
+
+bool textFieldContainerClick(const TextFieldState& st, const field::FieldFrame& f, bool trailing, float trailingX) {
+    const bool claim = !st.active && !st.disabled && field::containerHovered(f);
+    if (!claim) return false;
+    const bool onTrailing = trailing && ImGui::GetMousePos().x >= trailingX;
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemActive() && !onTrailing &&
+        ImGui::IsWindowHovered()) {
+        st.storage->SetBool(st.clickFocusKey, true);
+        requestFrame();
+    }
+    return true;
+}
+
+void textFieldTrailingButton(const TextFieldState& st, const TextFieldOptions& o, ImVec2 size, TextFieldResult& res) {
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+    if (ImGui::InvisibleButton("##trailing", size)) {
+        res.trailingClicked = true;
+        if (o.password && o.trailingIcon.empty()) st.storage->SetBool(st.revealKey, !st.reveal);
+    }
+    ImGui::PopStyleVar();
+}
+
+void textFieldClaimHover(bool claim) {
+    if (claim && ImGui::GetCurrentContext()->HoveredId == 0) ImGui::SetHoveredID(ImGui::GetID("##container"));
+}
+
 TextFieldResult textField(const char* id, std::string& value, const TextFieldOptions& o) {
     const Scheme& s = scheme();
     TextFieldResult res;
@@ -76,14 +179,10 @@ TextFieldResult textField(const char* id, std::string& value, const TextFieldOpt
     const float w = l.w, h = l.h;
     const bool hasLabel = !o.label.empty();
     const bool lead = hasIcon(o.leadingIcon);
-    // Password fields get a visibility toggle unless another trailing icon was asked for.
     ImGui::PushID(id);
-    ImGuiStorage* st = ImGui::GetStateStorage();
-    const ImGuiID focusKey = ImGui::GetID("##focused"), revealKey = ImGui::GetID("##reveal");
-    const ImGuiID clickFocusKey = ImGui::GetID("##clickFocus");
-    const bool focused = st->GetBool(focusKey, false);
-    bool reveal = st->GetBool(revealKey, false);
-    const std::string_view trailing = trailingIcon(o, reveal);
+    TextFieldState st = textFieldState();
+    // Password fields get a visibility toggle unless another trailing icon was asked for.
+    const std::string_view trailing = textFieldTrailingIcon(o, st.reveal);
     const bool trail = l.trail;
 
     field::FieldFrame f;
@@ -97,7 +196,7 @@ TextFieldResult textField(const char* id, std::string& value, const TextFieldOpt
     f.inputW = std::max(1.0f, w - (f.inputX - f.p.x) - (trail ? dp(52) : dp(16)));
 
     ImGui::BeginGroup();
-    field::drawFieldBackground(f, focused, field::containerHovered(f), field::scopeDisabled());
+    field::drawFieldBackground(f, st.focused, field::containerHovered(f), field::scopeDisabled());
     // Body text at bodyLarge, vertically placed per variant.
     pushFont(TextStyle::BodyLarge);
     const float lineH = l.lineH, inputY = l.inputY;
@@ -108,65 +207,29 @@ TextFieldResult textField(const char* id, std::string& value, const TextFieldOpt
     ImGui::PushStyleColor(ImGuiCol_FrameBgActive, Color{0, 0, 0, 0}.vec4());
     ImGui::PushStyleColor(ImGuiCol_InputTextCursor, (o.error ? s.error : s.primary).vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {0, 0});
-    ImGuiInputTextFlags flags = ImGuiInputTextFlags_CallbackResize;
-    if (o.password && !reveal) flags |= ImGuiInputTextFlags_Password;
-    if (o.readOnly) flags |= ImGuiInputTextFlags_ReadOnly;
-    if (st->GetBool(clickFocusKey, false)) {
-        st->SetBool(clickFocusKey, false);
-        ImGui::SetKeyboardFocusHere();
-    }
-    if (o.multiline) {
-        // At least a line, also in a short field: ImGui takes a height <= 0 as "the available height minus that",
-        // which would grow the input to the window's height.
-        const float inputH = std::max(h - inputY - dp(8), lineH);
-        res.changed = ImGui::InputTextMultiline("##input", value.data(), value.capacity() + 1, {f.inputW, inputH},
-                                                flags, field::inputResizeCallback, &value);
-    } else {
-        flags |= ImGuiInputTextFlags_EnterReturnsTrue;
-        ImGui::SetNextItemWidth(f.inputW);
-        // ImGui takes a C string; one buffer, reused (the UI runs on one thread), saves an allocation per field and
-        // frame.
-        static std::string hint;
-        hint.assign((!o.placeholder.empty() && (!hasLabel || focused)) ? o.placeholder : std::string_view{});
-        res.accepted = ImGui::InputTextWithHint("##input", hint.c_str(), value.data(), value.capacity() + 1, flags,
-                                                field::inputResizeCallback, &value);
-        res.changed = ImGui::IsItemEdited();
-    }
-    res.committed = ImGui::IsItemDeactivatedAfterEdit();
-    const bool active = ImGui::IsItemActive();
-    const bool dis = itemDisabled();
-    bool hovered = ImGui::IsItemHovered();
+    // A multiline input is at least a line, also in a short field: ImGui takes a height <= 0 as "the available height
+    // minus that", which would grow the input to the window's height. With a label, the placeholder shows only while
+    // editing (the label sits where it would).
+    const float inputH = o.multiline ? std::max(h - inputY - dp(8), lineH) : 0.0f;
+    const std::string_view hint =
+        (!o.placeholder.empty() && (!hasLabel || st.focused)) ? std::string_view{o.placeholder} : std::string_view{};
+    textFieldInput(st, value, o, {f.inputW, inputH}, hint, res);
+    const bool active = st.active, dis = st.disabled;
+    bool hovered = st.hovered;
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(4);
     ImGui::PopFont();
-    st->SetBool(focusKey, active);
 
     // Clicking anywhere in the container (but the trailing icon) focuses the input, on the next frame.
-    const bool claimContainer = !active && !dis && field::containerHovered(f);
-    if (claimContainer) {
-        hovered = true;
-        const bool onTrailing = trail && ImGui::GetMousePos().x >= f.p.x + w - dp(50);
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemActive() && !onTrailing &&
-            ImGui::IsWindowHovered()) {
-            st->SetBool(clickFocusKey, true);
-            requestFrame();
-        }
-    }
+    const bool claimContainer = textFieldContainerClick(st, f, trail, f.p.x + w - dp(50));
+    if (claimContainer) hovered = true;
     if (trail) {
         ImGui::SetCursorScreenPos({f.p.x + w - dp(48) - dp(2), f.p.y + (o.multiline ? dp(4) : (h - dp(48)) * 0.5f)});
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
-        if (ImGui::InvisibleButton("##trailing", {dp(48), dp(48)})) {
-            res.trailingClicked = true;
-            if (o.password && o.trailingIcon.empty()) st->SetBool(revealKey, !reveal);
-        }
-        ImGui::PopStyleVar();
+        textFieldTrailingButton(st, o, {dp(48), dp(48)}, res);
     }
     field::drawFieldDecor(f, o.label, active, hovered, !value.empty(), o.error, dis, o.leadingIcon, trailing,
                           ImGui::GetID("##lbl"), o.multiline);
-    // The container's padding and label are the field's (a click there focuses it on the next frame): claimed as
-    // hovered when nothing inside took it (the input, the trailing icon), so an element around the field (a clickable
-    // Card's press item, submitted later) doesn't take the press there.
-    if (claimContainer && ImGui::GetCurrentContext()->HoveredId == 0) ImGui::SetHoveredID(ImGui::GetID("##container"));
+    textFieldClaimHover(claimContainer);
 
     ImGui::SetCursorScreenPos(f.p);
     ImGui::Dummy({w, h});

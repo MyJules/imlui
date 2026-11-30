@@ -87,6 +87,8 @@ bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, i
     std::optional<std::pair<float, float>> indicator;
     std::optional<std::pair<float, float>> selectedTab;
     bool selectedDisabled = false;
+    // The focused tab's highlight: its focus rect goes on after the loop, so the next tab doesn't paint over it.
+    std::optional<std::pair<ImVec2, ImVec2>> ring;
     for (int i = 0; i < static_cast<int>(items.size()); ++i) {
         const ImVec2 a{p.x + l.tabW * static_cast<float>(i), p.y};
         ImGui::SetCursorScreenPos(a);
@@ -119,8 +121,11 @@ bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, i
         // Unselected tabs are secondary text, the selected and the hovered one primary, a pressed one secondary.
         const bool primary = (sel || state == State::Hover) && state != State::Pressed;
         const Color fg = item.disabled ? k.textDisabled : (primary ? k.text : k.textSecondary);
+        // A label wider than its tab is clipped to it rather than running into the next one.
+        dl->PushClipRect(a, b, true);
         drawContent(dl, c, a.x + (l.tabW - c.width) * 0.5f, a.y + l.h * 0.5f, fg);
-        if (item.focused) drawFocusRect(dl, pa, pb, radius, look);
+        dl->PopClipRect();
+        if (item.focused) ring = std::pair{pa, pb};
 
         if (sel) {
             const float left = l.tabW * static_cast<float>(i);
@@ -151,6 +156,7 @@ bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, i
             drawIndicator(dl, {(x0 + x1) * 0.5f, p.y + l.h - dp(plateInsetX) - th * 0.5f}, x1 - x0, false,
                           selectedDisabled, look);
     }
+    if (ring) drawFocusRect(dl, ring->first, ring->second, radius, look);
     ImGui::PopID();
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy({l.w, l.h});
