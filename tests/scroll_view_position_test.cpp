@@ -30,6 +30,7 @@ protected:
     void TearDown() override {
         pointer::reset();
         touch::reset();
+        setZoom(1.0f); // a test that zooms the app and failed half way
     }
 
     void run(const std::string& code) { ASSERT_EQ(m_h.run(code), "") << code; }
@@ -297,5 +298,101 @@ TEST_F(ScrollPositionTest, FillingElementsDontScrollSideways) {
     }
     setTheme(Theme{});
     applyPendingTheme();
+    EXPECT_TRUE(luaui::errors().empty()) << (luaui::errors().empty() ? "" : luaui::errors().front());
+}
+
+namespace {
+
+/// The ScrollView child windows that are laid out (not clipped away), smaller than `maxHeight` pixels.
+std::vector<ImGuiWindow*> shownScrollWindows(float maxHeight) {
+    std::vector<ImGuiWindow*> out;
+    for (ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+        if ((w->Flags & ImGuiWindowFlags_ChildWindow) && w->Active && !w->Hidden && w->Size.y < maxHeight &&
+            std::string_view{w->Name}.find("##scroll") != std::string_view::npos)
+            out.push_back(w);
+    return out;
+}
+
+/// List rows made of small ScrollViews (an app's rounded, colored rows): an icon, a filling Column of two filling
+/// Texts, and two fixed-width Texts, in 56dp less 2 x 12dp of padding: the content fills the row exactly. Twelve in a
+/// ListView, and one on its own.
+constexpr std::string_view listRows = R"(
+    s = state { w = 700 }
+    local function row(i)
+        return ScrollView { height = 56, padding = 12, rounding = 4, color = "onSurface/0.06",
+            Row { spacing = 12, Box { width = 32, height = 32 },
+                Column { width = -1, spacing = 0, Text { "Name " .. i, width = -1 },
+                         Text { "D:/Lib", width = -1, style = "bodySmall" } },
+                Text { "3.5 GB", width = 96, align = "end" }, Text { "Yesterday", width = 120, align = "end" } } }
+    end
+    root = Column { width = function() return s.w end,
+        ListView { id = "list", height = 300, spacing = 2, itemHeight = 56, model = 12, delegate = row },
+        row(0) })";
+
+} // namespace
+
+// Small ScrollViews as list rows, whose content fills their width and exactly fits their height, show no scrollbar: at
+// any app zoom (fractional ones too: the padding is in whole pixels), after zooming in and out, a step at a time or
+// several steps on consecutive frames (ImGui's scrollbar "stabilizer" used to keep the horizontal scrollbar that
+// toggled on each step for good, and with it a vertical one), and after the rows got narrower. Content wider than the
+// view still scrolls sideways after all that.
+TEST_F(ScrollPositionTest, ListRowsStayWithoutScrollbarsAcrossZoom) {
+    run(std::string{listRows});
+    const auto settle = [&] {
+        frames(3);
+        for (int i = 0; i < 20 && frameRequested(); ++i)
+            frames();
+        frames(2);
+    };
+    const auto expectNoScrollbars = [&](std::string_view when) {
+        // Not the ListView itself (taller content: it scrolls).
+        const std::vector<ImGuiWindow*> rows = shownScrollWindows(dp(100.0f));
+        EXPECT_GT(rows.size(), 2u) << when;
+        for (const ImGuiWindow* w : rows) {
+            const std::string what =
+                std::format("{} (zoom {}): {} content {}x{}, inner {}x{}", when, zoom(), w->Name, w->ContentSize.x,
+                            w->ContentSize.y, w->InnerRect.GetWidth(), w->InnerRect.GetHeight());
+            EXPECT_FALSE(w->ScrollbarX) << what;
+            EXPECT_FALSE(w->ScrollbarY) << what;
+            EXPECT_LE(w->ContentSize.x + w->WindowPadding.x * 2.0f, w->InnerRect.GetWidth()) << what;
+            EXPECT_LE(w->ContentSize.y + w->WindowPadding.y * 2.0f, w->InnerRect.GetHeight()) << what;
+            EXPECT_EQ(w->ScrollMax.x, 0.0f) << what;
+            EXPECT_EQ(w->ScrollMax.y, 0.0f) << what;
+        }
+    };
+    const auto setAppZoom = [](float z) {
+        setZoom(z);
+        reapplyTheme();
+    };
+    settle();
+    expectNoScrollbars("at first");
+    for (const float z : {1.25f, 1.0f, 0.8f, 1.0f, 1.5f, 1.1f, 0.67f, 1.75f, 0.9f, 1.0f}) {
+        setAppZoom(z);
+        settle();
+        expectNoScrollbars("one step");
+    }
+    // Ctrl + wheel: a step on each frame.
+    for (const std::array<float, 6>& steps :
+         {std::array{1.1f, 1.25f, 1.5f, 1.25f, 1.1f, 1.0f}, std::array{0.9f, 0.8f, 0.75f, 0.8f, 0.9f, 1.25f}}) {
+        for (const float z : steps) {
+            setAppZoom(z);
+            frames();
+        }
+        settle();
+        expectNoScrollbars("steps on consecutive frames");
+    }
+    setAppZoom(1.0f);
+    for (const int w : {600, 450, 700, 380, 700}) {
+        run(std::format("s.w = {}", w));
+        settle();
+        expectNoScrollbars(std::format("width {}", w));
+    }
+    // Wider content still scrolls sideways.
+    run(R"(root = ScrollView { height = 56, padding = 12, Row { Box { width = 2000, height = 32 } } })");
+    settle();
+    const std::vector<ImGuiWindow*> wide = shownScrollWindows(dp(100.0f));
+    ASSERT_EQ(wide.size(), 1u);
+    EXPECT_TRUE(wide[0]->ScrollbarX);
+    EXPECT_GT(wide[0]->ScrollMax.x, 0.0f);
     EXPECT_TRUE(luaui::errors().empty()) << (luaui::errors().empty() ? "" : luaui::errors().front());
 }

@@ -827,7 +827,10 @@ A scrolling child region that stacks its children.
 
 **Scrollbars.** Content taller than the view shows a vertical scrollbar, and content wider than it (a zoomed image,
 a `Row` of fixed widths, a `Canvas` wider than the view) a horizontal one, at the bottom; each only while it's needed.
-Children that fill the width (the default for most) never make it wider. The mouse wheel scrolls vertically,
+Children that fill the width (the default for most) never make it wider, and content exactly as tall as the view
+less its `padding` (a 56dp list row with `padding = 12` round 32dp of content) shows no vertical scrollbar at any zoom:
+the padding is in whole pixels (truncated, like ImGui's own sizes). A zoom step, or a vertical scrollbar appearing, can
+show a horizontal scrollbar for the one frame before the content is laid out again. The mouse wheel scrolls vertically,
 Shift + wheel (or a horizontal wheel, a touchpad) horizontally.
 
 A ScrollView **keeps its scroll position when it moves**. When the same element is rendered somewhere else (under
