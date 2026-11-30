@@ -3,6 +3,8 @@
 // its area isn't rendered, and the errors (docking off, a bad layout, a name used twice). Saved layouts: saveLayout,
 // loadLayout (a round trip, tab order and selection, missing and new windows, floating ones, malformed input), a
 // layout's `windows`, onLayoutChanged, and Window { layoutName } (a stable identity, duplicates reported).
+// DockSpace { persist }: saved on a change, restored on the next run, a reset that holds, a bad saved file that falls
+// back to `layout` without an error, a loaded layout saved, persist without an app reported.
 #include <gtest/gtest.h>
 
 import std;
@@ -16,6 +18,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.test.headless_frame;
+import imlui.test.temp_dir;
 
 using namespace imlui;
 
@@ -477,4 +480,122 @@ TEST_F(DockingTest, ALayoutNameUsedTwiceIsReported) {
     // The first keeps the name: it is the one saved.
     run(R"(local l = ds:saveLayout()
            assert(l[1].windows[1] == "same" and #l[1].windows == 1, ds:saveLayoutText()))");
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// DockSpace { persist }: the arrangement kept in ui.storage between runs (each run a harness of its own over one
+// storage folder).
+
+namespace {
+
+constexpr std::string_view persisted = R"(
+    root = ApplicationWindow {
+        app = "DockPersistTest", padding = 0, scrollable = false,
+        DockSpace {
+            id = "ds", name = "editor", persist = "layout.lua",
+            layout = { split = "left", ratio = 0.25, "scene", { split = "down", ratio = 0.5, "console", "view" } },
+        },
+        Window { id = "scene", title = "Scene", dock = "scene" },
+        Window { id = "console", title = "Console", dock = "console" },
+        Window { id = "view", title = "View", dock = "editor" },
+    })";
+
+class DockPersistTest : public ::testing::Test {
+protected:
+    /// A new run of the app: a new harness (the last one gone first: one at a time), the same storage folder.
+    void start(std::string_view code = persisted) {
+        m_h.reset();
+        m_h.emplace(test::HeadlessFrame::Options{.builtins = true, .storageDir = m_dir.path()});
+        ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+        ASSERT_EQ(m_h->run(code), "");
+        m_h->renderFrames("root", 3);
+    }
+    void run(std::string_view code) { ASSERT_EQ(m_h->run(code), ""); }
+    ImGuiDockNode* areaNode(std::string_view area) {
+        for (const auto& [n, id] : m_h->instance<DockSpace>("ds")->areas())
+            if (n == area) return ImGui::DockBuilderGetNode(id);
+        return nullptr;
+    }
+    [[nodiscard]] std::filesystem::path saved() const { return m_dir.path() / "layout.lua"; }
+    [[nodiscard]] std::string savedText() const {
+        std::ifstream in{saved(), std::ios::binary};
+        return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+    }
+    /// The user drags Console onto the scene area (a tab after Scene) and lets go.
+    void rearrange() {
+        moveWindow("Console", areaNode("scene")->ID);
+        m_h->renderFrames("root", 3);
+    }
+
+    test::TempDir m_dir;
+    std::optional<test::HeadlessFrame> m_h;
+};
+
+} // namespace
+
+TEST_F(DockPersistTest, TheUsersChangeIsSavedAndRestoredOnTheNextRun) {
+    start();
+    EXPECT_FALSE(std::filesystem::exists(saved())) << "a build isn't the user's change";
+    rearrange();
+    ASSERT_TRUE(std::filesystem::exists(saved()));
+    run("text = ds:saveLayoutText()");
+    run("assert(ui.storage.read('layout.lua') == text, ui.storage.read('layout.lua'))");
+
+    start(); // the next run
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    EXPECT_EQ(imguiWindow("Console")->DockId, areaNode("scene")->ID);
+    EXPECT_EQ(tabTitles(areaNode("scene")), (std::vector<std::string>{"Scene", "Console"}));
+}
+
+TEST_F(DockPersistTest, AResetHoldsAtTheNextRun) {
+    start();
+    rearrange();
+    ASSERT_TRUE(std::filesystem::exists(saved()));
+    run("ds:resetLayout()");
+    m_h->renderFrames("root", 3);
+    EXPECT_FALSE(std::filesystem::exists(saved()));
+    EXPECT_EQ(imguiWindow("Console")->DockId, areaNode("console")->ID);
+
+    start();
+    EXPECT_EQ(imguiWindow("Console")->DockId, areaNode("console")->ID);
+    // Changed again after the reset: saved again.
+    rearrange();
+    EXPECT_TRUE(std::filesystem::exists(saved()));
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+TEST_F(DockPersistTest, ABadSavedLayoutFallsBackToTheLayoutQuietly) {
+    // Cut short by a crash, not a layout at all, a split that doesn't exist, edited into code.
+    for (const std::string_view bad :
+         {std::string_view{"{ split = \"left\", ratio = "}, std::string_view{"\"scene\""},
+          std::string_view{"{ split = \"sideways\", \"a\", \"b\" }"}, std::string_view{"os.exit(1)"},
+          std::string_view{"\x00\xff garbage", 10}, std::string_view{}}) {
+        m_dir.write("layout.lua", bad);
+        start();
+        EXPECT_TRUE(luaui::errors().empty()) << bad << ": " << luaui::errors().front();
+        EXPECT_EQ(imguiWindow("Console")->DockId, areaNode("console")->ID) << bad;
+        EXPECT_NEAR(areaNode("scene")->Size.x, 200.0f, 2.0f) << bad;
+    }
+}
+
+TEST_F(DockPersistTest, ALoadedLayoutIsSavedOnceBuilt) {
+    start();
+    run(R"(assert(ds:loadLayout { split = "right", ratio = 0.4, { area = "scene", windows = { "Scene", "Console" } },
+                                  { area = "view", windows = { "View" } } }))");
+    m_h->renderFrames("root", 5);
+    ASSERT_TRUE(std::filesystem::exists(saved()));
+    run("assert(ui.storage.read('layout.lua') == ds:saveLayoutText(), ui.storage.read('layout.lua'))");
+    EXPECT_NE(savedText().find("\"right\""), std::string::npos) << savedText();
+}
+
+TEST_F(DockPersistTest, PersistWithoutAnAppIsReported) {
+    std::string code{persisted};
+    code.replace(code.find("app = \"DockPersistTest\","), std::string_view{"app = \"DockPersistTest\","}.size(), "");
+    start(code);
+    EXPECT_TRUE(hasError("DockSpace: persist = \"layout.lua\": the app has no storage folder"));
+    rearrange(); // saving is skipped, reported once
+    EXPECT_EQ(std::ranges::count_if(luaui::errors(),
+                                    [](const std::string& e) { return e.find("persist") != std::string::npos; }),
+              1);
+    EXPECT_FALSE(std::filesystem::exists(saved()));
 }

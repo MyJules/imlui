@@ -461,6 +461,8 @@ The root element. It fills the native window, with no decoration, and stacks its
 | `viewports` | bool | `false` | *Raw, read by the engine* when the script loads (and on every reload). `true`: a [`Window`](#window) dragged out of the app window becomes an OS window of its own (ImGui's multi-viewports) and merges back when dropped inside it; its menus and popups stay on its monitor. Windows, macOS and Linux on X11 only: elsewhere (Wayland, the web) it does nothing and windows stay inside the app window. |
 | `docking` | bool | `false` | *Raw, read by the engine* when the script loads (and on every reload). `true`: [`Window`](#window)s dock, into a [`DockSpace`](#dockspace) or onto each other (dragged by the title bar onto another window, which shows where it can go: a tab, or a side). A `DockSpace` needs it. The app window itself never docks. |
 | `renderer` | `"auto"` \| `"opengl"` \| `"gpu"` \| `"direct3d12"` \| `"vulkan"` \| `"metal"` | `"auto"` | *Raw, read by the engine* when the script first loads, before the window opens (a reload that changes it applies at the next start, and says so in the log). What the window renders with: `"opengl"`, OpenGL 3.3 core; `"gpu"`, [SDL_GPU](https://wiki.libsdl.org/SDL3/CategoryGPU) with the platform's driver (Direct3D 12 on Windows, Metal on Apple, Vulkan elsewhere); or one SDL_GPU driver by name. `"auto"` is OpenGL for now: SDL_GPU has only been checked on Windows, and opening its device takes about 0.3 s longer. Both draw the same pixels (an 8-bit, non-sRGB swapchain, as OpenGL's framebuffer). When the renderer asked for can't start (no such driver, a GPU SDL_GPU can't drive, no OpenGL 3.3), the window falls back to the other one and logs a warning. The environment variable `IMLUI_RENDERER` (same names) overrides it, for tests and for a machine whose driver misbehaves. An unknown name is reported like a script error. |
+| `app` | string | — | *Raw, read when the window is made* (by the constructor). The app's name, which names its [storage](lua-api.md#storage) folder: the per-user folder the OS gives the app, `%APPDATA%\org\app` on Windows, `~/Library/Application Support/org/app` on macOS, `~/.local/share/org/app` elsewhere (created on first use). A plain folder name (no `/`, `\`, `:`, `..`, ...); a bad one is an error at the constructor. `ui.storage` works from the moment the window is made: in handlers, components, bindings, not in code that runs before (a script's top level above `return ApplicationWindow { ... }`, its children's tables). Without it, `ui.storage` and `DockSpace { persist }` report that it's missing. |
+| `org` | string | — | *Raw, read when the window is made.* The organisation the storage folder is under (optional, needs `app`): `org\app`. Without it, the folder is `app` alone. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
 ### Window
@@ -519,12 +521,14 @@ return ApplicationWindow {
 | `resizable` | bool | `true` | The splitters move. |
 | `splittable` | bool | `true` | A window can be docked beside another (splitting the area), not only as a tab. |
 | `autoHideTabBar` | bool | `false` | An area holding one window shows no tab bar. |
+| `persist` | string | — | A [`ui.storage`](lua-api.md#storage) name (`"layout.lua"`): the arrangement is kept there between runs. See [Saving the arrangement](#saving-the-arrangement). Needs `ApplicationWindow { app }` (reported otherwise). |
 | `width`, `height` | size | fill | *Raw.* See [sizes](#sizes); unset, the available width and the remaining height. |
 
 **Methods:**
 
 - `resetLayout()`: builds `layout` again on the next frame (reading it then, so a changed layout applies),
-  undocking every window, then docks the `Window`s that name an area of it again.
+  undocking every window, then docks the `Window`s that name an area of it again. With `persist`, it also deletes the
+  saved arrangement, so the reset holds at the next start.
 - `saveLayout() -> table`: the current arrangement, in `layout`'s form (see [below](#saving-the-arrangement)); `nil`
   before the DockSpace first rendered.
 - `saveLayoutText() -> string`: the same as text, a Lua table constructor, to store.
@@ -558,21 +562,36 @@ window's `dock`). It degrades gracefully when the app changed since the save:
 - an area name of the `layout` prop it lacks (the user emptied that area, which ImGui merges away, or the app added
   it since) is the central area, so a window docking there doesn't float.
 
-Where the layout is stored is the app's choice: imlui has no settings store, and the host knows no paths. With the
-Lua `io` library, for example:
+The simplest way to keep it between runs is `persist`, a name in the app's [storage](lua-api.md#storage):
 
 ```lua
-local file = "layout.lua" -- the app's own choice of place
+local ds = DockSpace { name = "editor", layout = defaultLayout, persist = "layout.lua" }
+local function resetLayout() ds:resetLayout() end -- also forgets the saved one
+return ApplicationWindow { app = "MyEditor", docking = true, padding = 0, scrollable = false, ds, --[[ the Windows ]] }
+```
+
+- The first time the DockSpace is built (each start, and after a hot reload), the saved arrangement is loaded instead
+  of `layout`, when there is one (a `loadLayout()` before the first frame wins over it).
+- Every change the user makes (when `onLayoutChanged` is told, just before it) is saved, and so is a layout the
+  script loads with `loadLayout()`, once it is built. The file is replaced atomically.
+- `resetLayout()` deletes it, so the next start builds `layout` too, until the user changes the arrangement again.
+- The saved file is the app's own, not the script: one that can't be read or is malformed (an older version's, cut
+  short, edited by hand) is a logged warning, and `layout` is built; never the error overlay. A failed save is
+  logged too. A `persist` name storage refuses, or a missing `ApplicationWindow { app }`, is reported (once).
+
+To keep it elsewhere, or to choose when, do it by hand with `saveLayoutText()`, `onLayoutChanged` and
+`loadLayout()`, here through [`ui.storage`](lua-api.md#storage) as well:
+
+```lua
 local ds = DockSpace {
     name = "editor", layout = defaultLayout,
-    onLayoutChanged = function(self)
-        local f = io.open(file, "w")
-        if f then f:write(self:saveLayoutText()); f:close() end
-    end,
+    onLayoutChanged = function(self) ui.storage.write("layout.lua", self:saveLayoutText()) end,
 }
-local f = io.open(file)
-if f then ds:loadLayout(f:read("a")); f:close() end -- before the first frame: built instead of `layout`
-return ApplicationWindow { docking = true, padding = 0, scrollable = false, ds, --[[ the Windows ]] }
+local root = ApplicationWindow { app = "MyEditor", docking = true, padding = 0, scrollable = false, ds, --[[ ... ]] }
+-- After the window named the app, before the first frame: built instead of `layout`.
+local saved = ui.storage.read("layout.lua")
+if saved then ds:loadLayout(saved) end -- a malformed one is reported (persist only logs it)
+return root
 ```
 
 A window's name in a layout is its `layoutName`, else its `title`; both are plain strings in `windows`, `selected`
@@ -586,7 +605,7 @@ numbers, booleans, `nil`, and comments); an area name alone is not text (`loadLa
 - Windows docked in a DockSpace show only while it renders: a hidden DockSpace (`visible = false`, another page) hides
   them; they come back with it.
 - The arrangement isn't saved between runs by itself (imlui keeps no `imgui.ini`): each start builds `layout`, unless
-  the app [saves it](#saving-the-arrangement) and loads it again.
+  the DockSpace has `persist` or the app [saves it](#saving-the-arrangement) and loads it again.
 - Look: docked windows have no outline; a gap (`spacing` x 0.75) separates the areas, showing the background until a
   splitter is hovered or dragged (`primary`). An area's tab bar is a title bar (`surfaceContainer`); the selected tab
   takes the window's color (`surfaceContainerLow`) with a `primary` line along its top (`outlineVariant` while another

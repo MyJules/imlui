@@ -5,7 +5,8 @@
 // mount `app:/` and more before start()), an ImGui context (with the Roboto text fonts and the Material icon font
 // loaded through those resources, as the Material widgets measure and draw with them), a TypeRegistry, a Renderer and,
 // once started, a Lua state set up like the Engine's: the registered types installed, the real `imlui.native` (with
-// empty host hooks), painter and `imlui.resource` libraries, and imlui:/imlui.lua loaded through the resource searcher.
+// empty host hooks), painter, `imlui.resource` and `imlui.storage` libraries (storage in Options::storageDir), and
+// imlui:/imlui.lua loaded through the resource searcher.
 // Lua code runs in the UI script environment (ui.env), so element constructors, `state`, `bind`, ids and the registered
 // types are free names, as in a UI script:
 //
@@ -36,11 +37,13 @@ import imlui.lua.node;
 import imlui.lua.painter;
 import imlui.lua.protected_render;
 import imlui.lua.resources;
+import imlui.lua.storage;
 import imlui.resources;
 import imlui.resources.directory_mount;
 import imlui.theme.font_library;
 import imlui.image.image_cache;
 import imlui.embedded.imlui;
+import imlui.storage;
 import imlui.theme.icons;
 import imlui.theme.system_fonts;
 import imlui.theme.typography;
@@ -75,6 +78,9 @@ public:
         /// Lets design "fluent" use the system's Segoe fonts where they are installed (setSystemFontsEnabled()). Off by
         /// default, so text measures the same on every machine (Roboto and Material Icons).
         bool systemFonts = false;
+        /// The folder `ui.storage` (and `DockSpace { persist }`) use, as EngineConfig::storageDir. Unset: the OS's
+        /// per-user folder of the app the script names, which a test shouldn't touch.
+        std::filesystem::path storageDir{};
     };
 
     HeadlessFrame();
@@ -156,6 +162,7 @@ private:
     Renderer m_renderer{m_types};
     ImageCache m_images{m_resources};
     luaui::NativeHooks m_hooks;
+    Storage m_storage{m_options.storageDir}; ///< ui.storage; outlives the state (closed first)
     lua::State* m_state = nullptr;
     int m_runRef = lua::noRef;
     int m_envRef = lua::noRef;
@@ -235,6 +242,7 @@ void HeadlessFrame::start() {
     lua::openlibs(m_state);
     m_hooks.fullDebug = m_options.fullDebug; // as EngineConfig::fullDebugLibrary: off unless asked for, as shipped
     luaui::registerNative(m_state, &m_hooks);
+    luaui::registerStorage(m_state, &m_storage);
     luaui::registerPainter(m_state);
     m_types.install(m_state);
     luaui::registerResources(m_state, m_resources, &m_loaded);

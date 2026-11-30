@@ -383,6 +383,68 @@ creates the `Image`: `Image { source = "img/logo.png" }`. So do the font names o
 [`theme { fonts = ... }`](theming.md#fonts). An image file that changes on disk is decoded again
 without a script reload.
 
+## Storage
+
+`ui.storage` keeps the app's own files between runs: settings, a [dock layout](elements.md#saving-the-arrangement),
+recent files. They live in one per-user folder the OS gives the app, named by the root window:
+
+```lua
+return ApplicationWindow { org = "MyCompany", app = "MyApp", ... }
+```
+
+| OS | Folder |
+|---|---|
+| Windows | `%APPDATA%\MyCompany\MyApp\` (`C:\Users\<user>\AppData\Roaming\...`) |
+| macOS | `~/Library/Application Support/MyCompany/MyApp/` |
+| Linux and others | `$XDG_DATA_HOME/MyCompany/MyApp/`, by default `~/.local/share/MyCompany/MyApp/` |
+
+`org` is optional (the folder is then `MyApp` alone); both are plain folder names. The folder is SDL's
+[`SDL_GetPrefPath`](https://wiki.libsdl.org/SDL3/SDL_GetPrefPath), created on first use. The host knows no paths:
+the script names the app, imlui finds the folder.
+
+| Function | Result |
+|---|---|
+| `ui.storage.read(name)` | The file's contents (a string, bytes as they are), `nil` when there is no such file, or `nil` and a message when it can't be read. |
+| `ui.storage.write(name, bytes)` | Replaces the file's contents with `bytes` (a string): `true`, or `false` and a message. **Atomic**: the bytes go to a temporary file, which is flushed to the disk and renamed over the old one, so a crash or a power cut leaves the old contents or the new ones, never a part. |
+| `ui.storage.remove(name)` | Deletes the file: `true` (also when there was none), or `false` and a message. |
+| `ui.storage.exists(name)` | `true` when the file exists. |
+| `ui.storage.list()` | The names of the stored files, sorted, or `nil` and a message. |
+| `ui.storage.folder()` | The folder as an OS path, to show the user (where a file went), or `nil` and a message. |
+
+```lua
+local saved = ui.storage.read("settings.lua")
+local chunk = saved and load("return " .. saved, "settings", "t", {}) -- data only: no globals
+local settings = chunk and chunk() or { dark = false }
+...
+ui.storage.write("settings.lua", ("{ dark = %s }"):format(settings.dark))
+```
+
+**Names** are plain file names in that folder: `"settings.lua"`, `"recent.json"`, `"layout v2.lua"`. No folders and
+nothing that leaves the folder or that a file system of one of the OSes refuses or reads differently, so a name that
+works on one OS works on all: a name is refused when it is empty, `.` or `..`; has a `/`, `\`, `:` (a drive or an
+alternate stream on Windows), `*`, `?`, `"`, `<`, `>`, `|` or a control character; starts or ends with a space, or
+ends with a `.`; is a device name Windows reserves (`CON`, `PRN`, `AUX`, `NUL`, `COM0`-`COM9`, `LPT0`-`LPT9`, with
+any extension); isn't valid UTF-8; is longer than 200 bytes; or ends with `.imlui-tmp` (the temporary files). Names
+are case-insensitive on Windows and (by default) macOS, case-sensitive on Linux: don't use two that differ only in
+case.
+
+**Errors.** A refused name, a non-string name or contents, or a call while no app is named raises an error at the
+caller's line (`main.lua:12: ui.storage.write: the name "a/b" has a '/': it must be a plain file name, without folders`). What the disk does (a file that
+can't be read, a full disk) is a result, `nil`/`false` and a message, never an error.
+
+**When it works.** `ApplicationWindow { app }` names the app when the window is made, so `ui.storage` works from then
+on: in handlers, components, bindings, timers, a `DockSpace`'s `persist`. Code that runs before can't use it: a
+script's top level above `return ApplicationWindow { ... }`, and the window's children's tables (built before the
+window). Make the window first (`local root = ApplicationWindow { ... }`, the reads, then `return root`), or read in
+a function that runs later. Each load (a hot reload too) starts with no app named, until its window is made.
+
+**Tests and CI.** The environment variable `IMLUI_STORAGE_DIR=<dir>` (`EngineConfig::storageDir`) puts the files in
+`<dir>` instead, whatever `org` and `app` say (`app` is still required): a test runs with fresh, throwaway storage,
+and never touches the user's.
+
+The native side is `require "imlui.storage"` (`setApp`, `problem`, `read`, `write`, `remove`, `exists`, `list`,
+`folder`), which the prelude wraps; scripts use `ui.storage`.
+
 ## Dynamic children
 
 `Repeater`, `If`, `Loader` and [`Responsive`](#responsive--compact-medium-expanded-large-extralarge-) are **inline**: their children are laid out as if they were direct children of the

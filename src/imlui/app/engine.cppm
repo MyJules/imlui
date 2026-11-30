@@ -9,7 +9,8 @@
 //    without a reload. The files are scanned on a thread of the engine's own every 400 ms (not the background pool,
 //    whose long-running tasks would hold it up), and not at all when no mount can change (only embedded files and
 //    .pak archives)
-//  * exposes `imlui.native` to Lua (theme, colors, time, quit, ...)
+//  * exposes `imlui.native` to Lua (theme, colors, time, quit, ...), and `imlui.storage` (ui.storage): a Storage per
+//    Lua state, in the folder the root `ApplicationWindow { org, app }` names (EngineConfig::storageDir overrides it)
 //  * owns the TypeRegistry: C++ element types and singletons registered with registerType<T>() and
 //    registerSingleton(), installed into every new Lua state
 //  * writes the Lua language-server definitions of those types instead of running, when EngineConfig::luaDefinitions
@@ -39,11 +40,13 @@ import imlui.lua.native;
 import imlui.lua.painter;
 import imlui.lua.protected_render;
 import imlui.lua.resources;
+import imlui.lua.storage;
 import imlui.resources;
 import imlui.resources.mount;
 import imlui.resources.name;
 import imlui.image.decode;
 import imlui.image.image_cache;
+import imlui.storage;
 import imlui.ui.background;
 import imlui.ui.clock;
 import imlui.ui.frame_request;
@@ -176,6 +179,9 @@ private:
     HostSettings m_settings{m_renderer};     ///< title, zoom, zoom shortcuts, window size: what m_hooks set
     luaui::NativeHooks m_hooks;
     lua::State* m_state = nullptr;
+    /// m_state's ui.storage: each load gets its own, so the app it names (ApplicationWindow { app }) is that script's.
+    /// Outlives the state (closed first).
+    std::unique_ptr<Storage> m_storage;
     int m_rootRef = lua::noRef;
     int m_tickRef = lua::noRef;
     int m_overlayRef = lua::noRef;
@@ -484,6 +490,7 @@ void Engine::shutdown() {
     log::info("shutting down");
     closeState(m_state);
     m_state = nullptr;
+    m_storage.reset();
     // What the dropped timers resumed (and the state's finalizers) may have added timers, posts and frame requests:
     // dropped too, or the next run() (tests run several) would start with them.
     clearMainTimers();
@@ -760,6 +767,9 @@ void Engine::reloadNow() {
     int overlays = lua::noRef;
     // What this load reads: a set of its own, so the names only the previous script read drop out (see m_loaded).
     auto loadedNames = std::make_unique<std::set<std::string>>();
+    // Its own storage too: the new script names its app when its ApplicationWindow is made. Destroyed after the state
+    // when the load fails (the state is closed inside the attempt).
+    auto storage = std::make_unique<Storage>(m_config.storageDir);
     // A transaction over the host settings: the script starts from the default theme and zoom shortcuts, and when
     // it fails, what it set while loading (the theme, the title, the zoom, the window size, ...) is undone.
     const bool ok = m_settings.reload([&] {
@@ -775,6 +785,7 @@ void Engine::reloadNow() {
         luaui::protectedCall(state, "loading the script", [&] {
             lua::openlibs(state);
             luaui::registerNative(state, &m_hooks);
+            luaui::registerStorage(state, storage.get());
             luaui::registerPainter(state);
             m_types.install(state); // before the DSL: its constructors look the registered types up
 
@@ -817,6 +828,7 @@ void Engine::reloadNow() {
 
     closeState(m_state);
     m_loaded = std::move(loadedNames); // after closing the old state, which held the old set
+    m_storage = std::move(storage);    // likewise
     watchThemeFonts();                 // the theme in use until the script's own applies (which adds its fonts)
     m_state = state;
     m_rootRef = root;
