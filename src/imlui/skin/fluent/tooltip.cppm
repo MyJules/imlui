@@ -1,7 +1,10 @@
-// Fluent tooltip: WinUI's ToolTip. The flyout fill with a flyout-stroke border of the stroke width, the control
-// radius, 8dp x 6dp padding, caption text (bodySmall, 12dp) in the primary text color, wrapping at WinUI's 320dp
-// maximum width. When it shows is md::tooltip's: on hover after ImGui's tooltip delay, also over a disabled item, never
-// inside an inert scope (an exiting element).
+// Fluent tooltip: Fluent 2's Tooltip in its default (`normal`) appearance. neutralBackground1 with no visible border
+// (Fluent's is transparent) and Tooltip's drop shadow (the `shadow8` values), the control radius (borderRadiusMedium),
+// 12dp x 5dp padding (7dp below: Fluent's 11/4/6 plus its 1dp border; and half caption1's leading), caption text
+// (bodySmall, Fluent's caption1, 12dp) in neutralForeground1, wrapping at Tooltip's 240dp maximum width. (The
+// `inverted` appearance, neutralBackgroundStatic with white text, isn't the default and isn't offered.) When it shows
+// is md::tooltip's: on hover after ImGui's tooltip delay, also over a disabled item, never inside an inert scope (an
+// exiting element).
 export module imlui.skin.fluent.tooltip;
 
 import std;
@@ -20,9 +23,12 @@ export namespace imlui::fluent {
 /// A tooltip for the last item (md::tooltip's parameters).
 void tooltip(const Look& look, std::string_view s);
 
-/// ToolTip's maximum width, dp (its text wraps inside it).
-inline constexpr float tooltipMaxWidth = 320.0f;
-/// The tooltip's text style (WinUI's caption).
+/// Tooltip's maximum width, dp (its text wraps inside it).
+inline constexpr float tooltipMaxWidth = 240.0f;
+/// Tooltip's padding with its border, dp: at the sides, above and below the text. Above and below, Fluent's 5dp and
+/// 7dp plus half of caption1's leading (a 16dp line of 12dp text; ImGui's lines are the font size high).
+inline constexpr float tooltipPaddingX = 12.0f, tooltipPaddingTop = 7.0f, tooltipPaddingBottom = 9.0f;
+/// The tooltip's text style (Fluent's caption1).
 inline constexpr TextStyle tooltipStyle = TextStyle::BodySmall;
 
 } // namespace imlui::fluent
@@ -39,20 +45,25 @@ void tooltip(const Look& look, std::string_view s) {
         return;
     }
     const Colors& c = look.colors;
-    const float padX = dp(8);
+    const float padX = dp(tooltipPaddingX), top = dp(tooltipPaddingTop), bottom = dp(tooltipPaddingBottom);
     ImGui::PushStyleColor(ImGuiCol_PopupBg, c.neutralBackground1.vec4());
-    ImGui::PushStyleColor(ImGuiCol_Border, c.neutralStroke2.vec4());
+    ImGui::PushStyleColor(ImGuiCol_Border, c.transparentStroke.vec4());
     ImGui::PushStyleColor(ImGuiCol_Text, c.neutralForeground1.vec4());
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {padX, dp(6)});
-    // A tooltip window isn't a popup to ImGui: it takes the window rounding and border.
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {padX, top});
+    // A tooltip window takes the window rounding, but the popup border size.
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, controlRadius(look));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, strokeWidth(look));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
     ImGui::BeginTooltip();
+    drawWindowShadow(c.shadow8, controlRadius(look));
     {
         const FontScope fs{tooltipStyle};
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {ImGui::GetStyle().ItemSpacing.x, 0.0f});
         ImGui::PushTextWrapPos(dp(tooltipMaxWidth) - padX); // window-local: the padding is on both sides
         ImGui::TextUnformatted(s.data(), s.data() + s.size());
         ImGui::PopTextWrapPos();
+        // The padding below is larger than above: the window padding is the top's.
+        ImGui::Dummy({0.0f, std::max(0.0f, bottom - top)});
+        ImGui::PopStyleVar();
     }
     ImGui::EndTooltip();
     ImGui::PopStyleVar(3);

@@ -124,6 +124,7 @@ public:
     // beginDialog/endDialog, snackbar, tooltip, divider, tableHeaderCell, tableCell, chart; the chrome hooks
     [[nodiscard]] std::optional<Color> applicationBackground() const override;
     [[nodiscard]] WindowChrome windowChrome() const override;
+    void windowShadow() const override;
     [[nodiscard]] float scrollViewRounding() const override;
     /// Fluent shifts the content (the Windows touch rubber band).
     [[nodiscard]] Overscroll overscroll() const override;
@@ -265,6 +266,7 @@ ImVec2 FluentSkin::colorFieldSize(Color c, std::string_view label, float width) 
 // ======== (C) lists, menus, navigation, containers, messages; element chrome ========
 std::optional<Color> FluentSkin::applicationBackground() const { return fluent::applicationBackground(look()); }
 Skin::WindowChrome FluentSkin::windowChrome() const { return fluent::windowChrome(look()); }
+void FluentSkin::windowShadow() const { fluent::windowShadow(look()); }
 float FluentSkin::scrollViewRounding() const { return fluent::scrollViewRounding(look()); }
 Overscroll FluentSkin::overscroll() const { return Overscroll::Bounce; }
 // -- (C1) lists, menus, navigation

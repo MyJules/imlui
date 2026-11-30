@@ -1127,7 +1127,7 @@ draws a `Button`, `skin().buttonSize(...)` is its intrinsic size.
 | Containers, messages | `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `snackbar`, `tooltip` (the renderer's `tooltip` prop) |
 | Others | `divider`/`dividerSize`, `tableHeaderCell`, `tableCell`, `chart`/`chartSize`, `brokenImage` (an `Image`'s placeholder for a missing or undecodable file) |
 | Tokens | `tokens()`: the skin's metrics (`SkinTokens`); the base class's forwards make them the `md::` widgets' tokens for the call |
-| Element chrome | `applicationBackground`, `windowChrome`, `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `tableChrome`, `separatorTextColor`, `linkColor` ([Element chrome](extending.md#element-chrome)) |
+| Element chrome | `applicationBackground`, `windowChrome`, `windowShadow`, `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `tableChrome`, `separatorTextColor`, `linkColor` ([Element chrome](extending.md#element-chrome)) |
 
 The engine's error overlay draws its buttons through the skin too.
 
@@ -1319,7 +1319,8 @@ cleanly:
 | `imlui.skin.fluent.control_colors` | `Fill` (`Accent`, `Standard`, `Subtle`), `ControlColors` (`fill`, `stroke`, `bottomStroke`, `text`), `controlColors(look, fill, state)` (accent follows `buttonFill`); for group A: `darkColors(look)` (lighter text than background), `solidControlFill(look)` (a slider's thumb), `accentToggleFill(look, state)` and `accentToggleGlyph(look, state)` (a checked checkbox, radio or switch, a slider's value), `altFill(look, state)` and `strongStroke(look, state)` (an unchecked checkbox, radio or switch) |
 | `imlui.skin.fluent.draw` | `drawControl(dl, a, b, radius, colors, stroke)`, `drawUnderline(dl, a, b, radius, color, width)`, `drawFocusRect(dl, a, b, radius, look)`; `Content` and `content(look, text, icon, style, iconDp)`, `drawContent(dl, content, x, cy, color, style)` |
 | `imlui.skin.fluent.rows` | For row-like items (list rows, menu rows, navigation items, tabs): `plateInsetX`, `plateInsetY` (the highlight's inset, dp), `indicatorThickness`, `indicatorLength`, `indicatorPressedLength` (the selection indicator, dp), `selectedColors(look, state)`, `rowColors(look, state, selected)` (animated 0..1 from unselected to selected), `drawIndicator(dl, center, length, vertical, disabled, look)` (the accent pill) |
-| `imlui.skin.fluent.flyout` | Floating surfaces. `drawFlyout(dl, a, b, radius, look)`: the background of one drawn in its own window (the snackbar's InfoBar, a chart's readout, a slider's value tip). For a popup anchored to a control (menus, combo box, color field): `beginFlyout(look, popupId, a, b, minWidth, gap, padding, maxHeight)` (then `ImGui::EndPopup()`), made of `placeFlyout(look, popupId, a, b, minWidth, gap)` (placement and shadow) and `pushFlyoutStyle(look, padding)`/`popFlyoutStyle()` (fill, border, radius, padding; also for a menu-bar `BeginMenu`); `flyoutPaddingY` (2dp, a list flyout's vertical padding) |
+| `imlui.skin.fluent.flyout` | Floating surfaces (Fluent 2's popover surfaces: `neutralBackground1`, the control radius, no visible border, a shadow). `drawFlyout(dl, a, b, radius, look)`: a small surface drawn in its own window or over everything (the snackbar's toast, a chart's readout, a slider's value tip), `shadow8` and the fill. For a popup anchored to a control (menus, combo box, color field): `beginFlyout(look, popupId, a, b, minWidth, gap, padding, maxHeight)` (then `ImGui::EndPopup()`), made of `placeFlyout(look, popupId, a, b, minWidth, gap)` (placement, without md's shadow), `pushFlyoutStyle(look, padding)`/`popFlyoutStyle()` (fill, no border, radius, padding; also for a menu-bar `BeginMenu`) and `drawFlyoutShadow(look)` (`shadow16`, from inside the popup); `flyoutPaddingY` (2dp, a list flyout's vertical padding) |
+| `imlui.skin.fluent.shadow` | Fluent 2's shadows: `drawShadow(dl, a, b, radius, shadow)` (`shadow2`..`shadow64` around a rounded rect, outside it: both layers in one mesh of `shadowRings` rings, the Gaussian of each layer per vertex, kept per size, radius and token), `drawWindowShadow(shadow, radius)` (around the current window, from inside it, the clip rect lifted), `shadowLayers` (+ `ShadowLayers`, `ShadowLayer`: the layers in pixels), `shadowReach` (+ `ShadowReach`), `shadowVertices`, `shadowIndices`, `shadowCacheSize` |
 
 ## Repository layout
 
@@ -1485,7 +1486,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.widgets.progress` | `progress` (linear), `circularProgress` |
 | `imlui.widgets.field` | Shared text-field plumbing (`FieldFrame`, decoration, background, supporting text) |
 | `imlui.widgets.text_field` | `textField`, `textFieldSize`; the input logic, shared with the Fluent text box: `textFieldState` (+ `TextFieldState`: last frame's focus, the reveal toggle), `textFieldInput` (the input, single or multiline, password, click-to-focus), `textFieldContainerClick`, `textFieldTrailingButton`, `textFieldClaimHover`, `textFieldTrailingIcon` |
-| `imlui.widgets.anchored_popup` | `placeAnchoredPopup` (below the anchor, kept in the main viewport, the shadow at last frame's size; a shadow radius for other skins) and `trackAnchoredPopup` (+ `AnchoredPopup`): the menus', dropdowns' and pickers' placement, the Fluent flyouts' too |
+| `imlui.widgets.anchored_popup` | `placeAnchoredPopup` (below the anchor, kept in the main viewport, the shadow at last frame's size; a shadow radius for other skins, `noPopupShadow` for one that draws its own) and `trackAnchoredPopup` (+ `AnchoredPopup`): the menus', dropdowns' and pickers' placement, the Fluent flyouts' too |
 | `imlui.widgets.menu` | Menu styling, `menuItem`, `menuDivider`, `beginMenu`/`endMenu` (menu-bar menus, submenus), `beginAnchoredMenu`/`endAnchoredMenu` |
 | `imlui.widgets.dropdown` | `dropdown`, `dropdownSize` |
 | `imlui.widgets.spin_box` | `spinBox`; shared with the Fluent number box: its value rules `spinStepSize` and `spinBoxApply`, and its input `spinBoxInput` (+ `SpinBoxInput`) with `spinBoxFocused` |
@@ -1524,18 +1525,18 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.skin.fluent.segmented` | `fluent::segmented`, `segmentedSize` |
 | `imlui.skin.fluent.slider` | `fluent::slider`, `sliderSize` (WinUI's Slider; md's format check and snapping) |
 | `imlui.skin.fluent.progress` | `fluent::progress`, `circularProgress` and their sizes (ProgressBar, ProgressRing) |
-| `imlui.skin.fluent.chrome` | Fluent's element chrome: `applicationBackground`, `windowChrome`, `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `tableChrome`, `separatorTextColor`, `linkColor`, `brokenImage` |
+| `imlui.skin.fluent.chrome` | Fluent's element chrome: `applicationBackground`, `windowChrome`, `windowShadow` (`shadow28`), `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `tableChrome`, `separatorTextColor`, `linkColor`, `brokenImage` |
 | `imlui.skin.fluent.inputs` | Fluent's inputs (group B): `fluent::textField`, `spinBox`, `dropdown`, `colorField` and their sizes; `headerHeight`, `descriptionHeight`, `flyoutRowHeight` and the Fluent constants without a token (`innerButtonWidth`, `innerButtonMargin`, `descriptionGap`, `flyoutGap`, `swatchInset`, `pickerPadding`, `pickerWidth`). The combo box and the color field open `common`'s flyout; privately, the combo box's rows (`flyoutRow`: WinUI's ComboBoxItem) |
-| `imlui.skin.fluent.list` | `fluent::listItem`/`listItemSize` (WinUI's list row), `expander`/`expanderSize` (the Expander header) |
-| `imlui.skin.fluent.menu` | `fluent::menuItem`, `beginMenu`/`endMenu`, `beginAnchoredMenu`/`endAnchoredMenu` (WinUI's MenuFlyout), `menuRowHeight` |
-| `imlui.skin.fluent.tabs` | `fluent::tabs`, `tabsSize`: primary as a SelectorBar, secondary as a TabView |
-| `imlui.skin.fluent.navigation` | `fluent::navigationItem`, `navigationRailItem`, `navigationBarItem` and their sizes (WinUI's NavigationViewItem) |
-| `imlui.skin.fluent.navigation_drawer` | `fluent::beginModalDrawer`/`endModalDrawer` (NavigationView's overlay pane) |
-| `imlui.skin.fluent.card` | `fluent::beginCard`, `endCard`, `cardSize`, `cardColors` (+ `CardColors`): md's card child window and card stack, Fluent's colors and stroke |
-| `imlui.skin.fluent.dialog` | `fluent::beginDialog`, `endDialog` (WinUI's ContentDialog) |
-| `imlui.skin.fluent.snackbar` | `fluent::snackbar`, `snackbarLayout` (+ `SnackbarLayout`), `snackbarActionLabel` (WinUI's InfoBar) |
-| `imlui.skin.fluent.tooltip` | `fluent::tooltip` (WinUI's ToolTip) |
-| `imlui.skin.fluent.divider` | `fluent::divider`, `dividerSize` |
+| `imlui.skin.fluent.list` | `fluent::listItem`/`listItemSize` (WinUI's list row), `expander`/`expanderSize` (Fluent 2's AccordionHeader) |
+| `imlui.skin.fluent.menu` | `fluent::menuItem`, `beginMenu`/`endMenu` (a submenu's row drawn over ImGui's invisible BeginMenu item), `beginAnchoredMenu`/`endAnchoredMenu` (Fluent 2's Menu), `menuRowHeight`, `menuRowColors` (+ `MenuRowColors`), `menuRowGap`, `menuRowInsetX`, `menuPaddingY`, `menuMinWidth` |
+| `imlui.skin.fluent.tabs` | `fluent::tabs`, `tabsSize`: Fluent 2's TabList, primary its `transparent` appearance, secondary its `subtle` one; `tabColors` (+ `TabColors`), `tabSelectedStyle`, `tabIndicatorThickness`, `tabIndicatorInset`, `tabPaddingX` |
+| `imlui.skin.fluent.navigation` | `fluent::navigationItem`, `navigationRailItem`, `navigationBarItem` and their sizes (Fluent 2's NavItem), `navColors` (+ `NavColors`), the indicator's and the drawer item's metrics |
+| `imlui.skin.fluent.navigation_drawer` | `fluent::beginModalDrawer`/`endModalDrawer` (Fluent 2's NavDrawer as an OverlayDrawer) |
+| `imlui.skin.fluent.card` | `fluent::beginCard`, `endCard`, `cardSize`, `cardColors` (+ `CardColors`): md's card child window and card stack, Fluent 2's Card colors, stroke and `shadow4` |
+| `imlui.skin.fluent.dialog` | `fluent::beginDialog`, `endDialog` (Fluent 2's Dialog), its metrics |
+| `imlui.skin.fluent.snackbar` | `fluent::snackbar`, `snackbarLayout` (+ `SnackbarLayout`), `snackbarActionLabel` (Fluent 2's Toast) |
+| `imlui.skin.fluent.tooltip` | `fluent::tooltip` (Fluent 2's Tooltip) |
+| `imlui.skin.fluent.divider` | `fluent::divider`, `dividerSize` (in a menu, Fluent 2's MenuDivider: `menuDividerHeight`, `menuDividerLine`) |
 | `imlui.skin.fluent.table` | `fluent::tableHeaderCell`, `tableCell` |
 | `imlui.skin.fluent.chart` | `fluent::chart`, `chartSize` |
 

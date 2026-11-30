@@ -17,6 +17,7 @@ import imlui.skin.fluent.snackbar;
 import imlui.theme.dpi;
 import imlui.theme.fluent_colors;
 import imlui.theme.theme;
+import imlui.theme.typography;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
@@ -170,14 +171,18 @@ TEST_F(FluentContainersTest, CardSizeFollowsThePadding) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// elevated: card fill and stroke; filled: the layer, no stroke; outlined: the surface and a divider stroke. A
-// translucent fill is pushed as the surface painted over what it is on, and a `color` replaces it.
+// elevated: v9's filled card (neutralBackground1, shadow4, no stroke); filled: filled-alternative (neutralBackground2,
+// shadow4); outlined: the surface and a neutralStroke1 stroke, no shadow. A translucent fill is pushed as the surface
+// painted over what it is on, and a `color` replaces it.
 TEST_F(FluentContainersTest, CardVariantsMapToFluentFills) {
     const fluent::Look look = fluentSkin().look();
     const fluent::Colors& c = look.colors;
-    EXPECT_EQ(fluent::cardColors(look, CardVariant::Elevated).stroke, c.neutralStroke2);
+    EXPECT_EQ(fluent::cardColors(look, CardVariant::Elevated).stroke.a, 0.0f);
+    EXPECT_TRUE(fluent::cardColors(look, CardVariant::Elevated).shadow);
     EXPECT_EQ(fluent::cardColors(look, CardVariant::Filled).stroke.a, 0.0f);
-    EXPECT_EQ(fluent::cardColors(look, CardVariant::Outlined).stroke, c.neutralStroke2);
+    EXPECT_TRUE(fluent::cardColors(look, CardVariant::Filled).shadow);
+    EXPECT_EQ(fluent::cardColors(look, CardVariant::Outlined).stroke, c.neutralStroke1);
+    EXPECT_FALSE(fluent::cardColors(look, CardVariant::Outlined).shadow);
     for (const CardVariant v : {CardVariant::Elevated, CardVariant::Filled, CardVariant::Outlined})
         EXPECT_FLOAT_EQ(fluent::cardColors(look, v).fill.a, 1.0f);
 
@@ -188,7 +193,7 @@ TEST_F(FluentContainersTest, CardVariantsMapToFluentFills) {
     m_h.renderFrames("root", 2);
     const Color bg = Color::from(ImGui::GetStyle().Colors[ImGuiCol_WindowBg]);
     EXPECT_EQ(block("e")->surface(), overlay(bg, c.neutralBackground1.withAlpha(1.0f), c.neutralBackground1.a));
-    EXPECT_EQ(block("f")->surface(), c.neutralBackground1);
+    EXPECT_EQ(block("f")->surface(), c.neutralBackground2);
     EXPECT_EQ(block("o")->surface(), bg);
     EXPECT_EQ(block("x")->surface(), (Color{1, 0, 0, 1}));
     EXPECT_EQ(block("e")->cards(), 1u);
@@ -260,6 +265,27 @@ TEST_F(FluentContainersTest, DialogOpensClosesAndKeepsItsStacksBalanced) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// v9's DialogSurface: 24dp padding, borderRadiusXLarge (overlayRadius), no visible border (a shadow64), at most 600dp
+// wide; the title (subtitle1: titleLarge) 8dp (DIALOG_GAP) above the content.
+TEST_F(FluentContainersTest, DialogFollowsV9sMetrics) {
+    run(R"(
+        top = Spot {}
+        long = string.rep("A long line of text that wraps. ", 40)
+        root = Column { Dialog { title = "Title", open = true, top, Text { long } } })");
+    m_h.renderFrames("root", 4);
+    const ImGuiWindow* dlg = activeWindow("Title");
+    ASSERT_NE(dlg, nullptr);
+    EXPECT_FLOAT_EQ(dlg->WindowPadding.x, dp(24));
+    EXPECT_FLOAT_EQ(dlg->WindowPadding.y, dp(24));
+    EXPECT_FLOAT_EQ(dlg->WindowRounding, dp(8));
+    EXPECT_FLOAT_EQ(dlg->WindowBorderSize, 0.0f);
+    EXPECT_FLOAT_EQ(dlg->Size.x, dp(600));
+    // The padding, the title's 28dp line, DIALOG_GAP.
+    EXPECT_NEAR(spot("top")->pos().y - dlg->Pos.y, dp(24) + dp(28) + dp(8), 1.0f);
+    EXPECT_EQ(fluent::dialogTitleStyle, TextStyle::TitleLarge);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // ------------------------------------------------------------------ Snackbar
 
 TEST_F(FluentContainersTest, SnackbarActionAndCloseWork) {
@@ -269,9 +295,9 @@ TEST_F(FluentContainersTest, SnackbarActionAndCloseWork) {
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     fluent::SnackbarLayout l;
     inFrame([&] { l = fluent::snackbarLayout(fluentSkin().look(), "Saved", "Undo", true, display.x); });
-    EXPECT_FLOAT_EQ(l.height, dp(48));
+    EXPECT_FLOAT_EQ(l.height, dp(46)); // a Toast: a 20dp line inside 12dp of padding and a 1dp border
     EXPECT_GE(l.width, dp(344));
-    EXPECT_FLOAT_EQ(l.actionSize.y, dp(32)); // a standard Fluent button
+    EXPECT_FLOAT_EQ(l.actionSize.y, dp(20)); // a link, on the first line
     EXPECT_FLOAT_EQ(l.closeSize.x, dp(32));
     EXPECT_GT(l.closePos.x, l.actionPos.x + l.actionSize.x);
     const ImVec2 bar{(display.x - l.width) * 0.5f, display.y - dp(16) - l.height};
@@ -318,7 +344,7 @@ TEST_F(FluentContainersTest, ASnackbarShownAgainByItsActionStaysShown) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// A long message wraps like md::snackbar's: the bar grows by 20dp a line.
+// A long message wraps like md::snackbar's (in the message's Semibold): the toast grows by 20dp a line.
 TEST_F(FluentContainersTest, ALongSnackbarMessageWraps) {
     const std::string words = [] {
         std::string s;
@@ -330,7 +356,7 @@ TEST_F(FluentContainersTest, ALongSnackbarMessageWraps) {
     inFrame([&] { l = fluent::snackbarLayout(fluentSkin().look(), words, "Undo", false, 800.0f); });
     ASSERT_GT(l.lines.size(), 1u);
     EXPECT_FLOAT_EQ(l.width, md::snackbarWidth(dp(10000), 800.0f));
-    EXPECT_FLOAT_EQ(l.height, static_cast<float>(l.lines.size()) * dp(20) + 2.0f * dp(14));
+    EXPECT_FLOAT_EQ(l.height, static_cast<float>(l.lines.size()) * dp(20) + 2.0f * dp(13));
 }
 
 // ------------------------------------------------------------------ Tooltip, divider, table, chart, chrome
@@ -345,7 +371,7 @@ TEST_F(FluentContainersTest, TooltipIsAFlyout) {
     const ImGuiWindow* tip = activeWindow("##Tooltip");
     ASSERT_NE(tip, nullptr);
     EXPECT_FLOAT_EQ(tip->WindowRounding, fluent::controlRadius(fluentSkin().look()));
-    EXPECT_FLOAT_EQ(tip->WindowBorderSize, fluent::strokeWidth(fluentSkin().look()));
+    EXPECT_FLOAT_EQ(tip->WindowBorderSize, 0.0f); // Fluent's border is transparent: a shadow8 instead
     EXPECT_TRUE(luaui::errors().empty());
 }
 
@@ -385,8 +411,9 @@ TEST_F(FluentContainersTest, ChromeHooksGiveFluentValues) {
     EXPECT_EQ(table.border, c.neutralStroke2);
     EXPECT_EQ(table.header, c.subtleBackgroundSelected);
     EXPECT_EQ(table.selectedText, c.neutralForeground1);
-    EXPECT_FLOAT_EQ(table.cellPaddingX, dp(12));
-    EXPECT_FLOAT_EQ(table.headerHeight, dp(32));
+    EXPECT_FLOAT_EQ(table.cellPaddingX, dp(8));  // v9's spacingHorizontalS
+    EXPECT_FLOAT_EQ(table.headerHeight, dp(32)); // a header cell's minHeight
+    EXPECT_FLOAT_EQ(table.rowHeight, dp(44));    // TableCell's medium height
     for (const auto& [name, variant, height] :
          {std::tuple{"small", TopAppBarVariant::Small, 48.0f}, std::tuple{"center", TopAppBarVariant::Center, 48.0f},
           std::tuple{"medium", TopAppBarVariant::Medium, 104.0f},
@@ -400,9 +427,22 @@ TEST_F(FluentContainersTest, ChromeHooksGiveFluentValues) {
     EXPECT_EQ(f.linkColor(), std::optional<Color>{c.brandForeground1});
     EXPECT_FLOAT_EQ(laidOut(R"(TopAppBar { title = "T", width = 300 })").y, dp(48));
 
-    // The tokens reach the table: padding and header height.
+    // A Table without its own rowHeight takes the skin's.
+    run(R"(
+        a, b, c, d = Spot {}, Spot {}, Spot {}, Spot {}
+        root = Column { spacing = 0, a, Table { columns = { "A" }, rows = { { 1 }, { 2 } }, outlined = false }, b,
+                        c, Table { columns = { "A" }, rows = { { 1 }, { 2 } }, outlined = false, rowHeight = 30 }, d })");
+    m_h.renderFrames("root", 3);
+    const auto height = [&](const char* from, const char* to) {
+        return spot(to)->pos().y - spot(from)->pos().y - 1.0f;
+    };
+    EXPECT_NEAR(height("a", "b"), dp(32) + 2.0f * dp(44), 2.0f);
+    EXPECT_NEAR(height("c", "d"), dp(32) + 2.0f * dp(30), 2.0f);
+
+    // The tokens reach the table: the header and row heights.
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 40, paddingX = 20, density = 1.5 } })");
-    EXPECT_FLOAT_EQ(fluentSkin().tableChrome().cellPaddingX, dp(30));
+    EXPECT_FLOAT_EQ(fluentSkin().tableChrome().cellPaddingX, dp(8));
     EXPECT_FLOAT_EQ(fluentSkin().tableChrome().headerHeight, dp(60));
+    EXPECT_FLOAT_EQ(fluentSkin().tableChrome().rowHeight, dp(60 + 18));
     EXPECT_TRUE(luaui::errors().empty());
 }

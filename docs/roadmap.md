@@ -7,8 +7,9 @@ records what landed.
 
 Design `"fluent"` follows Fluent 2's web flavour (Fluent UI React v9), the same on every OS. Step 1, the foundation
 (Fluent 2's alias color tokens and brand ramp, the medium tokens, Selawik, Fluent UI System Icons, the type ramp,
-ImGui's style), landed ([changelog](changelog.md)); the controls still have their earlier WinUI-based shapes. Next,
-each against Fluent UI React v9's component styles (microsoft/fluentui `packages/react-components/*/library/src`):
+ImGui's style), and step 3, the containers, landed ([changelog](changelog.md)); the controls still have their earlier
+WinUI-based shapes. Next, each against Fluent UI React v9's component styles (microsoft/fluentui
+`packages/react-components/*/library/src`):
 
 1. **Step 2: controls.** Buttons: Semibold labels (`body1Strong`), v9's paddings (5dp x 12dp, icon spacing 6dp), a
    96dp minimum width (64dp small), a subtle button's brand icon on hover (`neutralForeground2BrandHover`), the
@@ -18,13 +19,24 @@ each against Fluent UI React v9's component styles (microsoft/fluentui `packages
    spinner (v9's sizes). Inputs: v9's field label and hint, the underline's grow-in animation, the dropdown's
    listbox, `statusDanger` validation messages with their icon. Chips as v9's Tag / InteractionTag, segmented
    buttons as a v9 TabList or ToggleButton group, icon buttons with v9's icon-only paddings.
-2. **Step 3: containers.** Fluent's shadows (`shadow2`..`shadow64`: an ambient and a key layer) drawn by a Fluent
-   helper, replacing the interim `neutralStroke2` strokes: cards (`shadow4`, `borderRadiusMedium`), menus and combo
-   flyouts (`shadow16`, 4dp radius), tooltips (`shadow8`, or the inverted tooltip), dialogs (`shadow64`,
-   `borderRadiusXLarge`, v9's 24dp padding, title in `subtitle1`, actions row), the snackbar as v9's MessageBar /
-   Toast, the navigation drawer as v9's NavDrawer (its item heights and selection indicator), TabList (selected
-   tab Semibold, the indicator's 3dp `compoundBrandStroke`), table header and row heights as v9's DataGrid, the
-   window chrome.
+2. **Step 3: containers.** Done: Fluent's shadows (`imlui.skin.fluent.shadow`), cards, menus and flyouts, tooltips,
+   dialogs, the snackbar as a Toast, NavItem and the NavDrawer, TabList, the AccordionHeader, the Table's rows, the
+   window chrome ([changelog](changelog.md)). Left for later:
+   - The Dialog's actions row: imlui's `Dialog` has no actions slot, so v9's DialogActions (end-aligned, 8dp apart,
+     stacked under 480dp) is the script's `Row`; a `Dialog { actions = ... }` prop would draw it.
+   - The tooltip's `inverted` appearance and the Toast's intents (success, warning, error) and title / body split:
+     no prop picks them yet; v9's inline MessageBar has no element.
+   - Card sizes: v9's small (8dp, borderRadiusSmall) and large (16dp, borderRadiusLarge) cards; a card's padding is
+     still the element's (Material's 16dp by default, v9's medium is 12dp).
+   - Menus: v9's MenuItemCheckbox / Radio checkmark slot (a 16dp check before the icon; imlui shows the check in the
+     icon slot), a submenu row's icon slot alignment with iconed rows, `subText`, split items.
+   - ImGui's own docking tab bars keep ImGui's tab shape (no TabList indicator under the focused node's tab); only
+     their colors are Fluent's.
+   - The `ModalNavigationDrawer` stacks its children with the stack's spacing; v9's 2dp row gap is the items' own, so
+     a drawer with `spacing = 0` matches v9. `Section` indents its content by Material's 16dp (v9's panel: 12dp).
+   - List rows (`ListItem`): Fluent 2's ListItem leaves its look to its content, so rows keep WinUI's subtle highlight
+     and selection pill; v9's selectable List (a checkbox per row) isn't drawn.
+   - A shadow is cut where its parent clips (a card at a `ScrollView`'s edge), as Material's is.
 3. **Step 4: polish.** v9's motion (durations and curves of `global/durations.ts`, `curves.ts`), high-contrast
    behaviour where it matters (the transparent strokes), Fluent's line heights for multi-line text, a check of
    every control at small / large token presets and in dark, screenshots against Fluent UI React's storybook.

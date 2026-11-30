@@ -12,6 +12,7 @@ import imlui.controls;
 import imlui.lua.errors;
 import imlui.skin;
 import imlui.skin.fluent.common;
+import imlui.skin.fluent.divider;
 import imlui.skin.fluent.menu;
 import imlui.theme.dpi;
 import imlui.theme.fluent_colors;
@@ -208,14 +209,15 @@ TEST_F(FluentListsTest, SelectionColorsAreTheSubtleSelectedFills) {
     EXPECT_EQ(fluent::rowColors(l, State::Hover, 1.0f).fill, c.subtleBackgroundHover);
 }
 
-// The header: controlHeight + 16dp, + 32dp with supporting text; a click toggles it two-way, disabled it doesn't.
+// The header (v9's AccordionHeader): controlHeight + 12dp (its 44dp minHeight), + 28dp with supporting text; a click
+// toggles it two-way, disabled it doesn't.
 TEST_F(FluentListsTest, ExpanderFollowsTheTokensAndToggles) {
-    EXPECT_FLOAT_EQ(laidOut(R"(Section { "Advanced", expanded = false, width = 250 })").y, dp(48));
+    EXPECT_FLOAT_EQ(laidOut(R"(Section { "Advanced", expanded = false, width = 250 })").y, dp(44));
     EXPECT_FLOAT_EQ(laidOut(R"(Section { "Advanced", expanded = false, width = 250 })").x, 250.0f);
-    EXPECT_FLOAT_EQ(laidOut(R"(Section { "Advanced", supportingText = "More", expanded = false })").y, dp(64));
+    EXPECT_FLOAT_EQ(laidOut(R"(Section { "Advanced", supportingText = "More", expanded = false })").y, dp(60));
     inFrame([] { EXPECT_FLOAT_EQ(skin().expanderSize("", 0).x, dp(320)); });
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 40, density = 0.5 } })");
-    EXPECT_FLOAT_EQ(laidOut(R"(Section { "Advanced", expanded = false })").y, dp(20 + 8));
+    EXPECT_FLOAT_EQ(laidOut(R"(Section { "Advanced", expanded = false })").y, dp(20 + 6));
     applyTheme(R"(theme { design = "fluent" })");
 
     run(R"(
@@ -244,8 +246,9 @@ TEST_F(FluentListsTest, ExpanderFollowsTheTokensAndToggles) {
     expectNoErrors();
 }
 
-// A Button's menu: compactHeight + 8dp rows; choosing one closes the menu, a checkable one keeps it open; ImGui's
-// stacks are the same after the button as before it, open or closed.
+// A Button's menu (v9's Menu): rows of a 32dp item (compactHeight + 8dp) and the list's 2dp gap, 4dp of padding above
+// them, the control radius, no border, at least 138dp wide; choosing one closes the menu, a checkable one keeps it
+// open; ImGui's stacks are the same after the button as before it, open or closed.
 TEST_F(FluentListsTest, AnchoredMenuOpensChoosesAndKeepsTheStacksBalanced) {
     run(R"(
         s = state { picked = 0, wrap = false }
@@ -269,8 +272,21 @@ TEST_F(FluentListsTest, AnchoredMenuOpensChoosesAndKeepsTheStacksBalanced) {
     ASSERT_GT(spot("s1").renders(), 0);
     EXPECT_EQ(stacks("p1"), stacks("p2"));
     const float row = fluent::menuRowHeight(look());
-    EXPECT_FLOAT_EQ(row, dp(24 + 8));
+    EXPECT_FLOAT_EQ(row, dp(32 + 2));
     EXPECT_FLOAT_EQ(down("s1", "s2"), row);
+    {
+        const ImGuiContext& g = *ImGui::GetCurrentContext();
+        ASSERT_GT(g.OpenPopupStack.Size, 0);
+        const ImGuiWindow* menu = g.OpenPopupStack.back().Window;
+        ASSERT_NE(menu, nullptr);
+        EXPECT_FLOAT_EQ(menu->WindowRounding, fluent::controlRadius(look()));
+        EXPECT_FLOAT_EQ(menu->WindowBorderSize, 0.0f);
+        EXPECT_GE(menu->Size.x, dp(fluent::menuMinWidth));
+        // The first row below the menu's 4dp padding: s1 follows it.
+        EXPECT_FLOAT_EQ(spot("s1").pos().y - menu->Pos.y, dp(fluent::menuPaddingY) + row);
+        // Three rows and two 1px spots, the padding above and below.
+        EXPECT_FLOAT_EQ(menu->Size.y, 3.0f * row + 2.0f + 2.0f * dp(fluent::menuPaddingY));
+    }
     // The menu lies below the button.
     EXPECT_GT(spot("s1").pos().y, button.y + dp(16));
 
@@ -297,10 +313,39 @@ TEST_F(FluentListsTest, AnchoredMenuOpensChoosesAndKeepsTheStacksBalanced) {
     expectNoErrors();
 }
 
+// A submenu's row is a menu row (its chevron at the right), and the rows after it start a row lower; a Divider in a
+// menu is v9's MenuDivider: 11dp (4dp and the list's 2dp gap on each side of the 1dp line, less the rows' half gaps).
+TEST_F(FluentListsTest, SubmenuRowsAndDividersAreV9s) {
+    run(R"(
+        s1, s2, s3 = Spot {}, Spot {}, Spot {}
+        p1 = StackProbe {}
+        root = Column { spacing = 0, p1,
+            Button { "More", menu = Menu {
+                s1,
+                Menu { title = "Sub", MenuItem { "Inner" } },
+                s2,
+                Divider {},
+                s3,
+                MenuItem { "Last" } } } })");
+    frames(2);
+    click({m_h.instance<StackProbe>("p1")->pos().x + 20.0f, m_h.instance<StackProbe>("p1")->pos().y + 1.0f + dp(16)});
+    frames(10);
+    ASSERT_GT(spot("s1").renders(), 0);
+    const float row = fluent::menuRowHeight(look());
+    EXPECT_FLOAT_EQ(down("s1", "s2"), row);
+    EXPECT_FLOAT_EQ(down("s2", "s3"), dp(fluent::menuDividerHeight));
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    ASSERT_GT(g.OpenPopupStack.Size, 0);
+    const ImGuiWindow* menu = g.OpenPopupStack.back().Window;
+    ASSERT_NE(menu, nullptr);
+    EXPECT_FLOAT_EQ(menu->Size.y, 2.0f * row + dp(fluent::menuDividerHeight) + 3.0f + 2.0f * dp(fluent::menuPaddingY));
+    expectNoErrors();
+}
+
 // The row height follows compactHeight and the density.
 TEST_F(FluentListsTest, MenuRowsFollowTheTokens) {
     applyTheme(R"(theme { design = "fluent", tokens = { compactHeight = 30, density = 1.5 } })");
-    EXPECT_FLOAT_EQ(fluent::menuRowHeight(look()), dp(45 + 12));
+    EXPECT_FLOAT_EQ(fluent::menuRowHeight(look()), dp(45 + 15));
     expectNoErrors();
 }
 

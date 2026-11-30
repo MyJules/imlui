@@ -1,4 +1,5 @@
-// Fluent list rows and expanders: WinUI's ListViewItem and Expander header, for md::listItem and md::expander.
+// Fluent list rows and expanders: a list row (WinUI's ListViewItem; Fluent 2's ListItem leaves its look to its
+// content) and Fluent 2's AccordionHeader, for md::listItem and md::expander.
 //
 // A list row is a subtle item: transparent at rest, a subtle fill on hover and press, inside the row
 // (plateInsetX/plateInsetY from its edges, the control radius). Selected, subtleBackgroundSelected and a brand pill
@@ -6,9 +7,13 @@
 // with a supporting line controlHeight + 24dp (56dp), the extras scaled by the density. Natural width 320dp, md's
 // (the ListItem element measures a row by its supporting text and width alone).
 //
-// An expander header is a card (the card fill and stroke, the control radius), controlHeight + 16dp high (48dp; with a
-// supporting line + 32dp, 64dp), with a chevron in a subtle square on the right that takes the hover and press fills.
-// Natural width 320dp, md's (the header's size doesn't depend on its title).
+// An expander header is Fluent 2's AccordionHeader (size medium, its expand icon at the start, v9's default): no fill
+// (transparentBackground; v9's header shows no hover), controlHeight + 12dp high (44dp, the header's minHeight; with a
+// supporting line + 28dp, 60dp; the extras scaled by the density), 10dp of padding before the expand icon (a 20dp
+// chevron, right while collapsed and down while expanded, in neutralForeground1), 8dp after it, the title in body text
+// and neutralForeground1, a supporting line in the caption style and neutralForeground2 under it, 12dp of padding at
+// the end. Natural width 320dp, md's (the header's size doesn't depend on its title). Keyboard focus shows the focus
+// rectangle around the header (the control radius).
 export module imlui.skin.fluent.list;
 
 import std;
@@ -46,8 +51,12 @@ namespace {
 
 constexpr float rowExtra = 8.0f;          // dp over controlHeight: a one-line row (40dp)
 constexpr float twoLineExtra = 24.0f;     // dp over controlHeight: a row with a supporting line (56dp)
-constexpr float expanderExtra = 16.0f;    // dp over controlHeight: an expander header (48dp)
-constexpr float expanderTwoExtra = 32.0f; // with a supporting line (64dp)
+constexpr float expanderExtra = 12.0f;    // dp over controlHeight: an accordion header (44dp)
+constexpr float expanderTwoExtra = 28.0f; // with a supporting line (60dp)
+constexpr float headerPadStart = 10.0f;   // dp before the expand icon (spacingHorizontalMNudge)
+constexpr float headerPadEnd = 12.0f;     // dp after the title (spacingHorizontalM)
+constexpr float expandIconSize = 20.0f;   // dp (fontSizeBase500)
+constexpr float expandIconGap = 8.0f;     // dp after it (spacingHorizontalS)
 constexpr float naturalWidth = 320.0f;    // dp: a row's and a header's natural width, md's
 
 float density(const Look& look) { return look.tokens.density; }
@@ -144,23 +153,15 @@ bool expander(const Look& look, const char* id, std::string_view title, std::str
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 q{p.x + size.x, p.y + size.y};
-    const float radius = controlRadius(look);
-    const ControlColors card{k.neutralBackground1, k.neutralStroke2, k.neutralStroke2, k.neutralForeground1};
-    drawControl(dl, p, q, radius, card, strokeWidth(look));
-
     const float cy = p.y + size.y * 0.5f;
     const Color fg = item.disabled ? k.neutralForegroundDisabled : k.neutralForeground1;
     const Color secondary = item.disabled ? k.neutralForegroundDisabled : k.neutralForeground2;
-    // The chevron's square, controlHeight wide, paddingX - plateInsetX from the right edge (WinUI's 32dp button).
-    const float side = controlHeight(look);
-    const float right = q.x - std::max(0.0f, paddingX(look) - dp(plateInsetX));
-    const ImVec2 ca{right - side, cy - side * 0.5f}, cb{right, cy + side * 0.5f};
-    const ControlColors chevron = controlColors(look, Fill::Subtle, stateOf(item));
-    md::fillRoundRect(dl, ca, cb, radius, chevron.fill);
-    md::drawIcon(dl, *open ? "expand_less" : "expand_more", {(ca.x + cb.x) * 0.5f, cy}, iconSize(look), secondary);
+    const float iconPx = dp(expandIconSize);
+    const float ix = p.x + dp(headerPadStart);
+    md::drawIcon(dl, *open ? "expand_more" : "chevron_right", {ix + iconPx * 0.5f, cy}, expandIconSize, fg);
 
-    const float x = p.x + paddingX(look) + dp(plateInsetX * density(look));
-    dl->PushClipRect({x, p.y}, {std::max(x, ca.x - gap(look)), q.y}, true);
+    const float x = ix + iconPx + dp(expandIconGap);
+    dl->PushClipRect({x, p.y}, {std::max(x, q.x - dp(headerPadEnd)), q.y}, true);
     if (supporting.empty()) {
         md::drawText(dl, bodyStyle, {x, md::textTop(bodyStyle, cy)}, fg, title);
     } else {
@@ -170,7 +171,7 @@ bool expander(const Look& look, const char* id, std::string_view title, std::str
         md::drawText(dl, captionStyle, {x, y + th}, secondary, supporting);
     }
     dl->PopClipRect();
-    if (item.focused) drawFocusRect(dl, p, q, radius, look);
+    if (item.focused) drawFocusRect(dl, p, q, controlRadius(look), look);
     return clicked;
 }
 
