@@ -410,7 +410,8 @@ All of a `Repeater`'s delegates exist once it has rendered: its first frame buil
 build only what is in view is a [`ListView`](elements.md#listview)). While one call builds 64 delegates or more, the
 garbage collector is paused from the 64th on (`collectgarbage("isrunning")` is false in the delegate), since nearly all
 it allocates stays alive, and it resumes when the call returns, or a delegate raises, or the heap has doubled (and
-grown by 256 MiB) since the pause began. A collector the script stopped itself stays stopped.
+grown by 256 MiB) since the pause began. A collector the script stopped itself stays stopped. The engine's load of the
+main script does the same from the 64th element the script builds at its top level, until the script returns.
 
 **Keys.** A `model` function that builds new item tables on every call (`map`, a query result) would rebuild every
 delegate on every call, and the delegates would lose their state (focus, a text being edited, a scroll position). Give

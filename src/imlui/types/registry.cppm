@@ -269,18 +269,29 @@ struct Box {
     /// name another table. selfBox() takes the box from `__native` only for this table: a script can copy another
     /// element's box there (`a.__native = b.__native`), and the two tables would share b's instance.
     const void* table = nullptr;
-    /// What nil resets each property to: the type's (TypeInfo::sharedDefaults), a singleton's own. Null: none.
-    std::shared_ptr<const TypeInfo::Defaults> defaults;
-    bool owned = false;
-    /// A singleton's: whether `object` (which the host owns) still lives. liveObject() reads it.
-    std::optional<ScriptObject::Handle> life;
-    /// A singleton's: false once its registration was replaced (Singleton::registered). liveObject() reads it.
-    std::shared_ptr<const bool> registered;
-    bool complete = false; ///< componentComplete() was called
-    bool syncing = false;  ///< a sync is running (a binding that calls a method of its own element)
+    /// What nil resets each property to: the type's (TypeInfo::sharedDefaults, which lives as long as the TypeInfo,
+    /// so as long as `type`), a singleton's own (held by `singleton`). Null: none.
+    const TypeInfo::Defaults* defaults = nullptr;
+    /// What only a singleton's box holds, out of line: an element's box (there are thousands) doesn't pay for it.
+    struct SingletonLife {
+        std::shared_ptr<const TypeInfo::Defaults> defaults;
+        /// Whether `object` (which the host owns) still lives. liveObject() reads it.
+        ScriptObject::Handle life;
+        /// False once its registration was replaced (Singleton::registered). liveObject() reads it.
+        std::shared_ptr<const bool> registered;
+    };
+    std::unique_ptr<SingletonLife> singleton; ///< set for a singleton's box only
     /// Which of the fields the visual props read the table held when it stamped `keysStamp` (imlui::visualKeys()):
     /// the renderer skips the others' lookups (all of them, mostly) while the table stamps the same.
     VisualKeys visualKeys = allVisualKeys;
+    bool owned = false;
+    bool complete = false; ///< componentComplete() was called
+    bool syncing = false;  ///< a sync is running (a binding that calls a method of its own element)
+    // What a sync may skip (see syncInstance): the instance holds every static property of the table as it was at
+    // syncedFields (`staticSynced`: the last full sync ran to its end), resolved under theme generation
+    // `syncedTheme`. Only the properties in `dynamicFields` (their raw value may resolve to something else with no
+    // write to the table: a binding, a bind, a table) are read again while that holds.
+    bool staticSynced = false;
     /// C++ code is using the instance (InUse): a sync, a method, a render, a tick. The collector never finalizes the box
     /// meanwhile (its table, on the stack, keeps it alive), so a finalizer call then comes from a script and is ignored.
     int busy = 0;
@@ -294,11 +305,6 @@ struct Box {
     std::uint64_t syncedStamp = 0;
     /// lua::tableStamp() of the table when `visualKeys` was taken (0: never).
     std::uint64_t keysStamp = 0;
-    // What a sync may skip (see syncInstance): the instance holds every static property of the table as it was at
-    // syncedFields (`staticSynced`: the last full sync ran to its end), resolved under theme generation
-    // `syncedTheme`. Only the properties in `dynamicFields` (their raw value may resolve to something else with no
-    // write to the table: a binding, a bind, a table) are read again while that holds.
-    bool staticSynced = false;
     std::uint64_t syncedTheme = 0;
     std::vector<std::uint32_t> dynamicFields; ///< indices into TypeInfo::properties()
     /// The properties a transition was moving at the last sync (indices into TypeInfo::properties()): synced again
@@ -310,28 +316,32 @@ struct Box {
     /// What layouts asked this frame (fillsWidth, intrinsicSize): a container composes its children's sizes, and its
     /// parent asks it too, so each element answers once a frame per question. See LayoutMemo.
     struct LayoutMemo {
+        /// One answer of intrinsicSize, packed (16 bytes, not the 20 of a float, a bool and an optional<ImVec2>).
         struct Size {
+            ImVec2 value; ///< the size, when `known`
             float maxWidth;
             bool shrinkToFit; ///< asked in an auto-sized window's box (wrapping text measures differently there)
-            std::optional<ImVec2> size;
+            bool known;       ///< false: the element had no size yet (nullopt)
+
+            [[nodiscard]] std::optional<ImVec2> size() const { return known ? std::optional{value} : std::nullopt; }
         };
         int frame = -1;
-        std::uint64_t changes = 0;
         std::optional<bool> fills;
+        std::uint8_t count = 0;
+        std::uint64_t changes = 0;
         std::array<Size, 4> sizes{}; ///< the latest answers, oldest first
-        std::size_t count = 0;
 
         [[nodiscard]] const Size* find(float maxWidth, bool shrinkToFit) const {
             for (std::size_t i = 0; i < count; ++i)
                 if (sizes[i].maxWidth == maxWidth && sizes[i].shrinkToFit == shrinkToFit) return &sizes[i];
             return nullptr;
         }
-        void add(const Size& size) {
+        void add(float maxWidth, bool shrinkToFit, std::optional<ImVec2> size) {
             if (count == sizes.size())
                 std::shift_left(sizes.begin(), sizes.end(), 1);
             else
                 ++count;
-            sizes[count - 1] = size;
+            sizes[count - 1] = {size.value_or(ImVec2{}), maxWidth, shrinkToFit, size.has_value()};
         }
     } memo;
 };
@@ -551,14 +561,14 @@ void* asVoid(const void* p) { return const_cast<void*>(p); }
 /// The object of `b`, or nullptr once it is gone: a singleton the host destroyed, or replaced (with another
 /// registerSingleton under its name, whether that destroyed it or not), while this state was installed.
 ScriptObject* liveObject(Box& b) {
-    if (b.object && ((b.life && !b.life->alive()) || (b.registered && !*b.registered))) b.object = nullptr;
+    if (b.object && b.singleton && (!b.singleton->life.alive() || !*b.singleton->registered)) b.object = nullptr;
     return b.object;
 }
 
 /// Raises the error for a singleton global whose object is gone: "was replaced" while the old object lives on.
 [[noreturn]] void raiseDeadSingleton(lua::State* state, const Box* b) {
     if (!b || !b->type) lua::error(state, "singleton is gone");
-    const bool replaced = b->registered && !*b->registered && b->life && b->life->alive();
+    const bool replaced = b->singleton && !*b->singleton->registered && b->singleton->life.alive();
     lua::error(state, "singleton '" + b->type->name() + (replaced ? "' was replaced" : "' was destroyed"));
 }
 
@@ -951,7 +961,7 @@ int methodTrampoline(lua::State* state) {
     if (!b && lua::istable(state, 1)) b = restoreBox(state, 1); // a script dropped or replaced `__native`
     if (!b || b->type != info) lua::error(state, "method called without its object (use obj:method())");
     if (!liveObject(*b)) {
-        if (b->life) raiseDeadSingleton(state, b);
+        if (b->singleton) raiseDeadSingleton(state, b);
         lua::error(state, "method called on a destroyed object");
     }
     const TypeInfo::Method& method = info->methods()[index];
@@ -1169,7 +1179,7 @@ Box* attachInstance(lua::State* state, int tbl, const TypeInfo& info) {
     try {
         b->element = factory.construct(instanceStorage(b, factory.align));
         // Right after construction: what nil resets each property to.
-        b->defaults = info.sharedDefaults(*b->element);
+        b->defaults = info.sharedDefaults(*b->element).get();
     } catch (const lua::Raised&) {
         discard(); // a Lua error (a constructor that called into Lua): not ours to report, it propagates
         throw;
@@ -1536,13 +1546,13 @@ std::optional<ImVec2> TypeRegistry::intrinsicSize(Renderer& renderer, const Node
     syncInstance(node.state(), node.index(), *b, Sync::OncePerFrame);
     if (!b->element) return std::nullopt;
     const bool shrink = layout::shrinkToFit();
-    if (const auto* known = freshMemo(*b).find(maxWidth, shrink)) return known->size;
+    if (const auto* known = freshMemo(*b).find(maxWidth, shrink)) return known->size();
     const std::uint64_t changes = luaui::changes();
     const InUse inUse{*b};
     const Frame frame{renderer, node, &m_instances, info->fillsWidth(b->element)};
     std::optional<ImVec2> size = b->element->intrinsicSize(frame, maxWidth);
     // Kept unless something reset the memo meanwhile (a sync of this element again, Lua that may change tables).
-    if (b->element && b->memo.frame >= 0 && b->memo.changes == changes) b->memo.add({maxWidth, shrink, size});
+    if (b->element && b->memo.frame >= 0 && b->memo.changes == changes) b->memo.add(maxWidth, shrink, size);
     return size;
 }
 
@@ -1682,9 +1692,8 @@ void TypeRegistry::install(lua::State* state) {
         const bool alive = s.life.alive(); // a by-reference singleton destroyed already: its global raises on access
         b->object = alive ? s.object : nullptr;
         b->type = s.type;
-        b->defaults = s.defaults;
-        b->life = s.life;
-        b->registered = s.registered;
+        b->singleton = std::make_unique<Box::SingletonLife>(s.defaults, s.life, s.registered);
+        b->defaults = s.defaults.get();
         lua::getfield(state, lua::registryIndex, singletonMetaKey);
         lua::setmetatable(state, -2);
         lua::newtable(state); // signal handlers

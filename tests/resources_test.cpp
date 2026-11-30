@@ -784,6 +784,16 @@ protected:
         m_dir.write("pages/data.txt", "page data");
         m_dir.write("Broken.lua", "local x = = 1");
         m_dir.write("pkg/init.lua", "return { name = 'pkg' }");
+        // A page built at the script's top level: whether the collector ran while each of its elements was built.
+        m_dir.write("bulk.lua", R"(
+            running = {}
+            local rows = {}
+            for i = 1, (bulkCount or 200) do
+                running[i] = collectgarbage("isrunning")
+                rows[i] = Text {}
+                if bulkFail and i == 100 then error("page failed") end
+            end
+            return Column(rows))");
         m_frame.resources().mount("app:/", std::make_shared<DirectoryMount>(m_dir.path()));
     }
 
@@ -817,6 +827,32 @@ TEST_F(LuaResourcesTest, LoadRunsTheEntryScriptAndRequiresComponentsNextToIt) {
     )");
     EXPECT_TRUE(m_frame.loadedResources().contains("app:/main.lua"));
     EXPECT_TRUE(m_frame.loadedResources().contains("app:/Card.lua"));
+}
+
+// ui.__load's script is a bulk build: once it has built 64 elements the collector pauses until the load returns (also
+// when the script raised). A smaller page doesn't pause it, and a collector the script stopped stays stopped.
+TEST_F(LuaResourcesTest, LoadPausesTheCollectorWhileTheScriptBuildsItsPage) {
+    run(R"(
+        assert(#ui.__load("app:/bulk.lua") == 200)
+        assert(running[1] and running[64], "paused before the 64th element")
+        assert(not running[65] and not running[200], "not paused")
+        assert(collectgarbage("isrunning"), "not resumed")
+
+        bulkCount = 63
+        ui.__load("app:/bulk.lua")
+        assert(running[63] and collectgarbage("isrunning"), "a small page paused the collector")
+        bulkCount = nil
+
+        bulkFail = true
+        assert(not pcall(ui.__load, "app:/bulk.lua"))
+        assert(not running[100] and collectgarbage("isrunning"), "not resumed after the script raised")
+        bulkFail = nil
+
+        collectgarbage("stop")
+        ui.__load("app:/bulk.lua")
+        assert(not collectgarbage("isrunning"), "a stopped collector was restarted")
+        collectgarbage("restart")
+    )");
 }
 
 TEST_F(LuaResourcesTest, RequireFindsInitFilesAndReportsWhatItTried) {

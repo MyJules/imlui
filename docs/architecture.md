@@ -316,8 +316,13 @@ from size-class free lists in 64 KiB chunks. Larger ones go to the C heap.
 - The C heap (ImGui, layout caches, what instances allocate themselves) is left alone.
 - A `Repeater` call that builds 64 delegates or more pauses the collector from the 64th on, until it returns: nearly
   everything it allocates stays alive, and the collector's steps meanwhile would traverse the new elements again
-  each time the heap grew. The pause ends early once the heap has doubled (and grown by 256 MiB) since it began
-  (`beginBulk` in `src/resources/imlui.lua`).
+  each time the heap grew. So does `ui.__load` (an app's main script) from the 64th element its script builds. The
+  pause ends early once the heap has doubled (and grown by 256 MiB) since it began, checked every 128 delegates (or
+  elements) (`beginBulk` in `src/resources/imlui.lua`).
+- An element's `Box` (the userdata's header before the instance, `src/imlui/types/registry.cppm`) keeps only what
+  every element needs: what only a singleton's box holds (its owning defaults pointer, its life handle and
+  registration flag) is out of line (`Box::SingletonLife`), the defaults are a plain pointer (the `TypeInfo` keeps
+  them), and the layout memo is packed: 216 bytes instead of 272.
 
 So leaving a large page gives most of its memory back. (Details on chunks, slabs and thresholds: `src/wrap/lua.cppm`.)
 
