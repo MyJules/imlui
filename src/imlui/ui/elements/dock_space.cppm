@@ -15,6 +15,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.results;
 import imlui.types.type_builder;
+import imlui.ui.dock_chrome;
 import imlui.ui.dock_layout;
 import imlui.ui.docking;
 
@@ -250,12 +251,12 @@ void DockSpace::render(Frame& frame) {
     if (!m_resizable) flags |= ImGuiDockNodeFlags_NoResize;
     if (!m_splittable) flags |= ImGuiDockNodeFlags_NoDockingSplit;
     if (m_autoHideTabBar) flags |= ImGuiDockNodeFlags_AutoHideTabBar;
-    // The splitters between its areas are the gaps between docked windows. ImGui draws them in the Border color
-    // (ResizeGripHovered / ResizeGripActive while hovered or dragged): transparent, the background shows through
-    // until one is grabbed.
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4{0, 0, 0, 0});
+    // The skin draws its areas (panes, tab bars, splitter handles) at the end of the frame (imlui.ui.dock_chrome);
+    // ImGui's own drawing of them is transparent, so its gaps show what is under the DockSpace.
+    dock_chrome::install();
+    dock_chrome::pushHostStyle();
     ImGui::DockSpace(space, size, flags);
-    ImGui::PopStyleColor();
+    dock_chrome::popHostStyle();
     if (m_settle > 0) {
         settleTabs();
         --m_settle;

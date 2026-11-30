@@ -26,6 +26,9 @@ inline constexpr float hugeExtent = 3.4e38f;
 
 [[nodiscard]] ImVec2 measure(TextStyle style, std::string_view s);
 void drawText(ImDrawList* dl, TextStyle style, ImVec2 pos, Color c, std::string_view s);
+/// Draws `s` at `pos`, cut to `maxWidth` pixels: a line too long for it ends in the font's ellipsis. Returns the width
+/// drawn. Unlike ImGui::RenderTextEllipsis it takes the style's font, not the current one.
+float drawTextFit(ImDrawList* dl, TextStyle style, ImVec2 pos, float maxWidth, Color c, std::string_view s);
 /// Draws `s` vertically centered on `cy`, starting at x.
 void drawTextV(ImDrawList* dl, TextStyle style, float x, float cy, Color c, std::string_view s);
 /// The largest icon drawIcon() draws, in pixels: a larger size is drawn at this one (ImGui rasterizes each size
@@ -89,6 +92,44 @@ void drawText(ImDrawList* dl, TextStyle style, ImVec2 pos, Color c, std::string_
     // ImGui skips the lines above and below the clip rect cheaply, but walks the glyphs of a line right of it.
     if (!rectVisible(dl, pos, {hugeExtent, hugeExtent})) return;
     dl->AddText(font(style), fontPixels(style), pos, col(c), s.data(), s.data() + s.size());
+}
+
+float drawTextFit(ImDrawList* dl, TextStyle style, ImVec2 pos, float maxWidth, Color c, std::string_view s) {
+    const float full = measure(style, s).x;
+    if (full <= maxWidth) {
+        drawText(dl, style, pos, c, s);
+        return full;
+    }
+    ImFont* f = font(style);
+    if (!f || !(maxWidth > 0.0f)) return 0.0f;
+    // The font's ellipsis (ImGui bakes U+2026 from three dots when the font lacks it), as UTF-8.
+    const auto ch = static_cast<std::uint32_t>(f->EllipsisChar != 0 ? f->EllipsisChar : 0x2026);
+    std::string ellipsis;
+    if (ch < 0x80) {
+        ellipsis.assign(3, '.');
+    } else if (ch < 0x800) {
+        ellipsis = {static_cast<char>(0xC0 | (ch >> 6)), static_cast<char>(0x80 | (ch & 0x3F))};
+    } else {
+        ellipsis = {static_cast<char>(0xE0 | (ch >> 12)), static_cast<char>(0x80 | ((ch >> 6) & 0x3F)),
+                    static_cast<char>(0x80 | (ch & 0x3F))};
+    }
+    const float room = maxWidth - measure(style, ellipsis).x;
+    // The longest prefix, cut between code points, that fits before the ellipsis: a binary search over the cuts.
+    std::vector<std::size_t> cuts;
+    for (std::size_t i = 0; i < s.size(); ++i)
+        if ((static_cast<unsigned char>(s[i]) & 0xC0) != 0x80) cuts.push_back(i);
+    std::size_t lo = 0, hi = cuts.size(); // cuts[k] with k < lo fit; the answer is in [lo, hi)
+    while (lo + 1 < hi) {
+        const std::size_t mid = (lo + hi) / 2;
+        (measure(style, s.substr(0, cuts[mid])).x <= room ? lo : hi) = mid;
+    }
+    std::string_view head = s.substr(0, cuts.empty() ? 0 : cuts[lo]);
+    while (!head.empty() && head.back() == ' ')
+        head.remove_suffix(1);
+    std::string line{head};
+    line += ellipsis;
+    drawText(dl, style, pos, c, line);
+    return measure(style, line).x;
 }
 
 void drawTextV(ImDrawList* dl, TextStyle style, float x, float cy, Color c, std::string_view s) {

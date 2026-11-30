@@ -204,7 +204,8 @@ Every control is Fluent-drawn:
 | `TopAppBar` | WinUI's title/command bar: a 48dp top row (`small`, `center`); `medium` and `large` are 104dp and 128dp with the title below the row. The current surface's color, the title in the primary text color. |
 | `Separator`, `Link` | A separator's label in `neutralForeground2`; a link in `brandForegroundLink` (Fluent 2's Link). |
 | `ApplicationWindow` | `neutralBackground2`, the app canvas the controls' `neutralBackground1` stands on (unless `imgui = { WindowBg = ... }` sets it). |
-| `Window` | `neutralBackground1` with no visible border, title bars (and a dock area's tab bar) of the app's background (`neutralBackground2`); floating (not docked), a `shadow28` with the window radius. ImGui's docking tabs: transparent, `subtleBackgroundHover` hovered, the selected one `neutralBackground1` like the window it shows. |
+| `Window` | `neutralBackground1` with no visible border, title bars of the app's background (`neutralBackground2`); floating (not docked), a `shadow28` with the window radius. Docked, it lies on its area's pane (below). |
+| `DockSpace` (docked windows) | Each area a `neutralBackground1` pane with the overlay radius (borderRadiusXLarge, 8dp, a window's), no stroke, on the app's `neutralBackground2`, the panes 8dp apart (`spacing`) with nothing in the gaps; a hovered splitter shows a 3dp `neutralStrokeAccessibleHover` pill 32dp long in its gap (dragged: `compoundBrandStroke`, 48dp). The tab bar at the top of the pane is a TabList (`subtle`): no fill at rest, `subtleBackgroundHover` / `Pressed` (the control radius) under a hovered or pressed tab, which also shows the pending indicator (`neutralStroke1Hover` / `Pressed`); labels in body text, `neutralForeground2` unselected and Semibold (body1Strong) `neutralForeground1` selected; the selected tab's indicator a 3dp `compoundBrandStroke` pill 12dp inside its sides, sliding between tabs; no divider under the bar; the focus rectangle inside a tab. A floating group of docked windows has a floating window's `shadow28`. See [Docking](#docking). |
 | `ScrollView` | The overlay radius (8dp) when it has no `rounding`. |
 | `ListItem` | WinUI's list row: `controlHeight` + 8dp high (40dp; + 24dp, 56dp, with `supportingText`; the extras scale with `density`), 320dp natural width. A subtle item: transparent at rest, the subtle hover and press fills on a highlight 4dp inside the row's sides and 2dp inside its top and bottom, `controlRadius` corners. `selected`: `subtleBackgroundSelected` (hovered `subtleBackgroundHover`, pressed `subtleBackgroundPressed`) and the **selection indicator**, a 3dp x 16dp `compoundBrandStroke` pill at the highlight's left edge (10dp while pressed). Body text (14dp), the supporting line and `trailingText` in the caption style (12dp) and `neutralForeground2`, `iconSize` icons. Keyboard focus shows the focus rectangle. |
 | `Section` (`Expander`) | Fluent 2's AccordionHeader (size medium, the expand icon at the start): no fill (v9's header shows no hover), `controlHeight` + 12dp high (44dp, its minHeight; + 28dp, 60dp, with `supportingText`; scaled by `density`), 320dp natural width; 10dp, the expand icon (a 20dp chevron, right collapsed and down expanded) and 8dp before the title in body text and `neutralForeground1`, the supporting text in caption and `neutralForeground2` under it; the focus rectangle around the header. |
@@ -215,6 +216,33 @@ Every control is Fluent-drawn:
 | `Image` (broken) | A missing or undecodable image's placeholder: the standard control fill with its stroke and a broken-image icon in `neutralForeground2`. |
 | `ModalNavigationDrawer` | Fluent 2's NavDrawer as an OverlayDrawer: the `backgroundOverlay` backdrop over the window, the pane in `neutralBackground4` (NavDrawer's) with OverlayDrawer's `shadow64` (fading in with it) and square corners, sliding in from the left; its content from the pane's edges (the navigation items carry the drawer body's padding). Escape and a click on the backdrop close it, as under Material. |
 | ImGui's own style | With the `"material"` preset: `FrameRounding`, `TabRounding`, `GrabRounding`, `PopupRounding` and `ChildRounding` = `controlRadius` (Fluent 2's borderRadiusMedium: controls, menus, popovers, cards); `WindowRounding` = `overlayRadius` (borderRadiusXLarge, a dialog's); the border sizes = `strokeWidth`; `FramePadding` from `paddingX` and `controlHeight` (an ImGui frame is as high as a Fluent control); `ItemInnerSpacing.x` = `gap`; the colors from the Fluent colors (`WindowBg` = `neutralBackground2`, `PopupBg` and `FrameBg` = `neutralBackground1`, `Border`, `Separator` and table borders = `neutralStroke2`, `Header*` = the subtle fills, scrollbars = `neutralStrokeAccessible*`, `CheckMark` = `compoundBrandForeground1`, `SliderGrab` = `compoundBrandBackground`, `TextLink` = `brandForegroundLink`, `NavCursor` = `strokeFocus2`, the modal dim = `backgroundOverlay`, ...). So raw ImGui (scrollbars, popups, `InputText`, `TreeNode`, menu bars, `ImGuiDemo`) matches. `style` and `imgui` overrides still apply after it; the `imgui-*` presets are untouched. |
+
+### Docking
+
+The areas `Window`s dock into (a `DockSpace`'s, and a floating group of docked windows) and their tab bars are the
+skin's too: `Skin::dockChrome()` gives the look (the pane's color and corners, the floating group's background, the
+divider under a tab bar, the selected tab's indicator, the splitter handle), `Skin::dockTab()` draws a tab (its state
+layer, label, close button and focus ring) and `Skin::dockFloatingFrame()` what sets a floating group apart (its
+outline or shadow). ImGui still lays the areas out, moves the splitters and handles the tabs (clicks, drags,
+reordering, undocking); imlui makes its own drawing of them transparent and draws the skin's look over it at the end
+of each frame (see [Architecture](architecture.md#docking)). The gap between areas is ImGui's `DockingSeparatorSize`,
+the theme's `spacing` (8dp) under both designs; nothing is drawn in it, so it shows what is under the areas.
+
+**Material** follows Material 3's pane layout: each area is a pane of a window's color (`surfaceContainerLow`) with the
+shape scale's `medium` corners (12dp) on the app's background (`surface`, or the `ApplicationWindow`'s `color`); a
+hovered splitter shows a 4dp `primary` pill (60 %) 40dp long in the middle of its gap, a dragged one 48dp in full
+`primary`. The tab bar lies at the top of the pane, joined with the window under it: Material 3 **secondary tabs**, no
+box and no overline, the labels in Title Small (`onSurface` selected, `onSurfaceVariant` not) centered in each tab,
+the state layer (`onSurface`, `primary` on the selected tab) at 8 % hovered and 10 % pressed, a 2dp `primary` line
+under the selected tab's whole width (sliding to a newly selected tab) over a 1dp `outlineVariant` divider the pane's
+width, and the focus ring inside a tab that has the keyboard focus. A closable window's tab has a close button (an
+`onSurface` state layer circle when hovered); there is no close-all or window-menu button. A floating group of docked
+windows is a group of panes on the app's background with a floating window's 1dp `outlineVariant` outline, square
+once it is an OS window of its own. **Fluent** is in the table above (`DockSpace`).
+
+ImGui's own tabs elsewhere (an ImGui `TabBar`, a window's tab in the docking preview) are flat under Material too:
+`Tab` transparent, `TabHovered` an `onSurface` 8 % layer, `TabSelected` the window color under that layer,
+`TabBarOverlineSize` 0.
 
 ### Tokens
 

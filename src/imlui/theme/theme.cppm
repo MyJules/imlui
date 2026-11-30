@@ -159,12 +159,14 @@ void applyMaterial(const Theme& t, ImGuiStyle& st) {
     st.FrameBorderSize = 0;
     st.TabBorderSize = 0;
     st.TabBarBorderSize = 1;
-    // Tabs (docked windows): the selected one takes its window's color, marked by a primary line along its top.
-    st.TabBarOverlineSize = 2;
+    // Material's tabs are flat: no line along a tab's top (a dock area's tabs are the skin's, imlui.ui.dock_chrome).
+    st.TabBarOverlineSize = 0;
     st.SeparatorTextBorderSize = 1;
-    // Docked windows: no window-menu button on their tab bars, and a gap between them instead of an outline.
+    // Docked windows: no window-menu button on their tab bars, nor a close-all button (a closable window's tab has its
+    // own), and a gap of the base spacing between the areas, which the skin draws as panes (Skin::dockChrome).
     st.WindowMenuButtonPosition = ImGuiDir_None;
-    st.DockingSeparatorSize = sp * 0.75f;
+    st.DockingNodeHasCloseButton = false;
+    st.DockingSeparatorSize = sp;
     st.WindowTitleAlign = {0.0f, 0.5f};
     st.DisabledAlpha = 0.38f;
 
@@ -206,14 +208,14 @@ void applyMaterial(const Theme& t, ImGuiStyle& st) {
     set(ImGuiCol_ResizeGrip, s.primary.withAlpha(0.2f));
     set(ImGuiCol_ResizeGripHovered, s.primary.withAlpha(0.6f));
     set(ImGuiCol_ResizeGripActive, s.primary);
-    // A tab bar is a window's title bar (TitleBg); the selected tab is the window's body (Window's
-    // surfaceContainerLow), so it reads as part of it.
-    set(ImGuiCol_Tab, s.surfaceContainer);
-    set(ImGuiCol_TabHovered, layer(s.surfaceContainer, s.onSurface, 0.08f));
-    set(ImGuiCol_TabSelected, s.surfaceContainerLow);
+    // ImGui's own tabs (an ImGui TabBar, and a dock tab in the docking preview): flat, a hovered one under an onSurface
+    // state layer, the selected one the color of a Window's body (surfaceContainerLow) with the onSurface layer.
+    set(ImGuiCol_Tab, Color{0, 0, 0, 0});
+    set(ImGuiCol_TabHovered, s.onSurface.withAlpha(0.08f));
+    set(ImGuiCol_TabSelected, layer(s.surfaceContainerLow, s.onSurface, 0.08f));
     set(ImGuiCol_TabSelectedOverline, s.primary);
-    set(ImGuiCol_TabDimmed, s.surfaceContainer);
-    set(ImGuiCol_TabDimmedSelected, s.surfaceContainerLow);
+    set(ImGuiCol_TabDimmed, Color{0, 0, 0, 0});
+    set(ImGuiCol_TabDimmedSelected, layer(s.surfaceContainerLow, s.onSurface, 0.08f));
     set(ImGuiCol_TabDimmedSelectedOverline, s.outlineVariant);
     set(ImGuiCol_PlotLines, s.primary);
     set(ImGuiCol_PlotLinesHovered, s.tertiary);

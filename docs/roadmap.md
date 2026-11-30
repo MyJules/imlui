@@ -18,7 +18,7 @@ large presets checked in light and dark). Left for later, each small:
   and required marker, the tag's dismiss button.
 - **Containers**: a `Dialog { actions = ... }` slot for v9's DialogActions; the tooltip's `inverted` appearance and the
   Toast's intents and title / body; card sizes (small, large) and v9's 12dp medium padding; the menu's checkmark slot
-  (MenuItemCheckbox), `subText`, split items; a TabList indicator on ImGui's docking tab bars; `Section`'s 12dp panel
+  (MenuItemCheckbox), `subText`, split items; `Section`'s 12dp panel
   indent; `ListItem` keeps WinUI's row look and v9's selectable List isn't drawn; the drawer's items take the stack's
   spacing (v9's 2dp gap is `spacing = 0`); a shadow is cut where its parent clips.
 - **Motion**: exit motion for the dialog (v9 scales it out over 250ms) and the toast's stack room (CollapseDelayed's
@@ -63,6 +63,13 @@ Follow-ups not scheduled yet:
   its children exist), so long lists stay `ListView`'s job. The `__load` pause checks the heap at elements only: a
   script's top level that makes a lot of garbage with no element built in between grows the heap until the next one
   or the load's end (a count hook would catch it, but slows every instruction while set).
+- Docking look, left after the skin drew the dock areas ([Theming](theming.md#docking)): a floating group of docked
+  windows that is an OS window of its own is one square pane group on the app's background (its corners the OS's);
+  ImGui's tab-bar scroll arrows (a bar too narrow for its tabs) keep ImGui's glyphs, transparent when hovered; a
+  window docked by a drag shows ImGui's own tab for its first frame; ImGui's dock tab bar is the frame height (32dp
+  under Material), not Material's 48dp tab, and ImGui sizes each tab for its own font, so a label is centered in it
+  rather than padded by the design's metrics; the hidden tab bar's corner triangle is invisible (dragging that corner
+  still undocks).
 - What SDL3 opens up, left after the SDL_GPU renderer landed ([Renderers](architecture.md#renderers)): run SDL_GPU
   on macOS (Metal) and Linux (Vulkan; Wayland and X11), and make it the default on macOS, where OpenGL is deprecated,
   once it holds there (it's been run on Windows only, Direct3D 12 and Vulkan); mobile targets (Android, iOS), not

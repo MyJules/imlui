@@ -317,6 +317,30 @@ modal drawer, the snackbars) are `NoDocking`.
   once ImGui has made them. `layout` area names the loaded layout lacks are published at node 0, which `find` resolves
   to the central node. `onLayoutChanged` compares the text each frame with the last one told; a change waits for the
   left mouse button to be up, and a build or a resize of the DockSpace only re-baselines it.
+- **Look.** ImGui lays the areas out, moves the splitters and handles the tabs (clicks, drags, reordering,
+  undocking, the drop preview); the look is the skin's (`Skin::dockChrome`, `dockTab`, `dockFloatingFrame`, see
+  [Theming](theming.md#docking)), drawn by `imlui.ui.dock_chrome`. ImGui's own drawing of a dock host is made
+  transparent: `hostColors` (the tab bar row's `TitleBg*`, the splitters' `Border`, `ResizeGripHovered`/`Active` and
+  the `WindowBg` under them, the tab bar's line, `DockingEmptyBg`, `NavCursor`, a close button's `ButtonHovered`/
+  `Active`; `TabBarBorderSize` 0) are pushed transparent around `ImGui::DockSpace()`, and swapped into the style
+  between the `NewFramePre` and `NewFramePost` context hooks, where ImGui updates the floating groups; each docked
+  window's tab colors (the `DockStyle` ImGui keeps per window and applies to its tab on the next frame) are set
+  transparent; a docked `Window` pushes a transparent `WindowBg` (docked when `SetNextWindowDockID` docks it now or
+  its ImGui window has a `DockNode` before its `Begin`: NewFrame docked or undocked it already) and transparent
+  `Button*` (ImGui's triangle in the corner of a hidden tab bar). The pass is an `EndFramePre` context hook, so it
+  sees every dock tree of the frame, a DockSpace's or a floating group's, after everything was submitted: for each
+  visible root node it draws into the host window's draw list, which ImGui keeps split in two channels until it
+  renders: into the background channel a floating group's background and each visible leaf's pane (marking the
+  node's background drawn, so ImGui adds none at the end of the frame), into the foreground one a floating group's
+  frame, each tab bar's divider, its tabs (`Skin::dockTab`, from the tab bar's `Tabs`, `BarRect`, `ScrollingAnim`,
+  `VisibleTabId`, and the hovered, active and nav IDs, the close button's ID being ImGui's `#CLOSE` seeded with the
+  window's) and the selected tab's indicator (its ends animated relative to the tab bar, so it slides between tabs),
+  and a hovered (after ImGui's 0.04 s) or dragged splitter's handle (the splitter's ID is ImGui's: `##Splitter`
+  under `PushID(node->ID)` in the host window, whose ID stack is its own ID). A tab is drawn only when its window's
+  `DockStyle` was transparent on this frame (the pass keeps the windows it hid on the last one): a window docked by a
+  drag on this frame shows ImGui's tab for that frame, and the windows of a floating group being dragged keep their
+  colors, which ImGui's docking preview draws their tabs with. Cost: a walk of the dock nodes and a few draw calls
+  per area each frame.
 - **Persisting.** `DockSpace { persist = name }` keeps the text form in the app's storage (`imlui.storage`, the
   Lua state's `Storage`, `luaui::storageOf`): before its first build the DockSpace reads it and, when it parses
   without errors, builds it instead of `layout` (a `loadLayout` before the first frame wins); a missing file is
@@ -1128,6 +1152,7 @@ draws a `Button`, `skin().buttonSize(...)` is its intrinsic size.
 | Others | `divider`/`dividerSize`, `tableHeaderCell`, `tableCell`, `chart`/`chartSize`, `brokenImage` (an `Image`'s placeholder for a missing or undecodable file) |
 | Tokens | `tokens()`: the skin's metrics (`SkinTokens`); the base class's forwards make them the `md::` widgets' tokens for the call |
 | Element chrome | `applicationBackground`, `windowChrome`, `windowShadow`, `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `tableChrome`, `separatorTextColor`, `linkColor`, `snackbarTiming` ([Element chrome](extending.md#element-chrome)) |
+| Docking | `dockChrome`, `dockTab`, `dockFloatingFrame`: the dock areas' panes, tabs and splitter handles ([Docking](#docking)) |
 
 The engine's error overlay draws its buttons through the skin too.
 
@@ -1245,6 +1270,7 @@ cleanly:
 | (A) buttons, toggles and ranges | `button`/`buttonSize`, `iconButton`/`iconButtonSize`, `checkbox`/`checkboxSize`, `radio`/`radioSize`, `switchToggle`/`switchSize`, `chip`/`chipSize`, `segmented`/`segmentedSize`, `slider`/`sliderSize`, `progress`/`progressSize`, `circularProgress`/`circularProgressSize` (the modules `button`, `icon_button`, `toggles` (checkbox, radio, switch), `chip`, `segmented`, `slider`, `progress`) |
 | (B) inputs | `textField`/`textFieldSize`, `spinBox`/`spinBoxSize`, `dropdown`/`dropdownSize`, `colorField`/`colorFieldSize` (the module `inputs`) |
 | (C) lists, menus, navigation, containers, messages, chrome | `listItem`/`listItemSize`, `expander`/`expanderSize`, `menuItem`, `beginMenu`/`endMenu`, `beginAnchoredMenu`/`endAnchoredMenu`, `tabs`, `navigationItem`, `navigationBarItem`, `navigationRailItem` (each with its size), `beginModalDrawer`/`endModalDrawer`, `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `snackbar`, `tooltip`, `divider`/`dividerSize`, `tableHeaderCell`, `tableCell`, `chart`/`chartSize`; the chrome hooks `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `tableChrome`, `separatorTextColor`, `linkColor` (C1: the modules `list` (list item, expander), `menu`, `tabs`, `navigation`, `navigation_drawer`; C2: `card`, `dialog`, `snackbar`, `tooltip`, `divider`, `table`, `chart`, and `chrome` with the hooks and `applicationBackground`, `windowChrome`, `scrollViewRounding`) |
+| (D) docking | `dockChrome`, `dockTab`, `dockFloatingFrame` (the module `dock`) |
 
 **Steps for one control family** (say the checkbox and radio, in group A):
 
@@ -1530,6 +1556,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.skin.fluent.segmented` | `fluent::segmented`, `segmentedSize` (joined v9 ToggleButtons, the selection marked with a TabList indicator); `segmentColors` (+ `SegmentColors`), `segmentIndicatorThickness`, `segmentIndicatorInset` |
 | `imlui.skin.fluent.slider` | `fluent::slider`, `sliderSize`, `sliderThumbDp`, `sliderRailDp` (v9's Slider; md's format check and snapping) |
 | `imlui.skin.fluent.progress` | `fluent::progress`, `circularProgress` and their sizes (v9's ProgressBar, Spinner) |
+| `imlui.skin.fluent.dock` | Fluent's dock look (group D of `fluent_skin`, its own section): `fluent::dockChrome` (`neutralBackground1` panes with the overlay radius on `neutralBackground2`, the TabList indicator), `dockTab` (a `subtle` TabList tab: the subtle fills, the pending indicator, the Semibold selected label, the focus rectangle), `dockFloatingFrame` (`shadow28`), `dockHandleLength`, `dockHandleActiveLength` |
 | `imlui.skin.fluent.chrome` | Fluent's element chrome: `applicationBackground`, `windowChrome`, `windowShadow` (`shadow28`), `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `tableChrome`, `separatorTextColor`, `linkColor`, `brokenImage` |
 | `imlui.skin.fluent.inputs` | Fluent's inputs (group B, v9's Field with an Input, Textarea, SpinButton or Dropdown): `fluent::textField`, `spinBox`, `dropdown`, `colorField` and their sizes; `headerHeight`, `descriptionHeight`, `flyoutRowHeight`, `spinButtonWidth`, the focus underline (`underlineProgress`, `underlineSpan`, `underlineGrowSeconds`, `underlineShrinkSeconds`) and the Fluent constants without a token (`innerButtonMargin`, `flyoutGap`, `listboxPadding`, `listboxRowGap`, `swatchInset`, `pickerPadding`, `pickerWidth`). The combo box and the color field open `common`'s flyout; privately, the listbox rows (`listboxRow`: v9's Option) and the spin buttons |
 | `imlui.skin.fluent.list` | `fluent::listItem`/`listItemSize` (WinUI's list row), `expander`/`expanderSize` (Fluent 2's AccordionHeader) |
@@ -1561,6 +1588,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.ui.transition` | The common `transition` prop (namespace `imlui::transition`): `Spec`, `Transitions` (`find`, `names`), `transitionsOf` (parsed, cached per table and frame, one raw lookup and no entry without a `transition`; bad entries reported once; durations cut to `maxDurationMs`), `propId` (element identity + prop name) and `typedPropId` (a declared property's, apart), `animateTo`, `transitioned`, `transitionedSize`/`dropSize` (`width`/`height`), `setElementKeyOf` (the registry's hook) and `elementKey`, `cacheEntries`, `setMinSweepForTesting` |
 | `imlui.ui.draw_transform` | The visual props on the draw lists (namespace `imlui::draw`): `DrawMark` and `mark` (where an element's drawing begins), `DrawTransform` and `transform` (its vertices' alpha and positions, its clip rects, its child windows' draw lists, the foreground draw list's vertices), `setLayerBound` (a `Box` layer's bound) |
 | `imlui.ui.docking` | The named dock areas (namespace `imlui::docking`): `spaceId` (a dock space's ImGui ID from its name, app-wide), `enabled`, `publish` (a `DockSpace` publishes its name and its layout's areas every frame it renders; a name another DockSpace published on the same frame is refused), `find` (a name published on this frame or the last: its dock node, its layout generation and whether its DockSpace has rendered yet this frame; a node the user merged away falls back to the central one), `nextGeneration`; a layout's places for windows by name (`place`, `placement`), the live `Window`s by `layoutName` or title (`nameWindow`, `forgetWindow`, `namedWindows`), `withdraw` (a destroyed DockSpace's names) |
+| `imlui.ui.dock_chrome` | The dock look (namespace `imlui::dock_chrome`): `install` (once per ImGui context: the context hooks below), `hostColors` with `pushHostStyle`/`popHostStyle` (ImGui's own drawing of a dock host made transparent, around `ImGui::DockSpace()`), the end-of-frame pass drawing the skin's panes, tabs, indicators, floating frames and splitter handles, and its geometry for tests (`areaLook` + `AreaLook`, `indicatorRect`, `splitterRect`, `splitterId`, `handleRect`, `drawsTab`) |
 | `imlui.ui.dock_layout` | `DockLayout`: a DockSpace layout as data (splits, areas with their windows and selected tab, the floating windows), read from Lua leniently (`readDockLayout`, errors collected), written and read as text (`writeDockLayout`, `readDockLayoutText`: a parser of Lua literals, no code runs), `LuaConvert<DockLayout>` (a table or the text) and `DockLayoutText` (pushed as the table) |
 | `imlui.ui.item_size` | `resolveSize(requested, avail, natural)`: the one size rule (fixed, fill, fill minus, natural) for every element and Material widget |
 | `imlui.ui.layout_box` | Layout boxes (namespace `imlui::layout`): `Box` (right edge, optional bottom, optional wrap edge, `shrinkToFit`, `placedBySize`), `BoxScope` and `pushBox`/`popBox` (push a box, mirrored to ImGui's item width and text wrap position per `Mirror`), `availableWidth`, `availableHeight`, `boxRight`, `textWrapPos`, `shrinkToFit`, `placedBySize`, `claimWidth`, `regionBox`, `boxTo`, `insetBox`, `placedBySizeBox`, `shrinkToFitBox` (auto-sized windows): the space a container gives its children (see the layout notes in [Children and inline containers](#children-and-inline-containers)) |
