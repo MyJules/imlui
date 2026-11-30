@@ -19,7 +19,10 @@
 // doesn't run). The view doesn't scale anything
 // itself: its content reads `zoom` (a binding) for its sizes, so it lays out and takes clicks at the zoomed size.
 //
-// Content wider than the view shows a horizontal scrollbar, as content taller shows a vertical one.
+// Content wider than the view shows a horizontal scrollbar, as content taller shows a vertical one. Content that only
+// fills the view (fill widths, a fixed height minus the padding) shows none, at any zoom: the padding is in whole
+// pixels, as ImGui truncates the view's size and the content's, and ImGui's "stabilizer" for a horizontal scrollbar
+// that toggles is kept off (see render()).
 //
 // A script reads and sets the scroll position through the two-way `contentX` / `contentY` (dp) and the methods
 // scrollTo(x, y), scrollToTop(), scrollToBottom(). A position set is put through the same restore as a move (ImGui
@@ -302,11 +305,15 @@ void ScrollView::declare(TypeBuilder<ScrollView>& type) {
 
 void ScrollView::render(Frame& frame) {
     ImGuiChildFlags cf = m_border ? ImGuiChildFlags_Borders : ImGuiChildFlags_None;
-    const float pad = m_padding;
+    // In whole pixels (truncated, as ImGui's own ScaleAllSizes does): ImGui truncates the view's size and the
+    // content's, so content exactly as tall as the view less its padding (a 56dp row with 12dp padding round 32dp of
+    // content) fits at a fractional scale too (at 0.8: 44 >= 25 + 2 * 9, where a 9.6 padding wanted 44.2 and showed a
+    // vertical scrollbar).
+    const float pad = std::floor(frame.dp(m_padding));
     const float rounding = m_rounding ? frame.dp(*m_rounding) : skin().scrollViewRounding();
     if (pad > 0) {
         cf |= ImGuiChildFlags_AlwaysUseWindowPadding;
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {frame.dp(pad), frame.dp(pad)});
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {pad, pad});
     }
     if (m_color) ImGui::PushStyleColor(ImGuiCol_ChildBg, m_color->vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, rounding);
@@ -356,6 +363,14 @@ void ScrollView::render(Frame& frame) {
     ImGui::PopStyleVar();
     if (m_color) ImGui::PopStyleColor();
     if (pad > 0) ImGui::PopStyleVar();
+    // ImGui keeps a horizontal scrollbar that toggled 4 times in 8 frames on for good ("stabilized", against layouts
+    // that feed back into it), and then counts every frame the content fits as a toggle, so it never leaves. Here it
+    // toggles legitimately: for a frame after each zoom step (last frame's content measured against the new padding),
+    // or a vertical scrollbar appearing (the content still last frame's width), each followed by a frame laid out
+    // again (requested below), so a few quick zoom steps had every row of a list keep both scrollbars (the horizontal
+    // one takes height). The content's width doesn't depend on the horizontal scrollbar (fills take the visible width,
+    // the rest is fixed), so there is no loop to stabilize: forget the history.
+    ImGui::GetCurrentWindow()->ScrollbarXStabilizeToggledHistory = 0;
 
     ImVec2 pulled{0.0f, 0.0f}; // how far a touch pulls it past its ends
     if (track) {
