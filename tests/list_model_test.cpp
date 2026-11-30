@@ -1082,6 +1082,34 @@ TEST_F(ListModelTest, AListenerMayDestroyTheModelInACappedEdit) {
     m_h.reset(); // before `doomed`
 }
 
+// The same through an appender: the apply's listener destroys the model (and its owner), and onApplied, which may use
+// the owner, doesn't run on it.
+TEST_F(ListModelTest, AnAppendersOnAppliedDoesntRunWhenAListenerDestroyedTheModel) {
+    class Doomed final : public ScriptObject {
+    public:
+        static void declare(TypeBuilder<Doomed>& type) {
+            type.method("model", &Doomed::model).method("destroy", &Doomed::destroy);
+        }
+        VectorModel<int>& model() { return *rows; }
+        void destroy() { rows.reset(); }
+        std::unique_ptr<VectorModel<int>> rows = std::make_unique<VectorModel<int>>();
+    } doomed;
+    m_h.reset();
+    m_h.emplace(test::HeadlessFrame::Options{.builtins = true});
+    m_h->types().registerSingleton("doomed", doomed);
+    run(R"(inserted = 0
+        connect(doomed:model(), "onRowsInserted", function() inserted = inserted + 1; doomed:destroy() end))");
+    int applied = 0;
+    const auto out = doomed.rows->appender([&applied](std::size_t, std::size_t) { ++applied; });
+    std::thread{[out] { out.append(1); }}.join();
+    EXPECT_EQ(runPosted(), 1u);
+    EXPECT_EQ(doomed.rows, nullptr);
+    check("inserted == 1");
+    EXPECT_EQ(applied, 0);
+    EXPECT_TRUE(luaui::errors().empty());
+    m_h.reset(); // before `doomed`
+}
+
 // A notification that doesn't match the bookkeeping renumbers the rows once and is logged as a single Reset: one
 // revision, as for any notification. reset() is one Reset too.
 TEST(ListModelRows, ARepairIsOneResetInTheLog) {

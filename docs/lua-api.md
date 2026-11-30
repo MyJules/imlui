@@ -413,7 +413,9 @@ item with its key is in the model, also when it moves to another index (a sort, 
 when its key goes away. Items with the same key get one delegate each, in order. A kept delegate **keeps the `item`
 and `index` it was built with**: the delegate function isn't called again, so make the key change with whatever the
 delegate shows from the item (`key = function(t) return t.id .. ":" .. t.title end`), or have it read changing data
-through a binding (a `state{}` looked up by the key) instead of from the item table.
+through a binding (a `state{}` looked up by the key) instead of from the item table. A keyed rebuild during which a
+delegate raises changes nothing: the `Repeater` keeps showing the delegates it had (the ones built before the error are
+let go), and the next frame tries the rebuild again.
 
 **Enter and exit.** With `enter` or `exit` (the `Repeater`'s, given to each row that doesn't set its own, or a row's),
 a row the model adds enters and a row it drops exits in its place. Without a `key`, rows are by index: a delegate

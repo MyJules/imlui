@@ -257,6 +257,22 @@ TEST_F(WidgetsTest, ChartSkipsNonFiniteValues) {
     }
 }
 
+// Bars stand on 0 with an automatic range: all-negative bars hang from 0 (the range only reached down to 0, so the
+// axis stopped at the highest bar and bars were measured from it).
+TEST_F(WidgetsTest, ChartAxisOfBarsIncludesZero) {
+    ChartOptions o;
+    o.bars = true;
+    o.autoRange = true;
+    const md::ChartAxis negative = md::chartAxis({-5.0f, -3.0f}, o);
+    EXPECT_LE(negative.min, -5.0f);
+    EXPECT_GE(negative.max, 0.0f);
+    const md::ChartAxis positive = md::chartAxis({3.0f, 5.0f}, o);
+    EXPECT_LE(positive.min, 0.0f);
+    EXPECT_GE(positive.max, 5.0f);
+    o.bars = false; // a line keeps a range around its values
+    EXPECT_LT(md::chartAxis({-5.0f, -3.0f}, o).max, 0.0f);
+}
+
 // A line chart's filled area indexes its vertices with the draw list's own index type (they were cast to unsigned
 // short, which wrapped onto earlier vertices with 32-bit indices). Next to 65535 vertices, 16-bit indices go on from
 // a new VtxOffset: each quad's indices still land on its own four vertices.

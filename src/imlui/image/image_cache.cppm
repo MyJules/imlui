@@ -563,7 +563,11 @@ void ImageCache::release(Texture texture) {
 }
 
 void ImageCache::unregister(ImTextureData* texture) const {
-    if (m_context && ImGui::GetCurrentContext() == m_context) ImGui::UnregisterUserTexture(texture);
+    if (!m_context || ImGui::GetCurrentContext() != m_context) return;
+    ImGui::UnregisterUserTexture(texture);
+    // The backend's list still holds it until the end of the next frame (ImGui rebuilds it there): an app that quits
+    // before then would shut its backend down over a deleted texture.
+    ImGui::GetPlatformIO().Textures.find_erase(texture);
 }
 
 } // namespace imlui

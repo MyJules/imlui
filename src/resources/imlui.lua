@@ -703,6 +703,10 @@ end
 -- referenced, e.g. a page kept in a table or by an id, is not collected and keeps ticking.)
 local function dropped() ui.__dropped = true end
 
+-- A to-be-closed value that calls dropped() when its block is left by an error: what was built in the block (the
+-- delegates of a rebuild a delegate's error cut short) is let go, so the next tick collects it.
+local DROP_ON_ERROR = setmetatable({}, { __close = function(_, err) if err ~= nil then dropped() end end })
+
 -- Enter and exit of the containers' children (the C++ side: imlui.ui.presence). A container's `enter`, `exit`,
 -- `transition` and `enterOnStart` apply to its content: each child that doesn't set one gets the container's while the
 -- container shows it (inheritPresence, releasePresence). A container with an `enter` or `exit`, or a child with one,
@@ -1164,7 +1168,7 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
             end
         end
         local reused = i - 1
-        local taken = {}
+        local taken, items = {}, {}
         for j = i, n do
             local item = at(model, j)
             local k = keyOf(self, keyFn, item, j)
@@ -1175,21 +1179,34 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
                 if fresh and c.item ~= item then old, c = c.node, nil end -- its row changed: a new delegate
             end
             if c ~= nil then
-                c.item = item
                 reused = reused + 1
             else
                 c = { item = item, key = k, old = old } -- no node yet
             end
-            taken[j - i + 1] = c
+            taken[j - i + 1], items[j - i + 1] = c, item
+        end
+        -- The chains are only for the matching: none is left behind, also when a delegate below raises.
+        for j = i, oldN do cache[j].nextSame = nil end
+        -- Build every new delegate before changing anything: one that raises leaves `cache` and `list` as they were
+        -- (an entry moved to an earlier index would otherwise be at both, and the next call would chain it to itself
+        -- and hand one delegate to two items), and the next call starts over from them. The delegates built before
+        -- it are let go then (DROP_ON_ERROR).
+        do
+            local _ <close> = DROP_ON_ERROR
+            for idx = 1, n - i + 1 do
+                local c = taken[idx]
+                if c.node == nil then c.built = buildDelegate(self, c.item, i + idx - 1, c.key) end
+            end
         end
         for j = i, n do
             local c = taken[j - i + 1]
-            if c.node == nil then
-                local old = c.old
-                c = buildDelegate(self, c.item, j, c.key)
-                if old ~= nil then noteReplaced(self, old, c.node) end
+            local built = c.built
+            if built ~= nil then
+                if c.old ~= nil then noteReplaced(self, c.old, built.node) end
+                c = built
+            else
+                c.item = items[j - i + 1]
             end
-            c.nextSame = nil
             cache[j] = c
             list[j] = c.node
         end
@@ -2155,7 +2172,9 @@ function ui.await(f)
     if f.state == "pending" then
         task.waiting = f
         onSettle(f, function()
-            if not task.cancelled then step(task) end
+            -- Not once the task's future settled: cancel() settles it (running its handlers) before it stops the
+            -- task, and a handler that settles `f` must not resume a cancelled function.
+            if not task.cancelled and task.future.state == "pending" then step(task) end
         end)
         coroutine.yield()
     else

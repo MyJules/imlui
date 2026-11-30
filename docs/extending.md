@@ -1090,9 +1090,9 @@ shares one batch.
 `onApplied(std::size_t appended, std::size_t erased)` on the main thread right after the append, in the same step:
 `appended` rows arrived, `erased` went to the cap (old rows, and a batch's own first rows when it alone is over the cap),
 so the model grew by `appended - erased`. Count applies, keep stats, `notify()` there: no frame comes between the
-append and the callback. It runs only while the model lives (so it may use the model's owner, which outlives it); an
-exception it throws is reported. It is destroyed with the appender's last copy, on any thread, so it must not capture
-Lua references.
+append and the callback. It runs only while the model lives, so not after an append whose listeners destroyed it (it
+may use the model's owner, which outlives it); an exception it throws is reported. It is destroyed with the appender's
+last copy, on any thread, so it must not capture Lua references.
 
 ```cpp
 // A capped live tail with stats: the cap and the counting happen in the same step as each append.

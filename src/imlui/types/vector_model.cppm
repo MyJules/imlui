@@ -328,7 +328,8 @@ private:
             // The rows trimmed while waiting arrived and went, like the batch's own first rows over the cap.
             const std::size_t appended = rows.size() + dropped;
             const std::size_t erased = batch->model->appendCapped(std::move(rows)) + dropped;
-            if (batch->onApplied) batch->onApplied(appended, erased);
+            // The append's listeners ran last and may have destroyed the model (and the owner onApplied may use).
+            if (batch->onApplied && batch->handle.alive()) batch->onApplied(appended, erased);
         });
     }
 

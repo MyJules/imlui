@@ -418,6 +418,39 @@ TEST(ImageCache, KeepsUploadedTexturesUntilTheBackendDestroyedThem) {
     cache.collect(); // deletes it (ASan would flag a leak or a use after free)
 }
 
+// A deleted texture leaves the backend's list too (PlatformIO.Textures, which ImGui rebuilds only at the end of a frame):
+// an app that quits before another frame shuts its backend down over that list, which would read the freed texture.
+TEST(ImageCache, DeletedTexturesLeaveTheBackendsTextureList) {
+    test::HeadlessFrame h;
+    h.resources().mount("app:/", std::make_shared<DirectoryMount>(IMLUI_TEST_DATA_DIR));
+    ImageCache& cache = h.images();
+    const auto listed = [](ImTextureData* texture) { return ImGui::GetPlatformIO().Textures.contains(texture); };
+
+    // Never uploaded: release() deletes it at once.
+    ImTextureData* texture = cache.get("app:/rgba_4x2.png").texture()._TexData;
+    ASSERT_NE(texture, nullptr);
+    h.renderFrame("none"); // the frame's end lists it
+    ASSERT_TRUE(listed(texture));
+    cache.clear();
+    EXPECT_FALSE(listed(texture));
+
+    // Uploaded: collect() deletes it once the backend destroyed it.
+    texture = cache.get("app:/rgba_4x2.png").texture()._TexData;
+    ASSERT_NE(texture, nullptr);
+    h.renderFrame("none");
+    ASSERT_TRUE(listed(texture));
+    texture->SetTexID(ImTextureID{42}); // pretend a backend uploaded it
+    texture->SetStatus(ImTextureStatus_OK);
+    cache.clear();
+    cache.collect();
+    EXPECT_TRUE(listed(texture)) << "not destroyed yet";
+    texture->SetTexID(imgui::invalidTextureId);
+    texture->SetStatus(ImTextureStatus_Destroyed);
+    cache.collect(); // deletes it
+    EXPECT_FALSE(listed(texture));
+    clearFrameRequests();
+}
+
 // Once the backend uploaded a texture (its status is OK), collect() frees the CPU copy of its pixels: an image costs
 // its pixels once. A texture released meanwhile asks for the frame in which the backend destroys it.
 TEST(ImageCache, FreesThePixelsOnceUploadedAndAsksForTheFrameThatDestroysReleasedTextures) {
