@@ -31,8 +31,6 @@ Next, each against Fluent UI React v9's component styles (microsoft/fluentui
      still the element's (Material's 16dp by default, v9's medium is 12dp).
    - Menus: v9's MenuItemCheckbox / Radio checkmark slot (a 16dp check before the icon; imlui shows the check in the
      icon slot), a submenu row's icon slot alignment with iconed rows, `subText`, split items.
-   - ImGui's own docking tab bars keep ImGui's tab shape (no TabList indicator under the focused node's tab); only
-     their colors are Fluent's.
    - The `ModalNavigationDrawer` stacks its children with the stack's spacing; v9's 2dp row gap is the items' own, so
      a drawer with `spacing = 0` matches v9. `Section` indents its content by Material's 16dp (v9's panel: 12dp).
    - List rows (`ListItem`): Fluent 2's ListItem leaves its look to its content, so rows keep WinUI's subtle highlight
@@ -75,6 +73,13 @@ Follow-ups not scheduled yet:
   its children exist), so long lists stay `ListView`'s job. The `__load` pause checks the heap at elements only: a
   script's top level that makes a lot of garbage with no element built in between grows the heap until the next one
   or the load's end (a count hook would catch it, but slows every instruction while set).
+- Docking look, left after the skin drew the dock areas ([Theming](theming.md#docking)): a floating group of docked
+  windows that is an OS window of its own is one square pane group on the app's background (its corners the OS's);
+  ImGui's tab-bar scroll arrows (a bar too narrow for its tabs) keep ImGui's glyphs, transparent when hovered; a
+  window docked by a drag shows ImGui's own tab for its first frame; ImGui's dock tab bar is the frame height (32dp
+  under Material), not Material's 48dp tab, and ImGui sizes each tab for its own font, so a label is centered in it
+  rather than padded by the design's metrics; the hidden tab bar's corner triangle is invisible (dragging that corner
+  still undocks).
 - What SDL3 opens up, left after the SDL_GPU renderer landed ([Renderers](architecture.md#renderers)): run SDL_GPU
   on macOS (Metal) and Linux (Vulkan; Wayland and X11), and make it the default on macOS, where OpenGL is deprecated,
   once it holds there (it's been run on Windows only, Direct3D 12 and Vulkan); mobile targets (Android, iOS), not

@@ -613,10 +613,14 @@ numbers, booleans, `nil`, and comments); an area name alone is not text (`loadLa
   them; they come back with it.
 - The arrangement isn't saved between runs by itself (imlui keeps no `imgui.ini`): each start builds `layout`, unless
   the DockSpace has `persist` or the app [saves it](#saving-the-arrangement) and loads it again.
-- Look: docked windows have no outline; a gap (`spacing` x 0.75) separates the areas, showing the background until a
-  splitter is hovered or dragged (`primary`). An area's tab bar is a title bar (`surfaceContainer`); the selected tab
-  takes the window's color (`surfaceContainerLow`) with a `primary` line along its top (`outlineVariant` while another
-  window has the focus). No window-menu button. The drop preview is `primary` at 30 %.
+- Look: the skin's ([Theming](theming.md#docking), `Skin::dockChrome`). Under Material each area is a rounded pane
+  (`surfaceContainerLow`, a window's color, 12dp corners) on the app's background, the panes `spacing` (8dp) apart
+  with nothing in the gaps; a hovered or dragged splitter shows a short `primary` pill in its gap. An area's tab bar
+  lies at the top of its pane: Material 3 secondary tabs (labels in Title Small, `onSurface` selected and
+  `onSurfaceVariant` not, state layers, a 2dp `primary` line under the selected tab) over a 1dp `outlineVariant`
+  divider. A closable window's tab has its own close button (no close-all button, no window-menu button). A single
+  window's area with `autoHideTabBar` is the pane alone. A floating group of docked windows is a pane group of its own,
+  with a floating window's outline (Fluent: its shadow). The drop preview is `primary` at 30 %.
 
 ### Dialog
 

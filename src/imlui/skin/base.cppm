@@ -25,6 +25,7 @@ import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
 import imlui.theme.theme;
+import imlui.theme.typography;
 import imlui.widgets.button;
 import imlui.widgets.card;
 import imlui.widgets.chart;
@@ -216,6 +217,61 @@ public:
     [[nodiscard]] virtual Color separatorTextColor() const;
     /// A Link's text color; nullopt: the ImGui style's TextLink.
     [[nodiscard]] virtual std::optional<Color> linkColor() const;
+
+    // Docking: the look of the areas Windows dock into (ImGui's dock nodes, a DockSpace's and a floating group's) and
+    // of their tab bars. ImGui still lays them out, moves the splitters and handles the tabs; imlui.ui.dock_chrome
+    // makes ImGui's own drawing of them transparent and draws this look instead, at the end of each frame. Sizes are
+    // pixels.
+
+    /// A dock area's look.
+    struct DockChrome {
+        Color pane;                   ///< an area's surface: its tab bar and its docked window lie on it
+        float paneRounding = 0;       ///< the pane's corner radius
+        Color background;             ///< under a floating group's areas, its gaps (a DockSpace's show what's under it)
+        Color divider;                ///< the line along the bottom of a tab bar, the pane's width
+        float dividerSize = 0;        ///< its thickness; 0: none
+        Color indicator;              ///< the selected tab's line along the bottom of its tab
+        float indicatorSize = 0;      ///< its thickness
+        float indicatorInset = 0;     ///< how far inside the tab's sides it ends (at most a quarter of the tab)
+        float indicatorRounding = 0;  ///< its corner radius
+        Color handle;                 ///< a hovered splitter's handle: a pill in the middle of the gap
+        Color handleActive;           ///< a dragged splitter's
+        float handleSize = 0;         ///< the pill's thickness, across the gap
+        float handleLength = 0;       ///< its length along the gap, hovered
+        float handleActiveLength = 0; ///< dragged
+    };
+    /// One tab of a dock area's tab bar, as dockTab() draws it. ImGui's tab is there (it takes the clicks and drags),
+    /// drawn transparent.
+    struct DockTab {
+        ImGuiID id = 0;                   ///< the tab's ImGui ID (a key for its animations)
+        ImVec2 min, max;                  ///< the tab
+        std::string_view label;           ///< its window's title (the part ImGui shows)
+        float labelMin = 0, labelMax = 0; ///< the x range its label lies in (inside the padding, before a close button)
+        bool selected = false;            ///< the tab whose window the area shows
+        bool hovered = false;             ///< the mouse is over it (or its close button)
+        bool pressed = false;             ///< held: clicked, or being dragged
+        bool focused = false;             ///< has the keyboard focus, with ImGui's nav cursor showing
+        bool closeButton = false;         ///< its close button shows (a closable Window's tab: selected, or hovered)
+        bool closeHovered = false, closePressed = false;
+        ImVec2 closeMin, closeMax; ///< the close button (ImGui's: the font size square)
+    };
+
+    /// The dock look. Here (Material): Material 3's pane layout. Each area is a pane of a Window's background
+    /// (surfaceContainerLow) with the shape scale's medium corners (12dp) on the app's background, the gaps between
+    /// them (ImGui's DockingSeparatorSize, the theme's `spacing`, 8dp) just that background; secondary tabs (a 2dp
+    /// primary line under the selected tab's whole width) over a 1dp outlineVariant divider; a hovered splitter shows
+    /// a 4dp primary pill, 40dp long (48dp dragged).
+    [[nodiscard]] virtual DockChrome dockChrome() const;
+    /// Draws a dock tab's look over ImGui's transparent tab, in its tab bar's draw list: what changes with its state
+    /// (a state layer, the label, the close button's glyph, a focus ring). The selected tab's indicator is drawn
+    /// after it, from dockChrome(). Here (Material): a secondary tab, its label in Title Small, onSurface selected and
+    /// onSurfaceVariant not, the state layer (onSurface, primary when selected) of 8% hovered and 10% pressed, the
+    /// focus ring inside the tab.
+    virtual void dockTab(ImDrawList* dl, const DockTab& tab) const;
+    /// Draws what sets a floating group of dock areas (the rect [a, b], corner radius `radius`, pixels) apart from
+    /// what is under it, as a floating Window is: into its draw list, over its areas' panes (a shadow draws only
+    /// outside the rect). Here (Material): a floating Window's outline (windowChrome()'s border).
+    virtual void dockFloatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const;
 };
 
 } // namespace imlui
@@ -561,5 +617,55 @@ Skin::TableChrome Skin::tableChrome() const {
 
 Color Skin::separatorTextColor() const { return md::scheme().onSurfaceVariant; }
 std::optional<Color> Skin::linkColor() const { return std::nullopt; }
+
+Skin::DockChrome Skin::dockChrome() const {
+    const Scheme& s = md::scheme();
+    const ImVec4& windowBg = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+    return {.pane = windowChrome().background,
+            .paneRounding = dp(md::shape().medium),
+            .background = applicationBackground().value_or(Color{windowBg.x, windowBg.y, windowBg.z, windowBg.w}),
+            .divider = s.outlineVariant,
+            .dividerSize = std::max(1.0f, std::round(dp(1))),
+            .indicator = s.primary,
+            .indicatorSize = std::max(1.0f, std::round(dp(2))),
+            .indicatorInset = 0.0f,
+            .indicatorRounding = 0.0f,
+            .handle = s.primary.withAlpha(0.6f),
+            .handleActive = s.primary,
+            .handleSize = dp(4),
+            .handleLength = dp(40),
+            .handleActiveLength = dp(48)};
+}
+
+void Skin::dockTab(ImDrawList* dl, const DockTab& tab) const {
+    const TokenScope scope{tokens()};
+    const Scheme& s = md::scheme();
+    const float layer = md::stateLayer(tab.id, tab.hovered, tab.pressed);
+    if (layer > 0)
+        md::fillRoundRect(dl, tab.min, tab.max, 0.0f, (tab.selected ? s.primary : s.onSurface).withAlpha(layer));
+    const Color fg = tab.selected ? s.onSurface : s.onSurfaceVariant;
+    constexpr TextStyle style = TextStyle::TitleSmall;
+    // Centered in its room when it fits (ImGui sized the tab for its own font), else cut with an ellipsis.
+    const float room = tab.labelMax - tab.labelMin, w = md::measure(style, tab.label).x;
+    const float x = w < room ? std::round(tab.labelMin + (room - w) * 0.5f) : tab.labelMin;
+    md::drawTextFit(dl, style, {x, md::textTop(style, (tab.min.y + tab.max.y) * 0.5f)}, room, fg, tab.label);
+    if (tab.closeButton) {
+        const ImVec2 c{(tab.closeMin.x + tab.closeMax.x) * 0.5f, (tab.closeMin.y + tab.closeMax.y) * 0.5f};
+        const float side = tab.closeMax.x - tab.closeMin.x;
+        if (tab.closeHovered || tab.closePressed)
+            md::fillCircle(dl, c, side * 0.5f + dp(2), s.onSurface.withAlpha(tab.closePressed ? 0.10f : 0.08f));
+        md::drawIcon(dl, "close", c, side / dp(1.0f), fg);
+    }
+    if (tab.focused) {
+        // Inside the tab: its tab bar clips what lies outside.
+        const float in = md::focusRingWidth() + md::focusRingOffset();
+        md::focusRing(dl, {tab.min.x + in, tab.min.y + in}, {tab.max.x - in, tab.max.y - in}, 0.0f);
+    }
+}
+
+void Skin::dockFloatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const {
+    const WindowChrome w = windowChrome();
+    if (w.borderSize > 0) md::strokeRoundRect(dl, a, b, radius, w.border, std::max(1.0f, std::round(w.borderSize)));
+}
 
 } // namespace imlui

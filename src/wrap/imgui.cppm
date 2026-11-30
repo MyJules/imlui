@@ -219,6 +219,8 @@ export using ::ImGuiDockNodeFlags_NoResize;
 export using ::ImGuiDockNodeFlags_AutoHideTabBar;
 export using ::ImGuiDockNodeFlags_NoUndocking;
 export using ::ImGuiDockNodeFlags_DockSpace;
+export using ::ImGuiDockNodeFlags_NoResizeX; // a splitter that doesn't move shows no handle (imlui.ui.dock_chrome)
+export using ::ImGuiDockNodeFlags_NoResizeY;
 export using ::ImGuiDir;
 export using ::ImGuiDir_None;
 export using ::ImGuiDir_Left;
@@ -333,6 +335,19 @@ export using ::ImGuiMod_Alt;
 export using ::ImGuiTabBarFlags_;
 export using ::ImGuiTabBarFlags_None;
 export using ::ImGuiTabBarFlags_FittingPolicyScroll;
+// a dock tab bar's tabs, which imlui draws itself (imlui.ui.dock_chrome): its buttons are skipped, and the colors each
+// docked window keeps for its tab (DockStyle) are made transparent
+export using ::ImGuiTabItemFlags_Button;
+export using ::ImGuiWindowDockStyleCol_UnsavedMarker;
+// the dock look's per-frame pass and the colors it swaps in while ImGui updates floating dock nodes (NewFrame)
+export using ::ImGuiContextHook;
+export using ::ImGuiContextHookType;
+export using ::ImGuiContextHookCallback;
+export using ::ImGuiStoragePair; // the dock context's nodes, walked by the pass
+export using ::ImGuiContextHookType_NewFramePre;
+export using ::ImGuiContextHookType_NewFramePost;
+export using ::ImGuiContextHookType_EndFramePre;
+export using ::ImGuiContextHookType_Shutdown;
 
 export using ::ImGuiColorEditFlags_;
 export using ::ImGuiColorEditFlags_None;
@@ -639,6 +654,8 @@ using ImGui::GetWindowScrollbarID;
 using ImGui::ItemAdd;
 using ImGui::ButtonBehavior;
 using ImGui::SetHoveredID;
+// internal: the dock look's per-frame pass (imlui.ui.dock_chrome)
+using ImGui::AddContextHook;
 } // namespace ImGui
 
 // ------------------------------------------------------- macro replacements
@@ -660,6 +677,13 @@ inline constexpr ImTextureID invalidTextureId = ImTextureID_Invalid;
 /// The current ID scope's seed: what ImGui::GetID() hashes with. ImGui::PushOverrideID(seed) inside another window (a
 /// child window a layout opens) makes IDs there the ones they would be outside it.
 ImGuiID currentIdSeed();
+
+/// DOCKING_HOST_DRAW_CHANNEL_BG / _FG: a dock host window's draw list is split in two while the frame is built, the
+/// areas' backgrounds in the first channel and their tab bars (and splitters) in the second.
+inline constexpr int dockHostChannelBackground = DOCKING_HOST_DRAW_CHANNEL_BG;
+inline constexpr int dockHostChannelForeground = DOCKING_HOST_DRAW_CHANNEL_FG;
+/// IMGUI_PAYLOAD_TYPE_WINDOW: the drag and drop payload of a window being docked.
+inline constexpr const char* windowPayloadType = IMGUI_PAYLOAD_TYPE_WINDOW;
 
 /// IM_ARRAYSIZE replacement.
 template <class T, unsigned N>

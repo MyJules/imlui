@@ -58,6 +58,9 @@ import imlui.skin.fluent.snackbar;
 import imlui.skin.fluent.table;
 import imlui.skin.fluent.tooltip;
 // ---- end (C) imports
+// ---- (D) docking: imports
+import imlui.skin.fluent.dock;
+// ---- end (D) imports
 
 export namespace imlui {
 
@@ -179,6 +182,12 @@ public:
     [[nodiscard]] Color separatorTextColor() const override;
     [[nodiscard]] std::optional<Color> linkColor() const override;
     // ======== end (C) ========
+
+    // ======== (D) docking: the dock areas and their tab bars ========
+    [[nodiscard]] DockChrome dockChrome() const override;
+    void dockTab(ImDrawList* dl, const DockTab& tab) const override;
+    void dockFloatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const override;
+    // ======== end (D) ========
 };
 
 } // namespace imlui
@@ -360,5 +369,13 @@ Skin::TableChrome FluentSkin::tableChrome() const { return fluent::tableChrome(l
 Color FluentSkin::separatorTextColor() const { return fluent::separatorTextColor(look()); }
 std::optional<Color> FluentSkin::linkColor() const { return fluent::linkColor(look()); }
 // ======== end (C) ========
+
+// ======== (D) docking ========
+Skin::DockChrome FluentSkin::dockChrome() const { return fluent::dockChrome(look()); }
+void FluentSkin::dockTab(ImDrawList* dl, const DockTab& tab) const { fluent::dockTab(look(), dl, tab); }
+void FluentSkin::dockFloatingFrame(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const {
+    fluent::dockFloatingFrame(look(), dl, a, b, radius);
+}
+// ======== end (D) ========
 
 } // namespace imlui

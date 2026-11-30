@@ -2223,6 +2223,9 @@ them too; the Material defaults are what those elements always drew:
 | `tableChrome()` (`Skin::TableChrome`: `border`, `header`, `selectedText`, `cellPaddingX`, `headerHeight`, `rowHeight`: the rows' height when the Table sets no `rowHeight`, 0 for its 52dp) | `Table` | `outlineVariant`, `secondaryContainer`, `onSecondaryContainer`, 16dp, 56dp, 0 |
 | `separatorTextColor()` | `Separator` with text | `onSurfaceVariant` |
 | `linkColor()` | `Link` | `nullopt`: the ImGui style's `TextLink` |
+| `dockChrome()` (`Skin::DockChrome`: `pane`, `paneRounding`, `background`, `divider`, `dividerSize`, `indicator`, `indicatorSize`, `indicatorInset`, `indicatorRounding`, `handle`, `handleActive`, `handleSize`, `handleLength`, `handleActiveLength`) | the dock areas (a `DockSpace`'s, a floating group's), drawn at the end of the frame (`imlui.ui.dock_chrome`) | `windowChrome().background`, `shape.medium`, the app background, `outlineVariant` 1dp, `primary` 2dp under the whole tab, `primary` (60 % hovered) 4 x 40dp (48dp dragged) |
+| `dockTab(dl, tab)` (`Skin::DockTab`: the tab's rect, label and its room, `selected`, `hovered`, `pressed`, `focused`, the close button's rect and state) | a dock tab, over ImGui's transparent one | a secondary tab: Title Small, the state layer, the close glyph, the focus ring |
+| `dockFloatingFrame(dl, a, b, radius)` | a floating group of docked windows, over its panes | `windowChrome()`'s outline (Fluent: `shadow28`) |
 
 Sizes are pixels (dp-scaled), like the size functions'. An element's own `color` prop still wins. Elements drawn
 by ImGui itself (`TreeNode`, `MenuBar`, `ImGuiDemo`, scrollbars) take the ImGui style, which the theme maps per

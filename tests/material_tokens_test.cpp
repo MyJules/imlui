@@ -280,7 +280,7 @@ std::vector<Theme::StyleOverride> materialGeometryBeforeTokens(const Theme& t) {
         {"TabRounding", v(sh.small)},        {"WindowBorderSize", v(0)},
         {"ChildBorderSize", v(1)},           {"PopupBorderSize", v(0)},
         {"FrameBorderSize", v(0)},           {"TabBorderSize", v(0)},
-        {"TabBarBorderSize", v(1)},          {"TabBarOverlineSize", v(2)},
+        {"TabBarBorderSize", v(1)},          {"TabBarOverlineSize", v(0)},
         {"SeparatorTextBorderSize", v(1)},   {"WindowTitleAlign", {0.0f, 0.5f}},
         {"DisabledAlpha", v(0.38f)},
     };

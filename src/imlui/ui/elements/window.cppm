@@ -12,6 +12,7 @@ import imlui.types.type_builder;
 import imlui.ui.elements.stack_props;
 import imlui.log;
 import imlui.lua.errors;
+import imlui.ui.dock_chrome;
 import imlui.ui.docking;
 import imlui.ui.layout_box;
 import imlui.ui.enum_names;
@@ -179,7 +180,11 @@ void Window::render(Frame& frame) {
     // A docked window takes its dock area's size: no auto-resize (which ImGui would apply to the area). One docking
     // on this frame sets no position either: ImGui undocks a window whose position is set.
     const bool docksNow = dockIfDue();
-    const bool docking = docksNow || m_docked;
+    // Docked on this frame: docking now, or in a dock area already (ImGui docked or undocked it in NewFrame, after a
+    // drag, before this Begin).
+    const ImGuiWindow* imguiWindow = ImGui::FindWindowByID(m_windowId);
+    const bool docking = docksNow || (imguiWindow ? imguiWindow->DockNode != nullptr : m_docked);
+    if (docking) dock_chrome::install();
     const ImVec2 origin = ImGui::GetMainViewport()->Pos;
     if (!docksNow)
         ImGui::SetNextWindowPos({origin.x + frame.dp(m_x), origin.y + frame.dp(m_y)}, ImGuiCond_FirstUseEver);
@@ -202,19 +207,28 @@ void Window::render(Frame& frame) {
     const bool closable = frame.node().has("open");
     bool keep = true;
     const Skin::WindowChrome chrome = skin().windowChrome();
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, chrome.background.vec4());
+    // Docked, it lies on its area's pane, which the skin draws (Skin::dockChrome): no background of its own.
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, docking ? ImVec4{0, 0, 0, 0} : chrome.background.vec4());
     ImGui::PushStyleColor(ImGuiCol_TitleBg, chrome.titleBar.vec4());
     ImGui::PushStyleColor(ImGuiCol_TitleBgActive, chrome.titleBarActive.vec4());
     // Docked, the gaps between dock areas separate it: no outline.
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, docking ? 0.0f : chrome.borderSize);
     ImGui::PushStyleColor(ImGuiCol_Border, chrome.border.vec4());
+    // ImGui's triangle in the corner of a docked window whose tab bar is hidden (a drag there still undocks it) would
+    // stick out of the pane's rounded corner: transparent.
+    const ImVec4 button = docking ? ImVec4{0, 0, 0, 0} : ImGui::GetStyle().Colors[ImGuiCol_Button];
+    const ImVec4 buttonHovered = docking ? ImVec4{0, 0, 0, 0} : ImGui::GetStyle().Colors[ImGuiCol_ButtonHovered];
+    const ImVec4 buttonActive = docking ? ImVec4{0, 0, 0, 0} : ImGui::GetStyle().Colors[ImGuiCol_ButtonActive];
+    ImGui::PushStyleColor(ImGuiCol_Button, button);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, buttonHovered);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, buttonActive);
     const bool shown = ImGui::Begin(title.c_str(), closable ? &keep : nullptr, flags);
     ImGui::PopStyleVar();
-    ImGui::PopStyleColor(4);
+    ImGui::PopStyleColor(7);
     m_docked = ImGui::IsWindowDocked();
     if (shown && !m_docked) skin().windowShadow();
     if (shown) {
-        md::pushSurface(chrome.background);
+        md::pushSurface(m_docked ? skin().dockChrome().pane : chrome.background);
         if (menu) frame.renderElementProp("menuBar");
         if (autoResize && !m_docked) {
             // The window takes its content's width: a fill is the minimum width (`width`, else defaultFillWidth),
