@@ -36,11 +36,24 @@ local native = require("imlui.native")
 -- dev build (IMLUI_DEV_PATHS=ON); a shipped one leaves them debug.traceback alone (also as require("debug")), so a
 -- script can't reach the registry, upvalues or metatables the DSL and C++ keep from it. This local is out of their
 -- reach: only the debug library could read it. `fullDebug` is absent from a stand-in `imlui.native` (tests): full.
+-- A shipped build also loads text chunks only: load, loadfile and dofile refuse precompiled (binary) ones, whatever
+-- mode they're asked for. Lua doesn't verify bytecode, so a crafted binary chunk could read and write memory past the
+-- restriction above (require already loads text only: see imlui.lua.resources).
 local debug = debug
 if native.fullDebug == false then
     local scriptDebug = { traceback = debug.traceback }
     _G.debug = scriptDebug
     package.loaded.debug = scriptDebug
+
+    local rawLoad, rawLoadfile = load, loadfile
+    -- `...` is the environment, passed on only when given: load(chunk, name, mode, nil) sets _ENV to nil.
+    _G.load = function(chunk, name, _, ...) return rawLoad(chunk, name, "t", ...) end
+    _G.loadfile = function(name, _, ...) return rawLoadfile(name, "t", ...) end
+    _G.dofile = function(name)
+        local fn, err = rawLoadfile(name, "t")
+        if fn == nil then error(err, 0) end -- like dofile: the message as it is
+        return fn()
+    end
 end
 
 -- C++ types registered with Engine::registerType<T>() (absent when the library runs without an engine).
@@ -2333,17 +2346,29 @@ function ui.sleep(ms)
 end
 
 --- all({f1, f2, ...}) -> future of the list of their values (the first value of each), in order. Fails or is cancelled
---- like the first input that fails or is cancelled. Values that aren't futures are taken as they are. Cancelling it
---- releases the inputs (each one nothing else consumes is cancelled).
+--- like the first input that fails or is cancelled; then the other inputs are released (each one nothing else consumes
+--- is cancelled), as they are when it is cancelled. Values that aren't futures are taken as they are.
 function ui.all(list)
     if type(list) ~= "table" then error("all: a list of futures expected, got " .. type(list), 2) end
     local n = list.n or #list
     local f = newFuture()
     local results, left = { n = n }, n
+    -- The inputs, kept apart from `list` (the script may change it). Releasing a settled one does nothing.
+    local inputs = {}
+    for i = 1, n do
+        if isFuture(list[i]) then inputs[#inputs + 1] = list[i] end
+    end
+    local function releaseAll()
+        for _, item in ipairs(inputs) do release(item) end
+    end
+    -- Until every input has its handler (and so counts all as a consumer), a failure releases nothing: the release
+    -- after the loop does.
+    local armed = false
     for i = 1, n do
         local item = list[i]
         if isFuture(item) then
             onSettle(item, function()
+                if f.state ~= "pending" then return end
                 if item.state == "done" then
                     results[i] = item.value
                     left = left - 1
@@ -2351,6 +2376,7 @@ function ui.all(list)
                 else
                     f.__trace = item.__trace
                     settle(f, item.state, item.error)
+                    if armed then releaseAll() end
                 end
             end)
         else
@@ -2358,16 +2384,15 @@ function ui.all(list)
             left = left - 1
         end
     end
+    armed = true
     if f.state == "pending" then
         if left == 0 then
             settle(f, "done", results)
         else
-            f.__cancel = function()
-                for i = 1, n do
-                    if isFuture(list[i]) then release(list[i]) end
-                end
-            end
+            f.__cancel = releaseAll
         end
+    elseif f.state ~= "done" then
+        releaseAll() -- an input had failed or been cancelled already
     end
     return f
 end

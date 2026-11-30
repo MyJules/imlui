@@ -944,45 +944,56 @@ TEST_F(EnterExitTest, KeyBackMidExitGetsANewDelegate) {
 }
 
 // A Repeater of 1000 rows with an exit, idle: with a model that reports no change (a count, here) a call does no
-// per-row work, and with a list (keyed) none beyond the Repeater's own walk of it. While a row exits a call allocates
-// nothing.
+// per-row work, and with a list (keyed) none beyond the Repeater's own walk of it: as many key calls as without an
+// exit, and no delegate built. While a row exits a call allocates nothing. Work is counted (key and delegate calls),
+// not timed, so the test doesn't depend on the machine's load.
 TEST_F(EnterExitTest, IdleAnimatedRepeaterIsCheap) {
     run(R"(
         local items = {}
         for i = 1, 1000 do items[i] = i end
         s = state { items = items }
-        list = Repeater { model = function() return s.items end, key = function(v) return v end,
-                          exit = { opacity = 0 }, transition = { opacity = 5000 },
-                          delegate = function(i) return Probe {} end }
-        listPlain = Repeater { model = function() return s.items end, key = function(v) return v end,
-                               delegate = function(i) return Probe {} end }
-        count = Repeater { model = 1000, exit = { opacity = 0 }, delegate = function(i) return Probe {} end }
-        countPlain = Repeater { model = 1000, delegate = function(i) return Probe {} end }
-        root = Column { list, listPlain, count, countPlain })");
+        keyCalls, built = { list = 0, listPlain = 0 }, 0
+        local function keyOf(name) return function(v) keyCalls[name] = keyCalls[name] + 1; return v end end
+        local function delegate() built = built + 1; return Probe {} end
+        list = Repeater { model = function() return s.items end, key = keyOf("list"),
+                          exit = { opacity = 0 }, transition = { opacity = 5000 }, delegate = delegate }
+        listPlain = Repeater { model = function() return s.items end, key = keyOf("listPlain"), delegate = delegate }
+        count = Repeater { model = 1000, exit = { opacity = 0 }, delegate = delegate }
+        countPlain = Repeater { model = 1000, delegate = delegate }
+        root = Column { list, listPlain, count, countPlain }
+        -- Calls of __children outside a frame (what a rendered frame pays for the Repeater's children list): the key
+        -- calls of `name`'s key function and the delegates built, per call, over `n` calls (10 by default).
+        function work(el, name, n)
+            n = n or 10
+            keyCalls.list, keyCalls.listPlain, built = 0, 0, 0
+            for _ = 1, n do el.__children(el) end
+            return (name and keyCalls[name] or 0) / n, built / n
+        end)");
     frames(2);
-    // Calls of __children outside a frame: what a rendered frame pays for the Repeater's children list.
-    auto perCall = [&](std::string_view el) {
-        const std::string name{el};
-        const auto t0 = std::chrono::steady_clock::now();
-        run("for _ = 1, 1000 do " + name + ".__children(" + name + ") end");
-        return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 1000.0;
-    };
-    const double count = perCall("count"), countPlain = perCall("countPlain");
-    const double list = perCall("list"), listPlain = perCall("listPlain");
+    run(R"(
+        local k, b = work(count)
+        assert(b == 0, "count model: " .. b .. " delegates built per call")
+        k, b = work(countPlain)
+        assert(b == 0, "plain count model: " .. b .. " delegates built per call")
+        local plainKeys
+        plainKeys, b = work(listPlain, "listPlain")
+        assert(b == 0, "plain list: " .. b .. " delegates built per call")
+        k, b = work(list, "list")
+        assert(b == 0 and k == plainKeys, ("list: %g keys (%g without an exit), %g built"):format(k, plainKeys, b)))");
     run(R"(local t = {}
            for i = 2, 1000 do t[i - 1] = i end
            s.items = t)");
     frame();
     run(R"(assert(rawget(list, "__presence").exiting == 1))");
-    run("collectgarbage(); collectgarbage('stop'); kb = collectgarbage('count')");
-    const double exiting = perCall("list");
-    run(R"(local grew = collectgarbage('count') - kb; collectgarbage('restart')
-           assert(grew < 4, "allocated " .. grew .. " KiB"))");
-    std::printf("[ bench    ] Repeater of 1000 rows, us per __children call, with exit (without): count model idle "
-                "%.2f (%.2f), keyed list idle %.2f (%.2f), keyed list with one row exiting %.2f\n",
-                count, countPlain, list, listPlain, exiting);
-    EXPECT_LT(count, countPlain * 4.0 + 1.0);
-    EXPECT_LT(list, listPlain * 1.5 + 1.0);
+    run(R"(
+        local plainKeys, b = work(listPlain, "listPlain")
+        assert(b == 0)
+        collectgarbage(); collectgarbage('stop'); local kb = collectgarbage('count')
+        local k
+        k, b = work(list, "list", 1000)
+        local grew = collectgarbage('count') - kb; collectgarbage('restart')
+        assert(grew < 4, "allocated " .. grew .. " KiB")
+        assert(b == 0 and k == plainKeys, ("exiting: %g keys (%g without an exit), %g built"):format(k, plainKeys, b)))");
 }
 
 // An inline page (an If) in a shared table passes its container's enter and exit on to what it shows; once that

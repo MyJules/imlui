@@ -14,12 +14,14 @@ folder. Globals, app-level ids and fields set on `ui` are shared by all scripts,
 
 A free name `x` in a script is looked up in this order:
 
-1. **`ui.x`**: everything on this page, plus the built-in element constructors. `ui` itself is also available.
-2. **Lua globals** (`_G`): `math`, `string`, `table`, `os`, `io`, `require`, ..., and the
+1. **Globals the scripts assigned**: `count = 0` at a script's top level (or in any function it runs) sets a global
+   in `ui.env`, shared by all scripts, and it wins over everything below, `ui.*` names included.
+2. **`ui.x`**: everything on this page, plus the built-in element constructors. `ui` itself is also available.
+3. **Lua globals** (`_G`): `math`, `string`, `table`, `os`, `io`, `require`, ..., and the
    [C++ singletons](extending.md#singletons) the app registered (for example `backend`).
-3. **App-level element ids**: `TextField { id = "nameField" }` makes `nameField` refer to that element table, QML
+4. **App-level element ids**: `TextField { id = "nameField" }` makes `nameField` refer to that element table, QML
    style (see [Element ids](#element-ids)).
-4. **Any other Capitalized name** becomes an element constructor (`ui.element(name)`), so elements registered
+5. **Any other Capitalized name** becomes an element constructor (`ui.element(name)`), so elements registered
    from C++ work without any Lua changes. For a [registered C++ type](extending.md) it's a typed constructor.
    The constructor stays below the ids: a name read before an element registers it as an id (a binding that runs
    before a `Loader` builds `Card { id = "Details" }`) is the id from then on, not stuck as a constructor.
@@ -318,10 +320,14 @@ files from disk or loads DLLs (`package.path` and `package.cpath` are `""`, `pac
 module that isn't found is an error that lists each resource name looked at. Errors and tracebacks name the file as a
 resource: `app:/StatCard.lua:3: ...`.
 
-Scripts have Lua's standard libraries, with `require` limited as above. The `debug` library is whole only in a dev
-build (`IMLUI_DEV_PATHS=ON`); a shipped build (`IMLUI_DEV_PATHS=OFF`) gives scripts `debug.traceback` alone (as
-`debug` and as `require "debug"`), so use `debug.traceback` for diagnostics and nothing else from `debug` in code that
-ships.
+Scripts have Lua's standard libraries, with `require` limited as above. The `debug` library is whole only when the
+host asks for it (`EngineConfig::fullDebugLibrary`): `defaultConfig()` does in an app built against imlui's own build
+tree with `IMLUI_DEV_PATHS=ON` (a dev build), never against an installed imlui (whose files are compiled without it,
+whatever `IMLUI_DEV_PATHS` says) or with `IMLUI_DEV_PATHS=OFF`. Otherwise, as shipped, scripts get `debug.traceback`
+alone (as `debug` and as `require "debug"`), so use `debug.traceback` for diagnostics and nothing else from `debug` in
+code that ships. A shipped build also loads **text chunks only**: `load`, `loadfile` and `dofile` refuse a precompiled
+(binary, `string.dump`) chunk whatever `mode` they're given, since Lua doesn't verify bytecode and a crafted chunk
+could get around the restriction (`require` loads text only in every build).
 
 ```lua
 -- StatCard.lua
@@ -779,7 +785,7 @@ Text { text = function() return s.status end }
 | `async(fn) -> function` | Calling the result runs `fn(...)` in a new coroutine and returns a future of `fn`'s results (as soon as `fn` first awaits, or returns). An error `fn` raises fails the future. The coroutine runs in the [scope](#element-ids) the function was called in, like a timer. |
 | `await(f) -> values...` | Only inside an async function (raises otherwise, also in a plain coroutine inside one). Waits until future `f` settles and returns its values, or raises its error: a Lua error, catchable with `pcall(await, f)`, `"cancelled"` for a cancelled future. A value that isn't a future is returned as it is. |
 | `sleep(ms) -> future` | Done after `ms` milliseconds, a timer like `setTimeout` (same check on `ms`). Cancelling it clears the timer. The timer belongs to the future, not to the [scope](#element-ids) it was made in (see the lifetime note below). |
-| `all({f1, f2, ...}) -> future` | Done with the list of their values (the first value of each, in order, `n` = the count) once all are; failed or cancelled like the first input that fails or is cancelled. Values that aren't futures are taken as they are. Cancelling it cancels the inputs. |
+| `all({f1, f2, ...}) -> future` | Done with the list of their values (the first value of each, in order, `n` = the count) once all are; failed or cancelled like the first input that fails or is cancelled. Values that aren't futures are taken as they are. When an input fails or is cancelled, the other inputs are **released** (each one nothing else consumes is cancelled), as they are when `all`'s future is cancelled. |
 | `timeout(f, ms) -> future` | Settles like future `f` (all its values, its error, its cancellation; its progress is forwarded), unless `f` is still pending after `ms` milliseconds (a timer like `sleep`'s, same check on `ms`): then it fails with `"timed out after <ms> ms"` and **releases** `f` (cancelled unless something else consumes it). Cancelling it clears the timer and releases `f`. |
 | `race({f1, f2, ...}) -> future` | Settles like the first of them to settle, **whichever way** (done with all its values, failed or cancelled). An input settled already, or a value that isn't a future, wins at once (the first in order). The others are then released, as they are when the race is cancelled. An empty list gives a cancelled future. |
 | `future() -> f` | A pending future the script settles: `f:resolve(values...)`, `f:reject(err)` (each returns whether it settled it; only futures made by `future()` take them); `f:report(p)` reports its progress. |

@@ -709,8 +709,11 @@ TEST(ImageCache, DecodesInTheBackground) {
     // collect() (after each frame) takes finished results too.
     cache.clear();
     const auto& late = cache.get("app:/pic.png");
-    for (int i = 0; i < 1000 && backgroundTaskCount() > 0; ++i)
+    // Not waitForPending(): it would take the result itself. Without the decode finished the rest tests nothing.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{30};
+    while (backgroundTaskCount() > 0 && std::chrono::steady_clock::now() < deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds{5});
+    ASSERT_EQ(backgroundTaskCount(), 0u) << "the decode didn't finish in 30 s";
     EXPECT_TRUE(late.loading());
     h.renderFrame("nothing");
     EXPECT_TRUE(late.ready()) << late.error();
