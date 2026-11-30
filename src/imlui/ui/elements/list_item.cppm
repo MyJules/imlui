@@ -67,7 +67,8 @@ void ListItem::declare(TypeBuilder<ListItem>& type) {
         .property("icon", &ListItem::icon, &ListItem::setIcon)
         .doc("A leading Material icon name; `\"\"` for none.")
         .property("trailingText", &ListItem::trailingText, &ListItem::setTrailingText)
-        .doc("A trailing label (`labelSmall`).")
+        .doc("A trailing label (`labelSmall`). The headline is cut with an ellipsis before it; below 64dp of "
+             "headline the trailing text is cut too, then dropped.")
         .property("trailingIcon", &ListItem::trailingIcon, &ListItem::setTrailingIcon)
         .doc("A trailing Material icon name; `\"\"` for none.")
         .property("selected", &ListItem::selected, &ListItem::setSelected)

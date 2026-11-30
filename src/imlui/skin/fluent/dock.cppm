@@ -1,15 +1,16 @@
 // Fluent dock look: the areas Windows dock into and their tab bars (Skin's docking hooks), as Fluent 2 draws a pane
 // and a TabList (Fluent UI React v9's `react-tabs`, size medium, appearance `subtle`).
 //
-// An area is a neutralBackground1 pane with the overlay radius (borderRadiusXLarge, 8dp: a Window's corners) on the
-// app's neutralBackground2, no stroke (Fluent's surfaces have a transparent one), the gaps between areas just that
-// background; a floating group of areas has a floating Window's shadow28. Its tabs are TabList tabs: no fill at rest,
-// subtleBackgroundHover / Pressed (the control radius) under a hovered or pressed one, which also shows the pending
-// indicator (neutralStroke1Hover / Pressed); the label in body text, neutralForeground2 (Hover, Pressed) unselected and
-// Semibold (body1Strong) neutralForeground1 selected; the selected tab's indicator a 3dp (strokeWidthThicker)
-// compoundBrandStroke pill 12dp inside the tab's sides; the focus rectangle inside the tab. No divider under the tab
-// bar (TabList has none). A hovered splitter shows a 3dp neutralStrokeAccessibleHover pill, a dragged one
-// compoundBrandStroke.
+// An area is a neutralBackground1 pane with the overlay radius (borderRadiusXLarge, 8dp: a Window's corners) on
+// neutralBackground3, which a DockSpace and a floating group paint under their areas (on the app's neutralBackground2
+// the white panes barely stood out in light), no stroke (Fluent's surfaces have a transparent one), the gaps between
+// areas just that background; a floating group of areas has a floating Window's shadow28. Its tabs are TabList tabs: no
+// fill at rest, subtleBackgroundHover / Pressed (the control radius) under a hovered or pressed one, which also shows
+// the pending indicator (neutralStroke1Hover / Pressed); the label in body text, neutralForeground2 (Hover, Pressed)
+// unselected and Semibold (body1Strong) neutralForeground1 selected; the selected tab's indicator a 3dp
+// (strokeWidthThicker) compoundBrandStroke pill 12dp inside the tab's sides; the focus rectangle inside the tab. No
+// divider under the tab bar (TabList has none). A hovered splitter shows a 3dp neutralStrokeAccessibleHover pill, a
+// dragged one compoundBrandStroke.
 export module imlui.skin.fluent.dock;
 
 import std;
@@ -58,9 +59,14 @@ Skin::DockChrome dockChrome(const Look& look) {
     const Colors& c = look.colors;
     const float indicator = std::max(1.0f, std::round(dp(tabIndicatorThickness)));
     const ImVec4& windowBg = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+    // The panes lie on neutralBackground3, a step darker than the app's neutralBackground2 (Teams' panes on its
+    // canvas), in light and dark. A theme that sets the app's background (ImGui's WindowBg) keeps it under them.
+    const std::optional<Color> under =
+        applicationBackground(look) ? std::optional<Color>{c.neutralBackground3} : std::nullopt;
     return {.pane = c.neutralBackground1,
             .paneRounding = overlayRadius(look),
-            .background = applicationBackground(look).value_or(Color{windowBg.x, windowBg.y, windowBg.z, windowBg.w}),
+            .background = under.value_or(Color{windowBg.x, windowBg.y, windowBg.z, windowBg.w}),
+            .dockSpace = under,
             .divider = Color{0, 0, 0, 0},
             .dividerSize = 0.0f,
             .indicator = c.compoundBrandStroke,

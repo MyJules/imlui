@@ -74,18 +74,21 @@ bool listItem(const char* id, const ListItemOptions& o) {
         drawIcon(dl, o.trailingIcon, {right - dp(12), cy}, 24.0f, sub);
         right -= dp(24) + dp(16);
     }
-    if (!o.trailingText.empty()) {
-        float tw = measure(TextStyle::LabelSmall, o.trailingText).x;
-        drawTextV(dl, TextStyle::LabelSmall, right - tw, cy, sub, o.trailingText);
-        right -= tw + dp(16);
+    // The headline and supporting text share what is left with the trailing text, 16dp apart; each is cut with an
+    // ellipsis, and the trailing text yields first (fitRowText).
+    const float textW = std::max(measure(TextStyle::BodyLarge, o.headline).x,
+                                 two ? measure(TextStyle::BodyMedium, o.supporting).x : 0.0f);
+    const float trailW = o.trailingText.empty() ? 0.0f : measure(TextStyle::LabelSmall, o.trailingText).x;
+    const RowTextFit fit = fitRowText(right - x, textW, trailW, dp(16));
+    if (fit.trailing > 0) {
+        const std::string trailing = fitText(TextStyle::LabelSmall, o.trailingText, fit.trailing);
+        drawTextV(dl, TextStyle::LabelSmall, right - measure(TextStyle::LabelSmall, trailing).x, cy, sub, trailing);
     }
-    dl->PushClipRect({x, p.y}, {right, p.y + h}, true);
     const float hh = measure(TextStyle::BodyLarge, "Ag").y, sh = measure(TextStyle::BodyMedium, "Ag").y;
     const float total = hh + (two ? sh : 0.0f);
     const float y = cy - total * 0.5f;
-    drawText(dl, TextStyle::BodyLarge, {x, y}, fg, o.headline);
-    if (two) drawText(dl, TextStyle::BodyMedium, {x, y + hh}, sub, o.supporting);
-    dl->PopClipRect();
+    drawTextFit(dl, TextStyle::BodyLarge, {x, y}, fit.text, fg, o.headline);
+    if (two) drawTextFit(dl, TextStyle::BodyMedium, {x, y + hh}, fit.text, sub, o.supporting);
     if (focused) focusRing(dl, p, {p.x + w, p.y + h}, rnd);
     return clicked;
 }
@@ -109,14 +112,16 @@ bool expander(const char* id, std::string_view title, std::string_view supportin
     const float cy = p.y + h * 0.5f;
     const Color fg = dis ? disabledContent() : s.onSurface;
     const float pad = controlPadding(16);
+    // The title and supporting text end 16dp before the expand icon, cut with an ellipsis.
+    const float room = w - 2.0f * pad - dp(24) - dp(16);
     if (two) {
         float th = measure(TextStyle::TitleMedium, title).y, sh = measure(TextStyle::BodyMedium, supporting).y;
         float y = cy - (th + sh) * 0.5f;
-        drawText(dl, TextStyle::TitleMedium, {p.x + pad, y}, fg, title);
-        drawText(dl, TextStyle::BodyMedium, {p.x + pad, y + th}, dis ? disabledContent() : s.onSurfaceVariant,
-                 supporting);
+        drawTextFit(dl, TextStyle::TitleMedium, {p.x + pad, y}, room, fg, title);
+        drawTextFit(dl, TextStyle::BodyMedium, {p.x + pad, y + th}, room, dis ? disabledContent() : s.onSurfaceVariant,
+                    supporting);
     } else {
-        drawTextV(dl, TextStyle::TitleMedium, p.x + pad, cy, fg, title);
+        drawTextFit(dl, TextStyle::TitleMedium, {p.x + pad, textTop(TextStyle::TitleMedium, cy)}, room, fg, title);
     }
     drawIcon(dl, *open ? "expand_less" : "expand_more", {p.x + w - pad - dp(12), cy}, 24.0f,
              dis ? disabledContent() : s.onSurfaceVariant);

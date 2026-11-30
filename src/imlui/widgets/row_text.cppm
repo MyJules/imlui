@@ -1,0 +1,50 @@
+// How a row's text shares the row with its trailing text: a list item's headline (and supporting line) and its
+// trailingText, under every design.
+//
+// The text gets the room left after the leading and trailing parts and a gap between them, and is cut with an
+// ellipsis (fitText) when longer. When the room is tight the trailing text yields first: the text keeps at least
+// minRowTextWidth (or its whole width when shorter), the trailing text is cut with an ellipsis to make that room, and
+// when that would leave it less than minTrailingWidth it is dropped, gap and all, and the text takes the whole room.
+// Icons and badges aren't trailing text: they keep their size, and the text gets what they leave.
+export module imlui.widgets.row_text;
+
+import std;
+
+import imlui.theme.dpi;
+
+export namespace imlui::md {
+
+/// The width a row's text keeps before its trailing text yields, dp (about eight characters of body text).
+inline constexpr float minRowTextWidth = 64.0f;
+/// The narrowest a row's trailing text is cut to, dp; narrower, it is dropped.
+inline constexpr float minTrailingWidth = 32.0f;
+
+/// How a row's text and its trailing text share the room between the row's fixed parts, pixels.
+struct RowTextFit {
+    float text = 0;     ///< the room for the text (headline, supporting line): cut it to this with fitText()
+    float trailing = 0; ///< the room for the trailing text, right-aligned; 0 drops it, and the gap with it
+};
+
+/// Splits `room` pixels between a row's text, `textWidth` wide (the wider of its lines), and its trailing text,
+/// `trailingWidth` wide (0: none), `gap` pixels apart. See the module comment for who yields.
+[[nodiscard]] RowTextFit fitRowText(float room, float textWidth, float trailingWidth, float gap);
+
+} // namespace imlui::md
+
+module :private;
+
+namespace imlui::md {
+
+RowTextFit fitRowText(float room, float textWidth, float trailingWidth, float gap) {
+    room = std::max(0.0f, room);
+    if (!(trailingWidth > 0.0f)) return {room, 0.0f};
+    // The trailing text whole when the text keeps its share beside it, else cut to leave the text that share; the text
+    // gets the rest (all of it when both fit).
+    const float keep = std::min(textWidth, dp(minRowTextWidth));
+    const float trailing = std::min(trailingWidth, room - gap - keep);
+    if (trailing >= std::min(trailingWidth, dp(minTrailingWidth))) return {room - gap - trailing, trailing};
+    // Too tight: the trailing text is dropped.
+    return {room, 0.0f};
+}
+
+} // namespace imlui::md

@@ -76,11 +76,14 @@ bool navigationItem(const char* id, std::string_view iconName, std::string_view 
         drawIcon(dl, iconName, {x + dp(12), cy}, 24.0f, fg);
         x += dp(24) + dp(12);
     }
-    drawTextV(dl, TextStyle::LabelLarge, x, cy, fg, label);
+    // The badge keeps its width (a count, short); the label ends 12dp before it, cut with an ellipsis.
+    float right = p.x + w - controlPadding(24);
     if (!badge.empty()) {
         float bw = measure(TextStyle::LabelLarge, badge).x;
-        drawTextV(dl, TextStyle::LabelLarge, p.x + w - controlPadding(24) - bw, cy, fg, badge);
+        drawTextV(dl, TextStyle::LabelLarge, right - bw, cy, fg, badge);
+        right -= bw + dp(12);
     }
+    drawTextFit(dl, TextStyle::LabelLarge, {x, textTop(TextStyle::LabelLarge, cy)}, right - x, fg, label);
     if (focused) focusRing(dl, p, {p.x + w, p.y + h}, rnd);
     return clicked;
 }
