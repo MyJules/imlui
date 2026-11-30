@@ -63,7 +63,8 @@ void drawFieldDecor(const FieldFrame& f, std::string_view label, bool focused, b
     const float labelT = animate(animId, (focused || filled) ? 1.0f : 0.0f, 18.0f);
 
     if (!f.outlined) {
-        float lineH = focused ? dp(2) : dp(1);
+        // The active indicator: 1dp at rest, inputUnderlineWidth focused (unless inputUnderline is off).
+        float lineH = focused ? focusedIndicatorWidth(dp(1)) : dp(1);
         Color lc = dis ? s.onSurface.withAlpha(0.38f)
                        : (focused || error ? accent : (hovered ? s.onSurface : s.onSurfaceVariant));
         fillRoundRect(dl, {p.x, q.y - lineH}, q, 0.0f, lc);
@@ -79,7 +80,7 @@ void drawFieldDecor(const FieldFrame& f, std::string_view label, bool focused, b
         const float topY = f.outlined ? p.y - small * 0.5f : p.y + dp(8);
         const float y = restY + (topY - restY) * labelT;
         float x = f.inputX;
-        if (f.outlined && labelT > 0.0f) x = f.inputX + ((p.x + dp(16)) - f.inputX) * labelT;
+        if (f.outlined && labelT > 0.0f) x = f.inputX + ((p.x + controlPadding(16)) - f.inputX) * labelT;
         Color lc = dis ? s.onSurface.withAlpha(0.38f) : (error ? s.error : (focused ? s.primary : s.onSurfaceVariant));
         float tw = fnt->CalcTextSizeA(size, hugeExtent, 0.0f, label.data(), label.data() + label.size()).x;
         if (f.outlined && labelT > 0.0f) {
@@ -89,10 +90,11 @@ void drawFieldDecor(const FieldFrame& f, std::string_view label, bool focused, b
         dl->AddText(fnt, size, {x, y}, col(lc), label.data(), label.data() + label.size());
     }
 
-    if (f.outlined) {
+    // strokeWidth at rest, inputUnderlineWidth focused (unless inputUnderline is off); 0: no outline.
+    const float th = !f.outlined ? 0.0f : (focused ? focusedIndicatorWidth(strokeWidth()) : strokeWidth());
+    if (th > 0.0f) {
         Color bc = dis ? s.onSurface.withAlpha(0.12f)
                        : (error ? s.error : (focused ? s.primary : (hovered ? s.onSurface : s.outline)));
-        float th = focused ? dp(2) : dp(1);
         if (labelGapX1 > labelGapX0) {
             // Border with a notch where the floating label sits.
             dl->PushClipRect({p.x - dp(4), p.y - dp(4)}, {labelGapX0, q.y + dp(4)}, true);
@@ -135,7 +137,7 @@ void drawSupporting(ImVec2 at, float w, std::string_view text, bool error, bool 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     Color c = dis ? s.onSurface.withAlpha(0.38f) : (error ? s.error : s.onSurfaceVariant);
     dl->PushClipRect(at, {at.x + w, at.y + dp(20)}, true);
-    drawText(dl, TextStyle::BodySmall, {at.x + dp(16), at.y + dp(4)}, c, text);
+    drawText(dl, TextStyle::BodySmall, {at.x + controlPadding(16), at.y + dp(4)}, c, text);
     dl->PopClipRect();
 }
 

@@ -1225,7 +1225,8 @@ rectangle).
 
 ### Button
 
-A Material button.
+A Material button. Its height, corners, padding, icon size and outline follow the theme's
+[tokens](theming.md#tokens-under-material); the sizes below are the defaults.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -1241,7 +1242,7 @@ A Material button.
 
 ### IconButton
 
-A 40dp icon container with a 48dp touch target.
+A 40dp icon container (`controlHeight`) with a 48dp touch target.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -1409,7 +1410,8 @@ A numeric field (56dp) with decrement and increment icon buttons.
 
 ### TextField / TextArea
 
-A Material text field (56dp) with a floating label. `TextArea` extends `TextField`: the same props and signals,
+A Material text field (56dp, `controlHeight` + 16dp: see [tokens](theming.md#tokens-under-material)) with a
+floating label. `TextArea` extends `TextField`: the same props and signals,
 multi-line. Clicking anywhere in the container (but the trailing icon) focuses the input.
 
 | Prop | Type | Default | Notes |

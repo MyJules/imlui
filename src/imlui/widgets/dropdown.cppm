@@ -30,7 +30,7 @@ namespace imlui::md {
 
 ImVec2 dropdownSize(const DropdownOptions& o) {
     const float w = itemWidth(o.width == 0.0f ? dp(240) : o.width, dp(240));
-    const float h = dp(56);
+    const float h = controlHeight(16);
     // The supporting text's dummy is on the line below the field's (ImGui's next line: a whole pixel, the item
     // spacing below).
     if (o.supporting.empty()) return {w, h};
@@ -40,7 +40,7 @@ ImVec2 dropdownSize(const DropdownOptions& o) {
 bool dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,
               const std::vector<std::string>& icons) {
     const float w = dropdownSize(o).x;
-    const float h = dp(56);
+    const float h = controlHeight(16);
     ImGui::PushID(id);
     ImGui::BeginGroup();
     field::FieldFrame f;
@@ -49,7 +49,7 @@ bool dropdown(const char* id, const std::vector<std::string>& items, int* curren
     f.h = h;
     f.outlined = o.outlined;
     const bool lead = hasIcon(o.leadingIcon);
-    f.inputX = f.p.x + (lead ? dp(52) : dp(16));
+    f.inputX = f.p.x + (lead ? dp(52) : controlPadding(16));
     f.inputW = w - (f.inputX - f.p.x) - dp(52);
 
     const bool clicked = navButton("##field", {w, h});
@@ -65,7 +65,8 @@ bool dropdown(const char* id, const std::vector<std::string>& items, int* curren
     if (has) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const Scheme& s = scheme();
-        float y = (o.label.empty() || o.outlined) ? f.p.y + h * 0.5f : f.p.y + dp(24) + dp(12);
+        // Under a filled field's floating label: the center of a 24dp line 8dp above the bottom.
+        float y = (o.label.empty() || o.outlined) ? f.p.y + h * 0.5f : f.p.y + h - dp(20);
         dl->PushClipRect({f.inputX, f.p.y}, {f.inputX + f.inputW, f.p.y + h}, true);
         drawTextV(dl, TextStyle::BodyLarge, f.inputX, y, dis ? disabledContent() : s.onSurface, items[static_cast<std::size_t>(*current)]);
         dl->PopClipRect();

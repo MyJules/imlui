@@ -75,7 +75,7 @@ bool beginCard(const char* id, CardVariant v, float width, float padding, float 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, bg.vec4());
     ImGui::PushStyleColor(ImGuiCol_Border, s.outlineVariant.vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, rnd);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, v == CardVariant::Outlined ? dp(1) : 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, v == CardVariant::Outlined ? strokeWidth() : 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {dp(padding), dp(padding)});
     ImGuiChildFlags cf = ImGuiChildFlags_AlwaysUseWindowPadding;
     if (height <= 0) cf |= ImGuiChildFlags_AutoResizeY;

@@ -1098,7 +1098,7 @@ draws a `Button`, `skin().buttonSize(...)` is its intrinsic size.
 | Navigation | `tabs`, `navigationItem`, `navigationBarItem`, `navigationRailItem` (each with its size), `navigationBarSize` (the NavigationBar's container), `beginModalDrawer`/`endModalDrawer` |
 | Containers, messages | `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `snackbar`, `tooltip` (the renderer's `tooltip` prop) |
 | Others | `divider`/`dividerSize`, `tableHeaderCell`, `tableCell`, `chart`/`chartSize`, `brokenImage` (an `Image`'s placeholder for a missing or undecodable file) |
-| Tokens | `tokens()`: the skin's metrics (`SkinTokens`) |
+| Tokens | `tokens()`: the skin's metrics (`SkinTokens`); the base class's forwards make them the `md::` widgets' tokens for the call |
 | Element chrome | `applicationBackground`, `windowChrome`, `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `tableChrome`, `separatorTextColor`, `linkColor` ([Element chrome](extending.md#element-chrome)) |
 
 The engine's error overlay draws its buttons through the skin too.
@@ -1126,6 +1126,16 @@ skin. `imlui.skin` exports them all. The split exists because the registry impor
 `Skin`. The tokens (`imlui.theme.skin_tokens`) and the Fluent colors (`imlui.theme.fluent_colors`) live in the theme
 layer, because the theme maps them onto `ImGuiStyle` (`applyFluent` in `imlui.theme.theme`) and `imlui.theme` can't
 import a skin. `Theme` keeps the token overrides (`Theme::tokens`) like the `style` ones.
+
+**Tokens under Material.** The `md::` widgets read their metrics from `md::tokens()` (`imlui.widgets.tokens`): the
+tokens of the innermost `md::pushTokens()`, else `materialTokens()`. They can't ask `skin()` (the skins import the
+widgets), so the `Skin` base class pushes its `tokens()` (`materialTokensFor(theme())`, cached per theme generation)
+around every forward, with a scope object in its private part. A Material subclass overriding `tokens()` thus
+restyles the Material controls, and another skin calling an `md::` helper (Fluent's card, field frame, menu box) gets
+Material's defaults, untouched by the theme's overrides, which are its own. The pixel metrics (`controlHeight(extra)`,
+`compactHeight`, `controlPadding(materialDp)`, `controlGap`, `controlIconSize`, `strokeWidth`, `controlRounding(h)`,
+`overlayRadius`, `focusRingWidth`/`focusRingOffset`, `focusedIndicatorWidth`) express Material 3's sizes relative to
+their token, so the defaults reproduce them exactly.
 
 **The active skin.** The theme holds only the design's name (`Theme::design`, `theme { design = ... }`), since
 `imlui.theme` can't import `imlui.skin`. `skin()` resolves the name itself, again after each `themeGeneration()`
@@ -1384,7 +1394,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.theme.font_face_scope` | `FontFaceScope`: RAII override of the type scale's faces with a named font (the `font` prop) |
 | `imlui.theme.icons` | `loadIcons(resources)`, `iconFont`, `iconText(name)`, `hasIcon(name)`; Fluent's Segoe Fluent Icons: `useFluentIcons(on)`, `fluentIconFont`, `fluentIconCode(name)` (the Material name -> Segoe code point table), `iconGlyph(name)` (+ `IconGlyph`: the font and text an icon draws with) |
 | `imlui.theme.system_fonts` | The OS's fonts as `system:/fonts/<file>`: `systemFont(file)`, `readSystemFont(name)`, `isSystemFont(name)`, `setSystemFontsEnabled(on)` (off in tests). See [System fonts](#system-fonts) |
-| `imlui.theme.theme` | `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `minFontScale`/`maxFontScale`, `theme()`, `setTheme`, `applyPendingTheme` (also `useFontSet(designFonts(theme))` and `useFluentIcons`), `designFonts`, `reapplyTheme`, `themeGeneration` (moves when the theme changes), `fluentTokensFor`; the ImGui style mapping per preset and design (`applyMaterial`, `applyFluent`) |
+| `imlui.theme.theme` | `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `minFontScale`/`maxFontScale`, `theme()`, `setTheme`, `applyPendingTheme` (also `useFontSet(designFonts(theme))` and `useFluentIcons`), `designFonts`, `reapplyTheme`, `themeGeneration` (moves when the theme changes), `fluentTokensFor`, `materialTokensFor`; the ImGui style mapping per preset and design (`applyMaterial`, `applyFluent`) |
 | `imlui.theme.color_spec` | Color specs: `resolveColor` (a role, `#hex` (hex needs its `#`; a word is a role) or `role/alpha`, against the theme's or a given scheme), `colorSpecProblem` (why a spec isn't a color: an unknown role, bad hex, a bad alpha) |
 | `imlui.theme.style_fields` | The raw ImGui names a theme overrides: `isStyleField`, `styleFieldNames`, `styleValueProblem`, `setStyleField`, `maxStyleValue`, `imguiColorIndex` (an `ImGuiCol` by name) |
 | `imlui.theme.fluent_fonts` | `fluentRegularFont`, `fluentMediumFont`: the Segoe system font files design `"fluent"` draws text with |
@@ -1421,7 +1431,8 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.widgets.theme_access` | `scheme()`, `shape()` (the current theme's), `col` (a `Color` as `ImU32`, without ImGui's style alpha), `itemDisabled`, `disabledContent`, `disabledContainer`, inert scopes (`beginInert`/`endInert`: no input, through the disabled item flag, without the disabled look; `inertOnly`, `inertDepth`/`restoreInertDepth`) |
 | `imlui.widgets.labels` | `labelEnd`, `visibleLabel` (`"Text##id"` -> `"Text"`), `scopedWindowName` (and `scopedWindowId`, its allocation-free form without a title) |
 | `imlui.widgets.animation` | Per-id animated values in one store, each requesting frames while it moves and stepping once a frame: `animate` (exponential smoothing to a target; `fractionEpsilon`, `pixelEpsilon`, `animateKeepFrames`), `tween` (a fixed duration along an `Easing`; `ease`, `easingNames`, `easingByName`), `spring` (stiffness and damping ratio, keeping its velocity), `animateColor` (per channel), `jumpTo`, `forget`, `hasValue`, `stateLayer` |
-| `imlui.widgets.focus` | Keyboard navigation: `navButton`, `focusVisible`, `focusRing` |
+| `imlui.widgets.focus` | Keyboard navigation: `navButton`, `focusVisible`, `focusRing` (the focus tokens) |
+| `imlui.widgets.tokens` | The tokens the `md::` widgets draw with: `tokens()` (the innermost `pushTokens()`'s, else `materialTokens()`), `pushTokens`/`popTokens`, and the metrics in pixels: `controlHeight(extra)`, `compactHeight(extra)`, `controlPadding(materialDp)`, `controlGap`, `controlIconSize` (dp), `strokeWidth`, `controlRounding(height)`, `overlayRadius`, `focusRingWidth`, `focusRingOffset`, `focusedIndicatorWidth` |
 | `imlui.widgets.popup_over` | `popupOver`, `notePopupOver`: a popup open over the current window, kept across a frame (one Escape closes one popup) |
 | `imlui.widgets.placement` | `itemWidth` (a requested width against the layout box), `windowWorkArea` |
 | `imlui.widgets.draw` | `pi`, `hugeExtent`; text/icon/shadow drawing (`measure`, `drawText`, `drawTextV`, `textTop` (the cap center cached per font and size), `drawIcon`, `drawShadow`), the shape helpers, all culled to the clip rect (`rectVisible`); `fadeVertices` (fades what was drawn since a vertex, explicit colors included: the snackbars' fade) |

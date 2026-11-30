@@ -7,10 +7,8 @@ records what landed.
 
 Follow-ups not scheduled yet:
 
-- Skins, after Material and Fluent landed: under Material the tokens are informational only. `theme { tokens = ... }`
-  restyles Fluent, but the Material widgets keep Material 3's own metrics (the `md::` widgets read no tokens, and
-  the Material skin's `tokens()` returns `materialTokens()` whatever the theme overrides), so a token-driven Material would
-  mean every `md::` widget drawing from `skin().tokens()`, with Material's metrics as the defaults.
+- Skins: under Material the ImGui style (`"material"` preset) still maps the scheme and `shape` only; it could follow
+  the tokens as it does under Fluent (`FrameRounding` from `controlRadius`, `FramePadding` from `controlHeight`, ...).
 - clang-tidy 22.1.7 crashes in `readability-identifier-naming` on some modules, a clang-tidy bug triggered by the
   mix of global-module-fragment includes and `import std` (see [Development](development.md#clang-tidy-and-clice)):
   report it upstream with a reduced repro, and re-check with the next LLVM release.

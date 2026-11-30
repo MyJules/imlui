@@ -46,7 +46,8 @@ module :private;
 namespace imlui::md {
 
 namespace {
-float controlRowHeight() { return dp(40); }
+/// A checkbox's, radio button's or switch's row: controlHeight (40dp), its state layer's diameter.
+float controlRowHeight() { return controlHeight(); }
 /// Center of the `h` x `h` box at `p`, on whole pixels: even-sized circles and boxes around it stay symmetric.
 ImVec2 pixelCenter(ImVec2 p, float h) { return {std::round(p.x + h * 0.5f), std::round(p.y + h * 0.5f)}; }
 /// The width of a checkbox's or radio button's label with its margins (0 without one).
@@ -67,18 +68,19 @@ ChipLayout chipLayout(std::string_view text, bool selected, ChipVariant v, std::
     ChipLayout l;
     const bool check = v == ChipVariant::Filter && selected;
     l.lead = check || hasIcon(leadingIcon);
-    l.h = dp(32);
-    l.iconW = l.lead ? dp(18) + dp(8) : 0.0f;
-    l.padL = l.lead ? dp(8) : dp(16);
-    l.w = l.padL + l.iconW + measure(TextStyle::LabelLarge, text).x + dp(16);
+    l.h = compactHeight();
+    l.iconW = l.lead ? dp(controlIconSize()) + controlGap() : 0.0f;
+    l.padL = controlPadding(l.lead ? 8 : 16);
+    l.w = l.padL + l.iconW + measure(TextStyle::LabelLarge, text).x + controlPadding(16);
     return l;
 }
 
 /// A segmented button's height, and its width (`width` resolved) for `items`.
 ImVec2 segmentedLayout(const std::vector<std::string>& items, float width) {
     float natural = 0;
-    for (auto& it : items) natural = std::max(natural, measure(TextStyle::LabelLarge, it).x + dp(24) * 2 + dp(26));
-    return {itemWidth(width, natural * static_cast<float>(items.size())), dp(40)};
+    const float room = controlPadding(24) * 2 + dp(controlIconSize()) + controlGap(); // the paddings, an icon
+    for (auto& it : items) natural = std::max(natural, measure(TextStyle::LabelLarge, it).x + room);
+    return {itemWidth(width, natural * static_cast<float>(items.size())), controlHeight()};
 }
 } // namespace
 
@@ -231,12 +233,13 @@ bool chip(const char* label, bool selected, ChipVariant v, std::string_view lead
     Color iconCol = filled ? s.onSecondaryContainer : s.primary;
     if (dis) { fg = disabledContent(); iconCol = fg; }
     if (filled) fillRoundRect(dl, p, q, rnd, dis ? disabledContainer() : s.secondaryContainer);
-    else strokeRoundRect(dl, p, q, rnd, dis ? disabledContainer() : s.outline, dp(1));
+    else if (strokeWidth() > 0) strokeRoundRect(dl, p, q, rnd, dis ? disabledContainer() : s.outline, strokeWidth());
     float layer = dis ? 0.0f : stateLayer(id, hov, act);
     if (layer > 0) fillRoundRect(dl, p, q, rnd, fg.withAlpha(layer));
     float x = p.x + padL;
     if (lead) {
-        drawIcon(dl, check ? std::string_view{"check"} : leadingIcon, {x + dp(9), p.y + h * 0.5f}, 18.0f, iconCol);
+        drawIcon(dl, check ? std::string_view{"check"} : leadingIcon,
+                 {x + dp(controlIconSize()) * 0.5f, p.y + h * 0.5f}, controlIconSize(), iconCol);
         x += iconW;
     }
     drawText(dl, TextStyle::LabelLarge, {x, textTop(TextStyle::LabelLarge, p.y + h * 0.5f)}, fg, text);
@@ -251,6 +254,7 @@ bool segmented(const char* id, const std::vector<std::string>& items, int* curre
     const ImVec2 size = segmentedLayout(items, width);
     const float w = size.x, h = size.y;
     const float segW = w / static_cast<float>(items.size());
+    const float rnd = controlRounding(h), stroke = strokeWidth(), iconSz = controlIconSize();
     ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::PushID(id);
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -281,25 +285,25 @@ bool segmented(const char* id, const std::vector<std::string>& items, int* curre
         Color fg = dis ? disabledContent() : (sel ? s.onSecondaryContainer : s.onSurface);
         float selT = animate(sid + 7, sel ? 1.0f : 0.0f, 18.0f);
         if (selT > 0.01f)
-            fillRoundRect(dl, a, b, h * 0.5f, (dis ? disabledContainer() : s.secondaryContainer).withAlpha(selT),
-                          corners);
+            fillRoundRect(dl, a, b, rnd, (dis ? disabledContainer() : s.secondaryContainer).withAlpha(selT), corners);
         float layer = dis ? 0.0f : stateLayer(sid, hov, act);
-        if (layer > 0) fillRoundRect(dl, a, b, h * 0.5f, fg.withAlpha(layer), corners);
+        if (layer > 0) fillRoundRect(dl, a, b, rnd, fg.withAlpha(layer), corners);
         const auto idx = static_cast<std::size_t>(i);
         ImVec2 ts = measure(TextStyle::LabelLarge, items[idx]);
         const std::string_view ic = sel ? std::string_view{"check"}
                                         : (idx < icons.size() ? std::string_view{icons[idx]} : std::string_view{});
         const bool showIcon = hasIcon(ic);
-        float iconW = showIcon ? dp(18) + dp(8) : 0.0f;
+        float iconW = showIcon ? dp(iconSz) + controlGap() : 0.0f;
         float x = a.x + (segW - ts.x - iconW) * 0.5f;
-        if (showIcon) drawIcon(dl, ic, {x + dp(9), p.y + h * 0.5f}, 18.0f, fg);
+        if (showIcon) drawIcon(dl, ic, {x + dp(iconSz) * 0.5f, p.y + h * 0.5f}, iconSz, fg);
         drawText(dl, TextStyle::LabelLarge, {x + iconW, textTop(TextStyle::LabelLarge, p.y + h * 0.5f)}, fg,
                  items[idx]);
-        if (i > 0) vLine(dl, a.x, a.y, b.y, anyDisabled ? disabledContainer() : s.outline, dp(1));
+        if (i > 0 && stroke > 0) vLine(dl, a.x, a.y, b.y, anyDisabled ? disabledContainer() : s.outline, stroke);
         if (focused) ring = Ring{a, b, corners};
     }
-    strokeRoundRect(dl, p, {p.x + w, p.y + h}, h * 0.5f, anyDisabled ? disabledContainer() : s.outline, dp(1));
-    if (ring) focusRing(dl, ring->a, ring->b, h * 0.5f, ring->corners);
+    if (stroke > 0)
+        strokeRoundRect(dl, p, {p.x + w, p.y + h}, rnd, anyDisabled ? disabledContainer() : s.outline, stroke);
+    if (ring) focusRing(dl, ring->a, ring->b, rnd, ring->corners);
     ImGui::PopID();
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy({w, h});

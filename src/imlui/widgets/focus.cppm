@@ -5,9 +5,9 @@ export module imlui.widgets.focus;
 import std;
 
 import imgui;
-import imlui.theme.dpi;
 import imlui.widgets.draw;
 import imlui.widgets.theme_access;
+import imlui.widgets.tokens;
 
 export namespace imlui::md {
 
@@ -18,8 +18,9 @@ bool navButton(const char* id, ImVec2 size);
 /// Whether the last item has the keyboard nav focus and ImGui shows the nav cursor (after a key press, not after a
 /// click), and isn't disabled: a focus indicator shows for keyboard focus only.
 [[nodiscard]] bool focusVisible();
-/// Material 3's focus indicator around the control [a, b] whose corner radius is `radius` (pixels): a 3dp ring in
-/// `secondary`, 2dp outside the control. `corners`: the rounded ones (a segment of a segmented button).
+/// Material 3's focus indicator around the control [a, b] whose corner radius is `radius` (pixels): a ring in
+/// `secondary`, focusRingWidth() wide (3dp), focusRingOffset() outside the control (2dp); none when the width is 0.
+/// `corners`: the rounded ones (a segment of a segmented button).
 void focusRing(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, ImDrawFlags corners = ImDrawFlags_RoundCornersAll);
 
 } // namespace imlui::md
@@ -41,7 +42,8 @@ bool focusVisible() {
 }
 
 void focusRing(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, ImDrawFlags corners) {
-    const float thickness = std::max(1.0f, std::round(dp(3))), off = std::round(dp(2));
+    const float thickness = focusRingWidth(), off = focusRingOffset();
+    if (thickness <= 0.0f) return;
     const float out = off + thickness;
     strokeRoundRect(dl, {a.x - out, a.y - out}, {b.x + out, b.y + out}, radius + out, scheme().secondary, thickness,
                     corners);

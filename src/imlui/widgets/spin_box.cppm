@@ -52,7 +52,8 @@ namespace {
 
 /// The input's top in a spin box `h` tall, for a `lineH` line.
 float spinInputY(std::string_view label, bool outlined, float h, float lineH) {
-    return (!label.empty() && !outlined) ? dp(24) + (dp(24) - lineH) * 0.5f : (h - lineH) * 0.5f;
+    // Under a filled field's floating label: a 24dp line 8dp above the bottom.
+    return (!label.empty() && !outlined) ? h - dp(32) + (dp(24) - lineH) * 0.5f : (h - lineH) * 0.5f;
 }
 
 } // namespace
@@ -90,7 +91,7 @@ SpinBoxInput spinBoxInput(double* v, int decimals, float width) {
 
 ImVec2 spinBoxSize(std::string_view label, float width, bool outlined) {
     const float w = itemWidth(width == 0.0f ? dp(200) : width, dp(200));
-    const float h = dp(56);
+    const float h = controlHeight(16);
     const float lineH = linePixels(TextStyle::BodyLarge); // GetFontSize() inside pushFont(BodyLarge), without the push
     // The container, and the input on its line (taller only with a large font).
     return {w, std::max(h, spinInputY(label, outlined, h, lineH) + lineH)};
@@ -99,7 +100,7 @@ ImVec2 spinBoxSize(std::string_view label, float width, bool outlined) {
 bool spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals, std::string_view label,
              float width, bool outlined) {
     const float w = spinBoxSize(label, width, outlined).x;
-    const float h = dp(56);
+    const float h = controlHeight(16);
     ImGui::PushID(id);
     ImGui::BeginGroup();
     field::FieldFrame f;
@@ -107,10 +108,11 @@ bool spinBox(const char* id, double* v, double vmin, double vmax, double step, i
     f.w = w;
     f.h = h;
     f.outlined = outlined;
-    f.inputX = f.p.x + dp(16);
+    f.inputX = f.p.x + controlPadding(16);
+    const float buttons = 2.0f * iconButtonSize().x; // decrement, increment
     // At least a pixel, also in a box narrower than its insets: ImGui takes a width <= 0 as "the available width minus
     // that", which would stretch the input past the box, over its siblings.
-    f.inputW = std::max(1.0f, w - dp(16) - dp(96));
+    f.inputW = std::max(1.0f, w - controlPadding(16) - buttons);
     const double old = *v;
     int steps = 0;
     // The input's focus from the last frame: the container is drawn before the input, to stay under its text.
@@ -132,7 +134,7 @@ bool spinBox(const char* id, double* v, double vmin, double vmax, double step, i
     field::drawFieldDecor(f, label, in.active, in.hovered, true, false, in.disabled, {}, {}, ImGui::GetID("##lbl"),
                           false);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
-    ImGui::SetCursorScreenPos({f.p.x + w - dp(96) - dp(2), f.p.y + (h - dp(48)) * 0.5f});
+    ImGui::SetCursorScreenPos({f.p.x + w - buttons - dp(2), f.p.y + (h - iconButtonSize().y) * 0.5f});
     // BeginDisabled() only when disabled: BeginDisabled(false) still counts on ImGui's disabled stack, which an
     // exiting element's inert scope reads (inertOnly) to keep its controls from looking disabled.
     const bool atMin = *v <= vmin, atMax = *v >= vmax;

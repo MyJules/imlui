@@ -147,12 +147,6 @@ TEST_F(FluentSkinTest, DesignFluentResolvesTheFluentSkin) {
     EXPECT_EQ(skin().tokens(), fluentTokens());
 }
 
-// The Material skin's tokens describe its own metrics and ignore the overrides.
-TEST_F(FluentSkinTest, MaterialTokensAreInformational) {
-    applyTheme(R"(theme { tokens = { controlHeight = 50 } })");
-    EXPECT_EQ(skin().tokens(), materialTokens());
-}
-
 TEST_F(FluentSkinTest, ButtonSizesFollowTheTokens) {
     applyTheme(R"(theme { design = "fluent" })");
     const ImVec2 ok = laidOut(R"(Button { "OK" })");

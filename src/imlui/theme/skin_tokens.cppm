@@ -1,6 +1,6 @@
 // Skin tokens: the metrics of a flat design (control height, corner radii, stroke widths, focus and underline styles,
-// paddings, density), so a token-driven skin (Fluent) and the ImGui style under it read one set of numbers, and a
-// script restyles them with `theme { tokens = { ... } }` (Theme::tokens).
+// paddings, density), so the skins (Material and Fluent) and the ImGui style under Fluent read one set of numbers, and
+// a script restyles them with `theme { tokens = { ... } }` (Theme::tokens).
 //
 // Each design has its defaults (materialTokens(), fluentTokens()); a theme's overrides are applied over them by name
 // (applyTokenOverrides). The token table below (tokenInfos()) is the one list of names, kinds and ranges: the Lua
@@ -43,8 +43,8 @@ struct SkinTokens {
 
 /// Fluent 2 (Windows 11) metrics: 32dp controls, 4dp corners, 8dp overlays, 1dp strokes, a 2dp focus stroke 3dp out.
 [[nodiscard]] SkinTokens fluentTokens();
-/// The Material skin's metrics, informational (the Material widgets don't read tokens): 40dp buttons with full pill
-/// corners (radius 20), 28dp dialog corners, 24dp button padding, 18dp icons.
+/// Material 3's metrics, the Material skin's defaults: 40dp buttons with full pill corners (radius 20), 28dp dialog
+/// corners, 24dp button padding, 18dp icons, a 3dp focus ring 2dp out (md::tokens() explains how the widgets map them).
 [[nodiscard]] SkinTokens materialTokens();
 
 /// The kind of a token's value.
@@ -133,7 +133,7 @@ SkinTokens materialTokens() {
     t.controlRadius = 20.0f;
     t.overlayRadius = 28.0f;
     t.strokeWidth = 1.0f;
-    t.focusStrokeWidth = 2.0f;
+    t.focusStrokeWidth = 3.0f;
     t.focusOffset = 2.0f;
     t.inputUnderline = true;
     t.inputUnderlineWidth = 2.0f;
