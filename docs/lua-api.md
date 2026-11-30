@@ -502,7 +502,8 @@ connect(backend.logs, "onRowsInserted", function(first, count)
 end)
 ```
 
-A listener may read and edit the model (an edit it makes is signalled in turn). The connections hold the model's Lua
+A listener may read and edit the model (an edit it makes is signalled in turn, after the notifications of the change
+being signalled: every listener hears them in the order the changes happened). The connections hold the model's Lua
 value, so `connect(backend:query("..."), ...)` keeps a model that Lua owns alive until it is disconnected; one made in
 a component instance or delegate, only while that lives (a page rebuilt again and again leaves no model behind). For
 "scroll to the end as rows come", a `ListView`'s `followBottom` needs no signal.
@@ -794,7 +795,7 @@ A future `f`:
 | `f.progress` | The last progress reported while pending (a number, by convention 0..1), or `nil` before the first. Reporting requests a frame, so bindings update. A C++ job's reports are coalesced: at most one per loop iteration, the latest. |
 | `f:next(onValue, onError) -> future` | When `f` is done, `onValue(values...)`; when it failed, `onError(err)`. The new future settles with what the handler returns (a future it returns is followed) or fails with what it raises. A missing handler passes the outcome on. When `f` is cancelled, the new future is cancelled (no handler runs). Handlers run in the scope `next` was called in. |
 | `f:catch(onError) -> future` | `f:next(nil, onError)`. It doesn't see cancellation: that isn't an error. |
-| `f:cancel() -> boolean` | Settles a pending `f` as cancelled (a future from C++: its C++ side first, so its C++ `onSettled` handlers have run and a `pending` property backed by it reads `false` when the Lua awaiters and handlers run), which cancels the futures `next`/`catch` made from it, and stops what it waits on: the C++ work behind it (its stop token), a `sleep`'s timer, an async function (it never resumes; its to-be-closed variables are closed). What it waits on as a consumer (`next`'s source or the future its handler returned, what an async function awaits, `all`'s inputs) is **released**: cancelled when nothing else consumes it. `false` when `f` already settled. |
+| `f:cancel() -> boolean` | Settles a pending `f` as cancelled (a future from C++: its C++ side first, so its C++ `onSettled` handlers have run and a `pending` property backed by it reads `false` when the Lua awaiters and handlers run), which cancels the futures `next`/`catch` made from it, and stops what it waits on: the C++ work behind it (its stop token), a `sleep`'s timer, an async function (it never resumes; its to-be-closed variables are closed). What it waits on as a consumer (`next`'s source or the future its handler returned, what an async function awaits, `all`'s inputs) is **released**: cancelled when nothing else consumes it. `false` when `f` already settled. A future from C++ that another Lua state holds too (pushed into the new state of a hot reload) is cancelled there as well. |
 | `f:onProgress(fn) -> f` | Calls `fn(progress)` at each progress reported from now until `f` settles (`f.progress` is the current one). Returns `f`, to chain: `backend:fetch(url):onProgress(show):next(use)`. `fn` runs in the scope `onProgress` was called in. Progress isn't forwarded through `next`. |
 | `f:report(p) -> boolean` | Only for a future made by `future()`: reports progress `p` (a number). `false` once settled. |
 

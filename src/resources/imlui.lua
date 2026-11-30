@@ -2098,8 +2098,9 @@ function FUTURE_METHODS:cancel()
     local stop, waiting = self.__cancel, self.__waiting
     if rawget(self, "__cxx") then
         -- A C++ future settles first, running its C++ handlers (Future::onSettled, whenSettled, notifyWhenSettled)
-        -- before the Lua future's awaiters and next() handlers, as when C++ settles it. It doesn't tell Lua (the
-        -- canceller cancels without the link), so settling here is the only settle, unless a C++ handler cancelled
+        -- before the Lua future's awaiters and next() handlers, as when C++ settles it. It doesn't tell this state
+        -- (the canceller cancels without its link; other states holding it are told), so settling here is the only
+        -- settle, unless a C++ handler cancelled
         -- it from Lua meanwhile: then this one does nothing.
         if stop then protectedCall(stop) end
         settle(self, "cancelled", "cancelled")

@@ -82,20 +82,27 @@ template <class A>
     lua::error(s, msg);
 }
 
+/// Argument `arg` (at `idx`) read as an A; raises argError when it doesn't convert. Never returns nullopt.
+template <class A>
+std::optional<A> argument(lua::State* s, const std::string& where, int arg, int idx) {
+    std::optional<A> v = luaTryGet<A>(s, idx);
+    if (!v) argError<A>(s, where, arg, idx);
+    return v;
+}
+
 template <class T, class Fn, class... A, std::size_t... I>
 int invokeMethod(const Fn& fn, T& self, lua::State* s, int first, [[maybe_unused]] const std::string& where,
                  std::tuple<A...>*, std::index_sequence<I...>) {
-    // The first argument that doesn't convert raises (`&&` stops there).
-    static_cast<void>(((LuaConvert<A>::check(s, first + static_cast<int>(I)) ||
-                        (argError<A>(s, where, static_cast<int>(I) + 1, first + static_cast<int>(I)), false)) &&
-                       ...));
-    std::tuple<A...> args{LuaConvert<A>::get(s, first + static_cast<int>(I))...};
+    // Each argument is checked and read in one pass (luaTryGet), in order (braced initialization): the first one that
+    // doesn't convert raises.
+    std::tuple<std::optional<A>...> args{
+        argument<A>(s, where, static_cast<int>(I) + 1, first + static_cast<int>(I))...};
     using R = typename MethodTraits<Fn>::Result;
     if constexpr (std::is_void_v<R>) {
-        std::invoke(fn, self, std::move(std::get<I>(args))...);
+        std::invoke(fn, self, std::move(*std::get<I>(args))...);
         return 0;
     } else {
-        LuaConvert<std::remove_cvref_t<R>>::push(s, std::invoke(fn, self, std::move(std::get<I>(args))...));
+        LuaConvert<std::remove_cvref_t<R>>::push(s, std::invoke(fn, self, std::move(*std::get<I>(args))...));
         return 1;
     }
 }
@@ -411,8 +418,10 @@ private:
                 if constexpr (LuaComparable<V>)
                     if (LuaConvert<V>::equals(s, idx, std::invoke(getter, std::as_const(self))))
                         return TypeInfo::Assign::Unchanged;
-                if (!LuaConvert<V>::check(s, idx)) return TypeInfo::Assign::TypeMismatch;
-                return store(getter, setter, self, LuaConvert<V>::get(s, idx));
+                // Then checked and read in one pass (luaTryGet): a changed table isn't walked twice more.
+                std::optional<V> v = luaTryGet<V>(s, idx);
+                if (!v) return TypeInfo::Assign::TypeMismatch;
+                return store(getter, setter, self, std::move(*v));
             });
         };
         if constexpr (!detail::isOptional<V> && std::copy_constructible<V>) {

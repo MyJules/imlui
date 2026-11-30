@@ -218,14 +218,24 @@ public:
         std::vector<std::optional<std::size_t>> previous(rows.size());
         if constexpr (std::equality_comparable<T>) {
             if (m_keyOf) {
-                std::unordered_map<Key, std::vector<std::size_t>> byKey; // old rows per key, last first
-                for (std::size_t i = m_rows.size(); i-- > 0;)
-                    byKey[m_keyOf(m_rows[i])].push_back(i);
+                // The old rows per key, first first: the first one in the map, each one's next in `nextSame` (a chain
+                // through one array instead of a vector per key).
+                constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
+                std::unordered_map<Key, std::size_t> firstOld;
+                firstOld.reserve(m_rows.size());
+                std::vector<std::size_t> nextSame(m_rows.size(), none);
+                for (std::size_t i = m_rows.size(); i-- > 0;) {
+                    const auto [it, added] = firstOld.try_emplace(m_keyOf(m_rows[i]), i);
+                    if (!added) {
+                        nextSame[i] = it->second;
+                        it->second = i;
+                    }
+                }
                 for (std::size_t r = 0; r < rows.size(); ++r) {
-                    const auto it = byKey.find(m_keyOf(rows[r]));
-                    if (it == byKey.end() || it->second.empty()) continue;
-                    const std::size_t old = it->second.back();
-                    it->second.pop_back();
+                    const auto it = firstOld.find(m_keyOf(rows[r]));
+                    if (it == firstOld.end() || it->second == none) continue;
+                    const std::size_t old = it->second;
+                    it->second = nextSame[old];
                     if (m_rows[old] == rows[r]) previous[r] = old;
                 }
             } else {
