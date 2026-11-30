@@ -28,17 +28,22 @@ struct ControlColors {
 /// The colors of `fill` in `state`. An accent fill follows `tokens.buttonFill`: ButtonFill::Outline makes it
 /// transparent inside, with an accent stroke and accent text.
 [[nodiscard]] ControlColors controlColors(const Look& look, Fill fill, State state);
+/// The colors of a checked toggle button of `fill` in `state` (Fluent UI React v9's ToggleButton): at rest the
+/// Selected fills (standard: neutralBackground1Selected inside neutralStroke1, neutralForeground1Selected; accent:
+/// brandBackgroundSelected; subtle: subtleBackgroundSelected, neutralForeground2Selected), on hover and press the
+/// unchecked button's, disabled as an unchecked one.
+[[nodiscard]] ControlColors toggleColors(const Look& look, Fill fill, State state);
 
 /// Whether `look.colors` are a dark scheme's: lighter text than background.
 [[nodiscard]] bool darkColors(const Look& look);
 /// The opaque fill of a slider's thumb: neutralBackground1 (Fluent 2's thumb is a Background1 ring around a brand
 /// dot).
 [[nodiscard]] Color solidControlFill(const Look& look);
-/// The fill of an accent toggle (a checked checkbox, radio or switch, a slider's value) in `state`, whatever
+/// The fill of an accent toggle (a checked checkbox or switch, a slider's value and thumb dot) in `state`, whatever
 /// `tokens.buttonFill`: compoundBrandBackground (Hover, Pressed), neutralBackgroundDisabled when disabled.
 [[nodiscard]] Color accentToggleFill(const Look& look, State state);
-/// The glyph on an accent toggle (a check, a radio's dot, a switch's knob): neutralForegroundOnBrand,
-/// neutralForegroundDisabled when disabled.
+/// The glyph on an accent toggle (a checkbox's check, a checked switch's thumb): neutralForegroundInverted (white in
+/// light, grey 14 in dark, on compoundBrandBackground), neutralForegroundDisabled when disabled.
 [[nodiscard]] Color accentToggleGlyph(const Look& look, State state);
 /// The fill of an unchecked checkbox, radio or switch: none in Fluent 2 (subtleBackground, transparent), in every
 /// state.
@@ -81,9 +86,7 @@ ControlColors controlColors(const Look& look, Fill fill, State state) {
         case State::Rest: return {c.brandBackground, clear, clear, c.neutralForegroundOnBrand};
         case State::Hover: return {c.brandBackgroundHover, clear, clear, c.neutralForegroundOnBrand};
         case State::Pressed: return {c.brandBackgroundPressed, clear, clear, c.neutralForegroundOnBrand};
-        case State::Disabled:
-            return {c.neutralBackgroundDisabled, c.neutralStrokeDisabled, c.neutralStrokeDisabled,
-                    c.neutralForegroundDisabled};
+        case State::Disabled: return {c.neutralBackgroundDisabled, clear, clear, c.neutralForegroundDisabled};
         }
         break;
     case Fill::Standard:
@@ -112,6 +115,23 @@ ControlColors controlColors(const Look& look, Fill fill, State state) {
     return {clear, clear, clear, c.neutralForeground1};
 }
 
+ControlColors toggleColors(const Look& look, Fill fill, State state) {
+    if (state != State::Rest) return controlColors(look, fill, state);
+    const Colors& c = look.colors;
+    switch (fill) {
+    case Fill::Accent:
+        if (look.tokens.buttonFill == ButtonFill::Outline) return controlColors(look, fill, State::Pressed);
+        return {c.brandBackgroundSelected, clear, clear, c.neutralForegroundOnBrand};
+    case Fill::Standard:
+        // neutralForeground1Selected is neutralForeground1 in Fluent's web themes.
+        return {c.neutralBackground1Selected, c.neutralStroke1, c.neutralStroke1, c.neutralForeground1};
+    case Fill::Subtle:
+        // neutralForeground2Selected is neutralForeground2Hover in Fluent's web themes.
+        return {c.subtleBackgroundSelected, clear, clear, c.neutralForeground2Hover};
+    }
+    return controlColors(look, fill, state);
+}
+
 bool darkColors(const Look& look) {
     const auto luma = [](Color c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; };
     return luma(look.colors.neutralForeground1) > luma(look.colors.neutralBackground1);
@@ -131,7 +151,7 @@ Color accentToggleFill(const Look& look, State state) {
 }
 
 Color accentToggleGlyph(const Look& look, State state) {
-    return state == State::Disabled ? look.colors.neutralForegroundDisabled : look.colors.neutralForegroundOnBrand;
+    return state == State::Disabled ? look.colors.neutralForegroundDisabled : look.colors.neutralForegroundInverted;
 }
 
 Color altFill(const Look& look, State /*state*/) { return look.colors.subtleBackground; }

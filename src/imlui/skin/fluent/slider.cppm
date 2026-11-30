@@ -1,11 +1,14 @@
-// Fluent slider: WinUI 3's Slider, for md::slider (same parameters, value handling and return value; only the look
-// and the metrics are Fluent's).
+// Fluent slider: Fluent UI React v9's Slider (medium), for md::slider (same parameters, value handling and return
+// value; only the look and the metrics are Fluent's).
 //
-// A 4dp track (the strong fill) with the value part in accent, a 20dp thumb (the opaque solid control fill with
-// Fluent's elevation border) carrying an accent dot of 12dp (14dp on hover, 10dp while dragging), tick marks under
-// the track with at most 40 steps (WinUI's TickPlacement BottomRight), and the value in a tooltip above the thumb
-// while dragging (WinUI's thumb tooltip). Height: controlHeight. Width: 200dp natural, `width` resolved like
-// md::itemWidth. The track runs between the thumb's radii, as md's does.
+// The rail: sliderRailDp (4dp: (iconSize - 12) / 2, v9's small 2dp at iconSize 16) with round ends, from the thumb's
+// radius to the width less it, neutralStrokeAccessible with the value part compoundBrandBackground (Hover, Pressed);
+// steps (at most 40) cut 1dp neutralBackground1 notches into it. The thumb: sliderThumbDp (iconSize, 20dp) across, a
+// neutralBackground1 ring a fifth of it wide around a compoundBrandBackground dot (12dp), inside a neutralStroke1
+// border a twentieth of it wide; it never comes closer to a rail end than the dot's radius. Disabled: the rail
+// neutralBackgroundDisabled, the value, the dot and the border neutralForegroundDisabled. While dragging, the value
+// shows in a tooltip above the thumb (imlui's). Height: controlHeight (at least the thumb). Width: 200dp natural,
+// `width` resolved like md::itemWidth. Keyboard focus: the focus rectangle 4dp x 2dp inside the item (v9's offsets).
 //
 // The thumb follows the mouse only when the press came from the mouse: the slider takes keyboard focus (and shows the
 // focus rectangle) like every Fluent control, and a keyboard activation leaves the value alone. While focused, the
@@ -33,8 +36,10 @@ bool slider(const Look& look, const char* id, double* v, double vmin, double vma
 /// The size slider() takes with `width` (0: the natural 200dp).
 [[nodiscard]] ImVec2 sliderSize(const Look& look, float width);
 
-/// The thumb's diameter, dp (WinUI: 20).
-inline constexpr float sliderThumbDp = 20.0f;
+/// The thumb's diameter, dp: iconSize (v9's 20dp at medium, 16dp small).
+[[nodiscard]] float sliderThumbDp(const Look& look);
+/// The rail's thickness, dp: (iconSize - 12) / 2, at least 1 (v9's 4dp at medium, 2dp small).
+[[nodiscard]] float sliderRailDp(const Look& look);
 
 } // namespace imlui::fluent
 
@@ -45,9 +50,6 @@ namespace imlui::fluent {
 namespace {
 
 constexpr float naturalWidthDp = 200.0f;
-constexpr float trackDp = 4.0f;
-constexpr float dotDp = 12.0f, dotHoverDp = 14.0f, dotPressedDp = 10.0f;
-constexpr float tickDp = 4.0f;
 
 /// The value tooltip above the thumb at (x, top), on the foreground: a flyout with the formatted value.
 void drawValueTip(const Look& look, float x, float top, double value, const char* valueFormat) {
@@ -66,8 +68,11 @@ void drawValueTip(const Look& look, float x, float top, double value, const char
 
 } // namespace
 
+float sliderThumbDp(const Look& look) { return look.tokens.iconSize; }
+float sliderRailDp(const Look& look) { return std::max(1.0f, (look.tokens.iconSize - 12.0f) * 0.5f); }
+
 ImVec2 sliderSize(const Look& look, float width) {
-    return {md::itemWidth(width, dp(naturalWidthDp)), std::max(controlHeight(look), dp(sliderThumbDp))};
+    return {md::itemWidth(width, dp(naturalWidthDp)), std::max(controlHeight(look), dp(sliderThumbDp(look)))};
 }
 
 bool slider(const Look& look, const char* id, double* v, double vmin, double vmax, double step, float width,
@@ -82,7 +87,8 @@ bool slider(const Look& look, const char* id, double* v, double vmin, double vma
     const std::optional<float> pointerX = md::sliderPointerX(item.pressed);
     const bool dragging = pointerX && item.pressed;
 
-    const float r = dp(sliderThumbDp) * 0.5f;
+    const float thumb = dp(sliderThumbDp(look));
+    const float r = thumb * 0.5f;
     const float x0 = p.x + r, x1 = p.x + w - r;
     const md::SliderRange range = md::sliderRange(vmin, vmax, step);
     const bool keyed = md::sliderKeys(v, range);
@@ -92,31 +98,41 @@ bool slider(const Look& look, const char* id, double* v, double vmin, double vma
 
     const Colors& c = look.colors;
     const bool disabled = state == State::Disabled;
+    const State shown = dragging ? State::Pressed : state;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float cy = std::round(p.y + h * 0.5f), th = dp(trackDp);
+    const float cy = std::round(p.y + h * 0.5f), th = dp(sliderRailDp(look));
     const float hx = x0 + (x1 - x0) * tv;
-    const Color value = accentToggleFill(look, disabled ? State::Disabled : State::Rest);
-    const Color track = disabled ? c.neutralStrokeDisabled : c.neutralStrokeAccessible;
-    md::fillRoundRect(dl, {x0, cy - th * 0.5f}, {x1, cy + th * 0.5f}, th * 0.5f, track);
-    if (hx > x0) md::fillRoundRect(dl, {x0, cy - th * 0.5f}, {hx, cy + th * 0.5f}, th * 0.5f, value);
-    // Only whole steps inside the range (range 1, step 0.4: 0, 0.4, 0.8), as md's ticks.
-    const float tw = std::max(1.0f, std::round(dp(1)));
-    for (int i = 0, stops = md::sliderStops(range); i <= stops; ++i) {
-        const float sx = std::round(x0 + (x1 - x0) * md::sliderStopAt(range, i) - tw * 0.5f);
-        md::vLine(dl, sx, cy + r - dp(tickDp), cy + r, track, tw);
+    const Color value = disabled ? c.neutralForegroundDisabled : accentToggleFill(look, shown);
+    const Color rail = disabled ? c.neutralBackgroundDisabled : c.neutralStrokeAccessible;
+    const ImVec2 ra{x0, cy - th * 0.5f}, rb{x1, cy + th * 0.5f};
+    md::fillRoundRect(dl, ra, rb, th * 0.5f, rail);
+    if (hx > x0) md::fillRoundRect(dl, ra, {hx, rb.y}, th * 0.5f, value);
+    // The steps: 1dp notches of the background across the rail, at whole steps inside the range (range 1, step 0.4:
+    // 0.4, 0.8), as v9's repeating gradient.
+    const int stops = md::sliderStops(range);
+    if (stops > 0) {
+        const float tw = std::max(1.0f, std::round(dp(1)));
+        for (int i = 1; i <= stops; ++i) {
+            const float at = md::sliderStopAt(range, i);
+            if (at <= 0.0f || at >= 1.0f) continue;
+            md::vLine(dl, std::round(x0 + (x1 - x0) * at - tw * 0.5f), ra.y, rb.y, c.neutralBackground1, tw);
+        }
     }
 
-    // The thumb: the solid fill with the elevation border, and the accent dot.
-    const float stroke = strokeWidth(look);
-    md::fillCircle(dl, {hx, cy}, r, solidControlFill(look));
-    if (stroke > 0) md::strokeCircle(dl, {hx, cy}, r, c.neutralStroke1, stroke);
-    const float dot = dragging || state == State::Pressed ? dotPressedDp : state == State::Hover ? dotHoverDp : dotDp;
-    // Animated in dp, so a zoom or a monitor change resizes the dot at once instead of animating it.
-    const float dotR = dp(md::animate(item.id + 3, dot * 0.5f, 20.0f, md::pixelEpsilon));
-    md::fillCircle(dl, {hx, cy}, dotR, accentToggleFill(look, state));
-    if (item.focused) drawFocusRect(dl, p, {p.x + w, p.y + h}, controlRadius(look), look);
+    // The thumb: the background ring, the dot, the border; kept the dot's radius inside the rail's ends.
+    const float dotR = thumb * 0.3f;
+    const float tx = std::clamp(hx, std::min(x0 + dotR, x1), std::max(x1 - dotR, x0));
+    const float border = std::max(1.0f, std::round(thumb * 0.05f));
+    md::fillCircle(dl, {tx, cy}, r, c.neutralBackground1);
+    md::fillCircle(dl, {tx, cy}, dotR, value);
+    md::strokeCircle(dl, {tx, cy}, r - border * 0.5f, disabled ? c.neutralForegroundDisabled : c.neutralStroke1,
+                     border);
+    if (item.focused) {
+        const float fx = dp(4), fy = dp(2);
+        drawFocusRect(dl, {p.x + fx, p.y + fy}, {p.x + w - fx, p.y + h - fy}, controlRadius(look), look);
+    }
 
-    if (dragging && valueFormat && *valueFormat) drawValueTip(look, hx, cy - r, *v, valueFormat);
+    if (dragging && valueFormat && *valueFormat) drawValueTip(look, tx, cy - r, *v, valueFormat);
     return changed;
 }
 

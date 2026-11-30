@@ -41,6 +41,8 @@ struct Look {
 inline constexpr TextStyle bodyStyle = TextStyle::BodyMedium;
 /// Fluent's caption (12dp): supporting and trailing text, an input's description, a shortcut, a rail label.
 inline constexpr TextStyle captionStyle = TextStyle::BodySmall;
+/// Fluent's body1Strong (14dp Semibold): button, toggle button and segment labels.
+inline constexpr TextStyle strongStyle = TextStyle::LabelLarge;
 
 } // namespace imlui::fluent
 

@@ -1,12 +1,14 @@
-// Fluent icon buttons: a square Fluent button holding one icon (WinUI's icon-only Button, AppBarButton and
-// ToggleButton), for every IconButtonVariant.
+// Fluent icon buttons: Fluent UI React v9's icon-only Button and ToggleButton (a controlHeight square, v9's iconOnly
+// sizes: 32dp at medium, the iconSize icon centered), for every IconButtonVariant.
 //
-//   standard            -> subtle (transparent at rest); a selected toggle keeps the subtle fill with an accent icon
-//   filled              -> accent; an unselected toggle is standard (an unchecked ToggleButton)
-//   tonal, outlined     -> standard; a selected toggle is accent (a checked ToggleButton)
+//   standard            -> subtle (transparent at rest; the icon turns brand on hover and press); a checked toggle is
+//                          a checked subtle ToggleButton (subtleBackgroundSelected)
+//   filled              -> primary (accent); a toggle is secondary unchecked and a checked primary ToggleButton
+//                          (brandBackgroundSelected) checked
+//   tonal, outlined     -> secondary (standard); a checked toggle is a checked secondary ToggleButton
+//                          (neutralBackground1Selected inside neutralStroke1)
 //
-// Size: controlHeight square (md's is a 48dp touch target), the control radius, the token's iconSize. `tint` colors
-// the icon unless disabled. Same return value as md::iconButton (clicked); the element flips a toggle.
+// `tint` colors the icon unless disabled. Same return value as md::iconButton (clicked); the element flips a toggle.
 export module imlui.skin.fluent.icon_button;
 
 import std;
@@ -14,6 +16,7 @@ import std;
 import imgui;
 import imlui.color;
 import imlui.controls;
+import imlui.skin.fluent.button;
 import imlui.skin.fluent.common;
 import imlui.theme.fluent_colors;
 import imlui.widgets.button;
@@ -26,7 +29,7 @@ bool iconButton(const Look& look, const char* id, std::string_view iconName, Ico
                 bool selected, std::optional<Color> tint);
 /// The size iconButton() takes: controlHeight square.
 [[nodiscard]] ImVec2 iconButtonSize(const Look& look);
-/// The fill family an icon button draws with.
+/// The fill family an icon button draws with (a checked toggle draws that family's toggleColors()).
 [[nodiscard]] Fill iconButtonFill(IconButtonVariant variant, bool toggle, bool selected);
 
 } // namespace imlui::fluent
@@ -40,7 +43,7 @@ Fill iconButtonFill(IconButtonVariant variant, bool toggle, bool selected) {
     case IconButtonVariant::Standard: return Fill::Subtle;
     case IconButtonVariant::Filled: return toggle && !selected ? Fill::Standard : Fill::Accent;
     case IconButtonVariant::Tonal:
-    case IconButtonVariant::Outlined: return toggle && selected ? Fill::Accent : Fill::Standard;
+    case IconButtonVariant::Outlined: return Fill::Standard;
     }
     return Fill::Subtle;
 }
@@ -57,19 +60,18 @@ bool iconButton(const Look& look, const char* id, std::string_view iconName, Ico
     const bool clicked = invisibleButton(id, size);
     const ItemState item = itemState();
     const State state = stateOf(item);
-    ControlColors c = controlColors(look, iconButtonFill(variant, toggle, selected), state);
-    if (state != State::Disabled) {
-        if (variant == IconButtonVariant::Standard && toggle && selected) c.text = look.colors.brandForeground1;
-        if (tint) c.text = *tint;
-    }
+    const Fill fill = iconButtonFill(variant, toggle, selected);
+    const bool checked = toggle && selected;
+    const ControlColors c = checked ? toggleColors(look, fill, state) : controlColors(look, fill, state);
+    Color icon = fill == Fill::Subtle && !checked ? subtleIconColor(look, state, c.text) : c.text;
+    if (tint && state != State::Disabled) icon = *tint;
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 q{p.x + size.x, p.y + size.y};
     const float radius = controlRadius(look);
     drawControl(dl, p, q, radius, c, strokeWidth(look));
-    md::drawIcon(dl, iconName, {std::round((p.x + q.x) * 0.5f), std::round((p.y + q.y) * 0.5f)}, iconSize(look),
-                 c.text);
-    if (item.focused) drawFocusRect(dl, p, q, radius, look);
+    md::drawIcon(dl, iconName, {std::round((p.x + q.x) * 0.5f), std::round((p.y + q.y) * 0.5f)}, iconSize(look), icon);
+    if (item.focused) drawButtonFocus(dl, look, p, q, radius, fill, item.hovered);
     return clicked;
 }
 

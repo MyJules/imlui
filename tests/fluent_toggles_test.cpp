@@ -15,6 +15,7 @@ import imlui.skin.fluent.icon_button;
 import imlui.skin.fluent.segmented;
 import imlui.skin.fluent.toggles;
 import imlui.theme.dpi;
+import imlui.theme.fluent_colors;
 import imlui.theme.theme;
 import imlui.types.element;
 import imlui.types.frame;
@@ -97,31 +98,64 @@ float textW(std::string_view s) { return md::measure(fluent::bodyStyle, s).x; }
 } // namespace
 
 TEST_F(FluentTogglesTest, MarkSizesFollowTheTokens) {
-    // The mark, the gap, the label; controlHeight high.
+    // v9's medium marks: a 16dp box and circle, a 40 x 20dp track with a 14dp thumb, a 10dp radio dot.
+    EXPECT_FLOAT_EQ(fluent::markDp(look()), 16.0f);
+    EXPECT_FLOAT_EQ(fluent::switchTrackDp(look()).x, 40.0f);
+    EXPECT_FLOAT_EQ(fluent::switchTrackDp(look()).y, 20.0f);
+    EXPECT_FLOAT_EQ(fluent::switchThumbDp(look()), 14.0f);
+    EXPECT_FLOAT_EQ(fluent::radioDotDp(look()), 10.0f);
+    EXPECT_FLOAT_EQ(fluent::markLabelSpacing(look()), dp(12));
+
+    // v9's layout: 8dp, the mark, 12dp, the label, 8dp; without a label 8dp on both sides (a 32dp square).
     const ImVec2 cb = laidOut(R"(Checkbox { text = "Go" })");
     EXPECT_FLOAT_EQ(cb.y, dp(32));
-    EXPECT_FLOAT_EQ(cb.x, dp(fluent::markDp) + dp(8) + textW("Go"));
-    EXPECT_FLOAT_EQ(laidOut(R"(Checkbox {})").x, dp(fluent::markDp)); // no label: no gap
+    EXPECT_FLOAT_EQ(cb.x, dp(8 + 16 + 12 + 8) + textW("Go"));
+    const ImVec2 bare = laidOut(R"(Checkbox {})");
+    EXPECT_FLOAT_EQ(bare.x, dp(32));
+    EXPECT_FLOAT_EQ(bare.y, dp(32));
     const ImVec2 rb = laidOut(R"(RadioButton { text = "Go" })");
     EXPECT_FLOAT_EQ(rb.x, cb.x);
     EXPECT_FLOAT_EQ(rb.y, dp(32));
     const ImVec2 sw = laidOut(R"(Switch { text = "Go" })");
-    EXPECT_FLOAT_EQ(sw.x, dp(fluent::switchTrackWidthDp) + dp(8) + textW("Go"));
+    EXPECT_FLOAT_EQ(sw.x, dp(8 + 40 + 12 + 8) + textW("Go"));
     EXPECT_FLOAT_EQ(sw.y, dp(32));
 
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 40 } })");
     EXPECT_FLOAT_EQ(laidOut(R"(Checkbox { text = "Go" })").y, dp(40));
     EXPECT_FLOAT_EQ(laidOut(R"(Switch { text = "Go" })").y, dp(40));
 
-    // Density scales the height and the gap, not the mark.
+    // Density scales the height and the spacings, not the mark.
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 30, density = 2 } })");
     const ImVec2 dense = laidOut(R"(RadioButton { text = "Go" })");
     EXPECT_FLOAT_EQ(dense.y, dp(60));
-    EXPECT_FLOAT_EQ(dense.x, dp(fluent::markDp) + dp(16) + textW("Go"));
+    EXPECT_FLOAT_EQ(dense.x, dp(16 + 16 + 24 + 16) + textW("Go"));
+    // The large preset (iconSize 24): v9's large 20dp checkbox; the switch's track 48 x 24dp.
+    applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 40, paddingX = 16, iconSize = 24 } })");
+    EXPECT_FLOAT_EQ(fluent::markDp(look()), 20.0f);
+    EXPECT_FLOAT_EQ(laidOut(R"(Switch {})").x, dp(8 + 48 + 8));
     // The height is at least the mark.
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 10 } })");
-    EXPECT_FLOAT_EQ(laidOut(R"(Checkbox {})").y, dp(fluent::markDp));
+    EXPECT_FLOAT_EQ(laidOut(R"(Checkbox {})").y, dp(16));
     EXPECT_TRUE(luaui::errors().empty());
+}
+
+// v9's colors: a checked checkbox's check and a checked switch's thumb are neutralForegroundInverted, a checked
+// toggle button's rest fill is its family's Selected fill.
+TEST_F(FluentTogglesTest, CheckedColorsAreV9s) {
+    using fluent::Fill, fluent::State;
+    const fluent::Look l = look();
+    const fluent::Colors& c = l.colors;
+    EXPECT_EQ(fluent::accentToggleGlyph(l, State::Rest), c.neutralForegroundInverted);
+    EXPECT_EQ(fluent::accentToggleGlyph(l, State::Disabled), c.neutralForegroundDisabled);
+    EXPECT_EQ(fluent::accentToggleFill(l, State::Hover), c.compoundBrandBackgroundHover);
+    EXPECT_EQ(fluent::toggleColors(l, Fill::Standard, State::Rest).fill, c.neutralBackground1Selected);
+    EXPECT_EQ(fluent::toggleColors(l, Fill::Standard, State::Rest).stroke, c.neutralStroke1);
+    EXPECT_EQ(fluent::toggleColors(l, Fill::Standard, State::Hover).fill, c.neutralBackground1Hover);
+    EXPECT_EQ(fluent::toggleColors(l, Fill::Accent, State::Rest).fill, c.brandBackgroundSelected);
+    EXPECT_EQ(fluent::toggleColors(l, Fill::Accent, State::Pressed).fill, c.brandBackgroundPressed);
+    EXPECT_EQ(fluent::toggleColors(l, Fill::Subtle, State::Rest).fill, c.subtleBackgroundSelected);
+    EXPECT_EQ(fluent::toggleColors(l, Fill::Subtle, State::Rest).text, c.neutralForeground2Hover);
+    EXPECT_EQ(fluent::toggleColors(l, Fill::Standard, State::Disabled).fill, c.neutralBackgroundDisabled);
 }
 
 TEST_F(FluentTogglesTest, MarksToggleOnClicksAndNotWhenDisabled) {
@@ -141,31 +175,46 @@ TEST_F(FluentTogglesTest, MarksToggleOnClicksAndNotWhenDisabled) {
     check(R"(assert(s.sw == true and s.swOff == true, tostring(s.sw) .. " " .. tostring(s.swOff)))");
     check(R"(assert(s.r1 == true, tostring(s.r1)))");
     // Clicking the label toggles too: the whole item is the hit area.
-    clickAfter("s1", dp(fluent::markDp) + dp(8) + 2.0f, h * 0.5f);
+    clickAfter("s1", dp(8 + 16 + 12) + 2.0f, h * 0.5f);
     check(R"(assert(s.cb == false, tostring(s.cb)))");
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// filter, suggestion, input -> accent when selected, standard otherwise; assist -> standard.
-TEST_F(FluentTogglesTest, ChipsAreToggleButtons) {
-    using fluent::Fill;
-    for (const ChipVariant v : {ChipVariant::Filter, ChipVariant::Suggestion, ChipVariant::Input}) {
-        EXPECT_EQ(fluent::chipFill(v, true), Fill::Accent);
-        EXPECT_EQ(fluent::chipFill(v, false), Fill::Standard);
-    }
-    EXPECT_EQ(fluent::chipFill(ChipVariant::Assist, true), Fill::Standard);
-    EXPECT_EQ(fluent::chipFill(ChipVariant::Assist, false), Fill::Standard);
+// v9's InteractionTag: filter and input filled tags, suggestion and assist outline tags, a selected tag brand (never
+// an assist chip).
+TEST_F(FluentTogglesTest, ChipsAreTags) {
+    using fluent::TagAppearance, fluent::State;
+    EXPECT_EQ(fluent::chipAppearance(ChipVariant::Filter), TagAppearance::Filled);
+    EXPECT_EQ(fluent::chipAppearance(ChipVariant::Input), TagAppearance::Filled);
+    EXPECT_EQ(fluent::chipAppearance(ChipVariant::Suggestion), TagAppearance::Outline);
+    EXPECT_EQ(fluent::chipAppearance(ChipVariant::Assist), TagAppearance::Outline);
+    EXPECT_TRUE(fluent::chipShowsSelected(ChipVariant::Filter, true));
+    EXPECT_FALSE(fluent::chipShowsSelected(ChipVariant::Filter, false));
+    EXPECT_FALSE(fluent::chipShowsSelected(ChipVariant::Assist, true));
+    const fluent::Look l = look();
+    const fluent::Colors& c = l.colors;
+    EXPECT_EQ(fluent::tagColors(l, TagAppearance::Filled, false, State::Rest).fill, c.neutralBackground3);
+    EXPECT_EQ(fluent::tagColors(l, TagAppearance::Filled, false, State::Hover).fill, c.neutralBackground3Hover);
+    EXPECT_EQ(fluent::tagColors(l, TagAppearance::Filled, false, State::Rest).text, c.neutralForeground2);
+    EXPECT_EQ(fluent::tagColors(l, TagAppearance::Outline, false, State::Rest).fill.a, 0.0f);
+    EXPECT_EQ(fluent::tagColors(l, TagAppearance::Outline, false, State::Rest).stroke, c.neutralStroke1);
+    EXPECT_EQ(fluent::tagColors(l, TagAppearance::Filled, true, State::Rest).fill, c.brandBackground);
+    EXPECT_EQ(fluent::tagColors(l, TagAppearance::Filled, true, State::Rest).stroke, c.brandStroke1);
+    EXPECT_EQ(fluent::tagColors(l, TagAppearance::Outline, true, State::Pressed).fill, c.brandBackgroundPressed);
+    EXPECT_EQ(fluent::tagColors(l, TagAppearance::Filled, false, State::Disabled).fill, c.neutralBackgroundDisabled);
+    EXPECT_EQ(fluent::tagColors(l, TagAppearance::Outline, false, State::Disabled).stroke, c.neutralStrokeDisabled);
 
-    // paddingX, the label, paddingX; the selection doesn't change the size (no check); an icon adds itself + gap.
+    // v9's medium tag: 7dp, (the 20dp icon, 4dp), 2dp, the label, 2dp, 7dp; the selection doesn't change the size.
+    EXPECT_FLOAT_EQ(fluent::tagPadding(l), dp(7));
     const ImVec2 tag = laidOut(R"(Chip { "Tag" })");
     EXPECT_FLOAT_EQ(tag.y, dp(32));
-    EXPECT_FLOAT_EQ(tag.x, textW("Tag") + 2.0f * dp(12));
+    EXPECT_FLOAT_EQ(tag.x, textW("Tag") + dp(7 + 2 + 2 + 7));
     EXPECT_FLOAT_EQ(laidOut(R"(Chip { "Tag", checked = true })").x, tag.x);
-    EXPECT_FLOAT_EQ(laidOut(R"(Chip { "Tag", icon = "add" })").x, tag.x + dp(20) + dp(8));
+    EXPECT_FLOAT_EQ(laidOut(R"(Chip { "Tag", icon = "add" })").x, tag.x + dp(20) + dp(4));
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 36, paddingX = 4 } })");
     const ImVec2 small = laidOut(R"(Chip { "Tag", variant = "assist" })");
     EXPECT_FLOAT_EQ(small.y, dp(36));
-    EXPECT_FLOAT_EQ(small.x, textW("Tag") + 2.0f * dp(4));
+    EXPECT_FLOAT_EQ(small.x, textW("Tag") + dp(3 + 2 + 2 + 3));
 
     // A filter chip toggles; disabled it doesn't.
     applyTheme(R"(theme { design = "fluent" })");
@@ -180,9 +229,11 @@ TEST_F(FluentTogglesTest, ChipsAreToggleButtons) {
 
 TEST_F(FluentTogglesTest, SegmentedSizesAndSelection) {
     const ImVec2 seg = laidOut(R"(SegmentedButton { model = { "Day", "Week", "Month" } })");
-    const float widest = std::max({textW("Day"), textW("Week"), textW("Month")});
+    const auto strongW = [](std::string_view t) { return md::measure(fluent::strongStyle, t).x; };
+    const float widest = std::max({strongW("Day"), strongW("Week"), strongW("Month")});
     EXPECT_FLOAT_EQ(seg.y, dp(32));
-    EXPECT_NEAR(seg.x, 3.0f * (widest + dp(20) + dp(8) + 2.0f * dp(12)) + 2.0f * dp(fluent::segmentedInsetDp), 0.01f);
+    // Joined toggle buttons: each paddingX, an icon's room, 6dp, the widest Semibold label, paddingX.
+    EXPECT_NEAR(seg.x, 3.0f * (widest + dp(20) + dp(6) + 2.0f * dp(12)), 0.01f);
     EXPECT_FLOAT_EQ(laidOut(R"(SegmentedButton { model = { "A", "B" }, width = 300 })").x, 300.0f);
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 44 } })");
     EXPECT_FLOAT_EQ(laidOut(R"(SegmentedButton { model = { "A", "B" } })").y, dp(44));
@@ -207,8 +258,8 @@ TEST_F(FluentTogglesTest, SegmentedSizesAndSelection) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// standard -> subtle; filled -> accent (an unselected toggle: standard); tonal, outlined -> standard (a selected
-// toggle: accent). A controlHeight square.
+// standard -> subtle; filled -> accent (an unselected toggle: standard); tonal, outlined -> standard. A checked
+// toggle draws its family's toggleColors(). A controlHeight square.
 TEST_F(FluentTogglesTest, IconButtonVariantsAndSize) {
     using fluent::Fill;
     EXPECT_EQ(fluent::iconButtonFill(IconButtonVariant::Standard, false, false), Fill::Subtle);
@@ -219,7 +270,7 @@ TEST_F(FluentTogglesTest, IconButtonVariantsAndSize) {
     for (const IconButtonVariant v : {IconButtonVariant::Tonal, IconButtonVariant::Outlined}) {
         EXPECT_EQ(fluent::iconButtonFill(v, false, false), Fill::Standard);
         EXPECT_EQ(fluent::iconButtonFill(v, true, false), Fill::Standard);
-        EXPECT_EQ(fluent::iconButtonFill(v, true, true), Fill::Accent);
+        EXPECT_EQ(fluent::iconButtonFill(v, true, true), Fill::Standard);
     }
 
     const ImVec2 ib = laidOut(R"(IconButton { "menu" })");
