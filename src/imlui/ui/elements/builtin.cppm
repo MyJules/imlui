@@ -17,6 +17,7 @@ import imlui.ui.elements.column;
 import imlui.ui.elements.combo_box;
 import imlui.ui.elements.dialog;
 import imlui.ui.elements.divider;
+import imlui.ui.elements.dock_space;
 import imlui.ui.elements.grid;
 import imlui.ui.elements.icon;
 import imlui.ui.elements.icon_button;
@@ -74,6 +75,7 @@ void registerBuiltinTypes(TypeRegistry& types) {
     // Windows and overlays
     types.registerType<ApplicationWindow>("ApplicationWindow");
     types.registerType<Window>("Window");
+    types.registerType<DockSpace>("DockSpace");
     types.registerType<Dialog>("Dialog");
     types.registerType<Snackbar>("Snackbar");
     types.registerType<ImGuiDemo>("ImGuiDemo");

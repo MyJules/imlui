@@ -67,7 +67,7 @@ std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* ope
     const auto name = scopedWindowId("modalDrawer");
     ImGui::Begin(name.data(), nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                     ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse);
+                     ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoDocking);
     ImGui::PopStyleVar(3);
 
     ModalDrawerFrame f;

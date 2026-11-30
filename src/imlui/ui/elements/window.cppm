@@ -10,6 +10,9 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.elements.stack_props;
+import imlui.log;
+import imlui.lua.errors;
+import imlui.ui.docking;
 import imlui.ui.layout_box;
 import imlui.ui.enum_names;
 
@@ -19,7 +22,7 @@ export namespace imlui {
 ///
 /// Props:   title = "Window", open = true, x = 60, y = 60, width = 0, height = 0, autoResize = unset,
 ///          titleBar = true, resizable = true, movable = true, align = "start" ("center", "end"; the children's,
-///          StackAlign)
+///          StackAlign), dock = unset (a DockSpace's name or area: docks the window there), dockable = true
 /// Raw:     menuBar (a MenuBar), spacing, cull
 /// Signals: onClosed(self)
 /// Two-way: open
@@ -28,7 +31,8 @@ export namespace imlui {
 /// width and height (dp) apply when the window first appears; `autoResize` defaults to true when neither width
 /// nor height is set. An auto-resized window takes its content's size, at least width x height; a fill inside it
 /// is `width` wide (240dp when unset), never the window's current width, so the window shrinks back with its
-/// content.
+/// content. A docked window (DockSpace) takes the dock area's size: its content fills it, like a window that isn't
+/// auto-resized.
 class Window final : public Element, public StackAlign {
 public:
     /// The width of a fill in an auto-resized window without a `width` (dp).
@@ -59,8 +63,18 @@ public:
     void setResizable(bool resizable);
     [[nodiscard]] bool movable() const;
     void setMovable(bool movable);
+    [[nodiscard]] const std::string& dock() const;
+    void setDock(std::string dock);
+    [[nodiscard]] bool dockable() const;
+    void setDockable(bool dockable);
+    /// Whether the window was docked when it rendered last.
+    [[nodiscard]] bool docked() const;
 
 private:
+    /// Docks the window into its `dock` area on this frame when it hasn't been yet (or the area's layout was built
+    /// again since). True when it docks on this frame.
+    bool dockIfDue();
+
     bool m_open = true;
     std::string m_title{"Window"};
     float m_x = 60.0f;
@@ -71,6 +85,13 @@ private:
     bool m_titleBar = true;
     bool m_resizable = true;
     bool m_movable = true;
+    std::string m_dock;
+    bool m_dockable = true;
+    bool m_docked = false;
+    std::string m_dockedTo;           ///< the `dock` it docked to last
+    std::uint64_t m_dockedGeneration = 0; ///< that area's layout generation then
+    int m_firstFrame = -1;            ///< the ImGui frame it first tried to dock on
+    bool m_warnedDock = false;        ///< an area not found was logged
     /// The window's name (md::scopedWindowName: the title, and an ID from the element's scope), made again only when
     /// the title or the scope (m_nameScope, the ID it hashes) changed: formatting it every frame allocates.
     std::string m_name;
@@ -112,6 +133,13 @@ void Window::declare(TypeBuilder<Window>& type) {
         .doc("The user can resize the window (`true`).")
         .property("movable", &Window::movable, &Window::setMovable)
         .doc("The user can move the window (`true`).")
+        .property("dock", &Window::dock, &Window::setDock)
+        .doc("Docks the window into a `DockSpace`: its `name` (the central area) or an area of its `layout`. It docks "
+             "when it first renders with the area there, and again when the area's layout is built again (a "
+             "`resetLayout()`); in between, the user may undock it. Changing it docks the window anew.")
+        .property("dockable", &Window::dockable, &Window::setDockable)
+        .doc("The user can dock the window, into a `DockSpace` or onto another window (`true`). Needs "
+             "`ApplicationWindow { docking = true }`.")
         .signal<>("onClosed")
         .doc("Called after the close button wrote `open = false`.")
         .rawProperty("menuBar", "Element|false")
@@ -130,9 +158,14 @@ void Window::render(Frame& frame) {
     const std::string& title = m_name;
     // x, y are relative to the app window: with multi-viewports ImGui places windows in screen coordinates, and the
     // main viewport's position is where the app window is (0, 0 without them).
+    // A docked window takes its dock area's size: no auto-resize (which ImGui would apply to the area). One docking
+    // on this frame sets no position either: ImGui undocks a window whose position is set.
+    const bool docksNow = dockIfDue();
+    const bool docking = docksNow || m_docked;
     const ImVec2 origin = ImGui::GetMainViewport()->Pos;
-    ImGui::SetNextWindowPos({origin.x + frame.dp(m_x), origin.y + frame.dp(m_y)}, ImGuiCond_FirstUseEver);
-    const bool autoResize = m_autoResize.value_or(m_width <= 0 && m_height <= 0);
+    if (!docksNow)
+        ImGui::SetNextWindowPos({origin.x + frame.dp(m_x), origin.y + frame.dp(m_y)}, ImGuiCond_FirstUseEver);
+    const bool autoResize = !docking && m_autoResize.value_or(m_width <= 0 && m_height <= 0);
     if (autoResize) {
         // `width` / `height` are the minimum size.
         ImGui::SetNextWindowSizeConstraints({frame.dp(std::max(0.0f, m_width)), frame.dp(std::max(0.0f, m_height))},
@@ -145,6 +178,7 @@ void Window::render(Frame& frame) {
     if (!m_titleBar) flags |= ImGuiWindowFlags_NoTitleBar;
     if (!m_resizable) flags |= ImGuiWindowFlags_NoResize;
     if (!m_movable) flags |= ImGuiWindowFlags_NoMove;
+    if (!m_dockable) flags |= ImGuiWindowFlags_NoDocking;
     const bool menu = frame.node().has("menuBar");
     if (menu) flags |= ImGuiWindowFlags_MenuBar;
     const bool closable = frame.node().has("open");
@@ -153,15 +187,17 @@ void Window::render(Frame& frame) {
     ImGui::PushStyleColor(ImGuiCol_WindowBg, chrome.background.vec4());
     ImGui::PushStyleColor(ImGuiCol_TitleBg, chrome.titleBar.vec4());
     ImGui::PushStyleColor(ImGuiCol_TitleBgActive, chrome.titleBarActive.vec4());
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, chrome.borderSize);
+    // Docked, the gaps between dock areas separate it: no outline.
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, docking ? 0.0f : chrome.borderSize);
     ImGui::PushStyleColor(ImGuiCol_Border, chrome.border.vec4());
     const bool shown = ImGui::Begin(title.c_str(), closable ? &keep : nullptr, flags);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(4);
+    m_docked = ImGui::IsWindowDocked();
     if (shown) {
         md::pushSurface(chrome.background);
         if (menu) frame.renderElementProp("menuBar");
-        if (autoResize) {
+        if (autoResize && !m_docked) {
             // The window takes its content's width: a fill is the minimum width (`width`, else defaultFillWidth),
             // not the window's current width, and content may grow up to the viewport's right edge, where text
             // wraps.
@@ -206,5 +242,40 @@ bool Window::resizable() const { return m_resizable; }
 void Window::setResizable(bool resizable) { m_resizable = resizable; }
 bool Window::movable() const { return m_movable; }
 void Window::setMovable(bool movable) { m_movable = movable; }
+const std::string& Window::dock() const { return m_dock; }
+void Window::setDock(std::string dock) { m_dock = std::move(dock); }
+bool Window::dockable() const { return m_dockable; }
+void Window::setDockable(bool dockable) { m_dockable = dockable; }
+bool Window::docked() const { return m_docked; }
+
+bool Window::dockIfDue() {
+    if (m_dock.empty() || !docking::enabled()) return false;
+    if (m_firstFrame < 0 || m_dock != m_dockedTo) {
+        // A new `dock`: looked for from this frame.
+        if (m_dock != m_dockedTo) m_dockedGeneration = 0;
+        m_firstFrame = ImGui::GetFrameCount();
+        m_dockedTo = m_dock;
+        m_warnedDock = false;
+    }
+    const std::optional<docking::Area> area = docking::find(m_dock);
+    if (!area) {
+        // Not there yet (its DockSpace renders later in the frame, or on a later page): the window floats until it
+        // is. Logged once, after a frame: a misspelled name.
+        if (!m_warnedDock && ImGui::GetFrameCount() > m_firstFrame + 1) {
+            log::warn("Window \"{}\": no DockSpace area \"{}\" is rendered", m_title, m_dock);
+            m_warnedDock = true;
+        }
+        return false;
+    }
+    if (area->generation == m_dockedGeneration) return false;
+    if (!area->current) {
+        // Its DockSpace renders later in the frame: ImGui would undock the window again at once.
+        luaui::reportError(std::format("Window \"{}\": its DockSpace (\"{}\") must render before it", m_title, m_dock));
+        return false;
+    }
+    ImGui::SetNextWindowDockID(area->node, ImGuiCond_Always);
+    m_dockedGeneration = area->generation;
+    return true;
+}
 
 } // namespace imlui

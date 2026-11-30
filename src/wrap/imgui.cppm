@@ -44,6 +44,7 @@ export using ::ImGuiListClipper;
 export using ::ImGuiWindow;
 export using ::ImGuiPopupData;
 export using ::ImGuiTable; // culling: a Grid row's top and height (imlui.ui.culling)
+export using ::ImGuiDockNode; // DockSpace: its layout, built with the DockBuilder functions (imlui.ui.docking)
 // draw lists' vertices and commands, and a window's child windows: the common visual props (imlui.ui.draw_transform)
 export using ::ImDrawVert;
 export using ::ImDrawCmd;
@@ -149,6 +150,8 @@ export using ::ImGuiCol_NavCursor;
 export using ::ImGuiCol_NavWindowingHighlight;
 export using ::ImGuiCol_NavWindowingDimBg;
 export using ::ImGuiCol_ModalWindowDimBg;
+export using ::ImGuiCol_DockingPreview;
+export using ::ImGuiCol_DockingEmptyBg;
 export using ::ImGuiCol_COUNT;
 
 export using ::ImGuiCond_;
@@ -200,6 +203,25 @@ export using ::ImGuiWindowFlags_NoDecoration;
 export using ::ImGuiWindowFlags_NoNav;
 export using ::ImGuiWindowFlags_NoFocusOnAppearing;
 export using ::ImGuiWindowFlags_NoInputs;
+export using ::ImGuiWindowFlags_NoDocking;
+
+// docking (DockSpace, Window { dock }): the dock node flags and the split directions
+export using ::ImGuiDockNodeFlags;
+export using ::ImGuiDockNodeFlags_;
+export using ::ImGuiDockNodeFlags_None;
+export using ::ImGuiDockNodeFlags_NoDockingOverCentralNode;
+export using ::ImGuiDockNodeFlags_PassthruCentralNode;
+export using ::ImGuiDockNodeFlags_NoDockingSplit;
+export using ::ImGuiDockNodeFlags_NoResize;
+export using ::ImGuiDockNodeFlags_AutoHideTabBar;
+export using ::ImGuiDockNodeFlags_NoUndocking;
+export using ::ImGuiDockNodeFlags_DockSpace;
+export using ::ImGuiDir;
+export using ::ImGuiDir_None;
+export using ::ImGuiDir_Left;
+export using ::ImGuiDir_Right;
+export using ::ImGuiDir_Up;
+export using ::ImGuiDir_Down;
 
 export using ::ImGuiChildFlags_;
 export using ::ImGuiChildFlags_None;
@@ -339,6 +361,7 @@ export using ::ImGuiHoveredFlags_NoPopupHierarchy;
 
 export using ::ImGuiConfigFlags_;
 export using ::ImGuiConfigFlags_NavEnableKeyboard;
+export using ::ImGuiConfigFlags_DockingEnable;
 
 export using ::ImGuiBackendFlags_;
 export using ::ImGuiBackendFlags_RendererHasTextures; // headless frames in tests: no prebuilt font atlas needed
@@ -442,6 +465,18 @@ using ImGui::PushClipRect;
 using ImGui::PopClipRect;
 using ImGui::SetNextWindowFocus;
 using ImGui::IsWindowFocused;
+// docking
+using ImGui::DockSpace;
+using ImGui::SetNextWindowDockID;
+using ImGui::IsWindowDocked;
+using ImGui::GetWindowDockID;
+using ImGui::DockBuilderGetNode;
+using ImGui::DockBuilderGetCentralNode;
+using ImGui::DockBuilderAddNode;
+using ImGui::DockBuilderRemoveNode;
+using ImGui::DockBuilderSetNodeSize;
+using ImGui::DockBuilderSplitNode;
+using ImGui::DockBuilderFinish;
 // layout
 using ImGui::GetContentRegionAvail;
 using ImGui::GetCursorScreenPos;

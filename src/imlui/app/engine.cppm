@@ -676,7 +676,8 @@ void Engine::drawErrors() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12 * d);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {16 * d, 16 * d});
     ImGui::Begin("##imlui_errors", nullptr,
-                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings);
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoDocking);
     // The window fits its content, 60-90% of the viewport wide: the list takes the minimum, not the window's
     // current width (which would keep the window as wide as it ever was).
     layout::pushBox(layout::shrinkToFitBox(vp->WorkSize.x * 0.6f - 32 * d, vp->WorkSize.x * 0.9f - 32 * d));
@@ -825,6 +826,7 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
     double height = 0;
     std::string title;
     bool viewports = false;
+    bool docking = false;
     std::string renderer;
     std::optional<std::string> icon{std::string{defaultWindowIcon}}; // nullopt: `icon = false`
     // Protected: the root table's own metatable (a script's __index) may raise.
@@ -835,6 +837,7 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
         height = n.number("height", 0);
         title = n.string("title", "");
         viewports = n.boolean("viewports", false);
+        docking = n.boolean("docking", false);
         renderer = n.string("renderer", "");
         const lua::Type t = n.push("icon");
         if (t == lua::Type::String)
@@ -848,6 +851,7 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
     // Read here, before the first frame: ImGui wants multi-viewports on from its first NewFrame. Every load sets it,
     // so a reloaded script without the prop turns them off.
     m_window.setViewports(viewports);
+    m_window.setDocking(docking);
     // Read before the window opens (runWindow), which is when it counts: switching renderers takes a new window.
     const std::optional<platform::GraphicsApi> api =
         renderer.empty() ? platform::GraphicsApi::Auto : platform::parseGraphicsApi(renderer);

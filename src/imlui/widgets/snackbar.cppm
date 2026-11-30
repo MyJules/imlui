@@ -90,7 +90,7 @@ bool snackbar(std::string_view message, std::string_view action, float t, bool c
     const auto name = scopedWindowId("snackbar");
     ImGui::Begin(name.data(), nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
-                     ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
+                     ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking);
     ImGui::PopStyleVar(5);
     ImGui::PopStyleColor();
     pushSurface(s.inverseSurface);

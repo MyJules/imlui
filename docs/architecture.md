@@ -277,6 +277,31 @@ the draw data. Vsync is the present mode: `VSYNC`, or `MAILBOX` (else `IMMEDIATE
 live resize, where OpenGL sets the swap interval. Multi-viewports work on both (each secondary window gets its own
 context or claim from the ImGui backend).
 
+### Docking
+
+ImGui's docking (the docking branch's `ImGuiConfigFlags_DockingEnable`) is off unless the root asks for it:
+`ApplicationWindow { docking = true }`, read at every load like `viewports` and applied by `platform::Window` at the
+next `beginFrame`. Then [`Window`](elements.md#window)s dock onto each other and into
+[`DockSpace`](elements.md#dockspace)s. imlui's own top-level windows (the `ApplicationWindow`, the error overlay, the
+modal drawer, the snackbars) are `NoDocking`.
+
+- **Names.** A DockSpace's `name` and its `layout`'s area names share one app-wide name space (`imlui.ui.docking`).
+  The dock space's ImGui ID is hashed from its name alone, not the ID stack. Every frame it renders, a DockSpace
+  publishes its names with their dock nodes (its name: the central node); `Window { dock }` looks them up.
+- **Layout.** On its first render (an element made by a reload too) and after `resetLayout()`, a DockSpace builds its
+  `layout` with ImGui's DockBuilder: `DockBuilderAddNode` (which removes the old node and undocks its windows),
+  `DockBuilderSetNodeSize`, one `DockBuilderSplitNode` per split, `DockBuilderFinish`. Each build has a new
+  *generation*.
+- **Docking a Window.** A `Window` with `dock` calls `SetNextWindowDockID` when its area's generation isn't the one it
+  last docked at, so it docks once per build and the user may move it afterwards. On that frame it sets no position
+  (ImGui undocks a window whose position is set). ImGui undocks a window submitted before its dock space's host
+  window, so a `Window` whose DockSpace hasn't rendered yet in the frame (an area found from the last frame only) is
+  reported instead of docked: the DockSpace must come first in the tree.
+- **Size.** A docked window (`IsWindowDocked`, kept from its last frame) gets no auto-resize and lays its content out
+  in its region, like a sized window.
+- **Not saved.** There is no `imgui.ini` (`IniFilename` is null): the arrangement lasts while the app runs, and each
+  start builds `layout` again.
+
 ### Lua memory
 
 `lua::newstate()` gives each state its own memory pool (`class Pool` in `src/wrap/lua.cppm`). Small blocks come
@@ -1327,7 +1352,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `stb_image` | stb_image (PNG and JPEG only, from memory) in namespace `stbi`; the implementation is compiled in `external/imlui_stb_image.c` |
 | `stb_truetype` | A private, static copy of ImGui's stb_truetype (`imstb_truetype.h`) for `imlui.theme.font_check`, in namespace `stbtt`: `initFont`, `findGlyphIndex`, `getGlyphBox`, `getGlyphShape`, `freeShape`, and `AssertWatch`, which tells whether an `STBTT_assert` tripped (recorded in `errno` instead of aborting). ImGui's own copy is `STBTT_STATIC` inside `imgui_draw.cpp` and aborts on an assert, so this one is compiled separately |
 | `imlui.log` | spdlog behind a `std::format` API: `imlui::log::info(...)` (`trace` to `critical`), `write(level, msg, source)`, `addFileSink(path)` (any file name on Windows; false when it can't be opened; safe while other threads log), `setLevel`, `enabled(level)` (checked before formatting, also by Lua's `log.*` through `native.logEnabled`) |
-| `imlui.platform.window` | `platform::Window` + `Window::Config`: SDL3 window, ImGui context, the ImGui platform backend and a `RenderBackend` (`create()` starts SDL and ImGui, `open(GraphicsApi)` makes the OS window with a renderer, falling back to the other one; `graphicsApi()`, `rendererDescription()`), refresh and content-scale callbacks, `waitEvents`, `postEmptyEvent`, `setScaledSize`, `refreshRate` (of the window's monitor, cached), `setTitleBarColors` (DWM on Windows: dark mode, caption and text colors), `setIcon` (RGBA pixels, `SDL_SetWindowIcon`), `setViewports` (ImGui's multi-viewports; turned on before the first `NewFrame` only) |
+| `imlui.platform.window` | `platform::Window` + `Window::Config`: SDL3 window, ImGui context, the ImGui platform backend and a `RenderBackend` (`create()` starts SDL and ImGui, `open(GraphicsApi)` makes the OS window with a renderer, falling back to the other one; `graphicsApi()`, `rendererDescription()`), refresh and content-scale callbacks, `waitEvents`, `postEmptyEvent`, `setScaledSize`, `refreshRate` (of the window's monitor, cached), `setTitleBarColors` (DWM on Windows: dark mode, caption and text colors), `setIcon` (RGBA pixels, `SDL_SetWindowIcon`), `setViewports` (ImGui's multi-viewports; turned on before the first `NewFrame` only), `setDocking` (ImGui's docking, applied at the next `beginFrame`) |
 | `imlui.platform.graphics_api` | `GraphicsApi` (`Auto`, `OpenGL`, `Gpu`, `Direct3D12`, `Vulkan`, `Metal`): the renderer asked for or in use; `parseGraphicsApi`/`graphicsApiName` (the `renderer` prop's names), `defaultGraphicsApi()` (what `Auto` is), `isGpuApi` |
 | `imlui.platform.render_backend` | `RenderBackend`, what `Window` draws through: `prepareWindow()` (window flags), `attach(window, vsync)`/`detach()` (the context or device claim and the ImGui backends), `setVsync`, `newFrame`, `draw(drawData, clear)`, `renderPlatformWindows`, `present`. SDL and ImGui types in its interface, so only the wrappers use it |
 | `imlui.platform.opengl_backend` | `OpenGLBackend`: an SDL GL 3.3 core context, `imgui_impl_opengl3`. The only module with GL headers |
@@ -1477,6 +1502,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.ui.presence` | The common `enter` and `exit` props (namespace `imlui::presence`): a state per element with one (by its identity; dropped by `Element`'s destructor: `forget`), `motion` and `settle` (what `visualProps` does on a frame: an enter starts from the `enter` values with `md::jumpTo`, an exit moves to the `exit` ones), `exiting` (`shown` on the `visible = false` path), `leave`/`gone`/`comeBack` (the Lua-side containers' children, through `native.presenceLeave`/`presenceGone`/`presenceReturn`), `noteTreeFrame` (the tree's first frame, for `enterOnStart`), `maxExitSeconds`, `defaultSpec`, `entries` |
 | `imlui.ui.transition` | The common `transition` prop (namespace `imlui::transition`): `Spec`, `Transitions` (`find`, `names`), `transitionsOf` (parsed, cached per table and frame, one raw lookup and no entry without a `transition`; bad entries reported once; durations cut to `maxDurationMs`), `propId` (element identity + prop name) and `typedPropId` (a declared property's, apart), `animateTo`, `transitioned`, `transitionedSize`/`dropSize` (`width`/`height`), `setElementKeyOf` (the registry's hook) and `elementKey`, `cacheEntries`, `setMinSweepForTesting` |
 | `imlui.ui.draw_transform` | The visual props on the draw lists (namespace `imlui::draw`): `DrawMark` and `mark` (where an element's drawing begins), `DrawTransform` and `transform` (its vertices' alpha and positions, its clip rects, its child windows' draw lists, the foreground draw list's vertices), `setLayerBound` (a `Box` layer's bound) |
+| `imlui.ui.docking` | The named dock areas (namespace `imlui::docking`): `spaceId` (a dock space's ImGui ID from its name, app-wide), `enabled`, `publish` (a `DockSpace` publishes its name and its layout's areas every frame it renders; a name another DockSpace published on the same frame is refused), `find` (a name published on this frame or the last: its dock node, its layout generation and whether its DockSpace has rendered yet this frame; a node the user merged away falls back to the central one), `nextGeneration` |
 | `imlui.ui.item_size` | `resolveSize(requested, avail, natural)`: the one size rule (fixed, fill, fill minus, natural) for every element and Material widget |
 | `imlui.ui.layout_box` | Layout boxes (namespace `imlui::layout`): `Box` (right edge, optional bottom, optional wrap edge, `shrinkToFit`, `placedBySize`), `BoxScope` and `pushBox`/`popBox` (push a box, mirrored to ImGui's item width and text wrap position per `Mirror`), `availableWidth`, `availableHeight`, `boxRight`, `textWrapPos`, `shrinkToFit`, `placedBySize`, `claimWidth`, `regionBox`, `boxTo`, `insetBox`, `placedBySizeBox`, `shrinkToFitBox` (auto-sized windows): the space a container gives its children (see the layout notes in [Children and inline containers](#children-and-inline-containers)) |
 | `imlui.ui.culling` | Culling (namespace `imlui::cull`): `enabled`/`setEnabled` (`ui.setCulling`), `outOfView` (the clip rect, `margin`, widened during nav moves), `watch`/`held`/`noteNonVisual` and `pin`/`pinned` (children that must render: the active item, nav focus, open popups, non-visual elements), `nextTableRow`/`reserveTableRow` (`Grid` rows). See [Culling](#culling) |
@@ -1588,7 +1614,7 @@ never includes their headers directly. Only the wrapper modules above do, in the
 See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-imlui-to-your-project).
 
 - **Dear ImGui 1.92.9b, docking branch** (`v1.92.9b-docking`, the core files and both backends unchanged from that
-  tag; docking and multi-viewports are compiled in but not enabled), plus `imgui_impl_sdlgpu3` (`.cpp`, `.h` and
+  tag; docking and multi-viewports are compiled in, each turned on by a root prop: `docking`, `viewports`), plus `imgui_impl_sdlgpu3` (`.cpp`, `.h` and
   `_shaders.h`) from the same tag. Built with the SDL3 (`imgui_impl_sdl3`), OpenGL 3 and SDL_GPU backends, `IMGUI_DISABLE_OBSOLETE_FUNCTIONS`, and a user config (`external/imlui_imconfig.h`). The config
   routes `IM_ASSERT` to a handler that reports the failing expression and the ImGui window, then aborts. ImGui 1.92
   rasterizes glyphs on demand, so every text and icon size stays sharp.

@@ -24,10 +24,10 @@ export namespace imlui {
 ///          imageCacheBudget = unset (bytes of decoded image pixels the image cache keeps, ImageCache::setBudget;
 ///          0: no limit; applied every frame while the prop exists, else the cache's 256 MiB default stands)
 /// Raw:     menuBar (a MenuBar), spacing, cull; width, height (the initial window size), viewports (multi-viewports:
-///          Windows dragged out become OS windows), icon (the native window's icon: a PNG or JPEG resource name,
+///          Windows dragged out become OS windows), docking (Windows dock into DockSpaces and onto each other), icon (the native window's icon: a PNG or JPEG resource name,
 ///          relative to the entry script's folder; false: none set; unset: imlui's own), renderer ("auto", "opengl",
 ///          "gpu", "direct3d12", "vulkan", "metal": what the window renders with, from the first load only); the last
-///          five read by the engine at load
+///          six read by the engine at load
 ///
 /// Without a `title` prop, the last ui.setTitle() (or "imlui") sticks.
 class ApplicationWindow final : public Element, public StackAlign {
@@ -99,6 +99,10 @@ void ApplicationWindow::declare(TypeBuilder<ApplicationWindow>& type) {
         .doc("`true`: a `Window` dragged out of the app window becomes an OS window of its own (ImGui's "
              "multi-viewports), and merges back when dropped inside it. Read by the engine when the script loads "
              "(and on every reload), so a binding is read once.")
+        .rawProperty<bool>("docking")
+        .doc("`true`: `Window`s dock, into a `DockSpace` or onto each other (dragged by the title bar onto another "
+             "window: tabs, or side by side). Needed by `DockSpace`. Read by the engine when the script loads (and on "
+             "every reload), so a binding is read once.")
         .nonVisual();
     stackProps(type);
 }
@@ -112,7 +116,8 @@ void ApplicationWindow::render(Frame& frame) {
     ImGui::SetNextWindowPos(vp->WorkPos);
     ImGui::SetNextWindowSize(vp->WorkSize);
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                             ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
+                             ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus |
+                             ImGuiWindowFlags_NoDocking;
     const bool menu = frame.node().has("menuBar");
     if (menu) flags |= ImGuiWindowFlags_MenuBar;
     if (!m_scrollable) flags |= ImGuiWindowFlags_NoScrollbar;

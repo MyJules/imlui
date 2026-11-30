@@ -15,6 +15,7 @@ export import imlui.ui.elements.column;
 export import imlui.ui.elements.combo_box;
 export import imlui.ui.elements.dialog;
 export import imlui.ui.elements.divider;
+export import imlui.ui.elements.dock_space;
 export import imlui.ui.elements.grid;
 export import imlui.ui.elements.icon;
 export import imlui.ui.elements.icon_button;
