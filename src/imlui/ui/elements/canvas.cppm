@@ -60,7 +60,7 @@ private:
     /// onPointerHovered and onPointerLeft from a pen hover sample (null: the pen left its range).
     void penHover(const pointer::PenState* pen, ImVec2 origin, bool over);
     /// onGesture from the fingers on the canvas, and the system's pinch.
-    void gestureEvents(ImVec2 origin, bool hovered);
+    void gestureEvents(Frame& frame, ImVec2 origin, bool hovered);
 
     bool m_animated = false;
     bool m_mouseStroke = false;           ///< the mouse is held down on the canvas
@@ -483,7 +483,7 @@ void Canvas::pointerEvents(Frame& frame, ImVec2 origin, ImVec2 size, bool hovere
     if (!m_fingers.empty() &&
         (n.has("onPointerPressed") || n.has("onPointerMoved") || n.has("onPointerReleased") || n.has("onGesture")))
         touch::claimPress();
-    gestureEvents(origin, hovered);
+    gestureEvents(frame, origin, hovered);
 }
 
 void Canvas::mouseHover(const ImGuiIO& io, ImVec2 origin, bool hovered, bool active) {
@@ -514,10 +514,12 @@ void Canvas::penHover(const pointer::PenState* pen, ImVec2 origin, bool over) {
     emit("onPointerLeft", penEvent(pen ? *pen : pointer::pen(), origin));
 }
 
-void Canvas::gestureEvents(ImVec2 origin, bool hovered) {
+void Canvas::gestureEvents(Frame& frame, ImVec2 origin, bool hovered) {
     const double s = static_cast<double>(dpiScale());
-    // The system's pinch (a trackpad), over the canvas.
+    // The system's pinch (a trackpad), over the canvas: with onGesture it is the canvas's, not a zoomable view's
+    // around it.
     if (const float pinch = pointer::pinchScale(); pinch != 1.0f && hovered) {
+        if (frame.node().has("onGesture")) touch::claimPinch();
         const ImVec2 m = ImGui::GetMousePos();
         emit("onGesture", GestureEvent{.x = static_cast<double>(m.x - origin.x) / s,
                                        .y = static_cast<double>(m.y - origin.y) / s,

@@ -12,7 +12,8 @@
 // Pulled past an end, it draws the overscroll touch_scroll keeps for it by transforming what its content drew
 // (imlui.ui.draw_transform): a stretch anchored at that end, or a shift; the layout and the hit tests don't move.
 //
-// Zoom (`zoomable`): two fingers that pinch on the view (or a trackpad's system pinch over it) change its two-way
+// Zoom (`zoomable`): two fingers that landed on the view and pinch (or a trackpad's system pinch over it, unless
+// something inside under the mouse takes it: a Canvas with onGesture, an inner zoomable view) change its two-way
 // `zoom`, and its scroll so that the content under the fingers stays under them. The view doesn't scale anything
 // itself: its content reads `zoom` (a binding) for its sizes, so it lays out and takes clicks at the zoomed size.
 export module imlui.ui.elements.scroll_view;
@@ -91,8 +92,10 @@ protected:
     [[nodiscard]] bool restoringScroll() const;
 
 private:
-    /// The pinch of this frame (two fingers, or the system's), before the window begins: zoom and scroll.
+    /// The two-finger pinch of this frame, before the window begins: zoom and scroll.
     void pinch();
+    /// The system's pinch of this frame, after the content rendered (which may have taken it).
+    void systemPinch(Frame& frame);
     /// Zooms by `factor` (clamped to the range) about a point that moves from `from` to `to` (ImGui coordinates): the
     /// content point under `from` ends up under `to`.
     void zoomBy(double factor, ImVec2 from, ImVec2 to);
@@ -109,13 +112,15 @@ private:
     double m_minZoom = 0.5;
     double m_maxZoom = 4.0;
 
-    ImVec2 m_scroll{0.0f, 0.0f};        ///< what the user scrolled to
-    ImGuiID m_windowId = 0;             ///< the child window's ID last frame (0: never rendered)
-    ImGuiID m_childWindow = 0;          ///< the child window's own ImGuiWindow::ID last frame (its name's hash)
-    int m_lastFrame = -1;               ///< ImGui frame of the last render
-    int m_restoreFrames = 0;            ///< frames left to put m_scroll back into a new window
-    ImVec2 m_contentOrigin{0.0f, 0.0f}; ///< last frame: where the content's (0, 0) is, unscrolled (ImGui coordinates)
-    bool m_hovered = false;             ///< last frame: the view (or a window inside it) was hovered
+    ImVec2 m_scroll{0.0f, 0.0f};          ///< what the user scrolled to
+    ImGuiID m_windowId = 0;               ///< the child window's ID last frame (0: never rendered)
+    ImGuiID m_childWindow = 0;            ///< the child window's own ImGuiWindow::ID last frame (its name's hash)
+    int m_lastFrame = -1;                 ///< ImGui frame of the last render
+    int m_restoreFrames = 0;              ///< frames left to put m_scroll back into a new window
+    ImVec2 m_contentOrigin{0.0f, 0.0f};   ///< last frame: where the content's (0, 0) is, unscrolled (ImGui coordinates)
+    bool m_hovered = false;               ///< last frame: the view (or a window inside it) was hovered
+    ImRect m_visible{};                   ///< last frame: the part of the view in sight (ImGui coordinates)
+    std::vector<std::uint64_t> m_fingers; ///< the fingers that landed on the view, in order
     /// The last pinch frame's fingers: their count (0: no pinch), centroid and mean distance to it.
     std::size_t m_pinchFingers = 0;
     ImVec2 m_pinchCenter{0.0f, 0.0f};
@@ -272,6 +277,7 @@ void ScrollView::render(Frame& frame) {
         m_childWindow = window->ID;
         const ImVec2 now{ImGui::GetScrollX(), ImGui::GetScrollY()};
         m_contentOrigin = {window->DC.CursorStartPos.x + now.x, window->DC.CursorStartPos.y + now.y};
+        m_visible = window->InnerClipRect;
         m_hovered =
             ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
         touch::scrolled(m_windowId, now, {ImGui::GetScrollMaxX(), ImGui::GetScrollMaxY()}, window->InnerRect.GetSize());
@@ -308,42 +314,64 @@ void ScrollView::render(Frame& frame) {
         if (overscrolled)
             draw::transform(mark, overscrollTransform(effect, pulled, ImGui::GetCurrentWindow()->InnerRect));
     }
+    if (track && m_zoomable) systemPinch(frame);
     ImGui::EndChild();
 }
 
 void ScrollView::pinch() {
-    // Two fingers or more, on a press that landed on this view (the innermost zoomable one under it): their spread
-    // zooms, their center pans.
-    const std::span<const pointer::Finger> fingers = pointer::fingers();
-    if (fingers.size() >= 2 && touch::zoomView() == m_windowId) {
-        touch::takePress(m_windowId);
-        ImVec2 center{0.0f, 0.0f};
-        for (const pointer::Finger& f : fingers) {
-            const ImVec2 at = pointer::toImGui(f.x, f.y);
-            center = {center.x + at.x, center.y + at.y};
+    // The fingers that land on the view (in the part of it in sight last frame) are its own until they lift; a finger
+    // elsewhere on the screen isn't part of its pinch.
+    for (const pointer::TouchSample& t : pointer::touchSamples()) {
+        const auto it = std::ranges::find(m_fingers, t.id);
+        if (t.phase == pointer::TouchPhase::Down) {
+            if (it == m_fingers.end() && m_visible.Contains(pointer::toImGui(t.x, t.y))) m_fingers.push_back(t.id);
+        } else if ((t.phase == pointer::TouchPhase::Up || t.phase == pointer::TouchPhase::Cancel) &&
+                   it != m_fingers.end()) {
+            m_fingers.erase(it);
         }
-        const float count = static_cast<float>(fingers.size());
+    }
+    const std::span<const pointer::Finger> down = pointer::fingers();
+    std::erase_if(m_fingers,
+                  [&](std::uint64_t id) { return std::ranges::find(down, id, &pointer::Finger::id) == down.end(); });
+    // Two of them or more, on a press that landed on this view (the innermost zoomable one under it): their spread
+    // zooms, their center pans.
+    if (m_fingers.size() >= 2 && touch::zoomView() == m_windowId) {
+        touch::takePress(m_windowId);
+        std::vector<ImVec2> at;
+        at.reserve(m_fingers.size());
+        for (const std::uint64_t id : m_fingers) {
+            const auto f = std::ranges::find(down, id, &pointer::Finger::id);
+            at.push_back(pointer::toImGui(f->x, f->y));
+        }
+        ImVec2 center{0.0f, 0.0f};
+        for (const ImVec2& a : at)
+            center = {center.x + a.x, center.y + a.y};
+        const float count = static_cast<float>(at.size());
         center = {center.x / count, center.y / count};
         float span = 0.0f;
-        for (const pointer::Finger& f : fingers) {
-            const ImVec2 at = pointer::toImGui(f.x, f.y);
-            span += std::hypot(at.x - center.x, at.y - center.y);
-        }
+        for (const ImVec2& a : at)
+            span += std::hypot(a.x - center.x, a.y - center.y);
         span /= count;
         // The same fingers as last frame: the change since. A finger more or less starts over from here.
-        if (m_pinchFingers == fingers.size() && m_pinchSpan > 0.0f && span > 0.0f)
+        if (m_pinchFingers == at.size() && m_pinchSpan > 0.0f && span > 0.0f)
             zoomBy(static_cast<double>(span / m_pinchSpan), m_pinchCenter, center);
-        m_pinchFingers = fingers.size();
+        m_pinchFingers = at.size();
         m_pinchCenter = center;
         m_pinchSpan = span;
     } else {
         m_pinchFingers = 0;
     }
-    // A trackpad's pinch over the view: about the mouse.
-    if (const float scale = pointer::pinchScale(); scale != 1.0f && m_hovered) {
-        const ImVec2 m = ImGui::GetMousePos();
-        zoomBy(static_cast<double>(scale), m, m);
-    }
+}
+
+void ScrollView::systemPinch(Frame& frame) {
+    // A trackpad's pinch over the view, about the mouse, unless something inside under the mouse took it (a Canvas
+    // with onGesture, an inner zoomable view: they render first). The scroll follows on the next frame.
+    const float scale = pointer::pinchScale();
+    if (scale == 1.0f || !m_hovered || touch::pinchClaimed()) return;
+    touch::claimPinch();
+    const ImVec2 m = ImGui::GetMousePos();
+    zoomBy(static_cast<double>(scale), m, m);
+    frame.requestFrame();
 }
 
 void ScrollView::zoomBy(double factor, ImVec2 from, ImVec2 to) {
