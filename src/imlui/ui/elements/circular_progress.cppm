@@ -16,8 +16,8 @@ export namespace imlui {
 
 /// A Material 3 circular progress indicator.
 ///
-/// Props:   value = 0 (0..1; clamped, NaN shows 0), indeterminate = false, thickness = 4 (dp)
-/// Raw:     size (the diameter, default 48dp)
+/// Props:   value = 0 (0..1; clamped, NaN shows 0), indeterminate = false, thickness = 4 (dp; unset: the design's, 3dp
+/// under Fluent) Raw:     size (the diameter, default 48dp)
 class CircularProgress final : public Element {
 public:
     static void declare(TypeBuilder<CircularProgress>& type);
@@ -45,6 +45,15 @@ module :private;
 
 namespace imlui {
 
+namespace {
+
+/// The thickness the skin draws with: the prop when the script set it, else 0 (the design's default).
+float thicknessFor(const Frame& frame, double thickness) {
+    return frame.node().has("thickness") ? static_cast<float>(thickness) : 0.0f;
+}
+
+} // namespace
+
 void CircularProgress::declare(TypeBuilder<CircularProgress>& type) {
     type.doc("A Material 3 circular progress indicator.\n"
              "Natural size: `size` across (48dp).")
@@ -53,7 +62,8 @@ void CircularProgress::declare(TypeBuilder<CircularProgress>& type) {
         .property("indeterminate", &CircularProgress::indeterminate, &CircularProgress::setIndeterminate)
         .doc("Spins instead of showing `value` (`false`).")
         .property("thickness", &CircularProgress::thickness, &CircularProgress::setThickness)
-        .doc("The stroke width (dp), 4 by default.");
+        .doc("The stroke width (dp). Unset (or not > 0): the design's, 4dp under Material and 3dp under Fluent (v9's "
+             "medium Spinner); reads 4 while unset.");
     type.rawProperty<double>("size").doc("The diameter (dp); unset (or not > 0): 48dp.");
 }
 
@@ -61,7 +71,7 @@ void CircularProgress::render(Frame& frame) {
     // A NaN or out-of-range value is clamped here: the widget reads any negative fraction as indeterminate.
     // `size` goes through the common size path (sizeProp); 0 lets the widget pick its default diameter.
     skin().circularProgress(m_indeterminate ? -1.0f : progressFraction(m_value), frame.size("size"),
-                            static_cast<float>(m_thickness));
+                            thicknessFor(frame, m_thickness));
 }
 
 double CircularProgress::value() const { return m_value; }

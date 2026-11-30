@@ -2223,6 +2223,7 @@ them too; the Material defaults are what those elements always drew:
 | `tableChrome()` (`Skin::TableChrome`: `border`, `header`, `selectedText`, `cellPaddingX`, `headerHeight`, `rowHeight`: the rows' height when the Table sets no `rowHeight`, 0 for its 52dp) | `Table` | `outlineVariant`, `secondaryContainer`, `onSecondaryContainer`, 16dp, 56dp, 0 |
 | `separatorTextColor()` | `Separator` with text | `onSurfaceVariant` |
 | `linkColor()` | `Link` | `nullopt`: the ImGui style's `TextLink` |
+| `snackbarTiming()` (`Skin::SnackbarTiming`: `enterSeconds`, `exitSeconds`) | `Snackbar`: how long its `t` takes to reach 1 after it shows and 0 once it goes | 0.18 s and 0.15 s (Fluent: 0.4 s each, v9's toast fade) |
 
 Sizes are pixels (dp-scaled), like the size functions'. An element's own `color` prop still wins. Elements drawn
 by ImGui itself (`TreeNode`, `MenuBar`, `ImGuiDemo`, scrollbars) take the ImGui style, which the theme maps per

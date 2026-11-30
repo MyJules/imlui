@@ -416,7 +416,9 @@ TEST_F(FluentInputsTest, UnderlineGrowsFromTheMiddleAndBack) {
     EXPECT_LT(shrinking, 1.0f);
     for (int i = 1; i < 4; ++i)
         frame(false);
-    EXPECT_FLOAT_EQ(frame(false), 0.0f); // 50ms
+    // 50ms (curveAccelerateMid ends steeply: the clock's float sum lands a hair short of it), then at rest.
+    EXPECT_NEAR(frame(false), 0.0f, 1e-3f);
+    EXPECT_FLOAT_EQ(frame(false), 0.0f);
 }
 
 // v9's Field: the label above (2dp, a 20dp line, 4dp), the hint below (2dp, a 16dp line); the Dropdown's chevron

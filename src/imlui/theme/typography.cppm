@@ -34,6 +34,9 @@ struct TextStyleInfo {
     std::string_view name;
     float size; ///< dp
     Weight weight;
+    /// dp from one line's top to the next one's in multi-line text; 0: the font's own line (its size). Material's
+    /// scale keeps ImGui's lines (0); Fluent 2's has its ramp's line heights.
+    float lineHeight = 0;
 };
 
 /// The sizes and weights the text styles have: Material 3's type scale, or Fluent 2's (design "fluent") mapped onto the
@@ -77,6 +80,10 @@ inline constexpr float maxTextPixels = 512.0f;
 /// 1..maxTextPixels, as ImGui does (UpdateCurrentFontSize). The height of a line of `s` text in an ImGui item.
 [[nodiscard]] float linePixels(TextStyle s);
 void pushFont(TextStyle s);
+/// The pixels from one line's top to the next one's in multi-line `s` text: the type scale's lineHeight (Fluent 2's
+/// ramp, in proportion to linePixels(), so it follows fontScale, the zoom and the monitor), else linePixels(s) (ImGui's
+/// own line, Material). Whole pixels.
+[[nodiscard]] float lineAdvance(TextStyle s);
 
 } // namespace imlui
 
@@ -110,21 +117,21 @@ constexpr std::array<TextStyleInfo, static_cast<int>(TextStyle::Count)> textStyl
 /// headline = title2 28 / title3 24 / subtitle1 20, title = subtitle1 20 / subtitle2 16 / body1Strong 14, body =
 /// body2 16 / body1 14 / caption1 12, label = body1Strong 14 / caption1Strong 12 / caption2Strong 10.
 constexpr std::array<TextStyleInfo, static_cast<int>(TextStyle::Count)> fluentTextStyles = {{
-    {"displayLarge", 68, Weight::Medium},
-    {"displayMedium", 40, Weight::Medium},
-    {"displaySmall", 32, Weight::Medium},
-    {"headlineLarge", 28, Weight::Medium},
-    {"headlineMedium", 24, Weight::Medium},
-    {"headlineSmall", 20, Weight::Medium},
-    {"titleLarge", 20, Weight::Medium},
-    {"titleMedium", 16, Weight::Medium},
-    {"titleSmall", 14, Weight::Medium},
-    {"bodyLarge", 16, Weight::Regular},
-    {"bodyMedium", 14, Weight::Regular},
-    {"bodySmall", 12, Weight::Regular},
-    {"labelLarge", 14, Weight::Medium},
-    {"labelMedium", 12, Weight::Medium},
-    {"labelSmall", 10, Weight::Medium},
+    {"displayLarge", 68, Weight::Medium, 92},
+    {"displayMedium", 40, Weight::Medium, 52},
+    {"displaySmall", 32, Weight::Medium, 40},
+    {"headlineLarge", 28, Weight::Medium, 36},
+    {"headlineMedium", 24, Weight::Medium, 32},
+    {"headlineSmall", 20, Weight::Medium, 28},
+    {"titleLarge", 20, Weight::Medium, 28},
+    {"titleMedium", 16, Weight::Medium, 22},
+    {"titleSmall", 14, Weight::Medium, 20},
+    {"bodyLarge", 16, Weight::Regular, 22},
+    {"bodyMedium", 14, Weight::Regular, 20},
+    {"bodySmall", 12, Weight::Regular, 16},
+    {"labelLarge", 14, Weight::Medium, 20},
+    {"labelMedium", 12, Weight::Medium, 16},
+    {"labelSmall", 10, Weight::Medium, 14},
 }};
 
 TypeScale currentScale = TypeScale::Material;
@@ -165,6 +172,13 @@ float fontPixels(float sizeDp) {
     return std::min(sizeDp * st.FontScaleMain * st.FontScaleDpi, maxTextPixels);
 }
 float fontPixels(TextStyle s) { return fontPixels(fontSize(s)); }
+float lineAdvance(TextStyle s) {
+    const TextStyleInfo& info = textStyleInfo(s);
+    const float line = linePixels(s);
+    if (!(info.lineHeight > info.size) || !(info.size > 0)) return line;
+    return std::max(line, std::round(line * info.lineHeight / info.size));
+}
+
 float linePixels(TextStyle s) {
     // IM_ROUND, then ImGui's clamp: (float)(int)(v + 0.5f) is floor(v + 0.5f) for the positive sizes here.
     return std::clamp(std::floor(fontPixels(s) + 0.5f), 1.0f, maxTextPixels);

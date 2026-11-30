@@ -16,7 +16,7 @@ export namespace imlui {
 
 /// An indeterminate circular indicator. While not running it keeps its space.
 ///
-/// Props:   running = true, thickness = 4 (dp)
+/// Props:   running = true, thickness = 4 (dp; unset: the design's, 3dp under Fluent)
 /// Raw:     size (the diameter, default 48dp)
 class BusyIndicator final : public Element {
 public:
@@ -42,20 +42,30 @@ module :private;
 
 namespace imlui {
 
+namespace {
+
+/// The thickness the skin draws with: the prop when the script set it, else 0 (the design's default).
+float thicknessFor(const Frame& frame, double thickness) {
+    return frame.node().has("thickness") ? static_cast<float>(thickness) : 0.0f;
+}
+
+} // namespace
+
 void BusyIndicator::declare(TypeBuilder<BusyIndicator>& type) {
     type.doc("An indeterminate circular indicator.\n"
              "Natural size: `size` across (48dp), also while not running.")
         .property("running", &BusyIndicator::running, &BusyIndicator::setRunning)
         .doc("Spins while `true` (default); while `false` nothing is drawn but the space is kept.")
         .property("thickness", &BusyIndicator::thickness, &BusyIndicator::setThickness)
-        .doc("The stroke width (dp), 4 by default.");
+        .doc("The stroke width (dp). Unset (or not > 0): the design's, 4dp under Material and 3dp under Fluent (v9's "
+             "medium Spinner); reads 4 while unset.");
     type.rawProperty<double>("size").doc("The diameter (dp); unset (or not > 0): 48dp.");
 }
 
 void BusyIndicator::render(Frame& frame) {
     const float size = frame.size("size");
     if (m_running) {
-        skin().circularProgress(-1.0f, size, static_cast<float>(m_thickness));
+        skin().circularProgress(-1.0f, size, thicknessFor(frame, m_thickness));
     } else {
         const float side = size > 0 ? size : frame.dp(48);
         ImGui::Dummy({side, side});

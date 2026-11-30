@@ -133,8 +133,12 @@ bool chip(const Look& look, const char* label, bool selected, ChipVariant varian
     const State state = stateOf(item);
     const TagAppearance appearance = chipAppearance(variant);
     const bool sel = chipShowsSelected(variant, selected);
-    const ControlColors c = tagColors(look, appearance, sel, state);
-    const Color icon = appearance == TagAppearance::Outline && !sel ? subtleIconColor(look, state, c.text) : c.text;
+    const ControlColors c = fadedColors(item.id, state, [&](State s) { return tagColors(look, appearance, sel, s); });
+    const Color icon =
+        appearance == TagAppearance::Outline && !sel
+            ? fadedColors(item.id, state,
+                          [&](State s) { return subtleIconColor(look, s, tagColors(look, appearance, sel, s).text); })
+            : c.text;
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 q{p.x + l.w, p.y + l.h};

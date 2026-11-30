@@ -62,8 +62,11 @@ bool iconButton(const Look& look, const char* id, std::string_view iconName, Ico
     const State state = stateOf(item);
     const Fill fill = iconButtonFill(variant, toggle, selected);
     const bool checked = toggle && selected;
-    const ControlColors c = checked ? toggleColors(look, fill, state) : controlColors(look, fill, state);
-    Color icon = fill == Fill::Subtle && !checked ? subtleIconColor(look, state, c.text) : c.text;
+    const auto colorsOf = [&](State s) { return checked ? toggleColors(look, fill, s) : controlColors(look, fill, s); };
+    const ControlColors c = fadedColors(item.id, state, colorsOf);
+    Color icon = fill == Fill::Subtle && !checked
+                     ? fadedColors(item.id, state, [&](State s) { return subtleIconColor(look, s, colorsOf(s).text); })
+                     : c.text;
     if (tint && state != State::Disabled) icon = *tint;
 
     ImDrawList* dl = ImGui::GetWindowDrawList();

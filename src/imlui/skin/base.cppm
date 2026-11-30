@@ -88,6 +88,7 @@ public:
     [[nodiscard]] virtual ImVec2 sliderSize(float width) const;
     virtual void progress(float fraction, float width) const;
     [[nodiscard]] virtual ImVec2 progressSize(float width) const;
+    /// `thickness` in dp; 0 or less: the design's default (Material's 4dp).
     virtual void circularProgress(float fraction, float diameter, float thickness) const;
     [[nodiscard]] virtual ImVec2 circularProgressSize(float diameter) const;
 
@@ -216,6 +217,13 @@ public:
     [[nodiscard]] virtual Color separatorTextColor() const;
     /// A Link's text color; nullopt: the ImGui style's TextLink.
     [[nodiscard]] virtual std::optional<Color> linkColor() const;
+    /// How long a Snackbar takes to come in and to go, seconds: its `t` runs from 0 to 1 over `enterSeconds` after it
+    /// shows, and back to 0 over `exitSeconds` once it goes. Material: 0.18 and 0.15.
+    struct SnackbarTiming {
+        double enterSeconds = 0.18;
+        double exitSeconds = 0.15;
+    };
+    [[nodiscard]] virtual SnackbarTiming snackbarTiming() const;
 };
 
 } // namespace imlui
@@ -329,7 +337,7 @@ ImVec2 Skin::progressSize(float width) const {
 }
 void Skin::circularProgress(float fraction, float diameter, float thickness) const {
     const TokenScope scope{tokens()};
-    md::circularProgress(fraction, diameter, thickness);
+    md::circularProgress(fraction, diameter, thickness > 0.0f ? thickness : 4.0f);
 }
 ImVec2 Skin::circularProgressSize(float diameter) const {
     const TokenScope scope{tokens()};
@@ -534,6 +542,8 @@ Skin::WindowChrome Skin::windowChrome() const {
 }
 
 void Skin::windowShadow() const {}
+
+Skin::SnackbarTiming Skin::snackbarTiming() const { return {}; }
 float Skin::scrollViewRounding() const { return dp(md::shape().medium); }
 Overscroll Skin::overscroll() const { return Overscroll::Stretch; }
 Color Skin::navigationBarColor() const { return md::scheme().surfaceContainer; }

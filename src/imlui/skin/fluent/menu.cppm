@@ -173,7 +173,8 @@ bool beginMenu(const Look& look, const char* label, float minWidth) {
         const bool open = ImGui::BeginMenu(label);
         popFlyoutStyle();
         if (open) {
-            drawFlyoutShadow(look);
+            // ImGui's BeginMenu leaves the title's item as the last one.
+            beginFlyoutSurface(look, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
             md::pushMenuBox(minWidth);
         }
@@ -220,7 +221,7 @@ bool beginMenu(const Look& look, const char* label, float minWidth) {
     if (item.focused) drawFocusRect(dl, a, b, radius, look);
 
     if (open) {
-        drawFlyoutShadow(look);
+        beginFlyoutSurface(look, a, b);
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
         md::pushMenuBox(minWidth);
     }
@@ -230,6 +231,7 @@ bool beginMenu(const Look& look, const char* label, float minWidth) {
 void endMenu() {
     md::popMenuBox();
     ImGui::PopStyleVar();
+    endFlyoutSurface();
     ImGui::EndMenu();
 }
 
@@ -246,7 +248,7 @@ bool beginAnchoredMenu(const Look& look, const char* popupId, ImVec2 a, ImVec2 b
     popFlyoutStyle();
     md::trackAnchoredPopup(placed, open);
     if (open) {
-        drawFlyoutShadow(look);
+        beginFlyoutSurface(look, a, b);
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
         md::pushMenuBox(minWidth);
     }
@@ -256,6 +258,7 @@ bool beginAnchoredMenu(const Look& look, const char* popupId, ImVec2 a, ImVec2 b
 void endAnchoredMenu() {
     md::popMenuBox();
     ImGui::PopStyleVar();
+    endFlyoutSurface();
     ImGui::EndPopup();
 }
 

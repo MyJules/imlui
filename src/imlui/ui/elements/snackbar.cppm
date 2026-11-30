@@ -58,8 +58,6 @@ namespace imlui {
 
 namespace {
 
-constexpr double slideInSeconds = 0.18;
-constexpr double fadeOutSeconds = 0.15;
 constexpr double defaultDuration = 4000.0; // ms
 
 /// NaN or infinity would never end the visible time (the bar would never hide), a negative one would end it early.
@@ -97,6 +95,10 @@ void Snackbar::render(Frame& frame) {
     const double now = clockTime();
     const double dur = (validDuration(m_duration) ? m_duration : defaultDuration) / 1000.0;
     const double age = now - m_shownAt;
+    // The skin's timing (Material's 0.18 s in and 0.15 s out by default).
+    const Skin::SnackbarTiming timing = skin().snackbarTiming();
+    const double slideInSeconds = std::max(timing.enterSeconds, 1e-3);
+    const double fadeOutSeconds = std::max(timing.exitSeconds, 1e-3);
     float t = static_cast<float>(std::min(1.0, age / slideInSeconds));
     if (age > dur) t = static_cast<float>(std::max(0.0, 1.0 - (age - dur) / fadeOutSeconds));
     if (age > dur + fadeOutSeconds) {

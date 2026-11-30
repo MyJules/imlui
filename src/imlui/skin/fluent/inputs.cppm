@@ -378,8 +378,9 @@ float descriptionHeight(std::string_view text) {
 float spinButtonWidth(const Look& look) { return controlHeight(look) * 0.75f; }
 
 float underlineProgress(ImGuiID id, bool focused) {
+    // v9's Input: in along curveDecelerateMid, out along curveAccelerateMid.
     return md::tween(id, focused ? 1.0f : 0.0f, focused ? underlineGrowSeconds : underlineShrinkSeconds,
-                     md::Easing::OutCubic);
+                     focused ? motion::curveDecelerateMid : motion::curveAccelerateMid);
 }
 
 std::pair<float, float> underlineSpan(float x0, float x1, float progress) {
@@ -658,7 +659,7 @@ bool dropdown(const Look& look, const char* id, const std::vector<std::string>& 
         }
         layout::popBox();
         ImGui::PopStyleVar();
-        ImGui::EndPopup();
+        endFlyout();
     }
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy(l.size);
@@ -733,7 +734,7 @@ bool colorField(const Look& look, const char* id, Color* c, std::string_view lab
         changed = md::colorPickerBody(c, hex, alpha, pw, [&look](std::string& value, const TextFieldOptions& o) {
             return textField(look, "##hex", value, o);
         });
-        ImGui::EndPopup();
+        endFlyout();
     }
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy(l.size);

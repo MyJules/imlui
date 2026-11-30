@@ -15,7 +15,9 @@ import imlui.widgets.common;
 export namespace imlui::md {
 
 /// Text in a Material type style. `wrap` wraps it at the layout box's right edge; `align` (0..1) positions unwrapped
-/// text in the available width.
+/// text in the available width. Text of several lines (wrapped, or with line breaks) spaces them by lineAdvance():
+/// ImGui's line under Material, the type ramp's line height under Fluent 2 (body1: 20dp lines of 14dp text); one line
+/// is as high as its font either way.
 void text(std::string_view s, TextStyle style, std::optional<Color> color = std::nullopt, bool wrap = false,
           float align = 0.0f);
 /// The size text() takes with the same arguments where `maxWidth` is available at the cursor (wrapping text wraps
@@ -30,6 +32,14 @@ void text(std::string_view s, TextStyle style, std::optional<Color> color = std:
 void textIn(std::string_view s, TextStyle style, std::optional<Color> color, float width, float align = 0.0f);
 /// The size textIn() takes: `width` by the text's height.
 [[nodiscard]] ImVec2 textInSize(std::string_view s, TextStyle style, float width);
+
+/// The lines ImGui lays `s` out in with the current font (ImGui::CalcTextSize's): broken at '\n' and, when `wrapWidth`
+/// is positive, wrapped at words `wrapWidth` pixels wide (the blanks after a wrap skipped). A trailing '\n' starts no
+/// line; empty text is one empty line.
+[[nodiscard]] std::vector<std::string_view> textLines(std::string_view s, float wrapWidth);
+/// The height of `lines` lines of the current font's text spaced by `advance` pixels: a line's height (the font
+/// size), plus `advance` for each line after the first.
+[[nodiscard]] float linesHeight(int lines, float advance);
 
 /// A standalone icon item (size in dp).
 void icon(std::string_view name, float size = 24.0f, std::optional<Color> color = std::nullopt);
@@ -57,11 +67,60 @@ namespace {
 /// Where text() puts a `w` wide line in `avail`: offset by the free width times `align`, if there is any.
 float alignOffset(float w, float avail, float align) { return avail > w ? (avail - w) * align : 0.0f; }
 
+/// The extra pixels between lines of `style` text (in its pushed font): the type scale's line advance over ImGui's.
+float extraLeading(TextStyle style) { return std::max(0.0f, lineAdvance(style) - ImGui::GetFontSize()); }
+
+/// The bytes of the UTF-8 character starting with `lead` (an invalid lead byte: 1, as ImGui skips it).
+int utf8Length(unsigned char lead) {
+    if (lead < 0x80) return 1;
+    if ((lead & 0xE0) == 0xC0) return 2;
+    if ((lead & 0xF0) == 0xE0) return 3;
+    if ((lead & 0xF8) == 0xF0) return 4;
+    return 1;
+}
+
+/// Draws `lines` `advance` pixels apart from `pos` (the current font and text color), skipping those out of the clip
+/// rect.
+void drawLines(const std::vector<std::string_view>& lines, ImVec2 pos, float advance) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImFont* f = ImGui::GetFont();
+    const float size = ImGui::GetFontSize();
+    const ImU32 col = ImGui::GetColorU32(ImGuiCol_Text);
+    const ImVec4 clip = dl->_CmdHeader.ClipRect;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const float y = pos.y + advance * static_cast<float>(i);
+        if (y + size < clip.y) continue;
+        if (y > clip.w) break;
+        const std::string_view l = lines[i];
+        if (!l.empty()) dl->AddText(f, size, {pos.x, y}, col, l.data(), l.data() + l.size());
+    }
+}
+
 } // namespace
 
 void text(std::string_view s, TextStyle style, std::optional<Color> color, bool wrap, float align) {
     FontScope fs{style};
     if (color) ImGui::PushStyleColor(ImGuiCol_Text, color->vec4());
+    const float leading = extraLeading(style);
+    // Lines spaced wider than ImGui's (Fluent 2's line heights): laid out and drawn here, line by line. Text over
+    // 2000 bytes that doesn't wrap keeps ImGui's lines (ImGui lays it out lazily, a line at a time).
+    if (leading > 0.0f && (wrap || (s.size() <= 2000 && s.find('\n') != std::string_view::npos))) {
+        ImGuiWindow* window = ImGui::GetCurrentWindow();
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const float wrapWidth =
+            wrap ? std::max(1.0f, layout::textWrapPos() + window->Pos.x - window->Scroll.x - p.x) : 0.0f;
+        const std::vector<std::string_view> lines = textLines(s, wrapWidth);
+        if (lines.size() > 1) {
+            const ImVec2 size = ImGui::CalcTextSize(s.data(), s.data() + s.size(), false, wrapWidth);
+            const float off = align > 0.0f && !wrap ? alignOffset(size.x, layout::availableWidth(), align) : 0.0f;
+            const float h = linesHeight(static_cast<int>(lines.size()), ImGui::GetFontSize() + leading);
+            if (!window->SkipItems)
+                drawLines(lines, {p.x + off, p.y + window->DC.CurrLineTextBaseOffset}, ImGui::GetFontSize() + leading);
+            ImGui::Dummy({off + size.x, h});
+            if (color) ImGui::PopStyleColor();
+            return;
+        }
+    }
     // Unwrapped text stays on one line even in a box that mirrors its edge as ImGui's wrap position.
     ImGui::PushTextWrapPos(wrap ? layout::textWrapPos() : -1.0f);
     if (align > 0.0f && !wrap) {
@@ -80,13 +139,62 @@ std::optional<ImVec2> textSize(std::string_view s, TextStyle style, bool wrap, f
     if (!wrap && s.size() > 2000) return std::nullopt;
     FontScope fs{style};
     ImVec2 size = ImGui::CalcTextSize(s.data(), s.data() + s.size(), false, wrap ? std::max(1.0f, maxWidth) : 0.0f);
+    const float leading = extraLeading(style);
+    if (leading > 0.0f && (wrap || s.find('\n') != std::string_view::npos)) {
+        // As text() draws it: ImGui's lines (CalcTextSize's height is one font size a line) spaced wider.
+        const auto lines = static_cast<int>(std::lround(size.y / std::max(1.0f, ImGui::GetFontSize())));
+        if (lines > 1) size.y = linesHeight(lines, ImGui::GetFontSize() + leading);
+    }
     if (align > 0.0f && !wrap) size.x += alignOffset(size.x, maxWidth, align);
     return size;
 }
 
+std::vector<std::string_view> textLines(std::string_view s, float wrapWidth) {
+    // ImGui's own walk (ImFontCalcTextSizeEx): a wrap position found at a line's start holds until the walk reaches
+    // it, also past a '\n' (ImGui doesn't look again after one).
+    std::vector<std::string_view> lines;
+    ImFont* f = ImGui::GetFont();
+    const float size = ImGui::GetFontSize();
+    const char* p = s.data();
+    const char* end = p + s.size();
+    const char* start = p;
+    const char* eol = nullptr;
+    while (p < end) {
+        if (wrapWidth > 0.0f) {
+            if (!eol) eol = f->CalcWordWrapPosition(size, p, end, wrapWidth);
+            if (p >= eol) {
+                lines.emplace_back(start, static_cast<std::size_t>(p - start));
+                while (p < end && (*p == ' ' || *p == '\t'))
+                    ++p;
+                if (p < end && *p == '\n') ++p;
+                start = p;
+                eol = nullptr;
+                continue;
+            }
+        }
+        const char c = *p;
+        p += std::min<std::ptrdiff_t>(utf8Length(static_cast<unsigned char>(c)), end - p);
+        if (c == '\n') {
+            lines.emplace_back(start, static_cast<std::size_t>(p - 1 - start));
+            start = p;
+        }
+    }
+    if (p > start || lines.empty()) lines.emplace_back(start, static_cast<std::size_t>(p - start));
+    return lines;
+}
+
+float linesHeight(int lines, float advance) {
+    return ImGui::GetFontSize() + advance * static_cast<float>(std::max(0, lines - 1));
+}
+
 ImVec2 textInSize(std::string_view s, TextStyle style, float width) {
     FontScope fs{style};
-    return {std::max(0.0f, width), ImGui::CalcTextSize(s.data(), s.data() + s.size()).y};
+    float h = ImGui::CalcTextSize(s.data(), s.data() + s.size()).y;
+    if (const float leading = extraLeading(style); leading > 0.0f && s.find('\n') != std::string_view::npos) {
+        const auto lines = static_cast<int>(std::lround(h / std::max(1.0f, ImGui::GetFontSize())));
+        h = linesHeight(lines, ImGui::GetFontSize() + leading);
+    }
+    return {std::max(0.0f, width), h};
 }
 
 void textIn(std::string_view s, TextStyle style, std::optional<Color> color, float width, float align) {
@@ -94,17 +202,25 @@ void textIn(std::string_view s, TextStyle style, std::optional<Color> color, flo
     const char* begin = s.data();
     const char* end = begin + s.size();
     const ImVec2 text = ImGui::CalcTextSize(begin, end);
-    const ImVec2 box{std::max(0.0f, width), text.y};
+    const bool multiline = s.find('\n') != std::string_view::npos;
+    const float leading = multiline ? extraLeading(style) : 0.0f;
+    const ImVec2 box{std::max(0.0f, width), textInSize(s, style, width).y};
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::Dummy(box);
     const ImVec2 min{p.x + alignOffset(text.x, box.x, align), p.y};
     const ImVec2 max{p.x + box.x, p.y + box.y};
     if (s.empty() || !rectVisible(ImGui::GetWindowDrawList(), p, max)) return;
     if (color) ImGui::PushStyleColor(ImGuiCol_Text, color->vec4());
-    if (s.find('\n') == std::string_view::npos)
+    if (!multiline) {
         ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), min, max, max.x, begin, end, &text);
-    else
+    } else if (leading > 0.0f) {
+        // Fluent 2's line heights: the lines drawn apart, clipped to the box.
+        ImGui::PushClipRect(p, max, true);
+        drawLines(textLines(s, 0.0f), min, ImGui::GetFontSize() + leading);
+        ImGui::PopClipRect();
+    } else {
         ImGui::RenderTextClipped(min, max, begin, end, &text);
+    }
     if (color) ImGui::PopStyleColor();
 }
 

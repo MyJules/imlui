@@ -94,7 +94,7 @@ bool slider(const Look& look, const char* id, double* v, double vmin, double vma
     const bool keyed = md::sliderKeys(v, range);
     const bool changed = (pointerX && md::sliderDragTo(v, range, *pointerX, x0, x1)) || keyed;
     const float t = md::sliderFraction(*v, range);
-    const float tv = md::animate(item.id + 2, t, 30.0f);
+    const float tv = t; // v9's slider has no transition: the thumb follows the value at once
 
     const Colors& c = look.colors;
     const bool disabled = state == State::Disabled;
