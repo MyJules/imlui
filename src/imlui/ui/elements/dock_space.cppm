@@ -162,7 +162,12 @@ void DockSpace::render(Frame& frame) {
     if (!m_resizable) flags |= ImGuiDockNodeFlags_NoResize;
     if (!m_splittable) flags |= ImGuiDockNodeFlags_NoDockingSplit;
     if (m_autoHideTabBar) flags |= ImGuiDockNodeFlags_AutoHideTabBar;
+    // The splitters between its areas are the gaps between docked windows. ImGui draws them in the Border color
+    // (ResizeGripHovered / ResizeGripActive while hovered or dragged): transparent, the background shows through
+    // until one is grabbed.
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4{0, 0, 0, 0});
     ImGui::DockSpace(space, size, flags);
+    ImGui::PopStyleColor();
 
     const ImGuiDockNode* central = ImGui::DockBuilderGetCentralNode(space);
     if (!docking::publish(m_name, space, central ? central->ID : space, m_generation, this))

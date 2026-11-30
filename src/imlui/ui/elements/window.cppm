@@ -187,7 +187,8 @@ void Window::render(Frame& frame) {
     ImGui::PushStyleColor(ImGuiCol_WindowBg, chrome.background.vec4());
     ImGui::PushStyleColor(ImGuiCol_TitleBg, chrome.titleBar.vec4());
     ImGui::PushStyleColor(ImGuiCol_TitleBgActive, chrome.titleBarActive.vec4());
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, chrome.borderSize);
+    // Docked, the gaps between dock areas separate it: no outline.
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, docking ? 0.0f : chrome.borderSize);
     ImGui::PushStyleColor(ImGuiCol_Border, chrome.border.vec4());
     const bool shown = ImGui::Begin(title.c_str(), closable ? &keep : nullptr, flags);
     ImGui::PopStyleVar();

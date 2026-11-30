@@ -217,6 +217,7 @@ export using ::ImGuiDockNodeFlags_AutoHideTabBar;
 export using ::ImGuiDockNodeFlags_NoUndocking;
 export using ::ImGuiDockNodeFlags_DockSpace;
 export using ::ImGuiDir;
+export using ::ImGuiDir_None;
 export using ::ImGuiDir_Left;
 export using ::ImGuiDir_Right;
 export using ::ImGuiDir_Up;

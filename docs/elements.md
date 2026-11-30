@@ -526,8 +526,10 @@ undocking every window, then docks the `Window`s that name an area of it again.
 - Windows docked in a DockSpace show only while it renders: a hidden DockSpace (`visible = false`, another page) hides
   them; they come back with it.
 - The arrangement isn't saved between runs (imlui keeps no `imgui.ini`): each start builds `layout`.
-- A docked window's tabs use the theme's tab colors (`secondaryContainer` for the selected one); the drop preview is
-  `primary` at 30 %.
+- Look: docked windows have no outline; a gap (`spacing` x 0.75) separates the areas, showing the background until a
+  splitter is hovered or dragged (`primary`). An area's tab bar is a title bar (`surfaceContainer`); the selected tab
+  takes the window's color (`surfaceContainerLow`) with a `primary` line along its top (`outlineVariant` while another
+  window has the focus). No window-menu button. The drop preview is `primary` at 30 %.
 
 ### Dialog
 
