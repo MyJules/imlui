@@ -413,13 +413,13 @@ function setWindowSize(w, h) end
 ---@field overlayRadius? number The corner radius of overlays and containers: cards, flyouts, dialogs (0..100; Fluent 8).
 ---@field strokeWidth? number A control's border width; 0: none (0..8; Fluent 1).
 ---@field focusStrokeWidth? number The keyboard focus rectangle's outer stroke width; 0: none (0..8; Fluent 2).
----@field focusOffset? number How far the focus rectangle lies outside the control (0..16; Fluent 3).
+---@field focusOffset? number How far the focus rectangle lies outside the control (0..16; Fluent 0).
 ---@field inputUnderline? boolean Whether inputs carry an accent underline when focused (Fluent true).
 ---@field inputUnderlineWidth? number The focused input underline's width (0..8; Fluent 2).
 ---@field buttonFill? "filled"|"outline" How accent buttons (`filled`, `tonal`) are drawn (Fluent `"filled"`).
 ---@field paddingX? number The horizontal padding inside controls (0..100; Fluent 12).
 ---@field gap? number The gap between a control's parts: icon and label, label and glyph (0..100; Fluent 8).
----@field iconSize? number The size of icons inside controls (8..64; Fluent 16).
+---@field iconSize? number The size of icons inside controls (8..64; Fluent 20).
 ---@field density? number Multiplies heights, paddings and gaps, not radii or strokes (0.5..2; Fluent 1).
 
 ---Applies theme table `t` at the start of the next frame and returns the scheme it produces (docs/theming.md).

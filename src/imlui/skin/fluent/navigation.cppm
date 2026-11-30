@@ -2,7 +2,7 @@
 // pane's), md::navigationRailItem (the compact pane's, with its label) and md::navigationBarItem (a bottom bar's).
 //
 // All are subtle items: the hover and press fills inside the item (plateInsetX/plateInsetY, the control radius);
-// selected, the fill is one step on and the selection indicator, an accent pill, marks it (10dp while pressed).
+// selected, subtleBackgroundSelected and the selection indicator, a brand pill, mark it (10dp while pressed).
 //
 //   drawer item -> controlHeight + 8dp high (40dp), natural width 280dp (md's); the icon, the body label, the
 //                  indicator at the left edge; a badge is an InfoBadge at the right.
@@ -11,9 +11,9 @@
 //   bar item    -> 80dp high (the NavigationBar's height), `width` wide; the icon over a caption label, the indicator
 //                  under the label; selected, icon and label in the accent text color.
 //
-// Heights scale with the density but the bar item's. Icons are iconSize + 4dp (20dp, WinUI's navigation glyphs). A
+// Heights scale with the density but the bar item's. Icons are iconSize (20dp, Fluent 2's navigation icons). A
 // bar or rail badge is an InfoBadge on the icon's top-right: a dot for "." or "•", else a pill with the text, in
-// accent (Fluent's attention badge) with onAccent text.
+// brandBackground (Fluent's brand badge) with neutralForegroundOnBrand text.
 export module imlui.skin.fluent.navigation;
 
 import std;
@@ -55,7 +55,7 @@ constexpr float drawerExtra = 8.0f;     // dp over controlHeight
 constexpr float drawerNatural = 280.0f; // dp
 constexpr float railExtra = 24.0f;      // dp over controlHeight
 constexpr float barHeight = 80.0f;      // dp: the NavigationBar's
-constexpr float navIconExtra = 4.0f;    // dp over iconSize
+constexpr float navIconExtra = 0.0f;    // dp over iconSize
 constexpr float labelGap = 4.0f;        // dp between a destination's icon and its label
 constexpr float badgeHeight = 16.0f;    // dp
 constexpr float badgeDot = 3.0f;        // dp: a dot badge's radius
@@ -74,7 +74,7 @@ float badgeWidth(std::string_view badge) {
 /// An InfoBadge: a dot centered on `c`, or a pill `badgeHeight` high whose left edge (`leftAligned`) or right edge
 /// is at c.x, vertically centered on c.y.
 void drawBadge(ImDrawList* dl, ImVec2 c, std::string_view badge, bool leftAligned, bool disabled, const Look& look) {
-    const Color fill = disabled ? look.colors.accentDisabled : look.colors.accent;
+    const Color fill = disabled ? look.colors.neutralBackgroundDisabled : look.colors.brandBackground;
     if (isDot(badge)) {
         md::fillCircle(dl, c, dp(badgeDot), fill);
         return;
@@ -83,7 +83,7 @@ void drawBadge(ImDrawList* dl, ImVec2 c, std::string_view badge, bool leftAligne
     const float x0 = leftAligned ? c.x : c.x - bw;
     md::fillRoundRect(dl, {x0, c.y - bh * 0.5f}, {x0 + bw, c.y + bh * 0.5f}, bh * 0.5f, fill);
     md::drawText(dl, badgeStyle, {x0 + (bw - tw) * 0.5f, md::textTop(badgeStyle, c.y)},
-                 disabled ? look.colors.onAccentDisabled : look.colors.onAccent, badge);
+                 disabled ? look.colors.neutralForegroundDisabled : look.colors.neutralForegroundOnBrand, badge);
 }
 
 /// The item's button, state and highlight; returns the highlight's rect.
@@ -121,7 +121,7 @@ bool destination(const Look& look, const char* id, std::string_view iconName, st
     const Colors& k = look.colors;
     const bool dis = pl.item.disabled;
     Color fg = pl.colors.text;
-    if (accentContent && selected && !dis) fg = k.accentText;
+    if (accentContent && selected && !dis) fg = k.brandForeground1;
 
     const float iconPx = dp(navIconDp(look));
     const float labelH = label.empty() ? 0.0f : md::measure(captionStyle, "Ag").y;

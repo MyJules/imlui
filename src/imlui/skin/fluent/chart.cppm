@@ -34,20 +34,20 @@ ImVec2 chartSize(const Look&, const ChartOptions& o) { return md::chartSize(o); 
 
 void chart(const Look& look, const char* id, const std::vector<float>& values, const ChartOptions& o) {
     const Colors& cs = look.colors;
-    const Color c = o.color.value_or(cs.accent);
+    const Color c = o.color.value_or(cs.brandBackground);
     md::ChartPalette palette;
     palette.series = c;
-    palette.title = cs.text;
-    palette.label = cs.textSecondary;
-    palette.baseLine = cs.controlStrongStroke;
-    palette.gridLine = cs.divider;
-    palette.hoverLine = cs.controlStrongStroke;
+    palette.title = cs.neutralForeground1;
+    palette.label = cs.neutralForeground2;
+    palette.baseLine = cs.neutralStrokeAccessible;
+    palette.gridLine = cs.neutralStroke2;
+    palette.hoverLine = cs.neutralStrokeAccessible;
     // Hover: Fluent's accent hover (slightly translucent), as an accent button's.
     palette.barHover = c.withAlpha(c.a * 0.9f);
     palette.areaAlpha = 0.24f;
     palette.barRadius = controlRadius(look);
     palette.readoutStyle = TextStyle::BodySmall;
-    palette.readoutText = cs.text;
+    palette.readoutText = cs.neutralForeground1;
     palette.readoutBackground = [&look](ImDrawList* dl, ImVec2 a, ImVec2 b) {
         drawFlyout(dl, a, b, controlRadius(look), look);
     };

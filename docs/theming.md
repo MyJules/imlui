@@ -79,12 +79,13 @@ skins round their strokes, so a 1dp border is 1px at 50% or 90% zoom (truncated,
 
 `design` picks the **skin**: the C++ object that draws every control (buttons, toggles, fields, menus, cards,
 dialogs, tooltips, ...), reports its natural size, and gives the chrome some elements draw themselves (window and bar
-backgrounds, table rules). imlui has two, `"material"` (Material 3, the default) and `"fluent"` (Fluent 2, the
-Windows 11 look). An app adds its own in C++ with `registerSkin(name, factory)` (see
+backgrounds, table rules). imlui has two, `"material"` (Material 3, the default) and `"fluent"` (Fluent 2 as Fluent
+UI React v9 draws it on the web, the look of Teams and Office on the web and on macOS: the same on every OS). An app adds its own in C++ with `registerSkin(name, factory)` (see
 [Writing a skin](extending.md#skins)), and a script picks it by name:
 
 ```lua
-theme { design = "fluent", dark = false, seed = "#0067C0" }
+theme { design = "fluent", dark = false }               -- Fluent's own brand blue, #0F6CBD
+theme { design = "fluent", dark = false, seed = "#7E3BD8" } -- a brand ramp of this hue
 ```
 
 A skin decides how controls look and how big they are; the rest of the theme stays what it is under every design:
@@ -94,57 +95,72 @@ that frame. `themeState` works too (`themeState { design = "material" }`).
 
 ### The Fluent design
 
-`design = "fluent"` draws with the [tokens](#tokens) (Fluent's defaults, plus the theme's `tokens`) and with the
-[Fluent colors](#fluent-colors), derived from the same scheme roles Material uses: `primary` is the accent, so
-`seed` and `colors = { ... }` restyle it too. Control labels are in Fluent's body size (`bodyMedium`, 14dp).
+`design = "fluent"` draws with the [tokens](#tokens) (Fluent 2's medium size, plus the theme's `tokens`) and the
+[Fluent colors](#fluent-colors): Fluent 2's alias tokens for light and dark, with Fluent's neutral greys and a brand
+ramp made from the theme's `seed` (or its `primary`, when `colors = { primary = ... }` sets one). A Lua theme with
+design `"fluent"` and no `seed` takes Fluent's web brand blue, `#0F6CBD`, and then draws exactly Fluent's
+`webLightTheme` / `webDarkTheme` colors. Text follows Fluent 2's type ramp (see [Typography](#typography)); control
+labels are in Fluent's body size (`bodyMedium`, 14dp).
 
-**Fonts and icons.** On Windows, the Fluent design draws text with **Segoe UI Variable** (Regular) and **Segoe UI
-Semibold** (the Medium weight: titles, labels) and icons with **Segoe Fluent Icons** (Windows 10's Segoe MDL2 Assets
-where it is missing), read from the system's font folder: they come with Windows and can't be bundled. A face the
-theme sets in `fonts` wins over Segoe. An icon name with a Segoe counterpart (`home`, `settings`, `search`, `add`,
-`close`, `check`, `expand_more`, `delete`, `edit`, about 70 of the common ones) draws Segoe's glyph; every other name
-stays Material Icons. Where the Segoe files are missing (another OS, an older Windows), Fluent draws with the theme's
-fonts (Roboto by default) and Material Icons. Material always uses the theme's fonts and Material Icons.
+The look is Fluent 2's cross-platform (web) flavour, not Windows 11's: no Mica, no darker bottom edge on controls,
+no translucent WinUI fills, and nothing read from the OS, so an app looks the same on Windows, macOS and Linux. The
+values come from Microsoft's MIT-licensed sources, [microsoft/fluentui](https://github.com/microsoft/fluentui)
+`packages/tokens/src` at commit `8382188946052f341180ac87c0ad8884322b00c8` (`alias/lightColor.ts`,
+`alias/darkColor.ts`, `global/colors.ts`, `global/brandColors.ts`, `global/borderRadius.ts`, `global/spacings.ts`,
+`global/strokeWidths.ts`, `global/fonts.ts`, `global/typographyStyles.ts`, `utils/shadows.ts`) and the v9 component
+styles (`react-button`'s Button, `react-input`'s Input, `react-tabster`'s focus outline).
+
+**Fonts and icons.** Fluent draws text with **Selawik** Regular and Semibold (the Medium weight: titles, labels),
+Microsoft's open-source stand-in for Segoe UI with its metrics (SIL OFL 1.1), and icons with **Fluent UI System
+Icons** Regular (MIT), both bundled with the library (`imlui:/fonts/`). A face the theme sets in `fonts` wins over
+Selawik, each face on its own. An icon name the Fluent table maps (about 200 Material names, `home`, `settings`,
+`search`, `add`, `close`, `check`, `expand_more`, `delete`, `edit`, `favorite`, `folder`, `mail`, `person`, ...;
+see [Icons](#icons)) draws the Fluent glyph; every other name stays Material Icons. Material always uses the theme's
+fonts and Material Icons.
+
+**Step 1 of 4.** The colors, tokens, fonts and icons are Fluent 2's; the controls below still have their earlier
+(WinUI-based) shapes, retuned only where the new colors required it. The per-control retuning, the containers
+(shadows instead of strokes on cards, flyouts and dialogs) and the polish follow ([Roadmap](roadmap.md)).
 
 Every control is Fluent-drawn:
 
 | What | Fluent look |
 |---|---|
-| `Button` | 32dp high (`controlHeight`), `paddingX` on each side, 4dp corners (`controlRadius`). `filled` and `tonal` are Fluent's **accent** button (an accent outline with `tokens = { buttonFill = "outline" }`), `outlined` and `elevated` the **standard** button (a subtle neutral fill, a 1dp stroke with a darker bottom edge), `text` the **subtle** button (transparent at rest), `fab` an accent button 16dp taller with the overlay radius (square without a label). Hover and press change the fill (no state layer); disabled uses Fluent's disabled fills. Keyboard focus (Tab, arrows; Space or Enter clicks) shows Fluent's focus rectangle: a `focusStrokeWidth` outer stroke `focusOffset` outside the button and a thin inner one. A mouse click shows none. |
+| `Button` | 32dp high (`controlHeight`), `paddingX` on each side, 4dp corners (`controlRadius`). `filled` and `tonal` are Fluent's **accent** (primary) button, `brandBackground` (an accent outline with `tokens = { buttonFill = "outline" }`), `outlined` and `elevated` the **standard** button (Fluent 2's secondary button: `neutralBackground1` inside a 1dp `neutralStroke1` stroke), `text` the **subtle** button (transparent at rest), `fab` an accent button 16dp taller with the overlay radius (square without a label). Hover and press change the fill (no state layer); disabled uses Fluent's disabled fills. Keyboard focus (Tab, arrows; Space or Enter clicks) shows Fluent 2's focus indicator: a `focusStrokeWidth` (2dp) `strokeFocus2` stroke at the control's edge (`focusOffset` 0; with a larger offset a thin `strokeFocus1` inner stroke shows too). A mouse click shows none. |
 | `IconButton` | A `controlHeight` square (32dp; Material's is a 48dp touch target) with the control radius and an `iconSize` icon. `standard` is a **subtle** button (a checked toggle keeps the subtle fill with an accent icon), `filled` an **accent** one (an unchecked toggle: standard, like an unchecked ToggleButton), `tonal` and `outlined` **standard** ones (a checked toggle: accent). `color` tints the icon unless disabled. |
-| `Checkbox` | WinUI's CheckBox: a 20dp box with the control radius, unchecked an alt fill (`controlAlt*`) with a 1dp `controlStrongStroke` outline, checked an accent fill (hover, pressed, disabled fills) with a check on accent; the check fades in. The label follows after `gap`, in body text. `controlHeight` high (at least the box); the whole item is the hit area and the focus rectangle's frame. |
-| `RadioButton`, `RadioGroup` | WinUI's RadioButton: a 20dp circle, unchecked like the checkbox, checked an accent circle with a dot on accent of 12dp (14dp on hover, 10dp pressed; it grows in). Sizes as the checkbox. |
-| `Switch` | WinUI's ToggleSwitch: a 40 x 20dp pill, off an alt fill with a `controlStrongStroke` outline and a `textSecondary` knob, on an accent fill with a knob on accent. The knob (12dp, 14dp on hover, stretched to 17dp while pressed) slides between the ends. `icons` is ignored (Fluent's knob has no icon). The label after `gap`; `controlHeight` high. |
+| `Checkbox` | A 20dp box with the control radius, unchecked no fill inside a 1dp `neutralStrokeAccessible` outline (hover, pressed), checked a `compoundBrandBackground` fill (hover, pressed; disabled `neutralBackgroundDisabled`) with a `neutralForegroundOnBrand` check; the check fades in. The label follows after `gap`, in body text. `controlHeight` high (at least the box); the whole item is the hit area and the focus rectangle's frame. |
+| `RadioButton`, `RadioGroup` | A 20dp circle, unchecked like the checkbox, checked a `compoundBrandBackground` circle with a `neutralForegroundOnBrand` dot of 12dp (14dp on hover, 10dp pressed; it grows in). Sizes as the checkbox. |
+| `Switch` | A 40 x 20dp pill, off no fill inside a `neutralStrokeAccessible` outline with a `neutralStrokeAccessible` knob, on a `compoundBrandBackground` fill with a `neutralForegroundOnBrand` knob. The knob (12dp, 14dp on hover, stretched to 17dp while pressed) slides between the ends. `icons` is ignored (Fluent's knob has no icon). The label after `gap`; `controlHeight` high. |
 | `Chip` | No chip in WinUI: drawn as its closest control, a **ToggleButton** (Fluent 2's interaction tag looks the same). `filter`, `suggestion` and `input`: unselected a standard button, selected an accent one (following `buttonFill`); `assist`: always standard. A selected filter chip shows no check (the fill shows the selection); a leading `icon` stays. `controlHeight` high, `paddingX` + icon + `gap` + label + `paddingX` wide. |
-| `SegmentedButton` | The Community Toolkit's Segmented (WinUI's SelectorBar look): a standard control's frame (an alt fill, a 1dp stroke, the control radius) holding equal segments 2dp inside it; the segments are subtle, the selected one a raised standard control with a 16 x 3dp accent pill at its bottom (the selection fades between segments). No check on the selected segment; `icons` show on every segment. `controlHeight` high; each segment `paddingX` + room for an icon + `gap` + the widest label + `paddingX`; `width` sizes the whole. |
-| `Slider` | WinUI's Slider: a 4dp track (`controlStrongStroke`) with the value part in accent, a 20dp thumb (the opaque solid control fill, a 1dp stroke) carrying an accent dot of 12dp (14dp on hover, 10dp while dragging), 1dp tick marks under the track (at most 40 steps), and the value in a flyout-colored tooltip above the thumb while dragging. `controlHeight` high (at least the thumb), 200dp natural width (unset: fills). Keyboard focus shows the focus rectangle; while focused, Left/Right step the value (by `stepSize`, or a hundredth of the range when continuous), PageDown/PageUp by a tenth of the range, Home/End go to `from`/`to` (WinUI's keys; Up/Down and Tab move the focus on); a keyboard activation leaves the value alone (only the mouse drags). |
-| `ProgressBar` | WinUI's ProgressBar: a 3dp accent bar with round ends over a 1dp `controlStrongStroke` track, 3dp high, 240dp natural width; indeterminate, two accent bars sweep across. |
-| `CircularProgress`, `BusyIndicator` | WinUI's ProgressRing: an accent arc `thickness` dp wide from the top, clockwise, with no track (the ring's background is transparent); 32dp across unless `size` sets it. Indeterminate, a spinning arc that grows and shrinks. |
-| `TextField`, `TextArea` | Fluent's text box. The `label` is a header above the box (body text, `gap` below it), the box `controlHeight` high (a `TextArea`'s `height`, 120dp by default, is the header and the box together), `supportingText` a description 4dp below it in the secondary text color (`error`: the scheme's `error` role). The box: the control fill (hover: the hover fill; while editing: `controlInputActive`), a `strokeWidth` border whose bottom edge is `controlStrongStroke`, `controlRadius` corners; while editing an accent underline `inputUnderlineWidth` thick at the bottom (`tokens = { inputUnderline = false }`: an accent border instead, and a `controlBottomStroke` bottom edge); `error` makes the bottom edge (and the underline) the error color. Text in body text, `paddingX` in, the placeholder in the secondary text color (shown whenever the text is empty, as the label is outside). `leadingIcon` at `iconSize` inside the left padding; `trailingIcon` (or a password's reveal toggle) a subtle inner button 30dp wide, 4dp inside the box's right edge, not a tab stop. Natural width 280dp, as Material's. `variant` doesn't change the look. Arrow-key focus without editing shows the focus rectangle; editing shows the underline. |
+| `SegmentedButton` | The Community Toolkit's Segmented (WinUI's SelectorBar look): a standard control's frame (no fill, a 1dp `neutralStroke1` stroke, the control radius) holding equal segments 2dp inside it; the segments are subtle, the selected one a raised standard control with a 16 x 3dp `compoundBrandStroke` pill at its bottom (the selection fades between segments). No check on the selected segment; `icons` show on every segment. `controlHeight` high; each segment `paddingX` + room for an icon + `gap` + the widest label + `paddingX`; `width` sizes the whole. |
+| `Slider` | A 4dp `neutralStrokeAccessible` track with the value part in `compoundBrandBackground`, a 20dp thumb (`neutralBackground1`, a 1dp stroke) carrying a brand dot of 12dp (14dp on hover, 10dp while dragging), 1dp tick marks under the track (at most 40 steps), and the value in a flyout-colored tooltip above the thumb while dragging. `controlHeight` high (at least the thumb), 200dp natural width (unset: fills). Keyboard focus shows the focus rectangle; while focused, Left/Right step the value (by `stepSize`, or a hundredth of the range when continuous), PageDown/PageUp by a tenth of the range, Home/End go to `from`/`to` (WinUI's keys; Up/Down and Tab move the focus on); a keyboard activation leaves the value alone (only the mouse drags). |
+| `ProgressBar` | A 3dp `compoundBrandBackground` bar with round ends over a 1dp `neutralBackground6` track, 3dp high, 240dp natural width; indeterminate, two accent bars sweep across. |
+| `CircularProgress`, `BusyIndicator` | A `brandStroke1` arc `thickness` dp wide from the top, clockwise, with no track (the ring's background is transparent); 32dp across unless `size` sets it. Indeterminate, a spinning arc that grows and shrinks. |
+| `TextField`, `TextArea` | Fluent's text box. The `label` is a header above the box (body text, `gap` below it), the box `controlHeight` high (a `TextArea`'s `height`, 120dp by default, is the header and the box together), `supportingText` a description 4dp below it in `neutralForeground2` (`error`: `statusDanger.border2`). The box (Fluent 2's Input): `neutralBackground1`, a `strokeWidth` `neutralStroke1` border whose bottom edge is `neutralStrokeAccessible` (hover: their Hover tokens), `controlRadius` corners; while editing a `compoundBrandStroke` underline `inputUnderlineWidth` thick at the bottom (`tokens = { inputUnderline = false }`: a brand border instead, and no darker bottom edge); disabled transparent inside `neutralStrokeDisabled`; `error` makes the bottom edge (and the underline) Fluent's danger color (`statusDanger.border2`). Text in body text, `paddingX` in, the placeholder in `neutralForeground4` (shown whenever the text is empty, as the label is outside). `leadingIcon` at `iconSize` in `neutralForeground3` inside the left padding; `trailingIcon` (or a password's reveal toggle) a subtle inner button 30dp wide, 4dp inside the box's right edge, not a tab stop. Natural width 280dp, as Material's. `variant` doesn't change the look. Arrow-key focus without editing shows the focus rectangle; editing shows the underline. |
 | `SpinBox` | Fluent's number box with inline spin buttons: the text box (header, box, underline as above) with two subtle Fluent buttons inside its right edge, up (increment) then down (decrement), each 30dp wide and `controlHeight` - 8dp high, disabled at the range's end. Natural width 200dp. |
-| `ComboBox` | Fluent's combo box: a standard control (the standard button's fills and stroke, pressed while open), the header and description as for the text box, the selected item in body text after `paddingX` (and the `leadingIcon`), a chevron at the right. It opens a flyout 4dp below (the `flyout` fill, a `flyoutStroke` border, `overlayRadius` corners and a shadow, 2dp padding, at least the control's width, scrolling past 8 rows; the menus' flyout surface): rows `controlHeight` high with a subtle highlight inset 4dp x 2dp (`controlRadius`), icons from `icons`, and on the selected row a subtle fill and a 3 x 16dp accent pill at its left. Keyboard: the control and the rows are navigable and show the focus rectangle. Natural width 240dp. |
-| `ColorPicker` | A Fluent drop-down button: a standard control with a swatch (`controlHeight` - 12dp square, half the control radius, a `controlStrongStroke` border), the hex value and a chevron, the `label` as a header. It opens a flyout (as the combo box's, 16dp padding) with ImGui's color picker (240dp, in the Fluent ImGui style) and a Fluent text box for the hex value. |
-| `Card` | WinUI's card: `elevated` (default) is the translucent `card` fill with a 1dp `cardStroke` (no shadow: Fluent marks elevation with the stroke), `filled` the `layer` fill without a stroke, `outlined` no fill of its own (the surface it is on) with a `divider` stroke. The overlay radius (`overlayRadius`, 8dp) unless `rounding` is set; `color` replaces the fill. The sizes are Material's (320dp natural width, the content plus `padding` on both sides): the tokens change the look, not the size. The fill it pushes as the surface is opaque (the card fill painted over what it is on). |
-| `Dialog` | WinUI's ContentDialog: the `smoke` dim behind it, the `layer` fill, a `flyoutStroke` border of the stroke width, the overlay radius, 24dp padding, 320-548dp wide (or `width`), the title in `titleLarge` 12dp above the content. An `icon` is centered above the title in the accent. Its buttons are its `Button` children, so Fluent buttons. Opening, closing (Escape closes the top-most popup only) and the shrink-to-fit content are Material's. |
-| Snackbar (`ui.snackbar`) | WinUI's informational InfoBar, floating at the bottom: the opaque `flyout` fill with a `flyoutStroke` border, the control radius, an accent `info` icon, the message in body text, the action a standard Fluent button, the close icon a `standard` Fluent `IconButton` (subtle, a `controlHeight` square). 48dp high, 20dp more per wrapped line; the width, the wrapping, the slide-in and the fade are Material's. |
-| `tooltip` | WinUI's ToolTip: the `flyout` fill with a `flyoutStroke` border, the control radius, 8dp x 6dp padding, `bodySmall` (Fluent's caption) in the primary text color, wrapping at 320dp. |
-| `Divider` | A 1dp `divider`-colored line (Material's size and insets). |
-| `Table` | `divider`-colored rules, the selected row in the `subtleHover` fill with primary text, `paddingX` cell padding, a header as high as a control (`controlHeight`); header cells in `titleSmall` (Fluent's body strong) in the secondary text color, body cells in body text; an `outlined` table sits in an outlined Fluent card. |
-| `Plot` | Material's chart (axis, sizes, gaps, hover) with the series in the accent (or `color`), divider-colored gridlines over a `controlStrongStroke` base line, axis labels in the secondary text color, bars with the control radius at the top, and a flyout for the hover readout. |
+| `ComboBox` | Fluent's combo box: a standard control (the standard button's fills and stroke, pressed while open), the header and description as for the text box, the selected item in body text after `paddingX` (and the `leadingIcon`), a chevron at the right. It opens a flyout 4dp below (`neutralBackground1`, a `neutralStroke2` border, `overlayRadius` corners and a shadow, 2dp padding, at least the control's width, scrolling past 8 rows; the menus' flyout surface): rows `controlHeight` high with a subtle highlight inset 4dp x 2dp (`controlRadius`), icons from `icons`, and on the selected row a subtle fill and a 3 x 16dp `compoundBrandStroke` pill at its left. Keyboard: the control and the rows are navigable and show the focus rectangle. Natural width 240dp. |
+| `ColorPicker` | A Fluent drop-down button: a standard control with a swatch (`controlHeight` - 12dp square, half the control radius, a `neutralStrokeAccessible` border), the hex value and a chevron, the `label` as a header. It opens a flyout (as the combo box's, 16dp padding) with ImGui's color picker (240dp, in the Fluent ImGui style) and a Fluent text box for the hex value. |
+| `Card` | `neutralBackground1`: `elevated` (default) with a 1dp `neutralStroke2` stroke (Fluent 2's card has a `shadow4` instead; the shadows come with the containers step), `filled` without a stroke, `outlined` no fill of its own (the surface it is on) with a `neutralStroke2` stroke. The overlay radius (`overlayRadius`, 8dp) unless `rounding` is set; `color` replaces the fill. The sizes are Material's (320dp natural width, the content plus `padding` on both sides): the tokens change the look, not the size. The fill it pushes as the surface is opaque (the card fill painted over what it is on). |
+| `Dialog` | The `backgroundOverlay` dim behind it, `neutralBackground1`, a `neutralStroke2` border of the stroke width, the overlay radius, 24dp padding, 320-548dp wide (or `width`), the title in `titleLarge` 12dp above the content. An `icon` is centered above the title in `brandBackground`. Its buttons are its `Button` children, so Fluent buttons. Opening, closing (Escape closes the top-most popup only) and the shrink-to-fit content are Material's. |
+| Snackbar (`ui.snackbar`) | An informational message bar, floating at the bottom: `neutralBackground1` with a `neutralStroke2` border, the control radius, a `brandForeground1` `info` icon, the message in body text, the action a standard Fluent button, the close icon a `standard` Fluent `IconButton` (subtle, a `controlHeight` square). 48dp high, 20dp more per wrapped line; the width, the wrapping, the slide-in and the fade are Material's. |
+| `tooltip` | `neutralBackground1` with a `neutralStroke2` border, the control radius, 8dp x 6dp padding, `bodySmall` (Fluent's caption) in the primary text color, wrapping at 320dp. |
+| `Divider` | A 1dp `neutralStroke2` line (Material's size and insets). |
+| `Table` | `neutralStroke2` rules, the selected row in `subtleBackgroundSelected` with primary text, `paddingX` cell padding, a header as high as a control (`controlHeight`); header cells in `titleSmall` (Fluent's body1Strong) in `neutralForeground2`, body cells in body text; an `outlined` table sits in an outlined Fluent card. |
+| `Plot` | Material's chart (axis, sizes, gaps, hover) with the series in `brandBackground` (or `color`), `neutralStroke2` gridlines over a `neutralStrokeAccessible` base line, axis labels in `neutralForeground2`, bars with the control radius at the top, and a flyout for the hover readout. |
 | `TopAppBar` | WinUI's title/command bar: a 48dp top row (`small`, `center`); `medium` and `large` are 104dp and 128dp with the title below the row. The current surface's color, the title in the primary text color. |
-| `Separator`, `Link` | A separator's label in the secondary text color; a link in the accent text color (WinUI's HyperlinkButton). |
-| `ApplicationWindow` | Fluent's solid background (unless `imgui = { WindowBg = ... }` sets it). |
-| `Window` | A layer over the background, a 1dp divider-colored border, title bars of the background color. |
+| `Separator`, `Link` | A separator's label in `neutralForeground2`; a link in `brandForegroundLink` (Fluent 2's Link). |
+| `ApplicationWindow` | `neutralBackground2`, the app canvas the controls' `neutralBackground1` stands on (unless `imgui = { WindowBg = ... }` sets it). |
+| `Window` | `neutralBackground1`, a 1dp `neutralStroke2` border, title bars of the window background (`neutralBackground2`). |
 | `ScrollView` | The overlay radius (8dp) when it has no `rounding`. |
-| `ListItem` | WinUI's list row: `controlHeight` + 8dp high (40dp; + 24dp, 56dp, with `supportingText`; the extras scale with `density`), 320dp natural width. A subtle item: transparent at rest, the subtle hover and press fills on a highlight 4dp inside the row's sides and 2dp inside its top and bottom, `controlRadius` corners. `selected`: the subtle fill one step on (`subtleHover`, hovered `subtlePressed`) and the **selection indicator**, a 3dp x 16dp `accent` pill at the highlight's left edge (10dp while pressed). Body text (14dp), the supporting line and `trailingText` in the caption style (12dp) and `textSecondary`, `iconSize` icons. Keyboard focus shows the focus rectangle. |
-| `Section` (`Expander`) | WinUI's Expander header: a card (`card` fill, `cardStroke` border, `controlRadius`), `controlHeight` + 16dp high (48dp; + 32dp, 64dp, with `supportingText`; scaled by `density`), 320dp natural width; body title, caption supporting text; the chevron on the right in a `controlHeight` square that takes the subtle hover and press fills. |
-| `Menu`, `MenuItem`, a `menu` prop | WinUI's MenuFlyout: the `flyout` color, a `flyoutStroke` border (`strokeWidth`), `overlayRadius` corners, 2dp above and below the rows, a shadow under a dropdown (a `menu` prop's). Rows `compactHeight` + 8dp high (32dp, the 8dp scaled by `density`), at least 160dp wide, with the subtle fills on a highlight inside the row (4dp, 2dp); `paddingX`, the icon slot (`iconSize` + `gap`), the body label, the shortcut in the caption style and `textSecondary`, right-aligned. A dropdown shows 8 rows before it scrolls. Opening, choosing, a checkable item keeping the menu open: as under Material. |
-| `TabBar` | `controlHeight` + 8dp high (40dp) for both variants; the tabs share the width (natural: each as wide as the widest tab's icon and label plus `paddingX` on both sides). `primary` is WinUI's **SelectorBar**: subtle tabs (hover and press fills inside the tab), the icon beside the label (never above it), `textSecondary` on unselected tabs, and the selection indicator (a 16dp x 3dp `accent` pill) under the selected one, sliding to the new tab. `secondary` is WinUI's **TabView**: the selected tab is a `layer` tab with `overlayRadius` top corners standing on a `divider` line along the bar's bottom that stops under it; the others are subtle. |
-| `NavigationItem` | WinUI's NavigationViewItem: a subtle item with the selection indicator at its left edge (the `ListItem`'s fills). As a drawer item (outside a bar or rail, or in a `ModalNavigationDrawer`): `controlHeight` + 8dp high (40dp), 280dp natural width, the icon (`iconSize` + 4dp, 20dp) and the body label; `badge` is an InfoBadge at the right (an `accent` pill with `onAccent` text, a dot for `"."`). In a `NavigationRail`: `controlHeight` + 24dp high (56dp), the icon over a caption label. In a `NavigationBar`: 80dp high (the bar's; no `density`), the icon over a caption label, selected in `accentText` with the indicator under the label. A bar or rail `badge` is an InfoBadge on the icon. |
-| `NavigationBar`, `NavigationRail` | The bar on `layer`, the rail on `background` (NavigationView's pane over Mica), unless they have a `color`. The bar is as high as its destinations (80dp). |
-| `Image` (broken) | A missing or undecodable image's placeholder: the standard control fill with its stroke and a broken-image icon in the secondary text color. |
-| `ModalNavigationDrawer` | WinUI's NavigationView pane in overlay mode: `smoke` over the window, the pane in `flyout` with a `flyoutStroke` right edge, `overlayRadius` right corners and a shadow, sliding in from the left; its content 4dp from the pane's edges (scaled by `density`). Escape and a click on the smoke close it, as under Material. |
-| ImGui's own style | With the `"material"` preset: `FrameRounding`, `TabRounding` and `GrabRounding` = `controlRadius`; `WindowRounding`, `ChildRounding` and `PopupRounding` = `overlayRadius`; the border sizes = `strokeWidth`; `FramePadding` from `paddingX` and `controlHeight` (an ImGui frame is as high as a Fluent control); `ItemInnerSpacing.x` = `gap`; the colors from the Fluent colors (`WindowBg` = background, `PopupBg` = flyout, `FrameBg` = control fill, `Header*` = subtle fills, `Separator` and table borders = divider, `TextLink` = accent text, `NavCursor` = focus stroke, ...). So raw ImGui (scrollbars, popups, `InputText`, `TreeNode`, menu bars, `ImGuiDemo`) matches. `style` and `imgui` overrides still apply after it; the `imgui-*` presets are untouched. |
+| `ListItem` | WinUI's list row: `controlHeight` + 8dp high (40dp; + 24dp, 56dp, with `supportingText`; the extras scale with `density`), 320dp natural width. A subtle item: transparent at rest, the subtle hover and press fills on a highlight 4dp inside the row's sides and 2dp inside its top and bottom, `controlRadius` corners. `selected`: `subtleBackgroundSelected` (hovered `subtleBackgroundHover`, pressed `subtleBackgroundPressed`) and the **selection indicator**, a 3dp x 16dp `compoundBrandStroke` pill at the highlight's left edge (10dp while pressed). Body text (14dp), the supporting line and `trailingText` in the caption style (12dp) and `neutralForeground2`, `iconSize` icons. Keyboard focus shows the focus rectangle. |
+| `Section` (`Expander`) | An expander header: a card (`neutralBackground1`, a `neutralStroke2` border, `controlRadius`), `controlHeight` + 16dp high (48dp; + 32dp, 64dp, with `supportingText`; scaled by `density`), 320dp natural width; body title, caption supporting text; the chevron on the right in a `controlHeight` square that takes the subtle hover and press fills. |
+| `Menu`, `MenuItem`, a `menu` prop | A menu flyout: `neutralBackground1`, a `neutralStroke2` border (`strokeWidth`), `overlayRadius` corners, 2dp above and below the rows, a shadow under a dropdown (a `menu` prop's). Rows `compactHeight` + 8dp high (32dp, the 8dp scaled by `density`), at least 160dp wide, with the subtle fills on a highlight inside the row (4dp, 2dp); `paddingX`, the icon slot (`iconSize` + `gap`), the body label, the shortcut in the caption style and `neutralForeground2`, right-aligned. A dropdown shows 8 rows before it scrolls. Opening, choosing, a checkable item keeping the menu open: as under Material. |
+| `TabBar` | `controlHeight` + 8dp high (40dp) for both variants; the tabs share the width (natural: each as wide as the widest tab's icon and label plus `paddingX` on both sides). `primary` is WinUI's **SelectorBar**: subtle tabs (hover and press fills inside the tab), the icon beside the label (never above it), `neutralForeground2` on unselected tabs, and the selection indicator (a 16dp x 3dp `compoundBrandStroke` pill) under the selected one, sliding to the new tab. `secondary` is WinUI's **TabView**: the selected tab is a `neutralBackground1` tab with `overlayRadius` top corners standing on a `neutralStroke2` line along the bar's bottom that stops under it; the others are subtle. |
+| `NavigationItem` | WinUI's NavigationViewItem: a subtle item with the selection indicator at its left edge (the `ListItem`'s fills). As a drawer item (outside a bar or rail, or in a `ModalNavigationDrawer`): `controlHeight` + 8dp high (40dp), 280dp natural width, the icon (`iconSize`, 20dp) and the body label; `badge` is a badge at the right (a `brandBackground` pill with `neutralForegroundOnBrand` text, a dot for `"."`). In a `NavigationRail`: `controlHeight` + 24dp high (56dp), the icon over a caption label. In a `NavigationBar`: 80dp high (the bar's; no `density`), the icon over a caption label, selected in `brandForeground1` with the indicator under the label. A bar or rail `badge` is an InfoBadge on the icon. |
+| `NavigationBar`, `NavigationRail` | The bar on `neutralBackground1`, the rail on the window background (`neutralBackground2`), unless they have a `color`. The bar is as high as its destinations (80dp). |
+| `Image` (broken) | A missing or undecodable image's placeholder: the standard control fill with its stroke and a broken-image icon in `neutralForeground2`. |
+| `ModalNavigationDrawer` | A navigation pane in overlay mode: `backgroundOverlay` over the window, the pane in `neutralBackground1` with a `neutralStroke2` right edge, `overlayRadius` right corners and a shadow, sliding in from the left; its content 4dp from the pane's edges (scaled by `density`). Escape and a click on the smoke close it, as under Material. |
+| ImGui's own style | With the `"material"` preset: `FrameRounding`, `TabRounding`, `GrabRounding`, `PopupRounding` and `ChildRounding` = `controlRadius` (Fluent 2's borderRadiusMedium: controls, menus, popovers, cards); `WindowRounding` = `overlayRadius` (borderRadiusXLarge, a dialog's); the border sizes = `strokeWidth`; `FramePadding` from `paddingX` and `controlHeight` (an ImGui frame is as high as a Fluent control); `ItemInnerSpacing.x` = `gap`; the colors from the Fluent colors (`WindowBg` = `neutralBackground2`, `PopupBg` and `FrameBg` = `neutralBackground1`, `Border`, `Separator` and table borders = `neutralStroke2`, `Header*` = the subtle fills, scrollbars = `neutralStrokeAccessible*`, `CheckMark` = `compoundBrandForeground1`, `SliderGrab` = `compoundBrandBackground`, `TextLink` = `brandForegroundLink`, `NavCursor` = `strokeFocus2`, the modal dim = `backgroundOverlay`, ...). So raw ImGui (scrollbars, popups, `InputText`, `TreeNode`, menu bars, `ImGuiDemo`) matches. `style` and `imgui` overrides still apply after it; the `imgui-*` presets are untouched. |
 
 ### Tokens
 
@@ -163,14 +179,28 @@ theme { design = "fluent", tokens = { controlHeight = 40, controlRadius = 8, den
 | `overlayRadius` | number | 0..100 | 8 | 28 (`shape.extraLarge`) | The corner radius of overlays and containers: cards, flyouts, dialogs. |
 | `strokeWidth` | number | 0..8 | 1 | 1 | A control's border width; 0: none. |
 | `focusStrokeWidth` | number | 0..8 | 2 | 3 | The keyboard focus indicator's (outer) stroke; 0: none. |
-| `focusOffset` | number | 0..16 | 3 | 2 | How far the focus rectangle lies outside the control. |
+| `focusOffset` | number | 0..16 | 0 | 2 | How far the focus rectangle lies outside the control. |
 | `inputUnderline` | boolean | | `true` | `true` | Inputs carry an accent underline at their bottom edge when focused. |
 | `inputUnderlineWidth` | number | 0..8 | 2 | 2 | The focused underline's width (1dp at rest). |
 | `buttonFill` | `"filled"` or `"outline"` | | `"filled"` | `"filled"` | How accent buttons (`filled`, `tonal`) are drawn: an accent fill, or an accent outline with accent text. |
 | `paddingX` | number | 0..100 | 12 | 24 | The horizontal padding inside controls. |
 | `gap` | number | 0..100 | 8 | 8 | The gap between a control's parts: icon and label, label and glyph. |
-| `iconSize` | number | 8..64 | 16 | 18 | The size of icons inside controls. |
+| `iconSize` | number | 8..64 | 20 | 18 | The size of icons inside controls. |
 | `density` | number | 0.5..2 | 1 | 1 | Multiplies heights, paddings and gaps (not radii or strokes): below 1 compact, above 1 roomy. |
+
+The Fluent column is Fluent 2's **medium** size (Fluent UI React v9): `controlHeight` 32, the small size's 24 as
+`compactHeight`, `borderRadiusMedium` (4) and `borderRadiusXLarge` (8), `strokeWidthThin` (1) and a
+`strokeWidthThick` (2) focus stroke at the control's edge, `spacingHorizontalM` (12) padding, `spacingHorizontalS`
+(8) gaps and 20dp icons. Fluent 2's other sizes are token presets:
+
+| Fluent 2 size | Tokens | What changes |
+|---|---|---|
+| small | `{ controlHeight = 24, paddingX = 8, iconSize = 16 }` | v9's small Button and Input: 24dp high, `spacingHorizontalS` padding (its text is caption1, 12dp: set the controls' `font`, or a `fontScale`, for that) |
+| medium | the defaults | 32dp, `spacingHorizontalM` padding, 20dp icons |
+| large | `{ controlHeight = 40, paddingX = 16, iconSize = 24 }` | v9's large Button and Input: 40dp high, `spacingHorizontalL` padding (its text is body2, 16dp) |
+
+`density` scales any of them (`density = 0.75` brings a medium control to 24dp, with proportionally smaller paddings
+and gaps).
 
 Every token takes effect under both designs; `skin().tokens()` returns the design's defaults with the theme's
 overrides. Without overrides, Material draws exactly Material 3's metrics. A wrong token reports an error and is ignored, the token keeping its default: `theme.tokens: unknown token 'x'
@@ -233,45 +263,60 @@ skin subclass that overrides `tokens()` restyles its controls, not ImGui's style
 
 ### Fluent colors
 
-The Fluent skin paints with Fluent 2's brushes, derived from the scheme (`imlui::fluent::colorsFor(scheme, dark)`,
-module `imlui.theme.fluent_colors`). Fluent's neutral brushes are white or black at an opacity; here **white** and
-**black** are roles, so they carry the scheme's tint and follow `colors = { ... }`: in a dark scheme white is
-`onSurface` and black `surfaceContainerLowest`, in a light one the other way round. The opacities are Fluent's
-(rounded here). Translucent colors are painted over whatever is below.
+The Fluent skin paints with Fluent 2's **alias color tokens** (`imlui::fluent::Colors`, module
+`imlui.theme.fluent_colors`; Fluent's `tokens.color*` without the `color` prefix): `fluentColorsFor(theme)` is
+`fluent::colorsFor(fluentBrandKey(theme), theme.dark)`. Every value is Fluent's own, from `alias/lightColor.ts` and
+`alias/darkColor.ts` (webLightTheme, webDarkTheme): each token is one of Fluent's greys (`fluent::grey(n)`, the sRGB
+grey of n percent: `grey(14)` is `#242424`) or a slot of the brand ramp, so they are opaque except the transparent,
+overlay and shadow ones.
 
-| Fluent color | Dark | Light | Used for |
-|---|---|---|---|
-| `accent` / `accentHover` / `accentPressed` | `primary` / at 90% / at 80% | the same | accent buttons, checked toggles, sliders, the focused underline, the selection indicator, InfoBadges |
-| `accentDisabled` | white 16% | black 22% | a disabled accent fill |
-| `onAccent` | `onPrimary` | `onPrimary` | text and icons on accent (pressed: at 70%) |
-| `onAccentDisabled` | white 53% | white | text on a disabled accent fill |
-| `accentStroke` / `accentBottomStroke` | white 8% / black 14% | white 8% / black 40% | an accent control's border and its darker bottom edge |
-| `accentText` | `primary` | `primary` | hyperlinks, an outline accent button, a selected navigation bar item |
-| `control` / `controlHover` / `controlPressed` / `controlDisabled` | white 6% / 8% / 3% / 4% | white 70% / 50% / 30% / 30% | standard controls |
-| `controlInputActive` | black 70% | white | a text input while editing |
-| `controlStroke` / `controlBottomStroke` | white 7% / white 9% | black 6% / black 16% | a standard control's border and bottom edge |
-| `controlStrongStroke` / `controlStrongStrokeDisabled` | white 54% / 16% | black 45% / 22% | unchecked checkbox and radio outlines, slider tracks, scrollbar thumbs, a text input's bottom edge |
-| `controlAlt` / `controlAltHover` / `controlAltPressed` | black 10% / white 4% / white 7% | black 2% / 6% / 9% | an unchecked checkbox's or radio's fill |
-| `subtle` / `subtleHover` / `subtlePressed` | transparent / white 6% / white 4% | transparent / black 4% / black 2% | text buttons, list rows, menu items, tabs, navigation items (selected: `subtleHover`, hovered `subtlePressed`) |
-| `text` / `textSecondary` / `textTertiary` / `textDisabled` | white / 79% / 54% / 36% | black 90% / 61% / 45% / 36% | text |
-| `background` | `surfaceContainer` | `surfaceContainerLow` | the window background (Mica's solid fallback), `NavigationRail` |
-| `layer` | `background` 60% toward `surfaceContainerHigh` | `background` 50% toward white | content layers, `Window`, `Dialog`, a `filled` card, `NavigationBar`, the selected `secondary` tab |
-| `card` / `cardStroke` | white 5% / black 10% | white 70% / black 6% | cards, expander headers |
-| `flyout` / `flyoutStroke` | `surfaceContainerHigh` / black 20% | `background` 60% toward white / black 6% | menus, popups, tooltips, combo box and color flyouts, the modal navigation drawer, the snackbar, a chart's readout; `flyoutStroke` also a dialog's border |
-| `smoke` | black 30% | black 30% | the dim behind a modal (`Dialog`) and behind the modal navigation drawer |
-| `divider` | white 8% | black 8% | dividers, table rules, chart gridlines, an `outlined` card's stroke |
-| `focusOuter` / `focusInner` | `text` / black 70% | `text` / white 70% | the keyboard focus rectangle |
+**The brand ramp** (`fluent::BrandRamp`, Fluent's `BrandVariants`: slots 10, 20, ..., 160, dark to light) is made from
+one key color by `fluent::brandRamp(key)`: the key is the theme's `seed`, or its `primary` when `colors = { primary =
+... }` overrides it (`fluentBrandKey`). The ramp keeps Fluent's web brand ramp's lightness ladder (`brandWeb`, the
+ramp of `#0F6CBD`) and carries the key's hue and chroma over, in OKLCH: each slot has `brandWeb`'s lightness, its
+chroma times the key's chroma over `#0F6CBD`'s, and its hue turned by the key's hue minus `#0F6CBD`'s (gamut-mapped
+by lowering the chroma). So `#0F6CBD` gives `brandWeb` back exactly (and with it `webLightTheme` / `webDarkTheme`), a
+grey key gives a grey ramp, and Teams' key `#5B5FC7` comes within a few percent of Fluent's own `brandTeams`. This is
+the same idea as imlui's Material tonal palettes (a fixed lightness ladder, the seed's hue and chroma), with
+Fluent's ladder instead of Material's tones; Fluent's theme designer bends its curve through the key color instead,
+which puts an arbitrary key at a slot of its own lightness and moves every token with it. The ladder keeps the
+contrast Fluent designed for (white text on `brandBackground`, brand text on `neutralBackground1`) whatever the seed.
 
-Some brushes the controls need are derived from these, by `imlui.skin.fluent.control_colors`: Fluent's opaque
-**ControlSolidFillColorDefault** (`solidControlFill`, a slider's thumb) is the background 18% toward the text in a
-dark scheme (about `#454545`) and `controlInputActive` (white) in a light one; a toggle's accent fill
-(`accentToggleFill`) is `accent` / `accentHover` / `accentPressed` / `accentDisabled` whatever `buttonFill` says, with
-`onAccent` (disabled: `onAccentDisabled`) for its check, dot or knob; an unchecked toggle's fill (`altFill`) is
-`controlAlt` / `controlAltHover` / `controlAltPressed` (disabled: transparent) inside a `controlStrongStroke` outline
-(`strongStroke`; disabled: `controlStrongStrokeDisabled`).
+The **neutrals** are Fluent's greys whatever the seed: the scheme's other roles (`surface`, `onSurface`, ...) don't
+reach the Fluent colors. `colors = { ... }` overrides restyle the Material roles that Canvas painters and
+`Text { color = "primary" }` use, and `primary` the brand.
 
-Fluent's critical color (input validation: an `error` text field, combo box or description) isn't one of these: it is
-the scheme's `error` role.
+| Token (light / dark) | Used for |
+|---|---|
+| `neutralForeground1` (g14 / white), `2` (g26 / g84), `3` (g38 / g68), `4` (g44 / g60), `Disabled` (g74 / g36) | text: primary, secondary (subtle buttons, descriptions, shortcuts), tertiary (an input's icons), placeholders, disabled |
+| `neutralForeground2Hover` / `Pressed`, `neutralForeground2Brand*`, `neutralForeground3Hover` / `Pressed` | a subtle control's text and icon per state |
+| `neutralForegroundOnBrand` (white), `neutralForegroundInverted` | text on a brand fill; on `neutralBackgroundInverted` |
+| `brandForeground1` (b80 / b100), `brandForeground2`, `brandForegroundLink` (b70 / b100, `Hover`, `Pressed`) | brand text and icons (a selected bar item, an outline accent button, the snackbar's icon); links |
+| `compoundBrandForeground1` (b80 / b100, `Hover`, `Pressed`) | ImGui's check marks |
+| `neutralBackground1` (white / g16, `Hover` g96 / g24, `Pressed` g88 / g12, `Selected`) | the surface of controls, inputs, cards, menus, dialogs, windows, the navigation bar |
+| `neutralBackground2` (g98 / g12, `Hover`, `Pressed`, `Selected`) | the window background (the app canvas), the navigation rail, title bars |
+| `neutralBackground3`..`5`, `neutralBackground6` (g90 / g20) | deeper layers; a progress bar's track |
+| `neutralBackgroundInverted`, `neutralBackgroundDisabled` (g94 / g8) | inverted surfaces; a disabled button's, toggle's or badge's fill |
+| `subtleBackground` (transparent), `Hover` (g96 / g22), `Pressed` (g88 / g18), `Selected` (g92 / g20) | subtle buttons, list rows, menu items, tabs, navigation items; a selected row, a table's selected row |
+| `transparentBackground`, `backgroundOverlay` (black 40% / 50%) | a disabled input; the dim behind a modal and the modal navigation drawer |
+| `brandBackground` (b80 / b70, `Hover` b70 / b80, `Pressed` b40, `Selected` b60) | accent buttons, a checked chip, the badge, chart series |
+| `compoundBrandBackground` (b80 / b100, `Hover`, `Pressed`) | checked checkboxes, radios and switches, a slider's value, a progress bar |
+| `brandBackground2` (b160 / b20, `Hover`, `Pressed`) | tinted surfaces |
+| `neutralStrokeAccessible` (g38 / g68, `Hover`, `Pressed`, `Selected`) | an input's bottom edge, unchecked toggles' outlines, a slider's track, a chart's base line, scrollbars |
+| `neutralStroke1` (g82 / g40, `Hover`, `Pressed`, `Selected`) | a standard control's border, an input's border |
+| `neutralStroke2` (g88 / g32), `neutralStroke3`, `neutralStrokeSubtle` | dividers, table rules, chart gridlines, the interim stroke of cards, flyouts and dialogs |
+| `neutralStrokeOnBrand`, `neutralStrokeOnBrand2`, `neutralStrokeDisabled` (g88 / g26) | strokes on brand; disabled strokes |
+| `brandStroke1` (b80 / b100), `brandStroke2` | the progress ring |
+| `compoundBrandStroke` (b80 / b100, `Hover`, `Pressed`) | the focused input underline, the selection indicator, an outline accent button's stroke |
+| `transparentStroke`, `strokeFocus1` (white / black), `strokeFocus2` (black / white) | the focus indicator: `strokeFocus2` outside, `strokeFocus1` inside |
+| `statusDanger`, `statusSuccess`, `statusWarning` (`background1`, `background3`, `foreground1`, `foreground3`, `border1`, `border2`) | Fluent's status colors (cranberry, green, orange shared colors); `statusDanger.border2` marks an input in error |
+| `shadow2`, `shadow4`, `shadow8`, `shadow16`, `shadow28`, `shadow64` | Fluent's two-part shadows (`fluent::Shadow`: an ambient blur and a key offset and blur, black 12% / 14% in light, 24% / 28% in dark), for the containers step |
+
+Some colors the controls need are picked by `imlui.skin.fluent.control_colors`: the three button appearances
+(`controlColors`: accent = Fluent 2's primary button, standard = secondary, subtle = subtle; Fluent UI React v9's
+Button styles), a toggle's checked fill (`accentToggleFill`: `compoundBrandBackground`, whatever `buttonFill` says)
+and glyph (`neutralForegroundOnBrand`), an unchecked toggle's outline (`strongStroke`: `neutralStrokeAccessible`)
+over no fill, and a slider thumb's fill (`solidControlFill`: `neutralBackground1`).
 
 ## Scheme generation
 
@@ -363,27 +408,32 @@ scheme generated from that table's seed, so `colors = { surface = "surfaceContai
 
 ## Typography
 
-The Material 3 type scale, with Roboto **Regular** and **Medium**. Use these names for `Text { style = ... }`,
-`textSize(text, style)` and `p:text(..., style)`. The weights' faces can be replaced, and other fonts added, from
-the theme (see [Fonts](#fonts)).
+The Material 3 type scale, with Roboto **Regular** and **Medium**; under design `"fluent"`, Fluent 2's type ramp on
+the same style names, with Selawik **Regular** and **Semibold** (the Medium weight). Use these names for
+`Text { style = ... }`, `textSize(text, style)` and `p:text(..., style)`. The weights' faces can be replaced, and other
+fonts added, from the theme (see [Fonts](#fonts)). The design switches the scale with the theme
+(`useTypeScale(TypeScale::Fluent)`; `textStyleInfo(style, scale)` reads either).
 
-| Style | Size (dp) | Weight |
-|---|---|---|
-| `displayLarge` | 57 | Regular |
-| `displayMedium` | 45 | Regular |
-| `displaySmall` | 36 | Regular |
-| `headlineLarge` | 32 | Regular |
-| `headlineMedium` | 28 | Regular |
-| `headlineSmall` | 24 | Regular |
-| `titleLarge` | 22 | Regular |
-| `titleMedium` | 16 | Medium |
-| `titleSmall` | 14 | Medium |
-| `bodyLarge` | 16 | Regular |
-| `bodyMedium` | 14 | Regular |
-| `bodySmall` | 12 | Regular |
-| `labelLarge` | 14 | Medium |
-| `labelMedium` | 12 | Medium |
-| `labelSmall` | 11 | Medium |
+| Style | Material (dp) | Weight | Fluent (dp) | Fluent 2 style | Weight |
+|---|---|---|---|---|---|
+| `displayLarge` | 57 | Regular | 68 | display | Semibold |
+| `displayMedium` | 45 | Regular | 40 | largeTitle | Semibold |
+| `displaySmall` | 36 | Regular | 32 | title1 | Semibold |
+| `headlineLarge` | 32 | Regular | 28 | title2 | Semibold |
+| `headlineMedium` | 28 | Regular | 24 | title3 | Semibold |
+| `headlineSmall` | 24 | Regular | 20 | subtitle1 | Semibold |
+| `titleLarge` | 22 | Regular | 20 | subtitle1 | Semibold |
+| `titleMedium` | 16 | Medium | 16 | subtitle2 | Semibold |
+| `titleSmall` | 14 | Medium | 14 | body1Strong | Semibold |
+| `bodyLarge` | 16 | Regular | 16 | body2 | Regular |
+| `bodyMedium` | 14 | Regular | 14 | body1 | Regular |
+| `bodySmall` | 12 | Regular | 12 | caption1 | Regular |
+| `labelLarge` | 14 | Medium | 14 | body1Strong | Semibold |
+| `labelMedium` | 12 | Medium | 12 | caption1Strong | Semibold |
+| `labelSmall` | 11 | Medium | 10 | caption2Strong | Semibold |
+
+Fluent's line heights (16, 20, 22, 28, 32, 36, 40, 52, 92) aren't used: a line of text is as high as its font size,
+as under Material.
 
 Final pixel size = size × `fontScale` × DPI scale, at most 512 pixels (`maxTextPixels`, ImGui's own limit for a
 pushed font: text measured or drawn with an explicit size keeps to it too). The limit keeps the largest glyph inside
@@ -416,7 +466,7 @@ theme {
 
 | Key | Meaning |
 |---|---|
-| `regular`, `medium` | Replace Roboto Regular / Medium for every text style of that weight, app-wide. Unset: Roboto. |
+| `regular`, `medium` | Replace Roboto Regular / Medium (under Fluent, Selawik Regular / Semibold) for every text style of that weight, app-wide. Unset: the design's face. |
 | `fallback` | Fonts merged, in order, into every text font (the type-scale faces, built-in or not, and the named fonts), for the glyphs it lacks: other scripts, symbols. The icon font is separate and unaffected. |
 | any other key | A **named font**, drawn by elements with `font = "<key>"` (`Text`, `Label`, `Button`), by `p:text(..., style, font)` in a Canvas and measured by `textSize(text, style, font)`, at the size of their text style. `"regular"` and `"medium"` name the type-scale faces. |
 
@@ -434,7 +484,8 @@ theme {
 - **System fonts.** A font installed with the OS is named `system:/fonts/<file>` (`"system:/fonts/segoeui.ttf"`,
   `"system:/fonts/consola.ttf"`): a file in the OS's font folder (on Windows the one the shell reports,
   `C:\Windows\Fonts`), spelled as on disk. There is none on other systems, where such a name is reported as not
-  found. The Fluent design uses this for Segoe UI Variable (see [The Fluent design](#the-fluent-design)).
+  found. Neither design reads system fonts: the Fluent design's Selawik is bundled (see
+  [The Fluent design](#the-fluent-design)).
 - **Unknown names.** An element whose `font` names no declared font draws in its style's face; the name is logged
   once.
 - **Reuse and hot reload.** Each fallback file is read once per set applied, for all its faces. Each face (with its
@@ -451,8 +502,41 @@ theme {
 Icons come from **Material Icons Round** (`external/fonts/MaterialIconsRound-Regular.otf`). Names are the ones
 listed in `MaterialIconsRound-Regular.codepoints`, about 2,200 of them, for example `"add"`, `"home"`,
 `"delete_outline"` or `"favorite_border"`. You can browse them at <https://fonts.google.com/icons> (Round style).
-An unknown name draws nothing. Under the Fluent design on Windows, the names with a Segoe Fluent Icons counterpart
-draw that glyph instead (see [The Fluent design](#the-fluent-design)).
+An unknown name draws nothing.
+
+Under the Fluent design, the Material names the Fluent table maps (`fluentNames` in `imlui.theme.icons`, 198 names
+onto 174 Fluent icons) draw **Fluent UI System Icons** Regular instead (`external/fonts/FluentSystemIcons-Regular.ttf`,
+MIT, from [microsoft/fluentui-system-icons](https://github.com/microsoft/fluentui-system-icons) at commit
+`a3de63245b4fa49c30e20d9838593a105affe774`). Fluent draws each icon for a pixel size, so the bundled font has the 16,
+20 and 24px designs and a glyph takes the one nearest the pixels drawn (below 18px the 16, up to 22px the 20, else the
+24). The rest of the names stay Material Icons. The mapped names, by Material name: `account_circle`, `add`,
+`add_box`, `add_circle`, `alarm`, `announcement`, `apps`, `archive`, `arrow_back`, `arrow_downward`, `arrow_drop_down`,
+`arrow_drop_up`, `arrow_forward`, `arrow_left`, `arrow_right`, `arrow_upward`, `attach_file`, `attach_money`,
+`autorenew`, `backspace`, `badge`, `bar_chart`, `block`, `book`, `bookmark`, `bookmark_border`, `broken_image`,
+`brush`, `bug_report`, `build`, `cached`, `calendar_today`, `call`, `camera_alt`, `campaign`, `cancel`, `chat`,
+`check`, `check_box`, `check_box_outline_blank`, `check_circle`, `chevron_left`, `chevron_right`, `clear`, `close`,
+`close_fullscreen`, `cloud`, `cloud_download`, `cloud_upload`, `code`, `colorize`, `computer`, `content_copy`,
+`content_cut`, `content_paste`, `contrast`, `dark_mode`, `dashboard`, `date_range`, `delete`, `description`,
+`desktop_windows`, `dns`, `done`, `download`, `drafts`, `drag_handle`, `edit`, `email`, `emoji_emotions`, `error`,
+`error_outline`, `event`, `exit_to_app`, `expand_less`, `expand_more`, `explore`, `fast_forward`, `fast_rewind`,
+`favorite`, `favorite_border`, `file_copy`, `filter_alt`, `filter_list`, `first_page`, `flag`, `flash_on`, `folder`,
+`folder_open`, `format_bold`, `format_italic`, `format_list_bulleted`, `format_paint`, `format_underlined`,
+`fullscreen`, `fullscreen_exit`, `grid_view`, `group`, `help`, `help_outline`, `history`, `home`, `image`, `inbox`,
+`info`, `key`, `keyboard`, `keyboard_arrow_down`, `keyboard_arrow_left`, `keyboard_arrow_right`, `keyboard_arrow_up`,
+`label`, `language`, `last_page`, `layers`, `light_mode`, `lightbulb`, `link`, `list`, `location_on`, `lock`,
+`lock_open`, `logout`, `loop`, `mail`, `map`, `menu`, `mic`, `more_horiz`, `more_vert`, `music_note`, `note`,
+`notifications`, `notifications_off`, `open_in_full`, `open_in_new`, `palette`, `pause`, `pending`, `people`,
+`person`, `person_add`, `person_outline`, `phone`, `photo`, `picture_as_pdf`, `pie_chart`, `place`, `play_arrow`,
+`power_settings_new`, `print`, `push_pin`, `redo`, `refresh`, `remove`, `reply`, `save`, `schedule`, `search`,
+`security`, `send`, `settings`, `share`, `shopping_cart`, `show_chart`, `skip_next`, `skip_previous`, `smartphone`,
+`sort`, `star`, `star_border`, `star_outline`, `stop`, `storage`, `supervisor_account`, `sync`, `table_chart`,
+`terminal`, `thumb_down`, `thumb_up`, `timer`, `today`, `translate`, `tune`, `undo`, `unfold_more`, `upload`,
+`verified`, `visibility`, `visibility_off`, `volume_down`, `volume_off`, `volume_up`, `warning`, `widgets`, `wifi`,
+`zoom_in`, `zoom_out`. Fluent has one outline style, so `favorite` and `favorite_border` (and the other filled /
+outlined pairs) draw the same Regular glyph. The font is a subset of Fluent's (2.9 MB, every icon at every size),
+re-encoded into the Private Use Area from U+E000 (Fluent's own code points reach past U+FFFF, which ImGui's 16-bit
+characters can't): `tools/fonts/subset_fluent_icons.py` makes it from the upstream font and the table (see
+[Development](development.md#resource-tools)).
 
 Icon props: `icon` on `Button`, `IconButton`, `Chip`, `ListItem`, `NavigationItem`, `MenuItem`, `Tab`, `Dialog`;
 `name` on `Icon`; `leadingIcon`/`trailingIcon` on `TextField`/`TextArea` (`leadingIcon` also on `ComboBox`);

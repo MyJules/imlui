@@ -29,19 +29,21 @@ struct SkinTokens {
     float overlayRadius = 8.0f;       ///< the corner radius of overlays and containers: cards, flyouts, dialogs
     float strokeWidth = 1.0f;         ///< a control's border width (0: none)
     float focusStrokeWidth = 2.0f;    ///< the keyboard focus rectangle's outer stroke width (0: none)
-    float focusOffset = 3.0f;         ///< how far the focus rectangle lies outside the control
+    float focusOffset = 0.0f;         ///< how far the focus rectangle lies outside the control
     bool inputUnderline = true;       ///< inputs carry an accent underline at their bottom edge when focused
     float inputUnderlineWidth = 2.0f; ///< the focused underline's width (1dp at rest)
     ButtonFill buttonFill = ButtonFill::Filled; ///< how accent buttons are drawn
     float paddingX = 12.0f;                     ///< the horizontal padding inside controls (before the label)
     float gap = 8.0f;                           ///< the gap between a control's parts (icon and label, label and glyph)
-    float iconSize = 16.0f;                     ///< the size of icons inside controls
+    float iconSize = 20.0f;                     ///< the size of icons inside controls
     float density = 1.0f;                       ///< multiplies heights, paddings and gaps: < 1 compact, > 1 roomy
 
     friend bool operator==(const SkinTokens&, const SkinTokens&) = default;
 };
 
-/// Fluent 2 (Windows 11) metrics: 32dp controls, 4dp corners, 8dp overlays, 1dp strokes, a 2dp focus stroke 3dp out.
+/// Fluent 2's medium metrics (Fluent UI React v9): 32dp controls (24 small), borderRadiusMedium 4dp corners,
+/// borderRadiusXLarge 8dp overlays, strokeWidthThin 1dp strokes, a strokeWidthThick 2dp focus stroke at the control's
+/// edge, spacingHorizontalM 12dp padding, 20dp icons.
 [[nodiscard]] SkinTokens fluentTokens();
 /// Material 3's metrics, the Material skin's defaults: 40dp buttons with full pill corners (radius 20), 28dp dialog
 /// corners, 24dp button padding, 18dp icons, a 3dp focus ring 2dp out (md::tokens() explains how the widgets map them).

@@ -109,7 +109,7 @@ bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, i
             pa = {a.x + dp(plateInsetX) * 0.5f, a.y + dp(plateInsetX)};
             pb = {b.x - dp(plateInsetX) * 0.5f, b.y};
             if (sel)
-                md::fillRoundRect(dl, pa, pb, radius, k.layer, ImDrawFlags_RoundCornersTop);
+                md::fillRoundRect(dl, pa, pb, radius, k.neutralBackground1, ImDrawFlags_RoundCornersTop);
             else
                 md::fillRoundRect(dl, pa, pb, radius, controlColors(look, Fill::Subtle, state).fill,
                                   ImDrawFlags_RoundCornersTop);
@@ -120,7 +120,8 @@ bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, i
         }
         // Unselected tabs are secondary text, the selected and the hovered one primary, a pressed one secondary.
         const bool primary = (sel || state == State::Hover) && state != State::Pressed;
-        const Color fg = item.disabled ? k.textDisabled : (primary ? k.text : k.textSecondary);
+        const Color fg =
+            item.disabled ? k.neutralForegroundDisabled : (primary ? k.neutralForeground1 : k.neutralForeground2);
         // A label wider than its tab is clipped to it rather than running into the next one.
         dl->PushClipRect(a, b, true);
         drawContent(dl, c, a.x + (l.tabW - c.width) * 0.5f, a.y + l.h * 0.5f, fg);
@@ -139,10 +140,10 @@ bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, i
         // The divider along the bottom, open under the selected tab.
         const float y = p.y + l.h - stroke;
         if (selectedTab) {
-            md::hLine(dl, p.x, p.x + selectedTab->first, y, k.divider, stroke);
-            md::hLine(dl, p.x + selectedTab->second, p.x + l.w, y, k.divider, stroke);
+            md::hLine(dl, p.x, p.x + selectedTab->first, y, k.neutralStroke2, stroke);
+            md::hLine(dl, p.x + selectedTab->second, p.x + l.w, y, k.neutralStroke2, stroke);
         } else {
-            md::hLine(dl, p.x, p.x + l.w, y, k.divider, stroke);
+            md::hLine(dl, p.x, p.x + l.w, y, k.neutralStroke2, stroke);
         }
     } else if (indicator) {
         // The sliding indicator, its ends relative to the bar's left edge (no lag when the bar moves) and in dp (none

@@ -40,9 +40,9 @@ void tooltip(const Look& look, std::string_view s) {
     }
     const Colors& c = look.colors;
     const float padX = dp(8);
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, c.flyout.vec4());
-    ImGui::PushStyleColor(ImGuiCol_Border, c.flyoutStroke.vec4());
-    ImGui::PushStyleColor(ImGuiCol_Text, c.text.vec4());
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, c.neutralBackground1.vec4());
+    ImGui::PushStyleColor(ImGuiCol_Border, c.neutralStroke2.vec4());
+    ImGui::PushStyleColor(ImGuiCol_Text, c.neutralForeground1.vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {padX, dp(6)});
     // A tooltip window isn't a popup to ImGui: it takes the window rounding and border.
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, controlRadius(look));

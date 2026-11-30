@@ -82,7 +82,7 @@ bool segmented(const Look& look, const char* id, const std::vector<std::string>&
     ImDrawList* dl = ImGui::GetWindowDrawList();
     // The frame first: the segments draw over it.
     drawControl(dl, p, {p.x + w, p.y + h}, controlRadius(look),
-                {col.controlAlt, col.controlStroke, col.controlStroke, {}}, stroke);
+                {col.subtleBackground, col.neutralStroke1, col.neutralStroke1, {}}, stroke);
     bool changed = false;
     // The focused segment: its focus rect goes on after the loop, so the next segment doesn't paint over it.
     std::optional<std::pair<ImVec2, ImVec2>> ring;
@@ -112,7 +112,7 @@ bool segmented(const Look& look, const char* id, const std::vector<std::string>&
                         ih = dp(indicatorHeightDp);
             const float cx = std::round((a.x + b.x) * 0.5f), y1 = b.y - stroke;
             md::fillRoundRect(dl, {cx - iw * 0.5f, y1 - ih}, {cx + iw * 0.5f, y1}, ih * 0.5f,
-                              fade(state == State::Disabled ? col.accentDisabled : col.accent));
+                              fade(state == State::Disabled ? col.neutralForegroundDisabled : col.compoundBrandStroke));
         }
         const auto idx = static_cast<std::size_t>(i);
         const Content c = content(look, items[idx], iconAt(icons, idx));

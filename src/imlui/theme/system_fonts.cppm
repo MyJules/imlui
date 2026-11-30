@@ -1,6 +1,6 @@
-// System fonts: the fonts installed with the OS, by resource name (`system:/fonts/SegUIVar.ttf`), for the faces a
-// design wants that can't be bundled (Fluent's Segoe UI Variable and Segoe Fluent Icons). The folder comes from the
-// OS (imlui.platform.system_fonts); it is read through a DirectoryMount of its own, not mounted in the app's
+// System fonts: the fonts installed with the OS, by resource name (`system:/fonts/segoeui.ttf`), for a theme that
+// names one in its `fonts` (no design uses them by itself: the Fluent design's fonts are bundled). The folder comes
+// from the OS (imlui.platform.system_fonts); it is read through a DirectoryMount of its own, not mounted in the app's
 // Resources, so scripts don't see the system's fonts as app files and hot reload doesn't watch them.
 export module imlui.theme.system_fonts;
 

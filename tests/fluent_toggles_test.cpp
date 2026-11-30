@@ -161,7 +161,7 @@ TEST_F(FluentTogglesTest, ChipsAreToggleButtons) {
     EXPECT_FLOAT_EQ(tag.y, dp(32));
     EXPECT_FLOAT_EQ(tag.x, textW("Tag") + 2.0f * dp(12));
     EXPECT_FLOAT_EQ(laidOut(R"(Chip { "Tag", checked = true })").x, tag.x);
-    EXPECT_FLOAT_EQ(laidOut(R"(Chip { "Tag", icon = "add" })").x, tag.x + dp(16) + dp(8));
+    EXPECT_FLOAT_EQ(laidOut(R"(Chip { "Tag", icon = "add" })").x, tag.x + dp(20) + dp(8));
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 36, paddingX = 4 } })");
     const ImVec2 small = laidOut(R"(Chip { "Tag", variant = "assist" })");
     EXPECT_FLOAT_EQ(small.y, dp(36));
@@ -182,7 +182,7 @@ TEST_F(FluentTogglesTest, SegmentedSizesAndSelection) {
     const ImVec2 seg = laidOut(R"(SegmentedButton { model = { "Day", "Week", "Month" } })");
     const float widest = std::max({textW("Day"), textW("Week"), textW("Month")});
     EXPECT_FLOAT_EQ(seg.y, dp(32));
-    EXPECT_NEAR(seg.x, 3.0f * (widest + dp(16) + dp(8) + 2.0f * dp(12)) + 2.0f * dp(fluent::segmentedInsetDp), 0.01f);
+    EXPECT_NEAR(seg.x, 3.0f * (widest + dp(20) + dp(8) + 2.0f * dp(12)) + 2.0f * dp(fluent::segmentedInsetDp), 0.01f);
     EXPECT_FLOAT_EQ(laidOut(R"(SegmentedButton { model = { "A", "B" }, width = 300 })").x, 300.0f);
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 44 } })");
     EXPECT_FLOAT_EQ(laidOut(R"(SegmentedButton { model = { "A", "B" } })").y, dp(44));

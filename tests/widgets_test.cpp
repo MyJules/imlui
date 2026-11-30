@@ -380,7 +380,7 @@ TEST_F(WidgetsTest, TabIndicatorFollowsAZoomAtOnce) {
         int current = 1;
         const auto indicatorSpan = [&] {
             const fluent::Look look{fluent::themeTokens(), fluent::themeColors()};
-            const Color c = fluentSkin ? look.colors.accent : md::scheme().primary;
+            const Color c = fluentSkin ? look.colors.compoundBrandStroke : md::scheme().primary;
             std::vector<Vertex> drawn;
             ImVec2 size{};
             frame([&] {
@@ -967,7 +967,7 @@ TEST_F(WidgetsTest, LoopedControlsDrawTheirFocusIndicatorLast) {
     const std::vector<TabInfo> tabs{{"One", ""}, {"Two", ""}, {"Three", ""}};
     const std::vector<std::string> segments{"A", "B", "C"};
     const std::initializer_list<Color> md{md::scheme().secondary};
-    const std::initializer_list<Color> fl{look.colors.focusOuter, look.colors.focusInner};
+    const std::initializer_list<Color> fl{look.colors.strokeFocus2, look.colors.strokeFocus1};
     for (int which = 0; which < 4; ++which) {
         int current = 1;
         std::vector<Vertex> drawn;

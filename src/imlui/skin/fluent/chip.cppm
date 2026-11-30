@@ -1,8 +1,8 @@
-// Fluent chips. WinUI has no chip; the closest Fluent control is a ToggleButton (Fluent 2's interaction tag looks the
-// same: a control-height token with the control radius), so a chip is drawn as one, for every ChipVariant:
+// Fluent chips, drawn as Fluent 2's ToggleButton (its interaction tag looks the same: a control-height token with the
+// control radius), for every ChipVariant:
 //
-//   filter, suggestion, input -> unselected: a standard toggle button (neutral fill, 1dp stroke with a darker bottom
-//                                edge); selected: a checked toggle button (accent, following `tokens.buttonFill`)
+//   filter, suggestion, input -> unselected: a standard toggle button (neutral fill, 1dp stroke); selected: a
+//                                checked toggle button (accent, following `tokens.buttonFill`)
 //   assist                    -> always a standard button (an assist chip has no selected look, as in Material)
 //
 // A selected filter chip shows no check (a checked ToggleButton shows its fill); its leading icon, when it has one,

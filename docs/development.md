@@ -627,6 +627,22 @@ which is embedded with it), and the archive writer is `imlui_pack_lib` (links `i
 `imlui.resources.pak_format`, not the library's files). Generated modules are not checked by `tidy`; the generator is. To see what a manifest
 selects, run `build/<preset>/bin/imlui_rc --list <manifest> <file>` and read the file.
 
+**The Fluent icon subset.** `external/fonts/FluentSystemIcons-Regular.ttf` and `.codepoints` are made, not
+downloaded: `tools/fonts/subset_fluent_icons.py` (Python 3 with fontTools, `pip install fonttools`; a dev-time
+script, not part of the build) keeps the 16, 20 and 24px Regular glyphs of the Fluent names in the `fluentNames`
+table of `src/imlui/theme/icons.cppm`, re-encodes them from U+E000 and writes both files. After changing the table,
+download Microsoft's font and its name map (`fonts/FluentSystemIcons-Regular.ttf` and `.json` of
+[microsoft/fluentui-system-icons](https://github.com/microsoft/fluentui-system-icons), into an empty folder of their
+own) and run
+
+```sh
+python -I tools/fonts/subset_fluent_icons.py <download>/FluentSystemIcons-Regular.ttf \
+    <download>/FluentSystemIcons-Regular.json src/imlui/theme/icons.cppm external/fonts
+```
+
+It fails on a Fluent name without a 16, 20 or 24px Regular icon. `FluentFontsTest.MapsTheCommonMaterialNames` checks
+the result.
+
 ### Package tests
 
 `tests/package/` checks that an app can consume imlui each way [Getting started](getting-started.md#1-adding-imlui-to-your-project)
@@ -685,7 +701,7 @@ Tests that render use `imlui::test::HeadlessFrame`, a test-only module in `tests
 
 | Member | What |
 |---|---|
-| `HeadlessFrame{}` / `HeadlessFrame{{.width = ..., .height = ..., .deltaTime = ..., .builtins = true}}` | Creates an ImGui context with no window, backend or GPU (`RendererHasTextures`, so fonts aren't prebuilt; `RendererHasVtxOffset`, so a window may hold more than 64k vertices, like the OpenGL 3 backend), a `TypeRegistry` and a `Renderer`. It mounts `imlui:/` on `IMLUI_RESOURCES_DIR` (`src/resources/`) and `imlui:/fonts/` on `IMLUI_FONT_DIR` (`external/fonts`), or the library's embedded files with `.embedded = true`, and loads the Roboto text fonts and the icon font through those resources into the context, like the engine, so the widgets measure and draw as in the app; tests don't load fonts themselves. `builtins` registers the built-in element types first, like the engine. `fullDebug` gives the test scripts the whole `debug` library (`NativeHooks::fullDebug`, as `EngineConfig::fullDebugLibrary` does in an app); without it they get `debug.traceback` alone, as shipped, in every build: for the tests that use it to reach what the DSL and C++ hide. Frames don't apply a pending theme: call `applyPendingTheme()` between frames to apply one (it also switches the theme's fonts; see `fonts_test.cpp`), and set the default theme back at the end. |
+| `HeadlessFrame{}` / `HeadlessFrame{{.width = ..., .height = ..., .deltaTime = ..., .builtins = true}}` | Creates an ImGui context with no window, backend or GPU (`RendererHasTextures`, so fonts aren't prebuilt; `RendererHasVtxOffset`, so a window may hold more than 64k vertices, like the OpenGL 3 backend), a `TypeRegistry` and a `Renderer`. It mounts `imlui:/` on `IMLUI_RESOURCES_DIR` (`src/resources/`) and `imlui:/fonts/` on `IMLUI_FONT_DIR` (`external/fonts`), or the library's embedded files with `.embedded = true`, and loads the Roboto text fonts and the icon fonts (Material Icons, Fluent UI System Icons) through those resources into the context, like the engine, so the widgets measure and draw as in the app; tests don't load fonts themselves. `builtins` registers the built-in element types first, like the engine. `fullDebug` gives the test scripts the whole `debug` library (`NativeHooks::fullDebug`, as `EngineConfig::fullDebugLibrary` does in an app); without it they get `debug.traceback` alone, as shipped, in every build: for the tests that use it to reach what the DSL and C++ hide. Frames don't apply a pending theme: call `applyPendingTheme()` between frames to apply one (it also switches the theme's fonts; see `fonts_test.cpp`), and set the default theme back at the end. |
 | `registerType<T>(name)`, `renderer()`, `types()` | Register element types before the Lua state starts; the renderer (window title) and the registry. |
 | `resources()`, `loadedResources()` | The harness's `Resources`: mount more (`app:/` on a `test::TempDir`) before the state starts. The names the Lua state read or loaded. |
 | `images()` | The harness's `ImageCache`, which `Image` elements draw from (decoding from `resources()`). Its textures stay `WantCreate`: there is no backend. `renderFrame` ends with its `collect()`, like the Engine, so the byte budget applies. Without a backend the pixels stay in the texture (they're freed only once a texture's status is `OK`; a test that pretends an upload sets it). It decodes synchronously unless a test calls `setAsync(true)`; then `waitForPending()` waits for the background decodes and takes their results (they also post a frame request, one for the results the main thread takes together: `clearPosted()` afterwards). Test images live in `tests/data/` (`IMLUI_TEST_DATA_DIR`): mount `app:/` on it, or copy one into a `TempDir` with `write`. |

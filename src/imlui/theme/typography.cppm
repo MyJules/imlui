@@ -1,4 +1,4 @@
-// Typography: the Material 3 type scale and the Roboto text fonts.
+// Typography: the type scales (Material 3's, and Fluent 2's mapped onto the same styles) and the Roboto text fonts.
 export module imlui.theme.typography;
 
 import std;
@@ -10,11 +10,21 @@ import imlui.theme.font_library;
 export namespace imlui {
 
 enum class TextStyle : int {
-    DisplayLarge, DisplayMedium, DisplaySmall,
-    HeadlineLarge, HeadlineMedium, HeadlineSmall,
-    TitleLarge, TitleMedium, TitleSmall,
-    BodyLarge, BodyMedium, BodySmall,
-    LabelLarge, LabelMedium, LabelSmall,
+    DisplayLarge,
+    DisplayMedium,
+    DisplaySmall,
+    HeadlineLarge,
+    HeadlineMedium,
+    HeadlineSmall,
+    TitleLarge,
+    TitleMedium,
+    TitleSmall,
+    BodyLarge,
+    BodyMedium,
+    BodySmall,
+    LabelLarge,
+    LabelMedium,
+    LabelSmall,
     Count
 };
 
@@ -26,8 +36,16 @@ struct TextStyleInfo {
     Weight weight;
 };
 
-/// Name, size and weight of a text style (Material 3 type scale).
+/// The sizes and weights the text styles have: Material 3's type scale, or Fluent 2's (design "fluent") mapped onto the
+/// same styles. The theme sets it with the design, between frames.
+enum class TypeScale { Material, Fluent };
+void useTypeScale(TypeScale scale);
+[[nodiscard]] TypeScale typeScale();
+
+/// Name, size and weight of a text style in the type scale in use.
 [[nodiscard]] const TextStyleInfo& textStyleInfo(TextStyle s);
+/// The same in `scale`.
+[[nodiscard]] const TextStyleInfo& textStyleInfo(TextStyle s, TypeScale scale);
 
 /// The style named `name` ("bodyLarge", "titleSmall", ...).
 std::optional<TextStyle> textStyleFromName(std::string_view name);
@@ -70,16 +88,57 @@ namespace {
 
 /// Material 3 type scale (Roboto: Regular for display/headline/body, Medium for titles/labels).
 constexpr std::array<TextStyleInfo, static_cast<int>(TextStyle::Count)> textStyles = {{
-    {"displayLarge", 57, Weight::Regular}, {"displayMedium", 45, Weight::Regular}, {"displaySmall", 36, Weight::Regular},
-    {"headlineLarge", 32, Weight::Regular}, {"headlineMedium", 28, Weight::Regular}, {"headlineSmall", 24, Weight::Regular},
-    {"titleLarge", 22, Weight::Regular}, {"titleMedium", 16, Weight::Medium}, {"titleSmall", 14, Weight::Medium},
-    {"bodyLarge", 16, Weight::Regular}, {"bodyMedium", 14, Weight::Regular}, {"bodySmall", 12, Weight::Regular},
-    {"labelLarge", 14, Weight::Medium}, {"labelMedium", 12, Weight::Medium}, {"labelSmall", 11, Weight::Medium},
+    {"displayLarge", 57, Weight::Regular},
+    {"displayMedium", 45, Weight::Regular},
+    {"displaySmall", 36, Weight::Regular},
+    {"headlineLarge", 32, Weight::Regular},
+    {"headlineMedium", 28, Weight::Regular},
+    {"headlineSmall", 24, Weight::Regular},
+    {"titleLarge", 22, Weight::Regular},
+    {"titleMedium", 16, Weight::Medium},
+    {"titleSmall", 14, Weight::Medium},
+    {"bodyLarge", 16, Weight::Regular},
+    {"bodyMedium", 14, Weight::Regular},
+    {"bodySmall", 12, Weight::Regular},
+    {"labelLarge", 14, Weight::Medium},
+    {"labelMedium", 12, Weight::Medium},
+    {"labelSmall", 11, Weight::Medium},
 }};
+
+/// Fluent 2's type ramp (packages/tokens/src/global/typographyStyles.ts of microsoft/fluentui, Regular and Semibold;
+/// Medium is the Semibold face under Fluent) on the same styles: display = display 68 / largeTitle 40 / title1 32,
+/// headline = title2 28 / title3 24 / subtitle1 20, title = subtitle1 20 / subtitle2 16 / body1Strong 14, body =
+/// body2 16 / body1 14 / caption1 12, label = body1Strong 14 / caption1Strong 12 / caption2Strong 10.
+constexpr std::array<TextStyleInfo, static_cast<int>(TextStyle::Count)> fluentTextStyles = {{
+    {"displayLarge", 68, Weight::Medium},
+    {"displayMedium", 40, Weight::Medium},
+    {"displaySmall", 32, Weight::Medium},
+    {"headlineLarge", 28, Weight::Medium},
+    {"headlineMedium", 24, Weight::Medium},
+    {"headlineSmall", 20, Weight::Medium},
+    {"titleLarge", 20, Weight::Medium},
+    {"titleMedium", 16, Weight::Medium},
+    {"titleSmall", 14, Weight::Medium},
+    {"bodyLarge", 16, Weight::Regular},
+    {"bodyMedium", 14, Weight::Regular},
+    {"bodySmall", 12, Weight::Regular},
+    {"labelLarge", 14, Weight::Medium},
+    {"labelMedium", 12, Weight::Medium},
+    {"labelSmall", 10, Weight::Medium},
+}};
+
+TypeScale currentScale = TypeScale::Material;
 
 } // namespace
 
-const TextStyleInfo& textStyleInfo(TextStyle s) { return textStyles[static_cast<std::size_t>(s)]; }
+void useTypeScale(TypeScale scale) { currentScale = scale; }
+TypeScale typeScale() { return currentScale; }
+
+const TextStyleInfo& textStyleInfo(TextStyle s) { return textStyleInfo(s, currentScale); }
+const TextStyleInfo& textStyleInfo(TextStyle s, TypeScale scale) {
+    const auto i = static_cast<std::size_t>(s);
+    return scale == TypeScale::Fluent ? fluentTextStyles[i] : textStyles[i];
+}
 
 std::optional<TextStyle> textStyleFromName(std::string_view name) {
     for (std::size_t i = 0; i < static_cast<std::size_t>(TextStyle::Count); ++i)

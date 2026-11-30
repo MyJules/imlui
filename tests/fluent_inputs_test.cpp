@@ -118,7 +118,7 @@ TEST_F(FluentInputsTest, TextFieldWidthsResolve) {
     // Narrower than its insets: the input keeps a pixel at its inset (paddingX, the icon, the gap), like Material's,
     // and doesn't stretch over its siblings to the available width.
     EXPECT_LE(laidOut(R"(TextField { width = 10, leadingIcon = "search", trailingIcon = "clear" })").x,
-              dp(12 + 16 + 8) + 1.0f);
+              dp(12 + 20 + 8) + 1.0f);
     EXPECT_TRUE(luaui::errors().empty());
 }
 
@@ -220,7 +220,7 @@ TEST_F(FluentInputsTest, SpinBoxStepsAndClamps) {
     const ImVec2 a = probe().min(), b = probe().max();
     const float cy = (a.y + b.y) * 0.5f, bw = dp(fluent::innerButtonWidth), m = dp(fluent::innerButtonMargin);
     const float inc = b.x - m - bw * 1.5f, dec = b.x - m - bw * 0.5f; // up, then down
-    click(inc, cy); // 4 + 2, clamped to 5
+    click(inc, cy);                                                   // 4 + 2, clamped to 5
     run(R"(assert(s.v == 5 and math.type(s.v) == "integer", tostring(s.v)))");
     run(R"(assert(got == 5, tostring(got)))");
     click(inc, cy); // disabled at `to`
@@ -329,7 +329,7 @@ TEST_F(FluentInputsTest, ColorPickerSizes) {
     const ImVec2 plain = laidOut(R"(ColorPicker { color = "#336699" })");
     // paddingX, the swatch, a gap, the hex, a gap, the chevron, paddingX.
     const float natural = dp(12) + (dp(32) - 2.0f * dp(fluent::swatchInset)) + dp(8) +
-                          md::measure(fluent::bodyStyle, "#336699").x + dp(8) + dp(16) + dp(12);
+                          md::measure(fluent::bodyStyle, "#336699").x + dp(8) + dp(20) + dp(12);
     EXPECT_FLOAT_EQ(plain.x, natural);
     EXPECT_FLOAT_EQ(plain.y, dp(32));
     EXPECT_FLOAT_EQ(laidOut(R"(ColorPicker { color = "#336699", label = "Seed" })").y, header() + dp(32));

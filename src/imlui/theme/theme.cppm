@@ -18,7 +18,7 @@ import imlui.theme.icons;
 import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
 import imlui.theme.style_fields;
-import imlui.theme.system_fonts;
+import imlui.theme.typography;
 
 export namespace imlui {
 
@@ -73,20 +73,26 @@ inline constexpr float maxFontScale = 4.0f;
 
 /// The tokens design "fluent" draws with under `t`: fluentTokens() with `t.tokens` applied.
 [[nodiscard]] SkinTokens fluentTokensFor(const Theme& t);
+/// The key color of the Fluent brand ramp under `t`: the scheme's `primary` when the theme overrides it (`colors = {
+/// primary = ... }`), else the seed.
+[[nodiscard]] Color fluentBrandKey(const Theme& t);
+/// The Fluent colors design "fluent" draws with under `t`: fluent::colorsFor(fluentBrandKey(t), t.dark).
+[[nodiscard]] fluent::Colors fluentColorsFor(const Theme& t);
 /// The tokens the Material skin draws with under `t`: materialTokens() with the overlay radius of `t.shape`
 /// (extraLarge, a dialog's corners), then `t.tokens` applied.
 [[nodiscard]] SkinTokens materialTokensFor(const Theme& t);
 
-/// The fonts `t` draws with (applyPendingTheme() uses them): its `fonts`, and under design "fluent" the Segoe faces for
-/// the type-scale faces it leaves unset, where the system has them (systemFont(); the Regular one for Medium too
-/// when only it is there). Elsewhere, and outside Windows, `t.fonts` as they are (Roboto for the unset faces).
+/// The fonts `t` draws with (applyPendingTheme() uses them): its `fonts`, and under design "fluent" the bundled Selawik
+/// faces (fluentRegularFont, fluentMediumFont) for the type-scale faces it leaves unset. Under any other design
+/// `t.fonts` as they are (Roboto for the unset faces).
 [[nodiscard]] FontSet designFonts(const Theme& t);
 
 /// Schedules `t` to become the theme at the start of the next frame
 /// (safe to call from inside a frame, e.g. from a Lua click handler). Values out of range are brought into it:
 /// `fontScale` is clamped (not finite: 1), `spacing` and `shape` radii too (not finite: the default), colors (`seed`,
 /// the scheme's roles, `imguiColors`) to 0..1 (clampColor: NaN is 0), and style overrides with a styleValueProblem()
-/// are dropped, and so are token overrides with a tokenProblem(). imlui.lua.theme_table reports them to the script first.
+/// are dropped, and so are token overrides with a tokenProblem(). imlui.lua.theme_table reports them to the script
+/// first.
 void setTheme(Theme t);
 
 /// Applies a pending theme, its fonts included (useFontSet()); call between frames. Returns true if it changed.
@@ -113,10 +119,18 @@ using FloatField = float ImGuiStyle::*;
 /// The ImGuiStyle fields that are the width of a line (borders, separators, the text cursor): applyNow() keeps one
 /// that is set at least a pixel wide at any DPI scale.
 constexpr std::array<FloatField, 13> lineWidthFields{
-    &ImGuiStyle::WindowBorderSize,  &ImGuiStyle::ChildBorderSize,         &ImGuiStyle::PopupBorderSize,
-    &ImGuiStyle::FrameBorderSize,   &ImGuiStyle::TabBorderSize,           &ImGuiStyle::TabBarBorderSize,
-    &ImGuiStyle::TabBarOverlineSize, &ImGuiStyle::SeparatorTextBorderSize, &ImGuiStyle::SeparatorSize,
-    &ImGuiStyle::ImageBorderSize,   &ImGuiStyle::DragDropTargetBorderSize, &ImGuiStyle::TreeLinesSize,
+    &ImGuiStyle::WindowBorderSize,
+    &ImGuiStyle::ChildBorderSize,
+    &ImGuiStyle::PopupBorderSize,
+    &ImGuiStyle::FrameBorderSize,
+    &ImGuiStyle::TabBorderSize,
+    &ImGuiStyle::TabBarBorderSize,
+    &ImGuiStyle::TabBarOverlineSize,
+    &ImGuiStyle::SeparatorTextBorderSize,
+    &ImGuiStyle::SeparatorSize,
+    &ImGuiStyle::ImageBorderSize,
+    &ImGuiStyle::DragDropTargetBorderSize,
+    &ImGuiStyle::TreeLinesSize,
     &ImGuiStyle::InputTextCursorSize,
 };
 
@@ -192,8 +206,8 @@ void applyMaterial(const Theme& t, ImGuiStyle& st) {
     set(ImGuiCol_ResizeGrip, s.primary.withAlpha(0.2f));
     set(ImGuiCol_ResizeGripHovered, s.primary.withAlpha(0.6f));
     set(ImGuiCol_ResizeGripActive, s.primary);
-    // A tab bar is a window's title bar (TitleBg); the selected tab is the window's body (Window's surfaceContainerLow),
-    // so it reads as part of it.
+    // A tab bar is a window's title bar (TitleBg); the selected tab is the window's body (Window's
+    // surfaceContainerLow), so it reads as part of it.
     set(ImGuiCol_Tab, s.surfaceContainer);
     set(ImGuiCol_TabHovered, layer(s.surfaceContainer, s.onSurface, 0.08f));
     set(ImGuiCol_TabSelected, s.surfaceContainerLow);
@@ -262,15 +276,17 @@ void applyMaterialTokens(const Theme& t, ImGuiStyle& st) {
 void applyFluent(const Theme& t, ImGuiStyle& st) {
     applyMaterial(t, st);
     const SkinTokens k = fluentTokensFor(t);
-    const fluent::Colors c = fluent::colorsFor(t.scheme, t.dark);
+    const fluent::Colors c = fluentColorsFor(t);
     const float pad = k.paddingX * k.density;
     // ImGui's frame height is the font size (16dp base, times fontScale) plus twice FramePadding.y.
     const float frameY = std::max(0.0f, (k.controlHeight * k.density - 16.0f * t.fontScale) * 0.5f);
     st.FramePadding = {pad, frameY};
     st.ItemInnerSpacing = {k.gap * k.density, st.ItemInnerSpacing.y};
+    // Fluent 2 rounds dialogs with borderRadiusXLarge (overlayRadius) and menus, popovers and cards with
+    // borderRadiusMedium, a control's (controlRadius).
     st.WindowRounding = k.overlayRadius;
-    st.ChildRounding = k.overlayRadius;
-    st.PopupRounding = k.overlayRadius;
+    st.ChildRounding = k.controlRadius;
+    st.PopupRounding = k.controlRadius;
     st.FrameRounding = k.controlRadius;
     st.TabRounding = k.controlRadius;
     st.GrabRounding = k.controlRadius;
@@ -283,58 +299,60 @@ void applyFluent(const Theme& t, ImGuiStyle& st) {
     ImVec4* col = st.Colors;
     auto set = [&](ImGuiCol idx, Color v) { col[idx] = v.vec4(); };
     const Color clear{0, 0, 0, 0};
-    set(ImGuiCol_Text, c.text);
-    set(ImGuiCol_TextDisabled, c.textDisabled);
-    set(ImGuiCol_WindowBg, c.background);
+    set(ImGuiCol_Text, c.neutralForeground1);
+    set(ImGuiCol_TextDisabled, c.neutralForegroundDisabled);
+    set(ImGuiCol_WindowBg, c.neutralBackground2);
     set(ImGuiCol_ChildBg, clear);
-    set(ImGuiCol_PopupBg, c.flyout);
-    set(ImGuiCol_InputTextCursor, c.text);
-    set(ImGuiCol_Border, c.cardStroke);
-    set(ImGuiCol_FrameBg, c.control);
-    set(ImGuiCol_FrameBgHovered, c.controlHover);
-    set(ImGuiCol_FrameBgActive, c.controlInputActive);
-    set(ImGuiCol_TitleBg, c.background);
-    set(ImGuiCol_TitleBgActive, c.background);
-    set(ImGuiCol_TitleBgCollapsed, c.background);
-    set(ImGuiCol_MenuBarBg, c.background);
+    set(ImGuiCol_PopupBg, c.neutralBackground1);
+    set(ImGuiCol_InputTextCursor, c.neutralForeground1);
+    set(ImGuiCol_Border, c.neutralStroke2);
+    set(ImGuiCol_FrameBg, c.neutralBackground1);
+    set(ImGuiCol_FrameBgHovered, c.neutralBackground1Hover);
+    set(ImGuiCol_FrameBgActive, c.neutralBackground1);
+    set(ImGuiCol_TitleBg, c.neutralBackground2);
+    set(ImGuiCol_TitleBgActive, c.neutralBackground2);
+    set(ImGuiCol_TitleBgCollapsed, c.neutralBackground2);
+    set(ImGuiCol_MenuBarBg, c.neutralBackground2);
     set(ImGuiCol_ScrollbarBg, clear);
-    set(ImGuiCol_ScrollbarGrab, c.controlStrongStroke);
-    set(ImGuiCol_ScrollbarGrabHovered, c.textSecondary);
-    set(ImGuiCol_ScrollbarGrabActive, c.text);
-    set(ImGuiCol_CheckMark, c.accent);
-    set(ImGuiCol_SliderGrab, c.accent);
-    set(ImGuiCol_SliderGrabActive, c.accentPressed);
-    set(ImGuiCol_Button, c.control);
-    set(ImGuiCol_ButtonHovered, c.controlHover);
-    set(ImGuiCol_ButtonActive, c.controlPressed);
-    set(ImGuiCol_Header, c.subtleHover);
-    set(ImGuiCol_HeaderHovered, c.subtleHover);
-    set(ImGuiCol_HeaderActive, c.subtlePressed);
-    set(ImGuiCol_Separator, c.divider);
-    set(ImGuiCol_SeparatorHovered, c.controlStrongStroke);
-    set(ImGuiCol_SeparatorActive, c.accent);
+    set(ImGuiCol_ScrollbarGrab, c.neutralStrokeAccessible);
+    set(ImGuiCol_ScrollbarGrabHovered, c.neutralStrokeAccessibleHover);
+    set(ImGuiCol_ScrollbarGrabActive, c.neutralStrokeAccessiblePressed);
+    set(ImGuiCol_CheckMark, c.compoundBrandForeground1);
+    set(ImGuiCol_SliderGrab, c.compoundBrandBackground);
+    set(ImGuiCol_SliderGrabActive, c.compoundBrandBackgroundPressed);
+    set(ImGuiCol_Button, c.neutralBackground1);
+    set(ImGuiCol_ButtonHovered, c.neutralBackground1Hover);
+    set(ImGuiCol_ButtonActive, c.neutralBackground1Pressed);
+    set(ImGuiCol_Header, c.subtleBackgroundSelected);
+    set(ImGuiCol_HeaderHovered, c.subtleBackgroundHover);
+    set(ImGuiCol_HeaderActive, c.subtleBackgroundPressed);
+    set(ImGuiCol_Separator, c.neutralStroke2);
+    set(ImGuiCol_SeparatorHovered, c.neutralStrokeAccessible);
+    set(ImGuiCol_SeparatorActive, c.compoundBrandStroke);
     set(ImGuiCol_ResizeGrip, clear);
-    set(ImGuiCol_ResizeGripHovered, c.controlStrongStroke);
-    set(ImGuiCol_ResizeGripActive, c.accent);
+    set(ImGuiCol_ResizeGripHovered, c.neutralStrokeAccessible);
+    set(ImGuiCol_ResizeGripActive, c.compoundBrandStroke);
     set(ImGuiCol_Tab, clear);
-    set(ImGuiCol_TabHovered, c.subtleHover);
-    set(ImGuiCol_TabSelected, c.layer);
-    set(ImGuiCol_TabSelectedOverline, c.accent);
+    set(ImGuiCol_TabHovered, c.subtleBackgroundHover);
+    set(ImGuiCol_TabSelected, c.neutralBackground1);
+    set(ImGuiCol_TabSelectedOverline, c.compoundBrandStroke);
     set(ImGuiCol_TabDimmed, clear);
-    set(ImGuiCol_TabDimmedSelected, c.layer);
+    set(ImGuiCol_TabDimmedSelected, c.neutralBackground1);
     set(ImGuiCol_TabDimmedSelectedOverline, clear);
-    set(ImGuiCol_PlotLines, c.accent);
-    set(ImGuiCol_PlotHistogram, c.accent);
-    set(ImGuiCol_TableHeaderBg, c.subtleHover);
-    set(ImGuiCol_TableBorderStrong, c.divider);
-    set(ImGuiCol_TableBorderLight, c.divider);
+    set(ImGuiCol_PlotLines, c.brandBackground);
+    set(ImGuiCol_PlotHistogram, c.brandBackground);
+    set(ImGuiCol_TableHeaderBg, c.neutralBackground1Hover);
+    set(ImGuiCol_TableBorderStrong, c.neutralStroke2);
+    set(ImGuiCol_TableBorderLight, c.neutralStroke2);
     set(ImGuiCol_TableRowBg, clear);
-    set(ImGuiCol_TableRowBgAlt, c.subtlePressed);
-    set(ImGuiCol_TextLink, c.accentText);
-    set(ImGuiCol_TextSelectedBg, c.accent.withAlpha(0.4f));
-    set(ImGuiCol_NavCursor, c.focusOuter);
-    set(ImGuiCol_NavWindowingDimBg, c.smoke);
-    set(ImGuiCol_ModalWindowDimBg, c.smoke);
+    set(ImGuiCol_TableRowBgAlt, c.neutralBackground1Hover);
+    set(ImGuiCol_TextLink, c.brandForegroundLink);
+    set(ImGuiCol_TextSelectedBg, c.brandBackground.withAlpha(0.4f));
+    set(ImGuiCol_NavCursor, c.strokeFocus2);
+    set(ImGuiCol_NavWindowingDimBg, c.backgroundOverlay);
+    set(ImGuiCol_ModalWindowDimBg, c.backgroundOverlay);
+    set(ImGuiCol_DockingPreview, c.brandBackground.withAlpha(0.3f));
+    set(ImGuiCol_DockingEmptyBg, c.neutralBackground2);
 }
 
 void applyNow(const Theme& t) {
@@ -394,6 +412,13 @@ void applyNow(const Theme& t) {
 const Theme& theme() { return currentTheme; }
 SkinTokens fluentTokensFor(const Theme& t) { return applyTokenOverrides(fluentTokens(), t.tokens); }
 
+Color fluentBrandKey(const Theme& t) {
+    // generateScheme() caches its last few schemes: the theme's own was made from this seed already.
+    return t.scheme.primary != generateScheme(t.seed, t.dark).primary ? t.scheme.primary : t.seed;
+}
+
+fluent::Colors fluentColorsFor(const Theme& t) { return fluent::colorsFor(fluentBrandKey(t), t.dark); }
+
 SkinTokens materialTokensFor(const Theme& t) {
     SkinTokens base = materialTokens();
     base.overlayRadius = t.shape.extraLarge;
@@ -427,12 +452,8 @@ void setTheme(Theme t) {
 FontSet designFonts(const Theme& t) {
     FontSet set = t.fonts;
     if (t.design != fluent::designName) return set;
-    const std::optional<std::string> regular = systemFont(fluentRegularFont);
-    if (set.regular.empty() && regular) set.regular = *regular;
-    if (set.medium.empty()) {
-        const std::optional<std::string> medium = systemFont(fluentMediumFont);
-        if (medium || regular) set.medium = medium ? *medium : *regular;
-    }
+    if (set.regular.empty()) set.regular = fluentRegularFont;
+    if (set.medium.empty()) set.medium = fluentMediumFont;
     return set;
 }
 
@@ -442,8 +463,10 @@ bool applyPendingTheme() {
     pendingTheme.reset();
     ++generation;
     applyNow(currentTheme);
+    const bool fluentDesign = currentTheme.design == fluent::designName;
+    useTypeScale(fluentDesign ? TypeScale::Fluent : TypeScale::Material);
     useFontSet(designFonts(currentTheme));
-    useFluentIcons(currentTheme.design == fluent::designName);
+    useFluentIcons(fluentDesign);
     return true;
 }
 

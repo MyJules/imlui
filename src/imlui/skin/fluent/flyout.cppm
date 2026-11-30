@@ -41,13 +41,13 @@ module :private;
 namespace imlui::fluent {
 
 void drawFlyout(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, const Look& look) {
-    drawControl(dl, a, b, radius, {look.colors.flyout, look.colors.flyoutStroke, look.colors.flyoutStroke, {}},
-                strokeWidth(look));
+    const auto& c = look.colors;
+    drawControl(dl, a, b, radius, {c.neutralBackground1, c.neutralStroke2, c.neutralStroke2, {}}, strokeWidth(look));
 }
 
 void pushFlyoutStyle(const Look& look, ImVec2 padding) {
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, look.colors.flyout.vec4());
-    ImGui::PushStyleColor(ImGuiCol_Border, look.colors.flyoutStroke.vec4());
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, look.colors.neutralBackground1.vec4());
+    ImGui::PushStyleColor(ImGuiCol_Border, look.colors.neutralStroke2.vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, padding);
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, overlayRadius(look));
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, strokeWidth(look));

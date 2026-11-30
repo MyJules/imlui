@@ -21,7 +21,7 @@ struct Look {
 
 /// fluentTokensFor(theme()), made again when the theme changed (themeGeneration()): FluentSkin::tokens()'s default.
 [[nodiscard]] const SkinTokens& themeTokens();
-/// colorsFor(theme().scheme, theme().dark), made again when the theme changed: FluentSkin::colors()'s default.
+/// fluentColorsFor(theme()), made again when the theme changed: FluentSkin::colors()'s default.
 [[nodiscard]] const Colors& themeColors();
 
 // Metrics, in pixels (the tokens are dp). Heights, paddings and gaps include the density.
@@ -69,7 +69,7 @@ const Colors& themeColors() {
     static std::uint64_t generation = never;
     if (generation != themeGeneration()) {
         generation = themeGeneration();
-        colors = colorsFor(theme().scheme, theme().dark);
+        colors = fluentColorsFor(theme());
     }
     return colors;
 }

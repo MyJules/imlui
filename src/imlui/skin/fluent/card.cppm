@@ -1,9 +1,9 @@
-// Fluent cards: WinUI's card (a translucent card fill, a 1dp card stroke, the overlay radius), for every
-// CardVariant.
+// Fluent cards (neutralBackground1, the overlay radius), for every CardVariant. Fluent 2's card has a shadow4 and no
+// stroke; until the shadows land (docs/roadmap.md, Fluent 2 step 3) a neutralStroke2 stroke marks its edge.
 //
-//   elevated (default) -> the card fill and the card stroke (Fluent marks elevation with the stroke, not a shadow)
-//   filled             -> the layer fill, no stroke
-//   outlined           -> no fill of its own (the surface it is on), a divider-colored stroke
+//   elevated (default) -> neutralBackground1 and the neutralStroke2 stroke
+//   filled             -> neutralBackground1, no stroke
+//   outlined           -> no fill of its own (the surface it is on), a neutralStroke2 stroke
 //
 // A `color` replaces the fill; `rounding` (dp) replaces the overlay radius. The card is md::beginCard's child window
 // with these colors, so its sizes (md::cardSize: 320dp natural width, the content plus the padding), its card stack
@@ -56,11 +56,11 @@ Color overSurface(Color c) { return overlay(md::surfaceColor(), c.withAlpha(1.0f
 CardColors cardColors(const Look& look, CardVariant variant) {
     const Colors& c = look.colors;
     switch (variant) {
-    case CardVariant::Elevated: return {overSurface(c.card), c.cardStroke};
-    case CardVariant::Filled: return {overSurface(c.layer), Color{0, 0, 0, 0}};
-    case CardVariant::Outlined: return {md::surfaceColor(), c.divider};
+    case CardVariant::Elevated: return {overSurface(c.neutralBackground1), c.neutralStroke2};
+    case CardVariant::Filled: return {overSurface(c.neutralBackground1), Color{0, 0, 0, 0}};
+    case CardVariant::Outlined: return {md::surfaceColor(), c.neutralStroke2};
     }
-    return {overSurface(c.card), c.cardStroke};
+    return {overSurface(c.neutralBackground1), c.neutralStroke2};
 }
 
 bool beginCard(const Look& look, const char* id, CardVariant variant, float width, float padding, float height,

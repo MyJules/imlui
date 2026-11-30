@@ -43,11 +43,11 @@ void cell(TextStyle style, std::string_view text, float rowH, Color color, Color
 } // namespace
 
 void tableHeaderCell(const Look& look, std::string_view text, float rowH) {
-    cell(tableHeaderStyle, text, rowH, look.colors.textSecondary, look.colors.textDisabled);
+    cell(tableHeaderStyle, text, rowH, look.colors.neutralForeground2, look.colors.neutralForegroundDisabled);
 }
 
 void tableCell(const Look& look, std::string_view text, float rowH, std::optional<Color> color) {
-    cell(bodyStyle, text, rowH, color.value_or(look.colors.text), look.colors.textDisabled);
+    cell(bodyStyle, text, rowH, color.value_or(look.colors.neutralForeground1), look.colors.neutralForegroundDisabled);
 }
 
 } // namespace imlui::fluent

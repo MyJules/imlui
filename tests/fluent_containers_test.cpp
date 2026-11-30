@@ -175,9 +175,9 @@ TEST_F(FluentContainersTest, CardSizeFollowsThePadding) {
 TEST_F(FluentContainersTest, CardVariantsMapToFluentFills) {
     const fluent::Look look = fluentSkin().look();
     const fluent::Colors& c = look.colors;
-    EXPECT_EQ(fluent::cardColors(look, CardVariant::Elevated).stroke, c.cardStroke);
+    EXPECT_EQ(fluent::cardColors(look, CardVariant::Elevated).stroke, c.neutralStroke2);
     EXPECT_EQ(fluent::cardColors(look, CardVariant::Filled).stroke.a, 0.0f);
-    EXPECT_EQ(fluent::cardColors(look, CardVariant::Outlined).stroke, c.divider);
+    EXPECT_EQ(fluent::cardColors(look, CardVariant::Outlined).stroke, c.neutralStroke2);
     for (const CardVariant v : {CardVariant::Elevated, CardVariant::Filled, CardVariant::Outlined})
         EXPECT_FLOAT_EQ(fluent::cardColors(look, v).fill.a, 1.0f);
 
@@ -187,8 +187,8 @@ TEST_F(FluentContainersTest, CardVariantsMapToFluentFills) {
                         Card { color = "#ff0000", x } })");
     m_h.renderFrames("root", 2);
     const Color bg = Color::from(ImGui::GetStyle().Colors[ImGuiCol_WindowBg]);
-    EXPECT_EQ(block("e")->surface(), overlay(bg, c.card.withAlpha(1.0f), c.card.a));
-    EXPECT_EQ(block("f")->surface(), c.layer);
+    EXPECT_EQ(block("e")->surface(), overlay(bg, c.neutralBackground1.withAlpha(1.0f), c.neutralBackground1.a));
+    EXPECT_EQ(block("f")->surface(), c.neutralBackground1);
     EXPECT_EQ(block("o")->surface(), bg);
     EXPECT_EQ(block("x")->surface(), (Color{1, 0, 0, 1}));
     EXPECT_EQ(block("e")->cards(), 1u);
@@ -231,7 +231,7 @@ TEST_F(FluentContainersTest, DialogOpensClosesAndKeepsItsStacksBalanced) {
     m_h.renderFrames("root", 3);
     EXPECT_GE(block("inner")->renders(), 2);
     const fluent::Colors& c = fluentSkin().colors();
-    EXPECT_EQ(block("inner")->surface(), c.layer);
+    EXPECT_EQ(block("inner")->surface(), c.neutralBackground1);
     EXPECT_EQ(md::surfaceDepth(), 0u); // popped by endDialog
     const ImGuiWindow* dlg = activeWindow("Delete?");
     ASSERT_NE(dlg, nullptr);
@@ -256,7 +256,7 @@ TEST_F(FluentContainersTest, DialogOpensClosesAndKeepsItsStacksBalanced) {
     luaui::clearErrors();
     run("inner.boom = false");
     m_h.renderFrames("root", 3);
-    EXPECT_EQ(block("inner")->surface(), c.layer);
+    EXPECT_EQ(block("inner")->surface(), c.neutralBackground1);
     EXPECT_TRUE(luaui::errors().empty());
 }
 
@@ -382,9 +382,9 @@ TEST_F(FluentContainersTest, ChromeHooksGiveFluentValues) {
     const fluent::Look look = f.look();
     const fluent::Colors& c = look.colors;
     const Skin::TableChrome table = f.tableChrome();
-    EXPECT_EQ(table.border, c.divider);
-    EXPECT_EQ(table.header, c.subtleHover);
-    EXPECT_EQ(table.selectedText, c.text);
+    EXPECT_EQ(table.border, c.neutralStroke2);
+    EXPECT_EQ(table.header, c.subtleBackgroundSelected);
+    EXPECT_EQ(table.selectedText, c.neutralForeground1);
     EXPECT_FLOAT_EQ(table.cellPaddingX, dp(12));
     EXPECT_FLOAT_EQ(table.headerHeight, dp(32));
     for (const auto& [name, variant, height] :
@@ -394,10 +394,10 @@ TEST_F(FluentContainersTest, ChromeHooksGiveFluentValues) {
         const Skin::TopAppBarChrome bar = f.topAppBarChrome(variant);
         EXPECT_FLOAT_EQ(bar.rowHeight, dp(48)) << name;
         EXPECT_FLOAT_EQ(bar.height, dp(height)) << name;
-        EXPECT_EQ(bar.title, c.text);
+        EXPECT_EQ(bar.title, c.neutralForeground1);
     }
-    EXPECT_EQ(f.separatorTextColor(), c.textSecondary);
-    EXPECT_EQ(f.linkColor(), std::optional<Color>{c.accentText});
+    EXPECT_EQ(f.separatorTextColor(), c.neutralForeground2);
+    EXPECT_EQ(f.linkColor(), std::optional<Color>{c.brandForeground1});
     EXPECT_FLOAT_EQ(laidOut(R"(TopAppBar { title = "T", width = 300 })").y, dp(48));
 
     // The tokens reach the table: padding and header height.

@@ -31,7 +31,7 @@ void divider(const Look& look, float insetStart, float insetEnd, float width) {
     const float w = width > 0.0f ? width : layout::availableWidth();
     const ImVec2 size = dividerSize(look, w);
     ImGui::Dummy(size);
-    md::hLine(ImGui::GetWindowDrawList(), p.x + dp(insetStart), p.x + w - dp(insetEnd), p.y, look.colors.divider,
+    md::hLine(ImGui::GetWindowDrawList(), p.x + dp(insetStart), p.x + w - dp(insetEnd), p.y, look.colors.neutralStroke2,
               size.y);
 }
 

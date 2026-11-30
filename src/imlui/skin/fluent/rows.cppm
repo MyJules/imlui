@@ -24,15 +24,15 @@ inline constexpr float indicatorThickness = 3.0f;
 inline constexpr float indicatorLength = 16.0f;
 inline constexpr float indicatorPressedLength = 10.0f;
 
-/// A selected subtle item's colors (a list row, a navigation item) in `state`: the subtle fills one step on (at rest
-/// subtleHover, hovered subtlePressed, pressed subtleHover; disabled subtlePressed, so the selection still shows).
+/// A selected subtle item's colors (a list row, a navigation item) in `state`: subtleBackgroundSelected at rest (and
+/// disabled, so the selection still shows), subtleBackgroundHover hovered, subtleBackgroundPressed pressed.
 [[nodiscard]] ControlColors selectedColors(const Look& look, State state);
 /// A subtle item's colors in `state`, `selected` (0..1, an animated selection) of the way from the unselected ones
 /// to selectedColors().
 [[nodiscard]] ControlColors rowColors(const Look& look, State state, float selected);
 /// Draws the selection indicator centered on `c`, `length` pixels long (indicatorLength in dp at full size),
-/// vertical (at a row's left edge) or horizontal (under a selector bar item), in accent (accentDisabled when
-/// `disabled`).
+/// vertical (at a row's left edge) or horizontal (under a selector bar item), in compoundBrandStroke
+/// (neutralForegroundDisabled when `disabled`).
 void drawIndicator(ImDrawList* dl, ImVec2 c, float length, bool vertical, bool disabled, const Look& look);
 
 } // namespace imlui::fluent
@@ -50,12 +50,12 @@ constexpr Color clear{0, 0, 0, 0};
 ControlColors selectedColors(const Look& look, State state) {
     const Colors& c = look.colors;
     switch (state) {
-    case State::Rest: return {c.subtleHover, clear, clear, c.text};
-    case State::Hover: return {c.subtlePressed, clear, clear, c.text};
-    case State::Pressed: return {c.subtleHover, clear, clear, c.textSecondary};
-    case State::Disabled: return {c.subtlePressed, clear, clear, c.textDisabled};
+    case State::Rest: return {c.subtleBackgroundSelected, clear, clear, c.neutralForeground1};
+    case State::Hover: return {c.subtleBackgroundHover, clear, clear, c.neutralForeground1};
+    case State::Pressed: return {c.subtleBackgroundPressed, clear, clear, c.neutralForeground1};
+    case State::Disabled: return {c.subtleBackgroundSelected, clear, clear, c.neutralForegroundDisabled};
     }
-    return {c.subtleHover, clear, clear, c.text};
+    return {c.subtleBackgroundSelected, clear, clear, c.neutralForeground1};
 }
 
 ControlColors rowColors(const Look& look, State state, float selected) {
@@ -74,7 +74,7 @@ void drawIndicator(ImDrawList* dl, ImVec2 c, float length, bool vertical, bool d
     const float th = std::max(1.0f, std::round(dp(indicatorThickness)));
     const ImVec2 half = vertical ? ImVec2{th * 0.5f, length * 0.5f} : ImVec2{length * 0.5f, th * 0.5f};
     md::fillRoundRect(dl, {c.x - half.x, c.y - half.y}, {c.x + half.x, c.y + half.y}, th * 0.5f,
-                      disabled ? look.colors.accentDisabled : look.colors.accent);
+                      disabled ? look.colors.neutralForegroundDisabled : look.colors.compoundBrandStroke);
 }
 
 } // namespace imlui::fluent

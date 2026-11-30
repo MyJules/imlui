@@ -1,7 +1,8 @@
-// Fluent dialog: WinUI's ContentDialog. A modal over the smoke fill, the layer fill with a flyout-stroke border of the
-// stroke width, the overlay radius, 24dp padding, 320-548dp wide (or `width`), the title in titleLarge (WinUI's
-// subtitle style) 12dp above the content; a hero icon (which ContentDialog doesn't have) is centered above the title
-// in the accent color. A dialog's buttons are its children (Button elements), so they draw through fluent::button.
+// Fluent dialog. A modal over backgroundOverlay, neutralBackground1 with a neutralStroke2 border of the stroke width
+// (Fluent 2's shadow64 comes with the containers step), the overlay radius, 24dp padding, 320-548dp wide (or `width`),
+// the title in titleLarge (WinUI's subtitle style) 12dp above the content; a hero icon (which ContentDialog doesn't
+// have) is centered above the title in the accent color. A dialog's buttons are its children (Button elements), so they
+// draw through fluent::button.
 //
 // Everything else is md::beginDialog's: `*open` drives the popup, Escape closes the top-most popup only, the content
 // renders in a shrink-to-fit layout box at least as wide as the title, and the dialog pushes its fill as the surface.
@@ -45,9 +46,9 @@ namespace imlui::fluent {
 bool beginDialog(const Look& look, const char* title, bool* open, float width, std::string_view heroIcon) {
     const Colors& c = look.colors;
     const float stroke = strokeWidth(look);
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, c.layer.vec4());
-    ImGui::PushStyleColor(ImGuiCol_Border, c.flyoutStroke.vec4());
-    ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, c.smoke.vec4());
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, c.neutralBackground1.vec4());
+    ImGui::PushStyleColor(ImGuiCol_Border, c.neutralStroke2.vec4());
+    ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, c.backgroundOverlay.vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, overlayRadius(look));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {dp(dialogPadding), dp(dialogPadding)});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, stroke);
@@ -59,13 +60,13 @@ bool beginDialog(const Look& look, const char* title, bool* open, float width, s
     ImGui::PopStyleColor(3);
     if (!shown || md::closeModalOnRequest(open)) return false;
     md::beginDialogContent(title, heroIcon,
-                           {.surface = c.layer,
+                           {.surface = c.neutralBackground1,
                             .minW = minW,
                             .maxW = maxW,
                             .padding = dp(dialogPadding),
                             .titleStyle = dialogTitleStyle,
-                            .titleColor = c.text,
-                            .heroColor = c.accent,
+                            .titleColor = c.neutralForeground1,
+                            .heroColor = c.brandBackground,
                             .titleGap = dp(12)});
     return true;
 }

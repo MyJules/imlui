@@ -14,6 +14,9 @@ return {
         files = {
             "Roboto-Regular.ttf", "Roboto-Medium.ttf", "LICENSE-Roboto.txt",
             "MaterialIconsRound-Regular.otf", "MaterialIconsRound-Regular.codepoints", "LICENSE-MaterialIcons.txt",
+            -- The Fluent design's: Selawik (SIL OFL 1.1) and a subset of Fluent UI System Icons (MIT).
+            "Selawik-Regular.ttf", "Selawik-Semibold.ttf", "LICENSE-Selawik.txt",
+            "FluentSystemIcons-Regular.ttf", "FluentSystemIcons-Regular.codepoints", "LICENSE-FluentSystemIcons.txt",
         },
     },
 }

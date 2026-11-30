@@ -1,10 +1,14 @@
-// Fluent colors: the Fluent 2 (Windows 11) drawing colors, derived from a theme's scheme roles, so a script's
-// `colors = { ... }` overrides restyle the Fluent skin like the Material one (`primary` is the accent).
+// Fluent colors: Fluent 2's alias color tokens (Fluent UI React v9, the web flavour that Teams and Office use on the
+// web and on macOS) for light and dark, from Fluent's neutral grey ramp and a 16-step brand ramp.
 //
-// Fluent's neutral brushes are white or black at an opacity, per mode (dark: white fills and strokes on a dark
-// background, light: white fills with black strokes). Here "white" and "black" are scheme roles, so they carry the
-// scheme's tint and follow overrides: in a dark scheme white is onSurface and black is surfaceContainerLowest, in a
-// light one the other way round. The opacities are Fluent's (the WinUI 3 theme resources).
+// The values are Fluent's own: packages/tokens/src (alias/lightColor.ts, alias/darkColor.ts, global/colors.ts,
+// global/brandColors.ts, alias/*ColorPalette.ts, utils/shadows.ts) of https://github.com/microsoft/fluentui (MIT) at
+// commit 8382188946052f341180ac87c0ad8884322b00c8. Each token below names the grey or brand slot it takes there.
+//
+// The neutrals are Fluent's greys, the same whatever the theme's seed. The brand ramp (BrandRamp, slots 10..160) is
+// made from one key color by brandRamp(): it carries the lightness, chroma and hue profile of Fluent's web brand ramp
+// (`brandWeb`, key #0F6CBD at slot 80) over to the key's hue and chroma, in OKLCH, so the key #0F6CBD gives brandWeb
+// back and webLightTheme / webDarkTheme's brand tokens with it.
 //
 // In the theme layer, not with the Fluent skin: the theme maps these onto ImGuiStyle under design "fluent", and
 // imlui.theme can't import imlui.skin.
@@ -13,56 +17,159 @@ export module imlui.theme.fluent_colors;
 import std;
 
 import imlui.color;
-import imlui.theme.scheme;
+import imlui.color.oklch;
 
 export namespace imlui::fluent {
 
 /// The design name the Fluent skin is registered under (`theme { design = "fluent" }`).
 inline constexpr std::string_view designName = "fluent";
 
-/// Fluent's drawing colors for one scheme. Translucent colors are meant to be painted over the surface below
-/// (Fluent's brushes are); the backgrounds (`background`, `layer`, `flyout`) are opaque.
+/// Fluent 2's web brand color (`brandWeb[80]`, #0F6CBD): the seed of a Lua theme with design "fluent" and no `seed`.
+inline constexpr Color webBrandKey{0x0F / 255.0f, 0x6C / 255.0f, 0xBD / 255.0f, 1.0f};
+
+/// A brand ramp: Fluent's BrandVariants, slots 10, 20, ..., 160 (dark to light) at indices 0..15.
+using BrandRamp = std::array<Color, 16>;
+
+/// Fluent's web brand ramp (`brandWeb` in global/brandColors.ts).
+[[nodiscard]] const BrandRamp& webBrandRamp();
+/// The ramp of brand color `key`: webBrandRamp()'s OKLCH lightness at every slot, its chroma scaled by the key's
+/// chroma over #0F6CBD's and its hue turned by the key's hue minus #0F6CBD's (kept in the sRGB gamut by lowering the
+/// chroma). brandRamp(webBrandKey) is webBrandRamp(); a grey key gives a grey ramp.
+[[nodiscard]] BrandRamp brandRamp(Color key);
+/// Slot `slot` (10, 20, ..., 160) of `ramp`.
+[[nodiscard]] constexpr Color brandSlot(const BrandRamp& ramp, int slot) {
+    return ramp[static_cast<std::size_t>(std::clamp(slot / 10, 1, 16) - 1)];
+}
+
+/// Fluent's grey `n` (global/colors.ts `grey[n]`, n in 0..100): the sRGB grey of n percent, rounded half up.
+[[nodiscard]] constexpr Color grey(int n) {
+    const auto v = static_cast<float>((std::clamp(n, 0, 100) * 255 + 50) / 100) / 255.0f;
+    return {v, v, v, 1.0f};
+}
+
+/// A Fluent shadow (`shadowN`: two CSS box shadows, `0 0 <ambientBlur> <ambient>, 0 <keyY> <keyBlur> <key>`), in dp.
+struct Shadow {
+    Color ambient;
+    float ambientBlur = 0;
+    Color key;
+    float keyY = 0;
+    float keyBlur = 0;
+
+    friend bool operator==(const Shadow&, const Shadow&) = default;
+};
+
+/// One status color's tokens (`colorStatus<Name>*`): danger (cranberry), success (green), warning (orange).
+struct StatusColors {
+    Color background1, background3;
+    Color foreground1, foreground3;
+    Color border1, border2;
+
+    friend bool operator==(const StatusColors&, const StatusColors&) = default;
+};
+
+/// Fluent 2's alias color tokens for one theme (`tokens.color*` without the `color` prefix). The comments name the
+/// slots in light / dark (`g` a grey, `b` a brand slot).
 struct Colors {
-    // Accent (the scheme's primary): accent buttons, checked toggles, sliders, the focused input underline.
-    Color accent, accentHover, accentPressed, accentDisabled;
-    Color onAccent;           ///< text and icons on accent
-    Color onAccentDisabled;   ///< text on a disabled accent fill
-    Color accentStroke;       ///< an accent control's border (top and sides)
-    Color accentBottomStroke; ///< an accent control's bottom edge, darker (Fluent's elevation border)
-    Color accentText;         ///< accent-colored text: hyperlinks, an outline accent button's label
+    // Neutral foregrounds: text and icons.
+    Color neutralForeground1;              ///< g14 / white: primary text
+    Color neutralForeground2;              ///< g26 / g84: secondary text, a subtle button's label
+    Color neutralForeground2Hover;         ///< g14 / white
+    Color neutralForeground2Pressed;       ///< g14 / white
+    Color neutralForeground2BrandHover;    ///< b80 / b100: a subtle button's icon on hover
+    Color neutralForeground2BrandPressed;  ///< b70 / b90
+    Color neutralForeground2BrandSelected; ///< b80 / b100
+    Color neutralForeground3;              ///< g38 / g68: tertiary text, placeholders
+    Color neutralForeground3Hover;         ///< g26 / g84
+    Color neutralForeground3Pressed;       ///< g26 / g84
+    Color neutralForeground4;              ///< g44 / g60
+    Color neutralForegroundDisabled;       ///< g74 / g36
+    Color neutralForegroundOnBrand;        ///< white: text on a brand fill
+    Color neutralForegroundInverted;       ///< white / g14: text on neutralBackgroundInverted
+    // Brand foregrounds.
+    Color brandForeground1;                ///< b80 / b100: brand text and icons, a checked radio's dot
+    Color brandForeground2;                ///< b70 / b110
+    Color brandForegroundLink;             ///< b70 / b100: links
+    Color brandForegroundLinkHover;        ///< b60 / b110
+    Color brandForegroundLinkPressed;      ///< b40 / b90
+    Color compoundBrandForeground1;        ///< b80 / b100: a slider's thumb, a checked indicator's foreground
+    Color compoundBrandForeground1Hover;   ///< b70 / b110
+    Color compoundBrandForeground1Pressed; ///< b60 / b90
 
-    // Standard controls: subtle neutral fills over the surface.
-    Color control, controlHover, controlPressed, controlDisabled;
-    Color controlInputActive;  ///< a focused text input's fill
-    Color controlStroke;       ///< a control's border (top and sides)
-    Color controlBottomStroke; ///< a control's bottom edge, darker (Fluent's elevation border)
-    Color controlStrongStroke; ///< strong outlines: an unchecked checkbox or radio, a slider's track
-    Color controlStrongStrokeDisabled;
-    // Alternate fills: what an unchecked checkbox or radio is filled with.
-    Color controlAlt, controlAltHover, controlAltPressed;
+    // Neutral backgrounds: Background1 is the surface of controls, cards, menus and dialogs; 2..6 lie below it in light
+    // (darker) and, in dark, are darker (2..5) or lighter (6).
+    Color neutralBackground1;         ///< white / g16
+    Color neutralBackground1Hover;    ///< g96 / g24
+    Color neutralBackground1Pressed;  ///< g88 / g12
+    Color neutralBackground1Selected; ///< g92 / g22
+    Color neutralBackground2;         ///< g98 / g12: imlui's window background (the app canvas)
+    Color neutralBackground2Hover;    ///< g94 / g20
+    Color neutralBackground2Pressed;  ///< g86 / g8
+    Color neutralBackground2Selected; ///< g90 / g18
+    Color neutralBackground3;         ///< g96 / g8
+    Color neutralBackground3Hover;    ///< g92 / g16
+    Color neutralBackground3Pressed;  ///< g84 / g4
+    Color neutralBackground3Selected; ///< g88 / g14
+    Color neutralBackground4;         ///< g94 / g4
+    Color neutralBackground5;         ///< g92 / black
+    Color neutralBackground6;         ///< g90 / g20: a progress bar's track
+    Color neutralBackgroundInverted;  ///< g16 / white: a tooltip's inverted fill
+    Color neutralBackgroundDisabled;  ///< g94 / g8: a disabled button or toggle fill
+    Color subtleBackground;           ///< transparent: subtle buttons, list rows, menu items, tabs
+    Color subtleBackgroundHover;      ///< g96 / g22
+    Color subtleBackgroundPressed;    ///< g88 / g18
+    Color subtleBackgroundSelected;   ///< g92 / g20
+    Color transparentBackground;      ///< transparent
+    Color backgroundOverlay;          ///< black 40% / 50%: the dim behind a modal
+    // Brand backgrounds.
+    Color brandBackground;                ///< b80 / b70: a primary button, a checked checkbox or switch
+    Color brandBackgroundHover;           ///< b70 / b80
+    Color brandBackgroundPressed;         ///< b40 / b40
+    Color brandBackgroundSelected;        ///< b60 / b60
+    Color compoundBrandBackground;        ///< b80 / b100: a slider's or progress bar's value
+    Color compoundBrandBackgroundHover;   ///< b70 / b110
+    Color compoundBrandBackgroundPressed; ///< b60 / b90
+    Color brandBackground2;               ///< b160 / b20: a tinted surface
+    Color brandBackground2Hover;          ///< b150 / b40
+    Color brandBackground2Pressed;        ///< b130 / b10
 
-    // Subtle controls: transparent at rest (text buttons, list rows, menu items).
-    Color subtle, subtleHover, subtlePressed;
+    // Strokes.
+    Color neutralStrokeAccessible;         ///< g38 / g68: an input's bottom edge, an unchecked checkbox's outline
+    Color neutralStrokeAccessibleHover;    ///< g34 / g74
+    Color neutralStrokeAccessiblePressed;  ///< g30 / g70
+    Color neutralStrokeAccessibleSelected; ///< b80 / b100
+    Color neutralStroke1;                  ///< g82 / g40: a control's border
+    Color neutralStroke1Hover;             ///< g78 / g46
+    Color neutralStroke1Pressed;           ///< g70 / g42
+    Color neutralStroke1Selected;          ///< g74 / g44
+    Color neutralStroke2;                  ///< g88 / g32: dividers
+    Color neutralStroke3;                  ///< g94 / g24
+    Color neutralStrokeSubtle;             ///< g88 / g4
+    Color neutralStrokeOnBrand;            ///< white / g16
+    Color neutralStrokeOnBrand2;           ///< white
+    Color neutralStrokeDisabled;           ///< g88 / g26
+    Color brandStroke1;                    ///< b80 / b100
+    Color brandStroke2;                    ///< b140 / b50
+    Color compoundBrandStroke;             ///< b80 / b100: an input's focused underline, a checked outline
+    Color compoundBrandStrokeHover;        ///< b70 / b110
+    Color compoundBrandStrokePressed;      ///< b60 / b90
+    Color transparentStroke;               ///< transparent (a border only high contrast shows)
+    Color strokeFocus1;                    ///< white / black: the focus indicator's inner stroke
+    Color strokeFocus2;                    ///< black / white: the focus indicator
 
-    // Text.
-    Color text, textSecondary, textTertiary, textDisabled;
+    // Status: danger (cranberry), success (green), warning (orange), Fluent's shared colors.
+    StatusColors statusDanger, statusSuccess, statusWarning;
 
-    // Surfaces.
-    Color background; ///< the window's background (Mica's solid fallback)
-    Color layer;      ///< a content layer over the background
-    Color card, cardStroke;
-    Color flyout, flyoutStroke; ///< menus, popups, tooltips, dialogs
-    Color smoke;                ///< the dim behind a modal
-    Color divider;
-
-    // Keyboard focus: an outer stroke (high contrast) and an inner one (against the control).
-    Color focusOuter, focusInner;
+    // Shadows: ambient black 12% / 24%, key black 14% / 28%.
+    Shadow shadow2, shadow4, shadow8, shadow16, shadow28, shadow64;
 
     friend bool operator==(const Colors&, const Colors&) = default;
 };
 
-/// The Fluent colors of `scheme`, a dark or a light one.
-[[nodiscard]] Colors colorsFor(const Scheme& scheme, bool dark);
+/// Fluent 2's colors with brand ramp `brand`: webLightTheme's (`dark` false) or webDarkTheme's tokens when `brand` is
+/// webBrandRamp().
+[[nodiscard]] Colors colorsFor(const BrandRamp& brand, bool dark);
+/// colorsFor(brandRamp(brandKey), dark).
+[[nodiscard]] Colors colorsFor(Color brandKey, bool dark);
 
 } // namespace imlui::fluent
 
@@ -70,58 +177,273 @@ module :private;
 
 namespace imlui::fluent {
 
-Colors colorsFor(const Scheme& s, bool dark) {
-    const Color white = dark ? s.onSurface : s.surfaceContainerLowest;
-    const Color black = dark ? s.surfaceContainerLowest : s.onSurface;
-    // `d` in a dark scheme, `l` in a light one.
-    const auto pick = [dark](Color d, Color l) { return dark ? d : l; };
+namespace {
 
+constexpr Color hex(std::uint32_t rgb) {
+    return {static_cast<float>((rgb >> 16) & 0xFF) / 255.0f, static_cast<float>((rgb >> 8) & 0xFF) / 255.0f,
+            static_cast<float>(rgb & 0xFF) / 255.0f, 1.0f};
+}
+
+constexpr Color white{1, 1, 1, 1};
+constexpr Color black{0, 0, 0, 1};
+constexpr Color clear{0, 0, 0, 0};
+
+/// global/brandColors.ts `brandWeb`.
+constexpr BrandRamp webBrand{
+    hex(0x061724), hex(0x082338), hex(0x0A2E4A), hex(0x0C3B5E), hex(0x0E4775), hex(0x0F548C),
+    hex(0x115EA3), hex(0x0F6CBD), hex(0x2886DE), hex(0x479EF5), hex(0x62ABF5), hex(0x77B7F7),
+    hex(0x96C6FA), hex(0xB4D6FA), hex(0xCFE4FA), hex(0xEBF3FC),
+};
+
+/// A shared color's shades and tints (global/colors.ts): shade50..shade10, primary, tint10..tint60.
+struct SharedColor {
+    Color shade40, shade30, shade20, shade10, primary, tint10, tint20, tint30, tint40, tint60;
+};
+
+constexpr SharedColor cranberry{hex(0x3B0509), hex(0x6E0811), hex(0x960B18), hex(0xB10E1C), hex(0xC50F1F),
+                                hex(0xCC2635), hex(0xD33F4C), hex(0xDC626D), hex(0xEEACB2), hex(0xFDF3F4)};
+constexpr SharedColor green{hex(0x052505), hex(0x094509), hex(0x0C5E0C), hex(0x0E700E), hex(0x107C10),
+                            hex(0x218C21), hex(0x359B35), hex(0x54B054), hex(0x9FD89F), hex(0xF1FAF1)};
+constexpr SharedColor orange{hex(0x4A1E04), hex(0x8A3707), hex(0xBC4B09), hex(0xDE590B), hex(0xF7630C),
+                             hex(0xF87528), hex(0xF98845), hex(0xFAA06B), hex(0xFDCFB4), hex(0xFFF9F5)};
+
+/// alias/lightColorPalette.ts colorStatusTokens (with its one-off patches): background1 tint60, background3 primary,
+/// foreground1 shade10, foreground3 primary, border1 tint40, border2 primary.
+StatusColors lightStatus(const SharedColor& s) {
+    return {s.tint60, s.primary, s.shade10, s.primary, s.tint40, s.primary};
+}
+/// alias/darkColorPalette.ts: background1 shade40, background3 primary, foreground1 tint30, foreground3 tint20,
+/// border1 primary, border2 tint20.
+StatusColors darkStatus(const SharedColor& s) {
+    return {s.shade40, s.primary, s.tint30, s.tint20, s.primary, s.tint20};
+}
+
+/// utils/shadows.ts createShadowTokens.
+void setShadows(Colors& c, Color ambient, Color key) {
+    c.shadow2 = {ambient, 2, key, 1, 2};
+    c.shadow4 = {ambient, 2, key, 2, 4};
+    c.shadow8 = {ambient, 2, key, 4, 8};
+    c.shadow16 = {ambient, 2, key, 8, 16};
+    c.shadow28 = {ambient, 8, key, 14, 28};
+    c.shadow64 = {ambient, 8, key, 32, 64};
+}
+
+/// alias/lightColor.ts generateColorTokens.
+Colors lightColors(const BrandRamp& brand) {
+    const auto b = [&](int slot) { return brandSlot(brand, slot); };
     Colors c;
-    c.accent = s.primary;
-    c.accentHover = s.primary.withAlpha(s.primary.a * 0.9f);
-    c.accentPressed = s.primary.withAlpha(s.primary.a * 0.8f);
-    c.accentDisabled = pick(white.withAlpha(0.1581f), black.withAlpha(0.2169f));
-    c.onAccent = s.onPrimary;
-    c.onAccentDisabled = pick(white.withAlpha(0.5302f), white);
-    c.accentStroke = white.withAlpha(0.08f);
-    c.accentBottomStroke = pick(black.withAlpha(0.14f), black.withAlpha(0.40f));
-    c.accentText = s.primary;
+    c.neutralForeground1 = grey(14);
+    c.neutralForeground2 = grey(26);
+    c.neutralForeground2Hover = grey(14);
+    c.neutralForeground2Pressed = grey(14);
+    c.neutralForeground2BrandHover = b(80);
+    c.neutralForeground2BrandPressed = b(70);
+    c.neutralForeground2BrandSelected = b(80);
+    c.neutralForeground3 = grey(38);
+    c.neutralForeground3Hover = grey(26);
+    c.neutralForeground3Pressed = grey(26);
+    c.neutralForeground4 = grey(44);
+    c.neutralForegroundDisabled = grey(74);
+    c.neutralForegroundOnBrand = white;
+    c.neutralForegroundInverted = white;
+    c.brandForeground1 = b(80);
+    c.brandForeground2 = b(70);
+    c.brandForegroundLink = b(70);
+    c.brandForegroundLinkHover = b(60);
+    c.brandForegroundLinkPressed = b(40);
+    c.compoundBrandForeground1 = b(80);
+    c.compoundBrandForeground1Hover = b(70);
+    c.compoundBrandForeground1Pressed = b(60);
 
-    c.control = pick(white.withAlpha(0.0605f), white.withAlpha(0.70f));
-    c.controlHover = pick(white.withAlpha(0.0837f), white.withAlpha(0.50f));
-    c.controlPressed = pick(white.withAlpha(0.0326f), white.withAlpha(0.30f));
-    c.controlDisabled = pick(white.withAlpha(0.0419f), white.withAlpha(0.30f));
-    c.controlInputActive = pick(black.withAlpha(0.70f), white);
-    c.controlStroke = pick(white.withAlpha(0.0698f), black.withAlpha(0.0578f));
-    c.controlBottomStroke = pick(white.withAlpha(0.0930f), black.withAlpha(0.1622f));
-    c.controlStrongStroke = pick(white.withAlpha(0.5442f), black.withAlpha(0.4458f));
-    c.controlStrongStrokeDisabled = pick(white.withAlpha(0.1581f), black.withAlpha(0.2169f));
-    c.controlAlt = pick(black.withAlpha(0.10f), black.withAlpha(0.0241f));
-    c.controlAltHover = pick(white.withAlpha(0.0419f), black.withAlpha(0.0578f));
-    c.controlAltPressed = pick(white.withAlpha(0.0698f), black.withAlpha(0.0924f));
+    c.neutralBackground1 = white;
+    c.neutralBackground1Hover = grey(96);
+    c.neutralBackground1Pressed = grey(88);
+    c.neutralBackground1Selected = grey(92);
+    c.neutralBackground2 = grey(98);
+    c.neutralBackground2Hover = grey(94);
+    c.neutralBackground2Pressed = grey(86);
+    c.neutralBackground2Selected = grey(90);
+    c.neutralBackground3 = grey(96);
+    c.neutralBackground3Hover = grey(92);
+    c.neutralBackground3Pressed = grey(84);
+    c.neutralBackground3Selected = grey(88);
+    c.neutralBackground4 = grey(94);
+    c.neutralBackground5 = grey(92);
+    c.neutralBackground6 = grey(90);
+    c.neutralBackgroundInverted = grey(16);
+    c.neutralBackgroundDisabled = grey(94);
+    c.subtleBackground = clear;
+    c.subtleBackgroundHover = grey(96);
+    c.subtleBackgroundPressed = grey(88);
+    c.subtleBackgroundSelected = grey(92);
+    c.transparentBackground = clear;
+    c.backgroundOverlay = black.withAlpha(0.4f);
+    c.brandBackground = b(80);
+    c.brandBackgroundHover = b(70);
+    c.brandBackgroundPressed = b(40);
+    c.brandBackgroundSelected = b(60);
+    c.compoundBrandBackground = b(80);
+    c.compoundBrandBackgroundHover = b(70);
+    c.compoundBrandBackgroundPressed = b(60);
+    c.brandBackground2 = b(160);
+    c.brandBackground2Hover = b(150);
+    c.brandBackground2Pressed = b(130);
 
-    c.subtle = white.withAlpha(0.0f);
-    c.subtleHover = pick(white.withAlpha(0.0605f), black.withAlpha(0.0373f));
-    c.subtlePressed = pick(white.withAlpha(0.0419f), black.withAlpha(0.0241f));
+    c.neutralStrokeAccessible = grey(38);
+    c.neutralStrokeAccessibleHover = grey(34);
+    c.neutralStrokeAccessiblePressed = grey(30);
+    c.neutralStrokeAccessibleSelected = b(80);
+    c.neutralStroke1 = grey(82);
+    c.neutralStroke1Hover = grey(78);
+    c.neutralStroke1Pressed = grey(70);
+    c.neutralStroke1Selected = grey(74);
+    c.neutralStroke2 = grey(88);
+    c.neutralStroke3 = grey(94);
+    c.neutralStrokeSubtle = grey(88);
+    c.neutralStrokeOnBrand = white;
+    c.neutralStrokeOnBrand2 = white;
+    c.neutralStrokeDisabled = grey(88);
+    c.brandStroke1 = b(80);
+    c.brandStroke2 = b(140);
+    c.compoundBrandStroke = b(80);
+    c.compoundBrandStrokeHover = b(70);
+    c.compoundBrandStrokePressed = b(60);
+    c.transparentStroke = clear;
+    c.strokeFocus1 = white;
+    c.strokeFocus2 = black;
 
-    c.text = pick(white, black.withAlpha(0.8956f));
-    c.textSecondary = pick(white.withAlpha(0.786f), black.withAlpha(0.6063f));
-    c.textTertiary = pick(white.withAlpha(0.5442f), black.withAlpha(0.4458f));
-    c.textDisabled = pick(white.withAlpha(0.3628f), black.withAlpha(0.3614f));
+    c.statusDanger = lightStatus(cranberry);
+    c.statusSuccess = lightStatus(green);
+    c.statusWarning = lightStatus(orange);
+    // The warning one-offs: foreground1, foreground3 and border2 are shade20.
+    c.statusWarning.foreground1 = orange.shade20;
+    c.statusWarning.foreground3 = orange.shade20;
+    c.statusWarning.border2 = orange.shade20;
 
-    // Fluent's solid backgrounds: #202020 dark, #F3F3F3 light; the scheme's containers of about those tones.
-    c.background = pick(s.surfaceContainer, s.surfaceContainerLow);
-    c.layer = pick(mix(c.background, s.surfaceContainerHigh, 0.6f), mix(c.background, white, 0.5f));
-    c.card = pick(white.withAlpha(0.0512f), white.withAlpha(0.70f));
-    c.cardStroke = pick(black.withAlpha(0.10f), black.withAlpha(0.0578f));
-    c.flyout = pick(s.surfaceContainerHigh, mix(c.background, white, 0.6f));
-    c.flyoutStroke = pick(black.withAlpha(0.20f), black.withAlpha(0.0578f));
-    c.smoke = black.withAlpha(0.30f);
-    c.divider = pick(white.withAlpha(0.0837f), black.withAlpha(0.0803f));
-
-    c.focusOuter = c.text;
-    c.focusInner = pick(black.withAlpha(0.70f), white.withAlpha(0.70f));
+    setShadows(c, black.withAlpha(0.12f), black.withAlpha(0.14f));
     return c;
 }
+
+/// alias/darkColor.ts generateColorTokens.
+Colors darkColors(const BrandRamp& brand) {
+    const auto b = [&](int slot) { return brandSlot(brand, slot); };
+    Colors c;
+    c.neutralForeground1 = white;
+    c.neutralForeground2 = grey(84);
+    c.neutralForeground2Hover = white;
+    c.neutralForeground2Pressed = white;
+    c.neutralForeground2BrandHover = b(100);
+    c.neutralForeground2BrandPressed = b(90);
+    c.neutralForeground2BrandSelected = b(100);
+    c.neutralForeground3 = grey(68);
+    c.neutralForeground3Hover = grey(84);
+    c.neutralForeground3Pressed = grey(84);
+    c.neutralForeground4 = grey(60);
+    c.neutralForegroundDisabled = grey(36);
+    c.neutralForegroundOnBrand = white;
+    c.neutralForegroundInverted = grey(14);
+    c.brandForeground1 = b(100);
+    c.brandForeground2 = b(110);
+    c.brandForegroundLink = b(100);
+    c.brandForegroundLinkHover = b(110);
+    c.brandForegroundLinkPressed = b(90);
+    c.compoundBrandForeground1 = b(100);
+    c.compoundBrandForeground1Hover = b(110);
+    c.compoundBrandForeground1Pressed = b(90);
+
+    c.neutralBackground1 = grey(16);
+    c.neutralBackground1Hover = grey(24);
+    c.neutralBackground1Pressed = grey(12);
+    c.neutralBackground1Selected = grey(22);
+    c.neutralBackground2 = grey(12);
+    c.neutralBackground2Hover = grey(20);
+    c.neutralBackground2Pressed = grey(8);
+    c.neutralBackground2Selected = grey(18);
+    c.neutralBackground3 = grey(8);
+    c.neutralBackground3Hover = grey(16);
+    c.neutralBackground3Pressed = grey(4);
+    c.neutralBackground3Selected = grey(14);
+    c.neutralBackground4 = grey(4);
+    c.neutralBackground5 = black;
+    c.neutralBackground6 = grey(20);
+    c.neutralBackgroundInverted = white;
+    c.neutralBackgroundDisabled = grey(8);
+    c.subtleBackground = clear;
+    c.subtleBackgroundHover = grey(22);
+    c.subtleBackgroundPressed = grey(18);
+    c.subtleBackgroundSelected = grey(20);
+    c.transparentBackground = clear;
+    c.backgroundOverlay = black.withAlpha(0.5f);
+    c.brandBackground = b(70);
+    c.brandBackgroundHover = b(80);
+    c.brandBackgroundPressed = b(40);
+    c.brandBackgroundSelected = b(60);
+    c.compoundBrandBackground = b(100);
+    c.compoundBrandBackgroundHover = b(110);
+    c.compoundBrandBackgroundPressed = b(90);
+    c.brandBackground2 = b(20);
+    c.brandBackground2Hover = b(40);
+    c.brandBackground2Pressed = b(10);
+
+    c.neutralStrokeAccessible = grey(68);
+    c.neutralStrokeAccessibleHover = grey(74);
+    c.neutralStrokeAccessiblePressed = grey(70);
+    c.neutralStrokeAccessibleSelected = b(100);
+    c.neutralStroke1 = grey(40);
+    c.neutralStroke1Hover = grey(46);
+    c.neutralStroke1Pressed = grey(42);
+    c.neutralStroke1Selected = grey(44);
+    c.neutralStroke2 = grey(32);
+    c.neutralStroke3 = grey(24);
+    c.neutralStrokeSubtle = grey(4);
+    c.neutralStrokeOnBrand = grey(16);
+    c.neutralStrokeOnBrand2 = white;
+    c.neutralStrokeDisabled = grey(26);
+    c.brandStroke1 = b(100);
+    c.brandStroke2 = b(50);
+    c.compoundBrandStroke = b(100);
+    c.compoundBrandStrokeHover = b(110);
+    c.compoundBrandStrokePressed = b(90);
+    c.transparentStroke = clear;
+    c.strokeFocus1 = black;
+    c.strokeFocus2 = white;
+
+    c.statusDanger = darkStatus(cranberry);
+    c.statusSuccess = darkStatus(green);
+    c.statusWarning = darkStatus(orange);
+    // The dark one-offs.
+    c.statusDanger.foreground3 = cranberry.tint40;
+    c.statusDanger.border2 = cranberry.tint30;
+    c.statusSuccess.foreground3 = green.tint40;
+    c.statusSuccess.border2 = green.tint40;
+
+    setShadows(c, black.withAlpha(0.24f), black.withAlpha(0.28f));
+    return c;
+}
+
+} // namespace
+
+const BrandRamp& webBrandRamp() { return webBrand; }
+
+BrandRamp brandRamp(Color key) {
+    static const std::array<Oklch, 16> profile = [] {
+        std::array<Oklch, 16> p{};
+        for (std::size_t i = 0; i < p.size(); ++i)
+            p[i] = toOklch(webBrand[i]);
+        return p;
+    }();
+    if (key.withAlpha(1.0f) == webBrandKey) return webBrand;
+    const Oklch k = toOklch(key);
+    const Oklch ref = profile[7]; // slot 80, the web key
+    const float chroma = ref.c > 0 ? k.c / ref.c : 0.0f;
+    BrandRamp ramp{};
+    for (std::size_t i = 0; i < ramp.size(); ++i)
+        ramp[i] = fromOklch({profile[i].l, profile[i].c * chroma, profile[i].h + (k.h - ref.h)});
+    return ramp;
+}
+
+Colors colorsFor(const BrandRamp& brand, bool dark) { return dark ? darkColors(brand) : lightColors(brand); }
+
+Colors colorsFor(Color brandKey, bool dark) { return colorsFor(brandRamp(brandKey), dark); }
 
 } // namespace imlui::fluent

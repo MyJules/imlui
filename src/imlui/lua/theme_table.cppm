@@ -7,6 +7,7 @@ import imgui;
 import lua;
 import lua.stack_guard;
 import imlui.color;
+import imlui.theme.fluent_colors;
 import imlui.theme.font_library;
 import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
@@ -111,6 +112,8 @@ Theme themeFromTable(lua::State* state, int idx, std::string_view script) {
         }
     }
     lua::pop(state);
+    // Design "fluent" without a seed takes Fluent 2's web brand (#0F6CBD), so its brand ramp is Fluent's own.
+    if (t.design == fluent::designName) t.seed = fluent::webBrandKey;
     // The seed has no scheme of its own yet, so its roles come from the current theme.
     if (lua::getfield(state, idx, "seed") != lua::Type::Nil) {
         if (auto c = colorAt(lua::gettop(state), theme().scheme))
@@ -207,8 +210,7 @@ Theme themeFromTable(lua::State* state, int idx, std::string_view script) {
             } else if (lua::istable(state, -1)) {
                 const bool x = lua::rawgeti(state, -1, 1) == lua::Type::Number;
                 const bool y = lua::rawgeti(state, -2, 2) == lua::Type::Number;
-                if (x && y)
-                    value = ImVec2{styleFloat(lua::tonumber(state, -2)), styleFloat(lua::tonumber(state, -1))};
+                if (x && y) value = ImVec2{styleFloat(lua::tonumber(state, -2)), styleFloat(lua::tonumber(state, -1))};
                 lua::pop(state, 2);
             }
             if (!isStyleField(name)) {
@@ -366,7 +368,7 @@ void pushCurrentScheme(lua::State* state) {
         lua::insert(state, -2);
         lua::rawset(state, copy);
     }
-    lua::remove(state, cached);     // the cache entry and the cached table go; the copy stays on top
+    lua::remove(state, cached); // the cache entry and the cached table go; the copy stays on top
     lua::remove(state, cached - 1);
 }
 
