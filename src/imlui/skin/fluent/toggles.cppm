@@ -74,7 +74,7 @@ MarkLayout markLayout(const Look& look, const char* label, float markWDp, float 
 }
 
 Color labelColor(const Look& look, State state) {
-    return state == State::Disabled ? look.colors.textDisabled : look.colors.text;
+    return state == State::Disabled ? look.colors.neutralForegroundDisabled : look.colors.neutralForeground1;
 }
 
 Color faded(Color c, float t) { return c.withAlpha(c.a * t); }
@@ -187,7 +187,7 @@ bool switchToggle(const Look& look, const char* label, bool* v, [[maybe_unused]]
     const float inset = (l.markH - kh) * 0.5f;
     const float cx =
         std::clamp(a.x + pill + (l.markW - 2 * pill) * t, a.x + inset + kw * 0.5f, b.x - inset - kw * 0.5f);
-    const Color offKnob = state == State::Disabled ? col.textDisabled : col.textSecondary;
+    const Color offKnob = state == State::Disabled ? col.neutralForegroundDisabled : col.neutralStrokeAccessible;
     md::fillRoundRect(dl, {cx - kw * 0.5f, cy - kh * 0.5f}, {cx + kw * 0.5f, cy + kh * 0.5f}, kh * 0.5f,
                       mix(offKnob, accentToggleGlyph(look, state), t));
     drawLabel(dl, look, l, p, state);

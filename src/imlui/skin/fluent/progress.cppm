@@ -1,8 +1,8 @@
-// Fluent progress: WinUI 3's ProgressBar and ProgressRing, for md::progress and md::circularProgress (same
+// Fluent progress: a ProgressBar and a spinner ring (brandStroke1), for md::progress and md::circularProgress (same
 // parameters: `fraction` < 0 is indeterminate).
 //
-//   progress         -> a 1dp track (the strong stroke) under a 3dp accent bar with round ends, 3dp high (WinUI's
-//                       minimum height), 240dp natural width; indeterminate: two accent bars sweeping across
+//   progress         -> a 1dp neutralBackground6 track under a 3dp compoundBrandBackground bar with round ends,
+//                       3dp high, 240dp natural width; indeterminate: two bars sweeping across
 //   circularProgress -> an accent arc `thickness` dp wide from the top, clockwise, 32dp across unless `diameter`
 //                       sets it, with no track (WinUI's ring has a transparent background); indeterminate: a
 //                       spinning arc that grows and shrinks
@@ -66,11 +66,11 @@ void progress(const Look& look, float fraction, float width) {
     const float x1 = p.x + w, cy = p.y + h * 0.5f;
     const float track = std::max(1.0f, std::round(dp(trackDp)));
     md::fillRoundRect(dl, {p.x, std::round(cy - track * 0.5f)}, {x1, std::round(cy - track * 0.5f) + track},
-                      track * 0.5f, c.controlStrongStroke);
+                      track * 0.5f, c.neutralBackground6);
     const auto bar = [&](float a, float b) {
         a = std::max(a, p.x);
         b = std::min(b, x1);
-        if (b - a > 0.5f) md::fillRoundRect(dl, {a, p.y}, {b, p.y + h}, h * 0.5f, c.accent);
+        if (b - a > 0.5f) md::fillRoundRect(dl, {a, p.y}, {b, p.y + h}, h * 0.5f, c.compoundBrandBackground);
     };
     if (fraction >= 0.0f) {
         bar(p.x, p.x + w * std::clamp(fraction, 0.0f, 1.0f));
@@ -98,7 +98,7 @@ void circularProgress(const Look& look, float fraction, float diameter, float th
     const ImVec2 center{p.x + d * 0.5f, p.y + d * 0.5f};
     const float r = d * 0.5f - th * 0.5f;
     const float top = -md::pi * 0.5f;
-    const Color accent = look.colors.accent;
+    const Color accent = look.colors.brandStroke1;
     const auto arc = [&](float a0, float a1) {
         if (a1 - a0 >= 0.01f && r > 0) md::strokeArc(dl, center, r, a0, a1, accent, th);
     };

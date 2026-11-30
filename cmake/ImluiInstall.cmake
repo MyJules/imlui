@@ -67,7 +67,8 @@ install(FILES ${ext}/SDL/LICENSE.txt DESTINATION ${licenses} RENAME SDL.txt)
 install(FILES ${ext}/spdlog/LICENSE DESTINATION ${licenses} RENAME spdlog.txt)
 install(FILES ${ext}/stb/LICENSE DESTINATION ${licenses} RENAME stb.txt)
 install(FILES ${ext}/zstd/LICENSE DESTINATION ${licenses} RENAME zstd.txt)
-install(FILES ${ext}/fonts/LICENSE-Roboto.txt ${ext}/fonts/LICENSE-MaterialIcons.txt DESTINATION ${licenses})
+install(FILES ${ext}/fonts/LICENSE-Roboto.txt ${ext}/fonts/LICENSE-MaterialIcons.txt ${ext}/fonts/LICENSE-Selawik.txt
+              ${ext}/fonts/LICENSE-FluentSystemIcons.txt DESTINATION ${licenses})
 
 # ------------------------------------------------------------------ the package
 install(EXPORT imluiTargets

@@ -44,17 +44,18 @@ bool beginModalDrawer(const Look& look, const char* id, bool* open, float width)
     const std::optional<md::ModalDrawerFrame> f = md::beginModalDrawerWindow(id, open, width);
     if (!f) return false;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    md::fillRoundRect(dl, f->viewportMin, f->viewportMax, 0.0f, c.smoke.withAlpha(c.smoke.a * f->t));
+    md::fillRoundRect(dl, f->viewportMin, f->viewportMax, 0.0f,
+                      c.backgroundOverlay.withAlpha(c.backgroundOverlay.a * f->t));
     const ImVec2 a = f->sheetMin, b = f->sheetMax;
     const float radius = overlayRadius(look);
     md::drawShadow(dl, a, b, radius, shadowLevel * f->t);
-    md::fillRoundRect(dl, a, b, radius, c.flyout, ImDrawFlags_RoundCornersRight);
+    md::fillRoundRect(dl, a, b, radius, c.neutralBackground1, ImDrawFlags_RoundCornersRight);
     const float stroke = strokeWidth(look);
     // The pane's right edge: its outline, the left, top and bottom sides lying outside the viewport.
     if (stroke > 0)
-        md::strokeRoundRect(dl, {a.x - radius - stroke, a.y - stroke}, {b.x, b.y + stroke}, radius, c.flyoutStroke,
+        md::strokeRoundRect(dl, {a.x - radius - stroke, a.y - stroke}, {b.x, b.y + stroke}, radius, c.neutralStroke2,
                             stroke, ImDrawFlags_RoundCornersRight);
-    md::beginModalDrawerSheet(*f, dp(drawerPadding * look.tokens.density), c.flyout);
+    md::beginModalDrawerSheet(*f, dp(drawerPadding * look.tokens.density), c.neutralBackground1);
     return true;
 }
 

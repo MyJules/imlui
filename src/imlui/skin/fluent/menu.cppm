@@ -104,7 +104,7 @@ bool menuItem(const Look& look, const char* id, std::string_view label, std::str
     md::drawText(dl, bodyStyle, {x, md::textTop(bodyStyle, cy)}, c.text, label);
     if (trailW > 0)
         md::drawText(dl, captionStyle, {b.x - pad - trailW, md::textTop(captionStyle, cy)},
-                     item.disabled ? k.textDisabled : k.textSecondary, trailing);
+                     item.disabled ? k.neutralForegroundDisabled : k.neutralForeground2, trailing);
     if (item.focused) drawFocusRect(dl, a, b, radius, look);
     return clicked;
 }

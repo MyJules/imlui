@@ -59,7 +59,7 @@ bool iconButton(const Look& look, const char* id, std::string_view iconName, Ico
     const State state = stateOf(item);
     ControlColors c = controlColors(look, iconButtonFill(variant, toggle, selected), state);
     if (state != State::Disabled) {
-        if (variant == IconButtonVariant::Standard && toggle && selected) c.text = look.colors.accentText;
+        if (variant == IconButtonVariant::Standard && toggle && selected) c.text = look.colors.brandForeground1;
         if (tint) c.text = *tint;
     }
 

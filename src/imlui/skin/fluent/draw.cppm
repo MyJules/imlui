@@ -1,5 +1,5 @@
-// Fluent control drawing: a control's background (fill, stroke, darker bottom edge), an input's accent underline, the
-// keyboard focus rectangle, and the icon + label content of a control.
+// Fluent control drawing: a control's background (fill, stroke, an input's bottom edge), an input's accent underline,
+// the keyboard focus rectangle, and the icon + label content of a control.
 //
 // The neutral drawing helpers are md::'s (imlui.widgets.common: fillRoundRect, strokeRoundRect, hLine, drawText,
 // textTop, drawIcon, measure, itemWidth, itemDisabled, visibleLabel, animate): they decide no look, and they cull to
@@ -20,7 +20,7 @@ import imlui.widgets.draw;
 export namespace imlui::fluent {
 
 /// Draws a control's background in [a, b]: `c.fill` inside the border, the border `stroke` pixels wide in `c.stroke`
-/// with its bottom edge in `c.bottomStroke` (Fluent's elevation border). `radius` in pixels.
+/// with its bottom edge in `c.bottomStroke` (an input's neutralStrokeAccessible edge). `radius` in pixels.
 void drawControl(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, const ControlColors& c, float stroke);
 /// Draws an input's underline: `width` pixels at the bottom of [a, b], inside its rounded corners.
 void drawUnderline(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, Color c, float width);
@@ -83,12 +83,12 @@ void drawFocusRect(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, const Look&
     const float outer = std::max(1.0f, std::round(dp(look.tokens.focusStrokeWidth)));
     const float off = std::round(dp(look.tokens.focusOffset));
     const float inner = std::max(1.0f, std::round(dp(1)));
-    md::strokeRoundRect(dl, {a.x - off, a.y - off}, {b.x + off, b.y + off}, radius + off, look.colors.focusOuter,
+    md::strokeRoundRect(dl, {a.x - off, a.y - off}, {b.x + off, b.y + off}, radius + off, look.colors.strokeFocus2,
                         outer);
     const float in = off - outer; // the inner stroke's outer edge
     if (in >= inner)
         md::strokeRoundRect(dl, {a.x - in, a.y - in}, {b.x + in, b.y + in}, std::max(0.0f, radius + in),
-                            look.colors.focusInner, inner);
+                            look.colors.strokeFocus1, inner);
 }
 
 Content content(const Look& look, std::string_view text, std::string_view icon, TextStyle style, float iconDp) {

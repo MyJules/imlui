@@ -42,8 +42,8 @@ flowchart TD
 
 `Engine::run()` does the following:
 
-1. Starts SDL and the ImGui context, sets the content scale (the primary monitor's), loads Roboto and Material Icons
-   from `imlui:/fonts/`, applies the default theme, and loads the entry script.
+1. Starts SDL and the ImGui context, sets the content scale (the primary monitor's), loads Roboto, Material Icons and
+   Fluent UI System Icons from `imlui:/fonts/`, applies the default theme, and loads the entry script.
 2. Opens the native window **hidden**, with the renderer the root's `renderer` prop asks for (see
    [Renderers](#renderers)), applies the root element's `title`, `icon` and `width`/`height` (in dp) to it, centers
    it and shows it.
@@ -801,7 +801,7 @@ allocate reads as missing and is logged, without an exception.
 
 1. **Embedded:** the files of every `ResourcePackage` (module `imlui.resources.package`: a mount point, the files, a
    dev source folder and its selection). The library's come first: `imlui:/` (`src/resources/`) and `imlui:/fonts/`
-   (Roboto, Material Icons, the codepoints, the font licenses). Then the host's packages, the `app` argument, such as
+   (Roboto, Material Icons, Selawik, Fluent UI System Icons, the codepoints, the font licenses). Then the host's packages, the `app` argument, such as
    `imlui::embedded::my_app::packages()`. A package built with `IMLUI_EMBED_RESOURCES=OFF` has no files here.
 2. **Archives:** every `*.pak` next to the executable (extension in any case), in file name order (`mountPaks`), each
    at the mount point stored in it. An archive whose prefix is skipped isn't read whole. One that can't be read is
@@ -1166,11 +1166,11 @@ a theme has to tell the skin. `theme_table` checks a Lua `design` against `hasSk
 keeping `"material"`. Main thread only, like the theme.
 
 **The Fluent skin.** `FluentSkin` (`imlui.skin.fluent.fluent_skin`, registered as `"fluent"`) draws from `look()`: a
-`fluent::Look` of its `tokens()` (`fluentTokensFor(theme())`) and `colors()` (`fluent::colorsFor(scheme, dark)`),
-both cached per `themeGeneration()`. Its overrides are one-line forwards to free functions, one module per control
+`fluent::Look` of its `tokens()` (`fluentTokensFor(theme())`) and `colors()` (`fluentColorsFor(theme())`: Fluent 2's
+alias tokens over the brand ramp of the theme's seed or `primary`), both cached per `themeGeneration()`. Its overrides are one-line forwards to free functions, one module per control
 family under `src/imlui/skin/fluent/` (`fluent::button(look, ...)`), drawn with the shared primitives of
-`imlui.skin.fluent.common`. Under design `"fluent"` the theme draws text with Segoe UI Variable and Segoe UI Semibold
-and icons with Segoe Fluent Icons, from the OS's font folder where installed (see [System fonts](#system-fonts)).
+`imlui.skin.fluent.common`. Under design `"fluent"` the theme draws text with the bundled Selawik and Fluent 2's
+type ramp, and icons with the bundled Fluent UI System Icons (see [Fluent fonts and icons](#fluent-fonts-and-icons)).
 
 **Keyboard navigation.**
 
@@ -1184,22 +1184,32 @@ and icons with Segoe Fluent Icons, from the OS's font folder where installed (se
   PageUp/PageDown. Up/Down and Tab still move the focus.
 - A keyboard activation of a slider leaves its value alone. Only a mouse press drags.
 
+#### Fluent fonts and icons
+
+The Fluent design looks the same on every OS: its fonts are bundled with the library, at `imlui:/fonts/` with Roboto
+and Material Icons (`external/fonts`, listed in `src/resources/resources.lua`).
+
+- `designFonts(theme)` (`imlui.theme`) is the font set `applyPendingTheme()` uses: the theme's `fonts`, and under
+  design `"fluent"` `imlui:/fonts/Selawik-Regular.ttf` and `Selawik-Semibold.ttf` (`imlui.theme.fluent_fonts`) for
+  the faces the theme leaves unset. Selawik is Microsoft's open-source (SIL OFL 1.1) font with Segoe UI's metrics.
+- `applyPendingTheme()` also switches the type scale (`useTypeScale`, `imlui.theme.typography`): Fluent 2's ramp on
+  the same `TextStyle`s under Fluent, Material 3's otherwise.
+- `loadIcons()` loads Fluent UI System Icons (`imlui:/fonts/FluentSystemIcons-Regular.ttf` and its `.codepoints`)
+  next to Material Icons. While `useFluentIcons` is on (set with the design), a Material name in the Fluent table
+  (`fluentNames`, Material name -> Fluent name) draws the Fluent glyph of the design size (16, 20 or 24px) nearest the
+  pixels drawn (`iconGlyph(name, pixels)`, centered on its ink box); every other name stays Material Icons.
+- The bundled icon font is a subset (the mapped icons at 16, 20 and 24px, re-encoded from U+E000 so ImGui's 16-bit
+  characters reach them) that `tools/fonts/subset_fluent_icons.py` makes from Microsoft's font and the table.
+
 #### System fonts
 
-Fonts that come with the OS can't be vendored, so they are read from where the OS keeps them.
+A theme may still name a font installed with the OS (no design does by itself).
 
 - `imlui.platform.system_fonts` (`src/wrap/`) asks Windows for the font folder (none elsewhere).
 - `imlui.theme.system_fonts` serves its files as `system:/fonts/<file>` through a `DirectoryMount` of its own. That
   mount isn't in the app's `Resources`: scripts don't list system fonts, and hot reload doesn't watch them.
 - The font library reads `system:/` names from there, so a theme may name one in `fonts`. `systemFont(file)` tells
   whether the system has a file.
-- `designFonts(theme)` (`imlui.theme`) is the font set `applyPendingTheme()` uses: the theme's `fonts`, and under
-  design `"fluent"` `system:/fonts/SegUIVar.ttf` (Regular) and `system:/fonts/seguisb.ttf` (Medium)
-  (`imlui.theme.fluent_fonts`) for the faces the theme leaves unset, where they exist.
-- Icons (`useFluentIcons`, set with the design) load Segoe Fluent Icons (`SegoeIcons.ttf`, or Windows 10's Segoe MDL2
-  Assets) on first use. A Material name mapped to a Segoe code point the font has draws with it (`iconGlyph(name)`).
-  Every other name stays Material Icons.
-- Without the system's fonts (another OS, a missing file), Fluent draws with Roboto and Material Icons.
 - The test harness turns system fonts off (`setSystemFontsEnabled(false)`, `HeadlessFrame::Options::systemFonts`), so
   text measures the same on every machine.
 
@@ -1413,14 +1423,14 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.theme.font_library` | The text fonts in the atlas, one per resource name + fallback list, reused while the bytes are unchanged: `FontSet` (a theme's `regular`, `medium`, `fallback`, `named`), `resetFontLibrary(resources)`, `clearFontLibrary`, `loadFontSet` (adds fonts, returns errors; safe in a frame), `useFontSet` (makes a set current and removes fonts no longer needed; between frames), `regularFace`, `mediumFace`, `namedFont`, `declaresFont`, `faceOverride`/`setFaceOverride`, `libraryFontCount`, `fontCheckCount` |
 | `imlui.theme.font_check` | `checkFont(bytes)`: why font data can't go to ImGui (`notAFont`, or what is damaged), nullopt when it can; a structural check of what stb_truetype reads, then the glyphs ImGui can draw: TrueType outlines decoded like `stbtt_GetGlyphShape`, CFF charstrings run through stb_truetype |
 | `imlui.theme.font_face_scope` | `FontFaceScope`: RAII override of the type scale's faces with a named font (the `font` prop) |
-| `imlui.theme.icons` | `loadIcons(resources)`, `iconFont`, `iconText(name)`, `hasIcon(name)`; Fluent's Segoe Fluent Icons: `useFluentIcons(on)`, `fluentIconFont`, `fluentIconCode(name)` (the Material name -> Segoe code point table), `iconGlyph(name)` (+ `IconGlyph`: the font and text an icon draws with) |
-| `imlui.theme.system_fonts` | The OS's fonts as `system:/fonts/<file>`: `systemFont(file)`, `readSystemFont(name)`, `isSystemFont(name)`, `setSystemFontsEnabled(on)` (off in tests). See [System fonts](#system-fonts) |
-| `imlui.theme.theme` | `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `minFontScale`/`maxFontScale`, `theme()`, `setTheme`, `applyPendingTheme` (also `useFontSet(designFonts(theme))` and `useFluentIcons`), `designFonts`, `reapplyTheme`, `themeGeneration` (moves when the theme changes), `fluentTokensFor`, `materialTokensFor`; the ImGui style mapping per preset and design (`applyMaterial`, `applyFluent`) |
+| `imlui.theme.icons` | `loadIcons(resources)`, `iconFont`, `iconText(name)`, `hasIcon(name)`; Fluent UI System Icons: `useFluentIcons(on)`, `fluentIconFont`, `fluentIconName(name)` (the Material name -> Fluent name table), `fluentIconCode(name, pixels)`, `fluentIconCount`, `iconGlyph(name, pixels)` (+ `IconGlyph`: the font and text an icon draws with). See [Fluent fonts and icons](#fluent-fonts-and-icons) |
+| `imlui.theme.system_fonts` | The OS's fonts as `system:/fonts/<file>`, for a theme that names one: `systemFont(file)`, `readSystemFont(name)`, `isSystemFont(name)`, `setSystemFontsEnabled(on)` (off in tests). See [System fonts](#system-fonts) |
+| `imlui.theme.theme` | `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `minFontScale`/`maxFontScale`, `theme()`, `setTheme`, `applyPendingTheme` (also `useTypeScale`, `useFontSet(designFonts(theme))` and `useFluentIcons`), `designFonts`, `reapplyTheme`, `themeGeneration` (moves when the theme changes), `fluentTokensFor`, `fluentBrandKey`, `fluentColorsFor`, `materialTokensFor`; the ImGui style mapping per preset and design (`applyMaterial`, `applyFluent`) |
 | `imlui.theme.color_spec` | Color specs: `resolveColor` (a role, `#hex` (hex needs its `#`; a word is a role) or `role/alpha`, against the theme's or a given scheme), `colorSpecProblem` (why a spec isn't a color: an unknown role, bad hex, a bad alpha) |
 | `imlui.theme.style_fields` | The raw ImGui names a theme overrides: `isStyleField`, `styleFieldNames`, `styleValueProblem`, `setStyleField`, `styleField`, `maxStyleValue`, `imguiColorIndex` (an `ImGuiCol` by name) |
-| `imlui.theme.fluent_fonts` | `fluentRegularFont`, `fluentMediumFont`: the Segoe system font files design `"fluent"` draws text with |
+| `imlui.theme.fluent_fonts` | `fluentRegularFont`, `fluentMediumFont`: the bundled Selawik faces design `"fluent"` draws text with |
 | `imlui.theme.skin_tokens` | `SkinTokens` (a flat design's metrics), `ButtonFill`, `fluentTokens()`, `materialTokens()`, the token table (`TokenInfo`, `TokenKind`, `tokenInfos`, `findToken`), `TokenValue`, `TokenOverride`, `tokenProblem`, `applyTokenOverrides`, `buttonFillName`/`buttonFillFromName` |
-| `imlui.theme.fluent_colors` | Namespace `imlui::fluent`: `Colors` (Fluent 2's brushes), `colorsFor(scheme, dark)`, `designName` (`"fluent"`) |
+| `imlui.theme.fluent_colors` | Namespace `imlui::fluent`: `Colors` (Fluent 2's alias color tokens, with `StatusColors` and `Shadow`), `colorsFor(brand, dark)`, `BrandRamp`, `brandRamp(key)`, `webBrandRamp()`, `webBrandKey`, `brandSlot`, `grey(n)`, `designName` (`"fluent"`). See [Fluent colors](theming.md#fluent-colors) |
 | `imlui.theme.font_scope` | `FontScope`: RAII push/pop of a text style's font |
 
 ### Lua bridge (`src/imlui/lua/`, namespace `imlui::luaui`)
@@ -1685,4 +1695,7 @@ See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-
 - **zstd 1.5.7** (BSD, `external/zstd/LICENSE`): only `lib/common`, `lib/compress` and `lib/decompress`, single
   threaded, without the hand-written assembly or the legacy formats. The library links only the decompressor
   (`ext::zstd`); the build-time tools also link the compressor (`ext::zstd_compress`).
-- **Fonts**: Roboto Regular and Medium, plus Material Icons Round with its `.codepoints` file (Apache 2.0).
+- **Fonts**: Roboto Regular and Medium, plus Material Icons Round with its `.codepoints` file (Apache 2.0); for the
+  Fluent design, Selawik Regular and Semibold 1.01 (SIL OFL 1.1, `LICENSE-Selawik.txt`) and a subset of Fluent UI
+  System Icons Regular with its `.codepoints` file (MIT, `LICENSE-FluentSystemIcons.txt`; see
+  [Fluent fonts and icons](#fluent-fonts-and-icons)).

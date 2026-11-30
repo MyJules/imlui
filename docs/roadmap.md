@@ -3,6 +3,32 @@
 Work planned or in progress, in order. Each step lands as its own commit on `material-ui`; [changelog.md](changelog.md)
 records what landed.
 
+## Fluent 2 (cross-platform)
+
+Design `"fluent"` follows Fluent 2's web flavour (Fluent UI React v9), the same on every OS. Step 1, the foundation
+(Fluent 2's alias color tokens and brand ramp, the medium tokens, Selawik, Fluent UI System Icons, the type ramp,
+ImGui's style), landed ([changelog](changelog.md)); the controls still have their earlier WinUI-based shapes. Next,
+each against Fluent UI React v9's component styles (microsoft/fluentui `packages/react-components/*/library/src`):
+
+1. **Step 2: controls.** Buttons: Semibold labels (`body1Strong`), v9's paddings (5dp x 12dp, icon spacing 6dp), a
+   96dp minimum width (64dp small), a subtle button's brand icon on hover (`neutralForeground2BrandHover`), the
+   toggle button's checked fills. Checkbox (16dp box, 2dp radius, 8dp label padding), radio (16dp, the
+   `compoundBrandStroke` ring and dot), switch (40 x 20dp track, 14dp thumb, the checked thumb on brand), slider
+   (v9's rail, the thumb ring and `compoundBrandBackground` dot sizes), progress bar (2dp, `borderRadiusMedium`) and
+   spinner (v9's sizes). Inputs: v9's field label and hint, the underline's grow-in animation, the dropdown's
+   listbox, `statusDanger` validation messages with their icon. Chips as v9's Tag / InteractionTag, segmented
+   buttons as a v9 TabList or ToggleButton group, icon buttons with v9's icon-only paddings.
+2. **Step 3: containers.** Fluent's shadows (`shadow2`..`shadow64`: an ambient and a key layer) drawn by a Fluent
+   helper, replacing the interim `neutralStroke2` strokes: cards (`shadow4`, `borderRadiusMedium`), menus and combo
+   flyouts (`shadow16`, 4dp radius), tooltips (`shadow8`, or the inverted tooltip), dialogs (`shadow64`,
+   `borderRadiusXLarge`, v9's 24dp padding, title in `subtitle1`, actions row), the snackbar as v9's MessageBar /
+   Toast, the navigation drawer as v9's NavDrawer (its item heights and selection indicator), TabList (selected
+   tab Semibold, the indicator's 3dp `compoundBrandStroke`), table header and row heights as v9's DataGrid, the
+   window chrome.
+3. **Step 4: polish.** v9's motion (durations and curves of `global/durations.ts`, `curves.ts`), high-contrast
+   behaviour where it matters (the transparent strokes), Fluent's line heights for multi-line text, a check of
+   every control at small / large token presets and in dark, screenshots against Fluent UI React's storybook.
+
 ## Next
 
 Follow-ups not scheduled yet:

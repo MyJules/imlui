@@ -77,7 +77,9 @@ cmake --install build/clang-debug --prefix <prefix>   # the package for find_pac
 Dependencies are vendored in `external/` (Dear ImGui 1.92.9b docking, Lua 5.4.8, SDL 3.4.20, spdlog 1.15.3, stb_image 2.34,
 zstd 1.5.7) and are built as plain libraries. Project code only uses them through module wrappers.
 
-`external/fonts/` holds Roboto Regular and Medium plus Material Icons Round (all Apache 2.0). The library embeds
+`external/fonts/` holds Roboto Regular and Medium plus Material Icons Round (Apache 2.0), and for the Fluent design
+(`theme { design = "fluent" }`, Fluent 2 as on the web, the same on every OS) Selawik Regular and Semibold (SIL OFL
+1.1) and a subset of Fluent UI System Icons (MIT). The library embeds
 them and `src/resources/imlui.lua` (zstd-compressed, listed in the resource manifest `src/resources/resources.lua`),
 and `imlui_add_resources` embeds an app's own files the same way, from its own manifest, so an executable runs on
 its own; a `.pak` archive or loose files next to it still override.
@@ -225,4 +227,4 @@ you can bind switches, sliders and color pickers straight to it.
 ## License
 
 imlui is released under the [MIT License](LICENSE). The vendored dependencies in `external/` keep their own
-licenses (MIT, zlib, BSD, Apache-2.0); an install puts all of them in `share/imlui/licenses/`.
+licenses (MIT, zlib, BSD, Apache-2.0, SIL OFL 1.1); an install puts all of them in `share/imlui/licenses/`.

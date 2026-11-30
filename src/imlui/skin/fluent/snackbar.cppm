@@ -124,16 +124,16 @@ bool snackbar(const Look& look, std::string_view message, std::string_view actio
                      ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBackground |
                      ImGuiWindowFlags_NoDocking);
     ImGui::PopStyleVar(2);
-    md::pushSurface(c.flyout);
+    md::pushSurface(c.neutralBackground1);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const int from = dl->VtxBuffer.Size;
     const ImVec2 p = ImGui::GetWindowPos();
     drawFlyout(dl, p, {p.x + l.width, p.y + l.height}, controlRadius(look), look);
-    md::drawIcon(dl, "info", {p.x + l.iconCenter.x, p.y + l.iconCenter.y}, iconSize(look), c.accent);
+    md::drawIcon(dl, "info", {p.x + l.iconCenter.x, p.y + l.iconCenter.y}, iconSize(look), c.brandForeground1);
     const float lineH = dp(lineHeight);
     for (std::size_t i = 0; i < l.lines.size(); ++i)
-        md::drawTextV(dl, bodyStyle, p.x + l.messageX, p.y + l.firstLineCenter + lineH * static_cast<float>(i), c.text,
-                      l.lines[i]);
+        md::drawTextV(dl, bodyStyle, p.x + l.messageX, p.y + l.firstLineCenter + lineH * static_cast<float>(i),
+                      c.neutralForeground1, l.lines[i]);
     bool clicked = false;
     if (!action.empty()) {
         ImGui::SetCursorPos(l.actionPos);

@@ -72,8 +72,8 @@ public:
         /// EngineConfig::fullDebugLibrary does for an app); without it they get debug.traceback alone, as shipped. For
         /// tests that use it to reach what the DSL and C++ hide.
         bool fullDebug = false;
-        /// Lets design "fluent" use the system's Segoe fonts where they are installed (setSystemFontsEnabled()). Off by
-        /// default, so text measures the same on every machine (Roboto and Material Icons).
+        /// Lets a theme read the OS's fonts by `system:/fonts/<file>` (setSystemFontsEnabled()). Off by default, so
+        /// text measures the same on every machine.
         bool systemFonts = false;
     };
 

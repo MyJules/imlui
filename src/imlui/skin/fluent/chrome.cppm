@@ -26,9 +26,9 @@ export namespace imlui::fluent {
 [[nodiscard]] float scrollViewRounding(const Look& look);
 
 // -- (C1) navigation containers
-/// The NavigationBar's container: a layer over the background.
+/// The NavigationBar's container: neutralBackground1 over the window's neutralBackground2.
 [[nodiscard]] Color navigationBarColor(const Look& look);
-/// The NavigationRail's container: the background (NavigationView's pane is transparent over Mica).
+/// The NavigationRail's container: the window's background, neutralBackground2.
 [[nodiscard]] Color navigationRailColor(const Look& look);
 
 // -- (C2) bars, tables, separators, links
@@ -36,12 +36,12 @@ export namespace imlui::fluent {
 /// WinUI's title/command bar: a 48dp top row (Small, Center); Medium and Large put the title below it in a
 /// bar of 104dp and 128dp. The current surface's color, the title in the primary text color.
 [[nodiscard]] Skin::TopAppBarChrome topAppBarChrome(const Look& look, TopAppBarVariant variant);
-/// Divider-colored rules, the selected row in the subtle hover fill with primary text, `paddingX` cell padding, a
+/// neutralStroke2 rules, the selected row in subtleBackgroundSelected with primary text, `paddingX` cell padding, a
 /// header as high as a control.
 [[nodiscard]] Skin::TableChrome tableChrome(const Look& look);
 /// The secondary text color.
 [[nodiscard]] Color separatorTextColor(const Look& look);
-/// WinUI's HyperlinkButton text: the accent text color.
+/// Fluent 2's Link: brandForegroundLink.
 [[nodiscard]] std::optional<Color> linkColor(const Look& look);
 /// A broken Image's placeholder: the standard control fill with its stroke, a broken-image icon (at most iconSize) in
 /// the secondary text color.
@@ -56,23 +56,23 @@ namespace imlui::fluent {
 std::optional<Color> applicationBackground(const Look& look) {
     for (const auto& entry : theme().imguiColors)
         if (entry.first == ImGuiCol_WindowBg) return std::nullopt;
-    return look.colors.background;
+    return look.colors.neutralBackground2;
 }
 
 Skin::WindowChrome windowChrome(const Look& look) {
     const Colors& c = look.colors;
-    return {.background = c.layer,
-            .titleBar = c.background,
-            .titleBarActive = c.background,
-            .border = c.divider,
+    return {.background = c.neutralBackground1,
+            .titleBar = c.neutralBackground2,
+            .titleBarActive = c.neutralBackground2,
+            .border = c.neutralStroke2,
             .borderSize = std::max(1.0f, strokeWidth(look))};
 }
 
 float scrollViewRounding(const Look& look) { return overlayRadius(look); }
 
 // -- (C1) navigation containers
-Color navigationBarColor(const Look& look) { return look.colors.layer; }
-Color navigationRailColor(const Look& look) { return look.colors.background; }
+Color navigationBarColor(const Look& look) { return look.colors.neutralBackground1; }
+Color navigationRailColor(const Look& look) { return look.colors.neutralBackground2; }
 
 // -- (C2) bars, tables, separators, links
 
@@ -83,27 +83,28 @@ Skin::TopAppBarChrome topAppBarChrome(const Look& look, TopAppBarVariant variant
                       : variant == TopAppBarVariant::Large ? dp(128)
                                                            : row,
             .background = md::surfaceColor(),
-            .title = look.colors.text};
+            .title = look.colors.neutralForeground1};
 }
 
 Skin::TableChrome tableChrome(const Look& look) {
     const Colors& c = look.colors;
-    return {.border = c.divider,
-            .header = c.subtleHover,
-            .selectedText = c.text,
+    return {.border = c.neutralStroke2,
+            .header = c.subtleBackgroundSelected,
+            .selectedText = c.neutralForeground1,
             .cellPaddingX = paddingX(look),
             .headerHeight = controlHeight(look)};
 }
 
-Color separatorTextColor(const Look& look) { return look.colors.textSecondary; }
-std::optional<Color> linkColor(const Look& look) { return look.colors.accentText; }
+Color separatorTextColor(const Look& look) { return look.colors.neutralForeground2; }
+std::optional<Color> linkColor(const Look& look) { return look.colors.brandForegroundLink; }
 
 void brokenImage(const Look& look, ImVec2 a, ImVec2 b, float radius) {
     const Colors& c = look.colors;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    drawControl(dl, a, b, radius, {c.control, c.controlStroke, c.controlStroke, c.textSecondary}, strokeWidth(look));
+    drawControl(dl, a, b, radius, {c.neutralBackground1, c.neutralStroke1, c.neutralStroke1, c.neutralForeground2},
+                strokeWidth(look));
     const float icon = std::min(iconSize(look) + 4.0f, std::min(b.x - a.x, b.y - a.y) / dp(1.0f) * 0.6f);
-    md::drawIcon(dl, "broken_image", {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}, icon, c.textSecondary);
+    md::drawIcon(dl, "broken_image", {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}, icon, c.neutralForeground2);
 }
 
 } // namespace imlui::fluent

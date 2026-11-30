@@ -180,7 +180,7 @@ TEST_F(FluentNavigationTest, TabsPickTheirTabInBothVariants) {
         EXPECT_FLOAT_EQ(fluent::tabsSize(l, items, false, 300).y, dp(40));
         EXPECT_FLOAT_EQ(fluent::tabsSize(l, items, true, 300).x, 300.0f);
         // Natural: each tab as wide as the widest content plus paddingX on both sides.
-        const float widest = dp(16) + dp(8) + md::measure(fluent::bodyStyle, "Second").x;
+        const float widest = dp(20) + dp(8) + md::measure(fluent::bodyStyle, "Second").x;
         EXPECT_FLOAT_EQ(fluent::tabsSize(l, items, false, 0).x, 2.0f * (widest + 2.0f * dp(12)));
     });
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 20, density = 1.5 } })");
@@ -246,8 +246,8 @@ TEST_F(FluentNavigationTest, ModalDrawerOpensAndClosesOnEscapeAndTheSmoke) {
 
 TEST_F(FluentNavigationTest, ChromeGivesFluentContainerColors) {
     const fluent::Colors& c = look().colors;
-    EXPECT_EQ(skin().navigationBarColor(), c.layer);
-    EXPECT_EQ(skin().navigationRailColor(), c.background);
+    EXPECT_EQ(skin().navigationBarColor(), c.neutralBackground1);
+    EXPECT_EQ(skin().navigationRailColor(), c.neutralBackground2);
     run(R"(root = Column { NavigationBar { NavigationItem { icon = "home", "A" } },
                            NavigationRail { height = 200, NavigationItem { icon = "home", "B" } } })");
     frames(2);

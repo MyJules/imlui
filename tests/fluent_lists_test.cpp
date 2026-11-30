@@ -191,19 +191,21 @@ TEST_F(FluentListsTest, ListItemClicksFillsTheWidthAndDisables) {
     expectNoErrors();
 }
 
-// Selected: the subtle fills one step on (and faded in by the animated selection); unselected: subtle.
-TEST_F(FluentListsTest, SelectionColorsAreTheSubtleFillsOneStepOn) {
+// Selected: Fluent 2's subtle selected fill, hovered and pressed its hover and pressed fills (faded in by the animated
+// selection); unselected: subtle.
+TEST_F(FluentListsTest, SelectionColorsAreTheSubtleSelectedFills) {
     const fluent::Look l = look();
     const fluent::Colors& c = l.colors;
     using fluent::State;
-    EXPECT_EQ(fluent::selectedColors(l, State::Rest).fill, c.subtleHover);
-    EXPECT_EQ(fluent::selectedColors(l, State::Hover).fill, c.subtlePressed);
-    EXPECT_EQ(fluent::selectedColors(l, State::Disabled).text, c.textDisabled);
+    EXPECT_EQ(fluent::selectedColors(l, State::Rest).fill, c.subtleBackgroundSelected);
+    EXPECT_EQ(fluent::selectedColors(l, State::Hover).fill, c.subtleBackgroundHover);
+    EXPECT_EQ(fluent::selectedColors(l, State::Pressed).fill, c.subtleBackgroundPressed);
+    EXPECT_EQ(fluent::selectedColors(l, State::Disabled).text, c.neutralForegroundDisabled);
     EXPECT_EQ(fluent::rowColors(l, State::Rest, 0.0f).fill.a, 0.0f);
-    EXPECT_EQ(fluent::rowColors(l, State::Rest, 1.0f).fill, c.subtleHover);
-    EXPECT_FLOAT_EQ(fluent::rowColors(l, State::Rest, 0.5f).fill.a, c.subtleHover.a * 0.5f);
-    EXPECT_EQ(fluent::rowColors(l, State::Hover, 0.0f).fill, c.subtleHover);
-    EXPECT_EQ(fluent::rowColors(l, State::Hover, 1.0f).fill, c.subtlePressed);
+    EXPECT_EQ(fluent::rowColors(l, State::Rest, 1.0f).fill, c.subtleBackgroundSelected);
+    EXPECT_FLOAT_EQ(fluent::rowColors(l, State::Rest, 0.5f).fill.a, c.subtleBackgroundSelected.a * 0.5f);
+    EXPECT_EQ(fluent::rowColors(l, State::Hover, 0.0f).fill, c.subtleBackgroundHover);
+    EXPECT_EQ(fluent::rowColors(l, State::Hover, 1.0f).fill, c.subtleBackgroundHover);
 }
 
 // The header: controlHeight + 16dp, + 32dp with supporting text; a click toggles it two-way, disabled it doesn't.

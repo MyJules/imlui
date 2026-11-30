@@ -1,9 +1,9 @@
 // Fluent buttons: the accent, standard and subtle buttons of Fluent 2, for every ButtonVariant.
 //
 //   filled, tonal      -> accent (the token buttonFill: filled, or an accent outline)
-//   outlined, elevated -> standard (a neutral fill, a stroke with a darker bottom edge)
+//   outlined, elevated -> standard (Fluent 2's secondary button: neutralBackground1 inside a neutralStroke1 border)
 //   text               -> subtle (transparent at rest)
-//   fab                -> accent, larger (controlHeight + 16dp, the overlay radius, a 20dp icon); square when it has
+//   fab                -> accent, larger (controlHeight + 16dp, the overlay radius, a 24dp icon); square when it has
 //                         no label
 //
 // Height: controlHeight (unless `size.y` is set). Width: paddingX + icon + gap + label + paddingX, at least the

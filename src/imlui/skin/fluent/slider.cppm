@@ -60,7 +60,8 @@ void drawValueTip(const Look& look, float x, float top, double value, const char
     // The window's own viewport: a window dragged out of the main one draws there.
     ImDrawList* fg = ImGui::GetForegroundDrawList(ImGui::GetWindowViewport());
     drawFlyout(fg, a, b, controlRadius(look), look);
-    md::drawText(fg, style, {x - ts.x * 0.5f, md::textTop(style, (a.y + b.y) * 0.5f)}, look.colors.text, buf);
+    md::drawText(fg, style, {x - ts.x * 0.5f, md::textTop(style, (a.y + b.y) * 0.5f)}, look.colors.neutralForeground1,
+                 buf);
 }
 
 } // namespace
@@ -95,7 +96,7 @@ bool slider(const Look& look, const char* id, double* v, double vmin, double vma
     const float cy = std::round(p.y + h * 0.5f), th = dp(trackDp);
     const float hx = x0 + (x1 - x0) * tv;
     const Color value = accentToggleFill(look, disabled ? State::Disabled : State::Rest);
-    const Color track = disabled ? c.controlStrongStrokeDisabled : c.controlStrongStroke;
+    const Color track = disabled ? c.neutralStrokeDisabled : c.neutralStrokeAccessible;
     md::fillRoundRect(dl, {x0, cy - th * 0.5f}, {x1, cy + th * 0.5f}, th * 0.5f, track);
     if (hx > x0) md::fillRoundRect(dl, {x0, cy - th * 0.5f}, {hx, cy + th * 0.5f}, th * 0.5f, value);
     // Only whole steps inside the range (range 1, step 0.4: 0, 0.4, 0.8), as md's ticks.
@@ -108,7 +109,7 @@ bool slider(const Look& look, const char* id, double* v, double vmin, double vma
     // The thumb: the solid fill with the elevation border, and the accent dot.
     const float stroke = strokeWidth(look);
     md::fillCircle(dl, {hx, cy}, r, solidControlFill(look));
-    if (stroke > 0) md::strokeCircle(dl, {hx, cy}, r, c.controlStroke, stroke);
+    if (stroke > 0) md::strokeCircle(dl, {hx, cy}, r, c.neutralStroke1, stroke);
     const float dot = dragging || state == State::Pressed ? dotPressedDp : state == State::Hover ? dotHoverDp : dotDp;
     // Animated in dp, so a zoom or a monitor change resizes the dot at once instead of animating it.
     const float dotR = dp(md::animate(item.id + 3, dot * 0.5f, 20.0f, md::pixelEpsilon));

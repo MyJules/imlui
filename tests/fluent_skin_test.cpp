@@ -1,7 +1,7 @@
 // The Fluent foundation: design "fluent" resolves FluentSkin, its Button follows the tokens (`theme { tokens = ... }`)
-// and maps every Material variant, its colors derive from the scheme roles (dark, light, overrides), the ImGui style
-// follows the tokens under it, the Material skin's chrome hooks give the values the elements always used, and the
-// design switches at runtime both ways.
+// and maps every Material variant, its colors are Fluent 2's web tokens (webLightTheme / webDarkTheme with the default
+// brand, a brand ramp the seed or `primary` restyles), the ImGui style follows the tokens under it, the Material skin's
+// chrome hooks give the values the elements always used, and the design switches at runtime both ways.
 #include <gtest/gtest.h>
 
 import std;
@@ -44,47 +44,89 @@ private:
     ImVec2 m_pos{};
 };
 
-/// Every color of fluent::Colors.
+/// Every color of fluent::Colors but the status and shadow structs.
 constexpr Color fluent::Colors::* allColors[] = {
-    &fluent::Colors::accent,
-    &fluent::Colors::accentHover,
-    &fluent::Colors::accentPressed,
-    &fluent::Colors::accentDisabled,
-    &fluent::Colors::onAccent,
-    &fluent::Colors::onAccentDisabled,
-    &fluent::Colors::accentStroke,
-    &fluent::Colors::accentBottomStroke,
-    &fluent::Colors::accentText,
-    &fluent::Colors::control,
-    &fluent::Colors::controlHover,
-    &fluent::Colors::controlPressed,
-    &fluent::Colors::controlDisabled,
-    &fluent::Colors::controlInputActive,
-    &fluent::Colors::controlStroke,
-    &fluent::Colors::controlBottomStroke,
-    &fluent::Colors::controlStrongStroke,
-    &fluent::Colors::controlStrongStrokeDisabled,
-    &fluent::Colors::controlAlt,
-    &fluent::Colors::controlAltHover,
-    &fluent::Colors::controlAltPressed,
-    &fluent::Colors::subtle,
-    &fluent::Colors::subtleHover,
-    &fluent::Colors::subtlePressed,
-    &fluent::Colors::text,
-    &fluent::Colors::textSecondary,
-    &fluent::Colors::textTertiary,
-    &fluent::Colors::textDisabled,
-    &fluent::Colors::background,
-    &fluent::Colors::layer,
-    &fluent::Colors::card,
-    &fluent::Colors::cardStroke,
-    &fluent::Colors::flyout,
-    &fluent::Colors::flyoutStroke,
-    &fluent::Colors::smoke,
-    &fluent::Colors::divider,
-    &fluent::Colors::focusOuter,
-    &fluent::Colors::focusInner,
+    &fluent::Colors::neutralForeground1,
+    &fluent::Colors::neutralForeground2,
+    &fluent::Colors::neutralForeground2Hover,
+    &fluent::Colors::neutralForeground2Pressed,
+    &fluent::Colors::neutralForeground2BrandHover,
+    &fluent::Colors::neutralForeground2BrandPressed,
+    &fluent::Colors::neutralForeground2BrandSelected,
+    &fluent::Colors::neutralForeground3,
+    &fluent::Colors::neutralForeground3Hover,
+    &fluent::Colors::neutralForeground3Pressed,
+    &fluent::Colors::neutralForeground4,
+    &fluent::Colors::neutralForegroundDisabled,
+    &fluent::Colors::neutralForegroundOnBrand,
+    &fluent::Colors::neutralForegroundInverted,
+    &fluent::Colors::brandForeground1,
+    &fluent::Colors::brandForeground2,
+    &fluent::Colors::brandForegroundLink,
+    &fluent::Colors::brandForegroundLinkHover,
+    &fluent::Colors::brandForegroundLinkPressed,
+    &fluent::Colors::compoundBrandForeground1,
+    &fluent::Colors::compoundBrandForeground1Hover,
+    &fluent::Colors::compoundBrandForeground1Pressed,
+    &fluent::Colors::neutralBackground1,
+    &fluent::Colors::neutralBackground1Hover,
+    &fluent::Colors::neutralBackground1Pressed,
+    &fluent::Colors::neutralBackground1Selected,
+    &fluent::Colors::neutralBackground2,
+    &fluent::Colors::neutralBackground2Hover,
+    &fluent::Colors::neutralBackground2Pressed,
+    &fluent::Colors::neutralBackground2Selected,
+    &fluent::Colors::neutralBackground3,
+    &fluent::Colors::neutralBackground3Hover,
+    &fluent::Colors::neutralBackground3Pressed,
+    &fluent::Colors::neutralBackground3Selected,
+    &fluent::Colors::neutralBackground4,
+    &fluent::Colors::neutralBackground5,
+    &fluent::Colors::neutralBackground6,
+    &fluent::Colors::neutralBackgroundInverted,
+    &fluent::Colors::neutralBackgroundDisabled,
+    &fluent::Colors::subtleBackground,
+    &fluent::Colors::subtleBackgroundHover,
+    &fluent::Colors::subtleBackgroundPressed,
+    &fluent::Colors::subtleBackgroundSelected,
+    &fluent::Colors::transparentBackground,
+    &fluent::Colors::backgroundOverlay,
+    &fluent::Colors::brandBackground,
+    &fluent::Colors::brandBackgroundHover,
+    &fluent::Colors::brandBackgroundPressed,
+    &fluent::Colors::brandBackgroundSelected,
+    &fluent::Colors::compoundBrandBackground,
+    &fluent::Colors::compoundBrandBackgroundHover,
+    &fluent::Colors::compoundBrandBackgroundPressed,
+    &fluent::Colors::brandBackground2,
+    &fluent::Colors::brandBackground2Hover,
+    &fluent::Colors::brandBackground2Pressed,
+    &fluent::Colors::neutralStrokeAccessible,
+    &fluent::Colors::neutralStrokeAccessibleHover,
+    &fluent::Colors::neutralStrokeAccessiblePressed,
+    &fluent::Colors::neutralStrokeAccessibleSelected,
+    &fluent::Colors::neutralStroke1,
+    &fluent::Colors::neutralStroke1Hover,
+    &fluent::Colors::neutralStroke1Pressed,
+    &fluent::Colors::neutralStroke1Selected,
+    &fluent::Colors::neutralStroke2,
+    &fluent::Colors::neutralStroke3,
+    &fluent::Colors::neutralStrokeSubtle,
+    &fluent::Colors::neutralStrokeOnBrand,
+    &fluent::Colors::neutralStrokeOnBrand2,
+    &fluent::Colors::neutralStrokeDisabled,
+    &fluent::Colors::brandStroke1,
+    &fluent::Colors::brandStroke2,
+    &fluent::Colors::compoundBrandStroke,
+    &fluent::Colors::compoundBrandStrokeHover,
+    &fluent::Colors::compoundBrandStrokePressed,
+    &fluent::Colors::transparentStroke,
+    &fluent::Colors::strokeFocus1,
+    &fluent::Colors::strokeFocus2,
 };
+
+/// `hex` ("#RRGGBB") as a Color.
+Color hex(std::string_view s) { return *parseHex(s); }
 
 bool inUnitRange(Color c) {
     for (const float v : {c.r, c.g, c.b, c.a})
@@ -169,7 +211,7 @@ TEST_F(FluentSkinTest, ButtonSizesFollowTheTokens) {
     EXPECT_FLOAT_EQ(laidOut(R"(Button { "OK", width = 150, height = 20 })").x, 150.0f);
     EXPECT_FLOAT_EQ(laidOut(R"(Button { "OK", width = 150, height = 20 })").y, 20.0f);
     const float withIcon = laidOut(R"(Button { "OK", icon = "add" })").x;
-    EXPECT_FLOAT_EQ(withIcon, ok.x + dp(16) + dp(8));
+    EXPECT_FLOAT_EQ(withIcon, ok.x + dp(20) + dp(8));
 }
 
 // filled/tonal -> accent, outlined/elevated -> standard, text -> subtle, fab -> accent and larger.
@@ -185,16 +227,21 @@ TEST_F(FluentSkinTest, VariantsMapToFluentFills) {
     const fluent::Look look = fluentSkin().look();
     const fluent::Colors& c = look.colors;
     using fluent::Fill, fluent::State;
-    EXPECT_EQ(fluent::controlColors(look, Fill::Accent, State::Rest).fill, c.accent);
-    EXPECT_EQ(fluent::controlColors(look, Fill::Accent, State::Rest).text, c.onAccent);
-    EXPECT_EQ(fluent::controlColors(look, Fill::Accent, State::Hover).fill, c.accentHover);
-    EXPECT_EQ(fluent::controlColors(look, Fill::Accent, State::Pressed).fill, c.accentPressed);
-    EXPECT_EQ(fluent::controlColors(look, Fill::Accent, State::Disabled).fill, c.accentDisabled);
-    EXPECT_EQ(fluent::controlColors(look, Fill::Standard, State::Rest).fill, c.control);
-    EXPECT_EQ(fluent::controlColors(look, Fill::Standard, State::Rest).bottomStroke, c.controlBottomStroke);
-    EXPECT_EQ(fluent::controlColors(look, Fill::Standard, State::Disabled).text, c.textDisabled);
+    // Fluent 2's primary, secondary and subtle buttons (Fluent UI React v9's Button styles).
+    EXPECT_EQ(fluent::controlColors(look, Fill::Accent, State::Rest).fill, c.brandBackground);
+    EXPECT_EQ(fluent::controlColors(look, Fill::Accent, State::Rest).stroke.a, 0.0f);
+    EXPECT_EQ(fluent::controlColors(look, Fill::Accent, State::Rest).text, c.neutralForegroundOnBrand);
+    EXPECT_EQ(fluent::controlColors(look, Fill::Accent, State::Hover).fill, c.brandBackgroundHover);
+    EXPECT_EQ(fluent::controlColors(look, Fill::Accent, State::Pressed).fill, c.brandBackgroundPressed);
+    EXPECT_EQ(fluent::controlColors(look, Fill::Accent, State::Disabled).fill, c.neutralBackgroundDisabled);
+    EXPECT_EQ(fluent::controlColors(look, Fill::Standard, State::Rest).fill, c.neutralBackground1);
+    EXPECT_EQ(fluent::controlColors(look, Fill::Standard, State::Rest).stroke, c.neutralStroke1);
+    EXPECT_EQ(fluent::controlColors(look, Fill::Standard, State::Rest).bottomStroke, c.neutralStroke1);
+    EXPECT_EQ(fluent::controlColors(look, Fill::Standard, State::Hover).stroke, c.neutralStroke1Hover);
+    EXPECT_EQ(fluent::controlColors(look, Fill::Standard, State::Disabled).text, c.neutralForegroundDisabled);
     EXPECT_EQ(fluent::controlColors(look, Fill::Subtle, State::Rest).fill.a, 0.0f);
-    EXPECT_EQ(fluent::controlColors(look, Fill::Subtle, State::Hover).fill, c.subtleHover);
+    EXPECT_EQ(fluent::controlColors(look, Fill::Subtle, State::Rest).text, c.neutralForeground2);
+    EXPECT_EQ(fluent::controlColors(look, Fill::Subtle, State::Hover).fill, c.subtleBackgroundHover);
 
     // Every variant draws at the control height but the FAB, which is larger; a FAB without a label is square.
     const float h = laidOut(R"(Button { "OK" })").y;
@@ -209,8 +256,8 @@ TEST_F(FluentSkinTest, VariantsMapToFluentFills) {
     applyTheme(R"(theme { design = "fluent", tokens = { buttonFill = "outline" } })");
     const fluent::Look outline = fluentSkin().look();
     EXPECT_EQ(fluent::controlColors(outline, Fill::Accent, State::Rest).fill.a, 0.0f);
-    EXPECT_EQ(fluent::controlColors(outline, Fill::Accent, State::Rest).stroke, outline.colors.accent);
-    EXPECT_EQ(fluent::controlColors(outline, Fill::Accent, State::Rest).text, outline.colors.accentText);
+    EXPECT_EQ(fluent::controlColors(outline, Fill::Accent, State::Rest).stroke, outline.colors.compoundBrandStroke);
+    EXPECT_EQ(fluent::controlColors(outline, Fill::Accent, State::Rest).text, outline.colors.brandForeground1);
 }
 
 // Clicks and the disabled state go through the Fluent button like through Material's.
@@ -231,51 +278,168 @@ TEST_F(FluentSkinTest, ButtonClicksAndDisables) {
     EXPECT_EQ(m_h.run("assert(clicks == 1, 'clicks: ' .. clicks)"), "");
 }
 
-TEST_F(FluentSkinTest, ColorsDeriveFromTheSchemeRoles) {
-    const Scheme dark = generateScheme(Theme{}.seed, true), light = generateScheme(Theme{}.seed, false);
-    const fluent::Colors d = fluent::colorsFor(dark, true), l = fluent::colorsFor(light, false);
+// With Fluent's web brand (#0F6CBD, a Lua theme's seed under design "fluent" when it sets none) the colors are
+// webLightTheme's and webDarkTheme's (microsoft/fluentui packages/tokens, commit 8382188).
+TEST_F(FluentSkinTest, DefaultBrandColorsAreFluentWebThemes) {
+    EXPECT_EQ(fluent::brandRamp(fluent::webBrandKey), fluent::webBrandRamp());
+    EXPECT_EQ(toHex(fluent::brandSlot(fluent::webBrandRamp(), 10)), "#061724");
+    EXPECT_EQ(toHex(fluent::brandSlot(fluent::webBrandRamp(), 160)), "#EBF3FC");
+    EXPECT_EQ(toHex(fluent::grey(14)), "#242424");
+    EXPECT_EQ(toHex(fluent::grey(30)), "#4D4D4D");
+    EXPECT_EQ(toHex(fluent::grey(98)), "#FAFAFA");
+
+    const fluent::Colors l = fluent::colorsFor(fluent::webBrandKey, false);
+    const fluent::Colors d = fluent::colorsFor(fluent::webBrandKey, true);
+    // webLightTheme
+    for (const auto& [color, expected] : std::initializer_list<std::pair<Color, std::string_view>>{
+             {l.neutralForeground1, "#242424"},       {l.neutralForeground2, "#424242"},
+             {l.neutralForeground3, "#616161"},       {l.neutralForegroundDisabled, "#BDBDBD"},
+             {l.neutralForegroundOnBrand, "#FFFFFF"}, {l.neutralBackground1, "#FFFFFF"},
+             {l.neutralBackground1Hover, "#F5F5F5"},  {l.neutralBackground1Pressed, "#E0E0E0"},
+             {l.neutralBackground2, "#FAFAFA"},       {l.neutralBackground3, "#F5F5F5"},
+             {l.neutralBackground6, "#E6E6E6"},       {l.neutralBackgroundDisabled, "#F0F0F0"},
+             {l.subtleBackgroundHover, "#F5F5F5"},    {l.subtleBackgroundPressed, "#E0E0E0"},
+             {l.subtleBackgroundSelected, "#EBEBEB"}, {l.neutralStroke1, "#D1D1D1"},
+             {l.neutralStroke2, "#E0E0E0"},           {l.neutralStrokeAccessible, "#616161"},
+             {l.neutralStrokeDisabled, "#E0E0E0"},    {l.brandBackground, "#0F6CBD"},
+             {l.brandBackgroundHover, "#115EA3"},     {l.brandBackgroundPressed, "#0C3B5E"},
+             {l.brandBackgroundSelected, "#0F548C"},  {l.brandBackground2, "#EBF3FC"},
+             {l.compoundBrandBackground, "#0F6CBD"},  {l.compoundBrandStroke, "#0F6CBD"},
+             {l.brandForeground1, "#0F6CBD"},         {l.brandForegroundLink, "#115EA3"},
+             {l.brandForegroundLinkHover, "#0F548C"}, {l.strokeFocus2, "#000000"},
+             {l.statusDanger.foreground1, "#B10E1C"}, {l.statusSuccess.foreground1, "#0E700E"},
+             {l.statusWarning.foreground1, "#BC4B09"}})
+        EXPECT_EQ(toHex(color), expected) << "light " << expected;
+    EXPECT_EQ(l.subtleBackground.a, 0.0f);
+    EXPECT_EQ(l.backgroundOverlay, (Color{0, 0, 0, 0.4f}));
+    // webDarkTheme
+    for (const auto& [color, expected] :
+         std::initializer_list<std::pair<Color, std::string_view>>{{d.neutralForeground1, "#FFFFFF"},
+                                                                   {d.neutralForeground2, "#D6D6D6"},
+                                                                   {d.neutralForeground3, "#ADADAD"},
+                                                                   {d.neutralForegroundDisabled, "#5C5C5C"},
+                                                                   {d.neutralBackground1, "#292929"},
+                                                                   {d.neutralBackground1Hover, "#3D3D3D"},
+                                                                   {d.neutralBackground1Pressed, "#1F1F1F"},
+                                                                   {d.neutralBackground2, "#1F1F1F"},
+                                                                   {d.neutralBackground3, "#141414"},
+                                                                   {d.subtleBackgroundHover, "#383838"},
+                                                                   {d.neutralStroke1, "#666666"},
+                                                                   {d.neutralStroke2, "#525252"},
+                                                                   {d.neutralStrokeAccessible, "#ADADAD"},
+                                                                   {d.brandBackground, "#115EA3"},
+                                                                   {d.brandBackgroundHover, "#0F6CBD"},
+                                                                   {d.brandBackgroundPressed, "#0C3B5E"},
+                                                                   {d.compoundBrandBackground, "#479EF5"},
+                                                                   {d.compoundBrandStroke, "#479EF5"},
+                                                                   {d.brandForeground1, "#479EF5"},
+                                                                   {d.brandForegroundLink, "#479EF5"},
+                                                                   {d.brandBackground2, "#082338"},
+                                                                   {d.strokeFocus2, "#FFFFFF"},
+                                                                   {d.statusDanger.foreground1, "#DC626D"}})
+        EXPECT_EQ(toHex(color), expected) << "dark " << expected;
+    EXPECT_EQ(d.backgroundOverlay, (Color{0, 0, 0, 0.5f}));
+    // shadow4: 0 0 2px ambient, 0 2px 4px key; ambient 12% / 24%, key 14% / 28%.
+    EXPECT_EQ(l.shadow4, (fluent::Shadow{{0, 0, 0, 0.12f}, 2, {0, 0, 0, 0.14f}, 2, 4}));
+    EXPECT_EQ(d.shadow64, (fluent::Shadow{{0, 0, 0, 0.24f}, 8, {0, 0, 0, 0.28f}, 32, 64}));
+
     int differ = 0;
     for (const auto member : allColors) {
         EXPECT_TRUE(inUnitRange(d.*member));
         EXPECT_TRUE(inUnitRange(l.*member));
         differ += d.*member != l.*member ? 1 : 0;
     }
-    EXPECT_GT(differ, 30);
-    EXPECT_EQ(d.accent, dark.primary);
-    EXPECT_EQ(d.onAccent, dark.onPrimary);
-    // Dark: light text on a dark background; light: the other way round.
-    const auto luma = [](Color c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; };
-    EXPECT_GT(luma(d.text), luma(d.background));
-    EXPECT_LT(luma(l.text), luma(l.background));
+    EXPECT_GT(differ, 60);
 
-    // A script's role override reaches the Fluent colors.
-    applyTheme(R"(theme { design = "fluent", dark = false, colors = { primary = "#FF0000", onSurface = "#102030" } })");
+    // A Lua theme with design "fluent" and no seed has the web brand: the skin draws with these.
+    applyTheme(R"(theme { design = "fluent", dark = false })");
+    EXPECT_EQ(theme().seed, fluent::webBrandKey);
+    EXPECT_EQ(fluentSkin().colors(), l);
+    applyTheme(R"(theme { design = "fluent" })");
+    EXPECT_EQ(fluentSkin().colors(), d);
+    // Material keeps its own default seed.
+    applyTheme(R"(theme { design = "material" })");
+    EXPECT_EQ(toHex(theme().seed), "#6750A4");
+}
+
+// The seed (or a `primary` override) restyles the brand ramp: Fluent's lightness ladder at the key's hue and chroma.
+// The neutrals stay Fluent's greys.
+TEST_F(FluentSkinTest, SeedRestylesTheBrandRamp) {
+    const fluent::BrandRamp& web = fluent::webBrandRamp();
+    const fluent::BrandRamp orange = fluent::brandRamp(hex("#D83B01"));
+    for (std::size_t i = 0; i < orange.size(); ++i) {
+        EXPECT_TRUE(inUnitRange(orange[i])) << i;
+        EXPECT_NE(orange[i], web[i]) << i;
+        // Dark to light, as Fluent's ramp.
+        if (i > 0) {
+            const auto luma = [](Color c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; };
+            EXPECT_GT(luma(orange[i]), luma(orange[i - 1])) << i;
+        }
+    }
+    // Slot 80 is the key's hue: red dominates.
+    const Color key = fluent::brandSlot(orange, 80);
+    EXPECT_GT(key.r, key.g);
+    EXPECT_GT(key.r, key.b);
+    // A grey key gives a grey ramp.
+    for (const Color c : fluent::brandRamp(hex("#808080"))) {
+        EXPECT_NEAR(c.r, c.g, 0.01f);
+        EXPECT_NEAR(c.g, c.b, 0.01f);
+    }
+    // Teams' brand key (#5B5FC7) comes close to Fluent's own Teams ramp (brandTeams) at the key and the light end.
+    const fluent::BrandRamp teams = fluent::brandRamp(hex("#5B5FC7"));
+    for (const auto& [slot, expected] :
+         {std::pair{80, "#5B5FC7"}, std::pair{140, "#C5CBFA"}, std::pair{160, "#E8EBFA"}}) {
+        const Color got = fluent::brandSlot(teams, slot), want = hex(expected);
+        EXPECT_NEAR(got.r, want.r, 0.04f) << slot;
+        EXPECT_NEAR(got.g, want.g, 0.04f) << slot;
+        EXPECT_NEAR(got.b, want.b, 0.04f) << slot;
+    }
+
+    // Through a theme: the seed restyles the brand tokens, not the neutrals.
+    applyTheme(R"(theme { design = "fluent", dark = false, seed = "#D83B01" })");
+    const fluent::Colors& c = fluentSkin().colors();
+    const fluent::Colors webLight = fluent::colorsFor(fluent::webBrandKey, false);
+    EXPECT_EQ(c.brandBackground, fluent::brandSlot(orange, 80));
+    EXPECT_EQ(c.brandBackgroundHover, fluent::brandSlot(orange, 70));
+    EXPECT_EQ(c.brandForegroundLink, fluent::brandSlot(orange, 70));
+    EXPECT_EQ(c.neutralBackground1, webLight.neutralBackground1);
+    EXPECT_EQ(c.neutralForeground1, webLight.neutralForeground1);
+    EXPECT_EQ(c.neutralStroke1, webLight.neutralStroke1);
+    // A `primary` override is the key instead of the seed.
+    applyTheme(R"(theme { design = "fluent", dark = false, colors = { primary = "#FF0000" } })");
     EXPECT_TRUE(luaui::errors().empty());
-    const fluent::Colors& o = fluentSkin().colors();
-    EXPECT_EQ(o.accent, (Color{1, 0, 0, 1}));
-    EXPECT_EQ(o.accentText, (Color{1, 0, 0, 1}));
-    EXPECT_EQ(o.text, (*parseHex("#102030")).withAlpha(0.8956f));
-    EXPECT_EQ(o, fluent::colorsFor(theme().scheme, false)); // and the cache followed the theme
+    EXPECT_EQ(fluentBrandKey(theme()), (Color{1, 0, 0, 1}));
+    const fluent::Colors& red = fluentSkin().colors();
+    EXPECT_EQ(red, fluent::colorsFor(Color{1, 0, 0, 1}, false)); // and the cache followed the theme
+    EXPECT_GT(red.brandBackground.r, red.brandBackground.b);
+    // The ImGui style takes them too.
+    EXPECT_EQ(Color::from(ImGui::GetStyle().Colors[ImGuiCol_TextLink]), red.brandForegroundLink);
 }
 
 // Under design "fluent" (preset "material") ImGui's own style follows the tokens and the Fluent colors; the `style`
 // and `imgui` overrides still apply after it, and the other presets are untouched.
 TEST_F(FluentSkinTest, ImGuiStyleFollowsTheTokens) {
     const ImGuiStyle& st = ImGui::GetStyle();
-    const float materialPopup = st.PopupRounding;
+    const float materialWindow = st.WindowRounding;
     applyTheme(R"(theme { design = "fluent" })");
+    // Fluent 2: controls, menus and popovers borderRadiusMedium (4), dialogs and windows borderRadiusXLarge (8).
     EXPECT_FLOAT_EQ(st.FrameRounding, std::trunc(dp(4)));
-    EXPECT_FLOAT_EQ(st.PopupRounding, std::trunc(dp(8)));
-    EXPECT_NE(st.PopupRounding, materialPopup);
+    EXPECT_FLOAT_EQ(st.PopupRounding, std::trunc(dp(4)));
+    EXPECT_FLOAT_EQ(st.WindowRounding, std::trunc(dp(8)));
+    EXPECT_NE(st.WindowRounding, materialWindow);
     EXPECT_FLOAT_EQ(st.FrameBorderSize, std::trunc(dp(1)));
     const fluent::Colors& c = fluentSkin().colors();
-    EXPECT_EQ(Color::from(st.Colors[ImGuiCol_WindowBg]), c.background);
-    EXPECT_EQ(Color::from(st.Colors[ImGuiCol_PopupBg]), c.flyout);
-    EXPECT_EQ(fluentSkin().applicationBackground(), std::optional<Color>{c.background});
+    EXPECT_EQ(Color::from(st.Colors[ImGuiCol_WindowBg]), c.neutralBackground2);
+    EXPECT_EQ(Color::from(st.Colors[ImGuiCol_PopupBg]), c.neutralBackground1);
+    EXPECT_EQ(Color::from(st.Colors[ImGuiCol_FrameBg]), c.neutralBackground1);
+    EXPECT_EQ(Color::from(st.Colors[ImGuiCol_Border]), c.neutralStroke2);
+    EXPECT_EQ(Color::from(st.Colors[ImGuiCol_NavCursor]), c.strokeFocus2);
+    EXPECT_EQ(fluentSkin().applicationBackground(), std::optional<Color>{c.neutralBackground2});
 
     applyTheme(R"(theme { design = "fluent", tokens = { controlRadius = 6, overlayRadius = 0 } })");
     EXPECT_FLOAT_EQ(st.FrameRounding, std::trunc(dp(6)));
-    EXPECT_FLOAT_EQ(st.PopupRounding, 0.0f);
+    EXPECT_FLOAT_EQ(st.PopupRounding, std::trunc(dp(6)));
+    EXPECT_FLOAT_EQ(st.WindowRounding, 0.0f);
 
     applyTheme(R"(theme { design = "fluent", style = { FrameRounding = 9 }, imgui = { WindowBg = "#123456" } })");
     EXPECT_FLOAT_EQ(st.FrameRounding, std::trunc(dp(9)));

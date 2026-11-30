@@ -1,7 +1,7 @@
 // Fluent list rows and expanders: WinUI's ListViewItem and Expander header, for md::listItem and md::expander.
 //
 // A list row is a subtle item: transparent at rest, a subtle fill on hover and press, inside the row
-// (plateInsetX/plateInsetY from its edges, the control radius). Selected, the fill is one step on and an accent pill
+// (plateInsetX/plateInsetY from its edges, the control radius). Selected, subtleBackgroundSelected and a brand pill
 // (the selection indicator) sits at the plate's left edge, 10dp long while pressed. Height: controlHeight + 8dp (40dp),
 // with a supporting line controlHeight + 24dp (56dp), the extras scaled by the density. Natural width 320dp, md's
 // (the ListItem element measures a row by its supporting text and width alone).
@@ -98,7 +98,7 @@ bool listItem(const Look& look, const char* id, const ListItemOptions& o) {
         drawIndicator(dl, {a.x + dp(indicatorThickness) * 0.5f, cy}, len, true, item.disabled, look);
     }
 
-    const Color secondary = item.disabled ? k.textDisabled : k.textSecondary;
+    const Color secondary = item.disabled ? k.neutralForegroundDisabled : k.neutralForeground2;
     float x = a.x + paddingX(look);
     if (l.lead.iconPx > 0) {
         drawContent(dl, l.lead, x, cy, c.text);
@@ -145,12 +145,12 @@ bool expander(const Look& look, const char* id, std::string_view title, std::str
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 q{p.x + size.x, p.y + size.y};
     const float radius = controlRadius(look);
-    const ControlColors card{k.card, k.cardStroke, k.cardStroke, k.text};
+    const ControlColors card{k.neutralBackground1, k.neutralStroke2, k.neutralStroke2, k.neutralForeground1};
     drawControl(dl, p, q, radius, card, strokeWidth(look));
 
     const float cy = p.y + size.y * 0.5f;
-    const Color fg = item.disabled ? k.textDisabled : k.text;
-    const Color secondary = item.disabled ? k.textDisabled : k.textSecondary;
+    const Color fg = item.disabled ? k.neutralForegroundDisabled : k.neutralForeground1;
+    const Color secondary = item.disabled ? k.neutralForegroundDisabled : k.neutralForeground2;
     // The chevron's square, controlHeight wide, paddingX - plateInsetX from the right edge (WinUI's 32dp button).
     const float side = controlHeight(look);
     const float right = q.x - std::max(0.0f, paddingX(look) - dp(plateInsetX));

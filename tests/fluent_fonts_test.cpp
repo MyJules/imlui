@@ -1,7 +1,7 @@
-// The Fluent design's system fonts: under design "fluent" the type scale draws with Segoe UI Variable and Segoe UI
-// Semibold and the icons with Segoe Fluent Icons, read from the OS font folder where they are installed (Windows);
-// without them (another OS, or system fonts turned off, as the other tests have them) it keeps Roboto and Material
-// Icons. A theme's own fonts win, and Material never uses the system's.
+// The Fluent design's bundled fonts: under design "fluent" the type scale draws with Selawik (Regular and Semibold)
+// and Fluent 2's type ramp, and the icons with Fluent UI System Icons for the Material names it maps (the nearest of
+// its 16, 20 and 24px designs), the other names staying Material Icons. A theme's own faces win, and Material never
+// uses them. Plus the system font names (`system:/fonts/...`) a theme may still use.
 #include <gtest/gtest.h>
 
 import std;
@@ -12,6 +12,7 @@ import imlui.theme.font_library;
 import imlui.theme.icons;
 import imlui.theme.system_fonts;
 import imlui.theme.theme;
+import imlui.theme.typography;
 import imlui.theme.fluent_fonts;
 import imlui.test.headless_frame;
 
@@ -24,7 +25,6 @@ protected:
     ~FluentFontsTest() override {
         setTheme(Theme{});
         applyPendingTheme();
-        setSystemFontsEnabled(false);
     }
 
     void run(std::string_view code) { ASSERT_EQ(m_h.run(code), ""); }
@@ -33,15 +33,12 @@ protected:
         ASSERT_TRUE(applyPendingTheme());
     }
 
-    test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true, .systemFonts = true}};
+    test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
 };
-
-/// Whether this machine has Fluent's fonts (Windows 11).
-bool haveSegoe() { return systemFont(fluentRegularFont).has_value() && systemFont(fluentIconFiles[0]).has_value(); }
 
 } // namespace
 
-TEST_F(FluentFontsTest, SystemFontNamesAreFilesOfTheFontFolder) {
+TEST(SystemFonts, NamesAreFilesOfTheFontFolder) {
     EXPECT_TRUE(isSystemFont("system:/fonts/x.ttf"));
     EXPECT_FALSE(isSystemFont("app:/fonts/x.ttf"));
     EXPECT_FALSE(systemFont("").has_value());
@@ -49,11 +46,6 @@ TEST_F(FluentFontsTest, SystemFontNamesAreFilesOfTheFontFolder) {
     EXPECT_FALSE(systemFont("sub/x.ttf").has_value());
     EXPECT_FALSE(systemFont("no-such-font-here.ttf").has_value());
     EXPECT_FALSE(readSystemFont("app:/fonts/Roboto-Regular.ttf").has_value());
-    if (!haveSegoe()) GTEST_SKIP() << "no Segoe UI Variable / Segoe Fluent Icons on this system";
-    EXPECT_EQ(systemFont(fluentRegularFont), std::string{systemFontPrefix} + std::string{fluentRegularFont});
-    const auto bytes = readSystemFont(*systemFont(fluentRegularFont));
-    ASSERT_TRUE(bytes.has_value());
-    EXPECT_GT(bytes->size(), 0u);
 }
 
 TEST_F(FluentFontsTest, MaterialKeepsTheThemesFonts) {
@@ -64,73 +56,110 @@ TEST_F(FluentFontsTest, MaterialKeepsTheThemesFonts) {
     applyTheme("theme {}");
     EXPECT_EQ(fluentIconFont(), nullptr);
     EXPECT_FALSE(iconGlyph("home").fluent);
+    EXPECT_EQ(typeScale(), TypeScale::Material);
 }
 
-TEST_F(FluentFontsTest, FluentDrawsWithTheSegoeFontsWhereInstalled) {
-    if (!haveSegoe()) GTEST_SKIP() << "no Segoe UI Variable / Segoe Fluent Icons on this system";
+TEST_F(FluentFontsTest, FluentDrawsWithSelawik) {
+    // The atlas font of each Selawik face, as a Material theme that names them loads it (the library keeps one atlas
+    // font per resource name).
+    applyTheme(R"(theme { fonts = { regular = "imlui:/fonts/Selawik-Regular.ttf",
+                                    medium = "imlui:/fonts/Selawik-Semibold.ttf" } })");
+    EXPECT_TRUE(luaui::errors().empty());
+    ImFont* selawik = regularFace();
+    ImFont* selawikSemibold = mediumFace();
     applyTheme("theme {}");
     ImFont* roboto = regularFace();
     ImFont* robotoMedium = mediumFace();
     ASSERT_NE(roboto, nullptr);
+    ASSERT_NE(selawik, nullptr);
+    EXPECT_NE(selawik, roboto);
+    EXPECT_NE(selawikSemibold, selawik);
 
     Theme fluentTheme;
     fluentTheme.design = "fluent";
     const FontSet set = designFonts(fluentTheme);
-    EXPECT_EQ(set.regular, "system:/fonts/SegUIVar.ttf");
-    EXPECT_FALSE(set.medium.empty());
+    EXPECT_EQ(set.regular, "imlui:/fonts/Selawik-Regular.ttf");
+    EXPECT_EQ(set.medium, "imlui:/fonts/Selawik-Semibold.ttf");
 
     applyTheme(R"(theme { design = "fluent" })");
-    EXPECT_NE(regularFace(), nullptr);
-    EXPECT_NE(regularFace(), roboto);
-    EXPECT_NE(mediumFace(), robotoMedium);
-    ASSERT_NE(fluentIconFont(), nullptr);
-    // A mapped name draws Segoe's glyph; one without a Fluent counterpart stays Material's.
-    const IconGlyph home = iconGlyph("home");
-    EXPECT_TRUE(home.fluent);
-    EXPECT_EQ(home.font, fluentIconFont());
-    EXPECT_EQ(home.code, fluentIconCode("home"));
-    const IconGlyph broken = iconGlyph("broken_image");
-    EXPECT_FALSE(broken.fluent);
-    EXPECT_EQ(broken.font, iconFont());
-    EXPECT_FALSE(broken.text.empty());
+    EXPECT_EQ(regularFace(), selawik);
+    EXPECT_EQ(mediumFace(), selawikSemibold);
+    // Fluent 2's type ramp: subtitle1 20 for titleLarge, body1 14, caption1 12, caption2Strong 10.
+    EXPECT_EQ(typeScale(), TypeScale::Fluent);
+    EXPECT_FLOAT_EQ(fontSize(TextStyle::TitleLarge), 20.0f);
+    EXPECT_FLOAT_EQ(fontSize(TextStyle::BodyMedium), 14.0f);
+    EXPECT_FLOAT_EQ(fontSize(TextStyle::BodySmall), 12.0f);
+    EXPECT_FLOAT_EQ(fontSize(TextStyle::LabelSmall), 10.0f);
+    EXPECT_EQ(textStyleInfo(TextStyle::HeadlineSmall).weight, Weight::Medium);
+    EXPECT_FLOAT_EQ(textStyleInfo(TextStyle::TitleLarge, TypeScale::Material).size, 22.0f);
     // A frame draws with them without errors.
     run(R"(root = Column { Button { "OK", icon = "home" }, Text { "Text" }, Icon { "settings" } })");
     m_h.renderFrames("root", 2);
     EXPECT_TRUE(luaui::errors().empty());
 
-    // The theme's own face wins; Medium still comes from the system.
+    // The theme's own face wins; the other one stays Selawik.
     applyTheme(R"(theme { design = "fluent", fonts = { regular = "imlui:/fonts/Roboto-Regular.ttf" } })");
     EXPECT_EQ(regularFace(), roboto);
-    EXPECT_NE(mediumFace(), robotoMedium);
+    EXPECT_EQ(mediumFace(), selawikSemibold);
 
-    // Back to Material: Roboto and Material Icons again.
+    // Back to Material: Roboto, Material's type scale and Material Icons again.
     applyTheme("theme {}");
     EXPECT_EQ(regularFace(), roboto);
     EXPECT_EQ(mediumFace(), robotoMedium);
+    EXPECT_EQ(typeScale(), TypeScale::Material);
+    EXPECT_FLOAT_EQ(fontSize(TextStyle::TitleLarge), 22.0f);
     EXPECT_EQ(fluentIconFont(), nullptr);
-    EXPECT_FALSE(iconGlyph("home").fluent);
 }
 
-TEST_F(FluentFontsTest, WithoutSystemFontsFluentKeepsRobotoAndMaterialIcons) {
-    setSystemFontsEnabled(false);
-    applyTheme("theme {}");
-    ImFont* roboto = regularFace();
-    Theme fluentTheme;
-    fluentTheme.design = "fluent";
-    EXPECT_EQ(designFonts(fluentTheme), FontSet{});
+TEST_F(FluentFontsTest, FluentDrawsFluentSystemIcons) {
     applyTheme(R"(theme { design = "fluent" })");
-    EXPECT_EQ(regularFace(), roboto);
-    EXPECT_EQ(fluentIconFont(), nullptr);
-    EXPECT_FALSE(iconGlyph("home").fluent);
-    EXPECT_FALSE(iconGlyph("home").text.empty());
+    ASSERT_NE(fluentIconFont(), nullptr);
+    // A mapped name draws the Fluent glyph, at the design size nearest the pixels drawn.
+    const IconGlyph home = iconGlyph("home");
+    EXPECT_TRUE(home.fluent);
+    EXPECT_EQ(home.font, fluentIconFont());
+    EXPECT_EQ(home.code, fluentIconCode("home"));
+    EXPECT_TRUE(fluentIconFont()->IsGlyphInFont(static_cast<ImWchar>(home.code)));
+    const unsigned small = fluentIconCode("home", 16.0f), medium = fluentIconCode("home", 20.0f),
+                   large = fluentIconCode("home", 24.0f);
+    EXPECT_NE(small, medium);
+    EXPECT_NE(medium, large);
+    EXPECT_EQ(fluentIconCode("home", 12.0f), small);
+    EXPECT_EQ(fluentIconCode("home", 48.0f), large);
+    EXPECT_EQ(iconGlyph("home", 24.0f).code, large);
+    // Material names map to Fluent's own ("close" is Fluent's "dismiss").
+    EXPECT_EQ(fluentIconName("close"), "dismiss");
+    EXPECT_EQ(fluentIconName("settings"), "settings");
+    EXPECT_EQ(fluentIconName("expand_more"), "chevron_down");
+    // A name the table doesn't map stays Material's.
+    const IconGlyph pets = iconGlyph("pets");
+    EXPECT_FALSE(pets.fluent);
+    EXPECT_EQ(pets.font, iconFont());
+    EXPECT_FALSE(pets.text.empty());
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// The name table is sorted (the lookup bisects it) and maps the names the controls draw.
-TEST(FluentIcons, MapsTheCommonMaterialNames) {
-    for (const char* name : {"add", "check", "close", "expand_more", "home", "search", "settings", "menu"})
-        EXPECT_NE(fluentIconCode(name), 0u) << name;
-    EXPECT_EQ(fluentIconCode("broken_image"), 0u);
+// The table maps the common Material names, each to a glyph the bundled subset has at every design size; sorted (the
+// lookup bisects it).
+TEST_F(FluentFontsTest, MapsTheCommonMaterialNames) {
+    applyTheme(R"(theme { design = "fluent" })");
+    ASSERT_NE(fluentIconFont(), nullptr);
+    EXPECT_GE(fluentIconCount(), 120u);
+    for (const char* name :
+         {"add",           "check",         "close",     "expand_more",    "expand_less", "chevron_left",
+          "chevron_right", "home",          "search",    "settings",       "menu",        "delete",
+          "edit",          "info",          "warning",   "error",          "favorite",    "star",
+          "person",        "folder",        "mail",      "calendar_today", "visibility",  "content_copy",
+          "arrow_back",    "arrow_forward", "more_vert", "more_horiz",     "refresh",     "download",
+          "upload",        "share",         "lock",      "notifications",  "help",        "broken_image"})
+        for (const float px : {16.0f, 20.0f, 24.0f}) {
+            const unsigned code = fluentIconCode(name, px);
+            EXPECT_NE(code, 0u) << name << " " << px;
+            EXPECT_TRUE(fluentIconFont()->IsGlyphInFont(static_cast<ImWchar>(code))) << name << " " << px;
+            EXPECT_TRUE(hasIcon(name)) << name; // a Material name too
+        }
+    EXPECT_EQ(fluentIconCode("pets"), 0u);
     EXPECT_EQ(fluentIconCode(""), 0u);
     EXPECT_EQ(fluentIconCode("zzz"), 0u);
+    EXPECT_TRUE(fluentIconName("zzz").empty());
 }

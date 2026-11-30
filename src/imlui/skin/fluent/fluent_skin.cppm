@@ -1,9 +1,10 @@
-// FluentSkin: the Fluent 2 (Windows 11) look, registered as "fluent" (`theme { design = "fluent" }`).
+// FluentSkin: the Fluent 2 look (Fluent UI React v9's web flavour, the same on every OS), registered as "fluent"
+// (`theme { design = "fluent" }`).
 //
-// Driven by its tokens (fluentTokens() with the theme's `tokens` overrides) and its colors (derived from the scheme's
-// roles, imlui.theme.fluent_colors). Each control it draws lives in a module of free functions under
-// src/imlui/skin/fluent/ taking a fluent::Look; the overrides here are one-line forwards. A control it doesn't
-// override yet stays Material.
+// Driven by its tokens (fluentTokens() with the theme's `tokens` overrides) and its colors (Fluent 2's alias tokens,
+// the brand ramp made from the theme's seed or primary, imlui.theme.fluent_colors). Each control it draws lives in a
+// module of free functions under src/imlui/skin/fluent/ taking a fluent::Look; the overrides here are one-line
+// forwards. A control it doesn't override yet stays Material.
 //
 // The overrides come in three groups, each in its own delimited section (imports, declarations, forwards), so the
 // groups are written in parallel without touching each other's lines: (A) buttons, toggles and ranges, (B) inputs,
@@ -69,8 +70,7 @@ public:
     /// fluentTokens() with the theme's `tokens` overrides (fluentTokensFor(theme())), made again when the theme
     /// changes.
     [[nodiscard]] const SkinTokens& tokens() const override;
-    /// The colors the Fluent controls draw with: fluent::colorsFor(theme().scheme, theme().dark), made again when the
-    /// theme changes.
+    /// The colors the Fluent controls draw with: fluentColorsFor(theme()), made again when the theme changes.
     [[nodiscard]] virtual const fluent::Colors& colors() const;
     /// {tokens(), colors()}: what the forwards pass to the Fluent control functions.
     [[nodiscard]] fluent::Look look() const;
@@ -108,8 +108,8 @@ public:
     // textField, spinBox, dropdown, colorField (composites: drawn whole, not through md::)
     TextFieldResult textField(const char* id, std::string& value, const TextFieldOptions& o) const override;
     [[nodiscard]] ImVec2 textFieldSize(const TextFieldOptions& o) const override;
-    bool spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals,
-                 std::string_view label, float width, bool outlined) const override;
+    bool spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals, std::string_view label,
+                 float width, bool outlined) const override;
     [[nodiscard]] ImVec2 spinBoxSize(std::string_view label, float width, bool outlined) const override;
     bool dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,
                   const std::vector<std::string>& icons) const override;
