@@ -724,7 +724,15 @@ barrel, three samples in one frame) and finger strokes, a pen stroke that starts
 a canvas in a scroll view keeping its finger, the painter's pen fields, `native.pen()` / `native.touches()`, the
 injectors' argument checks, and `imlui.ui.pointer_input` itself (one sample per pen update, the frame a sample
 belongs to, fingers and the system pinch). It resets `pointer::reset()` and `touch::reset()` around each test (both
-are global, like ImGui's context).
+are global, like ImGui's context). `touch_gestures_test.cpp` drives the follow-ups the same way: nested scroll views
+handing a drag and a fling on at their end (and a view across the drag staying out of it), the overscroll (its
+rubber band and bound, dragging back, the spring back and its frames, the end of the content, a fling's bounce, the
+wheel not overscrolling) and how it is drawn (a `DrawMarker` test element compares where it was drawn with where it
+was laid out: stretched from the pulled edge by default, shifted with `"bounce"` and under Fluent, not at all with
+`"none"`), a zoomable `ScrollView`'s pinch (the zoom, the point under the fingers kept, the range, no click, a
+two-finger pan, a view that isn't zoomable, the system pinch, a `Canvas` keeping its pinch), and a `Canvas`'s
+`onPointerHovered` / `onPointerLeft` (the pen's hover samples, a press and a lift, leaving the canvas and the range;
+the mouse), the pen's distance, slider and tangential pressure, and the hover samples of `imlui.ui.pointer_input`.
 
 `frame_test.cpp` (Frame, child handles, re-registration, unknown types), `element_test.cpp`
 (`componentComplete`/`render` lifecycle, lazy sync, built-in defaults, Escape closing a `Dialog` and a
@@ -855,7 +863,8 @@ end, 800)
 ```
 
 `native.injectTouch(id, phase, x, y, pressure?)` feeds a finger (`phase` `"down"`, `"move"`, `"up"` or `"cancel"`)
-and `native.injectPen(x, y, opts?)` one pen update (`{ down, pressure, tiltX, tiltY, rotation, eraser, barrel }`, a
+and `native.injectPen(x, y, opts?)` one pen update (`{ down, pressure, tiltX, tiltY, rotation, distance, slider,
+tangentialPressure, eraser, barrel }`, a
 field left out keeping its value, `{ proximity = false }` taking the pen away), each the way SDL sends them: into
 `imlui.ui.pointer_input` (what a `Canvas` and `native.pen()` / `native.touches()` read) and into ImGui's mouse, as a
 touch screen (the first finger only) or as the pen. A touch press reaches ImGui a frame after its position (ImGui's

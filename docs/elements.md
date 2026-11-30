@@ -719,6 +719,12 @@ A scrolling child region that stacks its children.
 | `rounding` | number | theme `shape.medium` | Corner radius (dp). |
 | `border` | bool | `false` | Border. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers). |
+| `overscroll` | `"stretch"`, `"bounce"` or `"none"` | the skin's | How a finger pulling the view past its end shows (see **Touch** below). Unset: Material stretches, Fluent bounces. |
+| `zoomable` | bool | `false` | A two-finger pinch (or a trackpad's pinch) zooms the view: see **Zoom** below. |
+| `zoom` | number | `1` | **two-way.** The zoom factor a pinch writes, within `minZoom`..`maxZoom`. The view scales nothing itself: its content reads `zoom`. |
+| `minZoom`, `maxZoom` | number | `0.5`, `4` | The range a pinch keeps `zoom` in. |
+
+**Two-way:** `zoom` (`onZoomChanged(self, zoom)`).
 
 A ScrollView **keeps its scroll position when it moves**. When the same element is rendered somewhere else (under
 another parent, for example after a [`Responsive`](lua-api.md#responsive--compact-medium-expanded-large-extralarge-)
@@ -731,6 +737,32 @@ frame, only the first place is tracked.
 release flings it, slowing down until it stops or reaches an end; a tap still clicks. The innermost view that scrolls
 along the drag's direction takes it; a press on a scrollbar drags the scrollbar. The mouse and the pen don't
 drag-scroll. A `ListView` scrolls the same way. See [Pen and touch](lua-api.md#pen-and-touch).
+
+- **Nested views.** Views inside one another that scroll the same way share a drag: the inner one scrolls first,
+  and once it is at its end the rest of the drag (and of a fling) scrolls the one around it, and so on outwards.
+  Dragged back, the inner one moves first again.
+- **Overscroll.** A drag that no view can take any further pulls the inner view past its end: the pull gives less
+  the further it goes (a rubber band), at most 48dp (or 15% of the view's height, if less), and springs back in
+  about a third of a second when the finger lifts. A fling that reaches the end bounces back from it, at most half
+  that far. `overscroll` picks how it shows: `"stretch"` stretches the content away from the pulled end (Material,
+  as on Android 12 and later), `"bounce"` shifts it (Fluent, as Windows does under touch), `"none"` shows nothing.
+  Only the drawing moves: the layout and what a tap hits stay. The wheel and the scrollbars stop at the ends.
+
+**Zoom.** With `zoomable = true`, two fingers that land on the view pinch-zoom it: their spread multiplies `zoom`
+(kept within `minZoom`..`maxZoom`) and their center pans, and the view scrolls so that the content under the fingers
+stays under them. A trackpad's pinch (macOS, Wayland, Android) zooms about the mouse. The view doesn't scale its
+content: the content reads `zoom` for its sizes, so it lays out, scrolls and takes clicks at the zoomed size:
+
+```lua
+local s = state { zoom = 1 }
+ScrollView { zoomable = true, zoom = bind(s, "zoom"), maxZoom = 3,
+    Image { source = "app:/map.png", width = function() return 1200 * s.zoom end,
+            height = function() return 800 * s.zoom end } }
+```
+
+The second finger stops a drag of the first, and the item the first one pressed lets go. A `Canvas` with pointer
+handlers inside keeps its fingers (its own `onGesture`); among nested zoomable views, the innermost one under the
+first finger zooms.
 
 ### ListView
 
@@ -1558,7 +1590,8 @@ changes over time (it reads `p.time`) needs `animated = true`.
 
 **Signals:** `onPaint(self, p)` draws with the painter `p`; `onClicked(self, x, y)`, with the position in dp
 relative to the canvas; `onPointerPressed(self, e)`, `onPointerMoved(self, e)` and `onPointerReleased(self, e)` for
-a pointer stroke on it; `onGesture(self, g)` for two or more fingers.
+a pointer stroke on it; `onPointerHovered(self, e)` and `onPointerLeft(self, e)` for the mouse or the pen over it
+without pressing; `onGesture(self, g)` for two or more fingers.
 
 **Pointer events.** A stroke is a mouse button held on the canvas, the pen's tip touching it, or each finger that
 lands on it: `onPointerPressed` when it goes down, `onPointerMoved` as it moves (for a pen, every sample the tablet
@@ -1573,8 +1606,27 @@ A stroke that starts beside the canvas isn't its own. `e` is a `PointerEvent`:
 | `e.pressure` | 0..1: the pen's pressure; `1` for a mouse button and a finger without pressure; `0` on release. |
 | `e.tiltX`, `e.tiltY` | The pen's tilt, -90..90 degrees (left to right, top to bottom); `0` otherwise. |
 | `e.rotation` | The pen's barrel rotation in degrees; `0` otherwise. |
+| `e.distance` | 0..1: how far the pen is above the tablet while it hovers; `0` otherwise (and on a pen that doesn't report it). |
+| `e.slider` | 0..1: the pen's finger slider or wheel (an airbrush's); `0` otherwise. |
+| `e.tangentialPressure` | 0..1: the pressure on the pen's barrel (tangential pressure); `0` otherwise. |
 | `e.eraser` | The pen's eraser end is in use. |
 | `e.barrel` | The pen's barrel button is held. |
+
+The axes a pen doesn't have stay `0`; SDL reports each one the tablet driver gives.
+
+**Hover.** `onPointerHovered(self, e)` follows the mouse moving over the canvas with no button held, and the pen
+moving (or changing: its distance, tilt, a button) in range above it without touching, every hover sample the tablet
+sent; `e.pressure` is `0`. `onPointerLeft(self, e)` follows when the hovering pointer leaves the canvas, or the pen
+leaves the tablet's range. A press ends the hover without `onPointerLeft` (a stroke follows); after the release the
+hover starts again. For a brush preview:
+
+```lua
+local brush
+Canvas { height = 400,
+    onPointerHovered = function(_, e) brush = { e.x, e.y, 2 + 6 * (1 - e.distance) } end,
+    onPointerLeft = function() brush = nil end,
+    onPaint = function(_, p) if brush then p:circle(brush[1], brush[2], brush[3], "outline", true) end end }
+```
 
 **Gestures.** While two or more fingers are on the canvas, `onGesture(self, g)` reports, each frame they moved, what
 changed since the last one: `g.scale` (the fingers' spread, `> 1` apart), `g.rotation` (the first two fingers' angle,
@@ -1596,6 +1648,7 @@ scroll with them ([Pen and touch](lua-api.md#pen-and-touch)). The pen and the fi
 | `p.pointer` | What drives the mouse: `"mouse"`, `"touch"` or `"pen"`. |
 | `p.pressure` | The pen's pressure (0..1); `1` while the mouse or a finger holds the canvas, else `0`. |
 | `p.tiltX`, `p.tiltY`, `p.eraser`, `p.barrel` | The pen's tilt, eraser end and barrel button while it drives the mouse (also hovering: a brush preview); `0` and `false` otherwise. |
+| `p.rotation`, `p.distance`, `p.slider`, `p.tangentialPressure` | The pen's other axes while it drives the mouse (as in a `PointerEvent`); `0` otherwise. |
 | `p.time` | Seconds since start. |
 
 **Painter methods** (`src/imlui/lua/painter.cppm`). Coordinates are in dp from the canvas's top-left corner;
@@ -1682,6 +1735,7 @@ For timers without an element, see [`setInterval` / `setTimeout`](lua-api.md#tim
 | `ColorPicker` | `color` |
 | `Table` | `currentRow` |
 | `Timer` | `running` |
+| `ScrollView`, `ListView` | `zoom` |
 | `Snackbar` (internal) | `shownAt` |
 
 Each also emits `on<Prop>Changed(self, value)` when written back ([above](#values-that-come-back-from-c)).
@@ -1706,7 +1760,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `TextField`, `TextArea` | `onTextChanged(self, text)`, `onAccepted(self, text)`, `onTrailingClicked(self)` |
 | `ColorPicker` | `onColorChanged(self, hex)` |
 | `Table` | `onRowClicked(self, row)` |
-| `Canvas` | `onPaint(self, p)`, `onClicked(self, x, y)`, `onPointerPressed(self, e)`, `onPointerMoved(self, e)`, `onPointerReleased(self, e)`, `onGesture(self, g)` |
+| `Canvas` | `onPaint(self, p)`, `onClicked(self, x, y)`, `onPointerPressed(self, e)`, `onPointerMoved(self, e)`, `onPointerReleased(self, e)`, `onPointerHovered(self, e)`, `onPointerLeft(self, e)`, `onGesture(self, g)` |
 | `Image` | `onStatusChanged(self, status)` |
 
 ### Non-visual elements

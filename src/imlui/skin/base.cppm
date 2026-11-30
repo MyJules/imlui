@@ -196,6 +196,9 @@ public:
     [[nodiscard]] virtual WindowChrome windowChrome() const;
     /// A ScrollView's corner radius when it has no `rounding`, pixels.
     [[nodiscard]] virtual float scrollViewRounding() const;
+    /// How a ScrollView without `overscroll` shows a finger pulling it past its end: Material stretches the content
+    /// (Android 12's stretch).
+    [[nodiscard]] virtual Overscroll overscroll() const;
     /// The NavigationBar's container color when it has no `color`.
     [[nodiscard]] virtual Color navigationBarColor() const;
     /// The NavigationRail's container color when it has no `color`.
@@ -385,6 +388,7 @@ Skin::WindowChrome Skin::windowChrome() const {
 }
 
 float Skin::scrollViewRounding() const { return dp(md::shape().medium); }
+Overscroll Skin::overscroll() const { return Overscroll::Stretch; }
 Color Skin::navigationBarColor() const { return md::scheme().surfaceContainer; }
 Color Skin::navigationRailColor() const { return md::scheme().surface; }
 

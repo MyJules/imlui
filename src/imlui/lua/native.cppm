@@ -487,8 +487,8 @@ constexpr NativeFn nativeFns[] = {
      }},
     // injectPen(x, y [, opts]) — feeds one pen update in window pixels (for UI tests), as SDL sends it, with the
     // pen's mouse (ImGuiMouseSource_Pen; the tip is the left button). `opts`: down, pressure, tiltX, tiltY, rotation,
-    // eraser, barrel; a field left out keeps its last value (pressure: 1 while down, 0 up). `proximity = false` takes
-    // the pen away (lifting it).
+    // distance, slider, tangentialPressure, eraser, barrel; a field left out keeps its last value (pressure: 1 while
+    // down, 0 up). `proximity = false` takes the pen away (lifting it).
     {"injectPen",
      [](lua::State* state) -> int {
          if (!lua::isnumber(state, 1) || !lua::isnumber(state, 2))
@@ -510,7 +510,7 @@ constexpr NativeFn nativeFns[] = {
          pen.barrel = boolField(state, 3, "barrel", pen.barrel);
          // SDL's order: a lift first, then the motion, buttons and axes, a contact last.
          if (pen.down && !down) {
-             pointer::penTouch(false, pen.eraser);
+             pointer::penTouch(false, pen.eraser, time);
              mouseButton(ImGuiMouseSource_Pen, false);
          }
          pointer::penMotion(x, y, time);
@@ -521,20 +521,22 @@ constexpr NativeFn nativeFns[] = {
              pointer::penAxis(pointer::PenAxis::Pressure, pressure >= 0.0f ? pressure : down ? 1.0f : 0.0f, time);
          for (const auto& [key, axis] :
               {std::pair{"tiltX", pointer::PenAxis::TiltX}, std::pair{"tiltY", pointer::PenAxis::TiltY},
-               std::pair{"rotation", pointer::PenAxis::Rotation}}) {
+               std::pair{"rotation", pointer::PenAxis::Rotation}, std::pair{"distance", pointer::PenAxis::Distance},
+               std::pair{"slider", pointer::PenAxis::Slider},
+               std::pair{"tangentialPressure", pointer::PenAxis::TangentialPressure}}) {
              const float v = numberField(state, 3, key, std::numeric_limits<float>::quiet_NaN());
              if (!std::isnan(v)) pointer::penAxis(axis, v, time);
          }
          if (!pen.down && down) {
-             pointer::penTouch(true, pen.eraser);
+             pointer::penTouch(true, pen.eraser, time);
              mouseButton(ImGuiMouseSource_Pen, true);
          }
          pen.down = down;
          requestFramesFor(0.3); // like real input: let the UI react and settle
          return 0;
      }},
-    // pen() -> {x, y, down, pressure, tiltX, tiltY, rotation, eraser, barrel} in dp from the window's top-left, or nil
-    // when no pen is near the tablet: the pen as this frame's events left it.
+    // pen() -> {x, y, down, pressure, tiltX, tiltY, rotation, distance, slider, tangentialPressure, eraser, barrel} in
+    // dp from the window's top-left, or nil when no pen is near the tablet: the pen as this frame's events left it.
     {"pen",
      [](lua::State* state) -> int {
          const pointer::PenState& p = pointer::pen();
@@ -543,7 +545,7 @@ constexpr NativeFn nativeFns[] = {
              return 1;
          }
          const double scale = static_cast<double>(dpiScale());
-         lua::createtable(state, 0, 9);
+         lua::createtable(state, 0, 12);
          setNumber(state, "x", static_cast<double>(p.x) / scale);
          setNumber(state, "y", static_cast<double>(p.y) / scale);
          setBool(state, "down", p.down);
@@ -551,6 +553,9 @@ constexpr NativeFn nativeFns[] = {
          setNumber(state, "tiltX", static_cast<double>(p.tiltX));
          setNumber(state, "tiltY", static_cast<double>(p.tiltY));
          setNumber(state, "rotation", static_cast<double>(p.rotation));
+         setNumber(state, "distance", static_cast<double>(p.distance));
+         setNumber(state, "slider", static_cast<double>(p.slider));
+         setNumber(state, "tangentialPressure", static_cast<double>(p.tangentialPressure));
          setBool(state, "eraser", p.eraser);
          setBool(state, "barrel", (p.buttons & 1u) != 0);
          return 1;

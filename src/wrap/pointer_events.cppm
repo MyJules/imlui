@@ -96,7 +96,7 @@ bool forwardPointerEvent(const SDL_Event& event, SDL_Window* window, int queuedB
     case SDL_EVENT_PEN_UP:
         if (event.ptouch.windowID != id) return false;
         pointer::penMotion(event.ptouch.x, event.ptouch.y, event.ptouch.timestamp);
-        pointer::penTouch(event.ptouch.down, event.ptouch.eraser);
+        pointer::penTouch(event.ptouch.down, event.ptouch.eraser, event.ptouch.timestamp);
         return true;
     case SDL_EVENT_PEN_MOTION:
         if (event.pmotion.windowID != id) return false;

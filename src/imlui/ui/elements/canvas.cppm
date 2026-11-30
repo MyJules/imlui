@@ -3,8 +3,10 @@
 // area in dp relative to its top-left corner.
 //
 // Pointer events: onPointerPressed / onPointerMoved / onPointerReleased(self, e) follow a stroke of the mouse, the pen
-// (every pen sample of the frame, with pressure and tilt: imlui.ui.pointer_input) or each finger on it, and
-// onGesture(self, g) two or more fingers' pinch, rotation and pan (or the system's pinch). A canvas with any of those
+// (every pen sample of the frame, with pressure, tilt and the other axes: imlui.ui.pointer_input) or each finger on it,
+// onPointerHovered / onPointerLeft(self, e) the mouse or the pen moving over it without pressing (the pen in range
+// above the tablet, every hover sample), and onGesture(self, g) two or more fingers' pinch, rotation and pan (or the
+// system's pinch). A canvas with any of those
 // handlers keeps a finger that lands on it: a scroll view around it doesn't scroll with that finger
 // (imlui.ui.touch_scroll).
 export module imlui.ui.elements.canvas;
@@ -36,7 +38,8 @@ export namespace imlui {
 /// Props:   animated = false (render continuously, for time-dependent painting)
 /// Raw:     width (size, default fill), height (size, default 200dp)
 /// Signals: onPaint(self, p), onClicked(self, x, y), onPointerPressed(self, e), onPointerMoved(self, e),
-///          onPointerReleased(self, e) (e: a PointerEvent: mouse, pen or finger), onGesture(self, g) (two fingers'
+///          onPointerReleased(self, e) (e: a PointerEvent: mouse, pen or finger), onPointerHovered(self, e),
+///          onPointerLeft(self, e) (the mouse or the pen over it, not pressing), onGesture(self, g) (two fingers'
 ///          pinch, rotation and pan)
 class Canvas final : public Element {
 public:
@@ -52,12 +55,18 @@ public:
 private:
     /// The pointer events of this frame: the mouse's, the pen's samples, the fingers' (see the module comment).
     void pointerEvents(Frame& frame, ImVec2 origin, ImVec2 size, bool hovered, bool active);
+    /// onPointerHovered and onPointerLeft from the mouse.
+    void mouseHover(const ImGuiIO& io, ImVec2 origin, bool hovered, bool active);
+    /// onPointerHovered and onPointerLeft from a pen hover sample (null: the pen left its range).
+    void penHover(const pointer::PenState* pen, ImVec2 origin, bool over);
     /// onGesture from the fingers on the canvas, and the system's pinch.
     void gestureEvents(ImVec2 origin, bool hovered);
 
     bool m_animated = false;
     bool m_mouseStroke = false;           ///< the mouse is held down on the canvas
     bool m_penStroke = false;             ///< the pen's tip went down on the canvas and hasn't lifted
+    bool m_mouseHover = false;            ///< the mouse hovers the canvas, unpressed (onPointerHovered was called)
+    bool m_penHover = false;              ///< the pen hovers the canvas in range, not touching
     std::vector<std::uint64_t> m_fingers; ///< the fingers that went down on the canvas, in order
     /// The last gesture frame: the fingers' centroid (ImGui coordinates), mean distance to it and the angle of the
     /// first two, for the changes since; `gestureFingers` 0 when there was none.
@@ -108,6 +117,9 @@ struct PointerEvent {
     double pressure = 0.0;
     double tiltX = 0.0, tiltY = 0.0;
     double rotation = 0.0;
+    double distance = 0.0;
+    double slider = 0.0;
+    double tangentialPressure = 0.0;
     bool eraser = false;
     bool barrel = false;
     bool operator==(const PointerEvent&) const = default;
@@ -145,13 +157,20 @@ struct imlui::LuaFields<imlui::PointerEvent> {
         imlui::field("id", &imlui::PointerEvent::id)
             .doc("The finger (unique while it touches); 0 for the mouse and the pen."),
         imlui::field("pressure", &imlui::PointerEvent::pressure)
-            .doc("0..1: the pen's pressure; 1 for a mouse button or a finger without pressure; 0 on release."),
+            .doc("0..1: the pen's pressure; 1 for a mouse button or a finger without pressure; 0 on release and "
+                 "while hovering."),
         imlui::field("tiltX", &imlui::PointerEvent::tiltX)
             .doc("The pen's tilt left to right, -90..90 degrees (0 otherwise)."),
         imlui::field("tiltY", &imlui::PointerEvent::tiltY)
             .doc("The pen's tilt top to bottom, -90..90 degrees (0 otherwise)."),
         imlui::field("rotation", &imlui::PointerEvent::rotation)
             .doc("The pen's barrel rotation, degrees (0 otherwise)."),
+        imlui::field("distance", &imlui::PointerEvent::distance)
+            .doc("0..1: how far the pen is above the tablet, while it hovers (0 otherwise, and on a pen without it)."),
+        imlui::field("slider", &imlui::PointerEvent::slider)
+            .doc("0..1: the pen's finger slider or wheel (an airbrush's), 0 otherwise."),
+        imlui::field("tangentialPressure", &imlui::PointerEvent::tangentialPressure)
+            .doc("0..1: the pressure on the pen's barrel (tangential pressure), 0 otherwise."),
         imlui::field("eraser", &imlui::PointerEvent::eraser).doc("The pen's eraser end is in use."),
         imlui::field("barrel", &imlui::PointerEvent::barrel).doc("The pen's barrel button is held.")};
 };
@@ -189,6 +208,9 @@ PointerEvent penEvent(const pointer::PenState& pen, ImVec2 origin) {
             .tiltX = static_cast<double>(pen.tiltX),
             .tiltY = static_cast<double>(pen.tiltY),
             .rotation = static_cast<double>(pen.rotation),
+            .distance = static_cast<double>(pen.distance),
+            .slider = static_cast<double>(pen.slider),
+            .tangentialPressure = static_cast<double>(pen.tangentialPressure),
             .eraser = pen.eraser,
             .barrel = (pen.buttons & 1u) != 0};
 }
@@ -240,6 +262,10 @@ struct LuaConvert<CanvasPainter> {
                 "---@field pressure number 0..1: the pen's pressure; 1 while the mouse or a finger holds the canvas.\n"
                 "---@field tiltX number The pen's tilt left to right, -90..90 degrees.\n"
                 "---@field tiltY number The pen's tilt top to bottom, -90..90 degrees.\n"
+                "---@field rotation number The pen's barrel rotation, degrees.\n"
+                "---@field distance number 0..1: how far the hovering pen is above the tablet.\n"
+                "---@field slider number 0..1: the pen's finger slider.\n"
+                "---@field tangentialPressure number 0..1: the pressure on the pen's barrel.\n"
                 "---@field eraser boolean The pen's eraser end is in use.\n"
                 "---@field barrel boolean The pen's barrel button is held.\n"
                 "---@field time number Seconds since start (needs `animated = true` to keep moving).\n"
@@ -281,6 +307,11 @@ void Canvas::declare(TypeBuilder<Canvas>& type) {
         .doc("A pressed pointer moved (every pen sample, so a stroke keeps the pen's full rate).")
         .signal<PointerEvent>("onPointerReleased", {"e"})
         .doc("A pressed pointer lifted (or a finger was canceled).")
+        .signal<PointerEvent>("onPointerHovered", {"e"})
+        .doc("The mouse moved over the canvas without a button held, or the pen moved (or changed) in range above it "
+             "without touching (every hover sample): for a brush preview.")
+        .signal<PointerEvent>("onPointerLeft", {"e"})
+        .doc("The hovering mouse or pen left the canvas, or the pen left the tablet's range (not when it presses).")
         .signal<GestureEvent>("onGesture", {"g"})
         .doc("Two or more fingers on the canvas moved: the change of their spread, angle and center (or the system's "
              "pinch).");
@@ -333,6 +364,14 @@ void Canvas::render(Frame& frame) {
     lua::setfield(state, -2, "tiltX");
     lua::pushnumber(state, pen ? static_cast<double>(ps.tiltY) : 0.0);
     lua::setfield(state, -2, "tiltY");
+    lua::pushnumber(state, pen ? static_cast<double>(ps.rotation) : 0.0);
+    lua::setfield(state, -2, "rotation");
+    lua::pushnumber(state, pen ? static_cast<double>(ps.distance) : 0.0);
+    lua::setfield(state, -2, "distance");
+    lua::pushnumber(state, pen ? static_cast<double>(ps.slider) : 0.0);
+    lua::setfield(state, -2, "slider");
+    lua::pushnumber(state, pen ? static_cast<double>(ps.tangentialPressure) : 0.0);
+    lua::setfield(state, -2, "tangentialPressure");
     lua::pushboolean(state, pen && ps.eraser);
     lua::setfield(state, -2, "eraser");
     lua::pushboolean(state, pen && (ps.buttons & 1u) != 0);
@@ -372,15 +411,22 @@ void Canvas::pointerEvents(Frame& frame, ImVec2 origin, ImVec2 size, bool hovere
         m_mouseStroke = false;
         emit("onPointerReleased", plainEvent(PointerKind::Mouse, 0, io.MousePos, origin, 0.0));
     }
+    mouseHover(io, origin, hovered, active);
 
     // The pen: a stroke starts with a Down sample on the canvas while ImGui's mouse (which the pen moves) is over it;
     // then every sample until the Up.
+    // Hovering (in range, not touching), each hover sample over the canvas is onPointerHovered, until one isn't.
     for (const pointer::PenSample& sample : pointer::penSamples()) {
+        const bool on = onCanvas(pointer::toImGui(sample.state.x, sample.state.y));
         if (!m_penStroke) {
-            if (sample.phase == pointer::PenPhase::Down && (hovered || active) &&
-                onCanvas(pointer::toImGui(sample.state.x, sample.state.y))) {
-                m_penStroke = true;
-                emit("onPointerPressed", penEvent(sample.state, origin));
+            if (sample.phase == pointer::PenPhase::Hover) {
+                penHover(&sample.state, origin, on && (hovered || active || m_penHover));
+            } else if (sample.phase == pointer::PenPhase::Down) {
+                m_penHover = false; // a press ends the hover (without onPointerLeft)
+                if ((hovered || active) && on) {
+                    m_penStroke = true;
+                    emit("onPointerPressed", penEvent(sample.state, origin));
+                }
             }
             continue;
         }
@@ -391,12 +437,14 @@ void Canvas::pointerEvents(Frame& frame, ImVec2 origin, ImVec2 size, bool hovere
             m_penStroke = false;
             emit("onPointerReleased", penEvent(sample.state, origin));
             break;
+        case pointer::PenPhase::Hover: break; // not while down
         }
     }
     if (m_penStroke && !pointer::pen().down) { // lifted without an Up (the input was reset)
         m_penStroke = false;
         emit("onPointerReleased", penEvent(pointer::pen(), origin));
     }
+    if (m_penHover && !pointer::pen().inProximity) penHover(nullptr, origin, false);
 
     // The fingers: each one that lands on the canvas (the first one moves ImGui's mouse there; another one joins a
     // finger already on it) until it lifts.
@@ -436,6 +484,34 @@ void Canvas::pointerEvents(Frame& frame, ImVec2 origin, ImVec2 size, bool hovere
         (n.has("onPointerPressed") || n.has("onPointerMoved") || n.has("onPointerReleased") || n.has("onGesture")))
         touch::claimPress();
     gestureEvents(origin, hovered);
+}
+
+void Canvas::mouseHover(const ImGuiIO& io, ImVec2 origin, bool hovered, bool active) {
+    // The mouse's own (a pen's or a finger's mouse is theirs), over the canvas with no button held.
+    const bool over =
+        io.MouseSource == ImGuiMouseSource_Mouse && hovered && !active && !m_mouseStroke && !ImGui::IsAnyMouseDown();
+    if (over) {
+        if (!m_mouseHover || io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f) {
+            m_mouseHover = true;
+            emit("onPointerHovered", plainEvent(PointerKind::Mouse, 0, io.MousePos, origin, 0.0));
+        }
+        return;
+    }
+    if (!m_mouseHover) return;
+    m_mouseHover = false;
+    // Pressed on the canvas: the stroke follows, not a leave.
+    if (!active) emit("onPointerLeft", plainEvent(PointerKind::Mouse, 0, io.MousePos, origin, 0.0));
+}
+
+void Canvas::penHover(const pointer::PenState* pen, ImVec2 origin, bool over) {
+    if (pen && over) {
+        m_penHover = true;
+        emit("onPointerHovered", penEvent(*pen, origin));
+        return;
+    }
+    if (!m_penHover) return;
+    m_penHover = false;
+    emit("onPointerLeft", penEvent(pen ? *pen : pointer::pen(), origin));
 }
 
 void Canvas::gestureEvents(ImVec2 origin, bool hovered) {

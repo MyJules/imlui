@@ -33,14 +33,16 @@ struct PenState {
     float tiltX = 0.0f, tiltY = 0.0f;
     float rotation = 0.0f;
     float distance = 0.0f;
+    float slider = 0.0f;
+    float tangentialPressure = 0.0f;
     bool operator==(const PenState&) const = default;
 };
 
-/// What a pen sample is: the tip going down, moving while down, or going up. Moves while the pen hovers aren't
-/// samples (pen() has where it is).
-enum class PenPhase { Down, Move, Up };
+/// What a pen sample is: the tip going down, moving while down, going up, or the pen moving (or an axis or button
+/// changing) while it hovers in range without touching.
+enum class PenPhase { Down, Move, Up, Hover };
 
-/// One pen update while the tip is down (and the one that lifts it), with the whole state after it.
+/// One pen update, with the whole state after it.
 struct PenSample {
     PenPhase phase = PenPhase::Move;
     PenState state;
@@ -70,8 +72,9 @@ struct Finger {
 void penProximity(bool in);
 /// The pen moved (window coordinates).
 void penMotion(float x, float y, std::uint64_t time);
-/// The tip touched (`down`) or lifted; `eraser`: the eraser end.
-void penTouch(bool down, bool eraser);
+/// The tip touched (`down`) or lifted; `eraser`: the eraser end. `time`: the event's, as for the others (a hover change
+/// of the same update is the Down's own).
+void penTouch(bool down, bool eraser, std::uint64_t time);
 /// Pen button `button` (1..32; 1 is the barrel button) went down or up.
 void penButton(int button, bool down, std::uint64_t time);
 /// A pen axis changed.
@@ -126,7 +129,7 @@ int nextFrame() { return ImGui::GetCurrentContext() ? ImGui::GetFrameCount() + 1
 struct Input {
     // fed
     PenState penLive;               ///< the pen after every event fed so far
-    bool penDirty = false;          ///< penLive changed since the last sample while down: a Move to emit
+    bool penDirty = false;          ///< penLive changed since the last sample: a Move (or Hover) to emit
     std::uint64_t penDirtyTime = 0; ///< the event time of that change (events of one update share theirs)
     int penDirtyFrame = 0;
     std::deque<Stamped<PenSample>> penPending;
@@ -153,17 +156,17 @@ void push(std::deque<Stamped<T>>& queue, T value, int frame) {
     queue.push_back({frame, std::move(value)});
 }
 
-/// Emits the pending Move of a pen that changed while down.
+/// Emits the pending Move of a pen that changed while down, or Hover while up.
 void flushPen(Input& in) {
     if (!in.penDirty) return;
     in.penDirty = false;
-    push(in.penPending, PenSample{PenPhase::Move, in.penLive}, in.penDirtyFrame);
+    push(in.penPending, PenSample{in.penLive.down ? PenPhase::Move : PenPhase::Hover, in.penLive}, in.penDirtyFrame);
 }
 
-/// A change from an event at `time`: a change of another update emits the last one's Move first.
+/// A change from an event at `time`: a change of another update emits the last one's sample first.
 void penChanged(Input& in, std::uint64_t time) {
     if (in.penDirty && time != in.penDirtyTime) flushPen(in);
-    if (!in.penLive.down) return;
+    if (!in.penLive.down && !in.penLive.inProximity) return;
     if (!in.penDirty) in.penDirtyFrame = nextFrame();
     in.penDirty = true;
     in.penDirtyTime = time;
@@ -215,7 +218,7 @@ Input& current() {
 
 void penProximity(bool in) {
     Input& s = input();
-    if (!in && s.penLive.down) penTouch(false, s.penLive.eraser);
+    if (!in && s.penLive.down) penTouch(false, s.penLive.eraser, s.penDirtyTime);
     flushPen(s);
     s.penLive.inProximity = in;
 }
@@ -229,12 +232,13 @@ void penMotion(float x, float y, std::uint64_t time) {
     penChanged(s, time);
 }
 
-void penTouch(bool down, bool eraser) {
+void penTouch(bool down, bool eraser, std::uint64_t time) {
     Input& s = input();
     if (s.penLive.down == down && s.penLive.eraser == eraser) return;
-    // The changes before it are its own update's (SDL sends a contact last, after the motion and axes): a Down shows
-    // them, so they aren't a Move of their own; an Up comes first, so what is pending is the update before it.
-    if (!down) flushPen(s);
+    // The changes of its own update come before it (SDL sends a contact last, after the motion and axes): a Down shows
+    // them, so they aren't a Hover of their own, but an earlier update's are. An Up comes first, so what is pending is
+    // the update before it.
+    if (!down || s.penDirtyTime != time) flushPen(s);
     s.penDirty = false;
     s.penLive.down = down;
     s.penLive.eraser = eraser;
@@ -262,8 +266,8 @@ void penAxis(PenAxis axis, float value, std::uint64_t time) {
     case PenAxis::TiltY: field = &s.penLive.tiltY; break;
     case PenAxis::Distance: field = &s.penLive.distance; break;
     case PenAxis::Rotation: field = &s.penLive.rotation; break;
-    case PenAxis::Slider:
-    case PenAxis::TangentialPressure: return; // not kept
+    case PenAxis::Slider: field = &s.penLive.slider; break;
+    case PenAxis::TangentialPressure: field = &s.penLive.tangentialPressure; break;
     }
     if (!field || *field == value || !std::isfinite(value)) return;
     *field = value;

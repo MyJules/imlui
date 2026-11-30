@@ -38,11 +38,11 @@ Follow-ups not scheduled yet:
   on macOS (Metal) and Linux (Vulkan; Wayland and X11), and make it the default on macOS, where OpenGL is deprecated,
   once it holds there (it's been run on Windows only, Direct3D 12 and Vulkan); mobile targets (Android, iOS), not
   buildable on the development machine (no Android NDK; they would use SDL_GPU or GLES, not desktop OpenGL 3.3).
-  Pen and touch input landed (touch scrolling with fling, `Canvas` pointer events and gestures, the pen's pressure and
-  tilt; see [changelog](changelog.md)); left: checking it on real hardware (it was verified through injected events
-  only), overscroll feedback at a view's ends, scroll views handing a drag on to an outer one at their end (nested
-  scrolling), pinch-to-zoom outside a `Canvas`, and a pen's hover and the other pen axes (distance, slider, barrel
-  pressure) in Canvas events.
+  Pen and touch input landed (touch scrolling with fling, nested scrolling and overscroll, `Canvas` pointer, hover and
+  gesture events with every pen axis, a zoomable `ScrollView`; see [changelog](changelog.md)); left: checking it all on
+  real hardware (it was verified through injected events only: the SDL event translation, the feel of the fling, the
+  rubber band and the spring, and which axes real pens report), and, if wanted, Ctrl+wheel zooming a zoomable view
+  with the mouse.
 
 ## Kept as designed
 
