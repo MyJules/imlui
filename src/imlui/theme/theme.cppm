@@ -208,6 +208,8 @@ void applyMaterial(const Theme& t, ImGuiStyle& st) {
     set(ImGuiCol_NavWindowingHighlight, s.inverseSurface);
     set(ImGuiCol_NavWindowingDimBg, s.scrim.withAlpha(0.3f));
     set(ImGuiCol_ModalWindowDimBg, s.scrim.withAlpha(0.32f));
+    set(ImGuiCol_DockingPreview, s.primary.withAlpha(0.3f));
+    set(ImGuiCol_DockingEmptyBg, s.surface);
 }
 
 /// Design "fluent" under the "material" preset: the Material mapping, then the Fluent colors and the tokens' geometry

@@ -15,7 +15,7 @@ built-in and your own.
 - [Values that come back from C++](#values-that-come-back-from-c)
 - [Positional strings](#positional-strings)
 - [Windows and overlays](#windows-and-overlays): [ApplicationWindow](#applicationwindow), [Window](#window),
-  [Dialog](#dialog), [Snackbar](#snackbar), [ImGuiDemo](#imguidemo)
+  [DockSpace](#dockspace), [Dialog](#dialog), [Snackbar](#snackbar), [ImGuiDemo](#imguidemo)
 - [Layout](#layout): [Column / Item](#column--item), [Row](#row), [Box](#box), [Grid](#grid), [ScrollView](#scrollview),
   [ListView](#listview), [Card](#card), [TabBar / Tab](#tabbar--tab), [Section / Expander](#section--expander),
   [TreeNode](#treenode)
@@ -459,6 +459,7 @@ The root element. It fills the native window, with no decoration, and stacks its
 | `menuBar` | element | — | *Raw.* A [`MenuBar`](#menubar-menu-menuitem) at the top. |
 | `icon` | string \| `false` | imlui's icon | *Raw, read by the engine* when the script loads (and on every reload, also when the file changes). The native window's icon (title bar, task bar, Alt+Tab): a PNG or JPEG resource name, `"app:/icon.png"` or relative to the folder of the entry script. A square image with a transparent background, 256 x 256 pixels, scales best; the OS scales it to each size it shows. Unset: imlui's own, `imlui:/icon/icon.png`. `false`: imlui sets none (the OS default; on Windows the executable's icon). The executable's own icon, which Explorer and a pinned task bar button show, is a build setting: [`imlui_set_app_icon`](getting-started.md#1-adding-imlui-to-your-project). An icon already set stays when a reload asks for none. A missing or undecodable file is reported like a script error. |
 | `viewports` | bool | `false` | *Raw, read by the engine* when the script loads (and on every reload). `true`: a [`Window`](#window) dragged out of the app window becomes an OS window of its own (ImGui's multi-viewports) and merges back when dropped inside it; its menus and popups stay on its monitor. Windows, macOS and Linux on X11 only: elsewhere (Wayland, the web) it does nothing and windows stay inside the app window. |
+| `docking` | bool | `false` | *Raw, read by the engine* when the script loads (and on every reload). `true`: [`Window`](#window)s dock, into a [`DockSpace`](#dockspace) or onto each other (dragged by the title bar onto another window, which shows where it can go: a tab, or a side). A `DockSpace` needs it. The app window itself never docks. |
 | `renderer` | `"auto"` \| `"opengl"` \| `"gpu"` \| `"direct3d12"` \| `"vulkan"` \| `"metal"` | `"auto"` | *Raw, read by the engine* when the script first loads, before the window opens (a reload that changes it applies at the next start, and says so in the log). What the window renders with: `"opengl"`, OpenGL 3.3 core; `"gpu"`, [SDL_GPU](https://wiki.libsdl.org/SDL3/CategoryGPU) with the platform's driver (Direct3D 12 on Windows, Metal on Apple, Vulkan elsewhere); or one SDL_GPU driver by name. `"auto"` is OpenGL for now: SDL_GPU has only been checked on Windows, and opening its device takes about 0.3 s longer. Both draw the same pixels (an 8-bit, non-sRGB swapchain, as OpenGL's framebuffer). When the renderer asked for can't start (no such driver, a GPU SDL_GPU can't drive, no OpenGL 3.3), the window falls back to the other one and logs a warning. The environment variable `IMLUI_RENDERER` (same names) overrides it, for tests and for a machine whose driver misbehaves. An unknown name is reported like a script error. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
@@ -476,11 +477,57 @@ when the title changes.
 | `width`, `height` | number | `0` | Size, applied when the window first appears (if either is `> 0`). With `autoResize`, the minimum size. |
 | `autoResize` | bool | — | Fits the window to its content, every frame: it grows and shrinks back with it. Unset: `true` when neither `width` nor `height` is set. Inside, a fill (`width = -1`, a `TextField`, a `Divider`, ...) is `width` wide less the padding, or 240dp when `width` is unset, never the window's current width (which follows the content); text wraps where the window would reach the app window's right edge (a window dragged out of it: its monitor's). |
 | `titleBar`, `resizable`, `movable` | bool | `true` | Window chrome. |
+| `dock` | string | — | Docks the window into a [`DockSpace`](#dockspace): its `name` (the central area) or an area of its `layout`. It docks on the first frame the area is rendered, and again when the layout is built again (`resetLayout()`, a reload); in between the user may undock it, or dock it elsewhere. Changing `dock` docks it anew. While the area isn't rendered the window floats (a name no DockSpace renders is logged as a warning). The window must render **after** its DockSpace (later in the tree): ImGui undocks a window submitted before its dock space, so that is reported as an error. |
+| `dockable` | bool | `true` | The user can dock the window (needs the root's `docking = true`). |
 | `menuBar` | element | — | *Raw.* A [`MenuBar`](#menubar-menu-menuitem). |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
+A docked window takes its dock area's size: `x`, `y`, `width`, `height` and `autoResize` apply only while it floats,
+and inside a docked window a fill takes the area's width.
+
 **Signals:** `onClosed(self)` after the close button wrote `open = false`.
 **Two-way:** `open`.
+
+### DockSpace
+
+An area that [`Window`](#window)s dock into: dragged onto it by the title bar, a window docks as a tab or beside
+another, splitting the area; the splitters between areas move. `Window { dock = ... }` docks one from the start. Needs
+`ApplicationWindow { docking = true }` (without it, it's reported and takes its size empty). Visual: it fills the
+available width and the remaining height, so in an `ApplicationWindow { padding = 0 }` it's the whole window.
+
+```lua
+return ApplicationWindow {
+    docking = true, padding = 0, scrollable = false,
+    menuBar = MenuBar { Menu { title = "View", MenuItem { text = "Reset layout", onTriggered = function() ds:resetLayout() end } } },
+    DockSpace {
+        id = "ds", name = "editor",
+        -- the scene tree on the left (25%), the rest split: the console below (30%), the central area above
+        layout = { split = "left", ratio = 0.25, "scene", { split = "down", ratio = 0.3, "console", "editor.view" } },
+    },
+    Window { title = "Scene", dock = "scene", TreeNode { text = "Root" } },
+    Window { title = "Console", dock = "console", Text { text = "ready" } },
+    Window { title = "Viewport", dock = "editor.view", Canvas { height = -1 } },
+    Window { title = "Properties", dock = "editor" }, -- the central area
+}
+```
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `name` | string | `"dockspace"` | What `Window { dock }` names for the central area. App-wide, like the area names: two DockSpaces can't share a name, nor an area name (reported). |
+| `layout` | string \| table | — | *Raw.* The initial layout: an area name, or `{ split = "left"\|"right"\|"up"\|"down", ratio = 0.5, first, second }`, which splits the area in two, `first` on the `split` side taking `ratio` of it, `second` the rest; each an area name, another split, or `nil` (an area without a name). Built on the first frame the DockSpace renders (so again after a reload, which makes new elements) and by `resetLayout()`. A bad `split` or `ratio` (not between 0 and 1) is reported. |
+| `resizable` | bool | `true` | The splitters move. |
+| `splittable` | bool | `true` | A window can be docked beside another (splitting the area), not only as a tab. |
+| `autoHideTabBar` | bool | `false` | An area holding one window shows no tab bar. |
+| `width`, `height` | size | fill | *Raw.* See [sizes](#sizes); unset, the available width and the remaining height. |
+
+**Methods:** `resetLayout()`: builds `layout` again on the next frame (reading it then, so a changed layout applies),
+undocking every window, then docks the `Window`s that name an area of it again.
+
+- Windows docked in a DockSpace show only while it renders: a hidden DockSpace (`visible = false`, another page) hides
+  them; they come back with it.
+- The arrangement isn't saved between runs (imlui keeps no `imgui.ini`): each start builds `layout`.
+- A docked window's tabs use the theme's tab colors (`secondaryContainer` for the selected one); the drop preview is
+  `primary` at 30 %.
 
 ### Dialog
 

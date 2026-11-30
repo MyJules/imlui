@@ -121,7 +121,8 @@ bool snackbar(const Look& look, std::string_view message, std::string_view actio
     const auto name = md::scopedWindowId("snackbar");
     ImGui::Begin(name.data(), nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
-                     ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBackground);
+                     ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBackground |
+                     ImGuiWindowFlags_NoDocking);
     ImGui::PopStyleVar(2);
     md::pushSurface(c.flyout);
     ImDrawList* dl = ImGui::GetWindowDrawList();

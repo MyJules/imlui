@@ -134,6 +134,10 @@ public:
     /// from the start.
     void setViewports(bool on);
     [[nodiscard]] bool viewports() const;
+    /// Docking: ImGui windows dock into dock spaces and onto each other (ImGuiConfigFlags_DockingEnable). Off by
+    /// default. Applied at the next beginFrame().
+    void setDocking(bool on);
+    [[nodiscard]] bool docking() const;
 
     /// Current monitor content scale (DPI factor) of the window, in screen coordinates: ImGui's units, so the factor
     /// dp() needs. SDL's window display scale without the pixel density (which ImGui applies itself, as its
@@ -166,6 +170,7 @@ private:
 
     std::function<void()> m_refresh;
     bool m_viewports = false;
+    bool m_docking = false;
     int m_secondaryWindows = 0; ///< OS windows of ImGui windows dragged out, as last logged
     std::function<void(float)> m_onContentScale;
     bool m_inPoll = false, m_inRefresh = false;
@@ -582,6 +587,8 @@ bool Window::isMainWindowEvent(const SDL_Event& event) const {
 
 void Window::setViewports(bool on) { m_viewports = on; }
 bool Window::viewports() const { return m_viewports; }
+void Window::setDocking(bool on) { m_docking = on; }
+bool Window::docking() const { return m_docking; }
 
 void Window::beginFrame() {
     // ImGui asserts when viewports turn on at the second NewFrame (FrameCount 1): that one frame waits.
@@ -593,6 +600,13 @@ void Window::beginFrame() {
         else
             io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;
         log::info("multi-viewports {}", m_viewports ? "on" : "off");
+    }
+    if (m_docking != ((io.ConfigFlags & ImGuiConfigFlags_DockingEnable) != 0)) {
+        if (m_docking)
+            io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+        else
+            io.ConfigFlags &= ~ImGuiConfigFlags_DockingEnable;
+        log::info("docking {}", m_docking ? "on" : "off");
     }
     if (m_backend) {
         m_backend->newFrame();
