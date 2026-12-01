@@ -59,9 +59,15 @@ std::optional<GraphicsApi> parseGraphicsApi(std::string_view name) {
 }
 
 GraphicsApi defaultGraphicsApi() {
-    // OpenGL 3.3 stays the default everywhere for now: it is the renderer every test and app has run on, and SDL_GPU
-    // has only been checked on Windows (Direct3D 12, Vulkan). See docs/elements.md (ApplicationWindow `renderer`).
+    // Windows: SDL_GPU on Direct3D 12. Its memory stays flat where OpenGL's driver keeps a framebuffer pool per window
+    // size and creeps by a few MB an hour (the soak tests), for a higher start (about 15 MB of working set on a small
+    // app) and about 0.2 s more to open. Named rather than "gpu": SDL may pick Vulkan, about twice Direct3D 12's memory.
+    // Elsewhere OpenGL 3.3 until SDL_GPU is checked there. See docs/architecture.md (Renderers, the default).
+#if defined(_WIN32)
+    return GraphicsApi::Direct3D12;
+#else
     return GraphicsApi::OpenGL;
+#endif
 }
 
 bool isGpuApi(GraphicsApi api) {

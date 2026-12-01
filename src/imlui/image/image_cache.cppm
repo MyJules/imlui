@@ -85,10 +85,12 @@ public:
         bool m_stale = false; ///< its decode was dropped unrun (the pool shut down): refresh() drops it
     };
 
-    /// The default budget: 128 MiB of pixels (about 16 full-HD images, 27 images of 1920 x 620, 340 of 460 x 215).
+    /// The default budget: 64 MiB of pixels (about 8 full-HD images, 13 images of 1920 x 620, 170 of 460 x 215).
     /// The cache is for what a page shows and what the user goes back to; idle eviction (setIdleSeconds()) releases
-    /// the rest, so the budget only caps a page that shows many large images at once.
-    static constexpr std::size_t defaultBudget = std::size_t{128} << 20;
+    /// the rest, so the budget only caps a page that shows many large images at once. The process pays more than
+    /// the pixels: the textures cost about twice their pixels with Direct3D 12 (measured), so the default is kept
+    /// at what a page needs, and an app that shows more raises it (`imageCacheBudget`).
+    static constexpr std::size_t defaultBudget = std::size_t{64} << 20;
     /// The default idle time: an image not drawn for 30 s is released, whatever the budget.
     static constexpr double defaultIdleSeconds = 30.0;
     /// The most failed images kept (each a name and its error, so it is reported once): beyond it collect() drops

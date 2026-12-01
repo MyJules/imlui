@@ -92,7 +92,7 @@ function(imlui_add_smoke_test name target expect)
                      -DRUNS=${arg_RUNS} -P ${CMAKE_CURRENT_SOURCE_DIR}/smoke_run.cmake)
     set_tests_properties(${name} PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 endfunction()
-# The renderer the smoke app's root asks for (none: the default, OpenGL), then each renderer by IMLUI_RENDERER. The
+# The renderer the smoke app's root asks for (none: the default, Direct3D 12 on Windows), then each renderer by IMLUI_RENDERER. The
 # SDL_GPU one fails on a machine whose GPU SDL_GPU can't drive (the window would fall back to OpenGL).
 imlui_add_smoke_test(smoke.imlui_smoke_host imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua")
 imlui_add_smoke_test(smoke.opengl imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"

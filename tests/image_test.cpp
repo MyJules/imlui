@@ -563,7 +563,7 @@ TEST(ImageCache, EvictsTheLeastRecentlyDrawnImagesOverItsBudget) {
     h.resources().mount("app:/", std::make_shared<DirectoryMount>(dir.path()));
     ImageCache& cache = h.images();
     EXPECT_EQ(cache.budget(), ImageCache::defaultBudget);
-    EXPECT_EQ(ImageCache::defaultBudget, std::size_t{128} << 20);
+    EXPECT_EQ(ImageCache::defaultBudget, std::size_t{64} << 20);
     cache.setIdleSeconds(0); // the budget alone
     cache.setBudget(64);
     const auto frame = [&] { h.renderFrame("nothing"); };

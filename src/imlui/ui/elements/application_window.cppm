@@ -22,7 +22,7 @@ export namespace imlui {
 ///          ("center", "end"; the children's, StackAlign),
 ///          color = unset (surface), padding = 24, scrollable = true,
 ///          imageCacheBudget = unset (bytes of decoded image pixels the image cache keeps, ImageCache::setBudget;
-///          0: no limit; applied every frame while the prop exists, else the cache's 128 MiB default stands),
+///          0: no limit; applied every frame while the prop exists, else the cache's 64 MiB default stands),
 ///          imageCacheIdleSeconds = unset (an image not drawn for this long is released, ImageCache::setIdleSeconds;
 ///          0: never; applied every frame while the prop exists, else the cache's 30 s default stands)
 /// Raw:     menuBar (a MenuBar), spacing, cull; width, height (the initial window size), viewports (multi-viewports:
@@ -84,7 +84,7 @@ void ApplicationWindow::declare(TypeBuilder<ApplicationWindow>& type) {
         .doc("`false` hides the scrollbar.")
         .property("imageCacheBudget", &ApplicationWindow::imageCacheBudget, &ApplicationWindow::setImageCacheBudget)
         .doc("Bytes of decoded image pixels (4 per pixel) the image cache keeps; `0`: no limit (a negative value reads "
-             "as 0). Applied every frame while the prop exists; without it the cache keeps its default, 128 MiB. Over "
+             "as 0). Applied every frame while the prop exists; without it the cache keeps its default, 64 MiB. Over "
              "the budget, the images drawn least recently are evicted and decoded again when next drawn.")
         .property("imageCacheIdleSeconds", &ApplicationWindow::imageCacheIdleSeconds,
                   &ApplicationWindow::setImageCacheIdleSeconds)

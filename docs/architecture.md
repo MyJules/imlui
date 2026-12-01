@@ -261,11 +261,27 @@ software-only Vulkan, which is refused) or the device can't claim the window; an
 when no OpenGL 3.3 core context can be made. Each failure is a warning; only both failing stops
 `run()`. The window is created again for the second try, since its flags were the first renderer's.
 
-**The default.** `"auto"` is OpenGL (`defaultGraphicsApi()`). SDL_GPU draws the same pixels (checked by comparing
-screenshots of both on Windows: Direct3D 12 and Vulkan match OpenGL but for a handful of anti-aliased edge pixels,
-the same mean brightness, so no gamma difference), but it has only been run on Windows, and creating its device and
-pipeline adds about 0.3 s to the start (Direct3D 12 or Vulkan against OpenGL, measured on the debug build). macOS is
-the platform where SDL_GPU (Metal) should become the default, once checked there: Apple's OpenGL is deprecated.
+**The default.** `"auto"` (`defaultGraphicsApi()`) is SDL_GPU on Direct3D 12 on Windows, OpenGL elsewhere. SDL_GPU
+draws the same pixels (checked by comparing screenshots of both on Windows: Direct3D 12 and Vulkan match OpenGL but
+for a handful of anti-aliased edge pixels, the same mean brightness, so no gamma difference). Why Direct3D 12 on
+Windows: its memory stays flat, where an OpenGL driver keeps a pool of framebuffer memory for each window size a
+resize goes through (imlui-steam 53 → 75 MB of working set under fast resizing) and creeps by 2 to 5 MB an hour
+outside the heaps (the [soak tests](development.md#soak-tests)). What it costs, measured on release builds 6 s after
+the start (December 2026, an NVIDIA RTX 5070 Ti):
+
+| App, renderer | Window open | Private bytes | Private working set |
+|---|---|---|---|
+| imlui-hello, OpenGL | 0.50 s | 62 MB | 36 MB |
+| imlui-hello, Direct3D 12 | 0.66 s | 108 MB | 51 MB |
+| imlui-hello, Vulkan | 0.66 s | 192 MB | 89 MB |
+| imlui-steam, OpenGL | 0.20 s | 107 MB | 52 MB |
+| imlui-steam, Direct3D 12 | 0.45 s | 124 MB | 55 MB |
+| imlui-steam, Vulkan | 0.51 s | 224 MB | 120 MB |
+
+So a higher start (about 15 MB of working set on a small app, 3 MB on imlui-steam) and 0.2 s more to open, for
+memory that doesn't grow. `"auto"` names Direct3D 12 rather than `"gpu"`: SDL may pick Vulkan, which costs about
+twice as much. An app that wants the smallest start asks for `renderer = "opengl"`. macOS is the next platform where
+SDL_GPU (Metal) should become the default, once checked there: Apple's OpenGL is deprecated.
 
 **Same pixels on both.** The SDL_GPU swapchain is `SDL_GPU_SWAPCHAINCOMPOSITION_SDR` (8-bit UNORM, not sRGB): colors
 are written as they are, as into OpenGL's default framebuffer, so neither renderer converts gamma.
@@ -988,11 +1004,13 @@ decodes are done, for tests and tools without a frame loop. The default is synch
 - `refresh()` drops changed images. An uploaded texture is destroyed by the backend after the next frame. An image
   still loading is left alone: its decode reads the file's time (on the worker, not the main thread) before its
   bytes, so a change made during the decode is caught by the next refresh.
-- Decoded pixels are kept within a byte budget (`ImageCache::setBudget`, default `defaultBudget` = 128 MiB, `0` for
+- Decoded pixels are kept within a byte budget (`ImageCache::setBudget`, default `defaultBudget` = 64 MiB, `0` for
   no limit). The root `ApplicationWindow`'s `imageCacheBudget` prop sets it. `collect()` evicts the least recently
-  drawn images, never one drawn in the current or previous frame. 128 MiB is about 16 full-HD images or 27 heroes of
-  1920 x 620 (a game library's details pane), enough for a page and what the user goes back to; it was 256 MiB, which
-  a desktop app showing one large image per selection filled before anything was ever evicted.
+  drawn images, never one drawn in the current or previous frame. 64 MiB is about 8 full-HD images or 13 heroes of
+  1920 x 620 (a game library's details pane), enough for a page and what the user goes back to. It was 256 MiB, then
+  128: the CPU copy is freed once the texture is uploaded, but the texture still costs the process memory, about
+  twice its pixels with Direct3D 12 and 1.3 times with OpenGL (measured on imlui-steam, an NVIDIA driver: 11 MB of
+  capsules took 25 MB and 14 MB). Released images give it back with Direct3D 12; OpenGL's driver keeps it.
 - Images not drawn for an idle time are released within the budget too (`ImageCache::setIdleSeconds`, default
   `defaultIdleSeconds` = 30 s, `0` for never; the `ApplicationWindow`'s `imageCacheIdleSeconds` prop). `collect()`
   does it after each frame; while the app renders no frames, the Engine's wait also ends at

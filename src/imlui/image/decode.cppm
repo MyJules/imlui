@@ -24,8 +24,8 @@ struct DecodedImage {
     [[nodiscard]] bool ok() const;
 };
 
-/// The most bytes of RGBA pixels (4 per pixel) decodeImage() decodes an image to: 256 MiB, 8192 x 8192 pixels, the
-/// image cache's default budget (ImageCache::defaultBudget). A small file can declare a huge image (a flat 16384 x
+/// The most bytes of RGBA pixels (4 per pixel) decodeImage() decodes an image to: 256 MiB, 8192 x 8192 pixels (more
+/// than the image cache's default budget, ImageCache::defaultBudget: such an image is kept until the next frame). A small file can declare a huge image (a flat 16384 x
 /// 16384 PNG is about 1 MiB and decodes to 1 GiB, and its texture takes as much again), so the size is checked from
 /// the header before anything is decoded.
 inline constexpr std::size_t maxImageBytes = std::size_t{256} << 20;

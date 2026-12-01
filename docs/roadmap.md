@@ -43,8 +43,9 @@ presets, and three audits (C++ per-element state and caches, the Lua bridge, chu
 6. **Platforms and drivers.** Resize and DPI memory on NVIDIA, AMD and Intel drivers: with OpenGL a driver keeps a
    pool of framebuffer memory per window size (measured: imlui's smoke app 38 → 48 MB, imlui-steam 53 → 75 MB under
    fast resizing, flat after; SDL_GPU gives it back; and the soak tests: private bytes creep by 2 to 5 MB an hour
-   outside the heaps with OpenGL, not with SDL_GPU), so decide whether `renderer = "auto"` prefers SDL_GPU on
-   Windows. The leak suite on Linux (WSL first) and macOS.
+   outside the heaps with OpenGL, not with SDL_GPU). *Decided*: `renderer = "auto"` is Direct3D 12 on Windows
+   ([Architecture](architecture.md#renderers), with the start-up costs measured). Left: the same measurements on AMD
+   and Intel drivers, and the leak suite on Linux (WSL first) and macOS.
 
 ## Fluent 2 (cross-platform)
 
