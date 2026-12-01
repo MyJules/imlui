@@ -1,7 +1,7 @@
 # Scripted UI tests as CTests. imlui's CMakeLists.txt includes this file, and so does the installed package's
 # imluiConfig.cmake, so an app calls it after add_subdirectory / FetchContent_MakeAvailable / find_package.
 #
-#   imlui_add_ui_tests(<target> [LABELS <label>...] [LUA_DEFINITIONS <dir>|NONE])
+#   imlui_add_ui_tests(<target> [LABELS <label>...] [LUA_DEFINITIONS <dir>|NONE] [SNAPSHOTS <dir>])
 #
 #     <target> is the app's UI test executable: a main() that runs imlui::testing::UiTests (module imlui.testing) on
 #     the app's packages and its test scripts' packages (imlui_add_resources). Links it to imlui::testing, and
@@ -10,6 +10,10 @@
 #     `<target> --filter <id>`. The tests have the label `uitest` and the LABELS given. A file that doesn't load is
 #     listed as `<file>` alone, a test that fails with the load error. When the executable isn't built, or --list
 #     fails, one failing test `<target>/discovery` says so. Ids with `;` aren't supported (CMake's list separator).
+#
+#     SNAPSHOTS <dir> (relative: to the current source dir): the folder of t:snapshot's golden images, passed to every
+#     CTest as `--snapshots <dir>`. Without it the runner finds them in `__snapshots__` in the test files' source folder,
+#     which a build without IMLUI_DEV_PATHS doesn't know.
 #
 #     Editor support: copies uitest.lua, the LuaLS definitions of what a test file sees (`test`, `expect`, `t`), into
 #     the folder of the app's Lua definitions, at configure time: LUA_DEFINITIONS <dir> (relative: to the current
@@ -26,7 +30,7 @@ set_property(GLOBAL PROPERTY IMLUI_UI_TESTS_DISCOVER ${CMAKE_CURRENT_LIST_DIR}/I
 set_property(GLOBAL PROPERTY IMLUI_UI_TESTS_DEFINITIONS ${CMAKE_CURRENT_LIST_DIR}/../src/testing/definitions/uitest.lua)
 
 function(imlui_add_ui_tests target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "LUA_DEFINITIONS" "LABELS")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "LUA_DEFINITIONS;SNAPSHOTS" "LABELS")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "imlui_add_ui_tests(${target}): unknown arguments ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -54,11 +58,17 @@ function(imlui_add_ui_tests target)
 
     get_property(discover GLOBAL PROPERTY IMLUI_UI_TESTS_DISCOVER)
     set(labels uitest ${arg_LABELS})
+    set(args "")
+    if(arg_SNAPSHOTS)
+        cmake_path(ABSOLUTE_PATH arg_SNAPSHOTS BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} NORMALIZE)
+        set(args --snapshots ${arg_SNAPSHOTS})
+    endif()
     set(dir ${CMAKE_CURRENT_BINARY_DIR}/imlui_ui_tests)
     # What the discovery script needs, per configuration with a multi-config generator (the executable's path differs).
     set(content "set(IMLUI_UI_TESTS_EXE [==[$<TARGET_FILE:${target}>]==])
 set(IMLUI_UI_TESTS_TARGET [==[${target}]==])
 set(IMLUI_UI_TESTS_LABELS [==[${labels}]==])
+set(IMLUI_UI_TESTS_ARGS [==[${args}]==])
 include([==[${discover}]==])
 ")
     get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)

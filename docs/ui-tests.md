@@ -3,7 +3,8 @@
 An app's UI tests are Lua scripts that drive the real UI: they click elements by id or by what they show, type, press
 keys and check what the app shows. They run without a window or a GPU, on a simulated clock, so they are fast, give the same
 result every time and run on any platform imlui builds on. Each test runs in a fresh Lua state with the app loaded.
-To see what a test does, run it [in a window](#watching-tests) (`--watch`).
+To see what a test does, run it [in a window](#watching-tests) (`--watch`); to check how it looks, compare a
+[screenshot](#screenshots) with a golden image (`t:snapshot`).
 
 ```lua
 -- tests/ui/counter_test.lua
@@ -82,14 +83,16 @@ int main(int argc, char** argv) {
 }
 ```
 
-`imlui_add_ui_tests(<target> [LABELS ...] [LUA_DEFINITIONS <dir>|NONE])` links `imlui::testing` and registers every UI test as a CTest test of its
+`imlui_add_ui_tests(<target> [LABELS ...] [LUA_DEFINITIONS <dir>|NONE] [SNAPSHOTS <dir>])` links `imlui::testing` and registers every UI test as a CTest test of its
 own, named `<target>/<file>::<test name>` and labelled `uitest` (plus `LABELS`): when CTest starts, it asks the
 executable for its tests (`--list`), so adding a test needs no CMake change. Run them with `ctest -L uitest`, or the
-executable directly.
+executable directly. `SNAPSHOTS <dir>` (relative to the current source folder) passes `--snapshots <dir>` to every
+CTest: the folder of the [golden images](#screenshots), for builds that don't know the test files' source folder.
 
 `UiTests` takes the app's types like the `Engine`: `registerType<T>(name)` and `registerSingleton(name, object)` (one
 object serves every test). `defaultConfig` reads the command line; the `UiTestsConfig` it returns can be changed
-before constructing `UiTests` (`entry`, `width`/`height`, `maxFrames`, `storageRoot`).
+before constructing `UiTests` (`entry`, `width`/`height`, `maxFrames`, `storageRoot`, `snapshotDir`,
+`updateSnapshots`, `snapshotOutputDir`).
 
 What the app's host does besides registering types (creating its backend, mounting resources of its own) goes in
 `setUp(fn)`: `fn(host)` runs for every test before the app loads, so every test gets a new backend and no test sees
@@ -143,6 +146,8 @@ at run time.
 | `--filter <pattern>` | Runs the tests whose id is `<pattern>`, matches it as a glob (with `*` or `?`), or contains it. |
 | `--size <W>x<H>` | The display size in pixels (default 1280x800); with `--watch`, the window's size in dp. |
 | `--repeat <n>` | Runs every selected test `n` times, each in a fresh state. A test that passes on some runs and fails on others is reported `[  FLAKY   ] <id> (failed k of n runs)` with its first failure, and counts as failed. Not with `--watch`. |
+| `--snapshots <dir>` | The folder of `t:snapshot`'s golden images (default: `__snapshots__` in the test files' source folder). See [Screenshots](#screenshots). |
+| `--update-snapshots` | Writes the golden images instead of comparing: the missing ones and those that don't match. Not with `--watch`. |
 | `--watch` | Runs the tests in a window, to watch them: see [Watching tests](#watching-tests). |
 | `--slow <ms>` | With `--watch`: how long each action is held before it runs (default 300; `0` full speed). |
 | `--step` | With `--watch`: each action waits for Space or Enter. |
@@ -215,6 +220,7 @@ hidden page.
 | `t:prop(target, name)` | The value of a prop as the element shows it: a binding is called, as the renderer calls it. For a prop whose value is itself a function (`onClicked`, a `model` function), read the field instead. Doesn't render; a query that doesn't pick one element yet is waited for. |
 | `t:text(target)` | `t:prop(target, "text")`, or without a `text` the first positional string (`Text { "Hi" }`). |
 | `t:resize(width, height)` | Resizes the window to `width` x `height` dp and renders until the app is laid out at that size (the headless display; in watch mode the real window, which fails when it can't be that large). The app's own `setWindowSize` resizes the headless display too. Every test starts at the runner's size (`--size`). |
+| `t:snapshot(name, opts?)` | Renders a frame and compares it, whole or `opts.target`'s rect, with its golden image: see [Screenshots](#screenshots). |
 | `t:expectError(text, fn)` | Runs `fn(t)` and a frame, expecting the app to report a script error containing `text` (a handler or binding that raises, `ui.reportError`): it doesn't fail the test, and its messages are returned. The test fails when none comes, or when another error does. |
 | `t:log(...)` | Logs at info level, prefixed with the test's name. |
 | `t:fail(message)` | Fails the test. |
@@ -296,6 +302,85 @@ builds no delegate and changes nothing. Something a C++ element draws from a pro
 box's items, a tooltip) isn't an element and isn't found. The walk runs only when a test asks (once per frame
 while an action waits for its target), costs the app nothing, and looks up the rect of each element that matches the
 other keys (`rectOf`, a walk over the layout cache): narrow queries are cheaper.
+
+## Screenshots
+
+`t:snapshot(name, opts?)` renders a frame, draws it on the CPU and compares it with a golden image, a PNG kept with
+the test files. It fails when they differ, naming how much and where the images are, or when there is no golden image
+yet. Headless and deterministic: the same frame gives the same pixels on every machine, so the golden images can be
+committed and checked by CI without a GPU.
+
+```lua
+test("the empty list shows a hint", function(t)
+    t:resize(400, 300)                          -- a small window: small PNGs
+    t:snapshot("empty")                         -- the whole window
+    t:click("add")
+    t:snapshot("row", { target = "firstRow" })  -- one element's rect: what else changes doesn't matter
+end)
+```
+
+| Option | |
+|---|---|
+| `target` | Compares only this target's rect (in the frame taken), waiting for it as an action does. More robust than the whole window: a change elsewhere doesn't break it. |
+| `timeout` | How long to wait for the target, in ms (`t.timeout`). |
+| `tolerance` | How far a channel (0..255) may be off before a pixel counts as different (2). |
+| `maxDiffRatio` | The share of pixels that may differ, 0..1 (0.001: 0.1 %). `tolerance = 0, maxDiffRatio = 0` asks for the exact image. |
+
+**Where the images are.** The golden image of snapshot `name` in test `<file>::<test>` is
+`__snapshots__/<file without .lua>/<test>-<name>.png` in the test files' source folder
+(`tests/ui/__snapshots__/counter_test/counts_clicks-label.png`); in the test's name, every character other than
+letters, digits, `.`, `-` and `_` becomes `_`. A snapshot's name is made of those characters, and a test takes each
+name once. The folder is the source folder of the package mounted at `test:/`, which a dev build knows
+(`IMLUI_DEV_PATHS`); a build without it (`clang-ship`) needs `--snapshots <dir>`, which
+`imlui_add_ui_tests(... SNAPSHOTS <dir>)` passes to every CTest, or `UiTestsConfig::snapshotDir`. The golden images
+are read from and written to that folder directly, not through the test package (read-only, and it needn't include
+them: a manifest with `include = "**/*.lua"` leaves them out).
+
+**When it fails**, the image taken (`<name>.actual.png`) and a diff (`<name>.diff.png`: the differing pixels red over
+the golden image faded) are written in the build tree, in `<executable name>-snapshots/<file>/` next to the executable
+(`UiTestsConfig::snapshotOutputDir`), and the message names them:
+
+```
+test:/counter_test.lua:12: t:snapshot "label" doesn't match its golden image: 56 of 720 pixels (7.778%) differ by
+more than 2/255 (the most: 213/255); 0.100% may
+  golden: .../tests/ui/__snapshots__/counter_test/counts_clicks-label.png
+  actual: .../build/bin/myapp_uitests-snapshots/counter_test/counts_clicks-label.actual.png
+  diff:   .../build/bin/myapp_uitests-snapshots/counter_test/counts_clicks-label.diff.png
+  (run the tests with --update-snapshots to accept the new image)
+```
+
+A missing golden image fails the same way (with the image taken). **`--update-snapshots`** writes the golden images
+instead: the missing ones and those that don't match (one that matches within the tolerance is left alone, so its
+file doesn't change for nothing); the snapshots pass, and each file written is printed (`[ SNAPSHOT ] wrote ...`).
+Look at the new images, then commit them: `myapp_uitests --filter counter_test --update-snapshots`.
+
+**What is drawn**: ImGui's draw data as the GPU renderers draw it (imgui_impl_opengl3 is the reference): the
+triangles with their vertex colors, the font atlas and the images (bilinear sampling, clamped to the edge), each draw
+command's clip rect, blended `src * a + dst * (1 - a)`, over opaque black. The PNGs are RGB. What isn't covered: what
+the GPU does beyond that (its exact rasterization and filtering: a GPU's pixels differ from these a little at edges),
+an `Image { smooth = false }`'s nearest sampling (a backend callback: drawn bilinear here), the window's OS frame, and
+the display's DPI scale (headless is 1). Compare the GPU renderers with each other by hand with
+`tests/compare_renderers.ps1`.
+
+**Determinism.** The rasterizer (`imlui.testing.rasterizer`) decides coverage in integers: vertices snapped to 1/256
+pixel, 64-bit edge functions with the top-left fill rule (an edge two triangles share draws each pixel once); colors,
+texture coordinates (1/256 texel), the bilinear weights and the blend are integer arithmetic too. Its few float
+operations are single IEEE operations with contraction into fused multiply-adds turned off, so ARM and x64, Debug and
+Release give the same pixels. ImGui must make the same draw data too: the harness uses the bundled fonts (never the
+system's), a DPI scale of 1 and the simulated clock (a caret's blink, an animation's progress are the same every run).
+What could still differ across platforms is ImGui's own float math (glyph rasterization, anti-aliased shapes), which a
+compiler may contract differently on another CPU: the tolerance absorbs a level or two.
+
+**Watch mode** takes no screenshots: `t:snapshot` renders a frame and logs that it skipped the comparison (the
+window's own DPI scale, fonts and GPU would make other pixels). `--update-snapshots` doesn't go with `--watch`.
+
+How it works: the runner registers `__uitest_snapshots` (`imlui.testing.snapshots`) for every test. `t:snapshot`
+calls its `capture()`, renders one frame (the runner rasterizes `ImGui::GetDrawData()` right after that frame's
+`ImGui::Render`, through `HeadlessFrame::Options::afterRender`), then `check(...)` crops, reads the golden image
+(stb_image), compares, and writes PNGs (stb_image_write, vendored for `imlui_testing` only). The textures are read
+from their `ImTextureData`'s CPU pixels (headless, nothing uploads them, so nothing frees them); with
+`HeadlessFrame::Options::textureBackend`, `keepTextures` keeps a copy of each texture as it is created or updated, as
+a GPU would hold it.
 
 ## Watching tests
 
@@ -388,6 +473,8 @@ Before committing a new test, run it a few times: `--repeat 20 --filter <id>`, o
 
 `imlui::testing` also exports the headless harness the runner is built on, `imlui::testing::HeadlessFrame`
 (`import imlui.testing;`), for C++ tests of an app's own element types; imlui's own tests use it through
-`tests/support/` (see [Development](development.md#the-headless-frame-harness)). The test library is
+`tests/support/` (see [Development](development.md#the-headless-frame-harness)); and the CPU rasterizer of its
+frames, `imlui::testing::rasterize(drawData, textures)` (`imlui.testing.rasterizer`), with `encodePng`/`decodePng`
+(`imlui.testing.png`), for C++ tests that check pixels. The test library is
 `imlui:/uitest/init.lua` (`require "uitest"`), served only in the test executable; its header comment describes the
 protocol the runner drives it by.

@@ -12,7 +12,8 @@ imlui_set_warnings(imlui_ui_app_tests)
 imlui_set_hardening(imlui_ui_app_tests)
 imlui_add_resources(imlui_ui_app_tests resources.lua NAME ui_app)
 imlui_add_resources(imlui_ui_app_tests tests/resources.lua NAME ui_app_tests)
-imlui_add_ui_tests(imlui_ui_app_tests)
+# SNAPSHOTS: the golden images of t:snapshot, also where a build without source folders (clang-ship) runs them.
+imlui_add_ui_tests(imlui_ui_app_tests SNAPSHOTS tests/__snapshots__)
 # The folder main.cpp's setUp mounts at extra:/ (a mount of the host's own, as an app's host adds one).
 target_compile_definitions(imlui_ui_app_tests PRIVATE IMLUI_UI_APP_EXTRA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/extra")
 
@@ -24,6 +25,7 @@ imlui_add_resources(imlui_ui_app_failing resources.lua NAME ui_app)
 imlui_add_resources(imlui_ui_app_failing failing/resources.lua NAME ui_app_failing)
 add_test(NAME ui_tests.failing
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_failing>
+                 -DSNAPSHOTS=${CMAKE_CURRENT_SOURCE_DIR}/failing/__snapshots__
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/failing_run.cmake)
 set_tests_properties(ui_tests.failing PROPERTIES LABELS uitest TIMEOUT 300)
 
@@ -31,7 +33,7 @@ set_tests_properties(ui_tests.failing PROPERTIES LABELS uitest TIMEOUT 300)
 # the focus, so the pointer of whoever works meanwhile isn't moved).
 add_test(NAME ui_tests.watch
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests> "-DARGS=--watch;--slow;0;--no-pause"
-                 -DEXPECT=0 "-DLINES=[==========] Running 31 UI tests.;[  PASSED  ] 31 tests." "-DNOT_LINES=FAILED"
+                 -DEXPECT=0 "-DLINES=[==========] Running 33 UI tests.;[  PASSED  ] 33 tests." "-DNOT_LINES=FAILED"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 add_test(NAME ui_tests.watch_failing
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_failing> "-DARGS=--watch;--slow;0;--no-pause"

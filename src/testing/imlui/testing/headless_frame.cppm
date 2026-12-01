@@ -61,6 +61,7 @@ import imlui.types.element;
 import imlui.types.script_object;
 import imlui.types.type_info;
 import imlui.types.registry;
+import imlui.testing.rasterizer;
 
 export namespace imlui::testing {
 
@@ -93,6 +94,10 @@ public:
         /// destroying (and wasn't used in the frame) is destroyed. Without it, textures ImGui or the image cache drop
         /// are never destroyed, so they pile up: the leak suite (leak_churn_test) turns it on.
         bool textureBackend = false;
+        /// With textureBackend: keeps a copy of every texture's pixels as it is created or updated, until it is
+        /// destroyed, as the GPU would hold them (the image cache frees a texture's own pixels once it is uploaded),
+        /// for textures() and so for rasterize().
+        bool keepTextures = false;
         /// Renders the root inside a window covering the display. Off: at the top level, as the Engine does, for an
         /// app's root (an ApplicationWindow opens its own window, which a window above it would cover).
         bool rootWindow = true;
@@ -101,6 +106,10 @@ public:
         /// Called inside each frame after the tree (where the Engine draws its error and memory overlays), before
         /// ImGui::Render.
         std::function<void()> afterTree{};
+        /// Called inside each frame right after ImGui::Render, while ImGui::GetDrawData() holds the frame as a backend
+        /// would draw it (before the texture step and the collections that may drop textures and windows): where a
+        /// screenshot is taken (rasterize()).
+        std::function<void()> afterRender{};
     };
 
     HeadlessFrame();
@@ -177,6 +186,10 @@ public:
     /// The same, untyped.
     Element* syncElement(std::string_view name);
 
+    /// The pixels of the textures the harness keeps (Options::keepTextures), by id, for rasterize(); a texture whose
+    /// ImTextureData still holds its pixels (none uploaded: no textureBackend) is read from there instead.
+    [[nodiscard]] TextureLookup textures() const;
+
     /// Pushes ui.env[name] (resolved like a free name in a UI script) and returns its type.
     lua::Type pushName(std::string_view name);
 
@@ -212,6 +225,14 @@ private:
     double m_time = 0.0;             ///< the simulated app clock
     double m_idle = 0.0;             ///< advanceTime() since the last frame: added to the next frame's DeltaTime
     std::intptr_t m_nextTexture = 1; ///< the next texture id updateTextures() hands out
+    /// What a texture's pixels are kept as (Options::keepTextures).
+    struct KeptTexture {
+        int width = 0;
+        int height = 0;
+        bool alphaOnly = false;
+        std::vector<std::uint8_t> pixels;
+    };
+    std::map<ImTextureID, KeptTexture> m_kept; ///< by id; a texture's entry goes when it is destroyed
 };
 
 } // namespace imlui::testing
@@ -360,17 +381,40 @@ std::string HeadlessFrame::reload(std::string_view code) {
 }
 
 void HeadlessFrame::updateTextures() {
+    // The whole texture is copied on an update too (not only its update rects): simpler, and rare (the font atlas
+    // when new glyphs are baked).
+    const auto keep = [this](const ImTextureData* tex) {
+        if (!m_options.keepTextures || !tex->Pixels) return;
+        const std::size_t bytes = static_cast<std::size_t>(tex->Width) * static_cast<std::size_t>(tex->Height) *
+                                  static_cast<std::size_t>(tex->BytesPerPixel);
+        m_kept[tex->TexID] = {.width = tex->Width,
+                              .height = tex->Height,
+                              .alphaOnly = tex->Format != ImTextureFormat_RGBA32,
+                              .pixels = std::vector<std::uint8_t>(tex->Pixels, tex->Pixels + bytes)};
+    };
     for (ImTextureData* tex : ImGui::GetPlatformIO().Textures) {
         if (tex->Status == ImTextureStatus_WantCreate) {
             tex->SetTexID(static_cast<ImTextureID>(m_nextTexture++));
             tex->SetStatus(ImTextureStatus_OK);
+            keep(tex);
         } else if (tex->Status == ImTextureStatus_WantUpdates) {
             tex->SetStatus(ImTextureStatus_OK);
+            keep(tex);
         } else if (tex->Status == ImTextureStatus_WantDestroy && tex->UnusedFrames > 0) {
+            m_kept.erase(tex->TexID);
             tex->SetTexID(imgui::invalidTextureId);
             tex->SetStatus(ImTextureStatus_Destroyed);
         }
     }
+}
+
+TextureLookup HeadlessFrame::textures() const {
+    return [this](ImTextureID id) -> RasterTexture {
+        const auto it = m_kept.find(id);
+        if (it == m_kept.end()) return {};
+        const KeptTexture& k = it->second;
+        return {.width = k.width, .height = k.height, .alphaOnly = k.alphaOnly, .pixels = k.pixels.data()};
+    };
 }
 
 lua::State* HeadlessFrame::state() {
@@ -440,6 +484,7 @@ void HeadlessFrame::renderFrame(std::string_view root) {
     if (m_options.afterTree) m_options.afterTree();
     window_drag::publish(); // the frame's drag areas, as the Engine publishes them for the window's hit test
     ImGui::Render();
+    if (m_options.afterRender) m_options.afterRender();
     if (m_options.textureBackend) updateTextures();
     m_images.collect(); // after the frame, like the Engine: destroyed textures, the budget
     windows::collect(); // and the child windows of the elements that died

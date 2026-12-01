@@ -1,6 +1,7 @@
 # ui_tests.failing: runs imlui_ui_app_failing (EXE), whose UI tests fail on purpose (failing/), and checks what the
 # runner prints and returns: --list, a filter by id, by substring and by glob, one that selects nothing, a usage error,
-# and the full run (each failure reported, exit code 1).
+# the screenshots (a golden image that doesn't match, a missing one, --update-snapshots) and the full run (each failure
+# reported, exit code 1). SNAPSHOTS: failing/__snapshots__, the golden images.
 
 # Runs EXE with the arguments after `expect` and checks its exit code is `expect`; the output goes to `out_var`.
 function(run_exe out_var expect)
@@ -31,7 +32,8 @@ run_exe(list 0 --list)
 set(ids "broken_test.lua\nexpect_test.lua::passes\nexpect_test.lua::wrong value\nexpect_test.lua::missing element\n\
 expect_test.lua::app script error\nexpect_test.lua::never ends\nexpect_test.lua::breaks the app on its way out\n\
 expect_test.lua::expects an error that never comes\nexpect_test.lua::expects one error and gets another\n\
-query_test.lua::ambiguous query\nquery_test.lua::no element matches\n")
+query_test.lua::ambiguous query\nquery_test.lua::no element matches\n\
+snapshot_test.lua::differs from its golden image\nsnapshot_test.lua::has no golden image\n")
 if(NOT list STREQUAL ids)
     message(FATAL_ERROR "--list printed\n${list}\nexpected\n${ids}")
 endif()
@@ -55,6 +57,7 @@ endif()
 run_exe(out 1 --filter "no such test")
 expect_line("${out}" "No UI test matches the filter 'no such test'")
 run_exe(out 2 --bogus)
+run_exe(out 2 --watch --update-snapshots)
 
 # Each failure, reported.
 run_exe(out 1 --filter "wrong value")
@@ -98,10 +101,41 @@ run_exe(out 0 --repeat 3 --filter "passes")
 expect_line("${out}" "[       OK ] expect_test.lua::passes")
 run_exe(out 2 --repeat 0) # a usage error (the message goes to stderr)
 
-# All of them: one passes, eight fail.
-# All of them: one passes, ten fail.
+# t:snapshot: the image taken and the difference are written next to the executable, and named.
+get_filename_component(exe_dir "${EXE}" DIRECTORY)
+get_filename_component(exe_name "${EXE}" NAME_WE)
+set(taken "${exe_dir}/${exe_name}-snapshots/snapshot_test")
+file(REMOVE_RECURSE "${taken}")
+run_exe(out 1 --filter "differs from its golden image" --snapshots "${SNAPSHOTS}")
+expect_line("${out}" "t:snapshot \"label\" doesn't match its golden image:")
+expect_line("${out}" "differ by more than 2/255")
+expect_line("${out}" "differs_from_its_golden_image-label.actual.png")
+expect_line("${out}" "differs_from_its_golden_image-label.diff.png")
+foreach(file differs_from_its_golden_image-label.actual.png differs_from_its_golden_image-label.diff.png)
+    if(NOT EXISTS "${taken}/${file}")
+        message(FATAL_ERROR "t:snapshot didn't write ${taken}/${file}:\n${out}")
+    endif()
+endforeach()
+run_exe(out 1 --filter "has no golden image" --snapshots "${SNAPSHOTS}")
+expect_line("${out}" "t:snapshot \"missing\": no golden image")
+expect_line("${out}" "run the tests with --update-snapshots")
+if(NOT EXISTS "${taken}/has_no_golden_image-missing.actual.png")
+    message(FATAL_ERROR "t:snapshot didn't write the image taken:\n${out}")
+endif()
+# --update-snapshots writes the missing golden image (into another folder here) and passes; then it matches.
+set(update_dir "${exe_dir}/${exe_name}-update-snapshots")
+file(REMOVE_RECURSE "${update_dir}")
+run_exe(out 0 --filter "has no golden image" --snapshots "${update_dir}" --update-snapshots)
+expect_line("${out}" "[ SNAPSHOT ] wrote")
+if(NOT EXISTS "${update_dir}/snapshot_test/has_no_golden_image-missing.png")
+    message(FATAL_ERROR "--update-snapshots didn't write ${update_dir}/snapshot_test/has_no_golden_image-missing.png:\n${out}")
+endif()
+run_exe(out 0 --filter "has no golden image" --snapshots "${update_dir}")
+file(REMOVE_RECURSE "${update_dir}")
+
+# All of them: one passes, twelve fail.
 run_exe(out 1)
-expect_line("${out}" "[==========] Running 11 UI tests.")
+expect_line("${out}" "[==========] Running 13 UI tests.")
 expect_line("${out}" "[  PASSED  ] 1 test.")
-expect_line("${out}" "[  FAILED  ] 10 tests, listed below:")
+expect_line("${out}" "[  FAILED  ] 12 tests, listed below:")
 expect_no_line("${out}" "[  FAILED  ] expect_test.lua::passes")

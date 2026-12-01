@@ -7,6 +7,9 @@
 #   imlui.testing.watch_session   the watch mode's session, the singleton its driver (resources/uitest/watch.lua) uses
 #   imlui.testing.watch_overlay   the watch mode's overlay (UiTestOverlay): the pointer, the target, the caption
 #   imlui.testing.watch_input     the watch mode's hold on the real input (an SDL event filter, the pointer)
+#   imlui.testing.rasterizer      rasterize(): ImGui's draw data drawn on the CPU, deterministically (screenshots)
+#   imlui.testing.png             PNG files of those images (stb_image_write, wrapped by wrap/stb_image_write.cppm)
+#   imlui.testing.snapshots       t:snapshot's side: the captured frame compared with a golden PNG
 #   imlui.testing                 the umbrella of the harness and the runner
 #
 # Its own files (resources/resources.lua: the Lua side of the tests, imlui:/uitest/, `require "uitest"`) are embedded
@@ -29,14 +32,19 @@ target_sources(imlui_testing
               imlui/testing/expected_errors.cppm
               imlui/testing/headless_frame.cppm
               imlui/testing/runner_host.cppm
+              imlui/testing/png.cppm
+              imlui/testing/rasterizer.cppm
+              imlui/testing/snapshots.cppm
               imlui/testing/ui_tests.cppm
               imlui/testing/watch_input.cppm
               imlui/testing/watch_overlay.cppm
               imlui/testing/watch_session.cppm
+              wrap/stb_image_write.cppm
 )
 # imlui: the library and its own files (the harness mounts them through imlui.embedded.imlui). SDL: the watch mode's
-# input filter (imlui.testing.watch_input), the one module here that includes it.
-target_link_libraries(imlui_testing PUBLIC imlui PRIVATE ext::lua ext::imgui ext::sdl3)
+# input filter (imlui.testing.watch_input), the one module here that includes it. stb_image_write: the screenshots'
+# PNGs (imlui.testing.png), vendored for this library only.
+target_link_libraries(imlui_testing PUBLIC imlui PRIVATE ext::lua ext::imgui ext::sdl3 ext::stb_image_write)
 target_compile_features(imlui_testing PUBLIC cxx_std_20)
 imlui_set_warnings(imlui_testing)
 imlui_set_hardening(imlui_testing)
