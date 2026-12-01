@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
 }
 ```
 
-`imlui_add_ui_tests(<target> [LABELS ...])` links `imlui::testing` and registers every UI test as a CTest test of its
+`imlui_add_ui_tests(<target> [LABELS ...] [LUA_DEFINITIONS <dir>|NONE])` links `imlui::testing` and registers every UI test as a CTest test of its
 own, named `<target>/<file>::<test name>` and labelled `uitest` (plus `LABELS`): when CTest starts, it asks the
 executable for its tests (`--list`), so adding a test needs no CMake change. Run them with `ctest -L uitest`, or the
 executable directly.
@@ -113,6 +113,19 @@ is built only when a target links it). An installed imlui (`find_package`) doesn
 
 In a file that has `using namespace imlui;`, `testing::` is ambiguous with GoogleTest's `::testing`: write
 `imlui::testing::`.
+
+### Editor support
+
+Test files get completion, hover docs and diagnostics in the editor like the app's scripts (lua-language-server, see
+[Editor support](extending.md#editor-support-lua-definitions)): `imlui_add_ui_tests` copies `uitest.lua`, the
+definitions of `test`, `expect`, `t`'s methods and the matchers, into the folder of the app's Lua definitions, the one
+`imlui_add_lua_definitions(<app> ... LUARC ...)` writes and the app's `.luarc.json` reads. So when the app sets up its
+definitions before calling `imlui_add_ui_tests`, nothing else is needed: a misspelled `t:clik`, a matcher that doesn't
+exist or `t:wait("soon")` is underlined, and the app's own globals, ids and singletons (from `types.lua`) are known in
+the test files as in the app. `LUA_DEFINITIONS <dir>` names another folder, `LUA_DEFINITIONS NONE` copies nothing.
+
+LuaLS has no per-folder globals, so `test` and `expect` are offered in the app's scripts too, where they don't exist
+at run time.
 
 ### Command line
 

@@ -1,0 +1,209 @@
+---@meta uitest
+-- LuaLS (lua-language-server) definitions of what a UI test file sees (docs/ui-tests.md): `test`, `expect`, the test
+-- object `t` and the expectations. Not loaded at run time: imlui_add_ui_tests copies it into the app's Lua definitions
+-- folder (the one imlui_add_lua_definitions writes and the app's .luarc.json reads), next to imlui.lua and types.lua.
+-- Hand-written: keep it in step with src/testing/resources/uitest/init.lua (lua_check.uitest checks the sample app's
+-- tests against it).
+--
+-- The editor shows `test` and `expect` in every script of the workspace, the app's too: LuaLS has no per-folder
+-- globals. Only test files (`*_test.lua` under test:/) have them at run time.
+
+---What an action takes as its target: an element, or the id of an element in the app scope (`"save"`).
+---@alias uitest.Target table|string
+
+---Where an element is: dp from the window's top-left.
+---@class uitest.Rect
+---@field x number
+---@field y number
+---@field width number
+---@field height number
+
+---Options of the pointer actions.
+---@class uitest.PointOptions
+---@field x? number dp from the target's left edge (default: its center)
+---@field y? number dp from the target's top edge (default: its center)
+---@field timeout? number how long to wait for the target to be on screen, in ms (default `t.timeout`)
+
+---Options of `t:drag`.
+---@class uitest.DragOptions: uitest.PointOptions
+---@field steps? integer moves between press and release, a frame each (default 5)
+
+---The test being run: `fn(t)` drives the app through it. Every action renders a frame first and waits for its target
+---to be on screen (up to `t.timeout`). Call its methods from the test function itself, not from a timer, a handler or
+---an async function.
+---@class uitest.T
+---@field name string the test's name
+---@field timeout number how long actions and `:visible()` / `:hidden()` wait for their target, in ms (default 1000)
+local T = {}
+
+---Renders `n` frames (default 1).
+---@param n? integer
+function T:frames(n) end
+
+---Lets `ms` milliseconds of the app's clock pass without rendering (timers due by then fire), then renders a frame.
+---@param ms number
+function T:wait(ms) end
+
+---Renders frames until `fn()` returns a truthy value, and returns it. Fails after `timeoutMs` (default 2000) of the
+---app's clock, naming `message` (what was waited for) when given.
+---@generic V
+---@param fn fun(): V
+---@param timeoutMs? number
+---@param message? string
+---@return V
+function T:waitUntil(fn, timeoutMs, message) end
+
+---The target's rect, waiting up to `timeoutMs` (default `t.timeout`) for it to be on screen.
+---@param target uitest.Target
+---@param timeoutMs? number
+---@return uitest.Rect
+function T:rect(target, timeoutMs) end
+
+---A left click on the target: its center, or `opts.x`, `opts.y` dp from its top-left.
+---@param target uitest.Target
+---@param opts? uitest.PointOptions
+function T:click(target, opts) end
+
+---Two left clicks on the target.
+---@param target uitest.Target
+---@param opts? uitest.PointOptions
+function T:doubleClick(target, opts) end
+
+---Moves the mouse over the target.
+---@param target uitest.Target
+---@param opts? uitest.PointOptions
+function T:hover(target, opts) end
+
+---Presses on `from`, moves to `to` (a target, or a distance in dp) and releases.
+---@param from uitest.Target
+---@param to uitest.Target|{ dx?: number, dy?: number }
+---@param opts? uitest.DragOptions
+function T:drag(from, to, opts) end
+
+---Turns the mouse wheel over the target by `dy` notches (positive scrolls down).
+---@param target uitest.Target
+---@param dy number
+---@param opts? uitest.PointOptions
+function T:scroll(target, dy, opts) end
+
+---Presses and releases each key combination in turn: `"Enter"`, `"Ctrl+S"`, `"Shift+Tab"`. Keys are ImGui key names
+---(as for `native.injectKey`); modifiers `Ctrl`, `Shift`, `Alt`.
+---@param ... string
+function T:press(...) end
+
+---Types `text` into the focused item, or clicks `target` first.
+---@param target uitest.Target
+---@param text string
+---@overload fun(self: uitest.T, text: string)
+function T:type(target, text) end
+
+---Replaces the text of the field `target`: clicks it, selects all and types `text`.
+---@param target uitest.Target
+---@param text string
+function T:fill(target, text) end
+
+---The value of prop `name` as the element shows it: a binding is called, as the renderer calls it. For a prop whose
+---value is itself a function (`onClicked`, a `model` function), read the field instead. Doesn't wait or render.
+---@param target uitest.Target
+---@param name string
+---@return any
+function T:prop(target, name) end
+
+---The text an element shows: `t:prop(target, "text")`.
+---@param target uitest.Target
+---@return any
+function T:text(target) end
+
+---Logs its arguments at info level, prefixed with the test's name.
+---@param ... any
+function T:log(...) end
+
+---Fails the test with `message`.
+---@param message? string
+function T:fail(message) end
+
+---An expectation on a value: a failing matcher fails the test, pointing at the test file's line, with both values.
+---Matchers return the expectation, so they chain.
+---@class uitest.Expectation
+local Expectation = {}
+
+---The value equals `x` (tables compared by content).
+---@param x any
+---@return uitest.Expectation
+function Expectation:eq(x) end
+
+---The value doesn't equal `x`.
+---@param x any
+---@return uitest.Expectation
+function Expectation:ne(x) end
+
+---The value is neither nil nor false.
+---@return uitest.Expectation
+function Expectation:truthy() end
+
+---The value is nil or false.
+---@return uitest.Expectation
+function Expectation:falsy() end
+
+---The value is a number within `eps` (default 1e-6) of `x`.
+---@param x number
+---@param eps? number
+---@return uitest.Expectation
+function Expectation:near(x, eps) end
+
+---@param x number|string
+---@return uitest.Expectation
+function Expectation:gt(x) end
+
+---@param x number|string
+---@return uitest.Expectation
+function Expectation:ge(x) end
+
+---@param x number|string
+---@return uitest.Expectation
+function Expectation:lt(x) end
+
+---@param x number|string
+---@return uitest.Expectation
+function Expectation:le(x) end
+
+---The value is a string containing `x`, or a table holding an item equal to `x`.
+---@param x any
+---@return uitest.Expectation
+function Expectation:contains(x) end
+
+---The value is a string matching the Lua pattern.
+---@param pattern string
+---@return uitest.Expectation
+function Expectation:matches(pattern) end
+
+---The value is a target on screen, waiting up to `timeoutMs` (default `t.timeout`) for it.
+---@param timeoutMs? number
+---@return uitest.Expectation
+function Expectation:visible(timeoutMs) end
+
+---The value is a target not on screen, waiting up to `timeoutMs` (default `t.timeout`) for it to go.
+---@param timeoutMs? number
+---@return uitest.Expectation
+function Expectation:hidden(timeoutMs) end
+
+---Registers a test, at the top level of a test file: `fn(t)` runs it, in a fresh Lua state with the app loaded.
+---@class uitest.test
+---@overload fun(name: string, fn: fun(t: uitest.T))
+test = {}
+
+---Registers a test that doesn't run.
+---@param name string
+---@param fn fun(t: uitest.T)
+function test.skip(name, fn) end
+
+---Registers a test that runs alone: when a file has any, only those run.
+---@param name string
+---@param fn fun(t: uitest.T)
+function test.only(name, fn) end
+
+---An expectation on `value`; `label` prefixes its failure messages.
+---@param value any
+---@param label? string
+---@return uitest.Expectation
+function expect(value, label) end

@@ -119,6 +119,8 @@ function(imlui_add_lua_definitions target)
         set(output ${CMAKE_CURRENT_BINARY_DIR}/${output})
     endif()
     cmake_path(NORMAL_PATH output)
+    # Where the app's definitions go, for imlui_add_ui_tests (ImluiUiTests.cmake): it puts the UI tests' there too.
+    set_property(GLOBAL PROPERTY IMLUI_LUA_DEFINITIONS_DIR ${output})
     set(all "")
     if(arg_ALL)
         set(all ALL)

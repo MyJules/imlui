@@ -1,7 +1,7 @@
 # Scripted UI tests as CTests. imlui's CMakeLists.txt includes this file, and so does the installed package's
 # imluiConfig.cmake, so an app calls it after add_subdirectory / FetchContent_MakeAvailable / find_package.
 #
-#   imlui_add_ui_tests(<target> [LABELS <label>...])
+#   imlui_add_ui_tests(<target> [LABELS <label>...] [LUA_DEFINITIONS <dir>|NONE])
 #
 #     <target> is the app's UI test executable: a main() that runs imlui::testing::UiTests (module imlui.testing) on
 #     the app's packages and its test scripts' packages (imlui_add_resources). Links it to imlui::testing, and
@@ -10,15 +10,23 @@
 #     `<target> --filter <id>`. The tests have the label `uitest` and the LABELS given. A file that doesn't load is
 #     listed as `<file>` alone, a test that fails with the load error. When the executable isn't built, or --list
 #     fails, one failing test `<target>/discovery` says so. Ids with `;` aren't supported (CMake's list separator).
+#
+#     Editor support: copies uitest.lua, the LuaLS definitions of what a test file sees (`test`, `expect`, `t`), into
+#     the folder of the app's Lua definitions, at configure time: LUA_DEFINITIONS <dir> (relative: to the current
+#     source dir), by default the folder the last imlui_add_lua_definitions call writes (so the .luarc.json it wrote
+#     with LUARC already reads it). NONE, or no such call before this one, copies nothing.
 include_guard(GLOBAL)
 
 # The script ctest runs to list the tests (ImluiUiTestsDiscover.cmake, next to this file in imlui's tree and in an
 # installed package). A global property: the function runs in the app's directories, which don't see this file's
 # variables.
 set_property(GLOBAL PROPERTY IMLUI_UI_TESTS_DISCOVER ${CMAKE_CURRENT_LIST_DIR}/ImluiUiTestsDiscover.cmake)
+# The test files' LuaLS definitions: imlui's tree (src/testing/definitions/). An installed imlui doesn't ship the
+# testing library yet, nor this file.
+set_property(GLOBAL PROPERTY IMLUI_UI_TESTS_DEFINITIONS ${CMAKE_CURRENT_LIST_DIR}/../src/testing/definitions/uitest.lua)
 
 function(imlui_add_ui_tests target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "LABELS")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "LUA_DEFINITIONS" "LABELS")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "imlui_add_ui_tests(${target}): unknown arguments ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -30,6 +38,19 @@ function(imlui_add_ui_tests target)
                             "imlui doesn't ship it yet: add imlui with add_subdirectory or FetchContent)")
     endif()
     target_link_libraries(${target} PRIVATE imlui::testing)
+
+    set(definitions_dir ${arg_LUA_DEFINITIONS})
+    if(NOT definitions_dir)
+        get_property(definitions_dir GLOBAL PROPERTY IMLUI_LUA_DEFINITIONS_DIR)
+    elseif(NOT definitions_dir STREQUAL "NONE" AND NOT IS_ABSOLUTE ${definitions_dir})
+        set(definitions_dir ${CMAKE_CURRENT_SOURCE_DIR}/${definitions_dir})
+    endif()
+    get_property(definitions GLOBAL PROPERTY IMLUI_UI_TESTS_DEFINITIONS)
+    if(definitions_dir AND NOT definitions_dir STREQUAL "NONE" AND EXISTS ${definitions})
+        file(MAKE_DIRECTORY ${definitions_dir})
+        file(COPY_FILE ${definitions} ${definitions_dir}/uitest.lua ONLY_IF_DIFFERENT)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${definitions})
+    endif()
 
     get_property(discover GLOBAL PROPERTY IMLUI_UI_TESTS_DISCOVER)
     set(labels uitest ${arg_LABELS})

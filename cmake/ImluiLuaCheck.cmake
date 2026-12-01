@@ -27,7 +27,12 @@ add_custom_target(lua_check
     COMMAND ${CMAKE_COMMAND} -DLS=${IMLUI_LUA_LANGUAGE_SERVER} -DDEFS=${PROJECT_BINARY_DIR}/tests/lua-definitions
             -DSRC=${PROJECT_SOURCE_DIR}/tests/lua_check/ids -DWORK=${PROJECT_BINARY_DIR}/lua-check/ids
             -P ${PROJECT_SOURCE_DIR}/tests/lua_check_ids.cmake
+    # The sample app's UI tests with the test files' definitions (uitest.lua): no diagnostic at all.
+    COMMAND ${CMAKE_COMMAND} -DLS=${IMLUI_LUA_LANGUAGE_SERVER} -DDEFS=${PROJECT_BINARY_DIR}/tests/lua-definitions
+            -DLIBS=${PROJECT_SOURCE_DIR}/src/testing/definitions -DSRC=${PROJECT_SOURCE_DIR}/tests/ui_app
+            -DEXCLUDE=^failing/ -DWORK=${PROJECT_BINARY_DIR}/lua-check/uitest
+            -P ${PROJECT_SOURCE_DIR}/tests/lua_check_ids.cmake
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
-    COMMENT "lua-language-server --check on the Lua definitions and the editor plugin"
+    COMMENT "lua-language-server --check on the Lua definitions, the editor plugin and the sample UI tests"
     VERBATIM)
 add_dependencies(lua_check imlui_smoke_host_lua_definitions)

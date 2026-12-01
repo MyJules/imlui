@@ -6,17 +6,30 @@
 # ones undeclared, and keeps the server's line numbers right after the declarations it inserts. Part of `lua_check`.
 #
 #   cmake -DLS=<lua-language-server> -DDEFS=<definitions folder> -DSRC=<scripts folder> -DWORK=<scratch folder>
+#         [-DLIBS=<more library folders, ;-separated>] [-DEXCLUDE=<regex of paths under SRC to leave out>]
 #         -P lua_check_ids.cmake
+#
+# Scripts in subfolders of SRC are checked too (at the same relative paths). With no marks, a run expects no
+# diagnostics at all: lua_check.uitest checks the sample app's UI tests (tests/ui_app) that way, with the test files'
+# definitions (src/testing/definitions/uitest.lua) in LIBS.
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK}/ws)
-file(GLOB scripts RELATIVE ${SRC} ${SRC}/*.lua)
+file(GLOB_RECURSE scripts RELATIVE ${SRC} ${SRC}/*.lua)
+if(EXCLUDE)
+    list(FILTER scripts EXCLUDE REGEX "${EXCLUDE}")
+endif()
 foreach(script ${scripts})
-    file(COPY ${SRC}/${script} DESTINATION ${WORK}/ws)
+    cmake_path(GET script PARENT_PATH sub)
+    file(COPY ${SRC}/${script} DESTINATION ${WORK}/ws/${sub})
+endforeach()
+set(libraries "\"${DEFS}\"")
+foreach(lib ${LIBS})
+    string(APPEND libraries ", \"${lib}\"")
 endforeach()
 file(WRITE ${WORK}/ws/.luarc.json "{
     \"runtime.version\": \"Lua 5.4\",
     \"runtime.plugin\": \"${DEFS}/plugin.lua\",
-    \"workspace.library\": [\"${DEFS}\"]
+    \"workspace.library\": [${libraries}]
 }
 ")
 
@@ -31,7 +44,8 @@ foreach(script ${scripts})
     set(n 0)
     foreach(line IN LISTS lines)
         math(EXPR n "${n} + 1")
-        if(line MATCHES "-- expect: ([a-z, -]+)?$")
+        if(line MATCHES "-- expect: ([a-z, -]+)
+?$")
             string(REPLACE "," ";" codes "${CMAKE_MATCH_1}")
             foreach(code ${codes})
                 string(STRIP "${code}" code)
@@ -52,7 +66,8 @@ if(EXISTS ${WORK}/check.json)
         math(EXPR last "${files} - 1")
         foreach(f RANGE ${last})
             string(JSON uri MEMBER "${json}" ${f})
-            string(REGEX REPLACE ".*/" "" script "${uri}")
+            # The path below the workspace, as the marks name it (the URI escapes the drive's colon: %3A).
+            string(REGEX REPLACE ".*/ws/" "" script "${uri}")
             string(JSON count LENGTH "${json}" "${uri}")
             math(EXPR lastDiag "${count} - 1")
             foreach(d RANGE ${lastDiag})
