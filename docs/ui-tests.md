@@ -89,7 +89,9 @@ What the app's host does besides registering types (creating its backend, mounti
 `setUp(fn)`: `fn(host)` runs for every test before the app loads, so every test gets a new backend and no test sees
 what another left in it. The `TestHost` it gets has the `Engine`'s names (`resources()`, `registerType<T>(name)`,
 `registerSingleton(name, object)`), so the app's install code can be one template both mains call, and a type or
-singleton the app adds is registered in one place:
+singleton the app adds is registered in one place. `host.test()` is the id of the test being set up
+(`search_test.lua::clears the search`), for the tests that need other data (an empty data folder for the tests of
+one file):
 
 ```cpp
 // the app's backend module
@@ -153,9 +155,11 @@ test:/counter_test.lua:19: expected "Count: 2", got "Count: 1"
 
 ### Test files
 
-Every `test:/**/*_test.lua` is a test file; other `.lua` files there (helpers a test file `require`s) are not. Test
-ids are the file's path below `test:/` and the test's name. A file that doesn't load is reported as one failing test
-named after the file.
+Every `test:/**/*_test.lua` is a test file; other `.lua` files there are not, and serve as helpers: `require "steps"`
+in a test file finds `steps.lua` (or `steps/init.lua`) next to it, then at the root of `test:/`, before the app's
+modules. A helper is loaded once per test, with the test files' globals (`expect`, the app's names). Test ids are the
+file's path below `test:/` and the test's name. A file that doesn't load is reported as one failing test named after
+the file.
 
 ## Writing tests
 

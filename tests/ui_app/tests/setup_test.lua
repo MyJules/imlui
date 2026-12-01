@@ -12,3 +12,7 @@ end)
 test("the host's mount is there", function(t)
     expect(ui.resource.read("extra:/hello.txt")):contains("hello")
 end)
+
+test("a test can be prepared on its own", function(t)
+    expect(backend.value):eq(7) -- main.cpp's setUp, by this test's id (TestHost::test)
+end)

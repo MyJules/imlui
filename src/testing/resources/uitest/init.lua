@@ -706,16 +706,51 @@ end
 -- The globals of a test file, before the UI script's free names.
 local testGlobals = { test = test, expect = expect }
 
-function uitest.loadFile(name)
-    if type(name) ~= "string" then error("uitest.loadFile: a resource name expected, got " .. type(name), 2) end
-    tests, byName, current = {}, {}, nil
-    local env = setmetatable({}, {
+-- The environment of a test file or a helper it requires: its own globals, then `test`, `expect` and `require`, then
+-- the UI script's free names.
+local function testEnv(globals)
+    return setmetatable({}, {
         __index = function(_, k)
-            local v = testGlobals[k]
+            local v = globals[k]
             if v ~= nil then return v end
             return ui.env[k]
         end,
     })
+end
+
+-- `require` in a test file: a helper module next to the test file (`require "helpers"` is helpers.lua or
+-- helpers/init.lua there; `require "lib.steps"` lib/steps.lua), then at the root of the test files' prefix, loaded
+-- once per test (every test is a new Lua state) in an environment like the test file's; else Lua's require (the app's
+-- modules, imlui's).
+local function testRequire(file)
+    local folders = { file:match("^(.*/)") or file }
+    local root = file:match("^(%a[%w_]*:/)")
+    if root ~= nil and root ~= folders[1] then folders[2] = root end
+    local loaded = {}
+    local function req(modname)
+        if type(modname) ~= "string" then return require(modname) end
+        for _, folder in ipairs(folders) do
+            local full = resource.find(modname, folder)
+            if full ~= nil then
+                if loaded[full] == nil then
+                    local chunk, err = resource.load(full, testEnv(setmetatable({ require = req }, { __index = testGlobals })))
+                    if not chunk then error(err, 2) end
+                    local result = chunk(modname, full)
+                    if result == nil then result = true end
+                    loaded[full] = result
+                end
+                return loaded[full]
+            end
+        end
+        return require(modname)
+    end
+    return req
+end
+
+function uitest.loadFile(name)
+    if type(name) ~= "string" then error("uitest.loadFile: a resource name expected, got " .. type(name), 2) end
+    tests, byName, current = {}, {}, nil
+    local env = testEnv(setmetatable({ require = testRequire(name) }, { __index = testGlobals }))
     local chunk, err = resource.load(name, env)
     if not chunk then error("uitest: can't load test file '" .. name .. "': " .. tostring(err), 0) end
     loading = true

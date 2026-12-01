@@ -92,7 +92,12 @@ struct UiTestsConfig {
 /// template on the host: `template <class Host> void install(Host& host)`).
 class TestHost {
 public:
-    TestHost(Resources& resources, TypeRegistry& types) : m_resources{resources}, m_types{types} {}
+    TestHost(Resources& resources, TypeRegistry& types, std::string test)
+        : m_resources{resources}, m_types{types}, m_test{std::move(test)} {}
+
+    /// The test being set up, `<file>::<name>` as `--list` prints it (`search_test.lua::clears the search`): a setUp
+    /// can prepare some tests differently (another data folder for the tests of one file).
+    [[nodiscard]] const std::string& test() const { return m_test; }
 
     /// The resources the app's scripts read: mount more (`host.resources().mount("data:/", ...)`).
     [[nodiscard]] Resources& resources() { return m_resources; }
@@ -116,6 +121,7 @@ public:
 private:
     Resources& m_resources;
     TypeRegistry& m_types;
+    std::string m_test;
 };
 
 class UiTests {
@@ -520,7 +526,7 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
     mountPackages(h.resources(), m_config.app);
     mountPackages(h.resources(), m_config.tests);
     {
-        TestHost host{h.resources(), h.types()};
+        TestHost host{h.resources(), h.types(), test.id};
         for (const auto& setUp : m_setUps)
             setUp(host);
     }
@@ -669,7 +675,7 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                                  [&] {
                                      if (!engine) return;
                                      Resources unused;
-                                     TestHost host{unused, engine->types()};
+                                     TestHost host{unused, engine->types(), session.testId()};
                                      for (const auto& setUp : m_setUps)
                                          setUp(host);
                                  },
@@ -697,7 +703,7 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
         for (const auto& registrar : m_registrars)
             registrar(window.types());
         {
-            TestHost host{window.resources(), window.types()};
+            TestHost host{window.resources(), window.types(), session.testId()};
             for (const auto& setUp : m_setUps)
                 setUp(host);
         }
