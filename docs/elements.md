@@ -1044,7 +1044,7 @@ A Material card that stacks its children.
 | `color` | color | — | Container color. Unset: the variant's. |
 | `rounding` | number | — | Corner radius (dp). Unset: the card shape (`shape.medium`). |
 | `width` | size | `0` (fill) | *Raw.* |
-| `height` | size | `0` (fit the content) | *Raw.* A fixed height. |
+| `height` | size | `0` (fit the content) | *Raw.* A fixed height. A card doesn't scroll: content taller than it is clipped, and the mouse wheel over it scrolls the view it is in. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers). |
 
 ### TabBar / Tab

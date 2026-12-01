@@ -80,7 +80,10 @@ bool beginCard(const char* id, CardVariant v, float width, float padding, float 
     ImGuiChildFlags cf = ImGuiChildFlags_AlwaysUseWindowPadding;
     if (height <= 0) cf |= ImGuiChildFlags_AutoResizeY;
     if (v == CardVariant::Outlined) cf |= ImGuiChildFlags_Borders;
-    const bool visible = ImGui::BeginChild(id, {w, height > 0 ? height : 0.0f}, cf, ImGuiWindowFlags_NoScrollbar);
+    // Not a scrolling container: no scrollbar, and the wheel goes to the view the card is in (content taller than a
+    // fixed-height card is clipped; the wheel used to scroll it, with no scrollbar to show it).
+    const bool visible = ImGui::BeginChild(id, {w, height > 0 ? height : 0.0f}, cf,
+                                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor(2);
     pushSurface(bg);

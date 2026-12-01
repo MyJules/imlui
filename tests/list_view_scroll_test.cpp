@@ -1020,3 +1020,25 @@ TEST_F(ListViewScrollTest, AHeldDelegateFollowsItsKeyedRowInALuaModel) {
         EXPECT_TRUE(luaui::errors().empty()) << keyed;
     }
 }
+
+// A Card is not a scrolling container: content taller than a fixed-height Card doesn't scroll with the wheel (it showed
+// no scrollbar, but the wheel moved it: imlui-steam's selected capsule, its art a fraction of a pixel taller than the
+// card's whole-pixel height). The wheel goes to the view the card is in.
+TEST_F(ListViewScrollTest, AWheelOverACardScrollsTheViewItIsIn) {
+    for (const char* design : {"material", "fluent"}) {
+        SCOPED_TRACE(design);
+        run(std::string{"theme { design = '"} + design + R"(' }
+            view = ScrollView { height = 200, spacing = 0, Card { height = 150, padding = 0, Bar { h = 400 } }, Bar { h = 600 } })");
+        settle("view");
+        run("native.injectMouse(100, 60)");
+        settle("view");
+        wheel(-2.0f);
+        settle("view");
+        for (const ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+            if (std::string_view{w->Name}.find("##card") != std::string_view::npos)
+                EXPECT_EQ(w->Scroll.y, 0.0f) << w->Name;
+        check("view.contentY > 0");
+        run("native.injectMouse(100, 600)");
+        settle("view");
+    }
+}
