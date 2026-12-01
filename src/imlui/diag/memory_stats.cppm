@@ -25,6 +25,7 @@ struct MemoryStats {
     // The process (nullopt where the OS can't tell).
     std::optional<std::size_t> privateBytes;      ///< committed private memory (Task Manager's "commit size")
     std::optional<std::size_t> privateWorkingSet; ///< its part in physical memory (Task Manager's "memory")
+    std::optional<std::size_t> heapBytes;         ///< allocated in the process's heaps (live blocks, no free space)
 
     // ImGui.
     int imguiWindows = 0;        ///< g.Windows: never deleted by ImGui itself (imlui.ui.owned_windows deletes them)
@@ -182,6 +183,7 @@ MemoryStats memoryStats(lua::State* state) {
     MemoryStats s;
     s.privateBytes = platform::privateBytes();
     s.privateWorkingSet = platform::privateWorkingSet();
+    s.heapBytes = platform::heapBytes();
     if (const ImGuiContext* ctx = ImGui::GetCurrentContext()) {
         const ImGuiContext& g = *ctx;
         s.frame = g.FrameCount;
@@ -224,6 +226,7 @@ std::vector<MemoryCounter> memoryCounters(const MemoryStats& s) {
     std::vector<MemoryCounter> out{
         {"process.privateBytes", num(s.privateBytes.value_or(0))},
         {"process.privateWorkingSet", num(s.privateWorkingSet.value_or(0))},
+        {"process.heapBytes", num(s.heapBytes.value_or(0))},
         {"imgui.windows", num(s.imguiWindows)},
         {"imgui.tables", num(s.imguiTables)},
         {"imgui.tableIds", num(s.imguiTableIds)},
@@ -262,9 +265,10 @@ void pushMemoryStats(lua::State* state, const MemoryStats& s) {
     lua::checkstack(state, 8);
     lua::createtable(state, 0, 8);
 
-    lua::createtable(state, 0, 2);
+    lua::createtable(state, 0, 3);
     if (s.privateBytes) setField(state, "privateBytes", num(*s.privateBytes));
     if (s.privateWorkingSet) setField(state, "privateWorkingSet", num(*s.privateWorkingSet));
+    if (s.heapBytes) setField(state, "heapBytes", num(*s.heapBytes));
     lua::setfield(state, -2, "process");
 
     lua::createtable(state, 0, 10);

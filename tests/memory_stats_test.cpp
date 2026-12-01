@@ -49,6 +49,9 @@ TEST(MemoryStatsTest, ValuesAreSane) {
     EXPECT_GT(*s.privateBytes, std::size_t{1} << 20);
     ASSERT_TRUE(s.privateWorkingSet);
     EXPECT_GT(*s.privateWorkingSet, std::size_t{1} << 20);
+    ASSERT_TRUE(s.heapBytes); // what the heaps hold: less than the process commits
+    EXPECT_GT(*s.heapBytes, std::size_t{1} << 20);
+    EXPECT_LT(*s.heapBytes, *s.privateBytes);
 #endif
     EXPECT_GE(s.elements, 100u); // 50 cards and their texts
     EXPECT_GE(s.scriptObjects, s.elements);

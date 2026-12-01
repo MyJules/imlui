@@ -9,7 +9,7 @@ Goal: an imlui app's memory levels off and comes back down, whatever it does and
 already: the `leak` test suite (`tests/leak_churn_test.cpp`, 14 scenarios, run with the headless tests; long mode
 `IMLUI_LEAK_CYCLES`, allocation trace `IMLUI_LEAK_TRACE`, see [Development](development.md)), the `clang-asan`
 presets, and three audits (C++ per-element state and caches, the Lua bridge, churn), whose fixes are in the
-[changelog](changelog.md). Next, in order (step 1 and the registry of step 5 done):
+[changelog](changelog.md). Next, in order (steps 1 to 5 done; step 6 open):
 
 1. **Visible while developing.** *Done* ([changelog](changelog.md), [Development](development.md#memory-stats-the-overlay-and-leak-warnings)):
    `native.memoryStats()` and `imlui::memoryStats()`, the dev-build overlay (Ctrl+Shift+M) graphing them live, and the
@@ -18,9 +18,11 @@ presets, and three audits (C++ per-element state and caches, the Lua bridge, chu
    suite again in long mode, the `clang-asan-headless` preset and `lua_check` (`-Tidy`: clang-tidy too), and prints a
    PASS / FAIL table ([Development](development.md#before-merging-toolscheckps1)). Run before each merge; it becomes
    the CI job unchanged when CI lands.
-3. **Soak tests on the example apps.** imlui-steam, imlui-studio and imlui-motion driven by their self-tests in a
-   loop for 1–4 hours, release builds, OpenGL and SDL_GPU, sampling the counters of step 1 and process memory; a
-   trend after warm-up that isn't flat fails. Real drivers, fonts and images, which the headless suite can't cover.
+3. **Soak tests on the example apps.** *Done* ([changelog](changelog.md), [Development](development.md#soak-tests)):
+   `tools/soak.ps1` runs an app's soak mode (imlui-steam, imlui-studio and imlui-motion each have one) for as long as
+   asked and fails on a trend after the warm-up; `native.memoryStats()` gained `heapBytes`. The first runs (75
+   minutes per app and renderer) found no leak in imlui; the OpenGL driver's own memory creeps by 2 to 5 MB an hour
+   outside the heaps, SDL_GPU's doesn't, which step 6 picks up. Left: runs of 4 hours and more, before a release.
 4. **Randomized churn.** Done: a generator of random element trees (every registered type, props from their LuaLS
    types), mutations and input (clicks, typing, resizes, zoom, theme switches, reloads) run under the leak suite's
    metrics, a minimizer that prints a Lua repro, and a `churn` fuzz target
@@ -40,7 +42,8 @@ presets, and three audits (C++ per-element state and caches, the Lua bridge, chu
    runs there (step 6).
 6. **Platforms and drivers.** Resize and DPI memory on NVIDIA, AMD and Intel drivers: with OpenGL a driver keeps a
    pool of framebuffer memory per window size (measured: imlui's smoke app 38 → 48 MB, imlui-steam 53 → 75 MB under
-   fast resizing, flat after; SDL_GPU gives it back), so decide whether `renderer = "auto"` prefers SDL_GPU on
+   fast resizing, flat after; SDL_GPU gives it back; and the soak tests: private bytes creep by 2 to 5 MB an hour
+   outside the heaps with OpenGL, not with SDL_GPU), so decide whether `renderer = "auto"` prefers SDL_GPU on
    Windows. The leak suite on Linux (WSL first) and macOS.
 
 ## Fluent 2 (cross-platform)
