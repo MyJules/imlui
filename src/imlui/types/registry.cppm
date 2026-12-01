@@ -74,6 +74,7 @@ import imlui.lua.listeners;
 import imlui.lua.node;
 import imlui.theme.theme;
 import imlui.ui.layout_box;
+import imlui.ui.owned_windows;
 import imlui.ui.props;
 import imlui.ui.renderer;
 import imlui.ui.transition;
@@ -1533,6 +1534,7 @@ void TypeRegistry::renderElement(Renderer& renderer, const Node& node, bool sync
     if (!b) return;
     const InUse inUse{*b}; // (the table, `node`, keeps the box alive)
     Frame frame{renderer, node, &m_instances, b->type->fillsWidth(b->element)};
+    const windows::Scope owned{b->element->ownedState()}; // what it opens in ImGui is its own
     b->element->render(frame);
 }
 

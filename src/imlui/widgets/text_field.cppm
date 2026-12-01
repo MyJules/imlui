@@ -4,6 +4,7 @@ export module imlui.widgets.text_field;
 import std;
 
 import imgui;
+import imlui.ui.owned_windows;
 import imlui.color;
 import imlui.controls;
 import imlui.theme.dpi;
@@ -116,6 +117,9 @@ TextFieldState textFieldState() {
     st.revealKey = ImGui::GetID("##reveal");
     st.clickFocusKey = ImGui::GetID("##clickFocus");
     st.focused = st.storage->GetBool(st.focusKey, false);
+    windows::noteStorage(st.focusKey);
+    windows::noteStorage(st.revealKey);
+    windows::noteStorage(st.clickFocusKey);
     st.reveal = st.storage->GetBool(st.revealKey, false);
     return st;
 }
@@ -130,8 +134,10 @@ void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptio
         ImGui::SetKeyboardFocusHere();
     }
     if (o.multiline) {
+        const int children = ImGui::GetCurrentWindow()->DC.ChildWindows.Size;
         res.changed = ImGui::InputTextMultiline("##input", value.data(), value.capacity() + 1, size, flags,
                                                 field::inputResizeCallback, &value);
+        windows::noteChildWindowsSince(children); // the child window ImGui scrolls a multiline input in
     } else {
         flags |= ImGuiInputTextFlags_EnterReturnsTrue;
         ImGui::SetNextItemWidth(size.x);

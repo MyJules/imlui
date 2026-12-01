@@ -1,4 +1,4 @@
-// The child windows of dead elements are deleted (imlui.ui.owned_windows, imgui::discardChildWindows): views that build
+// The child windows of dead elements are deleted (imlui.ui.owned_windows, imgui::discardWindows): views that build
 // their elements again (a Repeater over a new model, a ListView whose rows are regrouped as the window is resized) no
 // longer grow ImGui's window list without bound, while a live element keeps its window however long it is hidden.
 #include <gtest/gtest.h>
@@ -9,6 +9,7 @@ import lua;
 import imgui;
 import imlui.lua.errors;
 import imlui.ui.owned_windows;
+import imlui.theme.theme;
 import imlui.test.headless_frame;
 
 using namespace imlui;
@@ -140,7 +141,7 @@ TEST_F(OwnedWindowsTest, ADeadElementsWindowGoesOnceItIsNoLongerDrawn) {
     EXPECT_EQ(imgui::windowCount(), with - 1);
 }
 
-// ------------------------------------------------------------------ imgui::discardChildWindows
+// ------------------------------------------------------------------ imgui::discardWindows
 
 TEST_F(OwnedWindowsTest, DiscardDeletesAChildWindowWithTheChildWindowsUnderIt) {
     m_h.start();
@@ -162,14 +163,14 @@ TEST_F(OwnedWindowsTest, DiscardDeletesAChildWindowWithTheChildWindowsUnderIt) {
 
     ImGuiID ids[] = {outer};
     int count = 1;
-    EXPECT_EQ(imgui::discardChildWindows(ids, &count), 0) << "drawn in the last frame: kept";
+    EXPECT_EQ(imgui::discardWindows(ids, &count), 0) << "drawn in the last frame: kept";
     EXPECT_EQ(count, 1);
 
     for (int f = 0; f < 2; ++f) {
         beginFrame(); // no longer submitted
         endFrame();
     }
-    EXPECT_EQ(imgui::discardChildWindows(ids, &count), 2);
+    EXPECT_EQ(imgui::discardWindows(ids, &count), 2);
     EXPECT_EQ(count, 0);
     EXPECT_EQ(imgui::windowCount(), before - 2);
     EXPECT_EQ(ImGui::FindWindowByID(outer), nullptr);
@@ -205,27 +206,244 @@ TEST_F(OwnedWindowsTest, DiscardKeepsAFocusedWindowUntilFocusMoves) {
     ASSERT_NE(g.NavWindow, nullptr);
     ImGuiID ids[] = {child};
     int count = 1;
-    EXPECT_EQ(imgui::discardChildWindows(ids, &count), 0);
+    EXPECT_EQ(imgui::discardWindows(ids, &count), 0);
     EXPECT_EQ(count, 1);
 
     g.NavWindow = ImGui::FindWindowByName("##host");
-    EXPECT_EQ(imgui::discardChildWindows(ids, &count), 1);
+    EXPECT_EQ(imgui::discardWindows(ids, &count), 1);
     EXPECT_EQ(count, 0);
 }
 
-TEST_F(OwnedWindowsTest, DiscardDropsUnknownIdsAndLeavesTopLevelWindows) {
+TEST_F(OwnedWindowsTest, DiscardDropsUnknownIdsAndKeepsADrawnTopLevelWindow) {
     m_h.start();
-    beginFrame();
-    endFrame();
-    beginFrame();
-    endFrame();
-    beginFrame();
-    endFrame();
+    for (int f = 0; f < 3; ++f) {
+        beginFrame();
+        endFrame();
+    }
     ImGuiWindow* host = ImGui::FindWindowByName("##host");
     ASSERT_NE(host, nullptr);
     ImGuiID ids[] = {host->ID, 12345};
     int count = 2;
-    EXPECT_EQ(imgui::discardChildWindows(ids, &count), 0);
-    EXPECT_EQ(count, 0);
+    EXPECT_EQ(imgui::discardWindows(ids, &count), 0);
+    EXPECT_EQ(count, 1) << "the host is drawn: kept to try again; the unknown ID dropped";
     EXPECT_NE(ImGui::FindWindowByName("##host"), nullptr);
+}
+
+TEST_F(OwnedWindowsTest, DiscardDeletesATopLevelWindowAndThePopupOpenedFromIt) {
+    m_h.start();
+    ImGuiID top = 0;
+    ImGuiID popup = 0;
+    for (int f = 0; f < 3; ++f) {
+        beginFrame();
+        endFrame();
+        ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+        ImGui::NewFrame();
+        ImGui::Begin("top", nullptr, ImGuiWindowFlags_NoSavedSettings);
+        top = ImGui::GetCurrentWindow()->ID;
+        ImGui::BeginChild("inside", {50, 50});
+        ImGui::EndChild();
+        if (f == 0) ImGui::OpenPopup("pop");
+        if (ImGui::BeginPopup("pop")) {
+            popup = ImGui::GetCurrentWindow()->ID;
+            if (f == 2) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        ImGui::End();
+        ImGui::Render();
+    }
+    for (int f = 0; f < 3; ++f) {
+        beginFrame(); // neither is submitted any more
+        endFrame();
+    }
+    ASSERT_NE(popup, 0U);
+    const int before = imgui::windowCount();
+    ImGuiID ids[] = {top, popup};
+    int count = 2;
+    EXPECT_EQ(imgui::discardWindows(ids, &count), 3) << "the window, its child window and the popup";
+    EXPECT_EQ(count, 0);
+    EXPECT_EQ(imgui::windowCount(), before - 3);
+    EXPECT_EQ(ImGui::FindWindowByID(top), nullptr);
+    EXPECT_EQ(ImGui::FindWindowByID(popup), nullptr);
+    beginFrame(); // the context keeps working
+    endFrame();
+}
+
+// ------------------------------------------------------------------ what dead elements leave in ImGui
+
+namespace {
+
+/// What ImGui keeps by ID, summed over the context.
+struct ImGuiState {
+    int windows = 0;    ///< g.Windows
+    int focusOrder = 0; ///< g.WindowsFocusOrder (root windows)
+    int tables = 0;     ///< alive in g.Tables
+    int storage = 0;    ///< entries in all windows' state storage
+    friend bool operator==(const ImGuiState&, const ImGuiState&) = default;
+};
+
+ImGuiState imguiState() {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    ImGuiState s{g.Windows.Size, g.WindowsFocusOrder.Size, g.Tables.GetAliveCount(), 0};
+    for (const ImGuiWindow* w : g.Windows)
+        s.storage += w->StateStorage.Data.Size;
+    return s;
+}
+
+std::string describe(const ImGuiState& s) {
+    return std::format("windows {} (roots {}), tables {}, storage entries {}", s.windows, s.focusOrder, s.tables,
+                       s.storage);
+}
+
+/// A design and an element made again on every generation.
+struct Churn {
+    const char* design;
+    const char* element;
+};
+
+class DeadElementStateTest : public ::testing::TestWithParam<Churn> {
+protected:
+    void TearDown() override {
+        setTheme(Theme{});
+        applyPendingTheme();
+    }
+    void run(std::string_view code) { ASSERT_EQ(m_h.run(code), ""); }
+    void renderCollecting(int frames) {
+        for (int i = 0; i < frames; ++i) {
+            run("collectgarbage(); collectgarbage()");
+            m_h.renderFrame("root");
+        }
+    }
+    test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
+};
+
+} // namespace
+
+// Four of the element, built again (new instances, new IDs) 40 times: what ImGui keeps for them (their windows,
+// popups and Windows, tables, state storage entries) is no more than after the first build. Before: each dead
+// TextField, SpinBox, ComboBox, Button with a menu or ColorPicker left a state storage entry in its window (the field's
+// focus flag, the anchored popup's slots); each TextArea a child window and an entry; each Table a child window and an
+// ImGuiTable; each Grid an ImGuiTable; each Window its top-level window (~9 KB of draw buffers) and its place in the
+// focus order; each open Dialog its popup window.
+TEST_P(DeadElementStateTest, ElementsBuiltAgainLeaveNothingBehind) {
+    const Churn& c = GetParam();
+    run(std::format(R"(theme {{ design = "{}" }})", c.design));
+    applyPendingTheme();
+    run(std::format(R"(
+        s = state {{ gen = 0 }}
+        root = Column {{
+            Repeater {{
+                model = function() local t = {{}} for i = 1, 4 do t[i] = {{ s.gen, i }} end return t end,
+                delegate = function(item) return {} end,
+            }},
+        }})",
+                    c.element));
+    renderCollecting(6);
+    const ImGuiState steady = imguiState();
+    for (int i = 0; i < 40; ++i) {
+        run("s.gen = s.gen + 1");
+        renderCollecting(2);
+    }
+    renderCollecting(4);
+    EXPECT_EQ(imguiState(), steady) << "after: " << describe(imguiState()) << "\nbefore: " << describe(steady);
+    EXPECT_EQ(windows::pendingCount(), 0U);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Elements, DeadElementStateTest,
+    ::testing::Values(Churn{"material", R"(TextField { width = 100 })"},
+                      Churn{"material", R"(TextField { width = 100, echoMode = "password" })"},
+                      Churn{"material", R"(TextArea { height = 60 })"}, Churn{"material", R"(SpinBox { value = 1 })"},
+                      Churn{"material", R"(ComboBox { model = { "a", "b" } })"},
+                      Churn{"material", R"(Button { "b", menu = Menu { MenuItem { "m" } } })"},
+                      Churn{"material", R"(ColorPicker { })"},
+                      Churn{"material", R"(Table { columns = { "A", "B" }, rows = { { "1", "2" } } })"},
+                      Churn{"material", R"(Table { height = 40, outlined = false, columns = { "A" },
+                                                   rows = { { "1" }, { "2" }, { "3" }, { "4" } } })"},
+                      Churn{"material", R"(Grid { columns = 2, Text { "a" }, Text { "b" } })"},
+                      Churn{"material", R"(TreeNode { "t", Text { "x" } })"},
+                      Churn{"material", R"(Window { title = "W" .. item[2], Text { "x" } })"},
+                      Churn{"material", R"(Dialog { open = true, title = "T", Text { "x" } })"},
+                      Churn{"fluent", R"(TextField { width = 100 })"}, Churn{"fluent", R"(TextArea { height = 60 })"},
+                      Churn{"fluent", R"(ComboBox { model = { "a", "b" } })"},
+                      Churn{"fluent", R"(Button { "b", menu = Menu { MenuItem { "m" } } })"},
+                      Churn{"fluent", R"(Table { columns = { "A", "B" }, rows = { { "1", "2" } } })"},
+                      Churn{"fluent", R"(Window { title = "W" .. item[2], Text { "x" } })"},
+                      Churn{"fluent", R"(Dialog { open = true, title = "T", Text { "x" } })"}));
+
+// A menu opened from a button that is then built again: the menu's popup window goes with the dead button (it was a
+// new window for every button that ever opened its menu).
+TEST_F(OwnedWindowsTest, AnOpenedMenuGoesWithItsButton) {
+    run(R"(
+        s = state { gen = 0 }
+        local items = {}
+        root = Column { Repeater {
+            model = function()
+                if not items[s.gen] then items = { [s.gen] = { { s.gen } } } end -- one item table per generation
+                return items[s.gen]
+            end,
+            delegate = function() return Button { "More", menu = Menu { MenuItem { "One" } } } end,
+        } })");
+    renderCollecting(3);
+    const int closed = imgui::windowCount();
+    m_h.click("root", 20, 20, 3); // opens the menu: its popup window
+    EXPECT_GT(imgui::windowCount(), closed);
+    for (int i = 0; i < 10; ++i) {
+        run("s.gen = s.gen + 1"); // a new button; the open menu closes with the old one
+        renderCollecting(3);
+        m_h.click("root", 20, 20, 3);
+    }
+    run("s.gen = s.gen + 1");
+    renderCollecting(4);
+    EXPECT_LE(imgui::windowCount(), closed + 1) << "at most the last menu, until its button's window is collected";
+    renderCollecting(4);
+    EXPECT_EQ(imgui::windowCount(), closed);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A TextField's state storage entries stay while it lives, hidden or not; only a dead one's go.
+TEST_F(OwnedWindowsTest, ALiveFieldKeepsItsStorage) {
+    run(R"(
+        s = state { shown = true }
+        field = TextField { width = 100 }
+        root = Column { Column { visible = function() return s.shown end, field } })");
+    renderCollecting(3);
+    const int with = imguiState().storage;
+    run("s.shown = false");
+    renderCollecting(5);
+    EXPECT_EQ(imguiState().storage, with);
+    run("field = nil; root = Column {}");
+    renderCollecting(4);
+    EXPECT_LT(imguiState().storage, with);
+}
+
+// Windows docked into a DockSpace, built again: a dead Window leaves its dock node's tab (ImGui undocks a window that
+// isn't submitted), then goes like any other.
+TEST_F(OwnedWindowsTest, DockedWindowsBuiltAgainGo) {
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+    run(R"(
+        s = state { gen = 0 }
+        local items = {}
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", name = "main", layout = { split = "left", "a", "b" } },
+            Repeater {
+                model = function()
+                    if not items[s.gen] then items = { [s.gen] = { { s.gen, "a" }, { s.gen, "b" } } } end
+                    return items[s.gen]
+                end,
+                delegate = function(item) return Window { title = item[2] .. item[1], dock = item[2], Text { "x" } } end,
+            },
+        })");
+    renderCollecting(6);
+    const int steady = imgui::windowCount();
+    for (int i = 0; i < 20; ++i) {
+        run("s.gen = s.gen + 1");
+        renderCollecting(3);
+    }
+    renderCollecting(6);
+    EXPECT_EQ(imgui::windowCount(), steady);
+    EXPECT_EQ(windows::pendingCount(), 0U);
+    EXPECT_TRUE(luaui::errors().empty());
+    ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_DockingEnable;
 }

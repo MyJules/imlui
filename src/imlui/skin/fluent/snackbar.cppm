@@ -20,6 +20,7 @@ export module imlui.skin.fluent.snackbar;
 import std;
 
 import imgui;
+import imlui.ui.owned_windows;
 import imlui.color;
 import imlui.controls;
 import imlui.skin.fluent.common;
@@ -129,6 +130,7 @@ bool snackbar(const Look& look, std::string_view message, std::string_view actio
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBackground |
                      ImGuiWindowFlags_NoDocking);
+    windows::note(); // the snackbar's window, the element's
     ImGui::PopStyleVar(2);
     md::pushSurface(c.neutralBackground1);
     ImDrawList* dl = ImGui::GetWindowDrawList();

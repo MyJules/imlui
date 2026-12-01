@@ -44,7 +44,6 @@ private:
     std::optional<Color> m_color;
     float m_spacing = 12.0f;
     Align m_align = Align::Top;
-    windows::Owner m_windows; ///< its destinations' child window, deleted once it is gone (imlui.ui.owned_windows)
 };
 
 } // namespace imlui
@@ -132,7 +131,7 @@ void NavigationRail::render(Frame& frame) {
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, std::min(ImGui::GetStyle().ScrollbarSize, frame.dp(8)));
     const bool visible =
         ImGui::BeginChild("##destinations", {w, regionH}, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-    m_windows.note();
+    windows::note();
     ImGui::PopStyleVar(2);
     // Clipped away (scrolled out of view): the destinations aren't rendered, so their sizes in the layout cache stay
     // what they were, instead of the near-zero sizes items get under SkipItems (like a ScrollView's content).

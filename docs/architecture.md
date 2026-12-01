@@ -675,17 +675,26 @@ identity across time; the id is. It identifies an element wherever something out
 - **Ticking.** The ticking list holds `(id, Element*)`. `Element::findTicking(id)` returns the element only while
   that very element lives and ticks, so a `tick()` that destroys an element and creates another at its address
   can't make the loop tick the newcomer. An element that starts ticking mid-loop ticks from the next frame on.
-- **Child windows.** ImGui never deletes a window, and a dead element's IDs are never made again, so a child window an
-  element opened (a `Card`, a `ScrollView`, a `Box`'s later layers, the `NavigationRail`'s destinations) would stay for the
-  rest of the run, with its draw list buffers, walked by every `NewFrame`. A view that builds its elements again (a
-  `ListView` whose rows are regrouped as the window is resized, a `Repeater` over a new model) grew ImGui's window list
-  without bound: a grid of 36 cards resized back and forth left ~330 windows per sweep. Such an element keeps a
-  `windows::Owner` (`imlui.ui.owned_windows`) that notes each window it opens; destroyed with the element, it hands them
-  over, and the Engine's `windows::collect()` after each frame deletes them with the child windows under them
-  (`imgui::discardChildWindows`) once none is in use (drawn in the current or the previous frame, focused, hovered,
-  active, holding an open popup or a dock node), trying again on later frames until then. A live element's windows are
-  never touched: a hidden page keeps its scroll position and fitted sizes. Windows ImGui opens inside a widget (a
-  `TextArea`'s, a scrolling `Table`'s) aren't noted, and go only when under a noted one.
+- **What ImGui keeps for an element.** ImGui never deletes a window, a table or a state storage entry, and a dead
+  element's IDs are never made again, so what an element made in ImGui would stay for the rest of the run: its child
+  windows (a `Card`, a `ScrollView`, a `Box`'s later layers, the `NavigationRail`'s destinations, a `TextArea`'s input,
+  a scrolling or outlined `Table`), its top-level windows (a `Window`, a `Dialog`, a snackbar, a modal drawer, every
+  menu, combo box list, flyout or color picker popup it ever opened), its tables (`Table`, `Grid`: an `ImGuiTable`
+  each) and its entries in its window's state storage (a text field's focus flag, a spin box's, an anchored popup's
+  size, a `TreeNode`'s open state). A view that builds its elements again (a `ListView` whose rows are regrouped as
+  the window is resized, a `Repeater` over a new model) grew them without bound: a grid of 36 cards resized back and
+  forth left ~330 windows per sweep; each dead `Window` left ~9 KB of draw buffers. Every element has a
+  `windows::Owner` (`Element::ownedState()`, `imlui.ui.owned_windows`), current while it renders (`windows::Scope`,
+  set by `TypeRegistry::renderElement`); the code that opens a window, begins a table or writes the state storage under
+  the element's ID notes it (`windows::note()`, `noteTable()`, `noteStorage(key)`, `noteChildWindowsSince(n)`; nothing
+  outside an element's render). Destroyed with the element, the Owner hands them over, and the Engine's
+  `windows::collect()` after each frame deletes them: the storage entries at once, the tables (`TableRemove`) and the
+  windows with the child windows under them (`imgui::discardWindows`) once none is in use (drawn in the current or the
+  previous frame, focused, hovered, active, holding an open popup, docked or a dock node's host, a viewport's window),
+  trying again on later frames until then. A live element's state is never touched: a hidden page keeps its scroll
+  position and fitted sizes, a hidden field its state. New code that opens a window or writes ImGui state keyed by an
+  element-scoped ID must note it the same way (`owned_windows_test`'s `DeadElementStateTest` builds each such element
+  again 40 times and checks that ImGui's windows, tables and storage entries stay put).
 
 A hot reload builds new elements, so they start fresh too: no cached sizes and no ImGui state from the old tree.
 
@@ -939,9 +948,24 @@ decodes are done, for tests and tools without a frame loop. The default is synch
 - `refresh()` drops changed images. An uploaded texture is destroyed by the backend after the next frame. An image
   still loading is left alone: its decode reads the file's time (on the worker, not the main thread) before its
   bytes, so a change made during the decode is caught by the next refresh.
-- Decoded pixels are kept within a byte budget (`ImageCache::setBudget`, default `defaultBudget` = 256 MiB, `0` for
+- Decoded pixels are kept within a byte budget (`ImageCache::setBudget`, default `defaultBudget` = 128 MiB, `0` for
   no limit). The root `ApplicationWindow`'s `imageCacheBudget` prop sets it. `collect()` evicts the least recently
-  drawn images, never one drawn in the current or previous frame.
+  drawn images, never one drawn in the current or previous frame. 128 MiB is about 16 full-HD images or 27 heroes of
+  1920 x 620 (a game library's details pane), enough for a page and what the user goes back to; it was 256 MiB, which
+  a desktop app showing one large image per selection filled before anything was ever evicted.
+- Images not drawn for an idle time are released within the budget too (`ImageCache::setIdleSeconds`, default
+  `defaultIdleSeconds` = 30 s, `0` for never; the `ApplicationWindow`'s `imageCacheIdleSeconds` prop). `collect()`
+  does it after each frame; while the app renders no frames, the Engine's wait also ends at
+  `secondsUntilIdleSweep()` and calls `sweepIdle()`, which asks for the one frame in which the backend destroys the
+  textures. Sweeps are at least a quarter of the idle time apart (images running out one after another go
+  together), and images drawn in the last two frames (on screen in an idle app) don't count, so an idle app showing
+  images never wakes for them.
+- Memory goes back: an evicted, cleared or refreshed image's texture is released through ImGui's texture list
+  (`WantDestroyNextFrame` -> `WantDestroy` at the next `NewFrame` -> the OpenGL or SDL_GPU backend destroys it in
+  that frame's draw, `UnusedFrames > 0` -> `Destroyed` -> `collect()` unregisters and deletes it); the CPU pixels go
+  right after the upload, or with the texture when it was never uploaded. `image_test`'s
+  `EvictionGivesTheMemoryBack` measures it: 30 decoded 1920 x 620 images (+136 MiB private bytes) released by the
+  idle time bring the process back within a few MiB of where it was.
 - `decodeImage` rejects an image too large to decode safely (`maxImageBytes`, half that for progressive JPEGs,
   16-bit and interlaced PNGs) from its header, before decoding (details: `imlui.image.decode`).
 - Failures are capped (`ImageCache::maxFailures`), so a script making up missing names can't grow the cache.
@@ -1438,7 +1462,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 |---|---|
 | `lua` | Lua 5.4 API (Lua is compiled as C++: C++ linkage), with its macros turned into real functions (including full userdata, user values, `rawgetp`/`rawsetp`, `raise`, `reservehash`, and `openbase`, `newstate(allocator, ud)` and `sethook` for sandboxes, `mainthread`); `newstate()` gives each state its own memory pool (the plain allocator under AddressSanitizer), `trimMemory(state, TrimOptions)` (see [Lua memory](#lua-memory)), `memoryStats` (`MemoryStats`), `getallocf`, `poisonUserdata` (under ASan, for a `newstate()` state: marks the bytes an object destroyed in place in a userdata left unaddressable until Lua frees it); `lua::Raised`, the C++ exception a Lua error is; `lua::Type` enum, `lua::ok`, `registryIndex`, ... Its own library, `imlui_lua`, which `imlui` links publicly and the resource tools use to evaluate manifests |
 | `lua.stack_guard` | `lua::StackGuard`: restores the stack top on a normal scope exit (not while a Lua error unwinds it) |
-| `imgui` | Re-exports the ImGui API subset that imlui uses (types, flags, `ImGui::` functions, the user-texture calls `RegisterUserTexture`/`UnregisterUserTexture`); macros become `constexpr` functions; `imgui::discardChildWindows` deletes child windows nothing submits any more (ImGui has no call for it), `imgui::windowCount` |
+| `imgui` | Re-exports the ImGui API subset that imlui uses (types, flags, `ImGui::` functions, the user-texture calls `RegisterUserTexture`/`UnregisterUserTexture`); macros become `constexpr` functions; `imgui::discardWindows` deletes windows nothing submits any more (ImGui has no call for it), `imgui::windowCount` |
 | `stb_image` | stb_image (PNG and JPEG only, from memory) in namespace `stbi`; the implementation is compiled in `external/imlui_stb_image.c` |
 | `stb_truetype` | A private, static copy of ImGui's stb_truetype (`imstb_truetype.h`) for `imlui.theme.font_check`, in namespace `stbtt`: `initFont`, `findGlyphIndex`, `getGlyphBox`, `getGlyphShape`, `freeShape`, and `AssertWatch`, which tells whether an `STBTT_assert` tripped (recorded in `errno` instead of aborting). ImGui's own copy is `STBTT_STATIC` inside `imgui_draw.cpp` and aborts on an assert, so this one is compiled separately |
 | `imlui.log` | spdlog behind a `std::format` API: `imlui::log::info(...)` (`trace` to `critical`), `write(level, msg, source)`, `addFileSink(path)` (any file name on Windows; false when it can't be opened; safe while other threads log), `setLevel`, `enabled(level)` (checked before formatting, also by Lua's `log.*` through `native.logEnabled`) |
@@ -1609,7 +1633,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.ui.navigation_scope` | `NavigationScope`: the scoped navigation context (drawer, bar or rail style and destination width) that navigation containers open and `NavigationItem` reads |
 | `imlui.ui.size_class` | Material 3 window size classes: `SizeClass`, `sizeClassForWidth`, `sizeClassName`, `sizeClassFromName` |
 | `imlui.ui.renderer` | `Renderer`: `render` (the per-element wrapper, dispatching to `Renderer::Types`: `prepareRender`, the render's sync with the table's `VisualKeys`, then `renderElement`), `forEachChild` (`ChildRef`, `Memo`: the children memo the passes of a frame share), `renderChildren`, `renderStack`, `stackSize`, `renderUnseen`, culling (`cullsChildren`, `skipOutOfView`, `Culling`: the children by position from the last frame), `isVisual`, `fillsWidth`, `intrinsicSize`, `elementId`/`elementImGuiId`/`pushElementId` (element identity), `attachMenu`, window title, the `ImageCache` (`images`/`setImages`) |
-| `imlui.ui.owned_windows` | The child windows of dead elements (namespace `imlui::windows`): `Owner` (an element's member: `note()` after `BeginChild`, releases its windows when destroyed), `collect()` (the Engine, after each frame), `pendingCount`, `clear` |
+| `imlui.ui.owned_windows` | What dead elements made in ImGui (namespace `imlui::windows`): `Owner` (every element's, `Element::ownedState()`: releases its windows, tables and state storage entries when destroyed), `Scope` (makes one current while its element renders), `note()` / `noteTable()` / `noteStorage(key)` / `noteChildWindowsSince(n)` (into the current Owner), `collect()` (the Engine, after each frame), `pendingCount`, `clear` |
 | `imlui.ui.id_map` | `IdMap<V>`: an open-addressing hash map from 64-bit ids (table addresses, ImGui IDs) for the renderer's per-container memos, the layout cache, culling's pins and the enter/exit states |
 | `imlui.ui.elements.<name>` | One built-in element class per module, named after it in snake case: `application_window` (`ApplicationWindow`), `window`, `dialog`, `snackbar`, `imgui_demo`, `column` (also `Item`), `row`, `grid`, `scroll_view`, `list_view` (extends `ScrollView`), `card`, `tab_bar`, `tab`, `section` (also `Expander`), `tree_node`, `inline_container` (`Repeater`, `If`, `Loader`, `Responsive`), `top_app_bar`, `navigation_item`, `navigation_bar`, `navigation_rail`, `modal_navigation_drawer`, `menu_bar`, `menu`, `menu_item`, `text` (also `Label`), `icon`, `image`, `link`, `divider`, `separator` (extends `Divider`), `spacer`, `button`, `icon_button`, `checkbox`, `switch_toggle` (`Switch`), `radio_button`, `radio_group`, `chip`, `segmented_button`, `list_item`, `slider`, `spin_box`, `text_field`, `text_area` (extends `TextField`), `combo_box`, `color_picker`, `progress_bar`, `circular_progress`, `busy_indicator`, `plot`, `table`, `canvas`, `timer`; and `stack_props` (`stackProps`, `rawCullProp`, `StackAlign`: the stacking containers' raw `spacing` and `cull` for the definitions, and their `align` property) |
 | `imlui.ui.elements.builtin` | `registerBuiltinTypes(TypeRegistry&)`: registers every built-in class under its Lua name and aliases |

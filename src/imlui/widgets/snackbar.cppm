@@ -4,6 +4,7 @@ export module imlui.widgets.snackbar;
 import std;
 
 import imgui;
+import imlui.ui.owned_windows;
 import imlui.color;
 import imlui.controls;
 import imlui.theme.dpi;
@@ -92,6 +93,7 @@ bool snackbar(std::string_view message, std::string_view action, float t, bool c
     ImGui::Begin(name.data(), nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoDocking);
+    windows::note(); // the snackbar's window, the element's
     ImGui::PopStyleVar(5);
     ImGui::PopStyleColor();
     pushSurface(s.inverseSurface);

@@ -4,6 +4,7 @@ export module imlui.widgets.navigation_drawer;
 import std;
 
 import imgui;
+import imlui.ui.owned_windows;
 import imlui.color;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
@@ -55,6 +56,7 @@ std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* ope
     const ImGuiID key = ImGui::GetID(id);
     ImGuiStorage* st = ImGui::GetStateStorage();
     const ImGuiID shownKey = key + 1;
+    windows::noteStorage(shownKey);
     // animate() and tween() request frames while the sheet slides, so on-demand rendering keeps up.
     const float t = motion ? tween(key, *open ? 1.0f : 0.0f, *open ? motion->enterSeconds : motion->exitSeconds,
                                    *open ? motion->enterCurve : motion->exitCurve)
@@ -82,6 +84,7 @@ std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* ope
     ImGui::Begin(name.data(), nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoDocking);
+    windows::note(); // the drawer's window, the element's
     ImGui::PopStyleVar(3);
 
     ModalDrawerFrame f;

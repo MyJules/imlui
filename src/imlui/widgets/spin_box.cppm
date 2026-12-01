@@ -4,6 +4,7 @@ export module imlui.widgets.spin_box;
 import std;
 
 import imgui;
+import imlui.ui.owned_windows;
 import imlui.color;
 import imlui.theme.dpi;
 import imlui.theme.typography;
@@ -88,7 +89,9 @@ SpinBoxInput spinBoxInput(double* v, int decimals, float width) {
     in.active = ImGui::IsItemActive();
     in.hovered = ImGui::IsItemHovered();
     in.disabled = itemDisabled();
-    ImGui::GetStateStorage()->SetBool(ImGui::GetID("##focused"), in.active);
+    const ImGuiID focusedKey = ImGui::GetID("##focused");
+    ImGui::GetStateStorage()->SetBool(focusedKey, in.active);
+    windows::noteStorage(focusedKey);
     return in;
 }
 

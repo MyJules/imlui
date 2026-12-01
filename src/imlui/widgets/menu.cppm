@@ -4,6 +4,7 @@ export module imlui.widgets.menu;
 import std;
 
 import imgui;
+import imlui.ui.owned_windows;
 import imlui.color;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
@@ -122,6 +123,7 @@ bool beginMenu(const char* label, float minWidth) {
     pushMenuStyle();
     ImGui::PopStyleVar(); // keep the menubar's own item spacing
     const bool open = ImGui::BeginMenu(label);
+    if (open) windows::note(); // the submenu's window, the element's
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor(2);
     if (open) {
@@ -142,6 +144,7 @@ bool beginAnchoredMenu(const char* popupId, ImVec2 a, ImVec2 b, float minWidth) 
     ImGui::SetNextWindowSizeConstraints({minWidth, 0}, {hugeExtent, controlHeight(8) * 8 + dp(16)}); // 8 rows
     pushMenuStyle();
     bool open = ImGui::BeginPopup(popupId, ImGuiWindowFlags_NoMove);
+    if (open) windows::note(); // the menu's window, the element's
     popMenuStyle();
     trackAnchoredPopup(popup, open);
     if (open) {

@@ -9,6 +9,7 @@ import imlui.resources;
 import imlui.resources.mount;
 import imlui.resources.name;
 import imlui.ui.background;
+import imlui.ui.clock;
 import imlui.ui.frame_request;
 import imlui.ui.main_thread;
 
@@ -32,7 +33,8 @@ export namespace imlui {
 ///
 /// The decoded images are kept within a byte budget (setBudget(), 4 bytes per pixel; failures and loading images count
 /// as 0): after each frame, collect() evicts the images drawn least recently until the cache fits, never one drawn in
-/// the current or the previous frame (draw lists may still refer to it). An evicted image is decoded again by its next
+/// the current or the previous frame (draw lists may still refer to it), and the images not drawn for the idle time
+/// (setIdleSeconds(); sweepIdle() for an app that renders no frames). An evicted image is decoded again by its next
 /// get(). Failures (a missing file is cached so it is reported once) are kept up to maxFailures, then the ones asked
 /// for least recently go the same way, so names made up at run time can't grow the cache without bound.
 ///
@@ -74,6 +76,7 @@ public:
         std::optional<ResourceTime> m_modified;
         Texture m_texture;
         int m_lastUsed = 0;         ///< the ImGui frame of the last get()
+        double m_lastUsedTime = 0;  ///< the app clock's time (clockTime()) at the frame of the last get()
         std::size_t m_bytes = 0;    ///< the pixels' size; 0 on error and while loading
         std::uint64_t m_ticket = 0; ///< the background decode it waits for (loading); 0 when none
         /// Shared with that decode: cleared when the image is dropped, so a decode that hasn't started skips its work.
@@ -81,8 +84,12 @@ public:
         bool m_stale = false; ///< its decode was dropped unrun (the pool shut down): refresh() drops it
     };
 
-    /// The default budget: 256 MiB of pixels.
-    static constexpr std::size_t defaultBudget = std::size_t{256} << 20;
+    /// The default budget: 128 MiB of pixels (about 16 full-HD images, 27 images of 1920 x 620, 340 of 460 x 215).
+    /// The cache is for what a page shows and what the user goes back to; idle eviction (setIdleSeconds()) releases
+    /// the rest, so the budget only caps a page that shows many large images at once.
+    static constexpr std::size_t defaultBudget = std::size_t{128} << 20;
+    /// The default idle time: an image not drawn for 30 s is released, whatever the budget.
+    static constexpr double defaultIdleSeconds = 30.0;
     /// The most failed images kept (each a name and its error, so it is reported once): beyond it collect() drops
     /// those asked for least recently, sparing the current and the previous frame's.
     static constexpr std::size_t maxFailures = 256;
@@ -124,6 +131,21 @@ public:
     void setBudget(std::size_t bytes);
     /// The bytes of pixels the cached images hold now.
     [[nodiscard]] std::size_t bytes() const;
+
+    /// How long (app clock seconds) an image may go undrawn before it is released even within the budget: collect()
+    /// evicts it, and so does sweepIdle() while the app renders no frames. 0 (or less, or NaN): never; images then go
+    /// only over the budget. Default: defaultIdleSeconds. ApplicationWindow's `imageCacheIdleSeconds` sets it.
+    [[nodiscard]] double idleSeconds() const;
+    void setIdleSeconds(double seconds);
+    /// Seconds until sweepIdle() has something to release (an image whose idle time runs out), at the earliest a
+    /// quarter of the idle time after the last sweep, so images that run out one after another are released together
+    /// rather than each waking the app. Infinite when none will: no idle time, or every image was drawn in the last
+    /// two frames (those stay until a frame no longer draws them). For an app's idle wait: the engine wakes for it.
+    [[nodiscard]] double secondsUntilIdleSweep() const;
+    /// Releases the images whose idle time ran out (never one drawn in the current or the previous frame), between
+    /// frames: what collect() does, for an app that renders no frames. Requests a frame when it released a texture the
+    /// backend created (the backend destroys it in that frame; collect() then deletes it). Returns how many it released.
+    std::size_t sweepIdle();
 
     /// Drops every image whose file changed since it was decoded (Resources::modified differs, or the file
     /// appeared or vanished), so the next get() decodes it again. An image still loading is left as it is: its decode
@@ -168,6 +190,10 @@ private:
     /// Evicts the images drawn least recently, before the previous frame, until the cache fits its budget, and the
     /// failures beyond maxFailures.
     void evict();
+    /// Evicts the images not drawn for m_idleSeconds (sparing the current and the previous frame's). Returns how many.
+    std::size_t evictIdle();
+    /// The app clock's time of this frame (read once a frame).
+    double frameTime();
 
     const Resources& m_resources;
     Images m_images;
@@ -179,6 +205,10 @@ private:
     std::uint64_t m_nextTicket = 1;
     std::size_t m_decodes = 0;
     std::size_t m_budget = defaultBudget;
+    double m_idleSeconds = defaultIdleSeconds;
+    double m_lastSweep = -std::numeric_limits<double>::infinity(); ///< clockTime() of the last idle sweep
+    int m_timeFrame = -1;    ///< the frame m_frameTime was read in
+    double m_frameTime = 0;  ///< clockTime() at the first get() of m_timeFrame
     std::size_t m_bytes = 0;    ///< the sum of the cached images' m_bytes
     std::size_t m_failures = 0; ///< the cached images that failed (failed())
     bool m_async = false;
@@ -401,17 +431,20 @@ const ImageCache::Image& ImageCache::get(std::string_view name) {
     // name that isn't canonical can't equal a key (its canonical form is the only valid name that does).
     if (const auto it = m_images.find(name); it != m_images.end()) {
         it->second.m_lastUsed = frame;
+        it->second.m_lastUsedTime = frameTime();
         return it->second;
     }
     const auto normalized = normalizeName(name);
     const std::string_view key = normalized ? std::string_view{*normalized} : name; // invalid: not found, as given
     if (const auto it = m_images.find(key); it != m_images.end()) {
         it->second.m_lastUsed = frame;
+        it->second.m_lastUsedTime = frameTime();
         return it->second;
     }
 
     Image& image = m_images.emplace(std::string{key}, Image{}).first->second;
     image.m_lastUsed = frame;
+    image.m_lastUsedTime = frameTime();
     image.m_name = std::string{key};
     ++m_decodes;
     if (m_async) {
@@ -468,6 +501,54 @@ bool ImageCache::waitForPending(std::chrono::milliseconds timeout) {
 
 std::size_t ImageCache::budget() const { return m_budget; }
 void ImageCache::setBudget(std::size_t bytes) { m_budget = bytes; }
+double ImageCache::idleSeconds() const { return m_idleSeconds; }
+void ImageCache::setIdleSeconds(double seconds) { m_idleSeconds = seconds > 0.0 ? seconds : 0.0; } // NaN: 0
+
+double ImageCache::frameTime() {
+    const int frame = currentFrame();
+    if (frame != m_timeFrame) {
+        m_timeFrame = frame;
+        m_frameTime = clockTime();
+    }
+    return m_frameTime;
+}
+
+std::size_t ImageCache::evictIdle() {
+    if (!(m_idleSeconds > 0.0)) return 0;
+    const int keepFrom = currentFrame() - 1;
+    const double now = clockTime();
+    std::size_t dropped = 0;
+    for (auto it = m_images.begin(); it != m_images.end();) {
+        const Image& image = it->second;
+        if (image.m_bytes > 0 && image.m_lastUsed < keepFrom && now - image.m_lastUsedTime >= m_idleSeconds) {
+            it = drop(it);
+            ++dropped;
+        } else {
+            ++it;
+        }
+    }
+    return dropped;
+}
+
+double ImageCache::secondsUntilIdleSweep() const {
+    constexpr double never = std::numeric_limits<double>::infinity();
+    if (!(m_idleSeconds > 0.0)) return never;
+    const int keepFrom = currentFrame() - 1;
+    double due = never;
+    for (const auto& [name, image] : m_images)
+        if (image.m_bytes > 0 && image.m_lastUsed < keepFrom) due = std::min(due, image.m_lastUsedTime + m_idleSeconds);
+    if (due == never) return never;
+    due = std::max(due, m_lastSweep + m_idleSeconds / 4.0);
+    return std::max(0.0, due - clockTime());
+}
+
+std::size_t ImageCache::sweepIdle() {
+    m_lastSweep = clockTime();
+    const std::size_t dropped = evictIdle();
+    // A released texture is destroyed by the backend in the next frame (see collect()).
+    if (!m_released.empty()) requestFrame();
+    return dropped;
+}
 std::size_t ImageCache::bytes() const { return m_bytes; }
 
 ImageCache::Images::iterator ImageCache::drop(Images::iterator it) {
@@ -531,6 +612,8 @@ void ImageCache::collect() {
 }
 
 void ImageCache::evict() {
+    evictIdle();
+
     // Drawn before the previous frame: no draw list still to be drawn refers to it. Least recently drawn first; among
     // equals, the map's (name) order.
     const int keepFrom = currentFrame() - 1;

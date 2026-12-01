@@ -12,6 +12,7 @@ export module imlui.skin.fluent.flyout;
 import std;
 
 import imgui;
+import imlui.ui.owned_windows;
 import imlui.skin.fluent.look;
 import imlui.skin.fluent.motion;
 import imlui.skin.fluent.shadow;
@@ -99,6 +100,7 @@ bool beginFlyout(const Look& look, const char* popupId, ImVec2 a, ImVec2 b, floa
     ImGui::SetNextWindowSizeConstraints({minWidth, 0}, {md::hugeExtent, maxHeight});
     pushFlyoutStyle(look, padding);
     const bool open = ImGui::BeginPopup(popupId, ImGuiWindowFlags_NoMove);
+    if (open) windows::note(); // the popup's window, the element's
     popFlyoutStyle();
     md::trackAnchoredPopup(placed, open);
     if (open) beginFlyoutSurface(look, a, b);
