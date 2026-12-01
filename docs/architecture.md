@@ -373,6 +373,33 @@ from size-class free lists in 64 KiB chunks. Larger ones go to the C heap.
 
 So leaving a large page gives most of its memory back. (Details on chunks, slabs and thresholds: `src/wrap/lua.cppm`.)
 
+### Memory diagnostics
+
+Every cache and per-ID or per-element store registers with the **cache registry** (`imlui.diag.cache_registry`): a
+name, its `Bound` (owned by its element, owned by the script, LRU with a cap, age, a cap, a byte budget, swept when it
+doubled, one entry per configuration in use, drained) and a function that tells its size. A store that lives as long
+as the program registers from its module's private fragment (`const bool registered = diag::registerCache(...)`:
+modules initialize what they import first); one an object owns (`ImageCache`, `Renderer`) keeps a
+`diag::CacheRegistration`, which unregisters it with the object. The Lua tables the C++ side keeps in the registry
+(`imlui.anchors`, `imlui.parents`, the `LuaFunction` tables) register with `registerLuaTable`, the DSL's own tables
+(timers, watchers, connections, tasks, scopes, ...) through `ui.__memory()` as `lua.dsl.<name>`. A size function
+changes nothing (it reads, never sweeps).
+
+`imlui.diag.memory_stats` reads them all in one call: `memoryStats(state)` (C++) and `native.memoryStats()` (Lua) give
+the process's private bytes and private working set, ImGui's windows, tables, tab bars, state storage, popups,
+textures and fonts, the live elements and `ScriptObject`s, the Lua heap and registry references, the image caches and
+every registered store with its size and bound. Each call walks ImGui's windows, the Lua registry and the stores in
+Lua, so it is for a few calls a second.
+
+In dev builds (`EngineConfig::memoryDiagnostics`) the Engine draws the **memory overlay** (`imlui.diag.memory_overlay`)
+after the tree: Ctrl+Shift+M toggles a plain ImGui window graphing the key counters over the last minute and listing
+every registered store with its bound. It is no element and takes no layout space; closed, it asks for no frame;
+open, it samples four times a second and asks for those frames. **Leak warnings** (`imlui.diag.memory_watch`) look at
+the stats every few seconds, on frames the app renders anyway, and log `possible leak: ...` once per counter (again when
+it doubled): thousands of ImGui windows or tables, tens of thousands of state storage entries, a store over twice its
+hard bound, live elements that grew at every sample for five minutes. The leak suite samples every registered store
+and fails a scenario where one is over its hard bound ([Development](development.md#the-leak-suite)).
+
 ## Property resolution
 
 `luaui::Node` wraps an element table on the Lua stack. Every prop read (`n.string("text")`, `n.number("value")`,
@@ -1466,7 +1493,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 
 | Module | Purpose |
 |---|---|
-| `lua` | Lua 5.4 API (Lua is compiled as C++: C++ linkage), with its macros turned into real functions (including full userdata, user values, `rawgetp`/`rawsetp`, `raise`, `reservehash`, and `openbase`, `newstate(allocator, ud)` and `sethook` for sandboxes, `mainthread`); `newstate()` gives each state its own memory pool (the plain allocator under AddressSanitizer), `trimMemory(state, TrimOptions)` (see [Lua memory](#lua-memory)), `memoryStats` (`MemoryStats`), `getallocf`, `poisonUserdata` (under ASan, for a `newstate()` state: marks the bytes an object destroyed in place in a userdata left unaddressable until Lua frees it); `lua::Raised`, the C++ exception a Lua error is; `lua::Type` enum, `lua::ok`, `registryIndex`, ... Its own library, `imlui_lua`, which `imlui` links publicly and the resource tools use to evaluate manifests |
+| `lua` | Lua 5.4 API (Lua is compiled as C++: C++ linkage), with its macros turned into real functions (including full userdata, user values, `rawgetp`/`rawsetp`, `raise`, `reservehash`, and `openbase`, `newstate(allocator, ud)` and `sethook` for sandboxes, `mainthread`); `newstate()` gives each state its own memory pool (the plain allocator under AddressSanitizer), `trimMemory(state, TrimOptions)` (see [Lua memory](#lua-memory)), `memoryStats` (`MemoryStats`), `heapBytes` (`collectgarbage("count")` in bytes), `getallocf`, `poisonUserdata` (under ASan, for a `newstate()` state: marks the bytes an object destroyed in place in a userdata left unaddressable until Lua frees it); `lua::Raised`, the C++ exception a Lua error is; `lua::Type` enum, `lua::ok`, `registryIndex`, ... Its own library, `imlui_lua`, which `imlui` links publicly and the resource tools use to evaluate manifests |
 | `lua.stack_guard` | `lua::StackGuard`: restores the stack top on a normal scope exit (not while a Lua error unwinds it) |
 | `imgui` | Re-exports the ImGui API subset that imlui uses (types, flags, `ImGui::` functions, the user-texture calls `RegisterUserTexture`/`UnregisterUserTexture`); macros become `constexpr` functions; `imgui::discardWindows` deletes windows nothing submits any more (ImGui has no call for it), `imgui::windowCount` |
 | `stb_image` | stb_image (PNG and JPEG only, from memory) in namespace `stbi`; the implementation is compiled in `external/imlui_stb_image.c` |
@@ -1480,7 +1507,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.platform.pointer_events` | `forwardPointerEvent(event, window, queuedBefore)` and `imguiQueuedEvents()`: after the ImGui backend handled an SDL event, marks the mouse events it queued for a pen (`SDL_PEN_MOUSEID`) as `ImGuiMouseSource_Pen` (the backend says mouse), and hands the main window's pen, finger and pinch events to `imlui.ui.pointer_input` (SDL's pen-made fingers left out). See [Pen and touch](lua-api.md#pen-and-touch) |
 | `imlui.platform.system_fonts` | `systemFontFolder()`: the OS's font folder (`SHGetKnownFolderPath(FOLDERID_Fonts)` on Windows; nullopt elsewhere). See [System fonts](#system-fonts) |
 | `imlui.platform.leak_report` | The debug CRT's heap tracking (the library's only file with `crtdbg.h`): `heapCheckpoint()` / `leaksSince()` (the blocks allocated after a checkpoint and still live), the exit-time leak report (`enableExitLeakReport`: the Engine, the test executable), `LeakIgnoreScope` and `newUntilExit<T>()` (a never-deleted singleton left out of the report, emptied right before it). No-ops outside debug builds on Windows. See [Development](development.md#the-exit-time-leak-report) |
-| `imlui.platform.memory` | `privateBytes()` (the process's private bytes: `GetProcessMemoryInfo` on Windows; nullopt elsewhere), for the Engine's log line after a Lua memory trim and `imlui_bench drop` |
+| `imlui.platform.memory` | `privateBytes()` (the process's private bytes: `GetProcessMemoryInfo` on Windows; nullopt elsewhere), for the Engine's log line after a Lua memory trim and `imlui_bench drop`; `privateWorkingSet()` (its part in physical memory, Task Manager's number: `PROCESS_MEMORY_COUNTERS_EX2`), for the memory stats |
 | `imlui.platform.process` | `executablePath()` (from the OS: `GetModuleFileNameW`, `/proc/self/exe`), `processArguments(argc, argv)` (`ProcessArguments`: the arguments as paths, from the UTF-16 command line on Windows when `argv` is the process's own, and whether it is) |
 | `imlui.platform.pref_path` | `prefPath(org, app, error)`: the per-user folder the OS gives an app, created when missing (`SDL_GetPrefPath`: `%APPDATA%\org\app` on Windows, `~/Library/Application Support/org/app` on macOS, `$XDG_DATA_HOME/org/app` elsewhere), for `imlui.storage` |
 | `imlui.platform.atomic_file` | `replaceFileAtomically(target, temp, bytes)`: writes a temporary file in the target's folder, flushes it to the disk (`FlushFileBuffers`; `fsync`, `F_FULLFSYNC` on Apple) and renames it over the target (`MoveFileExW` with `MOVEFILE_REPLACE_EXISTING \| MOVEFILE_WRITE_THROUGH`; `rename`, then the folder flushed), so a crash or a power cut leaves the old file or the new one; on failure the temporary file is removed and the old file stays |
@@ -1701,14 +1728,23 @@ See [Registering C++ types](extending.md).
 | `imlui.image.fill_mode` | `FillMode` (`Stretch`, `Fit`, `Crop`, `Tile`; its Lua names are in `imlui.ui.enum_names`), `imageSize(natural, scale, w, h)` (natural size x dp, aspect from one side), `placeImage` (the `ImageQuad`s: screen rects and texture coordinates per fill mode) |
 | `imlui.image.image_cache` | `ImageCache`: one decode per normalized resource name, kept as an ImGui user texture over the decoder's buffer (`get`, `contains`, `names`, `refresh` for changed files, also with times read beforehand, `clear`, `collect`, which frees the CPU pixels once uploaded), within a byte budget (`budget`/`setBudget`, `bytes`, `defaultBudget`: the least recently drawn images are evicted after a frame) and at most `maxFailures` failures; optionally decoded on the background pool (`setAsync`, `Image::loading`, `pendingCount`, `waitForPending`) |
 
+### Diagnostics (`src/imlui/diag/`)
+
+| Module | Purpose |
+|---|---|
+| `imlui.diag.cache_registry` | The cache registry (namespace `imlui::diag`, see [Memory diagnostics](#memory-diagnostics)): `Bound` (`BoundKind`: `OwnedByElement`, `OwnedByScript`, `Lru`, `Age`, `Cap`, `Budget`, `Swept`, `PerState`, `Drained`; factories `lru(cap, frames, seconds)`, `age(...)`, `cap(n)`, `budget(bytes)`, `swept(min)`, ...), `CacheSize` (entries, optional bytes and run-time limit), `registerCache(name, bound, size)`, `registerLuaTable(name, registryKey, bound)`, `CacheRegistration` (one an object owns), `cacheSnapshot(context)`, `cacheNames()`, `hardLimit`, `boundedSize`, `overBound(info, factor)`, `boundName` |
+| `imlui.diag.memory_stats` | `MemoryStats`, `memoryStats(state)`, `memoryCounters(stats)` (the stats as named values: `imgui.windows`, `cache.<store>`, ...), `pushMemoryStats(state, stats)` (`native.memoryStats()`'s table); registers the DSL's tables (`lua.dsl.*`, from `ui.__memory()`) |
+| `imlui.diag.memory_watch` | `MemoryWatch` (`check(stats, now)`: the "possible leak" warnings, each once and again when doubled; `warnings()`), `MemoryThresholds` |
+| `imlui.diag.memory_overlay` | `MemoryOverlay` (`frame(state, now)` inside a frame after the tree: the hotkey, samples, the window, the warnings; `setOpen`, `isOpen`, `sampleCount`, `parseHotkey("Ctrl+Shift+M")`), `MemoryOverlayOptions` |
+
 ### App (`src/imlui/app/`)
 
 | Module | Purpose |
 |---|---|
-| `imlui.app.config` | `EngineConfig` (resources, entry name, window config, hot reload, `exitAfterFrames`, `luaDefinitions`: `--lua-defs <dir>` / `IMLUI_LUA_DEFS`, `storageDir`: `IMLUI_STORAGE_DIR`), `defaultConfig(argc, argv, std::vector<ResourcePackage>)` and `defaultConfig(argc, argv, {a::packages(), b::packages()})`, `mountPaks(resources, folder, skipPrefix)`. Declarations only: the definitions are in the implementation units `config.cpp` (in `imlui_core`) and `default_config.cpp` (in the target that holds the library's files), so the module has no private module fragment, which would forbid other units |
+| `imlui.app.config` | `EngineConfig` (resources, entry name, window config, hot reload, `exitAfterFrames`, `luaDefinitions`: `--lua-defs <dir>` / `IMLUI_LUA_DEFS`, `storageDir`: `IMLUI_STORAGE_DIR`, `memoryDiagnostics`, `memoryOverlayHotkey`, `memoryOverlayOpen`: `IMLUI_MEMORY_OVERLAY`), `applyMemoryOverlayEnvironment(config)`, `defaultConfig(argc, argv, std::vector<ResourcePackage>)` and `defaultConfig(argc, argv, {a::packages(), b::packages()})`, `mountPaks(resources, folder, skipPrefix)`. Declarations only: the definitions are in the implementation units `config.cpp` (in `imlui_core`) and `default_config.cpp` (in the target that holds the library's files), so the module has no private module fragment, which would forbid other units |
 | `imlui.app.host_settings` | `HostSettings`: what a script sets on its host through `imlui.native` (`install(hooks)`: title, zoom, zoom shortcuts, window size; the zoom and size are taken between frames with `takePendingZoom`/`takePendingWindowSize`), and `reload(attempt)`: a load as a transaction that starts from the default theme and zoom shortcuts and, when it fails, puts the theme, culling, title, zoom shortcuts and pending zoom and size back |
 | `imlui.app.file_snapshot` | `FileSnapshot` (watched resource names and their modification times), `resourcesChanged(before, after, loaded, beforeTakenAt)`: the rule the hot reload compares two scans by, and `scanResources(resources, watched, unscanned)`: one scan (see [Hot reload](#hot-reload)) |
-| `imlui.app.engine` | `Engine`: window, Lua state, frame loop, hot reload, error overlay; `registerType<T>`, `registerSingleton`, `types()`, `resources()`, `post` (thread-safe), `requestQuit`, `requestReload`, `window()`, `writeLuaDefinitions(dir)`, `run()` (writes the Lua definitions instead, without a window, when `EngineConfig::luaDefinitions` is set; may be called again after it returned, and starts over) |
+| `imlui.app.engine` | `Engine`: window, Lua state, frame loop, hot reload, error overlay, the memory overlay (`EngineConfig::memoryDiagnostics`); `registerType<T>`, `registerSingleton`, `types()`, `resources()`, `post` (thread-safe), `requestQuit`, `requestReload`, `window()`, `writeLuaDefinitions(dir)`, `run()` (writes the Lua definitions instead, without a window, when `EngineConfig::luaDefinitions` is set; may be called again after it returned, and starts over) |
 | `imlui` | Umbrella for apps: `import imlui;` |
 
 The host is the app's `main.cpp`, outside this repository. It has no `#include`, only `import imlui;` and

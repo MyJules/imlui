@@ -23,6 +23,7 @@ export module imlui.ui.owned_windows;
 import std;
 
 import imgui;
+import imlui.diag.cache_registry;
 import imlui.platform.leak_report;
 
 export namespace imlui::windows {
@@ -246,5 +247,14 @@ std::size_t collect() {
 std::size_t pendingCount() { return released().size(); }
 
 void clear() { released().clear(); }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredPending =
+    diag::registerCache("windows.pending", diag::Bound::drained(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = pendingCount()}; });
+
+} // namespace
 
 } // namespace imlui::windows

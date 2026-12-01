@@ -612,9 +612,13 @@ stays passes. What it samples:
   (not under ASan, whose quarantine and shadow memory make them meaningless);
 - ImGui: windows, tables (alive, and the pool's ID map), tab bars, settings, every window's state storage entries,
   dock nodes, viewports, open popups, the text input's buffer, textures, the font atlas, its fonts and baked fonts;
-- imlui: live `ScriptObject`s (`ScriptObject::liveCount()`), the image cache, main timers, posts, background tasks,
-  what dead elements released and ImGui hasn't deleted yet, the layout, culling, presence and transition caches, the
-  font library;
+- imlui, through the memory stats ([below](#memory-stats-the-overlay-and-leak-warnings)): live elements and
+  `ScriptObject`s, the image cache, and **every store of the cache registry** (`cache.<name>`: the layout, culling,
+  presence and transition caches, animation values, main timers, posts, background tasks, what dead elements released
+  and ImGui hasn't deleted yet, the font library, the Lua side tables, the DSL's tables, ...), each allowed to grow by
+  what its bound allows (a swept store up to twice what lives, an aged one by an age sweep's worth). A store registered
+  tomorrow is sampled by every scenario without a change to the suite. Every sample also checks each store's hard
+  bound (an LRU cap, a cap, a byte budget): one over it fails the scenario (`boundViolations`);
 - Lua: the heap after a full collection, the stack, the registry, every table an `imlui.lua` function keeps in an
   upvalue (timers, watchers, connections, tasks, ...) and the tables two levels below, and every object reachable
   (`lua.objects`; by root, printed to pinpoint what grows).
@@ -637,6 +641,58 @@ source lines (`[leak] trace:`). A capacity that doubled shows up there too: look
 
 A growth found but not fixed yet goes into the scenario's `m_known` (printed as `KNOWN` with the reason, instead of
 failing) with a minimal `DISABLED_` test; remove the entry and enable the test with the fix. None is left today.
+
+### Memory stats, the overlay and leak warnings
+
+`imlui::memoryStats(state)` (module `imlui.diag.memory_stats`, also `native.memoryStats()` in Lua, see
+[Lua API](lua-api.md#native)) tells what an app holds now: the process's private bytes and private working set,
+ImGui's windows, tables, tab bars, state storage entries, popups, textures and fonts, the live elements and
+`ScriptObject`s, the Lua heap and registry references, the image caches, and every store of the **cache registry**
+with its size and bound ([Architecture](architecture.md#memory-diagnostics)).
+
+**The cache registry.** Every cache and per-ID or per-element store registers once, next to its definition: a name, a
+`diag::Bound` (`ownedByElement`, `ownedByScript`, `lru(cap, frames, seconds)`, `age(frames, seconds)`, `cap(n)`,
+`budget(bytes)`, `swept(min)`, `perState`, `drained`) and a size function that reads without changing anything:
+
+```cpp
+namespace {
+const bool registered = diag::registerCache("painter.colorSpecs", diag::Bound::cap(maxCachedSpecs),
+                                            [](const diag::CacheContext&) {
+                                                return diag::CacheSize{.entries = specCache.colors.size()};
+                                            });
+} // namespace
+```
+
+A store an object owns keeps a `diag::CacheRegistration` member instead (`ImageCache`, `Renderer`); a Lua table in the
+registry uses `diag::registerLuaTable(name, registryKey, bound)`; a table of the DSL is added to `ui.__memory()` in
+`src/resources/imlui.lua` and to `dslTables` in `memory_stats.cppm` (a test checks both lists agree). The leak suite
+then samples it and checks its bound, and the overlay graphs it. Registered today: `layout.cache`, `cull.pins`,
+`presence.states`, `transition.tables`, `props.memos`, `animation.values` (both skins' animated values),
+`draw.capCenters`, `fluent.shadowMeshes`, `fluent.pendingMotion`, `painter.colorSpecs`, `font.library`, `font.named`,
+`font.checked`, `font.loggedErrors`, `font.warnedNames`, `windows.pending`, `mainTimers`, `posted`, `backgroundTasks`,
+`touch.gesture`, `pointer.pending`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
+`element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,
+`renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, the Lua tables
+`lua.anchors`, `lua.parents`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`, `lua.functionsWeak`,
+`lua.functionsLife`, and the DSL's `lua.dsl.timers`, `frameCallbacks`, `watchers`, `watchKeys`, `stores`,
+`connections`, `modelConnections`, `appModelHolds`, `scopeModelHolds`, `inherited`, `scopeOf`, `ownedFns`,
+`unhandled`, `tasks`, `coScopes`, `envCaches`, `pinned` and `scopes`.
+
+**The overlay.** In a dev build (`EngineConfig::memoryDiagnostics`, which `defaultConfig()` turns on when the library's
+files are a dev variant, `IMLUI_DEV_PATHS=ON`, never in an installed or shipped build), **Ctrl+Shift+M** toggles the
+memory overlay: a plain ImGui window, not part of the app's element tree, that graphs the key counters over the last
+minute (private bytes and working set, the Lua heap and registry refs, live elements and `ScriptObject`s, ImGui
+windows, storage, tables and textures, the image cache, the font atlas, posted functions) with their current values,
+and lists every registered store with its bound (in red when over it). Closed, it asks for no frame; open, it samples
+four times a second and asks for those frames. `EngineConfig::memoryOverlayHotkey` changes the key chord (empty: no
+hotkey); `IMLUI_MEMORY_OVERLAY=0` turns the overlay and the warnings off, `1` on (in any build), `open` on with the
+overlay open from the start.
+
+**Leak warnings.** With the overlay on, `imlui.diag.memory_watch` looks at the stats every 5 seconds, on frames the app
+renders anyway, and logs one warning per counter (`possible leak: imgui.windows = 5012 (threshold 5000)`), again
+only when the counter doubled: more than 5000 ImGui windows, 50000 state storage entries, 2000 tables or 200000 Lua
+registry references; a registered store over twice its hard bound; live elements or `ScriptObject`s that grew at every
+30-second sample for 5 minutes (by 100 or more). The thresholds are `MemoryThresholds`.
 
 ### The exit-time leak report
 
@@ -665,11 +721,14 @@ with CRT debug headers):
   ImGui (its context is destroyed with the window); drivers allocate from their own heaps, which the debug CRT doesn't
   see. So a new line is a new leak. What imlui keeps on purpose until the process ends is left out: the singletons
   never deleted because code may use them during static destruction (the main-thread queue and timers, the ticking
-  list, the error list, docking's maps, presence, released windows, the background runner) are made by
+  list, the error list, docking's maps, presence, released windows, the background runner, the cache registry's
+  entries) are made by
   `platform::newUntilExit<T>()`, allocated under a `LeakIgnoreScope` and emptied right before the report (the queue and
   the timers only when nothing is left in them: a function left queued is reported); the loggers are allocated under a
   `LeakIgnoreScope`. A new never-deleted singleton uses `newUntilExit` too. The test harness (`HeadlessFrame`) shuts
-  the background pool down like the Engine; a test that leaves posts queued drops them (`clearPosted()`).
+  the background pool down like the Engine; a test that leaves posts queued drops them (`clearPosted()`). The memory
+  overlay and its leak warnings (on by default in dev builds) are Engine members and leave nothing: checked with
+  `IMLUI_MEMORY_OVERLAY=open` over 800 frames of the smoke app.
 - **Finding the site.** The number after `#` is the CRT's allocation number: `IMLUI_LEAK_BREAK=<n>` makes the
   debugger stop at that allocation (`_CrtSetBreakAlloc`), which finds it when the run is deterministic (a single test,
   `imlui_tests --gtest_filter=...`). The bytes in `<...>` often name it (a string, a Lua chunk name). In the leak
@@ -720,6 +779,7 @@ clang-debug` for those on a desktop.
 | `IMLUI_LUA_DEFS=<dir>` | Write the Lua language-server definitions into `<dir>` and exit instead of running (`EngineConfig::luaDefinitions`, read by `defaultConfig`, like the option `--lua-defs <dir>`, which wins; on Windows read in UTF-16, so any folder name works). See [Editor support](extending.md#editor-support-lua-definitions). |
 | `IMLUI_RENDERER=<name>` | The renderer the window opens with, whatever the root's `renderer` prop says: `opengl`, `gpu`, `direct3d12`, `vulkan`, `metal` or `auto` (`EngineConfig::renderer`, read by `defaultConfig`; an unknown name is logged and ignored). For the smoke tests and for comparing the two renderers; the window still falls back to the other one when it can't start. See [Renderers](architecture.md#renderers). |
 | `IMLUI_STORAGE_DIR=<dir>` | `ui.storage` and `DockSpace { persist }` keep the app's files in `<dir>` (created when missing) instead of the per-user folder the OS gives the app named by `ApplicationWindow { org, app }`; `app` is still required (`EngineConfig::storageDir`, read by `defaultConfig`; on Windows read in UTF-16). For tests and CI, and to run an app with fresh settings. See [Storage](lua-api.md#storage). |
+| `IMLUI_MEMORY_OVERLAY=0\|1\|open` | The memory overlay and leak warnings: `0` off, `1` on (also in a release build), `open` on with the overlay open from the start (`EngineConfig::memoryDiagnostics`, `memoryOverlayOpen`; read by `defaultConfig`, which turns them on in dev builds). See [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings). |
 | `IMLUI_LEAK_CYCLES=n` | Leak suite only (`tests/leak_churn_test.cpp`): run `n` cycles per scenario (the long mode). See [The leak suite](#the-leak-suite). |
 | `IMLUI_LEAK_TRACE=1` | Leak suite only, debug builds on Windows: print the allocation sites of what each scenario's second half left. See [The leak suite](#the-leak-suite). |
 | `IMLUI_LEAK_REPORT=0` | Debug builds on Windows: no [exit-time leak report](#the-exit-time-leak-report) (apps and the test executable; a leaking test then exits with its own code instead of 3). |
@@ -893,8 +953,9 @@ Before a change merges:
   (`ctest --preset clang-debug`) when rendering or the Engine changed; `clang-release` builds (other warnings).
 - **Memory: owned or bounded.** Every new per-ID or per-element structure (a map keyed by an element, an ImGui ID, a
   key or a path; a cache) is owned, released when its element dies (`windows::Owner` / `Element::ownedState()`, a
-  member of the element), or bounded (LRU, age, cap, budget), and registered with the memory registry (roadmap step
-  5). C++ holds no strong reference to a Lua value that can refer back to its C++ owner (a `LuaFunction` kept with the
+  member of the element), or bounded (LRU, age, cap, budget), and registered with the cache registry
+  (`imlui::diag::registerCache`, see [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings));
+  a never-deleted singleton is made by `platform::newUntilExit<T>()`. C++ holds no strong reference to a Lua value that can refer back to its C++ owner (a `LuaFunction` kept with the
   element table, a weak handle). See [Memory: owned or bounded](../CODE_STYLE.md#memory-owned-or-bounded).
 - A new kind of UI churn (an element that opens windows or popups, a cache, a timer source) has a leak suite scenario
   ([The leak suite](#the-leak-suite)); the exit-time leak report stays empty.

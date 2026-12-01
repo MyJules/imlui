@@ -3098,4 +3098,25 @@ function ui.__load(name)
     return chunk()
 end
 
+-- The DSL's own tables, for the memory stats (native.memoryStats, the cache registry's `lua.dsl.*` stores): the
+-- entries of each, by name (`watchKeys`: the keys watched over all states). Internal: it walks every table, so the
+-- stats call it once per snapshot.
+function ui.__memory()
+    local function count(t)
+        local n = 0
+        for _ in next, t do n = n + 1 end
+        return n
+    end
+    local keys = 0
+    for _, k in next, watchedKeys do keys = keys + k[1] end
+    return {
+        timers = count(timers), frameCallbacks = count(frameCallbacks), watchers = count(watchers),
+        watchKeys = keys, stores = count(stores), connections = count(connections),
+        modelConnections = count(modelConnections), appModelHolds = count(appModelHolds),
+        scopeModelHolds = count(scopeModelHolds), inherited = count(inherited), scopeOf = count(scopeOf),
+        ownedFns = count(ownedFns), unhandled = count(unhandled), tasks = count(tasks), coScopes = count(coScopes),
+        envCaches = count(envCaches), pinned = count(pinned), scopes = count(scopes),
+    }
+end
+
 return ui

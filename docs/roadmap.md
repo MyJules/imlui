@@ -9,15 +9,13 @@ Goal: an imlui app's memory levels off and comes back down, whatever it does and
 already: the `leak` test suite (`tests/leak_churn_test.cpp`, 14 scenarios, run with the headless tests; long mode
 `IMLUI_LEAK_CYCLES`, allocation trace `IMLUI_LEAK_TRACE`, see [Development](development.md)), the `clang-asan`
 presets, and three audits (C++ per-element state and caches, the Lua bridge, churn), whose fixes are in the
-[changelog](changelog.md). Next, in order:
+[changelog](changelog.md). Next, in order (step 1 and the registry of step 5 done):
 
-1. **Visible while developing.** A memory stats API (`native.memoryStats()` and its C++ counterpart): live elements
-   and `ScriptObject`s, ImGui windows / tables / storage entries, image cache bytes and textures, the Lua heap and
-   registry refs, pending timers and posts, the font atlas, process private bytes. A dev-build overlay (a hotkey)
-   graphing them live, so any app is a leak detector. Dev-build warnings when a counter passes a threshold
-   ("5000 ImGui windows: likely leak").
-2. **Checked on every merge.** Done: `tools/check.ps1` builds `clang-debug`, runs every headless test, the leak suite
-   again in long mode, the `clang-asan-headless` preset and `lua_check` (`-Tidy`: clang-tidy too), and prints a
+1. **Visible while developing.** *Done* ([changelog](changelog.md), [Development](development.md#memory-stats-the-overlay-and-leak-warnings)):
+   `native.memoryStats()` and `imlui::memoryStats()`, the dev-build overlay (Ctrl+Shift+M) graphing them live, and the
+   dev-build "possible leak" warnings when a counter passes a threshold.
+2. **Checked on every merge.** *Done*: `tools/check.ps1` builds `clang-debug`, runs every headless test, the leak
+   suite again in long mode, the `clang-asan-headless` preset and `lua_check` (`-Tidy`: clang-tidy too), and prints a
    PASS / FAIL table ([Development](development.md#before-merging-toolscheckps1)). Run before each merge; it becomes
    the CI job unchanged when CI lands.
 3. **Soak tests on the example apps.** imlui-steam, imlui-studio and imlui-motion driven by their self-tests in a
@@ -26,13 +24,14 @@ presets, and three audits (C++ per-element state and caches, the Lua bridge, chu
 4. **Randomized churn.** A generator of random element trees, mutations and input (clicks, typing, resizes, zoom,
    theme switches, reloads) run under the leak suite's metrics, for the cases no scenario thought of.
 5. **Structural safeguards.** A cache registry: every cache and per-ID store registers with its bound (owned by its
-   element, LRU, age, cap), and the leak suite checks them all, future ones included. Done: the rule "every per-ID or
-   per-element structure is owned or bounded", and C++ holding no strong reference to a Lua value that can refer back
-   to its owner, in [CODE_STYLE.md](../CODE_STYLE.md#memory-owned-or-bounded) and the
-   [review checklist](development.md#review-checklist); exit-time leak reports in debug builds on Windows (the debug
-   CRT's blocks still live after static destruction; every test and the smoke app end clean, and a test that leaks
-   fails: [Development](development.md#the-exit-time-leak-report)). LeakSanitizer covers Linux once the suite runs
-   there (step 6).
+   element, LRU, age, cap), and the leak suite checks them all, future ones included. *Done*: the registry
+   (`imlui.diag.cache_registry`, see [Development](development.md#memory-stats-the-overlay-and-leak-warnings)); the
+   rule "every per-ID or per-element structure is owned or bounded, and registered", and C++ holding no strong
+   reference to a Lua value that can refer back to its owner, in [CODE_STYLE.md](../CODE_STYLE.md#memory-owned-or-bounded)
+   and the [review checklist](development.md#review-checklist); exit-time leak reports in debug builds on Windows (the
+   debug CRT's blocks still live after static destruction; every test and the smoke app end clean, and a test that
+   leaks fails: [Development](development.md#the-exit-time-leak-report)). LeakSanitizer covers Linux once the suite
+   runs there (step 6).
 6. **Platforms and drivers.** Resize and DPI memory on NVIDIA, AMD and Intel drivers: with OpenGL a driver keeps a
    pool of framebuffer memory per window size (measured: imlui's smoke app 38 → 48 MB, imlui-steam 53 → 75 MB under
    fast resizing, flat after; SDL_GPU gives it back), so decide whether `renderer = "auto"` prefers SDL_GPU on

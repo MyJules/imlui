@@ -16,6 +16,7 @@ import std;
 
 import imgui;
 import imlui.ui.frame_request;
+import imlui.diag.cache_registry;
 
 export namespace imlui::md {
 
@@ -471,5 +472,15 @@ std::optional<float> valueOf(ImGuiID id) {
 float stateLayer(ImGuiID id, bool hovered, bool active) {
     return animate(id + 0x5157, active ? 0.10f : (hovered ? 0.08f : 0.0f), 22.0f);
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+/// The animated values of both skins (md::animate, md::tween, md::spring; Fluent's motion and state fades).
+const bool registeredValues =
+    diag::registerCache("animation.values", diag::Bound::age(animateKeepFrames),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = animated.byId.size()}; });
+
+} // namespace
 
 } // namespace imlui::md

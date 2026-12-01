@@ -20,6 +20,7 @@ import std;
 import imlui.lua.errors;
 import imlui.platform.leak_report;
 import imlui.ui.clock;
+import imlui.diag.cache_registry;
 
 export namespace imlui {
 
@@ -143,5 +144,14 @@ void clearMainTimers() {
 }
 
 std::size_t mainTimerCount() { return state().byId.size(); }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredTimers =
+    diag::registerCache("mainTimers", diag::Bound::ownedByScript(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = mainTimerCount()}; });
+
+} // namespace
 
 } // namespace imlui

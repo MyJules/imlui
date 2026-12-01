@@ -20,7 +20,9 @@ EngineConfig withLibraryFiles(int argc, char** argv, std::vector<ResourcePackage
     EngineConfig cfg = defaultConfigWith(argc, argv, embedded::imlui::packages(), std::move(app));
 #if IMLUI_FULL_DEBUG_LIBRARY
     cfg.fullDebugLibrary = true;
+    cfg.memoryDiagnostics = true; // the memory overlay's hotkey and the leak warnings: dev builds only
 #endif
+    applyMemoryOverlayEnvironment(cfg);
     return cfg;
 }
 

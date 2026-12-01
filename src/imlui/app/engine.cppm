@@ -23,6 +23,7 @@ import lua;
 import imgui;
 import lua.stack_guard;
 import imlui.controls;
+import imlui.diag.memory_overlay;
 import imlui.log;
 import imlui.platform.memory;
 import imlui.platform.window;
@@ -216,6 +217,8 @@ private:
     /// one when the load succeeds: a file the script no longer reads stops being watched. Never null.
     std::unique_ptr<std::set<std::string>> m_loaded = std::make_unique<std::set<std::string>>();
     std::chrono::steady_clock::time_point m_lastCheck;
+    /// The memory overlay and its leak warnings (EngineConfig::memoryDiagnostics); none when off.
+    std::optional<MemoryOverlay> m_memoryOverlay;
 };
 
 } // namespace imlui
@@ -331,6 +334,9 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
     m_hooks.reload = [this] { requestReload(); };
     m_hooks.fullDebug = m_config.fullDebugLibrary;
     m_settings.install(m_hooks); // title, zoom, zoom shortcuts, window size
+    if (m_config.memoryDiagnostics)
+        m_memoryOverlay.emplace(
+            MemoryOverlayOptions{.hotkey = m_config.memoryOverlayHotkey, .open = m_config.memoryOverlayOpen});
 }
 
 Engine::~Engine() {
@@ -569,6 +575,8 @@ void Engine::renderPass() {
     m_window.beginFrame();
     renderTree();
     drawErrors();
+    // After the tree, outside it: a window of its own, which asks for frames only while open.
+    if (m_memoryOverlay) m_memoryOverlay->frame(m_state, clockTime());
     handleZoomShortcuts(); // after the tree: a zoomable view under the mouse takes Ctrl + wheel first
     const ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput) requestFrameAfter(caretBlinkSeconds);

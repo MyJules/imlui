@@ -1,5 +1,5 @@
-// The `imlui.native` Lua library: theme, colors, time, text metrics, window size classes, logging
-// and app control (quit / reload / title / window size, through NativeHooks).
+// The `imlui.native` Lua library: theme, colors, time, text metrics, window size classes, logging, memory stats
+// (tooling) and app control (quit / reload / title / window size, through NativeHooks).
 export module imlui.lua.native;
 
 import std;
@@ -10,6 +10,7 @@ import imlui.log;
 import imlui.color;
 import imlui.color.oklch;
 import imlui.color.tonal_palette;
+import imlui.diag.memory_stats;
 import imlui.theme.dpi;
 import imlui.theme.font_face_scope;
 import imlui.theme.font_library;
@@ -256,6 +257,11 @@ constexpr NativeFn nativeFns[] = {
     {"deltaTime",
      [](lua::State* state) -> int {
          lua::pushnumber(state, static_cast<double>(ImGui::GetIO().DeltaTime));
+         return 1;
+     }},
+    {"memoryStats",
+     [](lua::State* state) -> int {
+         pushMemoryStats(state, memoryStats(state));
          return 1;
      }},
     {"fps",
