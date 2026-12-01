@@ -949,6 +949,16 @@ Chart { formatter = function(v) return ("%.1f"):format(v) end } -- a LuaFunction
   (`backend.filter` reads `nil` after a reload until the new script sets it again), and destroying it doesn't
   touch the state. While the state lives, the last copy's destructor releases the function's registry reference.
   An element holding a handle is destroyed with its state; whichever finalizer runs first, both orders are safe.
+- **Who keeps the function.** A handle an **element** takes (its property's value, a method argument, anything
+  converted while the registry syncs it or runs its method: a `LuaFunction::Owner` scope) is kept with the element's
+  table, not in the registry. So a function that refers to its element (`h = Chart { formatter = function(v) return
+  h.unit .. v end }`) doesn't keep it alive: through the registry, element table -> instance -> function -> element
+  table would be a cycle Lua can't see, and the element would never be collected. When the element is collected, its
+  functions move to the registry before `destroyed()`, so `destroyed()` can still call them, and a copy the element
+  gave away keeps working until its last copy dies. A **singleton**'s handles (and any taken outside an element's
+  sync or method: a posted function, a test) are kept in the registry, as before; whatever such a function refers to
+  lives as long as the handle. Lua code a handle's `call` runs isn't the calling element's: a function it hands
+  another element's method belongs to that element.
 - **Threads.** Main thread only, like everything that touches Lua: take, copy, call and destroy handles there (the
   copies share one reference without a lock, and the last one releases it on the state). A worker hands its result
   back with `handle.post`, whose function calls the handle the object keeps:
@@ -1202,6 +1212,10 @@ a model owned by an element dies with it, and a value whose model died reads as 
 is destroyed (after its last Lua state closed). Singletons registered by reference belong to you: the registry
 keeps a non-owning pointer, and every Lua state the engine creates gets a global userdata pointing at the object.
 That object must outlive `engine.run()`. Declaring it before the `Engine` in `main` is enough.
+
+A Lua function an element holds in C++ ([`LuaFunction`](#lua-functions-luafunction): a property, a method's argument,
+the link of a future its method returned) is kept with the element table, not in the Lua registry, so a function that
+refers to the element doesn't keep it alive either.
 
 Don't keep `Element*` pointers to instances in other C++ objects: Lua decides when they die. Keep shared state
 in a singleton (or a [list model](#list-models) the singleton owns) and let elements read it through bindings. Background work that
@@ -1694,7 +1708,11 @@ arrives later is dropped. `runAsync` passes its object's `handle().stopToken()`.
   Reading needs `LuaConvert<T>::check`/`get` (or `T = void`): see [futures as arguments](#lua-futures-as-arguments).
 - **Lifetime.** The Lua side is linked through a [`LuaFunction`](#lua-functions-luafunction), so a future whose
   state closed (hot reload, shutdown) settles only on the C++ side: a safe no-op for Lua. The shared state is
-  released on the main thread (a promise's destructor hands it there), so promises may die on any thread.
+  released on the main thread (a promise's destructor hands it there), so promises may die on any thread. A future an
+  element's method returns has its link kept with the element (and by the Lua future itself), like the element's
+  other functions: an element that keeps its own pending future (`m_fill`), with a Lua handler on it that refers to
+  the element (`self:fill(n):next(function() self.text = ... end)`), is still collected once Lua drops it; its death
+  cancels the future, and the handlers see that.
 - **Errors.** A rejection reaches the script as the error of `await` (or `catch`). One nothing handles is reported
   in the error overlay at the next frame ([unhandled rejections](lua-api.md#async)); a C++ `onSettled` handler counts
   as handling it. C++ itself reports nothing.
@@ -1816,7 +1834,8 @@ void Lab::after(imlui::Future<Report> f) { // lab:after(f), lab:after(async(fn)(
   what it waits on, per the [Lua rules](lua-api.md#async)); `f:cancel()` cancels the C++ one.
 - **Lifetime.** While the Lua future is pending it keeps the C++ state alive (like a promise does), so `onSettled`
   handlers run even when the method kept no `Future`. If the Lua state closes first (hot reload, shutdown), the C++
-  future is cancelled (at the next loop iteration).
+  future is cancelled (at the next loop iteration). The C++ side doesn't keep the Lua future: one that Lua dropped while
+  pending can never settle, so it is collected, and that cancels the C++ future too (at the next loop iteration).
 - A non-future argument raises `bad argument #1 to 'lab:after' (future expected, got number)`.
 
 **Any future: `Future<void>`.** `T` decides which Lua futures a parameter takes. `Future<void>` takes **every** Lua

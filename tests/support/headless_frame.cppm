@@ -116,6 +116,10 @@ public:
 
     /// Creates the Lua state, once (run() calls it). Types registered later need a new harness.
     void start();
+    /// A hot reload: closes the Lua state (its elements die, the singletons are detached) and starts a new one, as the
+    /// Engine does (TypeRegistry::install calls the singletons' scriptReloading() first). The names scripts set are
+    /// gone; the ImGui context, the renderer and the resources stay.
+    void reload();
     /// The Lua state (started on demand).
     [[nodiscard]] lua::State* state();
 
@@ -267,6 +271,14 @@ void HeadlessFrame::start() {
     m_tickRef = lua::ref(m_state);
     m_envRef = lua::ref(m_state);
     m_runRef = lua::ref(m_state);
+}
+
+void HeadlessFrame::reload() {
+    if (m_state) lua::close(m_state);
+    m_state = nullptr;
+    m_runRef = m_envRef = m_tickRef = lua::noRef;
+    m_loaded.clear();
+    start();
 }
 
 lua::State* HeadlessFrame::state() {

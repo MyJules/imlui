@@ -14,6 +14,18 @@
 // pushes nil, and destroying it doesn't touch the state. While the state lives, destroying the last copy releases
 // the function's registry reference.
 //
+// Who keeps the function. A handle made while C++ code of an element runs for Lua (a property sync, a method call:
+// the registry opens an Owner scope there) belongs to that element: the function is kept with the element table (an
+// ephemeron, weak keys), not in the registry. A function that refers to its element (`h = Holder { fn = function()
+// return h end }`) would otherwise never be collected: element table -> instance -> registry -> function -> element
+// table is a cycle Lua can't see through C++. When the collector finalizes the element, the type registry moves its
+// functions into the Lua registry (releaseOwner), before destroyed(): destroyed() can still call them, and a handle that
+// outlives the element (a copy it gave away, the link of a future it returned, which its death cancels) keeps working
+// as any other, until its last copy dies. A handle made anywhere else (a singleton, a posted function) keeps its
+// function in the registry from the start.
+// A weak handle (LuaFunction::weak) keeps nothing: it reads the function while Lua holds it (an adopted future's link,
+// which the future holds itself).
+//
 // Main thread only, like everything that touches Lua: create, copy, call and destroy it there. A worker that wants to
 // call it posts to the main thread (ScriptObject::Handle::post) and calls a copy the object keeps.
 export module imlui.types.lua_function;
@@ -32,14 +44,40 @@ public:
     template <class R>
     using CallResult = std::conditional_t<std::is_void_v<R>, bool, std::optional<R>>;
 
+    /// The tag of the weak handle constructor.
+    struct Weak {};
+    static constexpr Weak weak{};
+
+    /// Main thread, RAII: while it lives, the handles made on this thread belong to the element whose
+    /// ScriptObject::objectId() is `objectId` (0: to no element, they keep their function in the registry). Scopes
+    /// nest; each restores the one it replaced. The type registry opens one around a property sync and a method call
+    /// (an element's, or 0 for a singleton's), and a call of a LuaFunction opens one for 0 around the Lua code it runs.
+    class Owner {
+    public:
+        explicit Owner(std::uint64_t objectId);
+        ~Owner();
+        Owner(const Owner&) = delete;
+        Owner& operator=(const Owner&) = delete;
+        Owner(Owner&&) = delete;
+        Owner& operator=(Owner&&) = delete;
+
+    private:
+        std::uint64_t m_previous;
+    };
+
     /// An empty handle: expired, calls do nothing.
     LuaFunction() = default;
 
     /// Main thread: a handle to the function at `idx` of `state` (any thread of the state: it is kept through the
-    /// state's main thread). Empty if the value isn't a function. May raise a Lua memory error.
+    /// state's main thread). Empty if the value isn't a function. Inside an Owner scope of an element, the function is
+    /// kept with the element (see the top of this file); otherwise in the registry. May raise a Lua memory error.
     LuaFunction(lua::State* state, int idx);
+    /// Main thread: a handle that doesn't keep the function: it expires when Lua collects it. For a function that
+    /// what calls it holds itself (a future's link).
+    LuaFunction(lua::State* state, int idx, Weak);
 
-    /// True for an empty handle and once the function's state is closing or closed.
+    /// True for an empty handle, once the function's state is closing or closed, and once a function the handle
+    /// doesn't keep (its element's, a weak handle's) was collected.
     [[nodiscard]] bool expired() const;
     explicit operator bool() const { return !expired(); }
 
@@ -55,9 +93,12 @@ public:
         CallResult<R> result{};
         lua::State* state = liveState();
         if (!state) return result;
+        // The Lua code it runs isn't the calling element's: what it hands C++ isn't kept with that element (a method of
+        // an element opens its own scope).
+        const Owner noOwner{0};
         luaui::protectedCall(state, "LuaFunction", [&] {
             lua::checkstack(state, static_cast<int>(sizeof...(Args)) + 4);
-            pushFunction(state);
+            if (!pushFunction(state)) return; // collected with its element
             (LuaConvert<LuaArgType<Args>>::push(state, args), ...);
             if (!luaui::safeCall(state, static_cast<int>(sizeof...(Args)), std::is_void_v<R> ? 0 : 1)) return;
             if constexpr (std::is_void_v<R>) {
@@ -77,6 +118,11 @@ public:
     /// state (a handle from before a hot reload). Returns whether it pushed the function.
     bool push(lua::State* state) const;
 
+    /// Main thread, from the finalizer of element `objectId`'s instance, whose table is at `table`: the functions its
+    /// handles hold are kept in the registry from now on, until those handles die (the instance's own die right after,
+    /// the others when they do). Never raises (a memory error is reported).
+    static void releaseOwner(lua::State* state, int table, std::uint64_t objectId);
+
     /// The same Lua function (in the same state). Empty handles are equal.
     [[nodiscard]] bool operator==(const LuaFunction& other) const;
 
@@ -92,8 +138,16 @@ private:
 
     /// The main thread of the function's state, or nullptr when expired.
     [[nodiscard]] lua::State* liveState() const;
-    /// Pushes the function onto `state` (its state's main thread; the handle isn't expired).
-    void pushFunction(lua::State* state) const;
+    /// Pushes the function onto `state` (its state's main thread, which lives), or nil when a function the handle
+    /// doesn't keep was collected. Returns whether it pushed the function.
+    bool pushFunction(lua::State* state) const;
+    /// Makes the handle of the function at `idx` (absolute) of `state`, a live state whose token is `life`: kept with
+    /// the element `owner` (when its table is found), else in the registry when `keep`, else not at all.
+    void make(lua::State* state, int idx, const std::shared_ptr<Life>& life, std::uint64_t owner, bool keep);
+    /// The owner scope of this thread: an element's id, or 0.
+    static std::uint64_t& currentOwner();
+    /// releaseOwner's protected part.
+    static int releaseOwnerFn(lua::State* state);
     /// Reports "LuaFunction: bad result (<why>)".
     static void reportBadResult(std::string_view why);
     /// The userdata that holds a state's Life in its registry.
@@ -136,30 +190,156 @@ namespace imlui {
 struct LuaFunction::Life {
     lua::State* state = nullptr; ///< the main thread; valid while `alive`
     bool alive = false;          ///< main thread only, like the state
-};
-
-struct LuaFunction::Ref {
-    Ref(std::shared_ptr<Life> life, int ref, const void* identity)
-        : life{std::move(life)}, ref{ref}, identity{identity} {}
-    Ref(const Ref&) = delete;
-    Ref& operator=(const Ref&) = delete;
-    Ref(Ref&&) = delete;
-    Ref& operator=(Ref&&) = delete;
-    /// Releases the reference while the state lives; a closed state (or one closing, whose token was cleared) isn't
-    /// touched.
-    ~Ref() {
-        if (life->alive) lua::unref(life->state, ref);
-    }
-
-    std::shared_ptr<Life> life;
-    int ref;
-    const void* identity; ///< the function's address, for operator== (the reference keeps it from being reused)
+    lua::Integer lastId = 0;     ///< the last id of a function not kept in the registry (Ref::id)
 };
 
 namespace {
 
 /// Registry key of the state's liveness token: a full userdata holding a Token.
 constexpr const char* lifeKey = "imlui.LuaFunction.life";
+/// Registry key of { [id] = function } with weak values: the functions of the handles that don't keep them in the
+/// registry (an element's, a weak one), found by the handle's id while something else holds them.
+constexpr const char* weakKey = "imlui.LuaFunction.weak";
+/// Registry key of { [element table] = { [id] = function } } with weak keys (an ephemeron): the functions the handles
+/// of an element hold, kept while the element table lives, also when they refer to it.
+constexpr const char* ownedKey = "imlui.LuaFunction.owned";
+/// Registry key of { [objectId] = { [id] = function } }: the functions of the elements that died while handles of them
+/// lived (releaseOwner), kept until those handles die.
+constexpr const char* orphansKey = "imlui.LuaFunction.orphans";
+/// Registry key of ScriptObject's links, { [objectId] = element table or singleton } (weak values): how an owner's id
+/// finds its table (imlui.types.script_object, which imports this module, uses the same key).
+constexpr const char* linksKey = "imlui.objects";
+
+/// Pushes the registry table under `key`, made on first use with `mode` as its __mode.
+void pushWeakTable(lua::State* state, const char* key, const char* mode) {
+    if (lua::getfield(state, lua::registryIndex, key) == lua::Type::Table) return;
+    lua::pop(state);
+    lua::newtable(state);
+    lua::createtable(state, 0, 1);
+    lua::pushstring(state, mode);
+    lua::setfield(state, -2, "__mode");
+    lua::setmetatable(state, -2);
+    lua::pushvalue(state, -1);
+    lua::setfield(state, lua::registryIndex, key);
+}
+
+/// Pushes the registry table under `key`, made on first use.
+void pushRegistryTable(lua::State* state, const char* key) {
+    if (lua::getfield(state, lua::registryIndex, key) == lua::Type::Table) return;
+    lua::pop(state);
+    lua::newtable(state);
+    lua::pushvalue(state, -1);
+    lua::setfield(state, lua::registryIndex, key);
+}
+
+/// Pushes the table of element `owner` (its link) and returns true; pushes nothing and returns false when it has none
+/// (gone, or being finalized: Lua clears weak values before finalizers run).
+bool pushOwner(lua::State* state, std::uint64_t owner) {
+    if (lua::getfield(state, lua::registryIndex, linksKey) != lua::Type::Table) {
+        lua::pop(state);
+        return false;
+    }
+    const lua::Type t = lua::rawgeti(state, -1, static_cast<lua::Integer>(owner));
+    lua::remove(state, -2);
+    if (t == lua::Type::Table) return true;
+    lua::pop(state);
+    return false;
+}
+
+} // namespace
+
+struct LuaFunction::Ref {
+    Ref(std::shared_ptr<Life> life, int ref, lua::Integer id, std::uint64_t owner, const void* identity)
+        : life{std::move(life)}, ref{ref}, id{id}, owner{owner}, identity{identity} {}
+    Ref(const Ref&) = delete;
+    Ref& operator=(const Ref&) = delete;
+    Ref(Ref&&) = delete;
+    Ref& operator=(Ref&&) = delete;
+    /// Releases the function while the state lives; a closed state (or one closing, whose token was cleared) isn't
+    /// touched. Runs inside finalizers too (an element's destructor): only raw reads, and writes of nil, which neither
+    /// allocate nor raise.
+    ~Ref() {
+        if (!life->alive) return;
+        lua::State* state = life->state;
+        if (id == 0) {
+            lua::unref(state, ref);
+            return;
+        }
+        if (!lua::checkstack(state, 6)) return;
+        if (lua::getfield(state, lua::registryIndex, weakKey) == lua::Type::Table) {
+            lua::pushnil(state);
+            lua::rawseti(state, -2, id);
+        }
+        lua::pop(state);
+        if (owner == 0) return;
+        if (lua::getfield(state, lua::registryIndex, orphansKey) == lua::Type::Table) {
+            if (lua::rawgeti(state, -1, static_cast<lua::Integer>(owner)) == lua::Type::Table) {
+                lua::pushnil(state);
+                lua::rawseti(state, -2, id);
+                lua::pushnil(state);
+                if (lua::next(state, -2) == 0) { // the element's last one: forget the element
+                    lua::pushnil(state);
+                    lua::rawseti(state, -3, static_cast<lua::Integer>(owner));
+                } else {
+                    lua::pop(state, 2);
+                }
+            }
+            lua::pop(state);
+        }
+        lua::pop(state);
+        if (!pushOwner(state, owner)) return; // its element is gone
+        if (lua::getfield(state, lua::registryIndex, ownedKey) == lua::Type::Table) {
+            lua::pushvalue(state, -2);
+            if (lua::rawget(state, -2) == lua::Type::Table) {
+                lua::pushnil(state);
+                lua::rawseti(state, -2, id);
+            }
+            lua::pop(state);
+        }
+        lua::pop(state, 2);
+    }
+
+    /// Pushes the function: nil when it isn't kept in the registry and was collected.
+    void push(lua::State* state) const {
+        if (id == 0) {
+            lua::rawgeti(state, lua::registryIndex, ref);
+            return;
+        }
+        lua::checkstack(state, 4);
+        if (lua::getfield(state, lua::registryIndex, weakKey) == lua::Type::Table)
+            lua::rawgeti(state, -1, id);
+        else
+            lua::pushnil(state);
+        lua::remove(state, -2);
+        if (owner == 0 || !lua::isnil(state, -1)) return;
+        // Its element died (Lua cleared the weak entry, releaseOwner kept the function).
+        const int base = lua::gettop(state); // the nil is the result unless the function is found
+        if (lua::getfield(state, lua::registryIndex, orphansKey) == lua::Type::Table &&
+            lua::rawgeti(state, -1, static_cast<lua::Integer>(owner)) == lua::Type::Table &&
+            lua::rawgeti(state, -1, id) != lua::Type::Nil) {
+            lua::insert(state, base); // the function in place of the nil
+        }
+        lua::settop(state, base);
+    }
+
+    /// Whether the function is still there (always while it is kept in the registry). The state lives.
+    [[nodiscard]] bool present() const {
+        if (id == 0) return true;
+        lua::State* state = life->state;
+        push(state);
+        const bool there = !lua::isnil(state, -1);
+        lua::pop(state);
+        return there;
+    }
+
+    std::shared_ptr<Life> life;
+    int ref;              ///< the registry reference (id 0)
+    lua::Integer id;      ///< the key in the weak table: the function isn't kept in the registry (0: it is)
+    std::uint64_t owner;  ///< the element that keeps it (0: none)
+    const void* identity; ///< the function's address, for operator== (while it is there, it can't be reused)
+};
+
+namespace {
 
 /// What the token userdata starts with: the address of this constant. tokenAt() checks it (with the size), so a script
 /// that puts another userdata under lifeKey (debug.getregistry) or hands the finalizer one (io.stdout, whose size may
@@ -227,7 +407,7 @@ const std::shared_ptr<LuaFunction::Life>& LuaFunction::lifeOf(lua::State* state)
     lua::setfield(state, -2, "__gc");
     lua::pushboolean(state, false);
     lua::setfield(state, -2, "__metatable");
-    auto life = std::make_shared<Life>(Life{main, true});
+    auto life = std::make_shared<Life>(Life{main, true, 0});
     void* memory = lua::newuserdata(state, sizeof(Token));
     std::construct_at(static_cast<Token*>(memory), Token{&lifeTag, life});
     lua::insert(state, -2);
@@ -237,40 +417,124 @@ const std::shared_ptr<LuaFunction::Life>& LuaFunction::lifeOf(lua::State* state)
     return cache.life;
 }
 
+std::uint64_t& LuaFunction::currentOwner() {
+    thread_local std::uint64_t owner = 0;
+    return owner;
+}
+
+LuaFunction::Owner::Owner(std::uint64_t objectId) : m_previous{std::exchange(currentOwner(), objectId)} {}
+LuaFunction::Owner::~Owner() { currentOwner() = m_previous; }
+
 LuaFunction::LuaFunction(lua::State* state, int idx) {
     if (!lua::isfunction(state, idx)) return;
     idx = lua::absindex(state, idx);
     const std::shared_ptr<Life>& life = lifeOf(state);
     if (!life->alive) return;
-    const void* identity = lua::topointer(state, idx);
-    lua::pushvalue(state, idx);
-    const int ref = lua::ref(state);
-    m_ref = std::make_shared<const Ref>(life, ref, identity);
+    make(state, idx, life, currentOwner(), true);
 }
 
-bool LuaFunction::expired() const { return !m_ref || !m_ref->life->alive; }
+LuaFunction::LuaFunction(lua::State* state, int idx, Weak) {
+    if (!lua::isfunction(state, idx)) return;
+    idx = lua::absindex(state, idx);
+    const std::shared_ptr<Life>& life = lifeOf(state);
+    if (!life->alive) return;
+    make(state, idx, life, 0, false);
+}
 
-lua::State* LuaFunction::liveState() const { return expired() ? nullptr : m_ref->life->state; }
+void LuaFunction::make(lua::State* state, int idx, const std::shared_ptr<Life>& life, std::uint64_t owner, bool keep) {
+    const void* identity = lua::topointer(state, idx);
+    lua::checkstack(state, 6);
+    const int top = lua::gettop(state);
+    if (owner != 0 && !pushOwner(state, owner)) owner = 0; // no table (being finalized): kept like any other
+    if (owner == 0 && keep) {
+        lua::pushvalue(state, idx);
+        const int ref = lua::ref(state);
+        m_ref = std::make_shared<const Ref>(life, ref, 0, 0, identity);
+        return;
+    }
+    // The entries first (they may raise a memory error), then the Ref, whose destructor clears them. An id whose
+    // entries were made but whose Ref wasn't is never used again: they go with the function.
+    const lua::Integer id = ++life->lastId;
+    if (owner != 0) { // the owner's table is at top + 1
+        pushWeakTable(state, ownedKey, "k");
+        lua::pushvalue(state, top + 1);
+        if (lua::rawget(state, -2) != lua::Type::Table) {
+            lua::pop(state);
+            lua::newtable(state);
+            lua::pushvalue(state, top + 1);
+            lua::pushvalue(state, -2);
+            lua::rawset(state, -4); // owned[owner's table] = its functions
+        }
+        lua::pushvalue(state, idx);
+        lua::rawseti(state, -2, id);
+    }
+    pushWeakTable(state, weakKey, "v");
+    lua::pushvalue(state, idx);
+    lua::rawseti(state, -2, id);
+    lua::settop(state, top);
+    m_ref = std::make_shared<const Ref>(life, lua::noRef, id, owner, identity);
+}
 
-void LuaFunction::pushFunction(lua::State* state) const { lua::rawgeti(state, lua::registryIndex, m_ref->ref); }
+/// releaseOwner's protected part: (table, objectId).
+int LuaFunction::releaseOwnerFn(lua::State* state) {
+    // The element table is being finalized, so Lua keeps it as a weak key (with what the ephemeron holds for it) until
+    // the next collection.
+    if (lua::getfield(state, lua::registryIndex, ownedKey) != lua::Type::Table) return 0; // 3
+    lua::pushvalue(state, 1);
+    if (lua::rawget(state, 3) != lua::Type::Table) return 0; // 4: the element's functions
+    pushRegistryTable(state, orphansKey);                     // 5
+    lua::pushvalue(state, 4);
+    lua::rawseti(state, 5, lua::tointeger(state, 2)); // orphans[objectId] = functions
+    lua::pushvalue(state, 1);
+    lua::pushnil(state);
+    lua::rawset(state, 3); // owned[table] = nil
+    return 0;
+}
+
+void LuaFunction::releaseOwner(lua::State* state, int table, std::uint64_t objectId) {
+    table = lua::absindex(state, table);
+    // A protected call of its own (with the table as its argument): a memory error must not unwind the finalizer that
+    // calls this.
+    if (!lua::checkstack(state, 8)) return;
+    lua::pushcfunction(state, &releaseOwnerFn);
+    lua::pushvalue(state, table);
+    lua::pushinteger(state, static_cast<lua::Integer>(objectId));
+    if (lua::pcall(state, 2, 0, 0) != lua::ok) {
+        luaui::reportError("LuaFunction: " +
+                           std::string{lua::isstring(state, -1) ? lua::tostring(state, -1) : "error"});
+        lua::pop(state);
+    }
+}
+
+bool LuaFunction::expired() const { return !m_ref || !m_ref->life->alive || !m_ref->present(); }
+
+lua::State* LuaFunction::liveState() const { return !m_ref || !m_ref->life->alive ? nullptr : m_ref->life->state; }
+
+bool LuaFunction::pushFunction(lua::State* state) const {
+    m_ref->push(state);
+    return !lua::isnil(state, -1);
+}
 
 bool LuaFunction::push(lua::State* state) const {
-    if (expired() || lua::mainthread(state) != m_ref->life->state) {
+    if (!m_ref || !m_ref->life->alive || lua::mainthread(state) != m_ref->life->state) {
         lua::pushnil(state);
         return false;
     }
-    pushFunction(state);
-    return true;
+    return pushFunction(state);
 }
 
 bool LuaFunction::operator==(const LuaFunction& other) const {
     if (!m_ref || !other.m_ref) return !m_ref && !other.m_ref;
-    return m_ref->life == other.m_ref->life && m_ref->identity == other.m_ref->identity;
+    if (m_ref == other.m_ref) return true;
+    // Two handles of one function, while it is there: a collected function's address may be reused by another one.
+    return m_ref->life == other.m_ref->life && m_ref->identity == other.m_ref->identity &&
+           (!m_ref->life->alive || (m_ref->present() && other.m_ref->present()));
 }
 
 bool LuaFunction::refersTo(lua::State* state, int idx) const {
-    return lua::isfunction(state, idx) && !expired() && lua::mainthread(state) == m_ref->life->state &&
-           lua::topointer(state, idx) == m_ref->identity;
+    return lua::isfunction(state, idx) && m_ref && m_ref->life->alive &&
+           lua::mainthread(state) == m_ref->life->state && lua::topointer(state, idx) == m_ref->identity &&
+           m_ref->present();
 }
 
 void LuaFunction::reportBadResult(std::string_view why) {
