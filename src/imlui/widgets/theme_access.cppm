@@ -41,6 +41,11 @@ void endInert();
 /// How many inert scopes are open: to restore with restoreInertDepth() when an error cut a render pass short (ImGui's
 /// own item flag stack is recovered by then).
 [[nodiscard]] std::size_t inertDepth();
+
+/// Places the next tooltip window (call right before BeginTooltip) at the last item instead of at the mouse: centered
+/// on it, `gap` pixels above it (`above`) or below, on the other side when the item's viewport has no room there, and
+/// kept inside that viewport. `size` is the tooltip's whole size, padding included.
+void placeTooltip(ImVec2 size, bool above, float gap);
 void restoreInertDepth(std::size_t depth);
 
 [[nodiscard]] Color disabledContent();
@@ -95,6 +100,19 @@ void endInert() {
 }
 
 std::size_t inertDepth() { return inertScopes.size(); }
+
+void placeTooltip(ImVec2 size, bool above, float gap) {
+    const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+    const ImGuiViewport* vp = ImGui::GetWindowViewport();
+    const ImVec2 lo = vp->WorkPos, hi = {vp->WorkPos.x + vp->WorkSize.x, vp->WorkPos.y + vp->WorkSize.y};
+    const float overY = min.y - gap - size.y, underY = max.y + gap;
+    const bool fitsOver = overY >= lo.y, fitsUnder = underY + size.y <= hi.y;
+    float y = above ? (fitsOver || !fitsUnder ? overY : underY) : (fitsUnder || !fitsOver ? underY : overY);
+    y = std::clamp(y, lo.y, std::max(lo.y, hi.y - size.y));
+    float x = (min.x + max.x - size.x) * 0.5f;
+    x = std::clamp(x, lo.x, std::max(lo.x, hi.x - size.x));
+    ImGui::SetNextWindowPos({std::floor(x), std::floor(y)}, ImGuiCond_Always);
+}
 
 void restoreInertDepth(std::size_t depth) {
     if (inertScopes.size() > depth) inertScopes.resize(depth);

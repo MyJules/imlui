@@ -249,9 +249,16 @@ void tooltip(std::string_view s) {
     }
     ImGui::PushStyleColor(ImGuiCol_PopupBg, scheme().inverseSurface.vec4());
     ImGui::PushStyleColor(ImGuiCol_Text, scheme().inverseOnSurface.vec4());
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {dp(8), dp(4)});
+    const ImVec2 pad{dp(8), dp(4)};
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, pad);
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, dp(shape().extraSmall));
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
+    {
+        // At the element, not the mouse: centered 4dp above it (below without room), as Material's plain tooltip.
+        const FontScope fs{TextStyle::BodySmall};
+        const ImVec2 text = ImGui::CalcTextSize(s.data(), s.data() + s.size());
+        placeTooltip({text.x + 2.0f * pad.x, text.y + 2.0f * pad.y}, true, dp(4));
+    }
     ImGui::BeginTooltip();
     {
         FontScope fs{TextStyle::BodySmall};

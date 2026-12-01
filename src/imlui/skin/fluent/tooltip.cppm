@@ -53,6 +53,14 @@ void tooltip(const Look& look, std::string_view s) {
     // A tooltip window takes the window rounding, but the popup border size.
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, controlRadius(look));
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
+    {
+        // At the element, not the mouse: centered 4dp above it (below without room), Fluent's default positioning
+        // ("above", offset 4). Its size: the wrapped text, the padding at the sides, `top` above and `bottom` below.
+        const FontScope fs{tooltipStyle};
+        const float wrap = dp(tooltipMaxWidth) - 2.0f * padX;
+        const ImVec2 text = ImGui::CalcTextSize(s.data(), s.data() + s.size(), false, wrap);
+        md::placeTooltip({text.x + 2.0f * padX, text.y + top + bottom}, true, dp(4));
+    }
     ImGui::BeginTooltip();
     drawWindowShadow(c.shadow8, controlRadius(look));
     {

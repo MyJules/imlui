@@ -618,3 +618,44 @@ TEST_F(PointerPropsTest, ATooltipStaysWhileItsButtonIsPressedAndDisablesItself) 
         EXPECT_FALSE(shown());
     }
 }
+
+// A tooltip is placed at its element, not at the mouse: centered on it, 4dp above it, where it stays while the mouse
+// moves over the element; below it when the window has no room above (an element at the window's top).
+TEST_F(PointerPropsTest, ATooltipIsPlacedAtItsElementNotAtTheMouse) {
+    for (const char* design : {"material", "fluent"}) {
+        SCOPED_TRACE(design);
+        run(std::format(R"(theme {{ design = "{0}" }}
+            root = Column {{ Last {{ id = "top_{0}", Button {{ "Top", tooltip = "At the top" }} }},
+                            Pad {{ h = 200 }},
+                            Last {{ id = "mid_{0}", Button {{ "A wider button here", tooltip = "Placed above" }} }} }})",
+                                 design));
+        const auto tip = []() -> const ImGuiWindow* {
+            for (const ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+                if ((w->Flags & ImGuiWindowFlags_Tooltip) != 0 && w->Active) return w;
+            return nullptr;
+        };
+        frames(3);
+        const test::LastItemProbe& mid = last(std::string{"mid_"} + design);
+        const ImVec2 lo = mid.min(), hi = mid.max();
+        mouse(lo.x + 5.0f, lo.y + 5.0f);
+        frames(90);
+        const ImGuiWindow* w = tip();
+        ASSERT_NE(w, nullptr);
+        const ImVec2 at = w->Pos;
+        EXPECT_NEAR(w->Pos.y + w->Size.y, lo.y - dp(4), 1.5f); // above, 4dp away
+        EXPECT_NEAR(w->Pos.x + w->Size.x * 0.5f, (lo.x + hi.x) * 0.5f, 1.5f); // centered
+        mouse(hi.x - 5.0f, hi.y - 5.0f); // the mouse moves over the element: the tooltip stays
+        frames(3);
+        ASSERT_NE(tip(), nullptr);
+        EXPECT_EQ(tip()->Pos.x, at.x);
+        EXPECT_EQ(tip()->Pos.y, at.y);
+
+        const test::LastItemProbe& top = last(std::string{"top_"} + design);
+        mouse(top.min().x + 5.0f, top.min().y + 5.0f);
+        frames(90);
+        ASSERT_NE(tip(), nullptr);
+        EXPECT_NEAR(tip()->Pos.y, top.max().y + dp(4), 1.5f); // no room above: below
+        mouse(hi.x + 600.0f, hi.y + 600.0f);
+        frames(5);
+    }
+}
