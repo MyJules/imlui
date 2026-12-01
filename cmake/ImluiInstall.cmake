@@ -11,16 +11,16 @@
 #     lib/imlui/                 the vendored static libraries   (imlui::ext_lua, ext_imgui, ext_sdl3, ...)
 #     lib/cmake/imlui/           imluiConfig.cmake, imluiConfigVersion.cmake, imluiTargets*.cmake, cxx-modules/
 #                                (module metadata), the helpers (ImluiResources.cmake, ImluiWarnings.cmake,
-#                                ImluiLuaDefinitions.cmake, ImluiStd.cmake: the config builds the module `std` in the
-#                                app; ImluiUiTests.cmake and ImluiUiTestsDiscover.cmake, though imlui::testing isn't
-#                                installed yet) and imlui_icon.ico (the executable icon ImluiResources.cmake compiles in)
+#                                ImluiLuaDefinitions.cmake, ImluiUiTests.cmake and ImluiUiTestsDiscover.cmake, though
+#                                imlui::testing isn't installed yet) and imlui_icon.ico (the executable icon
+#                                ImluiResources.cmake compiles in)
 #     include/imlui/modules/     the module interface units, as laid out in src/ (imlui/..., wrap/...); not
 #                                imlui.embedded.imlui, private to imlui_files, whose archive holds the blob
 #     include/imlui/ext/<name>/  the vendored headers the modules include: lua, imgui, SDL, spdlog, stb, zstd
 #     share/imlui/licenses/      imlui's license, the vendored code's and the fonts'
 #
 # C++20 modules aren't installed as BMIs (they depend on the compiler and its flags): the interface units are, and an
-# app's CMake (3.28+, Ninja) rebuilds their BMIs with the app's compiler, from the include folders, definitions and
+# app's CMake (4.5+, Ninja) rebuilds their BMIs with the app's compiler, from the include folders, definitions and
 # link libraries exported with them. That's why the vendored libraries the wrappers include are exported too, with
 # their headers under include/imlui/ext/ (a private folder: they don't clash with another copy of the same library),
 # and why an install carries the library's own files embedded (imlui_files_install, src/CMakeLists.txt): the generated
@@ -85,7 +85,7 @@ configure_package_config_file(${PROJECT_SOURCE_DIR}/cmake/imluiConfig.cmake.in
 write_basic_package_version_file(${PROJECT_BINARY_DIR}/imluiConfigVersion.cmake COMPATIBILITY SameMinorVersion)
 install(FILES ${PROJECT_BINARY_DIR}/imluiConfig.cmake ${PROJECT_BINARY_DIR}/imluiConfigVersion.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiResources.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiWarnings.cmake
-              ${PROJECT_SOURCE_DIR}/cmake/ImluiStd.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiLuaDefinitions.cmake
+              ${PROJECT_SOURCE_DIR}/cmake/ImluiLuaDefinitions.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiUiTests.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiUiTestsDiscover.cmake
         DESTINATION ${IMLUI_INSTALL_CMAKEDIR})
 # The executable icon imlui_add_resources compiles into an app on Windows, found next to ImluiResources.cmake.

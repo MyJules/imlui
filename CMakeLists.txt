@@ -1,4 +1,9 @@
-cmake_minimum_required(VERSION 3.28)
+# 4.5: `import std`. Every imlui module, tool and test imports `std` instead of including the standard headers, and
+# CMake 4.5 builds the module for any C++20 target it scans for modules (nothing to set: there's no
+# CMAKE_CXX_MODULE_STD any more), from the standard library's own module source (the MSVC STL's modules/std.ixx,
+# libc++'s or libstdc++'s modules.json), once per set of compile options its importers use (-ftrapv in Debug, the
+# sanitizers: clang refuses a BMI built with a different -ftrapv). 4.4 has no `import std` for clang on the MSVC STL.
+cmake_minimum_required(VERSION 4.5)
 project(imlui VERSION 0.1.0 LANGUAGES C CXX)
 
 # imlui is a library. An app consumes it in one of three ways (docs/getting-started.md, "Adding imlui to your
@@ -36,7 +41,6 @@ include(ImluiSanitizers)
 include(ImluiResources)
 include(ImluiLuaDefinitions) # imlui_add_lua_definitions: an app's editor definitions as a build step
 include(ImluiUiTests) # imlui_add_ui_tests: an app's scripted UI tests as CTests (links imlui::testing)
-include(ImluiStd) # imlui_add_std_module: the module `std` every imlui module imports (src/CMakeLists.txt)
 
 option(IMLUI_BUILD_TESTS "Build the imlui unit and smoke tests" ${PROJECT_IS_TOP_LEVEL})
 # Install rules and the CMake package (find_package(imlui CONFIG), cmake/ImluiInstall.cmake). An installed library

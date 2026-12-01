@@ -13,9 +13,9 @@ Clang.
 | Tool | Notes |
 |---|---|
 | **LLVM / clang** | `clang` and `clang++` must be on `PATH` (the presets set `CMAKE_C_COMPILER=clang`, `CMAKE_CXX_COMPILER=clang++`). It needs to be recent enough for C++20 modules with CMake's module scanning. |
-| **CMake ≥ 3.28** | Needed for `FILE_SET CXX_MODULES`. |
+| **CMake ≥ 4.5** | imlui's modules `import std;`, and CMake 4.5 is the first to build the module `std` for clang on the MSVC STL (for any C++20 target, nothing to set). |
 | **Ninja** | The presets use the Ninja generator, which CMake requires for C++ modules. |
-| **Visual Studio or Build Tools, with a Windows SDK** | On Windows, clang uses the MSVC STL and the Windows SDK libraries. If clang can't find them, configure from a *Developer PowerShell for VS*. imlui's modules `import std;`, built from the STL's `modules/std.ixx` (Visual Studio 2022 17.5 or newer). Elsewhere the standard library must ship its module source (libc++ or libstdc++ with `*.modules.json`), or set `IMLUI_STD_MODULE_SOURCE` to it. |
+| **Visual Studio or Build Tools, with a Windows SDK** | On Windows, clang uses the MSVC STL and the Windows SDK libraries. If clang can't find them, configure from a *Developer PowerShell for VS*. imlui's modules `import std;`, which CMake builds from the STL's `modules/std.ixx` (MSVC toolset 14.36, Visual Studio 2022 17.6, or newer). Elsewhere the standard library must ship its module source (libc++ or libstdc++ with `*.modules.json`). |
 | OpenGL | Provided by the system driver (`find_package(OpenGL)`). |
 | Direct3D 12, Vulkan, Metal | For the SDL_GPU renderer (`ApplicationWindow { renderer = "gpu" }`): Direct3D 12 comes with the Windows SDK and the OS, Metal with macOS; Vulkan needs no SDK (SDL carries its headers and loads the system's loader at run time). |
 
@@ -51,7 +51,7 @@ Every way gives the app the same names: the target `imlui::imlui`, the helpers `
 `IMLUI_EMBED_RESOURCES` (table below). The top-level `CMakeLists.txt` starts the same way in all three:
 
 ```cmake
-cmake_minimum_required(VERSION 3.28)
+cmake_minimum_required(VERSION 4.5)
 project(my_app LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -62,6 +62,13 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/bin)
 ```
 
 followed by one of these, then `add_subdirectory(src)`.
+
+`cmake_minimum_required(VERSION 4.5)` is the part that matters for `import std`: imlui's modules, and the module
+`imlui_add_resources` generates, import `std`, which CMake 4.5 builds for every C++20 target with module scanning
+(the default), the app's too, with that target's own compile options. There's nothing to turn on (CMake 4.5 has no
+`CMAKE_CXX_MODULE_STD` any more). An app that compiles its targets with `-Werror` and its own warning flags (not
+`imlui_set_warnings`) adds `-Wno-include-angled-in-module-purview`: `std` is compiled with them, and the MSVC STL's
+`std.ixx` includes its headers in the module purview.
 
 **a) Git submodule and `add_subdirectory`** (what imlui-example does). The app's repository pins the imlui commit,
 and changing `vendor/imlui` while working on the app is a normal edit-build loop.
@@ -120,7 +127,7 @@ app's options say and whichever build it was installed from (`IMLUI_INSTALL`,
 [Architecture](architecture.md#install-layout), which also lists what is installed where).
 
 C++20 modules aren't installed as compiled BMIs, which belong to one compiler and one set of flags: the module
-sources are, and the app's CMake (3.28+, Ninja) compiles their BMIs again inside the app's build (the first build
+sources are, and the app's CMake (4.5+, Ninja) compiles their BMIs again inside the app's build (the first build
 and after a reinstall: a minute or two). So the app needs the same compiler (clang), and the installed libraries
 must be ABI-compatible with it: the same target, and on Windows the same C runtime (a Debug app links a Debug
 install: `/MDd` and `/MD` don't mix). Installing a dev build works too: the library's own files are embedded for

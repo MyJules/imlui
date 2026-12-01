@@ -9,7 +9,7 @@ These rules apply to all C++ in `src/`, `tools/` and `tests/`, and to apps built
 - C++20, **modules only**. Headers are included only in the global module fragment
   (`module;` ... `export module x;`) of a module, and only third-party headers.
 - The standard library is **`import std;`**, never `#include <string>` and the like: the first import after the module
-  declaration (`cmake/ImluiStd.cmake` builds the module). `import std` exports no macros and nothing in the global
+  declaration (CMake 4.5+ builds the module). `import std` exports no macros and nothing in the global
   namespace, so a file that needs a C macro (`EOF`, `SIZE_MAX`) or a non-standard C function (`_putenv_s`,
   `setenv`) includes the C header for it (`<stdio.h>`, `<stdlib.h>`) in its global module fragment and says why.
 - An app's `main.cpp`, `tests/smoke_host/main.cpp` and every other non-module file use `import` only. They never `#include`.

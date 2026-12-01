@@ -34,6 +34,13 @@ function(imlui_set_warnings target)
             -Wunused
             -Wextra-semi
             -Wmissing-declarations
+            # CMake compiles the module `std` with the compile options of the target that imports it, these
+            # included, and the MSVC STL's std.ixx #includes its headers in the module purview: 57 of these
+            # warnings, errors here. CMake adds -Wno-reserved-module-identifier for `std`, not this, and there's no
+            # way to give the std BMI options of its own. Our modules include in the global module fragment only
+            # (CODE_STYLE.md), so we give up the warning for them too. (The dependency scan of std.ixx still prints
+            # them as warnings: clang-scan-deps ignores -Wno-... flags.)
+            -Wno-include-angled-in-module-purview
         )
         target_compile_options(${target} PRIVATE "$<BUILD_INTERFACE:${flags}>")
     endif()

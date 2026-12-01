@@ -6,7 +6,7 @@ The full rules are in [`CODE_STYLE.md`](../CODE_STYLE.md). `.clang-format` and `
 them. In short:
 
 - **C++20 modules only.** `#include` appears only in a module's global module fragment, and only for third-party
-  headers. The standard library is `import std;` (built by `cmake/ImluiStd.cmake`), never a standard header; a C
+  headers. The standard library is `import std;` (CMake 4.5+ builds the module), never a standard header; a C
   header only for a macro or a non-standard function `import std` doesn't export. `tests/smoke_host/main.cpp` (and
   an app's `main.cpp`) uses `import` only. Test files in `tests/` are the one exception: they include
   `<gtest/gtest.h>`, because the GoogleTest macros can't cross a module boundary, and nothing else.

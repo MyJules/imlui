@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.28)
+cmake_minimum_required(VERSION 4.5)
 project(imlui_consumer LANGUAGES C CXX)
 
 # A minimal app that consumes imlui the way an app does, in one of the ways docs/getting-started.md describes

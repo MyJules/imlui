@@ -89,7 +89,9 @@ else()
     set(SDL_REVISION "SDL-release-3.4.20" CACHE STRING "" FORCE)
     add_subdirectory(SDL EXCLUDE_FROM_ALL)
     # Its own install rules are off; ours install the library and its headers under the private folder instead.
-    set_target_properties(SDL3-static PROPERTIES SYSTEM ON EXPORT_NAME ext_sdl3)
+    # No module scanning, as for the other vendored libraries: CMake would also build the module `std` for its C++
+    # sources (with SDL's flags), which import nothing.
+    set_target_properties(SDL3-static PROPERTIES CXX_SCAN_FOR_MODULES OFF SYSTEM ON EXPORT_NAME ext_sdl3)
     if(WIN32) # its fallbacks to the CRT's itoa family, which the CRT headers mark deprecated
         target_compile_definitions(SDL3-static PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE)
     endif()
