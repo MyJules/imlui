@@ -62,3 +62,20 @@ imlui_add_fuzz_target(names LIBRARIES imlui_core)
 
 # PNG and JPEG decoding (stb_image).
 imlui_add_fuzz_target(image LIBRARIES imlui_core)
+
+# The leak suite's randomized churn (tests/support/churn.cppm), driven by the input's bytes: a script of the built-in
+# element types and actions on it, run in the headless harness (tests/support/headless_frame.cppm), which the test
+# support modules here are built for (as imlui_tests builds them). Seeds: corpus/churn/ (random bytes).
+add_library(imlui_fuzz_churn_support STATIC)
+target_sources(imlui_fuzz_churn_support
+    PUBLIC
+        FILE_SET CXX_MODULES
+        BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/../support
+        FILES ../support/headless_frame.cppm ../support/churn.cppm
+)
+target_link_libraries(imlui_fuzz_churn_support PUBLIC imlui ext::lua ext::imgui)
+target_compile_definitions(imlui_fuzz_churn_support PRIVATE IMLUI_RESOURCES_DIR="${PROJECT_SOURCE_DIR}/src/resources"
+                                                            IMLUI_FONT_DIR="${PROJECT_SOURCE_DIR}/external/fonts")
+imlui_set_warnings(imlui_fuzz_churn_support)
+imlui_set_hardening(imlui_fuzz_churn_support)
+imlui_add_fuzz_target(churn LIBRARIES imlui_fuzz_churn_support)

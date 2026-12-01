@@ -305,6 +305,37 @@ TEST_F(TransitionTest, TypedPropertyEases) {
     EXPECT_EQ(m_h.instance<ProgressBar>("bar")->value(), 1.0);
 }
 
+// An overshoot doesn't carry a type's own number below 0 when it moves between values of 0 or more: a Grid's spacing
+// eased from 100 down to 4 by `outBack` held 0 instead of reaching -5.6 (and reporting it), then came back to 4. A
+// move to a negative target still overshoots it. Found by the randomized leak suite (churn seed 27).
+TEST_F(TransitionTest, AnOvershootStaysAtZeroOrMore) {
+    run(R"(
+        s = state { v = 100 }
+        root = Column { Probe { id = "p", value = function() return s.v end,
+                                transition = { value = { duration = 300, easing = "outBack" } } } })");
+    frames(2);
+    run("s.v = 4");
+    double lowest = 100.0;
+    bool belowTarget = false;
+    for (int i = 0; i < 40; ++i) {
+        frame();
+        lowest = std::min(lowest, probe().rendered);
+        belowTarget = belowTarget || probe().rendered < 4.0;
+    }
+    EXPECT_EQ(lowest, 0.0); // it overshot, and held 0
+    EXPECT_TRUE(belowTarget);
+    EXPECT_EQ(probe().rendered, 4.0);
+    // Down to a negative target, the overshoot goes past it.
+    run("s.v = -4");
+    lowest = 4.0;
+    for (int i = 0; i < 40; ++i) {
+        frame();
+        lowest = std::min(lowest, probe().rendered);
+    }
+    EXPECT_LT(lowest, -4.0);
+    EXPECT_EQ(probe().rendered, -4.0);
+}
+
 // A static field (a plain value) eases when it is assigned, and keeps syncing while it moves although static
 // properties are skipped otherwise; once it settles, its sync goes back to the skip (Box::animating is empty: the
 // instance's value isn't read any more). An integer property doesn't animate (the entry for it is reported).

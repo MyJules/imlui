@@ -34,6 +34,7 @@ struct Area {
     ImGuiID node = 0;            ///< the dock node windows dock into
     std::uint64_t generation = 0; ///< the layout build that made it
     bool current = false;         ///< published on this frame (else on the last: its DockSpace renders later)
+    int frame = 0;                ///< the ImGui frame it was published on
 };
 
 /// Publishes `name` for this frame: `node` in the dock space `space` (whose central node stands in when `node` is
@@ -54,6 +55,7 @@ struct Placement {
     bool floating = false;        ///< the layout leaves it floating: it isn't docked, also not at its `dock`
     std::uint64_t generation = 0; ///< the layout build that placed it
     bool current = false;         ///< published on this frame (else on the last: its DockSpace renders later)
+    int frame = 0;                ///< the ImGui frame it was published on
 };
 
 /// Publishes for this frame that the layout of the dock space `space` built at `generation` (by `owner`) puts the
@@ -192,7 +194,8 @@ std::optional<Area> find(std::string_view name) {
     // The user emptied the area and ImGui merged it into its sibling: its dock space's central node instead.
     return Area{.node = nodeOrCentral(e->node, e->space),
                 .generation = e->generation,
-                .current = e->frame == ImGui::GetFrameCount()};
+                .current = e->frame == ImGui::GetFrameCount(),
+                .frame = e->frame};
 }
 
 void withdraw(const void* owner) {
@@ -210,7 +213,8 @@ std::optional<Placement> placement(std::string_view key) {
     return Placement{.node = e->node ? nodeOrCentral(e->node, e->space) : 0,
                      .floating = e->node == 0,
                      .generation = e->generation,
-                     .current = e->frame == ImGui::GetFrameCount()};
+                     .current = e->frame == ImGui::GetFrameCount(),
+                     .frame = e->frame};
 }
 
 bool nameWindow(const void* owner, std::string_view key, bool named, ImGuiID window, std::string_view dock) {

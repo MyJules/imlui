@@ -642,6 +642,81 @@ source lines (`[leak] trace:`). A capacity that doubled shows up there too: look
 A growth found but not fixed yet goes into the scenario's `m_known` (printed as `KNOWN` with the reason, instead of
 failing) with a minimal `DISABLED_` test; remove the entry and enable the test with the fix. None is left today.
 
+#### Randomized churn
+
+The scenarios churn what someone thought of; the randomized churn (`LeakRandomChurnTest` in the same file, the
+generator in `tests/support/churn.cppm`, `imlui.test.churn`) churns what nobody did. From a seed it writes a UI script
+and a list of actions on it, runs them under the same samples, and fails on a metric that keeps growing, on a Lua
+error and on a crash (run it under `clang-asan` too).
+
+- **The script** is a random tree of the element types the `TypeRegistry` holds, with random valid props: each prop's
+  values come from its LuaLS type (a boolean, a number, a string, a color, a name of an `---@alias` such as
+  `ButtonVariant`, a list), so a new element type or prop is churned without a change to the generator. What it knows
+  by name: the containers (whose children may be anything), the types it places itself (`If`, `Loader`, `Repeater`,
+  `ListView`, `TabBar`, the navigation, menus, dialogs, drawers, a `DockSpace` and its `Window`s), and the props whose
+  valid values a type can't tell (`overrides()`: a `url` is never set, a `format` is a valid one, ...); every other type
+  is a leaf. Props are plain values, bindings or `bind()`s to a `state` `s`; some elements get an id. The common props
+  come too: `visible`, `enabled`, `tooltip`, the visual props, sizes, `transition`, `enter` / `exit`, `hovered`,
+  `pressed`, the handlers.
+- **The actions**: state writes (an `If`'s condition, a `Loader`'s page, a model edited with new and kept keys, a
+  dialog or drawer opened, a bound prop), props set through ids (`nil` too), element methods without arguments,
+  snackbars, a dock layout reset or reloaded, a window docked elsewhere, theme switches (design, dark, seed,
+  `fontScale`, tokens), zoom, window sizes, time passing, timers and watchers, hot reloads (some failing, at the
+  script's start or end), and input through `ui.native` (moves, clicks, drags, the wheel, keys with modifiers, typed
+  text, fingers, the pen), also a press, a change that may destroy what was pressed, then the release.
+- **The samples**: the script runs, a tour bakes the fonts of every zoom, font scale and design, a fifth of the actions
+  warm up, then four segments run. Before each sample `churn.reset()` puts back what the actions changed (the state,
+  the props set through ids, the theme, the zoom, the size, the input), Escape closes what is open, and the font atlas
+  is compacted to the sizes in use, so the samples compare the same UI. A metric fails when it grew past its allowance
+  over each of the last three segments: a leak grows all along, while a cache that fills or a capacity that reaches a
+  new high grows once in a while.
+
+`IMLUI_CHURN_SEED` picks the seeds (`7`, `1,5,9` or `1-200`; default 1, 2, 3), each its own test
+(`Seeds/LeakRandomChurnSeed.Churn/seed<n>`, a fresh harness: the same result alone or among others), and
+`IMLUI_CHURN_STEPS` the actions per seed (default 90, a few seconds in all). The long mode is more of both, run by
+ctest in parallel:
+
+```sh
+IMLUI_CHURN_SEED=1-500 IMLUI_CHURN_STEPS=2000 ctest --preset clang-debug -L leak -j 8
+```
+
+A failure names the seed, the actions and the metric (`heap.bytes grew from ... over actions 120..299`), or the error
+and the action that raised it. More:
+
+- `IMLUI_CHURN_VERBOSE=1` prints each action as it runs (what ran last before a crash) and the samples. A crash in a
+  debug build prints its call stack (a failed STL check too).
+- `IMLUI_CHURN_PRINT=1` prints each seed's script.
+- `IMLUI_LEAK_TRACE=1` with `IMLUI_CHURN_VERBOSE=1` prints where the last segment's allocations that stayed come from.
+- `IMLUI_CHURN_SESSION=1` runs the seeds one after the other in one harness (`LeakRandomChurnTest.Session`), each
+  script a hot reload of the last: what one left behind meets the next.
+
+**The minimizer.** `IMLUI_CHURN_MINIMIZE=1` shrinks a failing seed to the smallest repro that still fails: the actions
+(complements of chunks, ddmin), the operations inside them, then the elements and props of the script, again until
+nothing more goes (at most `IMLUI_CHURN_MINIMIZE_SECONDS`, 900). A growth is checked with the actions repeated as a
+cycle under the samples; when that doesn't show it (a reload in the cycle starts over what the run piled up), with the
+run as it was, in a test process of its own (a fresh harness) for each candidate, `IMLUI_CHURN_MINIMIZE_TRIES` times
+(default 1) for a growth that shows on some runs only (the order of a Lua table keyed by addresses differs from run to
+run). An error is checked with the run as it was (its samples as `{ sample = true }` operations). A crash can't be
+minimized in the process it kills: `IMLUI_CHURN_CRASH=<text>` (a function on the crash's stack, ASan's report) runs
+each candidate in a test process of its own and keeps it while its output shows the text:
+
+```sh
+IMLUI_CHURN_SEED=36 IMLUI_CHURN_STEPS=300 IMLUI_CHURN_MINIMIZE=1 IMLUI_CHURN_CRASH=DockNodeUpdateHasCentralNodeChild \
+    build/clang-debug/bin/imlui_tests --gtest_filter=Seeds/LeakRandomChurnSeed.Churn/seed36
+```
+
+The repro is printed and written to `churn-repro-<seed>.lua`: a Lua chunk returning `{ setup = <script>, cycle = {
+<action>, ... } }`, each action a list of operations (`{ lua = "..." }`, `{ frames = n }`, `{ advance = s }`, `{ size =
+{ w, h } }`, `{ text = "..." }`, `{ reload = true }`, `{ reload = false, at = 0 }`, `{ sample = true }`).
+`IMLUI_CHURN_REPRO=<file>` runs one (`LeakRandomChurnTest.Repro`): its cycle repeated under the samples, once with
+`IMLUI_CHURN_REPRO_ONCE=1` (a crash, an error), or as a seed's run with `IMLUI_CHURN_REPRO_LINEAR=1` (the repro says
+which). In a regression test, `runRepro(text)` takes it as it is; the fixes
+so far got tests of their own, written from the repro.
+
+**The fuzz target.** `tests/fuzz/churn.cpp` is the same generator driven by a fuzzer's bytes instead of a seed (a
+choice reads a byte or a few; zeros, once they run out, make the simplest script): crashes and Lua errors, no samples.
+See [Fuzzing](#fuzzing).
+
 ### Memory stats, the overlay and leak warnings
 
 `imlui::memoryStats(state)` (module `imlui.diag.memory_stats`, also `native.memoryStats()` in Lua, see
@@ -782,6 +857,8 @@ clang-debug` for those on a desktop.
 | `IMLUI_MEMORY_OVERLAY=0\|1\|open` | The memory overlay and leak warnings: `0` off, `1` on (also in a release build), `open` on with the overlay open from the start (`EngineConfig::memoryDiagnostics`, `memoryOverlayOpen`; read by `defaultConfig`, which turns them on in dev builds). See [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings). |
 | `IMLUI_LEAK_CYCLES=n` | Leak suite only (`tests/leak_churn_test.cpp`): run `n` cycles per scenario (the long mode). See [The leak suite](#the-leak-suite). |
 | `IMLUI_LEAK_TRACE=1` | Leak suite only, debug builds on Windows: print the allocation sites of what each scenario's second half left. See [The leak suite](#the-leak-suite). |
+| `IMLUI_CHURN_SEED=s` | Randomized churn only: the seeds (`7`, `1,5,9`, `1-200`), a test each. `IMLUI_CHURN_STEPS=n`: the actions per seed. See [Randomized churn](#randomized-churn). |
+| `IMLUI_CHURN_MINIMIZE=1` | Randomized churn only: shrink a failing seed to a repro (`IMLUI_CHURN_CRASH=<text>` for a crash, `IMLUI_CHURN_MINIMIZE_SECONDS`, `IMLUI_CHURN_MINIMIZE_TRIES`). `IMLUI_CHURN_REPRO=<file>` runs one (`IMLUI_CHURN_REPRO_ONCE=1`: once; `IMLUI_CHURN_REPRO_LINEAR=1`: as a seed's run). Also `IMLUI_CHURN_VERBOSE=1`, `IMLUI_CHURN_PRINT=1`, `IMLUI_CHURN_SESSION=1`. See [Randomized churn](#randomized-churn). |
 | `IMLUI_LEAK_REPORT=0` | Debug builds on Windows: no [exit-time leak report](#the-exit-time-leak-report) (apps and the test executable; a leaking test then exits with its own code instead of 3). |
 | `IMLUI_LEAK_BREAK=n` | Debug builds on Windows: stop the debugger at the CRT's allocation number `n` (`_CrtSetBreakAlloc`), the `#n` of an exit-time leak report. |
 | `IMLUI_SMOKE_RUNS=n` | Test host only (`imlui_smoke_host`): call `Engine::run()` `n` times on the same `Engine`, failing when a run renders nothing. For `smoke.rerun`. |
@@ -1024,6 +1101,7 @@ defining libFuzzer's `LLVMFuzzerTestOneInput`:
 | `manifest` | a resource manifest's Lua text | `evaluateManifest` (the sandbox, the instruction and memory limits) returns groups or an error; groups whose `base` stays inside the fixture `tests/fuzz/manifest_root/` are resolved against it (`resolveManifest`, `manifestListing`). |
 | `names` | two strings, split at the first newline | Resource names and glob patterns (`imlui.resources.name`, `imlui.resources.glob`): a normalized path or name is a fixed point, a parsed name round-trips through `full()` and has a folder, a resolved name is normalized, `globMatch` agrees with a backtracking reference matcher on inputs up to 12 characters and with plain comparison on patterns without wildcards, and `globRoot` is a prefix of a valid pattern. |
 | `image` | PNG or JPEG bytes | `decodeImage` (stb_image) decodes or fails with a reason; a decoded image has `width * height * 4` bytes. Images over 4096 x 4096 pixels are skipped. |
+| `churn` | the choices of the randomized churn | The leak suite's [randomized churn](#randomized-churn) (`tests/support/churn.cppm`) with its choices read from the input instead of a seed: a script of the built-in element types and up to 48 actions on it, run in a fresh headless harness (`tests/support/headless_frame.cppm`, built into `imlui_fuzz_churn_support`). A Lua error (but a failing reload's own) aborts, with the script; no samples. Its corpus is random bytes. About 3 inputs a second; on Windows run it with `ASAN_OPTIONS=detect_container_overflow=0` (else ASan reports a `container-overflow` in `std::string` code on the first input: the STL's container annotations, which libFuzzer's runtime on Windows is built without; the replay under `clang-asan` checks them). |
 
 Each target is built two ways (`tests/fuzz/CMakeLists.txt`, `imlui_add_fuzz_target`):
 

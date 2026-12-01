@@ -1,7 +1,8 @@
 // Fluent 2's shadows (imlui.skin.fluent.shadow): the two layers of each token in pixels, nothing drawn for a shadow
 // without layers, an empty rect or one out of view, one mesh of a fixed size per shadow, all of it outside the element
 // (no fill under an opaque card), denser near the edge and faded out at its reach, the key layer below the element,
-// darker in dark, the meshes kept per size; and the containers that draw them (an elevated card, not an outlined one).
+// darker in dark, the meshes kept per size until unused for a while; and the containers that draw them (an elevated
+// card, not an outlined one).
 #include <gtest/gtest.h>
 
 import std;
@@ -233,6 +234,21 @@ TEST_F(FluentShadowTest, AWindowShadowLiesOutsideItsWindow) {
 
 // An elevated or filled card draws its shadow4 under it (in its parent's draw list), an outlined one doesn't; the
 // card's corners are the control radius (borderRadiusMedium).
+// A mesh not drawn for a while goes: the sizes a card went through (a width transition, a resize) don't stay cached.
+// Found by the randomized leak suite (the heap grew with the sizes the churn's windows and cards took).
+TEST_F(FluentShadowTest, MeshesNotDrawnForAWhileAreDropped) {
+    const fluent::Shadow s = look().colors.shadow16;
+    inFrame([&] {
+        for (int i = 0; i < 20; ++i)
+            (void)drawn([&](ImDrawList* d) { fluent::drawShadow(d, {100, 100}, {200.0f + float(i), 180}, dp(4), s); });
+    });
+    EXPECT_GE(fluent::shadowCacheSize(), 20u);
+    // Frames that draw one size only: the others go after shadowKeepFrames (and a sweep).
+    for (int frame = 0; frame < fluent::shadowKeepFrames + fluent::shadowSweepFrames + 2; ++frame)
+        inFrame([&] { (void)drawn([&](ImDrawList* d) { fluent::drawShadow(d, {100, 100}, {200, 180}, dp(4), s); }); });
+    EXPECT_EQ(fluent::shadowCacheSize(), 1u);
+}
+
 TEST_F(FluentShadowTest, CardsDrawShadow4UnderThem) {
     const fluent::Look l = look();
     EXPECT_TRUE(fluent::cardColors(l, CardVariant::Elevated).shadow);

@@ -245,6 +245,7 @@ void DockSpace::render(Frame& frame) {
         return;
     }
     const ImGuiID space = docking::spaceId(m_name);
+    imgui::repairDockRoots(); // a window that left an area earlier on this frame (imgui::repairDockRoots)
     if (!m_restored || m_forget) restore(frame.node().state());
     if (!m_built || m_builtName != m_name) build(frame, space, size);
     ImGuiDockNodeFlags flags = ImGuiDockNodeFlags_None;

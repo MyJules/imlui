@@ -46,10 +46,12 @@ if(IMLUI_PACK_RESOURCES AND NOT IMLUI_EMBED_RESOURCES AND NOT IMLUI_DEV_PATHS)
 endif()
 
 include(GoogleTest)
-# The leak suite (leak_churn_test.cpp, suite LeakChurnTest) gets the label `leak`: `ctest -L leak` runs it alone (with
-# IMLUI_LEAK_CYCLES=<n> for the long mode, see docs/development.md). It also runs with the rest by default.
-gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "-LeakChurnTest.*")
-gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "LeakChurnTest.*" PROPERTIES LABELS leak)
+# The leak suite (leak_churn_test.cpp: suite LeakChurnTest, and the randomized churn, LeakRandomChurnTest and a test
+# per seed, Seeds/LeakRandomChurnSeed) gets the label `leak`: `ctest -L leak` runs it alone (with IMLUI_LEAK_CYCLES=<n>
+# for the long mode, IMLUI_CHURN_SEED / IMLUI_CHURN_STEPS for the churn's, see docs/development.md). It also runs with
+# the rest by default.
+gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "-LeakChurnTest.*:LeakRandomChurnTest.*:Seeds/LeakRandomChurnSeed.*")
+gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "LeakChurnTest.*:LeakRandomChurnTest.*:Seeds/LeakRandomChurnSeed.*" PROPERTIES LABELS leak)
 # The exit-time leak report end to end (leak_report_run.cmake): a test that leaks on purpose makes the test executable
 # print the report and exit with 3 (each test above runs in its own process, so one that leaks fails the same way).
 # Only a debug build on Windows has the report (the debug CRT); elsewhere the script checks it stays quiet.
