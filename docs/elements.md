@@ -1168,6 +1168,8 @@ dimmed while the window isn't the active one. It fills the available width, so p
 with `padding = 0` (and pad the content below it), or anywhere a bar should be; in a window with the system title bar
 only its buttons do something.
 
+Content wider than the room before the caption buttons (fixed widths at a high zoom, a narrow window) is clipped there: it never covers the buttons or takes their clicks. Make the content fit as the room shrinks (hide a subtitle, narrow a field: `windowSize()`, `sizeClass()`).
+
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `height` | number | the skin's | The bar's height (dp): 32dp under Fluent (Windows 11's caption), 48dp under Material. Taller content makes the bar taller. |

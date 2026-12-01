@@ -248,6 +248,21 @@ TEST_F(TitleBarTest, MaterialLayoutPutsTheButtonsAtTheRightEnd) {
     EXPECT_FALSE(window_drag::areas().probeBlocked);
 }
 
+// Content wider than the bar (fixed widths at a high zoom, a narrow window) is clipped before the caption buttons: a
+// click on a button is the button's, not the content's under it (it used to draw, and take the pointer, under them).
+TEST_F(TitleBarTest, ContentTooWideIsClippedBeforeTheButtons) {
+    run(R"(wideClicks = 0
+           root = Column { spacing = 0, TitleBar { id = "bar",
+               Pad { id = "a", w = 3000, h = 20, onClicked = function() wideClicks = wideClicks + 1 end } } })");
+    frames(2);
+    const HitAreas& areas = window_drag::areas();
+    ASSERT_EQ(areas.drag.size(), 1u);
+    const float right = areas.drag[0].maxX, top = areas.drag[0].minY;
+    click(right - 4.0f - 24.0f, top + 24.0f); // Material's close button (see above)
+    EXPECT_EQ(actions, (std::vector{WindowAction::Close}));
+    EXPECT_EQ(m_h.run("assert(wideClicks == 0, 'the content under the button took the click')"), "");
+}
+
 // Fluent: a 32dp bar, 46dp buttons of the bar's height at the very right end; maximized, the middle one restores.
 TEST_F(TitleBarTest, FluentButtonsFillTheBarAndRestoreWhenMaximized) {
     useFluent();

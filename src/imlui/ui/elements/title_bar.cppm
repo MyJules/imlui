@@ -142,8 +142,13 @@ void TitleBar::render(Frame& frame) {
 
     ImGui::SetCursorScreenPos({p.x + l.contentLeft, p.y + std::floor((barH - contentH) * 0.5f)});
     {
+        // Clipped to the content area: what doesn't fit (fixed widths at a high zoom, a narrow window) is cut there,
+        // not drawn under the caption buttons, and a cut part takes no pointer (ImGui hovers items inside the clip
+        // rect only). The app makes its content fit (shorter, fewer items); the bar keeps the buttons usable.
         const layout::BoxScope box{layout::boxTo(p.x + l.contentRight)};
+        ImGui::PushClipRect({p.x + l.contentLeft, p.y}, {p.x + l.contentRight, p.y + barH}, true);
         m_row.render(frame);
+        ImGui::PopClipRect();
     }
     const float rendered = ImGui::GetItemRectSize().y;
     if (rendered != m_contentHeight) {
