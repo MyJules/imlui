@@ -1,7 +1,8 @@
 # Unit tests (GoogleTest). Test files include <gtest/gtest.h> and import the modules they test.
 file(GLOB IMLUI_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
 add_executable(imlui_tests ${IMLUI_TEST_SOURCES})
-# Test-only modules shared by the tests: the headless ImGui frame harness (imlui.test.headless_frame).
+# Test-only modules shared by the tests: the headless ImGui frame harness's wrapper (imlui.test.headless_frame, over
+# imlui_testing's imlui.testing.headless_frame).
 file(GLOB IMLUI_TEST_MODULES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/support/*.cppm)
 target_sources(imlui_tests
     PRIVATE
@@ -10,7 +11,8 @@ target_sources(imlui_tests
         FILES ${IMLUI_TEST_MODULES}
 )
 # imlui_pack_lib: the .pak writer and the resource encoding, for the round-trip tests (resources_packed_test).
-target_link_libraries(imlui_tests PRIVATE imlui imlui_pack_lib ext::lua ext::imgui ext::spdlog ext::gtest_main)
+target_link_libraries(imlui_tests PRIVATE imlui imlui_testing imlui_pack_lib ext::lua ext::imgui ext::spdlog
+                                          ext::gtest_main)
 imlui_set_warnings(imlui_tests)
 imlui_set_hardening(imlui_tests)
 # lua_library_test and the headless harness load src/resources/imlui.lua from the source tree; the harness loads the
@@ -132,6 +134,10 @@ add_test(NAME lua_definitions.imlui_smoke_host
                  -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/lua_definitions
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/lua_definitions_run.cmake)
 set_tests_properties(lua_definitions.imlui_smoke_host PROPERTIES TIMEOUT 120)
+
+# The UI test runner end to end (ui_app/CMakeLists.txt): a small app and its scripted UI tests, through
+# imlui_add_ui_tests (label `uitest`), and a runner whose tests fail on purpose.
+add_subdirectory(ui_app)
 
 # The fuzz targets and their corpus replay tests (fuzz/CMakeLists.txt, label `fuzz`).
 add_subdirectory(fuzz)

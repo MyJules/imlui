@@ -35,6 +35,7 @@ include(ImluiWarnings)
 include(ImluiSanitizers)
 include(ImluiResources)
 include(ImluiLuaDefinitions) # imlui_add_lua_definitions: an app's editor definitions as a build step
+include(ImluiUiTests) # imlui_add_ui_tests: an app's scripted UI tests as CTests (links imlui::testing)
 include(ImluiStd) # imlui_add_std_module: the module `std` every imlui module imports (src/CMakeLists.txt)
 
 option(IMLUI_BUILD_TESTS "Build the imlui unit and smoke tests" ${PROJECT_IS_TOP_LEVEL})

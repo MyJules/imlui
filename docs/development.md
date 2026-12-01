@@ -1024,10 +1024,16 @@ needs the screen to itself for a few seconds.
 
 ### The headless frame harness
 
-Tests that render use `imlui::test::HeadlessFrame`, a test-only module in `tests/support/headless_frame.cppm`
-(`import imlui.test.headless_frame;`). `tests/CMakeLists.txt` adds every `tests/support/*.cppm` to
-`imlui_tests` as a `CXX_MODULES` file set, so test files import it like any module (they still include only
-`<gtest/gtest.h>`).
+Tests that render use `imlui::test::HeadlessFrame` (`import imlui.test.headless_frame;`, `tests/support/headless_frame.cppm`).
+The harness itself is `imlui::testing::HeadlessFrame` (`imlui.testing.headless_frame`,
+`src/testing/imlui/testing/headless_frame.cppm`) in the library `imlui_testing` (`imlui::testing`), which only test
+executables link (the UI test runner, `imlui.testing.ui_tests`, is built on it): it mounts the library's files through
+`imlui.embedded.imlui` (their source folders in a dev build, the embedded copies otherwise) and the UI test library at
+`imlui:/uitest/`, unless `Options::mountLibrary` mounts them otherwise, and with `Options::overlays` renders
+`ui.__overlays` after the tree, like the engine. The test wrapper derives from it and keeps the options the tests
+pass, `embedded` among them: without it, the library's files come from the source tree (`IMLUI_RESOURCES_DIR`,
+`IMLUI_FONT_DIR`). `tests/CMakeLists.txt` adds every `tests/support/*.cppm` to `imlui_tests` as a `CXX_MODULES` file
+set, so test files import it like any module (they still include only `<gtest/gtest.h>`).
 
 | Member | What |
 |---|---|

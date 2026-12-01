@@ -71,6 +71,8 @@ add_library(imlui_core STATIC)
 file(GLOB_RECURSE IMLUI_MODULES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cppm)
 list(REMOVE_ITEM IMLUI_MODULES ${CMAKE_CURRENT_SOURCE_DIR}/wrap/lua.cppm
                                ${CMAKE_CURRENT_SOURCE_DIR}/imlui/resources/glob.cppm)
+# testing/: the UI test support, a library of its own (imlui_testing, below), never part of the library.
+list(FILTER IMLUI_MODULES EXCLUDE REGEX "^${CMAKE_CURRENT_SOURCE_DIR}/testing/")
 target_sources(imlui_core
     PUBLIC
         FILE_SET CXX_MODULES
@@ -140,3 +142,7 @@ if(IMLUI_INSTALL)
         FILE_SET CXX_MODULES DESTINATION ${IMLUI_INSTALL_MODULEDIR}
     )
 endif()
+
+# ------------------------------------------------------------------ UI test support (imlui_testing, imlui::testing)
+# A library of its own with its own files (testing/CMakeLists.txt): an app links it only into its UI test executable.
+add_subdirectory(testing)
