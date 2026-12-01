@@ -543,6 +543,33 @@ end
 local watchers = setmetatable({}, { __mode = "k" }) -- proxy -> { key -> {record...} } (see newRecord)
 local stores = setmetatable({}, { __mode = "k" })   -- proxy -> raw data
 
+-- The number of keys of each watchers table (a state's: { key -> {record...} }) and the number at which addWatcher
+-- sweeps it next: { n, sweepAt }. Weak keys, like `watchers`.
+local watchedKeys = setmetatable({}, { __mode = "k" })
+
+-- Forgets `key` of the watchers `w`, whose list is `list`, if it is still that list and has no watcher left.
+local function forgetKey(w, key, list)
+    if list[1] == nil and w[key] == list then
+        w[key] = nil
+        local count = watchedKeys[w]
+        if count then count[1] = count[1] - 1 end
+    end
+end
+
+-- Drops the keys of the watchers `w` whose watchers are all gone (removed, or of collected scopes). Returns how many
+-- keys are left.
+local function sweepKeys(w)
+    local n = 0
+    for key, list in pairs(w) do
+        if pruneRecords(list) == 0 then
+            w[key] = nil -- clearing a field during pairs is allowed
+        else
+            n = n + 1
+        end
+    end
+    return n
+end
+
 -- Calls each watcher of `list` with (v, old, k), iterating a snapshot of their functions: a watcher may remove itself
 -- (or others) or add one while it runs, and the call goes to the watchers there were when the write happened. The
 -- copy is a fresh table, not a reused one: a watcher that writes another state (or this one) runs this again before
@@ -579,7 +606,10 @@ function ui.state(init)
             local n = (writes[k] or 0) + 1
             writes[k] = n
             local w = watchers[proxy]
-            if notify(w[k], v, old, k, writes, n) then notify(w["*"], v, old, k, writes, n) end
+            local list = w[k]
+            if notify(list, v, old, k, writes, n) then notify(w["*"], v, old, k, writes, n) end
+            -- The watchers of collected scopes were pruned: a key left with none is forgotten.
+            if list ~= nil then forgetKey(w, k, list) end
         end,
         __pairs = function() return next, data, nil end,
         __len = function() return #data end,
@@ -596,17 +626,31 @@ local function removeFrom(list, fn)
     end
 end
 
--- Adds the watcher record `rec` to the watchers `w` of a state, for `key`. Returns the function that removes it.
+-- Adds the watcher record `rec` to the watchers `w` of a state, for `key`. Returns the function that removes it. A key
+-- left with no watcher is forgotten: watchers of keys that come and go (an item's id) leave nothing behind. The keys
+-- whose watchers belonged to scopes that were collected since (a delegate's) are dropped each time the number of keys
+-- has doubled since the last sweep.
 local function addWatcher(w, key, rec)
     local list = w[key]
     if list == nil then
+        local count = watchedKeys[w]
+        if count == nil then
+            count = { 0, 16 }
+            watchedKeys[w] = count
+        end
+        if count[1] >= count[2] then
+            count[1] = sweepKeys(w)
+            count[2] = math.max(16, 2 * count[1])
+        end
         list = {}
         w[key] = list
+        count[1] = count[1] + 1
     end
     addRecord(list, rec)
     return function()
         dropRecord(rec)
         removeFrom(list, rec)
+        forgetKey(w, key, list)
     end
 end
 
@@ -1940,8 +1984,9 @@ local protectedCall = callReporting
 -- cancel() also stops: a C++ job, a timer, an async function), __waiting (the future a next/catch future waits on,
 -- released when it is cancelled), __handled (something takes its outcome: an awaiter, next/catch, all, a C++
 -- handler), __resolvable (made by future()), __core (the C++ future it was pushed from or read into: a userdata C++
--- reads back), __cxx (pushed from C++: cancel() cancels the C++ side first), __trace (a Lua error's traceback, for
--- the report).
+-- reads back), __cxx (pushed from C++: cancel() cancels the C++ side first), __link (pushed from C++: the function C++
+-- settles it through, which C++ may not keep itself), __adopters (read into C++: the links C++ cancels it through, kept
+-- only by the future), __trace (a Lua error's traceback, for the report).
 --
 -- Handlers run synchronously when a future settles: an awaiting coroutine resumes inside the resolve(), the timer or
 -- the posted C++ function that settled it, inside a frame or outside one. Settling requests a frame.
@@ -2521,6 +2566,9 @@ function ui.__futureLink(canceller, core, ...)
         end
     end
     if select("#", ...) > 0 then link(...) end
+    -- The future holds its link: C++ keeps it with the element whose method returned the future (not in the registry),
+    -- which may go first while Lua still holds the future.
+    f.__link = link
     return f, link
 end
 
@@ -2548,10 +2596,19 @@ function ui.__futureAdopt(f, core, receiver)
             receiver("cancelled")
         end
     end)
-    return function(kind)
+    local function link(kind)
         if kind == nil then return f end
         if kind == "cancelled" then FUTURE_METHODS.cancel(f) end
     end
+    -- The future holds the links (C++'s handle is weak): once Lua drops a pending future, nothing can settle it, and it
+    -- goes with its receiver, whose finalizer cancels the C++ side.
+    local adopters = f.__adopters
+    if adopters == nil then
+        adopters = {}
+        f.__adopters = adopters
+    end
+    adopters[#adopters + 1] = link
+    return link
 end
 
 -- Scratch lists of ui.__tick, reused from frame to frame instead of a new table each (a frame with nothing due makes

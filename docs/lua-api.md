@@ -267,7 +267,8 @@ it is built, or by its elements' handlers) runs in its id scope and **belongs to
 [connection](#connecttarget-signal-fn---disconnect): once the instance's elements are collected, the watcher goes too
 (and it doesn't keep them alive). So a delegate that watches a state can be rebuilt any number of times (scrolling,
 a changed model) without leaving watchers behind. Collection isn't immediate; call `stop` to end it at a known time.
-One added at app level stays until stopped.
+One added at app level stays until stopped. Nothing is left for a key whose watchers are all gone, so watching keys
+that come and go (`watch(selection, item.id, fn)` in a delegate) doesn't grow the state.
 
 ```lua
 watch(s, "count", function(new, old) log.info("count %d -> %d", old, new) end)

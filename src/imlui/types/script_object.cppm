@@ -41,6 +41,7 @@ import imlui.lua.listeners;
 import imlui.lua.node;
 import imlui.types.future;
 import imlui.types.lua_convert;
+import imlui.types.lua_function;
 import imlui.types.progress;
 import imlui.types.task;
 import imlui.ui.background;
@@ -104,6 +105,8 @@ public:
         bool called = false;
         // Protected: emit() may run outside every Lua call (a posted function, a tick), where a Lua error raised by
         // an API call below (a script's __index, out of memory) would abort instead of being reported.
+        // The handlers' Lua code isn't the element's own C++ (whose functions it keeps): see LuaFunction::Owner.
+        const LuaFunction::Owner noOwner{0};
         luaui::protectedCall(m_state, "emit", [&] { called = callHandler(signal, args...); });
         requestFrame();
         return called;
@@ -512,7 +515,8 @@ namespace imlui {
 namespace {
 
 /// Registry key of the weak-valued table { [objectId()] = linked value }. Keyed by id, not address: an entry
-/// a dead object left behind can't link a new object at its address.
+/// a dead object left behind can't link a new object at its address. LuaFunction finds the element that keeps a
+/// function here too (imlui.types.lua_function, linksKey).
 constexpr const char* linksKey = "imlui.objects";
 
 /// Pushes the links table, creating it on first use.
@@ -696,6 +700,7 @@ void ScriptObject::notify(std::string_view property) {
     // Protected: notify() may run outside every Lua call (a posted function, a tick), where a Lua error raised by an
     // API call (a script's __index/__newindex on the element table, out of memory) would abort instead of being
     // reported.
+    const LuaFunction::Owner noOwner{0}; // as in emit()
     luaui::protectedCall(m_state, "notify", [&] { writeBack(property); });
 }
 

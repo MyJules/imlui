@@ -83,6 +83,7 @@ import imlui.types.script_object;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.lua_convert;
+import imlui.types.lua_function;
 import imlui.types.type_info;
 import imlui.types.type_builder;
 
@@ -628,6 +629,10 @@ int instanceGc(lua::State* state) {
     void* storage = e ? instanceStorage(b, type->factory().align) : nullptr;
     clearBox(b);
     if (!e) return 0;
+    // The functions the instance's handles hold were kept with its table: the handles that outlive it (and those that
+    // destroyed() calls) find them in the registry from now on.
+    if (lua::getiuservalue(state, 1, 1) == lua::Type::Table) LuaFunction::releaseOwner(state, -1, e->objectId());
+    lua::pop(state);
     // A finalizer must not raise: an exception from destroyed() is reported, and the instance is destroyed anyway.
     luaui::reportCxx(
         [e] {
@@ -805,6 +810,9 @@ void syncProperty(lua::State* state, const Node& node, Box& b, std::size_t index
             }
         }
     }
+    // A function the value holds (a LuaFunction property) is kept with the element, not in the registry: one that
+    // refers to the element doesn't keep it alive.
+    const LuaFunction::Owner owner{b.object->objectId()};
     if (p.assign(state, -1, *b.object) == TypeInfo::Assign::TypeMismatch)
         luaui::reportError(mismatchMessage(state, -1, info, p));
     lua::pop(state);
@@ -979,6 +987,9 @@ int methodTrampoline(lua::State* state) {
             if (b->element && lua::istable(state, 1) && (method.syncs || !b->complete))
                 syncInstance(state, 1, *b, luaui::reading() ? Sync::OncePerFrame : Sync::Always);
             if (!b->object) lua::error(state, "method called on a destroyed object");
+            // The functions an element's method keeps (its arguments, a future's link) are kept with the element; a
+            // singleton's in the registry.
+            const LuaFunction::Owner owner{b->element ? b->object->objectId() : 0};
             return method.call(state, *b->object, 2);
         },
         info->name(), " method"); // (TypeBuilder methods report their own exceptions, with the method name)
@@ -1011,6 +1022,7 @@ int singletonNewIndex(lua::State* state) {
     const std::string_view key = lua::tostring(state, 2);
     if (const TypeInfo::Property* p = b->type->findProperty(key)) {
         if (!p->assign) lua::error(state, b->type->name() + "." + std::string{key} + " is read-only");
+        const LuaFunction::Owner noOwner{0}; // a singleton keeps its functions in the registry
         if (lua::isnil(state, 3) && !p->nullable)
             resetProperty(*b, static_cast<std::size_t>(p - b->type->properties().data()));
         else if (p->assign(state, 3, *b->object) == TypeInfo::Assign::TypeMismatch)

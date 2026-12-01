@@ -734,7 +734,10 @@ void Core::adopt(lua::State* state, int idx) {
     pushReceiver(state);
     // A future that settled already settles this one inside the call, before the link is kept: Lua isn't told back.
     lua::call(state, 3, 1);
-    m_links.push_back({LuaFunction{state, -1}, lua::mainthread(state), true});
+    // Weak: the Lua future holds its link. One that Lua dropped while pending can't settle any more, and goes (its
+    // receiver's finalizer cancels this state), instead of staying in the registry for good, held by this state's
+    // link (which the receiver kept alive).
+    m_links.push_back({LuaFunction{state, -1, LuaFunction::weak}, lua::mainthread(state), true});
     lua::pop(state);
 }
 
