@@ -790,6 +790,7 @@ function culling() end
 ---@field elementRect fun(element: table): number?, number?, number?, number? Where the element was laid out on the last frame rendered (x, y, width, height in dp from the window's top-left), or nil when it wasn't rendered on it.
 ---@field injectMouse fun(x: number, y: number, down?: boolean, wheel?: number)
 ---@field injectKey fun(key: string, down: boolean, ctrl?: boolean, shift?: boolean, alt?: boolean)
+---@field injectText fun(text: string) Typed characters (UTF-8) for the focused text field (UI tests), as a backend's text input.
 ---@field injectTouch fun(id: integer, phase: "down"|"move"|"up"|"cancel", x: number, y: number, pressure?: number) A finger event in window pixels (UI tests); the first finger also moves the mouse, as a touch screen.
 ---@field injectPen fun(x: number, y: number, opts?: { down?: boolean, pressure?: number, tiltX?: number, tiltY?: number, rotation?: number, distance?: number, slider?: number, tangentialPressure?: number, eraser?: boolean, barrel?: boolean, proximity?: boolean }) One pen update in window pixels (UI tests), with the pen's mouse; a field left out keeps its value.
 ---@field pen fun(): { x: number, y: number, down: boolean, pressure: number, tiltX: number, tiltY: number, rotation: number, distance: number, slider: number, tangentialPressure: number, eraser: boolean, barrel: boolean }? The pen in dp from the window's top-left, or nil when none is near the tablet.
