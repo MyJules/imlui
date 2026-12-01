@@ -575,3 +575,46 @@ TEST_F(PointerPropsTest, NoPropsNoChange) {
     click(last("b").center());
     check("rawget(p, 'pressed') == nil and rawget(btn, 'pressed') == nil");
 }
+
+// A button that disables itself when clicked (imlui-steam's Refresh, disabled while it scans) keeps its tooltip on every
+// frame: pressed, released, disabled and enabled again. ImGui's tooltip delay follows the item's ID, which a group's
+// changes with what is active in it; the tooltip blinked out for a frame on the press and on the first disabled one.
+TEST_F(PointerPropsTest, ATooltipStaysWhileItsButtonIsPressedAndDisablesItself) {
+    for (const char* design : {"material", "fluent"}) {
+        SCOPED_TRACE(design);
+        run(std::format(R"(theme {{ design = "{0}" }}
+            s = state {{ busy = false }}
+            root = Column {{ Last {{ id = "{0}", IconButton {{ icon = "refresh", tooltip = "Scan again",
+                enabled = function() return not s.busy end,
+                onClicked = function() s.busy = true end }} }} }})", design));
+        const auto shown = [] {
+            for (const ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+                if ((w->Flags & ImGuiWindowFlags_Tooltip) != 0 && w->Active) return true;
+            return false;
+        };
+        frames(3);
+        const ImVec2 at = last(design).center();
+        mouse(at.x, at.y);
+        frames(90);
+        ASSERT_TRUE(shown());
+        std::string trace;
+        mouse(at.x, at.y, true);
+        trace += shown() ? '1' : '0';
+        mouse(at.x, at.y, false);
+        trace += shown() ? '1' : '0';
+        check("s.busy == true");
+        for (int i = 0; i < 30; ++i) {
+            frames();
+            trace += shown() ? '1' : '0';
+        }
+        run("s.busy = false");
+        for (int i = 0; i < 30; ++i) {
+            frames();
+            trace += shown() ? '1' : '0';
+        }
+        EXPECT_EQ(trace, std::string(trace.size(), '1')) << "a 0 is a frame without the tooltip";
+        mouse(at.x + 400.0f, at.y + 400.0f);
+        frames(5);
+        EXPECT_FALSE(shown());
+    }
+}

@@ -645,6 +645,23 @@ private:
     int m_exceptions = m_mark.window ? std::uncaught_exceptions() : 0; // asked only when marked: unset props skip it
 };
 
+/// The tooltip of the element whose group is the last item, hovered. Out of renderElement, whose frame is on the native
+/// stack once per nesting level (RendererDepth), so its locals don't add to every level.
+/// ImGui's tooltip delay follows the last item's ID, and a group's changes: EndGroup gives it the active item inside
+/// (pressed), the one active the frame before (just released), else one made from the group's position. Each change
+/// restarts the delay, so the tooltip blinked out for a frame when its button was pressed and when the button disabled
+/// itself (imlui-steam's Refresh). The element's own ID instead (inside its ID scope), and an item of its own being
+/// active (pressed) doesn't count as another item blocking the hover.
+[[gnu::noinline]] void hoveredTooltip(const Node& n) {
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    const ImGuiID group = std::exchange(g.LastItemData.ID, ImGui::GetID("##tooltip"));
+    const bool overlap = g.ActiveIdAllowOverlap;
+    if (g.ActiveId != 0 && g.ActiveId == group) g.ActiveIdAllowOverlap = true;
+    skin().tooltip(n.string("tooltip"));
+    g.ActiveIdAllowOverlap = overlap;
+    g.LastItemData.ID = group;
+}
+
 } // namespace
 
 Renderer::Renderer(Types& types) : m_types{types} {
@@ -817,7 +834,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
             skin().tooltip(n.string("tooltip"));
             last.ID = group;
         } else if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            skin().tooltip(n.string("tooltip"));
+            hoveredTooltip(n);
         }
     }
     if (inert) md::endInert();
