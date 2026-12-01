@@ -1240,6 +1240,28 @@ setTimeout(function()
 end, 800)
 ```
 
+To click an element rather than a position, ask where it is: `rectOf(target)` (an element, or an app-level id) is its
+rect on the last frame rendered, in dp from the window's top-left, or `nil` when it wasn't rendered on it. The inject
+functions take window pixels, so multiply by `native.dpiScale()`:
+
+```lua
+local function clickOn(id)
+    local r = assert(rectOf(id), id .. " isn't on screen")
+    local s = native.dpiScale()
+    local x, y = (r.x + r.width / 2) * s, (r.y + r.height / 2) * s
+    native.injectMouse(x, y)
+    setTimeout(function() native.injectMouse(x, y, true) end, 50)
+    setTimeout(function() native.injectMouse(x, y, false) end, 100)
+end
+```
+
+The renderer keeps each visual element's identity and corner in the layout cache entry it writes the element's size to
+anyway (`layout::recordElement`): three stores per element and frame, no extra lookup, and 24 bytes per entry. Against
+the build before it, release `imlui_bench controls tiles nested --count 1000,5000 --frames 200`, 5 interleaved runs:
+the medians were within the runs' spread (0.31 / 0.31 ms `controls` 1000, 1.23 / 1.22 ms `nested` 1000), and the
+executable grew by 512 bytes. `rectOf` walks the cache (`layout::elementRect`), so it's for tests and tools, not for
+every frame. `tests/rect_of_test.cpp` covers it.
+
 `native.injectTouch(id, phase, x, y, pressure?)` feeds a finger (`phase` `"down"`, `"move"`, `"up"` or `"cancel"`)
 and `native.injectPen(x, y, opts?)` one pen update (`{ down, pressure, tiltX, tiltY, rotation, distance, slider,
 tangentialPressure, eraser, barrel }`, a

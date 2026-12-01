@@ -534,6 +534,13 @@ function onFrame(fn) end
 ---@param ms? number
 function requestFrame(ms) end
 
+---Where an element was laid out on the last frame rendered, in dp from the window's top-left (the layout's rect, not
+---moved by `offsetX` / `scale`), or nil when it wasn't rendered on that frame (culled, hidden, not in the tree) or isn't
+---visual. `target`: an element, or the id of one in the app scope. For UI tests and tools, not per frame.
+---@param target table|string
+---@return { x: number, y: number, width: number, height: number }?
+function rectOf(target) end
+
 -------------------------------------------------------------------------------
 -- Async
 -------------------------------------------------------------------------------
@@ -780,6 +787,7 @@ function culling() end
 ---@field imguiVersion fun(): string
 ---@field log fun(level: "trace"|"debug"|"info"|"warn"|"error", message: any)
 ---@field logEnabled fun(level: "trace"|"debug"|"info"|"warn"|"error"): boolean
+---@field elementRect fun(element: table): number?, number?, number?, number? Where the element was laid out on the last frame rendered (x, y, width, height in dp from the window's top-left), or nil when it wasn't rendered on it.
 ---@field injectMouse fun(x: number, y: number, down?: boolean, wheel?: number)
 ---@field injectKey fun(key: string, down: boolean, ctrl?: boolean, shift?: boolean, alt?: boolean)
 ---@field injectTouch fun(id: integer, phase: "down"|"move"|"up"|"cancel", x: number, y: number, pressure?: number) A finger event in window pixels (UI tests); the first finger also moves the mouse, as a touch screen.
@@ -836,6 +844,7 @@ ui.setInterval = setInterval
 ui.clearTimer = clearTimer
 ui.onFrame = onFrame
 ui.requestFrame = requestFrame
+ui.rectOf = rectOf
 ui.async = async
 ui.await = await
 ui.sleep = sleep

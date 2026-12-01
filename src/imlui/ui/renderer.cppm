@@ -803,7 +803,8 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
         const ImVec2 end = ImGui::GetCursorScreenPos();
         if (end.x == start.x && end.y == start.y) ImGui::Dummy({0.0f, 0.0f});
         ImGui::EndGroup();
-        layout::recordSize(id, ImGui::GetItemRectSize(), m_provisional != provisional);
+        // With the element and its corner: where ui.query finds it.
+        layout::recordElement(id, key, ImGui::GetItemRectMin(), ImGui::GetItemRectSize(), m_provisional != provisional);
         // Scaled about the center of the element's rect, which stays where the layout put it (hit-testing too).
         if (drawn.window) {
             draw::transform(drawn, drawTransform(look, ImGui::GetItemRectMin(), ImGui::GetItemRectMax()));
