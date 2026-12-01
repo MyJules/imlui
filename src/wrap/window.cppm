@@ -339,16 +339,15 @@ SDL_HitTestResult hitTest(SDL_Window*, const SDL_Point* point, void* data) {
 /// it. After SDL's WM_NCCALCSIZE, the client area of a maximized window is the work area of its monitor (the screen
 /// less the taskbar), as a framed window's is. With an auto-hiding taskbar the work area is the whole monitor: a
 /// pixel is left free at the taskbar's edge, so the mouse can still bring it out.
-LRESULT CALLBACK maximizedFrameProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR) {
-    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, maximizedFrameProc, id);
-    const LRESULT result = DefSubclassProc(hwnd, msg, wparam, lparam);
-    if (msg != WM_NCCALCSIZE || wparam == FALSE || !IsZoomed(hwnd)) return result;
+/// The rect a maximized window takes on the monitor of `hwnd`, in screen coordinates: its work area, less a pixel on
+/// the edge of an auto-hiding taskbar (its work area is then the whole monitor). False when the monitor isn't known.
+bool maximizedRect(HWND hwnd, RECT& rc, RECT& monitorRect) {
     HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi{};
     mi.cbSize = sizeof mi;
-    if (!monitor || !GetMonitorInfoW(monitor, &mi)) return result;
-    RECT& rc = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0];
+    if (!monitor || !GetMonitorInfoW(monitor, &mi)) return false;
     rc = mi.rcWork;
+    monitorRect = mi.rcMonitor;
     if (EqualRect(&mi.rcWork, &mi.rcMonitor)) {
         // An auto-hiding taskbar on one of this monitor's edges (ABM_GETAUTOHIDEBAREX asks per edge and monitor).
         const auto autoHides = [&](UINT edge) {
@@ -363,6 +362,33 @@ LRESULT CALLBACK maximizedFrameProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
         else if (autoHides(ABE_LEFT)) ++rc.left;
         else if (autoHides(ABE_RIGHT)) --rc.right;
     }
+    return true;
+}
+
+/// Both messages are answered after SDL's. WM_WINDOWPOSCHANGING: a maximized window is the rect itself, not that rect
+/// grown by the frame. After a restore, Windows maximized it again over the whole monitor grown by the frame (-7, -7 to
+/// 1927, 1087 on a 1920 x 1080 monitor), so the second maximize covered the taskbar, which took no clicks where the
+/// window lay. (The first one keeps Windows' own rect, the work area grown by the frame as for any maximized window:
+/// what shows ends at the taskbar.) WM_NCCALCSIZE: the client area of a maximized window is that rect, whatever the
+/// window's size.
+LRESULT CALLBACK maximizedFrameProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR) {
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, maximizedFrameProc, id);
+    const LRESULT result = DefSubclassProc(hwnd, msg, wparam, lparam);
+    RECT rc{}, monitor{};
+    if (msg == WM_WINDOWPOSCHANGING) {
+        // The maximized rect, whatever computed it (Windows from SDL's WM_GETMINMAXINFO answer: the whole screen).
+        auto* pos = reinterpret_cast<WINDOWPOS*>(lparam);
+        if ((pos->flags & SWP_NOSIZE) == 0 && IsZoomed(hwnd) && maximizedRect(hwnd, rc, monitor)) {
+            pos->x = rc.left;
+            pos->y = rc.top;
+            pos->cx = rc.right - rc.left;
+            pos->cy = rc.bottom - rc.top;
+            pos->flags &= ~static_cast<UINT>(SWP_NOMOVE);
+        }
+        return result;
+    }
+    if (msg != WM_NCCALCSIZE || wparam == FALSE || !IsZoomed(hwnd)) return result;
+    if (maximizedRect(hwnd, rc, monitor)) reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0] = rc;
     return result;
 }
 #endif
@@ -373,6 +399,7 @@ void styleBorderless([[maybe_unused]] SDL_Window* window) {
         SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
     if (!hwnd) return;
     SetWindowSubclass(hwnd, maximizedFrameProc, 1, 0); // removed with the window (WM_NCDESTROY)
+
     constexpr DWORD cornerPreference = 33; // DWMWA_WINDOW_CORNER_PREFERENCE; the SDK may lack it
     constexpr int round = 2;               // DWMWCP_ROUND
     DwmSetWindowAttribute(hwnd, cornerPreference, &round, sizeof round);
