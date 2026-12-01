@@ -721,7 +721,7 @@ See [Fuzzing](#fuzzing).
 
 `imlui::memoryStats(state)` (module `imlui.diag.memory_stats`, also `native.memoryStats()` in Lua, see
 [Lua API](lua-api.md#native)) tells what an app holds now: the process's private bytes and private working set, the bytes allocated
-in its heaps (`heapBytes`: live blocks only, so it doesn't move with fragmentation or with the driver's own memory),
+in its heaps (`heapBytes`: live blocks only, so it doesn't move with fragmentation or with the driver's own memory; under ASan, whose allocator isn't a process heap, it counts only what bypasses it),
 ImGui's windows, tables, tab bars, state storage entries, popups, textures and fonts, the live elements and
 `ScriptObject`s, the Lua heap and registry references, the image caches, and every store of the **cache registry**
 with its size and bound ([Architecture](architecture.md#memory-diagnostics)).

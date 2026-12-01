@@ -50,7 +50,18 @@ TEST(MemoryStatsTest, ValuesAreSane) {
     ASSERT_TRUE(s.privateWorkingSet);
     EXPECT_GT(*s.privateWorkingSet, std::size_t{1} << 20);
     ASSERT_TRUE(s.heapBytes); // what the heaps hold: less than the process commits
+    // Under AddressSanitizer (the clang-asan presets) malloc and new are ASan's allocator, not the process heaps: those
+    // then hold only what bypasses it (the OS's, the drivers'), a few hundred KB.
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define IMLUI_TEST_ASAN 1
+#endif
+#endif
+#ifndef IMLUI_TEST_ASAN
     EXPECT_GT(*s.heapBytes, std::size_t{1} << 20);
+#else
+    EXPECT_GT(*s.heapBytes, std::size_t{0});
+#endif
     EXPECT_LT(*s.heapBytes, *s.privateBytes);
 #endif
     EXPECT_GE(s.elements, 100u); // 50 cards and their texts
