@@ -23,6 +23,8 @@ export module imlui.ui.owned_windows;
 import std;
 
 import imgui;
+import imlui.diag.cache_registry;
+import imlui.platform.leak_report;
 
 export namespace imlui::windows {
 
@@ -108,7 +110,7 @@ namespace {
 /// never destroyed: an element's Owner may be destroyed during static destruction (a host whose Engine is static
 /// closes its Lua state then), maybe after this file's statics.
 std::vector<Owner::Item>& released() {
-    static auto* const items = new std::vector<Owner::Item>; // never deleted
+    static auto* const items = platform::newUntilExit<std::vector<Owner::Item>>(); // never deleted, see above
     return *items;
 }
 
@@ -251,5 +253,14 @@ std::size_t collect() {
 std::size_t pendingCount() { return released().size(); }
 
 void clear() { released().clear(); }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredPending =
+    diag::registerCache("windows.pending", diag::Bound::drained(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = pendingCount()}; });
+
+} // namespace
 
 } // namespace imlui::windows

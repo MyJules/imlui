@@ -5,6 +5,8 @@ import std;
 
 import lua;
 import imlui.log;
+import imlui.diag.cache_registry;
+import imlui.platform.leak_report;
 
 export namespace imlui::luaui {
 
@@ -123,7 +125,7 @@ namespace {
 /// Allocated once and never destroyed: a finalizer reports through reportError(), and a host that keeps its Engine
 /// in static storage closes its Lua state (running the finalizers) during static destruction.
 std::vector<std::string>& recorded() {
-    static auto* const list = new std::vector<std::string>; // never deleted
+    static auto* const list = platform::newUntilExit<std::vector<std::string>>(); // never deleted, see above
     return *list;
 }
 std::uint64_t changeCount = 0; // main thread only, like all Lua code
@@ -305,5 +307,14 @@ std::string toDisplayString(lua::State* state, int idx) {
     lua::pop(state);
     return out;
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredErrors =
+    diag::registerCache("errors.recorded", diag::Bound::cap(32),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = recorded().size()}; });
+
+} // namespace
 
 } // namespace imlui::luaui

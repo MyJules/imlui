@@ -705,6 +705,17 @@ function culling() end
 -- native
 -------------------------------------------------------------------------------
 
+---What `native.memoryStats()` returns (docs/lua-api.md).
+---@class imlui.MemoryStats
+---@field process { privateBytes?: number, privateWorkingSet?: number } Absent where the OS can't tell.
+---@field imgui { windows: integer, tables: integer, tableIds: integer, tabBars: integer, storageEntries: integer, openPopups: integer, textures: integer, fonts: integer, bakedFonts: integer, fontAtlasBytes: integer }
+---@field elements integer Live elements.
+---@field scriptObjects integer Live ScriptObjects (elements and singletons included).
+---@field lua { heapBytes: integer, registryRefs: integer }
+---@field images { bytes: integer, entries: integer, textures: integer }
+---@field caches table<string, { entries: integer, bytes?: integer, bound: "ownedByElement"|"ownedByScript"|"lru"|"age"|"cap"|"budget"|"swept"|"perState"|"drained", limit?: integer }> Every registered cache, by name.
+---@field frame integer ImGui's frame count.
+
 ---The C++ library behind the functions above (`require "imlui.native"`).
 ---@class imlui.native
 ---@field setTheme fun(t: ThemeTable, script?: string): Scheme `script`: the full resource name of the script that declared the theme; relative font names resolve against its folder.
@@ -744,6 +755,7 @@ function culling() end
 ---@field pen fun(): { x: number, y: number, down: boolean, pressure: number, tiltX: number, tiltY: number, rotation: number, distance: number, slider: number, tangentialPressure: number, eraser: boolean, barrel: boolean }? The pen in dp from the window's top-left, or nil when none is near the tablet.
 ---@field touches fun(): { id: integer, x: number, y: number, pressure: number }[] The fingers on the screen, in dp from the window's top-left, in the order they went down.
 ---@field reportError fun(message: string)
+---@field memoryStats fun(): imlui.MemoryStats Tooling: what the app holds now (process memory, ImGui, elements, Lua, images, every registered cache). Walks a few tables: a few calls a second, not per element.
 ---@field fullDebug boolean Internal: whether scripts get the whole `debug` library (dev builds); read once by the prelude.
 ---@field setScopeHooks fun(scopeOf: table, inScope: (fun(scope: table|false, fn: function, ...: any): ...), scopeStack?: table) Internal: called once by the prelude (`scopeStack[1]`: the scope stack in use).
 ---@field presenceLeave fun(el: Element): boolean Internal: a container took `el` out of its children; true while it exits (the prelude's `If`, `Loader`, `Repeater`).

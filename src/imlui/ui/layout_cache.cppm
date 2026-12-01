@@ -31,6 +31,7 @@ import imlui.log;
 import imlui.theme.dpi;
 import imlui.ui.frame_request;
 import imlui.ui.id_map;
+import imlui.diag.cache_registry;
 
 export namespace imlui::layout {
 
@@ -246,5 +247,17 @@ std::uint64_t staleLayouts = 0; // main thread only, like the cache
 
 std::uint64_t staleCount() { return staleLayouts; }
 void noteStale() { ++staleLayouts; }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredCache = diag::registerCache(
+    "layout.cache", diag::Bound::lru(maxEntries, keepFrames, keepSeconds),
+    // Read as it is: cacheEntries() sweeps (and needs a frame), a size asked for must change nothing.
+    [](const diag::CacheContext&) {
+        return diag::CacheSize{.entries = cache.context == ImGui::GetCurrentContext() ? cache.entries.size() : 0};
+    });
+
+} // namespace
 
 } // namespace imlui::layout

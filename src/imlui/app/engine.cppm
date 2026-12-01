@@ -23,6 +23,7 @@ import lua;
 import imgui;
 import lua.stack_guard;
 import imlui.controls;
+import imlui.diag.memory_overlay;
 import imlui.log;
 import imlui.platform.memory;
 import imlui.platform.window;
@@ -66,6 +67,7 @@ import imlui.types.lua_definitions;
 import imlui.app.config;
 import imlui.app.host_settings;
 import imlui.app.file_snapshot;
+import imlui.platform.leak_report;
 
 export namespace imlui {
 
@@ -215,6 +217,8 @@ private:
     /// one when the load succeeds: a file the script no longer reads stops being watched. Never null.
     std::unique_ptr<std::set<std::string>> m_loaded = std::make_unique<std::set<std::string>>();
     std::chrono::steady_clock::time_point m_lastCheck;
+    /// The memory overlay and its leak warnings (EngineConfig::memoryDiagnostics); none when off.
+    std::optional<MemoryOverlay> m_memoryOverlay;
 };
 
 } // namespace imlui
@@ -320,6 +324,9 @@ void Engine::ScanInbox::scanLoop(const std::shared_ptr<ScanInbox>& inbox, const 
 }
 
 Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{std::make_shared<ScanInbox>()} {
+    // Debug builds on Windows: what the app leaves allocated is printed when the process exits (IMLUI_LEAK_REPORT=0
+    // turns it off). See imlui.platform.leak_report.
+    platform::enableExitLeakReport({.who = "imlui app", .failExitCode = 0});
     registerBuiltinTypes(m_types);
     m_renderer.setImages(&m_images);
     m_images.setAsync(true); // decodes on the background pool: a large image no longer stalls a frame
@@ -327,6 +334,9 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
     m_hooks.reload = [this] { requestReload(); };
     m_hooks.fullDebug = m_config.fullDebugLibrary;
     m_settings.install(m_hooks); // title, zoom, zoom shortcuts, window size
+    if (m_config.memoryDiagnostics)
+        m_memoryOverlay.emplace(
+            MemoryOverlayOptions{.hotkey = m_config.memoryOverlayHotkey, .open = m_config.memoryOverlayOpen});
 }
 
 Engine::~Engine() {
@@ -565,6 +575,8 @@ void Engine::renderPass() {
     m_window.beginFrame();
     renderTree();
     drawErrors();
+    // After the tree, outside it: a window of its own, which asks for frames only while open.
+    if (m_memoryOverlay) m_memoryOverlay->frame(m_state, clockTime());
     handleZoomShortcuts(); // after the tree: a zoomable view under the mouse takes Ctrl + wheel first
     const ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput) requestFrameAfter(caretBlinkSeconds);

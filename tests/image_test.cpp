@@ -3,6 +3,17 @@
 // harness, with `app:/` on tests/data or on a temporary folder.
 #include <gtest/gtest.h>
 
+// Under AddressSanitizer (the clang-asan presets) the process's memory says nothing about the heap: freed blocks wait
+// in ASan's quarantine (up to 256 MiB) and every allocation has shadow memory, so the byte measurements are skipped.
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define IMLUI_TEST_ASAN 1
+#endif
+#endif
+#ifndef IMLUI_TEST_ASAN
+#define IMLUI_TEST_ASAN 0
+#endif
+
 import std;
 
 import imgui;
@@ -968,7 +979,7 @@ TEST(ImageCache, EvictionGivesTheMemoryBack) {
     EXPECT_TRUE(cache.names().empty());
     EXPECT_EQ(registeredTextures(), textures);
     const std::optional<std::size_t> after = platform::privateBytes();
-    if (before && loaded && after) {
+    if (before && loaded && after && !IMLUI_TEST_ASAN) {
         EXPECT_GT(*loaded, *before + (std::size_t{100} << 20)) << "the decoded pixels were counted";
         EXPECT_LT(*after, *before + (std::size_t{16} << 20)) << "released: the memory went back";
     }
@@ -989,7 +1000,8 @@ TEST(ImageCache, EvictionGivesTheMemoryBack) {
         }
     EXPECT_EQ(uploaded, 30);
     const std::optional<std::size_t> onGpu = platform::privateBytes();
-    if (before && onGpu) EXPECT_LT(*onGpu, *before + (std::size_t{16} << 20)) << "the pixels live on the GPU only";
+    if (before && onGpu && !IMLUI_TEST_ASAN)
+        EXPECT_LT(*onGpu, *before + (std::size_t{16} << 20)) << "the pixels live on the GPU only";
     cache.setBudget(std::size_t{3} * 1920 * 620 * 4); // the budget: 27 of them go
     h.renderFrame("nothing");
     EXPECT_EQ(cache.names().size(), 3u);

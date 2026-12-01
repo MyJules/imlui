@@ -2,9 +2,9 @@
 # that sit next to it in the build (the ASan runtime in sanitizer builds; the library's imlui.pak in a packed build,
 # IMLUI_PACK_RESOURCES=ON), no source tree (IMLUI_DEV_PATHS=0; only packages that aren't embedded still read their
 # source folders), quitting after a few frames (IMLUI_EXIT_AFTER_FRAMES; the exit code is 1 when a script error was
-# reported). Fails unless it exits with 0, logged EXPECT (where the entry script came from),
-# and logged no error. With RENDERER, it runs with IMLUI_RENDERER=<RENDERER> and must also log EXPECT_RENDERER. With
-# RUNS, it runs with IMLUI_SMOKE_RUNS=<RUNS> (the test host runs its Engine that many times).
+# reported). Fails unless it exits with 0, logged EXPECT (where the entry script came from), logged no error and
+# printed no leak report (debug builds on Windows). With RENDERER, it runs with IMLUI_RENDERER=<RENDERER> and must also
+# log EXPECT_RENDERER. With RUNS, it runs with IMLUI_SMOKE_RUNS=<RUNS> (the test host runs its Engine that many times).
 #
 #   cmake -DEXE=<executable> -DWORK=<scratch folder> -DEXPECT=<text> [-DRENDERER=gpu -DEXPECT_RENDERER=<text>]
 #         [-DRUNS=2] -P smoke_run.cmake
@@ -49,3 +49,8 @@ foreach(level error critical)
         message(FATAL_ERROR "${exeName} logged an error")
     endif()
 endforeach()
+# A debug build on Windows prints what the process left allocated at exit (imlui.platform.leak_report).
+string(FIND "${out}" "[leak report]" found)
+if(NOT found EQUAL -1)
+    message(FATAL_ERROR "${exeName} leaked: see the [leak report] lines")
+endif()

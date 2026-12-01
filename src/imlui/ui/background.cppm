@@ -26,7 +26,9 @@ export module imlui.ui.background;
 import std;
 
 import imlui.lua.errors;
+import imlui.platform.leak_report;
 import imlui.ui.main_thread;
+import imlui.diag.cache_registry;
 
 export namespace imlui {
 
@@ -96,7 +98,9 @@ struct Runner {
 };
 
 Runner& runner() {
-    static Runner* const instance = new Runner; // never deleted
+    // Never deleted. Nothing to release before the exit leak report: a pool shut down is no longer here, and one never
+    // shut down still has its workers (it's reported).
+    static Runner* const instance = platform::newUntilExit<Runner>([](Runner&) {});
     return *instance;
 }
 
@@ -226,5 +230,14 @@ std::size_t backgroundTaskCount() {
     }
     return count;
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredTasks =
+    diag::registerCache("backgroundTasks", diag::Bound::ownedByScript(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = backgroundTaskCount()}; });
+
+} // namespace
 
 } // namespace imlui

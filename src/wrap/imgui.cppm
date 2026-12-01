@@ -74,6 +74,8 @@ export using ::ImGuiTreeNodeFlags;
 export using ::ImGuiSelectableFlags;
 export using ::ImGuiTableFlags;
 export using ::ImGuiTableColumnFlags;
+export using ::ImGuiTableColumnFlags_WidthFixed;
+export using ::ImGuiTableColumnFlags_WidthStretch;
 export using ::ImGuiTabBarFlags;
 export using ::ImGuiTabItemFlags;
 export using ::ImGuiComboFlags;
@@ -264,6 +266,7 @@ export using ::ImGuiTableFlags_None;
 export using ::ImGuiTableFlags_SizingStretchSame;
 export using ::ImGuiTableFlags_Borders;
 export using ::ImGuiTableFlags_RowBg;
+export using ::ImGuiTableFlags_SizingFixedFit;
 export using ::ImGuiTableFlags_PadOuterX;
 export using ::ImGuiTableFlags_BordersInnerH;
 export using ::ImGuiTableFlags_BordersOuterH;
@@ -331,6 +334,11 @@ export using ::ImGuiKey_MouseLeft;
 export using ::ImGuiMod_Ctrl;
 export using ::ImGuiMod_Shift;
 export using ::ImGuiMod_Alt;
+export using ::ImGuiMod_Super;
+export using ::ImGuiKeyChord; // the memory overlay's hotkey (imlui.diag.memory_overlay)
+export using ::ImGuiKey_M;
+export using ::ImGuiKey_F9;
+export using ::ImGuiKey_F12;
 
 export using ::ImGuiTabBarFlags_;
 export using ::ImGuiTabBarFlags_None;
@@ -634,6 +642,7 @@ using ImGui::SetNextItemAllowOverlap;
 using ImGui::IsMouseHoveringRect;
 using ImGui::IsMouseReleased;
 using ImGui::IsKeyPressed;
+using ImGui::IsKeyChordPressed;
 using ImGui::IsKeyDown;
 using ImGui::SetKeyOwner;
 using ImGui::RenderTextEllipsis; // a fixed-width Text's line, cut with an ellipsis (md::textIn)

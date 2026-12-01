@@ -86,6 +86,7 @@ import imlui.types.lua_convert;
 import imlui.types.lua_function;
 import imlui.types.type_info;
 import imlui.types.type_builder;
+import imlui.diag.cache_registry;
 
 export namespace imlui {
 
@@ -1811,5 +1812,14 @@ void TypeRegistry::detachState(lua::State* state) {
     for (const Singleton& s : m_singletons)
         if (s.life.alive() && s.object->luaState() == state) s.object->detach();
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+/// The weak side tables of every element (compacted once per collector cycle: compactSideTables).
+const bool registeredSideTables = diag::registerLuaTable("lua.anchors", anchorsKey, diag::Bound::ownedByElement()) &&
+                                  diag::registerLuaTable("lua.parents", parentsKey, diag::Bound::ownedByElement());
+
+} // namespace
 
 } // namespace imlui

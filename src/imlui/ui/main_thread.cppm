@@ -20,6 +20,8 @@ export module imlui.ui.main_thread;
 import std;
 
 import imlui.lua.errors;
+import imlui.diag.cache_registry;
+import imlui.platform.leak_report;
 
 export namespace imlui {
 
@@ -68,7 +70,11 @@ struct Queue {
 };
 
 Queue& queue() {
-    static Queue* const instance = new Queue; // never deleted, see Queue
+    // Emptied before the exit leak report only when nothing is queued: a queued function may run code as it goes.
+    static Queue* const instance = platform::newUntilExit<Queue>([](Queue& q) {
+        const std::scoped_lock lock{q.mutex};
+        if (q.functions.empty()) std::vector<std::function<void()>>{}.swap(q.functions);
+    }); // never deleted, see Queue
     return *instance;
 }
 
@@ -137,5 +143,14 @@ void setPostWakeHandler(std::function<void()> handler) {
     lock.unlock();
     // The previous handler is destroyed here, outside the lock.
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredPosts = diag::registerCache("posted", diag::Bound::drained(), [](const diag::CacheContext&) {
+    return diag::CacheSize{.entries = postedCount()};
+});
+
+} // namespace
 
 } // namespace imlui

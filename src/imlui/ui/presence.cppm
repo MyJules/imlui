@@ -34,11 +34,13 @@ import imgui;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.lua.value;
+import imlui.platform.leak_report;
 import imlui.ui.clock;
 import imlui.ui.frame_request;
 import imlui.ui.id_map;
 import imlui.ui.transition;
 import imlui.widgets.animation;
+import imlui.diag.cache_registry;
 
 export namespace imlui::presence {
 
@@ -151,7 +153,7 @@ struct Store {
 /// Main thread only, like all rendering. Never deleted: ~Element forgets its state here, also from a Lua state closed
 /// during static destruction (a host keeping an Engine in static storage).
 Store& store() {
-    static auto* const s = new Store; // never deleted
+    static auto* const s = platform::newUntilExit<Store>(); // never deleted; emptied before the exit leak report
     return *s;
 }
 
@@ -476,5 +478,14 @@ const transition::Spec& defaultSpec() {
     static const transition::Spec spec{.duration = static_cast<float>(transition::defaultDurationMs / 1000.0)};
     return spec;
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredStates =
+    diag::registerCache("presence.states", diag::Bound::ownedByElement(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = entries()}; });
+
+} // namespace
 
 } // namespace imlui::presence

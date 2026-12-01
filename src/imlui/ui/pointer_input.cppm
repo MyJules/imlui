@@ -15,6 +15,7 @@ export module imlui.ui.pointer_input;
 import std;
 
 import imgui;
+import imlui.diag.cache_registry;
 
 export namespace imlui::pointer {
 
@@ -296,5 +297,18 @@ ImVec2 toImGui(float x, float y) {
 }
 
 void reset() { input() = Input{}; }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+/// The pen, touch and pinch events fed and not taken yet (each queue capped at maxPending), and this frame's.
+const bool registeredInput =
+    diag::registerCache("pointer.pending", diag::Bound::cap(6 * maxPending), [](const diag::CacheContext&) {
+        const Input& in = input();
+        return diag::CacheSize{.entries = in.penPending.size() + in.touchPending.size() + in.pinchPending.size() +
+                                          in.penFrame.size() + in.touchFrame.size() + in.fingersNow.size()};
+    });
+
+} // namespace
 
 } // namespace imlui::pointer

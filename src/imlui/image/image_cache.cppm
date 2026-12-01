@@ -4,6 +4,7 @@ export module imlui.image.image_cache;
 import std;
 
 import imgui;
+import imlui.diag.cache_registry;
 import imlui.image.decode;
 import imlui.resources;
 import imlui.resources.mount;
@@ -131,6 +132,10 @@ public:
     void setBudget(std::size_t bytes);
     /// The bytes of pixels the cached images hold now.
     [[nodiscard]] std::size_t bytes() const;
+    /// The cached images that failed (kept, up to maxFailures, so each is reported once).
+    [[nodiscard]] std::size_t failureCount() const;
+    /// The textures the cache holds: the cached images' and those released and waiting for the backend.
+    [[nodiscard]] std::size_t textureCount() const;
 
     /// How long (app clock seconds) an image may go undrawn before it is released even within the budget: collect()
     /// evicts it, and so does sweepIdle() while the app renders no frames. 0 (or less, or NaN): never; images then go
@@ -212,6 +217,8 @@ private:
     std::size_t m_bytes = 0;    ///< the sum of the cached images' m_bytes
     std::size_t m_failures = 0; ///< the cached images that failed (failed())
     bool m_async = false;
+    /// The images, the failures and the released textures in the cache registry (imlui.diag.cache_registry).
+    std::vector<diag::CacheRegistration> m_registrations;
 };
 
 } // namespace imlui
@@ -328,7 +335,29 @@ bool ImageCache::Image::ready() const { return m_texture != nullptr; }
 bool ImageCache::Image::loading() const { return m_ticket != 0; }
 ImTextureRef ImageCache::Image::texture() const { return m_texture ? m_texture->GetTexRef() : ImTextureRef{}; }
 
-ImageCache::ImageCache(const Resources& resources) : m_resources{resources}, m_inbox{std::make_shared<Inbox>()} {}
+ImageCache::ImageCache(const Resources& resources) : m_resources{resources}, m_inbox{std::make_shared<Inbox>()} {
+    m_registrations.emplace_back("image.cache", diag::Bound::budget(defaultBudget), [this](const diag::CacheContext&) {
+        return diag::CacheSize{.entries = m_images.size() - m_failures, .bytes = m_bytes, .limit = m_budget};
+    });
+    m_registrations.emplace_back("image.failures", diag::Bound::cap(maxFailures),
+                                 [this](const diag::CacheContext&) { return diag::CacheSize{.entries = m_failures}; });
+    m_registrations.emplace_back(
+        "image.textures", diag::Bound::budget(defaultBudget), [this](const diag::CacheContext&) {
+            return diag::CacheSize{.entries = textureCount(), .bytes = m_bytes, .limit = m_budget};
+        });
+    m_registrations.emplace_back("image.released", diag::Bound::drained(), [this](const diag::CacheContext&) {
+        return diag::CacheSize{.entries = m_released.size() + m_uploading.size()};
+    });
+}
+
+std::size_t ImageCache::failureCount() const { return m_failures; }
+
+std::size_t ImageCache::textureCount() const {
+    std::size_t n = m_released.size();
+    for (const auto& [name, image] : m_images)
+        if (image.m_texture) ++n;
+    return n;
+}
 
 ImageCache::~ImageCache() {
     // The engine destroys its ImGui context (after the backend destroyed every registered texture) before the

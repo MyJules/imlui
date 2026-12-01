@@ -22,6 +22,7 @@ import imlui.color;
 import imlui.theme.dpi;
 import imlui.theme.fluent_colors;
 import imlui.widgets.draw;
+import imlui.diag.cache_registry;
 
 export namespace imlui::fluent {
 
@@ -293,5 +294,17 @@ void drawWindowShadow(const Shadow& shadow, float radius) {
 }
 
 std::size_t shadowCacheSize() { return meshes.size(); }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound. Dropped by age (a mesh not drawn for
+// shadowKeepFrames, looked for every shadowSweepFrames), and started over at shadowCacheLimit.
+const bool registeredMeshes = diag::registerCache(
+    "fluent.shadowMeshes", diag::Bound::lru(shadowCacheLimit, shadowKeepFrames + shadowSweepFrames),
+    [](const diag::CacheContext&) {
+        return diag::CacheSize{.entries = meshes.size(), .bytes = meshes.size() * sizeof(CachedMesh)};
+    });
+
+} // namespace
 
 } // namespace imlui::fluent

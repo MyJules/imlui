@@ -27,6 +27,7 @@ import imlui.lua.value;
 import imlui.ui.presence;
 import imlui.ui.transition;
 import imlui.widgets.animation;
+import imlui.diag.cache_registry;
 
 export namespace imlui {
 
@@ -423,5 +424,14 @@ VisualProps visualProps(const luaui::Node& node, VisualKeys keys) {
     if (motion.active()) presence::settle(motion);
     return look;
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredMemos =
+    diag::registerCache("props.memos", diag::Bound::swept(minSweep),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = memos.byTable.size()}; });
+
+} // namespace
 
 } // namespace imlui
