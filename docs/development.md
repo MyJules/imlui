@@ -644,7 +644,8 @@ failing) with a minimal `DISABLED_` test; remove the entry and enable the test w
 ### Memory stats, the overlay and leak warnings
 
 `imlui::memoryStats(state)` (module `imlui.diag.memory_stats`, also `native.memoryStats()` in Lua, see
-[Lua API](lua-api.md#native)) tells what an app holds now: the process's private bytes and private working set,
+[Lua API](lua-api.md#native)) tells what an app holds now: the process's private bytes and private working set, the bytes allocated
+in its heaps (`heapBytes`: live blocks only, so it doesn't move with fragmentation or with the driver's own memory),
 ImGui's windows, tables, tab bars, state storage entries, popups, textures and fonts, the live elements and
 `ScriptObject`s, the Lua heap and registry references, the image caches, and every store of the **cache registry**
 with its size and bound ([Architecture](architecture.md#memory-diagnostics)).
@@ -692,6 +693,81 @@ renders anyway, and logs one warning per counter (`possible leak: imgui.windows 
 only when the counter doubled: more than 5000 ImGui windows, 50000 state storage entries, 2000 tables or 200000 Lua
 registry references; a registered store over twice its hard bound; live elements or `ScriptObject`s that grew at every
 30-second sample for 5 minutes (by 100 or more). The thresholds are `MemoryThresholds`.
+
+### Soak tests
+
+The leak suite runs headless, with no driver, no real fonts or images and minutes of churn. A **soak test** runs a
+real app, release build, on a real renderer for an hour or more, and checks that its memory levels off.
+
+**The app's soak mode.** Each example app has one, a script under its `src/resources/dev/` that drives the real UI
+with injected input in a loop, forever, the way a user would, puts the UI back where it started after each round,
+runs a full Lua collection and logs one line of [`native.memoryStats()`](lua-api.md#native) counters:
+
+```
+soak: cycle=12, t=431.2, frame=..., privateBytes=..., privateWS=..., elements=..., scriptObjects=..., luaHeap=...,
+      luaRefs=..., imguiWindows=..., imguiTables=..., imguiStorage=..., imguiTextures=..., bakedFonts=...,
+      fontAtlasBytes=..., imageBytes=..., imageEntries=..., cache.<store>=<entries>, cacheBytes.<store>=<bytes>,
+      cacheLimit.<store>=<its bound>, ...
+```
+
+(one line, every store of the cache registry included). Sampling at the same point of every round, after a
+collection, makes a counter that holds steady read the same each time. The modes: imlui-steam
+`IMLUI_STEAM_SELFTEST=soak` (grid and list, scrolling, many games selected so hero images decode and go, search,
+sorts, scans, resizes, zoom), imlui-studio `IMLUI_STUDIO_SELFTEST=soak` (board zoom and pinch, sketch strokes and
+Clear, tokens, sizes, designs, dark and light, menus, the About dialog, a splitter drag, another arrangement and Reset
+layout, resizes, zoom), imlui-motion `IMLUI_MOTION_SOAK=1` (every page in turn with the pointer swept over it and
+its content scrolled, dark mode, resizes, zoom); each app's README has the details. `IMLUI_SOAK_ROUNDS=n` in each
+quits after `n` rounds, to try the mode.
+
+**The runner**, `tools/soak.ps1` (PowerShell 7, a desktop session; a locked screen is fine, injected input works):
+
+```sh
+pwsh tools/soak.ps1 -Exe ../imlui-steam -Release -Env 'IMLUI_STEAM_SELFTEST=soak' -Minutes 60 -Renderer gpu
+pwsh tools/soak.ps1 -Exe path/to/app.exe -Env 'MY_SOAK=1;OTHER=x' -Minutes 120 -Renderer opengl
+pwsh tools/soak.ps1 -Log build/soak/<run>/app.log     # analyse a run again (other tolerances, another warm-up)
+```
+
+`-Exe` is the executable or the app's repository folder (then `build/clang-release/bin/<app>.exe` with `-Release`,
+`clang-debug` without). It starts the app with `-Env` (a hashtable from PowerShell, `NAME=value;...` from
+`pwsh -File`), `IMLUI_RENDERER` from `-Renderer`, and a scratch `IMLUI_STORAGE_DIR` (the user's settings stay
+untouched), keeps imlui's log (stderr) as `app.log`, ends the app after `-Minutes` (an app that exits before is a
+failure) and analyses the samples:
+
+- the **warm-up** is dropped: 10% of the run, at least min(5 minutes, 30%) (`-WarmupMinutes`). Caches fill, ImGui
+  meets every window, the image cache reaches its budget, the allocator finds its working size;
+- each counter gets a **least-squares slope** over the rest;
+- `heapBytes` (the bytes allocated in the process's heaps: what imlui, ImGui, Lua, SDL and the libraries hold,
+  without the heaps' free space) fails above `-HeapMBPerHour` (1 MB an hour), `luaHeap` above `-LuaKBPerHour`
+  (256 KB an hour);
+- `privateBytes` and `privateWS` fail above `-MemoryMBPerHour`: 1 MB an hour, or 8 MB an hour when the app logs
+  `heapBytes`. Outside the heaps is mostly the graphics driver's memory, which creeps on its own (see below);
+- every other counter fails when its line rises by more than max(`-CountTolerance` 2, `-RelativeTolerance` 2% of its
+  median) over the window, its last quarter's median is above its first quarter's **and** its last quarter
+  reaches a new high: it keeps rising, rather than wobbling inside a bound or sawing (a store swept when it
+  doubles). A registered store with a hard bound (`cap`, `lru`, `budget`: the soak scripts log it as
+  `cacheLimit.<store>` or `cacheBytesLimit.<store>`) is checked against that bound instead: filling up to it is what
+  it's for. `-Ignore 'cache.x*'` leaves counters out of the verdict.
+
+It writes `samples.csv` (one row per sample, one column per counter), `report.md` and `chart.html` (each key counter
+over time, the warm-up shaded, a failing one in red) into `build/soak/<app>-<renderer>-<time>/` (`-OutDir`), prints
+the report and exits 0 or 1. **Reading the report**: the table has each key counter's first sample, its value after
+the warm-up and at the end, its range, slope and verdict, then any other counter that moved; counters that didn't
+move after the warm-up are listed in one line. A failing count names the store that grows (`cache.layout.cache`,
+`imguiWindows`, ...); the round's actions in the app's soak script are where to look next, then the
+[leak suite](#the-leak-suite) for a minimal repro. Warnings and errors the app logged (a "possible leak" from the
+[leak warnings](#memory-stats-the-overlay-and-leak-warnings), on in the apps' dev-path release builds) are listed too.
+
+**What the runs show** (December 2026, Windows 11, an NVIDIA RTX 5070 Ti, 75 minutes per app and renderer, release
+builds, three apps at a time): every imlui counter is flat after the warm-up in all three apps on both renderers
+(elements, `ScriptObject`s, ImGui windows, tables and storage, textures, baked fonts, the Lua heap and registry, every
+registered store), and so is `heapBytes` (0.1 to 0.5 MB an hour, a few capacities that doubled). The process's
+private bytes are nearly flat with SDL_GPU (0.6 to 1.8 MB an hour) and creep by 2 to 5 MB an hour with OpenGL, outside the
+heaps: the OpenGL driver's own memory (a probe that only renders frames, or only toggles the zoom, shows the same
+creep with OpenGL and none with SDL_GPU). That is why the private-memory limit is looser when `heapBytes` is
+sampled, and why it's worth running a soak on both renderers. Expected shapes that aren't leaks: the studio's element
+count saws between about 400 and 1000 (its console keeps 400 lines and drops the oldest 100 at once; its
+`ListView` keeps up to 256 built rows), `transition.tables` and `props.memos` saw under their sweep, the layout cache
+fills toward its 16384 entries, and the first minutes bake fonts and decode images.
 
 ### Environment variables
 

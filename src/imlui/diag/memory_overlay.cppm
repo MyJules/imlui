@@ -83,9 +83,10 @@ namespace imlui {
 namespace {
 
 /// The counters graphed at the top, with their labels.
-constexpr std::array<std::pair<std::string_view, std::string_view>, 13> keyCounters{{
+constexpr std::array<std::pair<std::string_view, std::string_view>, 14> keyCounters{{
     {"process.privateBytes", "private bytes"},
     {"process.privateWorkingSet", "private working set"},
+    {"process.heapBytes", "heap (allocated)"},
     {"lua.heapBytes", "Lua heap"},
     {"lua.registryRefs", "Lua registry refs"},
     {"imlui.elements", "live elements"},
