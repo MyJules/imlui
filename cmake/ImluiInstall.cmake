@@ -12,7 +12,8 @@
 #     lib/cmake/imlui/           imluiConfig.cmake, imluiConfigVersion.cmake, imluiTargets*.cmake, cxx-modules/
 #                                (module metadata), the helpers (ImluiResources.cmake, ImluiWarnings.cmake,
 #                                ImluiLuaDefinitions.cmake, ImluiStd.cmake: the config builds the module `std` in the
-#                                app) and imlui_icon.ico (the executable icon ImluiResources.cmake compiles in)
+#                                app; ImluiUiTests.cmake and ImluiUiTestsDiscover.cmake, though imlui::testing isn't
+#                                installed yet) and imlui_icon.ico (the executable icon ImluiResources.cmake compiles in)
 #     include/imlui/modules/     the module interface units, as laid out in src/ (imlui/..., wrap/...); not
 #                                imlui.embedded.imlui, private to imlui_files, whose archive holds the blob
 #     include/imlui/ext/<name>/  the vendored headers the modules include: lua, imgui, SDL, spdlog, stb, zstd
@@ -85,6 +86,7 @@ write_basic_package_version_file(${PROJECT_BINARY_DIR}/imluiConfigVersion.cmake 
 install(FILES ${PROJECT_BINARY_DIR}/imluiConfig.cmake ${PROJECT_BINARY_DIR}/imluiConfigVersion.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiResources.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiWarnings.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiStd.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiLuaDefinitions.cmake
+              ${PROJECT_SOURCE_DIR}/cmake/ImluiUiTests.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiUiTestsDiscover.cmake
         DESTINATION ${IMLUI_INSTALL_CMAKEDIR})
 # The executable icon imlui_add_resources compiles into an app on Windows, found next to ImluiResources.cmake.
 install(FILES ${PROJECT_SOURCE_DIR}/src/resources/icon/icon.ico DESTINATION ${IMLUI_INSTALL_CMAKEDIR}

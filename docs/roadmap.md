@@ -139,4 +139,6 @@ Follow-ups not scheduled yet:
 - Text-caret blink is driven by 100 ms frame requests (approximate).
 - Monitor DPI changes are handled but can't be verified on a single-monitor 100 % setup.
 - Injected mouse positions are overridden by the real cursor while the window is focused and the cursor is
-  outside it (test tooling only; `native.injectKey` covers most automated checks).
+  outside it (ImGui's SDL backend reads the global mouse then). The UI tests' watch mode works around it (it keeps
+  the OS pointer at the injected position, see [Watching tests](ui-tests.md#watching-tests)); other code that injects
+  mouse input into a focused window still meets it.

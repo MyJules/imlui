@@ -534,6 +534,13 @@ function onFrame(fn) end
 ---@param ms? number
 function requestFrame(ms) end
 
+---Where an element was laid out on the last frame rendered, in dp from the window's top-left (the layout's rect, not
+---moved by `offsetX` / `scale`), or nil when it wasn't rendered on that frame (culled, hidden, not in the tree) or isn't
+---visual. `target`: an element, or the id of one in the app scope. For UI tests and tools, not per frame.
+---@param target table|string
+---@return { x: number, y: number, width: number, height: number }?
+function rectOf(target) end
+
 -------------------------------------------------------------------------------
 -- Async
 -------------------------------------------------------------------------------
@@ -780,8 +787,10 @@ function culling() end
 ---@field imguiVersion fun(): string
 ---@field log fun(level: "trace"|"debug"|"info"|"warn"|"error", message: any)
 ---@field logEnabled fun(level: "trace"|"debug"|"info"|"warn"|"error"): boolean
+---@field elementRect fun(element: table): number?, number?, number?, number? Where the element was laid out on the last frame rendered (x, y, width, height in dp from the window's top-left), or nil when it wasn't rendered on it.
 ---@field injectMouse fun(x: number, y: number, down?: boolean, wheel?: number)
 ---@field injectKey fun(key: string, down: boolean, ctrl?: boolean, shift?: boolean, alt?: boolean)
+---@field injectText fun(text: string) Typed characters (UTF-8) for the focused text field (UI tests), as a backend's text input.
 ---@field injectTouch fun(id: integer, phase: "down"|"move"|"up"|"cancel", x: number, y: number, pressure?: number) A finger event in window pixels (UI tests); the first finger also moves the mouse, as a touch screen.
 ---@field injectPen fun(x: number, y: number, opts?: { down?: boolean, pressure?: number, tiltX?: number, tiltY?: number, rotation?: number, distance?: number, slider?: number, tangentialPressure?: number, eraser?: boolean, barrel?: boolean, proximity?: boolean }) One pen update in window pixels (UI tests), with the pen's mouse; a field left out keeps its value.
 ---@field pen fun(): { x: number, y: number, down: boolean, pressure: number, tiltX: number, tiltY: number, rotation: number, distance: number, slider: number, tangentialPressure: number, eraser: boolean, barrel: boolean }? The pen in dp from the window's top-left, or nil when none is near the tablet.
@@ -836,6 +845,7 @@ ui.setInterval = setInterval
 ui.clearTimer = clearTimer
 ui.onFrame = onFrame
 ui.requestFrame = requestFrame
+ui.rectOf = rectOf
 ui.async = async
 ui.await = await
 ui.sleep = sleep

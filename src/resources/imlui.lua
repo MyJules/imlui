@@ -1968,6 +1968,19 @@ end
 --- only renders on input, animations, timers and these requests.
 function ui.requestFrame(ms) native.requestFrame((ms or 0) / 1000) end
 
+--- Where an element was laid out on the last frame rendered: { x, y, width, height } in dp from the window's top-left
+--- (the layout's rect: `offsetX` / `scale` and the like move the drawing, not this), or nil when it wasn't rendered on
+--- that frame (culled out of view, a hidden page, not in the tree) or isn't a visual element. `target` is an element or
+--- the id of one in the app scope (ui.ids). For UI tests and tools: it walks the layout cache, so not per frame.
+function ui.rectOf(target)
+    local el = target
+    if type(target) == "string" then el = ui.ids[target] end
+    if type(el) ~= "table" then return nil end
+    local x, y, width, height = native.elementRect(el)
+    if x == nil then return nil end
+    return { x = x, y = y, width = width, height = height }
+end
+
 -- Runs fn(...) in protected mode and reports an error (with traceback) instead of raising it, so one failing
 -- timer or frame callback doesn't skip the others (or the ticking elements) for the rest of the frame.
 local protectedCall = callReporting

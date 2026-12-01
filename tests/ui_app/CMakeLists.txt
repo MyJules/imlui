@@ -1,0 +1,38 @@
+# The UI test runner end to end (imlui_testing's imlui.testing.ui_tests): a small app (main.lua, manifest
+# resources.lua) and two UI test executables built the way an app builds its own:
+#
+#   imlui_ui_app_tests    the app's UI tests (tests/), every one a CTest through imlui_add_ui_tests (label `uitest`)
+#   imlui_ui_app_failing  tests that fail on purpose (failing/); ui_tests.failing (failing_run.cmake) checks the
+#                         runner reports each failure, lists, filters and exits as documented
+#
+# and the watch mode (--watch) of both, in a window (label `gl`, watch_run.cmake): ui_tests.watch runs the app's tests
+# at full speed and expects them to pass, ui_tests.watch_failing the failing ones and expects each failure reported.
+add_executable(imlui_ui_app_tests main.cpp)
+imlui_set_warnings(imlui_ui_app_tests)
+imlui_set_hardening(imlui_ui_app_tests)
+imlui_add_resources(imlui_ui_app_tests resources.lua NAME ui_app)
+imlui_add_resources(imlui_ui_app_tests tests/resources.lua NAME ui_app_tests)
+imlui_add_ui_tests(imlui_ui_app_tests)
+
+add_executable(imlui_ui_app_failing failing/main.cpp)
+target_link_libraries(imlui_ui_app_failing PRIVATE imlui_testing)
+imlui_set_warnings(imlui_ui_app_failing)
+imlui_set_hardening(imlui_ui_app_failing)
+imlui_add_resources(imlui_ui_app_failing resources.lua NAME ui_app)
+imlui_add_resources(imlui_ui_app_failing failing/resources.lua NAME ui_app_failing)
+add_test(NAME ui_tests.failing
+         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_failing>
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/failing_run.cmake)
+set_tests_properties(ui_tests.failing PROPERTIES LABELS uitest TIMEOUT 300)
+
+# The watch mode: a window, the real clock, unattended (--no-pause: no stop at a failure, and the window doesn't take
+# the focus, so the pointer of whoever works meanwhile isn't moved).
+add_test(NAME ui_tests.watch
+         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests> "-DARGS=--watch;--slow;0;--no-pause"
+                 -DEXPECT=0 "-DLINES=[==========] Running 9 UI tests.;[  PASSED  ] 9 tests." "-DNOT_LINES=FAILED"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
+add_test(NAME ui_tests.watch_failing
+         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_failing> "-DARGS=--watch;--slow;0;--no-pause"
+                 -DEXPECT=1 "-DLINES=expected 42, got 0;[  FAILED  ] expect_test.lua::wrong value;element 'no_such_element' is not on screen;the Fail button failed;the test rendered more than 200 frames;[  FAILED  ] broken_test.lua;[       OK ] expect_test.lua::passes;[  FAILED  ] 5 tests, listed below:"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
+set_tests_properties(ui_tests.watch ui_tests.watch_failing PROPERTIES LABELS gl TIMEOUT 300 RUN_SERIAL ON)

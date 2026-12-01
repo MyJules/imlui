@@ -53,6 +53,21 @@ void assumeHeight(ImGuiID id, float size);
 /// Renderer::noteProvisional), so it isn't settled however often it repeats: a layout may place by it (lastSize), but
 /// culling doesn't trust it (settledSize) until a render without such a placement records it.
 void recordSize(ImGuiID id, ImVec2 size, bool provisional = false);
+/// recordSize() for an element's own group (Renderer::renderElement), which also keeps the element's identity (its
+/// instance's id) and its rect's top-left corner, in screen pixels: what elementRect() finds it by. Three stores into
+/// the entry recordSize() looks up anyway.
+void recordElement(ImGuiID id, std::uint64_t element, ImVec2 min, ImVec2 size, bool provisional = false);
+
+/// Where an element rendered: its rect in screen pixels (ImGui's screen coordinates) and the frame it was recorded on.
+struct ElementRect {
+    ImVec2 min;
+    ImVec2 size;
+    int frame = -1;
+};
+/// The rect `element` (an instance id, Types::elementId) last rendered at (recordElement), if an entry still keeps it:
+/// the most recent one, when it rendered under more than one ImGui ID. A walk over the whole cache, so for UI tests
+/// and tools (ui.query), never per element or per frame.
+[[nodiscard]] std::optional<ElementRect> elementRect(std::uint64_t element);
 
 /// Counts the times a frame's layout was stale: a size differed from the one a layout assumed (recordSize), or an
 /// element rendered unseen to measure itself (noteStale). Compare the count taken before a frame with the one after:
@@ -110,6 +125,11 @@ struct Entry {
     bool logged = false;
     bool settled = false; ///< the last record repeated the size before it
     float scale = 0.0f;   ///< dpiScale() at the last record
+    // recordElement(): the element whose own group this is (0: a layout's aggregate, or never recorded as one), its
+    // rect's top-left corner and the frame of that record.
+    std::uint64_t element = 0;
+    ImVec2 min{};
+    int recorded = -1;
 };
 
 struct Cache {
@@ -206,8 +226,10 @@ std::optional<ImVec2> settledSize(ImGuiID id) {
 void assumeWidth(ImGuiID id, float size) { assume(id, 0, size); }
 void assumeHeight(ImGuiID id, float size) { assume(id, 1, size); }
 
-void recordSize(ImGuiID id, ImVec2 size, bool provisional) {
-    Entry& e = touch(id);
+namespace {
+
+/// recordSize() into `e`, the entry of `id` just touched.
+void record(Entry& e, ImGuiID id, ImVec2 size, bool provisional) {
     const int frame = e.touched;
     const std::array<float, 2> got{size.x, size.y};
     bool mismatch = false;
@@ -237,6 +259,29 @@ void recordSize(ImGuiID id, ImVec2 size, bool provisional) {
         log::debug("layout: the size of item {:#010x} changed on {} frames in a row; not requesting more frames for it",
                    id, e.streak);
     }
+}
+
+} // namespace
+
+void recordSize(ImGuiID id, ImVec2 size, bool provisional) { record(touch(id), id, size, provisional); }
+
+void recordElement(ImGuiID id, std::uint64_t element, ImVec2 min, ImVec2 size, bool provisional) {
+    Entry& e = touch(id);
+    e.element = element;
+    e.min = min;
+    e.recorded = e.touched;
+    record(e, id, size, provisional);
+}
+
+std::optional<ElementRect> elementRect(std::uint64_t element) {
+    if (element == 0 || !ImGui::GetCurrentContext() || cache.context != ImGui::GetCurrentContext())
+        return std::nullopt;
+    std::optional<ElementRect> found;
+    cache.entries.forEach([&](std::uint64_t, const Entry& e) {
+        if (e.element != element || !e.size || (found && found->frame >= e.recorded)) return;
+        found = ElementRect{.min = e.min, .size = *e.size, .frame = e.recorded};
+    });
+    return found;
 }
 
 std::size_t cacheEntries() { return entries().size(); }

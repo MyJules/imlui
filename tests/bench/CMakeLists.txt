@@ -8,7 +8,7 @@ target_sources(imlui_bench
         BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/../support
         FILES ${CMAKE_CURRENT_SOURCE_DIR}/../support/headless_frame.cppm
 )
-target_link_libraries(imlui_bench PRIVATE imlui ext::lua ext::imgui)
+target_link_libraries(imlui_bench PRIVATE imlui imlui_testing ext::lua ext::imgui)
 imlui_set_warnings(imlui_bench)
 imlui_set_hardening(imlui_bench)
 # The harness loads src/resources/ and the fonts from the source tree; the bench reads stress.lua from here.

@@ -73,7 +73,7 @@ target_sources(imlui_fuzz_churn_support
         BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/../support
         FILES ../support/headless_frame.cppm ../support/churn.cppm
 )
-target_link_libraries(imlui_fuzz_churn_support PUBLIC imlui ext::lua ext::imgui)
+target_link_libraries(imlui_fuzz_churn_support PUBLIC imlui imlui_testing ext::lua ext::imgui)
 target_compile_definitions(imlui_fuzz_churn_support PRIVATE IMLUI_RESOURCES_DIR="${PROJECT_SOURCE_DIR}/src/resources"
                                                             IMLUI_FONT_DIR="${PROJECT_SOURCE_DIR}/external/fonts")
 imlui_set_warnings(imlui_fuzz_churn_support)

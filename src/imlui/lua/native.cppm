@@ -28,9 +28,11 @@ import imlui.ui.clock;
 import imlui.ui.culling;
 import imlui.ui.enum_names;
 import imlui.ui.frame_request;
+import imlui.ui.layout_cache;
 import imlui.ui.pointer_input;
 import imlui.ui.presence;
 import imlui.ui.size_class;
+import imlui.ui.transition;
 import imlui.ui.window_controls;
 
 export namespace imlui::luaui {
@@ -479,6 +481,29 @@ constexpr NativeFn nativeFns[] = {
          luaui::reportError(lua::toStringAny(state, 1));
          return 0;
      }},
+    // elementRect(element) -> x, y, width, height in dp from the window's top-left: where the element (a table) was laid
+    // out on the last frame rendered (layout::elementRect), or nil when it wasn't rendered on it (culled, hidden, not
+    // in the tree, a non-visual element, no instance). For UI tests and tools: it walks the layout cache.
+    {"elementRect",
+     [](lua::State* state) -> int {
+         if (!lua::istable(state, 1)) lua::error(state, "elementRect expects an element");
+         ImGuiContext* context = ImGui::GetCurrentContext();
+         const std::optional<layout::ElementRect> r =
+             context ? layout::elementRect(transition::elementKey(Node{state, 1})) : std::nullopt;
+         // The last frame done: inside a frame (a timer, onFrame, a handler) the one before; its own records count too.
+         const int last = ImGui::GetFrameCount() - (context && context->WithinFrameScope ? 1 : 0);
+         if (!r || r->frame < last) {
+             lua::pushnil(state);
+             return 1;
+         }
+         const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+         const double scale = static_cast<double>(dpiScale());
+         lua::pushnumber(state, static_cast<double>(r->min.x - origin.x) / scale);
+         lua::pushnumber(state, static_cast<double>(r->min.y - origin.y) / scale);
+         lua::pushnumber(state, static_cast<double>(r->size.x) / scale);
+         lua::pushnumber(state, static_cast<double>(r->size.y) / scale);
+         return 4;
+     }},
     // injectMouse(x, y [, down]) — feeds ImGui a mouse event in window pixels (for UI tests).
     {"injectMouse",
      [](lua::State* state) -> int {
@@ -638,6 +663,16 @@ constexpr NativeFn nativeFns[] = {
          io.AddKeyEvent(ImGuiMod_Shift, lua::toboolean(state, 4));
          io.AddKeyEvent(ImGuiMod_Alt, lua::toboolean(state, 5));
          io.AddKeyEvent(key, lua::toboolean(state, 2));
+         requestFramesFor(0.3); // like real input: let the UI react and settle
+         return 0;
+     }},
+    // injectText(text) — feeds ImGui typed characters (UTF-8, for UI tests), as a backend's text input event: the
+    // focused text field inserts them on the next frame.
+    {"injectText",
+     [](lua::State* state) -> int {
+         if (lua::type(state, 1) != lua::Type::String) lua::error(state, "injectText expects a string");
+         const std::string text{lua::tostring(state, 1)};
+         ImGui::GetIO().AddInputCharactersUTF8(text.c_str());
          requestFramesFor(0.3); // like real input: let the UI react and settle
          return 0;
      }},

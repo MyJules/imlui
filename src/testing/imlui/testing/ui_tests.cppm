@@ -1,0 +1,662 @@
+// UiTests: runs an app's scripted UI tests headless, the way imlui::Engine runs the app, without a window.
+//
+// A UI test executable (linked to imlui::testing by imlui_add_ui_tests, cmake/ImluiUiTests.cmake) carries the app's
+// files and its test scripts, each embedded from a resource manifest like an app's:
+//
+//   import imlui.testing;
+//   int main(int argc, char** argv) {
+//       imlui::testing::UiTests tests{imlui::testing::defaultConfig(argc, argv,
+//           imlui::embedded::myapp::packages(),          // the app's own files (app:/...)
+//           imlui::embedded::myapp_uitests::packages())}; // the test scripts (test:/...)
+//       tests.registerType<MyElement>("MyElement");      // the app's C++ types, as with the Engine
+//       return tests.run();
+//   }
+//
+// Every file under test:/ whose name ends in `_test.lua` is a test file; each test it registers (`test(name, fn)`, the
+// Lua library `require "uitest"`, imlui:/uitest/) has the id `<file>::<name>`, the file relative to test:/.
+//
+// Each test runs alone, in a harness of its own (imlui::testing::HeadlessFrame: an ImGui context, a Lua state, a
+// simulated clock), so no test sees what another left: the built-in types and the app's registered, ui.storage in a
+// new temporary folder (removed afterwards), the app's and the tests' packages mounted. The app's entry script runs as
+// the Engine runs it (`ui.__load`) and its root is rendered every frame, with ui.__overlays after it (the snackbar).
+// Then the test file is loaded and the test started; the runner steps it (uitest.step()), rendering the frames it asks
+// for and advancing the clock while it idles, until it passes or fails. A script error reported while the test runs
+// (luaui::errors(), the Engine's error overlay) fails it too.
+//
+// With UiTestsConfig::watch (`--watch`) the selected tests run in a window instead, through the Engine, so a person
+// can watch them: see runWatched() and imlui:/uitest/watch.lua, the driver the Engine runs as its entry script.
+export module imlui.testing.ui_tests;
+
+import std;
+
+import lua;
+import imlui.app.config;
+import imlui.app.engine;
+import imlui.embedded.imlui;
+import imlui.embedded.imlui_testing;
+import imlui.log;
+import imlui.lua.errors;
+import imlui.platform.graphics_api;
+import imlui.platform.process;
+import imlui.resources;
+import imlui.resources.directory_mount;
+import imlui.resources.package;
+import imlui.testing.headless_frame;
+import imlui.testing.watch_overlay;
+import imlui.testing.watch_session;
+import imlui.types.element;
+import imlui.types.registry;
+import imlui.types.script_object;
+import imlui.ui.main_thread;
+
+export namespace imlui::testing {
+
+/// What UiTests runs and how. defaultConfig() makes one from the command line.
+struct UiTestsConfig {
+    std::vector<ResourcePackage> app;    ///< the app's files (`imlui::embedded::<app>::packages()`, app:/...)
+    std::vector<ResourcePackage> tests;  ///< the test scripts (test:/..., their files ending in `_test.lua`)
+    std::string entry = "app:/main.lua"; ///< the app's main script, which returns the root element
+    float width = 1280.0f;               ///< the display size in pixels (the dp scale is 1)
+    float height = 800.0f;
+    /// Which tests run: a test whose id (`<file>::<name>`) is the filter; when no id is, those whose id contains it,
+    /// or matches it as a glob when it has `*` or `?` (`*` any characters, `?` one). Empty: all.
+    std::string filter;
+    bool list = false; ///< print the ids of the tests the filter selects, one per line, instead of running them
+    /// The folder in which each test gets a new folder of its own for ui.storage (removed after the test). Empty: the
+    /// system's temporary folder. Never the app's real per-user folder.
+    std::filesystem::path storageRoot;
+    int maxFrames = 100000; ///< a test that renders more frames fails (a wait that never ends)
+    /// Runs the tests in a window, through the Engine on the real clock, one after another, so a person can watch
+    /// them (docs/ui-tests.md, "Watching tests"). The same tests, report and exit code as headless.
+    bool watch = false;
+    /// With `watch`: how long each action (a click, a key, typing, ...) is held, its target outlined and the pointer
+    /// gliding there, before it runs; and how long a passed test stays on screen. 0: full speed.
+    int slowMs = 300;
+    /// With `watch`: each action waits for the user (Space or Enter) before it runs.
+    bool step = false;
+    /// With `watch`: a failed test stays on screen with its message until the user continues (Enter, or the panel's
+    /// button) or closes the window. Off for unattended runs, whose window then doesn't take the focus either.
+    bool pauseOnFailure = true;
+    std::string usageError; ///< what defaultConfig() couldn't parse: run() prints it and the usage and returns 2
+};
+
+/// A config for `tests` of `app` from the command line: `--list`, `--filter <pattern>` (or `--filter=<pattern>`),
+/// `--size <width>x<height>` (or `--size=...`), and the watch mode's `--watch`, `--slow <ms>` (or `--slow=<ms>`),
+/// `--step` and `--no-pause`, which need `--watch`. Anything else is a usage error (UiTestsConfig::usageError).
+[[nodiscard]] UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> app,
+                                          std::vector<ResourcePackage> tests);
+
+class UiTests {
+public:
+    explicit UiTests(UiTestsConfig config);
+
+    /// Registers element type T as `name` in every test's Lua state, like Engine::registerType. Call before run().
+    template <class T>
+        requires std::derived_from<T, Element> && std::default_initializable<T>
+    void registerType(std::string name) {
+        m_registrars.emplace_back([name = std::move(name)](TypeRegistry& types) { types.registerType<T>(name); });
+    }
+
+    /// Exposes `object` as the global `name` in every test's Lua state, like Engine::registerSingleton. Not owned: it
+    /// must outlive run(). The same object serves every test, so what one test leaves in it the next one sees.
+    template <class T>
+        requires std::derived_from<T, ScriptObject>
+    void registerSingleton(std::string name, T& object) {
+        m_registrars.emplace_back(
+            [name = std::move(name), &object](TypeRegistry& types) { types.registerSingleton<T>(name, object); });
+    }
+
+    /// The same, kept alive as long as the UiTests.
+    template <class T>
+        requires std::derived_from<T, ScriptObject>
+    void registerSingleton(std::string name, std::shared_ptr<T> object) {
+        m_registrars.emplace_back([name = std::move(name), object = std::move(object)](TypeRegistry& types) {
+            types.registerSingleton<T>(name, object);
+        });
+    }
+
+    /// Lists or runs the tests the config selects, printing gtest-style lines to stdout. Returns 0 when every test
+    /// ran passed (or was listed); 1 when one failed or a non-empty filter selected none; 2 on a usage error.
+    int run();
+
+private:
+    struct Test {
+        std::string file; ///< the test file's resource name (test:/a/b_test.lua)
+        std::string id;   ///< `<file>::<name>` (the file relative to test:/), or the file alone when it didn't load
+        std::string name; ///< the test's name; empty when the file didn't load
+        std::string loadError;
+    };
+    struct Outcome {
+        bool passed = false;
+        std::string message;
+        int frames = 0;
+    };
+
+    /// The tests of every test file the filter may select, in file and definition order.
+    [[nodiscard]] std::vector<Test> discover();
+    [[nodiscard]] Outcome runTest(const Test& test);
+    /// Runs `tests` in a window (UiTestsConfig::watch), printing as run() does. Returns run()'s exit code.
+    [[nodiscard]] int runWatched(const std::vector<Test>& tests);
+
+    UiTestsConfig m_config;
+    std::vector<std::function<void(TypeRegistry&)>> m_registrars;
+};
+
+} // namespace imlui::testing
+
+module :private;
+
+namespace imlui::testing {
+
+namespace {
+
+namespace fs = std::filesystem;
+
+/// What the test files' names end in.
+constexpr std::string_view testFileSuffix = "_test.lua";
+constexpr std::string_view testRoot = "test:/";
+/// The names the runner keeps in the UI script environment.
+constexpr std::string_view rootName = "__uitest_root";
+constexpr std::string_view libraryName = "__uitest";
+/// The watch mode's driver, the Engine's entry script (src/testing/resources/uitest/watch.lua), and the global the
+/// session is registered as for it.
+constexpr std::string_view watchEntry = "imlui:/uitest/watch.lua";
+constexpr std::string_view sessionName = "__uitest_watch";
+
+void printUsage(std::ostream& out) {
+    out << "usage: <ui tests> [--list] [--filter <pattern>] [--size <width>x<height>]\n"
+           "                  [--watch [--slow <ms>] [--step] [--no-pause]]\n"
+           "  --list               print the test ids (<file>::<name>), one per line\n"
+           "  --filter <pattern>   run the test with that id, else those whose id contains it or matches it as a\n"
+           "                       glob (* and ?)\n"
+           "  --size <w>x<h>       the display size in pixels (default 1280x800); with --watch, the window's in dp\n"
+           "  --watch              run the tests in a window, to watch them (Esc stops the run)\n"
+           "  --slow <ms>          with --watch: hold each action this long first (default 300; 0: full speed)\n"
+           "  --step               with --watch: wait for Space or Enter before each action\n"
+           "  --no-pause           with --watch: don't stop at a failure (for unattended runs)\n";
+}
+
+/// The lines run() prints for a test: before it, and its outcome.
+void printStarted(const std::string& id) { std::cout << "[ RUN      ] " << id << std::endl; }
+void printFinished(const std::string& id, bool passed, const std::string& message, int frames) {
+    if (passed) {
+        std::cout << std::format("[       OK ] {} ({} frames)", id, frames) << std::endl;
+    } else {
+        std::cout << message << '\n';
+        std::cout << std::format("[  FAILED  ] {} ({} frames)", id, frames) << std::endl;
+    }
+}
+
+/// The summary after the tests: `ran` of them ran, `failed` failed.
+void printSummary(std::size_t ran, const std::vector<std::string>& failed) {
+    std::cout << std::format("[==========] {} UI test{} ran.", ran, ran == 1 ? "" : "s") << '\n';
+    std::cout << std::format("[  PASSED  ] {} test{}.", ran - failed.size(), ran - failed.size() == 1 ? "" : "s")
+              << '\n';
+    if (!failed.empty()) {
+        std::cout << std::format("[  FAILED  ] {} test{}, listed below:", failed.size(), failed.size() == 1 ? "" : "s")
+                  << '\n';
+        for (const std::string& id : failed)
+            std::cout << "[  FAILED  ] " << id << '\n';
+    }
+    std::cout << std::flush;
+}
+
+/// The environment variable `name`, "" when unset.
+std::string environment(const char* name) {
+    // MSVC's CRT deprecates getenv in favor of _dupenv_s; read once, before the Engine starts (the CRT's copy of the
+    // environment is then made before a debug build's leak report takes its checkpoint, not shown as left behind).
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    const char* value = std::getenv(name);
+#pragma clang diagnostic pop
+    return value ? std::string{value} : std::string{};
+}
+
+/// `s` as a Lua string literal.
+std::string quote(std::string_view s) {
+    std::string out = "\"";
+    for (const char c : s) {
+        const auto byte = static_cast<unsigned char>(c);
+        if (c == '"' || c == '\\') {
+            out += '\\';
+            out += c;
+        } else if (byte < 0x20 || byte == 0x7f) {
+            out += std::format("\\{:03d}", byte);
+        } else {
+            out += c;
+        }
+    }
+    return out + "\"";
+}
+
+/// Whether `text` matches glob `pattern` (`*` any characters, `?` one).
+bool globMatch(std::string_view pattern, std::string_view text) {
+    std::size_t p = 0;
+    std::size_t t = 0;
+    std::size_t star = std::string_view::npos;
+    std::size_t resume = 0;
+    while (t < text.size()) {
+        if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == text[t])) {
+            ++p;
+            ++t;
+        } else if (p < pattern.size() && pattern[p] == '*') {
+            star = p++;
+            resume = t;
+        } else if (star != std::string_view::npos) {
+            p = star + 1;
+            t = ++resume;
+        } else {
+            return false;
+        }
+    }
+    while (p < pattern.size() && pattern[p] == '*')
+        ++p;
+    return p == pattern.size();
+}
+
+bool isGlob(std::string_view pattern) { return pattern.find_first_of("*?") != std::string_view::npos; }
+
+/// The value of option `name` at args[i] (`--name value` or `--name=value`), advancing i past it; nullopt when args[i]
+/// isn't that option. `missing` is set when the value is.
+std::optional<std::string> optionValue(const std::vector<std::string>& args, std::size_t& i, std::string_view name,
+                                       bool& missing) {
+    const std::string& arg = args[i];
+    if (arg == name) {
+        if (i + 1 >= args.size()) {
+            missing = true;
+            return std::string{};
+        }
+        return args[++i];
+    }
+    if (arg.starts_with(name) && arg.size() > name.size() && arg[name.size()] == '=')
+        return arg.substr(name.size() + 1);
+    return std::nullopt;
+}
+
+/// Mounts `packages` as an app's: the embedded files, the .pak archives next to the executable for a packed package
+/// (no files, no source folder), and a dev build's source folders over them where they exist.
+void mountPackages(Resources& resources, const std::vector<ResourcePackage>& packages) {
+    bool packed = false;
+    for (const ResourcePackage& p : packages) {
+        if (p.files) resources.mount(p.mountPoint, p.files);
+        packed = packed || (!p.files && p.sourceDir.empty());
+    }
+    if (packed)
+        if (const std::optional<fs::path> exe = platform::executablePath()) mountPaks(resources, exe->parent_path());
+    for (const ResourcePackage& p : packages) {
+        if (p.sourceDir.empty()) continue;
+        const fs::path dir{std::u8string{p.sourceDir.begin(), p.sourceDir.end()}};
+        std::error_code ec;
+        if (fs::is_directory(dir, ec))
+            resources.mount(p.mountPoint, std::make_shared<DirectoryMount>(dir, p.selection));
+    }
+}
+
+/// A new, empty folder under `root` (the system's temporary folder when empty); removed by the destructor.
+class StorageFolder {
+public:
+    explicit StorageFolder(const fs::path& root) {
+        std::error_code ec;
+        const fs::path base = root.empty() ? fs::temp_directory_path(ec) : root;
+        std::random_device random;
+        for (int attempt = 0; attempt < 100 && m_path.empty(); ++attempt) {
+            const fs::path candidate = base / std::format("imlui-uitest-{:08x}{:08x}", random(), random());
+            if (fs::create_directories(candidate, ec)) m_path = candidate;
+        }
+    }
+    ~StorageFolder() {
+        std::error_code ec;
+        if (!m_path.empty()) fs::remove_all(m_path, ec);
+    }
+    StorageFolder(const StorageFolder&) = delete;
+    StorageFolder& operator=(const StorageFolder&) = delete;
+    StorageFolder(StorageFolder&&) = delete;
+    StorageFolder& operator=(StorageFolder&&) = delete;
+
+    [[nodiscard]] const fs::path& path() const { return m_path; }
+
+private:
+    fs::path m_path;
+};
+
+/// The errors reported so far (luaui::errors()), one per line.
+std::string reportedErrors() {
+    std::string out = "script error:";
+    for (const std::string& e : luaui::errors())
+        out += "\n" + e;
+    return out;
+}
+
+/// What uitest.step() returned: the step, and its argument as a number (when it is one) and as text.
+struct Step {
+    std::string what;
+    std::optional<double> number;
+    std::string text;
+    std::string error; ///< the error step() raised
+};
+Step callStep(HeadlessFrame& h) {
+    Step out;
+    lua::State* state = h.state();
+    const int top = lua::gettop(state);
+    if (h.pushName(libraryName) != lua::Type::Table) {
+        lua::settop(state, top);
+        out.error = "the UI test library isn't loaded";
+        return out;
+    }
+    lua::getfield(state, -1, "step");
+    if (lua::pcall(state, 0, 2, 0) != lua::ok) {
+        out.error = lua::toStringAny(state, -1);
+    } else {
+        out.what = lua::toStringAny(state, -2);
+        if (lua::type(state, -1) == lua::Type::Number) out.number = lua::tonumber(state, -1);
+        if (lua::type(state, -1) != lua::Type::Nil) out.text = lua::toStringAny(state, -1);
+    }
+    lua::settop(state, top);
+    return out;
+}
+
+} // namespace
+
+UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> app,
+                            std::vector<ResourcePackage> tests) {
+    UiTestsConfig config;
+    config.app = std::move(app);
+    config.tests = std::move(tests);
+    std::vector<std::string> args;
+    for (int i = 1; i < argc; ++i)
+        args.emplace_back(argv[i]);
+    bool slowGiven = false;
+    bool stepGiven = false;
+    bool noPauseGiven = false;
+    for (std::size_t i = 0; i < args.size() && config.usageError.empty(); ++i) {
+        bool missing = false;
+        if (args[i] == "--list") {
+            config.list = true;
+        } else if (args[i] == "--watch") {
+            config.watch = true;
+        } else if (args[i] == "--step") {
+            config.step = true;
+            stepGiven = true;
+        } else if (args[i] == "--no-pause") {
+            config.pauseOnFailure = false;
+            noPauseGiven = true;
+        } else if (auto slow = optionValue(args, i, "--slow", missing)) {
+            int ms = -1;
+            const char* end = slow->data() + slow->size();
+            if (const auto r = std::from_chars(slow->data(), end, ms); missing || r.ec != std::errc{} || r.ptr != end)
+                ms = -1;
+            if (ms < 0) config.usageError = "--slow needs a number of milliseconds >= 0";
+            config.slowMs = ms;
+            slowGiven = true;
+        } else if (auto filter = optionValue(args, i, "--filter", missing)) {
+            if (missing) config.usageError = "--filter needs a pattern";
+            config.filter = std::move(*filter);
+        } else if (auto size = optionValue(args, i, "--size", missing)) {
+            int width = 0;
+            int height = 0;
+            const std::size_t x = size->find('x');
+            if (!missing && x != std::string::npos) {
+                const char* first = size->data();
+                const char* end = size->data() + size->size();
+                const auto w = std::from_chars(first, first + x, width);
+                const auto h = std::from_chars(first + x + 1, end, height);
+                if (w.ec != std::errc{} || w.ptr != first + x || h.ec != std::errc{} || h.ptr != end) width = 0;
+            }
+            if (width <= 0 || height <= 0) config.usageError = "--size needs <width>x<height> in pixels, e.g. 1280x800";
+            config.width = static_cast<float>(width);
+            config.height = static_cast<float>(height);
+        } else {
+            config.usageError = "unknown argument '" + args[i] + "'";
+        }
+    }
+    if (config.usageError.empty() && !config.watch && (slowGiven || stepGiven || noPauseGiven))
+        config.usageError = std::string{slowGiven ? "--slow" : stepGiven ? "--step" : "--no-pause"} + " needs --watch";
+    return config;
+}
+
+UiTests::UiTests(UiTestsConfig config) : m_config{std::move(config)} {}
+
+std::vector<UiTests::Test> UiTests::discover() {
+    // Only the file a test id names, when the filter is one: each CTest runs its test by id.
+    std::string onlyFile;
+    if (!isGlob(m_config.filter))
+        if (const std::size_t sep = m_config.filter.find("::"); sep != std::string::npos)
+            onlyFile = std::string{testRoot} + m_config.filter.substr(0, sep);
+
+    std::vector<std::string> files;
+    {
+        Resources resources;
+        mountPackages(resources, m_config.tests);
+        for (std::string& name : resources.listRecursive(testRoot))
+            if (name.ends_with(testFileSuffix) && (onlyFile.empty() || name == onlyFile))
+                files.push_back(std::move(name));
+    }
+
+    std::vector<Test> tests;
+    for (const std::string& file : files) {
+        const std::string relative = file.substr(testRoot.size());
+        // The file's tests, as its test() calls register them: loaded as for a run, with the app loaded first, so the
+        // file's top level sees what a test does.
+        Outcome load = runTest({.file = file, .id = relative, .name = {}, .loadError = {}});
+        if (!load.passed) {
+            tests.push_back({.file = file, .id = relative, .name = {}, .loadError = std::move(load.message)});
+            continue;
+        }
+        std::istringstream names{load.message};
+        for (std::string name; std::getline(names, name);)
+            tests.push_back({.file = file, .id = relative + "::" + name, .name = name, .loadError = {}});
+    }
+
+    const std::string& filter = m_config.filter;
+    if (filter.empty()) return tests;
+    std::vector<Test> selected;
+    if (std::ranges::any_of(tests, [&](const Test& t) { return t.id == filter; })) {
+        std::ranges::copy_if(tests, std::back_inserter(selected), [&](const Test& t) { return t.id == filter; });
+    } else {
+        std::ranges::copy_if(tests, std::back_inserter(selected), [&](const Test& t) {
+            return isGlob(filter) ? globMatch(filter, t.id) : t.id.find(filter) != std::string::npos;
+        });
+    }
+    return selected;
+}
+
+UiTests::Outcome UiTests::runTest(const Test& test) {
+    Outcome out;
+    const StorageFolder storage{m_config.storageRoot};
+    if (storage.path().empty()) {
+        out.message = "can't create a storage folder for the test";
+        return out;
+    }
+    HeadlessFrame h{{
+        .width = m_config.width,
+        .height = m_config.height,
+        .builtins = true,
+        .storageDir = storage.path(),
+        .rootWindow = false, // the app's root opens its own window, as in the Engine
+        .overlays = true,
+    }};
+    for (const auto& registrar : m_registrars)
+        registrar(h.types());
+    mountPackages(h.resources(), m_config.app);
+    mountPackages(h.resources(), m_config.tests);
+
+    const auto fail = [&](std::string message) {
+        out.passed = false;
+        out.message = std::move(message);
+        return out;
+    };
+    // The app as the Engine loads it, then the test file and the test.
+    if (std::string error = h.run(std::format("{} = ui.__load({})", rootName, quote(m_config.entry))); !error.empty())
+        return fail("loading " + m_config.entry + ": " + error);
+    {
+        const lua::Type root = h.pushName(rootName);
+        lua::pop(h.state());
+        if (root != lua::Type::Table)
+            return fail(m_config.entry + ": the script must return a root element, e.g. `return ApplicationWindow "
+                                         "{ ... }`");
+    }
+    if (std::string error =
+            h.run(std::format("{} = require 'uitest'; {}.loadFile({})", libraryName, libraryName, quote(test.file)));
+        !error.empty())
+        return fail("loading " + test.file + ": " + error);
+    if (!luaui::errors().empty()) return fail(reportedErrors());
+    if (test.name.empty()) {
+        // Discovery: the names, one per line, in the message.
+        if (std::string error = h.run(std::format("__uitest_names = table.concat({}.names(), '\\n')", libraryName));
+            !error.empty())
+            return fail("listing the tests of " + test.file + ": " + error);
+        lua::State* state = h.state();
+        h.pushName("__uitest_names");
+        out.message = lua::isstring(state, -1) ? std::string{lua::tostring(state, -1)} : std::string{};
+        lua::pop(state);
+        out.passed = true;
+        return out;
+    }
+    if (std::string error = h.run(std::format("{}.start({})", libraryName, quote(test.name))); !error.empty())
+        return fail(error);
+
+    const auto renderFrame = [&]() -> bool {
+        runPosted(); // what worker threads handed to the main thread, as the Engine's loop runs it between frames
+        h.renderFrame(rootName);
+        ++out.frames;
+        return luaui::errors().empty() && out.frames <= m_config.maxFrames;
+    };
+    const auto frameFailure = [&] {
+        if (!luaui::errors().empty()) return fail(reportedErrors());
+        return fail(std::format("the test rendered more than {} frames (a wait that never ends?)", m_config.maxFrames));
+    };
+    for (;;) {
+        const Step step = callStep(h);
+        if (!step.error.empty()) return fail("uitest.step: " + step.error);
+        const std::string& what = step.what;
+        if (what == "pass") {
+            out.passed = true;
+            return out;
+        }
+        if (what == "fail") return fail(step.text.empty() ? "failed" : step.text);
+        const double amount = step.number.value_or(-1.0);
+        if (what == "frames") {
+            if (amount < 1.0 || amount != std::floor(amount))
+                return fail("uitest.step: \"frames\" needs a whole number of frames >= 1, got '" + step.text + "'");
+            for (double i = 0; i < amount; ++i)
+                if (!renderFrame()) return frameFailure();
+        } else if (what == "idle") {
+            if (!(amount >= 0.0))
+                return fail("uitest.step: \"idle\" needs a number of seconds >= 0, got '" + step.text + "'");
+            h.advanceTime(amount);
+            if (!renderFrame()) return frameFailure();
+        } else {
+            return fail("uitest.step: unknown step '" + what + "'");
+        }
+    }
+}
+
+int UiTests::run() {
+    if (!m_config.usageError.empty()) {
+        std::cerr << m_config.usageError << '\n';
+        printUsage(std::cerr);
+        return 2;
+    }
+    const std::vector<Test> tests = discover();
+    if (m_config.list) {
+        for (const Test& t : tests)
+            std::cout << t.id << '\n';
+        std::cout << std::flush;
+        return tests.empty() && !m_config.filter.empty() ? 1 : 0;
+    }
+    if (tests.empty()) {
+        if (m_config.filter.empty()) {
+            std::cout << "[==========] No UI tests (no test:/**/*" << testFileSuffix << " file)." << std::endl;
+            return 0;
+        }
+        std::cout << "[==========] No UI test matches the filter '" << m_config.filter << "'." << std::endl;
+        return 1;
+    }
+
+    std::cout << std::format("[==========] Running {} UI test{}.", tests.size(), tests.size() == 1 ? "" : "s")
+              << std::endl;
+    if (m_config.watch) return runWatched(tests);
+    std::vector<std::string> failed;
+    for (const Test& t : tests) {
+        printStarted(t.id);
+        Outcome outcome;
+        if (!t.loadError.empty())
+            outcome.message = t.loadError;
+        else
+            outcome = runTest(t);
+        printFinished(t.id, outcome.passed, outcome.message, outcome.frames);
+        if (!outcome.passed) failed.push_back(t.id);
+    }
+    printSummary(tests.size(), failed);
+    return failed.empty() ? 0 : 1;
+}
+
+int UiTests::runWatched(const std::vector<Test>& tests) {
+    const StorageFolder storage{m_config.storageRoot};
+    if (storage.path().empty()) {
+        std::cout << "can't create a storage folder for the tests" << std::endl;
+        return 1;
+    }
+    std::vector<WatchSession::Test> list;
+    for (const Test& t : tests)
+        list.push_back({.file = t.file, .id = t.id, .name = t.name, .loadError = t.loadError});
+    WatchSession session{std::move(list),
+                         {
+                             .entry = m_config.entry,
+                             .slowMs = static_cast<double>(m_config.slowMs),
+                             .step = m_config.step,
+                             .pause = m_config.pauseOnFailure,
+                             .maxFrames = m_config.maxFrames,
+                             .width = static_cast<double>(m_config.width),
+                             .height = static_cast<double>(m_config.height),
+                             .storage = storage.path(),
+                             .activate = m_config.pauseOnFailure,
+                         },
+                         {
+                             .started = [](const WatchSession::Test& t) { printStarted(t.id); },
+                             .finished = [](const WatchSession::Test& t, bool passed, const std::string& message,
+                                            int frames) { printFinished(t.id, passed, message, frames); },
+                         }};
+    int windowError = 0;
+    if (session.hasTest()) {
+        // The Engine as an app's host makes it, with the watch mode's driver for its entry script: the library's files
+        // (and the test library's, with the driver), the app's and the tests'. No hot reload: the driver reloads.
+        EngineConfig engineConfig;
+        embedded::imlui::mount(engineConfig.resources);
+        embedded::imlui_testing::mount(engineConfig.resources);
+        mountPackages(engineConfig.resources, m_config.app);
+        mountPackages(engineConfig.resources, m_config.tests);
+        engineConfig.entry = std::string{watchEntry};
+        engineConfig.window.title = "UI tests";
+        engineConfig.hotReload = false;
+        engineConfig.storageDir = storage.path();
+        // As an app's host: IMLUI_RENDERER picks the renderer (what the app's root asks for otherwise).
+        if (const std::string renderer = environment("IMLUI_RENDERER"); !renderer.empty()) {
+            engineConfig.renderer = platform::parseGraphicsApi(renderer);
+            if (!engineConfig.renderer) log::warn("IMLUI_RENDERER: unknown renderer '{}' (ignored)", renderer);
+        }
+        Engine engine{std::move(engineConfig)};
+        for (const auto& registrar : m_registrars)
+            registrar(engine.types());
+        engine.registerType<WatchOverlay>("UiTestOverlay");
+        engine.registerSingleton(std::string{sessionName}, session);
+        windowError = engine.run();
+    }
+    if (const WatchSession::Test* t = session.interrupted())
+        std::cout << std::format("[ STOPPED  ] {}", t->id) << std::endl;
+    const std::vector<std::string>& failed = session.failed();
+    printSummary(static_cast<std::size_t>(session.ran()), failed);
+    if (session.notRun() > 0) {
+        std::cout << std::format("[==========] Stopped: {} UI test{} didn't run.", session.notRun(),
+                                 session.notRun() == 1 ? "" : "s")
+                  << std::endl;
+        return 1;
+    }
+    if (windowError != 0) {
+        std::cout << "the window didn't open (see the log)" << std::endl;
+        return 1;
+    }
+    return failed.empty() ? 0 : 1;
+}
+
+} // namespace imlui::testing

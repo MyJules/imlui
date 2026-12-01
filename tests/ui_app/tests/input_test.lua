@@ -1,0 +1,22 @@
+-- Typing, keys and matchers through the runner (the uitest library's own tests: tests/uitest_lua_test.cpp).
+test("typing fills the bound state", function(t)
+    t:type("name", "Ann")
+    t:waitUntil(function() return counter.name == "Ann" end)
+    expect(counter.name):eq("Ann")
+end)
+
+test("fill replaces the text", function(t)
+    t:type("name", "first")
+    t:fill("name", "second")
+    t:waitUntil(function() return counter.name == "second" end)
+    expect(counter.name):matches("^sec")
+end)
+
+test("the label follows the count", function(t)
+    t:click("increment")
+    t:click("increment")
+    t:frames(1)
+    expect(t:text("label")):eq("Count: 2")
+    expect("label"):visible()
+    expect("no_such_element"):hidden()
+end)

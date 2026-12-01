@@ -403,7 +403,7 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 ```
 
 **Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`, `smoke.rerun`,
-`smoke.modes`)
+`smoke.modes`), the UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`)
 and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
 labelled `gl`. Without a desktop session or a
 GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test presets, which also skip
@@ -1024,10 +1024,16 @@ needs the screen to itself for a few seconds.
 
 ### The headless frame harness
 
-Tests that render use `imlui::test::HeadlessFrame`, a test-only module in `tests/support/headless_frame.cppm`
-(`import imlui.test.headless_frame;`). `tests/CMakeLists.txt` adds every `tests/support/*.cppm` to
-`imlui_tests` as a `CXX_MODULES` file set, so test files import it like any module (they still include only
-`<gtest/gtest.h>`).
+Tests that render use `imlui::test::HeadlessFrame` (`import imlui.test.headless_frame;`, `tests/support/headless_frame.cppm`).
+The harness itself is `imlui::testing::HeadlessFrame` (`imlui.testing.headless_frame`,
+`src/testing/imlui/testing/headless_frame.cppm`) in the library `imlui_testing` (`imlui::testing`), which only test
+executables link (the UI test runner, `imlui.testing.ui_tests`, is built on it): it mounts the library's files through
+`imlui.embedded.imlui` (their source folders in a dev build, the embedded copies otherwise) and the UI test library at
+`imlui:/uitest/`, unless `Options::mountLibrary` mounts them otherwise, and with `Options::overlays` renders
+`ui.__overlays` after the tree, like the engine. The test wrapper derives from it and keeps the options the tests
+pass, `embedded` among them: without it, the library's files come from the source tree (`IMLUI_RESOURCES_DIR`,
+`IMLUI_FONT_DIR`). `tests/CMakeLists.txt` adds every `tests/support/*.cppm` to `imlui_tests` as a `CXX_MODULES` file
+set, so test files import it like any module (they still include only `<gtest/gtest.h>`).
 
 | Member | What |
 |---|---|
@@ -1224,6 +1230,9 @@ declared sizes), which would trip the fuzzer's memory or time limit.
 
 ## Scripted UI tests
 
+For an app's UI tests, use the test runner and its Lua library: see [UI tests](ui-tests.md). The functions below
+are what it is built on, also usable from a running app's own scripts.
+
 `native.injectMouse(x, y, down?, wheel?)` feeds ImGui a mouse event: a position in window coordinates, an optional
 left-button state, and an optional vertical wheel delta. `native.injectKey(key, down, ctrl?, shift?, alt?)` feeds
 a key event by name (`"Escape"`, `"Enter"`, `"Tab"`, `"A"`, `"Equal"`, ...), with the modifier states;
@@ -1239,6 +1248,28 @@ setTimeout(function()
     quit()
 end, 800)
 ```
+
+To click an element rather than a position, ask where it is: `rectOf(target)` (an element, or an app-level id) is its
+rect on the last frame rendered, in dp from the window's top-left, or `nil` when it wasn't rendered on it. The inject
+functions take window pixels, so multiply by `native.dpiScale()`:
+
+```lua
+local function clickOn(id)
+    local r = assert(rectOf(id), id .. " isn't on screen")
+    local s = native.dpiScale()
+    local x, y = (r.x + r.width / 2) * s, (r.y + r.height / 2) * s
+    native.injectMouse(x, y)
+    setTimeout(function() native.injectMouse(x, y, true) end, 50)
+    setTimeout(function() native.injectMouse(x, y, false) end, 100)
+end
+```
+
+The renderer keeps each visual element's identity and corner in the layout cache entry it writes the element's size to
+anyway (`layout::recordElement`): three stores per element and frame, no extra lookup, and 24 bytes per entry. Against
+the build before it, release `imlui_bench controls tiles nested --count 1000,5000 --frames 200`, 5 interleaved runs:
+the medians were within the runs' spread (0.31 / 0.31 ms `controls` 1000, 1.23 / 1.22 ms `nested` 1000), and the
+executable grew by 512 bytes. `rectOf` walks the cache (`layout::elementRect`), so it's for tests and tools, not for
+every frame. `tests/rect_of_test.cpp` covers it.
 
 `native.injectTouch(id, phase, x, y, pressure?)` feeds a finger (`phase` `"down"`, `"move"`, `"up"` or `"cancel"`)
 and `native.injectPen(x, y, opts?)` one pen update (`{ down, pressure, tiltX, tiltY, rotation, distance, slider,

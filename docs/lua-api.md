@@ -107,6 +107,16 @@ a global assigned after the element was created isn't reported). The element is 
 the free name doesn't. Rename the id. (`ui.checkId(id)` runs the same check and returns `false` for such an id.)
 Ids in a component or delegate scope aren't free names, so they aren't checked.
 
+**Where an element is.** `rectOf(target)` returns `{ x, y, width, height }`: where the element was laid out on the last
+frame rendered, in dp from the window's top-left. `target` is an element, or the id of one in the app scope
+(`rectOf("save")`; an element in a component or delegate scope is passed itself, `rectOf(ids.save)`). It returns `nil`
+when the element wasn't rendered on that frame (culled out of view, on a hidden page, not in the tree), isn't visual
+(`Timer`, `Repeater`), or isn't an element. The rect is the layout's: `offsetX`, `scale` and the other
+[visual props](elements.md#common-props) move what is drawn, not it. Called inside a frame (a timer, `onFrame`, a handler),
+it is the frame before. It's meant for UI tests and tools (it walks the layout cache), not for every frame; the cost to
+the app is three stores per element into the layout cache entry the renderer already writes, measured below the
+benchmark's noise. See [Development](development.md#scripted-ui-tests).
+
 ### `self.parent`
 
 Every element has a read-only `parent`: the element that lays it out, or `nil` for the root (and for an element no
@@ -1140,8 +1150,10 @@ it. The ones not wrapped are marked **native only**.
 | `native.imguiVersion() -> string` | Backs `imguiVersion()`. |
 | `native.log(level, message)` | Backs `log.*`. `level` is `"trace"`, `"debug"`, `"info"`, `"warn"` or `"error"` (anything else logs at info). At a level that's off, `message` isn't converted (its `__tostring` doesn't run). |
 | `native.logEnabled(level) -> bool` | Backs `log.enabled()`: whether `native.log(level, ...)` logs. |
+| `native.elementRect(element) -> x, y, width, height` | Backs `rectOf()`: the element's rect on the last frame rendered, in dp, or `nil`. |
 | `native.injectMouse(x, y, down?, wheel?)` | **Native only.** Feeds ImGui a mouse event for scripted UI tests: position in window coordinates, an optional left-button state, and an optional vertical wheel delta. See [Development](development.md#scripted-ui-tests). |
 | `native.injectKey(key, down, ctrl?, shift?, alt?)` | **Native only.** Feeds ImGui a key event for scripted UI tests, with the modifier states (sent first, so the key sees them). `key` is an ImGui key name, case-insensitive: `"Escape"`, `"Enter"`, `"Tab"`, `"Space"`, `"A"`..`"Z"`, `"0"`..`"9"`, `"F1"`..`"F12"`, `"Equal"`, `"Minus"`, `"LeftArrow"`, `"Keypad1"`, ..., or an alias (`"Esc"`, `"Return"`, `"Left"`/`"Right"`/`"Up"`/`"Down"`, `"Ctrl"`, `"Shift"`, `"Alt"`, `"="`, `"-"`). An unknown name raises an error. Starts the same settle period as real input. A press and a release sent together are seen in consecutive frames. |
+| `native.injectText(text)` | **Native only.** Feeds ImGui typed characters (a UTF-8 string) for scripted UI tests, as a backend's text input event: the focused text field inserts them on the next frame. Keys that edit or move (`"Backspace"`, `"Enter"`, arrows) go through `injectKey`. A non-string raises an error. Starts the settle period. |
 | `native.injectTouch(id, phase, x, y, pressure?)` | **Native only.** Feeds a finger event for scripted UI tests, as SDL sends one: `id` an integer finger, `phase` `"down"`, `"move"`, `"up"` or `"cancel"`, a position in window coordinates, `pressure` 0..1 (default 1). The first finger down while no other is also moves ImGui's mouse as a touch screen, like SDL's touch mouse, so widgets and touch scrolling see it. A bad argument raises an error. Starts the settle period. See [Development](development.md#scripted-ui-tests). |
 | `native.injectPen(x, y, opts?)` | **Native only.** Feeds one pen update for scripted UI tests, as SDL sends it, with the pen's mouse (the tip is the left button). `opts`: `down`, `pressure` (default 1 while down, 0 up), `tiltX`, `tiltY`, `rotation`, `distance`, `slider`, `tangentialPressure`, `eraser`, `barrel`; a field left out keeps its last value. `{ proximity = false }` takes the pen away (lifting it first). Starts the settle period. |
 | `native.pen() -> table?` | **Native only.** The pen as this frame's events left it: `{ x, y, down, pressure, tiltX, tiltY, rotation, distance, slider, tangentialPressure, eraser, barrel }` with `x`, `y` in dp from the window's top-left, pressure 0..1, tilts -90..90 degrees; `nil` when no pen is near the tablet. |

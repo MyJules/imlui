@@ -31,12 +31,16 @@ if(TARGET imlui_tests)
         list(FILTER IMLUI_TIDY_TEST_FILES EXCLUDE REGEX "/tests/bench/")
     endif()
     list(APPEND IMLUI_TIDY_FILES ${IMLUI_TIDY_TEST_FILES})
-    foreach(target imlui_tests imlui_smoke_host imlui_bench imlui_fuzz_replay_pak imlui_fuzz_replay_font
+    foreach(target imlui_tests imlui_testing imlui_ui_app_tests imlui_ui_app_failing imlui_smoke_host imlui_bench
+                   imlui_fuzz_replay_pak imlui_fuzz_replay_font
                    imlui_fuzz_replay_manifest imlui_fuzz_replay_names imlui_fuzz_replay_image)
         if(TARGET ${target})
             list(APPEND IMLUI_TIDY_DEPENDS ${target})
         endif()
     endforeach()
+else()
+    # imlui_testing (src/testing/) is built only with the tests here: without them its files have no compile commands.
+    list(FILTER IMLUI_TIDY_FILES EXCLUDE REGEX "/src/testing/")
 endif()
 
 # Each file runs through ImluiTidyFile.cmake, which tolerates clang-tidy 22.1.7's crash in

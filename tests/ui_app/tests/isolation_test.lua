@@ -1,0 +1,21 @@
+-- Each test runs in a fresh harness: a new Lua state, the app loaded again, its own storage folder and clock.
+test("first changes the state", function(t)
+    t:frames(2)
+    t:click("increment")
+    expect(counter.count):eq(1)
+    expect(ui.storage.write("touched.txt", "yes")):eq(true)
+    expect(ui.storage.exists("touched.txt")):eq(true)
+end)
+
+test("second sees none of it", function(t)
+    t:frames(1)
+    expect(counter.count):eq(0)
+    expect(ui.storage.exists("touched.txt")):eq(false)
+end)
+
+test("idle advances the clock", function(t)
+    t:frames(1)
+    local before = ui.time()
+    t:wait(2500)
+    expect(ui.time() - before >= 2.5):eq(true)
+end)
