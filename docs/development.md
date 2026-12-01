@@ -746,7 +746,7 @@ then samples it and checks its bound, and the overlay graphs it. Registered toda
 `presence.states`, `transition.tables`, `props.memos`, `animation.values` (both skins' animated values),
 `draw.capCenters`, `fluent.shadowMeshes`, `fluent.pendingMotion`, `painter.colorSpecs`, `font.library`, `font.named`,
 `font.checked`, `font.loggedErrors`, `font.warnedNames`, `windows.pending`, `mainTimers`, `posted`, `backgroundTasks`,
-`touch.gesture`, `pointer.pending`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
+`touch.gesture`, `pointer.pending`, `windowDrag.areas`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
 `element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,
 `renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, the Lua tables
 `lua.anchors`, `lua.parents`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`, `lua.functionsWeak`,

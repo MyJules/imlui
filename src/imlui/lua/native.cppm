@@ -1,5 +1,6 @@
 // The `imlui.native` Lua library: theme, colors, time, text metrics, window size classes, logging, memory stats
-// (tooling) and app control (quit / reload / title / window size, through NativeHooks).
+// (tooling) and app control (quit / reload / title / window size, through NativeHooks; the window's caption actions and
+// state, through imlui.ui.window_controls).
 export module imlui.lua.native;
 
 import std;
@@ -30,6 +31,7 @@ import imlui.ui.frame_request;
 import imlui.ui.pointer_input;
 import imlui.ui.presence;
 import imlui.ui.size_class;
+import imlui.ui.window_controls;
 
 export namespace imlui::luaui {
 
@@ -362,6 +364,43 @@ constexpr NativeFn nativeFns[] = {
              lua::error(state, "setWindowSize: width and height must be between 1 and 100000 dp");
          if (auto& fn = hostHooks(state).setWindowSize) fn(static_cast<int>(w + 0.5), static_cast<int>(h + 0.5));
          return 0;
+     }},
+    // The window's caption actions (imlui.ui.window_controls): the host minimizes, maximizes and restores after the
+    // current frame, and closes as the OS's close button does. windowMaximized() / windowFocused(): as the frame began.
+    {"minimizeWindow",
+     [](lua::State*) -> int {
+         requestWindowAction(WindowAction::Minimize);
+         return 0;
+     }},
+    {"maximizeWindow",
+     [](lua::State*) -> int {
+         requestWindowAction(WindowAction::Maximize);
+         return 0;
+     }},
+    {"restoreWindow",
+     [](lua::State*) -> int {
+         requestWindowAction(WindowAction::Restore);
+         return 0;
+     }},
+    {"toggleMaximizeWindow",
+     [](lua::State*) -> int {
+         requestWindowAction(WindowAction::ToggleMaximize);
+         return 0;
+     }},
+    {"closeWindow",
+     [](lua::State*) -> int {
+         requestWindowAction(WindowAction::Close);
+         return 0;
+     }},
+    {"windowMaximized",
+     [](lua::State* state) -> int {
+         lua::pushboolean(state, windowState().maximized);
+         return 1;
+     }},
+    {"windowFocused",
+     [](lua::State* state) -> int {
+         lua::pushboolean(state, windowState().focused);
+         return 1;
      }},
     // requestFrame([seconds]): render a frame now, or after `seconds` (a finite number).
     {"requestFrame",

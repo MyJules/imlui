@@ -55,6 +55,7 @@ import imlui.ui.elements.text;
 import imlui.ui.elements.text_area;
 import imlui.ui.elements.text_field;
 import imlui.ui.elements.timer;
+import imlui.ui.elements.title_bar;
 import imlui.ui.elements.top_app_bar;
 import imlui.ui.elements.tree_node;
 import imlui.ui.elements.window;
@@ -103,6 +104,7 @@ void registerBuiltinTypes(TypeRegistry& types) {
 
     // App bars, navigation and menus
     types.registerType<TopAppBar>("TopAppBar");
+    types.registerType<TitleBar>("TitleBar");
     types.registerType<NavigationItem>("NavigationItem");
     types.registerType<NavigationBar>("NavigationBar");
     types.registerType<NavigationRail>("NavigationRail");

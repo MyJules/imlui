@@ -42,6 +42,7 @@ import imlui.skin.fluent.toggles;
 import imlui.skin.fluent.inputs;
 // ---- end (B) imports
 // ---- (C) lists, menus, navigation, containers, messages, chrome: imports
+import imlui.skin.fluent.caption_buttons;
 import imlui.skin.fluent.chrome;
 // -- (C1) lists, menus, navigation
 import imlui.skin.fluent.list;
@@ -179,6 +180,8 @@ public:
     [[nodiscard]] ImVec2 chartSize(const ChartOptions& o) const override;
     void brokenImage(ImVec2 a, ImVec2 b, float radius) const override;
     [[nodiscard]] TopAppBarChrome topAppBarChrome(TopAppBarVariant variant) const override;
+    [[nodiscard]] TitleBarChrome titleBarChrome() const override;
+    bool captionButton(const char* id, CaptionButton kind, ImVec2 size, bool active) const override;
     [[nodiscard]] TableChrome tableChrome() const override;
     [[nodiscard]] Color separatorTextColor() const override;
     [[nodiscard]] std::optional<Color> linkColor() const override;
@@ -367,6 +370,10 @@ void FluentSkin::chart(const char* id, const std::vector<float>& values, const C
 }
 ImVec2 FluentSkin::chartSize(const ChartOptions& o) const { return fluent::chartSize(look(), o); }
 void FluentSkin::brokenImage(ImVec2 a, ImVec2 b, float radius) const { fluent::brokenImage(look(), a, b, radius); }
+Skin::TitleBarChrome FluentSkin::titleBarChrome() const { return fluent::titleBarChrome(look()); }
+bool FluentSkin::captionButton(const char* id, CaptionButton kind, ImVec2 size, bool active) const {
+    return fluent::captionButton(look(), id, kind, size, active);
+}
 Skin::TopAppBarChrome FluentSkin::topAppBarChrome(TopAppBarVariant variant) const {
     return fluent::topAppBarChrome(look(), variant);
 }

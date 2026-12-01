@@ -26,11 +26,12 @@ export namespace imlui {
 ///          imageCacheIdleSeconds = unset (an image not drawn for this long is released, ImageCache::setIdleSeconds;
 ///          0: never; applied every frame while the prop exists, else the cache's 30 s default stands)
 /// Raw:     menuBar (a MenuBar), spacing, cull; width, height (the initial window size), viewports (multi-viewports:
-///          Windows dragged out become OS windows), docking (Windows dock into DockSpaces and onto each other), icon (the native window's icon: a PNG or JPEG resource name,
-///          relative to the entry script's folder; false: none set; unset: imlui's own), renderer ("auto", "opengl",
-///          "gpu", "direct3d12", "vulkan", "metal": what the window renders with, from the first load only); the last
-///          six read by the engine at load; org, app (the app's ui.storage folder: read by the prelude's constructor,
-///          imlui.lua.storage)
+///          Windows dragged out become OS windows), docking (Windows dock into DockSpaces and onto each other), icon
+///          (the native window's icon: a PNG or JPEG resource name, relative to the entry script's folder; false: none
+///          set; unset: imlui's own), renderer ("auto", "opengl", "gpu", "direct3d12", "vulkan", "metal": what the
+///          window renders with, from the first load only), titleBar (false: the OS window has no system title bar and
+///          frame; the app draws its own, a TitleBar; from the first load only); the last seven read by the engine at
+///          load; org, app (the app's ui.storage folder: read by the prelude's constructor, imlui.lua.storage)
 ///
 /// Without a `title` prop, the last ui.setTitle() (or "imlui") sticks.
 class ApplicationWindow final : public Element, public StackAlign {
@@ -109,6 +110,12 @@ void ApplicationWindow::declare(TypeBuilder<ApplicationWindow>& type) {
              "window falls back to the other (OpenGL or SDL_GPU) and logs a warning. Read by the engine when the "
              "script first loads, before the window opens; a reload that changes it applies at the next start. The "
              "environment variable `IMLUI_RENDERER` overrides it.")
+        .rawProperty<bool>("titleBar")
+        .doc("`false`: the OS window has no system title bar or frame, and the app draws its own (a `TitleBar`, or "
+             "elements with `windowDrag = true`); the window still moves from those drag areas, snaps, maximizes on a "
+             "double click and resizes from its edges, and on Windows 11 keeps its shadow and rounded corners. "
+             "Default `true`. Read by the engine when the script first loads, before the window opens; a reload that "
+             "changes it applies at the next start.")
         .rawProperty<bool>("viewports")
         .doc("`true`: a `Window` dragged out of the app window becomes an OS window of its own (ImGui's "
              "multi-viewports), and merges back when dropped inside it. Read by the engine when the script loads "

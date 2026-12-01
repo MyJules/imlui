@@ -35,6 +35,10 @@ enum class TopAppBarVariant { Small, Center, Medium, Large };
 /// imlui.ui.enum_names. The skin picks one (Skin::overscroll) when the view's `overscroll` is unset.
 enum class Overscroll { Stretch, Bounce, None };
 
+/// A window caption button of a TitleBar: minimize, maximize, restore (shown instead of maximize while the window is
+/// maximized) or close.
+enum class CaptionButton { Minimize, Maximize, Restore, Close };
+
 /// One tab of a tabs header.
 struct TabInfo {
     std::string label, icon;

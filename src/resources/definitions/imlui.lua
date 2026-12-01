@@ -50,6 +50,7 @@ ui = {}
 ---@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes (visual elements only).
 ---@field pressed? boolean True while the primary pointer button, pressed on the element, is held (opt-in: give it `pressed = false` or `onPressedChanged`; visual elements only).
 ---@field onPressedChanged? fun(self: Self, pressed: boolean) Called when `pressed` changes (visual elements only).
+---@field windowDrag? boolean Its rect drags the window (where nothing inside takes the pointer), for an app that draws its own title bar (visual elements only).
 ---@field opacity? number 0 to 1: fades what the element draws (its layout stays; 0 still renders).
 ---@field offsetX? number dp: moves what the element draws right (its layout and hit area stay).
 ---@field offsetY? number dp: moves what the element draws down (its layout and hit area stay).
@@ -117,6 +118,7 @@ ui = {}
 ---@field pressed? boolean|(fun(self: Self): boolean?)|Binding Opt-in press tracking on a visual element: imlui keeps it true while the primary pointer button, pressed on it, is held (only the innermost element that takes the press).
 ---@field onPressedChanged? fun(self: Self, pressed: boolean) Called when `pressed` changes; turns press tracking on (visual elements only).
 ---@field onClicked? fun(self: Self, x: number, y: number) A click (press and release) on a visual element whose type has no `onClicked` of its own, at (x, y) dp from its top-left corner; Space or Enter on it when focused (at its center).
+---@field windowDrag? boolean|(fun(self: Self): boolean?)|Binding `true`: the visual element's rect is a drag area of a window without the system title bar (`ApplicationWindow { titleBar = false }`): a press there where nothing inside takes it moves the window, a double click maximizes it.
 ---@field opacity? number|(fun(self: Self): number?)|Binding 0 to 1 (default 1): fades what a visual element draws; its layout stays, and at 0 it still lays out and renders.
 ---@field offsetX? number|(fun(self: Self): number?)|Binding dp: moves what a visual element draws right; its layout slot and hit area stay.
 ---@field offsetY? number|(fun(self: Self): number?)|Binding dp: moves what a visual element draws down; its layout slot and hit area stay.
@@ -390,6 +392,29 @@ function sizeClassFor(width) end
 ---@param w number
 ---@param h number
 function setWindowSize(w, h) end
+
+---Minimizes the native window, after the current frame.
+function minimizeWindow() end
+
+---Maximizes the native window, after the current frame.
+function maximizeWindow() end
+
+---Restores the native window from maximized (or minimized), after the current frame.
+function restoreWindow() end
+
+---Maximizes the native window, or restores it when it is maximized, after the current frame.
+function toggleMaximizeWindow() end
+
+---Closes the native window as the OS's close button does: the app quits.
+function closeWindow() end
+
+---Whether the native window is maximized (as the frame began; bindings that read it follow a double click on a drag area or Win+Up).
+---@return boolean
+function windowMaximized() end
+
+---Whether the native window has the keyboard focus (it is the active window), as the frame began.
+---@return boolean
+function windowFocused() end
 
 -------------------------------------------------------------------------------
 -- Theme
@@ -740,6 +765,13 @@ function culling() end
 ---@field sizeClass fun(): SizeClass
 ---@field sizeClassFor fun(width: number): SizeClass
 ---@field setWindowSize fun(w: number, h: number)
+---@field minimizeWindow fun()
+---@field maximizeWindow fun()
+---@field restoreWindow fun()
+---@field toggleMaximizeWindow fun()
+---@field closeWindow fun()
+---@field windowMaximized fun(): boolean
+---@field windowFocused fun(): boolean
 ---@field requestFrame fun(seconds?: number)
 ---@field textSize fun(text: string|number, style?: TextStyle, font?: string): number, number
 ---@field setTitle fun(title: string)
@@ -786,6 +818,13 @@ ui.windowSize = windowSize
 ui.sizeClass = sizeClass
 ui.sizeClassFor = sizeClassFor
 ui.setWindowSize = setWindowSize
+ui.minimizeWindow = minimizeWindow
+ui.maximizeWindow = maximizeWindow
+ui.restoreWindow = restoreWindow
+ui.toggleMaximizeWindow = toggleMaximizeWindow
+ui.closeWindow = closeWindow
+ui.windowMaximized = windowMaximized
+ui.windowFocused = windowFocused
 ui.theme = theme
 ui.scheme = scheme
 ui.schemeFor = schemeFor

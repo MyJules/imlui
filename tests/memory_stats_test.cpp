@@ -181,6 +181,7 @@ TEST(MemoryStatsTest, RegistryCoversTheCaches) {
              "renderer.childMemos",
              "renderer.cullMemos",
              "renderer.tracked",
+             "windowDrag.areas",
              "image.cache",
              "image.textures",
              "image.failures",

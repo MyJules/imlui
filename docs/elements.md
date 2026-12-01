@@ -83,6 +83,7 @@ and their handlers for the visual ones only).
 | `pressed` | bool | — | *Two-way, opt-in, visual elements.* Give an element `pressed = false` (or `bind(s, "key")`, or an `onPressedChanged` handler) and imlui keeps it `true` from the frame the primary button (a mouse's left button, a finger, the pen's tip) goes down on the element's rect until it is released, also while the pointer is dragged out of the rect (as a held button stays held; there's no separate "pressed inside"). Only the element the press [goes to](#presses-and-clicks) is pressed: a `Card` isn't while the `Button` inside it is. A disabled (`enabled = false`, also an ancestor's) or exiting element isn't pressed, nor is one whose press a touch scroll took. Written like `hovered`: a `bind()` gets the write, a function binding keeps its own value and a change is told against the state last given. Not from keys (Space, Enter). Elements that don't ask get no field. |
 | `onPressedChanged` | function | — | `onPressedChanged(self, pressed)`, after `pressed` changed; asks for press tracking by itself. A Lua handler only. |
 | `onClicked` | function | — | *Visual elements whose type has no `onClicked` of its own* (a `Card`, a `Column`, `Text`, `Image`, ...): `onClicked(self, x, y)` on a click, a press and a release on the element's rect (out and back in before the release still clicks), with `x`, `y` in dp from its top-left corner, as on a `Canvas`. Presses that an item inside takes don't click it (see [Presses and clicks](#presses-and-clicks)); neither does a disabled or exiting element, nor a touch drag a scroll view took (past the touch slop). With one, the element is a keyboard stop: Tab reaches it (Material's focus ring around its rect) and Space or Enter clicks it, at its center. Types that declare their own (`Button`, `IconButton`, `ListItem`, `Chip`, `Canvas`, `NavigationItem`, `RadioButton`; the [signals table](#signals)) keep theirs, with their own arguments, and the renderer doesn't call it. A Lua handler only: `connect()` doesn't take it on such an element. |
+| `windowDrag` | bool | `false` | *Visual elements.* `true`: the element's rect is a **drag area** of a window without the system title bar ([`ApplicationWindow { titleBar = false }`](#applicationwindow)). A press there where nothing inside takes the pointer (a `Button`, a `TextField`, any control: an item ImGui reports hovered) moves the window, a double click maximizes or restores it, and a drag to a screen edge snaps it, as on a system title bar: the OS does all of it, through the window's hit test, which reads the drag areas the last frame rendered (see [Architecture](architecture.md#windows-without-a-title-bar)). Only the part in view counts (clipped by its window); none while the element exits; it stops being one on the frame it stops rendering or turns `false`. A [`TitleBar`](#titlebar) is one by itself. In a window with the system title bar it does nothing. |
 | `tooltip` | string | — | A plain tooltip (inverse surface colors, `bodySmall`) on hover, also while disabled, placed at the element (centered on it, 4dp above it, below it when the window has no room above; it doesn't follow the mouse), and on an element with a common `onClicked` while Tab focuses it. None inside an exiting element. Read only while the element is hovered (or focused): a binding that formats the text costs nothing otherwise. |
 | `opacity` | number | `1` | *Visual elements.* 0 to 1 (clamped; a string Lua reads as a number, `"0.5"`, counts as that number, as for the sizes; anything else, or a value that isn't finite, counts as unset): fades everything the element draws, its child windows (`Card`, `ScrollView`, a `Box`'s layers) included. Nested opacities multiply. At `0` the element still lays out, renders and takes input: it is only invisible, so a transition can fade it in (use `visible = false` to remove it). |
 | `offsetX`, `offsetY` | number | `0` | *Visual elements.* dp: moves what the element draws, right and down (at most 1e6 either way). See the notes below the table. |
@@ -461,6 +462,7 @@ The root element. It fills the native window, with no decoration, and stacks its
 | `icon` | string \| `false` | imlui's icon | *Raw, read by the engine* when the script loads (and on every reload, also when the file changes). The native window's icon (title bar, task bar, Alt+Tab): a PNG or JPEG resource name, `"app:/icon.png"` or relative to the folder of the entry script. A square image with a transparent background, 256 x 256 pixels, scales best; the OS scales it to each size it shows. Unset: imlui's own, `imlui:/icon/icon.png`. `false`: imlui sets none (the OS default; on Windows the executable's icon). The executable's own icon, which Explorer and a pinned task bar button show, is a build setting: [`imlui_set_app_icon`](getting-started.md#1-adding-imlui-to-your-project). An icon already set stays when a reload asks for none. A missing or undecodable file is reported like a script error. |
 | `viewports` | bool | `false` | *Raw, read by the engine* when the script loads (and on every reload). `true`: a [`Window`](#window) dragged out of the app window becomes an OS window of its own (ImGui's multi-viewports) and merges back when dropped inside it; its menus and popups stay on its monitor. Windows, macOS and Linux on X11 only: elsewhere (Wayland, the web) it does nothing and windows stay inside the app window. |
 | `docking` | bool | `false` | *Raw, read by the engine* when the script loads (and on every reload). `true`: [`Window`](#window)s dock, into a [`DockSpace`](#dockspace) or onto each other (dragged by the title bar onto another window, which shows where it can go: a tab, or a side). A `DockSpace` needs it. The app window itself never docks. |
+| `titleBar` | bool | `true` | *Raw, read by the engine* when the script first loads, before the window opens (a reload that changes it applies at the next start, and says so in the log). `false`: the OS window has no system title bar or frame, and the app draws its own: a [`TitleBar`](#titlebar), or any elements with [`windowDrag = true`](#common-props). The window still moves from those drag areas, maximizes or restores on a double click there, snaps (Aero snap: dragged to a screen edge or corner, Win+arrows), minimizes and maximizes from the task bar, and resizes from a 6dp band along its edges (not while maximized); on Windows 11 it keeps the frame's shadow and rounded corners. The caption buttons are the `TitleBar`'s, or the script's own through [`minimizeWindow()`, `toggleMaximizeWindow()`, `closeWindow()`](lua-api.md#window-controls). Both renderers. Windows only is tested; on macOS and Linux SDL makes the window borderless with the same hit test, untested. |
 | `renderer` | `"auto"` \| `"opengl"` \| `"gpu"` \| `"direct3d12"` \| `"vulkan"` \| `"metal"` | `"auto"` | *Raw, read by the engine* when the script first loads, before the window opens (a reload that changes it applies at the next start, and says so in the log). What the window renders with: `"opengl"`, OpenGL 3.3 core; `"gpu"`, [SDL_GPU](https://wiki.libsdl.org/SDL3/CategoryGPU) with the platform's driver (Direct3D 12 on Windows, Metal on Apple, Vulkan elsewhere); or one SDL_GPU driver by name. `"auto"` is `"direct3d12"` on Windows (memory that stays flat through resizes and long runs, for a slightly higher start and about 0.2 s more to open; see [Architecture](architecture.md#renderers)) and `"opengl"` elsewhere, until SDL_GPU is checked there. Both draw the same pixels (an 8-bit, non-sRGB swapchain, as OpenGL's framebuffer). When the renderer asked for can't start (no such driver, a GPU SDL_GPU can't drive, no OpenGL 3.3), the window falls back to the other one and logs a warning. The environment variable `IMLUI_RENDERER` (same names) overrides it, for tests and for a machine whose driver misbehaves. An unknown name is reported like a script error. |
 | `app` | string | — | *Raw, read when the window is made* (by the constructor). A shorthand for [`ui.app { org, app }`](lua-api.md#storage), which names the app from the script's first line; given both, they must agree (a mismatch is an error here). The app's name, which names its [storage](lua-api.md#storage) folder: the per-user folder the OS gives the app, `%APPDATA%\org\app` on Windows, `~/Library/Application Support/org/app` on macOS, `~/.local/share/org/app` elsewhere (created on first use). A plain folder name (no `/`, `\`, `:`, `..`, ...); a bad one is an error at the constructor. `ui.storage` works from the moment the window is made: in handlers, components, bindings, not in code that runs before (a script's top level above `return ApplicationWindow { ... }`, its children's tables): use `ui.app` for that. Without either, `ui.storage` and `DockSpace { persist }` report that it's missing. |
 | `org` | string | — | *Raw, read when the window is made.* The organisation the storage folder is under (optional, needs `app`): `org\app`. Without it, the folder is `app` alone. |
@@ -1150,6 +1152,49 @@ centered by its height (its intrinsic size, else last frame's; see [Stacking con
 TopAppBar { title = "Inbox", navigationIcon = "menu", onNavigation = function() nav.drawer = true end,
     IconButton { "search" },
     IconButton { "more_vert", menu = Menu { MenuItem { "Settings" }, MenuItem { "About" } } },
+}
+```
+
+### TitleBar
+
+A window title bar drawn by the app, for an [`ApplicationWindow { titleBar = false }`](#applicationwindow). Its
+children are laid out as a [`Row`](#row)'s (`spacing`, `align`, `justify`, fills sharing what the others leave)
+between its padding and its caption buttons, and the content as a whole is centered vertically in the bar. Its whole
+rect is a drag area (as [`windowDrag = true`](#common-props)): a press where nothing inside takes the pointer moves
+the window, a double click maximizes or restores it, a drag to a screen edge snaps it. At its right end, the skin's
+**caption buttons**: minimize, maximize (restore while the window is maximized) and close, which do what
+[`minimizeWindow()`, `toggleMaximizeWindow()` and `closeWindow()`](lua-api.md#window-controls) do; their glyphs are
+dimmed while the window isn't the active one. It fills the available width, so put it first in an `ApplicationWindow`
+with `padding = 0` (and pad the content below it), or anywhere a bar should be; in a window with the system title bar
+only its buttons do something.
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `height` | number | the skin's | The bar's height (dp): 32dp under Fluent (Windows 11's caption), 48dp under Material. Taller content makes the bar taller. |
+| `buttons` | bool | `true` | `false` leaves the caption buttons out; the content then reaches `padding` from the right end. |
+| `color` | color | — | Background. Unset: none, what is under the bar shows (the window's background). |
+| `padding` | number | the skin's (16) | Space (dp) before the content, and between the content and the caption buttons (or the bar's right end). |
+| `spacing` | number | ImGui item spacing | Horizontal gap between children (dp), as a `Row`'s. |
+| `align` | `"center"` \| `"top"` \| `"bottom"` | `"center"` | The children's vertical alignment against the tallest, as a `Row`'s. |
+| `justify` | `"start"` \| `"center"` \| `"end"` \| `"spaceBetween"` | `"start"` | Horizontal distribution in the content area, as a `Row`'s. Ignored while the bar has fills. |
+
+The caption buttons per skin ([Theming](theming.md#the-fluent-design)): under Fluent, Windows 11's own, 46dp wide and
+the bar's full height at its very right end, no corners, transparent at rest with the subtle hover and press fills,
+the close button Windows' red (`#C42B1C`) with a white glyph; 10dp line glyphs (a line, a square, two overlapped
+squares, an X). Under Material, standard icon buttons (48dp targets, 4dp from the end) with the `remove`,
+`crop_square` / `filter_none` and `close` icons. Each shows a tooltip ("Minimize", "Maximize" / "Restore Down",
+"Close").
+
+```lua
+return ApplicationWindow {
+    titleBar = false, padding = 0, spacing = 0,
+    TitleBar {
+        Icon { name = "sports_esports", size = 18 },
+        Text { "My app", style = "bodyMedium" },
+        Spacer { fill = true },
+        TextField { width = 240, placeholderText = "Search" }, -- a control: presses there are the field's
+    },
+    Column { padding = 24, ... },
 }
 ```
 

@@ -41,6 +41,7 @@ inline const lua::Key onHoverChanged{"onHoverChanged"};
 inline const lua::Key pressed{"pressed"};
 inline const lua::Key onPressedChanged{"onPressedChanged"};
 inline const lua::Key onClicked{"onClicked"};
+inline const lua::Key windowDrag{"windowDrag"};
 inline const lua::Key opacity{"opacity"};
 inline const lua::Key offsetX{"offsetX"};
 inline const lua::Key offsetY{"offsetY"};

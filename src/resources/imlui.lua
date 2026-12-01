@@ -2763,6 +2763,16 @@ ui.sizeClass = native.sizeClass             -- sizeClass() -> "compact" | "mediu
 ui.sizeClassFor = native.sizeClassFor       -- sizeClassFor(widthDp) -> name
 ui.setWindowSize = native.setWindowSize     -- setWindowSize(w, h) in dp (times the content scale), after this frame
 
+-- The window's caption actions and state, for an app that draws its own title bar (ApplicationWindow { titleBar = false },
+-- TitleBar): minimize, maximize and restore apply after this frame; close quits as the OS's close button does.
+ui.minimizeWindow = native.minimizeWindow
+ui.maximizeWindow = native.maximizeWindow
+ui.restoreWindow = native.restoreWindow
+ui.toggleMaximizeWindow = native.toggleMaximizeWindow -- maximize, or restore when maximized
+ui.closeWindow = native.closeWindow
+ui.windowMaximized = native.windowMaximized -- windowMaximized() -> bool, as the frame began
+ui.windowFocused = native.windowFocused     -- windowFocused() -> bool: the window is the active one
+
 -------------------------------------------------------------------------------
 -- Script environment & loading
 -------------------------------------------------------------------------------

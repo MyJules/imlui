@@ -58,6 +58,8 @@ import imlui.ui.main_timers;
 import imlui.ui.owned_windows;
 import imlui.ui.renderer;
 import imlui.ui.touch_scroll;
+import imlui.ui.window_controls;
+import imlui.ui.window_drag;
 import imlui.ui.elements.builtin;
 import imlui.types.script_object;
 import imlui.types.element;
@@ -172,6 +174,10 @@ private:
     void applyWindowIcon(const std::string& name);
     /// Applies a size requested with ui.setWindowSize().
     void applyPendingWindowSize();
+    /// Runs the minimize, maximize or restore a caption button or a script asked for during the frame.
+    void applyPendingWindowAction();
+    /// What the window's hit test answers at (x, y) (window coordinates), from the drag areas the last frame published.
+    [[nodiscard]] platform::WindowHit hitTest(float x, float y) const;
     void syncTitleBar();
 
     EngineConfig m_config;
@@ -197,6 +203,10 @@ private:
     /// after the first load; a reload that asks for another one is told it takes a restart.
     platform::GraphicsApi m_requestedRenderer = platform::GraphicsApi::Auto;
     std::optional<platform::GraphicsApi> m_openedWith; ///< what open() was asked for, once the window is open
+    /// The root's `titleBar` at the last load: the window opens with it after the first load, like the renderer.
+    bool m_requestedTitleBar = true;
+    /// A minimize, maximize or restore asked for during the frame (requestWindowAction): run after it.
+    std::optional<WindowAction> m_pendingWindowAction;
     float m_themeScale = 0.0f; ///< dpiScale() the ImGui style was last built for
     float m_wheelZoom = 0.0f;  ///< Ctrl + wheel notches not yet turned into zoom steps
     std::pair<int, int> m_presentedSize{-1, -1}; ///< framebuffer size of the last presented frame
@@ -241,6 +251,10 @@ constexpr double minimizedSeconds = 0.1;
 /// The largest root window width or height, in dp: ui.setWindowSize's limit, bigger than any screen and far from
 /// overflowing an int once scaled to pixels.
 constexpr double maxWindowExtent = 100000.0;
+
+/// The resize band along the edges of a window without the title bar, dp (times the content scale, not the zoom): the
+/// hit test resizes from there.
+constexpr float resizeBorder = 6.0f;
 
 /// The native window's icon when the root sets none: imlui's own (src/resources/icon/icon.png).
 constexpr std::string_view defaultWindowIcon = "imlui:/icon/icon.png";
@@ -436,11 +450,24 @@ bool Engine::runWindow(const platform::Window::Config& wc) {
     // The renderer is the script's choice, so the OS window opens only now (hidden): what the load set on it (title,
     // size, icon) was kept for it.
     const platform::GraphicsApi renderer = m_config.renderer.value_or(m_requestedRenderer);
+    // Without the system title bar: the hit test tells the OS where the window's edges and drag areas are.
+    m_window.setTitleBar(m_requestedTitleBar);
+    m_window.setHitTest([this](float x, float y) { return hitTest(x, y); });
+    window_drag::clear();
     if (!m_window.open(renderer)) {
         log::error("failed to create the window");
         return false;
     }
     m_openedWith = renderer;
+    // A caption button or a script asks for these (imlui.ui.window_controls): a close at once, the others after the
+    // frame (resizing inside it would lay it out at two sizes).
+    setWindowActionHandler([this](WindowAction action) {
+        if (action == WindowAction::Close)
+            m_window.requestClose();
+        else
+            m_pendingWindowAction = action;
+        requestFrame();
+    });
     applyPendingWindowSize(); // a script that calls setWindowSize() while loading wins over its root size
     m_window.center();
     m_window.keepInWorkArea();
@@ -513,6 +540,11 @@ void Engine::shutdown() {
     clearFrameRequests();
     m_window.setRefreshCallback({});
     m_window.setContentScaleCallback({});
+    m_window.setHitTest({});
+    setWindowActionHandler({});
+    setWindowState({});
+    window_drag::clear();
+    m_pendingWindowAction.reset();
     // The cached images' textures go with the window (its backend destroys them): dropped first, so a second run()
     // decodes them again instead of drawing textures of a context that's gone.
     m_images.clear();
@@ -520,6 +552,7 @@ void Engine::shutdown() {
     m_window.destroy();
     m_openedWith.reset();
     m_requestedRenderer = platform::GraphicsApi::Auto;
+    m_requestedTitleBar = true;
     clearFontLibrary();
     // The background pool: tokens stopped, queued tasks dropped, workers joined (or detached after a second). After
     // the window went, so a slow task doesn't keep it on screen; after the state closed, so the elements' own tasks
@@ -567,11 +600,14 @@ void Engine::renderFrame() {
     windows::collect(); // the child windows of elements that died (imlui.ui.owned_windows)
     if (!m_renderer.windowTitle().empty()) m_window.setTitle(m_renderer.windowTitle());
     applyPendingWindowSize();
+    applyPendingWindowAction();
 }
 
 void Engine::renderPass() {
     beginFrameRequests(); // requests made from here on are for the next frame
     syncScale();
+    // The window as this frame sees it: a TitleBar's restore glyph and dimmed buttons, windowMaximized() bindings.
+    setWindowState({.maximized = m_window.maximized(), .focused = m_window.focused(), .titleBar = m_window.titleBar()});
     m_window.beginFrame();
     renderTree();
     drawErrors();
@@ -582,6 +618,8 @@ void Engine::renderPass() {
     if (io.WantTextInput) requestFrameAfter(caretBlinkSeconds);
     // Held buttons: repeat buttons, drags that pause, press animations.
     if (ImGui::IsAnyMouseDown()) requestFrameAfter(1.0 / 30.0);
+    // The frame's drag areas, for the hit test the OS runs between frames (imlui.ui.window_drag).
+    window_drag::publish();
     const ImVec4 bg = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
     syncTitleBar();
     m_window.draw(bg.x, bg.y, bg.z);
@@ -602,6 +640,31 @@ void Engine::applyPendingWindowSize() {
     m_window.setScaledSize(w, h);
     m_window.keepInWorkArea(); // a "phone preview" toggle must not push the window off-screen
     requestFramesFor(settleSeconds);
+}
+
+void Engine::applyPendingWindowAction() {
+    const std::optional<WindowAction> action = std::exchange(m_pendingWindowAction, std::nullopt);
+    if (!action) return;
+    switch (*action) {
+    case WindowAction::Minimize: m_window.minimize(); break;
+    case WindowAction::Maximize: m_window.maximize(); break;
+    case WindowAction::Restore: m_window.restore(); break;
+    case WindowAction::ToggleMaximize:
+        if (m_window.maximized())
+            m_window.restore();
+        else
+            m_window.maximize();
+        break;
+    case WindowAction::Close: m_window.requestClose(); break;
+    }
+    requestFramesFor(settleSeconds);
+}
+
+platform::WindowHit Engine::hitTest(float x, float y) const {
+    const auto [w, h] = m_window.size();
+    // The band is in screen coordinates like the point: dp times the monitor's content scale (not the zoom).
+    return platform::windowHitTest(x, y, static_cast<float>(w), static_cast<float>(h), m_window.maximized(),
+                                   std::round(resizeBorder * contentScale()), window_drag::areas());
 }
 
 void Engine::syncScale() {
@@ -862,6 +925,7 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
     std::string title;
     bool viewports = false;
     bool docking = false;
+    bool titleBar = true;
     std::string renderer;
     std::optional<std::string> icon{std::string{defaultWindowIcon}}; // nullopt: `icon = false`
     // Protected: the root table's own metatable (a script's __index) may raise.
@@ -874,6 +938,7 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
         viewports = n.boolean("viewports", false);
         docking = n.boolean("docking", false);
         renderer = n.string("renderer", "");
+        titleBar = n.boolean("titleBar", true);
         const lua::Type t = n.push("icon");
         if (t == lua::Type::String)
             icon = std::string{lua::tostring(state, -1)};
@@ -898,6 +963,10 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
     if (m_openedWith && !m_config.renderer && m_requestedRenderer != *m_openedWith)
         log::info("renderer \"{}\" applies when the app starts again (running on {})",
                   platform::graphicsApiName(m_requestedRenderer), m_window.rendererDescription());
+    // Like the renderer: the OS window is made with or without its title bar.
+    m_requestedTitleBar = titleBar;
+    if (m_openedWith && m_requestedTitleBar != m_window.titleBar())
+        log::info("titleBar = {} applies when the app starts again", m_requestedTitleBar ? "true" : "false");
     // Size is re-applied on hot reload only when the script changed it. A script's size may be anything (math.huge,
     // NaN, 1e12): checked before the cast to int, which is undefined behaviour out of int's range.
     const int w = windowExtent(width), h = windowExtent(height);

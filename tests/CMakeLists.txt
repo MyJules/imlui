@@ -84,12 +84,13 @@ imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
 # (`ctest -LE gl` skips them, like the `-headless` test presets, clang-debug-headless and clang-asan-headless).
 # RENDERER (optional): run with IMLUI_RENDERER set to it, and fail unless the window logged EXPECT_RENDERER.
 # RUNS (optional): IMLUI_SMOKE_RUNS, how many times the test host calls Engine::run() on one Engine.
+# TITLE_BAR (optional): 0 runs the smoke app without the system title bar (IMLUI_SMOKE_TITLE_BAR=0, its own TitleBar).
 function(imlui_add_smoke_test name target expect)
-    cmake_parse_arguments(PARSE_ARGV 3 arg "" "RENDERER;EXPECT_RENDERER;RUNS" "")
+    cmake_parse_arguments(PARSE_ARGV 3 arg "" "RENDERER;EXPECT_RENDERER;RUNS;TITLE_BAR" "")
     add_test(NAME ${name}
              COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:${target}> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/${name}
                      -DEXPECT=${expect} -DRENDERER=${arg_RENDERER} -DEXPECT_RENDERER=${arg_EXPECT_RENDERER}
-                     -DRUNS=${arg_RUNS} -P ${CMAKE_CURRENT_SOURCE_DIR}/smoke_run.cmake)
+                     -DRUNS=${arg_RUNS} -DTITLE_BAR=${arg_TITLE_BAR} -P ${CMAKE_CURRENT_SOURCE_DIR}/smoke_run.cmake)
     set_tests_properties(${name} PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 endfunction()
 # The renderer the smoke app's root asks for (none: the default, Direct3D 12 on Windows), then each renderer by IMLUI_RENDERER. The
@@ -99,6 +100,11 @@ imlui_add_smoke_test(smoke.opengl imlui_smoke_host "embedded 'smoke_app (app:/)'
                      RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3")
 imlui_add_smoke_test(smoke.gpu imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
                      RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU ")
+# Without the system title bar (ApplicationWindow { titleBar = false } and a TitleBar), on each renderer.
+imlui_add_smoke_test(smoke.no_title_bar.opengl imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
+                     RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" TITLE_BAR 0)
+imlui_add_smoke_test(smoke.no_title_bar.gpu imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
+                     RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU " TITLE_BAR 0)
 # Engine::run() twice on one Engine: the second run opens the window and renders the app again.
 imlui_add_smoke_test(smoke.rerun imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua" RUNS 2)
 
