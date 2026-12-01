@@ -59,15 +59,11 @@ std::optional<GraphicsApi> parseGraphicsApi(std::string_view name) {
 }
 
 GraphicsApi defaultGraphicsApi() {
-    // Windows: SDL_GPU on Direct3D 12. Its memory stays flat where OpenGL's driver keeps a framebuffer pool per window
-    // size and creeps by a few MB an hour (the soak tests), for a higher start (about 15 MB of working set on a small
-    // app) and about 0.2 s more to open. Named rather than "gpu": SDL may pick Vulkan, about twice Direct3D 12's memory.
-    // Elsewhere OpenGL 3.3 until SDL_GPU is checked there. See docs/architecture.md (Renderers, the default).
-#if defined(_WIN32)
-    return GraphicsApi::Direct3D12;
-#else
+    // OpenGL 3.3 everywhere: the smallest start (about 15 MB less working set than Direct3D 12 on a small app) and the
+    // fastest to open. On Windows its driver keeps a framebuffer pool per window size and creeps by a few MB an hour
+    // (the soak tests), where SDL_GPU on Direct3D 12 stays flat: an app that runs for days can ask for "direct3d12".
+    // See docs/architecture.md (Renderers, the default).
     return GraphicsApi::OpenGL;
-#endif
 }
 
 bool isGpuApi(GraphicsApi api) {

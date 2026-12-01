@@ -261,13 +261,14 @@ software-only Vulkan, which is refused) or the device can't claim the window; an
 when no OpenGL 3.3 core context can be made. Each failure is a warning; only both failing stops
 `run()`. The window is created again for the second try, since its flags were the first renderer's.
 
-**The default.** `"auto"` (`defaultGraphicsApi()`) is SDL_GPU on Direct3D 12 on Windows, OpenGL elsewhere. SDL_GPU
-draws the same pixels (checked by comparing screenshots of both on Windows: Direct3D 12 and Vulkan match OpenGL but
-for a handful of anti-aliased edge pixels, the same mean brightness, so no gamma difference). Why Direct3D 12 on
-Windows: its memory stays flat, where an OpenGL driver keeps a pool of framebuffer memory for each window size a
-resize goes through (imlui-steam 53 → 75 MB of working set under fast resizing) and creeps by 2 to 5 MB an hour
-outside the heaps (the [soak tests](development.md#soak-tests)). What it costs, measured on release builds 6 s after
-the start (December 2026, an NVIDIA RTX 5070 Ti):
+**The default.** `"auto"` (`defaultGraphicsApi()`) is OpenGL 3.3 on every platform: the smallest start and the
+fastest window (the table below). SDL_GPU draws the same pixels (checked by comparing screenshots of both on Windows:
+Direct3D 12 and Vulkan match OpenGL but for a handful of anti-aliased edge pixels, the same mean brightness, so no gamma
+difference). What OpenGL costs on Windows: its driver keeps a pool of framebuffer memory for each window size a resize
+goes through (imlui-steam 53 → 75 MB of working set under fast resizing) and creeps by 2 to 5 MB an hour outside the
+heaps (the [soak tests](development.md#soak-tests)), where Direct3D 12's memory stays flat; an app meant to run for days
+can ask for `renderer = "direct3d12"`. (Until December 2026 the Windows default was Direct3D 12, for that reason.)
+Measured on release builds 6 s after the start (December 2026, an NVIDIA RTX 5070 Ti):
 
 | App, renderer | Window open | Private bytes | Private working set |
 |---|---|---|---|
