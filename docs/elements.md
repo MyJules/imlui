@@ -812,6 +812,7 @@ A scrolling child region that stacks its children.
 | `border` | bool | `false` | Border. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers). |
 | `overscroll` | `"stretch"`, `"bounce"` or `"none"` | the skin's | How a finger pulling the view past its end shows (see **Touch** below). Unset: Material stretches, Fluent bounces. |
+| `scrollable` | bool | `true` | `false`: the view doesn't scroll. No scrollbars, content past its size is clipped, and the mouse wheel and touch drags over it scroll the view it is in. A clipped panel with a background (`color`, `rounding`, `padding`), such as a list row, without a `Card`'s shadow or border. |
 | `zoomable` | bool | `false` | A two-finger pinch (or a trackpad's pinch, or Ctrl + mouse wheel) zooms the view: see **Zoom** below. |
 | `zoom` | number | `1` | **two-way.** The zoom factor a pinch or Ctrl + wheel writes, within `minZoom`..`maxZoom`. The view scales nothing itself: its content reads `zoom`. |
 | `minZoom`, `maxZoom` | number | `0.5`, `4` | The range a pinch or Ctrl + wheel keeps `zoom` in. |

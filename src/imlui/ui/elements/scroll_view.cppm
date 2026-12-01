@@ -58,7 +58,7 @@ export namespace imlui {
 /// else. ListView extends it.
 ///
 /// Props:   padding = 0, color = unset (transparent), rounding = unset (theme shape.medium), border = false,
-///          spacing = unset, align = "start", overscroll = unset (the skin's), zoomable = false, zoom = 1,
+///          spacing = unset, align = "start", overscroll = unset (the skin's), scrollable = true, zoomable = false, zoom = 1,
 ///          minZoom = 0.5, maxZoom = 4, contentX = 0, contentY = 0
 /// Raw:     width, height, cull (default true: children out of view are skipped, Renderer::skipOutOfView)
 /// Two-way: zoom (written by a pinch on a zoomable view; onZoomChanged), contentX, contentY (the scroll position in
@@ -87,6 +87,10 @@ public:
     /// How a touch pulling the view past its end shows; unset: the skin's (Skin::overscroll).
     [[nodiscard]] std::optional<Overscroll> overscroll() const;
     void setOverscroll(std::optional<Overscroll> overscroll);
+    /// Whether the view scrolls at all (false: a clipped container with no scrollbar, the wheel and touch drags going
+    /// to the view it is in).
+    [[nodiscard]] bool scrollable() const;
+    void setScrollable(bool scrollable);
     /// Whether a pinch zooms the view (writes `zoom`).
     [[nodiscard]] bool zoomable() const;
     void setZoomable(bool zoomable);
@@ -151,6 +155,7 @@ private:
     std::optional<double> m_spacing;
     Align m_align = Align::Start;
     std::optional<Overscroll> m_overscroll;
+    bool m_scrollable = true;
     bool m_zoomable = false;
     double m_zoom = 1.0;
     double m_minZoom = 0.5;
@@ -277,6 +282,10 @@ void ScrollView::declare(TypeBuilder<ScrollView>& type) {
         .doc("How a finger pulling the view past its end shows, springing back when it lets go: `\"stretch\"` (the "
              "content stretches from that end), `\"bounce\"` (it shifts) or `\"none\"`. Unset: the skin's (Material "
              "stretches, Fluent bounces). Touch only.")
+        .property("scrollable", &ScrollView::scrollable, &ScrollView::setScrollable)
+        .doc("`false`: the view doesn't scroll. No scrollbars, content past its size is clipped, and the mouse wheel "
+             "and touch drags over it scroll the view it is in. A clipped panel with a background (`color`, "
+             "`rounding`, `padding`), such as a list row, without a Card's shadow or border.")
         .property("zoomable", &ScrollView::zoomable, &ScrollView::setZoomable)
         .doc("A two-finger pinch on the view (or a trackpad's pinch, or Ctrl + the mouse wheel, over it) zooms it: "
              "writes `zoom`, and scrolls so the content under the fingers (or the mouse) stays under them. The content "
@@ -359,8 +368,10 @@ void ScrollView::render(Frame& frame) {
 
     // Unset: the available width (the layout box), and ImGui's default height (0: the remaining space). Content wider
     // than the view shows a horizontal scrollbar, as content taller shows a vertical one.
-    const bool visible = ImGui::BeginChild("##scroll", {frame.resolvedWidth(), frame.resolvedHeight(0.0f)}, cf,
-                                           ImGuiWindowFlags_HorizontalScrollbar);
+    // Not scrollable: no scrollbars, and the wheel goes to the view it is in.
+    const ImGuiWindowFlags wf = m_scrollable ? ImGuiWindowFlags_HorizontalScrollbar
+                                             : ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+    const bool visible = ImGui::BeginChild("##scroll", {frame.resolvedWidth(), frame.resolvedHeight(0.0f)}, cf, wf);
     windows::note();
     ImGui::PopStyleVar();
     if (m_color) ImGui::PopStyleColor();
@@ -384,7 +395,9 @@ void ScrollView::render(Frame& frame) {
         m_hovered =
             ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
         touch::scrolled(m_windowId, now, {ImGui::GetScrollMaxX(), ImGui::GetScrollMaxY()}, window->InnerRect.GetSize());
-        touch::offer(m_windowId, m_hovered, ImGui::GetScrollMaxX() > 0.0f, ImGui::GetScrollMaxY() > 0.0f, m_zoomable);
+        // Not scrollable: touch drags aren't this view's (an enclosing one takes them).
+        touch::offer(m_windowId, m_hovered, m_scrollable && ImGui::GetScrollMaxX() > 0.0f,
+                     m_scrollable && ImGui::GetScrollMaxY() > 0.0f, m_zoomable);
         touch::holdActive(m_windowId);
         pulled = touch::overscroll(m_windowId);
         if (m_restoreFrames > 0) {
@@ -590,6 +603,8 @@ void ScrollView::setAlign(Align align) { m_align = align; }
 ImVec2 ScrollView::scroll() const { return m_scroll; }
 std::optional<Overscroll> ScrollView::overscroll() const { return m_overscroll; }
 void ScrollView::setOverscroll(std::optional<Overscroll> overscroll) { m_overscroll = overscroll; }
+bool ScrollView::scrollable() const { return m_scrollable; }
+void ScrollView::setScrollable(bool scrollable) { m_scrollable = scrollable; }
 bool ScrollView::zoomable() const { return m_zoomable; }
 void ScrollView::setZoomable(bool zoomable) { m_zoomable = zoomable; }
 double ScrollView::zoom() const { return m_zoom; }

@@ -1042,3 +1042,24 @@ TEST_F(ListViewScrollTest, AWheelOverACardScrollsTheViewItIsIn) {
         settle("view");
     }
 }
+
+// `scrollable = false`: a ScrollView that doesn't scroll (a clipped panel with a background, such as a list row whose
+// content is a few pixels taller than it). No scrollbar, and the wheel over it scrolls the view it is in.
+TEST_F(ListViewScrollTest, AViewThatIsNotScrollablePassesTheWheelOn) {
+    run(R"(
+        inner = ScrollView { height = 150, scrollable = false, color = "primary/0.2", Bar { h = 400 } }
+        view = ScrollView { height = 200, spacing = 0, inner, Bar { h = 600 } })");
+    settle("view");
+    run("native.injectMouse(100, 60)");
+    settle("view");
+    wheel(-2.0f);
+    settle("view");
+    check("(inner.contentY or 0) == 0");
+    check("(view.contentY or 0) > 0");
+    for (const ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+        if (w->ParentWindow && std::string_view{w->Name}.find("##scroll") != std::string_view::npos &&
+            w->ParentWindow->ParentWindow && std::string_view{w->ParentWindow->Name}.find("##scroll") != std::string_view::npos)
+            EXPECT_FALSE(w->ScrollbarY) << w->Name; // the inner one: no scrollbar
+    run("native.injectMouse(100, 600)");
+    settle("view");
+}
