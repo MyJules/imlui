@@ -1,7 +1,7 @@
 # UI tests
 
-An app's UI tests are Lua scripts that drive the real UI: they click elements by id, type, press keys and check
-what the app shows. They run without a window or a GPU, on a simulated clock, so they are fast, give the same
+An app's UI tests are Lua scripts that drive the real UI: they click elements by id or by what they show, type, press
+keys and check what the app shows. They run without a window or a GPU, on a simulated clock, so they are fast, give the same
 result every time and run on any platform imlui builds on. Each test runs in a fresh Lua state with the app loaded.
 To see what a test does, run it [in a window](#watching-tests) (`--watch`).
 
@@ -182,8 +182,9 @@ A test file's free names resolve like a UI script's: the app's globals (`counter
 
 ### Targets and waiting
 
-A **target** is an element, or the id of an app-level element (`"increment"`). An element inside a component is passed
-itself (`ids.save` where the component's `ids` are reachable).
+A **target** is an element, the id of an app-level element (`"increment"`), or a [query](#finding-elements)
+(`{ type = "Button", text = "Play" }`), which finds an element by what it is and shows, also one a delegate or a
+component built (`ids.save`, where the component's `ids` are reachable, works too).
 
 Every action renders a frame first, so the screen shows what the test just changed, and then **waits** for its
 target to be on screen, up to `t.timeout` (1000 ms of the simulated clock, settable per test): an element that a
@@ -200,6 +201,9 @@ hidden page.
 | `t:wait(ms)` | Lets `ms` milliseconds pass without rendering (timers due by then fire), then renders a frame. |
 | `t:waitUntil(fn, timeoutMs?, message?)` | Renders frames until `fn()` is truthy, and returns its value; fails after `timeoutMs` (2000). |
 | `t:rect(target, timeoutMs?)` | The target's rect, `{ x, y, width, height }` in dp from the window's top-left. |
+| `t:find(target, timeoutMs?)` | The element a [query](#finding-elements) (or an id) names, waiting for it like an action. |
+| `t:findAll(query)` | Every element the query matches, in tree order, after a frame (no wait). |
+| `t:count(query)` | `#t:findAll(query)`. |
 | `t:click(target, opts?)` | A left click at the target's center, or `opts.x`, `opts.y` dp from its top-left: move, press, release, a frame each. |
 | `t:doubleClick(target, opts?)` | Two clicks. |
 | `t:hover(target, opts?)` | Moves the mouse over it. |
@@ -208,8 +212,8 @@ hidden page.
 | `t:press(combo, ...)` | Presses and releases each key combination in turn: `"Enter"`, `"Ctrl+S"`, `"Shift+Tab"`. Keys are ImGui key names, as for `native.injectKey`; modifiers `Ctrl`, `Shift`, `Alt`. |
 | `t:type(text)`, `t:type(target, text)` | Types `text` (into the focused item, or clicks `target` first). |
 | `t:fill(target, text)` | Clicks `target`, selects all and types `text`, replacing what was there. |
-| `t:prop(target, name)` | The value of a prop as the element shows it: a binding is called, as the renderer calls it. For a prop whose value is itself a function (`onClicked`, a `model` function), read the field instead. |
-| `t:text(target)` | `t:prop(target, "text")`. |
+| `t:prop(target, name)` | The value of a prop as the element shows it: a binding is called, as the renderer calls it. For a prop whose value is itself a function (`onClicked`, a `model` function), read the field instead. Doesn't render; a query that doesn't pick one element yet is waited for. |
+| `t:text(target)` | `t:prop(target, "text")`, or without a `text` the first positional string (`Text { "Hi" }`). |
 | `t:resize(width, height)` | Resizes the window to `width` x `height` dp and renders until the app is laid out at that size (the headless display; in watch mode the real window, which fails when it can't be that large). The app's own `setWindowSize` resizes the headless display too. Every test starts at the runner's size (`--size`). |
 | `t:expectError(text, fn)` | Runs `fn(t)` and a frame, expecting the app to report a script error containing `text` (a handler or binding that raises, `ui.reportError`): it doesn't fail the test, and its messages are returned. The test fails when none comes, or when another error does. |
 | `t:log(...)` | Logs at info level, prefixed with the test's name. |
@@ -232,7 +236,66 @@ helper's line) and shows both values: `expected 3, got 2`.
 | `:contains(x)` | is a string containing `x`, or a table holding an item equal to `x` |
 | `:matches(pattern)` | is a string matching the Lua pattern |
 | `:raises(text?)` | is a function that raises when called (with `text` in the message): an error the test's own call raises |
-| `:visible(timeoutMs?)`, `:hidden(timeoutMs?)` | is a target on screen / not on screen, waiting up to `t.timeout` |
+| `:visible(timeoutMs?)`, `:hidden(timeoutMs?)` | is a target on screen / not on screen, waiting up to `t.timeout` (a query: picks one element on screen / matches none on screen, or fewer than its `index`) |
+
+### Finding elements
+
+Elements a delegate builds (a `Repeater`'s or `ListView`'s rows, a grid's cards) have no app-level id, and their ids
+are in the delegate's scope. A **query** finds them, and any other element, by what it is and shows:
+
+```lua
+t:click({ text = "Portal 2" })                                     -- the element that shows "Portal 2"
+t:click({ id = "play", within = { type = "Row", has = { text = "Portal 2" } } }) -- the Play button of that row
+expect(t:count({ type = "Text", within = "list" })):eq(3)
+expect({ textContains = "Saved" }):visible()
+local rows = t:findAll({ id = "name" })                            -- a delegate's Text { id = "name" }, in every row
+```
+
+A query is a plain table (an element table has a `__type`; a query has no metatable). Every key is optional, with
+at least one of `type`, `id`, `text`, `textContains`, `within`, `has`, `where`; an unknown key fails the test.
+
+| Key | Matches an element |
+|---|---|
+| `type = "Button"` | of that type (`__type`; a component's instance is its root's type). |
+| `id = "name"` | whose `id` prop is that, in whatever scope: app level, a component's, a delegate's. |
+| `text = "Save"` | that shows exactly that text: its `text` prop (a binding is called, as `t:prop` does; one that raises shows none), else its first positional value (`Text { "Hi" }`, `Button { "Play" }`); a number as `tostring` writes it. Not a `label` or `title`. |
+| `textContains = "Sav"` | whose text has that substring (plain, not a pattern). |
+| `within = target` | under that element: an element, an app-level id, or a query (which must pick one element). |
+| `has = query` | with an element under it that the query matches (no `within` or `index` in it): the row that shows a text. |
+| `where = fn` | for which `fn(element)` is truthy. |
+| `index = n` | Picks the `n`th match (1-based) in tree order, instead of the only one. |
+| `hidden = true` | Elements not on screen match too (see below). |
+
+**Which element.** Where a target is taken (every action, `t:rect`, `t:prop`, `t:text`, `t:find`,
+`expect(...):visible()`) a query must pick one element: the action waits, as for an id, until exactly one element
+matches (or the `index`th exists) and is on screen. When none does it fails with why, listing a few of them:
+
+```
+t:click: 6 elements match { type = "Button" } after 1000 ms: Button#increment "Increment", Button#explode "Fail", Button#pick "Pick", Button#pick "Pick", Button#pick "Pick", ... (1 more); narrow the query or pick one with index
+t:click: no element on screen matches { text = "Late" } after 1000 ms (1 off screen do: Button#late "Late"; hidden = true finds them)
+```
+
+**Tree order** is the order the renderer draws siblings in, depth first (an element before its children): a window's
+`menuBar`, a `header`, the children an inline container shows (a `Repeater`'s delegates in model order, a `Loader`'s
+or `Responsive`'s item), the positional children, `otherwise`, a context `menu`. A `ListView`'s delegates come in
+the order they were laid out on the last frame (top to bottom, then left to right).
+
+**On screen.** Only elements rendered on the last frame match (`rectOf` has a rect for them), so an `If`'s other
+branch, a page that isn't shown, a `Responsive`'s other classes and the rows a `ListView` built but scrolled out of
+view don't, unless `hidden = true`. A `ListView` builds only the rows in view (and keeps a few more): a row never
+scrolled to doesn't exist, even with `hidden = true`; scroll it into view first (`t:scroll`). Elements that aren't
+laid out have no rect: inline containers (`Repeater`, `If`, `Loader`, `Responsive`) and the snackbar, which is drawn
+above the app on its own: find those with `hidden = true`.
+
+**What is walked.** The walk starts at the app's root (what the entry script returned; the runner sets
+`uitest.root`) and the overlays (`ui.__overlays`: the snackbar, not the watch mode's own overlay), and goes through
+everything the DSL holds as children: positional children, `menuBar`, `header`, `otherwise`, `menu`, a `Repeater`'s
+delegates, a `ListView`'s built delegates, a `Loader`'s item, a `Responsive`'s classes, so also what components and
+delegates built. It reads the element tables (`rawget`) and calls nothing but `text` bindings (and `where`): it
+builds no delegate and changes nothing. Something a C++ element draws from a prop that isn't an element (a combo
+box's items, a tooltip) isn't an element and isn't found. The walk runs only when a test asks (once per frame
+while an action waits for its target), costs the app nothing, and looks up the rect of each element that matches the
+other keys (`rectOf`, a walk over the layout cache): narrow queries are cheaper.
 
 ## Watching tests
 
@@ -293,6 +356,8 @@ frames fit in a time (rather than on waiting for a condition) can behave differe
 **Platforms.** Only SDL and ImGui are used. Where SDL can't move the OS pointer (Wayland), the drawn pointer shows
 where the test points; the backend doesn't read the global pointer there either, so nothing else is needed. Where
 the window manager ignores the request not to take the focus, an unattended run behaves as an attended one.
+
+Queries walk from `uitest.root`, which the driver sets to the app's root as the headless runner does.
 
 How it works: the runner registers the singleton `__uitest_watch` (`imlui.testing.watch_session`: the current test,
 the options, the report, the input) and the element type `UiTestOverlay` (`imlui.testing.watch_overlay`) on an

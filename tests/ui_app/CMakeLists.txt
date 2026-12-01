@@ -31,10 +31,10 @@ set_tests_properties(ui_tests.failing PROPERTIES LABELS uitest TIMEOUT 300)
 # the focus, so the pointer of whoever works meanwhile isn't moved).
 add_test(NAME ui_tests.watch
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests> "-DARGS=--watch;--slow;0;--no-pause"
-                 -DEXPECT=0 "-DLINES=[==========] Running 19 UI tests.;[  PASSED  ] 19 tests." "-DNOT_LINES=FAILED"
+                 -DEXPECT=0 "-DLINES=[==========] Running 31 UI tests.;[  PASSED  ] 31 tests." "-DNOT_LINES=FAILED"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 add_test(NAME ui_tests.watch_failing
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_failing> "-DARGS=--watch;--slow;0;--no-pause"
-                 -DEXPECT=1 "-DLINES=expected 42, got 0;[  FAILED  ] expect_test.lua::wrong value;element 'no_such_element' is not on screen;the Fail button failed;the test rendered more than 200 frames;[  FAILED  ] broken_test.lua;[       OK ] expect_test.lua::passes;[  FAILED  ] expect_test.lua::breaks the app on its way out (script errors after it ended);[  FAILED  ] 8 tests, listed below:"
+                 -DEXPECT=1 "-DLINES=expected 42, got 0;[  FAILED  ] expect_test.lua::wrong value;element 'no_such_element' is not on screen;the Fail button failed;the test rendered more than 200 frames;[  FAILED  ] broken_test.lua;[       OK ] expect_test.lua::passes;[  FAILED  ] expect_test.lua::breaks the app on its way out (script errors after it ended);6 elements match { type = \"Button\" };no element matches { text = \"Nope\", type = \"Button\" };[  FAILED  ] 10 tests, listed below:"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 set_tests_properties(ui_tests.watch ui_tests.watch_failing PROPERTIES LABELS gl TIMEOUT 300 RUN_SERIAL ON)

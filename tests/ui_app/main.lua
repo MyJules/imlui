@@ -3,6 +3,11 @@
 -- `counter` is a global so the tests can read it (a test sees the app's globals).
 counter = state { count = 0, name = "" }
 
+-- For the queries' tests (tests/query_test.lua): rows a Repeater's delegate builds (their ids are in the delegate's
+-- scope, not app-level), a text that shows a while after a click, and a virtualized ListView.
+picks = state { picked = "", more = false }
+fruits = { "Apple", "Banana", "Cherry" }
+
 return ApplicationWindow {
     title = "UI test app", width = 640, height = 480,
     org = "imlui", app = "ui_test_app", -- ui.storage (in a temporary folder per test)
@@ -12,5 +17,26 @@ return ApplicationWindow {
         Button { id = "increment", text = "Increment", onClicked = function() counter.count = counter.count + 1 end },
         TextField { id = "name", label = "Name", text = bind(counter, "name") },
         Button { id = "explode", text = "Fail", onClicked = function() error("the Fail button failed") end },
+        Column {
+            id = "fruitList", spacing = 4,
+            Repeater {
+                model = fruits,
+                delegate = function(fruit)
+                    return Row {
+                        spacing = 8,
+                        onClicked = function() picks.picked = fruit end,
+                        Text { id = "fruitName", fruit },
+                        Button { id = "pick", "Pick", onClicked = function() picks.picked = fruit .. " (button)" end },
+                    }
+                end,
+            },
+        },
+        Text { id = "picked", text = function() return "Picked: " .. picks.picked end },
+        Button { id = "more", "More", onClicked = function() ui.setTimeout(function() picks.more = true end, 300) end },
+        If { condition = function() return picks.more end, Text { "Extra" }, otherwise = Text { "No extra" } },
+        ListView {
+            id = "numbers", height = 120, itemHeight = 24, model = 30,
+            delegate = function(i) return Text { "Row " .. i } end,
+        },
     },
 }

@@ -54,7 +54,7 @@ protected:
         EXPECT_TRUE(r.mount("test:/", std::make_shared<test::MemoryMount>(Files{{"app_test.lua", tests}})));
         const std::string error = m_h->run("root = ui.__load('app:/main.lua')");
         EXPECT_EQ(error, "");
-        return m_h->run("require('uitest').loadFile('test:/app_test.lua')");
+        return m_h->run("require('uitest').root = root; require('uitest').loadFile('test:/app_test.lua')");
     }
     void loadOk(const std::string& app, const std::string& tests) { ASSERT_EQ(load(app, tests), ""); }
 
@@ -558,6 +558,61 @@ end)
     EXPECT_EQ(kind, "pass");
     EXPECT_EQ(actions, (std::vector<std::string>{R"(click "inc")", "press Tab"}));
     EXPECT_EQ(eval("s.count"), "1");
+}
+
+TEST_F(UitestLuaTest, Queries) {
+    loadOk(counterApp, R"lua(
+test("click by text", function(t)
+    t:click({ text = "Add" })
+    expect(s.count):eq(1)
+    expect(t:find({ type = "TextField" })):eq(nameField)
+    expect(t:find({ text = "Late", hidden = true }).id):eq("late") -- the If's child, not shown
+    s.shown = true
+    t:click({ type = "Button", text = "Late" }) -- waited for
+    expect(s.count):eq(11)
+    expect(#t:findAll({ type = "Button" })):eq(2)
+    expect(t:count({ type = "Button", within = { type = "Column" } })):eq(2)
+end)
+test("off screen", function(t)
+    t:click({ text = "Late" }) -- off screen line
+end)
+test("index past the matches", function(t)
+    t:click({ type = "Button", index = 2 })
+end)
+test("within names nothing", function(t)
+    t:click({ text = "Add", within = "nope" })
+end)
+test("still on screen", function(t)
+    expect({ text = "Add" }):hidden(0)
+end)
+test("unknown key", function(t)
+    t:click({ txt = "Add" })
+end)
+test("no criteria", function(t)
+    t:click({ index = 1 })
+end)
+test("has takes no index", function(t)
+    t:click({ has = { text = "Add", index = 1 } })
+end)
+test("findAll takes no index", function(t)
+    t:findAll({ type = "Button", index = 1 })
+end)
+)lua");
+    EXPECT_EQ(expectFail("off screen", "off screen"),
+              at("off screen line") + "t:click: no element on screen matches { text = \"Late\" } after 1000 ms (1 off "
+                                      "screen do: Button#late \"Late\"; hidden = true finds them)");
+    expectFail("index past the matches",
+               "t:click: index = 2, but 1 element matches { index = 2, type = \"Button\" } after 1000 ms: Button#inc "
+               "\"Add\"");
+    expectFail("within names nothing",
+               "t:click: within \"nope\": no app-level element has the id \"nope\" after 1000 ms");
+    expectFail("still on screen",
+               "Button#inc \"Add\", which { text = \"Add\" } picks, is on screen (still after ");
+    expectFail("unknown key", "t:click: unknown query key \"txt\"");
+    expectFail("no criteria", "t:click: a query needs one of type, id, text, textContains, within, has or where");
+    expectFail("has takes no index", "t:click: has: a `has` query takes no index");
+    expectFail("findAll takes no index", "t:findAll: index picks one element");
+    expectPass("click by text"); // last: it shows the If's button
 }
 
 } // namespace

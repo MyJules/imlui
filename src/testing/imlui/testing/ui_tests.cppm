@@ -571,7 +571,9 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
                                          "{ ... }`");
     }
     if (std::string error =
-            h.run(std::format("{} = require 'uitest'; {}.loadFile({})", libraryName, libraryName, quote(test.file)));
+            // uitest.root: the app's root, where the tests' queries (t:find) start their walk.
+            h.run(std::format("{} = require 'uitest'; {}.root = {}; {}.loadFile({})", libraryName, libraryName,
+                              rootName, libraryName, quote(test.file)));
         !error.empty())
         return fail("loading " + test.file + ": " + error);
     if (!luaui::errors().empty()) return fail(reportedErrors());
