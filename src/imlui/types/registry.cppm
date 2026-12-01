@@ -308,7 +308,11 @@ struct Box {
     /// lua::tableStamp() of the table when `visualKeys` was taken (0: never).
     std::uint64_t keysStamp = 0;
     std::uint64_t syncedTheme = 0;
-    std::vector<std::uint32_t> dynamicFields; ///< indices into TypeInfo::properties()
+    /// Indices into TypeInfo::properties(); null when there are none (most elements: plain values only). Out of line,
+    /// so that an empty Box allocates nothing: clearBox() leaves one in a finalized userdata, which Lua frees without
+    /// running a destructor (a std::vector member allocates its container proxy under the MSVC STL's debug iterators,
+    /// 16 bytes leaked per element).
+    std::unique_ptr<std::vector<std::uint32_t>> dynamicFields;
     /// The properties a transition was moving at the last sync (indices into TypeInfo::properties()): synced again
     /// until they settle, static or not. Allocated by the first one that moves: most elements never animate one, and
     /// an empty vector in every box would take three words.
@@ -831,13 +835,14 @@ void syncProperties(lua::State* state, int tbl, Box& b, bool dynamicOnly, bool t
     std::vector<std::uint32_t> moving;
     if (b.animating) moving.swap(*b.animating);
     if (dynamicOnly) {
-        for (const std::uint32_t i : b.dynamicFields) {
-            if (!b.object) return;
-            syncProperty(state, node, b, i, t, themeChanged);
-        }
+        if (b.dynamicFields)
+            for (const std::uint32_t i : *b.dynamicFields) {
+                if (!b.object) return;
+                syncProperty(state, node, b, i, t, themeChanged);
+            }
         for (const std::uint32_t i : moving) {
             if (!b.object) return;
-            if (std::ranges::find(b.dynamicFields, i) == b.dynamicFields.end())
+            if (!b.dynamicFields || std::ranges::find(*b.dynamicFields, i) == b.dynamicFields->end())
                 syncProperty(state, node, b, i, t, themeChanged);
         }
         return;
@@ -912,11 +917,20 @@ void syncInstance(lua::State* state, int tbl, Box& b, Sync mode = Sync::Always, 
     // the table, so the next sync is full.)
     const std::uint64_t theme = themeGeneration();
     const bool dynamicOnly = b.complete && b.staticSynced && fields == b.syncedFields && theme == b.syncedTheme;
-    if (!dynamicOnly) collectDynamicFields(state, tbl, *b.type, b.dynamicFields);
+    if (!dynamicOnly) {
+        static std::vector<std::uint32_t> scratch; // main thread; collectDynamicFields only reads the table
+        collectDynamicFields(state, tbl, *b.type, scratch);
+        if (scratch.empty())
+            b.dynamicFields.reset();
+        else if (b.dynamicFields)
+            b.dynamicFields->assign(scratch.begin(), scratch.end());
+        else
+            b.dynamicFields = std::make_unique<std::vector<std::uint32_t>>(scratch);
+    }
     bool ok = true;
     // Nothing to read (every property static and already applied): no protected call. The most common case on a
     // steady frame (plain Text, Icon, Button).
-    if (!dynamicOnly || !b.dynamicFields.empty() || b.animates()) {
+    if (!dynamicOnly || b.dynamicFields || b.animates()) {
         b.staticSynced = false; // until this sync gets to its end
         b.syncing = true;
         // Protected: an error in the loop is reported, not raised, and can't skip the reset below (`syncing` left
@@ -1401,9 +1415,52 @@ void tickElements(lua::State* state, double now) {
     scratch = std::move(ids);
 }
 
+/// Registry key of a weak-valued table whose [1] is a fresh empty table: gone once the collector finished a cycle
+/// (it cleared the weak tables' dead entries then). compactSideTables() looks once per cycle.
+constexpr const char* cycleSentinelKey = "imlui.gc.cycle";
+
+/// Whether the collector finished a cycle since the last call (true on the first), planting a new sentinel then.
+bool collectorCycled(lua::State* state) {
+    if (lua::getfield(state, lua::registryIndex, cycleSentinelKey) != lua::Type::Table) {
+        lua::pop(state);
+        lua::newtable(state);
+        lua::createtable(state, 0, 1);
+        lua::pushstring(state, "v");
+        lua::setfield(state, -2, "__mode");
+        lua::setmetatable(state, -2);
+        lua::pushvalue(state, -1);
+        lua::setfield(state, lua::registryIndex, cycleSentinelKey);
+    }
+    const bool cycled = lua::rawgeti(state, -1, 1) == lua::Type::Nil;
+    lua::pop(state);
+    if (cycled) {
+        lua::newtable(state);
+        lua::rawseti(state, -2, 1);
+    }
+    lua::pop(state);
+    return cycled;
+}
+
+/// Shrinks the registry's weak side tables (the element tables' anchors and parents, the objects' links) when their
+/// hash parts hold far fewer entries than they have room for. An entry goes when the collector clears it, but Lua
+/// shrinks a hash part only when an insertion finds it full: elements made faster than the collector runs (a Loader
+/// whose item builds a new page each frame) crowd the table with dead ones, its hash part grows to that crowd, and the
+/// next crowd, under a heap made bigger by it, is bigger still. Measured: imlui.anchors at 4096 slots for 4 entries,
+/// the Lua heap after a full collection growing by ~12 KB per cycle of the leak suite's popup scenario. Looked at once
+/// per collector cycle (right after it cleared the dead entries): a walk over each table's slots, resized only below a
+/// quarter full.
+void compactSideTables(lua::State* state) {
+    if (!collectorCycled(state)) return;
+    for (const char* key : {anchorsKey, parentsKey, ScriptObject::linksRegistryKey()}) {
+        if (lua::getfield(state, lua::registryIndex, key) == lua::Type::Table) lua::compactHash(state, -1);
+        lua::pop(state);
+    }
+}
+
 int libTick(lua::State* state) {
     const double now = lua::tonumber(state, 1);
     luaui::catchCxx(state, [&] { tickElements(state, now); }, "imlui.types.tick");
+    compactSideTables(state);
     return 0;
 }
 

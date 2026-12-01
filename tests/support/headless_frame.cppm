@@ -82,6 +82,11 @@ public:
         /// The folder `ui.storage` (and `DockSpace { persist }`) use, as EngineConfig::storageDir. Unset: the OS's
         /// per-user folder of the app the script names, which a test shouldn't touch.
         std::filesystem::path storageDir{};
+        /// Plays a renderer backend's part with the textures after each frame, as the OpenGL backend does (without a
+        /// GPU): a texture that wants creating gets an id, one that wants updates is up to date, and one that wants
+        /// destroying (and wasn't used in the frame) is destroyed. Without it, textures ImGui or the image cache drop
+        /// are never destroyed, so they pile up: the leak suite (leak_churn_test) turns it on.
+        bool textureBackend = false;
     };
 
     HeadlessFrame();
@@ -116,10 +121,12 @@ public:
 
     /// Creates the Lua state, once (run() calls it). Types registered later need a new harness.
     void start();
-    /// A hot reload: closes the Lua state (its elements die, the singletons are detached) and starts a new one, as the
-    /// Engine does (TypeRegistry::install calls the singletons' scriptReloading() first). The names scripts set are
-    /// gone; the ImGui context, the renderer and the resources stay.
-    void reload();
+    /// A hot reload as the Engine does it (Engine::reloadNow): a new Lua state set up like start()'s (the types and
+    /// singletons installed into it, TypeRegistry::install calling the singletons' scriptReloading() first) runs
+    /// `code`; when that succeeds the old state is closed (its elements die) and the new one takes its place, else the
+    /// new state is closed and the old one stays, its singletons pointed back at it. The names scripts set in the old
+    /// state are gone; the ImGui context, the renderer and the resources stay. Returns the error, or "" on success.
+    std::string reload(std::string_view code = {});
     /// The Lua state (started on demand).
     [[nodiscard]] lua::State* state();
 
@@ -156,6 +163,18 @@ public:
     Element* syncElement(std::string_view name);
 
 private:
+    /// The references a set-up state keeps (start(), reload()).
+    struct Boot {
+        int run = lua::noRef;
+        int env = lua::noRef;
+        int tick = lua::noRef;
+    };
+    /// A new Lua state set up for the scripts (its references in `refs`; none, with the error reported, when
+    /// imlui:/imlui.lua failed to load).
+    lua::State* newState(Boot& refs);
+    /// The textures' backend step (Options::textureBackend).
+    void updateTextures();
+
     /// Pushes ui.env[name] (resolved like a free name in a UI script).
     lua::Type pushName(std::string_view name);
 
@@ -173,8 +192,9 @@ private:
     int m_envRef = lua::noRef;
     int m_tickRef = lua::noRef;
     int m_frames = 0;
-    double m_time = 0.0; ///< the simulated app clock
-    double m_idle = 0.0; ///< advanceTime() since the last frame: added to the next frame's DeltaTime
+    double m_time = 0.0;             ///< the simulated app clock
+    double m_idle = 0.0;             ///< advanceTime() since the last frame: added to the next frame's DeltaTime
+    std::intptr_t m_nextTexture = 1; ///< the next texture id updateTextures() hands out
 };
 
 } // namespace imlui::test
@@ -243,15 +263,23 @@ ImageCache& HeadlessFrame::images() { return m_images; }
 
 void HeadlessFrame::start() {
     if (m_state) return;
-    m_state = lua::newstate();
-    lua::atpanic(m_state, &luaui::panicHandler);
-    lua::openlibs(m_state);
+    Boot refs;
+    m_state = newState(refs);
+    m_runRef = refs.run;
+    m_envRef = refs.env;
+    m_tickRef = refs.tick;
+}
+
+lua::State* HeadlessFrame::newState(Boot& refs) {
+    lua::State* state = lua::newstate();
+    lua::atpanic(state, &luaui::panicHandler);
+    lua::openlibs(state);
     m_hooks.fullDebug = m_options.fullDebug; // as EngineConfig::fullDebugLibrary: off unless asked for, as shipped
-    luaui::registerNative(m_state, &m_hooks);
-    luaui::registerStorage(m_state, &m_storage);
-    luaui::registerPainter(m_state);
-    m_types.install(m_state);
-    luaui::registerResources(m_state, m_resources, &m_loaded);
+    luaui::registerNative(state, &m_hooks);
+    luaui::registerStorage(state, &m_storage);
+    luaui::registerPainter(state);
+    m_types.install(state);
+    luaui::registerResources(state, m_resources, &m_loaded);
     // Returns the code runner, the script environment and ui.__tick.
     const std::string boot = R"(
         local ui = require("imlui")
@@ -261,24 +289,58 @@ void HeadlessFrame::start() {
             chunk()
         end
         return run, ui.env, ui.__tick)";
-    bool loaded = lua::loadbuffer(m_state, boot, "=headless_frame") == lua::ok;
-    if (loaded) loaded = lua::pcall(m_state, 0, 3, 0) == lua::ok;
+    bool loaded = lua::loadbuffer(state, boot, "=headless_frame") == lua::ok;
+    if (loaded) loaded = lua::pcall(state, 0, 3, 0) == lua::ok;
     if (!loaded) {
-        luaui::reportError("HeadlessFrame: loading imlui:/imlui.lua failed: " + lua::toStringAny(m_state, -1));
-        lua::settop(m_state, 0);
-        return;
+        luaui::reportError("HeadlessFrame: loading imlui:/imlui.lua failed: " + lua::toStringAny(state, -1));
+        lua::settop(state, 0);
+        return state;
     }
-    m_tickRef = lua::ref(m_state);
-    m_envRef = lua::ref(m_state);
-    m_runRef = lua::ref(m_state);
+    refs.tick = lua::ref(state);
+    refs.env = lua::ref(state);
+    refs.run = lua::ref(state);
+    return state;
 }
 
-void HeadlessFrame::reload() {
-    if (m_state) lua::close(m_state);
-    m_state = nullptr;
-    m_runRef = m_envRef = m_tickRef = lua::noRef;
-    m_loaded.clear();
+std::string HeadlessFrame::reload(std::string_view code) {
     start();
+    m_loaded.clear(); // what the new script reads
+    Boot refs;
+    lua::State* state = newState(refs);
+    std::string error = refs.run == lua::noRef ? "the Lua state failed to start" : "";
+    if (error.empty() && !code.empty()) {
+        lua::rawgeti(state, lua::registryIndex, refs.run);
+        lua::pushstring(state, code);
+        if (lua::pcall(state, 1, 0, 0) != lua::ok) error = lua::toStringAny(state, -1);
+        lua::settop(state, 0);
+    }
+    if (!error.empty()) {
+        // As the Engine after a failed load: the new state goes, the old one serves the singletons again.
+        lua::close(state);
+        m_types.detachState(state);
+        if (m_state) m_types.activate(m_state);
+        return error;
+    }
+    if (m_state) lua::close(m_state);
+    m_state = state;
+    m_runRef = refs.run;
+    m_envRef = refs.env;
+    m_tickRef = refs.tick;
+    return "";
+}
+
+void HeadlessFrame::updateTextures() {
+    for (ImTextureData* tex : ImGui::GetPlatformIO().Textures) {
+        if (tex->Status == ImTextureStatus_WantCreate) {
+            tex->SetTexID(static_cast<ImTextureID>(m_nextTexture++));
+            tex->SetStatus(ImTextureStatus_OK);
+        } else if (tex->Status == ImTextureStatus_WantUpdates) {
+            tex->SetStatus(ImTextureStatus_OK);
+        } else if (tex->Status == ImTextureStatus_WantDestroy && tex->UnusedFrames > 0) {
+            tex->SetTexID(imgui::invalidTextureId);
+            tex->SetStatus(ImTextureStatus_Destroyed);
+        }
+    }
 }
 
 lua::State* HeadlessFrame::state() {
@@ -336,6 +398,7 @@ void HeadlessFrame::renderFrame(std::string_view root) {
     lua::settop(m_state, top);
     ImGui::End();
     ImGui::Render();
+    if (m_options.textureBackend) updateTextures();
     m_images.collect(); // after the frame, like the Engine: destroyed textures, the budget
     windows::collect(); // and the child windows of the elements that died
     ++m_frames;

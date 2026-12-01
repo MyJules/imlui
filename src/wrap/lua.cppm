@@ -177,6 +177,9 @@ void createtable(State* state, int narr, int nrec);
 /// Makes room in the table at `idx` for `n` more non-integer keys, so adding them resizes it at most once (only a
 /// hint: nothing when they fit already).
 void reservehash(State* state, int idx, int n);
+/// imlui_lua_compacthash: shrinks the hash part of the table at `idx` when it has at least `minNodes` slots and holds
+/// less than a quarter of them. True when it shrank.
+bool compactHash(State* state, int idx, int minNodes = 64);
 Type getfield(State* state, int idx, const char* k);
 /// rawget of `t[k]` for the table at `idx` and the key `k`, in one call (no key pushed): pushes the value, returns its
 /// type. For the hot reads of known keys (an element's props); `k` may be any NUL-terminated string.
@@ -705,6 +708,7 @@ void* newuserdata(State* state, std::size_t size, int nuvalue) { return lua_newu
 void newtable(State* state) { lua_newtable(state); }
 void createtable(State* state, int narr, int nrec) { lua_createtable(state, narr, nrec); }
 void reservehash(State* state, int idx, int n) { imlui_lua_reservehash(state, idx, n); }
+bool compactHash(State* state, int idx, int minNodes) { return imlui_lua_compacthash(state, idx, minNodes) != 0; }
 Type getfield(State* state, int idx, const char* k) { return toType(lua_getfield(state, idx, k)); }
 Type rawgetfield(State* state, int idx, const char* k) { return toType(imlui_lua_rawgetfield(state, idx, k)); }
 Key::Key(std::string name) : m_name{std::move(name)}, m_slot{nextSlot()} {}
