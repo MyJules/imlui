@@ -418,6 +418,26 @@ TEST_F(VisualPropsTest, AScaledElementsClipRectScalesWithIt) {
     EXPECT_FLOAT_EQ(clips[0].w, at.y + 10.0f + 20.0f + dp(100.0f));
 }
 
+// A scale that lands a clip rect on a fraction of a pixel rounds it out to whole pixels: a renderer's scissor is whole
+// pixels, cut from the fraction, so the content lost up to a pixel at its right and bottom where the element's own
+// background still reached (imlui-steam: a line of the card's color past a hovered capsule's art, at scale 1.03).
+TEST_F(VisualPropsTest, AScaledClipRectIsRoundedOutToWholePixels) {
+    run(R"(root = Column { Swatch { id = "a", w = 41, h = 23, clip = true, scale = 1.03, offsetX = 0.3 } })");
+    frames();
+    const ImVec2 at = swatch("a").pos();
+    const std::vector<ImVec4> clips = clipsOf(0x0C2238);
+    ASSERT_EQ(clips.size(), 1u);
+    const ImVec4 c = clips[0];
+    for (const float v : {c.x, c.y, c.z, c.w})
+        EXPECT_EQ(v, std::floor(v)) << v;
+    // It holds the scaled rect (about the center, moved by the offset): nothing of the content is cut.
+    const float cx = at.x + 20.5f + dp(0.3f), cy = at.y + 11.5f;
+    EXPECT_LE(c.x, cx - 20.5f * 1.03f);
+    EXPECT_GE(c.z, cx + 20.5f * 1.03f);
+    EXPECT_LE(c.y, cy - 11.5f * 1.03f);
+    EXPECT_GE(c.w, cy + 11.5f * 1.03f);
+}
+
 TEST_F(VisualPropsTest, ScaleZeroAndNegativeScales) {
     run(R"(root = Column { Swatch { id = "a", w = 40, h = 20, scale = 0, offsetY = 100 },
                            Swatch { id = "b", rgb = 0x405060, w = 40, h = 20, clip = true, scaleX = -1 } })");

@@ -117,12 +117,16 @@ ImVec2 unplace(ImVec2 p, const DrawTransform& t) {
 /// A clip rect moved and scaled like the drawing (a negative scale flips it), then cut to `bound`. Cut away entirely,
 /// it is an empty rect inside `bound`: not inverted, and not outside it, where a table's merge of its column channels
 /// would grow the merged clip rect out to it.
+/// Rounded out to whole pixels: a renderer's scissor rect is whole pixels, cut from the fraction (the backends
+/// truncate), so a scaled child window's content lost up to a pixel at its right and bottom edges, where its own
+/// background (an anti-aliased shape, not cut) still reached: a line of the card's color past a scaled capsule's art.
 ImVec4 placeClip(ImVec4 r, const DrawTransform& t, ImVec4 bound) {
     const ImVec2 a = place({r.x, r.y}, t);
     const ImVec2 b = place({r.z, r.w}, t);
-    const float x = std::clamp(std::min(a.x, b.x), bound.x, bound.z);
-    const float y = std::clamp(std::min(a.y, b.y), bound.y, bound.w);
-    return {x, y, std::clamp(std::max(a.x, b.x), x, bound.z), std::clamp(std::max(a.y, b.y), y, bound.w)};
+    const float x = std::clamp(std::floor(std::min(a.x, b.x)), bound.x, bound.z);
+    const float y = std::clamp(std::floor(std::min(a.y, b.y)), bound.y, bound.w);
+    return {x, y, std::clamp(std::ceil(std::max(a.x, b.x)), x, bound.z),
+            std::clamp(std::ceil(std::max(a.y, b.y)), y, bound.w)};
 }
 
 /// The vertices from `vertex` on and (`clips`) the clip rects of the commands from `command` on, of `list`.
