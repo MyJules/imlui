@@ -738,6 +738,12 @@ Both are kept by the DSL (`src/resources/imlui.lua`). C++ calls element function
   - No element has a metatable or proxy of its own, and writes go straight to the table. C++ property reads
     (`Node::pushRaw`) read the table raw and skip these shared metatables (marked `__imlui_shared`).
   - A raw `parent` field would shadow the side table, so `syncInstance` drops it (and reports it in debug builds).
+  - The weak side tables in the registry (`imlui.parents`, `imlui.anchors`, `imlui.objects`) are compacted once per
+    collector cycle (`compactSideTables`, from `imlui.types.tick`; a weak sentinel tells when a cycle ended): Lua
+    shrinks a hash part only when an insertion finds it full, so elements made faster than the collector runs left
+    each one with the room of its biggest crowd of dead entries, and that room grew with the heap (`imlui.anchors` at
+    4096 slots holding 4). A table below a quarter full is resized to what it holds (`lua::compactHash`,
+    `imlui_lua_compacthash`).
   - The constructor (`finishElement`) links its children (positional, `menu` / `menuBar` / `header` / `otherwise`,
     a `Responsive`'s classes) to its *holder*: itself, or for an inline container its own parent, so inline
     containers are skipped. When an inline container gets a parent, its children are re-linked.

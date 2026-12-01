@@ -598,6 +598,45 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   the source folders while the other two use what the last build embedded or packed, so run it after building: an
   edited smoke app file fails it until the next build.
 
+### The leak suite
+
+`tests/leak_churn_test.cpp` (suite `LeakChurnTest`, ctest label `leak`) builds and drops the same kind of UI over
+and over and fails when something keeps growing. It runs with the other tests (a few seconds in all); `ctest
+--preset clang-debug -L leak -V` runs it alone and prints its samples. Each scenario runs a warm-up, then two halves,
+and samples after each, after a long idle stretch is simulated (1000 frames and a minute pass, so the caches that drop
+by age have dropped what died) and Lua's garbage is collected with frames rendered until the Lua heap stops
+shrinking. A metric may grow by its slack over the second half, so a cache that fills during the first half and
+stays passes. What it samples:
+
+- the heap: the debug CRT's live bytes in a debug build (exact; the private bytes otherwise), and the private bytes;
+- ImGui: windows, tables (alive, and the pool's ID map), tab bars, settings, every window's state storage entries,
+  dock nodes, viewports, open popups, the text input's buffer, textures, the font atlas, its fonts and baked fonts;
+- imlui: live `ScriptObject`s (`ScriptObject::liveCount()`), the image cache, main timers, posts, background tasks,
+  what dead elements released and ImGui hasn't deleted yet, the layout, culling, presence and transition caches, the
+  font library;
+- Lua: the heap after a full collection, the stack, the registry, every table an `imlui.lua` function keeps in an
+  upvalue (timers, watchers, connections, tasks, ...) and the tables two levels below, and every object reachable
+  (`lua.objects`; by root, printed to pinpoint what grows).
+
+The scenarios: every built-in element type built and dropped under both designs and modes, `Repeater`, `ListView`,
+`TabBar` and `Loader` models rebuilt, dialogs, drawers, menus, tooltips and snackbars opened and closed, windows
+created, docked, reset and dropped, hover, press and focus on elements that then die, zoom, `fontScale` and theme
+switches, window resizes, wheel scrolling, touch flings and pinches, hot reloads (failed ones too) with a singleton,
+and futures, timers, watchers, connections and `ui.storage` in bulk; then a minimal test per leak the audit found.
+The harness plays the Engine's part between frames: the pending theme and a scale change applied, the posted
+functions run, and the textures created and destroyed as a renderer backend does
+(`HeadlessFrame::Options::textureBackend`); `HeadlessFrame::reload(code)` is a hot reload like the Engine's.
+
+**Long mode:** `IMLUI_LEAK_CYCLES=<n>` runs `n` cycles per scenario instead of the default (30 to 80), so a slow leak
+(bytes per cycle) can't hide in the allowance: `IMLUI_LEAK_CYCLES=600 ctest --preset clang-debug -L leak -V`.
+
+**Where it grows:** `IMLUI_LEAK_TRACE=1` (debug builds on Windows) records, through a debug CRT allocation hook, the
+allocations each scenario's second half made and didn't free, and prints the biggest groups by call stack with their
+source lines (`[leak] trace:`). A capacity that doubled shows up there too: look for many blocks from one site.
+
+A growth found but not fixed yet goes into the scenario's `m_known` (printed as `KNOWN` with the reason, instead of
+failing) with a minimal `DISABLED_` test; remove the entry and enable the test with the fix. None is left today.
+
 ### Environment variables
 
 | Variable | Effect |
@@ -607,6 +646,8 @@ that can't be queried, linked files named by their own path, a dev folder mount 
 | `IMLUI_LUA_DEFS=<dir>` | Write the Lua language-server definitions into `<dir>` and exit instead of running (`EngineConfig::luaDefinitions`, read by `defaultConfig`, like the option `--lua-defs <dir>`, which wins; on Windows read in UTF-16, so any folder name works). See [Editor support](extending.md#editor-support-lua-definitions). |
 | `IMLUI_RENDERER=<name>` | The renderer the window opens with, whatever the root's `renderer` prop says: `opengl`, `gpu`, `direct3d12`, `vulkan`, `metal` or `auto` (`EngineConfig::renderer`, read by `defaultConfig`; an unknown name is logged and ignored). For the smoke tests and for comparing the two renderers; the window still falls back to the other one when it can't start. See [Renderers](architecture.md#renderers). |
 | `IMLUI_STORAGE_DIR=<dir>` | `ui.storage` and `DockSpace { persist }` keep the app's files in `<dir>` (created when missing) instead of the per-user folder the OS gives the app named by `ApplicationWindow { org, app }`; `app` is still required (`EngineConfig::storageDir`, read by `defaultConfig`; on Windows read in UTF-16). For tests and CI, and to run an app with fresh settings. See [Storage](lua-api.md#storage). |
+| `IMLUI_LEAK_CYCLES=n` | Leak suite only (`tests/leak_churn_test.cpp`): run `n` cycles per scenario (the long mode). See [The leak suite](#the-leak-suite). |
+| `IMLUI_LEAK_TRACE=1` | Leak suite only, debug builds on Windows: print the allocation sites of what each scenario's second half left. See [The leak suite](#the-leak-suite). |
 | `IMLUI_SMOKE_RUNS=n` | Test host only (`imlui_smoke_host`): call `Engine::run()` `n` times on the same `Engine`, failing when a run renders nothing. For `smoke.rerun`. |
 | `IMLUI_SMOKE_NO_EMBEDDED_APP=1` | Test host only (`imlui_smoke_host`, read by `tests/smoke_host/main.cpp`, not the library): leave the embedded smoke app out, so `app:/` comes from the archives next to the executable. For the `pak` run of `smoke.modes`. |
 
@@ -710,6 +751,8 @@ Tests that render use `imlui::test::HeadlessFrame`, a test-only module in `tests
 | `click(root, x, y, framesAfter = 1)` | A left click at `(x, y)` (screen pixels) while rendering `root`: move, press and release through `native.injectMouse`, a frame after each, then `framesAfter - 1` more. Render one frame first on a fresh tree, so the window exists to be hovered. |
 | `instance<T>(name)` | The C++ instance of the element held by `name`, synced like a parent's `Frame::Child::as<T>()`. |
 | `state()`, `frames()` | The Lua state and the number of frames rendered. |
+| `reload(code = "") -> std::string` | A hot reload as the Engine does it: a new Lua state (types and singletons installed) runs `code`; on success it replaces the old one (closed: its elements die), else it is closed and the old one stays, its singletons pointed back at it. Returns the error, or `""`. |
+| `Options::textureBackend` | Plays a renderer backend's part with the textures after each frame (created, updated, destroyed once unused), so textures ImGui or the image cache drop are really destroyed. Off by default; the leak suite turns it on. |
 | `time()`, `advanceTime(seconds)` | The harness replaces the app clock (`imlui.ui.clock`) with a simulated one that starts at 0 and advances by `deltaTime` at the start of each frame. `advanceTime` moves it between frames, like the app idling (the next frame's ImGui `DeltaTime` includes the idle time, as with a backend). `ui.time()`, the timers, `Timer`, the snackbar and the frame requests all run on it. |
 
 Script errors go to `luaui::errors()`, which the harness clears when it's created and destroyed. One harness at a

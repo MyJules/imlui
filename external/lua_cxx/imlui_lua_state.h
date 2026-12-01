@@ -13,6 +13,12 @@ lua_State* imlui_lua_newstate(lua_Alloc f, void* ud);
 /// reallocates and rehashes the whole hash part each time. Only a hint: does nothing when the keys fit already.
 /// Raises a memory error like any table insertion.
 void imlui_lua_reservehash(lua_State* L, int idx, int n);
+/// Shrinks the hash part of the table at `idx` to fit the keys it holds when it has at least `minnodes` slots and
+/// holds less than a quarter of them: Lua never shrinks a hash part when its entries go (a weak table's entries the
+/// collector cleared, keys set to nil), only when an insertion finds it full, so a weak table whose keys come and go
+/// keeps the size of its biggest crowd of not-yet-collected entries. Returns 1 when it shrank. Raises a memory error
+/// like any table resize.
+int imlui_lua_compacthash(lua_State* L, int idx, int minnodes);
 
 /// lua_rawget of `t[k]` for the table at `idx` and the string key `k`, in one call: pushes the value (nil when absent)
 /// and returns its type. The key is looked up as lua_getfield does (Lua's string cache, checked against the bytes, so

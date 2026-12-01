@@ -7,7 +7,8 @@
 //   - Any other foreign C++ exception becomes status -1, as in upstream Lua: not an error with a usable message.
 //     The library's C functions turn their C++ exceptions into Lua errors themselves (luaui::catchCxx).
 // It also defines the additions of imlui_lua_state.h, which need Lua's internals: luaL_newstate with another allocator
-// (lauxlib's private panic and warning functions), imlui_lua_reservehash (ltable.c), imlui_lua_rawgetfield and
+// (lauxlib's private panic and warning functions), imlui_lua_reservehash and imlui_lua_compacthash (ltable.c),
+// imlui_lua_rawgetfield and
 // imlui_lua_strid (lapi.c's helpers, the strings' hashes) and imlui_lua_tablestamp (a table's nodes).
 #include <new>
 
@@ -71,6 +72,17 @@ void imlui_lua_reservehash(lua_State* L, int idx, int n) {
         if (used + static_cast<unsigned int>(n) <= sizenode(t)) return;
     }
     luaH_resize(L, t, luaH_realasize(t), used + static_cast<unsigned int>(n));
+}
+
+int imlui_lua_compacthash(lua_State* L, int idx, int minnodes) {
+    Table* t = hvalue(index2value(L, idx));
+    if (isdummy(t) || static_cast<int>(sizenode(t)) < minnodes) return 0;
+    unsigned int used = 0;
+    for (Node *node = gnode(t, 0), *end = gnode(t, sizenode(t)); node < end; ++node)
+        if (!isempty(gval(node))) ++used;
+    if (used * 4 >= sizenode(t)) return 0;
+    luaH_resize(L, t, luaH_realasize(t), used);
+    return 1;
 }
 
 int imlui_lua_rawgetfield(lua_State* L, int idx, const char* k) {

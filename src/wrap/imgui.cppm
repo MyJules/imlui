@@ -693,6 +693,11 @@ ImGuiID currentIdSeed();
 int discardWindows(ImGuiID* ids, int* count);
 /// The current context's windows (ImGui's g.Windows): what discardWindows() shrinks.
 int windowCount();
+/// The current context's tables (alive in ImGui's g.Tables pool).
+int tableCount();
+/// The baked fonts (a font at one size) the current context's atlas holds, discarded ones excluded: what the leak
+/// suite watches through zoom and font scale changes.
+int bakedFontCount();
 
 /// DOCKING_HOST_DRAW_CHANNEL_BG / _FG: a dock host window's draw list is split in two while the frame is built, the
 /// areas' backgrounds in the first channel and their tab bars (and splitters) in the second.
@@ -849,6 +854,17 @@ int discardWindows(ImGuiID* ids, int* count) {
 int windowCount() {
     const ImGuiContext* ctx = ImGui::GetCurrentContext();
     return ctx ? ctx->Windows.Size : 0;
+}
+
+int tableCount() {
+    const ImGuiContext* ctx = ImGui::GetCurrentContext();
+    return ctx ? ctx->Tables.GetAliveCount() : 0;
+}
+
+int bakedFontCount() {
+    const ImGuiContext* ctx = ImGui::GetCurrentContext();
+    const ImFontAtlasBuilder* builder = ctx && ctx->IO.Fonts ? ctx->IO.Fonts->Builder : nullptr;
+    return builder ? builder->BakedPool.Size - builder->BakedDiscardedCount : 0;
 }
 
 } // namespace imgui

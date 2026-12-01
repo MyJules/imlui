@@ -315,6 +315,13 @@ public:
     /// a stale id can't name a newer object that happens to live at a dead one's address.
     [[nodiscard]] std::uint64_t objectId() const;
 
+    /// How many ScriptObjects (elements, singletons) live now in the process: a debug count for the leak suite
+    /// (tests/leak_churn_test.cpp), which checks that elements built and dropped over and over die.
+    [[nodiscard]] static std::size_t liveCount();
+    /// The registry key of the weak table of the objects' links ({ [objectId()] = linked value }), which
+    /// TypeRegistry compacts with its other side tables.
+    [[nodiscard]] static const char* linksRegistryKey();
+
     /// The Lua state this object is linked to (its main thread), or nullptr.
     [[nodiscard]] lua::State* luaState() const;
     [[nodiscard]] bool isSingleton() const;
@@ -534,6 +541,7 @@ void pushLinks(lua::State* state) {
 
 /// The last object id handed out. Atomic: a host may construct a singleton on any thread.
 std::atomic<std::uint64_t> lastObjectId{0};
+std::atomic<std::size_t> liveObjects{0}; ///< ScriptObject::liveCount()
 
 /// The links table key of an object id (Lua integers are 64-bit; ids stay far below 2^63).
 lua::Integer linkKey(std::uint64_t id) { return static_cast<lua::Integer>(id); }
@@ -564,11 +572,17 @@ ScriptObject::CName::CName(std::string_view prefix, std::string_view name, std::
 
 const char* ScriptObject::CName::c_str() const { return m_large.empty() ? m_small.data() : m_large.c_str(); }
 
-ScriptObject::ScriptObject() : m_objectId{lastObjectId.fetch_add(1, std::memory_order_relaxed) + 1} {}
+ScriptObject::ScriptObject() : m_objectId{lastObjectId.fetch_add(1, std::memory_order_relaxed) + 1} {
+    liveObjects.fetch_add(1, std::memory_order_relaxed);
+}
+
+std::size_t ScriptObject::liveCount() { return liveObjects.load(std::memory_order_relaxed); }
+const char* ScriptObject::linksRegistryKey() { return linksKey; }
 
 std::uint64_t ScriptObject::objectId() const { return m_objectId; }
 
 ScriptObject::~ScriptObject() {
+    liveObjects.fetch_sub(1, std::memory_order_relaxed);
     // Destructors run on the main thread, like the posted functions that check it: none can run past this point.
     m_handles.request_stop(); // no-op without a state
     if (!m_state) return;
