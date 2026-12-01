@@ -40,6 +40,8 @@ public:
     struct Callbacks {
         std::function<void(const Test&)> started;
         std::function<void(const Test&, bool passed, const std::string& message, int frames)> finished;
+        /// Before the reload into the next test (advance() moved on to one): what the host sets up per test.
+        std::function<void()> next;
     };
 
     WatchSession(std::vector<Test> tests, Options options, Callbacks callbacks);
@@ -207,7 +209,9 @@ bool WatchSession::advance() {
     if (m_running) finish(false, "the test was left unfinished", 0);
     ++m_current;
     skipUnrunnable();
-    return hasTest();
+    if (!hasTest()) return false;
+    if (m_callbacks.next) m_callbacks.next();
+    return true;
 }
 
 std::string WatchSession::errors() const {

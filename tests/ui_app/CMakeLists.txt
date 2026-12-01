@@ -13,6 +13,8 @@ imlui_set_hardening(imlui_ui_app_tests)
 imlui_add_resources(imlui_ui_app_tests resources.lua NAME ui_app)
 imlui_add_resources(imlui_ui_app_tests tests/resources.lua NAME ui_app_tests)
 imlui_add_ui_tests(imlui_ui_app_tests)
+# The folder main.cpp's setUp mounts at extra:/ (a mount of the host's own, as an app's host adds one).
+target_compile_definitions(imlui_ui_app_tests PRIVATE IMLUI_UI_APP_EXTRA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/extra")
 
 add_executable(imlui_ui_app_failing failing/main.cpp)
 target_link_libraries(imlui_ui_app_failing PRIVATE imlui_testing)
@@ -29,7 +31,7 @@ set_tests_properties(ui_tests.failing PROPERTIES LABELS uitest TIMEOUT 300)
 # the focus, so the pointer of whoever works meanwhile isn't moved).
 add_test(NAME ui_tests.watch
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests> "-DARGS=--watch;--slow;0;--no-pause"
-                 -DEXPECT=0 "-DLINES=[==========] Running 9 UI tests.;[  PASSED  ] 9 tests." "-DNOT_LINES=FAILED"
+                 -DEXPECT=0 "-DLINES=[==========] Running 12 UI tests.;[  PASSED  ] 12 tests." "-DNOT_LINES=FAILED"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 add_test(NAME ui_tests.watch_failing
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_failing> "-DARGS=--watch;--slow;0;--no-pause"

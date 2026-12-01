@@ -47,6 +47,7 @@ import imlui.testing.watch_session;
 import imlui.types.element;
 import imlui.types.registry;
 import imlui.types.script_object;
+import imlui.types.type_info;
 import imlui.ui.main_thread;
 
 export namespace imlui::testing {
@@ -86,6 +87,37 @@ struct UiTestsConfig {
 [[nodiscard]] UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> app,
                                           std::vector<ResourcePackage> tests);
 
+/// What a UiTests::setUp() function gets for a test: the resources and the types of what the test runs in (its own
+/// harness; in watch mode, the Engine), under the Engine's names, so an app's install code can take either one (a
+/// template on the host: `template <class Host> void install(Host& host)`).
+class TestHost {
+public:
+    TestHost(Resources& resources, TypeRegistry& types) : m_resources{resources}, m_types{types} {}
+
+    /// The resources the app's scripts read: mount more (`host.resources().mount("data:/", ...)`).
+    [[nodiscard]] Resources& resources() { return m_resources; }
+    [[nodiscard]] TypeRegistry& types() { return m_types; }
+    template <class T>
+        requires std::derived_from<T, Element> && std::default_initializable<T>
+    TypeInfo& registerType(std::string name) {
+        return m_types.registerType<T>(std::move(name));
+    }
+    template <class T>
+        requires std::derived_from<T, ScriptObject>
+    TypeInfo& registerSingleton(std::string name, T& object) {
+        return m_types.registerSingleton<T>(std::move(name), object);
+    }
+    template <class T>
+        requires std::derived_from<T, ScriptObject>
+    TypeInfo& registerSingleton(std::string name, std::shared_ptr<T> object) {
+        return m_types.registerSingleton<T>(std::move(name), std::move(object));
+    }
+
+private:
+    Resources& m_resources;
+    TypeRegistry& m_types;
+};
+
 class UiTests {
 public:
     explicit UiTests(UiTestsConfig config);
@@ -115,6 +147,13 @@ public:
         });
     }
 
+    /// Calls `fn` for every test, before the app loads: what an app's host does besides registering types, such as
+    /// mounting resources of its own or creating its backend. A singleton registered here is a new object for every
+    /// test, so no test sees what another left in it; in watch mode too, where the tests share one Engine. There, the
+    /// resources the first call mounts stay for every test, and later calls' mounts are dropped (mounting while the
+    /// window loads images on the background pool would race those reads).
+    void setUp(std::function<void(TestHost&)> fn) { m_setUps.push_back(std::move(fn)); }
+
     /// Lists or runs the tests the config selects, printing gtest-style lines to stdout. Returns 0 when every test
     /// ran passed (or was listed); 1 when one failed or a non-empty filter selected none; 2 on a usage error.
     int run();
@@ -140,6 +179,7 @@ private:
 
     UiTestsConfig m_config;
     std::vector<std::function<void(TypeRegistry&)>> m_registrars;
+    std::vector<std::function<void(TestHost&)>> m_setUps;
 };
 
 } // namespace imlui::testing
@@ -479,6 +519,11 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
         registrar(h.types());
     mountPackages(h.resources(), m_config.app);
     mountPackages(h.resources(), m_config.tests);
+    {
+        TestHost host{h.resources(), h.types()};
+        for (const auto& setUp : m_setUps)
+            setUp(host);
+    }
 
     const auto fail = [&](std::string message) {
         out.passed = false;
@@ -600,6 +645,7 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
     std::vector<WatchSession::Test> list;
     for (const Test& t : tests)
         list.push_back({.file = t.file, .id = t.id, .name = t.name, .loadError = t.loadError});
+    Engine* engine = nullptr; // set while the Engine below runs: the session's `next` sets the next test up on it
     WatchSession session{std::move(list),
                          {
                              .entry = m_config.entry,
@@ -616,6 +662,17 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                              .started = [](const WatchSession::Test& t) { printStarted(t.id); },
                              .finished = [](const WatchSession::Test& t, bool passed, const std::string& message,
                                             int frames) { printFinished(t.id, passed, message, frames); },
+                             // A new set of the host's singletons for every test, as headless. Their mounts go to a
+                             // Resources nobody reads: the first test's stay mounted (mounting more while the window's
+                             // image loads read the Engine's resources on the background pool would race them).
+                             .next =
+                                 [&] {
+                                     if (!engine) return;
+                                     Resources unused;
+                                     TestHost host{unused, engine->types()};
+                                     for (const auto& setUp : m_setUps)
+                                         setUp(host);
+                                 },
                          }};
     int windowError = 0;
     if (session.hasTest()) {
@@ -635,12 +692,19 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
             engineConfig.renderer = platform::parseGraphicsApi(renderer);
             if (!engineConfig.renderer) log::warn("IMLUI_RENDERER: unknown renderer '{}' (ignored)", renderer);
         }
-        Engine engine{std::move(engineConfig)};
+        Engine window{std::move(engineConfig)};
+        engine = &window;
         for (const auto& registrar : m_registrars)
-            registrar(engine.types());
-        engine.registerType<WatchOverlay>("UiTestOverlay");
-        engine.registerSingleton(std::string{sessionName}, session);
-        windowError = engine.run();
+            registrar(window.types());
+        {
+            TestHost host{window.resources(), window.types()};
+            for (const auto& setUp : m_setUps)
+                setUp(host);
+        }
+        window.registerType<WatchOverlay>("UiTestOverlay");
+        window.registerSingleton(std::string{sessionName}, session);
+        windowError = window.run();
+        engine = nullptr;
     }
     if (const WatchSession::Test* t = session.interrupted())
         std::cout << std::format("[ STOPPED  ] {}", t->id) << std::endl;

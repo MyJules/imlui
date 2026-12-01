@@ -85,6 +85,29 @@ executable directly.
 object serves every test). `defaultConfig` reads the command line; the `UiTestsConfig` it returns can be changed
 before constructing `UiTests` (`entry`, `width`/`height`, `maxFrames`, `storageRoot`).
 
+What the app's host does besides registering types (creating its backend, mounting resources of its own) goes in
+`setUp(fn)`: `fn(host)` runs for every test before the app loads, so every test gets a new backend and no test sees
+what another left in it. The `TestHost` it gets has the `Engine`'s names (`resources()`, `registerType<T>(name)`,
+`registerSingleton(name, object)`), so the app's install code can be one template both mains call, and a type or
+singleton the app adds is registered in one place:
+
+```cpp
+// the app's backend module
+export template <class Host> void install(Host& host) {
+    host.registerType<Gauge>("Gauge");
+    auto backend = std::make_shared<Backend>();
+    host.resources().mount("data:/", backend->dataMount());
+    host.registerSingleton("backend", backend);
+}
+
+// main.cpp:          imlui::Engine engine{...}; install(engine); return engine.run();
+// tests/ui/main.cpp: tests.setUp([](imlui::testing::TestHost& host) { install(host); });
+```
+
+In watch mode the tests share one window: `setUp` still runs before every test (a new backend each time), but only
+the first call's mounts are kept (the window's images load from its resources on the background pool, so nothing is
+mounted while it runs).
+
 The library `imlui::testing` exists when imlui is added with `add_subdirectory` or `FetchContent` (as a subproject it
 is built only when a target links it). An installed imlui (`find_package`) doesn't ship it yet.
 
