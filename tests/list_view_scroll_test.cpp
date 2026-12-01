@@ -861,6 +861,32 @@ TEST_F(ListViewScrollTest, MeasuredHeightsFollowTheRowsOfAModel) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// A delegate held out of view in a list on a C++ model (a clicked row keeps the nav focus, the active item alike;
+// here a non-visual element) keeps rendering, and the list's own stack stays whole: the render once popped the
+// element's table when the model was a C++ one, and the held row's next `__range` read crashed (imlui-steam: click a
+// row of the list, scroll it out of view).
+TEST_F(ListViewScrollTest, AHeldDelegateOfACppModelRendersOutOfView) {
+    fillHeights(m_feed, 300);
+    run(R"(built = 0
+           list = ListView { height = 200, spacing = 0, model = feed.rows,
+                             delegate = function(h)
+                                 built = built + 1
+                                 local b = Bar { h = h }
+                                 if built == 1 then held = b; return If { condition = true, b, Timer { interval = 1000 } } end
+                                 return b
+                             end })");
+    settle("list");
+    run("list:positionViewAtIndex(200)");
+    settle("list");
+    ASSERT_GT(list().renderedRange().first, 10);
+    const int held = m_h.instance<Bar>("held")->renders();
+    m_h.renderFrames("list", 3);
+    EXPECT_EQ(m_h.instance<Bar>("held")->renders(), held + 3); // pinned, rendered every frame
+    run("list:positionViewAtBeginning()");
+    settle("list");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // More changes between two renders than the model's change log keeps: the heights stay per index, as without a model.
 TEST_F(ListViewScrollTest, MeasuredHeightsStayPerIndexWhenTheLogIsGone) {
     fillHeights(m_feed, 300);

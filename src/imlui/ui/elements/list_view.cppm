@@ -1131,8 +1131,12 @@ void ListView::renderContent(Frame& frame) {
         // delegate is kept by its key wherever its row went, and found again nearby. Without one, delegates are kept
         // by index, and those whose index now holds another item are built anew: the held one is gone, and the item
         // at its index (another row) isn't rendered for it.
-        const bool keyed = !count->model && node.pushRaw("key") == lua::Type::Function;
-        lua::pop(state);
+        // (Popped only when pushed: with a C++ model nothing is, and a pop would take the element's own table.)
+        bool keyed = false;
+        if (!count->model) {
+            keyed = node.pushRaw("key") == lua::Type::Function;
+            lua::pop(state);
+        }
         // Indices outside [first, end) asked of `__range` on this frame: a keyed delegate is given once a render (the
         // next ask for its key would build another, for a repeated key), so none is asked twice.
         std::vector<std::size_t> asked;
