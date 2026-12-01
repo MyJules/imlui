@@ -22,7 +22,9 @@ export namespace imlui {
 ///          ("center", "end"; the children's, StackAlign),
 ///          color = unset (surface), padding = 24, scrollable = true,
 ///          imageCacheBudget = unset (bytes of decoded image pixels the image cache keeps, ImageCache::setBudget;
-///          0: no limit; applied every frame while the prop exists, else the cache's 256 MiB default stands)
+///          0: no limit; applied every frame while the prop exists, else the cache's 128 MiB default stands),
+///          imageCacheIdleSeconds = unset (an image not drawn for this long is released, ImageCache::setIdleSeconds;
+///          0: never; applied every frame while the prop exists, else the cache's 30 s default stands)
 /// Raw:     menuBar (a MenuBar), spacing, cull; width, height (the initial window size), viewports (multi-viewports:
 ///          Windows dragged out become OS windows), docking (Windows dock into DockSpaces and onto each other), icon (the native window's icon: a PNG or JPEG resource name,
 ///          relative to the entry script's folder; false: none set; unset: imlui's own), renderer ("auto", "opengl",
@@ -49,6 +51,9 @@ public:
     /// Bytes; 0: no limit. A negative value reads as 0.
     [[nodiscard]] std::int64_t imageCacheBudget() const;
     void setImageCacheBudget(std::int64_t bytes);
+    /// Seconds; 0: never. A negative value reads as 0.
+    [[nodiscard]] double imageCacheIdleSeconds() const;
+    void setImageCacheIdleSeconds(double seconds);
 
 private:
     std::string m_title{"imlui"};
@@ -56,6 +61,7 @@ private:
     float m_padding = 24.0f;
     bool m_scrollable = true;
     std::int64_t m_imageCacheBudget = static_cast<std::int64_t>(ImageCache::defaultBudget);
+    double m_imageCacheIdleSeconds = ImageCache::defaultIdleSeconds;
 };
 
 } // namespace imlui
@@ -78,8 +84,15 @@ void ApplicationWindow::declare(TypeBuilder<ApplicationWindow>& type) {
         .doc("`false` hides the scrollbar.")
         .property("imageCacheBudget", &ApplicationWindow::imageCacheBudget, &ApplicationWindow::setImageCacheBudget)
         .doc("Bytes of decoded image pixels (4 per pixel) the image cache keeps; `0`: no limit (a negative value reads "
-             "as 0). Applied every frame while the prop exists; without it the cache keeps its default, 256 MiB. Over "
+             "as 0). Applied every frame while the prop exists; without it the cache keeps its default, 128 MiB. Over "
              "the budget, the images drawn least recently are evicted and decoded again when next drawn.")
+        .property("imageCacheIdleSeconds", &ApplicationWindow::imageCacheIdleSeconds,
+                  &ApplicationWindow::setImageCacheIdleSeconds)
+        .doc("Seconds an image may go undrawn before the image cache releases it (its texture and its memory), "
+             "within the budget too; `0`: never (a negative value reads as 0). Applied every frame while the prop "
+             "exists; without it the cache keeps its default, 30 s. Also while the app is idle (no frames): the "
+             "engine wakes once per batch to release them. An image on screen is never released; one released is "
+             "decoded again when next drawn.")
         .rawProperty("menuBar", "Element|false")
         .doc("A `MenuBar { ... }` at the top of the window.")
         .rawProperty("icon", "string|false")
@@ -120,6 +133,8 @@ void ApplicationWindow::render(Frame& frame) {
     if (frame.node().has("title")) frame.setWindowTitle(m_title);
     if (ImageCache* images = frame.images(); images && frame.node().has("imageCacheBudget"))
         images->setBudget(static_cast<std::size_t>(m_imageCacheBudget));
+    if (ImageCache* images = frame.images(); images && frame.node().has("imageCacheIdleSeconds"))
+        images->setIdleSeconds(m_imageCacheIdleSeconds);
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(vp->WorkPos);
     ImGui::SetNextWindowSize(vp->WorkSize);
@@ -155,5 +170,9 @@ bool ApplicationWindow::scrollable() const { return m_scrollable; }
 void ApplicationWindow::setScrollable(bool scrollable) { m_scrollable = scrollable; }
 std::int64_t ApplicationWindow::imageCacheBudget() const { return m_imageCacheBudget; }
 void ApplicationWindow::setImageCacheBudget(std::int64_t bytes) { m_imageCacheBudget = std::max<std::int64_t>(bytes, 0); }
+double ApplicationWindow::imageCacheIdleSeconds() const { return m_imageCacheIdleSeconds; }
+void ApplicationWindow::setImageCacheIdleSeconds(double seconds) {
+    m_imageCacheIdleSeconds = seconds > 0.0 ? seconds : 0.0; // NaN too
+}
 
 } // namespace imlui

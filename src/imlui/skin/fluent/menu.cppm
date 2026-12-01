@@ -27,6 +27,7 @@ export module imlui.skin.fluent.menu;
 import std;
 
 import imgui;
+import imlui.ui.owned_windows;
 import imlui.color;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
@@ -173,6 +174,7 @@ bool beginMenu(const Look& look, const char* label, float minWidth) {
         const bool open = ImGui::BeginMenu(label);
         popFlyoutStyle();
         if (open) {
+            windows::note(); // the submenu's window, the element's
             // ImGui's BeginMenu leaves the title's item as the last one.
             beginFlyoutSurface(look, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
@@ -201,6 +203,7 @@ bool beginMenu(const Look& look, const char* label, float minWidth) {
          {ImGuiCol_Text, ImGuiCol_Header, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive, ImGuiCol_NavCursor})
         ImGui::PushStyleColor(hidden, none);
     const bool open = ImGui::BeginMenu(label);
+    if (open) windows::note(); // the submenu's window, the element's
     ImGui::PopStyleColor(5);
     ImGui::PopStyleVar();
     popFlyoutStyle();
@@ -244,6 +247,7 @@ bool beginAnchoredMenu(const Look& look, const char* popupId, ImVec2 a, ImVec2 b
     pushFlyoutStyle(look, menuPadding());
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
     const bool open = ImGui::BeginPopup(popupId, ImGuiWindowFlags_NoMove);
+    if (open) windows::note(); // the menu's window, the element's
     ImGui::PopStyleVar();
     popFlyoutStyle();
     md::trackAnchoredPopup(placed, open);

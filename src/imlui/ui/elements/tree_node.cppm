@@ -4,6 +4,7 @@ export module imlui.ui.elements.tree_node;
 import std;
 
 import imgui;
+import imlui.ui.owned_windows;
 import imlui.theme.typography;
 import imlui.theme.font_scope;
 import imlui.types.element;
@@ -55,7 +56,9 @@ void TreeNode::render(Frame& frame) {
     const FontScope fs{TextStyle::BodyLarge};
     // The ID of "<text>###tree" (ImGui hashes only from the "###"), and the text formatted into ImGui's own buffer:
     // no label string built every frame, and the text may change without changing the ID.
-    if (ImGui::TreeNodeEx("###tree", f, "%s", m_text.c_str())) {
+    const bool open = ImGui::TreeNodeEx("###tree", f, "%s", m_text.c_str());
+    windows::noteStorage(ImGui::GetItemID()); // where ImGui keeps whether it was toggled open
+    if (open) {
         frame.renderChildren();
         ImGui::TreePop();
     }

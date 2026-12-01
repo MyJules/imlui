@@ -72,7 +72,6 @@ public:
     [[nodiscard]] std::optional<ImVec2> intrinsicSize(const Frame& frame, float maxWidth) override;
 
 private:
-    windows::Owner m_windows; ///< its later layers' child windows, deleted once it is gone (imlui.ui.owned_windows)
 };
 
 } // namespace imlui
@@ -237,7 +236,7 @@ void Box::render(Frame& frame) {
         const float bleed = frame.dp(16.0f);
         const ImVec2 windowSize{std::max(1.0f, std::ceil(size->x)), std::max(1.0f, std::ceil(size->y))};
         const bool shown = ImGui::BeginChild(windowId, windowSize, childFlags, windowFlags);
-        m_windows.note();
+        windows::note();
         if (shown) {
             ImGui::PushClipRect({std::max(outerMin.x, pos.x - bleed), std::max(outerMin.y, pos.y - bleed)},
                                 {std::min(outerMax.x, pos.x + windowSize.x + bleed),

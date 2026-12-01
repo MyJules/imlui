@@ -466,12 +466,16 @@ bool Engine::runWindow(const platform::Window::Config& wc) {
         double wait = std::min(secondsUntilFrame(), secondsUntilFileCheck());
         if (m_window.minimized()) wait = std::max(wait, minimizedSeconds);
         wait = std::min(wait, secondsUntilMainTimer()); // C++ timers fire on time, minimized too: they don't render
+        // Images not drawn for their idle time are released while the app sleeps too (one wake per batch).
+        wait = std::min(wait, m_images.secondsUntilIdleSweep());
         setLoopAwake(false);
         const bool input = m_window.waitEvents(wait);
         setLoopAwake(true);
         if (input) requestFramesFor(settleSeconds);
         runPosted();        // may notify() and so request a frame
         runDueMainTimers(); // likewise (a delay() settling)
+        if (secondsUntilFrame() > 0.0 && m_images.secondsUntilIdleSweep() <= 0.0)
+            m_images.sweepIdle(); // asks for the frame in which the backend destroys their textures
         if (secondsUntilFrame() <= 0.0) {
             renderFrame();
             if (m_config.exitAfterFrames > 0 && ++m_framesRendered >= m_config.exitAfterFrames) m_quit = true;

@@ -4,6 +4,7 @@ export module imlui.widgets.popup_over;
 import std;
 
 import imgui;
+import imlui.ui.owned_windows;
 
 export namespace imlui::md {
 
@@ -27,7 +28,9 @@ bool popupOver(ImGuiPopupFlags flags) {
 }
 
 void notePopupOver(ImGuiPopupFlags flags) {
-    ImGui::GetStateStorage()->SetBool(ImGui::GetID("##popupOver"), ImGui::IsPopupOpen("", flags));
+    const ImGuiID key = ImGui::GetID("##popupOver");
+    ImGui::GetStateStorage()->SetBool(key, ImGui::IsPopupOpen("", flags));
+    windows::noteStorage(key);
 }
 
 } // namespace imlui::md

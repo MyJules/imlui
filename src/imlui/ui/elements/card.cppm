@@ -54,7 +54,6 @@ private:
     std::optional<float> m_rounding;
     std::optional<double> m_spacing;
     Align m_align = Align::Start;
-    windows::Owner m_windows; ///< its child window, deleted once it is gone (imlui.ui.owned_windows)
 };
 
 } // namespace imlui
@@ -90,7 +89,7 @@ void Card::render(Frame& frame) {
     // when it scrolls back).
     const bool visible = skin().beginCard("##card", m_variant, frame.size("width"), m_padding,
                                           frame.resolvedHeight(0.0f), m_color, m_rounding.value_or(-1.0f));
-    m_windows.note(); // the card's child window, current until endCard()
+    windows::note(); // the card's child window, current until endCard()
     if (visible) {
         const layout::BoxScope box{layout::regionBox(), layout::Mirror::None};
         frame.renderStack(m_spacing);

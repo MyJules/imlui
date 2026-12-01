@@ -6,6 +6,7 @@ import std;
 
 import lua;
 import imgui;
+import imlui.ui.owned_windows;
 import imlui.color;
 import imlui.controls;
 import imlui.skin;
@@ -115,8 +116,10 @@ void Table::render(Frame& frame) {
                            ? chrome.rowHeight
                            : frame.dp(static_cast<float>(rowHeightToUse(m_rowHeight)));
     const float headH = chrome.headerHeight;
-    if (m_outlined)
+    if (m_outlined) {
         skin().beginCard("##tablecard", CardVariant::Outlined, frame.size("width"), 0.0f, 0.0f, std::nullopt, -1.0f);
+        windows::note(); // the card's child window, current until endCard()
+    }
     ImGui::PushStyleColor(ImGuiCol_TableBorderLight, chrome.border.vec4());
     ImGui::PushStyleColor(ImGuiCol_TableBorderStrong, chrome.border.vec4());
     ImGui::PushStyleColor(ImGuiCol_Header, chrome.header.vec4());
@@ -127,6 +130,7 @@ void Table::render(Frame& frame) {
     // An outlined table fills its card, which takes the width; a plain one takes it itself (unset: the available).
     const ImVec2 outerSize{m_outlined ? 0.0f : frame.resolvedWidth(), 0.0f};
     if (ImGui::BeginTable("##table", columnCount, flags, outerSize)) {
+        windows::noteTable(); // its ImGui table (and its rows' window): removed once it is gone
         for (int c = 0; c < columnCount; ++c)
             ImGui::TableSetupColumn(m_columns[static_cast<std::size_t>(c)].c_str());
         ImGui::TableNextRow(0, headH);

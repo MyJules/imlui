@@ -5,6 +5,7 @@ import std;
 
 import lua;
 import imgui;
+import imlui.ui.owned_windows;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.ui.renderer;
@@ -96,6 +97,7 @@ void Grid::render(Frame& frame) {
     const float width = frame.resolvedWidth();
     Renderer& r = frame.renderer();
     if (ImGui::BeginTable("##grid", cols, f, {width, 0.0f})) {
+        windows::noteTable(); // its ImGui table: removed once it is gone
         // Not frame.forEachChild(): that skips hidden children, and a hidden child keeps its (empty) cell here,
         // so the other cells don't move when it toggles. Non-visual children (timers, dialogs) take no cell.
         //

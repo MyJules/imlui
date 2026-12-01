@@ -4,6 +4,7 @@ export module imlui.widgets.dialog;
 import std;
 
 import imgui;
+import imlui.ui.owned_windows;
 import imlui.color;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
@@ -66,6 +67,7 @@ bool beginModal(const char* title, bool* open, float minW, float maxW) {
                                               ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize |
                                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove);
     if (!shown) *open = false;
+    else windows::note(); // the dialog's window, the element's
     return shown;
 }
 

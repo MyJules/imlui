@@ -4,6 +4,7 @@ export module imlui.ui.elements.window;
 import std;
 
 import imgui;
+import imlui.ui.owned_windows;
 import imlui.skin;
 import imlui.widgets;
 import imlui.types.element;
@@ -223,6 +224,7 @@ void Window::render(Frame& frame) {
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, buttonHovered);
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, buttonActive);
     const bool shown = ImGui::Begin(title.c_str(), closable ? &keep : nullptr, flags);
+    windows::note(); // its window: deleted once it is gone
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(7);
     m_docked = ImGui::IsWindowDocked();

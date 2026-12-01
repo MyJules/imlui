@@ -13,6 +13,7 @@ import imlui.lua.errors;
 import imlui.resources;
 import imlui.resources.directory_mount;
 import imlui.resources.mount;
+import imlui.platform.memory;
 import imlui.theme.dpi;
 import imlui.ui.background;
 import imlui.ui.frame_request;
@@ -550,7 +551,8 @@ TEST(ImageCache, EvictsTheLeastRecentlyDrawnImagesOverItsBudget) {
     h.resources().mount("app:/", std::make_shared<DirectoryMount>(dir.path()));
     ImageCache& cache = h.images();
     EXPECT_EQ(cache.budget(), ImageCache::defaultBudget);
-    EXPECT_EQ(ImageCache::defaultBudget, std::size_t{256} << 20);
+    EXPECT_EQ(ImageCache::defaultBudget, std::size_t{128} << 20);
+    cache.setIdleSeconds(0); // the budget alone
     cache.setBudget(64);
     const auto frame = [&] { h.renderFrame("nothing"); };
 
@@ -766,6 +768,248 @@ TEST(ImageCache, OutlivedByItsBackgroundDecodes) {
     clearPosted();
 }
 
+// ------------------------------------------------------------------ idle eviction, and memory given back
+
+namespace {
+
+/// An uncompressed `width` x `height` RGBA PNG (stored deflate blocks; stb_image checks neither CRCs nor the Adler
+/// sum), every byte `fill`: a large image without a large file in the repository.
+std::string rawPng(std::uint32_t width, std::uint32_t height, std::uint8_t fill = 0x80) {
+    std::string png = "\x89PNG\r\n\x1a\n";
+    const auto be32 = [](std::string& out, std::uint32_t v) {
+        for (int shift = 24; shift >= 0; shift -= 8)
+            out += static_cast<char>((v >> shift) & 0xFF);
+    };
+    const auto chunk = [&](std::string_view type, const std::string& data) {
+        be32(png, static_cast<std::uint32_t>(data.size()));
+        png += type;
+        png += data;
+        be32(png, 0); // the CRC, unchecked
+    };
+    std::string ihdr;
+    be32(ihdr, width);
+    be32(ihdr, height);
+    ihdr += std::string{"\x08\x06\x00\x00\x00", 5}; // 8 bits, RGBA, deflate, adaptive filters, not interlaced
+    chunk("IHDR", ihdr);
+    std::string raw;
+    raw.reserve(static_cast<std::size_t>(height) * (width * 4 + 1));
+    for (std::uint32_t y = 0; y < height; ++y) {
+        raw += '\0'; // filter: none
+        raw.append(static_cast<std::size_t>(width) * 4, static_cast<char>(fill));
+    }
+    std::string z = "\x78\x01";
+    for (std::size_t at = 0; at < raw.size(); at += 65535) {
+        const std::size_t n = std::min<std::size_t>(65535, raw.size() - at);
+        z += static_cast<char>(at + n == raw.size() ? 1 : 0);
+        z += static_cast<char>(n & 0xFF);
+        z += static_cast<char>(n >> 8);
+        z += static_cast<char>(~n & 0xFF);
+        z += static_cast<char>((~n >> 8) & 0xFF);
+        z.append(raw, at, n);
+    }
+    be32(z, 0); // the Adler sum, unchecked
+    chunk("IDAT", z);
+    chunk("IEND", "");
+    return png;
+}
+
+/// A mount that answers every `*.png` name with the same bytes.
+class SamePngMount final : public Mount {
+public:
+    explicit SamePngMount(std::string png) : m_png{std::move(png)} {}
+    [[nodiscard]] std::optional<ResourceData> read(std::string_view path) const override {
+        if (!path.ends_with(".png")) return std::nullopt;
+        return ResourceData{std::as_bytes(std::span{m_png.data(), m_png.size()})};
+    }
+    [[nodiscard]] bool exists(std::string_view path) const override { return path.ends_with(".png"); }
+    [[nodiscard]] std::vector<std::string> list(std::string_view) const override { return {}; }
+    [[nodiscard]] std::optional<ResourceTime> modified(std::string_view) const override { return std::nullopt; }
+    [[nodiscard]] std::string origin() const override { return "same png"; }
+    [[nodiscard]] bool mayChange() const override { return false; }
+
+private:
+    std::string m_png;
+};
+
+/// What a renderer backend does with the texture list in a frame (ImGui_ImplOpenGL3_UpdateTexture,
+/// ImGui_ImplSDLGPU3_UpdateTexture): creates those that want it, destroys those released a frame ago.
+void backendFrame() {
+    static std::uint64_t nextId = 1000;
+    for (ImTextureData* t : ImGui::GetPlatformIO().Textures) {
+        if (t->Status == ImTextureStatus_WantCreate) {
+            t->SetTexID(ImTextureID{nextId++});
+            t->SetStatus(ImTextureStatus_OK);
+        } else if (t->Status == ImTextureStatus_WantDestroy && t->UnusedFrames > 0) {
+            t->SetTexID(imgui::invalidTextureId);
+            t->SetStatus(ImTextureStatus_Destroyed);
+        }
+    }
+}
+
+int registeredTextures() { return ImGui::GetPlatformIO().Textures.Size; }
+
+} // namespace
+
+// An image not drawn for the idle time is released, within the budget too: its texture goes through the backend's
+// destruction, and it decodes again when next drawn. One drawn on every frame stays however long it is shown.
+TEST(ImageCache, ReleasesImagesNotDrawnForTheIdleTime) {
+    test::HeadlessFrame h;
+    h.resources().mount("app:/", std::make_shared<DirectoryMount>(IMLUI_TEST_DATA_DIR));
+    ImageCache& cache = h.images();
+    EXPECT_EQ(cache.idleSeconds(), ImageCache::defaultIdleSeconds);
+    EXPECT_EQ(ImageCache::defaultIdleSeconds, 30.0);
+    cache.setIdleSeconds(10);
+    const auto frame = [&] {
+        EXPECT_TRUE(cache.get("app:/orange_8x8.jpg").ready()); // on screen
+        h.renderFrame("nothing");
+        backendFrame();
+    };
+    EXPECT_TRUE(cache.get("app:/rgba_4x2.png").ready()); // drawn once, then no longer
+    frame();
+    frame();
+    const int textures = registeredTextures();
+    for (int i = 0; i < 4; ++i) {
+        h.advanceTime(2.0);
+        frame();
+    }
+    EXPECT_TRUE(cache.contains("app:/rgba_4x2.png")) << "8 s: within its idle time";
+    h.advanceTime(2.5);
+    frame(); // 10.5 s: released
+    EXPECT_FALSE(cache.contains("app:/rgba_4x2.png"));
+    EXPECT_TRUE(cache.contains("app:/orange_8x8.jpg")) << "drawn on every frame";
+    frame(); // the backend destroys it in this frame; collect() deletes it after the next
+    frame();
+    EXPECT_EQ(registeredTextures(), textures - 1) << "its texture left ImGui's list";
+    h.advanceTime(100.0);
+    frame();
+    frame();
+    EXPECT_TRUE(cache.contains("app:/orange_8x8.jpg")) << "shown: never released";
+    EXPECT_EQ(cache.bytes(), 8u * 8u * 4u);
+
+    cache.setIdleSeconds(0); // off: kept within the budget however long
+    EXPECT_TRUE(cache.get("app:/rgba_4x2.png").ready());
+    h.advanceTime(1000.0);
+    frame();
+    frame();
+    EXPECT_TRUE(cache.contains("app:/rgba_4x2.png"));
+    cache.setIdleSeconds(-1);
+    EXPECT_EQ(cache.idleSeconds(), 0.0);
+    cache.setIdleSeconds(std::numeric_limits<double>::quiet_NaN());
+    EXPECT_EQ(cache.idleSeconds(), 0.0);
+}
+
+// While the app renders no frames, the engine sleeps until secondsUntilIdleSweep() and calls sweepIdle(): the images
+// whose idle time ran out go, in batches (a quarter of the idle time apart at the closest), and the one frame the
+// backend needs to destroy their textures is asked for. Images drawn in the last two frames (on screen) never count:
+// an idle app showing only those doesn't wake for them.
+TEST(ImageCache, SweepsIdleImagesWithoutFrames) {
+    test::TempDir dir;
+    for (const char* name : {"a.png", "b.png", "c.png"})
+        dir.write(name, asText(testFile("rgba_4x2.png")));
+    test::HeadlessFrame h;
+    h.resources().mount("app:/", std::make_shared<DirectoryMount>(dir.path()));
+    ImageCache& cache = h.images();
+    cache.setIdleSeconds(8);
+    const auto frame = [&](std::initializer_list<const char*> shown) {
+        for (const char* name : shown)
+            EXPECT_TRUE(cache.get(name).ready());
+        h.renderFrame("nothing");
+        backendFrame();
+    };
+    frame({"app:/a.png"}); // `a` drawn at 0
+    EXPECT_EQ(cache.secondsUntilIdleSweep(), std::numeric_limits<double>::infinity()) << "drawn in the last frame";
+    h.advanceTime(3.0);
+    frame({"app:/b.png"}); // `b` at 3
+    h.advanceTime(1.0);
+    frame({"app:/c.png"}); // `c` from 4 on: on screen
+    frame({"app:/c.png"});
+    // Idle from here.
+    EXPECT_NEAR(cache.secondsUntilIdleSweep(), 4.0, 0.1) << "`a` runs out at 8";
+    h.advanceTime(4.0);
+    EXPECT_LE(cache.secondsUntilIdleSweep(), 0.0);
+    clearFrameRequests();
+    EXPECT_EQ(cache.sweepIdle(), 1u);
+    EXPECT_FALSE(cache.contains("app:/a.png"));
+    EXPECT_EQ(secondsUntilFrame(), 0.0) << "the frame in which the backend destroys its texture";
+    // `b` runs out at 11, but the next sweep waits for a quarter of the idle time after this one (at 10).
+    EXPECT_NEAR(cache.secondsUntilIdleSweep(), 3.0, 0.1);
+    frame({"app:/c.png"}); // that frame
+    frame({"app:/c.png"});
+    clearFrameRequests();
+    h.advanceTime(3.0);
+    EXPECT_EQ(cache.sweepIdle(), 1u);
+    EXPECT_FALSE(cache.contains("app:/b.png"));
+    EXPECT_TRUE(cache.contains("app:/c.png"));
+    EXPECT_EQ(cache.secondsUntilIdleSweep(), std::numeric_limits<double>::infinity()) << "only what's on screen";
+    clearFrameRequests();
+}
+
+// Evicting gives the memory back: 30 decoded 1920 x 620 images (4.5 MiB each, a game's hero image) released by the
+// idle time leave the process's private bytes where they were before them. Without an upload the CPU pixels are what
+// the textures hold; uploaded by a (simulated) backend, the pixels go right after the upload, and an evicted texture
+// is destroyed by the backend in the frame after the eviction, then deleted: by the budget and by clear() alike.
+TEST(ImageCache, EvictionGivesTheMemoryBack) {
+    test::HeadlessFrame h;
+    h.resources().mount("app:/", std::make_shared<SamePngMount>(rawPng(1920, 620)));
+    ImageCache& cache = h.images();
+    cache.setIdleSeconds(5);
+    h.renderFrame("nothing");
+    const int textures = registeredTextures();
+    const auto hero = [](int i) { return std::format("app:/hero{}.png", i); };
+    const std::optional<std::size_t> before = platform::privateBytes();
+    for (int i = 0; i < 30; ++i)
+        ASSERT_TRUE(cache.get(hero(i)).ready()) << cache.get(hero(i)).error();
+    EXPECT_EQ(cache.bytes(), std::size_t{30} * 1920 * 620 * 4);
+    const std::optional<std::size_t> loaded = platform::privateBytes();
+    h.renderFrame("nothing");
+    h.advanceTime(6.0);
+    h.renderFrame("nothing"); // their idle time ran out: released (never uploaded: deleted at once)
+    EXPECT_EQ(cache.bytes(), 0u);
+    EXPECT_TRUE(cache.names().empty());
+    EXPECT_EQ(registeredTextures(), textures);
+    const std::optional<std::size_t> after = platform::privateBytes();
+    if (before && loaded && after) {
+        EXPECT_GT(*loaded, *before + (std::size_t{100} << 20)) << "the decoded pixels were counted";
+        EXPECT_LT(*after, *before + (std::size_t{16} << 20)) << "released: the memory went back";
+    }
+
+    // Uploaded by a backend.
+    cache.setIdleSeconds(0);
+    for (int i = 0; i < 30; ++i)
+        ASSERT_TRUE(cache.get(hero(i)).ready());
+    h.renderFrame("nothing");
+    backendFrame();           // uploaded
+    h.renderFrame("nothing"); // collect(): their CPU pixels freed
+    int uploaded = 0;
+    for (ImTextureData* t : ImGui::GetPlatformIO().Textures)
+        if (t->Width == 1920) {
+            ++uploaded;
+            EXPECT_EQ(t->Status, ImTextureStatus_OK);
+            EXPECT_EQ(t->Pixels, nullptr);
+        }
+    EXPECT_EQ(uploaded, 30);
+    const std::optional<std::size_t> onGpu = platform::privateBytes();
+    if (before && onGpu) EXPECT_LT(*onGpu, *before + (std::size_t{16} << 20)) << "the pixels live on the GPU only";
+    cache.setBudget(std::size_t{3} * 1920 * 620 * 4); // the budget: 27 of them go
+    h.renderFrame("nothing");
+    EXPECT_EQ(cache.names().size(), 3u);
+    h.renderFrame("nothing"); // its NewFrame hands them to the backend
+    int destroying = 0;
+    for (ImTextureData* t : ImGui::GetPlatformIO().Textures)
+        if (t->Status == ImTextureStatus_WantDestroy) ++destroying;
+    EXPECT_EQ(destroying, 27) << "handed to the backend for destruction";
+    backendFrame();           // destroys them
+    h.renderFrame("nothing"); // collect(): deleted
+    EXPECT_EQ(registeredTextures(), textures + 3);
+    cache.clear();
+    for (int i = 0; i < 3; ++i) {
+        h.renderFrame("nothing");
+        backendFrame();
+    }
+    h.renderFrame("nothing");
+    EXPECT_EQ(registeredTextures(), textures) << "clear() destroys them the same way";
+}
+
 // ------------------------------------------------------------------ the Image element
 
 namespace {
@@ -800,6 +1044,20 @@ TEST_F(ImageElement, ApplicationWindowSetsTheCacheBudget) {
     ASSERT_EQ(m_h.run("s.budget = -5"), "");
     m_h.renderFrames("root", 2);
     EXPECT_EQ(m_h.images().budget(), 0u) << "a negative budget reads as 0";
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// `imageCacheIdleSeconds` sets the cache's idle time while the prop exists.
+TEST_F(ImageElement, ApplicationWindowSetsTheCacheIdleTime) {
+    show(R"(root = ApplicationWindow { Image { id = "img", source = "rgba_4x2.png" } })");
+    EXPECT_EQ(m_h.images().idleSeconds(), ImageCache::defaultIdleSeconds) << "without the prop";
+    show(R"(s = state { idle = 5 }
+            root = ApplicationWindow { imageCacheIdleSeconds = bind(s, "idle"),
+                                       Image { id = "img2", source = "rgba_4x2.png" } })");
+    EXPECT_EQ(m_h.images().idleSeconds(), 5.0);
+    ASSERT_EQ(m_h.run("s.idle = -1"), "");
+    m_h.renderFrames("root", 2);
+    EXPECT_EQ(m_h.images().idleSeconds(), 0.0) << "negative: off";
     EXPECT_TRUE(luaui::errors().empty());
 }
 

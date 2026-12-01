@@ -17,6 +17,7 @@ import imgui;
 import imlui.types.frame;
 import imlui.types.script_object;
 import imlui.ui.frame_request;
+import imlui.ui.owned_windows;
 import imlui.ui.presence;
 
 export namespace imlui {
@@ -64,6 +65,10 @@ public:
     /// Whether tick() is called every frame.
     [[nodiscard]] bool isTicking() const;
 
+    /// What the element made in ImGui by IDs of its own (its windows, tables, state storage entries), deleted once it
+    /// is gone (imlui.ui.owned_windows). Current while it renders (the type registry's windows::Scope).
+    [[nodiscard]] windows::Owner& ownedState();
+
     /// The ids (objectId()) of the ticking elements, in the order they started ticking (TypeRegistry runs them).
     [[nodiscard]] static std::vector<std::uint64_t> tickingElements();
     /// tickingElements() into `out` (cleared first), so a loop that runs every frame reuses its buffer.
@@ -76,6 +81,9 @@ protected:
     /// Turns tick() on or off. The destructor turns it off. Turning it on requests a frame, so the first tick()
     /// comes on the next frame also when the element was created while the app sleeps or during a render.
     void setTicking(bool on);
+
+private:
+    windows::Owner m_owned;
 };
 
 } // namespace imlui
@@ -138,6 +146,8 @@ bool Element::contentFillsWidth(const Frame&) { return false; }
 void Element::componentComplete() {}
 void Element::destroyed() {}
 void Element::tick(double) {}
+
+windows::Owner& Element::ownedState() { return m_owned; }
 
 bool Element::isTicking() const { return ticking().live.contains(objectId()); }
 

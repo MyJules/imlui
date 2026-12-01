@@ -498,6 +498,8 @@ using ImGui::DockBuilderFinish;
 using ImGui::DockBuilderDockWindow; // tests: moves a window as the user dragging it would
 using ImGui::FindWindowByID; // a saved dock layout: where each Window is docked
 using ImGui::FindWindowByName; // tests: a window by its name (owned_windows_test)
+using ImGui::TableFindByID;    // a dead element's table (imlui.ui.owned_windows)
+using ImGui::TableRemove;
 using ImGui::FocusWindow;    // a restored dock layout: the selected tab of the focused node
 // layout
 using ImGui::GetContentRegionAvail;
@@ -679,17 +681,17 @@ inline constexpr ImTextureID invalidTextureId = ImTextureID_Invalid;
 /// child window a layout opens) makes IDs there the ones they would be outside it.
 ImGuiID currentIdSeed();
 
-/// Deletes the child windows `ids[0..*count)` of the current context, each with the child windows under it, and the
-/// tables and tab bars in them. ImGui itself never deletes a window: one whose ID is never submitted again (an element
-/// that died, whose IDs no other element will make) keeps its ImGuiWindow, draw list and state for good, and every
-/// NewFrame walks it. Call between frames only (does nothing inside one). A window is left alone, its ID kept in
-/// `ids` (compacted to the front, *count updated) to try again later, while it or a child window under it is in use:
-/// drawn in the current or the previous frame, focused, hovered, moved, active, holding an open popup or a dock node.
-/// IDs with no window, or of a window that isn't a child window, are dropped. Other windows' links to the deleted
-/// ones (a popup's or tooltip's parent, the last child window the navigation came from) are cleared. Returns how many
-/// windows were deleted.
-int discardChildWindows(ImGuiID* ids, int* count);
-/// The current context's windows (ImGui's g.Windows): what discardChildWindows() shrinks.
+/// Deletes the windows `ids[0..*count)` of the current context (child windows, popups, menus, top-level windows),
+/// each with the child windows under it, and the tables and tab bars in them. ImGui itself never deletes a window: one
+/// whose ID is never submitted again (an element that died, whose IDs no other element will make) keeps its
+/// ImGuiWindow, draw list and state for good, and every NewFrame walks it. Call between frames only (does nothing
+/// inside one). A window is left alone, its ID kept in `ids` (compacted to the front, *count updated) to try again
+/// later, while it or a child window under it is in use: drawn in the current or the previous frame, focused, hovered,
+/// moved, active, holding an open popup, docked or a dock node's host, or a viewport's window. IDs with no window are
+/// dropped. Other windows' links to the deleted ones (a popup's or tooltip's parent, the last child window the
+/// navigation came from) are cleared. Returns how many windows were deleted.
+int discardWindows(ImGuiID* ids, int* count);
+/// The current context's windows (ImGui's g.Windows): what discardWindows() shrinks.
 int windowCount();
 
 /// DOCKING_HOST_DRAW_CHANNEL_BG / _FG: a dock host window's draw list is split in two while the frame is built, the
@@ -741,7 +743,7 @@ bool windowInUse(const ImGuiContext& g, const ImGuiWindow* w) {
 
 } // namespace
 
-int discardChildWindows(ImGuiID* ids, int* count) {
+int discardWindows(ImGuiID* ids, int* count) {
     ImGuiContext* ctx = ImGui::GetCurrentContext();
     if (!ctx || ctx->WithinFrameScope || *count <= 0) return 0;
     ImGuiContext& g = *ctx;
@@ -755,7 +757,7 @@ int discardChildWindows(ImGuiID* ids, int* count) {
     int kept = 0;
     for (int i = 0; i < *count; ++i) {
         ImGuiWindow* root = ImGui::FindWindowByID(ids[i]);
-        if (!root || !(root->Flags & ImGuiWindowFlags_ChildWindow) || doomedSet.GetInt(root->ID) != 0) continue;
+        if (!root || doomedSet.GetInt(root->ID) != 0) continue;
         subtree.resize(0);
         bool busy = false;
         for (ImGuiWindow* w : g.Windows) {

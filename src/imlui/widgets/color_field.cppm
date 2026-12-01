@@ -4,6 +4,7 @@ export module imlui.widgets.color_field;
 import std;
 
 import imgui;
+import imlui.ui.owned_windows;
 import imlui.color;
 import imlui.controls;
 import imlui.theme.dpi;
@@ -159,6 +160,7 @@ bool colorField(const char* id, Color* c, std::string_view label, bool alpha, fl
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, dp(shape().large));
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
     const bool popup = ImGui::BeginPopup("##picker", ImGuiWindowFlags_NoMove);
+    if (popup) windows::note(); // the picker's window, the element's
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor();
     trackAnchoredPopup(anchored, popup);

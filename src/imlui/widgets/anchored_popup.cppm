@@ -8,6 +8,7 @@ export module imlui.widgets.anchored_popup;
 import std;
 
 import imgui;
+import imlui.ui.owned_windows;
 import imlui.theme.dpi;
 import imlui.widgets.common;
 
@@ -76,6 +77,8 @@ AnchoredPopup placeAnchoredPopup(const char* popupId, ImVec2 a, ImVec2 b, float 
                                  float shadowRadius) {
     AnchoredPopup popup{ImGui::GetStateStorage(), ImGui::GetID(popupId)};
     ImGuiStorage* st = popup.storage;
+    for (const ImGuiID slot : {widthSlot, heightSlot, shownSlot})
+        windows::noteStorage(popup.key + slot); // (trackAnchoredPopup writes them, in this same storage)
     // Before the first open the size is unknown: assume the minimum width.
     const ImVec2 size{std::max(minWidth, st->GetFloat(popup.key + widthSlot, 0.0f)),
                       st->GetFloat(popup.key + heightSlot, 0.0f)};
