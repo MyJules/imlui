@@ -590,6 +590,26 @@ function T:expectError(text, fn)
     return taken
 end
 
+--- Resizes the window to `width` x `height` dp (native.setWindowSize, the app's own call) and renders until the app
+--- shows that size, laid out (up to a second): the headless display, or in watch mode the real window. Fails when the
+--- window doesn't get that size (in watch mode, a window larger than the screen's work area is made smaller).
+function T:resize(width, height)
+    if type(width) ~= "number" or type(height) ~= "number" or not (width >= 1 and height >= 1) then
+        fail("t:resize: a width and a height in dp (>= 1) expected, got " .. show(width) .. ", " .. show(height))
+    end
+    local w, h = math.floor(width + 0.5), math.floor(height + 0.5)
+    native.setWindowSize(w, h)
+    local function there()
+        local cw, ch = native.windowSize()
+        return math.abs(cw - w) < 1 and math.abs(ch - h) < 1
+    end
+    if not poll("t:resize", 1000, there) then
+        local cw, ch = native.windowSize()
+        fail(("t:resize: the window is %g x %g dp, not %d x %d (larger than the screen allows?)"):format(cw, ch, w, h))
+    end
+    frames("t:resize", 2) -- the frames that lay the app out at the new size
+end
+
 --- Logs its arguments (tostring'd, tab-separated) at info level, prefixed with the test's name.
 function T:log(...)
     local parts = {}

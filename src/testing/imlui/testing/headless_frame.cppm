@@ -40,6 +40,7 @@ import imlui.lua.protected_render;
 import imlui.lua.resources;
 import imlui.lua.storage;
 import imlui.resources;
+import imlui.theme.dpi;
 import imlui.theme.font_library;
 import imlui.image.image_cache;
 import imlui.embedded.imlui;
@@ -297,6 +298,11 @@ lua::State* HeadlessFrame::newState(Boot& refs) {
     lua::atpanic(state, &luaui::panicHandler);
     lua::openlibs(state);
     m_hooks.fullDebug = m_options.fullDebug; // as EngineConfig::fullDebugLibrary: off unless asked for, as shipped
+    // setWindowSize(w, h) resizes the display from the next frame on, as the Engine resizes the window after the frame.
+    m_hooks.setWindowSize = [this](int w, int h) {
+        const float scale = dpiScale();
+        setSize(static_cast<float>(w) * scale, static_cast<float>(h) * scale);
+    };
     luaui::registerNative(state, &m_hooks);
     luaui::registerStorage(state, &m_storage);
     luaui::registerPainter(state);
