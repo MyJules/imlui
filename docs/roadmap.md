@@ -3,6 +3,35 @@
 Work planned or in progress, in order. Each step lands as its own commit on `material-ui`; [changelog.md](changelog.md)
 records what landed.
 
+## Memory reliability
+
+Goal: an imlui app's memory levels off and comes back down, whatever it does and however long it runs. In place
+already: the `leak` test suite (`tests/leak_churn_test.cpp`, 14 scenarios, run with the headless tests; long mode
+`IMLUI_LEAK_CYCLES`, allocation trace `IMLUI_LEAK_TRACE`, see [Development](development.md)), the `clang-asan`
+presets, and three audits (C++ per-element state and caches, the Lua bridge, churn), whose fixes are in the
+[changelog](changelog.md). Next, in order:
+
+1. **Visible while developing.** A memory stats API (`native.memoryStats()` and its C++ counterpart): live elements
+   and `ScriptObject`s, ImGui windows / tables / storage entries, image cache bytes and textures, the Lua heap and
+   registry refs, pending timers and posts, the font atlas, process private bytes. A dev-build overlay (a hotkey)
+   graphing them live, so any app is a leak detector. Dev-build warnings when a counter passes a threshold
+   ("5000 ImGui windows: likely leak").
+2. **Checked on every merge.** `tools/check.ps1`: build, every test including the leak suite in long mode, then the
+   `clang-asan-headless` preset. Run before each merge; it becomes the CI job unchanged when CI lands.
+3. **Soak tests on the example apps.** imlui-steam, imlui-studio and imlui-motion driven by their self-tests in a
+   loop for 1–4 hours, release builds, OpenGL and SDL_GPU, sampling the counters of step 1 and process memory; a
+   trend after warm-up that isn't flat fails. Real drivers, fonts and images, which the headless suite can't cover.
+4. **Randomized churn.** A generator of random element trees, mutations and input (clicks, typing, resizes, zoom,
+   theme switches, reloads) run under the leak suite's metrics, for the cases no scenario thought of.
+5. **Structural safeguards.** A cache registry: every cache and per-ID store registers with its bound (owned by its
+   element, LRU, age, cap), and the leak suite checks them all, future ones included. The rule "every per-ID or
+   per-element structure is owned or bounded" in [CODE_STYLE.md](../CODE_STYLE.md) and the review checklist.
+   Exit-time leak reports in debug builds (`_CrtDumpMemoryLeaks` on Windows; LeakSanitizer on Linux).
+6. **Platforms and drivers.** Resize and DPI memory on NVIDIA, AMD and Intel drivers: with OpenGL a driver keeps a
+   pool of framebuffer memory per window size (measured: imlui's smoke app 38 → 48 MB, imlui-steam 53 → 75 MB under
+   fast resizing, flat after; SDL_GPU gives it back), so decide whether `renderer = "auto"` prefers SDL_GPU on
+   Windows. The leak suite on Linux (WSL first) and macOS.
+
 ## Fluent 2 (cross-platform)
 
 Design `"fluent"` follows Fluent 2's web flavour (Fluent UI React v9), the same on every OS. All four steps landed
