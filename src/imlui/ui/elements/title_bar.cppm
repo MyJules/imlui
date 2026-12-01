@@ -160,7 +160,7 @@ void TitleBar::render(Frame& frame) {
         const WindowState& window = windowState();
         const float bh = l.button.y > 0.0f ? l.button.y : barH;
         const ImVec2 size{l.button.x, bh};
-        const float y = p.y; // at the top of the bar, as Windows puts them whatever the bar's height
+        const float y = p.y + std::round((barH - bh) * 0.5f);
         struct Caption {
             const char* id;
             CaptionButton kind;

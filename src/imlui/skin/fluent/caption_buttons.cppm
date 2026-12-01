@@ -24,10 +24,8 @@ export namespace imlui::fluent {
 /// A caption button `size` big at the cursor (Skin::captionButton's parameters); returns whether it was clicked.
 bool captionButton(const Look& look, const char* id, CaptionButton kind, ImVec2 size, bool active);
 
-/// Windows 11's caption button size and glyph size, dp: 46 x 32 at the top of the window, whatever the height of an
-/// app's own title bar (Visual Studio, Office, File Explorer with tabs).
+/// Windows 11's caption button width and glyph size, dp.
 inline constexpr float captionButtonWidth = 46.0f;
-inline constexpr float captionButtonHeight = 32.0f;
 inline constexpr float captionGlyph = 10.0f;
 /// The close button's hover fill (Windows' caption close red, #C42B1C).
 inline constexpr Color captionCloseRed{196.0f / 255.0f, 43.0f / 255.0f, 28.0f / 255.0f, 1.0f};
@@ -82,7 +80,7 @@ void drawGlyph(ImDrawList* dl, CaptionButton kind, ImVec2 o, float g, float t, I
 Skin::TitleBarChrome titleBarChrome(const Look& /*look*/) {
     return {.height = dp(32),
             .padding = dp(16),
-            .button = {dp(captionButtonWidth), dp(captionButtonHeight)},
+            .button = {dp(captionButtonWidth), 0.0f},
             .buttonGap = 0,
             .buttonInset = 0};
 }

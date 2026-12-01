@@ -287,21 +287,6 @@ TEST_F(TitleBarTest, FluentButtonsFillTheBarAndRestoreWhenMaximized) {
     EXPECT_EQ(actions.size(), 4u);
 }
 
-// Under Fluent the caption buttons are Windows 11's size whatever the bar's height: 46 x 32dp at its top right (a
-// 56dp bar, like imlui-steam's header, had 46 x 56dp buttons).
-TEST_F(TitleBarTest, FluentButtonsAreWindowsSizeAtTheTopOfATallBar) {
-    useFluent();
-    run(R"(root = Column { spacing = 0, TitleBar { id = "bar", height = 56, Pad { id = "a", w = 80, h = 16 } } })");
-    frames(2);
-    const HitRect bar = window_drag::areas().drag.at(0);
-    EXPECT_FLOAT_EQ(bar.maxY - bar.minY, 56.0f);
-    click(bar.maxX - 23.0f, bar.minY + 40.0f); // below the close button: the bar's own, nothing happens
-    EXPECT_TRUE(actions.empty());
-    click(bar.maxX - 23.0f, bar.minY + 31.0f); // its last row
-    click(bar.maxX - 46.0f - 23.0f, bar.minY + 1.0f); // the maximize button's first row
-    EXPECT_EQ(actions, (std::vector{WindowAction::Close, WindowAction::Maximize}));
-}
-
 // Taller content makes the bar taller; `height` sets it; `buttons = false` leaves the buttons out and gives the
 // content the room; `padding` moves it; `windowDrag = false` keeps the bar from being a drag area.
 TEST_F(TitleBarTest, PropsSizeTheBar) {
