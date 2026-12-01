@@ -39,6 +39,7 @@ import imlui.ui.frame_request;
 import imlui.ui.id_map;
 import imlui.ui.transition;
 import imlui.widgets.animation;
+import imlui.diag.cache_registry;
 
 export namespace imlui::presence {
 
@@ -476,5 +477,14 @@ const transition::Spec& defaultSpec() {
     static const transition::Spec spec{.duration = static_cast<float>(transition::defaultDurationMs / 1000.0)};
     return spec;
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredStates =
+    diag::registerCache("presence.states", diag::Bound::ownedByElement(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = entries()}; });
+
+} // namespace
 
 } // namespace imlui::presence

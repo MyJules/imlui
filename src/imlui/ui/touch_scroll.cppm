@@ -45,6 +45,7 @@ import std;
 import imgui;
 import imlui.theme.dpi;
 import imlui.ui.frame_request;
+import imlui.diag.cache_registry;
 
 export namespace imlui::touch {
 
@@ -575,5 +576,16 @@ void reset() {
     pinchClaimFrame = -1;
     wheelClaimFrame = -1;
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+/// The current gesture's candidates, scroll chain and finger history: replaced by the next gesture.
+const bool registeredGesture =
+    diag::registerCache("touch.gesture", diag::Bound::drained(), [](const diag::CacheContext&) {
+        return diag::CacheSize{.entries = gesture.candidates.size() + gesture.chain.size() + gesture.history.size()};
+    });
+
+} // namespace
 
 } // namespace imlui::touch

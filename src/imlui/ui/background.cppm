@@ -27,6 +27,7 @@ import std;
 
 import imlui.lua.errors;
 import imlui.ui.main_thread;
+import imlui.diag.cache_registry;
 
 export namespace imlui {
 
@@ -226,5 +227,14 @@ std::size_t backgroundTaskCount() {
     }
     return count;
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredTasks =
+    diag::registerCache("backgroundTasks", diag::Bound::ownedByScript(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = backgroundTaskCount()}; });
+
+} // namespace
 
 } // namespace imlui

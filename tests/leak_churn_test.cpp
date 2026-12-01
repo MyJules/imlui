@@ -2,8 +2,9 @@
 // every structure that could grow with it after a warm-up and again at the end, and fail when one kept growing. What
 // is sampled (sample()): the process's heap (the debug CRT's live bytes in a debug build, else the private bytes), the
 // ImGui context (windows, tables, tab bars, settings, window storage, dock nodes, textures, the font atlas and its
-// baked fonts), imlui (live ScriptObjects, the image cache, the main timers and posts, the child windows waiting for
-// deletion, the layout, culling, presence and transition caches, the font library) and Lua (the heap after a full
+// baked fonts), imlui through the memory stats (live elements and ScriptObjects, the image cache, and every store of the
+// cache registry: the layout, culling, presence and transition caches, the main timers and posts, the windows waiting
+// for deletion, the font library, ..., each also checked against its declared bound) and Lua (the heap after a full
 // collection, the registry, and every table the DSL keeps in an upvalue: timers, watchers, connections, tasks, ...).
 //
 // Each scenario runs `warm` cycles, samples, runs `cycles` more and samples again; a count may grow by its slack, a
@@ -33,6 +34,8 @@ import std;
 
 import lua;
 import imgui;
+import imlui.diag.cache_registry;
+import imlui.diag.memory_stats;
 import imlui.lua.errors;
 import imlui.platform.memory;
 import imlui.theme.dpi;
@@ -358,6 +361,32 @@ constexpr std::string_view luaProbe = R"(
     out["lua.objects"] = total
     return out)";
 
+/// How much a registered store may grow over a scenario's second half, by its bound: a swept store up to twice what
+/// lives, an aged or LRU one by what an age sweep happened to leave, a capped one up to its cap; one owned by its
+/// elements or the script, or drained, by a few (what the samples' frames happened to hold). Bytes of a budget: none.
+double storeSlack(const diag::CacheInfo& c, double value, bool bytes) {
+    switch (c.bound.kind) {
+    case diag::BoundKind::Swept: return std::max(static_cast<double>(c.bound.limit), value) + 16.0;
+    case diag::BoundKind::Lru:
+    case diag::BoundKind::Age: return 64.0;
+    case diag::BoundKind::Cap: return std::max(4.0, static_cast<double>(c.bound.limit));
+    case diag::BoundKind::Budget: return bytes ? 0.0 : 4.0;
+    case diag::BoundKind::PerState: return 8.0;
+    default: return c.name.starts_with("lua.") ? 8.0 : 4.0;
+    }
+}
+
+/// The registered stores over their declared hard bound (a cap, an LRU cap, a budget): each one a failure, whatever
+/// the scenario.
+std::vector<std::string> boundViolations(const MemoryStats& stats) {
+    std::vector<std::string> out;
+    for (const diag::CacheInfo& c : stats.caches)
+        if (diag::overBound(c))
+            out.push_back(std::format("cache {} holds {} over its {} bound of {}", c.name, diag::boundedSize(c),
+                                      diag::boundName(c.bound.kind), diag::hardLimit(c).value_or(0)));
+    return out;
+}
+
 /// A singleton that survives the reloads: a property, a signal, a method with a future.
 class Service final : public ScriptObject {
 public:
@@ -489,22 +518,28 @@ protected:
         add("font.atlasFonts", atlas->Fonts.Size);
         add("font.baked", imgui::bakedFontCount(), 32.0);
 
-        add("imlui.scriptObjects", static_cast<double>(ScriptObject::liveCount()));
+        // imlui, through the memory stats: the live objects, and every store of the cache registry (a new store is
+        // sampled as soon as it registers), each allowed to grow as its bound says.
+        const MemoryStats stats = memoryStats(m_h.state());
+        add("imlui.elements", static_cast<double>(stats.elements));
+        add("imlui.scriptObjects", static_cast<double>(stats.scriptObjects));
         add("imlui.images", static_cast<double>(m_h.images().names().size()));
-        add("imlui.imageBytes", static_cast<double>(m_h.images().bytes()), 0.0);
-        add("imlui.mainTimers", static_cast<double>(mainTimerCount()));
-        add("imlui.posted", static_cast<double>(postedCount()));
-        add("imlui.backgroundTasks", static_cast<double>(backgroundTaskCount()));
-        add("imlui.windowsPending", static_cast<double>(windows::pendingCount()));
-        add("imlui.layoutCache", static_cast<double>(layout::cacheEntries()), 64.0);
-        // Swept when they have doubled since the last sweep (at least 256 pins, 1024 tables): up to twice what lives.
-        const auto pins = static_cast<double>(cull::pinCount());
-        add("imlui.cullPins", pins, std::max(256.0, pins) + 16.0);
-        const auto transitions = static_cast<double>(transition::cacheEntries());
-        add("imlui.transitions", transitions, std::max(1024.0, transitions) + 16.0);
-        add("imlui.presence", static_cast<double>(presence::entries()));
-        add("imlui.libraryFonts", static_cast<double>(libraryFontCount()));
+        add("imlui.imageBytes", static_cast<double>(stats.imageBytes), 0.0);
+        add("imlui.imageTextures", static_cast<double>(stats.imageTextures));
         add("imlui.fontChecks", static_cast<double>(fontCheckCount()));
+        std::map<std::string, const diag::CacheInfo*> stores;
+        for (const diag::CacheInfo& c : stats.caches)
+            stores.emplace(c.name, &c);
+        for (const MemoryCounter& c : memoryCounters(stats)) {
+            if (!c.name.starts_with("cache.")) continue;
+            const bool bytes = c.name.ends_with(".bytes");
+            const std::string store = c.name.substr(6, bytes ? c.name.size() - 12 : std::string::npos);
+            const auto it = stores.find(store);
+            if (it == stores.end()) continue;
+            add(c.name, c.value, storeSlack(*it->second, c.value, bytes));
+        }
+        for (const std::string& v : boundViolations(stats))
+            ADD_FAILURE() << m_scenario << ": " << v;
 
         // Printed to pinpoint what grows, not checked.
         constexpr double info = std::numeric_limits<double>::infinity();
@@ -541,6 +576,7 @@ protected:
     /// again, prints both and fails for every metric that grew past its allowance. `scale` multiplies the slack of the
     /// counts (a scenario whose steady state moves more).
     void churn(std::string_view scenario, int warm, int defaultCycles, const std::function<void(int)>& step) {
+        m_scenario = scenario;
         if (AllocationTrace::enabled()) AllocationTrace::prepare();
         int i = 0;
         for (; i < warm; ++i)
@@ -591,6 +627,7 @@ protected:
 
     /// Metrics that grow for a reason reported but not fixed yet: name -> why (printed with the samples).
     std::map<std::string, std::string> m_known;
+    std::string m_scenario; ///< churn()'s, for the bound check's failures
     test::TempDir m_storage;
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{
         .builtins = true, .fullDebug = true, .storageDir = m_storage.path(), .textureBackend = true}};
@@ -1031,4 +1068,43 @@ TEST_F(LeakChurnTest, FinalizedBoxesLeaveNothing) {
     churnBoxes();
     settle();
     EXPECT_LE(heapBytes(), before + 4096.0) << "2000 boxes finalized";
+}
+
+// ------------------------------------------------------------------ the cache registry
+
+// Every registered store is sampled, with the slack its bound gives it: a store registered later (a new cache) is
+// checked by every scenario without a change here.
+TEST_F(LeakChurnTest, RegisteredStoresAreSampled) {
+    run("root = ApplicationWindow { Text { 'a' } }");
+    frame();
+    std::size_t growing = 7;
+    const diag::CacheRegistration store{"test.growing", diag::Bound::ownedByElement(), [&](const diag::CacheContext&) {
+                                            return diag::CacheSize{.entries = growing, .bytes = growing * 100};
+                                        }};
+    const Sample s = sample();
+    const auto find = [&](std::string_view name) { return std::ranges::find(s, name, &Metric::name); };
+    for (const std::string& name : diag::cacheNames())
+        EXPECT_NE(find("cache." + name), s.end()) << name << " isn't sampled";
+    ASSERT_NE(find("cache.test.growing"), s.end());
+    EXPECT_EQ(find("cache.test.growing")->value, 7.0);
+    EXPECT_EQ(find("cache.test.growing")->slack, 4.0);
+    EXPECT_EQ(find("cache.test.growing.bytes")->value, 700.0);
+    EXPECT_GT(find("cache.layout.cache")->slack, 4.0); // an aged store moves with the age sweeps
+}
+
+// The bound check every sample runs: a registered store over its declared hard bound (a cap, an LRU cap, a budget)
+// fails the scenario; one at its bound, or bounded otherwise, doesn't.
+TEST_F(LeakChurnTest, BoundCheckCatchesAStoreOverItsBound) {
+    EXPECT_TRUE(boundViolations(memoryStats(m_h.state())).empty());
+    std::size_t entries = 4;
+    const diag::CacheRegistration capped{"test.capped", diag::Bound::cap(4), [&](const diag::CacheContext&) {
+                                             return diag::CacheSize{.entries = entries};
+                                         }};
+    const diag::CacheRegistration owned{"test.owned", diag::Bound::ownedByElement(),
+                                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = 1000000}; }};
+    EXPECT_TRUE(boundViolations(memoryStats(m_h.state())).empty());
+    entries = 5;
+    const std::vector<std::string> v = boundViolations(memoryStats(m_h.state()));
+    ASSERT_EQ(v.size(), 1u);
+    EXPECT_EQ(v[0], "cache test.capped holds 5 over its cap bound of 4");
 }

@@ -6,6 +6,7 @@ import std;
 import imgui;
 import imlui.log;
 import imlui.theme.font_library;
+import imlui.diag.cache_registry;
 
 export namespace imlui {
 
@@ -49,5 +50,14 @@ FontFaceScope::FontFaceScope(std::string_view name) {
 FontFaceScope::~FontFaceScope() {
     if (m_active) setFaceOverride(m_previous);
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredWarned =
+    diag::registerCache("font.warnedNames", diag::Bound::perState(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = warnedFonts.size()}; });
+
+} // namespace
 
 } // namespace imlui

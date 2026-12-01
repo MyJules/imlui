@@ -15,6 +15,7 @@ export module imlui.ui.docking;
 import std;
 
 import imgui;
+import imlui.diag.cache_registry;
 
 export namespace imlui::docking {
 
@@ -120,13 +121,28 @@ std::vector<NamedWindow>& windows() {
     return *list;
 }
 
-/// Publishes `name` in `map` (see publish()).
-bool publishIn(Entries& map, std::string_view name, ImGuiID space, ImGuiID node, std::uint64_t generation,
-               const void* owner) {
+/// A map is swept of its stale entries once it has grown to this many, and then each time it doubled.
+constexpr std::size_t minNameSweep = 64;
+std::size_t entriesSweepAt = minNameSweep;
+std::size_t placementsSweepAt = minNameSweep;
+
+/// Publishes `name` in `map` (see publish()). A name its owner no longer publishes (a DockSpace whose layout was built
+/// again without it: a reset, a loaded layout that placed other windows) stays in the map until a sweep: each time the
+/// map doubled, the entries not published on this frame or the last (in this context) go, as find() ignores them
+/// anyway. Without it, a live DockSpace that loads layouts naming ever new windows kept every name for good.
+bool publishIn(Entries& map, std::size_t& sweepAt, std::string_view name, ImGuiID space, ImGuiID node,
+               std::uint64_t generation, const void* owner) {
     const ImGuiContext* context = ImGui::GetCurrentContext();
     const int frame = ImGui::GetFrameCount();
     auto it = map.find(name);
-    if (it == map.end()) it = map.emplace(std::string{name}, Entry{}).first;
+    if (it == map.end()) {
+        if (map.size() >= sweepAt) {
+            std::erase_if(map,
+                          [&](const auto& e) { return e.second.context != context || e.second.frame < frame - 1; });
+            sweepAt = std::max(minNameSweep, map.size() * 2);
+        }
+        it = map.emplace(std::string{name}, Entry{}).first;
+    }
     Entry& e = it->second;
     if (e.owner != owner && e.context == context && e.frame == frame) return false;
     e = Entry{
@@ -166,7 +182,7 @@ std::uint64_t nextGeneration() {
 }
 
 bool publish(std::string_view name, ImGuiID space, ImGuiID node, std::uint64_t generation, const void* owner) {
-    return publishIn(entries(), name, space, node, generation, owner);
+    return publishIn(entries(), entriesSweepAt, name, space, node, generation, owner);
 }
 
 std::optional<Area> find(std::string_view name) {
@@ -184,7 +200,7 @@ void withdraw(const void* owner) {
 }
 
 bool place(std::string_view key, ImGuiID space, ImGuiID node, std::uint64_t generation, const void* owner) {
-    return publishIn(placements(), key, space, node, generation, owner);
+    return publishIn(placements(), placementsSweepAt, key, space, node, generation, owner);
 }
 
 std::optional<Placement> placement(std::string_view key) {
@@ -230,5 +246,19 @@ void forgetWindow(const void* owner) {
 }
 
 const std::vector<NamedWindow>& namedWindows() { return windows(); }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+/// The dock spaces' areas and window places published by name (swept of the names no longer published: publishIn),
+/// and the Windows that go by a name (each forgets its own when it dies).
+const bool registeredEntries =
+    diag::registerCache(
+        "docking.names", diag::Bound::swept(2 * minNameSweep),
+        [](const diag::CacheContext&) { return diag::CacheSize{.entries = entries().size() + placements().size()}; }) &&
+    diag::registerCache("docking.windows", diag::Bound::ownedByElement(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = windows().size()}; });
+
+} // namespace
 
 } // namespace imlui::docking

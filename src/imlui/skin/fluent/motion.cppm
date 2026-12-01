@@ -30,6 +30,7 @@ import imlui.skin.fluent.control_colors;
 import imlui.skin.fluent.state;
 import imlui.ui.draw_transform;
 import imlui.widgets.animation;
+import imlui.diag.cache_registry;
 
 export namespace imlui::fluent {
 
@@ -203,5 +204,14 @@ ImVec2 flyoutSlideOffset(ImVec2 windowMin, ImVec2 windowMax, ImVec2 a, ImVec2 b,
     if (windowMax.x <= a.x + slack) return {distance, 0.0f};  // left of it: from the right
     return {0.0f, -distance};
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredPending =
+    diag::registerCache("fluent.pendingMotion", diag::Bound::drained(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = pending.size()}; });
+
+} // namespace
 
 } // namespace imlui::fluent

@@ -14,6 +14,7 @@ import imlui.resources;
 import imlui.resources.name;
 import imlui.theme.font_check;
 import imlui.theme.system_fonts;
+import imlui.diag.cache_registry;
 
 export namespace imlui {
 
@@ -363,5 +364,22 @@ std::size_t fontCheckCount() { return checks; }
 
 ImFont* faceOverride() { return currentOverride; }
 ImFont* setFaceOverride(ImFont* face) { return std::exchange(currentOverride, face); }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+/// One entry per font set the themes used (dropped at useFontSet() when no longer needed), the faces checked while
+/// their bytes live, the errors logged once.
+const bool registeredFonts =
+    diag::registerCache("font.library", diag::Bound::perState(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = libraryFontCount()}; }) &&
+    diag::registerCache("font.named", diag::Bound::perState(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = currentNamed.size()}; }) &&
+    diag::registerCache("font.checked", diag::Bound::perState(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = checked.size()}; }) &&
+    diag::registerCache("font.loggedErrors", diag::Bound::perState(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = loggedErrors.size()}; });
+
+} // namespace
 
 } // namespace imlui

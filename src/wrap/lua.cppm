@@ -104,6 +104,8 @@ struct TrimOptions {
 /// allocation). Returns the bytes given back (0 without a pool: a state with another allocator, or under ASan).
 std::size_t trimMemory(State* state, const TrimOptions& options = {});
 [[nodiscard]] MemoryStats memoryStats(State* state);
+/// The bytes the state's heap holds now (live objects and garbage not collected yet): collectgarbage("count").
+[[nodiscard]] std::size_t heapBytes(State* state);
 /// Under AddressSanitizer, for a state newstate() made: marks the `size` bytes at `p`, inside a full userdata the state
 /// still holds, unaddressable until Lua frees the userdata, so an access to what an object destroyed in place there
 /// left behind is reported like a use after free. A no-op otherwise: without ASan, or for a state with another
@@ -627,6 +629,12 @@ std::size_t trimMemory(State* state, const TrimOptions& options) {
 MemoryStats memoryStats(State* state) {
     const Pool* pool = poolOf(state);
     return pool ? pool->stats() : MemoryStats{};
+}
+
+std::size_t heapBytes(State* state) {
+    const int kib = lua_gc(state, LUA_GCCOUNT);
+    const int rest = lua_gc(state, LUA_GCCOUNTB);
+    return static_cast<std::size_t>(std::max(kib, 0)) * 1024 + static_cast<std::size_t>(std::max(rest, 0));
 }
 void openlibs(State* state) { luaL_openlibs(state); }
 CFunction atpanic(State* state, CFunction panicf) { return lua_atpanic(state, panicf); }

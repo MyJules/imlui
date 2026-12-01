@@ -20,6 +20,7 @@ export module imlui.ui.main_thread;
 import std;
 
 import imlui.lua.errors;
+import imlui.diag.cache_registry;
 
 export namespace imlui {
 
@@ -137,5 +138,14 @@ void setPostWakeHandler(std::function<void()> handler) {
     lock.unlock();
     // The previous handler is destroyed here, outside the lock.
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredPosts = diag::registerCache("posted", diag::Bound::drained(), [](const diag::CacheContext&) {
+    return diag::CacheSize{.entries = postedCount()};
+});
+
+} // namespace
 
 } // namespace imlui

@@ -17,6 +17,7 @@ import imgui;
 import imlui.types.frame;
 import imlui.types.script_object;
 import imlui.ui.frame_request;
+import imlui.diag.cache_registry;
 import imlui.ui.owned_windows;
 import imlui.ui.presence;
 
@@ -24,8 +25,15 @@ export namespace imlui {
 
 class Element : public ScriptObject {
 public:
-    Element() = default;
+    Element();
     ~Element() override; ///< stops ticking, drops its enter / exit state (imlui.ui.presence)
+    Element(const Element&) = delete;
+    Element& operator=(const Element&) = delete;
+    Element(Element&&) = delete;
+    Element& operator=(Element&&) = delete;
+
+    /// The elements alive now (constructed, not destroyed yet), in every Lua state: the memory stats' live elements.
+    [[nodiscard]] static std::size_t liveCount();
 
     /// Draws the element (Material widgets, the draw list) and its children (frame.renderChildren()).
     /// Called on every rendered frame the element is visible, after the property sync.
@@ -134,9 +142,24 @@ TickingList& ticking() {
     return *list;
 }
 
+std::size_t liveElements = 0; ///< Element::liveCount(); main thread only, like every element
+
+/// The ticking elements, which stop ticking when they die, and their start order, whose stale entries are swept once
+/// they outnumber the live ones (TickingList::sweep).
+const bool registered =
+    diag::registerCache("element.ticking", diag::Bound::ownedByElement(),
+                        [](const auto&) { return diag::CacheSize{.entries = ticking().live.size()}; }) &&
+    diag::registerCache("element.tickingOrder", diag::Bound::swept(16),
+                        [](const auto&) { return diag::CacheSize{.entries = ticking().order.size()}; });
+
 } // namespace
 
+Element::Element() { ++liveElements; }
+
+std::size_t Element::liveCount() { return liveElements; }
+
 Element::~Element() {
+    --liveElements;
     setTicking(false);
     presence::forget(objectId()); // its enter / exit state, if it had one
 }

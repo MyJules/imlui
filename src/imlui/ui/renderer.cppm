@@ -24,6 +24,7 @@ import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.lua.value;
 import imlui.platform.stack;
+import imlui.diag.cache_registry;
 import imlui.ui.culling;
 import imlui.ui.draw_transform;
 import imlui.ui.layout_box;
@@ -558,6 +559,8 @@ private:
     int m_depth = 0;          ///< levels of nesting entered (Nesting)
     int m_convergeFrame = -1; ///< the frame m_convergeLeft is for
     int m_convergeLeft = 0;   ///< takeConvergeRenders() left on it
+    /// The memos above in the cache registry (imlui.diag.cache_registry), for as long as this renderer lives.
+    std::vector<diag::CacheRegistration> m_registrations;
     std::uint64_t m_provisional = 0; ///< noteProvisional() calls
     int m_convergeAsked = -1; ///< the last frame requestConvergeFrame() ran on
     int m_convergeStreak = 0; ///< consecutive frames it ran on, up to that one
@@ -644,7 +647,18 @@ private:
 
 } // namespace
 
-Renderer::Renderer(Types& types) : m_types{types} {}
+Renderer::Renderer(Types& types) : m_types{types} {
+    // The memos of containers, culled lists and tracked states: dropped once their elements stop rendering for a while.
+    const auto add = [&](const char* name, diag::Bound bound, auto size) {
+        m_registrations.emplace_back(name, bound,
+                                     [size](const diag::CacheContext&) { return diag::CacheSize{.entries = size()}; });
+    };
+    add("renderer.childMemos", diag::Bound::age(layout::ageSweepFrames),
+        [this] { return m_childMemos.byTable.size(); });
+    add("renderer.cullMemos", diag::Bound::age(layout::keepFrames), [this] { return m_cullMemos.byId.size(); });
+    add("renderer.tracked", diag::Bound::age(layout::keepFrames),
+        [this] { return m_hover.byId.size() + m_pressed.byId.size(); });
+}
 
 const std::string& Renderer::windowTitle() const { return m_title; }
 void Renderer::setWindowTitle(std::string title) { m_title = std::move(title); }

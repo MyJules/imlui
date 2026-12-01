@@ -28,6 +28,7 @@ import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.lua.value;
 import imlui.widgets.animation;
+import imlui.diag.cache_registry;
 
 export namespace imlui::transition {
 
@@ -444,5 +445,14 @@ void setMinSweepForTesting(std::size_t entries) {
     cache.minSweep = entries > 0 ? entries : defaultMinSweep;
     cache.sweepAt = cache.minSweep;
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredCache =
+    diag::registerCache("transition.tables", diag::Bound::swept(defaultMinSweep),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = cacheEntries()}; });
+
+} // namespace
 
 } // namespace imlui::transition

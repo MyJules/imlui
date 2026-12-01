@@ -35,6 +35,7 @@ import std;
 import lua;
 import imlui.lua.errors;
 import imlui.types.lua_convert;
+import imlui.diag.cache_registry;
 
 export namespace imlui {
 
@@ -548,5 +549,19 @@ void LuaConvert<LuaFunction>::push(lua::State* s, const LuaFunction& f) { f.push
 bool LuaConvert<LuaFunction>::check(lua::State* s, int idx) { return lua::isfunction(s, idx); }
 LuaFunction LuaConvert<LuaFunction>::get(lua::State* s, int idx) { return LuaFunction{s, idx}; }
 bool LuaConvert<LuaFunction>::equals(lua::State* s, int idx, const LuaFunction& f) { return f.refersTo(s, idx); }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+/// The Lua side of LuaFunction handles: the functions elements keep (an ephemeron by element table), the ones whose
+/// element died (until their last copy goes), the weak handles, and the element links.
+const bool registeredTables =
+    diag::registerLuaTable("lua.functionsOwned", ownedKey, diag::Bound::ownedByElement()) &&
+    diag::registerLuaTable("lua.functionsOrphaned", orphansKey, diag::Bound::ownedByScript()) &&
+    diag::registerLuaTable("lua.functionsWeak", weakKey, diag::Bound::ownedByScript()) &&
+    diag::registerLuaTable("lua.functionsLife", lifeKey, diag::Bound::ownedByScript()) &&
+    diag::registerLuaTable("lua.objects", linksKey, diag::Bound::ownedByElement());
+
+} // namespace
 
 } // namespace imlui
