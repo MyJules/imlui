@@ -28,6 +28,16 @@
 #include <dbghelp.h>
 #pragma comment(lib, "dbghelp.lib")
 #endif
+// Under AddressSanitizer (the clang-asan presets) the process's memory says nothing about the heap: freed blocks wait
+// in ASan's quarantine (up to 256 MiB) and every allocation has shadow memory, so the byte measurements are skipped.
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define IMLUI_TEST_ASAN 1
+#endif
+#endif
+#ifndef IMLUI_TEST_ASAN
+#define IMLUI_TEST_ASAN 0
+#endif
 
 import std;
 
@@ -413,17 +423,17 @@ protected:
     /// dies, and its windows go. It takes rounds: a collection destroys the elements whose tables died (finalizers),
     /// and what they held (their children's tables, released by the C++ side) dies at the next one.
     void settle(int frames = 2) {
-        lua::State* L = m_h.state();
+        lua::State* state = m_h.state();
         double last = -1.0;
         for (int round = 0; round < 32; ++round) {
             run("collectgarbage(); collectgarbage()");
             frame(frames);
             run("collectgarbage(); collectgarbage()");
             double now = -2.0;
-            if (lua::loadbuffer(L, "return collectgarbage('count')", "=heap") == lua::ok &&
-                lua::pcall(L, 0, 1, 0) == lua::ok)
-                now = lua::tonumber(L, -1);
-            lua::pop(L);
+            if (lua::loadbuffer(state, "return collectgarbage('count')", "=heap") == lua::ok &&
+                lua::pcall(state, 0, 1, 0) == lua::ok)
+                now = lua::tonumber(state, -1);
+            lua::pop(state);
             if (now == last) break;
             last = now;
         }
@@ -450,9 +460,11 @@ protected:
         const auto add = [&](std::string name, double value, double slack = 4.0, double perCycle = 0.0) {
             s.push_back({std::move(name), value, slack, perCycle});
         };
+#if !IMLUI_TEST_ASAN
         add("heap.bytes", heapBytes(), 256.0 * 1024, 256.0);
         add("process.privateBytes", static_cast<double>(platform::privateBytes().value_or(0)), 4.0 * 1024 * 1024,
             4096.0);
+#endif
 
         ImGuiContext& g = *ImGui::GetCurrentContext();
         add("imgui.windows", g.Windows.Size);
@@ -508,15 +520,15 @@ protected:
 
         // Printed to pinpoint what grows, not checked.
         constexpr double info = std::numeric_limits<double>::infinity();
-        lua::State* L = m_h.state();
-        const int top = lua::gettop(L);
+        lua::State* state = m_h.state();
+        const int top = lua::gettop(state);
         add("lua.stackTop", top, 0.0); // a C++ caller that leaves values on the state's stack
-        if (lua::loadbuffer(L, luaProbe, "=leak probe") == lua::ok && lua::pcall(L, 0, 1, 0) == lua::ok) {
+        if (lua::loadbuffer(state, luaProbe, "=leak probe") == lua::ok && lua::pcall(state, 0, 1, 0) == lua::ok) {
             std::vector<std::pair<std::string, double>> values;
-            lua::pushnil(L);
-            while (lua::next(L, -2)) {
-                values.emplace_back(std::string{lua::tostring(L, -2)}, lua::tonumber(L, -1));
-                lua::pop(L);
+            lua::pushnil(state);
+            while (lua::next(state, -2)) {
+                values.emplace_back(std::string{lua::tostring(state, -2)}, lua::tonumber(state, -1));
+                lua::pop(state);
             }
             std::ranges::sort(values);
             for (auto& [name, value] : values) {
@@ -531,9 +543,9 @@ protected:
                     add(name, value, 8.0);
             }
         } else {
-            ADD_FAILURE() << "the Lua probe failed: " << lua::toStringAny(L, -1);
+            ADD_FAILURE() << "the Lua probe failed: " << lua::toStringAny(state, -1);
         }
-        lua::settop(L, top);
+        lua::settop(state, top);
         return s;
     }
 
@@ -591,6 +603,16 @@ protected:
 
     /// Metrics that grow for a reason reported but not fixed yet: name -> why (printed with the samples).
     std::map<std::string, std::string> m_known;
+    /// Destroyed after m_h: drops what closing its state posted (a promise's cancellation), as the Engine's shutdown
+    /// does, so the exit-time leak report finds nothing queued.
+    struct DropPosts {
+        DropPosts() = default;
+        ~DropPosts() { clearPosted(); }
+        DropPosts(const DropPosts&) = delete;
+        DropPosts& operator=(const DropPosts&) = delete;
+        DropPosts(DropPosts&&) = delete;
+        DropPosts& operator=(DropPosts&&) = delete;
+    } m_dropPosts;
     test::TempDir m_storage;
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{
         .builtins = true, .fullDebug = true, .storageDir = m_storage.path(), .textureBackend = true}};
@@ -995,12 +1017,12 @@ TEST_F(LeakChurnTest, WeakSideTablesKeepNoCapacity) {
     run("root = ApplicationWindow { Text { 'a' } }");
     const auto heap = [&] {
         settle();
-        lua::State* L = m_h.state();
+        lua::State* state = m_h.state();
         double kb = 0.0;
-        if (lua::loadbuffer(L, "return collectgarbage('count')", "=heap") == lua::ok &&
-            lua::pcall(L, 0, 1, 0) == lua::ok)
-            kb = lua::tonumber(L, -1);
-        lua::pop(L);
+        if (lua::loadbuffer(state, "return collectgarbage('count')", "=heap") == lua::ok &&
+            lua::pcall(state, 0, 1, 0) == lua::ok)
+            kb = lua::tonumber(state, -1);
+        lua::pop(state);
         return kb;
     };
     const auto churnBoxes = [&](int rounds) {
@@ -1018,6 +1040,9 @@ TEST_F(LeakChurnTest, WeakSideTablesKeepNoCapacity) {
 // Element boxes finalized (elements built and collected): the debug CRT's heap is back where it was (an empty Box,
 // which clearBox() leaves in a finalized userdata, allocates nothing).
 TEST_F(LeakChurnTest, FinalizedBoxesLeaveNothing) {
+#if IMLUI_TEST_ASAN
+    GTEST_SKIP() << "a heap measurement: meaningless under ASan";
+#endif
     run("root = ApplicationWindow { Text { 'a' } }");
     const auto churnBoxes = [&] {
         for (int i = 0; i < 20; ++i) {

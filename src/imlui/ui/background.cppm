@@ -26,6 +26,7 @@ export module imlui.ui.background;
 import std;
 
 import imlui.lua.errors;
+import imlui.platform.leak_report;
 import imlui.ui.main_thread;
 
 export namespace imlui {
@@ -96,7 +97,9 @@ struct Runner {
 };
 
 Runner& runner() {
-    static Runner* const instance = new Runner; // never deleted
+    // Never deleted. Nothing to release before the exit leak report: a pool shut down is no longer here, and one never
+    // shut down still has its workers (it's reported).
+    static Runner* const instance = platform::newUntilExit<Runner>([](Runner&) {});
     return *instance;
 }
 

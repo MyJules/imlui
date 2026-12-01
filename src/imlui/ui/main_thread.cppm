@@ -20,6 +20,7 @@ export module imlui.ui.main_thread;
 import std;
 
 import imlui.lua.errors;
+import imlui.platform.leak_report;
 
 export namespace imlui {
 
@@ -68,7 +69,11 @@ struct Queue {
 };
 
 Queue& queue() {
-    static Queue* const instance = new Queue; // never deleted, see Queue
+    // Emptied before the exit leak report only when nothing is queued: a queued function may run code as it goes.
+    static Queue* const instance = platform::newUntilExit<Queue>([](Queue& q) {
+        const std::scoped_lock lock{q.mutex};
+        if (q.functions.empty()) std::vector<std::function<void()>>{}.swap(q.functions);
+    }); // never deleted, see Queue
     return *instance;
 }
 

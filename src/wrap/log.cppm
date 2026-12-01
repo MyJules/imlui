@@ -17,6 +17,8 @@ export module imlui.log;
 
 import std;
 
+import imlui.platform.leak_report;
+
 export namespace imlui::log {
 
 enum class Level { Trace, Debug, Info, Warn, Error, Critical };
@@ -70,16 +72,19 @@ std::mutex loggerMutex; ///< serializes the changes of the logger (addFileSink, 
 /// open the current one doesn't (the copy shares its sinks), and only addFileSink adds one, a handful per process.
 /// So writers need no lock and no reference count: one atomic load (current()), on every message, enabled or not.
 std::vector<std::shared_ptr<spdlog::logger>>& loggers() {
-    // Never deleted: errors reported from Lua finalizers during static destruction still log through it.
-    static auto* const all = new std::vector<std::shared_ptr<spdlog::logger>>([] {
+    // Never deleted: errors reported from Lua finalizers during static destruction still log through it. Allocated
+    // under a LeakIgnoreScope (the loggers, their sinks, the list; addFileSink's too), so the exit leak report of a
+    // debug build leaves them out.
+    static auto* const all = [] {
+        const platform::LeakIgnoreScope ignore;
         auto sink = std::make_shared<spdlog::sinks::stderr_color_sink_mt>();
         auto lg = std::make_shared<spdlog::logger>("imlui", sink);
         lg->set_pattern("%^[%H:%M:%S.%e] [%n] [%l]%$ %v");
         lg->set_level(spdlog::level::debug);
-        std::vector<std::shared_ptr<spdlog::logger>> list;
-        list.push_back(std::move(lg));
+        auto* list = new std::vector<std::shared_ptr<spdlog::logger>>; // never deleted
+        list->push_back(std::move(lg));
         return list;
-    }()); // never deleted
+    }();
     return *all;
 }
 
@@ -125,6 +130,7 @@ spdlog::level::level_enum toSpd(Level level) {
 
 bool addFileSink(const std::filesystem::path& path) {
     try {
+        const platform::LeakIgnoreScope ignore; // kept until the process ends, like every logger (see loggers())
         std::ofstream out{path, std::ios::binary | std::ios::app};
         if (!out) {
             const std::u8string name = path.generic_u8string();

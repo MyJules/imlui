@@ -5,6 +5,7 @@ import std;
 
 import lua;
 import imlui.log;
+import imlui.platform.leak_report;
 
 export namespace imlui::luaui {
 
@@ -123,7 +124,7 @@ namespace {
 /// Allocated once and never destroyed: a finalizer reports through reportError(), and a host that keeps its Engine
 /// in static storage closes its Lua state (running the finalizers) during static destruction.
 std::vector<std::string>& recorded() {
-    static auto* const list = new std::vector<std::string>; // never deleted
+    static auto* const list = platform::newUntilExit<std::vector<std::string>>(); // never deleted, see above
     return *list;
 }
 std::uint64_t changeCount = 0; // main thread only, like all Lua code

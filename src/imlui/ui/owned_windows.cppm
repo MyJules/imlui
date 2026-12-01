@@ -23,6 +23,7 @@ export module imlui.ui.owned_windows;
 import std;
 
 import imgui;
+import imlui.platform.leak_report;
 
 export namespace imlui::windows {
 
@@ -108,7 +109,7 @@ namespace {
 /// never destroyed: an element's Owner may be destroyed during static destruction (a host whose Engine is static
 /// closes its Lua state then), maybe after this file's statics.
 std::vector<Owner::Item>& released() {
-    static auto* const items = new std::vector<Owner::Item>; // never deleted
+    static auto* const items = platform::newUntilExit<std::vector<Owner::Item>>(); // never deleted, see above
     return *items;
 }
 

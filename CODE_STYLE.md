@@ -109,6 +109,30 @@ const std::string& Example::name() const { return m_name; }
   read-only string parameters.
 - Comments explain *why*. Public declarations get a one-line `///` summary when the name isn't enough.
 
+## Memory: owned or bounded
+
+An app runs for hours and builds and drops elements all the while, so memory must level off whatever it does. Two
+rules, checked in review (see the [review checklist](docs/development.md#review-checklist)):
+
+- **Every per-ID or per-element structure is owned or bounded, and registered with the memory registry** (roadmap
+  step 5, [Memory reliability](docs/roadmap.md#memory-reliability)). *Owned*: released when its element dies, through
+  the element's `windows::Owner` (`Element::ownedState()`, `imlui.ui.owned_windows`) for what ImGui keeps by an ID
+  the element made (windows, popups, tables, state storage entries), or a member of the element. *Bounded*: an LRU,
+  an age (dropped after N unused frames or seconds), a cap or a byte budget, so whatever the app does it can't grow
+  past it. A map keyed by an ID or an element that is neither (an entry added on first use and erased never) is a
+  leak, however small its entries: a view that rebuilds its rows makes new IDs forever.
+- **C++ never holds a strong reference to a Lua value that can refer back to its C++ owner.** A registry reference
+  (`lua::ref`) from an element's C++ side to a function, table or future that captures the element is a cycle
+  through the registry the collector can't see: the element, its instance and all they refer to stay until the state
+  closes. Keep such values with the element table instead: a `LuaFunction` taken inside the element's sync or method
+  is (the `LuaFunction::Owner` scope, see [Lifetime](docs/extending.md#lifetime) and the changelog's
+  "fix: Lua bridge leaks"); a link that must not keep its target alive is a `LuaFunction::weak` handle. A registry
+  reference is fine for what can't refer back (a value of the state itself, a singleton's own function whose owner
+  outlives the state).
+
+The [leak suite](docs/development.md#the-leak-suite) and the exit-time leak report of debug builds catch what slips
+through; `tools/check.ps1` runs both.
+
 ## Warnings and compiler checks
 
 **Zero warnings.** Our targets (`imlui`, the tools, `imlui_tests`, `imlui_smoke_host`, and an app's own targets) build with `-Werror` and the
