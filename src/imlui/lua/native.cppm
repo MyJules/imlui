@@ -666,6 +666,16 @@ constexpr NativeFn nativeFns[] = {
          requestFramesFor(0.3); // like real input: let the UI react and settle
          return 0;
      }},
+    // injectText(text) — feeds ImGui typed characters (UTF-8, for UI tests), as a backend's text input event: the
+    // focused text field inserts them on the next frame.
+    {"injectText",
+     [](lua::State* state) -> int {
+         if (lua::type(state, 1) != lua::Type::String) lua::error(state, "injectText expects a string");
+         const std::string text{lua::tostring(state, 1)};
+         ImGui::GetIO().AddInputCharactersUTF8(text.c_str());
+         requestFramesFor(0.3); // like real input: let the UI react and settle
+         return 0;
+     }},
 };
 
 /// Upvalue 1: the index of the function in nativeFns. Runs it with C++ exceptions (from the host's NativeHooks, the
