@@ -42,7 +42,8 @@ For every test the runner:
 4. loads the test file (its top level runs again for every test, so it serves as a "before each") and runs the test.
 
 A test fails when an expectation fails, when it raises an error, when the **app** reports a script error during the
-test (a handler that raises, a binding that fails), or when it renders more than 100 000 frames.
+test (a handler that raises, a binding that fails) or on the frame after it (a test that leaves the app broken), unless
+the test expects it (`t:expectError`), or when it renders more than 100 000 frames.
 
 **Time.** The app's clock is simulated: every frame advances it by 1/60 s, and `t:wait(ms)` advances it without
 rendering. Timers, animations, `ui.time()` and frame requests all run on it, so a 2-second timeout takes no real
@@ -203,6 +204,7 @@ hidden page.
 | `t:fill(target, text)` | Clicks `target`, selects all and types `text`, replacing what was there. |
 | `t:prop(target, name)` | The value of a prop as the element shows it: a binding is called, as the renderer calls it. For a prop whose value is itself a function (`onClicked`, a `model` function), read the field instead. |
 | `t:text(target)` | `t:prop(target, "text")`. |
+| `t:expectError(text, fn)` | Runs `fn(t)` and a frame, expecting the app to report a script error containing `text` (a handler or binding that raises, `ui.reportError`): it doesn't fail the test, and its messages are returned. The test fails when none comes, or when another error does. |
 | `t:log(...)` | Logs at info level, prefixed with the test's name. |
 | `t:fail(message)` | Fails the test. |
 
@@ -222,6 +224,7 @@ helper's line) and shows both values: `expected 3, got 2`.
 | `:gt(x)`, `:ge(x)`, `:lt(x)`, `:le(x)` | compares so with `x` (numbers, or strings) |
 | `:contains(x)` | is a string containing `x`, or a table holding an item equal to `x` |
 | `:matches(pattern)` | is a string matching the Lua pattern |
+| `:raises(text?)` | is a function that raises when called (with `text` in the message): an error the test's own call raises |
 | `:visible(timeoutMs?)`, `:hidden(timeoutMs?)` | is a target on screen / not on screen, waiting up to `t.timeout` |
 
 ## Watching tests

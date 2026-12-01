@@ -114,6 +114,14 @@ function T:prop(target, name) end
 ---@return any
 function T:text(target) end
 
+---Runs `fn(t)` (actions, frames) and one more frame, expecting the app to report a script error containing `text`
+---(plain text): a handler or binding that raises, `ui.reportError`. Those errors don't fail the test; any other
+---error does, and so does none at all. Returns the expected errors' messages.
+---@param text string
+---@param fn fun(t: uitest.T)
+---@return string[]
+function T:expectError(text, fn) end
+
 ---Logs its arguments at info level, prefixed with the test's name.
 ---@param ... any
 function T:log(...) end
@@ -176,6 +184,12 @@ function Expectation:contains(x) end
 ---@param pattern string
 ---@return uitest.Expectation
 function Expectation:matches(pattern) end
+
+---The value is a function that raises when called, with `text` (plain text) in its message when given: an error the
+---test's own call raises (an error the app reports while it renders or handles input is `t:expectError`'s).
+---@param text? string
+---@return uitest.Expectation
+function Expectation:raises(text) end
 
 ---The value is a target on screen, waiting up to `timeoutMs` (default `t.timeout`) for it.
 ---@param timeoutMs? number

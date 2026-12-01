@@ -567,6 +567,29 @@ end
 --- t:prop(target, "text"): the text an element shows.
 function T:text(target) return self:prop(target, "text") end
 
+--- Runs `fn(t)` (actions, frames) and one more frame, expecting the app to report a script error containing `text`
+--- (plain text) meanwhile: a handler or a binding that raises, `ui.reportError`. Those errors don't fail the test; any
+--- other error does, and so does none at all. Returns the expected errors' messages. Only in the UI test runner,
+--- which counts the app's errors (`__uitest_errors`, imlui.testing.expected_errors).
+function T:expectError(text, fn)
+    if type(text) ~= "string" or text == "" then
+        fail("t:expectError: the text of the expected error must be a non-empty string, got " .. show(text))
+    end
+    if type(fn) ~= "function" then fail("t:expectError: a function expected, got " .. show(fn)) end
+    local errors = rawget(_G, "__uitest_errors")
+    if errors == nil then fail("t:expectError: the app's errors are counted only in the UI test runner") end
+    errors:begin(text)
+    local ok, err = pcall(fn, self)
+    if not ok then
+        errors:finish()
+        error(err, 0)
+    end
+    frames("t:expectError", 1)
+    local taken = errors:finish()
+    if #taken == 0 then fail("t:expectError: no script error containing " .. show(text) .. " was reported") end
+    return taken
+end
+
 --- Logs its arguments (tostring'd, tab-separated) at info level, prefixed with the test's name.
 function T:log(...)
     local parts = {}
@@ -661,6 +684,22 @@ function Expectation:matches(pattern)
     if type(self.value) ~= "string" then failExpect(self, ":matches expects a string, got " .. show(self.value)) end
     if not self.value:find(pattern) then
         failExpect(self, "expected " .. show(self.value) .. " to match " .. show(pattern))
+    end
+    return self
+end
+
+--- The value is a function that raises when called (with `text` in its message, when given: plain text, not a
+--- pattern). For errors the test's own call raises; an error the app reports while it renders or handles input is
+--- t:expectError's.
+function Expectation:raises(text)
+    if type(self.value) ~= "function" then failExpect(self, ":raises expects a function to call, got " .. show(self.value)) end
+    if text ~= nil and type(text) ~= "string" then failExpect(self, ":raises: the text must be a string, got " .. show(text)) end
+    local ok, err = pcall(self.value)
+    if ok then failExpect(self, "expected an error, none was raised") end
+    if isFailure(err) then error(err, 0) end -- an expectation inside it failed: that failure stands
+    local message = tostring(err)
+    if text ~= nil and not message:find(text, 1, true) then
+        failExpect(self, "expected an error containing " .. show(text) .. ", got " .. show(message))
     end
     return self
 end

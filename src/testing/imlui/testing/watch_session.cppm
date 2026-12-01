@@ -12,6 +12,7 @@ import std;
 
 import imgui;
 import imlui.lua.errors;
+import imlui.testing.expected_errors;
 import imlui.testing.watch_input;
 import imlui.types.script_object;
 import imlui.types.type_builder;
@@ -185,6 +186,7 @@ void WatchSession::begin() {
     if (!hasTest()) return;
     if (!m_running && m_callbacks.started) m_callbacks.started(m_tests[m_current]);
     m_running = true;
+    resetExpectedErrors();
     // A fresh ui.storage folder, as the headless runner gives each test.
     std::error_code ec;
     if (!m_options.storage.empty())
@@ -240,9 +242,10 @@ bool WatchSession::advance() {
 }
 
 std::string WatchSession::errors() const {
-    if (luaui::errors().empty()) return {};
+    const std::vector<std::string>& errors = unexpectedErrors(); // less those the test expects (t:expectError)
+    if (errors.empty()) return {};
     std::string out = "script error:";
-    for (const std::string& e : luaui::errors())
+    for (const std::string& e : errors)
         out += "\n" + e;
     return out;
 }

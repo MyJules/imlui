@@ -41,6 +41,7 @@ import imlui.platform.process;
 import imlui.resources;
 import imlui.resources.directory_mount;
 import imlui.resources.package;
+import imlui.testing.expected_errors;
 import imlui.testing.headless_frame;
 import imlui.testing.watch_overlay;
 import imlui.testing.watch_session;
@@ -208,6 +209,8 @@ constexpr std::string_view libraryName = "__uitest";
 /// session is registered as for it.
 constexpr std::string_view watchEntry = "imlui:/uitest/watch.lua";
 constexpr std::string_view sessionName = "__uitest_watch";
+/// The Lua global of t:expectError's side (ExpectedErrors), registered in every test's state.
+constexpr std::string_view expectedErrorsName = "__uitest_errors";
 
 void printUsage(std::ostream& out) {
     out << "usage: <ui tests> [--list] [--filter <pattern>] [--size <width>x<height>]\n"
@@ -523,6 +526,9 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
     }};
     for (const auto& registrar : m_registrars)
         registrar(h.types());
+    // t:expectError's side (imlui.testing.expected_errors), fresh for every test.
+    resetExpectedErrors();
+    h.types().registerSingleton(std::string{expectedErrorsName}, std::make_shared<ExpectedErrors>());
     mountPackages(h.resources(), m_config.app);
     mountPackages(h.resources(), m_config.tests);
     {
@@ -570,10 +576,10 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
         runPosted(); // what worker threads handed to the main thread, as the Engine's loop runs it between frames
         h.renderFrame(rootName);
         ++out.frames;
-        return luaui::errors().empty() && out.frames <= m_config.maxFrames;
+        return unexpectedErrors().empty() && out.frames <= m_config.maxFrames;
     };
     const auto frameFailure = [&] {
-        if (!luaui::errors().empty()) return fail(reportedErrors());
+        if (!unexpectedErrors().empty()) return fail(reportedErrors());
         return fail(std::format("the test rendered more than {} frames (a wait that never ends?)", m_config.maxFrames));
     };
     for (;;) {
@@ -584,7 +590,8 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
             // One more frame, as the app goes on after the test (and the watch mode shows it): what the test left
             // behind (a binding that now raises) still fails it.
             if (!renderFrame()) {
-                if (!luaui::errors().empty()) return fail("script errors after the test ended: " + reportedErrors());
+                if (!unexpectedErrors().empty())
+                    return fail("script errors after the test ended: " + reportedErrors());
                 return frameFailure();
             }
             out.passed = true;
@@ -721,6 +728,7 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                 setUp(host);
         }
         window.registerType<WatchOverlay>("UiTestOverlay");
+        window.registerSingleton(std::string{expectedErrorsName}, std::make_shared<ExpectedErrors>());
         window.registerSingleton(std::string{sessionName}, session);
         windowError = window.run();
         engine = nullptr;

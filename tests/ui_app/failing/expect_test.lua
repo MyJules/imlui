@@ -27,3 +27,11 @@ test("breaks the app on its way out", function(t)
     t:frames(1)
     counter.count = "not a number" -- the label's binding raises on the next frame, after the test ended
 end)
+
+test("expects an error that never comes", function(t)
+    t:expectError("nothing like this", function() t:click("increment") end)
+end)
+
+test("expects one error and gets another", function(t)
+    t:expectError("some other error", function() t:click("explode") end)
+end)

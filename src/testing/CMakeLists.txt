@@ -26,6 +26,7 @@ target_sources(imlui_testing
         FILE_SET CXX_MODULES
         BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}
         FILES imlui/testing.cppm
+              imlui/testing/expected_errors.cppm
               imlui/testing/headless_frame.cppm
               imlui/testing/ui_tests.cppm
               imlui/testing/watch_input.cppm
