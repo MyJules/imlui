@@ -40,6 +40,7 @@ import std;
 import lua;
 import imlui.lua.errors;
 import imlui.lua.listeners;
+import imlui.platform.leak_report;
 import imlui.types.lua_convert;
 import imlui.types.lua_types;
 import imlui.types.script_object;
@@ -549,7 +550,7 @@ void pushValue(lua::State* state, const ListModel& model, std::shared_ptr<ListMo
 /// A state leaves it as it closes (closeSentinelKey's finalizer). Allocated once and never destroyed: a host that
 /// keeps its Engine in static storage closes the state during static destruction, and the finalizer then runs.
 std::vector<lua::State*>& listeningStates() {
-    static auto* const states = new std::vector<lua::State*>; // never deleted
+    static auto* const states = platform::newUntilExit<std::vector<lua::State*>>(); // never deleted, see above
     return *states;
 }
 

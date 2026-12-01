@@ -67,6 +67,7 @@ import imlui.types.lua_definitions;
 import imlui.app.config;
 import imlui.app.host_settings;
 import imlui.app.file_snapshot;
+import imlui.platform.leak_report;
 
 export namespace imlui {
 
@@ -323,6 +324,9 @@ void Engine::ScanInbox::scanLoop(const std::shared_ptr<ScanInbox>& inbox, const 
 }
 
 Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{std::make_shared<ScanInbox>()} {
+    // Debug builds on Windows: what the app leaves allocated is printed when the process exits (IMLUI_LEAK_REPORT=0
+    // turns it off). See imlui.platform.leak_report.
+    platform::enableExitLeakReport({.who = "imlui app", .failExitCode = 0});
     registerBuiltinTypes(m_types);
     m_renderer.setImages(&m_images);
     m_images.setAsync(true); // decodes on the background pool: a large image no longer stalls a frame

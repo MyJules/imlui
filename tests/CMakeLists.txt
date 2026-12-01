@@ -50,6 +50,19 @@ include(GoogleTest)
 # IMLUI_LEAK_CYCLES=<n> for the long mode, see docs/development.md). It also runs with the rest by default.
 gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "-LeakChurnTest.*")
 gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "LeakChurnTest.*" PROPERTIES LABELS leak)
+# The exit-time leak report end to end (leak_report_run.cmake): a test that leaks on purpose makes the test executable
+# print the report and exit with 3 (each test above runs in its own process, so one that leaks fails the same way).
+# Only a debug build on Windows has the report (the debug CRT); elsewhere the script checks it stays quiet.
+if(WIN32 AND CMAKE_BUILD_TYPE STREQUAL "Debug"
+   AND (NOT CMAKE_MSVC_RUNTIME_LIBRARY OR CMAKE_MSVC_RUNTIME_LIBRARY MATCHES "Debug"))
+    set(IMLUI_LEAK_REPORT_SUPPORTED ON)
+else()
+    set(IMLUI_LEAK_REPORT_SUPPORTED OFF)
+endif()
+add_test(NAME leak_report.exit
+         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_tests> -DSUPPORTED=${IMLUI_LEAK_REPORT_SUPPORTED}
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/leak_report_run.cmake)
+set_tests_properties(leak_report.exit PROPERTIES LABELS leak TIMEOUT 120)
 
 # The test app host (smoke_host/main.cpp): the smoke app in data/smoke_app, embedded from its resources.lua like any
 # app's files, plus a registered C++ type (a layout probe as `Probe`). Built only with the tests. Always embedded

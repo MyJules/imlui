@@ -47,6 +47,7 @@ import imlui.storage;
 import imlui.theme.icons;
 import imlui.theme.system_fonts;
 import imlui.theme.typography;
+import imlui.ui.background;
 import imlui.ui.clock;
 import imlui.ui.frame_request;
 import imlui.ui.main_timers;
@@ -247,6 +248,10 @@ HeadlessFrame::~HeadlessFrame() {
     ImGui::DestroyContext(m_context);
     luaui::clearErrors();
     clearFrameRequests();
+    // As the Engine's shutdown: the background pool stopped (its workers joined, or detached when a task doesn't
+    // return within a second), so it doesn't outlive the harness (the exit-time leak report would show it). What the
+    // closed state posted stays queued, unlike the Engine's: tests check what it does (runPosted()).
+    shutdownBackground();
     clearMainTimers();
     setClockSource({});
 }

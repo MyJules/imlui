@@ -14,6 +14,7 @@ export module imlui.types.element;
 import std;
 
 import imgui;
+import imlui.platform.leak_report;
 import imlui.types.frame;
 import imlui.types.script_object;
 import imlui.ui.frame_request;
@@ -138,7 +139,7 @@ struct TickingList {
 /// Allocated once and never destroyed: ~Element reads it, and a host that keeps its Engine in static storage closes
 /// its Lua state (whose finalizers destroy the elements) during static destruction, maybe after this file's statics.
 TickingList& ticking() {
-    static auto* const list = new TickingList; // never deleted
+    static auto* const list = platform::newUntilExit<TickingList>(); // never deleted, see above
     return *list;
 }
 

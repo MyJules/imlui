@@ -12,6 +12,7 @@ export module imlui.diag.cache_registry;
 import std;
 
 import lua;
+import imlui.platform.leak_report;
 
 export namespace imlui::diag {
 
@@ -127,9 +128,9 @@ struct Entry {
 };
 
 /// Allocated once and never destroyed: a CacheRegistration may be destroyed during static destruction (an Engine in
-/// static storage).
+/// static storage). Emptied right before the exit leak report of a debug build (newUntilExit).
 std::vector<Entry>& entries() {
-    static auto* const list = new std::vector<Entry>;
+    static auto* const list = platform::newUntilExit<std::vector<Entry>>();
     return *list;
 }
 std::uint64_t nextId = 1;

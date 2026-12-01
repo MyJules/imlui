@@ -34,6 +34,7 @@ import imgui;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.lua.value;
+import imlui.platform.leak_report;
 import imlui.ui.clock;
 import imlui.ui.frame_request;
 import imlui.ui.id_map;
@@ -152,7 +153,7 @@ struct Store {
 /// Main thread only, like all rendering. Never deleted: ~Element forgets its state here, also from a Lua state closed
 /// during static destruction (a host keeping an Engine in static storage).
 Store& store() {
-    static auto* const s = new Store; // never deleted
+    static auto* const s = platform::newUntilExit<Store>(); // never deleted; emptied before the exit leak report
     return *s;
 }
 

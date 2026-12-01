@@ -16,6 +16,7 @@ import std;
 
 import imgui;
 import imlui.diag.cache_registry;
+import imlui.platform.leak_report;
 
 export namespace imlui::docking {
 
@@ -105,19 +106,19 @@ using Entries = std::map<std::string, Entry, std::less<>>;
 
 // Allocated once and never destroyed, like windows() below: withdraw() may run during static destruction.
 Entries& entries() {
-    static auto* const map = new Entries; // never deleted
+    static auto* const map = platform::newUntilExit<Entries>(); // never deleted; emptied before the exit leak report
     return *map;
 }
 
 Entries& placements() {
-    static auto* const map = new Entries; // never deleted
+    static auto* const map = platform::newUntilExit<Entries>(); // never deleted; emptied before the exit leak report
     return *map;
 }
 
 /// Allocated once and never destroyed: a Window's destroyed() reads it, maybe during static destruction (a host that
 /// keeps its Engine in static storage closes its Lua state then), after this file's statics.
 std::vector<NamedWindow>& windows() {
-    static auto* const list = new std::vector<NamedWindow>; // never deleted
+    static auto* const list = platform::newUntilExit<std::vector<NamedWindow>>(); // never deleted, see above
     return *list;
 }
 

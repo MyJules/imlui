@@ -608,7 +608,8 @@ by age have dropped what died) and Lua's garbage is collected with frames render
 shrinking. A metric may grow by its slack over the second half, so a cache that fills during the first half and
 stays passes. What it samples:
 
-- the heap: the debug CRT's live bytes in a debug build (exact; the private bytes otherwise), and the private bytes;
+- the heap: the debug CRT's live bytes in a debug build (exact; the private bytes otherwise), and the private bytes
+  (not under ASan, whose quarantine and shadow memory make them meaningless);
 - ImGui: windows, tables (alive, and the pool's ID map), tab bars, settings, every window's state storage entries,
   dock nodes, viewports, open popups, the text input's buffer, textures, the font atlas, its fonts and baked fonts;
 - imlui, through the memory stats ([below](#memory-stats-the-overlay-and-leak-warnings)): live elements and
@@ -693,6 +694,82 @@ only when the counter doubled: more than 5000 ImGui windows, 50000 state storage
 registry references; a registered store over twice its hard bound; live elements or `ScriptObject`s that grew at every
 30-second sample for 5 minutes (by 100 or more). The thresholds are `MemoryThresholds`.
 
+### The exit-time leak report
+
+In a debug build on Windows (the debug CRT, `clang-debug`), the test executable and every app print what they left
+allocated when the process ends (`imlui.platform.leak_report`, `src/wrap/leak_report.cppm`, the library's only file
+with CRT debug headers):
+
+```text
+[leak report] imlui_tests: 1 blocks (24 bytes) allocated after startup still live at exit
+[leak report]   #39182 24 bytes <deliberate leak > 64 65 6C 69 62 65 72 61 74 65 20 6C 65 61 6B 00
+```
+
+- **How.** Before the executable's static objects are constructed (an initializer in the CRT's `.CRT$XCT` section,
+  which runs before a program's own in `.CRT$XCU`), the module marks the heap (a 1-byte block of its own, never freed,
+  which the CRT's walk stops at) and registers a function with `std::atexit`. Exit functions and static destructors
+  run in the reverse order of registration, so it runs after every static object is destroyed, those constructed on
+  first use included, and a global container that grew has given its memory back. What the debug CRT then still
+  lists, allocated after the mark, nothing owns: a leak. It's `_CrtMemDumpAllObjectsSince` read through a report
+  hook, which allocates nothing while the CRT walks its list (an allocation there crashes the walk).
+- **Who turns it on.** The `Engine` (its constructor: `platform::enableExitLeakReport`), which only prints, so an
+  app's exit code is its own; the smoke tests (`tests/smoke_run.cmake`) fail on a `[leak report]` line. The test
+  executable (`tests/leak_report_test.cpp`) makes a report fail the process with exit code 3; ctest runs each test in
+  its own process, so a test that leaks fails by itself, and `imlui_tests` run whole reports for the whole run.
+- **Clean today.** `imlui_smoke_host` and every test end with nothing to report: imlui frees what it made at
+  shutdown (the Engine's `shutdown()`, the static caches' destructors), as do GoogleTest, SDL (after `SDL_Quit`) and
+  ImGui (its context is destroyed with the window); drivers allocate from their own heaps, which the debug CRT doesn't
+  see. So a new line is a new leak. What imlui keeps on purpose until the process ends is left out: the singletons
+  never deleted because code may use them during static destruction (the main-thread queue and timers, the ticking
+  list, the error list, docking's maps, presence, released windows, the background runner, the cache registry's
+  entries) are made by
+  `platform::newUntilExit<T>()`, allocated under a `LeakIgnoreScope` and emptied right before the report (the queue and
+  the timers only when nothing is left in them: a function left queued is reported); the loggers are allocated under a
+  `LeakIgnoreScope`. A new never-deleted singleton uses `newUntilExit` too. The test harness (`HeadlessFrame`) shuts
+  the background pool down like the Engine; a test that leaves posts queued drops them (`clearPosted()`). The memory
+  overlay and its leak warnings (on by default in dev builds) are Engine members and leave nothing: checked with
+  `IMLUI_MEMORY_OVERLAY=open` over 800 frames of the smoke app.
+- **Finding the site.** The number after `#` is the CRT's allocation number: `IMLUI_LEAK_BREAK=<n>` makes the
+  debugger stop at that allocation (`_CrtSetBreakAlloc`), which finds it when the run is deterministic (a single test,
+  `imlui_tests --gtest_filter=...`). The bytes in `<...>` often name it (a string, a Lua chunk name). In the leak
+  suite, `IMLUI_LEAK_TRACE=1` prints call stacks instead.
+- **Cost.** Nothing while the process runs: the debug CRT tracks every block in debug builds anyway. At exit, one
+  walk of the blocks allocated since startup that are still live (none, normally). Off with `IMLUI_LEAK_REPORT=0`,
+  for an app run under a tool that reports leaks itself, or to see a leaking test's own result without exit code 3.
+- **Elsewhere.** Release builds and `clang-asan` (the release CRT: ASan needs it) have no report: the functions are
+  no-ops and `leakReportsSupported()` is false. On Linux, LeakSanitizer (part of ASan, the `clang-asan` preset)
+  reports leaks at exit instead; on Windows ASan has no leak checking.
+- **Tests.** `LeakReportTest` (`leak_report_test.cpp`): a live block is reported with its size and bytes, a freed one
+  and one allocated under a `LeakIgnoreScope` aren't, a checkpoint holds when the block before it is freed. The ctest
+  `leak_report.exit` (label `leak`, `tests/leak_report_run.cmake`) runs the executable on a test that leaks on purpose
+  (it must print the report and exit with 3), on the same test with `IMLUI_LEAK_REPORT=0` and on a clean one (both
+  exit 0, no report); in a build without the report, it checks all three stay quiet.
+
+### Before merging: `tools/check.ps1`
+
+One command runs what a merge needs (PowerShell 7, from any folder; the CI job will call it unchanged when CI lands):
+
+```powershell
+pwsh tools/check.ps1           # leak suite at 1200 cycles per scenario
+pwsh tools/check.ps1 -Quick    # the leak suite's default cycles
+pwsh tools/check.ps1 -Long     # 4000 cycles
+pwsh tools/check.ps1 -Tidy     # also clang-tidy
+```
+
+| Stage | What | Time (16 threads; incremental / first build) |
+|---|---|---|
+| `build` | `cmake --preset clang-debug`, `cmake --build --preset clang-debug` | 11 s / about 15 min |
+| `tests` | `ctest --preset clang-debug-headless` (everything but the `gl` and `package` labels: the leak suite in its default mode and the exit-time leak report included) | 25-30 s (1595 tests) |
+| `leak-long` | the `leak` label again with `IMLUI_LEAK_CYCLES` (1200; `-Quick`: the defaults; `-Long`: 4000; `-LeakCycles <n>`) | 1.5 min (1200 cycles; 300: 18 s) |
+| `asan` | `cmake --preset clang-asan`, build, `ctest --preset clang-asan-headless` | 1.7 min / 8 min |
+| `lua-check` | the `lua_check` target (skipped when `lua-language-server` isn't on `PATH`) | 6 s |
+| `tidy` | with `-Tidy`: the `tidy` target; a clang-tidy crash on a module is the [known upstream bug](#clang-tidy-and-clice) and only a warning | 2 min (all files; 2 of them crashed: warnings) |
+
+It stops at the first stage that fails, prints each stage's time and a PASS / FAIL / SKIP table, and exits with 0 or
+1. Each stage's output is also written to `build/check/<stage>.log`. Tests run in parallel (`-Jobs`, the processor
+count by default). The window tests (`gl`) and the package tests aren't part of it: run `ctest --preset
+clang-debug` for those on a desktop.
+
 ### Environment variables
 
 | Variable | Effect |
@@ -705,6 +782,8 @@ registry references; a registered store over twice its hard bound; live elements
 | `IMLUI_MEMORY_OVERLAY=0\|1\|open` | The memory overlay and leak warnings: `0` off, `1` on (also in a release build), `open` on with the overlay open from the start (`EngineConfig::memoryDiagnostics`, `memoryOverlayOpen`; read by `defaultConfig`, which turns them on in dev builds). See [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings). |
 | `IMLUI_LEAK_CYCLES=n` | Leak suite only (`tests/leak_churn_test.cpp`): run `n` cycles per scenario (the long mode). See [The leak suite](#the-leak-suite). |
 | `IMLUI_LEAK_TRACE=1` | Leak suite only, debug builds on Windows: print the allocation sites of what each scenario's second half left. See [The leak suite](#the-leak-suite). |
+| `IMLUI_LEAK_REPORT=0` | Debug builds on Windows: no [exit-time leak report](#the-exit-time-leak-report) (apps and the test executable; a leaking test then exits with its own code instead of 3). |
+| `IMLUI_LEAK_BREAK=n` | Debug builds on Windows: stop the debugger at the CRT's allocation number `n` (`_CrtSetBreakAlloc`), the `#n` of an exit-time leak report. |
 | `IMLUI_SMOKE_RUNS=n` | Test host only (`imlui_smoke_host`): call `Engine::run()` `n` times on the same `Engine`, failing when a run renders nothing. For `smoke.rerun`. |
 | `IMLUI_SMOKE_NO_EMBEDDED_APP=1` | Test host only (`imlui_smoke_host`, read by `tests/smoke_host/main.cpp`, not the library): leave the embedded smoke app out, so `app:/` comes from the archives next to the executable. For the `pak` run of `smoke.modes`. |
 
@@ -865,6 +944,23 @@ with a `zoom` landing once the content grew, a position stopping a fling, a `Lis
 ([culling](architecture.md#culling): bindings of culled children don't run, positions and the scroll range are the
 same with culling on and off, also on the first frame after a scroll, a `Timer`, a `Dialog`, a focused `TextField`
 and nested `ScrollView`s out of view, no settle frames while scrolling, `cull = false` and `ui.setCulling`).
+
+## Review checklist
+
+Before a change merges:
+
+- `pwsh tools/check.ps1` passes (with `-Tidy` when names changed), and the `gl` tests on a desktop
+  (`ctest --preset clang-debug`) when rendering or the Engine changed; `clang-release` builds (other warnings).
+- **Memory: owned or bounded.** Every new per-ID or per-element structure (a map keyed by an element, an ImGui ID, a
+  key or a path; a cache) is owned, released when its element dies (`windows::Owner` / `Element::ownedState()`, a
+  member of the element), or bounded (LRU, age, cap, budget), and registered with the cache registry
+  (`imlui::diag::registerCache`, see [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings));
+  a never-deleted singleton is made by `platform::newUntilExit<T>()`. C++ holds no strong reference to a Lua value that can refer back to its C++ owner (a `LuaFunction` kept with the
+  element table, a weak handle). See [Memory: owned or bounded](../CODE_STYLE.md#memory-owned-or-bounded).
+- A new kind of UI churn (an element that opens windows or popups, a cache, a timer source) has a leak suite scenario
+  ([The leak suite](#the-leak-suite)); the exit-time leak report stays empty.
+- Docs updated in the same change ([Changelog](changelog.md), the reference pages, this page for build or test
+  changes).
 
 ## Benchmark
 
