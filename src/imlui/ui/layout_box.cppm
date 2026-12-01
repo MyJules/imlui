@@ -49,7 +49,7 @@ struct Box {
 
 /// The ImGui content region at the cursor as a box (what the queries use where no box was pushed).
 [[nodiscard]] Box regionBox();
-/// A box ending at `right`.
+/// A box ending at `right`, and at the current box's bottom.
 [[nodiscard]] Box boxTo(float right);
 /// The root box of an auto-sized window, at the cursor: a fill is `minWidth` wide (or as wide as the widest
 /// claimWidth() of the last frame), and content may grow, and text wraps, up to `maxWidth`.
@@ -176,6 +176,9 @@ Box regionBox() {
 Box boxTo(float right) {
     Box b;
     b.right = right;
+    // Narrower, not shorter: a fill height in it still ends where the current box does (a Row's children in a Column
+    // with a height and a bottom padding filled to the window's bottom edge instead).
+    b.bottom = current().bottom;
     return b;
 }
 

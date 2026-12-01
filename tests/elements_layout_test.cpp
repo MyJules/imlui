@@ -26,6 +26,7 @@ import imlui.ui.elements.tab;
 import imlui.ui.elements.tab_bar;
 import imlui.ui.elements.tree_node;
 import imlui.test.headless_frame;
+import imlui.testing.headless_frame;
 import imlui.test.last_item_probe;
 import imlui.theme.dpi;
 import imlui.theme.theme;
@@ -2570,3 +2571,30 @@ TEST(RendererDepth, ATreeDeeperThanTheStackHoldsIsCutAndReported) {
     h.renderFrame("root"); // with the whole stack again, it renders whole
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
+
+// A Row's children keep the bottom of the box the Row is in (layout::boxTo): a fill height in a Row, at any depth,
+// ends at a Column's bottom padding, not at the window's bottom edge (imlui-steam's grid and details pane ran 16dp
+// past the window, which then scrolled by that much). The library's harness, so the ApplicationWindow is the window.
+TEST(RowFillHeight, EndsAtTheEnclosingColumnsBottomPadding) {
+    const std::string list = "ListView { id = 'fill', height = -1, model = 3, delegate = function() return Text { 'x' } end }";
+    for (const std::string& content : std::vector<std::string>{
+             "Column { height = -1, paddingBottom = 16, " + list + " }",                          // no Row: as before
+             "Column { height = -1, paddingBottom = 16, Row { " + list + " } }",                  // in a Row
+             "Column { height = -1, paddingBottom = 16, Row { height = -1, " + list + " } }",     // a filling Row
+             "Column { height = -1, paddingBottom = 16, Row { align = 'top', Column { width = 200, "
+             "Loader { item = function() return l end } }, Card { width = 100, height = -1 } } }", // imlui-steam's
+         }) {
+        imlui::testing::HeadlessFrame h{{.width = 400.0f, .height = 300.0f, .builtins = true, .rootWindow = false}};
+        // The Loader's case builds the list apart (its item); the others inline.
+        const std::string loaded = content.find("Loader") != std::string::npos ? "l = " + list + "; " : "";
+        ASSERT_EQ(h.run(loaded + "root = ApplicationWindow { padding = 0, scrollable = false, " + content + " }"), "")
+            << content;
+        h.renderFrames("root", 4);
+        EXPECT_EQ(h.run("local r = rectOf('fill'); assert(r, 'not on screen'); "
+                        "assert(r.y + r.height == 284, 'ends at ' .. (r.y + r.height))"),
+                  "")
+            << content;
+        EXPECT_TRUE(luaui::errors().empty()) << content << ": " << luaui::errors().front();
+    }
+}
+

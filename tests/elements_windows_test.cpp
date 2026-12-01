@@ -16,6 +16,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.test.headless_frame;
+import imlui.testing.headless_frame;
 import imlui.test.render_counter;
 import imlui.test.last_item_probe;
 import imlui.ui.props;
@@ -521,4 +522,26 @@ TEST_F(WindowsTest, SiblingDialogsOpenOneAtATime) {
     run("assert(s.a == true and s.b == false, tostring(s.a) .. ' ' .. tostring(s.b))");
     EXPECT_GE(renders("a"), 2);
     EXPECT_TRUE(luaui::errors().empty());
+}
+
+// ApplicationWindow { scrollable = false }: the wheel doesn't scroll the window either (it only hid the scrollbar, so
+// content taller than the window scrolled under the wheel: imlui-steam's header went up by its bottom padding). The
+// library's harness, without its full-display window, so the ApplicationWindow is the window the wheel is over.
+TEST(ApplicationWindowScroll, NotScrollableIgnoresTheWheel) {
+    for (const bool scrollable : {false, true}) {
+        imlui::testing::HeadlessFrame h{{.width = 400.0f, .height = 300.0f, .builtins = true, .rootWindow = false}};
+        ASSERT_EQ(h.run(std::format("root = ApplicationWindow {{ scrollable = {}, Spacer {{ height = 900 }} }}",
+                                    scrollable)),
+                  "");
+        h.renderFrames("root", 3);
+        ASSERT_EQ(h.run("native.injectMouse(100, 100, nil, -5)"), "");
+        h.renderFrames("root", 3);
+        const ImGuiWindow* window = ImGui::FindWindowByName("##ApplicationWindow");
+        ASSERT_NE(window, nullptr);
+        if (scrollable)
+            EXPECT_GT(window->Scroll.y, 0.0f) << "a scrollable window scrolls";
+        else
+            EXPECT_EQ(window->Scroll.y, 0.0f) << "scrollable = false";
+        EXPECT_TRUE(luaui::errors().empty());
+    }
 }

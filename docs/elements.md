@@ -455,7 +455,7 @@ The root element. It fills the native window, with no decoration, and stacks its
 | `width`, `height` | number | — | *Raw, read by the engine.* Native window size in dp (times the monitor content scale), applied at load when both are `> 0`. On hot reload it's applied again only if it changed. |
 | `padding` | number | `24` | Content padding. |
 | `color` | color | — | Background. Unset: the theme's window background (`surface`). |
-| `scrollable` | bool | `true` | `false` hides the scrollbar. |
+| `scrollable` | bool | `true` | `false`: the window doesn't scroll, neither by a scrollbar nor by the wheel (content taller than it is cut off at its bottom). The scroll views inside it still scroll. |
 | `imageCacheBudget` | integer | — | Bytes of decoded image pixels (4 per pixel) the image cache keeps; `0`: no limit, a negative value reads as `0`. Applied every frame while the prop exists (so it can be a binding); without it the cache keeps its default, 64 MiB (the process pays about twice the pixels with Direct3D 12: [Architecture](architecture.md#images)). Over the budget, the images drawn least recently are evicted after a frame (never one drawn in that frame or the one before) and decoded again when next drawn. |
 | `imageCacheIdleSeconds` | number | — | Seconds an image may go undrawn before the image cache releases it (its texture and its memory), within the budget too; `0`: never, a negative value reads as `0`. Applied every frame while the prop exists; without it the cache keeps its default, 30 s. Also while the app is idle (rendering no frames): the engine wakes once per batch of images to release (a quarter of the idle time apart at the closest). An image drawn in the last two frames (on screen) is never released; a released one is decoded again when next drawn. |
 | `menuBar` | element | — | *Raw.* A [`MenuBar`](#menubar-menu-menuitem) at the top. |
@@ -713,7 +713,9 @@ a fill or fill-minus `width` (`fillWidth = true`, `width = -16`), an element tha
 its table: `TextField`, `Card`, `Slider`, `Grid`, `ScrollView`, ...), wrapping or aligned text (`Text { wrap = true }`,
 `Text { align = "center" }`), `Spacer { fill = true }`, and, by their content, a `Column` (without a `width`) that
 holds a fill and a `Row` that has fills or a `justify`. Each fill is laid out in its share: it fills it, a fill-minus
-width is its share minus `|v|`, wrapping text wraps at it, aligned text aligns in it. The other children keep their
+width is its share minus `|v|`, wrapping text wraps at it, aligned text aligns in it. Heights are the box's the row is
+in: a child's fill height (`height = -1`, at any depth) ends where it ends, so in `Column { height = -1, paddingBottom
+= 16, Row { ... } }` at the column's bottom padding. The other children keep their
 own width (their intrinsic size, else their width on the previous frame, settling within a frame) and are bounded by
 the children after them, so a fill nested inside one stops there. An aligned `Column` without a `width` is one of
 them: as wide as its widest child, its children aligned in that (see [stacking containers](#stacking-containers)). `align` centers (or bottom-aligns) each child

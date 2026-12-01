@@ -150,7 +150,8 @@ void ApplicationWindow::render(Frame& frame) {
                              ImGuiWindowFlags_NoDocking;
     const bool menu = frame.node().has("menuBar");
     if (menu) flags |= ImGuiWindowFlags_MenuBar;
-    if (!m_scrollable) flags |= ImGuiWindowFlags_NoScrollbar;
+    // Not scrollable: no scrollbar, and the wheel doesn't scroll it either (as ScrollView { scrollable = false }).
+    if (!m_scrollable) flags |= ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
     const float pad = frame.dp(m_padding);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {pad, pad});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
