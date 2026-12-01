@@ -64,6 +64,10 @@ inline constexpr int shadowVertices = shadowRings * 4 * (shadowCornerSegments + 
 inline constexpr int shadowIndices = (shadowRings - 1) * 4 * (shadowCornerSegments + 1) * 6;
 /// The meshes kept at most (one per size, radius and token); past it the cache starts over.
 inline constexpr std::size_t shadowCacheLimit = 512;
+/// A mesh not drawn for more than this many frames is dropped (looked for every shadowSweepFrames frames): the sizes
+/// a width transition or a resize went through don't stay, and the cache gives their memory back once they're gone.
+inline constexpr int shadowKeepFrames = 120;
+inline constexpr int shadowSweepFrames = 60;
 /// The meshes kept now (tests).
 [[nodiscard]] std::size_t shadowCacheSize();
 
@@ -118,7 +122,23 @@ struct Mesh {
     std::array<ImU32, shadowVertices> col;
 };
 
-std::unordered_map<MeshKey, Mesh, MeshKeyHash> meshes; // main thread only, like all ImGui code
+/// A mesh and the frame it was last drawn on.
+struct CachedMesh {
+    Mesh mesh;
+    int used = 0;
+};
+
+std::unordered_map<MeshKey, CachedMesh, MeshKeyHash> meshes; // main thread only, like all ImGui code
+int sweptFrame = -1;                                         ///< the frame the last sweep ran on
+
+/// Drops the meshes not drawn for more than shadowKeepFrames frames, every shadowSweepFrames frames (and those of a
+/// context whose frames counted higher: another ImGui context's).
+void sweepMeshes(int frame) {
+    if (sweptFrame >= 0 && frame >= sweptFrame && frame - sweptFrame < shadowSweepFrames) return;
+    sweptFrame = frame;
+    std::erase_if(meshes,
+                  [&](const auto& e) { return e.second.used > frame || frame - e.second.used > shadowKeepFrames; });
+}
 
 using DrawIndex = std::remove_pointer_t<decltype(ImDrawList::_IdxWritePtr)>;
 
@@ -199,9 +219,15 @@ const Mesh& meshFor(float w, float h, float radius, float inner, const ShadowLay
         key[at + 4] = l.offsetY;
         key[at + 5] = l.blur;
     }
-    if (const auto it = meshes.find(key); it != meshes.end()) return it->second;
+    const int frame = ImGui::GetFrameCount();
+    sweepMeshes(frame);
+    if (const auto it = meshes.find(key); it != meshes.end()) {
+        it->second.used = frame;
+        return it->second.mesh;
+    }
     if (meshes.size() >= shadowCacheLimit) meshes.clear();
-    return meshes.emplace(key, buildMesh(w, h, radius, inner, layers, reach)).first->second;
+    return meshes.emplace(key, CachedMesh{.mesh = buildMesh(w, h, radius, inner, layers, reach), .used = frame})
+        .first->second.mesh;
 }
 
 /// A shadow whose rings start `inner` pixels inside the rect's edge.

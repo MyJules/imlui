@@ -101,6 +101,16 @@ TEST_F(FluentRangesTest, SliderSizes) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// A slider narrower than its thumb's dot (a few dp in a Grid cell) draws the dot in its middle: the dot's bounds
+// crossed (std::clamp with its low above its high, which the debug STL rejects). Found by the randomized leak suite.
+TEST_F(FluentRangesTest, ASliderNarrowerThanItsThumbDrawsIt) {
+    for (const char* width : {"1", "12", "22", "26", "30"}) { // the thumb is 20dp, its dot 12dp
+        run(std::format(R"(root = Column {{ Slider {{ width = {}, value = 0.5 }} }})", width));
+        m_h.renderFrames("root", 2);
+    }
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // v9's medium slider: a 20dp thumb and a 4dp rail; the small preset (iconSize 16) gives v9's small 16dp and 2dp.
 TEST_F(FluentRangesTest, SliderThumbAndRailFollowTheIconSize) {
     EXPECT_FLOAT_EQ(fluent::sliderThumbDp(look()), 20.0f);

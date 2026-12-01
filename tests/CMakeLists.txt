@@ -46,10 +46,12 @@ if(IMLUI_PACK_RESOURCES AND NOT IMLUI_EMBED_RESOURCES AND NOT IMLUI_DEV_PATHS)
 endif()
 
 include(GoogleTest)
-# The leak suite (leak_churn_test.cpp, suite LeakChurnTest) gets the label `leak`: `ctest -L leak` runs it alone (with
-# IMLUI_LEAK_CYCLES=<n> for the long mode, see docs/development.md). It also runs with the rest by default.
-gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "-LeakChurnTest.*")
-gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "LeakChurnTest.*" PROPERTIES LABELS leak)
+# The leak suite (leak_churn_test.cpp: suite LeakChurnTest, and the randomized churn, LeakRandomChurnTest and a test
+# per seed, Seeds/LeakRandomChurnSeed) gets the label `leak`: `ctest -L leak` runs it alone (with IMLUI_LEAK_CYCLES=<n>
+# for the long mode, IMLUI_CHURN_SEED / IMLUI_CHURN_STEPS for the churn's, see docs/development.md). It also runs with
+# the rest by default.
+gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "-LeakChurnTest.*:LeakRandomChurnTest.*:Seeds/LeakRandomChurnSeed.*")
+gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "LeakChurnTest.*:LeakRandomChurnTest.*:Seeds/LeakRandomChurnSeed.*" PROPERTIES LABELS leak)
 
 # The test app host (smoke_host/main.cpp): the smoke app in data/smoke_app, embedded from its resources.lua like any
 # app's files, plus a registered C++ type (a layout probe as `Probe`). Built only with the tests. Always embedded

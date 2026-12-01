@@ -125,6 +125,34 @@ TEST_F(DockingTest, ResetLayoutBuildsTheLayoutAgainAndDocksTheWindows) {
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 
+// A window docked elsewhere empties its area, which ImGui merges into its sibling and deletes in the middle of the
+// frame (inside the window's Begin); docking the window then mustn't read the deleted node as the root's central one.
+// Found by the randomized leak suite (churn seed 36: a crash).
+TEST_F(DockingTest, AWindowMovedOutOfTheAreaItEmptiesDocksElsewhere) {
+    run(R"(
+        s = state { dock = "console" }
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", name = "editor",
+                        layout = { split = "left", ratio = 0.3, "side",
+                                   { split = "down", ratio = 0.5, "console", "view" } } },
+            Window { id = "moved", title = "Moved", dock = function() return s.dock end },
+            Window { id = "other", title = "Other", dock = "view" },
+        })");
+    m_h.renderFrames("root", 3);
+    ASSERT_TRUE(window("moved")->docked());
+    run("s.dock = 'side'");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(window("moved")->docked());
+    ASSERT_NE(areaNode("ds", "side"), nullptr);
+    EXPECT_EQ(areaNode("ds", "side")->Windows.Size, 1);
+    EXPECT_TRUE(window("other")->docked());
+    run("s.dock = 'view'"); // and into the area the emptied one merged into
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(window("moved")->docked());
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
 TEST_F(DockingTest, AWindowFloatsWhileItsAreaIsNotRendered) {
     run(R"(
         s = state { shown = false }
@@ -146,6 +174,57 @@ TEST_F(DockingTest, AWindowBeforeItsDockSpaceIsReported) {
     m_h.renderFrames("root", 3);
     EXPECT_FALSE(window("w")->docked());
     EXPECT_TRUE(hasError("Window \"W\": its DockSpace (\"ds\") must render before it"));
+}
+
+// A window made undockable leaves its area inside its Begin, which ImGui merges away and deletes; a window that docks
+// later on the same frame then finds its area through the dock root, which mustn't still point at the deleted node
+// (a use after free AddressSanitizer found under the randomized leak suite, churn seed 4 and the `churn` fuzz target).
+TEST_F(DockingTest, AWindowDockingAfterAnotherLeftItsAreaOnTheSameFrame) {
+    run(R"(
+        s = state { second = false }
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", name = "editor",
+                        layout = { split = "left", ratio = 0.3, "side",
+                                   { split = "down", ratio = 0.5, "console", "view" } } },
+            Window { id = "leaving", title = "Leaving", dock = "console" },
+            If { condition = function() return s.second end, Window { id = "late", title = "Late", dock = "view" } },
+        })");
+    m_h.renderFrames("root", 3);
+    ASSERT_TRUE(window("leaving")->docked());
+    run("leaving.dockable = false; s.second = true");
+    m_h.renderFrames("root", 3);
+    EXPECT_FALSE(window("leaving")->docked());
+    EXPECT_TRUE(window("late")->docked());
+    const ImGuiDockNode* central = ImGui::DockBuilderGetCentralNode(docking::spaceId("editor"));
+    ASSERT_NE(central, nullptr);
+    EXPECT_EQ(central->Windows.Size, 1);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// A DockSpace rendered on the last frame but not on this one (hidden, culled at the edge of the view) isn't one that
+// renders after the window: a window that docks into it meanwhile floats, without an error, and docks once it's back.
+// Found by the randomized leak suite (churn seeds 25 then 26 in one harness: a DockSpace culled for a frame).
+TEST_F(DockingTest, ADockSpaceNotRenderedOnAFrameIsNotReportedAsLater) {
+    run(R"(
+        s = state { shown = true, second = false }
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", name = "editor", visible = function() return s.shown end,
+                        layout = { split = "left", ratio = 0.3, "side", "main" } },
+            Window { id = "w1", title = "W1", dock = "side" },
+            If { condition = function() return s.second end, Window { id = "w2", title = "W2", dock = "side" } },
+        })");
+    m_h.renderFrames("root", 3);
+    ASSERT_TRUE(window("w1")->docked());
+    run("s.shown = false; s.second = true");
+    m_h.renderFrames("root", 3);
+    EXPECT_FALSE(window("w2")->docked());
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    run("s.shown = true");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(window("w2")->docked());
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 
 TEST_F(DockingTest, ADockSpaceNeedsDockingOn) {

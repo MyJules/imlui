@@ -709,12 +709,19 @@ bool easeTop(lua::State* state, Box& b, const TypeInfo::Property& p, const trans
     // a widget set it itself, and the target changed before a sync saw the write-back (a handler that rounds or
     // clamps what the user picked); or the store dropped the animation of a static property, synced only when its
     // field changes. (Not on the first sync: nothing animates on appear.)
+    // (Not a value held at 0 while the move overshoots below it: see below.)
     if (b.complete && std::isfinite(held))
-        if (const std::optional<float> last = md::valueOf(id); !last || *last != held) md::jumpTo(id, held);
+        if (const std::optional<float> last = md::valueOf(id);
+            !last || (*last != held && !(held == 0.0f && *last < 0.0f && to >= 0.0f)))
+            md::jumpTo(id, held);
     const float v = transition::animateTo(id, spec, to, propertyEpsilon(to));
     if (v == to) return false; // settled: the target itself, not its float
     lua::pop(state);
-    lua::pushnumber(state, static_cast<double>(v));
+    // An overshoot (`outBack`, a spring that rings) doesn't carry a value from >= 0 to a target >= 0 below 0: a
+    // spacing, a padding, a size or a radius eased down to a small value would go negative for a few frames, which
+    // the element reports or clamps (a `Grid`'s spacing from 100 to 4 by `outBack` reached -5.6). The element holds
+    // 0 meanwhile; the move goes on below it and comes back.
+    lua::pushnumber(state, static_cast<double>(to >= 0.0f && held >= 0.0f && v < 0.0f ? 0.0f : v));
     return true;
 }
 

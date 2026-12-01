@@ -296,8 +296,14 @@ modal drawer, the snackbars) are `NoDocking`.
 - **Docking a Window.** A `Window` with `dock` calls `SetNextWindowDockID` when its area's generation isn't the one it
   last docked at, so it docks once per build and the user may move it afterwards. On that frame it sets no position
   (ImGui undocks a window whose position is set). ImGui undocks a window submitted before its dock space's host
-  window, so a `Window` whose DockSpace hasn't rendered yet in the frame (an area found from the last frame only) is
-  reported instead of docked: the DockSpace must come first in the tree.
+  window, so a `Window` whose DockSpace hasn't rendered yet in the frame (an area found from the last frame only)
+  isn't docked; on the next frame, if the DockSpace did render after it, that is reported (the DockSpace must come
+  first in the tree), and if it didn't render at all (hidden, culled at the edge of the view) the window just floated.
+  A docked window docking elsewhere is taken out of its area first (`imgui::undockWindow`): ImGui's own move, inside
+  `Begin`, merges an area it leaves empty into its sibling and deletes it, and the root keeps the deleted node as its
+  central node until the next `NewFrame`, which docking the window then reads (a use after free; the merge may delete
+  the target area too, which is then looked up again). Before each `Window`'s `Begin`, `imgui::repairDockRoots()`
+  points every dock root back at live nodes, for a window that left an area earlier in the frame.
 - **Size.** A docked window (`IsWindowDocked`, kept from its last frame) gets no auto-resize and lays its content out
   in its region, like a sized window.
 - **Saving.** There is no `imgui.ini` (`IniFilename` is null, and imlui's windows are `NoSavedSettings`): ImGui saves
@@ -688,7 +694,8 @@ identity across time; the id is. It identifies an element wherever something out
   set by `TypeRegistry::renderElement`); the code that opens a window, begins a table or writes the state storage under
   the element's ID notes it (`windows::note()`, `noteTable()`, `noteStorage(key)`, `noteChildWindowsSince(n)`; nothing
   outside an element's render). Destroyed with the element, the Owner hands them over, and the Engine's
-  `windows::collect()` after each frame deletes them: the storage entries at once, the tables (`TableRemove`) and the
+  `windows::collect()` after each frame deletes them: the storage entries at once, the tables (`TableRemove`, then
+  `imgui::compactPoolMaps()`: ImGui's pool keeps a removed table's ID in its map otherwise) and the
   windows with the child windows under them (`imgui::discardWindows`) once none is in use (drawn in the current or the
   previous frame, focused, hovered, active, holding an open popup, docked or a dock node's host, a viewport's window),
   trying again on later frames until then. A live element's state is never touched: a hidden page keeps its scroll
@@ -1391,7 +1398,7 @@ cleanly:
 | `imlui.skin.fluent.draw` | `drawControl(dl, a, b, radius, colors, stroke)`, `drawUnderline(dl, a, b, radius, color, width)`, `drawFocusRect(dl, a, b, radius, look)`; `Content` and `content(look, text, icon, style, iconDp)`, `drawContent(dl, content, x, cy, color, style)` |
 | `imlui.skin.fluent.rows` | For row-like items (list rows, menu rows, navigation items, tabs): `plateInsetX`, `plateInsetY` (the highlight's inset, dp), `indicatorThickness`, `indicatorLength`, `indicatorPressedLength` (the selection indicator, dp), `selectedColors(look, state)`, `rowColors(look, state, selected)` (animated 0..1 from unselected to selected), `drawIndicator(dl, center, length, vertical, disabled, look)` (the accent pill) |
 | `imlui.skin.fluent.flyout` | Floating surfaces (Fluent 2's popover surfaces: `neutralBackground1`, the control radius, no visible border, a shadow). `drawFlyout(dl, a, b, radius, look)`: a small surface drawn in its own window or over everything (the snackbar's toast, a chart's readout, a slider's value tip), `shadow8` and the fill. For a popup anchored to a control (menus, combo box, color field): `beginFlyout(look, popupId, a, b, minWidth, gap, padding, maxHeight)` (then `ImGui::EndPopup()`), made of `placeFlyout(look, popupId, a, b, minWidth, gap)` (placement, without md's shadow), `pushFlyoutStyle(look, padding)`/`popFlyoutStyle()` (fill, no border, radius, padding; also for a menu-bar `BeginMenu`) and `beginFlyoutSurface(look, a, b)`/`endFlyoutSurface()` (`shadow16`, from inside the popup, and the enter motion: a fade and a 10dp slide from the anchor's side); `endFlyout()` ends a `beginFlyout`; `flyoutPaddingY` (2dp, a list flyout's vertical padding) |
-| `imlui.skin.fluent.shadow` | Fluent 2's shadows: `drawShadow(dl, a, b, radius, shadow)` (`shadow2`..`shadow64` around a rounded rect, outside it: both layers in one mesh of `shadowRings` rings, the Gaussian of each layer per vertex, kept per size, radius and token), `drawWindowShadow(shadow, radius)` (around the current window, from inside it, the clip rect lifted), `shadowLayers` (+ `ShadowLayers`, `ShadowLayer`: the layers in pixels), `shadowReach` (+ `ShadowReach`), `shadowVertices`, `shadowIndices`, `shadowCacheSize` |
+| `imlui.skin.fluent.shadow` | Fluent 2's shadows: `drawShadow(dl, a, b, radius, shadow)` (`shadow2`..`shadow64` around a rounded rect, outside it: both layers in one mesh of `shadowRings` rings, the Gaussian of each layer per vertex, kept per size, radius and token, at most `shadowCacheLimit`, and dropped once not drawn for `shadowKeepFrames` frames), `drawWindowShadow(shadow, radius)` (around the current window, from inside it, the clip rect lifted), `shadowLayers` (+ `ShadowLayers`, `ShadowLayer`: the layers in pixels), `shadowReach` (+ `ShadowReach`), `shadowVertices`, `shadowIndices`, `shadowCacheSize` |
 
 ## Repository layout
 

@@ -189,6 +189,9 @@ void noteChildWindowsSince(int before) {
 }
 
 std::size_t collect() {
+    // A window that left a dock area during the frame (inside its Begin) may have left a dock root pointing at a
+    // deleted node, which the next NewFrame may read before ImGui updates the root (imgui::repairDockRoots).
+    if (ImGui::GetCurrentContext() && !ImGui::GetCurrentContext()->WithinFrameScope) imgui::repairDockRoots();
     std::vector<Owner::Item>& items = released();
     if (items.empty() || !ImGui::GetCurrentContext() || ImGui::GetCurrentContext()->WithinFrameScope) return 0;
     const ImGuiContext& g = *ImGui::GetCurrentContext();
@@ -214,6 +217,7 @@ std::size_t collect() {
 
     // Tables: removed from ImGui's pool unless drawn in the current or the previous frame.
     std::vector<Owner::Item> kept;
+    bool removedTable = false;
     for (const Owner::Item& item : items) {
         if (item.kind != Owner::Kind::Table) continue;
         ImGuiTable* t = ImGui::TableFindByID(item.key);
@@ -223,7 +227,9 @@ std::size_t collect() {
             continue;
         }
         ImGui::TableRemove(t);
+        removedTable = true;
     }
+    if (removedTable) imgui::compactPoolMaps();
 
     // Windows: those still in use are kept to try again.
     std::vector<ImGuiID> ids;

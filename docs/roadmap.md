@@ -21,8 +21,14 @@ presets, and three audits (C++ per-element state and caches, the Lua bridge, chu
 3. **Soak tests on the example apps.** imlui-steam, imlui-studio and imlui-motion driven by their self-tests in a
    loop for 1–4 hours, release builds, OpenGL and SDL_GPU, sampling the counters of step 1 and process memory; a
    trend after warm-up that isn't flat fails. Real drivers, fonts and images, which the headless suite can't cover.
-4. **Randomized churn.** A generator of random element trees, mutations and input (clicks, typing, resizes, zoom,
-   theme switches, reloads) run under the leak suite's metrics, for the cases no scenario thought of.
+4. **Randomized churn.** Done: a generator of random element trees (every registered type, props from their LuaLS
+   types), mutations and input (clicks, typing, resizes, zoom, theme switches, reloads) run under the leak suite's
+   metrics, a minimizer that prints a Lua repro, and a `churn` fuzz target
+   ([Development](development.md#randomized-churn)). Its first runs found a use after free in ImGui's docking, a
+   dock order error for a DockSpace culled for a frame, ImGui's table pool keeping every table ID, the Fluent shadow
+   meshes never given back, and an overshoot reporting a negative spacing ([changelog](changelog.md)). Left: run
+   the long mode on every merge (step 2), and grow the generator (custom elements, list models, `Canvas` painting,
+   storage) as the library grows.
 5. **Structural safeguards.** A cache registry: every cache and per-ID store registers with its bound (owned by its
    element, LRU, age, cap), and the leak suite checks them all, future ones included. The rule "every per-ID or
    per-element structure is owned or bounded" in [CODE_STYLE.md](../CODE_STYLE.md) and the review checklist.

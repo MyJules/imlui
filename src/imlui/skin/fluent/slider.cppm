@@ -121,7 +121,9 @@ bool slider(const Look& look, const char* id, double* v, double vmin, double vma
 
     // The thumb: the background ring, the dot, the border; kept the dot's radius inside the rail's ends.
     const float dotR = thumb * 0.3f;
-    const float tx = std::clamp(hx, std::min(x0 + dotR, x1), std::max(x1 - dotR, x0));
+    // A rail narrower than the dot (a slider a few dp wide) has no room: the dot sits in its middle.
+    const float lo = std::min(x0 + dotR, x1), hi = std::max(x1 - dotR, x0);
+    const float tx = lo <= hi ? std::clamp(hx, lo, hi) : (x0 + x1) * 0.5f;
     const float border = std::max(1.0f, std::round(thumb * 0.05f));
     md::fillCircle(dl, {tx, cy}, r, c.neutralBackground1);
     md::fillCircle(dl, {tx, cy}, dotR, value);

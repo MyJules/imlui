@@ -17,6 +17,9 @@
 // and focus on elements that then die; windows created, docked, reset and destroyed; zoom, fontScale and theme
 // switches; window resizes, scrolling, touch flings and pinches; hot reloads, failed ones too, with a singleton; and
 // futures, timers, watchers, connections and storage made and dropped in bulk.
+//
+// At the end, the randomized churn (LeakRandomChurnTest, a test per seed): a random script of every element type and
+// random actions on it (tests/support/churn.cppm), under the same samples, with a minimizer that prints a repro.
 #include <gtest/gtest.h>
 
 #if defined(_WIN32) && defined(_DEBUG)
@@ -49,7 +52,9 @@ import imlui.ui.main_timers;
 import imlui.ui.owned_windows;
 import imlui.ui.presence;
 import imlui.ui.transition;
+import imlui.test.churn;
 import imlui.test.headless_frame;
+import imlui.test.scoped_env;
 import imlui.test.temp_dir;
 
 using namespace imlui;
@@ -1031,4 +1036,755 @@ TEST_F(LeakChurnTest, FinalizedBoxesLeaveNothing) {
     churnBoxes();
     settle();
     EXPECT_LE(heapBytes(), before + 4096.0) << "2000 boxes finalized";
+}
+
+// Grids made and dropped (a delegate rebuilt with new keys): ImGui's table pool keeps no slot for their IDs (its map
+// kept one for every table ID it ever held: imgui::compactPoolMaps). Found by the randomized churn (seed 214).
+TEST_F(LeakChurnTest, DeadTablesLeaveNoPoolSlots) {
+    run(R"(
+        s = state { gen = 0 }
+        root = ApplicationWindow { Repeater { model = function() return { s.gen } end,
+            delegate = function() return Grid { columns = 2, Text { "a" }, Text { "b" } } end } })");
+    settle();
+    const int before = ImGui::GetCurrentContext()->Tables.GetMapSize();
+    for (int i = 0; i < 50; ++i) {
+        run("s.gen = s.gen + 1");
+        frame(2);
+    }
+    settle();
+    EXPECT_LE(ImGui::GetCurrentContext()->Tables.GetMapSize(), before + 4);
+}
+
+// ------------------------------------------------------------------ randomized churn
+
+// A random UI script and random actions on it (tests/support/churn.cppm), under the samples above: the script starts,
+// a third of the actions warm it up, then two halves run, each sampled after churn.reset() put the UI back where the
+// script left it (the state, the props set through ids, the theme, the zoom, the window size, the input), so a growth
+// over the second half is what the actions left behind. A Lua error (other than a failing reload's own) fails too.
+//
+// IMLUI_CHURN_SEED (one seed, `1,5,9`, or a range `1-200`; default 1, 2, 3), IMLUI_CHURN_STEPS (actions per seed;
+// default 90), IMLUI_CHURN_VERBOSE=1 (prints every action as it runs: what ran last before a crash),
+// IMLUI_CHURN_PRINT=1 (prints each seed's script). On a failure, IMLUI_CHURN_MINIMIZE=1 shrinks the script and the
+// actions to the smallest that still fail, repeated as a cycle, and prints them as a repro (a Lua chunk, also written
+// to churn-repro-<seed>.lua), which LeakRandomChurnTest.Repro runs (IMLUI_CHURN_REPRO=<file>) and runRepro() takes
+// in a regression test.
+
+namespace {
+
+std::optional<std::string> churnEnv(const char* name) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    const char* value = std::getenv(name);
+#pragma clang diagnostic pop
+    if (!value || !*value) return std::nullopt;
+    return std::string{value};
+}
+
+bool churnFlag(const char* name) { return churnEnv(name).value_or("0") == "1"; }
+
+/// IMLUI_CHURN_SEED: `7`, `1,5,9`, `1-200`; the default seeds without it.
+std::vector<std::uint64_t> churnSeeds() {
+    const auto text = churnEnv("IMLUI_CHURN_SEED");
+    if (!text) return {1, 2, 3};
+    std::vector<std::uint64_t> seeds;
+    std::string_view rest = *text;
+    while (!rest.empty()) {
+        const auto comma = rest.find(',');
+        const std::string_view item = rest.substr(0, comma);
+        rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
+        const auto dash = item.find('-');
+        std::uint64_t first = 0;
+        std::from_chars(item.data(), item.data() + item.size(), first);
+        std::uint64_t last = first;
+        if (dash != std::string_view::npos) std::from_chars(item.data() + dash + 1, item.data() + item.size(), last);
+        for (std::uint64_t s = first; s <= last; ++s)
+            seeds.push_back(s);
+    }
+    return seeds;
+}
+
+int churnInt(const char* name, int fallback) {
+    const auto text = churnEnv(name);
+    int value = 0;
+    if (text) std::from_chars(text->data(), text->data() + text->size(), value);
+    return value > 0 ? value : fallback;
+}
+
+std::string& churnClipboard() {
+    static std::string text;
+    return text;
+}
+
+/// A metric that grew past its allowance.
+struct Growth {
+    std::string metric{};
+    double from = 0.0;
+    double to = 0.0;
+    double allowed = 0.0;
+};
+
+/// What a churn run found: the first error (with where), the metrics that grew.
+struct ChurnOutcome {
+    std::string error{};
+    int errorAction = -1;
+    std::vector<Growth> grown{};
+    [[nodiscard]] bool failed() const { return !error.empty() || !grown.empty(); }
+};
+
+/// What a repro must still show while the minimizer shrinks it: an error (its shape), a metric's growth, or a
+/// crash (a text its output shows: a function of the crash's stack, ASan's report).
+struct ChurnTarget {
+    std::string error{};
+    std::string metric{};
+    std::string crash{};
+    /// The growth shows in the run as it was, not with its actions repeated as a cycle (a reload in the cycle starts
+    /// over what the run piled up): the actions run once, sampled as runSeed() does, in a fresh harness (a process of
+    /// their own).
+    bool linear = false;
+};
+
+/// The shape of an error: its first line, each number in it `#` (a value, a frame, a window's title change as the
+/// minimizer shrinks the run; the message doesn't).
+std::string errorShape(std::string_view text) {
+    text = text.substr(0, text.find('\n'));
+    std::string out;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const auto digit = [&](std::size_t at) { return at < text.size() && text[at] >= '0' && text[at] <= '9'; };
+        if (digit(i) || (text[i] == '-' && digit(i + 1))) {
+            while (i + 1 < text.size() && (digit(i + 1) || text[i + 1] == '.' || text[i + 1] == 'e'))
+                ++i;
+            out += '#';
+        } else {
+            out += text[i];
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+namespace churn = imlui::test::churn;
+
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define IMLUI_CHURN_ASAN 1
+#endif
+#endif
+#ifdef IMLUI_CHURN_ASAN
+constexpr bool addressSanitizer = true;
+#else
+constexpr bool addressSanitizer = false;
+#endif
+
+/// Debug builds on Windows: a failed CRT assertion (an STL check) or a crash prints its call stack before the test
+/// dies, so a churn seed that crashes says where (IMLUI_CHURN_VERBOSE=1 says after which action).
+class CrashStacks {
+public:
+#if IMLUI_LEAK_TRACE
+    static void install() {
+        static const bool installed = [] {
+            _CrtSetReportHook2(_CRT_RPTHOOK_INSTALL, &report);
+            AddVectoredExceptionHandler(1, &exception);
+            return true;
+        }();
+        (void)installed;
+    }
+
+private:
+    static void print(const char* what) {
+        void* stack[48];
+        const int frames = CaptureStackBackTrace(1, 48, stack, nullptr);
+        HANDLE process = GetCurrentProcess();
+        SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+        SymInitialize(process, nullptr, TRUE);
+        std::printf("[churn] %s, at:\n", what);
+        for (int f = 0; f < frames; ++f) {
+            alignas(SYMBOL_INFO) char buffer[sizeof(SYMBOL_INFO) + 256]{};
+            auto* symbol = reinterpret_cast<SYMBOL_INFO*>(buffer);
+            symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+            symbol->MaxNameLen = 255;
+            const auto address = reinterpret_cast<DWORD64>(stack[f]);
+            if (!SymFromAddr(process, address, nullptr, symbol)) continue;
+            IMAGEHLP_LINE64 line{};
+            line.SizeOfStruct = sizeof line;
+            DWORD offset = 0;
+            if (SymGetLineFromAddr64(process, address, &offset, &line))
+                std::printf("[churn]     %s (%s:%lu)\n", symbol->Name, line.FileName, line.LineNumber);
+            else
+                std::printf("[churn]     %s\n", symbol->Name);
+        }
+        SymCleanup(process);
+        std::fflush(stdout);
+    }
+    static int __cdecl report(int type, char* message, int*) {
+        if (type == _CRT_ASSERT || type == _CRT_ERROR) print(message);
+        return FALSE;
+    }
+    static LONG CALLBACK exception(EXCEPTION_POINTERS* info) {
+        const DWORD code = info->ExceptionRecord->ExceptionCode;
+        if (code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_ILLEGAL_INSTRUCTION ||
+            code == EXCEPTION_STACK_OVERFLOW || code == EXCEPTION_INT_DIVIDE_BY_ZERO || code == STATUS_HEAP_CORRUPTION)
+            print(std::format("exception {:#x}", code).c_str());
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+#else
+    static void install() {}
+#endif
+};
+
+class LeakRandomChurnTest : public LeakChurnTest {
+protected:
+    void SetUp() override {
+        LeakChurnTest::SetUp();
+        // Clicks land anywhere: a Link opens nothing, the clipboard stays in the test.
+        ImGuiPlatformIO& platform = ImGui::GetPlatformIO();
+        platform.Platform_OpenInShellFn = [](ImGuiContext*, const char*) { return false; };
+        platform.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text) { churnClipboard() = text; };
+        platform.Platform_GetClipboardTextFn = [](ImGuiContext*) { return churnClipboard().c_str(); };
+        m_model = churn::readModel(m_h.types());
+        m_verbose = churnFlag("IMLUI_CHURN_VERBOSE");
+        CrashStacks::install();
+    }
+
+    /// `count` frames, each after the background tasks finished (an image decode lands on the next frame, not on
+    /// whichever frame its thread finished by: the same seed runs the same).
+    void churnFrame(int count = 1) {
+        for (int i = 0; i < count; ++i) {
+            const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+            while (backgroundTaskCount() > 0 && std::chrono::steady_clock::now() < until)
+                std::this_thread::yield();
+            frame();
+        }
+    }
+
+    /// Runs one operation; "" or what went wrong.
+    std::string exec(const churn::Op& op, const std::string& setup) {
+        if (m_verbose) {
+            std::printf("[churn]     %s\n", churn::describe(op).c_str());
+            std::fflush(stdout);
+        }
+        return churn::execute(
+            m_h, op, setup, [&] { churnFrame(); },
+            [&] {
+                std::string error;
+                (void)canonicalSample(error);
+                return error;
+            });
+    }
+
+    std::string exec(const churn::Action& action, const std::string& setup) {
+        for (const churn::Op& op : action.ops)
+            if (std::string error = exec(op, setup); !error.empty()) return error;
+        return {};
+    }
+
+    /// The script, fresh (a reload), in a window of the default size.
+    std::string startScript(const std::string& setup) {
+        luaui::clearErrors();
+        m_h.setSize(800.0f, 600.0f);
+        if (std::string error = m_h.reload(setup); !error.empty()) return "the script failed: " + error;
+        churnFrame(3);
+        std::string error;
+        for (const std::string& e : luaui::errors())
+            error += (error.empty() ? "" : "\n") + e;
+        luaui::clearErrors();
+        return error;
+    }
+
+    /// Everything back where the script left it, then a sample.
+    Sample canonicalSample(std::string& error) {
+        if (std::string e = m_h.run("churn.reset()"); !e.empty() && error.empty()) error = "churn.reset(): " + e;
+        m_h.setSize(800.0f, 600.0f);
+        for (int i = 0; i < 2; ++i) { // closes a menu, a popup, a focused field
+            run("ui.native.injectKey('Escape', true)");
+            churnFrame();
+            run("ui.native.injectKey('Escape', false)");
+            churnFrame();
+        }
+        churnFrame(3);
+        m_h.advanceTime(10.0); // the snackbar, the timers
+        churnFrame(3);
+        imgui::compactFontAtlas(); // only the sizes in use: what a zoom long gone baked stays until the atlas is full
+        churnFrame(3);
+        Sample s = sample();
+        if (m_verbose) { // the live elements by type: what a growth of imlui.scriptObjects is
+            run(R"(local n = {}
+                   for _, e in pairs(debug.getregistry()["imlui.objects"] or {}) do
+                       local t = type(e) == "table" and rawget(e, "__type") or type(e)
+                       n[t] = (n[t] or 0) + 1
+                   end
+                   local out = {}
+                   for t, c in pairs(n) do out[#out + 1] = t .. " " .. c end
+                   table.sort(out)
+                   print("[churn]   live: " .. table.concat(out, ", ")))");
+            std::fflush(stdout);
+        }
+        for (const std::string& e : luaui::errors())
+            if (error.empty()) error = "while sampling: " + e;
+        luaui::clearErrors();
+        return s;
+    }
+
+    /// The metrics of `last` that grew from `mid` past their allowance over `actions` actions. Under AddressSanitizer
+    /// the byte counts are the process's private bytes, which its quarantine of freed blocks grows: not checked.
+    static std::vector<Growth> grownMetrics(const Sample& mid, const Sample& last, int actions) {
+        std::vector<Growth> out;
+        const double cycles = static_cast<double>(actions) / 4.0; // an action is about a quarter of a scenario cycle
+        for (const Metric& m : mid) {
+            if (addressSanitizer && (m.name == "heap.bytes" || m.name == "process.privateBytes")) continue;
+            const auto it = std::ranges::find(last, m.name, &Metric::name);
+            if (it == last.end()) continue;
+            const double allowed = m.slack + m.perCycle * cycles;
+            if (it->value - m.value > allowed)
+                out.push_back({.metric = m.name, .from = m.value, .to = it->value, .allowed = allowed});
+        }
+        return out;
+    }
+
+    /// Bakes the fonts of every zoom, font scale and design the actions use, before the first sample: the font atlas
+    /// is a cache that fills (a few hundred KiB a size), not a leak, and a size first seen late would look like one.
+    std::string tour() {
+        std::string error;
+        for (const char* design : {"material", "fluent"})
+            for (const char* fontScale : {"1", "0.85", "1.25"})
+                for (const char* zoom : {"0.5", "0.8", "1", "1.25", "2"}) {
+                    const std::string e = m_h.run(std::format(
+                        R"(theme {{ design = "{}", fontScale = {} }}; setZoom({}))", design, fontScale, zoom));
+                    if (!e.empty() && error.empty()) error = "the tour: " + e;
+                    churnFrame(2);
+                }
+        if (const std::string e = m_h.run("churn.reset()"); !e.empty() && error.empty()) error = "churn.reset(): " + e;
+        churnFrame(2);
+        for (const std::string& e : luaui::errors())
+            error += (error.empty() ? "" : "\n") + e;
+        luaui::clearErrors();
+        return error;
+    }
+
+    /// The segments runSampled() samples after.
+    static constexpr int segments = 4;
+
+    /// Runs the actions `at(i)` gives: `warm` of them, then `segments` segments of `segment`, sampled after the
+    /// warm-up and after each segment. A metric grew when it grew past its allowance over each segment but the first:
+    /// a leak grows all along, while a cache that fills (a size baked late, a bounded cache keyed by sizes) or a
+    /// capacity that reached a new high (a map's slots) grows once in a while.
+    ChurnOutcome runSampled(const std::string& setup, int warm, int segment,
+                            const std::function<const churn::Action&(int)>& at, bool printSamples) {
+        ChurnOutcome out;
+        out.error = startScript(setup);
+        if (out.error.empty()) out.error = tour();
+        if (!out.error.empty()) return out;
+        int i = 0;
+        const auto steps = [&](int end) {
+            for (; i < end && out.error.empty(); ++i) {
+                if (m_verbose) std::printf("[churn]   action %d\n", i);
+                if (std::string e = exec(at(i), setup); !e.empty()) {
+                    out.error = e;
+                    out.errorAction = i;
+                }
+            }
+        };
+        // IMLUI_LEAK_TRACE=1: where the last segment's allocations that stayed come from.
+        const bool trace = printSamples && AllocationTrace::enabled();
+        if (trace) AllocationTrace::prepare();
+        std::vector<Sample> samples;
+        for (int k = 0; k <= segments; ++k) {
+            if (trace && k == segments) AllocationTrace::start();
+            steps(warm + k * segment);
+            if (!out.error.empty()) return out;
+            samples.push_back(canonicalSample(out.error));
+            if (!out.error.empty()) return out;
+        }
+        if (trace) AllocationTrace::stopAndReport(30);
+        out.grown = grownMetrics(samples[1], samples[2], segment);
+        for (std::size_t k = 3; k < samples.size(); ++k) {
+            const std::vector<Growth> next = grownMetrics(samples[k - 1], samples[k], segment);
+            std::erase_if(out.grown, [&](Growth& g) {
+                const auto it = std::ranges::find(next, g.metric, &Growth::metric);
+                if (it == next.end()) return true;
+                g.to = it->to;
+                g.allowed += it->allowed;
+                return false;
+            });
+        }
+        if (printSamples) {
+            const auto valueIn = [](const Sample& s, const std::string& name) {
+                const auto it = std::ranges::find(s, name, &Metric::name);
+                return it == s.end() ? 0.0 : it->value;
+            };
+            for (const Metric& m : samples[0]) {
+                // (every metric, the informative ones too: lua.reach.* says which root holds what grew)
+                std::printf("[churn]   %-34s", m.name.c_str());
+                for (const Sample& s : samples)
+                    std::printf(" %13.0f", valueIn(s, m.name));
+                std::printf("\n");
+            }
+        }
+        return out;
+    }
+
+    /// `cycle` repeated: 2 cycles of warm-up, then the segments of `halfCycles` each.
+    ChurnOutcome runCycle(const std::string& setup, const std::vector<churn::Action>& cycle, int halfCycles) {
+        if (cycle.empty()) return {};
+        const int n = static_cast<int>(cycle.size());
+        return runSampled(
+            setup, 2 * n, halfCycles * n,
+            [&](int i) -> const churn::Action& { return cycle[static_cast<std::size_t>(i % n)]; }, false);
+    }
+
+    /// How many cycles a segment repeats `cycle`: about 48 actions, 3 to 24 cycles.
+    static int halfCyclesFor(const std::vector<churn::Action>& cycle) {
+        return std::clamp(48 / std::max<int>(1, static_cast<int>(cycle.size())), 3, 24);
+    }
+
+    /// Whether `cycle` on `program` still shows `target`.
+    bool shows(const churn::Program& program, const std::vector<churn::Action>& cycle, const ChurnTarget& target) {
+        ++m_tries;
+        if (!target.crash.empty()) return crashes(program, cycle, target.crash);
+        // As the run was: in a fresh harness (what a run left in this one, an ImGui context grown older, changes it).
+        // A growth that shows on some runs only (the order of a table keyed by addresses differs from run to run) is
+        // tried IMLUI_CHURN_MINIMIZE_TRIES times.
+        if (target.linear) {
+            for (int i = churnInt("IMLUI_CHURN_MINIMIZE_TRIES", 1); i > 0; --i)
+                if (failsAlone(program, cycle, "IMLUI_CHURN_REPRO_LINEAR", target.metric + " grew from")) return true;
+            return false;
+        }
+        const std::string setup = program.setup();
+        if (!target.error.empty()) {
+            // An error shows in the run as it was (its samples are Sample ops): once, no samples of our own.
+            std::string error = startScript(setup);
+            if (error.empty()) error = tour();
+            for (const churn::Action& a : cycle)
+                if (!error.empty() || !(error = exec(a, setup)).empty()) break;
+            return !error.empty() && errorShape(error).find(target.error) != std::string::npos;
+        }
+        const ChurnOutcome out = runCycle(setup, cycle, halfCyclesFor(cycle));
+        return std::ranges::any_of(out.grown, [&](const Growth& g) { return g.metric == target.metric; });
+    }
+
+    /// Whether the cycle, run once in a test process of its own (LeakRandomChurnTest.Repro with
+    /// IMLUI_CHURN_REPRO_ONCE=1), crashes with `signature` in its output.
+    bool crashes(const churn::Program& program, const std::vector<churn::Action>& cycle, const std::string& signature) {
+        return failsAlone(program, cycle, "IMLUI_CHURN_REPRO_ONCE", signature);
+    }
+
+    /// Whether the repro of `program` and `cycle`, run by LeakRandomChurnTest.Repro in a test process of its own (a
+    /// fresh harness) with `mode` set to 1, fails with `signature` in its output.
+    bool failsAlone(const churn::Program& program, const std::vector<churn::Action>& cycle, const char* mode,
+                    const std::string& signature) {
+        const std::filesystem::path dir = m_storage.path();
+        const std::filesystem::path repro = dir / "alone-repro.lua";
+        const std::filesystem::path output = dir / "alone-output.txt";
+        std::ofstream{repro, std::ios::binary} << churn::reproText(program, cycle, "");
+        test::ScopedEnv file{"IMLUI_CHURN_REPRO", repro.string()};
+        test::ScopedEnv once{mode, "1"};
+        // cmd.exe strips the outer quotes of a command line that starts with one.
+        const std::string command = std::format("\"\"{}\" --gtest_filter=LeakRandomChurnTest.Repro > \"{}\" 2>&1\"",
+                                                ::testing::internal::GetArgvs().front(), output.string());
+        const int status = std::system(command.c_str());
+        std::ifstream in{output, std::ios::binary};
+        const std::string text{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+        return status != 0 && text.find(signature) != std::string::npos;
+    }
+
+    /// Shrinks `program` and `cycle` while they still show `target`: the actions (ddmin over complements), the
+    /// operations inside them, then the elements and props of the tree; again until nothing goes or time is up.
+    void minimize(churn::Program& program, std::vector<churn::Action>& cycle, const ChurnTarget& target) {
+        const auto deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds{churnInt("IMLUI_CHURN_MINIMIZE_SECONDS", 900)};
+        const auto timeUp = [&] { return std::chrono::steady_clock::now() > deadline; };
+        const auto log = [&](const char* what) {
+            std::printf("[churn] minimize: %s: %zu actions, %d elements (%d runs)\n", what, cycle.size(),
+                        program.root ? program.root->count() : 0, m_tries);
+            std::fflush(stdout);
+        };
+        for (bool changed = true; changed && !timeUp();) {
+            changed = false;
+            // Actions.
+            for (std::size_t parts = 2; cycle.size() >= 2 && !timeUp();) {
+                const std::size_t chunk = (cycle.size() + parts - 1) / parts;
+                bool removed = false;
+                for (std::size_t start = 0; start < cycle.size() && !timeUp(); start += chunk) {
+                    std::vector<churn::Action> rest;
+                    for (std::size_t j = 0; j < cycle.size(); ++j)
+                        if (j < start || j >= start + chunk) rest.push_back(cycle[j]);
+                    if (shows(program, rest, target)) {
+                        cycle = std::move(rest);
+                        parts = std::max<std::size_t>(parts - 1, 2);
+                        removed = changed = true;
+                        break;
+                    }
+                }
+                if (!removed) {
+                    if (parts >= cycle.size()) break;
+                    parts = std::min(cycle.size(), parts * 2);
+                }
+            }
+            log("actions");
+            // Operations.
+            for (std::size_t a = 0; a < cycle.size() && !timeUp(); ++a) {
+                for (std::size_t o = cycle[a].ops.size(); o-- > 0 && !timeUp();) {
+                    auto fewer = cycle;
+                    fewer[a].ops.erase(fewer[a].ops.begin() + static_cast<std::ptrdiff_t>(o));
+                    if (fewer[a].ops.empty()) fewer.erase(fewer.begin() + static_cast<std::ptrdiff_t>(a));
+                    if (fewer.empty() || !shows(program, fewer, target)) continue;
+                    const bool gone = fewer.size() < cycle.size();
+                    cycle = std::move(fewer);
+                    changed = true;
+                    if (gone) break;
+                }
+            }
+            log("operations");
+            // The tree: children first (the big cuts), then fields.
+            for (const bool fields : {false, true}) {
+                for (int i = 0; !timeUp();) {
+                    churn::Program fewer = program.clone();
+                    int index = i;
+                    if (!removeCandidate(*fewer.root, index, fields)) break;
+                    if (shows(fewer, cycle, target)) {
+                        program = std::move(fewer);
+                        changed = true;
+                    } else {
+                        ++i;
+                    }
+                }
+                log(fields ? "props" : "elements");
+            }
+        }
+    }
+
+    /// Removes candidate `index` (counting it down) of the tree, in pre-order: a child (`fields` false) or a
+    /// removable field. True when there was one.
+    static bool removeCandidate(churn::Node& n, int& index, bool fields) {
+        if (fields) {
+            for (std::size_t f = 0; f < n.fields.size(); ++f) {
+                if (!n.fields[f].removable) continue;
+                if (index-- == 0) {
+                    n.fields.erase(n.fields.begin() + static_cast<std::ptrdiff_t>(f));
+                    return true;
+                }
+            }
+        } else {
+            for (std::size_t c = 0; c < n.children.size(); ++c) {
+                if (index-- == 0) {
+                    n.children.erase(n.children.begin() + static_cast<std::ptrdiff_t>(c));
+                    return true;
+                }
+            }
+        }
+        for (churn::Field& f : n.fields)
+            for (churn::Part& p : f.parts)
+                if (p.node && removeCandidate(*p.node, index, fields)) return true;
+        for (churn::NodePtr& c : n.children)
+            if (removeCandidate(*c, index, fields)) return true;
+        return false;
+    }
+
+    /// Runs a repro (churn::reproText()'s form): its cycle repeated under the samples, no error, nothing grows.
+    void runRepro(std::string_view text) {
+        std::string error;
+        const auto repro = churn::parseRepro(text, error);
+        ASSERT_TRUE(repro) << error;
+        if (churnFlag("IMLUI_CHURN_REPRO_ONCE")) { // the script and the cycle once (a crash)
+            EXPECT_EQ(startScript(repro->setup), "");
+            EXPECT_EQ(tour(), "");
+            for (const churn::Action& a : repro->cycle)
+                EXPECT_EQ(exec(a, repro->setup), "");
+            return;
+        }
+        ChurnTarget linear;
+        linear.linear = churnFlag("IMLUI_CHURN_REPRO_LINEAR"); // the actions once, sampled as a seed's run
+        const int n = static_cast<int>(repro->cycle.size());
+        const ChurnOutcome out =
+            linear.linear
+                ? runSampled(
+                      repro->setup, n / (segments + 1), (n - n / (segments + 1)) / segments,
+                      [&](int i) -> const churn::Action& { return repro->cycle[static_cast<std::size_t>(i)]; }, false)
+                : runCycle(repro->setup, repro->cycle, halfCyclesFor(repro->cycle));
+        EXPECT_EQ(out.error, "");
+        for (const Growth& g : out.grown)
+            ADD_FAILURE() << g.metric << " grew from " << g.from << " to " << g.to << " (allowed " << g.allowed << ")";
+    }
+
+    /// Runs seed `seed` with `steps` actions; on a failure, reports it (and minimizes it when asked).
+    void runSeed(std::uint64_t seed, int steps) {
+        churn::Random random{seed};
+        churn::Generated g = churn::generate(m_model, random, steps, seed);
+        const std::string setup = g.program.setup();
+        const int warm = steps / (segments + 1);
+        const int segment = (steps - warm) / segments;
+        std::printf("[churn] seed %llu: %d elements, %d actions (%d warm-up, %d x %d)\n",
+                    static_cast<unsigned long long>(seed), g.program.root->count(), steps, warm, segments, segment);
+        if (churnFlag("IMLUI_CHURN_PRINT")) std::printf("%s\n", setup.c_str());
+        std::fflush(stdout);
+        if (const auto crash = churnEnv("IMLUI_CHURN_CRASH")) {
+            // A seed that crashes: minimized in processes of their own, it isn't run here.
+            const ChurnTarget target{.error = {}, .metric = {}, .crash = *crash};
+            std::vector<churn::Action> cycle = asRun(g.actions, warm, segment, warm + segments * segment);
+            m_tries = 0;
+            if (!shows(g.program, cycle, target)) {
+                ADD_FAILURE() << "seed " << seed << " doesn't crash with \"" << *crash << "\" in its output";
+                return;
+            }
+            minimize(g.program, cycle, target);
+            printRepro(g.program, cycle, std::format("churn seed {}, minimized: a crash, {}", seed, *crash), seed);
+            return;
+        }
+        const ChurnOutcome out = runSampled(
+            setup, warm, segment, [&](int i) -> const churn::Action& { return g.actions[static_cast<std::size_t>(i)]; },
+            m_verbose);
+        if (!out.failed()) return;
+        std::string what;
+        ChurnTarget target;
+        std::vector<churn::Action> cycle;
+        if (!out.error.empty()) {
+            what = out.errorAction >= 0 ? std::format("a Lua error at action {}: {}", out.errorAction, out.error)
+                                        : "a Lua error: " + out.error;
+            target.error = errorShape(out.error);
+            cycle = asRun(g.actions, warm, segment, std::min(std::max(out.errorAction, 0) + 1, steps));
+        } else {
+            for (const Growth& gr : out.grown)
+                what +=
+                    std::format("{}{} grew from {} to {} over actions {}..{} (allowed {})", what.empty() ? "" : "; ",
+                                gr.metric, gr.from, gr.to, warm + segment, warm + segments * segment - 1, gr.allowed);
+            target.metric = out.grown.front().metric;
+            cycle.assign(g.actions.begin() + warm + segment, g.actions.begin() + warm + segments * segment);
+        }
+        ADD_FAILURE() << "churn seed " << seed << " (IMLUI_CHURN_SEED=" << seed << " IMLUI_CHURN_STEPS=" << steps
+                      << "): " << what;
+        if (!churnFlag("IMLUI_CHURN_MINIMIZE")) {
+            std::printf("[churn] IMLUI_CHURN_MINIMIZE=1 shrinks it to a repro\n");
+            return;
+        }
+        m_tries = 0;
+        if (!shows(g.program, cycle, target)) {
+            cycle = g.actions; // what the later segments did depends on the first: all of it
+            if (!shows(g.program, cycle, target)) {
+                // Not as a cycle: the run as it was, shrunk as it is (slower: a run per candidate, not a few cycles).
+                target.linear = true;
+                if (!shows(g.program, cycle, target)) {
+                    std::printf("[churn] minimize: seed %llu doesn't show it again (noise?)\n",
+                                static_cast<unsigned long long>(seed));
+                    return;
+                }
+                std::printf("[churn] minimize: as the run was, not as a cycle\n");
+            }
+        }
+        minimize(g.program, cycle, target);
+        printRepro(g.program, cycle,
+                   std::format("churn seed {}, minimized: {}{}", seed,
+                               target.error.empty() ? target.metric + " grows" : "the error " + target.error,
+                               target.linear ? " (as a run, not a cycle: IMLUI_CHURN_REPRO_LINEAR=1)" : ""),
+                   seed);
+    }
+
+    /// The first `count` actions as runSampled() ran them: with a Sample op where it sampled (a sample collects, ages
+    /// and resets, which an error or a crash may need).
+    static std::vector<churn::Action> asRun(const std::vector<churn::Action>& actions, int warm, int segment,
+                                            int count) {
+        std::vector<churn::Action> out;
+        for (int i = 0; i < count; ++i) {
+            if (i >= warm && (i - warm) % segment == 0)
+                out.push_back(churn::Action{.ops = {churn::Op{.kind = churn::Op::Kind::Sample}}});
+            out.push_back(actions[static_cast<std::size_t>(i)]);
+        }
+        return out;
+    }
+
+    /// Prints the repro and writes it to churn-repro-<seed>.lua.
+    static void printRepro(const churn::Program& program, const std::vector<churn::Action>& cycle,
+                           const std::string& what, std::uint64_t seed) {
+        const std::string comment =
+            what +
+            "\nrun it with IMLUI_CHURN_REPRO=<this file> (and IMLUI_CHURN_REPRO_ONCE=1 for a crash or an error), test "
+            "LeakRandomChurnTest.Repro";
+        const std::string repro = churn::reproText(program, cycle, comment);
+        const std::string file = std::format("churn-repro-{}.lua", seed);
+        std::ofstream{file, std::ios::binary} << repro;
+        std::printf("[churn] repro (also in %s):\n%s\n", file.c_str(), repro.c_str());
+        std::fflush(stdout);
+    }
+
+    churn::Model m_model;
+    bool m_verbose = false;
+    int m_tries = 0;
+};
+
+// One test per seed (IMLUI_CHURN_SEED; a fresh harness each, so a seed runs the same alone or among others):
+// Seeds/LeakRandomChurnSeed.Churn/seed<n>. The default run: a few seeds, a few seconds. The long mode:
+// IMLUI_CHURN_SEED=1-500 IMLUI_CHURN_STEPS=2000 (ctest runs the seeds in parallel with -j).
+class LeakRandomChurnSeed : public LeakRandomChurnTest, public ::testing::WithParamInterface<std::uint64_t> {};
+
+TEST_P(LeakRandomChurnSeed, Churn) { runSeed(GetParam(), churnInt("IMLUI_CHURN_STEPS", 90)); }
+
+INSTANTIATE_TEST_SUITE_P(Seeds, LeakRandomChurnSeed, ::testing::ValuesIn(churnSeeds()),
+                         [](const ::testing::TestParamInfo<std::uint64_t>& seed) {
+                             return "seed" + std::to_string(seed.param);
+                         });
+
+// IMLUI_CHURN_SESSION=1: the seeds one after the other in one harness, each script a hot reload of the last (an app
+// whose script is edited again and again): what one script left behind (in ImGui, in the docking, in a cache) meets
+// the next. A failure there may need the seeds before it, so it isn't minimized.
+TEST_F(LeakRandomChurnTest, Session) {
+    if (!churnFlag("IMLUI_CHURN_SESSION")) GTEST_SKIP() << "IMLUI_CHURN_SESSION=1 runs the seeds in one harness";
+    const int steps = churnInt("IMLUI_CHURN_STEPS", 90);
+    const test::ScopedEnv noMinimize{"IMLUI_CHURN_MINIMIZE", "0"};
+    for (const std::uint64_t seed : churnSeeds())
+        runSeed(seed, steps);
+}
+
+// IMLUI_CHURN_REPRO=<file>: runs a repro the minimizer printed.
+TEST_F(LeakRandomChurnTest, Repro) {
+    const auto file = churnEnv("IMLUI_CHURN_REPRO");
+    if (!file) GTEST_SKIP() << "IMLUI_CHURN_REPRO=<file> runs a repro";
+    std::ifstream in{*file, std::ios::binary};
+    ASSERT_TRUE(in) << *file;
+    const std::string text{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+    runRepro(text);
+}
+
+// The generator places every registered element type (but the root's and the app's own) and its scripts run.
+TEST_F(LeakRandomChurnTest, GeneratorCoversEveryType) {
+    std::set<std::string> seen;
+    for (std::uint64_t seed = 1; seed <= 60; ++seed) {
+        churn::Random random{seed};
+        const churn::Generated g = churn::generate(m_model, random, 0, seed);
+        const std::string setup = g.program.setup();
+        for (const auto& [name, t] : m_model.types)
+            if (setup.find(name + " {") != std::string::npos) seen.insert(name);
+        if (seed <= 10) EXPECT_EQ(startScript(setup), "") << "seed " << seed;
+    }
+    for (const auto& [name, t] : m_model.types)
+        if (name != "ImGuiDemo" && name != "Snackbar") EXPECT_TRUE(seen.contains(name)) << name << " is never placed";
+}
+
+// The same seed gives the same script and actions; a fuzzer's input that runs out makes a small script.
+TEST_F(LeakRandomChurnTest, GeneratorIsDeterministic) {
+    churn::Random a{42};
+    churn::Random b{42};
+    const churn::Generated ga = churn::generate(m_model, a, 50, 42);
+    const churn::Generated gb = churn::generate(m_model, b, 50, 42);
+    EXPECT_EQ(ga.program.setup(), gb.program.setup());
+    EXPECT_EQ(churn::reproText(ga.program, ga.actions, ""), churn::reproText(gb.program, gb.actions, ""));
+    churn::Random none{std::span<const std::uint8_t>{}};
+    const churn::Generated empty = churn::generate(m_model, none, 3, 0);
+    EXPECT_LE(empty.program.root->count(), 3);
+    EXPECT_EQ(startScript(empty.program.setup()), "");
+}
+
+// A repro reads back as it was written.
+TEST_F(LeakRandomChurnTest, ReproRoundTrips) {
+    churn::Random random{7};
+    const churn::Generated g = churn::generate(m_model, random, 40, 7);
+    const std::string text = churn::reproText(g.program, g.actions, "a comment");
+    std::string error;
+    const auto repro = churn::parseRepro(text, error);
+    ASSERT_TRUE(repro) << error;
+    ASSERT_EQ(repro->cycle.size(), g.actions.size());
+    for (std::size_t i = 0; i < g.actions.size(); ++i) {
+        ASSERT_EQ(repro->cycle[i].ops.size(), g.actions[i].ops.size()) << i;
+        for (std::size_t j = 0; j < g.actions[i].ops.size(); ++j)
+            EXPECT_EQ(churn::describe(repro->cycle[i].ops[j]), churn::describe(g.actions[i].ops[j])) << i << ", " << j;
+    }
+    EXPECT_EQ(startScript(repro->setup), "");
 }

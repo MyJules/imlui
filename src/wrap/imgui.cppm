@@ -695,9 +695,28 @@ int discardWindows(ImGuiID* ids, int* count);
 int windowCount();
 /// The current context's tables (alive in ImGui's g.Tables pool).
 int tableCount();
+/// Drops the entries ImGui's table and tab bar pools keep for removed ones (ImPool::Remove leaves the ID in its map, at
+/// -1, for good: 16 bytes for every table ID it ever held, so a Grid or Table in a delegate rebuilt with new keys grew
+/// it without end; found by the randomized leak suite). Between frames; discardWindows() does it too.
+void compactPoolMaps();
 /// The baked fonts (a font at one size) the current context's atlas holds, discarded ones excluded: what the leak
 /// suite watches through zoom and font scale changes.
 int bakedFontCount();
+/// Discards the baked fonts the current context's atlas didn't use in the last frame and repacks the atlas into the
+/// texture size what is left needs (ImFontAtlasTextureCompact). Between frames. The randomized leak suite does it
+/// before each sample: the sizes baked by a zoom long gone stay until the atlas is full, a bounded cache whose fill
+/// level depends on what ran before.
+void compactFontAtlas();
+/// Points every dock tree's root at live nodes again. ImGui (1.92.9b docking) merges a dock area a window leaves
+/// empty into its sibling and deletes it in the middle of a frame (DockNodeRemoveWindow, DockNodeTreeMerge: a
+/// window docked elsewhere by SetNextWindowDockID, or made NoDocking), but the root keeps the deleted node as its
+/// central node (and as its only node with windows) until the next NewFrame, and a window that docks later in the
+/// same frame reads it (DockContextBindNodeToWindow, DockNodeUpdateHasCentralNodeChild, DockBuilderGetCentralNode):
+/// a use after free. Called before each Window and DockSpace renders, and after each frame (windows::collect).
+void repairDockRoots();
+/// Takes window `id` out of its dock node now (DockContextProcessUndockWindow), then repairDockRoots(): before a
+/// docked window's Begin docks it elsewhere.
+void undockWindow(ImGuiID id);
 
 /// DOCKING_HOST_DRAW_CHANNEL_BG / _FG: a dock host window's draw list is split in two while the frame is built, the
 /// areas' backgrounds in the first channel and their tab bars (and splitters) in the second.
@@ -800,6 +819,7 @@ int discardWindows(ImGuiID* ids, int* count) {
             ImGui::TableRemove(t);
     for (int i = 0; i < g.TabBars.GetMapSize(); ++i)
         if (ImGuiTabBar* b = g.TabBars.TryGetMapData(i); b && isDoomed(b->Window)) g.TabBars.Remove(b->ID, b);
+    compactPoolMaps(); // the removed ones' IDs out of the pools' maps
     for (int i = 0; i < g.MultiSelectStorage.GetMapSize(); ++i)
         if (ImGuiMultiSelectState* s = g.MultiSelectStorage.TryGetMapData(i); s && isDoomed(s->Window))
             s->Window = nullptr;
@@ -856,6 +876,18 @@ int windowCount() {
     return ctx ? ctx->Windows.Size : 0;
 }
 
+void compactPoolMaps() {
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    if (!ctx || ctx->WithinFrameScope) return;
+    ImVector<ImGuiStoragePair>* maps[] = {&ctx->Tables.Map.Data, &ctx->TabBars.Map.Data};
+    for (ImVector<ImGuiStoragePair>* data : maps) { // sorted by ID: kept so
+        int out = 0;
+        for (int i = 0; i < data->Size; ++i)
+            if ((*data)[i].val_i != -1) (*data)[out++] = (*data)[i];
+        data->resize(out);
+    }
+}
+
 int tableCount() {
     const ImGuiContext* ctx = ImGui::GetCurrentContext();
     return ctx ? ctx->Tables.GetAliveCount() : 0;
@@ -865,6 +897,49 @@ int bakedFontCount() {
     const ImGuiContext* ctx = ImGui::GetCurrentContext();
     const ImFontAtlasBuilder* builder = ctx && ctx->IO.Fonts ? ctx->IO.Fonts->Builder : nullptr;
     return builder ? builder->BakedPool.Size - builder->BakedDiscardedCount : 0;
+}
+
+namespace {
+
+/// Whether `target` is `node` or a node below it (compares pointers only: `target` may be freed).
+bool inDockTree(const ImGuiDockNode* node, const ImGuiDockNode* target) {
+    if (!node) return false;
+    return node == target || inDockTree(node->ChildNodes[0], target) || inDockTree(node->ChildNodes[1], target);
+}
+
+/// The central node of the tree under `node`, by its flag.
+ImGuiDockNode* centralIn(ImGuiDockNode* node) {
+    if (!node) return nullptr;
+    if (node->IsCentralNode()) return node;
+    if (ImGuiDockNode* c = centralIn(node->ChildNodes[0])) return c;
+    return centralIn(node->ChildNodes[1]);
+}
+
+} // namespace
+
+void repairDockRoots() {
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    if (!ctx) return;
+    for (int i = 0; i < ctx->DockContext.Nodes.Data.Size; ++i) {
+        auto* root = static_cast<ImGuiDockNode*>(ctx->DockContext.Nodes.Data[i].val_p);
+        if (!root || root->ParentNode) continue;
+        if (root->CentralNode && !inDockTree(root, root->CentralNode)) root->CentralNode = centralIn(root);
+        if (root->OnlyNodeWithWindows && !inDockTree(root, root->OnlyNodeWithWindows))
+            root->OnlyNodeWithWindows = nullptr;
+    }
+}
+
+void undockWindow(ImGuiID id) {
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    ImGuiWindow* window = ctx ? ImGui::FindWindowByID(id) : nullptr;
+    if (!window || !window->DockNode) return;
+    ImGui::DockContextProcessUndockWindow(ctx, window);
+    repairDockRoots();
+}
+
+void compactFontAtlas() {
+    ImGuiContext* ctx = ImGui::GetCurrentContext();
+    if (ctx && ctx->IO.Fonts && ctx->IO.Fonts->Builder) ImFontAtlasTextureCompact(ctx->IO.Fonts);
 }
 
 } // namespace imgui
