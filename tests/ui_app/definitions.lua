@@ -7,3 +7,7 @@
 ---@class Backend
 ---@field value number
 backend = {}
+
+---Sets `value` to 1 after `ms` milliseconds of real time on a worker thread.
+---@param ms integer
+function backend:work(ms) end
