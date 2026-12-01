@@ -50,7 +50,22 @@ struct EngineConfig {
     /// required. For tests and CI, and to try an app with fresh settings. defaultConfig() reads it from the environment
     /// variable IMLUI_STORAGE_DIR.
     std::filesystem::path storageDir;
+    /// Memory tooling for development (docs/development.md, "Memory stats and the overlay"): the memory overlay, which
+    /// memoryOverlayHotkey toggles, and "possible leak" warnings in the log when a counter passes its threshold.
+    /// Off by default; defaultConfig() turns it on in a dev build of the library's files (like fullDebugLibrary), and
+    /// the environment variable IMLUI_MEMORY_OVERLAY overrides that (applyMemoryOverlayEnvironment()).
+    bool memoryDiagnostics = false;
+    /// The key chord that toggles the memory overlay while memoryDiagnostics is on ("Ctrl+Shift+M": modifiers Ctrl,
+    /// Shift, Alt, Super and an ImGui key name); empty: no hotkey (the warnings still run).
+    std::string memoryOverlayHotkey = "Ctrl+Shift+M";
+    /// Whether the memory overlay is open from the start (IMLUI_MEMORY_OVERLAY=open).
+    bool memoryOverlayOpen = false;
 };
+
+/// Applies the environment variable IMLUI_MEMORY_OVERLAY to `config`: `0` turns memoryDiagnostics off, `1` on, `open`
+/// on with the overlay open from the start; unset or anything else leaves `config` as it is (logged when unknown).
+/// defaultConfig() calls it; a host that builds its own EngineConfig may too.
+void applyMemoryOverlayEnvironment(EngineConfig& config);
 
 /// Mounts every `*.pak` archive in `folder` (the extension in any case), in file name order, each at the mount point
 /// stored in it. Archives that can't be read or aren't valid (logged: junk, a truncated or oversized file) are

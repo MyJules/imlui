@@ -250,4 +250,19 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
     return cfg;
 }
 
+void applyMemoryOverlayEnvironment(EngineConfig& config) {
+    const std::string value = environment("IMLUI_MEMORY_OVERLAY");
+    if (value.empty()) return;
+    if (value == "0") {
+        config.memoryDiagnostics = false;
+    } else if (value == "1") {
+        config.memoryDiagnostics = true;
+    } else if (value == "open") {
+        config.memoryDiagnostics = true;
+        config.memoryOverlayOpen = true;
+    } else {
+        log::warn("IMLUI_MEMORY_OVERLAY: unknown value '{}' (0, 1 or open; ignored)", value);
+    }
+}
+
 } // namespace imlui

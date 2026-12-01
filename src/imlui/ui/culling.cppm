@@ -17,6 +17,7 @@ import std;
 import imgui;
 import imlui.theme.dpi;
 import imlui.ui.id_map;
+import imlui.diag.cache_registry;
 
 export namespace imlui::cull {
 
@@ -190,5 +191,15 @@ bool pinned(ImGuiID id) {
 }
 
 std::size_t pinCount() { return pinFrames().size(); }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredPins =
+    diag::registerCache("cull.pins", diag::Bound::swept(minPinSweep), [](const diag::CacheContext&) {
+        return diag::CacheSize{.entries = pins.context == ImGui::GetCurrentContext() ? pins.frames.size() : 0};
+    });
+
+} // namespace
 
 } // namespace imlui::cull

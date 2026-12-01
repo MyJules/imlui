@@ -11,6 +11,7 @@ import imlui.theme.icons;
 import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.widgets.theme_access;
+import imlui.diag.cache_registry;
 
 export namespace imlui::md {
 
@@ -427,5 +428,14 @@ void fillAreaBelow(ImDrawList* dl, ImVec2 a, ImVec2 b, float bottom, ImU32 top, 
     for (const unsigned corner : {0u, 1u, 2u, 0u, 2u, 3u})
         dl->PrimWriteIdx(static_cast<DrawIdx>(base + corner));
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredCapCenters =
+    diag::registerCache("draw.capCenters", diag::Bound::cap(512),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = capCenters.size()}; });
+
+} // namespace
 
 } // namespace imlui::md

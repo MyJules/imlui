@@ -20,6 +20,7 @@ import imlui.lua.value;
 import imlui.types.lua_convert;
 import imlui.ui.enum_names;
 import imlui.widgets.common;
+import imlui.diag.cache_registry;
 
 export namespace imlui::luaui {
 
@@ -236,5 +237,14 @@ void beginPaint(ImDrawList* drawList, ImVec2 origin) {
 void endPaint() { target = nullptr; }
 
 void setPainterFaultForTesting(std::function<void(std::string_view)> fault) { painterFault = std::move(fault); }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredSpecs =
+    diag::registerCache("painter.colorSpecs", diag::Bound::cap(maxCachedSpecs),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = specCache.colors.size()}; });
+
+} // namespace
 
 } // namespace imlui::luaui

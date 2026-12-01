@@ -12,6 +12,7 @@ import imlui.log;
 import imlui.ui.touch_scroll;
 import imlui.widgets.common;
 import imlui.widgets.value_format;
+import imlui.diag.cache_registry;
 
 export namespace imlui::md {
 
@@ -248,5 +249,14 @@ bool slider(const char* id, double* v, double vmin, double vmax, double step, fl
     }
     return changed;
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredFormats =
+    diag::registerCache("slider.reportedFormats", diag::Bound::perState(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = reportedFormats.size()}; });
+
+} // namespace
 
 } // namespace imlui::md
