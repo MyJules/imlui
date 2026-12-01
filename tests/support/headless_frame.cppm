@@ -59,6 +59,8 @@ imlui::testing::HeadlessFrame::Options harnessOptions(HeadlessFrame::Options o) 
         .systemFonts = o.systemFonts,
         .storageDir = std::move(o.storageDir),
         .textureBackend = o.textureBackend,
+        // imlui's own tests apply a theme when they mean to (applyPendingTheme()), as they always have.
+        .applyThemes = false,
         .afterTree = std::move(o.afterTree),
     };
     if (o.embedded) {

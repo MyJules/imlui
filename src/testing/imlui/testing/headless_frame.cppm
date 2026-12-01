@@ -48,6 +48,7 @@ import imlui.embedded.imlui_testing;
 import imlui.storage;
 import imlui.theme.icons;
 import imlui.theme.system_fonts;
+import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.ui.background;
 import imlui.ui.clock;
@@ -103,6 +104,10 @@ public:
         bool rootWindow = true;
         /// Renders ui.__overlays (the snackbar and other app-level overlays) after the tree, like the Engine.
         bool overlays = false;
+        /// Applies a theme a script set (theme { ... }: native.setTheme makes it pending) at the start of the next
+        /// frame, as the Engine does between frames: its design (skin), colors, fonts and metrics. Off: the theme stays
+        /// pending until the test applies it (applyPendingTheme(), imlui's own tests).
+        bool applyThemes = true;
         /// Called inside each frame after the tree (where the Engine draws its error and memory overlays), before
         /// ImGui::Render.
         std::function<void()> afterTree{};
@@ -455,6 +460,7 @@ void HeadlessFrame::renderFrame(std::string_view root) {
     m_time += static_cast<double>(m_options.deltaTime); // ImGui's time advances by DeltaTime in NewFrame
     m_idle = 0.0;
     runDueMainTimers(); // the loop iteration this frame belongs to
+    if (m_options.applyThemes) applyPendingTheme(); // as the Engine's loop does between frames (Engine::syncScale)
     beginFrameRequests();
     ImGui::NewFrame();
     const int top = lua::gettop(m_state);
