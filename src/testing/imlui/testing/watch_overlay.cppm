@@ -84,6 +84,12 @@ private:
     bool m_panelFocused = false; ///< the failure panel was brought to the front once
 };
 
+/// The texts of the caption strip's left side that fit in `width` pixels, `gap` apart, measured by `measure`: each
+/// in order while it fits, the first one that doesn't cut short with "..." (when at least the dots fit), and none after
+/// it. Empty texts are skipped. So a long action (a query) never runs into the hotkeys at the strip's right end.
+[[nodiscard]] std::vector<std::string> fitStrip(const std::vector<std::string>& texts, float width, float gap,
+                                                const std::function<float(std::string_view)>& measure);
+
 } // namespace imlui::testing
 
 module :private;
@@ -176,21 +182,33 @@ void WatchOverlay::render(Frame& frame) {
     const ImVec2 b{o.x + vp->Size.x, o.y + vp->Size.y};
     dl->AddRectFilled(a, b, stripBg);
     const float textY = a.y + (height - fontSize) * 0.5f;
-    float x = a.x + padX;
-    const auto text = [&](const std::string& s, ImU32 color) {
-        if (s.empty()) return;
-        dl->AddText({x, textY}, color, s.c_str());
-        x += ImGui::CalcTextSize(s.c_str()).x + padX;
+    const auto measure = [](std::string_view s) {
+        return ImGui::CalcTextSize(s.data(), s.data() + s.size()).x;
     };
-    if (!m_progress.empty()) text("[" + m_progress + "]", hintText);
-    text(m_testId, stripText);
-    if (!m_status.empty())
-        text(m_status, m_status == "passed" ? passed : failed);
-    else
-        text(m_caption, accent);
-    if (!m_hint.empty()) {
-        const float w = ImGui::CalcTextSize(m_hint.c_str()).x;
-        dl->AddText({b.x - padX - w, textY}, hintText, m_hint.c_str());
+    // The hotkeys first, at the right end; the left side gets what is left before them (all of the strip when even
+    // the hotkeys don't fit with a little of it: a very narrow window).
+    float right = b.x - padX;
+    const float hintW = m_hint.empty() ? 0.0f : measure(m_hint);
+    const bool showHint = hintW > 0.0f && hintW + 3.0f * padX < b.x - a.x - 120.0f * d;
+    if (showHint) {
+        dl->AddText({right - hintW, textY}, hintText, m_hint.c_str());
+        right -= hintW + 2.0f * padX;
+    }
+    const std::string progress = m_progress.empty() ? std::string{} : "[" + m_progress + "]";
+    const std::string& action = m_status.empty() ? m_caption : m_status;
+    const ImU32 actionColor = m_status.empty() ? accent : m_status == "passed" ? passed : failed;
+    const std::vector<std::string> fitted =
+        fitStrip({progress, m_testId, action}, right - (a.x + padX), padX, measure);
+    // fitStrip skips the empty ones: pair the fitted texts with their colors in the same order.
+    const std::array<std::pair<const std::string*, ImU32>, 3> parts{
+        {{&progress, hintText}, {&m_testId, stripText}, {&action, actionColor}}};
+    float x = a.x + padX;
+    std::size_t next = 0;
+    for (const auto& [source, color] : parts) {
+        if (source->empty() || next >= fitted.size()) continue;
+        const std::string& s = fitted[next++];
+        dl->AddText({x, textY}, color, s.c_str());
+        x += measure(s) + padX;
     }
 
     if (!m_failure.empty())
@@ -247,5 +265,31 @@ void WatchOverlay::setTargetX(double v) { m_targetX = v; }
 void WatchOverlay::setTargetY(double v) { m_targetY = v; }
 void WatchOverlay::setTargetWidth(double v) { m_targetWidth = v; }
 void WatchOverlay::setTargetHeight(double v) { m_targetHeight = v; }
+
+std::vector<std::string> fitStrip(const std::vector<std::string>& texts, float width, float gap,
+                                  const std::function<float(std::string_view)>& measure) {
+    std::vector<std::string> out;
+    float x = 0.0f;
+    for (const std::string& text : texts) {
+        if (text.empty()) continue;
+        const float room = width - x;
+        if (measure(text) <= room) {
+            out.push_back(text);
+            x += measure(text) + gap;
+            continue;
+        }
+        // The longest start of it (whole UTF-8 characters) that fits with the dots.
+        constexpr std::string_view dots = "...";
+        std::size_t keep = 0;
+        for (std::size_t i = 1; i <= text.size(); ++i) {
+            if (i < text.size() && (static_cast<unsigned char>(text[i]) & 0xC0u) == 0x80u) continue; // inside a char
+            if (measure(std::string{text.substr(0, i)} + std::string{dots}) > room) break;
+            keep = i;
+        }
+        if (keep > 0) out.push_back(text.substr(0, keep) + std::string{dots});
+        break;
+    }
+    return out;
+}
 
 } // namespace imlui::testing

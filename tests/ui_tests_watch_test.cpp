@@ -6,6 +6,7 @@
 import std;
 
 import imlui.testing.ui_tests;
+import imlui.testing.watch_overlay;
 import imlui.testing.watch_input;
 
 using imlui::testing::WatchHotkey;
@@ -63,3 +64,25 @@ TEST(UiTestsWatch, Hotkeys) {
 }
 
 } // namespace
+
+// The caption strip's left side fits before the hotkeys (fitStrip): a long action, a query, was drawn under them.
+// One pixel per byte here, the texts 2px apart.
+TEST(UiTestsWatch, TheStripFitsBeforeTheHotkeys) {
+    const auto measure = [](std::string_view s) { return static_cast<float>(s.size()); };
+    using V = std::vector<std::string>;
+    // Room for all: unchanged, the empty ones skipped.
+    EXPECT_EQ(imlui::testing::fitStrip({"[1/2]", "", "a_test::name", "click"}, 100.0f, 2.0f, measure),
+              (V{"[1/2]", "a_test::name", "click"}));
+    // The action cut with dots: [1/2] (5) + 2 + a_test::name (12) + 2 leaves 7 of 28: 4 bytes and the dots.
+    EXPECT_EQ(imlui::testing::fitStrip({"[1/2]", "a_test::name", "hover { text = \"Alpha\" }"}, 28.0f, 2.0f, measure),
+              (V{"[1/2]", "a_test::name", "hove..."}));
+    // The test id cut: nothing after it.
+    EXPECT_EQ(imlui::testing::fitStrip({"[1/2]", "a_very_long_test::name", "click"}, 17.0f, 2.0f, measure),
+              (V{"[1/2]", "a_very_..."}));
+    // Not even the dots fit after the progress: the progress alone.
+    EXPECT_EQ(imlui::testing::fitStrip({"[1/2]", "name", "click"}, 8.0f, 2.0f, measure), (V{"[1/2]"}));
+    // Whole UTF-8 characters only: "\xC3\xA9" (an e with an acute accent, 2 bytes) isn't split. 7 bytes in 6: "ab"
+    // and its first byte would fit with the dots; the character is left out whole instead.
+    EXPECT_EQ(imlui::testing::fitStrip({"ab\xC3\xA9" "cde"}, 6.0f, 2.0f, measure), (V{"ab..."}));
+}
+
