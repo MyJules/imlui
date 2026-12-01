@@ -29,6 +29,7 @@ export module imlui.testing.ui_tests;
 
 import std;
 
+import imgui;
 import lua;
 import imlui.app.config;
 import imlui.app.engine;
@@ -43,6 +44,8 @@ import imlui.resources.directory_mount;
 import imlui.resources.package;
 import imlui.testing.expected_errors;
 import imlui.testing.headless_frame;
+import imlui.testing.rasterizer;
+import imlui.testing.snapshots;
 import imlui.testing.watch_overlay;
 import imlui.testing.watch_session;
 import imlui.types.element;
@@ -79,11 +82,22 @@ struct UiTestsConfig {
     /// With `watch`: a failed test stays on screen with its message until the user continues (Enter, or the panel's
     /// button) or closes the window. Off for unattended runs, whose window then doesn't take the focus either.
     bool pauseOnFailure = true;
+    /// Where t:snapshot's golden images are (`--snapshots <dir>`): read from, and written to with `updateSnapshots`.
+    /// Empty: `__snapshots__` in the source folder of the test files' package (a build with IMLUI_DEV_PATHS; without
+    /// one, t:snapshot fails saying so).
+    std::filesystem::path snapshotDir;
+    /// Writes the golden images t:snapshot compares with instead of comparing (`--update-snapshots`): a missing one, or
+    /// one that doesn't match; the snapshots pass.
+    bool updateSnapshots = false;
+    /// Where a snapshot that doesn't match writes the image taken and the difference. Empty: the folder
+    /// `<executable name>-snapshots` next to the executable (the build tree).
+    std::filesystem::path snapshotOutputDir;
     std::string usageError; ///< what defaultConfig() couldn't parse: run() prints it and the usage and returns 2
 };
 
 /// A config for `tests` of `app` from the command line: `--list`, `--filter <pattern>` (or `--filter=<pattern>`),
-/// `--size <width>x<height>` (or `--size=...`), and the watch mode's `--watch`, `--slow <ms>` (or `--slow=<ms>`),
+/// `--size <width>x<height>` (or `--size=...`), `--snapshots <dir>` (or `--snapshots=<dir>`), `--update-snapshots`,
+/// and the watch mode's `--watch`, `--slow <ms>` (or `--slow=<ms>`),
 /// `--step` and `--no-pause`, which need `--watch`. Anything else is a usage error (UiTestsConfig::usageError).
 [[nodiscard]] UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> app,
                                           std::vector<ResourcePackage> tests);
@@ -181,6 +195,8 @@ private:
     /// The tests of every test file the filter may select, in file and definition order.
     [[nodiscard]] std::vector<Test> discover();
     [[nodiscard]] Outcome runTest(const Test& test);
+    /// The settings of `test`'s screenshots (Snapshots): the folders from the config, the test's file and name.
+    [[nodiscard]] Snapshots::Settings snapshotSettings(const Test& test) const;
     /// Runs `tests` in a window (UiTestsConfig::watch), printing as run() does. Returns run()'s exit code.
     [[nodiscard]] int runWatched(const std::vector<Test>& tests);
 
@@ -211,14 +227,22 @@ constexpr std::string_view watchEntry = "imlui:/uitest/watch.lua";
 constexpr std::string_view sessionName = "__uitest_watch";
 /// The Lua global of t:expectError's side (ExpectedErrors), registered in every test's state.
 constexpr std::string_view expectedErrorsName = "__uitest_errors";
+/// The Lua global of t:snapshot's side (Snapshots), registered in every test's state (headless only).
+constexpr std::string_view snapshotsName = "__uitest_snapshots";
+/// The folder of the golden images in the test files' source folder.
+constexpr std::string_view snapshotFolder = "__snapshots__";
 
 void printUsage(std::ostream& out) {
     out << "usage: <ui tests> [--list] [--filter <pattern>] [--size <width>x<height>]\n"
+           "                  [--snapshots <dir>] [--update-snapshots]\n"
            "                  [--watch [--slow <ms>] [--step] [--no-pause]]\n"
            "  --list               print the test ids (<file>::<name>), one per line\n"
            "  --filter <pattern>   run the test with that id, else those whose id contains it or matches it as a\n"
            "                       glob (* and ?)\n"
            "  --size <w>x<h>       the display size in pixels (default 1280x800); with --watch, the window's in dp\n"
+           "  --snapshots <dir>    the folder of t:snapshot's golden images (default: __snapshots__ in the test\n"
+           "                       files' source folder)\n"
+           "  --update-snapshots   write t:snapshot's golden images instead of comparing (new or changed ones)\n"
            "  --watch              run the tests in a window, to watch them (Esc stops the run)\n"
            "  --slow <ms>          with --watch: hold each action this long first (default 300; 0: full speed)\n"
            "  --step               with --watch: wait for Space or Enter before each action\n"
@@ -423,6 +447,11 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
             config.list = true;
         } else if (args[i] == "--watch") {
             config.watch = true;
+        } else if (args[i] == "--update-snapshots") {
+            config.updateSnapshots = true;
+        } else if (auto snapshots = optionValue(args, i, "--snapshots", missing)) {
+            if (missing || snapshots->empty()) config.usageError = "--snapshots needs a folder";
+            config.snapshotDir = fs::path{std::u8string{snapshots->begin(), snapshots->end()}};
         } else if (args[i] == "--step") {
             config.step = true;
             stepGiven = true;
@@ -458,6 +487,8 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
             config.usageError = "unknown argument '" + args[i] + "'";
         }
     }
+    if (config.usageError.empty() && config.watch && config.updateSnapshots)
+        config.usageError = "--update-snapshots doesn't go with --watch (it takes no screenshots)";
     if (config.usageError.empty() && !config.watch && (slowGiven || stepGiven || noPauseGiven))
         config.usageError = std::string{slowGiven ? "--slow" : stepGiven ? "--step" : "--no-pause"} + " needs --watch";
     return config;
@@ -509,6 +540,30 @@ std::vector<UiTests::Test> UiTests::discover() {
     return selected;
 }
 
+Snapshots::Settings UiTests::snapshotSettings(const Test& test) const {
+    Snapshots::Settings settings;
+    settings.goldenDir = m_config.snapshotDir;
+    if (settings.goldenDir.empty())
+        for (const ResourcePackage& p : m_config.tests)
+            if (p.mountPoint == testRoot && !p.sourceDir.empty()) {
+                settings.goldenDir = fs::path{std::u8string{p.sourceDir.begin(), p.sourceDir.end()}} / snapshotFolder;
+                break;
+            }
+    settings.outputDir = m_config.snapshotOutputDir;
+    if (settings.outputDir.empty()) {
+        if (const std::optional<fs::path> exe = platform::executablePath()) {
+            settings.outputDir = exe->parent_path() / fs::path{exe->stem()}.concat("-snapshots");
+        } else {
+            std::error_code ec;
+            settings.outputDir = fs::temp_directory_path(ec) / "imlui-uitest-snapshots";
+        }
+    }
+    settings.update = m_config.updateSnapshots;
+    settings.testFile = test.file.substr(testRoot.size());
+    settings.testName = test.name;
+    return settings;
+}
+
 UiTests::Outcome UiTests::runTest(const Test& test) {
     Outcome out;
     const StorageFolder storage{m_config.storageRoot};
@@ -516,6 +571,9 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
         out.message = "can't create a storage folder for the test";
         return out;
     }
+    // t:snapshot's side (imlui.testing.snapshots): the frame it asks for is drawn on the CPU right after its Render.
+    const auto snapshots = std::make_shared<Snapshots>(snapshotSettings(test));
+    HeadlessFrame* frame = nullptr;
     HeadlessFrame h{{
         .width = m_config.width,
         .height = m_config.height,
@@ -523,12 +581,19 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
         .storageDir = storage.path(),
         .rootWindow = false, // the app's root opens its own window, as in the Engine
         .overlays = true,
+        .afterRender =
+            [&] {
+                if (frame && snapshots->wantsCapture())
+                    snapshots->captured(rasterize(*ImGui::GetDrawData(), frame->textures()));
+            },
     }};
+    frame = &h;
     for (const auto& registrar : m_registrars)
         registrar(h.types());
     // t:expectError's side (imlui.testing.expected_errors), fresh for every test.
     resetExpectedErrors();
     h.types().registerSingleton(std::string{expectedErrorsName}, std::make_shared<ExpectedErrors>());
+    h.types().registerSingleton(std::string{snapshotsName}, snapshots);
     mountPackages(h.resources(), m_config.app);
     mountPackages(h.resources(), m_config.tests);
     {

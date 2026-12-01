@@ -610,6 +610,47 @@ function T:resize(width, height)
     frames("t:resize", 2) -- the frames that lay the app out at the new size
 end
 
+--- Takes a screenshot and compares it with its golden image (a PNG kept with the test files): renders a frame, which
+--- the runner draws on the CPU (`__uitest_snapshots`, imlui.testing.snapshots), whole or cropped to `opts.target`'s
+--- rect. A pixel differs when a channel does by more than `opts.tolerance` (of 255, default 2); the test fails when
+--- more than `opts.maxDiffRatio` (default 0.001) of them differ, or the golden image is missing. In watch mode it is
+--- skipped (a frame, and a notice): the window's scale, fonts and GPU make other pixels.
+function T:snapshot(name, opts)
+    if type(name) ~= "string" or not name:match("^[%w%._%-]+$") then
+        fail("t:snapshot: the name is letters, digits, '.', '-' and '_' (it names a file), got " .. show(name))
+    end
+    if opts ~= nil and type(opts) ~= "table" then fail("t:snapshot: the options must be a table, got " .. show(opts)) end
+    opts = opts or {}
+    local tolerance, ratio = opts.tolerance or 2, opts.maxDiffRatio or 0.001
+    if type(tolerance) ~= "number" or not (tolerance >= 0 and tolerance <= 255) then
+        fail("t:snapshot: tolerance is a number in 0..255, got " .. show(tolerance))
+    end
+    if type(ratio) ~= "number" or not (ratio >= 0 and ratio <= 1) then
+        fail("t:snapshot: maxDiffRatio is a number in 0..1, got " .. show(ratio))
+    end
+    local snapshots = rawget(_G, "__uitest_snapshots")
+    if snapshots == nil then
+        if rawget(_G, "__uitest_watch") ~= nil then
+            native.log("info", "[" .. self.name .. "] t:snapshot \"" .. name .. "\": skipped in watch mode")
+            frames("t:snapshot", 1)
+            return
+        end
+        fail("t:snapshot: screenshots are taken only in the UI test runner")
+    end
+    if opts.target ~= nil then rectOf(self, "t:snapshot", opts.target, opts.timeout) end
+    snapshots:capture()
+    frames("t:snapshot", 1)
+    local x, y, w, h = 0, 0, -1, -1
+    if opts.target ~= nil then
+        local r = ui.rectOf(opts.target) -- in the frame taken
+        if r == nil then fail("t:snapshot: " .. describe(opts.target) .. " is no longer on screen") end
+        local s = native.dpiScale()
+        x, y, w, h = r.x * s, r.y * s, r.width * s, r.height * s
+    end
+    local message = snapshots:check(name, x, y, w, h, tolerance, ratio)
+    if message ~= "" then fail(message) end
+end
+
 --- Logs its arguments (tostring'd, tab-separated) at info level, prefixed with the test's name.
 function T:log(...)
     local parts = {}

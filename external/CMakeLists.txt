@@ -187,6 +187,14 @@ target_compile_definitions(imlui_ext_stb_image PUBLIC
     STBI_ONLY_PNG STBI_ONLY_JPEG STBI_NO_STDIO STBI_NO_LINEAR STBI_MAX_DIMENSIONS=16384)
 set_target_properties(imlui_ext_stb_image PROPERTIES LINKER_LANGUAGE C SYSTEM ON EXPORT_NAME ext_stb_image)
 add_library(ext::stb_image ALIAS imlui_ext_stb_image)
+# ---------------------------------------------------------------- stb_image_write 1.19 (C)
+# Only for the UI test library (imlui_testing: its screenshot comparison writes PNGs); never linked by imlui, so a
+# shipped app doesn't carry it. Writes to memory (no stdio).
+add_library(imlui_ext_stb_image_write STATIC ${CMAKE_CURRENT_SOURCE_DIR}/imlui_stb_image_write.c)
+target_include_directories(imlui_ext_stb_image_write PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/stb>)
+target_compile_definitions(imlui_ext_stb_image_write PUBLIC STBI_WRITE_NO_STDIO)
+set_target_properties(imlui_ext_stb_image_write PROPERTIES LINKER_LANGUAGE C SYSTEM ON)
+add_library(ext::stb_image_write ALIAS imlui_ext_stb_image_write)
 # ---------------------------------------------------------------- zstd 1.5.7
 # Only lib/common, lib/compress and lib/decompress are vendored (no legacy formats, dictionary builder, programs
 # or tests). The runtime (imlui) links only the decompressor; the build-time resource tools (tools/) also link the

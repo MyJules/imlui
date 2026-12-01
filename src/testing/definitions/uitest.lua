@@ -28,6 +28,13 @@
 ---@class uitest.DragOptions: uitest.PointOptions
 ---@field steps? integer moves between press and release, a frame each (default 5)
 
+---Options of `t:snapshot`.
+---@class uitest.SnapshotOptions
+---@field target? uitest.Target compare only this element's rect (more robust than the whole window)
+---@field timeout? number how long to wait for the target to be on screen, in ms (default `t.timeout`)
+---@field tolerance? number how far a channel may be off before the pixel differs, of 255 (default 2)
+---@field maxDiffRatio? number the share of pixels that may differ, 0..1 (default 0.001)
+
 ---The test being run: `fn(t)` drives the app through it. Every action renders a frame first and waits for its target
 ---to be on screen (up to `t.timeout`). Call its methods from the test function itself, not from a timer, a handler or
 ---an async function.
@@ -128,6 +135,13 @@ function T:expectError(text, fn) end
 ---@param width number
 ---@param height number
 function T:resize(width, height) end
+
+---Takes a screenshot (a frame drawn on the CPU, whole or `opts.target`'s rect) and compares it with its golden image,
+---`__snapshots__/<file>/<test>-<name>.png` next to the test files. Fails when it differs (writing the image taken and
+---a diff in the build tree) or is missing; `--update-snapshots` writes it instead. Skipped in watch mode.
+---@param name string letters, digits, `.`, `-`, `_`
+---@param opts? uitest.SnapshotOptions
+function T:snapshot(name, opts) end
 
 ---Logs its arguments at info level, prefixed with the test's name.
 ---@param ... any
