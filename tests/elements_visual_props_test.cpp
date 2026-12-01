@@ -534,6 +534,26 @@ TEST_F(VisualPropsTest, AMovedGridCellKeepsItsColumnsClipRect) {
     EXPECT_FLOAT_EQ(b[0].x, unmoved[0].x);
 }
 
+TEST_F(VisualPropsTest, AGridWithoutClipLetsAMovedCellReachPastItsColumn) {
+    // Grid { clip = false }: no clip rect per column, so what a cell draws past its column shows (a hover's growth,
+    // imlui-steam's capsules scaled 1.03 were cut at their cells' edges); the window's clip rect still holds it.
+    run(R"(
+        s = state { x = 0 }
+        root = Column { Grid { columns = 2, clip = false,
+            Swatch { id = "a", w = 40, h = 20, offsetX = bind(s, "x") },
+            Swatch { id = "b", rgb = 0x405060, w = 40, h = 20 } } })");
+    frames();
+    // Into the next column: 20dp past where the second cell's swatch starts.
+    const float next = drawn(0x405060).min.x;
+    const float start = drawn(0x0C2238).min.x;
+    run("s.x = (" + std::to_string(next - start) + ") / " + std::to_string(dp(1.0f)) + " - 20");
+    frames();
+    const std::vector<ImVec4> clips = clipsOf(0x0C2238);
+    ASSERT_EQ(clips.size(), 1u);
+    EXPECT_GT(drawn(0x0C2238).max.x, next) << "it reaches into the next column";
+    EXPECT_GE(clips[0].z, drawn(0x0C2238).max.x) << "and all of it shows";
+}
+
 TEST_F(VisualPropsTest, TheFirstCommandIsntTakenByWhatWasDrawnBefore) {
     // Both swatches clip to the same rect: ImGui would draw the second into the first's command, whose clip rect
     // stays.

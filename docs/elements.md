@@ -800,6 +800,7 @@ non-visual children take no cell.
 | `columns` | integer | `2` | Column count, 1 to 511 (ImGui's table limit). A larger value is reported as a script error and capped. |
 | `spacing` | number | `8` | Gap between cells (dp). A negative one is reported and `0` is used (`8` for NaN or infinity). |
 | `border` | bool | `false` | Cell borders. |
+| `clip` | bool | `true` | Clips each cell to its column. `false` lets what a cell draws reach past it, into the gap and the next cell: a card that grows on hover (`scale`), a shadow. The view the grid is in still clips it. |
 | `width` | size | `0` (fill) | *Raw.* |
 | `cull` | bool | `true` | *Raw.* `false` renders every cell; by default a row of cells out of view is skipped like a [stack's](#stacking-containers) child (its height is kept; the last row always renders). |
 

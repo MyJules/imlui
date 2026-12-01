@@ -23,7 +23,7 @@ export namespace imlui {
 /// are culled by whole rows unless `cull = false`. A negative spacing is reported and taken as 0 (NaN or infinity:
 /// 8).
 ///
-/// Props:   columns = 2, spacing = 8, border = false
+/// Props:   columns = 2, spacing = 8, border = false, clip = true
 /// Raw:     width, cull (default true)
 class Grid final : public Element {
 public:
@@ -37,11 +37,14 @@ public:
     void setSpacing(float spacing);
     [[nodiscard]] bool border() const;
     void setBorder(bool border);
+    [[nodiscard]] bool clip() const;
+    void setClip(bool clip);
 
 private:
     int m_columns = 2;
     float m_spacing = 8.0f; ///< as set; spacingToUse() is what render() uses
     bool m_border = false;
+    bool m_clip = true; ///< false: ImGuiTableFlags_NoClip, the cells draw past their columns
     std::string m_message; ///< the buffer the `columns` error is formatted into (see render)
 };
 
@@ -75,6 +78,9 @@ void Grid::declare(TypeBuilder<Grid>& type) {
              "infinity).")
         .property("border", &Grid::border, &Grid::setBorder)
         .doc("Draws cell borders (`false`).")
+        .property("clip", &Grid::clip, &Grid::setClip)
+        .doc("Clips each cell to its column (`true`). `false` lets what a cell draws reach past it, into the gap and the "
+             "next cell (a hover that grows a card, a shadow); the view the grid is in still clips it.")
         .rawProperty<bool>("cull")
         .doc("`false` renders every cell. By default (`true`) a row of cells out of view is skipped like a stack's "
              "child: its height is kept, and the last row always renders.");
@@ -92,6 +98,7 @@ void Grid::render(Frame& frame) {
     const int cols = std::clamp(m_columns, 1, maxColumns);
     ImGuiTableFlags f = ImGuiTableFlags_SizingStretchSame;
     if (m_border) f |= ImGuiTableFlags_Borders;
+    if (!m_clip) f |= ImGuiTableFlags_NoClip;
     const float pad = frame.dp(spacingToUse(m_spacing)) * 0.5f;
     ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, {pad, pad});
     const float width = frame.resolvedWidth();
@@ -208,5 +215,7 @@ void Grid::setSpacing(float spacing) {
 }
 bool Grid::border() const { return m_border; }
 void Grid::setBorder(bool border) { m_border = border; }
+bool Grid::clip() const { return m_clip; }
+void Grid::setClip(bool clip) { m_clip = clip; }
 
 } // namespace imlui
