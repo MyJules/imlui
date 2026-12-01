@@ -29,7 +29,7 @@ endfunction()
 # --list: the files in name order, the tests in definition order; a file that doesn't load is listed alone.
 run_exe(list 0 --list)
 set(ids "broken_test.lua\nexpect_test.lua::passes\nexpect_test.lua::wrong value\nexpect_test.lua::missing element\n\
-expect_test.lua::app script error\nexpect_test.lua::never ends\n")
+expect_test.lua::app script error\nexpect_test.lua::never ends\nexpect_test.lua::breaks the app on its way out\n")
 if(NOT list STREQUAL ids)
     message(FATAL_ERROR "--list printed\n${list}\nexpected\n${ids}")
 endif()
@@ -65,13 +65,16 @@ expect_line("${out}" "the Fail button failed")
 expect_line("${out}" "[  FAILED  ] expect_test.lua::app script error")
 run_exe(out 1 --filter "never ends")
 expect_line("${out}" "the test rendered more than 200 frames")
+run_exe(out 1 --filter "on its way out")
+expect_line("${out}" "script errors after the test ended")
+expect_line("${out}" "[  FAILED  ] expect_test.lua::breaks the app on its way out")
 run_exe(out 1 --filter "broken_test.lua")
 expect_line("${out}" "loading test:/broken_test.lua")
 expect_line("${out}" "[  FAILED  ] broken_test.lua")
 
-# All of them: one passes, five fail.
+# All of them: one passes, six fail.
 run_exe(out 1)
-expect_line("${out}" "[==========] Running 6 UI tests.")
+expect_line("${out}" "[==========] Running 7 UI tests.")
 expect_line("${out}" "[  PASSED  ] 1 test.")
-expect_line("${out}" "[  FAILED  ] 5 tests, listed below:")
+expect_line("${out}" "[  FAILED  ] 6 tests, listed below:")
 expect_no_line("${out}" "[  FAILED  ] expect_test.lua::passes")

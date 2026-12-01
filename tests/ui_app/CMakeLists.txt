@@ -35,6 +35,6 @@ add_test(NAME ui_tests.watch
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 add_test(NAME ui_tests.watch_failing
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_failing> "-DARGS=--watch;--slow;0;--no-pause"
-                 -DEXPECT=1 "-DLINES=expected 42, got 0;[  FAILED  ] expect_test.lua::wrong value;element 'no_such_element' is not on screen;the Fail button failed;the test rendered more than 200 frames;[  FAILED  ] broken_test.lua;[       OK ] expect_test.lua::passes;[  FAILED  ] 5 tests, listed below:"
+                 -DEXPECT=1 "-DLINES=expected 42, got 0;[  FAILED  ] expect_test.lua::wrong value;element 'no_such_element' is not on screen;the Fail button failed;the test rendered more than 200 frames;[  FAILED  ] broken_test.lua;[       OK ] expect_test.lua::passes;[  FAILED  ] expect_test.lua::breaks the app on its way out (script errors after it ended);[  FAILED  ] 6 tests, listed below:"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 set_tests_properties(ui_tests.watch ui_tests.watch_failing PROPERTIES LABELS gl TIMEOUT 300 RUN_SERIAL ON)

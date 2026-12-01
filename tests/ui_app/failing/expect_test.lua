@@ -22,3 +22,8 @@ end)
 test("never ends", function(t)
     while true do t:frames(10) end -- past the frame limit (imlui_ui_app_failing sets 200)
 end)
+
+test("breaks the app on its way out", function(t)
+    t:frames(1)
+    counter.count = "not a number" -- the label's binding raises on the next frame, after the test ended
+end)

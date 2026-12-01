@@ -89,7 +89,7 @@ local shownSeq, shownUntil = nil, 0 -- the action whose target is outlined, and 
 local frames = 0        -- frames rendered for the test (the console's count)
 local waitFrames = 0    -- frames to render before the next step
 local idleUntil = nil   -- the time of the clock the test idles until
-local state = "running" -- running, paused (a failure shown), linger (a pass shown), done
+local state = "running" -- running, paused (a failure shown), linger (a pass shown), leaving, done
 local lingerUntil = 0
 local continued = false -- the overlay's Continue button
 
@@ -101,9 +101,11 @@ local function hintFor()
     return "Esc: stop"
 end
 
+-- Leaves the test: on the next frame (drive, "leaving"), once the frames it stayed on screen are over, so script
+-- errors they reported still fail it (the reload clears them).
 local function nextTest()
-    state = "done"
-    if session:advance() then native.reload() else native.quit() end
+    state = "leaving"
+    ui.requestFrame()
 end
 
 local function finish(passed, message)
@@ -195,6 +197,13 @@ local function drive(now)
         state = "done"
         session:stop()
         native.quit()
+        return
+    end
+    if state == "leaving" then
+        local late = session:errors()
+        if late ~= "" then session:lateFailure(late) end
+        state = "done"
+        if session:advance() then native.reload() else native.quit() end
         return
     end
     if state == "paused" then

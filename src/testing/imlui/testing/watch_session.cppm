@@ -40,8 +40,11 @@ public:
     struct Callbacks {
         std::function<void(const Test&)> started;
         std::function<void(const Test&, bool passed, const std::string& message, int frames)> finished;
-        /// Before the reload into the next test (advance() moved on to one): what the host sets up per test.
+        /// The next test's setUp, as its Lua state is made (scriptReloading(), after advance() moved on to it): after
+        /// the last frame of the test before, so that test's state never sees the singletons it replaces.
         std::function<void()> next;
+        /// The test that ended (finish()) failed after all: script errors were reported after its verdict.
+        std::function<void(const Test&, const std::string& message)> late;
     };
 
     WatchSession(std::vector<Test> tests, Options options, Callbacks callbacks);
@@ -78,6 +81,11 @@ public:
     bool advance();
     /// The script errors reported so far, as the headless runner reports them ("script error:\n..."); "" for none.
     [[nodiscard]] std::string errors() const;
+    /// The test that just ended (finish()) fails after all, with `message`: script errors reported after its verdict,
+    /// on the frames it stayed on screen. Its id is in failed() once, however often this is called.
+    void lateFailure(std::string message);
+    /// A new Lua state for the next test is being made (the driver's reload): its setUp runs now (Callbacks::next).
+    void scriptReloading() override;
     /// The oldest hotkey not taken yet: "next", "stop", or "".
     std::string takeHotkey();
     /// "block": no real input reaches the app (a test runs); "pass": the mouse does (a failure is shown).
@@ -108,6 +116,7 @@ private:
     Callbacks m_callbacks;
     std::size_t m_current = 0;
     bool m_running = false; ///< begin() was called for m_current, finish() not yet
+    bool m_setUpPending = false; ///< advance() moved on: the next state's scriptReloading() runs its setUp
     bool m_inputInstalled = false;
     int m_ran = 0;
     std::vector<std::string> m_failed;
@@ -146,6 +155,7 @@ void WatchSession::declare(TypeBuilder<WatchSession>& type) {
         .method("finish", &WatchSession::finish, {"passed", "message", "frames"})
         .method("advance", &WatchSession::advance)
         .method("errors", &WatchSession::errors)
+        .method("lateFailure", &WatchSession::lateFailure, {"message"})
         .method("takeHotkey", &WatchSession::takeHotkey)
         .method("setInputMode", &WatchSession::setInputMode, {"mode"})
         .method("placeCursor", &WatchSession::placeCursor, {"x", "y"})
@@ -202,6 +212,21 @@ void WatchSession::finish(bool passed, std::string message, int frames) {
     ++m_ran;
     if (!passed) m_failed.push_back(t.id);
     if (m_callbacks.finished) m_callbacks.finished(t, passed, message, frames);
+    luaui::clearErrors(); // in the verdict when they made it: what is reported from now on came after it
+}
+
+void WatchSession::lateFailure(std::string message) {
+    if (!hasTest() || m_running) return;
+    const Test& t = m_tests[m_current];
+    if (std::ranges::find(m_failed, t.id) == m_failed.end()) m_failed.push_back(t.id);
+    if (m_callbacks.late) m_callbacks.late(t, message);
+    luaui::clearErrors();
+}
+
+void WatchSession::scriptReloading() {
+    if (!m_setUpPending) return;
+    m_setUpPending = false;
+    if (m_callbacks.next) m_callbacks.next();
 }
 
 bool WatchSession::advance() {
@@ -210,7 +235,7 @@ bool WatchSession::advance() {
     ++m_current;
     skipUnrunnable();
     if (!hasTest()) return false;
-    if (m_callbacks.next) m_callbacks.next();
+    m_setUpPending = true; // when the driver's reload makes the next test's state (scriptReloading)
     return true;
 }
 

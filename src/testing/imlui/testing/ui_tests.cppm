@@ -581,6 +581,12 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
         if (!step.error.empty()) return fail("uitest.step: " + step.error);
         const std::string& what = step.what;
         if (what == "pass") {
+            // One more frame, as the app goes on after the test (and the watch mode shows it): what the test left
+            // behind (a binding that now raises) still fails it.
+            if (!renderFrame()) {
+                if (!luaui::errors().empty()) return fail("script errors after the test ended: " + reportedErrors());
+                return frameFailure();
+            }
             out.passed = true;
             return out;
         }
@@ -668,9 +674,10 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                              .started = [](const WatchSession::Test& t) { printStarted(t.id); },
                              .finished = [](const WatchSession::Test& t, bool passed, const std::string& message,
                                             int frames) { printFinished(t.id, passed, message, frames); },
-                             // A new set of the host's singletons for every test, as headless. Their mounts go to a
-                             // Resources nobody reads: the first test's stay mounted (mounting more while the window's
-                             // image loads read the Engine's resources on the background pool would race them).
+                             // A new set of the host's singletons for every test, as headless, made as the test's Lua
+                             // state is (after the last frame of the test before). Their mounts go to a Resources
+                             // nobody reads: the first test's stay mounted (mounting more while the window's image
+                             // loads read the Engine's resources on the background pool would race them).
                              .next =
                                  [&] {
                                      if (!engine) return;
@@ -678,6 +685,12 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                                      TestHost host{unused, engine->types(), session.testId()};
                                      for (const auto& setUp : m_setUps)
                                          setUp(host);
+                                 },
+                             .late =
+                                 [](const WatchSession::Test& t, const std::string& message) {
+                                     std::cout << message << '\n';
+                                     std::cout << std::format("[  FAILED  ] {} (script errors after it ended)", t.id)
+                                               << std::endl;
                                  },
                          }};
     int windowError = 0;
