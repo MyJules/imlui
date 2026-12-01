@@ -525,20 +525,21 @@ TEST(ImageCache, SkipsADecodeNoLongerWanted) {
     h.resources().mount("app:/", mount);
     ImageCache& cache = h.images();
     cache.setAsync(true);
-    // Both decode workers busy, so the decode below waits in the queue.
-    std::latch started{static_cast<std::ptrdiff_t>(decodeThreadLimit)};
-    std::latch release{1};
+    // Both decode workers busy, so the decode below waits in the queue. The latches are shared with the jobs: nothing
+    // waits for a job to return from release.wait(), which can outlast the test's frame.
+    auto started = std::make_shared<std::latch>(static_cast<std::ptrdiff_t>(decodeThreadLimit));
+    auto release = std::make_shared<std::latch>(1);
     for (std::size_t i = 0; i < decodeThreadLimit; ++i)
         runInBackground(
-            [&](std::stop_token) {
-                started.count_down();
-                release.wait();
+            [started, release](std::stop_token) {
+                started->count_down();
+                release->wait();
             },
             BackgroundLane::Decodes);
-    started.wait();
+    started->wait();
     EXPECT_TRUE(cache.get("app:/rgba_4x2.png").loading());
     cache.clear();
-    release.count_down();
+    release->count_down();
     ASSERT_TRUE(cache.waitForPending());
     EXPECT_EQ(mount->reads(), 0);
     EXPECT_FALSE(cache.contains("app:/rgba_4x2.png"));
