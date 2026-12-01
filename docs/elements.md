@@ -1183,8 +1183,8 @@ Content wider than the room before the caption buttons (fixed widths at a high z
 | `align` | `"center"` \| `"top"` \| `"bottom"` | `"center"` | The children's vertical alignment against the tallest, as a `Row`'s. |
 | `justify` | `"start"` \| `"center"` \| `"end"` \| `"spaceBetween"` | `"start"` | Horizontal distribution in the content area, as a `Row`'s. Ignored while the bar has fills. |
 
-The caption buttons per skin ([Theming](theming.md#the-fluent-design)): under Fluent, Windows 11's own, 46dp wide and
-the bar's full height at its very right end, no corners, transparent at rest with the subtle hover and press fills,
+The caption buttons per skin ([Theming](theming.md#the-fluent-design)): under Fluent, Windows 11's own, 46 x 32dp at the
+bar's top right corner (as Windows draws them under a taller title bar too: a 56dp header keeps 32dp buttons), no corners, transparent at rest with the subtle hover and press fills,
 the close button Windows' red (`#C42B1C`) with a white glyph; 10dp line glyphs (a line, a square, two overlapped
 squares, an X). Under Material, standard icon buttons (48dp targets, 4dp from the end) with the `remove`,
 `crop_square` / `filter_none` and `close` icons. Each shows a tooltip ("Minimize", "Maximize" / "Restore Down",
