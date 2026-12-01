@@ -33,6 +33,29 @@
                                 "pass"
                                 "fail", message the file:line of the failing call and why; for an unexpected error,
                                                 the error and a traceback
+                                "action"        only while uitest.holdActions is set: the test is about to perform
+                                                uitest.lastAction; step again (now, or after showing it) to perform it
+
+  What the test does, for a runner that shows it (the watch mode's driver, imlui:/uitest/watch.lua):
+
+      uitest.lastAction       the last action a test started, recorded by every action of `t` (headless too):
+                                { kind = "click" | "doubleClick" | "hover" | "drag" | "scroll" | "press" | "type" |
+                                         "fill",
+                                  label = 'click "increment"' (how a caption shows it),
+                                  target = '"increment"' (the target as the label names it; nil for press, and for
+                                           type without a target),
+                                  rect = { x, y, width, height } (the target's, dp; nil without a target),
+                                  x, y = where the mouse goes, window pixels (nil without a target),
+                                  toX, toY = where a drag ends, window pixels,
+                                  text = what type and fill type, keys = the key combination of press,
+                                  seq = a number that grows with every action }
+                              nil before the first action of the state
+      uitest.pointer          the mouse as the tests left it: { x, y (window pixels), down }; nil before any action
+                              moved it
+      uitest.holdActions      false by default (headless: no "action" step). When true, each action yields "action"
+                              to the runner once its target is on screen and before it injects anything: the runner
+                              may wait (slow motion, a key to step) without that time counting against the wait
+                              that found the target.
 ]]
 
 local ui = require("imlui")
@@ -40,6 +63,11 @@ local native = ui.native
 local resource = require("imlui.resource")
 
 local uitest = {}
+
+uitest.holdActions = false
+uitest.lastAction = nil
+uitest.pointer = nil
+local actionSeq = 0
 
 -- Raw coroutine functions where the DSL's wrappers don't matter: yield and running aren't wrapped. create, resume and
 -- close are the DSL's (they give the test coroutine a scope stack of its own, starting at app level).
@@ -289,7 +317,7 @@ local function pointOf(self, what, target, opts)
     local x = r.x + (opts and opts.x or r.width / 2)
     local y = r.y + (opts and opts.y or r.height / 2)
     local s = native.dpiScale()
-    return x * s, y * s
+    return x * s, y * s, r
 end
 
 -- The mouse to window pixels (x, y), pressed or released when `down` isn't nil, scrolled by `wheel`; remembered so a
@@ -298,7 +326,46 @@ local function mouse(self, x, y, down, wheel)
     native.injectMouse(x, y, down, wheel)
     self.mouseX, self.mouseY = x, y
     if down ~= nil then self.mouseDown = down end
+    uitest.pointer = { x = x, y = y, down = self.mouseDown or false }
 end
+
+-- A target as captions name it: '"save"' for an id (given, or the element's), else what show() makes of it.
+local function targetLabel(target)
+    if type(target) == "string" then return quote(target) end
+    local id = elementId(target)
+    if id then return quote(id) end
+    return show(target)
+end
+
+-- The caption of an action: 'click "increment"', 'type "Ann" into "name"', 'press Ctrl+S', 'drag "a" to "b"'.
+local function actionLabel(a)
+    local k = a.kind
+    if k == "press" then return "press " .. a.keys end
+    if k == "type" then return "type " .. quote(a.text) .. (a.target and (" into " .. a.target) or "") end
+    if k == "fill" then return "fill " .. a.target .. " with " .. quote(a.text) end
+    if k == "scroll" then return ("scroll %s over %s"):format(show(a.dy), a.target) end
+    if k == "drag" then return "drag " .. a.target .. " to " .. a.to end
+    return k .. " " .. a.target
+end
+
+-- Records `action` (see uitest.lastAction in the header) as the one the test performs now and, while
+-- uitest.holdActions is set, hands it to the runner ("action") before it is performed.
+local function announce(what, action)
+    actionSeq = actionSeq + 1
+    action.seq = actionSeq
+    if action.target ~= nil then action.target = targetLabel(action.target) end
+    action.label = actionLabel(action)
+    uitest.lastAction = action
+    if uitest.holdActions then
+        if runningTest() == nil then
+            fail(what .. ": call it from the test function itself (not from a timer, a handler or an async function)")
+        end
+        yield(TOKEN, "action")
+    end
+end
+
+-- The rect of a target in dp, copied (rectOf's table belongs to the caller).
+local function rectCopy(r) return r and { x = r.x, y = r.y, width = r.width, height = r.height } or nil end
 
 --- Renders `n` frames (default 1).
 function T:frames(n)
@@ -337,13 +404,14 @@ function T:rect(target, timeoutMs) return rectOf(self, "t:rect", target, timeout
 
 --- Moves the mouse over `target` (its center, or opts.x / opts.y dp from its top-left) and renders a frame.
 function T:hover(target, opts)
-    local x, y = pointOf(self, "t:hover", target, opts)
+    local x, y, r = pointOf(self, "t:hover", target, opts)
+    announce("t:hover", { kind = "hover", target = target, rect = rectCopy(r), x = x, y = y })
     mouse(self, x, y)
     frames("t:hover", 1)
 end
 
-local function click(self, what, target, opts, times)
-    local x, y = pointOf(self, what, target, opts)
+-- Moves to (x, y) and clicks `times` times there.
+local function clickAt(self, what, x, y, times)
     mouse(self, x, y)
     frames(what, 1)
     for _ = 1, times do
@@ -354,26 +422,37 @@ local function click(self, what, target, opts, times)
     end
 end
 
+local function click(self, what, kind, target, opts, times)
+    local x, y, r = pointOf(self, what, target, opts)
+    announce(what, { kind = kind, target = target, rect = rectCopy(r), x = x, y = y })
+    clickAt(self, what, x, y, times)
+end
+
 --- Clicks `target` with the left button: its center, or opts.x / opts.y dp from its top-left. Moves there, presses
 --- and releases, a frame after each.
-function T:click(target, opts) click(self, "t:click", target, opts, 1) end
+function T:click(target, opts) click(self, "t:click", "click", target, opts, 1) end
 
 --- Two clicks in a row, as a double click.
-function T:doubleClick(target, opts) click(self, "t:doubleClick", target, opts, 2) end
+function T:doubleClick(target, opts) click(self, "t:doubleClick", "doubleClick", target, opts, 2) end
 
 --- Presses on `from` (a target), moves to `to` (a target, or { dx =, dy = } dp from the press) in opts.steps moves
 --- (default 5, a frame each) and releases. opts.x / opts.y: where on `from` to press, as for t:click.
 function T:drag(from, to, opts)
-    local x0, y0 = pointOf(self, "t:drag", from, opts)
-    local x1, y1
+    local x0, y0, r = pointOf(self, "t:drag", from, opts)
+    local x1, y1, toLabel
     if type(to) == "table" and getmetatable(to) == nil and (to.dx ~= nil or to.dy ~= nil) then
         local s = native.dpiScale()
-        x1, y1 = x0 + (tonumber(to.dx) or 0) * s, y0 + (tonumber(to.dy) or 0) * s
+        local dx, dy = tonumber(to.dx) or 0, tonumber(to.dy) or 0
+        x1, y1 = x0 + dx * s, y0 + dy * s
+        toLabel = ("(%+g, %+g)"):format(dx, dy)
     else
         x1, y1 = pointOf(self, "t:drag", to)
+        toLabel = targetLabel(to)
     end
     local steps = opts and opts.steps or 5
     if math.type(steps) ~= "integer" or steps < 1 then fail("t:drag: steps must be an integer >= 1, got " .. show(steps)) end
+    announce("t:drag", { kind = "drag", target = from, to = toLabel, rect = rectCopy(r), x = x0, y = y0, toX = x1,
+                         toY = y1 })
     mouse(self, x0, y0)
     frames("t:drag", 1)
     mouse(self, x0, y0, true)
@@ -390,7 +469,8 @@ end
 --- Renders two frames after (the view scrolls, then writes its position back).
 function T:scroll(target, dy, opts)
     if type(dy) ~= "number" or dy ~= dy then fail("t:scroll: a number of wheel notches expected, got " .. show(dy)) end
-    local x, y = pointOf(self, "t:scroll", target, opts)
+    local x, y, r = pointOf(self, "t:scroll", target, opts)
+    announce("t:scroll", { kind = "scroll", target = target, dy = dy, rect = rectCopy(r), x = x, y = y })
     mouse(self, x, y)
     frames("t:scroll", 1)
     mouse(self, x, y, nil, -dy) -- ImGui's wheel is positive up
@@ -416,21 +496,24 @@ local function parseCombo(what, combo)
     return parts[#parts], mods
 end
 
+-- Presses and releases `combo`, announced as `kind` when given (an action of its own, not a step of another).
+local function pressCombo(what, combo, kind)
+    local key, mods = parseCombo(what, combo)
+    if kind then announce(what, { kind = kind, keys = combo }) end
+    local ok, err = pcall(native.injectKey, key, true, mods.ctrl or false, mods.shift or false, mods.alt or false)
+    if not ok then fail(what .. ": " .. quote(combo) .. ": " .. tostring(err)) end
+    frames(what, 1)
+    native.injectKey(key, false) -- and the modifiers up
+    frames(what, 1)
+end
+
 --- Presses and releases each key in turn: t:press("Enter"), t:press("Ctrl+S"), t:press("Tab", "Tab", "Space").
 --- Modifiers: Ctrl, Shift, Alt (case-insensitive); keys are native.injectKey's names. A frame after each press and
 --- each release.
 function T:press(...)
     local n = select("#", ...)
     if n == 0 then fail("t:press: a key expected (\"Enter\", \"Ctrl+S\")") end
-    for i = 1, n do
-        local combo = select(i, ...)
-        local key, mods = parseCombo("t:press", combo)
-        local ok, err = pcall(native.injectKey, key, true, mods.ctrl or false, mods.shift or false, mods.alt or false)
-        if not ok then fail("t:press: " .. quote(combo) .. ": " .. tostring(err)) end
-        frames("t:press", 1)
-        native.injectKey(key, false) -- and the modifiers up
-        frames("t:press", 1)
-    end
+    for i = 1, n do pressCombo("t:press", (select(i, ...)), "press") end
 end
 
 --- t:type(text) types `text` (UTF-8) into the focused field; t:type(target, text) clicks `target` first. A frame
@@ -438,7 +521,13 @@ end
 function T:type(target, text)
     if text == nil then target, text = nil, target end
     if type(text) ~= "string" then fail("t:type: a string to type expected, got " .. show(text)) end
-    if target ~= nil then click(self, "t:type", target, nil, 1) end
+    if target ~= nil then
+        local x, y, r = pointOf(self, "t:type", target)
+        announce("t:type", { kind = "type", target = target, text = text, rect = rectCopy(r), x = x, y = y })
+        clickAt(self, "t:type", x, y, 1)
+    else
+        announce("t:type", { kind = "type", text = text })
+    end
     native.injectText(text)
     frames("t:type", 1)
 end
@@ -446,10 +535,12 @@ end
 --- Replaces the text of the field `target`: clicks it, selects all (Ctrl+A) and types `text` over it.
 function T:fill(target, text)
     if type(text) ~= "string" then fail("t:fill: a string expected, got " .. show(text)) end
-    click(self, "t:fill", target, nil, 1)
-    self:press("Ctrl+A")
+    local x, y, r = pointOf(self, "t:fill", target)
+    announce("t:fill", { kind = "fill", target = target, text = text, rect = rectCopy(r), x = x, y = y })
+    clickAt(self, "t:fill", x, y, 1)
+    pressCombo("t:fill", "Ctrl+A")
     if text == "" then
-        self:press("Delete")
+        pressCombo("t:fill", "Delete")
     else
         native.injectText(text)
         frames("t:fill", 1)

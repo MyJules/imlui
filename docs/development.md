@@ -403,7 +403,7 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 ```
 
 **Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`, `smoke.rerun`,
-`smoke.modes`)
+`smoke.modes`), the UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`)
 and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
 labelled `gl`. Without a desktop session or a
 GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test presets, which also skip

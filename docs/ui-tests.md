@@ -3,6 +3,7 @@
 An app's UI tests are Lua scripts that drive the real UI: they click elements by id, type, press keys and check
 what the app shows. They run without a window or a GPU, on a simulated clock, so they are fast, give the same
 result every time and run on any platform imlui builds on. Each test runs in a fresh Lua state with the app loaded.
+To see what a test does, run it [in a window](#watching-tests) (`--watch`).
 
 ```lua
 -- tests/ui/counter_test.lua
@@ -96,10 +97,14 @@ In a file that has `using namespace imlui;`, `testing::` is ambiguous with Googl
 |---|---|
 | `--list` | Prints the tests, one id per line (`counter_test.lua::counts clicks`), and exits. |
 | `--filter <pattern>` | Runs the tests whose id is `<pattern>`, matches it as a glob (with `*` or `?`), or contains it. |
-| `--size <W>x<H>` | The display size in pixels (default 1280x800). |
+| `--size <W>x<H>` | The display size in pixels (default 1280x800); with `--watch`, the window's size in dp. |
+| `--watch` | Runs the tests in a window, to watch them: see [Watching tests](#watching-tests). |
+| `--slow <ms>` | With `--watch`: how long each action is held before it runs (default 300; `0` full speed). |
+| `--step` | With `--watch`: each action waits for Space or Enter. |
+| `--no-pause` | With `--watch`: a failure doesn't stop the run (unattended runs). |
 
-Exit code 0 when every test passed (or there are none), 1 when one failed or a filter matched nothing, 2 for a bad
-option. The output reads like GoogleTest's:
+Exit code 0 when every test passed (or there are none), 1 when one failed, a filter matched nothing or a watched run
+was stopped, 2 for a bad option (`--slow`, `--step` and `--no-pause` without `--watch` are). The output reads like GoogleTest's:
 
 ```
 [==========] Running 3 UI tests.
@@ -178,6 +183,74 @@ helper's line) and shows both values: `expected 3, got 2`.
 | `:contains(x)` | is a string containing `x`, or a table holding an item equal to `x` |
 | `:matches(pattern)` | is a string matching the Lua pattern |
 | `:visible(timeoutMs?)`, `:hidden(timeoutMs?)` | is a target on screen / not on screen, waiting up to `t.timeout` |
+
+## Watching tests
+
+`--watch` runs the same tests in a real window, so you can see what they do: the app as it ships, with the test's
+pointer, its target and a caption drawn over it.
+
+```
+myapp_uitests --watch                       # every test, each action held 300 ms
+myapp_uitests --watch --filter counter --slow 1000
+myapp_uitests --watch --step                # Space or Enter performs the next action
+```
+
+The tests run one after another in one window, through the `Engine` as the app runs: before each test the Engine
+reloads (a new Lua state with the app loaded, as headless; `ui.storage` emptied; ImGui's focus and active item
+cleared, since the ImGui context, unlike headless, stays from test to test). The window has the size `--size` gives
+(1280x800 dp by default, kept inside the screen's work area). The console output and the exit code are the headless
+ones; the frame counts differ (real frames at the monitor's rate).
+
+**What is drawn**, above everything (ImGui's foreground draw list):
+
+- the test's **pointer**, a ring at the injected position, filled while the button is down, with a ripple on each
+  press (where the OS can't move the real pointer, it is the only one that shows where the test points);
+- the action's **target** outlined, while the action is held and briefly after it;
+- a **caption strip** along the bottom: `[2/9]`, the test's id, the current action (`click "increment"`,
+  `type "Ann" into "name"`, `press Ctrl+S`, `drag "a" to (+40, +0)`), `passed` / `failed` at its end, and the keys
+  you can press;
+- after a **failure**, a panel with the message and a Continue button.
+
+**Keys** (the app gets none of the keyboard while the run lasts):
+
+| Key | |
+|---|---|
+| Space, Enter | With `--step`: performs the next action. After a failure: continues with the next test. |
+| Escape | Stops the run: the test in progress is reported `[ STOPPED  ]`, the rest don't run, exit code 1. Closing the window does the same. |
+
+**Pacing.** `--slow <ms>` holds each action that long before it runs, its target outlined and the pointer gliding
+there, and leaves a passed test on screen as long. `--slow 0` runs at full speed (a frame per step, as fast as the
+monitor refreshes). `--step` holds each action until you press Space or Enter. The waits a test makes (`t:frames`,
+`t:waitUntil`, an action waiting for its target) are never slowed down.
+
+**Failures.** A failed test stays on screen as it failed: its message in the panel, the last target outlined, the
+mouse given back to you so you can look around (hover, scroll; the keyboard still goes to the hotkeys). Enter or the
+panel's Continue button goes on with the next test; closing the window stops the run. `--no-pause` goes on at once,
+for unattended runs (the `gl` CTests run so): its window also opens without taking the focus, so it doesn't take the
+keyboard or the pointer of whoever works meanwhile.
+
+**Real input.** While a test runs, the real mouse, touch, pen and keyboard don't reach the app: an SDL event filter
+drops them (keeping the hotkeys), so ImGui sees only what the test injects. ImGui's SDL backend would still replace
+the injected mouse position with the OS pointer's when the window has the focus and the pointer is outside it; so
+while the window has the focus, the OS pointer is confined to it and moved to the test's pointer (you see it move to
+what is clicked; Alt+Tab or Escape gets it back). Without the focus the pointer is left alone, and needs to be.
+
+**The clock is real.** Timers, animations and `ui.time()` run on wall time: `t:wait(2000)` takes two seconds, and
+`t.timeout` and `t:waitUntil`'s timeout are wall time too. The time an action is held (`--slow`, `--step`) isn't
+part of them: an action is held after its target was found and before its input. A test that depends on how many
+frames fit in a time (rather than on waiting for a condition) can behave differently than headless.
+
+**Platforms.** Only SDL and ImGui are used. Where SDL can't move the OS pointer (Wayland), the drawn pointer shows
+where the test points; the backend doesn't read the global pointer there either, so nothing else is needed. Where
+the window manager ignores the request not to take the focus, an unattended run behaves as an attended one.
+
+How it works: the runner registers the singleton `__uitest_watch` (`imlui.testing.watch_session`: the current test,
+the options, the report, the input) and the element type `UiTestOverlay` (`imlui.testing.watch_overlay`) on an
+`Engine` whose entry script is `imlui:/uitest/watch.lua`. That driver loads the app (`ui.__load`) and returns its
+root, puts the overlay in `ui.__overlays`, starts the test and steps it from `ui.onFrame`, sets
+`uitest.holdActions` so each action stops at a step `"action"` before its input, and reloads (`ui.native.reload()`)
+for the next test or quits after the last. The step protocol is unchanged otherwise, and headless never sees
+`"action"`.
 
 ## The library underneath
 

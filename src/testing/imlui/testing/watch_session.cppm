@@ -1,0 +1,251 @@
+// WatchSession: a run of UI tests in a window (`--watch`), as its driver (imlui:/uitest/watch.lua) sees it: the
+// singleton `__uitest_watch` the watch mode registers on the Engine (imlui.testing.ui_tests). It knows which test runs
+// now and with what options, reports each test as the headless runner does (through the callbacks it was given),
+// gives the driver the script errors and the hotkeys, and holds the real input off while a test runs
+// (imlui.testing.watch_input). Part of imlui_testing: never in a shipped app.
+//
+// The driver runs once per test, in a new Lua state (a reload): begin() at its start, finish() when the test is over,
+// then advance() to the next test (true: reload) or the end (false: quit).
+export module imlui.testing.watch_session;
+
+import std;
+
+import imgui;
+import imlui.lua.errors;
+import imlui.testing.watch_input;
+import imlui.types.script_object;
+import imlui.types.type_builder;
+
+export namespace imlui::testing {
+
+class WatchSession final : public ScriptObject {
+public:
+    struct Test {
+        std::string file;      ///< the test file's resource name (test:/a_test.lua)
+        std::string id;        ///< `<file>::<name>`, or the file alone when it didn't load
+        std::string name;      ///< the test's name; empty when the file didn't load
+        std::string loadError; ///< why the file didn't load: reported without running
+    };
+    struct Options {
+        std::string entry;                 ///< the app's entry script
+        double slowMs = 300.0;             ///< how long each action is held before it runs
+        bool step = false;                 ///< each action waits for the Next hotkey
+        bool pause = true;                 ///< a failure is shown until the user continues
+        int maxFrames = 100000;            ///< a test that renders more frames fails
+        double width = 1280.0;             ///< the window's size (dp)
+        double height = 800.0;
+        std::filesystem::path storage;     ///< ui.storage's folder, emptied before each test
+        bool activate = true;              ///< the window takes the focus when it shows
+    };
+    struct Callbacks {
+        std::function<void(const Test&)> started;
+        std::function<void(const Test&, bool passed, const std::string& message, int frames)> finished;
+    };
+
+    WatchSession(std::vector<Test> tests, Options options, Callbacks callbacks);
+    ~WatchSession() override;
+    WatchSession(const WatchSession&) = delete;
+    WatchSession& operator=(const WatchSession&) = delete;
+    WatchSession(WatchSession&&) = delete;
+    WatchSession& operator=(WatchSession&&) = delete;
+
+    static void declare(TypeBuilder<WatchSession>& type);
+
+    // What the driver reads (read-only properties).
+    [[nodiscard]] std::string testId() const;
+    [[nodiscard]] std::string testFile() const;
+    [[nodiscard]] std::string testName() const;
+    [[nodiscard]] int index() const;  ///< 1-based, of count()
+    [[nodiscard]] int count() const;
+    [[nodiscard]] std::string entry() const { return m_options.entry; }
+    [[nodiscard]] double slow() const { return m_options.slowMs; }
+    [[nodiscard]] bool step() const { return m_options.step; }
+    [[nodiscard]] bool pause() const { return m_options.pause; }
+    [[nodiscard]] int maxFrames() const { return m_options.maxFrames; }
+    [[nodiscard]] double width() const { return m_options.width; }
+    [[nodiscard]] double height() const { return m_options.height; }
+
+    // What the driver calls (methods).
+    /// The current test starts: reported, the storage folder emptied, ImGui's focus and active item cleared (the
+    /// window, and with it the ImGui context, stays from test to test), the real input held off.
+    void begin();
+    /// The current test ended after `frames` frames: reported.
+    void finish(bool passed, std::string message, int frames);
+    /// Moves to the next test to run, reporting those that can't (a file that didn't load) on the way. False when
+    /// there is none: the run is over.
+    bool advance();
+    /// The script errors reported so far, as the headless runner reports them ("script error:\n..."); "" for none.
+    [[nodiscard]] std::string errors() const;
+    /// The oldest hotkey not taken yet: "next", "stop", or "".
+    std::string takeHotkey();
+    /// "block": no real input reaches the app (a test runs); "pass": the mouse does (a failure is shown).
+    void setInputMode(std::string mode);
+    /// Keeps the OS pointer at the test's pointer (window pixels) while the window has the focus.
+    void placeCursor(double x, double y);
+    void releaseCursor();
+    /// The user stopped the run (Escape).
+    void stop();
+
+    // What the runner reads when the Engine is done.
+    /// Whether a test is current (false when every test was reported before any could run).
+    [[nodiscard]] bool hasTest() const;
+    /// The tests reported, and how many of them failed.
+    [[nodiscard]] int ran() const { return m_ran; }
+    [[nodiscard]] const std::vector<std::string>& failed() const { return m_failed; }
+    /// The tests that didn't run, the one stopped in the middle included (the window was closed, or Escape).
+    [[nodiscard]] int notRun() const;
+    /// The test that was running when the run was stopped, or nullptr.
+    [[nodiscard]] const Test* interrupted() const;
+
+private:
+    /// From m_current on, reports the tests that can't run, up to the first that can (m_current) or the end.
+    void skipUnrunnable();
+
+    std::vector<Test> m_tests;
+    Options m_options;
+    Callbacks m_callbacks;
+    std::size_t m_current = 0;
+    bool m_running = false; ///< begin() was called for m_current, finish() not yet
+    bool m_inputInstalled = false;
+    int m_ran = 0;
+    std::vector<std::string> m_failed;
+};
+
+} // namespace imlui::testing
+
+module :private;
+
+namespace imlui::testing {
+
+WatchSession::WatchSession(std::vector<Test> tests, Options options, Callbacks callbacks)
+    : m_tests{std::move(tests)}, m_options{std::move(options)}, m_callbacks{std::move(callbacks)} {
+    skipUnrunnable();
+}
+
+WatchSession::~WatchSession() {
+    if (m_inputInstalled) uninstallWatchInput();
+}
+
+void WatchSession::declare(TypeBuilder<WatchSession>& type) {
+    type.doc("The UI tests' watch mode, for its driver (imlui:/uitest/watch.lua).")
+        .property("testId", &WatchSession::testId)
+        .property("testFile", &WatchSession::testFile)
+        .property("testName", &WatchSession::testName)
+        .property("index", &WatchSession::index)
+        .property("count", &WatchSession::count)
+        .property("entry", &WatchSession::entry)
+        .property("slow", &WatchSession::slow)
+        .property("step", &WatchSession::step)
+        .property("pause", &WatchSession::pause)
+        .property("maxFrames", &WatchSession::maxFrames)
+        .property("width", &WatchSession::width)
+        .property("height", &WatchSession::height)
+        .method("begin", &WatchSession::begin)
+        .method("finish", &WatchSession::finish, {"passed", "message", "frames"})
+        .method("advance", &WatchSession::advance)
+        .method("errors", &WatchSession::errors)
+        .method("takeHotkey", &WatchSession::takeHotkey)
+        .method("setInputMode", &WatchSession::setInputMode, {"mode"})
+        .method("placeCursor", &WatchSession::placeCursor, {"x", "y"})
+        .method("releaseCursor", &WatchSession::releaseCursor)
+        .method("stop", &WatchSession::stop);
+}
+
+std::string WatchSession::testId() const { return hasTest() ? m_tests[m_current].id : std::string{}; }
+std::string WatchSession::testFile() const { return hasTest() ? m_tests[m_current].file : std::string{}; }
+std::string WatchSession::testName() const { return hasTest() ? m_tests[m_current].name : std::string{}; }
+int WatchSession::index() const { return static_cast<int>(m_current) + 1; }
+int WatchSession::count() const { return static_cast<int>(m_tests.size()); }
+bool WatchSession::hasTest() const { return m_current < m_tests.size(); }
+
+void WatchSession::skipUnrunnable() {
+    while (hasTest() && !m_tests[m_current].loadError.empty()) {
+        const Test& t = m_tests[m_current];
+        if (m_callbacks.started) m_callbacks.started(t);
+        if (m_callbacks.finished) m_callbacks.finished(t, false, t.loadError, 0);
+        ++m_ran;
+        m_failed.push_back(t.id);
+        ++m_current;
+    }
+}
+
+void WatchSession::begin() {
+    if (!hasTest()) return;
+    if (!m_running && m_callbacks.started) m_callbacks.started(m_tests[m_current]);
+    m_running = true;
+    // A fresh ui.storage folder, as the headless runner gives each test.
+    std::error_code ec;
+    if (!m_options.storage.empty())
+        for (const auto& entry : std::filesystem::directory_iterator{m_options.storage, ec})
+            std::filesystem::remove_all(entry.path(), ec);
+    // The ImGui context outlives the reload: what the last test left focused or held goes. Between frames (a load).
+    if (ImGui::GetCurrentContext() != nullptr) {
+        ImGui::ClearActiveID();
+        ImGui::FocusWindow(nullptr);
+        ImGuiIO& io = ImGui::GetIO();
+        io.ClearInputKeys();
+        io.ClearInputMouse();
+    }
+    if (!m_inputInstalled) {
+        installWatchInput(m_options.activate);
+        m_inputInstalled = true;
+    }
+    setWatchInputMode(WatchInputMode::Block);
+}
+
+void WatchSession::finish(bool passed, std::string message, int frames) {
+    if (!hasTest() || !m_running) return;
+    m_running = false;
+    const Test& t = m_tests[m_current];
+    ++m_ran;
+    if (!passed) m_failed.push_back(t.id);
+    if (m_callbacks.finished) m_callbacks.finished(t, passed, message, frames);
+}
+
+bool WatchSession::advance() {
+    if (!hasTest()) return false;
+    if (m_running) finish(false, "the test was left unfinished", 0);
+    ++m_current;
+    skipUnrunnable();
+    return hasTest();
+}
+
+std::string WatchSession::errors() const {
+    if (luaui::errors().empty()) return {};
+    std::string out = "script error:";
+    for (const std::string& e : luaui::errors())
+        out += "\n" + e;
+    return out;
+}
+
+std::string WatchSession::takeHotkey() {
+    const std::optional<WatchHotkey> key = takeWatchHotkey();
+    if (!key) return {};
+    return *key == WatchHotkey::Stop ? "stop" : "next";
+}
+
+void WatchSession::setInputMode(std::string mode) {
+    if (!m_inputInstalled) return;
+    if (mode == "block")
+        setWatchInputMode(WatchInputMode::Block);
+    else if (mode == "pass")
+        setWatchInputMode(WatchInputMode::Pass);
+    else
+        throw std::invalid_argument{"setInputMode: \"block\" or \"pass\", got \"" + mode + "\""};
+}
+
+void WatchSession::placeCursor(double x, double y) {
+    if (m_inputInstalled) placeWatchCursor(static_cast<float>(x), static_cast<float>(y));
+}
+
+void WatchSession::releaseCursor() {
+    if (m_inputInstalled) releaseWatchCursor();
+}
+
+void WatchSession::stop() { releaseCursor(); }
+
+int WatchSession::notRun() const { return static_cast<int>(m_tests.size()) - m_ran; }
+
+const WatchSession::Test* WatchSession::interrupted() const { return hasTest() && m_running ? &m_tests[m_current] : nullptr; }
+
+} // namespace imlui::testing

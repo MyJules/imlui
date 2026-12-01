@@ -22,18 +22,28 @@
 // Then the test file is loaded and the test started; the runner steps it (uitest.step()), rendering the frames it asks
 // for and advancing the clock while it idles, until it passes or fails. A script error reported while the test runs
 // (luaui::errors(), the Engine's error overlay) fails it too.
+//
+// With UiTestsConfig::watch (`--watch`) the selected tests run in a window instead, through the Engine, so a person
+// can watch them: see runWatched() and imlui:/uitest/watch.lua, the driver the Engine runs as its entry script.
 export module imlui.testing.ui_tests;
 
 import std;
 
 import lua;
 import imlui.app.config;
+import imlui.app.engine;
+import imlui.embedded.imlui;
+import imlui.embedded.imlui_testing;
+import imlui.log;
 import imlui.lua.errors;
+import imlui.platform.graphics_api;
 import imlui.platform.process;
 import imlui.resources;
 import imlui.resources.directory_mount;
 import imlui.resources.package;
 import imlui.testing.headless_frame;
+import imlui.testing.watch_overlay;
+import imlui.testing.watch_session;
 import imlui.types.element;
 import imlui.types.registry;
 import imlui.types.script_object;
@@ -56,11 +66,23 @@ struct UiTestsConfig {
     /// system's temporary folder. Never the app's real per-user folder.
     std::filesystem::path storageRoot;
     int maxFrames = 100000; ///< a test that renders more frames fails (a wait that never ends)
+    /// Runs the tests in a window, through the Engine on the real clock, one after another, so a person can watch
+    /// them (docs/ui-tests.md, "Watching tests"). The same tests, report and exit code as headless.
+    bool watch = false;
+    /// With `watch`: how long each action (a click, a key, typing, ...) is held, its target outlined and the pointer
+    /// gliding there, before it runs; and how long a passed test stays on screen. 0: full speed.
+    int slowMs = 300;
+    /// With `watch`: each action waits for the user (Space or Enter) before it runs.
+    bool step = false;
+    /// With `watch`: a failed test stays on screen with its message until the user continues (Enter, or the panel's
+    /// button) or closes the window. Off for unattended runs, whose window then doesn't take the focus either.
+    bool pauseOnFailure = true;
     std::string usageError; ///< what defaultConfig() couldn't parse: run() prints it and the usage and returns 2
 };
 
-/// A config for `tests` of `app` from the command line: `--list`, `--filter <pattern>` (or `--filter=<pattern>`) and
-/// `--size <width>x<height>` (or `--size=...`). Anything else is a usage error (UiTestsConfig::usageError).
+/// A config for `tests` of `app` from the command line: `--list`, `--filter <pattern>` (or `--filter=<pattern>`),
+/// `--size <width>x<height>` (or `--size=...`), and the watch mode's `--watch`, `--slow <ms>` (or `--slow=<ms>`),
+/// `--step` and `--no-pause`, which need `--watch`. Anything else is a usage error (UiTestsConfig::usageError).
 [[nodiscard]] UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> app,
                                           std::vector<ResourcePackage> tests);
 
@@ -113,6 +135,8 @@ private:
     /// The tests of every test file the filter may select, in file and definition order.
     [[nodiscard]] std::vector<Test> discover();
     [[nodiscard]] Outcome runTest(const Test& test);
+    /// Runs `tests` in a window (UiTestsConfig::watch), printing as run() does. Returns run()'s exit code.
+    [[nodiscard]] int runWatched(const std::vector<Test>& tests);
 
     UiTestsConfig m_config;
     std::vector<std::function<void(TypeRegistry&)>> m_registrars;
@@ -134,13 +158,58 @@ constexpr std::string_view testRoot = "test:/";
 /// The names the runner keeps in the UI script environment.
 constexpr std::string_view rootName = "__uitest_root";
 constexpr std::string_view libraryName = "__uitest";
+/// The watch mode's driver, the Engine's entry script (src/testing/resources/uitest/watch.lua), and the global the
+/// session is registered as for it.
+constexpr std::string_view watchEntry = "imlui:/uitest/watch.lua";
+constexpr std::string_view sessionName = "__uitest_watch";
 
 void printUsage(std::ostream& out) {
     out << "usage: <ui tests> [--list] [--filter <pattern>] [--size <width>x<height>]\n"
+           "                  [--watch [--slow <ms>] [--step] [--no-pause]]\n"
            "  --list               print the test ids (<file>::<name>), one per line\n"
            "  --filter <pattern>   run the test with that id, else those whose id contains it or matches it as a\n"
            "                       glob (* and ?)\n"
-           "  --size <w>x<h>       the display size in pixels (default 1280x800)\n";
+           "  --size <w>x<h>       the display size in pixels (default 1280x800); with --watch, the window's in dp\n"
+           "  --watch              run the tests in a window, to watch them (Esc stops the run)\n"
+           "  --slow <ms>          with --watch: hold each action this long first (default 300; 0: full speed)\n"
+           "  --step               with --watch: wait for Space or Enter before each action\n"
+           "  --no-pause           with --watch: don't stop at a failure (for unattended runs)\n";
+}
+
+/// The lines run() prints for a test: before it, and its outcome.
+void printStarted(const std::string& id) { std::cout << "[ RUN      ] " << id << std::endl; }
+void printFinished(const std::string& id, bool passed, const std::string& message, int frames) {
+    if (passed) {
+        std::cout << std::format("[       OK ] {} ({} frames)", id, frames) << std::endl;
+    } else {
+        std::cout << message << '\n';
+        std::cout << std::format("[  FAILED  ] {} ({} frames)", id, frames) << std::endl;
+    }
+}
+
+/// The summary after the tests: `ran` of them ran, `failed` failed.
+void printSummary(std::size_t ran, const std::vector<std::string>& failed) {
+    std::cout << std::format("[==========] {} UI test{} ran.", ran, ran == 1 ? "" : "s") << '\n';
+    std::cout << std::format("[  PASSED  ] {} test{}.", ran - failed.size(), ran - failed.size() == 1 ? "" : "s")
+              << '\n';
+    if (!failed.empty()) {
+        std::cout << std::format("[  FAILED  ] {} test{}, listed below:", failed.size(), failed.size() == 1 ? "" : "s")
+                  << '\n';
+        for (const std::string& id : failed)
+            std::cout << "[  FAILED  ] " << id << '\n';
+    }
+    std::cout << std::flush;
+}
+
+/// The environment variable `name`, "" when unset.
+std::string environment(const char* name) {
+    // MSVC's CRT deprecates getenv in favor of _dupenv_s; read once, before the Engine starts (the CRT's copy of the
+    // environment is then made before a debug build's leak report takes its checkpoint, not shown as left behind).
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    const char* value = std::getenv(name);
+#pragma clang diagnostic pop
+    return value ? std::string{value} : std::string{};
 }
 
 /// `s` as a Lua string literal.
@@ -296,10 +365,29 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
     std::vector<std::string> args;
     for (int i = 1; i < argc; ++i)
         args.emplace_back(argv[i]);
+    bool slowGiven = false;
+    bool stepGiven = false;
+    bool noPauseGiven = false;
     for (std::size_t i = 0; i < args.size() && config.usageError.empty(); ++i) {
         bool missing = false;
         if (args[i] == "--list") {
             config.list = true;
+        } else if (args[i] == "--watch") {
+            config.watch = true;
+        } else if (args[i] == "--step") {
+            config.step = true;
+            stepGiven = true;
+        } else if (args[i] == "--no-pause") {
+            config.pauseOnFailure = false;
+            noPauseGiven = true;
+        } else if (auto slow = optionValue(args, i, "--slow", missing)) {
+            int ms = -1;
+            const char* end = slow->data() + slow->size();
+            if (const auto r = std::from_chars(slow->data(), end, ms); missing || r.ec != std::errc{} || r.ptr != end)
+                ms = -1;
+            if (ms < 0) config.usageError = "--slow needs a number of milliseconds >= 0";
+            config.slowMs = ms;
+            slowGiven = true;
         } else if (auto filter = optionValue(args, i, "--filter", missing)) {
             if (missing) config.usageError = "--filter needs a pattern";
             config.filter = std::move(*filter);
@@ -321,6 +409,8 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
             config.usageError = "unknown argument '" + args[i] + "'";
         }
     }
+    if (config.usageError.empty() && !config.watch && (slowGiven || stepGiven || noPauseGiven))
+        config.usageError = std::string{slowGiven ? "--slow" : stepGiven ? "--step" : "--no-pause"} + " needs --watch";
     return config;
 }
 
@@ -485,33 +575,87 @@ int UiTests::run() {
 
     std::cout << std::format("[==========] Running {} UI test{}.", tests.size(), tests.size() == 1 ? "" : "s")
               << std::endl;
+    if (m_config.watch) return runWatched(tests);
     std::vector<std::string> failed;
     for (const Test& t : tests) {
-        std::cout << "[ RUN      ] " << t.id << std::endl;
+        printStarted(t.id);
         Outcome outcome;
         if (!t.loadError.empty())
             outcome.message = t.loadError;
         else
             outcome = runTest(t);
-        if (outcome.passed) {
-            std::cout << std::format("[       OK ] {} ({} frames)", t.id, outcome.frames) << std::endl;
-        } else {
-            std::cout << outcome.message << '\n';
-            std::cout << std::format("[  FAILED  ] {} ({} frames)", t.id, outcome.frames) << std::endl;
-            failed.push_back(t.id);
+        printFinished(t.id, outcome.passed, outcome.message, outcome.frames);
+        if (!outcome.passed) failed.push_back(t.id);
+    }
+    printSummary(tests.size(), failed);
+    return failed.empty() ? 0 : 1;
+}
+
+int UiTests::runWatched(const std::vector<Test>& tests) {
+    const StorageFolder storage{m_config.storageRoot};
+    if (storage.path().empty()) {
+        std::cout << "can't create a storage folder for the tests" << std::endl;
+        return 1;
+    }
+    std::vector<WatchSession::Test> list;
+    for (const Test& t : tests)
+        list.push_back({.file = t.file, .id = t.id, .name = t.name, .loadError = t.loadError});
+    WatchSession session{std::move(list),
+                         {
+                             .entry = m_config.entry,
+                             .slowMs = static_cast<double>(m_config.slowMs),
+                             .step = m_config.step,
+                             .pause = m_config.pauseOnFailure,
+                             .maxFrames = m_config.maxFrames,
+                             .width = static_cast<double>(m_config.width),
+                             .height = static_cast<double>(m_config.height),
+                             .storage = storage.path(),
+                             .activate = m_config.pauseOnFailure,
+                         },
+                         {
+                             .started = [](const WatchSession::Test& t) { printStarted(t.id); },
+                             .finished = [](const WatchSession::Test& t, bool passed, const std::string& message,
+                                            int frames) { printFinished(t.id, passed, message, frames); },
+                         }};
+    int windowError = 0;
+    if (session.hasTest()) {
+        // The Engine as an app's host makes it, with the watch mode's driver for its entry script: the library's files
+        // (and the test library's, with the driver), the app's and the tests'. No hot reload: the driver reloads.
+        EngineConfig engineConfig;
+        embedded::imlui::mount(engineConfig.resources);
+        embedded::imlui_testing::mount(engineConfig.resources);
+        mountPackages(engineConfig.resources, m_config.app);
+        mountPackages(engineConfig.resources, m_config.tests);
+        engineConfig.entry = std::string{watchEntry};
+        engineConfig.window.title = "UI tests";
+        engineConfig.hotReload = false;
+        engineConfig.storageDir = storage.path();
+        // As an app's host: IMLUI_RENDERER picks the renderer (what the app's root asks for otherwise).
+        if (const std::string renderer = environment("IMLUI_RENDERER"); !renderer.empty()) {
+            engineConfig.renderer = platform::parseGraphicsApi(renderer);
+            if (!engineConfig.renderer) log::warn("IMLUI_RENDERER: unknown renderer '{}' (ignored)", renderer);
         }
+        Engine engine{std::move(engineConfig)};
+        for (const auto& registrar : m_registrars)
+            registrar(engine.types());
+        engine.registerType<WatchOverlay>("UiTestOverlay");
+        engine.registerSingleton(std::string{sessionName}, session);
+        windowError = engine.run();
     }
-    std::cout << std::format("[==========] {} UI test{} ran.", tests.size(), tests.size() == 1 ? "" : "s") << '\n';
-    std::cout << std::format("[  PASSED  ] {} test{}.", tests.size() - failed.size(),
-                             tests.size() - failed.size() == 1 ? "" : "s")
-              << '\n';
-    if (!failed.empty()) {
-        std::cout << std::format("[  FAILED  ] {} test{}, listed below:", failed.size(), failed.size() == 1 ? "" : "s")
-                  << '\n';
-        for (const std::string& id : failed)
-            std::cout << "[  FAILED  ] " << id << '\n';
+    if (const WatchSession::Test* t = session.interrupted())
+        std::cout << std::format("[ STOPPED  ] {}", t->id) << std::endl;
+    const std::vector<std::string>& failed = session.failed();
+    printSummary(static_cast<std::size_t>(session.ran()), failed);
+    if (session.notRun() > 0) {
+        std::cout << std::format("[==========] Stopped: {} UI test{} didn't run.", session.notRun(),
+                                 session.notRun() == 1 ? "" : "s")
+                  << std::endl;
+        return 1;
     }
-    std::cout << std::flush;
+    if (windowError != 0) {
+        std::cout << "the window didn't open (see the log)" << std::endl;
+        return 1;
+    }
     return failed.empty() ? 0 : 1;
 }
 

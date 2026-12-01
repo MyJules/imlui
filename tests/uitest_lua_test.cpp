@@ -483,4 +483,81 @@ end)
     EXPECT_FALSE(ImGui::GetIO().MouseDown[0]);
 }
 
+// Every action records itself (uitest.lastAction, uitest.pointer) for a runner that shows it, the watch mode.
+TEST_F(UitestLuaTest, ActionsAreRecorded) {
+    loadOk(counterApp, R"lua(
+test("click", function(t) t:frames(2); t:click("inc") end)
+test("type", function(t) t:frames(2); t:type("nameField", "Ann") end)
+test("type focused", function(t) t:type("x") end)
+test("press", function(t) t:press("Ctrl+A") end)
+test("fill", function(t) t:frames(2); t:fill("nameField", "Bo") end)
+test("drag", function(t) t:frames(2); t:drag("inc", { dx = 10, dy = -5 }) end)
+test("scroll", function(t) t:frames(2); t:scroll("inc", 2) end)
+test("hover", function(t) t:frames(2); t:hover(inc) end)
+)lua");
+    const auto label = [&] { return eval("require('uitest').lastAction.label"); };
+    EXPECT_EQ(eval("require('uitest').lastAction"), "nil");
+    expectPass("click");
+    EXPECT_EQ(label(), R"(click "inc")");
+    EXPECT_EQ(eval("require('uitest').lastAction.kind"), "click");
+    EXPECT_EQ(eval("require('uitest').lastAction.target"), R"("inc")");
+    EXPECT_EQ(eval("require('uitest').lastAction.rect.width > 0"), "true");
+    // The point is the rect's center, in window pixels (the dp scale is 1 here).
+    EXPECT_EQ(eval("(function(a) return math.abs(a.x - (a.rect.x + a.rect.width / 2)) < 1e-6 end)("
+                   "require('uitest').lastAction)"),
+              "true");
+    EXPECT_EQ(eval("require('uitest').pointer.down"), "false");
+    const std::string seq = eval("require('uitest').lastAction.seq");
+    expectPass("type");
+    EXPECT_EQ(label(), R"(type "Ann" into "nameField")");
+    EXPECT_NE(eval("require('uitest').lastAction.seq"), seq);
+    expectPass("type focused");
+    EXPECT_EQ(label(), R"(type "x")");
+    EXPECT_EQ(eval("require('uitest').lastAction.rect"), "nil");
+    expectPass("press");
+    EXPECT_EQ(label(), "press Ctrl+A");
+    expectPass("fill");
+    EXPECT_EQ(label(), R"(fill "nameField" with "Bo")"); // its click and Ctrl+A aren't actions of their own
+    expectPass("drag");
+    EXPECT_EQ(label(), R"(drag "inc" to (+10, -5))");
+    EXPECT_EQ(eval("(function(a) return a.toX - a.x end)(require('uitest').lastAction)"), "10.0");
+    expectPass("scroll");
+    EXPECT_EQ(label(), R"(scroll 2 over "inc")");
+    expectPass("hover");
+    EXPECT_EQ(label(), R"(hover "inc")"); // an element by its id
+}
+
+// uitest.holdActions: each action is handed to the runner ("action") once its target is found, before any input.
+TEST_F(UitestLuaTest, HeldActionsStepBeforeTheirInput) {
+    loadOk(counterApp, R"lua(
+test("two", function(t)
+    t:frames(2)
+    t:click("inc")
+    t:press("Tab")
+end)
+)lua");
+    ASSERT_EQ(m_h->run("require('uitest').holdActions = true; require('uitest').start('two')"), "");
+    lua::State* state = m_h->state();
+    std::vector<std::string> actions;
+    std::string kind;
+    for (int i = 0; i < 1000 && kind != "pass" && kind != "fail"; ++i) {
+        ASSERT_EQ(m_h->run("_G.__kind, _G.__arg = require('uitest').step()"), "");
+        lua::getglobal(state, "__kind");
+        kind = lua::toStringAny(state, -1);
+        lua::getglobal(state, "__arg");
+        const double number = lua::isnumber(state, -1) ? lua::tonumber(state, -1) : 0.0;
+        lua::pop(state, 2);
+        if (kind == "action") {
+            actions.push_back(eval("require('uitest').lastAction.label"));
+            // Nothing injected yet: the click hasn't counted.
+            if (actions.size() == 1) EXPECT_EQ(eval("s.count"), "0");
+        } else if (kind == "frames") {
+            m_h->renderFrames("root", static_cast<int>(number));
+        }
+    }
+    EXPECT_EQ(kind, "pass");
+    EXPECT_EQ(actions, (std::vector<std::string>{R"(click "inc")", "press Tab"}));
+    EXPECT_EQ(eval("s.count"), "1");
+}
+
 } // namespace
