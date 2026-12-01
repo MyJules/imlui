@@ -42,6 +42,7 @@ import imlui.resources;
 import imlui.resources.directory_mount;
 import imlui.resources.package;
 import imlui.testing.expected_errors;
+import imlui.testing.runner_host;
 import imlui.testing.headless_frame;
 import imlui.testing.watch_overlay;
 import imlui.testing.watch_session;
@@ -68,6 +69,9 @@ struct UiTestsConfig {
     /// system's temporary folder. Never the app's real per-user folder.
     std::filesystem::path storageRoot;
     int maxFrames = 100000; ///< a test that renders more frames fails (a wait that never ends)
+    /// Runs every selected test this many times (headless only): a test that passed on some runs and failed on others
+    /// is reported FLAKY (with its first failure) and counts as failed.
+    int repeatCount = 1;
     /// Runs the tests in a window, through the Engine on the real clock, one after another, so a person can watch
     /// them (docs/ui-tests.md, "Watching tests"). The same tests, report and exit code as headless.
     bool watch = false;
@@ -211,14 +215,17 @@ constexpr std::string_view watchEntry = "imlui:/uitest/watch.lua";
 constexpr std::string_view sessionName = "__uitest_watch";
 /// The Lua global of t:expectError's side (ExpectedErrors), registered in every test's state.
 constexpr std::string_view expectedErrorsName = "__uitest_errors";
+/// The Lua global of the headless runner's RunnerHost (the real clock).
+constexpr std::string_view hostName = "__uitest_host";
 
 void printUsage(std::ostream& out) {
-    out << "usage: <ui tests> [--list] [--filter <pattern>] [--size <width>x<height>]\n"
+    out << "usage: <ui tests> [--list] [--filter <pattern>] [--size <width>x<height>] [--repeat <n>]\n"
            "                  [--watch [--slow <ms>] [--step] [--no-pause]]\n"
            "  --list               print the test ids (<file>::<name>), one per line\n"
            "  --filter <pattern>   run the test with that id, else those whose id contains it or matches it as a\n"
            "                       glob (* and ?)\n"
            "  --size <w>x<h>       the display size in pixels (default 1280x800); with --watch, the window's in dp\n"
+           "  --repeat <n>         run every test n times; one that passes and fails is reported FLAKY\n"
            "  --watch              run the tests in a window, to watch them (Esc stops the run)\n"
            "  --slow <ms>          with --watch: hold each action this long first (default 300; 0: full speed)\n"
            "  --step               with --watch: wait for Space or Enter before each action\n"
@@ -417,6 +424,7 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
     bool slowGiven = false;
     bool stepGiven = false;
     bool noPauseGiven = false;
+    bool repeatGiven = false;
     for (std::size_t i = 0; i < args.size() && config.usageError.empty(); ++i) {
         bool missing = false;
         if (args[i] == "--list") {
@@ -437,6 +445,14 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
             if (ms < 0) config.usageError = "--slow needs a number of milliseconds >= 0";
             config.slowMs = ms;
             slowGiven = true;
+        } else if (auto count = optionValue(args, i, "--repeat", missing)) {
+            int n = 0;
+            const char* end = count->data() + count->size();
+            if (const auto r = std::from_chars(count->data(), end, n); missing || r.ec != std::errc{} || r.ptr != end)
+                n = 0;
+            if (n < 1) config.usageError = "--repeat needs a number of runs >= 1";
+            config.repeatCount = std::max(n, 1);
+            repeatGiven = true;
         } else if (auto filter = optionValue(args, i, "--filter", missing)) {
             if (missing) config.usageError = "--filter needs a pattern";
             config.filter = std::move(*filter);
@@ -458,6 +474,7 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
             config.usageError = "unknown argument '" + args[i] + "'";
         }
     }
+    if (config.usageError.empty() && config.watch && repeatGiven) config.usageError = "--repeat doesn't go with --watch";
     if (config.usageError.empty() && !config.watch && (slowGiven || stepGiven || noPauseGiven))
         config.usageError = std::string{slowGiven ? "--slow" : stepGiven ? "--step" : "--no-pause"} + " needs --watch";
     return config;
@@ -529,6 +546,7 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
     // t:expectError's side (imlui.testing.expected_errors), fresh for every test.
     resetExpectedErrors();
     h.types().registerSingleton(std::string{expectedErrorsName}, std::make_shared<ExpectedErrors>());
+    h.types().registerSingleton(std::string{hostName}, std::make_shared<RunnerHost>()); // the real clock
     mountPackages(h.resources(), m_config.app);
     mountPackages(h.resources(), m_config.tests);
     {
@@ -604,6 +622,13 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
                 return fail("uitest.step: \"frames\" needs a whole number of frames >= 1, got '" + step.text + "'");
             for (double i = 0; i < amount; ++i)
                 if (!renderFrame()) return frameFailure();
+        } else if (what == "sleep") {
+            // A wait past its budget of the simulated clock, for background work: real time passes (the posted
+            // results run before the next frame), then a frame.
+            if (!(amount >= 0.0 && amount <= 1.0))
+                return fail("uitest.step: \"sleep\" needs a number of seconds from 0 to 1, got '" + step.text + "'");
+            std::this_thread::sleep_for(std::chrono::duration<double>(amount));
+            if (!renderFrame()) return frameFailure();
         } else if (what == "idle") {
             if (!(amount >= 0.0))
                 return fail("uitest.step: \"idle\" needs a number of seconds >= 0, got '" + step.text + "'");
@@ -641,15 +666,32 @@ int UiTests::run() {
               << std::endl;
     if (m_config.watch) return runWatched(tests);
     std::vector<std::string> failed;
+    const int runs = std::max(m_config.repeatCount, 1);
     for (const Test& t : tests) {
         printStarted(t.id);
+        if (!t.loadError.empty()) {
+            printFinished(t.id, false, t.loadError, 0);
+            failed.push_back(t.id);
+            continue;
+        }
+        // Every run in a fresh harness (runTest): the first failure is the one reported.
+        int failures = 0;
+        Outcome first;
         Outcome outcome;
-        if (!t.loadError.empty())
-            outcome.message = t.loadError;
-        else
+        for (int run = 0; run < runs; ++run) {
             outcome = runTest(t);
-        printFinished(t.id, outcome.passed, outcome.message, outcome.frames);
-        if (!outcome.passed) failed.push_back(t.id);
+            if (!outcome.passed && failures++ == 0) first = outcome;
+        }
+        if (failures == 0) {
+            printFinished(t.id, true, {}, outcome.frames);
+        } else if (failures < runs) {
+            std::cout << first.message << '\n';
+            std::cout << std::format("[  FLAKY   ] {} (failed {} of {} runs)", t.id, failures, runs) << std::endl;
+            failed.push_back(t.id);
+        } else {
+            printFinished(t.id, false, first.message, first.frames);
+            failed.push_back(t.id);
+        }
     }
     printSummary(tests.size(), failed);
     return failed.empty() ? 0 : 1;

@@ -11,15 +11,33 @@ namespace {
 /// A stand-in for an app's C++ backend: one value, written by the tests.
 class Backend final : public imlui::ScriptObject {
 public:
-    static void declare(imlui::TypeBuilder<Backend>& type) { type.property("value", &Backend::value, &Backend::setValue); }
+    static void declare(imlui::TypeBuilder<Backend>& type) {
+        type.property("value", &Backend::value, &Backend::setValue).method("work", &Backend::work, {"ms"});
+    }
+    ~Backend() override { m_work.cancel(); } // its `then` must not run on a destroyed backend
     [[nodiscard]] double value() const { return m_value; }
     void setValue(double v) {
         m_value = v;
         notify("value");
     }
 
+    /// Sets `value` to 1 after `ms` milliseconds of real time on a worker thread: background work, which the
+    /// simulated clock doesn't hurry.
+    void work(int ms) {
+        m_work = runAsyncThen(
+            [ms] {
+                std::this_thread::sleep_for(std::chrono::milliseconds{ms});
+                return 1;
+            },
+            [this](int done) {
+                setValue(done);
+                return done;
+            });
+    }
+
 private:
     double m_value = 0.0;
+    imlui::Future<int> m_work;
 };
 
 /// The host's part, a template so the app's own host (an imlui::Engine) could call it too.

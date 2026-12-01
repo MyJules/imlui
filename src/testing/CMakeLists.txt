@@ -28,6 +28,7 @@ target_sources(imlui_testing
         FILES imlui/testing.cppm
               imlui/testing/expected_errors.cppm
               imlui/testing/headless_frame.cppm
+              imlui/testing/runner_host.cppm
               imlui/testing/ui_tests.cppm
               imlui/testing/watch_input.cppm
               imlui/testing/watch_overlay.cppm

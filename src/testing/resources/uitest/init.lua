@@ -264,18 +264,43 @@ local function frames(what, n)
     if n > 0 then yield(TOKEN, "frames", n) end
 end
 
+-- Asks the runner for another step (`"sleep", seconds`: real time, then a frame). Only from the test's coroutine.
+local function yieldStep(what, step, arg)
+    if runningTest() == nil then
+        fail(what .. ": call it from the test function itself (not from a timer, a handler or an async function)")
+    end
+    yield(TOKEN, step, arg)
+end
+
 -- Calls check() every frame until it returns a truthy value (returned), for `timeoutMs` of the simulated clock and at
 -- least one frame. On timeout returns nil, the frames rendered and the ms waited. A frame cap (one per ms) guards
 -- against a clock that doesn't move.
+-- The headless runner's real clock (imlui.testing.runner_host), or nil (watch mode: the app's clock is real; a test of
+-- the library without the runner).
+local function realNow()
+    local host = rawget(_G, "__uitest_host")
+    return host and host:realTime() or nil
+end
+
+-- Renders frames until check() is truthy, for up to `timeoutMs` of the app's clock. Headless, that clock is simulated
+-- (frames take milliseconds), so once its budget is spent the wait goes on until `timeoutMs` of real time have passed
+-- too, sleeping 10ms between frames ("sleep" steps): background work takes real time, and the app's clock doesn't
+-- race ahead meanwhile. Returns check()'s value, or nil, the frames rendered and the ms waited on the app's clock.
 local function poll(what, timeoutMs, check)
     local start, count = ui.time(), 0
+    local realStart = realNow()
     local cap = math.ceil(timeoutMs) + 10
     while true do
         local v = check()
         if v then return v end
         local waited = (ui.time() - start) * 1000
-        if (waited >= timeoutMs and count > 0) or count >= cap then return nil, count, waited end
-        frames(what, 1)
+        if (waited >= timeoutMs and count > 0) or count >= cap then
+            local real = realStart and (realNow() - realStart) * 1000
+            if real == nil or real >= timeoutMs then return nil, count, waited end
+            yieldStep(what, "sleep", 0.01)
+        else
+            frames(what, 1)
+        end
         count = count + 1
     end
 end

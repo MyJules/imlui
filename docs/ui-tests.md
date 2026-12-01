@@ -47,7 +47,12 @@ the test expects it (`t:expectError`), or when it renders more than 100 000 fram
 
 **Time.** The app's clock is simulated: every frame advances it by 1/60 s, and `t:wait(ms)` advances it without
 rendering. Timers, animations, `ui.time()` and frame requests all run on it, so a 2-second timeout takes no real
-time. Work done on worker threads (C++ [`runAsync`](extending.md#threading-and-frame-requests)) still takes real time; what it posts back runs between frames, so wait for its result with `t:waitUntil`.
+time. Work done on worker threads (C++ [`runAsync`](extending.md#threading-and-frame-requests)) still takes real time;
+what it posts back runs between frames, so wait for its result with `t:waitUntil`. A wait (`t:waitUntil`, the
+actions' wait for their target, `:visible()`) gives up only when its time has passed on **both** clocks: once the
+simulated budget is spent (60 frames for a second, a few milliseconds headless), it goes on for the same time of real
+time, rendering a frame every 10ms (the app's clock barely moves meanwhile). So a slow or busy machine doesn't fail a
+test whose background work just took longer, and a wait that never succeeds costs its timeout in real time.
 
 ## Setting it up in an app
 
@@ -137,6 +142,7 @@ at run time.
 | `--list` | Prints the tests, one id per line (`counter_test.lua::counts clicks`), and exits. |
 | `--filter <pattern>` | Runs the tests whose id is `<pattern>`, matches it as a glob (with `*` or `?`), or contains it. |
 | `--size <W>x<H>` | The display size in pixels (default 1280x800); with `--watch`, the window's size in dp. |
+| `--repeat <n>` | Runs every selected test `n` times, each in a fresh state. A test that passes on some runs and fails on others is reported `[  FLAKY   ] <id> (failed k of n runs)` with its first failure, and counts as failed. Not with `--watch`. |
 | `--watch` | Runs the tests in a window, to watch them: see [Watching tests](#watching-tests). |
 | `--slow <ms>` | With `--watch`: how long each action is held before it runs (default 300; `0` full speed). |
 | `--step` | With `--watch`: each action waits for Space or Enter. |
@@ -295,6 +301,23 @@ root, puts the overlay in `ui.__overlays`, starts the test and steps it from `ui
 `uitest.holdActions` so each action stops at a step `"action"` before its input, and reloads (`ui.native.reload()`)
 for the next test or quits after the last. The step protocol is unchanged otherwise, and headless never sees
 `"action"`.
+
+## Flaky tests
+
+A test is deterministic as long as it waits for outcomes instead of assuming moments. Every test gets a fresh Lua
+state, backend and storage, the clock is simulated and the fonts are bundled, so what can still vary between runs is:
+
+- **Work on other threads.** A worker finishes when it finishes: `expect(backend.loading):truthy()` right after
+  starting a scan races it (the scan may be over before the next frame). Wait for the outcome (`t:waitUntil`), or
+  count what happens on the main thread (`connect(backend, "onLoadingChanged", ...)` sees a scan start at the call).
+- **The real clock in watch mode.** Waits are wall time there: a busy machine can make a watched run fail where the
+  headless one passes.
+- **`pairs` order.** Lua orders a table's keys differently in every state: code (the app's or the test's) that relies
+  on the order of `pairs` can differ between runs. Use arrays, or sort.
+- **The app's own randomness** (`math.random` is seeded anew in every state).
+
+Before committing a new test, run it a few times: `--repeat 20 --filter <id>`, or with CTest
+`ctest -L uitest --repeat until-fail:20`.
 
 ## The library underneath
 

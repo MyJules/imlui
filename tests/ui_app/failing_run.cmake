@@ -78,6 +78,22 @@ run_exe(out 1 --filter "broken_test.lua")
 expect_line("${out}" "loading test:/broken_test.lua")
 expect_line("${out}" "[  FAILED  ] broken_test.lua")
 
+# --repeat: a test that passes on some runs and fails on others is FLAKY (40 coin flips: all alike 1 in 2^39).
+execute_process(COMMAND ${CMAKE_COMMAND} -E env IMLUI_UI_FLAKY=1 ${EXE} --repeat 40 --filter "a coin flip"
+                OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE result TIMEOUT 240)
+string(REPLACE "
+" "" out "${out}")
+if(NOT result STREQUAL 1)
+    message(FATAL_ERROR "--repeat 40 on the coin flip exited with ${result}, expected 1:
+${out}
+${err}")
+endif()
+expect_line("${out}" "[  FLAKY   ] flaky_test.lua::a coin flip (failed ")
+expect_line("${out}" "the coin: expected 1, got 2")
+run_exe(out 0 --repeat 3 --filter "passes")
+expect_line("${out}" "[       OK ] expect_test.lua::passes")
+run_exe(out 2 --repeat 0) # a usage error (the message goes to stderr)
+
 # All of them: one passes, eight fail.
 run_exe(out 1)
 expect_line("${out}" "[==========] Running 9 UI tests.")

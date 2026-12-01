@@ -176,9 +176,10 @@ local function step(now)
                 tostring(arg) .. "'")
         end
         waitFrames = math.floor(arg)
-    elseif what == "idle" then
+    elseif what == "idle" or what == "sleep" then -- on the real clock both are time passing, then a frame
         if type(arg) ~= "number" or not (arg >= 0) then
-            return finish(false, "uitest.step: \"idle\" needs a number of seconds >= 0, got '" .. tostring(arg) .. "'")
+            return finish(false, "uitest.step: \"" .. what .. "\" needs a number of seconds >= 0, got '" ..
+                tostring(arg) .. "'")
         end
         idleUntil = now + arg
     elseif what == "action" then
