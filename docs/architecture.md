@@ -299,12 +299,18 @@ context or claim from the ImGui backend).
 `ApplicationWindow { titleBar = false }` ([Elements](elements.md#applicationwindow)) is read with the `renderer`, before
 the window opens, and `Window::setTitleBar(false)` makes `Window::open` create it with `SDL_WINDOW_BORDERLESS` on top of
 `SDL_WINDOW_RESIZABLE`. On Windows, SDL gives such a window its "borderless windowed" style, which keeps `WS_CAPTION`,
-`WS_THICKFRAME` and `WS_MAXIMIZEBOX`, and answers `WM_NCCALCSIZE` with no non-client area (the work area while
-maximized): the OS still snaps, maximizes, minimizes and animates it like a framed window, and the app's frame fills
+`WS_THICKFRAME` and `WS_MAXIMIZEBOX`, and answers `WM_NCCALCSIZE` with no non-client area: the OS still snaps, maximizes, minimizes and animates it like a framed window, and the app's frame fills
 it. DWM draws neither shadow nor rounded corners for a window with no frame, so `open` (`styleBorderless` in
 `src/wrap/window.cppm`, the module that already holds the DWM title bar colors; all of it under `_WIN32`) extends the
 DWM frame 1px into the client area (`DwmExtendFrameIntoClientArea`, which brings the shadow back; the app draws over
 that pixel) and asks for `DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND` (Windows 11; earlier versions fail the call).
+Maximized, Windows sizes a window with a resizable frame to the work area plus its invisible frame on every side
+(about 8px), and SDL's answer gave all of it to the client area: the app drew past the screen's edges and over the
+taskbar, which then took no clicks where the window covered it. So `styleBorderless` also subclasses the window
+(`SetWindowSubclass`, `maximizedFrameProc`): after SDL's `WM_NCCALCSIZE`, a maximized window's client area is its
+monitor's work area (the screen less the taskbar), as a framed window's is (measured: 1920 x 1032 at 0, 0 on a
+1920 x 1080 monitor with a 48px taskbar). With an auto-hiding taskbar the work area is the whole monitor, so a pixel
+is left free on the taskbar's edge (`SHAppBarMessage(ABM_GETAUTOHIDEBAREX)`), where the mouse brings it out.
 Neither touches the renderer, so OpenGL and SDL_GPU (Direct3D 12) both work.
 
 **The hit test.** What moves and resizes the window is `SDL_SetWindowHitTest`: on every pointer move over the window

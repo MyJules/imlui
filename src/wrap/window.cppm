@@ -18,7 +18,9 @@ module;
 #if defined(_WIN32)
 // The native window handle, for the title bar colors (DwmSetWindowAttribute).
 #include <windows.h>
+#include <commctrl.h> // SetWindowSubclass: a maximized borderless window's client area (maximizedFrameProc)
 #include <dwmapi.h>
+#include <shellapi.h> // SHAppBarMessage: an auto-hiding taskbar's edge
 #endif
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
@@ -330,11 +332,47 @@ SDL_HitTestResult hitTest(SDL_Window*, const SDL_Point* point, void* data) {
 /// whole window to the client area (WM_NCCALCSIZE): DWM then draws neither the shadow nor the rounded corners. A frame
 /// extended 1px into the client area brings the shadow back (the app draws over that pixel), and the corner preference
 /// asks for the rounded corners (Windows 11; earlier versions fail the call, which is fine).
+#if defined(_WIN32)
+/// A maximized window without a title bar: Windows sizes a maximized window with a resizable frame to the monitor's work
+/// area plus its (invisible) frame on every side, and SDL gives the whole window to the client area, so the app drew
+/// about 8px past every edge of the screen, over the taskbar too, which then took no clicks where the window covered
+/// it. After SDL's WM_NCCALCSIZE, the client area of a maximized window is the work area of its monitor (the screen
+/// less the taskbar), as a framed window's is. With an auto-hiding taskbar the work area is the whole monitor: a
+/// pixel is left free at the taskbar's edge, so the mouse can still bring it out.
+LRESULT CALLBACK maximizedFrameProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR) {
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(hwnd, maximizedFrameProc, id);
+    const LRESULT result = DefSubclassProc(hwnd, msg, wparam, lparam);
+    if (msg != WM_NCCALCSIZE || wparam == FALSE || !IsZoomed(hwnd)) return result;
+    HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{};
+    mi.cbSize = sizeof mi;
+    if (!monitor || !GetMonitorInfoW(monitor, &mi)) return result;
+    RECT& rc = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0];
+    rc = mi.rcWork;
+    if (EqualRect(&mi.rcWork, &mi.rcMonitor)) {
+        // An auto-hiding taskbar on one of this monitor's edges (ABM_GETAUTOHIDEBAREX asks per edge and monitor).
+        const auto autoHides = [&](UINT edge) {
+            APPBARDATA abd{};
+            abd.cbSize = sizeof abd;
+            abd.uEdge = edge;
+            abd.rc = mi.rcMonitor;
+            return SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &abd) != 0;
+        };
+        if (autoHides(ABE_BOTTOM)) --rc.bottom;
+        else if (autoHides(ABE_TOP)) ++rc.top;
+        else if (autoHides(ABE_LEFT)) ++rc.left;
+        else if (autoHides(ABE_RIGHT)) --rc.right;
+    }
+    return result;
+}
+#endif
+
 void styleBorderless([[maybe_unused]] SDL_Window* window) {
 #if defined(_WIN32)
     auto* hwnd = static_cast<HWND>(
         SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
     if (!hwnd) return;
+    SetWindowSubclass(hwnd, maximizedFrameProc, 1, 0); // removed with the window (WM_NCDESTROY)
     constexpr DWORD cornerPreference = 33; // DWMWA_WINDOW_CORNER_PREFERENCE; the SDK may lack it
     constexpr int round = 2;               // DWMWCP_ROUND
     DwmSetWindowAttribute(hwnd, cornerPreference, &round, sizeof round);
