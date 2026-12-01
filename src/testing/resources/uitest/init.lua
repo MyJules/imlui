@@ -456,6 +456,26 @@ function T:fill(target, text)
     end
 end
 
+--- The value of prop `name` of `target` (an element or an app-level id) as the element shows it: a binding
+--- (`text = function(self) ... end`) is called with the element, as the renderer reads it. For a prop whose value is
+--- itself a function (`onClicked`, a `model` function, a delegate), read the field directly instead. Doesn't wait or
+--- render: read it after the frame that shows what you expect (an action renders one).
+function T:prop(target, name)
+    checkTarget("t:prop", target)
+    if type(name) ~= "string" then fail("t:prop: the prop name must be a string, got " .. show(name)) end
+    local el = target
+    if type(target) == "string" then
+        el = ui.ids[target]
+        if el == nil then fail("t:prop: no app-level element has the id " .. quote(target)) end
+    end
+    local v = el[name]
+    if type(v) == "function" then v = v(el) end
+    return v
+end
+
+--- t:prop(target, "text"): the text an element shows.
+function T:text(target) return self:prop(target, "text") end
+
 --- Logs its arguments (tostring'd, tab-separated) at info level, prefixed with the test's name.
 function T:log(...)
     local parts = {}

@@ -1230,6 +1230,9 @@ declared sizes), which would trip the fuzzer's memory or time limit.
 
 ## Scripted UI tests
 
+For an app's UI tests, use the test runner and its Lua library: see [UI tests](ui-tests.md). The functions below
+are what it is built on, also usable from a running app's own scripts.
+
 `native.injectMouse(x, y, down?, wheel?)` feeds ImGui a mouse event: a position in window coordinates, an optional
 left-button state, and an optional vertical wheel delta. `native.injectKey(key, down, ctrl?, shift?, alt?)` feeds
 a key event by name (`"Escape"`, `"Enter"`, `"Tab"`, `"A"`, `"Equal"`, ...), with the modifier states;
