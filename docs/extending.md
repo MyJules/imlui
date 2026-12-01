@@ -2239,6 +2239,7 @@ them too; the Material defaults are what those elements always drew:
 | `navigationBarColor()` | `NavigationBar` without `color` | `surfaceContainer` |
 | `navigationRailColor()` | `NavigationRail` without `color` | `surface` |
 | `topAppBarChrome(variant)` (`Skin::TopAppBarChrome`: `rowHeight`, `height`, `background`, `title`) | `TopAppBar` | 64dp row; 64, 112 or 152dp; the current surface; `onSurface` |
+| `titleBarChrome()` (`Skin::TitleBarChrome`: `height`, `padding`, `button`: a caption button's size, a height of 0 for the bar's, `buttonGap`, `buttonInset`) and `captionButton(id, kind, size, active)` (draws one caption button, a `CaptionButton`, at the cursor; returns whether it was clicked; `active`: the window has the focus) | `TitleBar` | 48dp, 16dp, standard icon buttons (48dp) 4dp from the end; Fluent: 32dp, 46dp x the bar's height, Windows 11's glyphs |
 | `tableChrome()` (`Skin::TableChrome`: `border`, `header`, `selectedText`, `cellPaddingX`, `headerHeight`, `rowHeight`: the rows' height when the Table sets no `rowHeight`, 0 for its 52dp) | `Table` | `outlineVariant`, `secondaryContainer`, `onSecondaryContainer`, 16dp, 56dp, 0 |
 | `separatorTextColor()` | `Separator` with text | `onSurfaceVariant` |
 | `linkColor()` | `Link` | `nullopt`: the ImGui style's `TextLink` |

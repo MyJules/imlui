@@ -294,6 +294,62 @@ the draw data. Vsync is the present mode: `VSYNC`, or `MAILBOX` (else `IMMEDIATE
 live resize, where OpenGL sets the swap interval. Multi-viewports work on both (each secondary window gets its own
 context or claim from the ImGui backend).
 
+### Windows without a title bar
+
+`ApplicationWindow { titleBar = false }` ([Elements](elements.md#applicationwindow)) is read with the `renderer`, before
+the window opens, and `Window::setTitleBar(false)` makes `Window::open` create it with `SDL_WINDOW_BORDERLESS` on top of
+`SDL_WINDOW_RESIZABLE`. On Windows, SDL gives such a window its "borderless windowed" style, which keeps `WS_CAPTION`,
+`WS_THICKFRAME` and `WS_MAXIMIZEBOX`, and answers `WM_NCCALCSIZE` with no non-client area (the work area while
+maximized): the OS still snaps, maximizes, minimizes and animates it like a framed window, and the app's frame fills
+it. DWM draws neither shadow nor rounded corners for a window with no frame, so `open` (`styleBorderless` in
+`src/wrap/window.cppm`, the module that already holds the DWM title bar colors; all of it under `_WIN32`) extends the
+DWM frame 1px into the client area (`DwmExtendFrameIntoClientArea`, which brings the shadow back; the app draws over
+that pixel) and asks for `DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND` (Windows 11; earlier versions fail the call).
+Neither touches the renderer, so OpenGL and SDL_GPU (Direct3D 12) both work.
+
+**The hit test.** What moves and resizes the window is `SDL_SetWindowHitTest`: on every pointer move over the window
+Windows asks `WM_NCHITTEST`, SDL calls the callback, and its answer (`HTCAPTION`, `HTLEFT`, ..., `HTCLIENT`) makes the
+OS do the rest, with its own drag, snap and double-click maximize. The callback runs inside the event pump, also inside
+the OS's modal move and size loops, between frames: it can't run ImGui or Lua. So it answers from what the last frame
+left, through a pure function, `platform::windowHitTest(x, y, width, height, maximized, border, HitAreas)`
+(`imlui.platform.window_hit`, tested without a window):
+
+1. Not maximized, a band `border` wide along each edge resizes (6dp times the content scale; the corners take twice the
+   band along each side).
+2. A point in a drag area resizes nothing and drags only **at the probe**: where the last frame knew the pointer
+   (within a pixel), and only when nothing took the pointer there.
+3. Anything else is the app's (`Normal`).
+
+The drag areas are the rects of the elements with `windowDrag = true` and of every `TitleBar`, noted while they render
+(`window_drag::note`, from `Renderer::renderElement` after the element's group, clipped to its window) and published
+when the frame's tree and overlays are done (`window_drag::publish`, in `Engine::renderPass`, and by the test harness),
+with the **probe**: the pointer's position on that frame and whether something took it, an item ImGui reports hovered
+(`HoveredId`: a `Button`, a `TextField`, a caption button, a disabled control too), an item held by the pointer, or a
+window over the area (a popup, a menu, a later window: the hovered window isn't the area's or a child window inside it).
+The renderer doesn't know where the controls inside an area are, and needn't: the OS asks about the point the pointer
+is at, and that point's frame is rendered by the time the press comes. A pointer move to a new point gets `Normal`
+first, so it reaches the app as a pointer move, the frame it starts probes that point, and the next question there (the
+press) gets the drag. A press in the same frame as the move (faster than a frame) is the app's: one click that
+doesn't drag. A frame that doesn't know the pointer keeps the last probe: once the OS takes the pointer into a caption
+drag, or the pointer leaves the client area for the caption (`WM_MOUSELEAVE`, which ImGui sees as the mouse leaving),
+the question is still about the point it stopped at. A frame drawn again before it is shown (a resize's extra passes)
+publishes again, the same areas. Each publish replaces the last: an element that stops rendering is no drag area on the
+next frame (the store is `windowDrag.areas`, drained every frame).
+
+**The controls.** `imlui.ui.window_controls` holds the window's state as the frame began (`WindowState`: `maximized`,
+`focused`, `titleBar`; the Engine sets it at the start of every pass) and the actions (`requestWindowAction`:
+`Minimize`, `Maximize`, `Restore`, `ToggleMaximize`, `Close`). The Engine's handler closes at once (the OS close's
+path: `Window::requestClose`) and runs the others after the frame (`applyPendingWindowAction`, next to the pending
+`setWindowSize`), so a click doesn't resize the window under its own frame. The TitleBar's caption buttons and the Lua
+functions (`minimizeWindow()`, ..., `windowMaximized()`, `windowFocused()`; [Lua API](lua-api.md#window-controls)) both
+go through it. A maximize, restore or focus change is a window event, which renders a frame, so the bindings that read
+the state follow a double click on the caption or Win+Up as well as a button.
+
+What SDL's hit test can't do: Windows 11's **snap layouts** flyout shows when the pointer rests on a window's maximize
+button, which Windows knows by `WM_NCHITTEST` answering `HTMAXBUTTON`; SDL's results have no such value, so the
+TitleBar's maximize button is the app's own and shows no flyout (Win+Z still opens it; see the
+[roadmap](roadmap.md)).
+
 ### Docking
 
 ImGui's docking (the docking branch's `ImGuiConfigFlags_DockingEnable`) is off unless the root asks for it:
@@ -1244,7 +1300,7 @@ draws a `Button`, `skin().buttonSize(...)` is its intrinsic size.
 | Containers, messages | `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `snackbar`, `tooltip` (the renderer's `tooltip` prop) |
 | Others | `divider`/`dividerSize`, `tableHeaderCell`, `tableCell`, `chart`/`chartSize`, `brokenImage` (an `Image`'s placeholder for a missing or undecodable file) |
 | Tokens | `tokens()`: the skin's metrics (`SkinTokens`); the base class's forwards make them the `md::` widgets' tokens for the call |
-| Element chrome | `applicationBackground`, `windowChrome`, `windowShadow`, `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `tableChrome`, `separatorTextColor`, `linkColor`, `snackbarTiming` ([Element chrome](extending.md#element-chrome)) |
+| Element chrome | `applicationBackground`, `windowChrome`, `windowShadow`, `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `titleBarChrome` and `captionButton` (a TitleBar's), `tableChrome`, `separatorTextColor`, `linkColor`, `snackbarTiming` ([Element chrome](extending.md#element-chrome)) |
 | Docking | `dockChrome`, `dockTab`, `dockFloatingFrame`: the dock areas' panes, tabs and splitter handles ([Docking](#docking)) |
 
 The engine's error overlay draws its buttons through the skin too.
@@ -1362,7 +1418,7 @@ cleanly:
 |---|---|
 | (A) buttons, toggles and ranges | `button`/`buttonSize`, `iconButton`/`iconButtonSize`, `checkbox`/`checkboxSize`, `radio`/`radioSize`, `switchToggle`/`switchSize`, `chip`/`chipSize`, `segmented`/`segmentedSize`, `slider`/`sliderSize`, `progress`/`progressSize`, `circularProgress`/`circularProgressSize` (the modules `button`, `icon_button`, `toggles` (checkbox, radio, switch), `chip`, `segmented`, `slider`, `progress`) |
 | (B) inputs | `textField`/`textFieldSize`, `spinBox`/`spinBoxSize`, `dropdown`/`dropdownSize`, `colorField`/`colorFieldSize` (the module `inputs`) |
-| (C) lists, menus, navigation, containers, messages, chrome | `listItem`/`listItemSize`, `expander`/`expanderSize`, `menuItem`, `beginMenu`/`endMenu`, `beginAnchoredMenu`/`endAnchoredMenu`, `tabs`, `navigationItem`, `navigationBarItem`, `navigationRailItem` (each with its size), `beginModalDrawer`/`endModalDrawer`, `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `snackbar`, `tooltip`, `divider`/`dividerSize`, `tableHeaderCell`, `tableCell`, `chart`/`chartSize`; the chrome hooks `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `tableChrome`, `separatorTextColor`, `linkColor` (C1: the modules `list` (list item, expander), `menu`, `tabs`, `navigation`, `navigation_drawer`; C2: `card`, `dialog`, `snackbar`, `tooltip`, `divider`, `table`, `chart`, and `chrome` with the hooks and `applicationBackground`, `windowChrome`, `scrollViewRounding`) |
+| (C) lists, menus, navigation, containers, messages, chrome | `listItem`/`listItemSize`, `expander`/`expanderSize`, `menuItem`, `beginMenu`/`endMenu`, `beginAnchoredMenu`/`endAnchoredMenu`, `tabs`, `navigationItem`, `navigationBarItem`, `navigationRailItem` (each with its size), `beginModalDrawer`/`endModalDrawer`, `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `snackbar`, `tooltip`, `divider`/`dividerSize`, `tableHeaderCell`, `tableCell`, `chart`/`chartSize`; the chrome hooks `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `titleBarChrome`/`captionButton`, `tableChrome`, `separatorTextColor`, `linkColor` (C1: the modules `list` (list item, expander), `menu`, `tabs`, `navigation`, `navigation_drawer`; C2: `card`, `dialog`, `snackbar`, `tooltip`, `divider`, `table`, `chart`, `caption_buttons` (the TitleBar's), and `chrome` with the hooks and `applicationBackground`, `windowChrome`, `scrollViewRounding`) |
 | (D) docking | `dockChrome`, `dockTab`, `dockFloatingFrame` (the module `dock`) |
 
 **Steps for one control family** (say the checkbox and radio, in group A):
@@ -1524,7 +1580,8 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `stb_image` | stb_image (PNG and JPEG only, from memory) in namespace `stbi`; the implementation is compiled in `external/imlui_stb_image.c` |
 | `stb_truetype` | A private, static copy of ImGui's stb_truetype (`imstb_truetype.h`) for `imlui.theme.font_check`, in namespace `stbtt`: `initFont`, `findGlyphIndex`, `getGlyphBox`, `getGlyphShape`, `freeShape`, and `AssertWatch`, which tells whether an `STBTT_assert` tripped (recorded in `errno` instead of aborting). ImGui's own copy is `STBTT_STATIC` inside `imgui_draw.cpp` and aborts on an assert, so this one is compiled separately |
 | `imlui.log` | spdlog behind a `std::format` API: `imlui::log::info(...)` (`trace` to `critical`), `write(level, msg, source)`, `addFileSink(path)` (any file name on Windows; false when it can't be opened; safe while other threads log), `setLevel`, `enabled(level)` (checked before formatting, also by Lua's `log.*` through `native.logEnabled`) |
-| `imlui.platform.window` | `platform::Window` + `Window::Config`: SDL3 window, ImGui context, the ImGui platform backend and a `RenderBackend` (`create()` starts SDL and ImGui, `open(GraphicsApi)` makes the OS window with a renderer, falling back to the other one; `graphicsApi()`, `rendererDescription()`), refresh and content-scale callbacks, `waitEvents`, `postEmptyEvent`, `setScaledSize`, `refreshRate` (of the window's monitor, cached), `setTitleBarColors` (DWM on Windows: dark mode, caption and text colors), `setIcon` (RGBA pixels, `SDL_SetWindowIcon`), `setViewports` (ImGui's multi-viewports; turned on before the first `NewFrame` only), `setDocking` (ImGui's docking, applied at the next `beginFrame`) |
+| `imlui.platform.window` | `platform::Window` + `Window::Config`: SDL3 window, ImGui context, the ImGui platform backend and a `RenderBackend` (`create()` starts SDL and ImGui, `open(GraphicsApi)` makes the OS window with a renderer, falling back to the other one; `graphicsApi()`, `rendererDescription()`), refresh and content-scale callbacks, `waitEvents`, `postEmptyEvent`, `setScaledSize`, `refreshRate` (of the window's monitor, cached), `setTitleBarColors` (DWM on Windows: dark mode, caption and text colors), `setIcon` (RGBA pixels, `SDL_SetWindowIcon`), `setViewports` (ImGui's multi-viewports; turned on before the first `NewFrame` only), `setDocking` (ImGui's docking, applied at the next `beginFrame`), `setTitleBar` / `titleBar` (a borderless window for `titleBar = false`, its DWM shadow and rounded corners) and `setHitTest` (`SDL_SetWindowHitTest`), `minimize` / `maximize` / `restore` / `maximized` / `focused` / `size` |
+| `imlui.platform.window_hit` | `windowHitTest(x, y, width, height, maximized, border, HitAreas)`: the hit test of a window without the title bar as a pure function (`WindowHit`: `Normal`, `Draggable`, the eight resize edges; `HitRect`, `HitAreas`: the last frame's drag areas and pointer probe, `probeTolerance`), `windowHitName`. No SDL; `imlui.platform.window` maps it to SDL's. See [Windows without a title bar](#windows-without-a-title-bar) |
 | `imlui.platform.graphics_api` | `GraphicsApi` (`Auto`, `OpenGL`, `Gpu`, `Direct3D12`, `Vulkan`, `Metal`): the renderer asked for or in use; `parseGraphicsApi`/`graphicsApiName` (the `renderer` prop's names), `defaultGraphicsApi()` (what `Auto` is), `isGpuApi` |
 | `imlui.platform.render_backend` | `RenderBackend`, what `Window` draws through: `prepareWindow()` (window flags), `attach(window, vsync)`/`detach()` (the context or device claim and the ImGui backends), `setVsync`, `newFrame`, `draw(drawData, clear)`, `renderPlatformWindows`, `present`. SDL and ImGui types in its interface, so only the wrappers use it |
 | `imlui.platform.opengl_backend` | `OpenGLBackend`: an SDL GL 3.3 core context, `imgui_impl_opengl3`. The only module with GL headers |
@@ -1587,7 +1644,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 
 | Module | Purpose |
 |---|---|
-| `imlui.controls` | The control vocabulary every skin takes: `ButtonVariant`, `IconButtonVariant`, `ChipVariant`, `CardVariant`, `TabsVariant` (the TabBar's `variant`), `TopAppBarVariant` (the TopAppBar element draws the bar; `Skin::topAppBarChrome` takes the variant), `Overscroll` (a ScrollView's `overscroll`; `Skin::overscroll` picks it when unset: Material stretches, Fluent bounces), `TabInfo`, `TextFieldOptions`, `TextFieldResult` (`changed`, `accepted` on Enter, `committed` when the input lost focus after an edit, `trailingClicked`), `DropdownOptions`, `ListItemOptions`, `ChartOptions`. Their Lua names are in `imlui.ui.enum_names` |
+| `imlui.controls` | The control vocabulary every skin takes: `ButtonVariant`, `IconButtonVariant`, `ChipVariant`, `CardVariant`, `TabsVariant` (the TabBar's `variant`), `TopAppBarVariant` (the TopAppBar element draws the bar; `Skin::topAppBarChrome` takes the variant), `Overscroll` (a ScrollView's `overscroll`; `Skin::overscroll` picks it when unset: Material stretches, Fluent bounces), `CaptionButton` (a TitleBar's minimize, maximize, restore and close buttons, `Skin::captionButton`), `TabInfo`, `TextFieldOptions`, `TextFieldResult` (`changed`, `accepted` on Enter, `committed` when the input lost focus after an edit, `trailingClicked`), `DropdownOptions`, `ListItemOptions`, `ChartOptions`. Their Lua names are in `imlui.ui.enum_names` |
 
 ### Widgets (`src/imlui/widgets/`, namespace `imlui::md`)
 
@@ -1631,7 +1688,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 
 | Module | Purpose |
 |---|---|
-| `imlui.skin.base` | `Skin`: one virtual draw and size function per control, `tokens()`, the element chrome hooks (`WindowChrome`, `TopAppBarChrome`, `TableChrome`); the base class is Material, calling the `md::` widgets. See [Skins](#skins) |
+| `imlui.skin.base` | `Skin`: one virtual draw and size function per control, `tokens()`, the element chrome hooks (`WindowChrome`, `TopAppBarChrome`, `TitleBarChrome` with `captionButton`, `TableChrome`); the base class is Material, calling the `md::` widgets. See [Skins](#skins) |
 | `imlui.skin.registry` | `skin()` (the active skin: the one registered under `theme().design`, resolved again after a theme change, and from the next frame after a registration), `registerSkin(name, factory)` (`SkinFactory`), `hasSkin`, `skinNames`; `"material"` and `"fluent"` built in |
 | `imlui.skin` | Umbrella: `export import` of `base`, `registry`, `material.material_skin` and `fluent.fluent_skin` |
 | `imlui.skin.material.material_skin` | `MaterialSkin` (`"material"`, `material::designName`): a final `Skin` that only names itself; the Material draws are the base class's |
@@ -1652,6 +1709,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.skin.fluent.slider` | `fluent::slider`, `sliderSize`, `sliderThumbDp`, `sliderRailDp` (v9's Slider; md's format check and snapping) |
 | `imlui.skin.fluent.progress` | `fluent::progress`, `circularProgress` and their sizes (v9's ProgressBar, Spinner) |
 | `imlui.skin.fluent.dock` | Fluent's dock look (group D of `fluent_skin`, its own section): `fluent::dockChrome` (`neutralBackground1` panes with the overlay radius on `neutralBackground3`, which a DockSpace paints under its areas (`dockSpace`), the TabList indicator), `dockTab` (a `subtle` TabList tab: the subtle fills, the pending indicator, the Semibold selected label, the focus rectangle), `dockFloatingFrame` (`shadow28`), `dockHandleLength`, `dockHandleActiveLength` |
+| `imlui.skin.fluent.caption_buttons` | Fluent's TitleBar (group C): `fluent::titleBarChrome` (a 32dp bar), `captionButton` (Windows 11's caption buttons, the glyphs drawn as lines), `captionButtonWidth`, `captionGlyph`, `captionCloseRed` |
 | `imlui.skin.fluent.chrome` | Fluent's element chrome: `applicationBackground`, `windowChrome`, `windowShadow` (`shadow28`), `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `tableChrome`, `separatorTextColor`, `linkColor`, `brokenImage` |
 | `imlui.skin.fluent.inputs` | Fluent's inputs (group B, v9's Field with an Input, Textarea, SpinButton or Dropdown): `fluent::textField`, `spinBox`, `dropdown`, `colorField` and their sizes; `headerHeight`, `descriptionHeight`, `flyoutRowHeight`, `spinButtonWidth`, the focus underline (`underlineProgress`, `underlineSpan`, `underlineGrowSeconds`, `underlineShrinkSeconds`) and the Fluent constants without a token (`innerButtonMargin`, `flyoutGap`, `listboxPadding`, `listboxRowGap`, `swatchInset`, `pickerPadding`, `pickerWidth`). The combo box and the color field open `common`'s flyout; privately, the listbox rows (`listboxRow`: v9's Option) and the spin buttons |
 | `imlui.skin.fluent.list` | `fluent::listItem`/`listItemSize` (WinUI's list row), `expander`/`expanderSize` (Fluent 2's AccordionHeader) |
@@ -1690,11 +1748,13 @@ implementation goes after `module :private;`. See [Development](development.md#m
 | `imlui.ui.culling` | Culling (namespace `imlui::cull`): `enabled`/`setEnabled` (`ui.setCulling`), `outOfView` (the clip rect, `margin`, widened during nav moves), `watch`/`held`/`noteNonVisual` and `pin`/`pinned` (children that must render: the active item, nav focus, open popups, non-visual elements), `nextTableRow`/`reserveTableRow` (`Grid` rows). See [Culling](#culling) |
 | `imlui.ui.layout_cache` | The layout cache (namespace `imlui::layout`): `lastSize`, `settledSize`, `assumeWidth`/`assumeHeight`, `recordSize`, `maxSettleFrames`, `keepFrames`/`keepSeconds`/`maxEntries`/`capTarget`/`capRetryFrames`/`capRetryGrowth`, `cacheEntries`: the last measured sizes by ImGui ID (kept while hidden, bounded by age and an LRU cap), and another frame when a layout placed something by a stale size (convergence) |
 | `imlui.ui.navigation_scope` | `NavigationScope`: the scoped navigation context (drawer, bar or rail style and destination width) that navigation containers open and `NavigationItem` reads |
+| `imlui.ui.window_controls` | The app window's controls for what draws its own title bar: `WindowState` (`windowState`, `setWindowState`: set by the Engine as each frame begins), `WindowAction` and `requestWindowAction` (handled by the Engine through `setWindowActionHandler`), `windowActionName` |
+| `imlui.ui.window_drag` | The drag areas (namespace `imlui::window_drag`): `note` (an element's rect, by the renderer for `windowDrag` and by `TitleBar`), `publish` (the frame's areas and the pointer's probe, for the hit test), `areas`, `clear` |
 | `imlui.ui.size_class` | Material 3 window size classes: `SizeClass`, `sizeClassForWidth`, `sizeClassName`, `sizeClassFromName` |
 | `imlui.ui.renderer` | `Renderer`: `render` (the per-element wrapper, dispatching to `Renderer::Types`: `prepareRender`, the render's sync with the table's `VisualKeys`, then `renderElement`), `forEachChild` (`ChildRef`, `Memo`: the children memo the passes of a frame share), `renderChildren`, `renderStack`, `stackSize`, `renderUnseen`, culling (`cullsChildren`, `skipOutOfView`, `Culling`: the children by position from the last frame), `isVisual`, `fillsWidth`, `intrinsicSize`, `elementId`/`elementImGuiId`/`pushElementId` (element identity), `attachMenu`, window title, the `ImageCache` (`images`/`setImages`) |
 | `imlui.ui.owned_windows` | What dead elements made in ImGui (namespace `imlui::windows`): `Owner` (every element's, `Element::ownedState()`: releases its windows, tables and state storage entries when destroyed), `Scope` (makes one current while its element renders), `note()` / `noteTable()` / `noteStorage(key)` / `noteChildWindowsSince(n)` (into the current Owner), `collect()` (the Engine, after each frame), `pendingCount`, `clear` |
 | `imlui.ui.id_map` | `IdMap<V>`: an open-addressing hash map from 64-bit ids (table addresses, ImGui IDs) for the renderer's per-container memos, the layout cache, culling's pins and the enter/exit states |
-| `imlui.ui.elements.<name>` | One built-in element class per module, named after it in snake case: `application_window` (`ApplicationWindow`), `window`, `dialog`, `snackbar`, `imgui_demo`, `column` (also `Item`), `row`, `grid`, `scroll_view`, `list_view` (extends `ScrollView`), `card`, `tab_bar`, `tab`, `section` (also `Expander`), `tree_node`, `inline_container` (`Repeater`, `If`, `Loader`, `Responsive`), `top_app_bar`, `navigation_item`, `navigation_bar`, `navigation_rail`, `modal_navigation_drawer`, `menu_bar`, `menu`, `menu_item`, `text` (also `Label`), `icon`, `image`, `link`, `divider`, `separator` (extends `Divider`), `spacer`, `button`, `icon_button`, `checkbox`, `switch_toggle` (`Switch`), `radio_button`, `radio_group`, `chip`, `segmented_button`, `list_item`, `slider`, `spin_box`, `text_field`, `text_area` (extends `TextField`), `combo_box`, `color_picker`, `progress_bar`, `circular_progress`, `busy_indicator`, `plot`, `table`, `canvas`, `timer`; and `stack_props` (`stackProps`, `rawCullProp`, `StackAlign`: the stacking containers' raw `spacing` and `cull` for the definitions, and their `align` property) |
+| `imlui.ui.elements.<name>` | One built-in element class per module, named after it in snake case: `application_window` (`ApplicationWindow`), `window`, `dialog`, `snackbar`, `imgui_demo`, `column` (also `Item`), `row`, `grid`, `scroll_view`, `list_view` (extends `ScrollView`), `card`, `tab_bar`, `tab`, `section` (also `Expander`), `tree_node`, `inline_container` (`Repeater`, `If`, `Loader`, `Responsive`), `top_app_bar`, `title_bar` (`TitleBar`: a Row of its children through a `Row` it holds, its rect a drag area, the skin's caption buttons), `navigation_item`, `navigation_bar`, `navigation_rail`, `modal_navigation_drawer`, `menu_bar`, `menu`, `menu_item`, `text` (also `Label`), `icon`, `image`, `link`, `divider`, `separator` (extends `Divider`), `spacer`, `button`, `icon_button`, `checkbox`, `switch_toggle` (`Switch`), `radio_button`, `radio_group`, `chip`, `segmented_button`, `list_item`, `slider`, `spin_box`, `text_field`, `text_area` (extends `TextField`), `combo_box`, `color_picker`, `progress_bar`, `circular_progress`, `busy_indicator`, `plot`, `table`, `canvas`, `timer`; and `stack_props` (`stackProps`, `rawCullProp`, `StackAlign`: the stacking containers' raw `spacing` and `cull` for the definitions, and their `align` property) |
 | `imlui.ui.elements.builtin` | `registerBuiltinTypes(TypeRegistry&)`: registers every built-in class under its Lua name and aliases |
 | `imlui.ui.elements` | Umbrella: `export import` of all element modules, including `builtin` |
 

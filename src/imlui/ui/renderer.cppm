@@ -34,6 +34,7 @@ import imlui.ui.id_map;
 import imlui.ui.item_size;
 import imlui.ui.presence;
 import imlui.ui.transition;
+import imlui.ui.window_drag;
 import imlui.types.lua_convert;
 import imlui.ui.enum_names;
 import imlui.ui.props;
@@ -818,6 +819,10 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
             pressed = n.has(luaui::keys::pressed) || n.has(luaui::keys::onPressedChanged);
             const bool clicks = n.has(luaui::keys::onClicked) && !m_types.declaresOnClicked(n);
             if (pressed || clicks) focusedPress = trackPress(n, key, pressed, clicks);
+            // A drag area of a window without a title bar (imlui.ui.window_drag): its rect, where nothing inside takes
+            // the pointer, moves the window. Not while it exits.
+            if (md::inertDepth() == 0 && n.has(luaui::keys::windowDrag) && n.boolean(luaui::keys::windowDrag, false))
+                window_drag::note(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
         }
         // Held, but it no longer asks for `pressed` (the script stopped binding it): forgotten, nothing written.
         // Kept, releaseUnseenPress() would write pressed = false (and call onPressedChanged) once it stops rendering.

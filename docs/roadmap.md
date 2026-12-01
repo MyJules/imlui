@@ -122,6 +122,15 @@ Follow-ups not scheduled yet:
   gesture events with every pen axis, a zoomable `ScrollView`; see [changelog](changelog.md)); left: checking it all on
   real hardware (it was verified through injected events only: the SDL event translation, the feel of the fling, the
   rubber band and the spring, and which axes real pens report).
+- Windows without the system title bar ([Architecture](architecture.md#windows-without-a-title-bar)), left after
+  `titleBar = false` and `TitleBar` landed: Windows 11's **snap layouts** flyout on hovering the maximize button needs
+  `WM_NCHITTEST` to answer `HTMAXBUTTON` there, which SDL's hit test can't return (its results are the caption, the
+  edges and the client): it would take a window procedure of our own around SDL's (subclassing the HWND), answering
+  `HTMAXBUTTON` over the TitleBar's maximize button and forwarding the non-client clicks there to the button. The
+  system menu on Alt+Space and a right click on the bar (the OS shows it for `HTCAPTION`, untested), and the bar's
+  accessibility (a screen reader sees no caption buttons). macOS (traffic lights: SDL can keep them with a transparent
+  title bar, not done) and Linux (X11, Wayland's client-side decorations) are untested: SDL makes the window
+  borderless with the same hit test there.
 
 ## Kept as designed
 

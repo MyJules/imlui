@@ -53,6 +53,7 @@ import imlui.ui.frame_request;
 import imlui.ui.main_timers;
 import imlui.ui.owned_windows;
 import imlui.ui.renderer;
+import imlui.ui.window_drag;
 import imlui.ui.elements.builtin;
 import imlui.types.element;
 import imlui.types.script_object;
@@ -220,7 +221,8 @@ HeadlessFrame::HeadlessFrame(Options options) : m_options{options} {
     luaui::clearErrors();
     setClockSource([this] { return m_time; });
     clearFrameRequests();
-    clearMainTimers(); // they were due on another clock
+    clearMainTimers();    // they were due on another clock
+    window_drag::clear(); // a harness before this one left its areas
     m_context = ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
@@ -406,6 +408,7 @@ void HeadlessFrame::renderFrame(std::string_view root) {
     lua::settop(m_state, top);
     ImGui::End();
     if (m_options.afterTree) m_options.afterTree();
+    window_drag::publish(); // the frame's drag areas, as the Engine publishes them for the window's hit test
     ImGui::Render();
     if (m_options.textureBackend) updateTextures();
     m_images.collect(); // after the frame, like the Engine: destroyed textures, the budget

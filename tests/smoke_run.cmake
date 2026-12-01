@@ -6,8 +6,11 @@
 # printed no leak report (debug builds on Windows). With RENDERER, it runs with IMLUI_RENDERER=<RENDERER> and must also
 # log EXPECT_RENDERER. With RUNS, it runs with IMLUI_SMOKE_RUNS=<RUNS> (the test host runs its Engine that many times).
 #
+# With TITLE_BAR=0, it runs with IMLUI_SMOKE_TITLE_BAR=0 (the smoke app opens without the system title bar and draws a
+# TitleBar) and must log that the window has none.
+#
 #   cmake -DEXE=<executable> -DWORK=<scratch folder> -DEXPECT=<text> [-DRENDERER=gpu -DEXPECT_RENDERER=<text>]
-#         [-DRUNS=2] -P smoke_run.cmake
+#         [-DRUNS=2] [-DTITLE_BAR=0] -P smoke_run.cmake
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK})
 cmake_path(GET EXE PARENT_PATH bin)
@@ -22,6 +25,9 @@ if(RENDERER)
 endif()
 if(RUNS)
     set(ENV{IMLUI_SMOKE_RUNS} ${RUNS})
+endif()
+if(TITLE_BAR STREQUAL "0")
+    set(ENV{IMLUI_SMOKE_TITLE_BAR} 0)
 endif()
 execute_process(COMMAND ${WORK}/${exeName}
                 WORKING_DIRECTORY ${WORK}
@@ -41,6 +47,12 @@ if(EXPECT_RENDERER)
     string(FIND "${out}" "${EXPECT_RENDERER}" found)
     if(found EQUAL -1)
         message(FATAL_ERROR "${exeName} didn't log '${EXPECT_RENDERER}'")
+    endif()
+endif()
+if(TITLE_BAR STREQUAL "0")
+    string(FIND "${out}" ", no title bar)" found)
+    if(found EQUAL -1)
+        message(FATAL_ERROR "${exeName} didn't open its window without the title bar")
     endif()
 endif()
 foreach(level error critical)

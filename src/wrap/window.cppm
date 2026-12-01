@@ -33,6 +33,7 @@ export import imlui.platform.graphics_api;
 import imlui.platform.opengl_backend;
 import imlui.platform.pointer_events;
 import imlui.platform.render_backend;
+export import imlui.platform.window_hit;
 
 export namespace imlui::platform {
 
@@ -92,6 +93,29 @@ public:
     static void postEmptyEvent();
 
     [[nodiscard]] bool minimized() const;
+    [[nodiscard]] bool maximized() const;
+    /// The window has the keyboard focus (it is the active window).
+    [[nodiscard]] bool focused() const;
+    /// Minimizes, maximizes or restores the window (from minimized or maximized). Nothing before open().
+    void minimize();
+    void maximize();
+    void restore();
+    /// The window's size in window coordinates (pixels on Windows, points on macOS); {0, 0} before open().
+    [[nodiscard]] std::pair<int, int> size() const;
+
+    /// Whether the OS window has the system title bar and frame (the default). Off, it opens borderless, still
+    /// resizable (SDL_WINDOW_BORDERLESS | SDL_WINDOW_RESIZABLE): the app draws its own title bar, and the hit test
+    /// (setHitTest) tells the OS where its edges and drag areas are, so the window moves, snaps, maximizes and resizes
+    /// as one with a frame. On Windows 11 it keeps the frame's shadow and rounded corners (DWM). Taken by open(): set
+    /// it before; a later change applies to the next open().
+    void setTitleBar(bool on);
+    /// What open() made the window with: true before open().
+    [[nodiscard]] bool titleBar() const;
+    /// What the OS asks of each point of a window without a title bar (see setTitleBar): `fn(x, y)`, in window
+    /// coordinates. Called from inside the event pump (also inside the OS's modal move and size loops), so it may
+    /// only read what the last frame left; an exception it throws counts as WindowHit::Normal. Without one, the
+    /// whole window is the app's: it can't be moved or resized by the user. Set before open() or after.
+    void setHitTest(std::function<WindowHit(float x, float y)> fn);
 
     /// Starts a new ImGui frame.
     void beginFrame();
@@ -199,6 +223,10 @@ private:
     std::string m_title;
     std::optional<std::pair<std::array<float, 3>, std::array<float, 3>>> m_titleBarColors;
     std::optional<bool> m_titleBarDark; ///< the dark mode last set on the title bar
+    bool m_titleBar = true;             ///< setTitleBar(): for the next open()
+    bool m_openedTitleBar = true;       ///< what the open window was made with
+    /// setHitTest()'s function; SDL's callback holds its address (stable: a member of this window).
+    std::function<WindowHit(float, float)> m_hitTest;
 };
 
 } // namespace imlui::platform
@@ -272,6 +300,49 @@ SDL_DisplayID displayOf(SDL_Window* window) {
     return best;
 }
 
+/// SDL's hit test of a window without a title bar: `data` is the window's setHitTest() function. Called from C (SDL's
+/// window procedure, the OS's modal loops): nothing may unwind through it.
+SDL_HitTestResult hitTest(SDL_Window*, const SDL_Point* point, void* data) {
+    const auto& fn = *static_cast<const std::function<WindowHit(float, float)>*>(data);
+    WindowHit hit = WindowHit::Normal;
+    try {
+        if (fn) hit = fn(static_cast<float>(point->x), static_cast<float>(point->y));
+    } catch (...) {
+        hit = WindowHit::Normal;
+    }
+    switch (hit) {
+    case WindowHit::Normal: return SDL_HITTEST_NORMAL;
+    case WindowHit::Draggable: return SDL_HITTEST_DRAGGABLE;
+    case WindowHit::ResizeTopLeft: return SDL_HITTEST_RESIZE_TOPLEFT;
+    case WindowHit::ResizeTop: return SDL_HITTEST_RESIZE_TOP;
+    case WindowHit::ResizeTopRight: return SDL_HITTEST_RESIZE_TOPRIGHT;
+    case WindowHit::ResizeRight: return SDL_HITTEST_RESIZE_RIGHT;
+    case WindowHit::ResizeBottomRight: return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+    case WindowHit::ResizeBottom: return SDL_HITTEST_RESIZE_BOTTOM;
+    case WindowHit::ResizeBottomLeft: return SDL_HITTEST_RESIZE_BOTTOMLEFT;
+    case WindowHit::ResizeLeft: return SDL_HITTEST_RESIZE_LEFT;
+    }
+    return SDL_HITTEST_NORMAL;
+}
+
+/// The frame of a borderless window on Windows 11, as a framed one has it. SDL's borderless windowed style keeps
+/// WS_CAPTION and WS_THICKFRAME (so Aero snap, the maximize and minimize animations and Win+arrows work) and gives the
+/// whole window to the client area (WM_NCCALCSIZE): DWM then draws neither the shadow nor the rounded corners. A frame
+/// extended 1px into the client area brings the shadow back (the app draws over that pixel), and the corner preference
+/// asks for the rounded corners (Windows 11; earlier versions fail the call, which is fine).
+void styleBorderless([[maybe_unused]] SDL_Window* window) {
+#if defined(_WIN32)
+    auto* hwnd = static_cast<HWND>(
+        SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    if (!hwnd) return;
+    constexpr DWORD cornerPreference = 33; // DWMWA_WINDOW_CORNER_PREFERENCE; the SDK may lack it
+    constexpr int round = 2;               // DWMWCP_ROUND
+    DwmSetWindowAttribute(hwnd, cornerPreference, &round, sizeof round);
+    const MARGINS margins{0, 0, 1, 0};
+    DwmExtendFrameIntoClientArea(hwnd, &margins);
+#endif
+}
+
 } // namespace
 
 Window::~Window() { destroy(); }
@@ -331,12 +402,21 @@ std::unique_ptr<RenderBackend> Window::makeBackend(GraphicsApi api) {
 bool Window::openWith(RenderBackend& backend) {
     SDL_WindowFlags flags = backend.prepareWindow() | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (!m_visible) flags |= SDL_WINDOW_HIDDEN;
+    // Without the title bar: borderless and still resizable (SDL keeps the frame styles the OS moves and snaps by).
+    if (!m_titleBar) flags |= SDL_WINDOW_BORDERLESS;
     m_window = SDL_CreateWindow(m_title.c_str(), m_size.first, m_size.second, flags);
     if (!m_window) {
         logSdlError("SDL_CreateWindow");
         return false;
     }
-    if (backend.attach(m_window, m_vsync)) return true;
+    if (backend.attach(m_window, m_vsync)) {
+        m_openedTitleBar = m_titleBar;
+        if (!m_titleBar) {
+            styleBorderless(m_window);
+            if (!SDL_SetWindowHitTest(m_window, hitTest, &m_hitTest)) logSdlError("SDL_SetWindowHitTest");
+        }
+        return true;
+    }
     SDL_DestroyWindow(m_window); // made with the failed renderer's flags (SDL_WINDOW_OPENGL)
     m_window = nullptr;
     return false;
@@ -371,9 +451,10 @@ bool Window::open(GraphicsApi requested) {
     m_watching = SDL_AddEventWatch(watchEvent, this);
     int w = 0, h = 0;
     SDL_GetWindowSize(m_window, &w, &h);
-    log::info("window created ({}x{}, content scale {:.2f}, pixel density {:.2f}, {}), renderer: {}", w, h,
+    log::info("window created ({}x{}, content scale {:.2f}, pixel density {:.2f}, {}{}), renderer: {}", w, h,
               contentScaleOf(m_window), SDL_GetWindowPixelDensity(m_window),
-              SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "?", m_backend->description());
+              SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "?", m_openedTitleBar ? "" : ", no title bar",
+              m_backend->description());
     // The script was loaded at the primary monitor's scale; the window's may be another (it opened elsewhere).
     onContentScale(contentScaleOf(m_window));
     m_hadEvents = false;
@@ -416,6 +497,7 @@ void Window::destroy() {
     m_titleBarDark.reset();
     m_title.clear();
     m_icon.reset();
+    m_openedTitleBar = true;
 }
 
 bool Window::shouldClose() const { return m_shouldClose; }
@@ -580,6 +662,28 @@ void Window::postEmptyEvent() {
 }
 
 bool Window::minimized() const { return m_window && (SDL_GetWindowFlags(m_window) & SDL_WINDOW_MINIMIZED) != 0; }
+bool Window::maximized() const { return m_window && (SDL_GetWindowFlags(m_window) & SDL_WINDOW_MAXIMIZED) != 0; }
+bool Window::focused() const { return m_window && (SDL_GetWindowFlags(m_window) & SDL_WINDOW_INPUT_FOCUS) != 0; }
+
+void Window::minimize() {
+    if (m_window) SDL_MinimizeWindow(m_window);
+}
+void Window::maximize() {
+    if (m_window) SDL_MaximizeWindow(m_window);
+}
+void Window::restore() {
+    if (m_window) SDL_RestoreWindow(m_window);
+}
+
+std::pair<int, int> Window::size() const {
+    int w = 0, h = 0;
+    if (m_window) SDL_GetWindowSize(m_window, &w, &h);
+    return {w, h};
+}
+
+void Window::setTitleBar(bool on) { m_titleBar = on; }
+bool Window::titleBar() const { return m_window ? m_openedTitleBar : true; }
+void Window::setHitTest(std::function<WindowHit(float x, float y)> fn) { m_hitTest = std::move(fn); }
 
 bool Window::isMainWindowEvent(const SDL_Event& event) const {
     return m_window && event.window.windowID == SDL_GetWindowID(m_window);

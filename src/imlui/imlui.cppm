@@ -34,6 +34,8 @@ export import imlui.ui.frame_request;
 export import imlui.ui.main_thread;
 export import imlui.ui.main_timers;
 export import imlui.ui.background;
+export import imlui.ui.window_controls;
+export import imlui.ui.window_drag;
 export import imlui.types.lua_convert;
 export import imlui.types.lua_function;
 export import imlui.types.progress;

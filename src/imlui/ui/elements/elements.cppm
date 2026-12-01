@@ -54,6 +54,7 @@ export import imlui.ui.elements.text;
 export import imlui.ui.elements.text_area;
 export import imlui.ui.elements.text_field;
 export import imlui.ui.elements.timer;
+export import imlui.ui.elements.title_bar;
 export import imlui.ui.elements.top_app_bar;
 export import imlui.ui.elements.tree_node;
 export import imlui.ui.elements.window;

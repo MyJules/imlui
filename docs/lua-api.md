@@ -702,6 +702,35 @@ Grid { columns = function() return compact() and 1 or 2 end, ... }
 TopAppBar { navigationIcon = function() return compact() and "menu" or "" end, ... }
 ```
 
+### Window controls
+
+For an app that draws its own title bar ([`ApplicationWindow { titleBar = false }`](elements.md#applicationwindow), a
+[`TitleBar`](elements.md#titlebar), or elements with [`windowDrag = true`](elements.md#common-props)), and any other
+that wants them:
+
+| Function | Description |
+|---|---|
+| `minimizeWindow()` | Minimizes the native window, after the current frame. |
+| `maximizeWindow()` | Maximizes it (to the monitor's work area), after the current frame. |
+| `restoreWindow()` | Restores it from maximized (or minimized) to its normal size, after the current frame. |
+| `toggleMaximizeWindow()` | `maximizeWindow()`, or `restoreWindow()` while it is maximized: what a maximize caption button does. |
+| `closeWindow()` | Closes it as the OS's close button does: the frame loop ends and the app quits. |
+| `windowMaximized() -> bool` | Whether it is maximized, as the frame began. |
+| `windowFocused() -> bool` | Whether it has the keyboard focus (it is the active window), as the frame began. A caption draws its glyphs dimmed when not. |
+
+Maximizing, restoring and focusing send window events, which render a frame, and bindings are re-evaluated on every
+frame, so a function prop that reads `windowMaximized()` or `windowFocused()` follows them, also when the user
+maximizes with a double click on a drag area, Win+Up or the task bar:
+
+```lua
+IconButton { icon = function() return windowMaximized() and "filter_none" or "crop_square" end,
+             onClicked = function() toggleMaximizeWindow() end }
+```
+
+Minimize, maximize and restore wait for the end of the frame, as `setWindowSize()` does, so a click handler doesn't
+resize the window under the frame it runs in. Without a window (the test harness) they do nothing, and the state is
+not maximized and focused.
+
 ### `Responsive { compact, medium, expanded, large, extraLarge }`
 
 An inline container (like `Loader`) that shows the element given for the current size class. A class that isn't
@@ -1096,6 +1125,13 @@ it. The ones not wrapped are marked **native only**.
 | `native.sizeClass() -> name` | Backs `sizeClass()`. |
 | `native.sizeClassFor(w) -> name` | Backs `sizeClassFor()`. |
 | `native.setWindowSize(w, h)` | Backs `setWindowSize()`. |
+| `native.minimizeWindow()` | Backs `minimizeWindow()`. |
+| `native.maximizeWindow()` | Backs `maximizeWindow()`. |
+| `native.restoreWindow()` | Backs `restoreWindow()`. |
+| `native.toggleMaximizeWindow()` | Backs `toggleMaximizeWindow()`. |
+| `native.closeWindow()` | Backs `closeWindow()`. |
+| `native.windowMaximized() -> bool` | Backs `windowMaximized()`. |
+| `native.windowFocused() -> bool` | Backs `windowFocused()`. |
 | `native.requestFrame(seconds?)` | Backs `requestFrame()`. Note: **seconds**, where `requestFrame` takes ms. |
 | `native.textSize(text, style?, font?) -> w, h` | Backs `textSize()`. |
 | `native.setTitle(title)` | Backs `setTitle()`. |

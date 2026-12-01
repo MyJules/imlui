@@ -38,9 +38,15 @@ end
 local manifest = ui.resource.read("resources.lua")
 assert(manifest and manifest:find("prefix = \"app\"", 1, true), "app:/resources.lua isn't the manifest")
 
-return ApplicationWindow {
+-- IMLUI_SMOKE_TITLE_BAR=0 (smoke.no_title_bar.*, and by hand): the window without the system title bar, the app's own
+-- TitleBar at the top instead. Otherwise the layout stays as smoke.modes compares it.
+local ownTitleBar = os.getenv("IMLUI_SMOKE_TITLE_BAR") == "0"
+
+local root = {
     title = "imlui smoke test", width = 480, height = 360,
+    titleBar = not ownTitleBar,
     Column {
+        padding = ownTitleBar and 24 or nil,
         spacing = 12,
         Text { text = "Smoke test", style = "headlineSmall" },
         Row {
@@ -54,3 +60,13 @@ return ApplicationWindow {
         Probe {},
     },
 }
+if ownTitleBar then
+    root.padding = 0
+    table.insert(root, 1, TitleBar {
+        Icon { name = "science", size = 18 },
+        Text { text = "imlui smoke test", style = "bodyMedium" },
+        Spacer { fill = true },
+        IconButton { icon = "brightness_6", tooltip = "Not a drag area: a button" },
+    })
+end
+return ApplicationWindow(root)

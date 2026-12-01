@@ -226,6 +226,23 @@ public:
     };
     [[nodiscard]] virtual SnackbarTiming snackbarTiming() const;
 
+    /// A TitleBar's look, pixels: the bar's height when it sets none, the padding before its content, and its caption
+    /// buttons (minimize, maximize or restore, close) at its right end: each `button` big (a height of 0: the bar's
+    /// height), `buttonGap` apart, the last one `buttonInset` from the bar's right end.
+    struct TitleBarChrome {
+        float height = 0;
+        float padding = 0;
+        ImVec2 button{};
+        float buttonGap = 0;
+        float buttonInset = 0;
+    };
+    /// Here (Material): a 48dp bar, 16dp of padding, standard icon buttons (48dp targets) 4dp from the right end.
+    [[nodiscard]] virtual TitleBarChrome titleBarChrome() const;
+    /// Draws a caption button `size` big at the cursor (one item) and returns whether it was clicked. `active`: the
+    /// window has the focus; its glyph is dimmed when not. Here (Material): a standard icon button ("remove",
+    /// "crop_square", "filter_none", "close"), its icon in onSurfaceVariant at 38% while the window is inactive.
+    virtual bool captionButton(const char* id, CaptionButton kind, ImVec2 size, bool active) const;
+
     // Docking: the look of the areas Windows dock into (ImGui's dock nodes, a DockSpace's and a floating group's) and
     // of their tab bars. ImGui still lays them out, moves the splitters and handles the tabs; imlui.ui.dock_chrome
     // makes ImGui's own drawing of them transparent and draws this look instead, at the end of each frame. Sizes are
@@ -625,6 +642,22 @@ Skin::TableChrome Skin::tableChrome() const {
             .selectedText = s.onSecondaryContainer,
             .cellPaddingX = md::controlPadding(16),
             .headerHeight = md::controlHeight(16)};
+}
+
+Skin::TitleBarChrome Skin::titleBarChrome() const {
+    const TokenScope scope{tokens()};
+    return {.height = dp(48), .padding = dp(16), .button = md::iconButtonSize(), .buttonGap = 0, .buttonInset = dp(4)};
+}
+
+bool Skin::captionButton(const char* id, CaptionButton kind, ImVec2 /*size*/, bool active) const {
+    const TokenScope scope{tokens()};
+    const std::string_view icon = kind == CaptionButton::Minimize   ? "remove"
+                                  : kind == CaptionButton::Maximize ? "crop_square"
+                                  : kind == CaptionButton::Restore  ? "filter_none"
+                                                                    : "close";
+    const std::optional<Color> tint =
+        active ? std::nullopt : std::optional<Color>{md::scheme().onSurfaceVariant.withAlpha(0.38f)};
+    return md::iconButton(id, icon, IconButtonVariant::Standard, false, false, tint);
 }
 
 Color Skin::separatorTextColor() const { return md::scheme().onSurfaceVariant; }
