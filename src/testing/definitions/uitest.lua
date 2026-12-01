@@ -8,8 +8,25 @@
 -- The editor shows `test` and `expect` in every script of the workspace, the app's too: LuaLS has no per-folder
 -- globals. Only test files (`*_test.lua` under test:/) have them at run time.
 
----What an action takes as its target: an element, or the id of an element in the app scope (`"save"`).
----@alias uitest.Target table|string
+---What an action takes as its target: an element, the id of an element in the app scope (`"save"`), or a query
+---(`{ type = "Button", text = "Play" }`).
+---@alias uitest.Target table|string|uitest.Query
+
+---A query: finds elements by what they are and show, wherever a target is taken (`t:click({ text = "Play" })`) and
+---with `t:find`, `t:findAll`, `t:count`. A plain table (an element table has a `__type`); every key is optional, at
+---least one of type, id, text, textContains, within, has or where. Elements are matched in tree order from the app's
+---root and the overlays (a delegate's elements included); only those rendered on the last frame, unless `hidden`.
+---A target picks one element: the query waits until exactly one matches (or `index` picks one).
+---@class uitest.Query
+---@field type? string the element's type (`"Button"`, `"Text"`)
+---@field id? string the element's `id`, in whatever scope it was given (app level, a component's, a delegate's)
+---@field text? string the text it shows, exactly: its `text` (a binding is called) or its first positional string
+---@field textContains? string a plain substring of the text it shows
+---@field within? uitest.Target only elements under this one (an element, an app-level id, or a query)
+---@field has? uitest.Query only elements with an element under them that this query (no `within`, no `index`) matches
+---@field where? fun(el: table): boolean only elements for which this returns true
+---@field index? integer the `index`th match (1-based) in tree order, instead of the only one
+---@field hidden? boolean also elements not on screen (an If's other branch, a hidden page, a ListView's cached rows)
 
 ---Where an element is: dp from the window's top-left.
 ---@class uitest.Rect
@@ -59,6 +76,23 @@ function T:waitUntil(fn, timeoutMs, message) end
 ---@return uitest.Rect
 function T:rect(target, timeoutMs) end
 
+---The element a query (or an app-level id) names: renders a frame, then waits up to `timeoutMs` (default `t.timeout`)
+---until the query picks exactly one element (or its `index`th), or the id's element is on screen.
+---@param target uitest.Target
+---@param timeoutMs? number
+---@return table
+function T:find(target, timeoutMs) end
+
+---Every element the query matches, in tree order: renders a frame and looks once (no wait). Takes no `index`.
+---@param query uitest.Query
+---@return table[]
+function T:findAll(query) end
+
+---How many elements the query matches: `#t:findAll(query)`.
+---@param query uitest.Query
+---@return integer
+function T:count(query) end
+
 ---A left click on the target: its center, or `opts.x`, `opts.y` dp from its top-left.
 ---@param target uitest.Target
 ---@param opts? uitest.PointOptions
@@ -103,13 +137,14 @@ function T:type(target, text) end
 function T:fill(target, text) end
 
 ---The value of prop `name` as the element shows it: a binding is called, as the renderer calls it. For a prop whose
----value is itself a function (`onClicked`, a `model` function), read the field instead. Doesn't wait or render.
+---value is itself a function (`onClicked`, a `model` function), read the field instead. Doesn't wait or render (a query
+---that doesn't pick one element yet is waited for).
 ---@param target uitest.Target
 ---@param name string
 ---@return any
 function T:prop(target, name) end
 
----The text an element shows: `t:prop(target, "text")`.
+---The text an element shows: `t:prop(target, "text")`, or its first positional string (`Text { "Hi" }`).
 ---@param target uitest.Target
 ---@return any
 function T:text(target) end

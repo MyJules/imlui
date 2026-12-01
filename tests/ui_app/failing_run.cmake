@@ -30,7 +30,8 @@ endfunction()
 run_exe(list 0 --list)
 set(ids "broken_test.lua\nexpect_test.lua::passes\nexpect_test.lua::wrong value\nexpect_test.lua::missing element\n\
 expect_test.lua::app script error\nexpect_test.lua::never ends\nexpect_test.lua::breaks the app on its way out\n\
-expect_test.lua::expects an error that never comes\nexpect_test.lua::expects one error and gets another\n")
+expect_test.lua::expects an error that never comes\nexpect_test.lua::expects one error and gets another\n\
+query_test.lua::ambiguous query\nquery_test.lua::no element matches\n")
 if(NOT list STREQUAL ids)
     message(FATAL_ERROR "--list printed\n${list}\nexpected\n${ids}")
 endif()
@@ -77,10 +78,16 @@ expect_line("${out}" "[  FAILED  ] expect_test.lua::expects one error and gets a
 run_exe(out 1 --filter "broken_test.lua")
 expect_line("${out}" "loading test:/broken_test.lua")
 expect_line("${out}" "[  FAILED  ] broken_test.lua")
+run_exe(out 1 --filter "ambiguous query")
+expect_line("${out}" "t:click: 6 elements match { type = \"Button\" } after 1000 ms: Button#increment \"Increment\", \
+Button#explode \"Fail\", Button#pick \"Pick\", Button#pick \"Pick\", Button#pick \"Pick\", ... (1 more); narrow the \
+query or pick one with index")
+run_exe(out 1 --filter "no element matches")
+expect_line("${out}" "t:click: no element matches { text = \"Nope\", type = \"Button\" } after 1000 ms")
 
-# All of them: one passes, eight fail.
+# All of them: one passes, ten fail.
 run_exe(out 1)
-expect_line("${out}" "[==========] Running 9 UI tests.")
+expect_line("${out}" "[==========] Running 11 UI tests.")
 expect_line("${out}" "[  PASSED  ] 1 test.")
-expect_line("${out}" "[  FAILED  ] 8 tests, listed below:")
+expect_line("${out}" "[  FAILED  ] 10 tests, listed below:")
 expect_no_line("${out}" "[  FAILED  ] expect_test.lua::passes")

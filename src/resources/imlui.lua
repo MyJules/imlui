@@ -322,7 +322,8 @@ local function holder(el)
     return el
 end
 
--- Element-valued props that are children too (the element renders them).
+-- Element-valued props that are children too (the element renders them). The UI tests' queries walk the same
+-- fields (eachChild in src/testing/resources/uitest/init.lua): keep them in step.
 local CHILD_KEYS = { "otherwise", "menuBar", "header", "menu" }
 local SIZE_CLASS_KEYS = { "compact", "medium", "expanded", "large", "extraLarge" }
 

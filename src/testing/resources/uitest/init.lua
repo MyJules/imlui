@@ -22,6 +22,8 @@
   The runner gives each test a fresh Lua state with the app loaded and no frame rendered yet, loads the test file
   (its top level runs once per test, so it can serve as a "before each"), then steps the test:
 
+      uitest.root             the app's root element: the runner sets it once the app is loaded. Queries (t:find, a
+                              query as a target) walk the element tree from it and ui.__overlays.
       uitest.loadFile(name)   runs test file `name` (a resource name); raises on a load or run error
       uitest.names()          the tests to run, in definition order (test.only narrows it, test.skip leaves out)
       uitest.skipped()        the tests left out (test.skip, or not test.only while some test is)
@@ -160,12 +162,316 @@ show = function(v, depth)
     return tostring(v)
 end
 
+-- A query is a plain table: no metatable and no `__type`, which every element table has.
+local function isQuery(v) return type(v) == "table" and getmetatable(v) == nil and rawget(v, "__type") == nil end
+
 -- A target as messages name it.
 local function describe(target)
     if type(target) == "string" then return "element '" .. target .. "'" end
+    if isQuery(target) then return "the query " .. show(target) end
     local id = elementId(target)
     if id then return "element '" .. id .. "'" end
     return "the element " .. show(target)
+end
+
+-------------------------------------------------------------------------------
+-- Queries: elements found by what they are and show
+-------------------------------------------------------------------------------
+
+-- A query (docs/ui-tests.md, "Finding elements") is checked once per call (checkQuery), then matched against the
+-- element tree on every poll: a walk from uitest.root and the overlays, at query time only (nothing in the app or the
+-- renderer keeps anything for it).
+
+-- The keys a query takes, and what each takes.
+local QUERY_KEYS = {
+    type = "string", id = "string", text = "string", textContains = "string", within = "target", has = "query",
+    where = "function", index = "index", hidden = "boolean",
+}
+local QUERY_KEY_LIST = "type, id, text, textContains, within, has, where, index, hidden"
+
+local function isElement(v) return type(v) == "table" and type(rawget(v, "__type")) == "string" end
+
+-- Checks query `q` (`inHas`: it is a `has`, which takes no `within` nor `index`) and the targets and queries in it.
+local checkQuery
+local function checkQueryTarget(what, v)
+    if isQuery(v) then return checkQuery(what, v) end
+    if type(v) ~= "string" and type(v) ~= "table" then
+        fail(what .. ": within: a target is an element, an app-level id or a query, got " .. show(v))
+    end
+end
+checkQuery = function(what, q, inHas)
+    local criteria = false
+    for k, v in pairs(q) do
+        local kind = QUERY_KEYS[k]
+        if kind == nil then fail(what .. ": unknown query key " .. show(k) .. " (" .. QUERY_KEY_LIST .. ")") end
+        if inHas and (k == "within" or k == "index") then fail(what .. ": has: a `has` query takes no " .. k) end
+        if kind == "index" then
+            if math.type(v) ~= "integer" or v < 1 then
+                fail(what .. ": index must be an integer >= 1, got " .. show(v))
+            end
+        elseif kind == "target" then
+            checkQueryTarget(what, v)
+        elseif kind == "query" then
+            if not isQuery(v) then fail(what .. ": has must be a query (a plain table), got " .. show(v)) end
+            checkQuery(what, v, true)
+        elseif type(v) ~= kind then
+            fail(what .. ": " .. k .. " must be a " .. kind .. ", got " .. show(v))
+        end
+        if k ~= "index" and k ~= "hidden" then criteria = true end
+    end
+    if not criteria then
+        fail(what .. ": a query needs one of type, id, text, textContains, within, has or where, got " .. show(q))
+    end
+end
+
+-- The text an element shows: its `text` (a binding called, as the renderer calls it; one that raises shows none),
+-- else its first positional value (`Text { "Hi" }`, `Button { "Play" }`); a number as tostring makes it.
+local function shownText(el)
+    local v = rawget(el, "text")
+    if type(v) == "function" then
+        local ok, r = pcall(v, el)
+        v = ok and r or nil
+    end
+    if v == nil then v = rawget(el, 1) end
+    if type(v) == "number" then return tostring(v) end
+    return type(v) == "string" and v or nil
+end
+
+-- An element as failure messages list it: `Button "Play"`, `Text#label "Count: 2"`.
+local function summary(el)
+    local s = tostring(rawget(el, "__type"))
+    local id = rawget(el, "id")
+    if type(id) == "string" then s = s .. "#" .. id end
+    local text = shownText(el)
+    if text ~= nil then
+        local n = utf8.len(text)
+        if n ~= nil and n > 40 then
+            text = text:sub(1, (utf8.offset(text, 38) or 38) - 1) .. "..."
+        elseif n == nil and #text > 40 then
+            text = text:sub(1, 37) .. "..."
+        end
+        s = s .. " " .. quote(text)
+    end
+    return s
+end
+
+-- The first few of `list` (elements), summarised: 'Button "A", Button "B", ... (3 more)'.
+local function summaries(list)
+    local parts, max = {}, 5
+    for i = 1, math.min(#list, max) do parts[i] = summary(list[i]) end
+    local s = table.concat(parts, ", ")
+    if #list > max then s = s .. ", ... (" .. (#list - max) .. " more)" end
+    return s
+end
+
+local SIZE_CLASSES = ui.SIZE_CLASSES
+
+-- The delegates a ListView keeps (`__view`, see listRange in imlui.lua: those in view and those cached), in the order
+-- it lays them out: by where they were laid out on the last frame (top to bottom, left to right), then the ones not
+-- on screen, by index where the view keeps them by index.
+local function listViewDelegates(view)
+    local nodes, order = {}, {}
+    local function add(c, rank)
+        local node = type(c) == "table" and c.node or nil
+        if isElement(node) and order[node] == nil then
+            nodes[#nodes + 1] = node
+            local r = ui.rectOf(node)
+            order[node] = r and { 0, r.y, r.x, rank } or { 1, 0, 0, rank }
+        end
+    end
+    if type(view.cache) == "table" then
+        for i, c in pairs(view.cache) do add(c, i) end
+    end
+    if type(view.keyed) == "table" then
+        for _, c in pairs(view.keyed) do
+            while type(c) == "table" do
+                add(c, math.huge)
+                c = c.nextSame
+            end
+        end
+    end
+    table.sort(nodes, function(a, b)
+        local x, y = order[a], order[b]
+        for j = 1, 4 do
+            if x[j] ~= y[j] then return x[j] < y[j] end
+        end
+        return false
+    end)
+    return nodes
+end
+
+-- Calls f(child) for the children element `el` holds now, in the order the renderer draws them: a window's menu bar,
+-- a header, what an inline container shows (a Repeater's delegates, a Loader's item, a Responsive's item then its
+-- other classes, a ListView's delegates), the positional children (an If's), `otherwise`, a context `menu`. Read
+-- with rawget only, as the DSL keeps them (forEachChild in imlui.lua): nothing is called, built or remembered.
+local function eachChild(el, f)
+    local function one(c)
+        if isElement(c) then f(c) end
+    end
+    one(rawget(el, "menuBar"))
+    one(rawget(el, "header"))
+    local kind = rawget(el, "__type")
+    if kind == "Repeater" then
+        local list = rawget(el, "__list")
+        if type(list) == "table" then
+            for i = 1, rawlen(list) do one(rawget(list, i)) end
+        end
+    elseif kind == "Loader" or kind == "Responsive" then
+        local box = rawget(el, "__box")
+        local shown = type(box) == "table" and rawget(box, 1) or nil
+        one(shown)
+        if kind == "Responsive" then
+            for _, k in ipairs(SIZE_CLASSES) do
+                local c = rawget(el, k)
+                if c ~= shown then one(c) end
+            end
+        end
+    elseif kind == "ListView" then
+        local view = rawget(el, "__view")
+        if type(view) == "table" then
+            for _, c in ipairs(listViewDelegates(view)) do f(c) end
+        end
+    end
+    for i = 1, rawlen(el) do one(rawget(el, i)) end
+    one(rawget(el, "otherwise"))
+    one(rawget(el, "menu"))
+end
+
+local function childrenOf(el)
+    local out = {}
+    eachChild(el, function(c) out[#out + 1] = c end)
+    return out
+end
+
+-- Calls visit(el) for `tops` and everything under them, in tree order (depth first, each element before its
+-- children), once each (`seen`: elements already met, to skip); stops when visit returns true. A loop, not recursion:
+-- a deep tree doesn't nest calls.
+local function eachDescendant(tops, visit, seen)
+    seen = seen or {}
+    local stack, n = {}, 0
+    for i = #tops, 1, -1 do
+        n = n + 1
+        stack[n] = tops[i]
+    end
+    while n > 0 do
+        local el = stack[n]
+        stack[n] = nil
+        n = n - 1
+        if not seen[el] then
+            seen[el] = true
+            if visit(el) then return true end
+            local kids = childrenOf(el)
+            for i = #kids, 1, -1 do
+                n = n + 1
+                stack[n] = kids[i]
+            end
+        end
+    end
+    return false
+end
+
+local function isShown(el) return ui.rectOf(el) ~= nil end
+
+-- Whether element `el` matches query `q`'s own criteria (not `within`, `index`, `hidden`): the cheap ones first.
+local function matches(el, q)
+    if q.type ~= nil and rawget(el, "__type") ~= q.type then return false end
+    if q.id ~= nil and rawget(el, "id") ~= q.id then return false end
+    if q.text ~= nil or q.textContains ~= nil then
+        local s = shownText(el)
+        if s == nil or (q.text ~= nil and s ~= q.text) then return false end
+        if q.textContains ~= nil and not s:find(q.textContains, 1, true) then return false end
+    end
+    if q.where ~= nil and not q.where(el) then return false end
+    if q.has ~= nil then
+        local sub = q.has
+        local found = eachDescendant(childrenOf(el), function(d)
+            return matches(d, sub) and (sub.hidden or isShown(d))
+        end, { [el] = true })
+        if not found then return false end
+    end
+    return true
+end
+
+local pick
+
+-- The element `target` names now (no wait): an element, an app-level id's element, or the one a query picks. nil and
+-- why when there is none.
+local function resolveNow(target)
+    if type(target) == "string" then
+        local el = ui.ids[target]
+        if el == nil then return nil, "no app-level element has the id " .. quote(target) end
+        return el
+    end
+    if isQuery(target) then return pick(target) end
+    return target
+end
+
+-- The app's roots: uitest.root (the runner sets it) and the overlays (snackbars), but not the watch mode's own.
+local function appRoots()
+    local root = uitest.root
+    if type(root) ~= "table" then return nil, "uitest.root isn't set: the runner sets it to the app's root" end
+    local tops = { root }
+    for _, o in ipairs(ui.__overlays or {}) do
+        if isElement(o) and rawget(o, "__type") ~= "UiTestOverlay" then tops[#tops + 1] = o end
+    end
+    return tops
+end
+
+-- The elements query `q` matches now, in tree order: those on screen (all of them with `hidden = true`), and those
+-- not on screen (empty with `hidden = true`). nil, nil and why when `within` names no element.
+local function collect(q)
+    local tops, seen, err
+    if q.within ~= nil then
+        local w, why = resolveNow(q.within)
+        if w == nil then return nil, nil, "within " .. show(q.within) .. ": " .. why end
+        tops, seen = childrenOf(w), { [w] = true }
+    else
+        tops, err = appRoots()
+        if tops == nil then return nil, nil, err end
+    end
+    local shown, off = {}, {}
+    eachDescendant(tops, function(el)
+        if matches(el, q) then
+            if q.hidden or isShown(el) then shown[#shown + 1] = el else off[#off + 1] = el end
+        end
+    end, seen)
+    return shown, off
+end
+
+-- Where a reason a query found nothing says how long it waited (whyText); without the mark, at its end.
+local AFTER = "\1"
+
+local function msText(waited) return (" after %d ms"):format(math.floor(waited + 0.5)) end
+
+-- A reason from pick() for a message: how long was waited (`waited` ms; nil: nothing) in its place.
+local function whyText(why, waited)
+    local after = waited and msText(waited) or ""
+    local at = why:find(AFTER, 1, true)
+    if at == nil then return why .. after end
+    return why:sub(1, at - 1) .. after .. why:sub(at + 1)
+end
+
+-- The one element query `q` picks now: the only match, or the `index`th. nil and why otherwise (see whyText).
+pick = function(q)
+    local shown, off, err = collect(q)
+    if shown == nil then return nil, err end
+    local n = #shown
+    if q.index ~= nil then
+        if shown[q.index] ~= nil then return shown[q.index] end
+        if n == 0 then return nil, "no element on screen matches " .. show(q) end
+        local match = n == 1 and "element matches" or "elements match"
+        return nil, ("index = %d, but %d %s %s%s: %s"):format(q.index, n, match, show(q), AFTER, summaries(shown))
+    end
+    if n == 1 then return shown[1] end
+    if n > 1 then
+        return nil, ("%d elements match %s%s: %s; narrow the query or pick one with index"):format(n, show(q),
+            AFTER, summaries(shown))
+    end
+    if #off > 0 then
+        return nil, ("no element on screen matches %s%s (%d off screen do: %s; hidden = true finds them)"):format(
+            show(q), AFTER, #off, summaries(off))
+    end
+    return nil, "no element matches " .. show(q)
 end
 
 -------------------------------------------------------------------------------
@@ -281,8 +587,9 @@ local function poll(what, timeoutMs, check)
 end
 
 local function checkTarget(what, target)
+    if isQuery(target) then return checkQuery(what, target) end
     if type(target) ~= "string" and type(target) ~= "table" then
-        fail(what .. ": a target is an element or an app-level id, got " .. show(target))
+        fail(what .. ": a target is an element, an app-level id or a query, got " .. show(target))
     end
 end
 
@@ -305,6 +612,22 @@ local function rectOf(self, what, target, timeoutMs)
     checkTarget(what, target)
     local ms = checkTimeout(what, timeoutMs or self.timeout)
     frames(what, 1)
+    if isQuery(target) then
+        -- The element the query picks, on screen (a `hidden = true` query may pick one that isn't yet).
+        local why
+        local r, _, waited = poll(what, ms, function()
+            local el, err = pick(target)
+            if el == nil then
+                why = err
+                return nil
+            end
+            local rect = ui.rectOf(el)
+            if rect == nil then why = summary(el) .. ", which " .. show(target) .. " picks, is not on screen" end
+            return rect
+        end)
+        if r == nil then fail(what .. ": " .. whyText(why, waited)) end
+        return r
+    end
     local r, _, waited = poll(what, ms, function() return ui.rectOf(target) end)
     if r == nil then fail(what .. ": " .. notOnScreen(target, waited)) end
     return r
@@ -401,6 +724,53 @@ end
 --- frame first (the screen catches up with what the test changed), then waits up to `timeoutMs` (default t.timeout)
 --- for it to be rendered.
 function T:rect(target, timeoutMs) return rectOf(self, "t:rect", target, timeoutMs) end
+
+-- The element `target` names, waiting up to `ms` for it (a query: until it picks one; an id or an element: until it is
+-- on screen). Doesn't render first.
+local function waitFor(what, target, ms)
+    if isQuery(target) then
+        local why
+        local el, _, waited = poll(what, ms, function()
+            local found, err = pick(target)
+            why = err
+            return found
+        end)
+        if el == nil then fail(what .. ": " .. whyText(why, waited)) end
+        return el
+    end
+    local r, _, waited = poll(what, ms, function() return ui.rectOf(target) end)
+    if r == nil then fail(what .. ": " .. notOnScreen(target, waited)) end
+    if type(target) == "string" then return ui.ids[target] end
+    return target
+end
+
+--- The element `target` (a query, an app-level id or an element) names: renders a frame, then waits up to `timeoutMs`
+--- (default t.timeout) until the query picks one element (only the match, or its `index`th), or the id's element is
+--- on screen.
+function T:find(target, timeoutMs)
+    checkTarget("t:find", target)
+    local ms = checkTimeout("t:find", timeoutMs or self.timeout)
+    frames("t:find", 1)
+    return waitFor("t:find", target, ms)
+end
+
+-- The elements query `q` matches after a frame, without waiting.
+local function findAll(what, q)
+    if not isQuery(q) then fail(what .. ": a query (a plain table) expected, got " .. show(q)) end
+    checkQuery(what, q)
+    if q.index ~= nil then fail(what .. ": index picks one element (t:find); " .. what .. " returns every match") end
+    frames(what, 1)
+    local shown, _, err = collect(q)
+    if shown == nil then fail(what .. ": " .. err) end
+    return shown
+end
+
+--- Every element query `q` matches, in tree order: renders a frame, then looks once (no wait). Only those on screen,
+--- unless `q.hidden`. Fails when `q.within` names no element.
+function T:findAll(q) return findAll("t:findAll", q) end
+
+--- How many elements query `q` matches: #t:findAll(q).
+function T:count(q) return #findAll("t:count", q) end
 
 --- Moves the mouse over `target` (its center, or opts.x / opts.y dp from its top-left) and renders a frame.
 function T:hover(target, opts)
@@ -558,14 +928,31 @@ function T:prop(target, name)
     if type(target) == "string" then
         el = ui.ids[target]
         if el == nil then fail("t:prop: no app-level element has the id " .. quote(target)) end
+    elseif isQuery(target) then
+        -- The element it picks now; else (in a test) waits for one, rendering frames.
+        local err
+        el, err = pick(target)
+        if el == nil then
+            if runningTest() == nil then fail("t:prop: " .. whyText(err)) end
+            el = waitFor("t:prop", target, checkTimeout("t:prop", self.timeout))
+        end
     end
     local v = el[name]
     if type(v) == "function" then v = v(el) end
     return v
 end
 
---- t:prop(target, "text"): the text an element shows.
-function T:text(target) return self:prop(target, "text") end
+--- The text an element shows: t:prop(target, "text"), or without a `text` its first positional value when that is a
+--- string or a number (`Text { "Hi" }`, `Button { "Play" }`).
+function T:text(target)
+    local v = self:prop(target, "text")
+    if v ~= nil then return v end
+    local el = target
+    if type(target) == "string" then el = ui.ids[target] elseif isQuery(target) then el = pick(target) end
+    local first = type(el) == "table" and rawget(el, 1) or nil
+    if type(first) == "string" or type(first) == "number" then return first end
+    return nil
+end
 
 --- Runs `fn(t)` (actions, frames) and one more frame, expecting the app to report a script error containing `text`
 --- (plain text) meanwhile: a handler or a binding that raises, `ui.reportError`. Those errors don't fail the test; any
@@ -729,18 +1116,62 @@ end
 local function onScreen(self, what, timeoutMs, want)
     local target = self.value
     if type(target) ~= "string" and type(target) ~= "table" then
-        failExpect(self, what .. " expects a target (an element or an app-level id), got " .. show(target))
+        failExpect(self, what .. " expects a target (an element, an app-level id or a query), got " .. show(target))
     end
-    local function ok() return (ui.rectOf(target) ~= nil) == want end
+    local ok
+    local why -- a query's: why the last check failed
+    if isQuery(target) then
+        checkQuery(what, target)
+        ok = function()
+            if want then
+                -- The element the query picks, on screen.
+                local el, err = pick(target)
+                if el == nil then
+                    why = err
+                    return false
+                end
+                if ui.rectOf(el) == nil then
+                    why = summary(el) .. ", which " .. show(target) .. " picks, is not on screen"
+                    return false
+                end
+                return true
+            end
+            -- None on screen that the query would pick: no match on screen, or fewer than `index`.
+            local shown, _, err = collect(target)
+            if shown == nil then
+                why = err
+                return true
+            end
+            local on = {}
+            for _, el in ipairs(shown) do
+                if ui.rectOf(el) ~= nil then on[#on + 1] = el end
+            end
+            if #on < (target.index or 1) then return true end
+            if target.index ~= nil or #on == 1 then
+                why = ("%s, which %s picks, is on screen"):format(summary(on[target.index or 1]), show(target))
+            else
+                why = ("%d elements matching %s are on screen: %s"):format(#on, show(target), summaries(on))
+            end
+            return false
+        end
+    else
+        ok = function() return (ui.rectOf(target) ~= nil) == want end
+    end
     local run = runningTest()
     if run == nil then
-        if not ok() then failExpect(self, describe(target) .. (want and " is not on screen" or " is on screen")) end
+        if not ok() then
+            failExpect(self, why and whyText(why) or
+                (describe(target) .. (want and " is not on screen" or " is on screen")))
+        end
         return self
     end
     local ms = checkTimeout(what, timeoutMs or run.t.timeout)
     frames(what, 1)
     local passed, _, waited = poll(what, ms, ok)
     if not passed then
+        if why ~= nil then
+            failExpect(self, want and whyText(why, waited) or (whyText(why) .. " (still" .. msText(waited) .. ")"))
+        end
         failExpect(self, want and notOnScreen(target, waited) or
             ("%s is still on screen after %d ms"):format(describe(target), math.floor(waited + 0.5)))
     end

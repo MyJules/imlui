@@ -57,6 +57,7 @@ if failure == nil then
     loaded, uitest = pcall(require, "uitest")
     if not loaded then failure = "loading uitest: " .. tostring(uitest) end
 end
+if failure == nil then uitest.root = root end -- where the tests' queries (t:find) start their walk
 if failure == nil then
     local loaded, err = pcall(uitest.loadFile, session.testFile)
     if not loaded then failure = "loading " .. session.testFile .. ": " .. tostring(err) end
