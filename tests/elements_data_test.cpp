@@ -179,6 +179,23 @@ TEST_F(DataTest, TableRowsThatArentListsRenderEmptyAndAreReported) {
     EXPECT_NE(errors[1].find("rows[3]"), std::string::npos) << errors[1];
 }
 
+// The rows run to the largest index, not to the border `#rows` picks: a nil row is reported like any row that isn't a
+// list, and the rows after it are drawn.
+TEST_F(DataTest, TableRowsAfterANilRowAreShown) {
+    for (const char* rows : {"{ { 'a' }, nil, { 'c' }, { 'd' } }", "(function() local t = { { 'a' } }; t[3], t[4] = "
+                                                                     "{ 'c' }, { 'd' }; return t end)()"}) {
+        SCOPED_TRACE(rows);
+        luaui::clearErrors();
+        run(std::string{"root = Probe { Table { columns = { 'A' }, outlined = false, rows = "} + rows + " } }");
+        frames(2);
+        EXPECT_NEAR(probe().max().y - probe().min().y, 56.0f + 4 * 52.0f, 2.0f);
+        const auto& errors = luaui::errors();
+        ASSERT_EQ(errors.size(), 1u);
+        EXPECT_NE(errors[0].find("rows[2]"), std::string::npos) << errors[0];
+    }
+    luaui::clearErrors();
+}
+
 TEST_F(DataTest, TableColumnsAreCappedAtImGuisLimit) {
     run(R"(
         local columns, row = {}, {}
@@ -311,6 +328,33 @@ TEST_F(DataTest, CanvasPaintsWithThePainterAndEmitsClickedInDp) {
     click(a.x + 50.0f, a.y + 20.0f);
     run(R"(assert(clicked and clicked[1] == 50 and clicked[2] == 20, "onClicked"))");
     run(R"(assert(math.type(clicked[1]) == "integer", "whole positions are integers, like the handler's"))");
+}
+
+// p:polyline reads its points to the largest index, not to the border `#t` picks: the points after a hole are drawn,
+// and a pair with a hole (or a value that isn't a number) is left out, so the line is the one without it.
+TEST_F(DataTest, PainterPolylineDrawsThePointsAfterAHole) {
+    run(R"(
+        points = { 0, 0, 50, 50, 100, 0, 150, 50 }
+        root = Probe { Canvas { width = 200, height = 100,
+            onPaint = function(_, p) p:polyline(points, "#123456", 2) end } })");
+    const ImU32 col = parseHex("#123456").value().u32();
+    const auto vertices = [&] {
+        frames();
+        int n = 0;
+        for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+            for (const auto& v : list->VtxBuffer)
+                if ((v.col & 0x00FFFFFFu) == (col & 0x00FFFFFFu)) ++n;
+        return n;
+    };
+    const int whole = vertices();
+    ASSERT_GT(whole, 0);
+    run("points = { 0, 0, 50, 50, nil, nil, 100, 0, 150, 50 }");
+    EXPECT_EQ(vertices(), whole);
+    run("points = { 0, 0, 50, 50 }; points[7], points[8], points[9], points[10] = 100, 0, 150, 50");
+    EXPECT_EQ(vertices(), whole);
+    run("points = { 0, 0, 50, 50, 'x', 1, 100, 0, 150, 50 }");
+    EXPECT_EQ(vertices(), whole);
+    EXPECT_TRUE(luaui::errors().empty());
 }
 
 // ImGui asserts (and so aborts) on a font size that isn't positive: an icon below a pixel draws nothing, and a huge

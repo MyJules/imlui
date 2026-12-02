@@ -154,7 +154,8 @@ void Table::renderRows(const Frame& frame, float rowH, int columnCount, Color se
     int clicked = 0;
     if (n.push("rows") == lua::Type::Table) {
         const int rows = lua::gettop(state);
-        const lua::Integer count = lua::rawlen(state, rows);
+        // To the largest index, not the border `#rows` picks: a nil row (reported below) doesn't hide the rows after it.
+        const lua::Integer count = lua::lastIndex(state, rows);
         // Clicking a row changes the selection, but the rest of this frame still shows the row selected when it
         // started, like the cells drawn before the click.
         const int selected = m_currentRow;

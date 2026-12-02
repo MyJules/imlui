@@ -73,8 +73,9 @@ enum class Type : int { None = -1, Nil, Boolean, LightUserData, Number, String, 
 /// Its collector runs in generational mode (LUA_GCGEN): a UI's garbage is mostly young (binding values, rebuilt
 /// subtrees), and Lua 5.5's incremental mode let it pile up to tens of times the live heap between cycles.
 State* newstate();
-/// A state whose memory comes from `allocator` (called with `ud`), e.g. to cap a sandbox's memory. Lua's default
-/// collector (incremental): for short-lived states.
+/// A state whose memory comes from `allocator` (called with `ud`), e.g. to cap a sandbox's memory: newstate()'s panic
+/// and warning functions (warnings off until warn("@on")), Lua's default collector (incremental): for short-lived
+/// states.
 State* newstate(Alloc allocator, void* ud);
 /// Closes `state` (lua_close) and releases the pool newstate() gave it.
 void close(State* state);
@@ -641,7 +642,7 @@ State* newstate() {
 }
 #endif
 State* newstate(Alloc allocator, void* ud) {
-    return lua_newstate(allocator, ud, luaL_makeseed(nullptr)); // 5.5 takes the strings' hash seed from the caller
+    return imlui_lua_newstate(allocator, ud); // the panic and warning functions of newstate()'s; incremental
 }
 void close(State* state) {
     Pool* pool = poolOf(state);
