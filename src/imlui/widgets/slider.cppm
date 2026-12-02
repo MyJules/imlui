@@ -8,7 +8,7 @@ import imlui.color;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.theme.typography;
-import imlui.log;
+import imlui.lua.errors;
 import imlui.ui.touch_scroll;
 import imlui.widgets.common;
 import imlui.widgets.value_format;
@@ -77,7 +77,7 @@ namespace imlui::md {
 
 namespace {
 
-/// Formats already reported as invalid, so each is logged once rather than every frame.
+/// Formats already reported as invalid, so each is reported once rather than every frame.
 std::unordered_set<std::string> reportedFormats;
 
 } // namespace
@@ -85,8 +85,9 @@ std::unordered_set<std::string> reportedFormats;
 const char* checkedSliderFormat(const char* format) {
     if (isValidFloatFormat(format)) return format;
     if (reportedFormats.emplace(format).second)
-        log::warn("Slider: invalid format \"{}\" (expected one %f, %e or %g conversion); using \"{}\"", format,
-                  defaultValueFormat);
+        luaui::reportError(
+            std::format("Slider: invalid format \"{}\" (expected one %f, %e or %g conversion); using \"{}\"", format,
+                        defaultValueFormat));
     return defaultValueFormat;
 }
 

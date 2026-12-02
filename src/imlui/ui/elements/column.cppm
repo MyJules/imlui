@@ -31,9 +31,6 @@ export namespace imlui {
 ///          cull (default true: children out of view are skipped, Renderer::skipOutOfView)
 class Column final : public Element {
 public:
-    /// The vertical distribution of the children in the column's height, while none fills it.
-    enum class Justify { Start, Center, End, SpaceBetween };
-
     static void declare(TypeBuilder<Column>& type);
 
     void render(Frame& frame) override;
@@ -82,18 +79,6 @@ private:
 };
 
 } // namespace imlui
-
-template <>
-struct imlui::EnumNames<imlui::Column::Justify> {
-    static constexpr std::string_view name = "ColumnJustify";
-    static constexpr std::string_view doc = "A Column's vertical distribution of its children in its height.";
-    static constexpr std::pair<imlui::Column::Justify, std::string_view> values[] = {
-        {imlui::Column::Justify::Start, "start"},
-        {imlui::Column::Justify::Center, "center"},
-        {imlui::Column::Justify::End, "end"},
-        {imlui::Column::Justify::SpaceBetween, "spaceBetween"},
-    };
-};
 
 module :private;
 
@@ -156,14 +141,9 @@ Renderer::StackFlow Column::flow(const Frame& frame, float contentH) const {
         flow.fillHeight = std::max(1.0f, free / static_cast<float>(fills));
         return flow;
     }
-    switch (m_justify) {
-    case Justify::Center: flow.offset = free * 0.5f; break;
-    case Justify::End: flow.offset = free; break;
-    case Justify::SpaceBetween:
-        if (count > 1) flow.extraGap = free / static_cast<float>(count - 1);
-        break;
-    case Justify::Start: break;
-    }
+    const Distribution d = distribute(m_justify, free, count);
+    flow.offset = d.offset;
+    flow.extraGap = d.extraGap;
     return flow;
 }
 
@@ -270,7 +250,7 @@ std::optional<double> Column::spacing() const { return m_spacing; }
 void Column::setSpacing(std::optional<double> spacing) { m_spacing = spacing; }
 Align Column::align() const { return m_align; }
 void Column::setAlign(Align align) { m_align = align; }
-Column::Justify Column::justify() const { return m_justify; }
+Justify Column::justify() const { return m_justify; }
 void Column::setJustify(Justify justify) { m_justify = justify; }
 
 } // namespace imlui

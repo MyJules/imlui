@@ -82,8 +82,6 @@ struct TokenOverride {
 /// `base` with `overrides` applied in order; an override with a tokenProblem() is skipped.
 [[nodiscard]] SkinTokens applyTokenOverrides(SkinTokens base, std::span<const TokenOverride> overrides);
 
-/// "filled" / "outline".
-[[nodiscard]] std::string_view buttonFillName(ButtonFill fill);
 /// The ButtonFill named `name`, or nullopt.
 [[nodiscard]] std::optional<ButtonFill> buttonFillFromName(std::string_view name);
 
@@ -187,8 +185,6 @@ SkinTokens applyTokenOverrides(SkinTokens base, std::span<const TokenOverride> o
     }
     return base;
 }
-
-std::string_view buttonFillName(ButtonFill fill) { return fill == ButtonFill::Outline ? "outline" : "filled"; }
 
 std::optional<ButtonFill> buttonFillFromName(std::string_view name) {
     if (name == "filled") return ButtonFill::Filled;

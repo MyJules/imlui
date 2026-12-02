@@ -21,6 +21,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.elements.row;
+import imlui.ui.elements.stack_props;
 import imlui.ui.layout_box;
 import imlui.ui.window_controls;
 import imlui.ui.window_drag;
@@ -56,8 +57,8 @@ public:
     void setSpacing(std::optional<double> spacing);
     [[nodiscard]] Row::Align align() const;
     void setAlign(Row::Align align);
-    [[nodiscard]] Row::Justify justify() const;
-    void setJustify(Row::Justify justify);
+    [[nodiscard]] Justify justify() const;
+    void setJustify(Justify justify);
 
     /// Where the bar puts its parts in a bar `width` wide at x 0 (pixels): the content between `contentLeft` and
     /// `contentRight`, the caption buttons from `buttonsLeft` on, each `button` big (its height the bar's when the
@@ -213,7 +214,7 @@ std::optional<double> TitleBar::spacing() const { return m_row.spacing(); }
 void TitleBar::setSpacing(std::optional<double> spacing) { m_row.setSpacing(spacing); }
 Row::Align TitleBar::align() const { return m_row.align(); }
 void TitleBar::setAlign(Row::Align align) { m_row.setAlign(align); }
-Row::Justify TitleBar::justify() const { return m_row.justify(); }
-void TitleBar::setJustify(Row::Justify justify) { m_row.setJustify(justify); }
+Justify TitleBar::justify() const { return m_row.justify(); }
+void TitleBar::setJustify(Justify justify) { m_row.setJustify(justify); }
 
 } // namespace imlui

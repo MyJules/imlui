@@ -668,15 +668,20 @@ private:
 
 Renderer::Renderer(Types& types) : m_types{types} {
     // The memos of containers, culled lists and tracked states: dropped once their elements stop rendering for a while.
+    // Their bytes are the maps' slots (a memo's own allocation not included).
     const auto add = [&](const char* name, diag::Bound bound, auto size) {
-        m_registrations.emplace_back(name, bound,
-                                     [size](const diag::CacheContext&) { return diag::CacheSize{.entries = size()}; });
+        m_registrations.emplace_back(name, bound, [size](const diag::CacheContext&) { return size(); });
     };
-    add("renderer.childMemos", diag::Bound::age(layout::ageSweepFrames),
-        [this] { return m_childMemos.byTable.size(); });
-    add("renderer.cullMemos", diag::Bound::age(layout::keepFrames), [this] { return m_cullMemos.byId.size(); });
-    add("renderer.tracked", diag::Bound::age(layout::keepFrames),
-        [this] { return m_hover.byId.size() + m_pressed.byId.size(); });
+    add("renderer.childMemos", diag::Bound::age(layout::ageSweepFrames), [this] {
+        return diag::CacheSize{.entries = m_childMemos.byTable.size(), .bytes = m_childMemos.byTable.bytes()};
+    });
+    add("renderer.cullMemos", diag::Bound::age(layout::keepFrames), [this] {
+        return diag::CacheSize{.entries = m_cullMemos.byId.size(), .bytes = m_cullMemos.byId.bytes()};
+    });
+    add("renderer.tracked", diag::Bound::age(layout::keepFrames), [this] {
+        return diag::CacheSize{.entries = m_hover.byId.size() + m_pressed.byId.size(),
+                               .bytes = m_hover.byId.bytes() + m_pressed.byId.bytes()};
+    });
 }
 
 const std::string& Renderer::windowTitle() const { return m_title; }

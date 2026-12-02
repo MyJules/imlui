@@ -143,7 +143,6 @@ bool isboolean(State* state, int idx);
 bool isnumber(State* state, int idx);
 bool isinteger(State* state, int idx);
 bool isstring(State* state, int idx);
-bool isuserdata(State* state, int idx);
 
 // ---------------------------------------------------------------- read
 bool toboolean(State* state, int idx);
@@ -254,7 +253,6 @@ bool setiuservalue(State* state, int idx, int n);
 // ---------------------------------------------------------------- calls
 int pcall(State* state, int nargs, int nresults, int msgh);
 void call(State* state, int nargs, int nresults);
-int loadfile(State* state, const char* path);
 int loadbuffer(State* state, std::string_view code, const char* name);
 /// loadbuffer with a mode: "t" text only, "b" binary only, "bt" both.
 int loadbufferx(State* state, std::string_view code, const char* name, const char* mode);
@@ -269,9 +267,9 @@ void traceback(State* state, State* thread, const char* msg, int level);
 // ---------------------------------------------------------------- refs
 int ref(State* state, int t = registryIndex);
 void unref(State* state, int r, int t = registryIndex);
-
-// ---------------------------------------------------------------- aux
-void requiref(State* state, const char* name, CFunction open, bool global);
+/// The references of ref() alive in the table at `t` (the registry by default): its integer keys, less the slots
+/// unref() freed (they hold the free list's integers) and, in the registry, Lua's reserved slots. A walk of the table.
+[[nodiscard]] std::size_t liveRefs(State* state, int t = registryIndex);
 
 } // namespace lua
 
@@ -702,7 +700,6 @@ bool isboolean(State* state, int idx) { return lua_isboolean(state, idx); }
 bool isnumber(State* state, int idx) { return lua_isnumber(state, idx) != 0; }
 bool isinteger(State* state, int idx) { return lua_isinteger(state, idx) != 0; }
 bool isstring(State* state, int idx) { return lua_isstring(state, idx) != 0; }
-bool isuserdata(State* state, int idx) { return lua_isuserdata(state, idx) != 0; }
 
 // ---------------------------------------------------------------- read
 bool toboolean(State* state, int idx) { return lua_toboolean(state, idx) != 0; }
@@ -791,7 +788,6 @@ bool setiuservalue(State* state, int idx, int n) { return lua_setiuservalue(stat
 // ---------------------------------------------------------------- calls
 int pcall(State* state, int nargs, int nresults, int msgh) { return lua_pcall(state, nargs, nresults, msgh); }
 void call(State* state, int nargs, int nresults) { lua_call(state, nargs, nresults); }
-int loadfile(State* state, const char* path) { return luaL_loadfile(state, path); }
 int loadbuffer(State* state, std::string_view code, const char* name) {
     return luaL_loadbuffer(state, code.data(), code.size(), name);
 }
@@ -813,10 +809,28 @@ void raise(State* state) {
 // ---------------------------------------------------------------- refs
 int ref(State* state, int t) { return luaL_ref(state, t); }
 void unref(State* state, int r, int t) { luaL_unref(state, t, r); }
-
-// ---------------------------------------------------------------- aux
-void requiref(State* state, const char* name, CFunction open, bool global) {
-    luaL_requiref(state, name, open, global ? 1 : 0);
+std::size_t liveRefs(State* state, int t) {
+    if (!lua_checkstack(state, 3)) return 0;
+    t = lua_absindex(state, t);
+    // luaL_ref keeps the head of its free list in t[1] (false or absent until the first ref) and hands out
+    // rawlen(t) + 1, so its references start at 2, or after the reserved slots in the registry
+    // (LUA_RIDX_GLOBALS, LUA_RIDX_MAINTHREAD). A freed slot holds the next free one (0 ends the list).
+    const lua_Integer first = t == LUA_REGISTRYINDEX ? LUA_RIDX_LAST + 1 : 2;
+    std::size_t keys = 0;
+    lua_pushnil(state);
+    while (lua_next(state, t) != 0) {
+        if (lua_isinteger(state, -2) && lua_tointeger(state, -2) >= first) ++keys;
+        lua_pop(state, 1);
+    }
+    std::size_t freed = 0;
+    lua_Integer next = lua_rawgeti(state, t, 1) == LUA_TNUMBER ? lua_tointeger(state, -1) : 0;
+    lua_pop(state, 1);
+    while (next >= first && freed < keys) { // `freed < keys`: a corrupt list can't loop forever
+        ++freed;
+        next = lua_rawgeti(state, t, next) == LUA_TNUMBER ? lua_tointeger(state, -1) : 0;
+        lua_pop(state, 1);
+    }
+    return keys - freed;
 }
 
 } // namespace lua

@@ -325,7 +325,6 @@ public:
 
     /// The Lua state this object is linked to (its main thread), or nullptr.
     [[nodiscard]] lua::State* luaState() const;
-    [[nodiscard]] bool isSingleton() const;
 
     /// Pushes the linked Lua value (element table or singleton userdata). Pushes nothing and returns
     /// false without a link, or when the element table was already collected.
@@ -644,7 +643,6 @@ void ScriptObject::startAsync(std::function<std::function<void()>(std::stop_toke
 std::string ScriptObject::asyncContext() const { return std::format(" ({})", typeid(*this).name()); }
 
 lua::State* ScriptObject::luaState() const { return m_state; }
-bool ScriptObject::isSingleton() const { return m_singleton; }
 
 bool ScriptObject::pushSelf() const {
     if (!m_state) return false;

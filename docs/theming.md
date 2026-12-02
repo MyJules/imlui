@@ -40,6 +40,11 @@ theme {
 | `style` | `{ Field = n \| {x, y} }` | — | Raw `ImGuiStyle` overrides, applied after the preset. An unknown field or a value out of range (below) reports an error. |
 | `fonts` | `{ key = resource name }` | Roboto | The type scale's faces, named fonts and glyph fallbacks. See [Fonts](#fonts). |
 
+The table fields (`tokens`, `shape`, `colors`, `imgui`, `style`, `fonts`) must be tables: another value reports an
+error (`theme.colors: expected a table`) and the section keeps its defaults. In `tokens`, `colors`, `imgui`, `style`
+and `fonts`, a key that isn't a name (`colors = { "#FF0000" }`) reports an error (`theme.colors: keys must be role
+names`) and is skipped.
+
 **The window's title bar follows the theme.** On Windows the engine colors the native title bar with the theme's
 `WindowBg` and `Text` colors (whatever the preset or overrides make them): Windows 11 takes both exactly; Windows 10
 (20H1 and later) switches the title bar to dark mode when `WindowBg` is dark. It's set before the window first
@@ -406,7 +411,7 @@ Button styles) and their checked ToggleButton fills (`toggleColors`: `brandBackg
 `neutralBackground1Selected`, `subtleBackgroundSelected` at rest), a checked checkbox's or switch's fill
 (`accentToggleFill`: `compoundBrandBackground`, whatever `buttonFill` says) and glyph (`accentToggleGlyph`:
 `neutralForegroundInverted`), an unchecked toggle's outline (`strongStroke`: `neutralStrokeAccessible`) over no fill,
-and a slider thumb's ring (`solidControlFill`: `neutralBackground1`). Tags pick theirs in `imlui.skin.fluent.chip`
+and a slider thumb's ring is `neutralBackground1`. Tags pick theirs in `imlui.skin.fluent.chip`
 (`tagColors`).
 
 ## Scheme generation

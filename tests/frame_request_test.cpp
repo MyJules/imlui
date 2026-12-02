@@ -3,6 +3,7 @@
 
 import std;
 
+import imlui.diag.cache_registry;
 import imlui.ui.clock;
 import imlui.ui.frame_request;
 
@@ -187,6 +188,25 @@ TEST_F(FrameRequestTest, AFullQueueKeepsTheEarliestRequests) {
     requestFrameAfter(50.0);  // earlier than every entry
     EXPECT_LE(secondsUntilFrame(), 50.0);
     EXPECT_GT(secondsUntilFrame(), 49.0);
+}
+
+// The queue is a store of the cache registry, capped at its 64 entries, so the memory stats and the leak suite see it.
+TEST_F(FrameRequestTest, TheQueueIsInTheCacheRegistry) {
+    const auto queue = [] {
+        for (const diag::CacheInfo& c : diag::cacheSnapshot())
+            if (c.name == "frame.requests") return std::optional{c};
+        return std::optional<diag::CacheInfo>{};
+    };
+    ASSERT_TRUE(queue());
+    EXPECT_EQ(queue()->bound.kind, diag::BoundKind::Cap);
+    EXPECT_EQ(queue()->bound.limit, 64u);
+    EXPECT_EQ(queue()->size.entries, 0u);
+    for (int i = 0; i < 100; ++i)
+        requestFrameAfter(100.0 + i);
+    EXPECT_EQ(queue()->size.entries, 64u);
+    EXPECT_FALSE(diag::overBound(*queue()));
+    clearFrameRequests();
+    EXPECT_EQ(queue()->size.entries, 0u);
 }
 
 TEST_F(FrameRequestTest, NonFiniteDelaysAreIgnored) {

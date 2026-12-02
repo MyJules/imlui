@@ -1,5 +1,6 @@
 // The props of the stacking containers that Renderer::renderStack (Frame::renderStack, Frame::stackSize) reads from
-// the element table of every element it stacks the children of: `spacing`, `align` and `cull`. A type that stacks its
+// the element table of every element it stacks the children of: `spacing`, `align` and `cull`; and the `justify` of
+// Row and Column (Justify, distribute()). A type that stacks its
 // children and doesn't declare `spacing` and `align` itself (Window, Dialog, Section, Tab, ...) declares them with
 // stackProps(): `spacing` and `cull` raw (TypeBuilder::rawProperty, for the Lua definitions), `align` as a typed
 // property held by StackAlign, so the sync reports a name that isn't an Align once (when the field changes, like any
@@ -9,11 +10,22 @@ export module imlui.ui.elements.stack_props;
 
 import std;
 
+import imlui.types.lua_convert;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
 import imlui.ui.props;
 
 export namespace imlui {
+
+/// How a Row or a Column places its children in the length they leave free along it, while none fills it.
+enum class Justify { Start, Center, End, SpaceBetween };
+
+/// Where `justify` puts `count` children in the `free` length they leave.
+struct Distribution {
+    float offset = 0.0f;   ///< center / end: where the first child starts
+    float extraGap = 0.0f; ///< spaceBetween: added to each gap
+};
+[[nodiscard]] Distribution distribute(Justify justify, float free, int count);
 
 /// Declares raw `cull` (Renderer::Culling reads it): whether the children out of view are skipped.
 template <class T>
@@ -50,9 +62,32 @@ TypeBuilder<T>& stackProps(TypeBuilder<T>& type) {
 
 } // namespace imlui
 
+template <>
+struct imlui::EnumNames<imlui::Justify> {
+    static constexpr std::string_view name = "Justify";
+    static constexpr std::string_view doc =
+        "A Row's or Column's distribution of its children along it, in the length they leave (while none fills it).";
+    static constexpr std::pair<imlui::Justify, std::string_view> values[] = {
+        {imlui::Justify::Start, "start"},
+        {imlui::Justify::Center, "center"},
+        {imlui::Justify::End, "end"},
+        {imlui::Justify::SpaceBetween, "spaceBetween"},
+    };
+};
+
 module :private;
 
 namespace imlui {
+
+Distribution distribute(Justify justify, float free, int count) {
+    switch (justify) {
+    case Justify::Center: return {.offset = free * 0.5f};
+    case Justify::End: return {.offset = free};
+    case Justify::SpaceBetween: return {.extraGap = count > 1 ? free / static_cast<float>(count - 1) : 0.0f};
+    case Justify::Start: break;
+    }
+    return {};
+}
 
 Align StackAlign::align() const { return m_align; }
 void StackAlign::setAlign(Align align) { m_align = align; }

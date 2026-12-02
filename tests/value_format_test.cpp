@@ -1,6 +1,10 @@
 // Tests for imlui.widgets.value_format (the Slider's `format` prop validation).
 #include <gtest/gtest.h>
 
+import std;
+
+import imlui.lua.errors;
+import imlui.widgets.slider;
 import imlui.widgets.value_format;
 
 using imlui::md::isValidFloatFormat;
@@ -73,4 +77,16 @@ TEST(ValueFormat, RejectsHugeWidthOrPrecision) {
     EXPECT_FALSE(isValidFloatFormat("%100f"));
     EXPECT_FALSE(isValidFloatFormat("%.100f"));
     EXPECT_FALSE(isValidFloatFormat("%.99999999999f"));
+}
+
+// An invalid Slider format is a script error (the error overlay), reported once per format, and the default is used.
+TEST(ValueFormat, AnInvalidSliderFormatIsAScriptErrorOnce) {
+    imlui::luaui::clearErrors();
+    for (int i = 0; i < 3; ++i)
+        EXPECT_STREQ(imlui::md::checkedSliderFormat("%d apples"), imlui::md::defaultValueFormat);
+    EXPECT_STREQ(imlui::md::checkedSliderFormat("%.1f"), "%.1f");
+    const std::vector<std::string>& errors = imlui::luaui::errors();
+    ASSERT_EQ(errors.size(), 1u);
+    EXPECT_NE(errors[0].find(R"(Slider: invalid format "%d apples")"), std::string::npos) << errors[0];
+    imlui::luaui::clearErrors();
 }

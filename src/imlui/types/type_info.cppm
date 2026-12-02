@@ -151,8 +151,6 @@ public:
     /// default, declared with TypeBuilder::fillsWidth() / fillsWidthWhen(). Layouts that share space (Row) read it
     /// before rendering. `object` is the synced instance; it is only looked at when a predicate was declared.
     [[nodiscard]] bool fillsWidth(const ScriptObject* object) const;
-    /// Whether fillsWidth() needs the instance (a predicate was declared).
-    [[nodiscard]] bool fillsWidthDependsOnInstance() const;
     void setFillsWidth(bool fills);
     void setFillsWidthWhen(std::function<bool(const ScriptObject&)> predicate);
 
@@ -282,7 +280,6 @@ bool TypeInfo::fillsWidth(const ScriptObject* object) const {
     if (m_fillsWidthWhen) return object && m_fillsWidthWhen(*object);
     return m_fillsWidth;
 }
-bool TypeInfo::fillsWidthDependsOnInstance() const { return static_cast<bool>(m_fillsWidthWhen); }
 void TypeInfo::setFillsWidth(bool fills) {
     m_fillsWidth = fills;
     m_fillsWidthWhen = nullptr;

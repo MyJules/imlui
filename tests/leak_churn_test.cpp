@@ -379,12 +379,15 @@ constexpr std::string_view luaProbe = R"(
 /// How much a registered store may grow over a scenario's second half, by its bound: a swept store up to twice what
 /// lives, an aged or LRU one by what an age sweep happened to leave, a capped one up to its cap; one owned by its
 /// elements or the script, or drained, by a few (what the samples' frames happened to hold). Bytes of a budget: none.
+/// The bytes of another store are printed, not checked: they are an IdMap's slots (the layout cache, the memos, the
+/// pins), which follow its entries, checked above, by powers of two (it grows at half full and shrinks at an eighth),
+/// so two samples with the same entries may differ fourfold.
 double storeSlack(const diag::CacheInfo& c, double value, bool bytes) {
+    if (bytes && c.bound.kind != diag::BoundKind::Budget) return std::numeric_limits<double>::infinity();
     switch (c.bound.kind) {
     case diag::BoundKind::Swept: return std::max(static_cast<double>(c.bound.limit), value) + 16.0;
     case diag::BoundKind::Lru:
-    case diag::BoundKind::Age: // 64 entries; in bytes, 64 entries of the size they have now
-        return bytes && c.size.entries > 0 ? 64.0 * value / static_cast<double>(c.size.entries) : 64.0;
+    case diag::BoundKind::Age: return 64.0;
     case diag::BoundKind::Cap: return std::max(4.0, static_cast<double>(c.bound.limit));
     case diag::BoundKind::Budget: return bytes ? 0.0 : 4.0;
     case diag::BoundKind::PerState: return 8.0;

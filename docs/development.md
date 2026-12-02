@@ -641,7 +641,9 @@ stays passes. What it samples:
   `ScriptObject`s, the image cache, and **every store of the cache registry** (`cache.<name>`: the layout, culling,
   presence and transition caches, animation values, main timers, posts, background tasks, what dead elements released
   and ImGui hasn't deleted yet, the font library, the Lua side tables, the DSL's tables, ...), each allowed to grow by
-  what its bound allows (a swept store up to twice what lives, an aged one by an age sweep's worth). A store registered
+  what its bound allows (a swept store up to twice what lives, an aged one by an age sweep's worth; the bytes of a
+  budget not at all, other stores' bytes, an `IdMap`'s slots that follow its entries by powers of two, are printed
+  only). A store registered
   tomorrow is sampled by every scenario without a change to the suite. Every sample also checks each store's hard
   bound (an LRU cap, a cap, a byte budget): one over it fails the scenario (`boundViolations`);
 - Lua: the heap after a full collection, the stack, the registry, every table an `imlui.lua` function keeps in an
@@ -748,8 +750,9 @@ See [Fuzzing](#fuzzing).
 [Lua API](lua-api.md#native)) tells what an app holds now: the process's private bytes and private working set, the bytes allocated
 in its heaps (`heapBytes`: live blocks only, so it doesn't move with fragmentation or with the driver's own memory; under ASan, whose allocator isn't a process heap, it counts only what bypasses it),
 ImGui's windows, tables, tab bars, state storage entries, popups, textures and fonts, the live elements and
-`ScriptObject`s, the Lua heap and registry references, the image caches, and every store of the **cache registry**
-with its size and bound ([Architecture](architecture.md#memory-diagnostics)).
+`ScriptObject`s, the Lua heap and live registry references (`lua::liveRefs`: Lua 5.5's `luaL_unref` leaves a freed slot
+holding the next free one, an integer, which isn't counted), the image caches, and every store of the **cache
+registry** with its size and bound ([Architecture](architecture.md#memory-diagnostics)).
 
 **The cache registry.** Every cache and per-ID or per-element store registers once, next to its definition: a name, a
 `diag::Bound` (`ownedByElement`, `ownedByScript`, `lru(cap, frames, seconds)`, `age(frames, seconds)`, `cap(n)`,
@@ -766,12 +769,15 @@ const bool registered = diag::registerCache("painter.colorSpecs", diag::Bound::c
 
 A store an object owns keeps a `diag::CacheRegistration` member instead (`ImageCache`, `Renderer`); a Lua table in the
 registry uses `diag::registerLuaTable(name, registryKey, bound)`; a table of the DSL is added to `ui.__memory()` in
-`src/resources/imlui.lua` and to `dslTables` in `memory_stats.cppm` (a test checks both lists agree). The leak suite
+`src/resources/imlui.lua` and to `dslTables` in `memory_stats.cppm` (a test checks both lists agree; a `ui.__memory()`
+that fails is reported once as a script error, and its stores read 0). A store that knows its bytes reports them too
+(`CacheSize::bytes`): the `IdMap` stores (`layout.cache`, `cull.pins`, `presence.states`, `renderer.childMemos`,
+`renderer.cullMemos`, `renderer.tracked`) report their slot arrays, which shrink when the entries go. The leak suite
 then samples it and checks its bound, and the overlay graphs it. Registered today: `layout.cache`, `cull.pins`,
 `presence.states`, `transition.tables`, `props.memos`, `animation.values` (both skins' animated values),
 `draw.capCenters`, `fluent.shadowMeshes`, `fluent.pendingMotion`, `painter.colorSpecs`, `font.library`, `font.named`,
 `font.checked`, `font.loggedErrors`, `font.warnedNames`, `windows.pending`, `mainTimers`, `posted`, `backgroundTasks`,
-`touch.gesture`, `pointer.pending`, `windowDrag.areas`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
+`touch.gesture`, `pointer.pending`, `frame.requests`, `windowDrag.areas`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
 `element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,
 `renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, the Lua tables
 `lua.anchors`, `lua.parents`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`, `lua.functionsWeak`,

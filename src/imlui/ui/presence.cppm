@@ -484,7 +484,9 @@ namespace {
 // The cache registry (imlui.diag.cache_registry): its size and bound.
 const bool registeredStates =
     diag::registerCache("presence.states", diag::Bound::ownedByElement(),
-                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = entries()}; });
+                        [](const diag::CacheContext&) {
+                            return diag::CacheSize{.entries = entries(), .bytes = store().byId.bytes()};
+                        });
 
 } // namespace
 
