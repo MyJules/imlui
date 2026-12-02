@@ -545,6 +545,13 @@ On this target:
   through (the Engine itself needs a window and has no unit tests): a script's top-level `setZoomShortcuts(false)`
   holds after the load and a reload, and a load that fails puts back the title, zoom, window size, zoom shortcuts,
   culling and theme it set.
+- `drawing_snapshot_test.cpp` compares screenshots of drawing that ImGui's `ImDrawList` placement decides (the Fluent
+  caption buttons at rest, the close button hovered, the restore glyph with its button hovered, and the Fluent check
+  mark, each at DPI scale 1 and 2) with golden PNGs in `tests/data/snapshots/drawing_snapshot_test/`, through the UI
+  tests' CPU rasterizer and `imlui.testing.snapshots` ([Screenshots](ui-tests.md#screenshots)). No pixel may differ by
+  more than 8/255, so a glyph's end moving by half a pixel after an ImGui update fails it. A mismatch writes the image
+  taken and a diff under `imlui_tests-snapshots/` in the working folder; `IMLUI_UPDATE_SNAPSHOTS=1` writes the golden
+  images instead (look at them before committing).
 - `log_test.cpp` covers `log::addFileSink`: a log file whose name is outside the ANSI code page, and a file that
   can't be opened reported as `false` without an exception.
 - `resource_manifest_test.cpp` covers resource manifests (`imlui.tools.resource_manifest`): glob patterns (their corners, and pathological ones
@@ -937,6 +944,7 @@ fills toward its 16384 entries, and the first minutes bake fonts and decode imag
 | `IMLUI_LEAK_TRACE=1` | Leak suite only, debug builds on Windows: print the allocation sites of what each scenario's second half left. See [The leak suite](#the-leak-suite). |
 | `IMLUI_CHURN_SEED=s` | Randomized churn only: the seeds (`7`, `1,5,9`, `1-200`), a test each. `IMLUI_CHURN_STEPS=n`: the actions per seed. See [Randomized churn](#randomized-churn). |
 | `IMLUI_CHURN_MINIMIZE=1` | Randomized churn only: shrink a failing seed to a repro (`IMLUI_CHURN_CRASH=<text>` for a crash, `IMLUI_CHURN_MINIMIZE_SECONDS`, `IMLUI_CHURN_MINIMIZE_TRIES`). `IMLUI_CHURN_REPRO=<file>` runs one (`IMLUI_CHURN_REPRO_ONCE=1`: once; `IMLUI_CHURN_REPRO_LINEAR=1`: as a seed's run). Also `IMLUI_CHURN_VERBOSE=1`, `IMLUI_CHURN_PRINT=1`, `IMLUI_CHURN_SESSION=1`. See [Randomized churn](#randomized-churn). |
+| `IMLUI_UPDATE_SNAPSHOTS=1` | `imlui_tests` only (`tests/drawing_snapshot_test.cpp`): write the golden images instead of comparing with them. See [Testing](#testing). |
 | `IMLUI_LEAK_REPORT=0` | Debug builds on Windows: no [exit-time leak report](#the-exit-time-leak-report) (apps and the test executable; a leaking test then exits with its own code instead of 3). |
 | `IMLUI_LEAK_BREAK=n` | Debug builds on Windows: stop the debugger at the CRT's allocation number `n` (`_CrtSetBreakAlloc`), the `#n` of an exit-time leak report. |
 | `IMLUI_SMOKE_RUNS=n` | Test host only (`imlui_smoke_host`): call `Engine::run()` `n` times on the same `Engine`, failing when a run renders nothing. For `smoke.rerun`. |

@@ -68,10 +68,11 @@ void drawGlyph(ImDrawList* dl, CaptionButton kind, ImVec2 o, float g, float t, I
     }
     case CaptionButton::Close: {
         // Anti-aliased diagonals between the centers of the square's corner pixels (AddLine's points are the
-        // stroke's center line).
+        // stroke's center line), with anti-aliased ends: a hard end through a pixel center covers that pixel or not
+        // by the rasterizer's fill rule, so the left ends would show and the right ones not.
         const float a = t * 0.5f, b = g - t * 0.5f;
-        dl->AddLine({o.x + a, o.y + a}, {o.x + b, o.y + b}, col, t);
-        dl->AddLine({o.x + b, o.y + a}, {o.x + a, o.y + b}, col, t);
+        dl->AddLine({o.x + a, o.y + a}, {o.x + b, o.y + b}, col, t, ImDrawFlags_AALineEnds);
+        dl->AddLine({o.x + b, o.y + a}, {o.x + a, o.y + b}, col, t, ImDrawFlags_AALineEnds);
         break;
     }
     }
