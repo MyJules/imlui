@@ -439,6 +439,28 @@ TEST_F(ThemeTableTest, NonStringKeysAreReportedAndSkipped) {
     EXPECT_EQ(t.style[0].name, "FrameRounding");
 }
 
+// A section that isn't a table is reported, as `tokens` and `fonts` were, rather than ignored.
+TEST_F(ThemeTableTest, NonTableSectionsAreReported) {
+    Theme t = parse(R"(return { colors = "red", imgui = 4, style = true, shape = "round", tokens = "big",
+                                seed = "#00FF00" })");
+    for (const char* error : {"theme.colors: expected a table", "theme.imgui: expected a table",
+                              "theme.style: expected a table", "theme.shape: expected a table",
+                              "theme.tokens: expected a table"})
+        EXPECT_TRUE(hasError(error)) << error;
+    EXPECT_EQ(luaui::errors().size(), 5u);
+    // The rest of the theme is read, and the sections keep their defaults.
+    EXPECT_EQ(t.seed, (Color{0, 1, 0, 1}));
+    EXPECT_TRUE(t.imguiColors.empty());
+    EXPECT_TRUE(t.style.empty());
+    EXPECT_TRUE(t.tokens.empty());
+    EXPECT_EQ(t.shape.small, Theme{}.shape.small);
+
+    // Absent sections are fine.
+    luaui::clearErrors();
+    parse("return { colors = nil, seed = '#00FF00' }");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // tokens = { ... }: each a number in its range, a boolean or a ButtonFill name, kept in order, applied over a design's
 // defaults by name.
 TEST_F(ThemeTableTest, TokenOverrides) {
