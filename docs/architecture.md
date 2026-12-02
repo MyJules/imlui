@@ -1560,7 +1560,7 @@ library's own rules in `src/CMakeLists.txt`):
 | `lib/cmake/imlui/` | `imluiConfig.cmake` (finds Threads and OpenGL, includes the targets and the helpers), `imluiConfigVersion.cmake` (`SameMinorVersion`: 0.1 accepts 0.1.*, not 0.2), `imluiTargets*.cmake`, `cxx-modules/` (which module each interface unit provides, per configuration), `ImluiResources.cmake`, `ImluiWarnings.cmake`, `ImluiLuaDefinitions.cmake`, `imlui_icon.ico` (the Windows executable icon `imlui_add_resources` compiles into an app). |
 | `include/imlui/modules/` | The module interface units, as laid out in `src/` (`imlui/...`, `wrap/...`). Not `imlui.embedded.imlui`: in an install it's private to `imlui_files`, whose archive holds the blob. |
 | `include/imlui/ext/<name>/` | The vendored headers the wrappers include in their global module fragments: `lua/` (`lua.h`, `lualib.h`, `lauxlib.h`, `luaconf.h`), `imgui/` (the ImGui headers, the SDL3, OpenGL3 and SDL_GPU backend headers, `imlui_imconfig.h`), `SDL/SDL3/` (with the `SDL_revision.h` the build generated), `spdlog/spdlog/` (with the bundled fmt), `stb/stb_image.h`, `zstd/` (`zstd.h`, `zstd_errors.h`). Each is its `imlui::ext_*` target's include folder; under `imlui/` so they never meet another copy of the same library. |
-| `share/imlui/licenses/` | imlui's own license (`imlui.txt`, MIT), the vendored code's licenses and the fonts'. |
+| `share/imlui/licenses/` | imlui's own license (`imlui.txt`, MIT), the vendored code's licenses and the fonts'. Lua's (`lua.txt`) is `external/lua_cxx/LICENSE.txt`, a copy of the MIT notice at the end of `lua.h` (Lua ships no license file; `package.licenses` checks the copy against `lua.h`). |
 
 C++20 modules aren't installed as BMIs: a BMI belongs to one compiler version and one set of flags. The interface
 units are installed, and the exported targets carry what compiling them needs (`IMPORTED_CXX_MODULES_*`: the compile
@@ -1910,8 +1910,9 @@ See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-
   `onelua.c`), without the `lua`/`luac` executables.
   - The vendored sources are unchanged: the `v5.5.1` tag of Lua's GitHub mirror (`lua/lua`) without `manual/` and
     `testes/`, that is the release tarball's `src/` (`lua-5.5.1.tar.gz`) plus `onelua.c`, `ltests.*`, `makefile`, `all`
-    and the mirror's `README.md`. `luaconf.h` keeps its defaults, so `LUA_COMPAT_GLOBAL` is on: `global` is a
-    declaration only where one can start, a name elsewhere.
+    and the mirror's `README.md`. Its license is the MIT notice at the end of `lua.h`, which
+    `external/lua_cxx/LICENSE.txt` copies for the install (`share/imlui/licenses/lua.txt`). `luaconf.h` keeps its
+    defaults, so `LUA_COMPAT_GLOBAL` is on: `global` is a declaration only where one can start, a name elsewhere.
   - The file sets the error-handling hooks (`LUAI_THROW`/`LUAI_TRY`), so Lua throws `imlui_lua_error`
     (`external/lua_cxx/imlui_lua_error.h`, `lua::Raised` in the wrapper) and maps a `std::bad_alloc` to a memory
     error. The exception names the protected call it's for, and a try block rethrows one meant for an outer call:

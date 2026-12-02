@@ -991,7 +991,8 @@ must exit with 0 and log no error.
 |---|---|
 | `package.subdirectory` | `add_subdirectory(<this checkout>)`, in an app that has its own SDL3 (added before imlui: imlui must use it) and spdlog (added after: imlui's copy must not be named `spdlog`), `IMLUI_CONSUMER_OWN_DEPS` |
 | `package.fetchcontent` | `FetchContent_Declare(imlui SOURCE_DIR <this checkout>)` + `FetchContent_MakeAvailable` (a `GIT_REPOSITORY` works the same: `-DIMLUI_GIT_REPOSITORY=<url> -DIMLUI_GIT_TAG=<rev>` on the consumer) |
-| `package.install` | not an app: `cmake --install` of this build into `build/<preset>/tests/package/prefix`, the fixture of the two below |
+| `package.install` | not an app: `cmake --install` of this build into `build/<preset>/tests/package/prefix`, the fixture of the three below |
+| `package.licenses` | not an app: `tests/package/licenses.cmake` checks that prefix's `share/imlui/licenses/`: imlui's, each vendored library's and each font's license, every one with license text, and Lua's (`lua.txt`) the notice at the end of `external/lua/lua.h` as it stands |
 | `package.find_package` | `find_package(imlui 0.1 CONFIG REQUIRED)` on that prefix; the app is configured with `IMLUI_DEV_PATHS=OFF`, so the executable carries everything |
 | `package.fetchcontent_find` | `FetchContent_Declare(... FIND_PACKAGE_ARGS 0.1 CONFIG)`: fails unless it took the installed package |
 

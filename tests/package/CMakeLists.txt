@@ -3,7 +3,8 @@
 #
 #   package.subdirectory       add_subdirectory(<imlui source>), with the app's own SDL3 and spdlog (OWN_DEPS)
 #   package.fetchcontent       FetchContent_Declare(imlui SOURCE_DIR <imlui source>) + FetchContent_MakeAvailable
-#   package.install            cmake --install of this build into package/prefix (the fixture of the two below)
+#   package.install            cmake --install of this build into package/prefix (the fixture of the three below)
+#   package.licenses           its share/imlui/licenses/: every license there, Lua's matching lua.h (licenses.cmake)
 #   package.find_package       find_package(imlui 0.1 CONFIG REQUIRED) on that prefix
 #   package.fetchcontent_find  FetchContent_Declare(... FIND_PACKAGE_ARGS 0.1 CONFIG): must take the installed package
 #
@@ -48,6 +49,10 @@ if(IMLUI_INSTALL)
     set(prefix ${work}/prefix)
     add_test(NAME package.install COMMAND ${CMAKE_COMMAND} --install ${PROJECT_BINARY_DIR} --prefix ${prefix})
     set_tests_properties(package.install PROPERTIES LABELS package FIXTURES_SETUP imlui_package RUN_SERIAL ON)
+    # The licenses it installs: one per vendored library and font, Lua's the notice in lua.h (licenses.cmake).
+    add_test(NAME package.licenses COMMAND ${CMAKE_COMMAND} -DPREFIX=${prefix} -DSOURCE=${PROJECT_SOURCE_DIR}
+                                           -P ${CMAKE_CURRENT_SOURCE_DIR}/licenses.cmake)
+    set_tests_properties(package.licenses PROPERTIES LABELS package FIXTURES_REQUIRED imlui_package)
     foreach(mode find_package fetchcontent_find)
         imlui_add_package_test(${mode} -DPREFIX=${prefix})
         set_tests_properties(package.${mode} PROPERTIES FIXTURES_REQUIRED imlui_package)

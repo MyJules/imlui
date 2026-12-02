@@ -62,7 +62,9 @@ install(FILES ${ext}/zstd/lib/zstd.h ${ext}/zstd/lib/zstd_errors.h DESTINATION $
 
 set(licenses ${CMAKE_INSTALL_DATADIR}/imlui/licenses)
 install(FILES ${PROJECT_SOURCE_DIR}/LICENSE DESTINATION ${licenses} RENAME imlui.txt)
-install(FILES ${ext}/lua/README.md DESTINATION ${licenses} RENAME lua.md)
+# Lua's license is the notice at the end of lua.h, which external/lua_cxx/LICENSE.txt copies (the vendored sources
+# stay as released; tests/package/licenses.cmake checks the copy against lua.h).
+install(FILES ${ext}/lua_cxx/LICENSE.txt DESTINATION ${licenses} RENAME lua.txt)
 install(FILES ${ext}/imgui/LICENSE.txt DESTINATION ${licenses} RENAME imgui.txt)
 install(FILES ${ext}/SDL/LICENSE.txt DESTINATION ${licenses} RENAME SDL.txt)
 install(FILES ${ext}/spdlog/LICENSE DESTINATION ${licenses} RENAME spdlog.txt)
