@@ -263,7 +263,10 @@ notifies its watchers right away, and then the outer write's remaining watchers 
 key (a watcher that clamps the value) supersedes the value being delivered: the nested write notifies every watcher
 (`"*"` included) of the new value, with the superseded one as `old`, and the outer write's remaining watchers aren't
 called with the value the key no longer has. So with `watch(s, "v", clamp)` first, `s.v = 15` leaves `s.v == 10`, and
-every later watcher sees `10` once. `pairs(s)` and `#s` work. Only top-level keys are
+every later watcher sees `10` once. `pairs(s)` and `#s` work, as on the data table: `#s` is its border, the same as
+`#t` of a plain table (with holes, Lua picks one: `#{ a, nil, c }` is 1 in Lua 5.5), like a model's `#model`. A write
+keeps nothing per key once its watchers have run, so keys that come and go (`sel[row] = true`, then `nil`) don't grow
+the state, watched or not. Only top-level keys are
 observed: `table.insert(s.items, x)` doesn't notify. Bindings still show the change, because they run every frame.
 
 ```lua
@@ -483,7 +486,7 @@ These containers and `ListView` take a table of props: anything else raises an e
 
 | Prop | Type | Meaning |
 |---|---|---|
-| `model` | list, [C++ list model](#c-list-models), number, function or `bind` | Items. A number `n` means items `1..n`. |
+| `model` | list, [C++ list model](#c-list-models), number, function or `bind` | Items. A number `n` means items `1..n` (a fraction rounds down); a count that is NaN, negative or infinite raises, like a model without a length (`Repeater: a model count must be a number >= 0 ...`; a `ListView` caps an infinite one at its `maxItems` and reports it). |
 | `delegate` | `function(item, index, ids) -> element` | Builds the element for one item. `ids` is the delegate instance's own [id scope](#element-ids). |
 | `key` | `function(item, index) -> key` | *Optional.* Identifies an item: delegates are kept by key instead of per index (below). A list model's own keys are used without one. |
 
@@ -755,7 +758,9 @@ An inline container (like `Loader`) that shows the element given for the current
 given falls back to the nearest smaller class that is, or else to the smallest one given. `false` shows nothing.
 Build each element once, as below: switching classes then keeps their state, scroll positions included (a
 `ScrollView` restores its offset when it's rendered in another place). A class may also be a function `fn(self)` returning the element,
-called whenever the `Responsive` renders, in the [id scope](#element-ids) the `Responsive` was built in.
+called whenever the `Responsive` renders, in the [id scope](#element-ids) the `Responsive` was built in. A `bind` isn't
+a class: it is reported (`Responsive: a size class takes an element, false or a function, not a bind`) and shows
+nothing; read the state in a function instead.
 
 ```lua
 Row { align = "top", spacing = 0,
@@ -910,9 +915,9 @@ Text { text = function() return s.status end }
 | `async(fn) -> function` | Calling the result runs `fn(...)` in a new coroutine and returns a future of `fn`'s results (as soon as `fn` first awaits, or returns). An error `fn` raises fails the future. The coroutine runs in the [scope](#element-ids) the function was called in, like a timer. |
 | `await(f) -> values...` | Only inside an async function (raises otherwise, also in a plain coroutine inside one). Waits until future `f` settles and returns its values, or raises its error: a Lua error, catchable with `pcall(await, f)`, `"cancelled"` for a cancelled future. A value that isn't a future is returned as it is. |
 | `sleep(ms) -> future` | Done after `ms` milliseconds, a timer like `setTimeout` (same check on `ms`). Cancelling it clears the timer. The timer belongs to the future, not to the [scope](#element-ids) it was made in (see the lifetime note below). |
-| `all({f1, f2, ...}) -> future` | Done with the list of their values (the first value of each, in order, `n` = the count) once all are; failed or cancelled like the first input that fails or is cancelled. Values that aren't futures are taken as they are. When an input fails or is cancelled, the other inputs are **released** (each one nothing else consumes is cancelled), as they are when `all`'s future is cancelled. |
+| `all({f1, f2, ...}) -> future` | The list runs to `list.n` when it has one (`table.pack(...)`), else to its largest index: a `nil` among the inputs is a value, not the end (`#{ a, nil, c }` would be 1). Done with the list of their values (the first value of each, in order, `n` = the count) once all are; failed or cancelled like the first input that fails or is cancelled. Values that aren't futures are taken as they are. When an input fails or is cancelled, the other inputs are **released** (each one nothing else consumes is cancelled), as they are when `all`'s future is cancelled. |
 | `timeout(f, ms) -> future` | Settles like future `f` (all its values, its error, its cancellation; its progress is forwarded), unless `f` is still pending after `ms` milliseconds (a timer like `sleep`'s, same check on `ms`): then it fails with `"timed out after <ms> ms"` and **releases** `f` (cancelled unless something else consumes it). Cancelling it clears the timer and releases `f`. |
-| `race({f1, f2, ...}) -> future` | Settles like the first of them to settle, **whichever way** (done with all its values, failed or cancelled). An input settled already, or a value that isn't a future, wins at once (the first in order). The others are then released, as they are when the race is cancelled. An empty list gives a cancelled future. |
+| `race({f1, f2, ...}) -> future` | Settles like the first of them to settle, **whichever way** (done with all its values, failed or cancelled). An input settled already, or a value that isn't a future (`nil` included: the list runs to `list.n`, else to its largest index, as `all`'s), wins at once (the first in order). The others are then released, as they are when the race is cancelled. An empty list gives a cancelled future. |
 | `future() -> f` | A pending future the script settles: `f:resolve(values...)`, `f:reject(err)` (each returns whether it settled it; only futures made by `future()` take them); `f:report(p)` reports its progress. |
 
 A future `f`:
@@ -923,7 +928,7 @@ A future `f`:
 | `f.value` | The first value, once done. |
 | `f.error` | The error, once failed; `"cancelled"` once cancelled. |
 | `f.progress` | The last progress reported while pending (a number, by convention 0..1), or `nil` before the first. Reporting requests a frame, so bindings update. A C++ job's reports are coalesced: at most one per loop iteration, the latest. |
-| `f:next(onValue, onError) -> future` | When `f` is done, `onValue(values...)`; when it failed, `onError(err)`. The new future settles with what the handler returns (a future it returns is followed) or fails with what it raises. A missing handler passes the outcome on. When `f` is cancelled, the new future is cancelled (no handler runs). Handlers run in the scope `next` was called in. |
+| `f:next(onValue, onError) -> future` | When `f` is done, `onValue(values...)`; when it failed, `onError(err)`. The new future settles with what the handler returns (a future it returns is followed) or fails with what it raises. A missing handler passes the outcome on. When `f` is cancelled, the new future is cancelled (no handler runs). When the new future is cancelled first, its handlers don't run either, also once `f` settles (something else kept `f`). Handlers run in the scope `next` was called in. |
 | `f:catch(onError) -> future` | `f:next(nil, onError)`. It doesn't see cancellation: that isn't an error. |
 | `f:cancel() -> boolean` | Settles a pending `f` as cancelled (a future from C++: its C++ side first, so its C++ `onSettled` handlers have run and a `pending` property backed by it reads `false` when the Lua awaiters and handlers run), which cancels the futures `next`/`catch` made from it, and stops what it waits on: the C++ work behind it (its stop token), a `sleep`'s timer, an async function (it never resumes; its to-be-closed variables are closed). What it waits on as a consumer (`next`'s source or the future its handler returned, what an async function awaits, `all`'s inputs) is **released**: cancelled when nothing else consumes it. `false` when `f` already settled. A future from C++ that another Lua state holds too (pushed into the new state of a hot reload) is cancelled there as well. |
 | `f:onProgress(fn) -> f` | Calls `fn(progress)` at each progress reported from now until `f` settles (`f.progress` is the current one). Returns `f`, to chain: `backend:fetch(url):onProgress(show):next(use)`. `fn` runs in the scope `onProgress` was called in. Progress isn't forwarded through `next`. |
@@ -962,6 +967,9 @@ Text { text = function() return loading.state == "pending" and "Loading..." or "
   go. A `timeout` that fires and a `race` that is decided release their inputs the same way. A C++ method that took
   the future and cancels it (a C++ `withTimeout` or `race` does) cancels it outright. Cancelled futures are never
   reported.
+- **Long-pending futures.** What a consumer that settled (a `timeout` that fired or was cancelled, a cancelled `next`,
+  a decided `race`) left on a future still pending is dropped: a `setInterval` that calls `timeout(ready, 50)` for hours
+  on a future that stays pending keeps about the handlers of the consumers still waiting, not one per call.
 - **Futures as C++ arguments.** A method declared with an `imlui::Future<T>` parameter takes any future (`lab:after(f)`);
   it settles from this one (its first value converted to `T`; one that doesn't convert fails the C++ side with
   the field path). Passing a future counts as handling its rejection. A `Future<void>` parameter takes every future
@@ -1167,6 +1175,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.pen() -> table?` | **Native only.** The pen as this frame's events left it: `{ x, y, down, pressure, tiltX, tiltY, rotation, distance, slider, tangentialPressure, eraser, barrel }` with `x`, `y` in dp from the window's top-left, pressure 0..1, tilts -90..90 degrees; `nil` when no pen is near the tablet. |
 | `native.touches() -> list` | **Native only.** The fingers on the screen after this frame's events, in the order they went down: `{ { id, x, y, pressure }, ... }`, in dp from the window's top-left. |
 | `native.setScopeHooks(scopes, callIn, stack?)` | **Internal.** Called once by the DSL: hands C++ the element scope table, the function that runs an element's function in its id scope, and a table whose `[1]` is the scope stack in use (C++ pushes an element's scope on it around the call), so C++ calls of handlers and bindings run in their instance's scope ([Architecture](architecture.md#element-ids-and-parent-links)). Not for scripts. |
+| `ui.__resolve(el, v) -> value` | **Internal.** A prop value `v` of element `el` as the element shows it: a function called with `el` (in its [id scope](#element-ids)), a `bind` read, anything else as it is; how the Lua-side containers read their props, and the UI tests' `t:prop` and `text` queries. |
 | `native.lastIndex(t) -> integer` | **Internal.** Where the DSL's walks over an element's positional children end, as the renderer's: `t`'s largest positive integer key, so a `nil` among the children is skipped whatever `#t` says (`0` for a non-table; see [Children and inline containers](architecture.md#children-and-inline-containers)). |
 | `native.reportError(message)` | **Native only.** Shows `message` in the error overlay (and logs it once). `ui.reportError(message)` wraps it. |
 | `native.memoryStats() -> table` | **Native only**, for tooling (overlays, soak tests, leak checks). What the app holds now: `{ process = { privateBytes, privateWorkingSet, heapBytes }, imgui = { windows, tables, tableIds, tabBars, storageEntries, openPopups, textures, fonts, bakedFonts, fontAtlasBytes }, elements, scriptObjects, lua = { heapBytes, registryRefs }, images = { bytes, entries, textures }, caches = { [name] = { entries, bytes?, bound, limit? } }, frame }`. `process` fields are absent where the OS can't tell; `caches` has every store of the cache registry (`bound`: `"ownedByElement"`, `"ownedByScript"`, `"lru"`, `"age"`, `"cap"`, `"budget"`, `"swept"`, `"perState"` or `"drained"`; `limit` for the bounded ones: entries, bytes for a budget). Each call walks ImGui's windows, the Lua registry and the Lua stores: call it a few times a second, not per element. See [Development](development.md#memory-stats-the-overlay-and-leak-warnings). |

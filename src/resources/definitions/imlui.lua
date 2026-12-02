@@ -235,8 +235,9 @@ function ListModel:set(i, v) end
 ---@field otherwise? Element Shown while `condition` is falsy.
 
 ---@class LoaderProps
----@field item Element|(fun(self: Loader): Element?)|nil The element shown.
+---@field item Element|(fun(self: Loader): Element?)|Binding|nil The element shown.
 
+---Each size class takes an element, `false` (nothing) or a function returning one; a `bind` is reported, not shown.
 ---@class ResponsiveProps
 ---@field compact? Element|false|(fun(self: Responsive): Element?)
 ---@field medium? Element|false|(fun(self: Responsive): Element?)
@@ -560,7 +561,7 @@ local Future = {}
 function Future:next(onValue, onError) end
 
 ---`f:next(nil, onError)`.
----@param onError fun(err: any): any
+---@param onError? fun(err: any): any
 ---@return Future<any>
 function Future:catch(onError) end
 
@@ -606,8 +607,9 @@ function await(f) end
 function sleep(ms) end
 
 ---A future done with the list of the first values of `list` once all are done; failed or cancelled like the first
----input that fails or is cancelled, and then the others are released.
----@param list any[]
+---input that fails or is cancelled, and then the others are released. The list runs to `list.n` when set, else to its
+---largest index: a `nil` among the inputs is a value (`table.pack(...)` works as it is).
+---@param list { [integer]: any, n: integer? }
 ---@return Future<any[]>
 function all(list) end
 
@@ -619,8 +621,9 @@ function all(list) end
 ---@return Future<T>
 function timeout(f, ms) end
 
----A future that settles like the first of `list` to settle (done, failed or cancelled); the others are released.
----@param list any[]
+---A future that settles like the first of `list` to settle (done, failed or cancelled); the others are released. The
+---list runs to `list.n` when set, else to its largest index: a `nil` among the inputs is a value, which wins at once.
+---@param list { [integer]: any, n: integer? }
 ---@return Future<any>
 function race(list) end
 

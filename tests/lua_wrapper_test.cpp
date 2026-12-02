@@ -510,3 +510,24 @@ TEST_F(LuaWrapperTest, LastIndexIsTheLargestIntegerKey) {
     EXPECT_EQ(keys.count, 2);
     EXPECT_EQ(keys.others, 1);
 }
+
+// A state with an allocator of its own (the resource manifest's sandbox) has newstate()'s panic function: an error
+// outside every protected call is logged before Lua aborts, instead of Lua's raw lua_newstate leaving none.
+TEST(LuaWrapperState, AStateWithAnAllocatorHasThePanicFunction) {
+    const lua::Alloc alloc = [](void*, void* ptr, std::size_t, std::size_t nsize) -> void* {
+        if (nsize == 0) {
+            std::free(ptr);
+            return nullptr;
+        }
+        return std::realloc(ptr, nsize);
+    };
+    lua::State* own = lua::newstate(alloc, nullptr);
+    ASSERT_NE(own, nullptr);
+    lua::State* usual = lua::newstate();
+    ASSERT_NE(usual, nullptr);
+    const lua::CFunction panic = lua::atpanic(own, nullptr);
+    EXPECT_NE(panic, nullptr);
+    EXPECT_EQ(panic, lua::atpanic(usual, nullptr));
+    lua::close(usual);
+    lua::close(own);
+}

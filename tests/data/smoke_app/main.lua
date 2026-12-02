@@ -42,6 +42,10 @@ assert(manifest and manifest:find("prefix = \"app\"", 1, true), "app:/resources.
 -- TitleBar at the top instead. Otherwise the layout stays as smoke.modes compares it.
 local ownTitleBar = os.getenv("IMLUI_SMOKE_TITLE_BAR") == "0"
 
+-- IMLUI_SMOKE_NO_TICK=1 (smoke.no_tick): the script clears ui.__tick, which the engine reads once the script has run:
+-- the engine then calls no tick, instead of calling nil and reporting an error on every frame.
+if os.getenv("IMLUI_SMOKE_NO_TICK") == "1" then ui.__tick = nil end
+
 local root = {
     title = "imlui smoke test", width = 480, height = 360,
     titleBar = not ownTitleBar,

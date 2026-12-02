@@ -224,12 +224,13 @@ checkQuery = function(what, q, inHas)
     end
 end
 
--- The text an element shows: its `text` (a binding called, as the renderer calls it; one that raises shows none),
--- else its first positional value (`Text { "Hi" }`, `Button { "Play" }`); a number as tostring makes it.
+-- The text an element shows: its `text` (a binding called or a `bind` read, as the renderer reads it, through the
+-- prelude's own reading: ui.__resolve; one that raises shows none), else its first positional value
+-- (`Text { "Hi" }`, `Button { "Play" }`); a number as tostring makes it.
 local function shownText(el)
     local v = rawget(el, "text")
-    if type(v) == "function" then
-        local ok, r = pcall(v, el)
+    if type(v) == "function" or type(v) == "table" then
+        local ok, r = pcall(ui.__resolve, el, v)
         v = ok and r or nil
     end
     if v == nil then v = rawget(el, 1) end
@@ -944,7 +945,7 @@ function T:fill(target, text)
 end
 
 --- The value of prop `name` of `target` (an element or an app-level id) as the element shows it: a binding
---- (`text = function(self) ... end`) is called with the element, as the renderer reads it. For a prop whose value is
+--- (`text = function(self) ... end`) is called with the element and a `bind(t, k)` read, as the renderer reads them. For a prop whose value is
 --- itself a function (`onClicked`, a `model` function, a delegate), read the field directly instead. Doesn't wait or
 --- render: read it after the frame that shows what you expect (an action renders one).
 function T:prop(target, name)
@@ -963,9 +964,7 @@ function T:prop(target, name)
             el = waitFor("t:prop", target, checkTimeout("t:prop", self.timeout))
         end
     end
-    local v = el[name]
-    if type(v) == "function" then v = v(el) end
-    return v
+    return ui.__resolve(el, el[name])
 end
 
 --- The text an element shows: t:prop(target, "text"), or without a `text` its first positional value when that is a

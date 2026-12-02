@@ -181,11 +181,13 @@ int polyline(lua::State* state) {
     ready(state);
     std::vector<ImVec2> pts;
     if (lua::istable(state, 2)) {
-        lua::Integer n = lua::rawlen(state, 2);
+        // To the largest index, not the border `#t` picks: a point after a hole is drawn, the pair with a hole left out.
+        const lua::Integer n = lua::lastIndex(state, 2);
         for (lua::Integer i = 1; i + 1 <= n; i += 2) {
             lua::rawgeti(state, 2, i);
             lua::rawgeti(state, 2, i + 1);
-            pts.push_back({paintOrigin.x + dp(num(state, -2)), paintOrigin.y + dp(num(state, -1))});
+            if (lua::isnumber(state, -2) && lua::isnumber(state, -1))
+                pts.push_back({paintOrigin.x + dp(num(state, -2)), paintOrigin.y + dp(num(state, -1))});
             lua::pop(state, 2);
         }
     }

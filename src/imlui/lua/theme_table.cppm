@@ -299,7 +299,8 @@ void readFonts(lua::State* state, int idx, FontSet& fonts, std::string_view scri
             if (isName) {
                 fonts.fallback.push_back(name(-1));
             } else if (lua::istable(state, -1)) {
-                const lua::Integer n = lua::rawlen(state, -1);
+                // To the largest index: a nil entry is reported, and the names after it still count.
+                const lua::Integer n = lua::lastIndex(state, -1);
                 for (lua::Integer i = 1; i <= n; ++i) {
                     if (lua::rawgeti(state, -1, i) == lua::Type::String)
                         fonts.fallback.push_back(name(-1));

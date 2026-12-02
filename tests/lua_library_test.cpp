@@ -674,3 +674,196 @@ TEST_F(LuaLibraryTest, AThemeStateMadeInAComponentOutlivesIt) {
         assert(applied == 2, "the themeState stopped re-applying: " .. applied)
     )");
 }
+
+// A state records nothing for a write that no watcher sees, and drops what it recorded for one that had watchers once
+// they ran: keys that come and go (`sel[row] = true`, then `nil`), tables and strings alike, leave nothing behind, with
+// or without a "*" watcher. Before, a write counter stayed for every key ever written, and pinned table keys.
+TEST_F(LuaLibraryTest, KeysThatComeAndGoDontGrowTheState) {
+    run(R"(
+        local function grownBy(s)
+            collectgarbage(); collectgarbage()
+            local before = collectgarbage("count")
+            for i = 1, 20000 do
+                local row = {}
+                s[row] = true
+                s[row] = nil
+                local key = "key" .. i
+                s[key] = i
+                s[key] = nil
+            end
+            collectgarbage(); collectgarbage()
+            return collectgarbage("count") - before
+        end
+        local grown = grownBy(ui.state {})
+        assert(grown < 256, ("a state without watchers grew by %.0f KB"):format(grown))
+        local watched, calls = ui.state {}, 0
+        ui.watch(watched, "*", function() calls = calls + 1 end)
+        ui.watch(watched, "other", function() end)
+        grown = grownBy(watched)
+        assert(calls == 80000, calls)
+        assert(grown < 256, ("a watched state grew by %.0f KB"):format(grown))
+        -- A nested write of the same key still supersedes the outer one, also on the next write of the key.
+        local s, seen = ui.state { v = 0 }, {}
+        ui.watch(s, "v", function(n) if n > 10 then s.v = 10 end end)
+        ui.watch(s, "*", function(n) seen[#seen + 1] = n end)
+        s.v = 15
+        assert(table.concat(seen, " ") == "10", table.concat(seen, " "))
+        s.v = 20
+        assert(table.concat(seen, " ") == "10 10", table.concat(seen, " "))
+        s.v = 3
+        assert(table.concat(seen, " ") == "10 10 3", table.concat(seen, " "))
+    )");
+}
+
+// all() and race() take a list with holes to its largest index (or to `list.n`): `{ a, nil, c }`, whose border Lua 5.5
+// puts at 1, still waits for (and releases) `c`. A nil is a value like any other: all's result has it, and it wins a
+// race at once.
+TEST_F(LuaLibraryTest, AllAndRaceTakeTheInputsAfterAHole) {
+    run(R"(
+        ui.native.requestFrame = function() end
+        local a, c = ui.future(), ui.future()
+        local all = ui.all({ a, nil, c })
+        a:resolve(1)
+        assert(all.state == "pending", "all settled without its third input")
+        c:resolve(3)
+        assert(all.state == "done" and all.value.n == 3, tostring(all.value and all.value.n))
+        assert(all.value[1] == 1 and all.value[2] == nil and all.value[3] == 3)
+        local x, z = ui.future(), ui.future()
+        ui.all({ x, nil, z }):cancel()
+        assert(x.state == "cancelled" and z.state == "cancelled", "the input after the hole wasn't released")
+        local p, q = ui.future(), ui.future()
+        local partial = ui.all({ p, nil, q, n = 1 })
+        p:resolve(1)
+        assert(partial.state == "done" and partial.value.n == 1 and q.state == "pending", "list.n is the count")
+        local r1, r3 = ui.future(), ui.future()
+        local race = ui.race({ r1, nil, r3 })
+        assert(race.state == "done" and race.value == nil, race.state)
+        assert(r1.state == "cancelled" and r3.state == "cancelled", "the input after the hole wasn't released")
+        assert(#reported == 0, tostring(reported[1]))
+    )");
+}
+
+// A long-pending future that timeouts come and go on (and next() futures that are cancelled) keeps the handlers and
+// progress forwarders of the consumers still waiting, not one per consumer it ever had. The others run as before, in
+// order; a cancelled next() future's handler doesn't run.
+TEST_F(LuaLibraryTest, ConsumersThatSettledLeaveNoHandlersOnAPendingFuture) {
+    run(R"(
+        local clock = 0
+        ui.native.time = function() return clock end
+        ui.native.requestFrame = function() end
+        local ready = ui.future()
+        local log = {}
+        ready:next(function(v) log[#log + 1] = "next " .. v end)
+        ready:onProgress(function(p) log[#log + 1] = "progress " .. p end)
+        local maxHandlers, maxProgress = 0, 0
+        for i = 1, 10000 do
+            local g = ui.timeout(ready, 50)
+            if i % 3 == 0 then
+                g:cancel()
+            elseif i % 3 == 1 then
+                g:catch(function() end) -- handled: not reported
+                clock = clock + 0.1
+                ui.__tick(clock)
+                assert(g.state == "failed", g.state)
+            else
+                local n = ready:next(function() log[#log + 1] = "a cancelled next ran" end)
+                n:cancel()
+                g:cancel()
+            end
+            maxHandlers = math.max(maxHandlers, #ready.__handlers)
+            maxProgress = math.max(maxProgress, #ready.__onProgress)
+        end
+        assert(ready.state == "pending", "released by a timeout: " .. ready.state)
+        assert(maxHandlers <= 16 and maxProgress <= 16, maxHandlers .. " handlers, " .. maxProgress .. " forwarders")
+        local last = ui.timeout(ready, 50)
+        local forwarded
+        last:onProgress(function(p) forwarded = p end)
+        ready:report(0.5)
+        ready:resolve("go")
+        assert(forwarded == 0.5 and last.state == "done" and last.value == "go", last.state)
+        assert(table.concat(log, ", ") == "progress 0.5, next go", table.concat(log, ", "))
+        assert(#reported == 0, tostring(reported[1]))
+    )");
+}
+
+// A model count that is NaN, negative or (in a Repeater, which would build delegates forever) infinite raises, like a
+// model without a length; a ListView takes math.huge (its C++ element caps it and reports it).
+TEST_F(LuaLibraryTest, ABadModelCountRaises) {
+    run(R"(
+        local built = 0
+        local function delegate()
+            built = built + 1
+            if built > 1000 then error("delegates built forever") end
+            return ui.Text {}
+        end
+        for _, count in ipairs { 1/0, 0/0, -1 } do
+            local rep = ui.Repeater { model = count, delegate = delegate }
+            local ok, err = pcall(rep.__children, rep)
+            assert(not ok and tostring(err):find("Repeater: a model count must be a number >= 0", 1, true),
+                   tostring(err))
+        end
+        for _, count in ipairs { 0/0, -1 } do
+            local list = ui.ListView { model = count, delegate = function() return ui.Text {} end }
+            local ok, err = pcall(list.__count, list, 8)
+            assert(not ok and tostring(err):find("ListView: a model count must be a number >= 0", 1, true),
+                   tostring(err))
+        end
+        local huge = ui.ListView { model = math.huge, delegate = function() return ui.Text {} end }
+        assert(huge.__count(huge, 8) == math.maxinteger)
+        local rep = ui.Repeater { model = 2.5, delegate = function() return ui.Text {} end }
+        assert(#rep.__children(rep) == 2)
+    )");
+}
+
+// A container's presence walk that raises half way (a child's presence call) doesn't count as done: the next call with
+// the same list walks it again, and the child that leaves is told.
+TEST_F(LuaLibraryTest, APresenceWalkThatRaisesIsWalkedAgain) {
+    run(R"(
+        local leaves, fail = {}, true
+        ui.native.presenceLeave = function(c)
+            leaves[#leaves + 1] = c.text
+            if fail then
+                fail = false
+                error("leave failed")
+            end
+            return false
+        end
+        ui.native.presenceGone = function() return true end
+        ui.native.presenceReturn = function() end
+        local items = { "a", "b" }
+        local rep = ui.Repeater { model = function() return items end, exit = { opacity = 0 },
+                                  delegate = function(item) return ui.Text { text = item } end }
+        rep.__children(rep)
+        items = { "a" }
+        local ok, err = pcall(rep.__children, rep)
+        assert(not ok and tostring(err):find("leave failed", 1, true), tostring(err))
+        local list = rep.__children(rep)
+        assert(table.concat(leaves, " ") == "b b", "the walk wasn't done again: " .. table.concat(leaves, " "))
+        assert(list[1].text == "a" and list[2] == nil)
+    )");
+}
+
+// ui.__memory counts the frame callbacks, not the list's own `pruneAt` field.
+TEST_F(LuaLibraryTest, MemoryStatsCountTheFrameCallbacks) {
+    run(R"(
+        local stops = {}
+        for i = 1, 20 do stops[i] = ui.onFrame(function() end) end
+        assert(ui.__memory().frameCallbacks == 20, ui.__memory().frameCallbacks)
+        for i = 1, 20 do stops[i]() end
+        assert(ui.__memory().frameCallbacks == 0, ui.__memory().frameCallbacks)
+    )");
+}
+
+// A bind given to a Responsive size class is reported, and shows nothing: it isn't an element (before, the bind table
+// was shown as a child).
+TEST_F(LuaLibraryTest, ResponsiveReportsABindAsASizeClass) {
+    run(R"(
+        ui.sizeClass = function() return "compact" end
+        local s = ui.state { page = ui.Text {} }
+        local r = ui.Responsive { compact = ui.bind(s, "page") }
+        assert(r:__children()[1] == nil)
+        assert(#reported == 1, #reported)
+        assert(reported[1]:find("Responsive: a size class takes an element, false or a function, not a bind", 1, true),
+               reported[1])
+    )");
+}

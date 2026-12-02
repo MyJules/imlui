@@ -561,7 +561,7 @@ theme {
 | Key | Meaning |
 |---|---|
 | `regular`, `medium` | Replace Roboto Regular / Medium (under Fluent, Selawik Regular / Semibold) for every text style of that weight, app-wide. Unset: the design's face. |
-| `fallback` | Fonts merged, in order, into every text font (the type-scale faces, built-in or not, and the named fonts), for the glyphs it lacks: other scripts, symbols. The icon font is separate and unaffected. |
+| `fallback` | Fonts merged, in order, into every text font (the type-scale faces, built-in or not, and the named fonts), for the glyphs it lacks: other scripts, symbols. The icon font is separate and unaffected. A list runs to its largest index: an entry that isn't a name (a `nil` too) is reported, and the names after it still count. |
 | any other key | A **named font**, drawn by elements with `font = "<key>"` (`Text`, `Label`, `Button`), by `p:text(..., style, font)` in a Canvas and measured by `textSize(text, style, font)`, at the size of their text style. `"regular"` and `"medium"` name the type-scale faces. |
 
 - **Loading.** `theme{}` loads the fonts at once (so problems are reported while the script runs) and switches to

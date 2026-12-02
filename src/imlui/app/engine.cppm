@@ -889,7 +889,8 @@ void Engine::reloadNow() {
                 return;
             }
             overlays = lua::istable(state, -1) ? lua::ref(state) : (lua::pop(state), lua::noRef);
-            tick = lua::ref(state); // pops __tick
+            // Only a function: lua::ref of nil is refNil, not noRef, and renderTree would call it on every frame.
+            tick = lua::isfunction(state, -1) ? lua::ref(state) : (lua::pop(state), lua::noRef); // pops __tick
             root = lua::ref(state); // pops root
             loaded = true;
         });

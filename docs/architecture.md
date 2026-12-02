@@ -452,7 +452,8 @@ from size-class free lists in 64 KiB chunks. Larger ones go to the C heap.
   steady frames, their max (no long major collection showed in 2000-frame runs), first frames and builds are the
   same within the runs' spread, and `drop`'s peaks are the same (a bulk build pauses the collector either way,
   below). A script may still switch (`collectgarbage("incremental")`). A state with an allocator of its own
-  (`lua::newstate(allocator, ud)`: the resource manifest's sandbox) keeps Lua's default, incremental.
+  (`lua::newstate(allocator, ud)`: the resource manifest's sandbox) keeps Lua's default, incremental; it has
+  `newstate()`'s panic and warning functions (`imlui_lua_newstate`: warnings off until `warn("@on")`).
 
 - `lua::trimMemory(state, options)` returns empty chunks to the OS when a lot of memory is free
   (`lua::TrimOptions`). The Engine calls it at the start of every rendered frame, outside every Lua call.

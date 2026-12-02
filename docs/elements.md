@@ -523,7 +523,7 @@ return ApplicationWindow {
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `name` | string | `"dockspace"` | What `Window { dock }` names for the central area. App-wide, like the area names: two DockSpaces can't share a name, nor an area name (reported). |
-| `layout` | string \| table | — | *Raw.* The initial layout: an area name, or `{ split = "left"\|"right"\|"up"\|"down", ratio = 0.5, first, second }`, which splits the area in two, `first` on the `split` side taking `ratio` of it, `second` the rest; each an area name, another split, or `nil` (an area without a name). An area may also be a table, `{ area = "name", windows = { "Name", ... }, selected = "Name" }` (each field optional): the `Window`s with those names (`layoutName`, else `title`) dock there as tabs, in that order, the `selected` one in front; and the root may have `floating = { "Name", ... }`, windows left floating. Built on the first frame the DockSpace renders (so again after a reload, which makes new elements) and by `resetLayout()`. A bad `split` or `ratio` (not between 0 and 1), or a bad area field, is reported. |
+| `layout` | string \| table | — | *Raw.* The initial layout: an area name, or `{ split = "left"\|"right"\|"up"\|"down", ratio = 0.5, first, second }`, which splits the area in two, `first` on the `split` side taking `ratio` of it, `second` the rest; each an area name, another split, or `nil` (an area without a name). An area may also be a table, `{ area = "name", windows = { "Name", ... }, selected = "Name" }` (each field optional): the `Window`s with those names (`layoutName`, else `title`) dock there as tabs, in that order, the `selected` one in front; and the root may have `floating = { "Name", ... }`, windows left floating. Built on the first frame the DockSpace renders (so again after a reload, which makes new elements) and by `resetLayout()`. A bad `split` or `ratio` (not between 0 and 1), or a bad area field, is reported; a `windows` or `floating` list runs to its largest index, so a `nil` in it is reported and the names after it kept. |
 | `resizable` | bool | `true` | The splitters move. |
 | `splittable` | bool | `true` | A window can be docked beside another (splitting the area), not only as a tab. |
 | `autoHideTabBar` | bool | `false` | An area holding one window shows no tab bar. |
@@ -1772,7 +1772,7 @@ A Material data table: a 56dp header and selectable rows, inside an outlined car
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `columns` | list of strings | `{}` | Header labels; sets the column count. Nothing is drawn without columns. At most 511 are shown (ImGui's table limit); more are reported as a script error. |
-| `rows` | list of lists | — | *Raw.* Cell values, converted to strings (`nil` is empty). Only the rows in view are drawn and read (`ImGuiListClipper`; every row is `rowHeight` tall), so a long table costs what its visible rows do; the table still takes the height of all of them. A row that isn't a list draws empty and is reported as a script error when it comes into view. |
+| `rows` | list of lists | — | *Raw.* Cell values, converted to strings (`nil` is empty). Only the rows in view are drawn and read (`ImGuiListClipper`; every row is `rowHeight` tall), so a long table costs what its visible rows do; the table still takes the height of all of them. A row that isn't a list (a `nil` among the rows too) draws empty and is reported as a script error when it comes into view; the rows run to the largest index, so the ones after a `nil` are drawn. |
 | `currentRow` | integer | `0` | **two-way.** The selected row; `0` means none. |
 | `rowHeight` | number | `52` | Row height (dp). Below 1 it is reported and `1` is used (`52` for NaN or infinity). Unset, the skin may pick its own: Fluent's rows are 44dp (Fluent 2's Table). |
 | `outlined` | bool | `true` | Wraps the table in an outlined card. |
@@ -1877,7 +1877,7 @@ painter adds it.
 | `p:circle(cx, cy, r, color, outline, thickness)` | `color = "primary"`, `outline = false` (filled), `thickness = 1` |
 | `p:text(x, y, text, color, style, font)` | `text` is a string or number (anything else raises an error), top-left at `(x, y)`, `color = "onSurface"`, `style = "bodyMedium"` (a `TextStyle` name; any other value raises an error), `font` = a [named font](theming.md#fonts) (unset: the style's face) |
 | `p:icon(cx, cy, name, size, color)` | centered on `(cx, cy)`, `size = 24`, `color = "onSurfaceVariant"`; a size below a pixel draws nothing, the glyph is at most 1024 pixels |
-| `p:polyline({x1, y1, x2, y2, ...}, color, thickness, closed)` | `color = "primary"`, `thickness = 1`, `closed = false` |
+| `p:polyline({x1, y1, x2, y2, ...}, color, thickness, closed)` | `color = "primary"`, `thickness = 1`, `closed = false`. The points run to the list's largest index; a pair with a `nil` or a value that isn't a number is left out, and the points after it are drawn. |
 
 Calling the painter outside `onPaint` raises an error.
 

@@ -1865,13 +1865,24 @@ TEST_F(LayoutTest, ANumericModelIsItsIndices) {
                                    delegate = function(item, i) seen[#seen + 1] = item * 10 + i return Probe {} end } })");
     m_h.renderFrame("root");
     check("#seen == 3 and seen[1] == 11 and seen[3] == 33");
-    for (const char* count : {"2.7", "-1", "0 / 0", "0"}) {
+    for (const char* count : {"2.7", "0"}) {
         run(std::string{"seen = {}; n = "} + count);
         m_h.renderFrame("root");
         run("count = #root[1].__list");
         check(std::string{"count == "} + (count[0] == '2' ? "2" : "0"));
         check("#seen == 0"); // nothing new built
     }
+    // A count that is negative, NaN or infinite is an error, reported like a model without a length; nothing is built.
+    for (const char* count : {"-1", "0 / 0", "1 / 0"}) {
+        luaui::clearErrors();
+        run(std::string{"seen = {}; n = "} + count);
+        m_h.renderFrame("root");
+        check("#seen == 0");
+        ASSERT_EQ(luaui::errors().size(), 1u) << count;
+        EXPECT_NE(luaui::errors()[0].find("Repeater: a model count must be a number >= 0"), std::string::npos)
+            << luaui::errors()[0];
+    }
+    luaui::clearErrors();
     // Growing builds the new indices only; the same count again returns the cached list, the same delegates.
     run("seen = {}; n = 4");
     m_h.renderFrame("root");

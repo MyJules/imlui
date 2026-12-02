@@ -109,7 +109,7 @@ void readNames(lua::State* state, int table, const char* key, const std::string&
     const lua::Type t = lua::rawgetfield(state, table, key);
     if (t == lua::Type::Table) {
         const int list = lua::gettop(state);
-        const lua::Integer n = lua::rawlen(state, list);
+        const lua::Integer n = lua::lastIndex(state, list); // a nil entry is reported, the names after it kept
         for (lua::Integer i = 1; i <= n && i <= 4096; ++i) {
             if (lua::rawgeti(state, list, i) == lua::Type::String)
                 out.emplace_back(lua::tostring(state, -1));
