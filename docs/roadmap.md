@@ -109,6 +109,18 @@ Follow-ups not scheduled yet:
   lazily built `Repeater` would change what it means (all its children exist), so long lists stay `ListView`'s job. The `__load` pause checks the heap at elements only: a
   script's top level that makes a lot of garbage with no element built in between grows the heap until the next one
   or the load's end (a count hook would catch it, but slows every instruction while set).
+- Standard globals in bindings: a free name like `math`, `string` or `tostring` in an app script's binding goes
+  through its environment's lookup (`chunkEnv` in `src/resources/imlui.lua`: a function call, then a script global,
+  the bound functions, `ui`, `_G`) every time it runs; only `ui` and the bound functions are cached. Tried: caching
+  the standard names found in `_G` in that cache, invalidated by a script global's assignment (`ui.env`'s
+  `__newindex`, as today). Measured on the bench's `stdlib` (a `Grid` of `Text`s whose bindings read `string`,
+  `tostring` and `math`; release, interleaved, 15 runs pinned to one core, median anim): 1.37 → 1.14 ms at 5000, the
+  upper bound, since it doesn't keep the semantics. Not adopted, because no write hook can see every shadowing: a
+  `ui.x` of the same name needs a `__newindex` on `ui` (and `rawset(ui, ...)` bypasses it), and replacing a standard
+  function in `_G` (`_G.tostring = f`, `_G.print = logger`, `lua_setglobal` from C++) assigns an existing key, which
+  no metamethod sees, so scripts would keep the old value. A cheaper exact miss (a plain table for the bound
+  functions instead of `rawget`) measured no gain (1.34 ms): the miss's cost is the `__index` call itself. Worth it
+  only if "standard globals are read once per script; replace one before the UI scripts load" becomes acceptable.
 - Docking look, left after the skin drew the dock areas ([Theming](theming.md#docking)): a floating group of docked
   windows that is an OS window of its own is one square pane group on the app's background (its corners the OS's);
   ImGui's tab-bar scroll arrows (a bar too narrow for its tabs) keep ImGui's glyphs, transparent when hovered; a
