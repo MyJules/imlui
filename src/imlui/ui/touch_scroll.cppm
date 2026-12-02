@@ -44,7 +44,7 @@ import std;
 
 import imgui;
 import imlui.theme.dpi;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.diag.cache_registry;
 
 export namespace imlui::touch {

@@ -4,7 +4,7 @@ export module imlui.widgets.text_field;
 import std;
 
 import imgui;
-import imlui.ui.owned_windows;
+import imlui.runtime.owned_windows;
 import imlui.color;
 import imlui.controls;
 import imlui.theme.dpi;
@@ -13,7 +13,7 @@ import imlui.theme.typography;
 import imlui.theme.icons;
 import imlui.widgets.common;
 import imlui.widgets.field;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 
 export namespace imlui::md {
 

@@ -9,7 +9,7 @@
 // hold up a runAsync queued after them, and long-running tasks that fill the main lane don't starve the images.
 //
 // Work never touches Lua, the element tree, notify() or emit(): it hands results back with imlui::post (module
-// imlui.ui.main_thread) or, for an object Lua may destroy, ScriptObject::runAsync / Handle::post. A task that throws is
+// imlui.runtime.main_thread) or, for an object Lua may destroy, ScriptObject::runAsync / Handle::post. A task that throws is
 // reported on the main thread ("background task: <what>", through imlui::post).
 //
 // Shutdown (shutdownBackground(), which Engine::run() calls when it returns), for both lanes:
@@ -21,13 +21,13 @@
 // So a task should poll its stop token and return soon after it stops. A pool never shut down (no Engine::run(), or
 // work queued after it returned) is never joined: the OS ends its threads at process exit. Its state is never
 // destroyed, so static destruction can't pull it from under a worker.
-export module imlui.ui.background;
+export module imlui.runtime.background;
 
 import std;
 
 import imlui.lua.errors;
 import imlui.platform.leak_report;
-import imlui.ui.main_thread;
+import imlui.runtime.main_thread;
 import imlui.diag.cache_registry;
 
 export namespace imlui {

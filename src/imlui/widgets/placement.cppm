@@ -4,8 +4,8 @@ export module imlui.widgets.placement;
 import std;
 
 import imgui;
-import imlui.ui.item_size;
-import imlui.ui.layout_box;
+import imlui.runtime.item_size;
+import imlui.runtime.layout_box;
 
 export namespace imlui::md {
 

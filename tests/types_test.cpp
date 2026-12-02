@@ -11,7 +11,7 @@ import imlui.color;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.theme.theme;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.types.lua_convert;
 import imlui.types.script_object;
 import imlui.types.element;

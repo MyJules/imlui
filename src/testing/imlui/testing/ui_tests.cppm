@@ -53,7 +53,7 @@ import imlui.types.element;
 import imlui.types.registry;
 import imlui.types.script_object;
 import imlui.types.type_info;
-import imlui.ui.main_thread;
+import imlui.runtime.main_thread;
 
 export namespace imlui::testing {
 

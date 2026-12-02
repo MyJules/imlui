@@ -1,4 +1,4 @@
-// The main-thread queue (imlui.ui.main_thread) and ScriptObject handles: posts from other threads run on the main
+// The main-thread queue (imlui.runtime.main_thread) and ScriptObject handles: posts from other threads run on the main
 // thread and wake the loop, a throwing posted function is reported and the rest still run, many threads post at
 // once, and a post through the handle of an element Lua destroyed (collected, or its state closed) is dropped.
 #include <gtest/gtest.h>
@@ -7,7 +7,7 @@ import std;
 
 import lua;
 import imlui.lua.errors;
-import imlui.ui.main_thread;
+import imlui.runtime.main_thread;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.script_object;

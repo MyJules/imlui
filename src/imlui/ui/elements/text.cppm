@@ -12,7 +12,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
-import imlui.ui.layout_box;
+import imlui.runtime.layout_box;
 import imlui.ui.props;
 
 export namespace imlui {

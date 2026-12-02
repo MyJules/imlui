@@ -5,7 +5,7 @@
 import std;
 
 import imgui;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.widgets.animation;
 import imlui.test.headless_frame;
 

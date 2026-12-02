@@ -29,7 +29,7 @@ struct MemoryStats {
     std::optional<std::size_t> heapBytes;         ///< allocated in the process's heaps (live blocks, no free space)
 
     // ImGui.
-    int imguiWindows = 0;        ///< g.Windows: never deleted by ImGui itself (imlui.ui.owned_windows deletes them)
+    int imguiWindows = 0;        ///< g.Windows: never deleted by ImGui itself (imlui.runtime.owned_windows deletes them)
     int imguiTables = 0;         ///< alive in the table pool
     int imguiTableIds = 0;       ///< the pool's ID map (a slot for every table ID it ever held)
     int imguiTabBars = 0;        ///< the tab bar pool's ID map

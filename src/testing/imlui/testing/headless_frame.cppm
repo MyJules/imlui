@@ -17,11 +17,11 @@
 //   h.renderFrame("root");
 //   Gauge* g = h.instance<Gauge>("gauge");
 //
-// Time: the harness replaces the app clock (imlui.ui.clock) with a simulated one that starts at 0 and advances by
+// Time: the harness replaces the app clock (imlui.runtime.clock) with a simulated one that starts at 0 and advances by
 // Options::deltaTime at the start of every frame, and by advanceTime() between frames (the app idling: like a
 // backend, the next frame's ImGui DeltaTime then includes the idle time, so ImGui's time catches up at that frame).
 // ui.time(), the timers, the Timer element, the snackbar and the frame requests all run on it. The C++ main timers
-// (imlui.ui.main_timers: delay()) run when the time advances: at the start of every frame (before ui.__tick) and in
+// (imlui.runtime.main_timers: delay()) run when the time advances: at the start of every frame (before ui.__tick) and in
 // advanceTime(), like the Engine's loop running them between frames; the harness drops those left when it goes.
 //
 // Errors the scripts report go to luaui::errors() (cleared when the harness is created and destroyed).
@@ -50,11 +50,11 @@ import imlui.theme.icons;
 import imlui.theme.system_fonts;
 import imlui.theme.theme;
 import imlui.theme.typography;
-import imlui.ui.background;
-import imlui.ui.clock;
-import imlui.ui.frame_request;
-import imlui.ui.main_timers;
-import imlui.ui.owned_windows;
+import imlui.runtime.background;
+import imlui.runtime.clock;
+import imlui.runtime.frame_request;
+import imlui.runtime.main_timers;
+import imlui.runtime.owned_windows;
 import imlui.ui.renderer;
 import imlui.ui.window_drag;
 import imlui.ui.elements.builtin;

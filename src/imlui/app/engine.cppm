@@ -48,14 +48,14 @@ import imlui.resources.name;
 import imlui.image.decode;
 import imlui.image.image_cache;
 import imlui.storage;
-import imlui.ui.background;
-import imlui.ui.clock;
-import imlui.ui.frame_request;
-import imlui.ui.layout_box;
-import imlui.ui.layout_cache;
-import imlui.ui.main_thread;
-import imlui.ui.main_timers;
-import imlui.ui.owned_windows;
+import imlui.runtime.background;
+import imlui.runtime.clock;
+import imlui.runtime.frame_request;
+import imlui.runtime.layout_box;
+import imlui.runtime.layout_cache;
+import imlui.runtime.main_thread;
+import imlui.runtime.main_timers;
+import imlui.runtime.owned_windows;
 import imlui.ui.renderer;
 import imlui.ui.touch_scroll;
 import imlui.ui.window_controls;
@@ -112,7 +112,7 @@ public:
 
     /// Runs `fn` on the main thread at the next loop iteration and wakes the loop. The one Engine call
     /// that is safe from any thread: hand results of worker threads to the UI through it. The same as the free
-    /// imlui::post (module imlui.ui.main_thread), which code without an Engine& uses; to post to an element or
+    /// imlui::post (module imlui.runtime.main_thread), which code without an Engine& uses; to post to an element or
     /// singleton that may be destroyed meanwhile, use its ScriptObject::handle().
     void post(std::function<void()> fn);
 
@@ -597,7 +597,7 @@ void Engine::renderFrame() {
     m_presentedSize = size;
     m_presentedScale = dpiScale();
     m_images.collect(); // textures the backend destroyed while drawing this frame
-    windows::collect(); // the child windows of elements that died (imlui.ui.owned_windows)
+    windows::collect(); // the child windows of elements that died (imlui.runtime.owned_windows)
     if (!m_renderer.windowTitle().empty()) m_window.setTitle(m_renderer.windowTitle());
     applyPendingWindowSize();
     applyPendingWindowAction();

@@ -44,7 +44,7 @@ import imlui.platform.leak_report;
 import imlui.types.lua_convert;
 import imlui.types.lua_types;
 import imlui.types.script_object;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 
 export namespace imlui {
 

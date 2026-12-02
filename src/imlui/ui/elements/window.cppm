@@ -4,7 +4,7 @@ export module imlui.ui.elements.window;
 import std;
 
 import imgui;
-import imlui.ui.owned_windows;
+import imlui.runtime.owned_windows;
 import imlui.skin;
 import imlui.widgets;
 import imlui.types.element;
@@ -15,7 +15,7 @@ import imlui.log;
 import imlui.lua.errors;
 import imlui.ui.dock_chrome;
 import imlui.ui.docking;
-import imlui.ui.layout_box;
+import imlui.runtime.layout_box;
 import imlui.ui.enum_names;
 
 export namespace imlui {

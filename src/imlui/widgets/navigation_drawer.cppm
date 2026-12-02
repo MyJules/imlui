@@ -4,7 +4,7 @@ export module imlui.widgets.navigation_drawer;
 import std;
 
 import imgui;
-import imlui.ui.owned_windows;
+import imlui.runtime.owned_windows;
 import imlui.color;
 import imlui.theme.dpi;
 import imlui.theme.scheme;

@@ -12,8 +12,8 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.lua_convert;
 import imlui.types.type_builder;
-import imlui.ui.layout_box;
-import imlui.ui.owned_windows;
+import imlui.runtime.layout_box;
+import imlui.runtime.owned_windows;
 
 export namespace imlui {
 

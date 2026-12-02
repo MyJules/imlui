@@ -11,7 +11,7 @@ import imlui.lua.errors;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.ui.presence;
 import imlui.ui.props;
 import imlui.widgets.theme_access;

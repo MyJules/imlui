@@ -20,12 +20,13 @@ import imlui.theme.theme;
 import imlui.image.image_cache;
 import imlui.lua.node;
 import imlui.types.script_object;
-import imlui.ui.frame_request;
-import imlui.ui.item_size;
-import imlui.ui.layout_box;
-import imlui.ui.layout_cache;
+import imlui.runtime.frame_request;
+import imlui.runtime.item_size;
+import imlui.runtime.layout_box;
+import imlui.runtime.layout_cache;
 import imlui.ui.props;
 import imlui.ui.renderer;
+import imlui.ui.stack_layout;
 
 export namespace imlui {
 
@@ -70,7 +71,7 @@ public:
         /// The child's ImGui ID in the parent's ID scope, made from its identity (Renderer::elementId: its
         /// instance's id, never reused, so a child that replaces a collected one at the same table address starts
         /// fresh): the ID of the scope it renders in, the key of its size in the layout cache
-        /// (imlui.ui.layout_cache), and a key for per-child state in ImGui::GetStateStorage().
+        /// (imlui.runtime.layout_cache), and a key for per-child state in ImGui::GetStateStorage().
         [[nodiscard]] ImGuiID id() const;
         /// Pushes the child's ImGui ID scope, the one render() renders it in; pop with ImGui::PopID(). For a
         /// container that renders the child's children itself (TabBar renders the current Tab's content), so
@@ -328,16 +329,16 @@ Frame::Frame(Renderer& renderer, const luaui::Node& node, const InstanceLookup* 
     : m_renderer{renderer}, m_node{node}, m_instances{instances}, m_fillsWidth{fillsWidth} {}
 
 void Frame::renderChildren() { m_renderer.renderChildren(m_node); }
-void Frame::renderStack() { m_renderer.renderStack(m_node); }
-void Frame::renderStack(std::optional<double> spacing) { m_renderer.renderStack(m_node, spacing); }
+void Frame::renderStack() { imlui::renderStack(m_renderer, m_node); }
+void Frame::renderStack(std::optional<double> spacing) { imlui::renderStack(m_renderer, m_node, spacing); }
 void Frame::renderChildren(const luaui::Node& parent) { m_renderer.renderChildren(parent); }
-void Frame::renderStack(const luaui::Node& parent) { m_renderer.renderStack(parent); }
-std::optional<ImVec2> Frame::stackSize(float maxWidth) const { return m_renderer.stackSize(m_node, maxWidth); }
+void Frame::renderStack(const luaui::Node& parent) { imlui::renderStack(m_renderer, parent); }
+std::optional<ImVec2> Frame::stackSize(float maxWidth) const { return imlui::stackSize(m_renderer, m_node, maxWidth); }
 std::optional<ImVec2> Frame::stackSize(const luaui::Node& parent, float maxWidth) const {
-    return m_renderer.stackSize(parent, maxWidth);
+    return imlui::stackSize(m_renderer, parent, maxWidth);
 }
 std::optional<ImVec2> Frame::stackSize(float maxWidth, std::optional<double> spacing) const {
-    return m_renderer.stackSize(m_node, maxWidth, spacing);
+    return imlui::stackSize(m_renderer, m_node, maxWidth, spacing);
 }
 
 bool Frame::renderElementProp(const char* key) {

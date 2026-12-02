@@ -8,7 +8,7 @@ import lua;
 import imgui;
 import imlui.lua.errors;
 import imlui.lua.node;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.types.script_object;
 import imlui.types.element;
 import imlui.types.frame;

@@ -1,4 +1,4 @@
-// The background runner (imlui.ui.background): work runs on worker threads, a throwing task is reported on the main
+// The background runner (imlui.runtime.background): work runs on worker threads, a throwing task is reported on the main
 // thread, and a shutdown stops the running tasks' tokens, drops the queued ones, joins the workers (or detaches a
 // worker whose task ignores its token) and leaves the runner ready to start a new pool.
 #include <gtest/gtest.h>
@@ -6,8 +6,8 @@
 import std;
 
 import imlui.lua.errors;
-import imlui.ui.background;
-import imlui.ui.main_thread;
+import imlui.runtime.background;
+import imlui.runtime.main_thread;
 import imlui.test.post_waiter;
 
 using namespace imlui;

@@ -5,7 +5,7 @@ import std;
 
 import lua;
 import imgui;
-import imlui.ui.owned_windows;
+import imlui.runtime.owned_windows;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.ui.renderer;
@@ -13,8 +13,8 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.culling;
-import imlui.ui.layout_box;
-import imlui.ui.layout_cache;
+import imlui.runtime.layout_box;
+import imlui.runtime.layout_cache;
 
 export namespace imlui {
 

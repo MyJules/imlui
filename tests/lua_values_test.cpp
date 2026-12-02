@@ -8,7 +8,7 @@ import std;
 import lua;
 import imlui.lua.errors;
 import imlui.lua.node;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.types.lua_convert;
 import imlui.types.lua_function;
 import imlui.types.script_object;

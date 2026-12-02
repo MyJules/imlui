@@ -17,7 +17,7 @@ import imlui.ui.elements.busy_indicator;
 import imlui.ui.elements.plot;
 import imlui.ui.elements.table;
 import imlui.ui.elements.canvas;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.test.headless_frame;
 import imlui.test.last_item_probe;
 import imlui.theme.theme;

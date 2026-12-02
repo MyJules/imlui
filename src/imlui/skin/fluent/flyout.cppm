@@ -12,7 +12,7 @@ export module imlui.skin.fluent.flyout;
 import std;
 
 import imgui;
-import imlui.ui.owned_windows;
+import imlui.runtime.owned_windows;
 import imlui.skin.fluent.look;
 import imlui.skin.fluent.motion;
 import imlui.skin.fluent.shadow;

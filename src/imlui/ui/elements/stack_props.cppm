@@ -1,4 +1,4 @@
-// The props of the stacking containers that Renderer::renderStack (Frame::renderStack, Frame::stackSize) reads from
+// The props of the stacking containers that imlui::renderStack (Frame::renderStack, Frame::stackSize) reads from
 // the element table of every element it stacks the children of: `spacing`, `align` and `cull`; and the `justify` of
 // Row and Column (Justify, distribute()). A type that stacks its
 // children and doesn't declare `spacing` and `align` itself (Window, Dialog, Section, Tab, ...) declares them with
@@ -37,7 +37,7 @@ TypeBuilder<T>& rawCullProp(TypeBuilder<T>& type) {
 }
 
 /// The `align` of a type declared with stackProps(): a base of the element, holding the value its property syncs.
-/// Renderer::renderStack places the children by the table's field (Renderer::stackAlign), which reads the same.
+/// imlui::renderStack places the children by the table's field (imlui::stackAlign), which reads the same.
 class StackAlign {
 public:
     [[nodiscard]] Align align() const;

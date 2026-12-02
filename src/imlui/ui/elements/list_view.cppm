@@ -16,7 +16,7 @@
 // request that every frame turns into a scroll target from the heights known by then, until the scroll is at the
 // target and no height changed (the item is then where it was asked to be), for at most maxPositionFrames frames.
 // Without a delegate both work on the children as the stack placed them: their sizes in the layout cache, stacked the
-// way Renderer::renderStack stacks them.
+// way imlui::renderStack stacks them.
 export module imlui.ui.elements.list_view;
 
 import std;
@@ -31,12 +31,13 @@ import imlui.types.lua_convert;
 import imlui.types.type_builder;
 import imlui.ui.culling;
 import imlui.ui.elements.scroll_view;
-import imlui.ui.frame_request;
-import imlui.ui.item_size;
-import imlui.ui.layout_box;
-import imlui.ui.layout_cache;
+import imlui.runtime.frame_request;
+import imlui.runtime.item_size;
+import imlui.runtime.layout_box;
+import imlui.runtime.layout_cache;
 import imlui.ui.props;
 import imlui.ui.renderer;
+import imlui.ui.stack_layout;
 
 export namespace imlui {
 
@@ -189,6 +190,42 @@ private:
     /// Scales the measured heights by `ratio` (a new DPI scale: a zoom, another monitor), so they stay what the items
     /// measure until they are measured again.
     void rescaleHeights(double ratio);
+
+    // renderContent() with a delegate, step by step: syncModel, measureView, renderSpan (by an ItemRenderer), then
+    // settleScroll. The order is the one the scroll steering and anchoring need: the view is read before anything
+    // renders, the anchor is found before the items above it are measured, the scroll is set after all rendered.
+
+    /// What a render measures the items by: the model's length, the gap, `itemHeight` and the estimate.
+    struct Metrics;
+    /// The view a render shows, read before anything renders, and whether it steers the scroll (measureView).
+    struct View;
+    /// What renderSpan() rendered: the range, the anchor (the first item in view) and whether heights changed.
+    struct Span;
+    /// Renders the delegates: one at a y (placed across by the stack's `align`), and the spans `__range` gives.
+    class ItemRenderer;
+
+    /// stepOf an index by `m`: the fixed step with `itemHeight`, else step().
+    [[nodiscard]] float stepOf(std::size_t i, const Metrics& m) const;
+    /// Matches the heights to the model before a render: the DPI scale, a C++ model's moved rows (`model`, null for a
+    /// Lua model), the least step, the model's length.
+    void syncModel(Frame& frame, const ListModel* model, const Metrics& m);
+    /// The view in content coordinates, and the steering of this render (followBottom, positions): the first render of
+    /// a frame steers, unless ScrollView puts its scroll back.
+    [[nodiscard]] View measureView(const Frame& frame);
+    /// Renders the items in view and in the margin around it, then the held ones out of it (anchorSpan, renderAbove,
+    /// renderFromAnchor, renderHeld). `keyable`: a Lua model, whose `key` keeps held delegates by their row.
+    Span renderSpan(ItemRenderer& items, const Metrics& m, const View& view, bool keyable);
+    /// The first item in view (the anchor) and its top, and the first item of the margin above it.
+    void anchorSpan(const Metrics& m, const View& view, Span& span) const;
+    /// Renders and measures the items of the margin above the anchor.
+    void renderAbove(ItemRenderer& items, const Metrics& m, const View& view, Span& span);
+    /// Renders the items from the anchor down, until past the view and the margin.
+    void renderFromAnchor(ItemRenderer& items, const Metrics& m, const View& view, Span& span);
+    /// Renders the items held last frame (m_pinned) that are out of the range now.
+    void renderHeld(ItemRenderer& items, const Metrics& m, const View& view, Span& span, bool keyable);
+    /// After the items: the content's height, the scroll (a position asked for, followBottom, the anchor kept in
+    /// place), another frame while heights change, firstVisibleIndex.
+    void settleScroll(Frame& frame, const Metrics& m, const View& view, const Span& span);
 
     /// A positionViewAtIndex() call that hasn't landed yet.
     struct PendingPosition {
@@ -772,7 +809,7 @@ void ListView::renderOwnChildren(Frame& frame) {
     bool positioned = false;
     if (m_position && steer) {
         // Where each visible visual child was placed: its size in the layout cache (the average of the known ones for a
-        // child never rendered), stacked as Renderer::renderStack stacks them, ImGui's whole-pixel line advance
+        // child never rendered), stacked as imlui::renderStack stacks them, ImGui's whole-pixel line advance
         // included. Only on the frames a position is pending.
         std::vector<float> heights;
         float known = 0.0f;
@@ -830,6 +867,494 @@ void ListView::renderOwnChildren(Frame& frame) {
     if (steer) publishFirstVisible(0);
 }
 
+// ------------------------------------------------------------ renderContent and its steps
+
+struct ListView::Metrics {
+    std::size_t n = 0;          ///< the model's length, at most maxItems
+    float gap = 0.0f;           ///< the gap between items (pixels)
+    std::optional<float> fixed; ///< `itemHeight` in pixels
+    /// The distance from one fixed-height item's top to the next one's. At least a pixel: a negative `spacing` as large
+    /// as the height would put every item at one place, so no number of them would fill the view (and the index in
+    /// view, the scroll divided by it, would divide by zero).
+    float fixedStep = 0.0f;
+    /// The estimate, floored like a measured height (see the step tree's floor). Set once the heights are synced.
+    float est = 0.0f;
+};
+
+struct ListView::View {
+    ImVec2 origin;              ///< the content's top left (screen)
+    float viewTop = 0.0f;       ///< the view's top in content coordinates (0: the top of the first item)
+    float viewHeight = 0.0f;    ///< the window's height
+    float margin = 0.0f;        ///< rendered above and below the view
+    float limit = 0.0f;         ///< screen y where rendering stops
+    float scrollY = 0.0f;       ///< the scroll at the start of the render
+    float visibleHeight = 0.0f; ///< the content's visible height
+    float prevTotal = 0.0f;     ///< the content's height the last render left
+    bool restoring = false;     ///< ScrollView puts its scroll back on this frame
+    bool steer = false;         ///< this render steers the scroll (followBottom, positions)
+    bool following = false;     ///< followBottom follows the end on this render
+};
+
+struct ListView::Span {
+    std::size_t first = 0, anchor = 0, end = 0; ///< rendered: [first, end); anchor: the first item in view
+    float anchorTop = 0.0f;                     ///< the anchor's top (content y) when the render began
+    bool changed = false;                       ///< a measured height changed
+    bool windowed = false; ///< a long run of noSpace items was visited only in part (spacelessProbe)
+};
+
+class ListView::ItemRenderer {
+public:
+    /// Reads the stack's `align` (as Frame::renderStack does) and the layout box's width.
+    ItemRenderer(Frame& frame, const View& view, float gap);
+
+    /// Renders `child` at screen y `y`, placed across like a stack places it; whether it rendered.
+    bool renderAt(Frame::Child& child, float y);
+    /// Renders the delegate at the top of the stack (an element, or false) at screen y `y`. Returns its height, or
+    /// noSpace when it took none. An inline delegate's children (a Repeater's, an If's) stack with the gap between
+    /// them, and together they are the item: spliced like the renderer splices an inline child.
+    float renderItem(float y);
+    /// A delegate's element identity (Renderer::elementId, which gives an inline one that splices its children, an
+    /// If, its instance), 0 for a delegate that returned nil.
+    [[nodiscard]] std::uint64_t delegateId(int idx) const;
+    /// renderItem() for index `i`, remembering it when it holds what must keep rendering out of view (the culling
+    /// rules: the active item, the nav focus, an open popup, a non-visual element). On a whole pixel: ImGui truncates
+    /// the cursor after each item, so an item's measured height (its group's bottom) depended on the fraction of the y
+    /// it was placed at, which follows the estimate; the estimate moved with the heights measured, and the two could
+    /// keep each other changing for frames (a list that follows its bottom lost it). Whole pixels measure the same.
+    float renderIndex(std::size_t i, float y);
+    /// Pushes the delegates of [from, to) (`__range`). A delegate's handler that shrank the model while this render
+    /// runs (model:clear()) makes `__range` return fewer delegates than asked for: the model ends there, `to` is cut
+    /// and the render stops (shrank(); the next one counts it again). False, with nothing pushed, when it failed.
+    bool pushSpan(std::size_t from, std::size_t& to);
+
+    [[nodiscard]] bool shrank() const { return m_shrank; }
+    /// The items renderIndex() found held.
+    [[nodiscard]] std::vector<Pin>& pinned() { return m_pinned; }
+    [[nodiscard]] const luaui::Node& node() const { return m_node; }
+    [[nodiscard]] lua::State* state() const { return m_state; }
+
+private:
+    Frame& m_frame;
+    const luaui::Node& m_node;
+    lua::State* m_state;
+    const View& m_view;
+    float m_gap;
+    float m_align;
+    float m_boxWidth;
+    std::vector<Pin> m_pinned;
+    bool m_shrank = false;
+};
+
+ListView::ItemRenderer::ItemRenderer(Frame& frame, const View& view, float gap)
+    : m_frame{frame}, m_node{frame.node()}, m_state{m_node.state()}, m_view{view}, m_gap{gap},
+      // Horizontal placement: the stack's `align`, read and applied as Frame::renderStack does it.
+      m_align{alignFactor(stackAlign(frame.node()))}, m_boxWidth{layout::availableWidth()} {}
+
+bool ListView::ItemRenderer::renderAt(Frame::Child& child, float y) {
+    float x = m_view.origin.x;
+    float inset = 0.0f;
+    if (m_align > 0.0f) {
+        // `width` read once: child.fillsWidth() would read it again (an item's ref has no memo to keep it).
+        const float width = sizeProp(child.node(), "width");
+        const luaui::Node& node = child.node();
+        if (width != 0.0f ? width < 0.0f : m_frame.renderer().fillsWidth(node.state(), node.index())) {
+            inset =
+                std::max(0.0f, (m_boxWidth - resolveSize(width != 0.0f ? width : -1.0f, m_boxWidth, 0.0f)) * m_align);
+            x += inset;
+        } else {
+            x += std::max(0.0f, (m_boxWidth - child.expectedWidth(m_boxWidth)) * m_align);
+        }
+    }
+    ImGui::SetCursorScreenPos({x, y});
+    bool rendered = false;
+    if (inset > 0.0f) {
+        const layout::BoxScope box{layout::insetBox(-inset)};
+        rendered = child.render();
+    } else {
+        rendered = child.render();
+    }
+    if (!rendered) ImGui::Dummy({0.0f, 0.0f}); // the cursor moved: ImGui wants an item after it
+    return rendered;
+}
+
+float ListView::ItemRenderer::renderItem(float y) {
+    lua::State* state = m_state;
+    const int item = lua::gettop(state);
+    if (!lua::istable(state, item)) return noSpace;
+    float bottom = y;
+    bool spaced = false;
+    const auto one = [&](Frame::Child& child) {
+        if (!child.isVisual()) {
+            child.render();
+            return;
+        }
+        if (renderAt(child, spaced ? bottom + m_gap : y)) {
+            bottom = ImGui::GetItemRectMax().y;
+            spaced = true;
+        }
+    };
+    lua::getfield(state, item, "__type");
+    const bool element = lua::isstring(state, -1);
+    lua::pop(state);
+    const luaui::Node itemNode{state, item};
+    if (!element || !shown(itemNode)) return noSpace;
+    lua::rawgetfield(state, item, "__inline"); // raw, like the renderer: only the table's own marker counts
+    const bool isInline = lua::toboolean(state, -1);
+    lua::pop(state);
+    if (isInline) {
+        m_frame.forEachChild(itemNode, one);
+    } else {
+        Frame::Child child{m_frame, itemNode};
+        one(child);
+    }
+    return spaced ? std::max(0.0f, bottom - y) : noSpace;
+}
+
+std::uint64_t ListView::ItemRenderer::delegateId(int idx) const {
+    return lua::istable(m_state, idx) ? m_frame.renderer().elementId(luaui::Node{m_state, idx}) : 0;
+}
+
+float ListView::ItemRenderer::renderIndex(std::size_t i, float y) {
+    const int item = lua::gettop(m_state);
+    const cull::Watch before = cull::watch();
+    const float h = renderItem(std::floor(y));
+    if (cull::held(before) && m_pinned.size() < maxPinned) m_pinned.push_back({i, delegateId(item)});
+    return h;
+}
+
+bool ListView::ItemRenderer::pushSpan(std::size_t from, std::size_t& to) {
+    if (!pushRange(m_node, from + 1, to)) return false;
+    const auto got = static_cast<std::size_t>(std::max<lua::Integer>(0, lua::rawlen(m_state, -1)));
+    if (got < to - from) {
+        to = from + got;
+        m_shrank = true;
+    }
+    return true;
+}
+
+float ListView::stepOf(std::size_t i, const Metrics& m) const { return m.fixed ? m.fixedStep : step(i, m.gap, m.est); }
+
+void ListView::syncModel(Frame& frame, const ListModel* model, const Metrics& m) {
+    // The heights are pixels: at another DPI scale (a zoom, another monitor) they are scaled with it, until the items
+    // are measured again.
+    const float scale = frame.dp(1.0f);
+    if (m_scale > 0.0f && scale != m_scale && m_measured > 0) {
+        rescaleHeights(static_cast<double>(scale) / static_cast<double>(m_scale));
+        frame.requestFrame();
+    }
+    m_scale = scale;
+    // A C++ list model: the heights follow its rows as they move (inserted above the view, sorted).
+    if (model) {
+        if (model->objectId() == m_modelId && model->revision() != m_modelRevision && !m.fixed)
+            followRows(*model);
+        else if (model->objectId() != m_modelId)
+            (void)model->changesSince(model->revision()); // starts its change log
+        m_modelId = model->objectId();
+        m_modelRevision = model->revision();
+    } else {
+        m_modelId = 0;
+    }
+    // A negative gap as large as an item's height would put items at one place (or move up), so that no number of them
+    // fills the view: each step is at least a pixel, as with `itemHeight`.
+    if (!m.fixed) m_steps.setFloor(m.gap < 0.0f ? 1.0f - m.gap : 0.0f, m_heights);
+    if (!m.fixed && m_heights.size() != m.n) {
+        // The model changed length (an insertion, a removal, a reset): keep the heights of the indices that are still
+        // there. The tree drops the ones past the end as they are, or appends the new ones.
+        for (std::size_t i = m.n; i < m_heights.size(); ++i) {
+            const float h = m_heights[i];
+            if (h >= 0.0f) {
+                m_measuredSum -= static_cast<double>(h);
+                --m_measured;
+            } else if (h == noSpace) {
+                --m_spaceless;
+            }
+        }
+        m_heights.resize(m.n, unmeasured);
+        m_steps.assign(m_heights);
+    }
+}
+
+ListView::View ListView::measureView(const Frame& frame) {
+    View v;
+    // The view in content coordinates (0: the top of the first item).
+    v.origin = ImGui::GetCursorScreenPos();
+    v.viewTop = ImGui::GetWindowPos().y - v.origin.y;
+    v.viewHeight = ImGui::GetWindowSize().y;
+    v.margin = std::max(v.viewHeight * 0.5f, frame.dp(defaultItemHeight));
+    v.limit = v.origin.y + v.viewTop + v.viewHeight + v.margin;
+    v.scrollY = ImGui::GetScrollY();
+    // The content's visible height (without the padding and a horizontal scrollbar): the scroll range is the content's
+    // height minus this.
+    v.visibleHeight = std::max(0.0f, ImGui::GetContentRegionAvail().y);
+    v.restoring = restoringScroll();
+    // followBottom and positions steer the scroll on the first render of a frame (the same list shown twice in a frame
+    // has two windows), and not while ScrollView puts its scroll back.
+    const int frameNo = ImGui::GetFrameCount();
+    v.steer = !v.restoring && frameNo != m_steerFrame;
+    if (v.steer) m_steerFrame = frameNo;
+    // Following: at the end now (ImGui's range is last frame's content, which the scroll was clamped to), or following
+    // last frame and the view changed height (a smaller view leaves the scroll where it was, above the end).
+    if (m_followBottom && v.steer) {
+        v.following = v.scrollY >= ImGui::GetScrollMaxY() - 1.0f ||
+                      (m_following && std::abs(v.visibleHeight - m_viewHeight) > 0.5f);
+    }
+    v.prevTotal = m_contentHeight;
+    return v;
+}
+
+void ListView::anchorSpan(const Metrics& m, const View& view, Span& span) const {
+    // The first item in view, and the margin above it. Measured: the last index that starts by the view's top,
+    // found in the step tree in O(log n) (its steps are >= 0: a negative gap is floored, see syncModel).
+    if (m.fixed) {
+        span.anchor = std::min(m.n - 1, static_cast<std::size_t>(std::max(0.0f, view.viewTop) / m.fixedStep));
+        span.anchorTop = static_cast<float>(span.anchor) * m.fixedStep;
+    } else {
+        span.anchor = std::min(m.n - 1, m_steps.lastStartingBy(view.viewTop, m.gap, m.est));
+        span.anchorTop = top(span.anchor, m.gap, m.est);
+    }
+    // The margin, and more while a nav move scores items (cull::outOfView widens the view then): the item it
+    // lands on must be submitted. A run of items that take no space adds nothing to it: stepped over at once.
+    span.first = span.anchor;
+    for (float above = 0.0f; span.first > 0;) {
+        const float bottom = view.origin.y + span.anchorTop - above;
+        if (above >= view.margin && cull::outOfView(bottom - stepOf(span.first - 1, m), bottom)) break;
+        if (!m.fixed && m_heights[span.first - 1] == noSpace) {
+            const std::optional<std::size_t> spaced = m_steps.previousSpaced(span.first);
+            span.first = spaced ? *spaced + 1 : 0;
+            continue;
+        }
+        above += stepOf(--span.first, m);
+    }
+}
+
+void ListView::renderAbove(ItemRenderer& items, const Metrics& m, const View& view, Span& span) {
+    // Above the anchor: placed by the heights known so far (out of view, so a wrong estimate isn't seen), and
+    // measured. In spans without long noSpace runs, and of each such run its window.
+    if (span.first >= span.anchor) return;
+    lua::State* state = items.state();
+    const std::size_t anchor = span.anchor;
+    float y = m.fixed ? span.anchorTop - static_cast<float>(anchor - span.first) * m.fixedStep
+                      : span.anchorTop - (top(anchor, m.gap, m.est) - top(span.first, m.gap, m.est));
+    for (std::size_t i = span.first; i < anchor;) {
+        std::size_t from = i, to = anchor, next = anchor;
+        if (const std::optional<std::size_t> run = m.fixed ? std::nullopt : longSpacelessRun(i, anchor)) {
+            std::tie(from, to) = spacelessWindowOf(i, *run); // the run's others take no space: y stays
+            next = *run;
+            span.windowed = true;
+        } else if (!m.fixed) {
+            to = next = spanEnd(i, anchor);
+        }
+        if (!items.pushSpan(from, to)) break;
+        const int list = lua::gettop(state);
+        for (std::size_t k = from; k < to; ++k) {
+            const float before = stepOf(k, m);
+            lua::rawgeti(state, list, static_cast<lua::Integer>(k - from + 1));
+            const float h = items.renderIndex(k, view.origin.y + y);
+            lua::settop(state, list);
+            if (!m.fixed) span.changed = setHeight(k, h) || span.changed;
+            y += before;
+        }
+        lua::settop(state, list - 1);
+        if (items.shrank()) break;
+        i = next;
+    }
+}
+
+void ListView::renderFromAnchor(ItemRenderer& items, const Metrics& m, const View& view, Span& span) {
+    // From the anchor down: one after the other, at the heights they render at, until past the view and the
+    // margin. The delegates are asked for in chunks of the estimated number still needed.
+    lua::State* state = items.state();
+    const std::size_t n = m.n;
+    float y = view.origin.y + span.anchorTop;
+    std::size_t& end = span.end;
+    end = span.anchor;
+    const auto more = [&] { return y < view.limit || !cull::outOfView(y, y + 1.0f); };
+    while (end < n && !items.shrank() && more()) {
+        if (const std::optional<std::size_t> run = m.fixed ? std::nullopt : longSpacelessRun(end, n)) {
+            // A long run of items that took no space: its window, and on after the run (or where the window's
+            // items, taking space now, filled the view).
+            auto [from, to] = spacelessWindowOf(end, *run);
+            span.windowed = true;
+            if (!items.pushSpan(from, to)) break;
+            const int list = lua::gettop(state);
+            std::size_t k = from;
+            for (; k < to && more(); ++k) {
+                lua::rawgeti(state, list, static_cast<lua::Integer>(k - from + 1));
+                const float h = items.renderIndex(k, y);
+                lua::settop(state, list);
+                span.changed = setHeight(k, h) || span.changed;
+                y += step(k, m.gap, m.est);
+            }
+            lua::settop(state, list - 1);
+            end = k < to || items.shrank() ? k : *run;
+            continue;
+        }
+        const float perItem = m.fixed ? m.fixedStep : std::max(1.0f, m.est + m.gap);
+        // Past `limit` only while a nav move widens the view (see more()): by a view's height, so a page more.
+        // The distance is positive either way; a negative one cast to size_t is undefined (in practice a huge
+        // count that wraps, and a chunk that never advances).
+        const float reach = y < view.limit ? view.limit - y : std::max(1.0f, view.viewHeight);
+        const std::size_t want = static_cast<std::size_t>(std::ceil(reach / perItem)) + 1;
+        // Up to a long noSpace run, which the loop takes next (above).
+        std::size_t chunkEnd = m.fixed ? std::min(n, end + want) : spanEnd(end, std::min(n, end + want));
+        if (!items.pushSpan(end, chunkEnd)) break;
+        const int list = lua::gettop(state);
+        const std::size_t chunkFirst = end;
+        for (; end < chunkEnd && more(); ++end) {
+            lua::rawgeti(state, list, static_cast<lua::Integer>(end - chunkFirst + 1));
+            const float h = items.renderIndex(end, y);
+            lua::settop(state, list);
+            if (m.fixed) {
+                y += m.fixedStep;
+            } else {
+                span.changed = setHeight(end, h) || span.changed;
+                y += step(end, m.gap, m.est);
+            }
+        }
+        lua::settop(state, list - 1);
+    }
+}
+
+void ListView::renderHeld(ItemRenderer& items, const Metrics& m, const View& view, Span& span, bool keyable) {
+    // Items held last frame (see renderIndex) that are out of range now keep rendering, at their place, while the
+    // delegate at their index is the one that held: rows inserted or removed above it move it to another index.
+    // A C++ model's change log moved the pins along already (followRows). With a `key`, a plain Lua model's
+    // delegate is kept by its key wherever its row went, and found again nearby. Without one, delegates are kept
+    // by index, and those whose index now holds another item are built anew: the held one is gone, and the item
+    // at its index (another row) isn't rendered for it.
+    // (Popped only when pushed: with a C++ model nothing is, and a pop would take the element's own table.)
+    lua::State* state = items.state();
+    const std::size_t n = m.n;
+    bool keyed = false;
+    if (keyable) {
+        keyed = items.node().pushRaw("key") == lua::Type::Function;
+        lua::pop(state);
+    }
+    // Indices outside [first, end) asked of `__range` on this frame: a keyed delegate is given once a render (the
+    // next ask for its key would build another, for a repeated key), so none is asked twice.
+    std::vector<std::size_t> asked;
+    const auto unasked = [&](std::size_t i) {
+        return i < n && (i < span.first || i >= span.end) && std::ranges::find(asked, i) == asked.end();
+    };
+    // Renders the delegate at index `i` when it is the one with identity `id`; whether it did.
+    const auto renderHeldAt = [&](std::size_t i, std::uint64_t id) {
+        asked.push_back(i);
+        std::size_t to = i + 1;
+        if (!items.pushSpan(i, to)) return false;
+        const int list = lua::gettop(state);
+        bool rendered = false;
+        if (to > i) {
+            lua::rawgeti(state, list, 1);
+            if (id == 0 || items.delegateId(list + 1) == id) {
+                const float at = m.fixed ? static_cast<float>(i) * m.fixedStep : top(i, m.gap, m.est);
+                const float h = items.renderIndex(i, view.origin.y + at);
+                if (!m.fixed) span.changed = setHeight(i, h) || span.changed;
+                rendered = true;
+            }
+        }
+        lua::settop(state, list - 1);
+        return rendered;
+    };
+    const std::vector<Pin>& pinned = items.pinned();
+    for (const Pin& pin : m_pinned) {
+        if (items.shrank()) break;
+        const std::size_t i = pin.index;
+        if (i < n && (i >= span.first && i < span.end)) continue; // rendered in range
+        if (unasked(i) && renderHeldAt(i, pin.id)) continue;
+        // Moved (or gone). Rendered in range already, held still: pinned again there.
+        if (!keyed || pin.id == 0 || std::ranges::any_of(pinned, [&](const Pin& p) { return p.id == pin.id; }))
+            continue;
+        for (std::size_t d = 1; d <= pinReach && !items.shrank(); ++d) {
+            if (d <= i && unasked(i - d) && renderHeldAt(i - d, pin.id)) break;
+            if (unasked(i + d) && renderHeldAt(i + d, pin.id)) break;
+        }
+    }
+}
+
+ListView::Span ListView::renderSpan(ItemRenderer& items, const Metrics& m, const View& view, bool keyable) {
+    Span span;
+    if (m.n == 0) return span;
+    anchorSpan(m, view, span);
+    renderAbove(items, m, view, span);
+    renderFromAnchor(items, m, view, span);
+    renderHeld(items, m, view, span, keyable);
+    return span;
+}
+
+void ListView::settleScroll(Frame& frame, const Metrics& m, const View& view, const Span& span) {
+    const std::size_t n = m.n;
+    const float gap = m.gap;
+    const std::optional<float> fixed = m.fixed;
+    // The content's height by what is known now, and the scroll moved by as much as the anchor moved: items above it
+    // that were measured at another height than assumed (or the estimate that changed) would otherwise shift what
+    // is in view on the next frame.
+    const float est2 = fixed ? *fixed : std::max(estimate(frame), m_steps.floor());
+    float total = 0.0f;
+    if (fixed) {
+        if (n > 0) total = std::max(0.0f, static_cast<float>(n - 1) * m.fixedStep + *fixed); // the last item's bottom
+    } else {
+        total = top(n, gap, est2);                             // every step: heights, estimates and gaps
+        if (total > 0.0f) total = std::max(0.0f, total - gap); // no gap after the last item
+    }
+    m_contentHeight = total;
+    m_first = n > 0 && span.end > span.first ? static_cast<std::int64_t>(span.first) + 1 : 0;
+    m_last = n > 0 && span.end > span.first ? static_cast<std::int64_t>(span.end) : -1;
+    ImGui::SetCursorScreenPos({view.origin.x, view.origin.y + total});
+    ImGui::Dummy({0.0f, 0.0f}); // the content's extent: the scroll range
+
+    // A position asked for wins over following the end, and both over keeping the first item in view still.
+    bool scrolled = false;
+    // ImGui's scroll range next frame: the content's height (which it truncates to whole pixels) minus the view's.
+    const float maxScroll = std::max(0.0f, std::trunc(total) - view.visibleHeight);
+    if (m_position && view.steer) {
+        if (n == 0) {
+            m_position.reset();
+        } else {
+            const auto index =
+                static_cast<std::size_t>(std::clamp<std::int64_t>(m_position->index, 1, static_cast<std::int64_t>(n)));
+            const float target = std::clamp(std::round(positionScroll(index - 1, m_position->mode, view.scrollY,
+                                                                      view.visibleHeight, gap, est2, fixed)),
+                                            0.0f, maxScroll);
+            // There: the scroll is at the target by the heights this frame rendered at, and none of them changed.
+            const bool landed = !span.changed && std::abs(total - view.prevTotal) <= 0.5f &&
+                                std::abs(view.scrollY - std::min(target, ImGui::GetScrollMaxY())) <= 1.0f;
+            if (landed || m_position->frames >= maxPositionFrames) {
+                m_position.reset();
+            } else {
+                ++m_position->frames;
+                ImGui::SetScrollY(target);
+                frame.requestFrame();
+                scrolled = true;
+            }
+        }
+    } else if (view.following && std::abs(maxScroll - view.scrollY) > 0.5f) {
+        followEnd(frame, maxScroll, view.scrollY);
+        scrolled = true;
+    } else {
+        m_followTarget = -1.0f;
+    }
+    if (m_followBottom && view.steer) {
+        m_following = view.following;
+        m_viewHeight = view.visibleHeight;
+    }
+    if (!fixed && n > 0 && !scrolled && !view.following) {
+        const float moved = top(span.anchor, gap, est2) - span.anchorTop;
+        if (std::abs(moved) > 0.5f && !view.restoring) ImGui::SetScrollY(view.scrollY + moved);
+    }
+    // New heights change the content's size, which ImGui's scroll range follows on the next frame: render it, unless
+    // the heights keep changing (an animated item), like the layout cache's settle limit.
+    m_unsettled = span.changed ? m_unsettled + 1 : 0;
+    if (span.changed && m_unsettled <= layout::maxSettleFrames) frame.requestFrame();
+    // The first item in view is the anchor, unless no more than half a pixel of it is (its gap, the scroll's
+    // rounding): a list positioned at an item starts with that item.
+    std::size_t firstVisible = span.anchor;
+    if (n > 0 && span.anchor + 1 < n) {
+        const float s = stepOf(span.anchor, m);
+        if (span.anchorTop + (s > 0.0f ? s - gap : 0.0f) <= view.viewTop + 0.5f) ++firstVisible;
+    }
+    if (view.steer) publishFirstVisible(n > 0 ? static_cast<std::int64_t>(firstVisible) + 1 : 0);
+}
+
 void ListView::renderContent(Frame& frame) {
     const luaui::Node& node = frame.node();
     lua::State* state = node.state();
@@ -842,415 +1367,32 @@ void ListView::renderContent(Frame& frame) {
         renderOwnChildren(frame);
         return;
     }
-    std::size_t n = count->n;
-    if (n > maxItems) {
+    Metrics m;
+    m.n = count->n;
+    if (m.n > maxItems) {
         if (!m_tooMany)
             luaui::reportError("ListView: the model has more than " + std::to_string(maxItems) +
                                " items; only the first " + std::to_string(maxItems) + " are shown");
         m_tooMany = true;
-        n = maxItems;
+        m.n = maxItems;
     }
+    m.gap = spacing() ? frame.dp(static_cast<float>(*spacing())) : ImGui::GetStyle().ItemSpacing.y;
+    m.fixed = m_itemHeight ? std::optional<float>{frame.dp(*m_itemHeight)} : std::nullopt;
+    m.fixedStep = m.fixed ? std::max(1.0f, *m.fixed + m.gap) : 0.0f;
+    syncModel(frame, count->model, m);
 
-    const float gap = spacing() ? frame.dp(static_cast<float>(*spacing())) : ImGui::GetStyle().ItemSpacing.y;
-    const std::optional<float> fixed = m_itemHeight ? std::optional<float>{frame.dp(*m_itemHeight)} : std::nullopt;
-    // The distance from one fixed-height item's top to the next one's. At least a pixel: a negative `spacing` as large
-    // as the height would put every item at one place, so no number of them would fill the view (and the index in
-    // view, the scroll divided by it, would divide by zero).
-    const float fixedStep = fixed ? std::max(1.0f, *fixed + gap) : 0.0f;
-    // The heights are pixels: at another DPI scale (a zoom, another monitor) they are scaled with it, until the items
-    // are measured again.
-    const float scale = frame.dp(1.0f);
-    if (m_scale > 0.0f && scale != m_scale && m_measured > 0) {
-        rescaleHeights(static_cast<double>(scale) / static_cast<double>(m_scale));
-        frame.requestFrame();
-    }
-    m_scale = scale;
-    // A C++ list model: the heights follow its rows as they move (inserted above the view, sorted).
-    if (const ListModel* model = count->model) {
-        if (model->objectId() == m_modelId && model->revision() != m_modelRevision && !fixed)
-            followRows(*model);
-        else if (model->objectId() != m_modelId)
-            (void)model->changesSince(model->revision()); // starts its change log
-        m_modelId = model->objectId();
-        m_modelRevision = model->revision();
-    } else {
-        m_modelId = 0;
-    }
-    // A negative gap as large as an item's height would put items at one place (or move up), so that no number of them
-    // fills the view: each step is at least a pixel, as with `itemHeight`.
-    if (!fixed) m_steps.setFloor(gap < 0.0f ? 1.0f - gap : 0.0f, m_heights);
-    if (!fixed && m_heights.size() != n) {
-        // The model changed length (an insertion, a removal, a reset): keep the heights of the indices that are still
-        // there. The tree drops the ones past the end as they are, or appends the new ones.
-        for (std::size_t i = n; i < m_heights.size(); ++i) {
-            const float h = m_heights[i];
-            if (h >= 0.0f) {
-                m_measuredSum -= static_cast<double>(h);
-                --m_measured;
-            } else if (h == noSpace) {
-                --m_spaceless;
-            }
-        }
-        m_heights.resize(n, unmeasured);
-        m_steps.assign(m_heights);
-    }
-
-    // The view in content coordinates (0: the top of the first item).
-    const ImVec2 origin = ImGui::GetCursorScreenPos();
-    const float viewTop = ImGui::GetWindowPos().y - origin.y;
-    const float viewHeight = ImGui::GetWindowSize().y;
-    const float margin = std::max(viewHeight * 0.5f, frame.dp(defaultItemHeight));
-    const float limit = origin.y + viewTop + viewHeight + margin; // screen y where rendering stops
-    const float scrollY = ImGui::GetScrollY();
-    // The content's visible height (without the padding and a horizontal scrollbar): the scroll range is the content's
-    // height minus this.
-    const float visibleHeight = std::max(0.0f, ImGui::GetContentRegionAvail().y);
-    const bool restoring = restoringScroll();
-    // followBottom and positions steer the scroll on the first render of a frame (the same list shown twice in a frame
-    // has two windows), and not while ScrollView puts its scroll back.
-    const int frameNo = ImGui::GetFrameCount();
-    const bool steer = !restoring && frameNo != m_steerFrame;
-    if (steer) m_steerFrame = frameNo;
-    // Following: at the end now (ImGui's range is last frame's content, which the scroll was clamped to), or following
-    // last frame and the view changed height (a smaller view leaves the scroll where it was, above the end).
-    bool following = false;
-    if (m_followBottom && steer) {
-        following = scrollY >= ImGui::GetScrollMaxY() - 1.0f ||
-                    (m_following && std::abs(visibleHeight - m_viewHeight) > 0.5f);
-    }
-    const float prevTotal = m_contentHeight;
-
-    // Horizontal placement: the stack's `align`, read and applied as Frame::renderStack does it.
-    const float align = alignFactor(Renderer::stackAlign(frame.node()));
-    const float boxWidth = layout::availableWidth();
-    const auto renderAt = [&](Frame::Child& child, float y) {
-        float x = origin.x;
-        float inset = 0.0f;
-        if (align > 0.0f) {
-            // `width` read once: child.fillsWidth() would read it again (an item's ref has no memo to keep it).
-            const float width = sizeProp(child.node(), "width");
-            const luaui::Node& node = child.node();
-            if (width != 0.0f ? width < 0.0f : frame.renderer().fillsWidth(node.state(), node.index())) {
-                inset = std::max(0.0f, (boxWidth - resolveSize(width != 0.0f ? width : -1.0f, boxWidth, 0.0f)) * align);
-                x += inset;
-            } else {
-                x += std::max(0.0f, (boxWidth - child.expectedWidth(boxWidth)) * align);
-            }
-        }
-        ImGui::SetCursorScreenPos({x, y});
-        bool rendered = false;
-        if (inset > 0.0f) {
-            const layout::BoxScope box{layout::insetBox(-inset)};
-            rendered = child.render();
-        } else {
-            rendered = child.render();
-        }
-        if (!rendered) ImGui::Dummy({0.0f, 0.0f}); // the cursor moved: ImGui wants an item after it
-        return rendered;
-    };
-
-    // Renders the delegate at the top of the stack (an element, or false) at screen y `y`. Returns its height, or
-    // noSpace when it took none. An inline delegate's children (a Repeater's, an If's) stack with the gap between
-    // them, and together they are the item: spliced like the renderer splices an inline child.
-    const auto renderItem = [&](float y) -> float {
-        const int item = lua::gettop(state);
-        if (!lua::istable(state, item)) return noSpace;
-        float bottom = y;
-        bool spaced = false;
-        const auto one = [&](Frame::Child& child) {
-            if (!child.isVisual()) {
-                child.render();
-                return;
-            }
-            if (renderAt(child, spaced ? bottom + gap : y)) {
-                bottom = ImGui::GetItemRectMax().y;
-                spaced = true;
-            }
-        };
-        lua::getfield(state, item, "__type");
-        const bool element = lua::isstring(state, -1);
-        lua::pop(state);
-        const luaui::Node itemNode{state, item};
-        if (!element || !shown(itemNode)) return noSpace;
-        lua::rawgetfield(state, item, "__inline"); // raw, like the renderer: only the table's own marker counts
-        const bool isInline = lua::toboolean(state, -1);
-        lua::pop(state);
-        if (isInline) {
-            frame.forEachChild(itemNode, one);
-        } else {
-            Frame::Child child{frame, itemNode};
-            one(child);
-        }
-        return spaced ? std::max(0.0f, bottom - y) : noSpace;
-    };
-    // renderItem() for index `i`, remembering it when it holds what must keep rendering out of view (the culling
-    // rules: the active item, the nav focus, an open popup, a non-visual element). On a whole pixel: ImGui truncates
-    // the cursor after each item, so an item's measured height (its group's bottom) depended on the fraction of the y
-    // it was placed at, which follows the estimate; the estimate moved with the heights measured, and the two could
-    // keep each other changing for frames (a list that follows its bottom lost it). Whole pixels measure the same.
-    // A delegate's element identity (Renderer::elementId, which gives an inline one that splices its children, an If,
-    // its instance), 0 for a delegate that returned nil.
-    const auto delegateId = [&](int idx) -> std::uint64_t {
-        return lua::istable(state, idx) ? frame.renderer().elementId(luaui::Node{state, idx}) : 0;
-    };
-    std::vector<Pin> pinned;
-    const auto renderIndex = [&](std::size_t i, float y) -> float {
-        const int item = lua::gettop(state);
-        const cull::Watch before = cull::watch();
-        const float h = renderItem(std::floor(y));
-        if (cull::held(before) && pinned.size() < maxPinned) pinned.push_back({i, delegateId(item)});
-        return h;
-    };
-
-    // The estimate, floored like a measured height (see the step tree's floor).
-    const float est = fixed ? *fixed : std::max(estimate(frame), m_steps.floor());
-    const auto stepOf = [&](std::size_t i) { return fixed ? fixedStep : step(i, gap, est); };
-    bool changed = false;
-    bool windowed = false; // a long run of noSpace items was visited only in part (spacelessProbe)
-    // A delegate's handler that shrank the model while this render runs (model:clear()) makes `__range` return fewer
-    // delegates than asked for: the model ends there, and the render stops (the next one counts it again).
-    bool shrank = false;
-    const auto pushSpan = [&](std::size_t from, std::size_t& to) {
-        if (!pushRange(node, from + 1, to)) return false;
-        const auto got = static_cast<std::size_t>(std::max<lua::Integer>(0, lua::rawlen(state, -1)));
-        if (got < to - from) {
-            to = from + got;
-            shrank = true;
-        }
-        return true;
-    };
-    std::size_t first = 0, anchor = 0, end = 0; // rendered: [first, end); anchor: the first item in view
-    float anchorTop = 0.0f;
-    if (n > 0) {
-        // The first item in view, and the margin above it. Measured: the last index that starts by the view's top,
-        // found in the step tree in O(log n) (its steps are >= 0: a negative gap is floored, see above).
-        if (fixed) {
-            anchor = std::min(n - 1, static_cast<std::size_t>(std::max(0.0f, viewTop) / fixedStep));
-            anchorTop = static_cast<float>(anchor) * fixedStep;
-        } else {
-            anchor = std::min(n - 1, m_steps.lastStartingBy(viewTop, gap, est));
-            anchorTop = top(anchor, gap, est);
-        }
-        // The margin, and more while a nav move scores items (cull::outOfView widens the view then): the item it
-        // lands on must be submitted. A run of items that take no space adds nothing to it: stepped over at once.
-        first = anchor;
-        for (float above = 0.0f; first > 0;) {
-            const float bottom = origin.y + anchorTop - above;
-            if (above >= margin && cull::outOfView(bottom - stepOf(first - 1), bottom)) break;
-            if (!fixed && m_heights[first - 1] == noSpace) {
-                const std::optional<std::size_t> spaced = m_steps.previousSpaced(first);
-                first = spaced ? *spaced + 1 : 0;
-                continue;
-            }
-            above += stepOf(--first);
-        }
-
-        // Above the anchor: placed by the heights known so far (out of view, so a wrong estimate isn't seen), and
-        // measured. In spans without long noSpace runs, and of each such run its window.
-        if (first < anchor) {
-            float y = fixed ? anchorTop - static_cast<float>(anchor - first) * fixedStep
-                            : anchorTop - (top(anchor, gap, est) - top(first, gap, est));
-            for (std::size_t i = first; i < anchor;) {
-                std::size_t from = i, to = anchor, next = anchor;
-                if (const std::optional<std::size_t> run = fixed ? std::nullopt : longSpacelessRun(i, anchor)) {
-                    std::tie(from, to) = spacelessWindowOf(i, *run); // the run's others take no space: y stays
-                    next = *run;
-                    windowed = true;
-                } else if (!fixed) {
-                    to = next = spanEnd(i, anchor);
-                }
-                if (!pushSpan(from, to)) break;
-                const int list = lua::gettop(state);
-                for (std::size_t k = from; k < to; ++k) {
-                    const float before = stepOf(k);
-                    lua::rawgeti(state, list, static_cast<lua::Integer>(k - from + 1));
-                    const float h = renderIndex(k, origin.y + y);
-                    lua::settop(state, list);
-                    if (!fixed) changed = setHeight(k, h) || changed;
-                    y += before;
-                }
-                lua::settop(state, list - 1);
-                if (shrank) break;
-                i = next;
-            }
-        }
-
-        // From the anchor down: one after the other, at the heights they render at, until past the view and the
-        // margin. The delegates are asked for in chunks of the estimated number still needed.
-        float y = origin.y + anchorTop;
-        end = anchor;
-        const auto more = [&] { return y < limit || !cull::outOfView(y, y + 1.0f); };
-        while (end < n && !shrank && more()) {
-            if (const std::optional<std::size_t> run = fixed ? std::nullopt : longSpacelessRun(end, n)) {
-                // A long run of items that took no space: its window, and on after the run (or where the window's
-                // items, taking space now, filled the view).
-                auto [from, to] = spacelessWindowOf(end, *run);
-                windowed = true;
-                if (!pushSpan(from, to)) break;
-                const int list = lua::gettop(state);
-                std::size_t k = from;
-                for (; k < to && more(); ++k) {
-                    lua::rawgeti(state, list, static_cast<lua::Integer>(k - from + 1));
-                    const float h = renderIndex(k, y);
-                    lua::settop(state, list);
-                    changed = setHeight(k, h) || changed;
-                    y += step(k, gap, est);
-                }
-                lua::settop(state, list - 1);
-                end = k < to || shrank ? k : *run;
-                continue;
-            }
-            const float perItem = fixed ? fixedStep : std::max(1.0f, est + gap);
-            // Past `limit` only while a nav move widens the view (see more()): by a view's height, so a page more.
-            // The distance is positive either way; a negative one cast to size_t is undefined (in practice a huge
-            // count that wraps, and a chunk that never advances).
-            const float reach = y < limit ? limit - y : std::max(1.0f, viewHeight);
-            const std::size_t want = static_cast<std::size_t>(std::ceil(reach / perItem)) + 1;
-            // Up to a long noSpace run, which the loop takes next (above).
-            std::size_t chunkEnd = fixed ? std::min(n, end + want) : spanEnd(end, std::min(n, end + want));
-            if (!pushSpan(end, chunkEnd)) break;
-            const int list = lua::gettop(state);
-            const std::size_t chunkFirst = end;
-            for (; end < chunkEnd && more(); ++end) {
-                lua::rawgeti(state, list, static_cast<lua::Integer>(end - chunkFirst + 1));
-                const float h = renderIndex(end, y);
-                lua::settop(state, list);
-                if (fixed) {
-                    y += fixedStep;
-                } else {
-                    changed = setHeight(end, h) || changed;
-                    y += step(end, gap, est);
-                }
-            }
-            lua::settop(state, list - 1);
-        }
-
-        // Items held last frame (see renderIndex) that are out of range now keep rendering, at their place, while the
-        // delegate at their index is the one that held: rows inserted or removed above it move it to another index.
-        // A C++ model's change log moved the pins along already (followRows). With a `key`, a plain Lua model's
-        // delegate is kept by its key wherever its row went, and found again nearby. Without one, delegates are kept
-        // by index, and those whose index now holds another item are built anew: the held one is gone, and the item
-        // at its index (another row) isn't rendered for it.
-        // (Popped only when pushed: with a C++ model nothing is, and a pop would take the element's own table.)
-        bool keyed = false;
-        if (!count->model) {
-            keyed = node.pushRaw("key") == lua::Type::Function;
-            lua::pop(state);
-        }
-        // Indices outside [first, end) asked of `__range` on this frame: a keyed delegate is given once a render (the
-        // next ask for its key would build another, for a repeated key), so none is asked twice.
-        std::vector<std::size_t> asked;
-        const auto unasked = [&](std::size_t i) {
-            return i < n && (i < first || i >= end) && std::ranges::find(asked, i) == asked.end();
-        };
-        // Renders the delegate at index `i` when it is the one with identity `id`; whether it did.
-        const auto renderHeld = [&](std::size_t i, std::uint64_t id) {
-            asked.push_back(i);
-            std::size_t to = i + 1;
-            if (!pushSpan(i, to)) return false;
-            const int list = lua::gettop(state);
-            bool rendered = false;
-            if (to > i) {
-                lua::rawgeti(state, list, 1);
-                if (id == 0 || delegateId(list + 1) == id) {
-                    const float at = fixed ? static_cast<float>(i) * fixedStep : top(i, gap, est);
-                    const float h = renderIndex(i, origin.y + at);
-                    if (!fixed) changed = setHeight(i, h) || changed;
-                    rendered = true;
-                }
-            }
-            lua::settop(state, list - 1);
-            return rendered;
-        };
-        for (const Pin& pin : m_pinned) {
-            if (shrank) break;
-            const std::size_t i = pin.index;
-            if (i < n && (i >= first && i < end)) continue; // rendered in range
-            if (unasked(i) && renderHeld(i, pin.id)) continue;
-            // Moved (or gone). Rendered in range already, held still: pinned again there.
-            if (!keyed || pin.id == 0 || std::ranges::any_of(pinned, [&](const Pin& p) { return p.id == pin.id; }))
-                continue;
-            for (std::size_t d = 1; d <= pinReach && !shrank; ++d) {
-                if (d <= i && unasked(i - d) && renderHeld(i - d, pin.id)) break;
-                if (unasked(i + d) && renderHeld(i + d, pin.id)) break;
-            }
-        }
-    }
+    const View view = measureView(frame);
+    ItemRenderer items{frame, view, m.gap};
+    m.est = m.fixed ? *m.fixed : std::max(estimate(frame), m_steps.floor());
+    const Span span = renderSpan(items, m, view, count->model == nullptr);
     lua::settop(state, stackTop);
-    if (shrank) frame.requestFrame(); // to count the model again, and show what it holds now
-    m_pinned = std::move(pinned);
+    if (items.shrank()) frame.requestFrame(); // to count the model again, and show what it holds now
+    m_pinned = std::move(items.pinned());
     // The next frame visits the long runs' next windows: an item in one that takes space now (a hidden item shown, a
     // nil delegate rebuilt for a changed row) shows within the run's length / spacelessProbe rendered frames.
-    if (windowed) m_spacelessOffset += spacelessProbe;
+    if (span.windowed) m_spacelessOffset += spacelessProbe;
 
-    // The content's height by what is known now, and the scroll moved by as much as the anchor moved: items above it
-    // that were measured at another height than assumed (or the estimate that changed) would otherwise shift what
-    // is in view on the next frame.
-    const float est2 = fixed ? *fixed : std::max(estimate(frame), m_steps.floor());
-    float total = 0.0f;
-    if (fixed) {
-        if (n > 0) total = std::max(0.0f, static_cast<float>(n - 1) * fixedStep + *fixed); // the last item's bottom
-    } else {
-        total = top(n, gap, est2);                             // every step: heights, estimates and gaps
-        if (total > 0.0f) total = std::max(0.0f, total - gap); // no gap after the last item
-    }
-    m_contentHeight = total;
-    m_first = n > 0 && end > first ? static_cast<std::int64_t>(first) + 1 : 0;
-    m_last = n > 0 && end > first ? static_cast<std::int64_t>(end) : -1;
-    ImGui::SetCursorScreenPos({origin.x, origin.y + total});
-    ImGui::Dummy({0.0f, 0.0f}); // the content's extent: the scroll range
-
-    // A position asked for wins over following the end, and both over keeping the first item in view still.
-    bool scrolled = false;
-    // ImGui's scroll range next frame: the content's height (which it truncates to whole pixels) minus the view's.
-    const float maxScroll = std::max(0.0f, std::trunc(total) - visibleHeight);
-    if (m_position && steer) {
-        if (n == 0) {
-            m_position.reset();
-        } else {
-            const auto index = static_cast<std::size_t>(
-                std::clamp<std::int64_t>(m_position->index, 1, static_cast<std::int64_t>(n)));
-            const float target = std::clamp(
-                std::round(positionScroll(index - 1, m_position->mode, scrollY, visibleHeight, gap, est2, fixed)),
-                0.0f, maxScroll);
-            // There: the scroll is at the target by the heights this frame rendered at, and none of them changed.
-            const bool landed = !changed && std::abs(total - prevTotal) <= 0.5f &&
-                                std::abs(scrollY - std::min(target, ImGui::GetScrollMaxY())) <= 1.0f;
-            if (landed || m_position->frames >= maxPositionFrames) {
-                m_position.reset();
-            } else {
-                ++m_position->frames;
-                ImGui::SetScrollY(target);
-                frame.requestFrame();
-                scrolled = true;
-            }
-        }
-    } else if (following && std::abs(maxScroll - scrollY) > 0.5f) {
-        followEnd(frame, maxScroll, scrollY);
-        scrolled = true;
-    } else {
-        m_followTarget = -1.0f;
-    }
-    if (m_followBottom && steer) {
-        m_following = following;
-        m_viewHeight = visibleHeight;
-    }
-    if (!fixed && n > 0 && !scrolled && !following) {
-        const float moved = top(anchor, gap, est2) - anchorTop;
-        if (std::abs(moved) > 0.5f && !restoring) ImGui::SetScrollY(scrollY + moved);
-    }
-    // New heights change the content's size, which ImGui's scroll range follows on the next frame: render it, unless
-    // the heights keep changing (an animated item), like the layout cache's settle limit.
-    m_unsettled = changed ? m_unsettled + 1 : 0;
-    if (changed && m_unsettled <= layout::maxSettleFrames) frame.requestFrame();
-    // The first item in view is the anchor, unless no more than half a pixel of it is (its gap, the scroll's
-    // rounding): a list positioned at an item starts with that item.
-    std::size_t firstVisible = anchor;
-    if (n > 0 && anchor + 1 < n) {
-        const float s = stepOf(anchor);
-        if (anchorTop + (s > 0.0f ? s - gap : 0.0f) <= viewTop + 0.5f) ++firstVisible;
-    }
-    if (steer) publishFirstVisible(n > 0 ? static_cast<std::int64_t>(firstVisible) + 1 : 0);
+    settleScroll(frame, m, view, span);
 }
 
 } // namespace imlui

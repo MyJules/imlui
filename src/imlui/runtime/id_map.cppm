@@ -10,7 +10,7 @@
 // power of two (at least minCapacity) that holds what is left at most half full, so a map that held a huge page keeps
 // no peak slot array once the page is gone. The eighth keeps it from thrashing: after a shrink or a grow it is at least
 // a quarter full, so it must lose half its entries before it shrinks again.
-export module imlui.ui.id_map;
+export module imlui.runtime.id_map;
 
 import std;
 

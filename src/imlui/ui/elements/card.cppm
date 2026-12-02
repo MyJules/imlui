@@ -12,8 +12,8 @@ import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
 import imlui.ui.elements.stack_props;
-import imlui.ui.layout_box;
-import imlui.ui.owned_windows;
+import imlui.runtime.layout_box;
+import imlui.runtime.owned_windows;
 import imlui.ui.enum_names;
 import imlui.ui.props;
 

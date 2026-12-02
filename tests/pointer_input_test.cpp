@@ -19,7 +19,7 @@ import imlui.types.type_builder;
 import imlui.ui.elements.list_view;
 import imlui.ui.elements.scroll_view;
 import imlui.ui.elements.slider;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.ui.pointer_input;
 import imlui.ui.touch_scroll;
 import imlui.test.headless_frame;

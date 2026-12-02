@@ -8,7 +8,7 @@ import imlui.color;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
 import imlui.widgets.common;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 
 export namespace imlui::md {
 

@@ -15,7 +15,7 @@ import imlui.theme.dpi;
 import imlui.theme.fluent_colors;
 import imlui.theme.font_scope;
 import imlui.theme.typography;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.widgets.theme_access;
 
 export namespace imlui::fluent {

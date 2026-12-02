@@ -22,7 +22,7 @@ import imlui.theme.dpi;
 import imlui.theme.fluent_colors;
 import imlui.theme.typography;
 import imlui.theme.icons;
-import imlui.ui.layout_box;
+import imlui.runtime.layout_box;
 import imlui.widgets.common;
 import imlui.widgets.dialog;
 import imlui.widgets.surface;

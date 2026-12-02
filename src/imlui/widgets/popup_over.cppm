@@ -4,7 +4,7 @@ export module imlui.widgets.popup_over;
 import std;
 
 import imgui;
-import imlui.ui.owned_windows;
+import imlui.runtime.owned_windows;
 
 export namespace imlui::md {
 

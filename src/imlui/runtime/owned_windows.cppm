@@ -18,7 +18,7 @@
 // until then; the storage entries at once (nothing reads them any more).
 // What an element that lives on made is never touched: a hidden page, a branch an If switched off, a collapsed
 // section keep their windows (their scroll position, their auto-fitted size) and their state for when they come back.
-export module imlui.ui.owned_windows;
+export module imlui.runtime.owned_windows;
 
 import std;
 

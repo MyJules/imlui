@@ -1,10 +1,10 @@
-// Main-thread timers for C++: a function run once, on the main thread, after a delay on the app clock (imlui.ui.clock).
+// Main-thread timers for C++: a function run once, on the main thread, after a delay on the app clock (imlui.runtime.clock).
 // They need no Lua state: what delay() (imlui.types.future_combinators) and other C++ code wait on.
 //
 //   const imlui::MainTimerId id = imlui::addMainTimer(0.5, [this] { blink(); }); // in half a second
 //   imlui::removeMainTimer(id);                                                  // or never
 //
-// The Engine's loop runs the due ones at every loop iteration, after the posted functions (imlui.ui.main_thread),
+// The Engine's loop runs the due ones at every loop iteration, after the posted functions (imlui.runtime.main_thread),
 // outside any frame, and sleeps no longer than until the next one is due (secondsUntilMainTimer), so a timer fires on
 // time while the app idles, without rendering a frame for it. Timers due at the same time run in the order they were
 // added. A timer runs at most one loop iteration after it came due, also when the clock skipped past it.
@@ -13,13 +13,13 @@
 // drive them by hand: runDueMainTimers() on a simulated clock (test::HeadlessFrame does it in renderFrame and
 // advanceTime).
 // Main thread only.
-export module imlui.ui.main_timers;
+export module imlui.runtime.main_timers;
 
 import std;
 
 import imlui.lua.errors;
 import imlui.platform.leak_report;
-import imlui.ui.clock;
+import imlui.runtime.clock;
 import imlui.diag.cache_registry;
 
 export namespace imlui {

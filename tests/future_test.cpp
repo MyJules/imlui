@@ -19,9 +19,9 @@ import imlui.types.lua_convert;
 import imlui.types.progress;
 import imlui.types.script_object;
 import imlui.types.type_builder;
-import imlui.ui.background;
-import imlui.ui.frame_request;
-import imlui.ui.main_thread;
+import imlui.runtime.background;
+import imlui.runtime.frame_request;
+import imlui.runtime.main_thread;
 import imlui.test.headless_frame;
 import imlui.test.post_waiter;
 

@@ -13,7 +13,7 @@ import imlui.lua.native;
 import imlui.theme.dpi;
 import imlui.theme.theme;
 import imlui.ui.culling;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.ui.renderer;
 
 export namespace imlui {

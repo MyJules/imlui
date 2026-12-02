@@ -22,15 +22,15 @@
 // element lives (Repeater/ListView keep their delegates while the item at an index doesn't change, TabBar pages are
 // kept) and are never reused: a new element never finds a dead one's size, even at a recycled table address. A new
 // ImGui context starts empty.
-export module imlui.ui.layout_cache;
+export module imlui.runtime.layout_cache;
 
 import std;
 
 import imgui;
 import imlui.log;
 import imlui.theme.dpi;
-import imlui.ui.frame_request;
-import imlui.ui.id_map;
+import imlui.runtime.frame_request;
+import imlui.runtime.id_map;
 import imlui.diag.cache_registry;
 
 export namespace imlui::layout {

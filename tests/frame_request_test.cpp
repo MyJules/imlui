@@ -1,11 +1,11 @@
-// Tests for imlui.ui.frame_request: when the next on-demand frame is due.
+// Tests for imlui.runtime.frame_request: when the next on-demand frame is due.
 #include <gtest/gtest.h>
 
 import std;
 
 import imlui.diag.cache_registry;
-import imlui.ui.clock;
-import imlui.ui.frame_request;
+import imlui.runtime.clock;
+import imlui.runtime.frame_request;
 
 using namespace imlui;
 

@@ -1,6 +1,6 @@
 // resolveSize(): the one rule for size values (`width`, `height`, `size` props and the widths the Material widgets
 // take), so every element fills, fills minus and falls back to its own size the same way.
-export module imlui.ui.item_size;
+export module imlui.runtime.item_size;
 
 import std;
 
