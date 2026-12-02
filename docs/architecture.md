@@ -581,13 +581,17 @@ the Lua side only for the delegates it shows, never for all of them:
   are dropped first; `cacheSize` defaults to 256.
 
 The element keeps a height per index. With `itemHeight` set, that is the step. Otherwise each item is measured when
-it renders, and unmeasured items use the average of the measured ones. Each frame it:
+it renders, and unmeasured items use the average of the measured ones. Each frame it (`renderContent`, in these
+steps):
 
-1. finds the first item in view (the anchor) from the scroll position,
-2. renders a margin of half the view's height above it,
-3. renders items from the anchor down at the heights they render at, asking for delegates in chunks, until it passes
-   the view and the margin,
-4. places a dummy at the content's total height so ImGui gets the scroll range.
+1. matches the heights to the model: its length, a C++ model's moved rows, the DPI scale (`syncModel`), and reads the
+   view and whether this render steers the scroll (`measureView`),
+2. finds the first item in view (the anchor) from the scroll position (`anchorSpan`),
+3. renders a margin of half the view's height above it (`renderAbove`),
+4. renders items from the anchor down at the heights they render at, asking for delegates in chunks, until it passes
+   the view and the margin (`renderFromAnchor`), then the held items out of that range (`renderHeld`); an
+   `ItemRenderer` renders each delegate,
+5. places a dummy at the content's total height so ImGui gets the scroll range, and sets the scroll (`settleScroll`).
 
 When new measurements move where the anchor starts, it scrolls by the same amount, so the items in view don't jump.
 It reuses the [culling](#culling) rules: the view widens during a nav move, and an item that `cull::held` (the active
