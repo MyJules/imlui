@@ -217,7 +217,7 @@ hidden page.
 | `t:press(combo, ...)` | Presses and releases each key combination in turn: `"Enter"`, `"Ctrl+S"`, `"Shift+Tab"`. Keys are ImGui key names, as for `native.injectKey`; modifiers `Ctrl`, `Shift`, `Alt`. |
 | `t:type(text)`, `t:type(target, text)` | Types `text` (into the focused item, or clicks `target` first). |
 | `t:fill(target, text)` | Clicks `target`, selects all and types `text`, replacing what was there. |
-| `t:prop(target, name)` | The value of a prop as the element shows it: a binding is called, as the renderer calls it. For a prop whose value is itself a function (`onClicked`, a `model` function), read the field instead. Doesn't render; a query that doesn't pick one element yet is waited for. |
+| `t:prop(target, name)` | The value of a prop as the element shows it: a binding is called and a `bind(t, k)` read, as the renderer reads them (the prelude's own reading, `ui.__resolve`). For a prop whose value is itself a function (`onClicked`, a `model` function), read the field instead. Doesn't render; a query that doesn't pick one element yet is waited for. |
 | `t:text(target)` | `t:prop(target, "text")`, or without a `text` the first positional string (`Text { "Hi" }`). |
 | `t:resize(width, height)` | Resizes the window to `width` x `height` dp and renders until the app is laid out at that size (the headless display; in watch mode the real window, which fails when it can't be that large). The app's own `setWindowSize` resizes the headless display too. Every test starts at the runner's size (`--size`). |
 | `t:snapshot(name, opts?)` | Renders a frame and compares it, whole or `opts.target`'s rect, with its golden image: see [Screenshots](#screenshots). |
@@ -264,7 +264,7 @@ at least one of `type`, `id`, `text`, `textContains`, `within`, `has`, `where`; 
 |---|---|
 | `type = "Button"` | of that type (`__type`; a component's instance is its root's type). |
 | `id = "name"` | whose `id` prop is that, in whatever scope: app level, a component's, a delegate's. |
-| `text = "Save"` | that shows exactly that text: its `text` prop (a binding is called, as `t:prop` does; one that raises shows none), else its first positional value (`Text { "Hi" }`, `Button { "Play" }`); a number as `tostring` writes it. Not a `label` or `title`. |
+| `text = "Save"` | that shows exactly that text: its `text` prop (a binding is called or a `bind` read, as `t:prop` does; one that raises shows none), else its first positional value (`Text { "Hi" }`, `Button { "Play" }`); a number as `tostring` writes it. Not a `label` or `title`. |
 | `textContains = "Sav"` | whose text has that substring (plain, not a pattern). |
 | `within = target` | under that element: an element, an app-level id, or a query (which must pick one element). |
 | `has = query` | with an element under it that the query matches (no `within` or `index` in it): the row that shows a text. |

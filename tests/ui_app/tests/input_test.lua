@@ -5,6 +5,16 @@ test("typing fills the bound state", function(t)
     expect(counter.name):eq("Ann")
 end)
 
+-- A `bind(counter, "name")` text reads through the binding, as the renderer reads it: t:prop, t:text and a `text`
+-- query see the bound value, not the binding table.
+test("a bound text reads its value", function(t)
+    t:type("name", "Ann")
+    t:waitUntil(function() return counter.name == "Ann" end)
+    expect(t:prop("name", "text")):eq("Ann")
+    expect(t:text("name")):eq("Ann")
+    expect(t:find({ type = "TextField", text = "Ann" })):eq(t:find("name"))
+end)
+
 test("fill replaces the text", function(t)
     t:type("name", "first")
     t:fill("name", "second")
