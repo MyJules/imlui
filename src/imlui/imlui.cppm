@@ -29,6 +29,7 @@ export import imlui.lua.native;
 export import imlui.lua.resources;
 export import imlui.ui.props;
 export import imlui.ui.renderer;
+export import imlui.ui.stack_layout;
 export import imlui.ui.navigation_scope;
 export import imlui.runtime.frame_request;
 export import imlui.runtime.main_thread;

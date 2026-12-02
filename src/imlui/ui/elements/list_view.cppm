@@ -16,7 +16,7 @@
 // request that every frame turns into a scroll target from the heights known by then, until the scroll is at the
 // target and no height changed (the item is then where it was asked to be), for at most maxPositionFrames frames.
 // Without a delegate both work on the children as the stack placed them: their sizes in the layout cache, stacked the
-// way Renderer::renderStack stacks them.
+// way imlui::renderStack stacks them.
 export module imlui.ui.elements.list_view;
 
 import std;
@@ -37,6 +37,7 @@ import imlui.runtime.layout_box;
 import imlui.runtime.layout_cache;
 import imlui.ui.props;
 import imlui.ui.renderer;
+import imlui.ui.stack_layout;
 
 export namespace imlui {
 
@@ -772,7 +773,7 @@ void ListView::renderOwnChildren(Frame& frame) {
     bool positioned = false;
     if (m_position && steer) {
         // Where each visible visual child was placed: its size in the layout cache (the average of the known ones for a
-        // child never rendered), stacked as Renderer::renderStack stacks them, ImGui's whole-pixel line advance
+        // child never rendered), stacked as imlui::renderStack stacks them, ImGui's whole-pixel line advance
         // included. Only on the frames a position is pending.
         std::vector<float> heights;
         float known = 0.0f;
@@ -921,7 +922,7 @@ void ListView::renderContent(Frame& frame) {
     const float prevTotal = m_contentHeight;
 
     // Horizontal placement: the stack's `align`, read and applied as Frame::renderStack does it.
-    const float align = alignFactor(Renderer::stackAlign(frame.node()));
+    const float align = alignFactor(stackAlign(frame.node()));
     const float boxWidth = layout::availableWidth();
     const auto renderAt = [&](Frame::Child& child, float y) {
         float x = origin.x;

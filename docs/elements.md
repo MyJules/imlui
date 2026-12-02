@@ -144,7 +144,7 @@ A press goes to the innermost element under the pointer that takes it, so `press
   asking for it while held (its `pressed` and `onPressedChanged` set to `nil`) is forgotten: nothing is written.
 
 How: after an element's group, the renderer adds an item over its rect that takes no layout space (its *press item*,
-`Renderer::trackPress`) and runs ImGui's button logic on it. ImGui gives the pointer to the first item hovered in a
+`PointerProps::trackPress`, `imlui.ui.pointer_props`) and runs ImGui's button logic on it. ImGui gives the pointer to the first item hovered in a
 frame, and to none while another is active, and everything inside the element was submitted before its press item,
 so whatever inside is hovered or active keeps the pointer. The press item's hover test sees the child windows the
 element rendered (a `Card`'s) as its own window, but not a later `Box` layer drawn over it. Hover is unaffected:

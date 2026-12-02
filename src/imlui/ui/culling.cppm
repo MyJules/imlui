@@ -1,4 +1,4 @@
-// Culling: the stacks (Renderer::renderStack: Column, ScrollView, Card, ...) and Grid (whole rows) skip a child whose
+// Culling: the stacks (imlui::renderStack: Column, ScrollView, Card, ...) and Grid (whole rows) skip a child whose
 // rect is out of view, and only lay out its size from the layout cache (a Dummy), so positions, the content
 // size and the scrollbar stay what they would be. A culled child isn't synced or rendered: its bindings don't run.
 //

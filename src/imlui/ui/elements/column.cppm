@@ -12,6 +12,7 @@ import imlui.ui.elements.stack_props;
 import imlui.runtime.item_size;
 import imlui.runtime.layout_box;
 import imlui.ui.renderer;
+import imlui.ui.stack_layout;
 import imlui.ui.enum_names;
 import imlui.ui.props;
 
@@ -69,7 +70,7 @@ private:
     [[nodiscard]] Insets insets(const Frame& frame) const;
     /// How the stack distributes a content height `contentH` among the children (expected heights, read before they
     /// render: the layout cache gets another frame when one was stale).
-    [[nodiscard]] Renderer::StackFlow flow(const Frame& frame, float contentH) const;
+    [[nodiscard]] StackFlow flow(const Frame& frame, float contentH) const;
 
     float m_padding = 0.0f;
     std::optional<double> m_paddingLeft, m_paddingTop, m_paddingRight, m_paddingBottom;
@@ -120,7 +121,7 @@ Column::Insets Column::insets(const Frame& frame) const {
     return {side(m_paddingLeft), side(m_paddingTop), side(m_paddingRight), side(m_paddingBottom)};
 }
 
-Renderer::StackFlow Column::flow(const Frame& frame, float contentH) const {
+StackFlow Column::flow(const Frame& frame, float contentH) const {
     const float gap = m_spacing ? frame.dp(static_cast<float>(*m_spacing)) : ImGui::GetStyle().ItemSpacing.y;
     const float availW = layout::availableWidth();
     int count = 0, fills = 0;
@@ -133,7 +134,7 @@ Renderer::StackFlow Column::flow(const Frame& frame, float contentH) const {
         else
             fixedH += c.expectedHeight(availW);
     });
-    Renderer::StackFlow flow;
+    StackFlow flow;
     const float gaps = count > 1 ? gap * static_cast<float>(count - 1) : 0.0f;
     const float free = std::max(0.0f, contentH - fixedH - gaps);
     if (fills > 0) {
@@ -186,8 +187,8 @@ void Column::render(Frame& frame) {
         const float contentH = std::max(0.0f, height - in.top - in.bottom);
         if (tall) inner.bottom = p.y + contentH;
         const layout::BoxScope box{inner};
-        const Renderer::StackFlow stackFlow = tall ? flow(frame, contentH) : Renderer::StackFlow{};
-        right = std::max(right, frame.renderer().renderStack(frame.node(), m_spacing, stackFlow));
+        const StackFlow stackFlow = tall ? flow(frame, contentH) : StackFlow{};
+        right = std::max(right, renderStack(frame.renderer(), frame.node(), m_spacing, stackFlow));
         if (tall) {
             // The column is as tall as its height (its content may still be taller): an empty item at the content's
             // bottom extends it there.
