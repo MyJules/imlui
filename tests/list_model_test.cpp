@@ -618,6 +618,26 @@ TEST_F(ListModelTest, ALuaKeyOverridesTheModelsKeys) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// A Repeater or ListView that shows a keyed model, then a plain table, lets the keyed model go: the key function it
+// made for the model's keys (which holds the model) goes with it.
+TEST_F(ListModelTest, AKeyedModelReplacedByATableIsLetGo) {
+    for (const char* container : {"Repeater", "ListView"}) {
+        SCOPED_TRACE(container);
+        run(std::string{"q = backend:query(3)\n"} + R"(plain = false
+            root = Column { )" + container + R"( { height = 300,
+                model = function() if plain then return { "a", "b" } end return q end,
+                delegate = function() return Box { h = 20 } end } })");
+        m_h->renderFrames("root", 2);
+        check("q:hasKeys()");
+        run("q = nil; plain = true; collectgarbage(); collectgarbage()");
+        m_h->renderFrames("root", 2);
+        run("collectgarbage(); collectgarbage()");
+        EXPECT_TRUE(m_backend.lastQuery.expired()); // destroyed: nothing holds its value
+        run("root = nil; collectgarbage(); collectgarbage()");
+    }
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // ------------------------------------------------------------ Repeater
 
 TEST_F(ListModelTest, ARepeaterRebuildsOnlyTheChangedRows) {

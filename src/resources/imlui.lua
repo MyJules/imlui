@@ -96,6 +96,12 @@ local scopes = {}
 -- around a call of the element's function, and pops it after, as inScope does (luaui::ElementScope).
 local scopeStack = { scopes }
 
+-- Makes `s` the scope stack in use: `scopes`, and C++'s through scopeStack[1].
+local function useScopes(s)
+    scopes = s
+    scopeStack[1] = s
+end
+
 -- The elements registered under an id since the last ui.__tick. Ids are weak, so until then, while a script still
 -- builds its tree (`Text { id = "title" }` as a statement, used by name in the root later), they're kept here.
 local pinned = {}
@@ -269,8 +275,9 @@ local function display(err)
     return ok and type(s) == "string" and s or "(error object)"
 end
 
--- xpcall(fn, debug.traceback, ...), reporting an error (with its traceback) instead of raising it. Returns whether fn
--- ran without one.
+-- xpcall(fn, debug.traceback, ...), reporting an error (with its traceback) instead of raising it, so one failing
+-- callback (a timer, a frame callback, a watcher, a future's handler) doesn't skip the others. Returns whether fn ran
+-- without one.
 local function callReporting(fn, ...)
     local ok, err = xpcall(fn, debug.traceback, ...)
     if not ok then ui.reportError(display(err)) end
@@ -590,7 +597,8 @@ end
 -- Each call is protected, like a signal listener's: a watcher's error is reported, the other watchers still run, and
 -- the write doesn't raise. `writes[k] == n` while this write (the n-th of key k) is the latest: once a watcher writes
 -- the key again, the nested write has notified every watcher of its newer value, so this one stops (returns false)
--- rather than hand the rest a value the key no longer has.
+-- rather than hand the rest a value the key no longer has. (A write clears `writes[k]` when its notifications end, so a
+-- nested write leaves it nil: never the outer write's `n` again.)
 local function notify(list, v, old, k, writes, n)
     if list == nil or list[1] == nil then return true end
     local copy = {}
@@ -609,18 +617,24 @@ function ui.state(init)
     local proxy = {}
     stores[proxy] = data
     watchers[proxy] = {}
-    local writes = {} -- [key] = how many writes it had (see notify)
+    -- [key] = the number of the write of the key whose watchers are being notified (see notify). Only while they are:
+    -- a write with no watcher to call records nothing (unless one of the key is being notified), so keys that come and
+    -- go (`sel[row] = true`, then `nil`) leave nothing behind.
+    local writes = {}
     return setmetatable(proxy, {
         __index = data,
         __newindex = function(_, k, v)
             local old = data[k]
             if old == v then return end
             data[k] = v
-            local n = (writes[k] or 0) + 1
-            writes[k] = n
             local w = watchers[proxy]
             local list = w[k]
+            local prev = writes[k]
+            if list == nil and prev == nil and w["*"] == nil then return end
+            local n = (prev or 0) + 1
+            writes[k] = n
             if notify(list, v, old, k, writes, n) then notify(w["*"], v, old, k, writes, n) end
+            if writes[k] == n then writes[k] = nil end
             -- The watchers of collected scopes were pruned: a key left with none is forgotten.
             if list ~= nil then forgetKey(w, k, list) end
         end,
@@ -749,7 +763,7 @@ local function releaseModel(rec)
     if holds ~= nil then holds[rec] = nil end
 end
 
--- The functions of a C++ list model's value (see modelFns below), or nil.
+-- The functions of a C++ list model's value (see resolveModel below), or nil.
 local function modelFnsOf(v)
     if type(v) ~= "userdata" then return nil end
     local mt = getmetatable(v)
@@ -854,6 +868,8 @@ local function resolve(self, v)
     end
     return v
 end
+-- Internal, for the UI tests (uitest: t:prop, text queries): a prop's value as the element shows it, read as here.
+ui.__resolve = resolve
 
 -- Ticking C++ elements (Timer) tick until Lua collects their table. When a container drops children (a rebuilt
 -- delegate, a Loader item that changed), the next ui.__tick runs a full garbage collection, so a dropped Timer
@@ -1138,7 +1154,6 @@ local function presenceList(self, list, stamp)
         end
         if not ended then return prev end
     end
-    st.stamp = stamp
     local at, pos, away, swap = st.at, st.pos, st.away, st.swap
     for i = 1, n do
         local c = rawget(list, i)
@@ -1205,6 +1220,9 @@ local function presenceList(self, list, stamp)
     for i = k + 1, st.bufN do out[i] = nil end
     st.buf, st.bufN = prev, prevN
     st.prev, st.prevN, st.exiting = out, k, exiting
+    -- Only now: a call that raised on the way (a child's presence call) leaves the last stamp, so the next call with
+    -- this one walks the list again instead of taking it as handled.
+    st.stamp = stamp
     if next(swap) ~= nil then
         for x in pairs(swap) do swap[x] = nil end
     end
@@ -1250,23 +1268,45 @@ local function numberItem(_, i) return i end
 -- caches the item by the row's identity, so an unchanged row reads as the same item table wherever it moved (and a
 -- changed one as a new table). The containers use that: with a model, a delegate is kept only while its item is the
 -- same, the model's keys keep delegates without a `key` function, and nothing is compared while the model's revision
--- stands still. modelFns(v) returns those functions, or nil for any other model.
-local modelFns = modelFnsOf
+-- stands still. modelFnsOf(v) returns those functions, or nil for any other model.
+
+-- The model of container `self` (a Repeater or ListView) for this call, its `model` resolved: the items (a list or a
+-- C++ list model; nil for a number n, whose items are 1..n, without a table of them), their count, and a list model's
+-- functions (modelFnsOf; nil for any other model). A count that is NaN or negative raises, like a model that has no
+-- length; so does an infinite one in a Repeater, which would build delegates forever (a ListView builds only those in
+-- view: its C++ element caps the count at ListView::maxItems and reports it).
+local function resolveModel(self)
+    local model = resolve(self, self.model)
+    if type(model) == "number" then
+        local kind = rawget(self, "__type")
+        if not (model >= 0) or (model == math.huge and kind == "Repeater") then
+            error(("%s: a model count must be a number >= 0 (finite in a Repeater), got %s"):format(kind,
+                tostring(model)), 0)
+        end
+        return nil, math.floor(math.min(model, math.maxinteger)), nil
+    end
+    model = model or EMPTY
+    return model, #model, modelFnsOf(model)
+end
 
 -- The key function of a container: its `key` (a function) or, without one, the keys of a list model that has them
--- (`fns` its modelFns; the second result is true then). nil: delegates are kept by index. `memo` (the container's
--- state) keeps the model's key function, made once per model.
+-- (`fns` its modelFnsOf; the second result is true then). nil: delegates are kept by index. `memo` (the container's
+-- state) keeps the model's key function, made once per model, while the model is the container's and keyed: it holds
+-- the model, so it goes once another model, or none with keys, replaces it.
 local function keyFunction(self, model, fns, memo)
     local keyFn = rawget(self, "key")
-    if type(keyFn) == "function" then return keyFn end
-    if fns ~= nil and fns.hasKeys(model) then
-        if memo.__keysOf ~= model then
-            local key = fns.key
-            memo.__keysOf, memo.__modelKey = model, function(_, i) return key(model, i) end
+    if type(keyFn) ~= "function" then
+        keyFn = nil
+        if fns ~= nil and fns.hasKeys(model) then
+            if memo.__keysOf ~= model then
+                local key = fns.key
+                memo.__keysOf, memo.__modelKey = model, function(_, i) return key(model, i) end
+            end
+            return memo.__modelKey, true
         end
-        return memo.__modelKey, true
     end
-    return nil
+    if memo.__keysOf ~= nil then memo.__keysOf, memo.__modelKey = nil, nil end
+    return keyFn
 end
 
 -- The key a container caches the delegate of an item without a key under: a nil or NaN key can't index a table.
@@ -1369,17 +1409,7 @@ end
 --- item at an index changes (`~=`), so per-delegate state survives; with one, a delegate is kept while an item with
 --- its key is in the model (see keyedChildren).
 local function repeaterChildren(self)
-    local model = resolve(self, self.model)
-    local n, fns
-    if type(model) == "number" then
-        -- Items 1..n, without a table of them.
-        n = model == model and math.max(0, math.floor(math.min(model, math.maxinteger))) or 0
-        model = nil
-    else
-        model = model or EMPTY
-        fns = modelFns(model)
-        n = #model
-    end
+    local model, n, fns = resolveModel(self)
     local cache = self.__cache
     if not cache then cache = {}; self.__cache = cache end
     local list = self.__list
@@ -1456,7 +1486,7 @@ end
 -- model, then __range(self, first, last) for the delegates of indices first..last. Built delegates are cached in
 -- self.__view:
 --   model, n      the model the last __count resolved (nil for a numeric model: the items are the indices), its length
---   fns, revision a list model's functions (modelFns) and its revision at that __count; nil for any other model
+--   fns, revision a list model's functions (modelFnsOf) and its revision at that __count; nil for any other model
 --   keyFn, rawKey the key function __range uses (keyFunction: `key`, or a list model's keys), and `key` itself
 --   pass          counts the __count calls; an entry's `pass` is the last one that showed it
 --   cache         [index] = entry, without a `key` function
@@ -1557,16 +1587,7 @@ end
 -- (keeping at most max(cacheSize, 4 x shown)), and returns its length and, for a C++ list model, the model (the C++
 -- element follows its rows' heights through it).
 local function listCount(self, cacheSize)
-    local model = resolve(self, self.model)
-    local n, fns
-    if type(model) == "number" then
-        n = model == model and math.max(0, math.floor(math.min(model, math.maxinteger))) or 0
-        model = nil
-    else
-        model = model or EMPTY
-        fns = modelFns(model)
-        n = #model
-    end
+    local model, n, fns = resolveModel(self)
     local st = rawget(self, "__view")
     if not st then
         st = { cache = {}, keyed = {}, built = 0, pass = 0, shown = 0, n = 0 }
@@ -1824,6 +1845,11 @@ function ui.Responsive(p)
     p.__children = function(self)
         local v = ui.pickSizeClass(self, ui.sizeClass())
         if type(v) == "function" then v = resolve(self, v) end
+        if type(v) == "table" and rawget(v, "__bind") then
+            -- Not an element: a class takes an element, false or a function (which may read the state itself).
+            ui.reportError("Responsive: a size class takes an element, false or a function, not a bind")
+            v = nil
+        end
         show(self, box, type(v) == "table" and v or nil)
         return box
     end
@@ -1932,14 +1958,18 @@ local function addTimer(fn, ms, rep, owned)
     return nextTimer
 end
 local function describe(ms) return type(ms) == "number" and tostring(ms) or type(ms) end
+-- Raises at the caller of `fn` (setTimeout, sleep, timeout) unless `ms` is a finite number >= 0.
+local function checkDelay(fn, ms)
+    if type(ms) ~= "number" or not (ms >= 0 and ms < math.huge) then
+        error(fn .. ": the delay must be a finite number of milliseconds >= 0, got " .. describe(ms), 3)
+    end
+end
 --- `ms` must be a finite number >= 0 (nil is 0): a NaN or infinite delay would never fire, and a NaN due time would
 --- keep the app rendering continuously.
 function ui.setTimeout(fn, ms)
     if type(fn) ~= "function" then error("setTimeout: a function expected, got " .. type(fn), 2) end
     if ms == nil then ms = 0 end
-    if type(ms) ~= "number" or not (ms >= 0 and ms < math.huge) then
-        error("setTimeout: the delay must be a finite number of milliseconds >= 0, got " .. describe(ms), 2)
-    end
+    checkDelay("setTimeout", ms)
     return addTimer(fn, ms, false, true)
 end
 --- `ms` must be a positive, finite number: an interval of 0 (or nil) would run every frame and keep the app
@@ -1994,10 +2024,6 @@ function ui.rectOf(target)
     return { x = x, y = y, width = width, height = height }
 end
 
--- Runs fn(...) in protected mode and reports an error (with traceback) instead of raising it, so one failing
--- timer or frame callback doesn't skip the others (or the ticking elements) for the rest of the frame.
-local protectedCall = callReporting
-
 -------------------------------------------------------------------------------
 -- Async: futures, async/await
 -------------------------------------------------------------------------------
@@ -2041,6 +2067,39 @@ local function reportUnhandled()
     end
 end
 
+-- The future each owned entry of a future's handler or progress list works for (see onSettle): [fn] = owner. Weak keys:
+-- an entry goes with its function.
+local entryOwner = setmetatable({}, WEAK_KEYS)
+
+-- Whether entry `fn` still has something to do: it has no owner, or its owner is pending.
+local function wanted(fn)
+    local owner = entryOwner[fn]
+    return owner == nil or owner.state == "pending"
+end
+
+-- Appends `fn` (owned by future `owner`, if given) to `list`, a future's __handlers or __onProgress. Each time the list
+-- has doubled since it was last compacted, the entries whose owner settled meanwhile go first (not while the list is
+-- being run): a long-pending future that timeouts come and go on (`timeout(ready, 50)` every second for hours) keeps
+-- about the entries of the consumers still waiting, not one per consumer it ever had. The others keep their order.
+local function addEntry(list, fn, owner)
+    if owner ~= nil then entryOwner[fn] = owner end
+    local n = #list
+    if n >= (list.pruneAt or 8) and list.busy == nil then
+        local j = 0
+        for i = 1, n do
+            local e = list[i]
+            if wanted(e) then
+                j = j + 1
+                list[j] = e
+            end
+        end
+        for i = j + 1, n do list[i] = nil end
+        n = j
+        list.pruneAt = math.max(8, 2 * n)
+    end
+    list[n + 1] = fn
+end
+
 -- Settles `f` as `state` with the values (done) or the error (failed, cancelled) in `...`, once. Returns whether it did.
 local function settle(f, state, ...)
     if f.state ~= "pending" then return false end
@@ -2059,13 +2118,17 @@ local function settle(f, state, ...)
     f.__handlers = nil
     native.requestFrame(0)
     if handlers then
-        for _, fn in ipairs(handlers) do protectedCall(fn, f) end
+        for _, fn in ipairs(handlers) do
+            if wanted(fn) then callReporting(fn, f) end
+        end
     end
     return true
 end
 
--- Calls fn(f) once `f` settled: now when it is. Marks the outcome handled and counts a consumer.
-local function onSettle(f, fn)
+-- Calls fn(f) once `f` settled: now when it is. Marks the outcome handled and counts a consumer. `owner`: the future
+-- fn settles (a next() future, a timeout, all, race, an async function's), which fn is for: once `owner` settled
+-- (cancelled, timed out) while `f` is pending, fn is skipped, and dropped (see addEntry).
+local function onSettle(f, fn, owner)
     f.__handled = true
     f.__consumers = (f.__consumers or 0) + 1
     if f.state ~= "pending" then return fn(f) end
@@ -2074,7 +2137,18 @@ local function onSettle(f, fn)
         handlers = {}
         f.__handlers = handlers
     end
-    handlers[#handlers + 1] = fn
+    addEntry(handlers, fn, owner)
+end
+
+-- Adds progress handler `fn` to pending `f`: called with each progress `f` reports until it settles, or until `owner`
+-- (the future fn forwards the progress to, if given) settles.
+local function addProgress(f, fn, owner)
+    local list = f.__onProgress
+    if list == nil then
+        list = {}
+        f.__onProgress = list
+    end
+    addEntry(list, fn, owner)
 end
 
 -- A consumer of pending `f` no longer needs it: cancels `f` once no consumer is left.
@@ -2093,25 +2167,32 @@ local function reportProgress(f, value)
     native.requestFrame(0)
     local list = f.__onProgress
     if list then
+        -- Not compacted while it runs (by a handler that adds one), so the indices hold.
+        list.busy = (list.busy or 0) + 1
         for i = 1, #list do
             if f.state ~= "pending" then break end -- a handler settled it
-            protectedCall(list[i], value)
+            local fn = list[i]
+            if wanted(fn) then callReporting(fn, value) end
         end
+        list.busy = list.busy > 1 and list.busy - 1 or nil
     end
     return true
+end
+
+-- Settles pending `g` the way settled `f` did.
+local function settleLike(g, f)
+    if f.state == "done" then
+        settle(g, "done", table.unpack(f.__values, 1, f.__values.n))
+    else
+        g.__trace = f.__trace
+        settle(g, f.state, f.error)
+    end
 end
 
 -- Settles `g` the way `f` settles (and waits on it: cancelling `g` releases `f`).
 local function follow(g, f)
     if g.state == "pending" then g.__waiting = f end
-    onSettle(f, function()
-        if f.state == "done" then
-            settle(g, "done", table.unpack(f.__values, 1, f.__values.n))
-        else
-            g.__trace = f.__trace
-            settle(g, f.state, f.error)
-        end
-    end)
+    onSettle(f, function() settleLike(g, f) end, g)
 end
 
 -- The traceback of the last error a handler raised (xpcall's message handler keeps the error value itself).
@@ -2170,7 +2251,7 @@ function FUTURE_METHODS:next(onValue, onError)
         else
             follow(g, f)
         end
-    end)
+    end, g)
     return g
 end
 
@@ -2194,13 +2275,13 @@ function FUTURE_METHODS:cancel()
         -- (the canceller cancels without its link; other states holding it are told), so settling here is the only
         -- settle, unless a C++ handler cancelled
         -- it from Lua meanwhile: then this one does nothing.
-        if stop then protectedCall(stop) end
+        if stop then callReporting(stop) end
         settle(self, "cancelled", "cancelled")
     else
         settle(self, "cancelled", "cancelled")
-        if stop then protectedCall(stop) end
+        if stop then callReporting(stop) end
     end
-    if waiting then protectedCall(release, waiting) end
+    if waiting then callReporting(release, waiting) end
     return true
 end
 
@@ -2210,14 +2291,7 @@ end
 function FUTURE_METHODS:onProgress(fn)
     checkFuture(self, "onProgress")
     if type(fn) ~= "function" then error("onProgress: a function expected, got " .. type(fn), 2) end
-    if self.state == "pending" then
-        local list = self.__onProgress
-        if list == nil then
-            list = {}
-            self.__onProgress = list
-        end
-        list[#list + 1] = inCurrentScope(fn)
-    end
+    if self.state == "pending" then addProgress(self, inCurrentScope(fn)) end
     return self
 end
 
@@ -2261,19 +2335,16 @@ local tasks = setmetatable({}, { __mode = "k" })
 -- place, and puts the current one back.
 local function closeTask(task)
     local saved = scopes
-    scopes = task.scopes
-    scopeStack[1] = scopes
+    useScopes(task.scopes)
     rawClose(task.co) -- returns an error a __close raised; never raises
-    scopes = saved
-    scopeStack[1] = scopes
+    useScopes(saved)
 end
 
 -- After a resume of `task`, with its scope stack still in place (`saved` is the resumer's): puts `saved` back and
 -- settles the task's future when the body returned or raised. A body that yielded without await (coroutine.yield)
 -- fails: nothing would ever resume it.
 local function finish(task, saved, ok, ...)
-    scopes = saved
-    scopeStack[1] = scopes
+    useScopes(saved)
     local co = task.co
     if rawStatus(co) == "dead" then
         tasks[co] = nil
@@ -2296,8 +2367,7 @@ end
 local function step(task, ...)
     task.waiting = nil
     local saved = scopes
-    scopes = task.scopes
-    scopeStack[1] = scopes
+    useScopes(task.scopes)
     return finish(task, saved, rawResume(task.co, ...)) -- resume never raises: `saved` is always put back
 end
 
@@ -2337,7 +2407,7 @@ function ui.await(f)
             -- Not once the task's future settled: cancel() settles it (running its handlers) before it stops the
             -- task, and a handler that settles `f` must not resume a cancelled function.
             if not task.cancelled and task.future.state == "pending" then step(task) end
-        end)
+        end, task.future)
         coroutine.yield()
     else
         f.__handled = true
@@ -2355,8 +2425,7 @@ local coScopes = setmetatable({}, { __mode = "k" })
 
 -- Puts the resumer's stack `saved` back and returns the results of the resume or close.
 local function coRestore(saved, ...)
-    scopes = saved
-    scopeStack[1] = scopes
+    useScopes(saved)
     return ...
 end
 
@@ -2374,8 +2443,7 @@ local function coResume(co, ...)
     local own = coScopes[co]
     if own == nil or own == scopes then return rawResume(co, ...) end
     local saved = scopes
-    scopes = own
-    scopeStack[1] = scopes
+    useScopes(own)
     return coRestore(saved, rawResume(co, ...))
 end
 
@@ -2387,8 +2455,7 @@ local function coClose(co)
     local status = rawStatus(co)
     if own == nil or own == scopes or (status ~= "suspended" and status ~= "dead") then return rawClose(co) end
     local saved = scopes
-    scopes = own
-    scopeStack[1] = scopes
+    useScopes(own)
     return coRestore(saved, rawClose(co))
 end
 
@@ -2416,9 +2483,7 @@ coroutine.create, coroutine.resume, coroutine.close, coroutine.wrap = coCreate, 
 --- sleep(ms) -> future, done after `ms` milliseconds (a timer, like setTimeout). Cancelling it clears the timer.
 function ui.sleep(ms)
     if ms == nil then ms = 0 end
-    if type(ms) ~= "number" or not (ms >= 0 and ms < math.huge) then
-        error("sleep: the delay must be a finite number of milliseconds >= 0, got " .. describe(ms), 2)
-    end
+    checkDelay("sleep", ms)
     local f = newFuture()
     local id = addTimer(function() settle(f, "done") end, ms, false, false)
     f.__cancel = function() ui.clearTimer(id) end
@@ -2430,7 +2495,7 @@ end
 --- is cancelled), as they are when it is cancelled. Values that aren't futures are taken as they are.
 function ui.all(list)
     if type(list) ~= "table" then error("all: a list of futures expected, got " .. type(list), 2) end
-    local n = list.n or #list
+    local n = list.n or lastIndex(list) -- a nil among the inputs (`{ a, nil, c }`) is a value too
     local f = newFuture()
     local results, left = { n = n }, n
     -- The inputs, kept apart from `list` (the script may change it). Releasing a settled one does nothing.
@@ -2458,7 +2523,7 @@ function ui.all(list)
                     settle(f, item.state, item.error)
                     if armed then releaseAll() end
                 end
-            end)
+            end, f)
         else
             results[i] = item
             left = left - 1
@@ -2477,39 +2542,22 @@ function ui.all(list)
     return f
 end
 
--- Settles pending `g` the way settled `f` did.
-local function settleLike(g, f)
-    if f.state == "done" then
-        settle(g, "done", table.unpack(f.__values, 1, f.__values.n))
-    else
-        g.__trace = f.__trace
-        settle(g, f.state, f.error)
-    end
-end
-
 --- timeout(f, ms) -> future that settles like `f` (with its values, and its progress), unless `f` is still pending
 --- after `ms` milliseconds: then it fails with "timed out after <ms> ms" and releases `f` (cancelled unless something
 --- else consumes it). Cancelling it clears the timer and releases `f`. `ms` is checked like sleep's.
 function ui.timeout(f, ms)
     if not isFuture(f) then error("timeout: a future expected, got " .. type(f), 2) end
-    if type(ms) ~= "number" or not (ms >= 0 and ms < math.huge) then
-        error("timeout: the delay must be a finite number of milliseconds >= 0, got " .. describe(ms), 2)
-    end
+    checkDelay("timeout", ms)
     local g = newFuture()
     local id
     g.__waiting = f
     onSettle(f, function()
         if id then ui.clearTimer(id) end
         if g.state == "pending" then settleLike(g, f) end
-    end)
+    end, g)
     if g.state == "pending" then
         if f.progress ~= nil then g.progress = f.progress end
-        local list = f.__onProgress
-        if list == nil then
-            list = {}
-            f.__onProgress = list
-        end
-        list[#list + 1] = function(value) reportProgress(g, value) end
+        addProgress(f, function(value) reportProgress(g, value) end, g)
         id = addTimer(function()
             if settle(g, "failed", ("timed out after %g ms"):format(ms)) then release(f) end
         end, ms, false, false)
@@ -2524,7 +2572,7 @@ end
 --- empty list gives a cancelled future.
 function ui.race(list)
     if type(list) ~= "table" then error("race: a list of futures expected, got " .. type(list), 2) end
-    local n = list.n or #list
+    local n = list.n or lastIndex(list) -- a nil among the inputs (`{ a, nil, c }`) is a value too
     local g = newFuture()
     local inputs = {}
     for i = 1, n do
@@ -2542,7 +2590,7 @@ function ui.race(list)
                 settleLike(g, f)
                 releaseAll(f)
             end
-        end)
+        end, g)
     end
     armed = true
     for i = 1, n do
@@ -2605,12 +2653,7 @@ end
 function ui.__futureAdopt(f, core, receiver)
     if f.__core == nil then f.__core = core end
     if f.state == "pending" then
-        local list = f.__onProgress
-        if list == nil then
-            list = {}
-            f.__onProgress = list
-        end
-        list[#list + 1] = function(value) receiver("progress", value) end
+        addProgress(f, function(value) receiver("progress", value) end)
         if f.progress ~= nil then receiver("progress", f.progress) end
     end
     onSettle(f, function()
@@ -2688,7 +2731,7 @@ function ui.__tick(now)
                 timers[id] = nil
                 dropRecord(t.rec)
             end
-            protectedCall(fn)
+            callReporting(fn)
         end
     end
     dueScratch = due
@@ -2699,7 +2742,7 @@ function ui.__tick(now)
             ui.__dropped = false
             if types.tickingCount() > 0 then collectgarbage() end
         end
-        protectedCall(types.tick, now)
+        callReporting(types.tick, now)
     end
     -- Iterate a snapshot: a callback may remove itself (or others), or add one, while running; the frame calls the
     -- ones there were when it started (their functions: one removed meanwhile still runs this frame). No limit on how
@@ -2710,7 +2753,7 @@ function ui.__tick(now)
         for i = 1, liveFns(frameCallbacks, snapshot) do
             local fn = snapshot[i]
             snapshot[i] = nil
-            protectedCall(fn, now)
+            callReporting(fn, now)
         end
         frameScratch = snapshot
     end
@@ -3145,8 +3188,9 @@ function ui.__memory()
     end
     local keys = 0
     for _, k in next, watchedKeys do keys = keys + k[1] end
+    -- frameCallbacks is a list (addRecord's `pruneAt` is a field of it, not a callback).
     return {
-        timers = count(timers), frameCallbacks = count(frameCallbacks), watchers = count(watchers),
+        timers = count(timers), frameCallbacks = #frameCallbacks, watchers = count(watchers),
         watchKeys = keys, stores = count(stores), connections = count(connections),
         modelConnections = count(modelConnections), appModelHolds = count(appModelHolds),
         scopeModelHolds = count(scopeModelHolds), inherited = count(inherited), scopeOf = count(scopeOf),
