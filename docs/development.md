@@ -609,7 +609,9 @@ shrinking. A metric may grow by its slack over the second half, so a cache that 
 stays passes. What it samples:
 
 - the heap: the debug CRT's live bytes in a debug build (exact; the private bytes otherwise), and the private bytes
-  (not under ASan, whose quarantine and shadow memory make them meaningless);
+  (not under ASan, whose quarantine and shadow memory make them meaningless), read after a forced `lua::trimMemory`
+  as the Engine trims at a frame's start (else they'd keep the highest garbage peak the collector let the Lua pool
+  reach);
 - ImGui: windows, tables (alive, and the pool's ID map), tab bars, settings, every window's state storage entries,
   dock nodes, viewports, open popups, the text input's buffer, textures, the font atlas, its fonts and baked fonts;
 - imlui, through the memory stats ([below](#memory-stats-the-overlay-and-leak-warnings)): live elements and

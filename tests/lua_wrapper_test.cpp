@@ -137,6 +137,24 @@ TEST_F(LuaWrapperTest, BadAllocUnderAProtectedCallIsAMemoryError) {
     EXPECT_EQ(lua::tostring(m_state, -1), "not enough memory");
 }
 
+// Lua 5.5's coroutine.close() of the running coroutine throws to the coroutine's outermost protected call (its
+// resume), past the pcall in between: the error carries its target, and the inner try block rethrows it.
+TEST_F(LuaWrapperTest, ACoroutineClosingItselfUnwindsToItsResume) {
+    run(R"(
+        local log = {}
+        local co = coroutine.create(function()
+            local ok = pcall(function()
+                local x <close> = setmetatable({}, { __close = function() log[#log + 1] = "closed" end })
+                coroutine.close()
+                log[#log + 1] = "after close"
+            end)
+            log[#log + 1] = "after pcall " .. tostring(ok)
+        end)
+        local resumed = coroutine.resume(co)
+        return tostring(resumed) .. " " .. coroutine.status(co) .. " " .. table.concat(log, ","))");
+    EXPECT_EQ(lua::tostring(m_state, -1), "true dead closed");
+}
+
 // catchCxx turns a C++ exception into a Lua error with its message, and lets a Lua error raised inside pass.
 TEST_F(LuaWrapperTest, CatchCxxConvertsCxxExceptionsAndPassesLuaErrors) {
     lua::pushcfunction(m_state, [](lua::State* state) -> int {
@@ -443,4 +461,23 @@ TEST_F(LuaWrapperTest, StringIdsTellStringsApart) {
     EXPECT_EQ(ids[0], ids[1]); // short strings are one object
     EXPECT_NE(ids[0], ids[2]);
     EXPECT_NE(ids[3], ids[5]);
+}
+
+// tableStamp reads [1] from the array part (laid out apart from its tags since Lua 5.5) and the string keys from the
+// hash part: a write to either changes it, writing the old values back gives the old stamp.
+TEST_F(LuaWrapperTest, TableStampSeesTheFirstItemAndStringKeys) {
+    const auto stamp = [&](std::string_view code) {
+        run(code);
+        const std::uint64_t s = lua::tableStamp(m_state, -1, 64);
+        lua::pop(m_state);
+        return s;
+    };
+    const std::uint64_t first = stamp("t = { 'a', 'b', x = 1 }; return t");
+    EXPECT_NE(first, 0u);
+    EXPECT_EQ(stamp("return t"), first);
+    const std::uint64_t item = stamp("t[1] = 'z'; return t");
+    EXPECT_NE(item, first);
+    EXPECT_NE(stamp("t.x = 2; return t"), item);
+    EXPECT_EQ(stamp("t[1] = 'a'; t.x = 1; return t"), first);
+    EXPECT_NE(stamp("t[1] = nil; return t"), first);
 }

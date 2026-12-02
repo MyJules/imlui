@@ -1354,8 +1354,8 @@ It runs the built app on the build machine, so not when cross-compiling.
 
 **`LUARC <dir>`** also writes `<dir>/.luarc.json` at configure time, so the editor needs no setup: `ALL LUARC
 ${PROJECT_SOURCE_DIR}` and an editor opened on the project folder completes and checks the scripts after the first
-build. The file sets Lua 5.4, the definitions folder as `workspace.library`, its `plugin.lua` as `runtime.plugin`
-(**Element ids** below), and `workspace.ignoreDir`: the build tree and a copy of imlui when they're inside `<dir>` (a
+build. The file sets Lua 5.5 (lua-language-server 3.16 or later), the definitions folder as `workspace.library`, its
+`plugin.lua` as `runtime.plugin` (**Element ids** below), and `workspace.ignoreDir`: the build tree and a copy of imlui when they're inside `<dir>` (a
 submodule: its own `imlui.lua` and tests would define the DSL a second time), plus `IGNORE <dir>...` (relative to
 `<dir>`). With `LUARC`, `OUTPUT` defaults to `<dir>/.lua-definitions/`: every build tree (preset) writes that one
 folder, so the library path doesn't depend on which preset was configured or built last, and any build provides the
@@ -1410,7 +1410,7 @@ the editor opens:
 
 ```json
 {
-    "runtime.version": "Lua 5.4",
+    "runtime.version": "Lua 5.5",
     "runtime.plugin": "../build/lua-definitions/plugin.lua",
     "workspace.library": ["../build/lua-definitions"]
 }

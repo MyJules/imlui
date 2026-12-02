@@ -27,7 +27,7 @@ foreach(lib ${LIBS})
     string(APPEND libraries ", \"${lib}\"")
 endforeach()
 file(WRITE ${WORK}/ws/.luarc.json "{
-    \"runtime.version\": \"Lua 5.4\",
+    \"runtime.version\": \"Lua 5.5\",
     \"runtime.plugin\": \"${DEFS}/plugin.lua\",
     \"workspace.library\": [${libraries}]
 }

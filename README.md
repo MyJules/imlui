@@ -74,7 +74,7 @@ ctest --preset clang-debug               # ctest ... -L package: only the packag
 cmake --install build/clang-debug --prefix <prefix>   # the package for find_package(imlui)
 ```
 
-Dependencies are vendored in `external/` (Dear ImGui 1.93.1 docking, Lua 5.4.8, SDL 3.4.20, spdlog 1.15.3, stb_image 2.34,
+Dependencies are vendored in `external/` (Dear ImGui 1.93.1 docking, Lua 5.5.1, SDL 3.4.20, spdlog 1.15.3, stb_image 2.34,
 zstd 1.5.7; stb_image_write 1.19 for the UI tests' screenshots only) and are built as plain libraries. Project code only uses them through module wrappers.
 
 `external/fonts/` holds Roboto Regular and Medium plus Material Icons Round (Apache 2.0), and for the Fluent design

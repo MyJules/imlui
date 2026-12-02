@@ -305,13 +305,15 @@ TEST_F(ElementScopesTest, ParentIsTheElementThatLaysTheChildOut) {
 }
 
 // A nil among positional children (a variable that isn't set yet): the renderer walks to rawlen and renders the
-// children after it, and they get their parent too (the Lua side walked with ipairs, which stops at the hole).
+// children after it, and they get their parent too (the Lua side walked with ipairs, which stops at the hole). Which
+// border rawlen gives for a table with holes is Lua's choice: Lua 5.5 starts its search in the middle of the array
+// part, so `{ a, nil, b, c }` has length 1 (5.4 said 4), and the holes here come first, where 5.5 gives the full length.
 TEST_F(ElementScopesTest, ChildrenAfterANilHoleGetTheirParent) {
     run(R"(
         local missing
         after = Probe {}
         nested = Probe {}
-        root = Column { Probe {}, missing, after, If { condition = true, Probe {}, Probe {}, missing, nested } }
+        root = Column { missing, Probe {}, after, If { condition = true, missing, Probe {}, Probe {}, nested } }
         assert(rawlen(root) == 4 and rawlen(root[4]) == 4, "the test needs the holes inside the border")
         assert(after.parent == root, "after a hole")
         assert(nested.parent == root, "after a hole in an inline container"))");

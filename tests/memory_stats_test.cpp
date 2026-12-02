@@ -483,7 +483,8 @@ TEST_F(MemoryOverlayTest, Screenshot) {
     if (!out || !*out) GTEST_SKIP() << "IMLUI_OVERLAY_SHOT not set";
     m_overlay->setOpen(true);
     for (int i = 0; i < 120; ++i) {
-        ASSERT_EQ(m_h.run("s.n = " + std::to_string(20 + (i * 7) % 60) + "; collectgarbage('step', 200)"), "");
+        // A step as if 200 KiB were allocated (Lua 5.5's step size is in bytes, 5.4's was in KiB).
+        ASSERT_EQ(m_h.run("s.n = " + std::to_string(20 + (i * 7) % 60) + "; collectgarbage('step', 204800)"), "");
         m_h.advanceTime(0.25);
         frame();
     }

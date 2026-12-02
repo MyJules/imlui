@@ -907,7 +907,7 @@ unless `EngineConfig::fullDebugLibrary` is set. `defaultConfig()` sets it only i
 `default_config.cpp` per variant (`IMLUI_FULL_DEBUG_LIBRARY`), not into the shared `imlui_core`. It reaches the DSL as
 `NativeHooks::fullDebug`. Without it, a script can't reach the registry, upvalues or hidden metatables. An app that
 wants the whole library with an installed imlui sets the field itself. Without it the prelude also wraps `load`,
-`loadfile` and `dofile` to load text chunks only (mode `"t"`, whatever the caller asks for): Lua 5.4 doesn't verify
+`loadfile` and `dofile` to load text chunks only (mode `"t"`, whatever the caller asks for): Lua 5.5 doesn't verify
 bytecode, so a crafted binary chunk (`string.dump`) could read and write memory past the hidden `debug`. The wrappers'
 upvalues (the original functions) are out of a script's reach without `debug`. `require` loads text only in every
 build (`imlui.lua.resources`).
@@ -1586,7 +1586,7 @@ implementation goes after `module :private;`. See [Development](development.md#m
 
 | Module | Purpose |
 |---|---|
-| `lua` | Lua 5.4 API (Lua is compiled as C++: C++ linkage), with its macros turned into real functions (including full userdata, user values, `rawgetp`/`rawsetp`, `raise`, `reservehash`, and `openbase`, `newstate(allocator, ud)` and `sethook` for sandboxes, `mainthread`); `newstate()` gives each state its own memory pool (the plain allocator under AddressSanitizer), `trimMemory(state, TrimOptions)` (see [Lua memory](#lua-memory)), `memoryStats` (`MemoryStats`), `heapBytes` (`collectgarbage("count")` in bytes), `getallocf`, `poisonUserdata` (under ASan, for a `newstate()` state: marks the bytes an object destroyed in place in a userdata left unaddressable until Lua frees it); `lua::Raised`, the C++ exception a Lua error is; `lua::Type` enum, `lua::ok`, `registryIndex`, ... Its own library, `imlui_lua`, which `imlui` links publicly and the resource tools use to evaluate manifests |
+| `lua` | Lua 5.5 API (Lua is compiled as C++: C++ linkage), with its macros turned into real functions (including full userdata, user values, `rawgetp`/`rawsetp`, `raise`, `reservehash`, and `openbase`, `newstate(allocator, ud)` and `sethook` for sandboxes, `mainthread`); `newstate()` gives each state its own memory pool (the plain allocator under AddressSanitizer), `trimMemory(state, TrimOptions)` (see [Lua memory](#lua-memory)), `memoryStats` (`MemoryStats`), `heapBytes` (`collectgarbage("count")` in bytes), `getallocf`, `poisonUserdata` (under ASan, for a `newstate()` state: marks the bytes an object destroyed in place in a userdata left unaddressable until Lua frees it); `lua::Raised`, the C++ exception a Lua error is; `lua::Type` enum, `lua::ok`, `registryIndex`, ... Its own library, `imlui_lua`, which `imlui` links publicly and the resource tools use to evaluate manifests |
 | `lua.stack_guard` | `lua::StackGuard`: restores the stack top on a normal scope exit (not while a Lua error unwinds it) |
 | `imgui` | Re-exports the ImGui API subset that imlui uses (types, flags, `ImGui::` functions, the user-texture calls `RegisterUserTexture`/`UnregisterUserTexture`); macros become `constexpr` functions; `imgui::discardWindows` deletes windows nothing submits any more (ImGui has no call for it), `imgui::windowCount` |
 | `stb_image` | stb_image (PNG and JPEG only, from memory) in namespace `stbi`; the implementation is compiled in `external/imlui_stb_image.c` |
@@ -1891,16 +1891,23 @@ See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-
   describe shape outlines: `AddLine` adds no half pixel, `AddRect`/`AddCircle` stroke inside the shape, a filled
   rect's fractional edges are anti-aliased; imlui's own drawing goes through the `md::` shape helpers, which snap and
   place their strokes themselves, and the few direct calls give whole-pixel or outline coordinates.
-- **Lua 5.4.8**, compiled as C++ in one translation unit (`external/lua_cxx/imlui_lua.cpp` includes Lua's
+- **Lua 5.5.1**, compiled as C++ in one translation unit (`external/lua_cxx/imlui_lua.cpp` includes Lua's
   `onelua.c`), without the `lua`/`luac` executables.
-  - The vendored sources are unchanged. The file sets the error-handling hooks (`LUAI_THROW`/`LUAI_TRY`), so Lua
-    throws `imlui_lua_error` (`external/lua_cxx/imlui_lua_error.h`, `lua::Raised` in the wrapper) and maps a
-    `std::bad_alloc` to a memory error.
+  - The vendored sources are unchanged: the `v5.5.1` tag of Lua's GitHub mirror (`lua/lua`) without `manual/` and
+    `testes/`, that is the release tarball's `src/` (`lua-5.5.1.tar.gz`) plus `onelua.c`, `ltests.*`, `makefile`, `all`
+    and the mirror's `README.md`. `luaconf.h` keeps its defaults, so `LUA_COMPAT_GLOBAL` is on: `global` is a
+    declaration only where one can start, a name elsewhere.
+  - The file sets the error-handling hooks (`LUAI_THROW`/`LUAI_TRY`), so Lua throws `imlui_lua_error`
+    (`external/lua_cxx/imlui_lua_error.h`, `lua::Raised` in the wrapper) and maps a `std::bad_alloc` to a memory
+    error. The exception names the protected call it's for, and a try block rethrows one meant for an outer call:
+    Lua 5.5 throws past the innermost one when a coroutine closes itself (`coroutine.close()`).
   - The API has C++ linkage: `src/wrap/lua.cppm` includes the headers without `extern "C"`.
   - After `onelua.c`, the file adds functions that need Lua's internals (`external/lua_cxx/imlui_lua_state.h`):
-    `imlui_lua_newstate` (another allocator), `imlui_lua_reservehash`, and the fast field reads of the render path
-    (`imlui_lua_rawgetfield`, `imlui_lua_rawgetkey` for `lua::Key`, `imlui_lua_strid`). It also tunes the string cache
-    and `strcmp` (details: comments in `external/lua_cxx/imlui_lua.cpp`).
+    `imlui_lua_newstate` (another allocator; warnings off, as in 5.4, where 5.5's `luaL_newstate` turns them on),
+    `imlui_lua_reservehash`, `imlui_lua_tablestamp` (5.5's array part: values and tags apart), and the fast field
+    reads of the render path (`imlui_lua_rawgetfield`, `imlui_lua_rawgetkey` for `lua::Key`, `imlui_lua_strid`). It
+    also tunes the string cache and `strcmp` (details: comments in `external/lua_cxx/imlui_lua.cpp`). A protected
+    call that a foreign C++ exception ended returns `IMLUI_LUA_ERRFOREIGN` (`lua::errForeign`).
   - The fields imlui reads for every element every frame (`visible`, `enabled`, `tooltip`, `width`, `fillWidth`,
     `opacity`, `offsetX`, `scale`, ..., `__children`, `__native`, each property's name, ...) are `lua::Key`s (`luaui::keys`). `luaui::Node` takes a Key
     wherever it takes a name for the hot reads. `tooltip`'s text is read only while its element is hovered.

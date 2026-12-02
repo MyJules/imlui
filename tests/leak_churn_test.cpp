@@ -496,6 +496,11 @@ protected:
             s.push_back({std::move(name), value, slack, perCycle});
         };
 #if !IMLUI_TEST_ASAN
+        // The Lua pool's chunks that only held garbage go back first, as the Engine gives them back at the start of a
+        // frame (the harness doesn't): otherwise the private bytes keep the highest heap the collector let a cycle reach
+        // (with Lua 5.5's incremental collector, tens of MB of garbage over a live heap under 1 MB here), which moves
+        // up now and then over a run, so a long run reads it as growth.
+        lua::trimMemory(m_h.state(), {.force = true});
         add("heap.bytes", heapBytes(), 256.0 * 1024, 256.0);
         add("process.privateBytes", static_cast<double>(platform::privateBytes().value_or(0)), 4.0 * 1024 * 1024,
             4096.0);

@@ -19,10 +19,10 @@
 -- A heuristic over the text, not over the program: ids built by code (`id = name .. i`) aren't seen.
 
 local KEYWORDS = {}
-for word in ([[and break do else elseif end false for function goto if in local nil not or repeat return then true
-until while]]):gmatch("%a+") do KEYWORDS[word] = true end
+for word in ([[and break do else elseif end false for function global goto if in local nil not or repeat return then
+true until while]]):gmatch("%a+") do KEYWORDS[word] = true end
 
--- Names an id must not take: the Lua 5.4 globals, `ui`, and what the definitions next to this file declare.
+-- Names an id must not take: the Lua 5.5 globals, `ui`, and what the definitions next to this file declare.
 local TAKEN = { ui = true, _ENV = true }
 for name in ([[_G _VERSION assert collectgarbage coroutine debug dofile error getmetatable io ipairs load loadfile math
 next os package pairs pcall print rawequal rawget rawlen rawset require select setmetatable string table tonumber

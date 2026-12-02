@@ -14,7 +14,7 @@
 #     when their content changes. The host runs on the build machine, so this doesn't work when cross-compiling.
 #
 #     LUARC <dir> also writes <dir>/.luarc.json at configure time (usually LUARC ${PROJECT_SOURCE_DIR}: the folder
-#     the editor opens), so the language server finds the definitions with no setup: Lua 5.4, the OUTPUT folder as a
+#     the editor opens), so the language server finds the definitions with no setup: Lua 5.5, the OUTPUT folder as a
 #     library, its plugin.lua as the plugin (app-level element ids as typed globals), and these folders ignored: the
 #     build tree, a copy of imlui inside <dir> (a submodule: its own scripts would define the DSL a second time), and
 #     every IGNORE folder (relative to <dir>). With LUARC, OUTPUT defaults to <dir>/.lua-definitions: one folder every
@@ -73,7 +73,7 @@ function(_imlui_write_luarc dir output ignores)
 
     set(content "${marker_text}: rewritten at every configure. Delete this line to keep your own edits.
 {
-    \"runtime.version\": \"Lua 5.4\",
+    \"runtime.version\": \"Lua 5.5\",
     \"runtime.plugin\": ${plugin},
     \"workspace.library\": [${library}],
     \"workspace.ignoreDir\": [${ignored}]
