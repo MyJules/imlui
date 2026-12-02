@@ -536,7 +536,11 @@ the handler already sees the new state.
 
 `Renderer::forEachChild` gets an element's children from one of two places:
 
-- the array part of the table, or
+- the array part of the table, walked to its largest positive integer index (`lua::lastIndex`, the DSL's
+  `native.lastIndex`): a `nil` among the children is skipped, whatever border `#t` picks. One pass over the table's
+  hash part and the end of its array part (`imlui_lua_intkeys`); a key past the array part counts while the holes
+  are at most the values + 16 (`lua::holeSlack`, the same as for a `std::vector<T>`), else the walk ends at the
+  border. Or
 - the result of `self.__children(self)` if that function exists. The prelude sets it for `Repeater`, `ListView`,
   `If`, `Loader` and `Responsive`. It runs as a read (`safeRead`). It is called once a frame per element while
   `luaui::changes()` stands still, so a layout's several passes over its children share one call. A handler that
@@ -1904,7 +1908,8 @@ See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-
   - The API has C++ linkage: `src/wrap/lua.cppm` includes the headers without `extern "C"`.
   - After `onelua.c`, the file adds functions that need Lua's internals (`external/lua_cxx/imlui_lua_state.h`):
     `imlui_lua_newstate` (another allocator; warnings off, as in 5.4, where 5.5's `luaL_newstate` turns them on),
-    `imlui_lua_reservehash`, `imlui_lua_tablestamp` (5.5's array part: values and tags apart), and the fast field
+    `imlui_lua_reservehash`, `imlui_lua_tablestamp` (5.5's array part: values and tags apart), `imlui_lua_intkeys`
+    (a table's largest integer key: where a children walk ends, how long a `std::vector<T>` is), and the fast field
     reads of the render path (`imlui_lua_rawgetfield`, `imlui_lua_rawgetkey` for `lua::Key`, `imlui_lua_strid`). It
     also tunes the string cache and `strcmp` (details: comments in `external/lua_cxx/imlui_lua.cpp`). A protected
     call that a foreign C++ exception ended returns `IMLUI_LUA_ERRFOREIGN` (`lua::errForeign`).

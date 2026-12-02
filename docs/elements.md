@@ -439,7 +439,10 @@ These elements take a positional string as their `text` (their default property)
 | `Chip` | the label |
 | `ListItem` | the headline |
 
-Other elements ignore a positional string. Tables in the array part are always children.
+Other elements ignore a positional string. Tables in the array part are always children. A `nil` among them (`cond
+and X {} or nil`, a variable not set yet) is skipped, and the children after it render in their places: the children
+run to the largest positive index, not to the border `#t` gives (which Lua 5.5 may put at the first hole). A table
+with more holes past its array part than children + 16 (`t[1000000] = X {}`) ends at that border instead.
 
 ---
 

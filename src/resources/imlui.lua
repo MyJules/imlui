@@ -32,6 +32,18 @@
 
 local native = require("imlui.native")
 
+-- Where a walk over an element's positional children ends, the renderer's too: the largest positive integer key, so a
+-- nil among them (a variable not set yet, `show and X or nil`) is skipped. Not `#t` nor rawlen, whose border for a
+-- table with holes is Lua's choice (5.5: `#{ a, nil, b, c }` is 1), nor ipairs, which stops at the first hole. The
+-- fallback serves a stand-in `imlui.native` (tests).
+local lastIndex = native.lastIndex or function(t)
+    local n = 0
+    for k in next, t do
+        if math.type(k) == "integer" and k > n then n = k end
+    end
+    return n
+end
+
 -- The whole debug library, for the DSL itself (debug.getinfo, getregistry, setupvalue). Scripts get it too only in a
 -- dev build (IMLUI_DEV_PATHS=ON); a shipped one leaves them debug.traceback alone (also as require("debug")), so a
 -- script can't reach the registry, upvalues or metatables the DSL and C++ keep from it. This local is out of their
@@ -328,10 +340,10 @@ local CHILD_KEYS = { "otherwise", "menuBar", "header", "menu" }
 local SIZE_CLASS_KEYS = { "compact", "medium", "expanded", "large", "extraLarge" }
 
 -- Calls f(child, arg) for the children `el` holds now: positional, CHILD_KEYS, a Responsive's classes, the delegates a
--- Repeater or ListView built and the item a Loader or Responsive shows. Positional children are walked to rawlen, as
--- the renderer does (not ipairs, which stops at a nil hole: the children after one would render without a parent).
+-- Repeater or ListView built and the item a Loader or Responsive shows. Positional children are walked to lastIndex,
+-- as the renderer does (a nil hole is skipped: the children after one would render without a parent otherwise).
 local function forEachChild(el, f, arg)
-    for i = 1, rawlen(el) do
+    for i = 1, lastIndex(el) do
         local c = rawget(el, i)
         if isElement(c) then f(c, arg) end
     end
@@ -472,7 +484,7 @@ function ui.element(name)
                 end
             end
             if plain then
-                local n, id = #props, props.id
+                local n, id = lastIndex(props), props.id
                 types.attach(props, name)
                 for i = 1, n do
                     local c = props[i] -- raw: a hole reads the type's methods, which have no integer keys
@@ -1104,7 +1116,7 @@ local function presenceList(self, list, stamp)
         rawset(self, "__presence", st)
     end
     local prev, prevN = st.prev, st.prevN
-    local n = rawlen(list)
+    local n = lastIndex(list) -- a nil among the children stays a hole in place (`out` mirrors `list`)
     if st.exiting == 0 then
         if stamp ~= nil then
             if stamp == st.stamp then return list end
@@ -1201,8 +1213,8 @@ local function presenceList(self, list, stamp)
 end
 
 -- Builds the delegate for `item` at index `i` in its own id scope, parented to the container's holder. A delegate
--- that returns nil shows nothing for the item: its node is `false`, so the child list has no hole (`#list` and the
--- renderer's rawlen would stop there) and a keyed entry isn't rebuilt every call.
+-- that returns nil shows nothing for the item: its node is `false`, so the child list has no hole (`#list`, which the
+-- containers use on their own lists, would stop there) and a keyed entry isn't rebuilt every call.
 local function buildDelegate(self, item, i, key)
     if bulk and not bulkElements then noteBuilt() end
     local scope = newScope(rawget(self, "__type") .. " delegate", self.delegate)
@@ -1729,7 +1741,7 @@ function ui.If(p)
     p.__inline = true
     local others = p.otherwise and { p.otherwise } or EMPTY
     local animates = hasPresence(p) or (isElement(p.otherwise) and hasPresence(p.otherwise))
-    for i = 1, rawlen(p) do
+    for i = 1, lastIndex(p) do
         local c = rawget(p, i)
         if isElement(c) and hasPresence(c) then animates = true end
     end

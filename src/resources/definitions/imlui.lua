@@ -802,6 +802,7 @@ function culling() end
 ---@field presenceLeave fun(el: Element): boolean Internal: a container took `el` out of its children; true while it exits (the prelude's `If`, `Loader`, `Repeater`).
 ---@field presenceGone fun(el: Element): boolean Internal: whether the exit of an element presenceLeave kept has ended.
 ---@field presenceReturn fun(el: Element) Internal: `el` is back among its container's children.
+---@field lastIndex fun(t: table): integer Internal: where a walk over the positional children of `t` ends, as the renderer's: its largest positive integer key (a `nil` among the children is skipped, whatever `#t` says).
 native = {}
 
 -------------------------------------------------------------------------------

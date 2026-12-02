@@ -332,7 +332,7 @@ local function eachChild(el, f)
             for _, c in ipairs(listViewDelegates(view)) do f(c) end
         end
     end
-    for i = 1, rawlen(el) do one(rawget(el, i)) end
+    for i = 1, native.lastIndex(el) do one(rawget(el, i)) end -- a nil among them skipped, as the renderer does
     one(rawget(el, "otherwise"))
     one(rawget(el, "menu"))
 end

@@ -50,3 +50,17 @@ void imlui_lua_freekeys(void* keys);
 /// changes nothing a read sees may change it too (a resize). Never 0: 0 means the hash part has more than `maxnodes`
 /// slots and wasn't looked at. Runs no Lua and can't raise. The value at `idx` must be a table.
 unsigned long long imlui_lua_tablestamp(lua_State* L, int idx, int maxnodes);
+
+/// What imlui_lua_intkeys() found in a table's keys.
+typedef struct imlui_lua_IntKeys {
+    lua_Integer maxn;      ///< its largest positive integer key (5.1's table.maxn); 0 when it has none
+    lua_Integer count;     ///< how many positive integer keys it has; -1 when not counted
+    lua_Integer others;    ///< how many keys of other kinds (strings, floats, integers <= 0, ...) it has
+    lua_Integer arraysize; ///< the size of its array part (every key up to it lives there)
+} imlui_lua_IntKeys;
+
+/// The integer keys of the table at `idx`, read straight from it: whatever border `#t` would pick, so a table with
+/// holes gives the same answer however it was built. One pass over the hash part, and from the end of the array part
+/// to its last value; the array part's values are counted only when `count` is set or the largest key is past it.
+/// Runs no Lua and can't raise. The value at `idx` must be a table.
+void imlui_lua_intkeys(lua_State* L, int idx, int count, imlui_lua_IntKeys* out);

@@ -481,3 +481,31 @@ TEST_F(LuaWrapperTest, TableStampSeesTheFirstItemAndStringKeys) {
     EXPECT_EQ(stamp("t[1] = 'a'; t.x = 1; return t"), first);
     EXPECT_NE(stamp("t[1] = nil; return t"), first);
 }
+
+// lastIndex, where a walk over an element's children ends, is the largest positive integer key wherever it lives (the
+// array part, the hash part), whatever border `#t` picks; string keys and keys <= 0 don't count. A table with more
+// holes past its array part than its values + holeSlack ends at its border.
+TEST_F(LuaWrapperTest, LastIndexIsTheLargestIntegerKey) {
+    const auto last = [&](std::string_view code) {
+        run(code);
+        const lua::Integer n = lua::lastIndex(m_state, -1);
+        lua::pop(m_state);
+        return n;
+    };
+    EXPECT_EQ(last("return {}"), 0);
+    EXPECT_EQ(last("return { x = 1, [0] = 1, [-3] = 1, [1.5] = 1 }"), 0);
+    EXPECT_EQ(last("return { 'a', nil, 'b', 'c' }"), 4); // 5.5: #t == 1
+    EXPECT_EQ(last("return { nil, nil, 'a', x = 1 }"), 3);
+    EXPECT_EQ(last("return { 'a', 'b', nil, nil }"), 2);
+    EXPECT_EQ(last("local t = { 'a' }; t[5] = 'b'; t.x = 1; return t"), 5); // [5] in the hash part
+    EXPECT_EQ(last("local t = {}; for i = 1, 20 do t[i] = i end; for i = 2, 19 do t[i] = nil end; return t"), 20);
+    EXPECT_EQ(last("local t = {}; t[18] = 'a'; return t"), 18); // 17 holes, 1 value: within the slack
+    EXPECT_EQ(last("local t = {}; t[19] = 'a'; return t"), 0);  // 18 holes: too sparse, its border (0)
+    EXPECT_EQ(last("local t = { 'a' }; t[1000000] = 'b'; return t"), 1);
+    run("return { 'a', nil, 'b', x = 1 }");
+    const lua::IntKeys keys = lua::intKeys(m_state, -1, true);
+    lua::pop(m_state);
+    EXPECT_EQ(keys.maxn, 3);
+    EXPECT_EQ(keys.count, 2);
+    EXPECT_EQ(keys.others, 1);
+}

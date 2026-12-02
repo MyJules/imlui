@@ -213,6 +213,23 @@ Type rawget(State* state, int idx);
 Type rawgeti(State* state, int idx, Integer n);
 void rawseti(State* state, int idx, Integer n);
 Integer rawlen(State* state, int idx);
+/// The integer keys of the table at `idx`, read straight from it (imlui_lua_intkeys): no lookups, no Lua run.
+struct IntKeys {
+    Integer maxn;      ///< the largest positive integer key; 0 when none
+    Integer count;     ///< how many positive integer keys; -1 when not counted
+    Integer others;    ///< how many keys of other kinds (strings, floats, integers <= 0, ...)
+    Integer arraySize; ///< the size of the array part
+};
+/// `count`: count the positive integer keys even when the largest is in the array part (a pass over it).
+IntKeys intKeys(State* state, int idx, bool count);
+/// How many more holes (missing keys below the largest) than values a list read by its largest key may have
+/// (lastIndex(), imlui.types' std::vector<T>): no walk or allocation sized by a stray huge key.
+inline constexpr Integer holeSlack = 16;
+/// Where a walk over the positional entries of the table at `idx` (an element's children) ends: its largest positive
+/// integer key, whatever border `#t` picks, so a nil among them is a hole the walk skips. Any key inside the array
+/// part counts (a walk over it costs no more than the table already does); a key past it counts while the holes are
+/// at most the values + holeSlack, and a table sparser than that ends at its border (rawlen).
+Integer lastIndex(State* state, int idx);
 int next(State* state, int idx);
 Type getglobal(State* state, const char* name);
 void setglobal(State* state, const char* name);
@@ -738,6 +755,18 @@ Type rawget(State* state, int idx) { return toType(lua_rawget(state, idx)); }
 Type rawgeti(State* state, int idx, Integer n) { return toType(lua_rawgeti(state, idx, n)); }
 void rawseti(State* state, int idx, Integer n) { lua_rawseti(state, idx, n); }
 Integer rawlen(State* state, int idx) { return static_cast<Integer>(lua_rawlen(state, idx)); }
+
+IntKeys intKeys(State* state, int idx, bool count) {
+    imlui_lua_IntKeys k{};
+    imlui_lua_intkeys(state, idx, count ? 1 : 0, &k);
+    return {.maxn = k.maxn, .count = k.count, .others = k.others, .arraySize = k.arraysize};
+}
+
+Integer lastIndex(State* state, int idx) {
+    const IntKeys k = intKeys(state, idx, false);
+    if (k.maxn <= k.arraySize || k.maxn - k.count <= k.count + holeSlack) return k.maxn;
+    return rawlen(state, idx);
+}
 int next(State* state, int idx) { return lua_next(state, idx); }
 Type getglobal(State* state, const char* name) { return toType(lua_getglobal(state, name)); }
 void setglobal(State* state, const char* name) { lua_setglobal(state, name); }

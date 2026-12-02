@@ -304,22 +304,48 @@ TEST_F(ElementScopesTest, ParentIsTheElementThatLaysTheChildOut) {
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 
-// A nil among positional children (a variable that isn't set yet): the renderer walks to rawlen and renders the
-// children after it, and they get their parent too (the Lua side walked with ipairs, which stops at the hole). Which
-// border rawlen gives for a table with holes is Lua's choice: Lua 5.5 starts its search in the middle of the array
-// part, so `{ a, nil, b, c }` has length 1 (5.4 said 4), and the holes here come first, where 5.5 gives the full length.
+// A nil among positional children (a variable that isn't set yet, `show and X or nil`) is skipped: the children after
+// it get their parent and render, in order. The DSL and the renderer walk to the largest index (lua::lastIndex), not to
+// the border `#t` picks, which for a table with holes is Lua's choice: 5.5 says `#{ a, nil, b, c }` is 1 (5.4: 4).
 TEST_F(ElementScopesTest, ChildrenAfterANilHoleGetTheirParent) {
     run(R"(
         local missing
-        after = Probe {}
-        nested = Probe {}
-        root = Column { missing, Probe {}, after, If { condition = true, missing, Probe {}, Probe {}, nested } }
-        assert(rawlen(root) == 4 and rawlen(root[4]) == 4, "the test needs the holes inside the border")
-        assert(after.parent == root, "after a hole")
-        assert(nested.parent == root, "after a hole in an inline container"))");
-    m_h.renderFrame("root");
-    EXPECT_GT(m_h.instance<test::RenderCounter>("after")->renders(), 0);
-    EXPECT_GT(m_h.instance<test::RenderCounter>("nested")->renders(), 0);
+        local function probes(n) local t = {} for i = 1, n do t[i] = Probe {} end return t end
+        -- Each case: the root, then its children in the order they must render (an If's spliced into its parent).
+        local a, b, c, d, e, f, g, h, i, j, k, l = table.unpack(probes(12))
+        local m, n, o, p = table.unpack(probes(4))
+        cases = {
+            { Column { a, missing, b, c }, a, b, c },                                    -- 5.5: #t == 1
+            { Column { missing, d, e }, d, e },                                          -- a leading hole
+            { Column { f, missing, missing, g, missing, h, missing }, f, g, h },         -- several, one trailing
+            { Column { If { condition = true, i, missing, j }, missing, k }, i, j, k },  -- in an inline container
+            { Column(setmetatable({ l, missing, m }, {})), l, m },                       -- not a fresh table
+            -- An If whose child has an enter tracks its children (the DSL's presence list).
+            { Column { If { condition = true, n, missing, Probe { enter = { opacity = 0 } }, missing, o } }, n, o },
+        }
+        local inner -- built in a component's scope
+        local instance = component(function() inner = Column { missing, p, missing }; return inner end) {}
+        cases[7] = { inner, p }
+        local roots = {}
+        for x, case in ipairs(cases) do roots[x] = case[1] end
+        roots[7] = instance
+        root = Column(roots)
+        for x, case in ipairs(cases) do
+            for y = 2, #case do
+                assert(case[y].parent == case[1], "case " .. x .. ": child " .. (y - 1) .. " has no parent")
+            end
+        end)");
+    m_h.renderFrames("root", 2);
+    run(R"(
+        for x, case in ipairs(cases) do
+            local last
+            for y = 2, #case do
+                local r = ui.rectOf(case[y])
+                assert(r, "case " .. x .. ": child " .. (y - 1) .. " didn't render")
+                assert(last == nil or r.y > last, "case " .. x .. ": child " .. (y - 1) .. " out of order")
+                last = r.y
+            end
+        end)");
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 

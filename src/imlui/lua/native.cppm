@@ -322,6 +322,14 @@ constexpr NativeFn nativeFns[] = {
          if (lua::istable(state, 1)) presence::comeBack(Node{state, 1});
          return 0;
      }},
+    // lastIndex(t) -> n: where the DSL's walks over positional children end, as the renderer's (lua::lastIndex): the
+    // largest positive integer key, so a nil among the children is skipped whatever border `#t` picks. 0 for a value
+    // that isn't a table.
+    {"lastIndex",
+     [](lua::State* state) -> int {
+         lua::pushinteger(state, lua::istable(state, 1) ? lua::lastIndex(state, 1) : 0);
+         return 1;
+     }},
     // setCulling(on): whether containers skip the children out of view (imlui.ui.culling). On by default and again
     // in every new Lua state (a reload).
     {"setCulling",

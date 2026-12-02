@@ -542,11 +542,13 @@ inline constexpr bool isOptional<std::optional<T>> = true;
 /// Whether every key of the table at `tbl` (absolute) is an integer in 1..max (holes allowed): a sequence of at most
 /// `max` elements.
 [[nodiscard]] bool sequenceKeys(lua::State* s, int tbl, lua::Integer max);
-/// How many more holes than elements a sequence may have (see sequenceLength).
-inline constexpr lua::Integer maxSequenceSlack = 16;
+/// How many more holes than elements a sequence may have (see sequenceLength): lua::holeSlack, as for the walk over an
+/// element's children (lua::lastIndex).
+inline constexpr lua::Integer maxSequenceSlack = lua::holeSlack;
 /// The length of the table at `tbl` (absolute) read as a sequence: its largest key, when every key is an integer
 /// >= 1 and the holes (the missing keys below it) are at most the elements + maxSequenceSlack; nullopt otherwise.
-/// Not Lua's border (rawlen), which a table with holes leaves unspecified. Raw (lua::next): never runs Lua code.
+/// Not Lua's border (rawlen), which a table with holes leaves unspecified. Read straight from the table
+/// (lua::intKeys): never runs Lua code.
 [[nodiscard]] std::optional<lua::Integer> sequenceLength(lua::State* s, int tbl);
 /// What mismatch() says for a table that has no sequenceLength(): its first key that isn't an index, else its holes.
 [[nodiscard]] std::string notASequence(std::string_view name, lua::State* s, int tbl);
@@ -1298,23 +1300,12 @@ std::string nonSequenceKey(lua::State* s, int tbl, lua::Integer max) {
 }
 
 std::optional<lua::Integer> sequenceLength(lua::State* s, int tbl) {
-    lua::Integer largest = 0;
-    lua::Integer elements = 0;
-    lua::pushnil(s);
-    while (lua::next(s, tbl) != 0) {
-        const lua::Integer k = lua::isinteger(s, -2) ? lua::tointeger(s, -2) : 0;
-        lua::pop(s);
-        if (k < 1) {
-            lua::pop(s);
-            return std::nullopt;
-        }
-        largest = std::max(largest, k);
-        ++elements;
-    }
-    // The keys are distinct, so largest >= elements. A list this sparse would be mostly holes: no sequence (and no
-    // loop or allocation sized by a stray huge key).
-    if (largest - elements > elements + maxSequenceSlack) return std::nullopt;
-    return largest;
+    const lua::IntKeys keys = lua::intKeys(s, tbl, true);
+    if (keys.others > 0) return std::nullopt;
+    // The keys are distinct, so maxn >= count. A list this sparse would be mostly holes: no sequence (and no loop or
+    // allocation sized by a stray huge key).
+    if (keys.maxn - keys.count > keys.count + maxSequenceSlack) return std::nullopt;
+    return keys.maxn;
 }
 
 std::string notASequence(std::string_view name, lua::State* s, int tbl) {

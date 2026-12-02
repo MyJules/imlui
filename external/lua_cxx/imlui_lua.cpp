@@ -13,7 +13,8 @@
 // It also defines the additions of imlui_lua_state.h, which need Lua's internals: luaL_newstate with another allocator
 // (lauxlib's private panic and warning functions), imlui_lua_reservehash and imlui_lua_compacthash (ltable.c),
 // imlui_lua_rawgetfield and
-// imlui_lua_strid (lapi.c's helpers, the strings' hashes) and imlui_lua_tablestamp (a table's array and nodes).
+// imlui_lua_strid (lapi.c's helpers, the strings' hashes), imlui_lua_tablestamp and imlui_lua_intkeys (a table's array
+// and nodes).
 #include <new>
 
 #include "imlui_lua_error.h"
@@ -227,4 +228,40 @@ unsigned long long imlui_lua_tablestamp(lua_State* L, int idx, int maxnodes) {
     }
     lua_unlock(L);
     return h == 0 ? 1 : h;
+}
+
+void imlui_lua_intkeys(lua_State* L, int idx, int count, imlui_lua_IntKeys* out) {
+    lua_lock(L);
+    const Table* t = gettable(L, idx);
+    // The hash part: positive integer keys there are past the array part (luaH keeps 1..asize in the array).
+    lua_Integer maxn = 0, hashInts = 0, others = 0;
+    for (const Node *node = gnode(t, 0), *end = gnode(t, sizenode(t)); node < end; ++node) {
+        if (isempty(gval(node))) continue; // (the collector may mark the key of an empty node dead)
+        if (keytt(node) == LUA_VNUMINT && keyival(node) > 0) {
+            ++hashInts;
+            if (keyival(node) > maxn) maxn = keyival(node);
+        } else {
+            ++others;
+        }
+    }
+    // The array part (5.5: values before t->array, tags after it): its last value, from the end (most often the
+    // first slot looked at), unless a hash key is beyond it.
+    const lua_Integer asize = static_cast<lua_Integer>(t->asize);
+    if (maxn < asize) {
+        lua_Integer last = asize;
+        while (last > maxn && tagisempty(*getArrTag(t, static_cast<lua_Unsigned>(last - 1))))
+            --last;
+        maxn = last;
+    }
+    lua_Integer n = -1;
+    if (count || maxn > asize) {
+        n = hashInts;
+        for (lua_Unsigned i = 0; i < static_cast<lua_Unsigned>(asize); ++i)
+            if (!tagisempty(*getArrTag(t, i))) ++n;
+    }
+    lua_unlock(L);
+    out->maxn = maxn;
+    out->count = n;
+    out->others = others;
+    out->arraysize = asize;
 }

@@ -446,11 +446,12 @@ private:
         bool m_record;
     };
 
-    /// forEachChild()'s loop over the children list at stack index `src`, inline containers spliced in.
+    /// forEachChild()'s loop over the children list at stack index `src`, inline containers spliced in. It runs to the
+    /// list's largest index (lua::lastIndex), not to the border `#t` picks: a nil among the children is skipped.
     template <class F>
     void walkChildren(ChildWalk& walk, int src, F& f) {
         lua::State* state = walk.state();
-        const lua::Integer len = lua::rawlen(state, src);
+        const lua::Integer len = lua::lastIndex(state, src);
         for (lua::Integer i = 1; i <= len; ++i) {
             lua::rawgeti(state, src, i);
             if (lua::istable(state, -1)) {

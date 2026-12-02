@@ -24,7 +24,8 @@ In an element table:
 
 - **Named fields are props**: `title`, `spacing`.
 - **The array part holds the children.** A positional string is the element's default prop: `Button { "OK" }` sets
-  `text`.
+  `text`. A `nil` among them is skipped: `Column { Header {}, showHint and Hint {} or nil, Footer {} }` shows the
+  footer whether or not there's a hint (the children run to the largest index, whatever `#t` says).
 - **`on*` fields are signal handlers**: `onClicked`. They are called as `handler(self, ...)`. Any visual element takes
   `onClicked(self, x, y)` and an opt-in `pressed`/`hovered` state; a press goes to the innermost element under the
   pointer, so a `Button` in a clickable `Card` clicks only the button.
