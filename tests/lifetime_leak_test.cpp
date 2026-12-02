@@ -299,10 +299,10 @@ TEST_F(LifetimeLeakTest, ScopedWatchersOfManyKeysLeaveNothing) {
         round(20001)
         round(40001)
         grew = collectgarbage("count") - before)");
-    // What is left is the keys since the last sweep (up to ~3 MB, depending on how far the collector lagged at the
-    // sweeps: Lua 5.5's pause, 250%, lets it lag further than 5.4's 200%), whatever the number of instances: it stays
-    // there over 10 rounds, while unswept keys would take 9.5 MB here.
-    run("assert(grew < 4096, ('grew %.0f KB'):format(grew))");
+    // What is left is the keys since the last sweep, whatever the number of instances, while unswept keys would take
+    // 9.5 MB here. With the generational collector (lua::newstate) nothing is left: -178 to -1 KB over 200 runs under
+    // load (Lua 5.5's incremental mode let it lag up to ~3 MB behind).
+    run("assert(grew < 1024, ('grew %.0f KB'):format(grew))");
 }
 
 // Hot reloads: each closes the Lua state and starts a new one, whose script hands the singleton new functions, futures

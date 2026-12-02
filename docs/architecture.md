@@ -443,6 +443,17 @@ modal drawer, the snackbars) are `NoDocking`.
 `lua::newstate()` gives each state its own memory pool (`class Pool` in `src/wrap/lua.cppm`). Small blocks come
 from size-class free lists in 64 KiB chunks. Larger ones go to the C heap.
 
+- **The collector runs in generational mode** (`lua_gc(L, LUA_GCGEN)` in `lua::newstate()`, so the Engine's state,
+  the headless harness's and the tests' alike; Lua's own parameters). A UI's garbage is mostly young: binding
+  values, the subtrees an `If`/`Loader`/delegate rebuilds, popups made again each time they open. Lua 5.5's
+  incremental mode (its default) let it pile up between cycles: the leak suite's popups scenario reached a 72.8 MB
+  Lua heap over 600 cycles around a live heap under 6 MB; generational mode keeps it at 6.7 MB, and the run is
+  faster (9.3 s instead of 13.3 s, debug). Measured with the release bench against incremental mode, interleaved:
+  steady frames, their max (no long major collection showed in 2000-frame runs), first frames and builds are the
+  same within the runs' spread, and `drop`'s peaks are the same (a bulk build pauses the collector either way,
+  below). A script may still switch (`collectgarbage("incremental")`). A state with an allocator of its own
+  (`lua::newstate(allocator, ud)`: the resource manifest's sandbox) keeps Lua's default, incremental.
+
 - `lua::trimMemory(state, options)` returns empty chunks to the OS when a lot of memory is free
   (`lua::TrimOptions`). The Engine calls it at the start of every rendered frame, outside every Lua call.
 - An element's C++ instance lives in its `__native` userdata, constructed in place (`TypeInfo::Factory`: the

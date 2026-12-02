@@ -70,8 +70,11 @@ enum class Type : int { None = -1, Nil, Boolean, LightUserData, Number, String, 
 /// A new state (luaL_newstate's panic and warning functions, warnings off until warn("@on")), nullptr when out of
 /// memory. Its memory comes from a pool of its own (small blocks from size-class free lists), which close() releases:
 /// the state is used by one thread at a time, like any Lua state. trimMemory() gives back what a peak left unused.
+/// Its collector runs in generational mode (LUA_GCGEN): a UI's garbage is mostly young (binding values, rebuilt
+/// subtrees), and Lua 5.5's incremental mode let it pile up to tens of times the live heap between cycles.
 State* newstate();
-/// A state whose memory comes from `allocator` (called with `ud`), e.g. to cap a sandbox's memory.
+/// A state whose memory comes from `allocator` (called with `ud`), e.g. to cap a sandbox's memory. Lua's default
+/// collector (incremental): for short-lived states.
 State* newstate(Alloc allocator, void* ud);
 /// Closes `state` (lua_close) and releases the pool newstate() gave it.
 void close(State* state);
@@ -617,7 +620,11 @@ void* heapAlloc(void*, void* ptr, std::size_t, std::size_t nsize) noexcept {
     return std::realloc(ptr, nsize);
 }
 } // namespace
-State* newstate() { return imlui_lua_newstate(&heapAlloc, nullptr); }
+State* newstate() {
+    State* state = imlui_lua_newstate(&heapAlloc, nullptr);
+    if (state) lua_gc(state, LUA_GCGEN); // as with the pool (see the declaration)
+    return state;
+}
 void poisonUserdata(State* state, const void* p, std::size_t size) {
     void* ud = nullptr;
     if (lua_getallocf(state, &ud) == &heapAlloc) __asan_poison_memory_region(p, size);
@@ -629,6 +636,7 @@ State* newstate() {
     if (!pool) return nullptr;
     State* state = imlui_lua_newstate(&Pool::alloc, pool);
     if (!state) delete pool;
+    if (state) lua_gc(state, LUA_GCGEN); // see the declaration
     return state;
 }
 #endif

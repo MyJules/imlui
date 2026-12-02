@@ -1136,9 +1136,10 @@ in a 1180 x 820 display (`--size`), each inside a page-like `ScrollView`, under 
 another design's look, `theme { design = ... }` before each scenario). Per scenario and count it prints the time to build the
 tree (`build`: `ui.__load` of `tests/bench/page.lua`, the page script, as an app loads its main script, so the
 constructors; a `Repeater` builds its delegates on its first frame, so they count in `first`), the
-first frame, and the median and mean time per frame over 100 frames (after 10 to settle) twice: `anim`, with a `Timer`
-that changes a value every item reads through a binding on every frame, and `idle`, with nothing changing (a forced
-frame: what any redraw costs). `resize` is the median and max over 100 frames whose display width changes by a few
+first frame, and the median, mean and max time per frame over 100 frames (after 10 to settle) twice: `anim`, with a
+`Timer` that changes a value every item reads through a binding on every frame, and `idle`, with nothing changing (a
+forced frame: what any redraw costs). The max shows the longest frame, where a garbage collection that ran in one
+step (a major collection in generational mode) or a slow first use would show. `resize` is the median and max over 100 frames whose display width changes by a few
 pixels each (a live resize drag), each rendered again while its layout was stale, up to 3 passes, as the Engine does
 after a size change ([frames after a size change](architecture.md)); `stale` is how many of them were stale on their
 first pass (shown a frame late without the extra passes) and `passes` the passes per frame. `vertices` is ImGui's

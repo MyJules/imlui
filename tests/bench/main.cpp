@@ -458,9 +458,10 @@ int main(int argc, char** argv) {
 
     std::cout << std::format("imlui_bench: {}x{} px, {} frames measured after {} to settle; times in ms\n\n",
                              options.width, options.height, options.frames, options.warmup);
-    std::cout << std::format("{:<10} {:>6} {:>9} {:>9} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10} {:>6} {:>6} {:>9}\n",
-                             "scenario", "count", "build", "first", "anim med", "anim mean", "idle med", "idle mean",
-                             "resize med", "resize max", "stale", "passes", "vertices");
+    std::cout << std::format(
+        "{:<10} {:>6} {:>9} {:>9} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10} {:>6} {:>6} {:>9}\n",
+        "scenario", "count", "build", "first", "anim med", "anim mean", "anim max", "idle med", "idle mean", "idle max",
+        "resize med", "resize max", "stale", "passes", "vertices");
     int failures = 0;
     for (const std::string& scenario : options.scenarios) {
         if (isModelScenario(scenario) || scenario == "drop") continue;
@@ -468,10 +469,10 @@ int main(int argc, char** argv) {
             try {
                 const Result r = runScenario(script, scenario, count, options);
                 std::cout << std::format(
-                    "{:<10} {:>6} {:>9.1f} {:>9.1f} {:>10.2f} {:>10.2f} {:>10.2f} {:>10.2f} {:>10.2f} {:>10.2f} {:>6} "
-                    "{:>6.2f} {:>9}\n",
-                    r.scenario, r.count, r.buildMs, r.firstMs, r.anim.median, r.anim.mean, r.idle.median, r.idle.mean,
-                    r.resize.median, r.resize.max, r.resizeStale, r.resizePasses, r.vertices);
+                    "{:<10} {:>6} {:>9.1f} {:>9.1f} {:>10.2f} {:>10.2f} {:>10.2f} {:>10.2f} {:>10.2f} {:>10.2f} {:>10.2f} "
+                    "{:>10.2f} {:>6} {:>6.2f} {:>9}\n",
+                    r.scenario, r.count, r.buildMs, r.firstMs, r.anim.median, r.anim.mean, r.anim.max, r.idle.median,
+                    r.idle.mean, r.idle.max, r.resize.median, r.resize.max, r.resizeStale, r.resizePasses, r.vertices);
                 for (const std::string& e : r.errors)
                     std::cout << "  script error: " << e << "\n";
                 failures += r.errors.empty() ? 0 : 1;

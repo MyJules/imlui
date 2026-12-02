@@ -464,7 +464,8 @@ TEST_F(LuaWrapperTest, StringIdsTellStringsApart) {
 }
 
 // tableStamp reads [1] from the array part (laid out apart from its tags since Lua 5.5) and the string keys from the
-// hash part: a write to either changes it, writing the old values back gives the old stamp.
+// hash part: a write to either changes it, writing the old values back gives the old stamp (the same string objects:
+// `keep` holds 'a' while t doesn't, or the generational collector may free it, and the new 'a' would be another one).
 TEST_F(LuaWrapperTest, TableStampSeesTheFirstItemAndStringKeys) {
     const auto stamp = [&](std::string_view code) {
         run(code);
@@ -472,7 +473,7 @@ TEST_F(LuaWrapperTest, TableStampSeesTheFirstItemAndStringKeys) {
         lua::pop(m_state);
         return s;
     };
-    const std::uint64_t first = stamp("t = { 'a', 'b', x = 1 }; return t");
+    const std::uint64_t first = stamp("keep = 'a'; t = { 'a', 'b', x = 1 }; return t");
     EXPECT_NE(first, 0u);
     EXPECT_EQ(stamp("return t"), first);
     const std::uint64_t item = stamp("t[1] = 'z'; return t");
