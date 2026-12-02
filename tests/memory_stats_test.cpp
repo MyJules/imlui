@@ -111,6 +111,54 @@ TEST(MemoryStatsTest, ValuesAreSane) {
     EXPECT_EQ(findCache(noLua, "lua.anchors")->size.entries, 0u);
 }
 
+// Lua 5.5's luaL_unref leaves the freed slot holding the next free one (an integer): the count skips those and the
+// registry's reserved slots, so it goes back down when the references go.
+TEST(MemoryStatsTest, RegistryRefsCountsOnlyLiveReferences) {
+    lua::State* state = lua::newstate();
+    ASSERT_TRUE(state);
+    lua::openlibs(state);
+    const std::size_t baseline = memoryStats(state).luaRegistryRefs;
+    std::vector<int> refs;
+    for (int i = 0; i < 100; ++i) {
+        lua::createtable(state, 0, 0);
+        refs.push_back(lua::ref(state));
+    }
+    EXPECT_EQ(memoryStats(state).luaRegistryRefs, baseline + 100);
+    for (std::size_t i = 0; i < 50; ++i) // every other one: the free list isn't in order
+        lua::unref(state, refs[i * 2]);
+    EXPECT_EQ(memoryStats(state).luaRegistryRefs, baseline + 50);
+    for (std::size_t i = 0; i < 50; ++i)
+        lua::unref(state, refs[i * 2 + 1]);
+    EXPECT_EQ(memoryStats(state).luaRegistryRefs, baseline);
+    // A reference to an integer is live, though it looks like a free slot.
+    lua::pushinteger(state, 7);
+    const int r = lua::ref(state);
+    EXPECT_EQ(memoryStats(state).luaRegistryRefs, baseline + 1);
+    lua::unref(state, r);
+    EXPECT_EQ(memoryStats(state).luaRegistryRefs, baseline);
+    lua::close(state);
+}
+
+// A failing `ui.__memory()` (out of memory, or replaced) is reported as a script error once, and its stores read 0.
+TEST(MemoryStatsTest, FailingDslMemoryIsReportedOnce) {
+    test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
+    ASSERT_EQ(h.run(page), "");
+    h.renderFrames("root", 2);
+    luaui::clearErrors();
+    ASSERT_EQ(h.run(R"(require("imlui").__memory = function() error("no memory today", 0) end)"), "");
+    for (int i = 0; i < 3; ++i) {
+        const MemoryStats s = memoryStats(h.state());
+        const diag::CacheInfo* timers = findCache(s, "lua.dsl.timers");
+        ASSERT_TRUE(timers);
+        EXPECT_EQ(timers->size.entries, 0u);
+    }
+    std::size_t reports = 0;
+    for (const std::string& e : luaui::errors())
+        if (e.find("ui.__memory() failed: no memory today") != std::string::npos) ++reports;
+    EXPECT_EQ(reports, 1u);
+    luaui::clearErrors();
+}
+
 TEST(MemoryStatsTest, NativeMemoryStatsReturnsATable) {
     test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
     ASSERT_EQ(h.run(page), "");
@@ -168,6 +216,7 @@ TEST(MemoryStatsTest, RegistryCoversTheCaches) {
              "backgroundTasks",
              "touch.gesture",
              "pointer.pending",
+             "frame.requests",
              "docking.names",
              "docking.windows",
              "slider.reportedFormats",

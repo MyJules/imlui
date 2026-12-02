@@ -266,6 +266,9 @@ void traceback(State* state, State* thread, const char* msg, int level);
 // ---------------------------------------------------------------- refs
 int ref(State* state, int t = registryIndex);
 void unref(State* state, int r, int t = registryIndex);
+/// The references of ref() alive in the table at `t` (the registry by default): its integer keys, less the slots
+/// unref() freed (they hold the free list's integers) and, in the registry, Lua's reserved slots. A walk of the table.
+[[nodiscard]] std::size_t liveRefs(State* state, int t = registryIndex);
 
 } // namespace lua
 
@@ -805,5 +808,28 @@ void raise(State* state) {
 // ---------------------------------------------------------------- refs
 int ref(State* state, int t) { return luaL_ref(state, t); }
 void unref(State* state, int r, int t) { luaL_unref(state, t, r); }
+std::size_t liveRefs(State* state, int t) {
+    if (!lua_checkstack(state, 3)) return 0;
+    t = lua_absindex(state, t);
+    // luaL_ref keeps the head of its free list in t[1] (false or absent until the first ref) and hands out
+    // rawlen(t) + 1, so its references start at 2, or after the reserved slots in the registry
+    // (LUA_RIDX_GLOBALS, LUA_RIDX_MAINTHREAD). A freed slot holds the next free one (0 ends the list).
+    const lua_Integer first = t == LUA_REGISTRYINDEX ? LUA_RIDX_LAST + 1 : 2;
+    std::size_t keys = 0;
+    lua_pushnil(state);
+    while (lua_next(state, t) != 0) {
+        if (lua_isinteger(state, -2) && lua_tointeger(state, -2) >= first) ++keys;
+        lua_pop(state, 1);
+    }
+    std::size_t freed = 0;
+    lua_Integer next = lua_rawgeti(state, t, 1) == LUA_TNUMBER ? lua_tointeger(state, -1) : 0;
+    lua_pop(state, 1);
+    while (next >= first && freed < keys) { // `freed < keys`: a corrupt list can't loop forever
+        ++freed;
+        next = lua_rawgeti(state, t, next) == LUA_TNUMBER ? lua_tointeger(state, -1) : 0;
+        lua_pop(state, 1);
+    }
+    return keys - freed;
+}
 
 } // namespace lua

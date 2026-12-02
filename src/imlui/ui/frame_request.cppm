@@ -9,6 +9,7 @@ export module imlui.ui.frame_request;
 
 import std;
 
+import imlui.diag.cache_registry;
 import imlui.ui.clock;
 
 export namespace imlui {
@@ -84,6 +85,11 @@ double clockNow() { return clockTime(); }
 void wake() {
     if (!loopAwake && wakeHandler) wakeHandler();
 }
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registered =
+    diag::registerCache("frame.requests", diag::Bound::cap(maxPending),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = pending.size()}; });
 
 } // namespace
 

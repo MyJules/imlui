@@ -300,7 +300,8 @@ const bool registeredCache = diag::registerCache(
     "layout.cache", diag::Bound::lru(maxEntries, keepFrames, keepSeconds),
     // Read as it is: cacheEntries() sweeps (and needs a frame), a size asked for must change nothing.
     [](const diag::CacheContext&) {
-        return diag::CacheSize{.entries = cache.context == ImGui::GetCurrentContext() ? cache.entries.size() : 0};
+        if (cache.context != ImGui::GetCurrentContext()) return diag::CacheSize{};
+        return diag::CacheSize{.entries = cache.entries.size(), .bytes = cache.entries.bytes()};
     });
 
 } // namespace

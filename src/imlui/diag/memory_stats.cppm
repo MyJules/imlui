@@ -13,6 +13,7 @@ import std;
 import lua;
 import imgui;
 import imlui.diag.cache_registry;
+import imlui.lua.errors;
 import imlui.platform.memory;
 import imlui.types.element;
 import imlui.types.script_object;
@@ -45,7 +46,7 @@ struct MemoryStats {
 
     // Lua.
     std::size_t luaHeapBytes = 0;    ///< the heap now, garbage not collected yet included
-    std::size_t luaRegistryRefs = 0; ///< references in the registry (integer keys: LuaFunction handles, element links)
+    std::size_t luaRegistryRefs = 0; ///< live registry references (LuaFunction handles, element links): freed slots not
 
     // The image caches (every one registered, together).
     std::size_t imageBytes = 0;    ///< decoded pixels
@@ -116,7 +117,8 @@ struct DslCounts {
     std::uint64_t snapshot = 0;
     std::vector<std::pair<std::string, std::size_t>> counts;
 };
-DslCounts dslCounts; // main thread only
+DslCounts dslCounts;          // main thread only
+bool dslMemoryFailed = false; // reported once
 
 std::size_t dslCount(const diag::CacheContext& c, std::string_view name) {
     if (!c.state) return 0;
@@ -124,10 +126,19 @@ std::size_t dslCount(const diag::CacheContext& c, std::string_view name) {
         dslCounts = {.state = c.state, .snapshot = c.snapshot, .counts = {}};
         lua::State* state = c.state;
         const int top = lua::gettop(state);
+        bool called = false;
         if (lua::checkstack(state, 6) && lua::rawgetfield(state, lua::registryIndex, "_LOADED") == lua::Type::Table &&
             lua::rawgetfield(state, -1, "imlui") == lua::Type::Table &&
-            lua::rawgetfield(state, -1, "__memory") == lua::Type::Function && lua::pcall(state, 0, 1, 0) == lua::ok &&
-            lua::istable(state, -1)) {
+            lua::rawgetfield(state, -1, "__memory") == lua::Type::Function) {
+            // It only counts, but it allocates its result: out of memory (or replaced by a script) it fails. Said once
+            // (the overlay takes a snapshot a few times a second); the stores read 0 meanwhile.
+            called = lua::pcall(state, 0, 1, 0) == lua::ok;
+            if (!called && !dslMemoryFailed) {
+                dslMemoryFailed = true;
+                luaui::reportError("memory stats: ui.__memory() failed: " + lua::toStringAny(state, -1));
+            }
+        }
+        if (called && lua::istable(state, -1)) {
             lua::pushnil(state);
             while (lua::next(state, -2)) {
                 if (lua::type(state, -2) == lua::Type::String && lua::isnumber(state, -1))
@@ -151,21 +162,6 @@ const bool registeredDsl = [] {
     }
     return true;
 }();
-
-/// The integer keys of the registry: luaL_ref's references.
-std::size_t registryRefs(lua::State* state) {
-    std::size_t n = 0;
-    if (!lua::checkstack(state, 3)) return 0;
-    const int top = lua::gettop(state);
-    lua::pushvalue(state, lua::registryIndex);
-    lua::pushnil(state);
-    while (lua::next(state, -2)) {
-        if (lua::type(state, -2) == lua::Type::Number) ++n;
-        lua::pop(state);
-    }
-    lua::settop(state, top);
-    return n;
-}
 
 void setField(lua::State* state, const char* key, double v) {
     lua::pushnumber(state, v);
@@ -208,7 +204,7 @@ MemoryStats memoryStats(lua::State* state) {
     s.scriptObjects = ScriptObject::liveCount();
     if (state) {
         s.luaHeapBytes = lua::heapBytes(state);
-        s.luaRegistryRefs = registryRefs(state);
+        s.luaRegistryRefs = lua::liveRefs(state);
     }
     s.caches = diag::cacheSnapshot({.state = state});
     for (const diag::CacheInfo& c : s.caches) {

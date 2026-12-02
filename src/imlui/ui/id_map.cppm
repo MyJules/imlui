@@ -3,8 +3,13 @@
 // frame on a big page. std::unordered_map hashes a key byte by byte (FNV-1a in the MSVC STL) and keeps each entry in
 // a node of its own; this one is open addressing with linear probing over one array (a multiplicative hash of the key,
 // at most half full), so a lookup is a multiply and, mostly, one cache line (on the `nested` bench, ~1.5% of a frame
-// against std::unordered_map). Like any open-addressing table, an insertion may move every value: don't keep a
-// reference to a value across an insertion (store a std::unique_ptr when values must stay put).
+// against std::unordered_map). Like any open-addressing table, an insertion or an erasure may move every value: don't
+// keep a reference to a value across one (store a std::unique_ptr when values must stay put).
+//
+// It gives memory back: once erase() or eraseIf() leaves it at most an eighth full, the slots shrink to the smallest
+// power of two (at least minCapacity) that holds what is left at most half full, so a map that held a huge page keeps
+// no peak slot array once the page is gone. The eighth keeps it from thrashing: after a shrink or a grow it is at least
+// a quarter full, so it must lose half its entries before it shrinks again.
 export module imlui.ui.id_map;
 
 import std;
@@ -64,15 +69,24 @@ public:
         m_slots[i].used = false;
         m_slots[i].value = V{};
         --m_size;
+        if (sparse()) rehash(fittedCapacity());
     }
 
-    /// Removes every entry for which pred(key, value) holds.
+    /// Removes every entry for which pred(key, value) holds (called once per entry), and shrinks the slots when few
+    /// are left.
     template <class Pred>
     void eraseIf(Pred pred) {
-        std::vector<Slot> old = std::exchange(m_slots, std::vector<Slot>(m_slots.size()));
-        m_size = 0;
-        for (Slot& s : old)
-            if (s.used && !pred(s.key, s.value)) place(s.key, std::move(s.value));
+        std::size_t erased = 0;
+        for (Slot& s : m_slots)
+            if (s.used && pred(s.key, std::as_const(s.value))) {
+                // Freed now, the rest rehashed below: a hole would cut the probe runs that pass it.
+                s.used = false;
+                s.value = V{};
+                ++erased;
+            }
+        if (erased == 0) return;
+        m_size -= erased;
+        rehash(sparse() ? fittedCapacity() : m_slots.size());
     }
 
     /// Calls f(key, value) for every entry.
@@ -89,6 +103,13 @@ public:
     }
     [[nodiscard]] std::size_t size() const { return m_size; }
     [[nodiscard]] bool empty() const { return m_size == 0; }
+    /// The slots (a power of two, 0 before the first insertion): it holds at most half as many entries.
+    [[nodiscard]] std::size_t capacity() const { return m_slots.size(); }
+    /// The bytes of the slots, the values' own allocations (a std::unique_ptr's object) not included.
+    [[nodiscard]] std::size_t bytes() const { return m_slots.capacity() * sizeof(Slot); }
+
+    /// The fewest slots it shrinks to.
+    static constexpr std::size_t minCapacity = 16;
 
 private:
     struct Slot {
@@ -113,8 +134,17 @@ private:
         ++m_size;
     }
 
-    void grow() {
-        const std::size_t capacity = m_slots.empty() ? 16 : m_slots.size() * 2;
+    void grow() { rehash(m_slots.empty() ? minCapacity : m_slots.size() * 2); }
+
+    /// At most an eighth full, above the smallest size: shrink.
+    [[nodiscard]] bool sparse() const { return m_slots.size() > minCapacity && m_size * 8 <= m_slots.size(); }
+
+    /// The fewest slots that hold the entries with room for one more before grow(): the next power of two at or above
+    /// 2 * (size + 1), at least minCapacity.
+    [[nodiscard]] std::size_t fittedCapacity() const { return std::max(minCapacity, std::bit_ceil(2 * (m_size + 1))); }
+
+    /// Moves the entries into `capacity` slots (a power of two that holds them at most half full).
+    void rehash(std::size_t capacity) {
         std::vector<Slot> old = std::exchange(m_slots, std::vector<Slot>(capacity));
         m_mask = capacity - 1;
         m_size = 0;
