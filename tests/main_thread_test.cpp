@@ -152,12 +152,20 @@ TEST_F(MainThreadTest, WakeHandlerRunsOutsideTheLockAndIsReplacedSafely) {
     while (!inside)
         std::this_thread::yield();
     EXPECT_EQ(seen, 1u);
+    std::atomic<bool> entered = false;
     std::atomic<bool> replaced = false;
     std::thread replacer{[&] {
+        entered = true;
         setPostWakeHandler({});
         replaced = true;
     }};
-    std::this_thread::sleep_for(std::chrono::milliseconds{20});
+    // The replacer is running and about to call setPostWakeHandler: had it not waited, it would set `replaced` within
+    // a few microseconds; it stays false for the whole 20 ms.
+    while (!entered)
+        std::this_thread::yield();
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds{20};
+    while (!replaced && std::chrono::steady_clock::now() < until)
+        std::this_thread::yield();
     EXPECT_FALSE(replaced) << "waits for the poster to leave the handler";
     release = true;
     poster.join();

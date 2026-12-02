@@ -570,14 +570,15 @@ TEST(DirectoryMount, FoldersHoldingSelectedFilesFollowChangesDeepDown) {
     EXPECT_EQ(mount.list(""), strings({}));
 }
 
-// One entry that can't be queried (a link to nothing) doesn't end the listing of a folder.
+// One entry that can't be queried (a link to nothing: to a folder, which a junction makes without a privilege, and to a
+// file where symbolic links can be made) doesn't end the listing of a folder.
 TEST(DirectoryMount, ListsPastAnEntryThatCantBeQueried) {
     test::TempDir dir;
     dir.write("b.txt", "b");
     dir.write("c/d.txt", "d");
+    if (!dir.linkFolder("a_dangling", "missing")) GTEST_SKIP() << "can't create a link to a folder here";
     std::error_code ec;
-    std::filesystem::create_symlink(dir.path() / "missing.txt", dir.path() / "a_dangling", ec);
-    if (ec) GTEST_SKIP() << "can't create a symbolic link here: " << ec.message();
+    std::filesystem::create_symlink(dir.path() / "missing.txt", dir.path() / "a_dangling_file", ec); // if allowed
     DirectoryMount mount{dir.path()};
     EXPECT_EQ(mount.list(""), strings({"b.txt", "c/"}));
 }

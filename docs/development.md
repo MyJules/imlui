@@ -402,7 +402,8 @@ cmake --build --preset clang-asan
 ctest --preset clang-asan           # includes the smoke test: the test host runs under the sanitizers
 ```
 
-**Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`, `smoke.rerun`,
+**Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`,
+`smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.rerun`,
 `smoke.modes`), the UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`)
 and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
 labelled `gl`. Without a desktop session or a
@@ -473,9 +474,17 @@ On this target:
 
 ## Testing
 
-- Tests live in `tests/` and are ordinary (non-module) `.cpp` files. They may `#include <gtest/gtest.h>` and
-  nothing else, and `import` the modules they test (and `import std;`, after the include). Run them with
-  `ctest --preset clang-debug` (and `ctest --preset clang-asan`).
+- Tests live in `tests/` and are ordinary (non-module) `.cpp` files. They `#include <gtest/gtest.h>`, and
+  `import` the modules they test (and `import std;`, after the include). The only other includes are the OS headers
+  the leak tests read the heap through, on Windows: `crtdbg.h` (`leak_churn_test.cpp`, `lifetime_leak_test.cpp`: the
+  debug CRT's live bytes) and `windows.h` with `dbghelp.h` (`leak_churn_test.cpp`: the call stacks of
+  `IMLUI_LEAK_TRACE`). Run them with `ctest --preset clang-debug` (and `ctest --preset clang-asan`).
+- **Links in tests.** Tests of links (a folder linked in, a link to nothing, a link that leaves the base folder) make
+  them with `test::TempDir::linkFolder`: a symbolic link to a folder, or on Windows without the privilege for one a
+  directory junction, which needs none, so they run everywhere. A test that needs a symbolic link to a *file*
+  (`ResourceManifest.IncludedFileLinksCantLeaveTheBaseFolder`, `SourceFiles.ScannedLinkedFilesKeepTheirOwnName`) is
+  skipped on Windows without that privilege ("A required privilege is not held by the client"): turn on **Developer
+  Mode** (Settings, System, For developers), or run as an administrator, to run them too.
 - Good candidates are the pure modules: `imlui.color*` (hex parsing, OKLCH round trips), `imlui.theme.scheme`
   (role lookup, generation), `imlui.theme.color_spec` (`resolveColor`), and `imlui.lua.*` against a bare `lua::State`
   (prop resolution, `bind` write-back, `themeFromTable`).
@@ -573,10 +582,12 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   `IMLUI_EXIT_AFTER_FRAMES=5`. It must exit with 0, log that its entry script came from its embedded data, and log
   no error. In a build that doesn't embed the library (`IMLUI_EMBED_RESOURCES=OFF`), `imlui:/` comes from the
   library's source folders, which `IMLUI_DEV_PATHS=0` doesn't skip as they're its only copy. It opens a window, so it needs a desktop session.
-  `smoke.opengl` and `smoke.gpu` run it the same way with `IMLUI_RENDERER=opengl` and `=gpu` (the `RENDERER` option of
-  `imlui_add_smoke_test`) and also fail unless the window logged that renderer (`renderer: OpenGL 3.3`, `renderer:
-  SDL_GPU <driver>`): `smoke.gpu` fails on a machine whose GPU SDL_GPU can't drive, where the window falls back to
-  OpenGL. `smoke.rerun` sets `IMLUI_SMOKE_RUNS=2` (the `RUNS` option): the host calls `Engine::run()` twice on one
+  Without `IMLUI_RENDERER` the window opens with `auto`, so it must log `renderer: OpenGL 3.3`, the default.
+  `smoke.opengl`, `smoke.gpu`, `smoke.direct3d12` (Windows) and `smoke.vulkan` (not on Apple platforms) run it the
+  same way with `IMLUI_RENDERER` set (the `RENDERER` option of `imlui_add_smoke_test`) and also fail unless the window
+  logged that renderer (`renderer: OpenGL 3.3`, `renderer: SDL_GPU <driver>`, `renderer: SDL_GPU direct3d12`,
+  `renderer: SDL_GPU vulkan`): an SDL_GPU one fails on a machine whose GPU SDL_GPU can't drive with that driver (no
+  Vulkan driver, say), where the window falls back to OpenGL. `smoke.rerun` sets `IMLUI_SMOKE_RUNS=2` (the `RUNS` option): the host calls `Engine::run()` twice on one
   `Engine`, and fails unless the second run renders the app too. An app can reuse `tests/smoke_run.cmake` for its own
   executable (`cmake -DEXE=... -DWORK=... -DEXPECT=... -P vendor/imlui/tests/smoke_run.cmake`).
 - **Dev/shipped parity test** (`smoke.modes`, `tests/smoke_modes.cmake`) runs the same host three ways, each copied
@@ -765,6 +776,15 @@ and lists every registered store with its bound (in red when over it). Closed, i
 four times a second and asks for those frames. `EngineConfig::memoryOverlayHotkey` changes the key chord (empty: no
 hotkey); `IMLUI_MEMORY_OVERLAY=0` turns the overlay and the warnings off, `1` on (in any build), `open` on with the
 overlay open from the start.
+
+To look at the overlay without a window, `MemoryOverlayTest.DISABLED_Screenshot` (`memory_stats_test.cpp`, disabled:
+a tool, not a test) renders it headless over a page whose cards come and go and writes the pixels to the file
+`IMLUI_OVERLAY_SHOT` names, as raw RGBA after a `<width> <height>` line:
+
+```sh
+IMLUI_OVERLAY_SHOT=overlay.rgba build/clang-debug/bin/imlui_tests --gtest_also_run_disabled_tests \
+    --gtest_filter=MemoryOverlayTest.DISABLED_Screenshot
+```
 
 **Leak warnings.** With the overlay on, `imlui.diag.memory_watch` looks at the stats every 5 seconds, on frames the app
 renders anyway, and logs one warning per counter (`possible leak: imgui.windows = 5012 (threshold 5000)`), again

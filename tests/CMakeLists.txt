@@ -95,13 +95,24 @@ function(imlui_add_smoke_test name target expect)
                      -DRUNS=${arg_RUNS} -DTITLE_BAR=${arg_TITLE_BAR} -P ${CMAKE_CURRENT_SOURCE_DIR}/smoke_run.cmake)
     set_tests_properties(${name} PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 endfunction()
-# The renderer the smoke app's root asks for (none: the default, Direct3D 12 on Windows), then each renderer by IMLUI_RENDERER. The
-# SDL_GPU one fails on a machine whose GPU SDL_GPU can't drive (the window would fall back to OpenGL).
-imlui_add_smoke_test(smoke.imlui_smoke_host imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua")
+# The renderer the smoke app's root asks for (none: `auto`, which is OpenGL 3.3 on every platform, defaultGraphicsApi()),
+# then each renderer by IMLUI_RENDERER. The SDL_GPU ones fail on a machine whose GPU SDL_GPU can't drive with that
+# driver (the window would fall back to OpenGL and log another renderer); Direct3D 12 is Windows only.
+imlui_add_smoke_test(smoke.imlui_smoke_host imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
+                     EXPECT_RENDERER "renderer: OpenGL 3.3")
 imlui_add_smoke_test(smoke.opengl imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
                      RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3")
 imlui_add_smoke_test(smoke.gpu imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
                      RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU ")
+if(WIN32)
+    imlui_add_smoke_test(smoke.direct3d12 imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
+                         RENDERER direct3d12 EXPECT_RENDERER "renderer: SDL_GPU direct3d12")
+endif()
+# SDL loads the Vulkan loader (vulkan-1) at run time: a machine without a Vulkan driver fails this one.
+if(NOT APPLE)
+    imlui_add_smoke_test(smoke.vulkan imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
+                         RENDERER vulkan EXPECT_RENDERER "renderer: SDL_GPU vulkan")
+endif()
 # Without the system title bar (ApplicationWindow { titleBar = false } and a TitleBar), on each renderer.
 imlui_add_smoke_test(smoke.no_title_bar.opengl imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
                      RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" TITLE_BAR 0)
