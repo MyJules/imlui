@@ -575,7 +575,7 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   embeds), or, not embedded, name its groups' folders; `imlui.embedded.smoke_embedded` (forced `EMBED ON`) is
   checked the embedded way and `imlui.embedded.smoke_sources` (forced `EMBED OFF`, dev builds) the other way, with
   its `mount()` mounting the folders.
-- **Fuzz corpus replays** (`fuzz.pak`, `fuzz.font`, `fuzz.manifest`, `fuzz.names`, `fuzz.image`, label `fuzz`): every fuzz
+- **Fuzz corpus replays** (`fuzz.pak`, `fuzz.font`, `fuzz.manifest`, `fuzz.names`, `fuzz.image`, `fuzz.churn`, label `fuzz`): every fuzz
   target's seed corpus, crash regressions included, run once through the target in every build. See
   [Fuzzing](#fuzzing).
 - **Smoke test** (`smoke.imlui_smoke_host`, `tests/smoke_run.cmake`) runs the test app host like a shipped release.
@@ -854,22 +854,27 @@ One command runs what a merge needs (PowerShell 7, from any folder; the CI job w
 
 ```powershell
 pwsh tools/check.ps1           # leak suite at 1200 cycles per scenario
-pwsh tools/check.ps1 -Quick    # the leak suite's default cycles
+pwsh tools/check.ps1 -Quick    # no leak-long stage: the leak suite once, at its default cycles, in `tests`
 pwsh tools/check.ps1 -Long     # 4000 cycles
+pwsh tools/check.ps1 -Release  # also build clang-release
 pwsh tools/check.ps1 -Tidy     # also clang-tidy
 ```
 
 | Stage | What | Time (16 threads; incremental / first build) |
 |---|---|---|
 | `build` | `cmake --preset clang-debug`, `cmake --build --preset clang-debug` | 11 s / about 15 min |
-| `tests` | `ctest --preset clang-debug-headless` (everything but the `gl` and `package` labels: the leak suite in its default mode and the exit-time leak report included) | 25-30 s (1595 tests) |
-| `leak-long` | the `leak` label again with `IMLUI_LEAK_CYCLES` (1200; `-Quick`: the defaults; `-Long`: 4000; `-LeakCycles <n>`) | 1.5 min (1200 cycles; 300: 18 s) |
+| `tests` | `ctest --preset clang-debug-headless` (everything but the `gl` and `package` labels: the leak suite in its default mode and the exit-time leak report included) | 25-30 s (about 1600 tests) |
+| `leak-long` | the `leak` label again with `IMLUI_LEAK_CYCLES` (1200; `-Long`: 4000; `-LeakCycles <n>`); skipped with `-Quick` (unless `-LeakCycles` is given): `tests` already ran the suite at its default cycles | 1.5 min (1200 cycles; 300: 18 s) |
 | `asan` | `cmake --preset clang-asan`, build, `ctest --preset clang-asan-headless` | 1.7 min / 8 min |
+| `release` | with `-Release`: `cmake --preset clang-release`, `cmake --build --preset clang-release` (optimization can surface other warnings) | incremental / about 15 min |
 | `lua-check` | the `lua_check` target (skipped when `lua-language-server` isn't on `PATH`) | 6 s |
 | `tidy` | with `-Tidy`: the `tidy` target; a clang-tidy crash on a module is the [known upstream bug](#clang-tidy-and-clice) and only a warning | 2 min (all files; 2 of them crashed: warnings) |
 
-It stops at the first stage that fails, prints each stage's time and a PASS / FAIL / SKIP table, and exits with 0 or
-1. Each stage's output is also written to `build/check/<stage>.log`. Tests run in parallel (`-Jobs`, the processor
+It stops at the first stage that fails, prints each stage's time and a PASS / FAIL / SKIP table, then how many tests
+ctest didn't run and which: `skipped tests` (a test that called `GTEST_SKIP`: the symbolic-link tests without
+Developer Mode, see [Testing](#testing); the leak-report and heap tests under ASan) and `disabled tests` (`DISABLED_`
+ones, run by other tests or by hand), each with its stage. It exits with 0 or 1, and needs PowerShell 7.2 or later
+(before it, a native command's stderr with `$ErrorActionPreference = 'Stop'` can end a stage that passed). Each stage's output is also written to `build/check/<stage>.log`. Tests run in parallel (`-Jobs`, the processor
 count by default). The window tests (`gl`) and the package tests aren't part of it: run `ctest --preset
 clang-debug` for those on a desktop.
 
@@ -917,9 +922,13 @@ failure) and analyses the samples:
 - each counter gets a **least-squares slope** over the rest;
 - `heapBytes` (the bytes allocated in the process's heaps: what imlui, ImGui, Lua, SDL and the libraries hold,
   without the heaps' free space) fails above `-HeapMBPerHour` (1 MB an hour), `luaHeap` above `-LuaKBPerHour`
-  (256 KB an hour);
+  (256 KB an hour), but neither on less than `-GrowthFloorKB` (256 KB) over the window;
 - `privateBytes` and `privateWS` fail above `-MemoryMBPerHour`: 1 MB an hour, or 8 MB an hour when the app logs
-  `heapBytes`. Outside the heaps is mostly the graphics driver's memory, which creeps on its own (see below);
+  `heapBytes`, but not on less than `-MemoryFloorMB` (2 MB) over the window. Outside the heaps is mostly the graphics
+  driver's memory, which creeps on its own (see below);
+- the floors are for short runs, whose slope is mostly noise (30 KB of noise over a 5-minute window is 360 KB an
+  hour). A window under 20 minutes after the warm-up gets `(too short for a verdict on slow growth)` after its
+  verdict: a count still filling (a cache, a page not visited yet) can fail it too. Run an hour for a verdict;
 - every other counter fails when its line rises by more than max(`-CountTolerance` 2, `-RelativeTolerance` 2% of its
   median) over the window, its last quarter's median is above its first quarter's **and** its last quarter
   reaches a new high: it keeps rising, rather than wobbling inside a bound or sawing (a store swept when it
@@ -965,6 +974,9 @@ fills toward its 16384 entries, and the first minutes bake fonts and decode imag
 | `IMLUI_LEAK_REPORT=0` | Debug builds on Windows: no [exit-time leak report](#the-exit-time-leak-report) (apps and the test executable; a leaking test then exits with its own code instead of 3). |
 | `IMLUI_LEAK_BREAK=n` | Debug builds on Windows: stop the debugger at the CRT's allocation number `n` (`_CrtSetBreakAlloc`), the `#n` of an exit-time leak report. |
 | `IMLUI_SMOKE_RUNS=n` | Test host only (`imlui_smoke_host`): call `Engine::run()` `n` times on the same `Engine`, failing when a run renders nothing. For `smoke.rerun`. |
+| `IMLUI_SMOKE_TITLE_BAR=0` | Test host's smoke app only (`tests/data/smoke_app/main.lua`): open the window without the system title bar and draw the app's own `TitleBar`. For `smoke.no_title_bar.*`. |
+| `IMLUI_OVERLAY_SHOT=<file>` | `MemoryOverlayTest.DISABLED_Screenshot` only: the file the overlay's headless screenshot is written to. See [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings). |
+| `IMLUI_UI_FLAKY=1` | The failing UI test app only (`tests/ui_app/failing/flaky_test.lua`): registers a test that passes and fails at random, for `--repeat`'s `FLAKY` report (`ui_tests.failing` sets it for one run). |
 | `IMLUI_SMOKE_NO_EMBEDDED_APP=1` | Test host only (`imlui_smoke_host`, read by `tests/smoke_host/main.cpp`, not the library): leave the embedded smoke app out, so `app:/` comes from the archives next to the executable. For the `pak` run of `smoke.modes`. |
 
 ### Resource tools
@@ -1035,19 +1047,23 @@ The [headless frame harness](#the-headless-frame-harness) has no GPU, so what th
 ([Renderers](architecture.md#renderers)) draw is compared on screen, by `tests/compare_renderers.ps1` (Windows,
 PowerShell 7, a desktop session). It runs an app once per renderer with `IMLUI_RENDERER`, by default the test host
 on `tests/data/renderer_compare.lua` (a still page: text at several sizes, icons, controls, images filtered and
-nearest, a Canvas, a Plot), puts the window on top without activating it, copies its client area from the screen, and
-compares each screenshot with the first: the largest channel difference, how many pixels differ, and the mean
-brightness, which a gamma or sRGB mistake would move. It writes the screenshots and a diff image per pair (red where
-they differ) to `build/<preset>/renderer_compare/`:
+nearest, a Canvas, a Plot), finds the process's window, puts it on top without activating it, copies its client area
+from the screen, and compares each screenshot with the first: the largest channel difference, how many pixels differ,
+and the mean brightness, which a gamma or sRGB mistake would move. It writes the screenshots and a diff image per pair
+(red where they differ) to `build/<preset>/renderer_compare/`:
 
 ```sh
 pwsh tests/compare_renderers.ps1 -Exe build/clang-debug/bin/imlui_smoke_host.exe
-pwsh tests/compare_renderers.ps1 -Exe build/clang-debug/bin/imlui_smoke_host.exe -Renderers opengl,gpu -Script my_page.lua -Title "my title"
+pwsh tests/compare_renderers.ps1 -Exe build/clang-debug/bin/imlui_smoke_host.exe -Renderers opengl,gpu -Script my_page.lua
 ```
 
-On Windows 11 the expected result is about 20 differing pixels, all in the window's rounded corners (the
-compositor's), and the same mean brightness: Direct3D 12 and Vulkan draw what OpenGL does. It isn't a ctest: it
-needs the screen to itself for a few seconds.
+It exits with 1 when a renderer didn't run as asked (the window logged `renderer X instead of Y`, or no `renderer:`
+line, or not the one asked for: it would compare another renderer with the first; or a name isn't a renderer), or
+when a screenshot differs from
+the first in more than `-MaxDifferingPixels` pixels (200, by more than 2 in a channel) or by more than
+`-MaxBrightnessDelta` (0.5) in mean brightness; 0 otherwise. On Windows 11 the expected result is about 20 differing
+pixels, all in the window's rounded corners (the compositor's), and the same mean brightness: Direct3D 12 and Vulkan
+draw what OpenGL does. It isn't a ctest: it needs the screen to itself for a few seconds.
 
 ### The headless frame harness
 
