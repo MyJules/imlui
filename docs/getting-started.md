@@ -19,7 +19,7 @@ Clang.
 | OpenGL | Provided by the system driver (`find_package(OpenGL)`). |
 | Direct3D 12, Vulkan, Metal | For the SDL_GPU renderer (`ApplicationWindow { renderer = "gpu" }`): Direct3D 12 comes with the Windows SDK and the OS, Metal with macOS; Vulkan needs no SDK (SDL carries its headers and loads the system's loader at run time). |
 
-You don't install anything else. Dear ImGui 1.92.9b (docking branch), Lua 5.4.8, SDL 3.4.20, spdlog 1.15.3, stb_image 2.34 and zstd
+You don't install anything else. Dear ImGui 1.93.1 (docking branch), Lua 5.4.8, SDL 3.4.20, spdlog 1.15.3, stb_image 2.34 and zstd
 1.5.7 are vendored in imlui's `external/` and built as plain static libraries. Roboto Regular/Medium and Material
 Icons Round are in `external/fonts/`, and the library embeds them.
 

@@ -54,14 +54,14 @@ void drawShadow(ImDrawList* dl, ImVec2 a, ImVec2 b, float rounding, float level)
 // - use the true radius, clamped only to half the side it spans (so radius >= h/2 is an exact pill),
 // - tessellate arcs by their length in pixels (about one segment per 2px), so curves stay smooth at any scale,
 // - snap rects to whole pixels; strokes are whole pixels wide and lie inside the shape, so they stay crisp.
-// Sizes are pixels (dp-scaled by the caller). `corners` takes ImDrawFlags_RoundCorners* flags.
+// Sizes are pixels (dp-scaled by the caller). `corners` takes ImDrawFlags_Round* flags.
 
 /// Fills the rect [a, b] with rounded corners.
 void fillRoundRect(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, Color c,
-                   ImDrawFlags corners = ImDrawFlags_RoundCornersAll);
+                   ImDrawFlags corners = ImDrawFlags_RoundAll);
 /// Strokes the outline of the rect [a, b], inside it. `radius` is the outer radius.
 void strokeRoundRect(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, Color c, float thickness,
-                     ImDrawFlags corners = ImDrawFlags_RoundCornersAll);
+                     ImDrawFlags corners = ImDrawFlags_RoundAll);
 void fillCircle(ImDrawList* dl, ImVec2 center, float radius, Color c);
 /// Strokes a circle inside `radius` (the outer edge of the ring).
 void strokeCircle(ImDrawList* dl, ImVec2 center, float radius, Color c, float thickness);
@@ -306,7 +306,7 @@ void pathQuarter(ImDrawList* dl, ImVec2 c, float r, int quadrant) {
 }
 
 ImDrawFlags cornerFlags(ImDrawFlags corners) {
-    return (corners & ImDrawFlags_RoundCornersMask_) == 0 ? ImDrawFlags_RoundCornersAll : corners;
+    return (corners & ImDrawFlags_RoundMask_) == 0 ? ImDrawFlags_RoundAll : corners;
 }
 
 /// Largest radius [a, b] allows for `corners`: half a side when both of its corners are rounded, the whole side
@@ -314,17 +314,17 @@ ImDrawFlags cornerFlags(ImDrawFlags corners) {
 float maxRadius(ImVec2 a, ImVec2 b, ImDrawFlags corners) {
     const auto both = [&](int side) { return (corners & side) == side; };
     const float w = b.x - a.x, h = b.y - a.y;
-    const float rw = w * (both(ImDrawFlags_RoundCornersTop) || both(ImDrawFlags_RoundCornersBottom) ? 0.5f : 1.0f);
-    const float rh = h * (both(ImDrawFlags_RoundCornersLeft) || both(ImDrawFlags_RoundCornersRight) ? 0.5f : 1.0f);
+    const float rw = w * (both(ImDrawFlags_RoundTop) || both(ImDrawFlags_RoundBottom) ? 0.5f : 1.0f);
+    const float rh = h * (both(ImDrawFlags_RoundLeft) || both(ImDrawFlags_RoundRight) ? 0.5f : 1.0f);
     return std::max(0.0f, std::min(rw, rh));
 }
 
 void pathRoundRect(ImDrawList* dl, ImVec2 a, ImVec2 b, float r, ImDrawFlags corners) {
-    if ((corners & ImDrawFlags_RoundCornersMask_) == ImDrawFlags_RoundCornersNone) r = 0.0f;
+    if ((corners & ImDrawFlags_RoundMask_) == ImDrawFlags_RoundNone) r = 0.0f;
     r = std::clamp(r, 0.0f, maxRadius(a, b, corners));
     const auto at = [&](int corner) { return (corners & corner) != 0 ? r : 0.0f; };
-    const float tl = at(ImDrawFlags_RoundCornersTopLeft), tr = at(ImDrawFlags_RoundCornersTopRight);
-    const float br = at(ImDrawFlags_RoundCornersBottomRight), bl = at(ImDrawFlags_RoundCornersBottomLeft);
+    const float tl = at(ImDrawFlags_RoundTopLeft), tr = at(ImDrawFlags_RoundTopRight);
+    const float br = at(ImDrawFlags_RoundBottomRight), bl = at(ImDrawFlags_RoundBottomLeft);
     pathQuarter(dl, {a.x + tl, a.y + tl}, tl, 2);
     pathQuarter(dl, {b.x - tr, a.y + tr}, tr, 3);
     pathQuarter(dl, {b.x - br, b.y - br}, br, 0);

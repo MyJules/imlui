@@ -1092,7 +1092,7 @@ Script errors are logged at error level automatically.
 | `deltaTime() -> seconds` | Duration of the last frame. |
 | `fps() -> number` | Current frame rate (ImGui's moving average). |
 | `isDark() -> bool` | Whether the current theme is dark. |
-| `imguiVersion() -> string` | Dear ImGui version, for example `"1.92.9b"`. |
+| `imguiVersion() -> string` | Dear ImGui version, for example `"1.93.1"`. |
 | `quit()` | Ends the frame loop and exits. |
 | `reload()` | Reloads the script before the next frame (like saving a file). A reload that fails keeps the old UI and undoes what the failed script set while loading: the theme, the title, the zoom, the window size, the zoom shortcuts and culling stay as they were. |
 | `setTitle(title)` | Sets the native window title, unless the `ApplicationWindow` has a `title` prop. See the note below. |

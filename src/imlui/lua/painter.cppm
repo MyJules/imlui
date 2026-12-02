@@ -105,12 +105,14 @@ int line(lua::State* state) {
     const ImVec2 a = pt(state, 2), b = pt(state, 4);
     const Color c = colorArg(state, 6, theme().scheme.onSurface);
     const float thickness = dp(num(state, 7, 1.0f));
+    // A line runs through the middle of the pixels at its ends: (x + 0.5, y + 0.5) for the pixel at (x, y), what
+    // ImGui's AddLine did before 1.93 (it added the half pixel itself; since 1.93 its coordinates are the stroke's
+    // center line). Scripts keep drawing where they did.
     if (a.y != b.y && a.x != b.x) {
-        target->AddLine(a, b, u32(c), thickness);
+        target->AddLine({a.x + 0.5f, a.y + 0.5f}, {b.x + 0.5f, b.y + 0.5f}, u32(c), thickness);
         return 0;
     }
-    // Axis-aligned: a pixel-snapped band. ImGui's AddLine centers its stroke on (x + 0.5, y + 0.5), the
-    // middle of the pixel at (x, y); the band is centered there too, `px` whole pixels wide.
+    // Axis-aligned: a pixel-snapped band, centered on the same line, `px` whole pixels wide.
     const float px = std::max(1.0f, std::floor(thickness + 0.5f));
     const float offset = 0.5f - px * 0.5f;
     if (a.y == b.y)

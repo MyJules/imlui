@@ -95,7 +95,7 @@ using `imlui.widgets.common`:
   ImGui names those by the string alone, ignoring the ID stack, so a fixed name would make two instances share one
   window; this one adds the hash of `id` in the element's ID scope and stays the same when the label changes.
 - The shape helpers for anything rounded or outlined: `fillRoundRect`/`strokeRoundRect` (with optional
-  `ImDrawFlags_RoundCorners*`), `fillCircle`/`strokeCircle`, `strokeArc`, and `hLine`/`vLine` for dividers. Don't
+  `ImDrawFlags_Round*`), `fillCircle`/`strokeCircle`, `strokeArc`, and `hLine`/`vLine` for dividers. Don't
   use `ImDrawList::AddRect`/`AddRectFilled` with a rounding, or `AddCircle*`: ImGui shrinks the radius (a pill gets
   flat ends), uses few segments at small radii, and draws 1px strokes at fractional positions, so they look soft.
   The helpers use the true radius (clamped to half the side, so `radius = h / 2` is an exact pill), tessellate by

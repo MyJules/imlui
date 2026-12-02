@@ -74,7 +74,7 @@ void drawUnderline(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, Color c, fl
     const float w = std::max(1.0f, std::round(width));
     const ImVec2 clipA{a.x, std::round(b.y) - w};
     dl->PushClipRect(clipA, b, true);
-    md::fillRoundRect(dl, a, b, radius, c, ImDrawFlags_RoundCornersBottom);
+    md::fillRoundRect(dl, a, b, radius, c, ImDrawFlags_RoundBottom);
     dl->PopClipRect();
 }
 

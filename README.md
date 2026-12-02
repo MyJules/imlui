@@ -74,7 +74,7 @@ ctest --preset clang-debug               # ctest ... -L package: only the packag
 cmake --install build/clang-debug --prefix <prefix>   # the package for find_package(imlui)
 ```
 
-Dependencies are vendored in `external/` (Dear ImGui 1.92.9b docking, Lua 5.4.8, SDL 3.4.20, spdlog 1.15.3, stb_image 2.34,
+Dependencies are vendored in `external/` (Dear ImGui 1.93.1 docking, Lua 5.4.8, SDL 3.4.20, spdlog 1.15.3, stb_image 2.34,
 zstd 1.5.7; stb_image_write 1.19 for the UI tests' screenshots only) and are built as plain libraries. Project code only uses them through module wrappers.
 
 `external/fonts/` holds Roboto Regular and Medium plus Material Icons Round (Apache 2.0), and for the Fluent design
@@ -83,7 +83,7 @@ zstd 1.5.7; stb_image_write 1.19 for the UI tests' screenshots only) and are bui
 them and `src/resources/imlui.lua` (zstd-compressed, listed in the resource manifest `src/resources/resources.lua`),
 and `imlui_add_resources` embeds an app's own files the same way, from its own manifest, so an executable runs on
 its own; a `.pak` archive or loose files next to it still override.
-ImGui 1.92 rasterizes glyphs on demand, so every text style and icon size stays sharp, including
+ImGui (since 1.92) rasterizes glyphs on demand, so every text style and icon size stays sharp, including
 when the theme's `fontScale` changes.
 
 Scripts **hot-reload** when you save any `.lua` file next to the script (or a file it read). In dev builds

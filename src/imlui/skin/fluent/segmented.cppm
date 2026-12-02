@@ -143,9 +143,9 @@ bool segmented(const Look& look, const char* id, const std::vector<std::string>&
             fadedColors(item.id, state, [&](State st) { return segmentColors(look, st, sel).box; });
 
         // The outer corners only: the first segment's left ones, the last's right ones.
-        ImDrawFlags corners = ImDrawFlags_RoundCornersNone;
-        if (i == 0) corners |= ImDrawFlags_RoundCornersLeft;
-        if (i == n - 1) corners |= ImDrawFlags_RoundCornersRight;
+        ImDrawFlags corners = ImDrawFlags_RoundNone;
+        if (i == 0) corners |= ImDrawFlags_RoundLeft;
+        if (i == n - 1) corners |= ImDrawFlags_RoundRight;
         const float inset = stroke;
         const ImVec2 fa{a.x + (i == 0 ? inset : 0.0f), a.y + inset}, fb{b.x - (i == n - 1 ? inset : 0.0f), b.y - inset};
         md::fillRoundRect(dl, fa, fb, std::max(0.0f, radius - inset), box.fill, corners);

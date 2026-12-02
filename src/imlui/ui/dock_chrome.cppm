@@ -353,7 +353,7 @@ AreaLook areaLook(const ImGuiDockNode& node, const Skin::DockChrome& chrome) {
         std::string_view label = window->Name;
         if (const auto hidden = label.find("##"); hidden != std::string_view::npos) label = label.substr(0, hidden);
         tab.label = label;
-        tab.selected = bar->VisibleTabId == item.ID;
+        tab.selected = bar->VisibleTabContentsId == item.ID;
         // ImGui's close button: its ID, and when it shows (TabItemLabelAndCloseButton).
         const ImGuiID close = window->HasCloseButton ? ImHashStr("#CLOSE", 0, window->ID) : 0;
         const bool closeHovered = close != 0 && g.HoveredId == close;

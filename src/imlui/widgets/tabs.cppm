@@ -115,7 +115,7 @@ bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool 
         float ih = secondary ? dp(2) : dp(3);
         if (x1 > x0)
             fillRoundRect(dl, {x0, p.y + h - ih}, {x1, p.y + h}, secondary ? 0.0f : dp(3),
-                          indicatorDisabled ? disabledContent() : s.primary, ImDrawFlags_RoundCornersTop);
+                          indicatorDisabled ? disabledContent() : s.primary, ImDrawFlags_RoundTop);
     }
     if (ring) focusRing(dl, ring->first, ring->second, 0.0f);
     ImGui::PopID();

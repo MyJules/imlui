@@ -1862,7 +1862,10 @@ scroll with them ([Pen and touch](lua-api.md#pen-and-touch)). The pen and the fi
 colors are color spec strings or `{r, g, b, a}` tables (anything else uses the default). Rectangles and circles
 are drawn with the crisp Material shape helpers: true corner radii, smooth arcs and pixel-snapped strokes.
 Horizontal and vertical lines are pixel-snapped bands a whole number of pixels thick; diagonal lines and polylines
-use ImGui's anti-aliased lines.
+use ImGui's anti-aliased lines. A line runs through the middle of the pixels at its ends, `(x + 0.5, y + 0.5)` in
+pixels, whatever its direction (the band of an axis-aligned line is centered there); a polyline's stroke is centered
+on its points as given. Both stay as they were before ImGui 1.93, whose `AddLine` no longer adds that half pixel: the
+painter adds it.
 
 | Method | Defaults |
 |---|---|

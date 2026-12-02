@@ -404,18 +404,19 @@ export using ::ImGuiMouseButton_Left;
 
 export using ::ImDrawFlags_;
 export using ::ImDrawFlags_None;
-export using ::ImDrawFlags_RoundCornersAll;
-export using ::ImDrawFlags_RoundCornersLeft;
-export using ::ImDrawFlags_RoundCornersRight;
-export using ::ImDrawFlags_RoundCornersTop;
-export using ::ImDrawFlags_RoundCornersBottom;
-export using ::ImDrawFlags_RoundCornersTopLeft;
-export using ::ImDrawFlags_RoundCornersTopRight;
-export using ::ImDrawFlags_RoundCornersBottomLeft;
-export using ::ImDrawFlags_RoundCornersBottomRight;
-export using ::ImDrawFlags_RoundCornersNone;
-export using ::ImDrawFlags_RoundCornersMask_;
+export using ::ImDrawFlags_RoundAll;
+export using ::ImDrawFlags_RoundLeft;
+export using ::ImDrawFlags_RoundRight;
+export using ::ImDrawFlags_RoundTop;
+export using ::ImDrawFlags_RoundBottom;
+export using ::ImDrawFlags_RoundTopLeft;
+export using ::ImDrawFlags_RoundTopRight;
+export using ::ImDrawFlags_RoundBottomLeft;
+export using ::ImDrawFlags_RoundBottomRight;
+export using ::ImDrawFlags_RoundNone;
+export using ::ImDrawFlags_RoundMask_;
 export using ::ImDrawFlags_Closed;
+export using ::ImDrawFlags_AALineEnds;
 
 // --------------------------------------------------------------- functions
 export namespace ImGui {
@@ -716,12 +717,12 @@ int bakedFontCount();
 /// before each sample: the sizes baked by a zoom long gone stay until the atlas is full, a bounded cache whose fill
 /// level depends on what ran before.
 void compactFontAtlas();
-/// Points every dock tree's root at live nodes again. ImGui (1.92.9b docking) merges a dock area a window leaves
-/// empty into its sibling and deletes it in the middle of a frame (DockNodeRemoveWindow, DockNodeTreeMerge: a
-/// window docked elsewhere by SetNextWindowDockID, or made NoDocking), but the root keeps the deleted node as its
-/// central node (and as its only node with windows) until the next NewFrame, and a window that docks later in the
-/// same frame reads it (DockContextBindNodeToWindow, DockNodeUpdateHasCentralNodeChild, DockBuilderGetCentralNode):
-/// a use after free. Called before each Window and DockSpace renders, and after each frame (windows::collect).
+/// Points every dock tree's root at live nodes again. ImGui (docking branch, 1.92.9b to 1.93.1) merges a dock area
+/// a window leaves empty into its sibling and deletes it in the middle of a frame (DockNodeRemoveWindow,
+/// DockNodeTreeMerge: a window docked elsewhere by SetNextWindowDockID, or made NoDocking), but the root keeps the
+/// deleted node as its central node (and as its only node with windows) until the next NewFrame, and a window that
+/// docks later in the same frame reads it (DockContextBindNodeToWindow, DockNodeUpdateHasCentralNodeChild,
+/// DockBuilderGetCentralNode): a use after free. Called before each Window and DockSpace renders, and after each frame (windows::collect).
 void repairDockRoots();
 /// Takes window `id` out of its dock node now (DockContextProcessUndockWindow), then repairDockRoots(): before a
 /// docked window's Begin docks it elsewhere.

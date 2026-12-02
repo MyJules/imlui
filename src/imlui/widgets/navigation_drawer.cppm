@@ -125,7 +125,7 @@ bool beginModalDrawer(const char* id, bool* open, float width) {
     fillRoundRect(dl, f->viewportMin, f->viewportMax, 0.0f, s.scrim.withAlpha(0.32f * f->t));
     const float radius = dp(shape().large);
     drawShadow(dl, f->sheetMin, f->sheetMax, radius, f->t);
-    fillRoundRect(dl, f->sheetMin, f->sheetMax, radius, s.surfaceContainerLow, ImDrawFlags_RoundCornersRight);
+    fillRoundRect(dl, f->sheetMin, f->sheetMax, radius, s.surfaceContainerLow, ImDrawFlags_RoundRight);
     beginModalDrawerSheet(*f, dp(12), s.surfaceContainerLow);
     return true;
 }

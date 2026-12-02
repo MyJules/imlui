@@ -2,7 +2,7 @@
 
 imlui is a declarative, QML-like UI toolkit. You describe the whole UI in **Lua**, including the window
 title and size, layout, state and theme. A **C++20-modules** backend renders that description every frame
-with **Dear ImGui 1.92** and a **Material 3** look: a seed-generated color scheme, the M3 type scale, Roboto,
+with **Dear ImGui 1.93** and a **Material 3** look: a seed-generated color scheme, the M3 type scale, Roboto,
 Material Icons, state layers and disabled colors.
 
 ```lua

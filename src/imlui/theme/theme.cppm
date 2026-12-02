@@ -383,7 +383,6 @@ void applyNow(const Theme& t) {
     // scrollbars, popups) than the default 0.30px error, and anti-aliasing on (ImGuiStyle's default, made explicit).
     st.CircleTessellationMaxError = 0.10f;
     st.AntiAliasedLines = true;
-    st.AntiAliasedLinesUseTex = true;
     st.AntiAliasedFill = true;
 
     const float scale = dpiScale();

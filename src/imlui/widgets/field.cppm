@@ -169,9 +169,9 @@ void drawFieldBackground(const FieldFrame& f, bool focused, bool hovered, bool d
     const ImVec2 q{f.p.x + f.w, f.p.y + f.h};
     const float rnd = dp(shape().extraSmall);
     fillRoundRect(dl, f.p, q, rnd, dis ? s.onSurface.withAlpha(0.04f) : s.surfaceContainerHighest,
-                  ImDrawFlags_RoundCornersTop);
+                  ImDrawFlags_RoundTop);
     if (hovered && !focused && !dis)
-        fillRoundRect(dl, f.p, q, rnd, s.onSurface.withAlpha(0.08f), ImDrawFlags_RoundCornersTop);
+        fillRoundRect(dl, f.p, q, rnd, s.onSurface.withAlpha(0.08f), ImDrawFlags_RoundTop);
 }
 
 void drawSupporting(ImVec2 at, float w, std::string_view text, bool error, bool dis) {

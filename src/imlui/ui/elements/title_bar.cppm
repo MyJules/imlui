@@ -138,7 +138,10 @@ void TitleBar::render(Frame& frame) {
     const std::optional<ImVec2> intrinsic = m_row.intrinsicSize(frame, contentW);
     const float contentH = intrinsic ? intrinsic->y : m_contentHeight;
     const float barH = std::max(l.height, contentH);
-    if (m_color) frame.drawList()->AddRectFilled(p, {p.x + w, p.y + barH}, m_color->u32());
+    // On whole pixels: ImGui anti-aliases a filled rect's fractional edges.
+    if (m_color)
+        frame.drawList()->AddRectFilled({std::round(p.x), std::round(p.y)},
+                                        {std::round(p.x + w), std::round(p.y + barH)}, m_color->u32());
 
     ImGui::SetCursorScreenPos({p.x + l.contentLeft, p.y + std::floor((barH - contentH) * 0.5f)});
     {

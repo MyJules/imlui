@@ -21,7 +21,7 @@ bool navButton(const char* id, ImVec2 size);
 /// Material 3's focus indicator around the control [a, b] whose corner radius is `radius` (pixels): a ring in
 /// `secondary`, focusRingWidth() wide (3dp), focusRingOffset() outside the control (2dp); none when the width is 0.
 /// `corners`: the rounded ones (a segment of a segmented button).
-void focusRing(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, ImDrawFlags corners = ImDrawFlags_RoundCornersAll);
+void focusRing(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, ImDrawFlags corners = ImDrawFlags_RoundAll);
 
 } // namespace imlui::md
 

@@ -121,7 +121,8 @@ void drawCheck(ImDrawList* dl, ImVec2 c, float size, Color color) {
     const float u = size / 12.0f;
     const std::array<ImVec2, 3> points{
         {{c.x - 3.25f * u, c.y}, {c.x - 1.1f * u, c.y + 2.0f * u}, {c.x + 3.25f * u, c.y - 2.25f * u}}};
-    dl->AddPolyline(points.data(), static_cast<int>(points.size()), color.u32(), 1.5f * u);
+    // Anti-aliased ends, as ImGui's own check mark since 1.93.
+    dl->AddPolyline(points.data(), static_cast<int>(points.size()), color.u32(), 1.5f * u, ImDrawFlags_AALineEnds);
 }
 
 } // namespace

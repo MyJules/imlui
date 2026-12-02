@@ -203,7 +203,7 @@ void drawChart(const char* id, const std::vector<float>& values, const ChartOpti
             float y = py(value(i)), y0 = py(std::clamp(0.0f, mn, mx));
             fillRoundRect(dl, {x - bw * 0.5f, std::min(y, y0)}, {x + bw * 0.5f, std::max(y, y0)},
                           std::min(bw * 0.5f, palette.barRadius), i == hoverIdx ? palette.barHover : c,
-                          y > y0 ? ImDrawFlags_RoundCornersBottom : ImDrawFlags_RoundCornersTop);
+                          y > y0 ? ImDrawFlags_RoundBottom : ImDrawFlags_RoundTop);
         }
     } else {
         const ImU32 cTop = col(c.withAlpha(palette.areaAlpha)), cBot = col(c.withAlpha(0.0f));
@@ -254,7 +254,8 @@ void drawChart(const char* id, const std::vector<float>& values, const ChartOpti
             if (o.fill) // a vertical gradient under the line, between neighbouring points
                 for (std::size_t k = 0; k + 1 < linePoints.size(); ++k)
                     fillAreaBelow(dl, linePoints[k], linePoints[k + 1], bottom, cTop, cBot);
-            dl->AddPolyline(linePoints.data(), static_cast<int>(linePoints.size()), col(c), dp(2));
+            dl->AddPolyline(linePoints.data(), static_cast<int>(linePoints.size()), col(c), dp(2),
+                            ImDrawFlags_AALineEnds);
             i = end + 1;
         }
     }

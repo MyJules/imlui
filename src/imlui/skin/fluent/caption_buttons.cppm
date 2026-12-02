@@ -52,13 +52,14 @@ void drawGlyph(ImDrawList* dl, CaptionButton kind, ImVec2 o, float g, float t, I
         break;
     }
     case CaptionButton::Maximize:
-        // A square outline: ImGui's AddRect strokes the rect's inside half a pixel in, so it lands on whole pixels.
-        dl->AddRect({o.x + t * 0.5f, o.y + t * 0.5f}, {o.x + g - t * 0.5f, o.y + g - t * 0.5f}, col, t, t);
+        // A square outline: ImGui's AddRect strokes inside the rect, on the whole pixels [o, o + t) along each side.
+        // Its rounding is the outer radius.
+        dl->AddRect(o, {o.x + g, o.y + g}, col, 1.5f * t, t);
         break;
     case CaptionButton::Restore: {
         // The front square at the bottom-left, the back one's top and right edges showing above and to its right.
         const float back = std::round(g * 0.2f), side = g - back;
-        dl->AddRect({o.x + t * 0.5f, o.y + back + t * 0.5f}, {o.x + side - t * 0.5f, o.y + g - t * 0.5f}, col, t, t);
+        dl->AddRect({o.x, o.y + back}, {o.x + side, o.y + g}, col, 1.5f * t, t);
         bar(dl, o.x + back, o.y, o.x + g - t, o.y + t, col);           // the back square's top
         bar(dl, o.x + g - t, o.y, o.x + g, o.y + side, col);           // its right side
         bar(dl, o.x + back, o.y, o.x + back + t, o.y + back, col);     // its left side, down to the front square
@@ -66,7 +67,8 @@ void drawGlyph(ImDrawList* dl, CaptionButton kind, ImVec2 o, float g, float t, I
         break;
     }
     case CaptionButton::Close: {
-        // Anti-aliased diagonals between pixel centers.
+        // Anti-aliased diagonals between the centers of the square's corner pixels (AddLine's points are the
+        // stroke's center line).
         const float a = t * 0.5f, b = g - t * 0.5f;
         dl->AddLine({o.x + a, o.y + a}, {o.x + b, o.y + b}, col, t);
         dl->AddLine({o.x + b, o.y + a}, {o.x + a, o.y + b}, col, t);
@@ -110,7 +112,9 @@ bool captionButton(const Look& look, const char* id, CaptionButton kind, ImVec2 
     const ControlColors col = fadedColors(item.id, state, colorsOf);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 q{p.x + size.x, p.y + size.y};
-    if (col.fill.a > 0.0f) dl->AddRectFilled(p, q, col.fill.u32());
+    // On whole pixels: ImGui anti-aliases a filled rect's fractional edges (a fractional dp scale).
+    if (col.fill.a > 0.0f)
+        dl->AddRectFilled({std::round(p.x), std::round(p.y)}, {std::round(q.x), std::round(q.y)}, col.fill.u32());
     const float g = std::round(dp(captionGlyph));
     const float t = std::max(1.0f, std::round(dp(1)));
     const ImVec2 o{std::round(p.x + (size.x - g) * 0.5f), std::round(p.y + (size.y - g) * 0.5f)};

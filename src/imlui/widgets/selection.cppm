@@ -278,9 +278,9 @@ bool segmented(const char* id, const std::vector<std::string>& items, int* curre
         ImGuiID sid = ImGui::GetItemID();
         const bool focused = focusVisible();
         ImGui::PopID();
-        ImDrawFlags corners = n == 1 ? ImDrawFlags_RoundCornersAll
-                            : i == 0 ? ImDrawFlags_RoundCornersLeft
-                            : i == n - 1 ? ImDrawFlags_RoundCornersRight : ImDrawFlags_RoundCornersNone;
+        ImDrawFlags corners = n == 1 ? ImDrawFlags_RoundAll
+                            : i == 0 ? ImDrawFlags_RoundLeft
+                            : i == n - 1 ? ImDrawFlags_RoundRight : ImDrawFlags_RoundNone;
         bool sel = *current == i;
         Color fg = dis ? disabledContent() : (sel ? s.onSecondaryContainer : s.onSurface);
         float selT = animate(sid + 7, sel ? 1.0f : 0.0f, 18.0f);

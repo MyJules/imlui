@@ -531,12 +531,12 @@ bool spinBox(const Look& look, const char* id, double* v, double vmin, double vm
     const bool atMax = *v >= vmax, atMin = *v <= vmin;
     if (atMax) ImGui::BeginDisabled();
     if (spinButton(look, "##inc", {buttonsX, a.y + stroke}, {b.x - stroke, midY}, "keyboard_arrow_up",
-                   (a.y + midY) * 0.5f + nudge, ImDrawFlags_RoundCornersTopRight))
+                   (a.y + midY) * 0.5f + nudge, ImDrawFlags_RoundTopRight))
         steps = 1;
     if (atMax) ImGui::EndDisabled();
     if (atMin) ImGui::BeginDisabled();
     if (spinButton(look, "##dec", {buttonsX, midY}, {b.x - stroke, b.y - stroke}, "keyboard_arrow_down",
-                   (midY + b.y) * 0.5f - nudge, ImDrawFlags_RoundCornersBottomRight))
+                   (midY + b.y) * 0.5f - nudge, ImDrawFlags_RoundBottomRight))
         steps = -1;
     if (atMin) ImGui::EndDisabled();
     ImGui::PopStyleVar();

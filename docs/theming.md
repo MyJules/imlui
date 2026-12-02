@@ -534,7 +534,7 @@ pushed font: text measured or drawn with an explicit size keeps to it too). The 
 ImGui's 8192-pixel font atlas: a font's glyphs may be at most 8 font heights wide or tall (`checkFont` rejects a font
 with a larger one, see [Fonts](#fonts)), so one is at most 4096 pixels, where a glyph larger than the atlas would
 abort the program ("Out of texture memory"). Very large text with many distinct glyphs in one frame can still fill
-the atlas; ImGui frees sizes no longer drawn. ImGui 1.92 rasterizes glyphs on demand at each size, so one
+the atlas; ImGui frees sizes no longer drawn. ImGui (since 1.92) rasterizes glyphs on demand at each size, so one
 font file per weight covers everything. If a Roboto file is missing, a warning is logged and ImGui's default font
 is used. A theme can replace both faces with the app's own typeface (see [Fonts](#fonts)).
 
@@ -565,7 +565,7 @@ theme {
 | any other key | A **named font**, drawn by elements with `font = "<key>"` (`Text`, `Label`, `Button`), by `p:text(..., style, font)` in a Canvas and measured by `textSize(text, style, font)`, at the size of their text style. `"regular"` and `"medium"` name the type-scale faces. |
 
 - **Loading.** `theme{}` loads the fonts at once (so problems are reported while the script runs) and switches to
-  them with the rest of the theme at the start of the next frame. Fonts are size-independent in ImGui 1.92, so one
+  them with the rest of the theme at the start of the next frame. Fonts are size-independent in ImGui (since 1.92), so one
   file per face covers every style, `fontScale` and DPI. The font data is read through Resources without a copy,
   so fonts embedded in the executable work the same as files.
 - **Errors.** A missing file, a file that isn't a font, a damaged font, a name that leaves its prefix's root

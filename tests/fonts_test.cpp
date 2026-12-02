@@ -399,14 +399,17 @@ TEST_F(FontsTest, PainterTextTakesANamedFont) {
     apply(R"(ui.theme { fonts = { mono = "app:/fonts/Roboto-Medium.ttf" } })");
     ImFont* mono = namedFont("mono");
     ASSERT_NE(mono, nullptr);
-    // Text's horizontal extent in the last frame: the vertices with glyph UVs (shapes use the white pixel).
+    // Text's horizontal extent in the last frame: the vertices in the text's color (the painter's default,
+    // onSurface) with glyph UVs. Filled shapes use the white pixel; since ImGui 1.93 strokes and round corners also
+    // sample the atlas (its baked lines and corners), but none is drawn in the text's color here.
     const auto paintedWidth = [&](std::string_view root) {
         m_h.renderFrame(root);
         const ImVec2 white = ImGui::GetIO().Fonts->TexUvWhitePixel;
+        const ImU32 textColor = ImGui::ColorConvertFloat4ToU32(theme().scheme.onSurface.vec4());
         float left = 3.4e38f, right = -3.4e38f;
         for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
             for (const auto& v : list->VtxBuffer)
-                if (v.uv.x != white.x || v.uv.y != white.y) {
+                if (v.col == textColor && (v.uv.x != white.x || v.uv.y != white.y)) {
                     left = v.pos.x < left ? v.pos.x : left;
                     right = v.pos.x > right ? v.pos.x : right;
                 }

@@ -83,7 +83,9 @@ void TopAppBar::render(Frame& frame) {
     const float w = frame.resolvedWidth();
     ImDrawList* dl = frame.drawList();
     const Color bg = m_color.value_or(chrome.background);
-    dl->AddRectFilled(p, {p.x + w, p.y + h}, ImGui::ColorConvertFloat4ToU32(bg.vec4()));
+    // On whole pixels: ImGui anti-aliases a filled rect's fractional edges.
+    dl->AddRectFilled({std::round(p.x), std::round(p.y)}, {std::round(p.x + w), std::round(p.y + h)},
+                      ImGui::ColorConvertFloat4ToU32(bg.vec4()));
 
     float titleX = p.x + frame.dp(16);
     if (!m_navigationIcon.empty()) {

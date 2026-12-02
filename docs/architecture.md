@@ -17,7 +17,7 @@ flowchart TD
     TY --> N["Lua bridge<br/>imlui.lua.node / value / errors / painter / native"]
     C --> W
     W --> TH["Theme<br/>imlui.theme.*, imlui.color.*"]
-    W --> I["Dear ImGui 1.92<br/>(import imgui)"]
+    W --> I["Dear ImGui 1.93<br/>(import imgui)"]
     I --> G["SDL3 + OpenGL 3.3 or SDL_GPU<br/>imlui.platform.window"]
     E["Engine<br/>imlui.app.engine"] -.owns.-> G
     E -.runs.-> S
@@ -422,7 +422,7 @@ modal drawer, the snackbars) are `NoDocking`.
   renders: into the background channel a floating group's background (a DockSpace's, when the skin's `dockSpace` is set) and each visible leaf's pane (marking the
   node's background drawn, so ImGui adds none at the end of the frame), into the foreground one a floating group's
   frame, each tab bar's divider, its tabs (`Skin::dockTab`, from the tab bar's `Tabs`, `BarRect`, `ScrollingAnim`,
-  `VisibleTabId`, and the hovered, active and nav IDs, the close button's ID being ImGui's `#CLOSE` seeded with the
+  `VisibleTabContentsId`, and the hovered, active and nav IDs, the close button's ID being ImGui's `#CLOSE` seeded with the
   window's) and the selected tab's indicator (its ends animated relative to the tab bar, so it slides between tabs),
   and a hovered (after ImGui's 0.04 s) or dragged splitter's handle (the splitter's ID is ImGui's: `##Splitter`
   under `PushID(node->ID)` in the host window, whose ID stack is its own ID). A tab is drawn only when its window's
@@ -1883,11 +1883,14 @@ never includes their headers directly. Only the wrapper modules above do, in the
 
 See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-imlui-to-your-project).
 
-- **Dear ImGui 1.92.9b, docking branch** (`v1.92.9b-docking`, the core files and both backends unchanged from that
+- **Dear ImGui 1.93.1, docking branch** (`v1.93.1-docking`, the core files and both backends unchanged from that
   tag; docking and multi-viewports are compiled in, each turned on by a root prop: `docking`, `viewports`), plus `imgui_impl_sdlgpu3` (`.cpp`, `.h` and
   `_shaders.h`) from the same tag. Built with the SDL3 (`imgui_impl_sdl3`), OpenGL 3 and SDL_GPU backends, `IMGUI_DISABLE_OBSOLETE_FUNCTIONS`, and a user config (`external/imlui_imconfig.h`). The config
-  routes `IM_ASSERT` to a handler that reports the failing expression and the ImGui window, then aborts. ImGui 1.92
-  rasterizes glyphs on demand, so every text and icon size stays sharp.
+  routes `IM_ASSERT` to a handler that reports the failing expression and the ImGui window, then aborts. ImGui (since
+  1.92) rasterizes glyphs on demand, so every text and icon size stays sharp. Since 1.93 its `ImDrawList` coordinates
+  describe shape outlines: `AddLine` adds no half pixel, `AddRect`/`AddCircle` stroke inside the shape, a filled
+  rect's fractional edges are anti-aliased; imlui's own drawing goes through the `md::` shape helpers, which snap and
+  place their strokes themselves, and the few direct calls give whole-pixel or outline coordinates.
 - **Lua 5.4.8**, compiled as C++ in one translation unit (`external/lua_cxx/imlui_lua.cpp` includes Lua's
   `onelua.c`), without the `lua`/`luac` executables.
   - The vendored sources are unchanged. The file sets the error-handling hooks (`LUAI_THROW`/`LUAI_TRY`), so Lua
