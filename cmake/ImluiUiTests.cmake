@@ -9,7 +9,8 @@
 #     runs `<target> --list`, which prints the test ids (`<file>::<name>`), and adds the test `<target>/<id>` that runs
 #     `<target> --filter <id>`. The tests have the label `uitest` and the LABELS given. A file that doesn't load is
 #     listed as `<file>` alone, a test that fails with the load error. When the executable isn't built, or --list
-#     fails, one failing test `<target>/discovery` says so. Ids with `;` aren't supported (CMake's list separator).
+#     fails, one failing test `<target>/discovery` says so. An id may hold any character, `;`, `[` and `]`
+#     included (the script reads --list line by line, never as a CMake list).
 #
 #     SNAPSHOTS <dir> (relative: to the current source dir): the folder of t:snapshot's golden images, passed to every
 #     CTest as `--snapshots <dir>`. Without it the runner finds them in `__snapshots__` in the test files' source folder,

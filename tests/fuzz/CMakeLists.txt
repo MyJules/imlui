@@ -20,9 +20,11 @@ target_sources(imlui_fuzz_support
 target_link_libraries(imlui_fuzz_support PUBLIC imlui_core PRIVATE ext::imgui)
 imlui_set_warnings(imlui_fuzz_support)
 imlui_set_hardening(imlui_fuzz_support)
+imlui_tidy_depends(imlui_fuzz_support)
 
 # imlui_add_fuzz_target(<name> LIBRARIES <libs...> [DEFINITIONS <defs...>] [SEEDS <files or folders...>])
 #   SEEDS: more inputs for the replay test, besides corpus/<name>/: files too large to check in, or built.
+#   The targets are added to the `tidy` target's dependencies (imlui_tidy_depends, ../CMakeLists.txt).
 function(imlui_add_fuzz_target name)
     cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "LIBRARIES;DEFINITIONS;SEEDS")
     set(targets imlui_fuzz_replay_${name})
@@ -38,6 +40,7 @@ function(imlui_add_fuzz_target name)
         imlui_set_warnings(${target})
         imlui_set_hardening(${target})
     endforeach()
+    imlui_tidy_depends(${targets})
     add_test(NAME fuzz.${name}
              COMMAND imlui_fuzz_replay_${name} ${CMAKE_CURRENT_SOURCE_DIR}/corpus/${name} ${arg_SEEDS})
     set_tests_properties(fuzz.${name} PROPERTIES LABELS fuzz TIMEOUT 300)
@@ -64,18 +67,6 @@ imlui_add_fuzz_target(names LIBRARIES imlui_core)
 imlui_add_fuzz_target(image LIBRARIES imlui_core)
 
 # The leak suite's randomized churn (tests/support/churn.cppm), driven by the input's bytes: a script of the built-in
-# element types and actions on it, run in the headless harness (tests/support/headless_frame.cppm), which the test
-# support modules here are built for (as imlui_tests builds them). Seeds: corpus/churn/ (random bytes).
-add_library(imlui_fuzz_churn_support STATIC)
-target_sources(imlui_fuzz_churn_support
-    PUBLIC
-        FILE_SET CXX_MODULES
-        BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/../support
-        FILES ../support/headless_frame.cppm ../support/churn.cppm
-)
-target_link_libraries(imlui_fuzz_churn_support PUBLIC imlui imlui_testing ext::lua ext::imgui)
-target_compile_definitions(imlui_fuzz_churn_support PRIVATE IMLUI_RESOURCES_DIR="${PROJECT_SOURCE_DIR}/src/resources"
-                                                            IMLUI_FONT_DIR="${PROJECT_SOURCE_DIR}/external/fonts")
-imlui_set_warnings(imlui_fuzz_churn_support)
-imlui_set_hardening(imlui_fuzz_churn_support)
-imlui_add_fuzz_target(churn LIBRARIES imlui_fuzz_churn_support)
+# element types and actions on it, run in the headless harness (tests/support/headless_frame.cppm), both from the
+# test support library the tests link (imlui_test_support, ../CMakeLists.txt). Seeds: corpus/churn/ (random bytes).
+imlui_add_fuzz_target(churn LIBRARIES imlui_test_support)

@@ -1,22 +1,37 @@
-# Unit tests (GoogleTest). Test files include <gtest/gtest.h> and import the modules they test.
-file(GLOB IMLUI_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
-add_executable(imlui_tests ${IMLUI_TEST_SOURCES})
-# Test-only modules shared by the tests: the headless ImGui frame harness's wrapper (imlui.test.headless_frame, over
-# imlui_testing's imlui.testing.headless_frame).
+# imlui_tidy_depends(<targets...>): the `tidy` target (cmake/ImluiTidy.cmake) checks the files of the test tree with
+# the BMIs these targets build, so it depends on them. Every target of the test tree that compiles a file is named here.
+function(imlui_tidy_depends)
+    set_property(GLOBAL APPEND PROPERTY IMLUI_TIDY_DEPENDS ${ARGN})
+endfunction()
+
+# Test-only modules (support/*.cppm, imlui.test.*): the headless ImGui frame harness's wrapper
+# (imlui.test.headless_frame, over imlui_testing's imlui.testing.headless_frame), the randomized churn's generator
+# (imlui.test.churn), temporary folders, locked files, ... Built once, for the tests, the benchmark (bench/) and the
+# `churn` fuzz target (fuzz/).
 file(GLOB IMLUI_TEST_MODULES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/support/*.cppm)
-target_sources(imlui_tests
-    PRIVATE
+add_library(imlui_test_support STATIC)
+target_sources(imlui_test_support
+    PUBLIC
         FILE_SET CXX_MODULES
         BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/support
         FILES ${IMLUI_TEST_MODULES}
 )
+target_link_libraries(imlui_test_support PUBLIC imlui imlui_testing ext::lua ext::imgui)
+# The harness loads src/resources/imlui.lua from the source tree, and the Roboto fonts from external/fonts.
+target_compile_definitions(imlui_test_support PRIVATE IMLUI_RESOURCES_DIR="${PROJECT_SOURCE_DIR}/src/resources"
+                                                      IMLUI_FONT_DIR="${PROJECT_SOURCE_DIR}/external/fonts")
+imlui_set_warnings(imlui_test_support)
+imlui_set_hardening(imlui_test_support)
+
+# Unit tests (GoogleTest). Test files include <gtest/gtest.h> and import the modules they test.
+file(GLOB IMLUI_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
+add_executable(imlui_tests ${IMLUI_TEST_SOURCES})
 # imlui_pack_lib: the .pak writer and the resource encoding, for the round-trip tests (resources_packed_test).
-target_link_libraries(imlui_tests PRIVATE imlui imlui_testing imlui_pack_lib ext::lua ext::imgui ext::spdlog
-                                          ext::gtest_main)
+target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui imlui_testing imlui_pack_lib ext::lua ext::imgui
+                                          ext::spdlog ext::gtest_main)
 imlui_set_warnings(imlui_tests)
 imlui_set_hardening(imlui_tests)
-# lua_library_test and the headless harness load src/resources/imlui.lua from the source tree; the harness loads the
-# Roboto fonts from external/fonts.
+# lua_library_test loads src/resources/imlui.lua from the source tree, other tests the Roboto fonts from external/fonts.
 target_compile_definitions(imlui_tests PRIVATE IMLUI_RESOURCES_DIR="${PROJECT_SOURCE_DIR}/src/resources"
                                                IMLUI_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
                                                IMLUI_FONT_DIR="${PROJECT_SOURCE_DIR}/external/fonts")
@@ -77,6 +92,7 @@ target_link_libraries(imlui_smoke_host PRIVATE imlui)
 imlui_set_warnings(imlui_smoke_host)
 imlui_set_hardening(imlui_smoke_host)
 imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
+imlui_tidy_depends(imlui_test_support imlui_tests imlui_smoke_host)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
 # empty folder and started with IMLUI_DEV_PATHS=0 (no source tree) and IMLUI_EXIT_AFTER_FRAMES (quit after a few

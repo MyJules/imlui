@@ -286,7 +286,9 @@ doesn't depend on `Engine`.
   The tests follow the same naming rules as the library (a test class's static counter is `m_constructions`). The
   names GoogleTest's macros generate (`Suite_Name_Test`, `TestBody`, `test_info_`) are declared inside the macro
   expansions, which the check doesn't report, so no filter is needed for them. It builds `imlui`, `imlui_pack`,
-  `imlui_tests`, `imlui_smoke_host`, the fuzz replays and `imlui_bench` first, then runs
+  `imlui_testing` and every target of the test tree first (the tests, `imlui_test_support`, `imlui_smoke_host`, the
+  UI test apps, every fuzz target, `imlui_bench`: each named where it is defined, through `imlui_tidy_depends` in
+  `tests/CMakeLists.txt`, so a new one isn't missed), then runs
   `clang-tidy -p build/clang-debug --warnings-as-errors=*` on each file, one Ninja command per file (so in parallel),
   and fails on any finding. A finding in a module shows up in every file that imports it. A file is checked again
   when it or any module changed. `cmake/ImluiTidy.cmake` defines it; it's skipped when `clang-tidy` isn't found. A
@@ -433,7 +435,8 @@ cmake --preset clang-ship                                                 # as s
 cmake --preset clang-pak                                                  # as shipped with archives: imlui.pak
 ```
 
-Our targets build with a strict warning set and `-Werror`, so any warning fails the build. See
+Our targets build with a strict warning set and `COMPILE_WARNING_AS_ERROR` (`-Werror`), so any warning fails the
+build (configuring with `cmake --preset clang-debug --compile-no-warning-as-error` lists them all instead). See
 [Warnings and compiler checks](../CODE_STYLE.md#warnings-and-compiler-checks) for the flags and the rules for
 suppressions. Run `clang-asan` before merging larger changes.
 
@@ -479,6 +482,8 @@ On this target:
   the leak tests read the heap through, on Windows: `crtdbg.h` (`leak_churn_test.cpp`, `lifetime_leak_test.cpp`: the
   debug CRT's live bytes) and `windows.h` with `dbghelp.h` (`leak_churn_test.cpp`: the call stacks of
   `IMLUI_LEAK_TRACE`). Run them with `ctest --preset clang-debug` (and `ctest --preset clang-asan`).
+- The test-only modules (`tests/support/*.cppm`, `imlui.test.*`) are one static library, `imlui_test_support`, which
+  `imlui_tests`, `imlui_bench` and the `churn` fuzz target link: built once.
 - **Links in tests.** Tests of links (a folder linked in, a link to nothing, a link that leaves the base folder) make
   them with `test::TempDir::linkFolder`: a symbolic link to a folder, or on Windows without the privilege for one a
   directory junction, which needs none, so they run everywhere. A test that needs a symbolic link to a *file*
@@ -1054,8 +1059,8 @@ executables link (the UI test runner, `imlui.testing.ui_tests`, is built on it):
 `imlui:/uitest/`, unless `Options::mountLibrary` mounts them otherwise, and with `Options::overlays` renders
 `ui.__overlays` after the tree, like the engine. The test wrapper derives from it and keeps the options the tests
 pass, `embedded` among them: without it, the library's files come from the source tree (`IMLUI_RESOURCES_DIR`,
-`IMLUI_FONT_DIR`). `tests/CMakeLists.txt` adds every `tests/support/*.cppm` to `imlui_tests` as a `CXX_MODULES` file
-set, so test files import it like any module (they still include only `<gtest/gtest.h>`).
+`IMLUI_FONT_DIR`). `tests/CMakeLists.txt` builds every `tests/support/*.cppm` into `imlui_test_support` as a public
+`CXX_MODULES` file set, so test files import it like any module (they still include only `<gtest/gtest.h>`).
 
 | Member | What |
 |---|---|
@@ -1207,7 +1212,7 @@ defining libFuzzer's `LLVMFuzzerTestOneInput`:
 | `manifest` | a resource manifest's Lua text | `evaluateManifest` (the sandbox, the instruction and memory limits) returns groups or an error; groups whose `base` stays inside the fixture `tests/fuzz/manifest_root/` are resolved against it (`resolveManifest`, `manifestListing`). |
 | `names` | two strings, split at the first newline | Resource names and glob patterns (`imlui.resources.name`, `imlui.resources.glob`): a normalized path or name is a fixed point, a parsed name round-trips through `full()` and has a folder, a resolved name is normalized, `globMatch` agrees with a backtracking reference matcher on inputs up to 12 characters and with plain comparison on patterns without wildcards, and `globRoot` is a prefix of a valid pattern. |
 | `image` | PNG or JPEG bytes | `decodeImage` (stb_image) decodes or fails with a reason; a decoded image has `width * height * 4` bytes. Images over 4096 x 4096 pixels are skipped. |
-| `churn` | the choices of the randomized churn | The leak suite's [randomized churn](#randomized-churn) (`tests/support/churn.cppm`) with its choices read from the input instead of a seed: a script of the built-in element types and up to 48 actions on it, run in a fresh headless harness (`tests/support/headless_frame.cppm`, built into `imlui_fuzz_churn_support`). A Lua error (but a failing reload's own) aborts, with the script; no samples. Its corpus is random bytes. About 3 inputs a second; on Windows run it with `ASAN_OPTIONS=detect_container_overflow=0` (else ASan reports a `container-overflow` in `std::string` code on the first input: the STL's container annotations, which libFuzzer's runtime on Windows is built without; the replay under `clang-asan` checks them). |
+| `churn` | the choices of the randomized churn | The leak suite's [randomized churn](#randomized-churn) (`tests/support/churn.cppm`) with its choices read from the input instead of a seed: a script of the built-in element types and up to 48 actions on it, run in a fresh headless harness (`tests/support/headless_frame.cppm`, from `imlui_test_support`). A Lua error (but a failing reload's own) aborts, with the script; no samples. Its corpus is random bytes. About 3 inputs a second; on Windows run it with `ASAN_OPTIONS=detect_container_overflow=0` (else ASan reports a `container-overflow` in `std::string` code on the first input: the STL's container annotations, which libFuzzer's runtime on Windows is built without; the replay under `clang-asan` checks them). |
 
 Each target is built two ways (`tests/fuzz/CMakeLists.txt`, `imlui_add_fuzz_target`):
 

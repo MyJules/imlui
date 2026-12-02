@@ -85,3 +85,9 @@ test("the overlays: a snackbar", function(t)
     expect(t:find({ type = "Snackbar", text = "Saved", hidden = true }).__type):eq("Snackbar")
     expect(t:count({ type = "Snackbar" })):eq(0)
 end)
+
+-- A name with the characters CMake gives a meaning in lists (; [ ]): still one CTest of its own
+-- (cmake/ImluiUiTestsDiscover.cmake reads --list line by line), which runs this test alone.
+test("a name with ; and [brackets] or a lone ] is one CTest", function(t)
+    expect(t:count({ type = "Snackbar" })):eq(0)
+end)
