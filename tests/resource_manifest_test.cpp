@@ -359,15 +359,16 @@ TEST(ResourceManifest, NamesStartingWithTwoDotsStayInside) {
     EXPECT_FALSE(tools::collectFiles(dir.path() / "app", {dir.path() / "resources.lua"}, error));
 }
 
-// imlui_pack's by-hand mode packs every file under a folder: an entry that can't be queried (a link to nothing) isn't a
-// file and doesn't end the walk early (which would make an incomplete archive), and a folder that doesn't exist fails.
+// imlui_pack's by-hand mode packs every file under a folder: an entry that can't be queried (a link to nothing: to a
+// folder, which a junction makes without a privilege, and to a file where symbolic links can be made) isn't a file and
+// doesn't end the walk early (which would make an incomplete archive), and a folder that doesn't exist fails.
 TEST(SourceFiles, CollectsPastEntriesThatCantBeQueried) {
     test::TempDir dir;
     dir.write("app/a.txt", "a");
     dir.write("app/z/z.txt", "z");
+    if (!dir.linkFolder("app/b_dangling", "app/missing")) GTEST_SKIP() << "can't create a link to a folder here";
     std::error_code ec;
-    fs::create_symlink(dir.path() / "app" / "missing.txt", dir.path() / "app" / "b_dangling", ec);
-    if (ec) GTEST_SKIP() << "can't create a symbolic link here: " << ec.message();
+    fs::create_symlink(dir.path() / "app" / "missing.txt", dir.path() / "app" / "c_dangling", ec); // if allowed
     std::string error;
     const auto collected = tools::collectFiles(dir.path() / "app", {}, error);
     ASSERT_TRUE(collected) << error;
@@ -432,12 +433,18 @@ TEST(SourceFiles, LinkedFilesKeepTheirOwnName) {
     EXPECT_EQ((*collected)[0].path, "linked/a.txt");
     EXPECT_FALSE(tools::collectFiles(dir.path() / "app", {"out/x.txt"}, error));
     EXPECT_NE(error.find("isn't under the base folder"), std::string::npos) << error;
+}
 
-    // A linked file found by the scan (needs a symbolic link to a file).
+// A linked file found by the scan keeps its own name too. Needs a symbolic link to a file: on Windows, Developer Mode
+// or the privilege to create symbolic links (skipped otherwise).
+TEST(SourceFiles, ScannedLinkedFilesKeepTheirOwnName) {
+    test::TempDir dir;
+    dir.write("app/real/a.txt", "a");
     std::error_code ec;
     fs::create_symlink(dir.path() / "app" / "real" / "a.txt", dir.path() / "app" / "b.txt", ec);
     if (ec) GTEST_SKIP() << "can't create a symbolic link here: " << ec.message();
-    collected = tools::collectFiles(dir.path() / "app", {}, error);
+    std::string error;
+    const auto collected = tools::collectFiles(dir.path() / "app", {}, error);
     ASSERT_TRUE(collected) << error;
     std::vector<std::string> names;
     for (const auto& f : *collected)
@@ -554,9 +561,26 @@ TEST(SourceFiles, ReplaceFileWritesWholeFilesOnly) {
     EXPECT_EQ(left, (std::vector<std::string>{"out.bin"}));
 }
 
-// A file an `include` pattern matches is checked like a `files` entry: a link to a file outside the base folder is
-// rejected.
+// A file an `include` pattern matches is checked like a `files` entry: one reached through a link to a folder outside
+// the base folder is rejected (a scan that starts in the link enters it). A junction where a symbolic link to a folder
+// needs a privilege, so this runs everywhere.
 TEST(ResourceManifest, IncludedLinksCantLeaveTheBaseFolder) {
+    test::TempDir dir;
+    dir.write("outside/secret.txt", "secret");
+    dir.write("app/main.lua", "");
+    ASSERT_TRUE(dir.linkFolder("app/out", "outside"));
+    std::string error = failure(dir, R"(return { prefix = "app", base = "app", include = "out/*" })");
+    EXPECT_NE(error.find("'out/secret.txt' is outside the base folder"), std::string::npos) << error;
+    // A scan that starts above the link doesn't enter it: nothing outside is selected.
+    const auto m = manifest(dir, R"(return { prefix = "app", base = "app", include = { "*.lua", "out/**" } })", error);
+    ASSERT_TRUE(m) << error;
+    EXPECT_EQ(paths(m->groups[0]), (std::vector<std::string>{"main.lua"}));
+    EXPECT_EQ(failure(dir, R"(return { prefix = "app", base = "app", include = "*.lua" })"), "");
+}
+
+// The same for a symbolic link to a file. On Windows it needs Developer Mode or the privilege to create symbolic links
+// (skipped otherwise).
+TEST(ResourceManifest, IncludedFileLinksCantLeaveTheBaseFolder) {
     test::TempDir dir;
     dir.write("secret.txt", "secret");
     dir.write("app/main.lua", "");

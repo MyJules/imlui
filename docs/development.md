@@ -286,7 +286,9 @@ doesn't depend on `Engine`.
   The tests follow the same naming rules as the library (a test class's static counter is `m_constructions`). The
   names GoogleTest's macros generate (`Suite_Name_Test`, `TestBody`, `test_info_`) are declared inside the macro
   expansions, which the check doesn't report, so no filter is needed for them. It builds `imlui`, `imlui_pack`,
-  `imlui_tests`, `imlui_smoke_host`, the fuzz replays and `imlui_bench` first, then runs
+  `imlui_testing` and every target of the test tree first (the tests, `imlui_test_support`, `imlui_smoke_host`, the
+  UI test apps, every fuzz target, `imlui_bench`: each named where it is defined, through `imlui_tidy_depends` in
+  `tests/CMakeLists.txt`, so a new one isn't missed), then runs
   `clang-tidy -p build/clang-debug --warnings-as-errors=*` on each file, one Ninja command per file (so in parallel),
   and fails on any finding. A finding in a module shows up in every file that imports it. A file is checked again
   when it or any module changed. `cmake/ImluiTidy.cmake` defines it; it's skipped when `clang-tidy` isn't found. A
@@ -402,7 +404,8 @@ cmake --build --preset clang-asan
 ctest --preset clang-asan           # includes the smoke test: the test host runs under the sanitizers
 ```
 
-**Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`, `smoke.rerun`,
+**Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`,
+`smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.rerun`,
 `smoke.modes`), the UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`)
 and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
 labelled `gl`. Without a desktop session or a
@@ -432,7 +435,8 @@ cmake --preset clang-ship                                                 # as s
 cmake --preset clang-pak                                                  # as shipped with archives: imlui.pak
 ```
 
-Our targets build with a strict warning set and `-Werror`, so any warning fails the build. See
+Our targets build with a strict warning set and `COMPILE_WARNING_AS_ERROR` (`-Werror`), so any warning fails the
+build (configuring with `cmake --preset clang-debug --compile-no-warning-as-error` lists them all instead). See
 [Warnings and compiler checks](../CODE_STYLE.md#warnings-and-compiler-checks) for the flags and the rules for
 suppressions. Run `clang-asan` before merging larger changes.
 
@@ -473,9 +477,19 @@ On this target:
 
 ## Testing
 
-- Tests live in `tests/` and are ordinary (non-module) `.cpp` files. They may `#include <gtest/gtest.h>` and
-  nothing else, and `import` the modules they test (and `import std;`, after the include). Run them with
-  `ctest --preset clang-debug` (and `ctest --preset clang-asan`).
+- Tests live in `tests/` and are ordinary (non-module) `.cpp` files. They `#include <gtest/gtest.h>`, and
+  `import` the modules they test (and `import std;`, after the include). The only other includes are the OS headers
+  the leak tests read the heap through, on Windows: `crtdbg.h` (`leak_churn_test.cpp`, `lifetime_leak_test.cpp`: the
+  debug CRT's live bytes) and `windows.h` with `dbghelp.h` (`leak_churn_test.cpp`: the call stacks of
+  `IMLUI_LEAK_TRACE`). Run them with `ctest --preset clang-debug` (and `ctest --preset clang-asan`).
+- The test-only modules (`tests/support/*.cppm`, `imlui.test.*`) are one static library, `imlui_test_support`, which
+  `imlui_tests`, `imlui_bench` and the `churn` fuzz target link: built once.
+- **Links in tests.** Tests of links (a folder linked in, a link to nothing, a link that leaves the base folder) make
+  them with `test::TempDir::linkFolder`: a symbolic link to a folder, or on Windows without the privilege for one a
+  directory junction, which needs none, so they run everywhere. A test that needs a symbolic link to a *file*
+  (`ResourceManifest.IncludedFileLinksCantLeaveTheBaseFolder`, `SourceFiles.ScannedLinkedFilesKeepTheirOwnName`) is
+  skipped on Windows without that privilege ("A required privilege is not held by the client"): turn on **Developer
+  Mode** (Settings, System, For developers), or run as an administrator, to run them too.
 - Good candidates are the pure modules: `imlui.color*` (hex parsing, OKLCH round trips), `imlui.theme.scheme`
   (role lookup, generation), `imlui.theme.color_spec` (`resolveColor`), and `imlui.lua.*` against a bare `lua::State`
   (prop resolution, `bind` write-back, `themeFromTable`).
@@ -568,7 +582,7 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   embeds), or, not embedded, name its groups' folders; `imlui.embedded.smoke_embedded` (forced `EMBED ON`) is
   checked the embedded way and `imlui.embedded.smoke_sources` (forced `EMBED OFF`, dev builds) the other way, with
   its `mount()` mounting the folders.
-- **Fuzz corpus replays** (`fuzz.pak`, `fuzz.font`, `fuzz.manifest`, `fuzz.names`, `fuzz.image`, label `fuzz`): every fuzz
+- **Fuzz corpus replays** (`fuzz.pak`, `fuzz.font`, `fuzz.manifest`, `fuzz.names`, `fuzz.image`, `fuzz.churn`, label `fuzz`): every fuzz
   target's seed corpus, crash regressions included, run once through the target in every build. See
   [Fuzzing](#fuzzing).
 - **Smoke test** (`smoke.imlui_smoke_host`, `tests/smoke_run.cmake`) runs the test app host like a shipped release.
@@ -580,10 +594,12 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   `IMLUI_EXIT_AFTER_FRAMES=5`. It must exit with 0, log that its entry script came from its embedded data, and log
   no error. In a build that doesn't embed the library (`IMLUI_EMBED_RESOURCES=OFF`), `imlui:/` comes from the
   library's source folders, which `IMLUI_DEV_PATHS=0` doesn't skip as they're its only copy. It opens a window, so it needs a desktop session.
-  `smoke.opengl` and `smoke.gpu` run it the same way with `IMLUI_RENDERER=opengl` and `=gpu` (the `RENDERER` option of
-  `imlui_add_smoke_test`) and also fail unless the window logged that renderer (`renderer: OpenGL 3.3`, `renderer:
-  SDL_GPU <driver>`): `smoke.gpu` fails on a machine whose GPU SDL_GPU can't drive, where the window falls back to
-  OpenGL. `smoke.rerun` sets `IMLUI_SMOKE_RUNS=2` (the `RUNS` option): the host calls `Engine::run()` twice on one
+  Without `IMLUI_RENDERER` the window opens with `auto`, so it must log `renderer: OpenGL 3.3`, the default.
+  `smoke.opengl`, `smoke.gpu`, `smoke.direct3d12` (Windows) and `smoke.vulkan` (not on Apple platforms) run it the
+  same way with `IMLUI_RENDERER` set (the `RENDERER` option of `imlui_add_smoke_test`) and also fail unless the window
+  logged that renderer (`renderer: OpenGL 3.3`, `renderer: SDL_GPU <driver>`, `renderer: SDL_GPU direct3d12`,
+  `renderer: SDL_GPU vulkan`): an SDL_GPU one fails on a machine whose GPU SDL_GPU can't drive with that driver (no
+  Vulkan driver, say), where the window falls back to OpenGL. `smoke.rerun` sets `IMLUI_SMOKE_RUNS=2` (the `RUNS` option): the host calls `Engine::run()` twice on one
   `Engine`, and fails unless the second run renders the app too. An app can reuse `tests/smoke_run.cmake` for its own
   executable (`cmake -DEXE=... -DWORK=... -DEXPECT=... -P vendor/imlui/tests/smoke_run.cmake`).
 - **Dev/shipped parity test** (`smoke.modes`, `tests/smoke_modes.cmake`) runs the same host three ways, each copied
@@ -773,6 +789,15 @@ four times a second and asks for those frames. `EngineConfig::memoryOverlayHotke
 hotkey); `IMLUI_MEMORY_OVERLAY=0` turns the overlay and the warnings off, `1` on (in any build), `open` on with the
 overlay open from the start.
 
+To look at the overlay without a window, `MemoryOverlayTest.DISABLED_Screenshot` (`memory_stats_test.cpp`, disabled:
+a tool, not a test) renders it headless over a page whose cards come and go and writes the pixels to the file
+`IMLUI_OVERLAY_SHOT` names, as raw RGBA after a `<width> <height>` line:
+
+```sh
+IMLUI_OVERLAY_SHOT=overlay.rgba build/clang-debug/bin/imlui_tests --gtest_also_run_disabled_tests \
+    --gtest_filter=MemoryOverlayTest.DISABLED_Screenshot
+```
+
 **Leak warnings.** With the overlay on, `imlui.diag.memory_watch` looks at the stats every 5 seconds, on frames the app
 renders anyway, and logs one warning per counter (`possible leak: imgui.windows = 5012 (threshold 5000)`), again
 only when the counter doubled: more than 5000 ImGui windows, 50000 state storage entries, 2000 tables or 200000 Lua
@@ -836,22 +861,27 @@ One command runs what a merge needs (PowerShell 7, from any folder; the CI job w
 
 ```powershell
 pwsh tools/check.ps1           # leak suite at 1200 cycles per scenario
-pwsh tools/check.ps1 -Quick    # the leak suite's default cycles
+pwsh tools/check.ps1 -Quick    # no leak-long stage: the leak suite once, at its default cycles, in `tests`
 pwsh tools/check.ps1 -Long     # 4000 cycles
+pwsh tools/check.ps1 -Release  # also build clang-release
 pwsh tools/check.ps1 -Tidy     # also clang-tidy
 ```
 
 | Stage | What | Time (16 threads; incremental / first build) |
 |---|---|---|
 | `build` | `cmake --preset clang-debug`, `cmake --build --preset clang-debug` | 11 s / about 15 min |
-| `tests` | `ctest --preset clang-debug-headless` (everything but the `gl` and `package` labels: the leak suite in its default mode and the exit-time leak report included) | 25-30 s (1595 tests) |
-| `leak-long` | the `leak` label again with `IMLUI_LEAK_CYCLES` (1200; `-Quick`: the defaults; `-Long`: 4000; `-LeakCycles <n>`) | 1.5 min (1200 cycles; 300: 18 s) |
+| `tests` | `ctest --preset clang-debug-headless` (everything but the `gl` and `package` labels: the leak suite in its default mode and the exit-time leak report included) | 25-30 s (about 1600 tests) |
+| `leak-long` | the `leak` label again with `IMLUI_LEAK_CYCLES` (1200; `-Long`: 4000; `-LeakCycles <n>`); skipped with `-Quick` (unless `-LeakCycles` is given): `tests` already ran the suite at its default cycles | 1.5 min (1200 cycles; 300: 18 s) |
 | `asan` | `cmake --preset clang-asan`, build, `ctest --preset clang-asan-headless` | 1.7 min / 8 min |
+| `release` | with `-Release`: `cmake --preset clang-release`, `cmake --build --preset clang-release` (optimization can surface other warnings) | incremental / about 15 min |
 | `lua-check` | the `lua_check` target (skipped when `lua-language-server` isn't on `PATH`) | 6 s |
 | `tidy` | with `-Tidy`: the `tidy` target; a clang-tidy crash on a module is the [known upstream bug](#clang-tidy-and-clice) and only a warning | 2 min (all files; 2 of them crashed: warnings) |
 
-It stops at the first stage that fails, prints each stage's time and a PASS / FAIL / SKIP table, and exits with 0 or
-1. Each stage's output is also written to `build/check/<stage>.log`. Tests run in parallel (`-Jobs`, the processor
+It stops at the first stage that fails, prints each stage's time and a PASS / FAIL / SKIP table, then how many tests
+ctest didn't run and which: `skipped tests` (a test that called `GTEST_SKIP`: the symbolic-link tests without
+Developer Mode, see [Testing](#testing); the leak-report and heap tests under ASan) and `disabled tests` (`DISABLED_`
+ones, run by other tests or by hand), each with its stage. It exits with 0 or 1, and needs PowerShell 7.2 or later
+(before it, a native command's stderr with `$ErrorActionPreference = 'Stop'` can end a stage that passed). Each stage's output is also written to `build/check/<stage>.log`. Tests run in parallel (`-Jobs`, the processor
 count by default). The window tests (`gl`) and the package tests aren't part of it: run `ctest --preset
 clang-debug` for those on a desktop.
 
@@ -899,9 +929,13 @@ failure) and analyses the samples:
 - each counter gets a **least-squares slope** over the rest;
 - `heapBytes` (the bytes allocated in the process's heaps: what imlui, ImGui, Lua, SDL and the libraries hold,
   without the heaps' free space) fails above `-HeapMBPerHour` (1 MB an hour), `luaHeap` above `-LuaKBPerHour`
-  (256 KB an hour);
+  (256 KB an hour), but neither on less than `-GrowthFloorKB` (256 KB) over the window;
 - `privateBytes` and `privateWS` fail above `-MemoryMBPerHour`: 1 MB an hour, or 8 MB an hour when the app logs
-  `heapBytes`. Outside the heaps is mostly the graphics driver's memory, which creeps on its own (see below);
+  `heapBytes`, but not on less than `-MemoryFloorMB` (2 MB) over the window. Outside the heaps is mostly the graphics
+  driver's memory, which creeps on its own (see below);
+- the floors are for short runs, whose slope is mostly noise (30 KB of noise over a 5-minute window is 360 KB an
+  hour). A window under 20 minutes after the warm-up gets `(too short for a verdict on slow growth)` after its
+  verdict: a count still filling (a cache, a page not visited yet) can fail it too. Run an hour for a verdict;
 - every other counter fails when its line rises by more than max(`-CountTolerance` 2, `-RelativeTolerance` 2% of its
   median) over the window, its last quarter's median is above its first quarter's **and** its last quarter
   reaches a new high: it keeps rising, rather than wobbling inside a bound or sawing (a store swept when it
@@ -948,6 +982,9 @@ fills toward its 16384 entries, and the first minutes bake fonts and decode imag
 | `IMLUI_LEAK_REPORT=0` | Debug builds on Windows: no [exit-time leak report](#the-exit-time-leak-report) (apps and the test executable; a leaking test then exits with its own code instead of 3). |
 | `IMLUI_LEAK_BREAK=n` | Debug builds on Windows: stop the debugger at the CRT's allocation number `n` (`_CrtSetBreakAlloc`), the `#n` of an exit-time leak report. |
 | `IMLUI_SMOKE_RUNS=n` | Test host only (`imlui_smoke_host`): call `Engine::run()` `n` times on the same `Engine`, failing when a run renders nothing. For `smoke.rerun`. |
+| `IMLUI_SMOKE_TITLE_BAR=0` | Test host's smoke app only (`tests/data/smoke_app/main.lua`): open the window without the system title bar and draw the app's own `TitleBar`. For `smoke.no_title_bar.*`. |
+| `IMLUI_OVERLAY_SHOT=<file>` | `MemoryOverlayTest.DISABLED_Screenshot` only: the file the overlay's headless screenshot is written to. See [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings). |
+| `IMLUI_UI_FLAKY=1` | The failing UI test app only (`tests/ui_app/failing/flaky_test.lua`): registers a test that passes and fails at random, for `--repeat`'s `FLAKY` report (`ui_tests.failing` sets it for one run). |
 | `IMLUI_SMOKE_NO_EMBEDDED_APP=1` | Test host only (`imlui_smoke_host`, read by `tests/smoke_host/main.cpp`, not the library): leave the embedded smoke app out, so `app:/` comes from the archives next to the executable. For the `pak` run of `smoke.modes`. |
 
 ### Resource tools
@@ -1019,19 +1056,23 @@ The [headless frame harness](#the-headless-frame-harness) has no GPU, so what th
 ([Renderers](architecture.md#renderers)) draw is compared on screen, by `tests/compare_renderers.ps1` (Windows,
 PowerShell 7, a desktop session). It runs an app once per renderer with `IMLUI_RENDERER`, by default the test host
 on `tests/data/renderer_compare.lua` (a still page: text at several sizes, icons, controls, images filtered and
-nearest, a Canvas, a Plot), puts the window on top without activating it, copies its client area from the screen, and
-compares each screenshot with the first: the largest channel difference, how many pixels differ, and the mean
-brightness, which a gamma or sRGB mistake would move. It writes the screenshots and a diff image per pair (red where
-they differ) to `build/<preset>/renderer_compare/`:
+nearest, a Canvas, a Plot), finds the process's window, puts it on top without activating it, copies its client area
+from the screen, and compares each screenshot with the first: the largest channel difference, how many pixels differ,
+and the mean brightness, which a gamma or sRGB mistake would move. It writes the screenshots and a diff image per pair
+(red where they differ) to `build/<preset>/renderer_compare/`:
 
 ```sh
 pwsh tests/compare_renderers.ps1 -Exe build/clang-debug/bin/imlui_smoke_host.exe
-pwsh tests/compare_renderers.ps1 -Exe build/clang-debug/bin/imlui_smoke_host.exe -Renderers opengl,gpu -Script my_page.lua -Title "my title"
+pwsh tests/compare_renderers.ps1 -Exe build/clang-debug/bin/imlui_smoke_host.exe -Renderers opengl,gpu -Script my_page.lua
 ```
 
-On Windows 11 the expected result is about 20 differing pixels, all in the window's rounded corners (the
-compositor's), and the same mean brightness: Direct3D 12 and Vulkan draw what OpenGL does. It isn't a ctest: it
-needs the screen to itself for a few seconds.
+It exits with 1 when a renderer didn't run as asked (the window logged `renderer X instead of Y`, or no `renderer:`
+line, or not the one asked for: it would compare another renderer with the first; or a name isn't a renderer), or
+when a screenshot differs from
+the first in more than `-MaxDifferingPixels` pixels (200, by more than 2 in a channel) or by more than
+`-MaxBrightnessDelta` (0.5) in mean brightness; 0 otherwise. On Windows 11 the expected result is about 20 differing
+pixels, all in the window's rounded corners (the compositor's), and the same mean brightness: Direct3D 12 and Vulkan
+draw what OpenGL does. It isn't a ctest: it needs the screen to itself for a few seconds.
 
 ### The headless frame harness
 
@@ -1043,8 +1084,8 @@ executables link (the UI test runner, `imlui.testing.ui_tests`, is built on it):
 `imlui:/uitest/`, unless `Options::mountLibrary` mounts them otherwise, and with `Options::overlays` renders
 `ui.__overlays` after the tree, like the engine. The test wrapper derives from it and keeps the options the tests
 pass, `embedded` among them: without it, the library's files come from the source tree (`IMLUI_RESOURCES_DIR`,
-`IMLUI_FONT_DIR`). `tests/CMakeLists.txt` adds every `tests/support/*.cppm` to `imlui_tests` as a `CXX_MODULES` file
-set, so test files import it like any module (they still include only `<gtest/gtest.h>`).
+`IMLUI_FONT_DIR`). `tests/CMakeLists.txt` builds every `tests/support/*.cppm` into `imlui_test_support` as a public
+`CXX_MODULES` file set, so test files import it like any module (they still include only `<gtest/gtest.h>`).
 
 | Member | What |
 |---|---|
@@ -1196,7 +1237,7 @@ defining libFuzzer's `LLVMFuzzerTestOneInput`:
 | `manifest` | a resource manifest's Lua text | `evaluateManifest` (the sandbox, the instruction and memory limits) returns groups or an error; groups whose `base` stays inside the fixture `tests/fuzz/manifest_root/` are resolved against it (`resolveManifest`, `manifestListing`). |
 | `names` | two strings, split at the first newline | Resource names and glob patterns (`imlui.resources.name`, `imlui.resources.glob`): a normalized path or name is a fixed point, a parsed name round-trips through `full()` and has a folder, a resolved name is normalized, `globMatch` agrees with a backtracking reference matcher on inputs up to 12 characters and with plain comparison on patterns without wildcards, and `globRoot` is a prefix of a valid pattern. |
 | `image` | PNG or JPEG bytes | `decodeImage` (stb_image) decodes or fails with a reason; a decoded image has `width * height * 4` bytes. Images over 4096 x 4096 pixels are skipped. |
-| `churn` | the choices of the randomized churn | The leak suite's [randomized churn](#randomized-churn) (`tests/support/churn.cppm`) with its choices read from the input instead of a seed: a script of the built-in element types and up to 48 actions on it, run in a fresh headless harness (`tests/support/headless_frame.cppm`, built into `imlui_fuzz_churn_support`). A Lua error (but a failing reload's own) aborts, with the script; no samples. Its corpus is random bytes. About 3 inputs a second; on Windows run it with `ASAN_OPTIONS=detect_container_overflow=0` (else ASan reports a `container-overflow` in `std::string` code on the first input: the STL's container annotations, which libFuzzer's runtime on Windows is built without; the replay under `clang-asan` checks them). |
+| `churn` | the choices of the randomized churn | The leak suite's [randomized churn](#randomized-churn) (`tests/support/churn.cppm`) with its choices read from the input instead of a seed: a script of the built-in element types and up to 48 actions on it, run in a fresh headless harness (`tests/support/headless_frame.cppm`, from `imlui_test_support`). A Lua error (but a failing reload's own) aborts, with the script; no samples. Its corpus is random bytes. About 3 inputs a second; on Windows run it with `ASAN_OPTIONS=detect_container_overflow=0` (else ASan reports a `container-overflow` in `std::string` code on the first input: the STL's container annotations, which libFuzzer's runtime on Windows is built without; the replay under `clang-asan` checks them). |
 
 Each target is built two ways (`tests/fuzz/CMakeLists.txt`, `imlui_add_fuzz_target`):
 

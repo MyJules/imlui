@@ -1,22 +1,37 @@
-# Unit tests (GoogleTest). Test files include <gtest/gtest.h> and import the modules they test.
-file(GLOB IMLUI_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
-add_executable(imlui_tests ${IMLUI_TEST_SOURCES})
-# Test-only modules shared by the tests: the headless ImGui frame harness's wrapper (imlui.test.headless_frame, over
-# imlui_testing's imlui.testing.headless_frame).
+# imlui_tidy_depends(<targets...>): the `tidy` target (cmake/ImluiTidy.cmake) checks the files of the test tree with
+# the BMIs these targets build, so it depends on them. Every target of the test tree that compiles a file is named here.
+function(imlui_tidy_depends)
+    set_property(GLOBAL APPEND PROPERTY IMLUI_TIDY_DEPENDS ${ARGN})
+endfunction()
+
+# Test-only modules (support/*.cppm, imlui.test.*): the headless ImGui frame harness's wrapper
+# (imlui.test.headless_frame, over imlui_testing's imlui.testing.headless_frame), the randomized churn's generator
+# (imlui.test.churn), temporary folders, locked files, ... Built once, for the tests, the benchmark (bench/) and the
+# `churn` fuzz target (fuzz/).
 file(GLOB IMLUI_TEST_MODULES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/support/*.cppm)
-target_sources(imlui_tests
-    PRIVATE
+add_library(imlui_test_support STATIC)
+target_sources(imlui_test_support
+    PUBLIC
         FILE_SET CXX_MODULES
         BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/support
         FILES ${IMLUI_TEST_MODULES}
 )
+target_link_libraries(imlui_test_support PUBLIC imlui imlui_testing ext::lua ext::imgui)
+# The harness loads src/resources/imlui.lua from the source tree, and the Roboto fonts from external/fonts.
+target_compile_definitions(imlui_test_support PRIVATE IMLUI_RESOURCES_DIR="${PROJECT_SOURCE_DIR}/src/resources"
+                                                      IMLUI_FONT_DIR="${PROJECT_SOURCE_DIR}/external/fonts")
+imlui_set_warnings(imlui_test_support)
+imlui_set_hardening(imlui_test_support)
+
+# Unit tests (GoogleTest). Test files include <gtest/gtest.h> and import the modules they test.
+file(GLOB IMLUI_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
+add_executable(imlui_tests ${IMLUI_TEST_SOURCES})
 # imlui_pack_lib: the .pak writer and the resource encoding, for the round-trip tests (resources_packed_test).
-target_link_libraries(imlui_tests PRIVATE imlui imlui_testing imlui_pack_lib ext::lua ext::imgui ext::spdlog
-                                          ext::gtest_main)
+target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui imlui_testing imlui_pack_lib ext::lua ext::imgui
+                                          ext::spdlog ext::gtest_main)
 imlui_set_warnings(imlui_tests)
 imlui_set_hardening(imlui_tests)
-# lua_library_test and the headless harness load src/resources/imlui.lua from the source tree; the harness loads the
-# Roboto fonts from external/fonts.
+# lua_library_test loads src/resources/imlui.lua from the source tree, other tests the Roboto fonts from external/fonts.
 target_compile_definitions(imlui_tests PRIVATE IMLUI_RESOURCES_DIR="${PROJECT_SOURCE_DIR}/src/resources"
                                                IMLUI_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
                                                IMLUI_FONT_DIR="${PROJECT_SOURCE_DIR}/external/fonts")
@@ -77,6 +92,7 @@ target_link_libraries(imlui_smoke_host PRIVATE imlui)
 imlui_set_warnings(imlui_smoke_host)
 imlui_set_hardening(imlui_smoke_host)
 imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
+imlui_tidy_depends(imlui_test_support imlui_tests imlui_smoke_host)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
 # empty folder and started with IMLUI_DEV_PATHS=0 (no source tree) and IMLUI_EXIT_AFTER_FRAMES (quit after a few
@@ -97,13 +113,24 @@ function(imlui_add_smoke_test name target expect)
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/smoke_run.cmake)
     set_tests_properties(${name} PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 endfunction()
-# The renderer the smoke app's root asks for (none: the default, Direct3D 12 on Windows), then each renderer by IMLUI_RENDERER. The
-# SDL_GPU one fails on a machine whose GPU SDL_GPU can't drive (the window would fall back to OpenGL).
-imlui_add_smoke_test(smoke.imlui_smoke_host imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua")
+# The renderer the smoke app's root asks for (none: `auto`, which is OpenGL 3.3 on every platform, defaultGraphicsApi()),
+# then each renderer by IMLUI_RENDERER. The SDL_GPU ones fail on a machine whose GPU SDL_GPU can't drive with that
+# driver (the window would fall back to OpenGL and log another renderer); Direct3D 12 is Windows only.
+imlui_add_smoke_test(smoke.imlui_smoke_host imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
+                     EXPECT_RENDERER "renderer: OpenGL 3.3")
 imlui_add_smoke_test(smoke.opengl imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
                      RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3")
 imlui_add_smoke_test(smoke.gpu imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
                      RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU ")
+if(WIN32)
+    imlui_add_smoke_test(smoke.direct3d12 imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
+                         RENDERER direct3d12 EXPECT_RENDERER "renderer: SDL_GPU direct3d12")
+endif()
+# SDL loads the Vulkan loader (vulkan-1) at run time: a machine without a Vulkan driver fails this one.
+if(NOT APPLE)
+    imlui_add_smoke_test(smoke.vulkan imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
+                         RENDERER vulkan EXPECT_RENDERER "renderer: SDL_GPU vulkan")
+endif()
 # Without the system title bar (ApplicationWindow { titleBar = false } and a TitleBar), on each renderer.
 imlui_add_smoke_test(smoke.no_title_bar.opengl imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
                      RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" TITLE_BAR 0)

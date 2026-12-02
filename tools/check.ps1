@@ -1,4 +1,6 @@
-#Requires -Version 7
+#Requires -Version 7.2
+# 7.2: earlier versions turn a native command's stderr into error records, which $ErrorActionPreference = 'Stop' makes
+# end a stage that didn't fail (PSNativeCommandUseErrorActionPreference and the redirection fix came with 7.2).
 <#
 .SYNOPSIS
     The pre-merge check: builds and tests imlui the way a merge (and later the CI job) needs it to pass.
@@ -9,24 +11,30 @@
       1. build      configure and build the clang-debug preset
       2. tests      every headless test (ctest --preset clang-debug-headless), the leak suite in its default mode and
                     the exit-time leak report included
-      3. leak-long  the leak suite (label `leak`) again in long mode: IMLUI_LEAK_CYCLES cycles per scenario
+      3. leak-long  the leak suite (label `leak`) again in long mode: IMLUI_LEAK_CYCLES cycles per scenario (skipped
+                    with -Quick: the tests stage already ran it with its default cycles)
       4. asan       configure and build clang-asan, then its headless tests (ctest --preset clang-asan-headless)
-      5. lua-check  the Lua definitions checked by lua-language-server (target lua_check)
-      6. tidy       with -Tidy only: clang-tidy on every file (target tidy). A clang-tidy crash on a module is a known
+      5. release    with -Release only: configure and build clang-release (optimization can surface other warnings)
+      6. lua-check  the Lua definitions checked by lua-language-server (target lua_check)
+      7. tidy       with -Tidy only: clang-tidy on every file (target tidy). A clang-tidy crash on a module is a known
                     upstream bug the target reports as a warning, not a failure (see docs/development.md)
 
-    Prints each stage's time and a PASS / FAIL / SKIP table at the end. Exit code 0 when every stage that ran passed,
-    1 otherwise. Works from any folder: it runs in the repository that holds this script. Each stage's output is
-    shown and also written to build/check/<stage>.log.
+    Prints each stage's time and a PASS / FAIL / SKIP table at the end, then the tests ctest didn't run (skipped by
+    the test itself, GTEST_SKIP, or disabled), with their count and names. Exit code 0 when every stage that ran
+    passed, 1 otherwise. Works from any folder: it runs in the repository that holds this script. Each stage's output
+    is shown and also written to build/check/<stage>.log.
 
 .PARAMETER Quick
-    The leak suite's long mode with its default cycles (30 to 80 per scenario) instead of 1200.
+    No leak-long stage: the leak suite runs once, with its default cycles (30 to 80 per scenario), in the tests stage.
 
 .PARAMETER Long
     The leak suite's long mode with 4000 cycles per scenario.
 
 .PARAMETER LeakCycles
-    The leak suite's cycles per scenario, overriding -Quick and -Long.
+    The leak suite's cycles per scenario, overriding -Quick (the leak-long stage then runs) and -Long.
+
+.PARAMETER Release
+    Also build the clang-release preset.
 
 .PARAMETER Tidy
     Also run clang-tidy (the tidy target).
@@ -38,12 +46,14 @@
     pwsh tools/check.ps1
     pwsh tools/check.ps1 -Quick
     pwsh tools/check.ps1 -Long -Tidy
+    pwsh tools/check.ps1 -Release
 #>
 [CmdletBinding()]
 param(
     [switch]$Quick,
     [switch]$Long,
     [int]$LeakCycles = 0,
+    [switch]$Release,
     [switch]$Tidy,
     [int]$Jobs = [Environment]::ProcessorCount
 )
@@ -53,11 +63,14 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $logDir = Join-Path $root 'build/check'
 New-Item -ItemType Directory -Force $logDir | Out-Null
 
+# -Quick skips the long mode, unless cycles are given.
+$skipLeakLong = $Quick -and $LeakCycles -le 0 -and -not $Long
 if ($LeakCycles -le 0) {
     $LeakCycles = if ($Long) { 4000 } elseif ($Quick) { 0 } else { 1200 }
 }
 
 $results = [System.Collections.Generic.List[object]]::new()
+$notRun = [System.Collections.Generic.List[object]]::new() # the tests ctest didn't run, per stage
 $failed = $false
 
 function Format-Duration([TimeSpan]$t) {
@@ -102,6 +115,15 @@ function Invoke-Stage([string]$name, [scriptblock[]]$commands, [string]$skipReas
     }
     $watch.Stop()
     $time = Format-Duration $watch.Elapsed
+    # ctest ends with "The following tests did not run:" and a line per test: "  12 - Suite.Name (Skipped)" (the
+    # test called GTEST_SKIP) or "(Disabled)" (a DISABLED_ test, or the DISABLED property).
+    if (Test-Path $log) {
+        foreach ($line in Get-Content $log) {
+            if ($line -match '^\s*\d+\s+-\s+(.+?)\s+\((Skipped|Disabled)\)\s*$') {
+                $script:notRun.Add([pscustomobject]@{ Stage = $name; Test = $Matches[1]; Why = $Matches[2] })
+            }
+        }
+    }
     if ($ok) {
         Write-Host "=== ${name}: PASS ($time)" -ForegroundColor Green
     } else {
@@ -120,8 +142,8 @@ Invoke-Stage 'build' @(
 Invoke-Stage 'tests' @(
     { ctest --preset clang-debug-headless -j $Jobs }
 )
-$leakNote = if ($LeakCycles -gt 0) { "IMLUI_LEAK_CYCLES=$LeakCycles" } else { 'default cycles' }
-Invoke-Stage 'leak-long' @(
+$leakNote = if ($skipLeakLong) { 'no long leak run' } elseif ($LeakCycles -gt 0) { "IMLUI_LEAK_CYCLES=$LeakCycles" } else { 'default cycles' }
+Invoke-Stage 'leak-long' -skipReason $(if ($skipLeakLong) { '-Quick: the tests stage ran the leak suite' } else { '' }) -commands @(
     {
         $previous = $env:IMLUI_LEAK_CYCLES
         try {
@@ -138,6 +160,12 @@ Invoke-Stage 'asan' @(
     { cmake --build --preset clang-asan },
     { ctest --preset clang-asan-headless -j $Jobs }
 )
+if ($Release) {
+    Invoke-Stage 'release' @(
+        { cmake --preset clang-release },
+        { cmake --build --preset clang-release }
+    )
+}
 $luaServer = Get-Command lua-language-server -ErrorAction SilentlyContinue
 Invoke-Stage 'lua-check' @(
     { cmake --build build/clang-debug --target lua_check }
@@ -151,8 +179,15 @@ if ($Tidy) {
 
 $total.Stop()
 Write-Host ''
-Write-Host "imlui check ($leakNote$(if ($Tidy) { ', tidy' })): $(Format-Duration $total.Elapsed) in all"
+Write-Host "imlui check ($leakNote$(if ($Release) { ', release' })$(if ($Tidy) { ', tidy' })): $(Format-Duration $total.Elapsed) in all"
 $results | Format-Table -AutoSize Stage, Result, Time, Note | Out-Host
+foreach ($why in 'Skipped', 'Disabled') {
+    $tests = @($notRun | Where-Object Why -EQ $why)
+    if ($tests.Count -eq 0) { continue }
+    Write-Host "$($why.ToLower()) tests: $($tests.Count)" -ForegroundColor Yellow
+    $tests | ForEach-Object { Write-Host "  [$($_.Stage)] $($_.Test)" }
+}
+if ($notRun.Count -eq 0) { Write-Host 'skipped tests: 0' }
 if ($failed) {
     Write-Host 'FAIL' -ForegroundColor Red
     exit 1

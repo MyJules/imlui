@@ -31,13 +31,10 @@ if(TARGET imlui_tests)
         list(FILTER IMLUI_TIDY_TEST_FILES EXCLUDE REGEX "/tests/bench/")
     endif()
     list(APPEND IMLUI_TIDY_FILES ${IMLUI_TIDY_TEST_FILES})
-    foreach(target imlui_tests imlui_testing imlui_ui_app_tests imlui_ui_app_failing imlui_smoke_host imlui_bench
-                   imlui_fuzz_replay_pak imlui_fuzz_replay_font
-                   imlui_fuzz_replay_manifest imlui_fuzz_replay_names imlui_fuzz_replay_image)
-        if(TARGET ${target})
-            list(APPEND IMLUI_TIDY_DEPENDS ${target})
-        endif()
-    endforeach()
+    # The test tree's targets, as tests/ names them (imlui_tidy_depends: the tests, their support library, the test
+    # host, the UI test apps, the benchmark, every fuzz target), so a new one is never missed here.
+    get_property(IMLUI_TIDY_TEST_DEPENDS GLOBAL PROPERTY IMLUI_TIDY_DEPENDS)
+    list(APPEND IMLUI_TIDY_DEPENDS imlui_testing ${IMLUI_TIDY_TEST_DEPENDS})
 else()
     # imlui_testing (src/testing/) is built only with the tests here: without them its files have no compile commands.
     list(FILTER IMLUI_TIDY_FILES EXCLUDE REGEX "/src/testing/")

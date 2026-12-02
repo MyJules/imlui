@@ -531,3 +531,85 @@ TEST(LuaWrapperState, AStateWithAnAllocatorHasThePanicFunction) {
     lua::close(usual);
     lua::close(own);
 }
+
+// compactHash (imlui_lua_compacthash: the registry's tables, imlui.types' registry) shrinks a hash part of 64 slots or
+// more that holds less than a quarter of them, keeping every key left and the array part; a table that fills its hash
+// part, or one too small, is left alone.
+TEST_F(LuaWrapperTest, CompactHashShrinksASparseHashPart) {
+    run(R"(
+        t = { 'a', 'b', 'c' }
+        for i = 1, 200 do t['k' .. i] = i end  -- 256 slots
+        return t)");
+    const lua::Integer arraySize = lua::intKeys(m_state, -1, false).arraySize;
+    EXPECT_GE(arraySize, 3);
+    EXPECT_FALSE(lua::compactHash(m_state, -1)) << "dense: 200 of 256 slots used";
+    lua::pop(m_state);
+    run("for i = 11, 200 do t['k' .. i] = nil end return t"); // 10 of 256 used
+    EXPECT_EQ(lua::tableStamp(m_state, -1, 128), 0u) << "still 256 slots";
+    EXPECT_TRUE(lua::compactHash(m_state, -1));
+    EXPECT_NE(lua::tableStamp(m_state, -1, 16), 0u) << "16 slots or fewer now";
+    EXPECT_FALSE(lua::compactHash(m_state, -1)) << "under 64 slots: nothing to do";
+    lua::pop(m_state);
+    run(R"(
+        local keys = 0
+        for _ in pairs(t) do keys = keys + 1 end
+        local ok = keys == 13 and t[1] == 'a' and t[2] == 'b' and t[3] == 'c' and #t == 3
+        for i = 1, 10 do ok = ok and t['k' .. i] == i end
+        t.more = true -- still a working table
+        return ok and t.more and t.k11 == nil)");
+    EXPECT_TRUE(lua::toboolean(m_state, -1));
+    lua::pop(m_state);
+    run("return t");
+    const lua::IntKeys keys = lua::intKeys(m_state, -1, true);
+    EXPECT_EQ(keys.arraySize, arraySize) << "the array part kept";
+    EXPECT_EQ(keys.count, 3);
+    EXPECT_EQ(keys.others, 11);
+}
+
+// newstate() starts with Lua's warnings off, as 5.4 did (5.5's luaL_newstate turns them on): warn() prints nothing
+// until a script asks for them with warn("@on").
+TEST_F(LuaWrapperTest, WarningsStartOff) {
+    ::testing::internal::CaptureStderr();
+    run("warn('not shown') return true");
+    EXPECT_EQ(::testing::internal::GetCapturedStderr(), "");
+    ::testing::internal::CaptureStderr();
+    run("warn('@on') warn('shown', ' now') warn('@off') warn('not again') return true");
+    const std::string printed = ::testing::internal::GetCapturedStderr();
+    EXPECT_TRUE(contains(printed, "shown now")) << printed;
+    EXPECT_FALSE(contains(printed, "not again")) << printed;
+}
+
+// tableStamp doesn't look at a table whose hash part has more than `maxNodes` slots: 0.
+TEST_F(LuaWrapperTest, TableStampSkipsABigHashPart) {
+    run("local t = {} for i = 1, 20 do t['k' .. i] = i end return t"); // 32 slots
+    EXPECT_EQ(lua::tableStamp(m_state, -1, 16), 0u);
+    EXPECT_NE(lua::tableStamp(m_state, -1, 32), 0u);
+}
+
+// intKeys counts the positive integer keys only when asked, or when the largest is past the array part (lastIndex
+// needs the count there); the largest is found from the end of the array part, past its trailing nils.
+TEST_F(LuaWrapperTest, IntKeysCountsWhenAskedOrPastTheArray) {
+    const auto keys = [&](std::string_view code, bool count) {
+        run(code);
+        const lua::IntKeys k = lua::intKeys(m_state, -1, count);
+        lua::pop(m_state);
+        return k;
+    };
+    lua::IntKeys k = keys("return { 'a', 'b', 'c', 'd' }", false);
+    EXPECT_EQ(k.maxn, 4);
+    EXPECT_EQ(k.count, -1);
+    EXPECT_EQ(k.arraySize, 4);
+    EXPECT_EQ(keys("return { 'a', 'b', 'c', 'd' }", true).count, 4);
+    // The largest key inside the array part, its last slots empty.
+    const std::string_view trailing = "local t = { 'a', 'b', 'c', 'd' } t[4] = nil t[3] = nil return t";
+    k = keys(trailing, false);
+    EXPECT_EQ(k.maxn, 2);
+    EXPECT_EQ(k.count, -1);
+    EXPECT_EQ(k.arraySize, 4);
+    EXPECT_EQ(keys(trailing, true).count, 2);
+    // Past the array part: counted anyway.
+    k = keys("local t = { 'a' } t[5] = 'b' t.x = 1 return t", false);
+    EXPECT_EQ(k.maxn, 5);
+    EXPECT_EQ(k.count, 2);
+    EXPECT_EQ(k.others, 1);
+}

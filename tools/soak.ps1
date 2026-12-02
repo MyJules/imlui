@@ -1,3 +1,6 @@
+#Requires -Version 7.2
+# 7.2: earlier versions turn a native command's stderr into error records, which $ErrorActionPreference = 'Stop' makes
+# fatal.
 <#
 .SYNOPSIS
     Soak test of an imlui app: runs it in its soak mode for a while, then checks that no memory counter keeps growing.
@@ -18,6 +21,10 @@
         1 MB an hour by default, 8 MB an hour when heapBytes is sampled (what grows outside the heaps is mostly the
         graphics driver's: 0.3 to 5 MB an hour measured, more with OpenGL);
       - luaHeap (after a full collection) fails above -LuaKBPerHour (default 256 KB an hour);
+      - none of these three fails on less than an absolute floor over the window: -GrowthFloorKB (256 KB) for heapBytes
+        and luaHeap, -MemoryFloorMB (2 MB) for privateBytes and privateWS. A short run's slope is mostly noise (a
+        5-minute window turns 30 KB of noise into 360 KB an hour); the floor keeps it from failing on that. A window
+        shorter than 20 minutes after the warm-up is reported as too short for a verdict on slow growth;
       - every other counter (elements, ScriptObjects, ImGui windows, tables, storage, textures, Lua registry refs,
         each registered cache's entries and bytes, the image cache) fails when its line rises by more than
         max(-CountTolerance, -RelativeTolerance x its median) over the window after the warm-up and its last quarter's
@@ -63,6 +70,10 @@ param(
     # Growth allowed to heapBytes, the bytes allocated in the process's heaps (imlui, ImGui, Lua, SDL, ...).
     [double]$HeapMBPerHour = 1,
     [double]$LuaKBPerHour = 256,
+    # The growth over the window below which heapBytes and luaHeap never fail, whatever their slope.
+    [double]$GrowthFloorKB = 256,
+    # The same for privateBytes and privateWS.
+    [double]$MemoryFloorMB = 2,
     [double]$CountTolerance = 2,
     [double]$RelativeTolerance = 0.02,
     # Counters left out of the check (still in the CSV and the chart), as wildcard patterns.
@@ -79,6 +90,7 @@ $exitCode = $null
 if ($Log) {
     $Log = (Resolve-Path $Log).Path
     if (-not $OutDir) { $OutDir = Split-Path -Parent $Log }
+    New-Item -ItemType Directory -Force $OutDir | Out-Null
 } else {
     if (-not $Exe) { throw 'Give -Exe <app.exe or app folder>, or -Log <log> to analyse.' }
     $Exe = (Resolve-Path $Exe).Path
@@ -224,6 +236,10 @@ if ($after.Count -lt 5) {
     $failed = $true
     $problems.Add("only $($after.Count) samples after the warm-up (of $($samples.Count)): too few for a trend")
 }
+# Under 20 minutes after the warm-up, a slope says little about slow growth: the floors keep noise from failing it, and
+# the report says the run was too short for a verdict on a slow leak.
+$windowMinutes = if ($after.Count) { ($after[$after.Count - 1]['t'] - $after[0]['t']) / 60 } else { 0 }
+$tooShort = $windowMinutes -lt 20
 
 foreach ($n in $names) {
     if ($skip -contains $n -or $n -like 'cacheLimit.*' -or $n -like 'cacheBytesLimit.*' -or $after.Count -lt 5) { continue }
@@ -245,14 +261,14 @@ foreach ($n in $names) {
 
     $ignored = @($Ignore | Where-Object { $n -like $_ }).Count -gt 0
     if ($n -eq 'privateBytes' -or $n -eq 'privateWS') {
-        $limit = "$MemoryMBPerHour MB/h"
-        $fail = $slope -gt $MemoryMBPerHour * 1MB
+        $limit = "$MemoryMBPerHour MB/h, +$MemoryFloorMB MB at least"
+        $fail = $growth -gt [math]::Max($MemoryMBPerHour * 1MB * $span, $MemoryFloorMB * 1MB)
     } elseif ($n -eq 'heapBytes') {
-        $limit = "$HeapMBPerHour MB/h"
-        $fail = $slope -gt $HeapMBPerHour * 1MB
+        $limit = "$HeapMBPerHour MB/h, +$GrowthFloorKB KB at least"
+        $fail = $growth -gt [math]::Max($HeapMBPerHour * 1MB * $span, $GrowthFloorKB * 1KB)
     } elseif ($n -eq 'luaHeap') {
-        $limit = "$LuaKBPerHour KB/h"
-        $fail = $slope -gt $LuaKBPerHour * 1KB
+        $limit = "$LuaKBPerHour KB/h, +$GrowthFloorKB KB at least"
+        $fail = $growth -gt [math]::Max($LuaKBPerHour * 1KB * $span, $GrowthFloorKB * 1KB)
     } elseif (($n -match '^cache\.(.+)$' -and $seen.ContainsKey("cacheLimit.$($Matches[1])")) -or
               ($n -match '^cacheBytes\.(.+)$' -and $seen.ContainsKey("cacheBytesLimit.$($Matches[1])"))) {
         # A store with a hard bound (cap, LRU, budget): filling up to it is what it's for; past it is a failure.
@@ -287,7 +303,7 @@ $first = if ($samples.Count) { $samples[0] } else { @{} }
 $lines = [System.Collections.Generic.List[string]]::new()
 $lines.Add("# Soak report: $(Split-Path -Leaf $OutDir)")
 $lines.Add('')
-$lines.Add("- Verdict: **$(if ($failed) { 'FAIL' } else { 'PASS' })**")
+$lines.Add("- Verdict: **$(if ($failed) { 'FAIL' } else { 'PASS' })**$(if ($tooShort) { (' (too short for a verdict on slow growth: {0:N1} min after the warm-up, under 20)' -f $windowMinutes) })")
 $lines.Add(("- Duration: {0:N1} min, {1} samples ({2} after a {3:N1} min warm-up), {4} rounds" -f ($duration / 60),
     $samples.Count, $after.Count, ($warmup / 60), $(if ($samples.Count) { $samples[$samples.Count - 1]['cycle'] } else { 0 })))
 if ($envText) { $lines.Add("- Environment: $envText") }

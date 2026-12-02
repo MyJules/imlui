@@ -9,7 +9,8 @@ project(imlui VERSION 0.1.0 LANGUAGES C CXX)
 # imlui is a library. An app consumes it in one of three ways (docs/getting-started.md, "Adding imlui to your
 # project"): add_subdirectory (e.g. a git submodule in vendor/imlui), FetchContent, or find_package(imlui CONFIG) on
 # an installed copy (cmake --install). Each gives the targets imlui::imlui, imlui::imlui_rc and imlui::imlui_pack and
-# the CMake helpers imlui_add_resources, imlui_add_pak, imlui_set_warnings and imlui_set_hardening. Built on its own,
+# the CMake helpers imlui_add_resources, imlui_add_pak, imlui_set_warnings, imlui_set_hardening,
+# imlui_add_lua_definitions and imlui_add_ui_tests (whose imlui::testing isn't installed yet). Built on its own,
 # it builds the library, the tools and the tests. Paths below are relative to this project (PROJECT_SOURCE_DIR,
 # CMAKE_CURRENT_*), never to the top-level project, and nothing here sets global flags.
 

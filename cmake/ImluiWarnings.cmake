@@ -5,7 +5,8 @@
 include_guard(GLOBAL)
 
 # imlui_set_warnings(<target>)
-#   Zero tolerance: every warning is an error. Third-party headers reach our targets as SYSTEM
+#   Zero tolerance: every warning is an error, through COMPILE_WARNING_AS_ERROR alone (no literal -Werror, which
+#   `cmake --compile-no-warning-as-error` couldn't take back). Third-party headers reach our targets as SYSTEM
 #   includes (external/CMakeLists.txt), so these flags only judge our code. The flags are $<BUILD_INTERFACE:...>: an
 #   installed imlui exports its modules' compile options, and an app that imports them rebuilds their BMIs with its
 #   own compiler, which mustn't fail on a warning a newer clang adds.
@@ -20,7 +21,7 @@ function(imlui_set_warnings target)
             set(flags -Wall -Wextra)
         endif()
         list(APPEND flags
-            -Wpedantic -Werror
+            -Wpedantic
             -Wshadow
             -Wconversion -Wsign-conversion
             -Wold-style-cast

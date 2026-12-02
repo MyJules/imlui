@@ -141,14 +141,16 @@ through; `tools/check.ps1` runs both.
 
 ## Warnings and compiler checks
 
-**Zero warnings.** Our targets (`imlui`, the tools, `imlui_tests`, `imlui_smoke_host`, and an app's own targets) build with `-Werror` and the
-`COMPILE_WARNING_AS_ERROR` property, so any warning fails the build, in every configuration. Release can surface
+**Zero warnings.** Our targets (`imlui`, the tools, `imlui_tests`, `imlui_smoke_host`, and an app's own targets) build with the
+`COMPILE_WARNING_AS_ERROR` property (CMake's `-Werror`), so any warning fails the build, in every configuration. It's
+the property alone, not a literal `-Werror` too, so `cmake --compile-no-warning-as-error` can still turn it off for a
+look at every warning at once. Release can surface
 warnings Debug doesn't, so build both. The flags live in `cmake/ImluiWarnings.cmake` (`imlui_set_warnings`):
 
 | Flag | Why |
 |---|---|
 | `-Wall -Wextra -Wpedantic` | The baseline, plus standard conformance (no compiler extensions). |
-| `-Werror` | Warnings don't pile up. |
+| `COMPILE_WARNING_AS_ERROR` (`-Werror`) | Warnings don't pile up. |
 | `-Wshadow` | A local that hides another name is a classic source of wrong-variable bugs. Rename it. |
 | `-Wconversion -Wsign-conversion` | Narrowing and signed/unsigned mixups are silent value changes. Write `static_cast` where the conversion is intended, or use the right type (`std::size_t` for indices). |
 | `-Wdouble-promotion` | `float` to `double` is usually accidental. `lua::pushnumber(static_cast<double>(f))` says it isn't. |
@@ -163,7 +165,12 @@ warnings Debug doesn't, so build both. The flags live in `cmake/ImluiWarnings.cm
 
 Rules:
 
-- **Fix the code, don't silence the warning.** There's no `-Wno-*` for our targets.
+- **Fix the code, don't silence the warning.** There's no `-Wno-*` for our targets, with one exception:
+  `-Wno-include-angled-in-module-purview`. CMake compiles the `std` module with the options of the target that
+  imports it, and the MSVC STL's `std.ixx` `#include`s its headers in the module purview, which fires this warning
+  57 times, errors under `-Werror`; there's no way to give the `std` BMI options of its own. Our modules include only
+  in the global module fragment (see above), so the warning
+  has nothing to catch in our code either.
 - **Suppressions only at the narrowest scope**, with a comment that says why the code is right and the warning
   can't be avoided:
 

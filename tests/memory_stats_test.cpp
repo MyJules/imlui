@@ -72,7 +72,18 @@ TEST(MemoryStatsTest, ValuesAreSane) {
     EXPECT_GE(s.elements, 100u); // 50 cards and their texts
     EXPECT_GE(s.scriptObjects, s.elements);
     EXPECT_GT(s.imguiWindows, 50); // a card is a child window
-    EXPECT_GE(s.imguiStorageEntries, 0);
+    // Every window's state storage, together: one more entry in one window's storage counts once.
+    {
+        ImGuiStorage& storage = ImGui::GetCurrentContext()->Windows.back()->StateStorage;
+        const ImGuiID key = 0x5EED1234;
+        const auto find = [&] {
+            return std::ranges::find_if(storage.Data, [&](const ImGuiStoragePair& p) { return p.key == key; });
+        };
+        ASSERT_EQ(find(), storage.Data.end()) << "the key is free";
+        storage.SetInt(key, 1);
+        EXPECT_EQ(memoryStats(h.state()).imguiStorageEntries, s.imguiStorageEntries + 1);
+        storage.Data.erase(find());
+    }
     EXPECT_GT(s.imguiFonts, 0);
     EXPECT_GT(s.imguiBakedFonts, 0);
     EXPECT_GT(s.fontAtlasBytes, 0u);
@@ -478,14 +489,17 @@ std::vector<std::uint8_t> rasterize(const ImDrawData& data, int w, int h) {
 
 } // namespace
 
-// IMLUI_OVERLAY_SHOT=<file>: the overlay over a page whose cards come and go, rendered headless and written as raw RGBA
-// (a "w h\n" header, then the rows) for a look at it without a window. Skipped otherwise.
-TEST_F(MemoryOverlayTest, Screenshot) {
+// A tool, not a test (disabled, so ctest never runs it): the overlay over a page whose cards come and go, rendered
+// headless and written to IMLUI_OVERLAY_SHOT=<file> as raw RGBA (a "w h\n" header, then the rows), for a look at it
+// without a window. Run it by hand (docs/development.md, "Memory stats, the overlay and leak warnings"):
+//   IMLUI_OVERLAY_SHOT=overlay.rgba imlui_tests --gtest_also_run_disabled_tests
+//       --gtest_filter=MemoryOverlayTest.DISABLED_Screenshot
+TEST_F(MemoryOverlayTest, DISABLED_Screenshot) {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
     const char* out = std::getenv("IMLUI_OVERLAY_SHOT");
 #pragma clang diagnostic pop
-    if (!out || !*out) GTEST_SKIP() << "IMLUI_OVERLAY_SHOT not set";
+    ASSERT_TRUE(out && *out) << "set IMLUI_OVERLAY_SHOT to the file to write";
     m_overlay->setOpen(true);
     for (int i = 0; i < 120; ++i) {
         // A step as if 200 KiB were allocated (Lua 5.5's step size is in bytes, 5.4's was in KiB).

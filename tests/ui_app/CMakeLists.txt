@@ -21,6 +21,7 @@ add_executable(imlui_ui_app_failing failing/main.cpp)
 target_link_libraries(imlui_ui_app_failing PRIVATE imlui_testing)
 imlui_set_warnings(imlui_ui_app_failing)
 imlui_set_hardening(imlui_ui_app_failing)
+imlui_tidy_depends(imlui_ui_app_tests imlui_ui_app_failing)
 imlui_add_resources(imlui_ui_app_failing resources.lua NAME ui_app)
 imlui_add_resources(imlui_ui_app_failing failing/resources.lua NAME ui_app_failing)
 add_test(NAME ui_tests.failing
@@ -33,7 +34,7 @@ set_tests_properties(ui_tests.failing PROPERTIES LABELS uitest TIMEOUT 300)
 # the focus, so the pointer of whoever works meanwhile isn't moved).
 add_test(NAME ui_tests.watch
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests> "-DARGS=--watch;--slow;0;--no-pause"
-                 -DEXPECT=0 "-DLINES=[==========] Running 35 UI tests.;[  PASSED  ] 35 tests." "-DNOT_LINES=FAILED"
+                 -DEXPECT=0 "-DLINES=[==========] Running 36 UI tests.;[  PASSED  ] 36 tests." "-DNOT_LINES=FAILED"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 add_test(NAME ui_tests.watch_failing
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_failing> "-DARGS=--watch;--slow;0;--no-pause"
