@@ -680,6 +680,8 @@ Loader { item = function() return pages[nav.page] end }
 When the item changes, the old one is **dropped**: a `Timer` in it stops on the next frame unless something else
 still references it (here `pages` does, so a timer on another page keeps ticking). A `Repeater` or `ListView`
 drops the delegates it rebuilds or removes the same way. See the [`Timer` element](elements.md#timer).
+A `Loader` that isn't shown (inside an `If` whose condition is false) doesn't call `item`, so it keeps the item it
+showed last, alive, until it is shown again; to free a page while it's hidden, let `item` return `nil` for it.
 
 With `enter` and `exit` (its own, applied to each item that doesn't set them while it shows the item, or the item's),
 the old item exits in its slot, before the new one, which enters meanwhile; it is dropped once its exit ends. An item

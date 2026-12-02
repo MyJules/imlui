@@ -19,13 +19,15 @@ using namespace imlui;
 
 namespace {
 
-/// A page of `n` cards with text, built when `s.on`.
+/// A page of `n` cards with text, built (again on every frame) while `s.on`; the Loader drops it once `s.on` is false.
+/// (Under an `If` on `s.on` it wouldn't: the hidden Loader doesn't run, and keeps the item it showed last.)
 constexpr std::string_view page = R"(
     s = state { on = true, n = 50 }
-    root = ApplicationWindow { If { condition = function() return s.on end, Loader { item = function()
+    root = ApplicationWindow { Loader { item = function()
+        if not s.on then return nil end
         return Column { Repeater { model = function() local t = {} for i = 1, s.n do t[i] = i end return t end,
                                    delegate = function(i) return Card { width = 40, height = 20, Text { "c" .. i } } end } }
-    end } } })";
+    end } })";
 
 const diag::CacheInfo* findCache(const MemoryStats& s, std::string_view name) {
     const auto it = std::ranges::find(s.caches, name, &diag::CacheInfo::name);
@@ -43,6 +45,9 @@ TEST(MemoryStatsTest, ValuesAreSane) {
     test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
     ASSERT_EQ(h.run(page), "");
     h.renderFrames("root", 3);
+    // Measured without the pages of the earlier frames (garbage the collector may or may not have freed yet, by how its
+    // steps fell): the live page only, which the drop below must free.
+    ASSERT_EQ(h.run("collectgarbage(); collectgarbage()"), "");
     const MemoryStats s = memoryStats(h.state());
 #if defined(_WIN32)
     ASSERT_TRUE(s.privateBytes);
@@ -89,7 +94,7 @@ TEST(MemoryStatsTest, ValuesAreSane) {
     EXPECT_EQ(counter(counters, "cache.layout.cache"), static_cast<double>(layout->size.entries));
     EXPECT_GE(counter(counters, "cache.image.cache.bytes"), 0.0);
 
-    // The page dropped and collected: the elements and their windows go.
+    // The page dropped (the Loader's item turns nil) and collected: the elements and their windows go.
     ASSERT_EQ(h.run("s.on = false"), "");
     for (int i = 0; i < 6; ++i) {
         ASSERT_EQ(h.run("collectgarbage(); collectgarbage()"), "");
