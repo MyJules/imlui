@@ -152,17 +152,29 @@ local function cards(count)
     }
 end
 
+-- `controls`, plus a Loader whose item function builds a new Text on every call: the old item is dropped every frame
+-- (the cost of a container that drops content while a Timer ticks, see ui.__tick).
+local function loader(count)
+    return Column {
+        spacing = 4,
+        Loader { item = function() return Text { text = ("tick %d"):format(s.tick) } end },
+        controls(count),
+    }
+end
+
 local builders = {
     tiles = tiles, controls = controls, eager = eager, listview = list, table = tableView, nested = nested,
-    plots = plots, cards = cards,
+    plots = plots, cards = cards, loader = loader,
 }
 
 stress = {
     s = s,
-    scenarios = { "tiles", "controls", "eager", "listview", "table", "nested", "plots", "cards" },
-    build = function(name, count)
+    scenarios = { "tiles", "controls", "eager", "listview", "table", "nested", "plots", "cards", "loader" },
+    -- `content`: the scenario's element, when page.lua builds it (scenarios whose code must run in a UI script's own
+    -- environment); otherwise the builder of `name` builds it.
+    build = function(name, count, content)
         local builder = builders[name]
-        if not builder then error("unknown scenario '" .. tostring(name) .. "'", 2) end
+        if content == nil and not builder then error("unknown scenario '" .. tostring(name) .. "'", 2) end
         return ScrollView {
             padding = 24,
             Column {
@@ -171,7 +183,7 @@ stress = {
                         onTriggered = function() s.tick = s.tick + 1 end },
                 Text { text = function() return ("%s, count %d, tick %d"):format(name, count, s.tick) end,
                        style = "titleLarge" },
-                builder(count),
+                content or builder(count),
             },
         }
     end,

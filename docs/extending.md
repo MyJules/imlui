@@ -2088,8 +2088,10 @@ table. Ticking follows the table's lifetime, not whether it is in the rendered t
 an unselected `Loader` page kept in a table, or held only by a variable keeps ticking. When an inline container
 **drops** children (a `Repeater`/`ListView` delegate rebuilt or removed because its model changed, a `Loader` or
 `Responsive` item replaced by another), the next frame's `ui.__tick` runs a full garbage collection before ticking
-(only while ticking elements exist), so a dropped element that nothing else references is destroyed and stops right
-away. An element dropped some other way (a table you edit yourself) stops at the next garbage collection. An `id`
+when a ticking element is among the dropped children or inside one (it follows each ticking element's parent links;
+dropped content without one costs no collection), so a dropped element that nothing else references is destroyed
+and stops right away. An element dropped some other way (a table you edit yourself), or one that only a dropped
+element's function refers to (not a child in its tree), stops at the next garbage collection. An `id`
 doesn't keep a dropped element alive ([ids are weak](lua-api.md#element-ids)). Give the element a `running`
 property (like the built-in `Timer`) when scripts need to stop it. `timer.cppm` is the complete example.
 

@@ -1905,7 +1905,8 @@ A timer element. It **ticks even when it isn't rendered**: a `Timer` on a page t
 first, so it also sees `running` turn true through a binding. It ticks from the moment the element is created
 until it's collected (or the script reloads). Use `running = false` to stop it. A `Timer` that a container drops (a
 `Repeater` / `ListView` delegate rebuilt or removed because the model changed, a `Loader` or `Responsive` item
-replaced) stops on the next frame when nothing else references it: the next `ui.__tick` collects garbage first. One
+replaced) stops on the next frame when nothing else references it: the next `ui.__tick` collects garbage first
+(only when a ticking element was in what was dropped). One
 still referenced (a page kept in a table, an `id`) keeps ticking. See
 [ticking elements](extending.md#ticking-elements). The engine wakes up for the next
 trigger, so it keeps its rate without input. Each period starts where the last one ended, not at the frame that

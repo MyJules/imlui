@@ -1187,7 +1187,9 @@ Before a change merges:
 `Row`s of eight bound controls; `eager`, the same rows built by the script itself, without a `Repeater`, so its
 `build` is the constructors' time for 8 elements a row; `listview`, ten `ListItem`s per count unit; `table`, a hundred `Table` rows per count
 unit; `nested`, cards with stacks eight deep; `plots`; `cards`, a `Grid` of elevated `Card`s, each drawing its shadow
-every frame) through the [headless frame harness](#the-headless-frame-harness)
+every frame; `loader`, `controls` with a `Loader` whose item function builds a new `Text` on every call, so an item is
+dropped every frame while the page's `Timer` ticks; `stdlib`, a `Grid` of small `Text`s whose bindings call `math`,
+`string.format` and `tostring`, built in `page.lua` so their free names are looked up as an app script's are) through the [headless frame harness](#the-headless-frame-harness)
 in a 1180 x 820 display (`--size`), each inside a page-like `ScrollView`, under the default design (`--design fluent`:
 another design's look, `theme { design = ... }` before each scenario). Per scenario and count it prints the time to build the
 tree (`build`: `ui.__load` of `tests/bench/page.lua`, the page script, as an app loads its main script, so the

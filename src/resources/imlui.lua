@@ -872,14 +872,56 @@ end
 ui.__resolve = resolve
 
 -- Ticking C++ elements (Timer) tick until Lua collects their table. When a container drops children (a rebuilt
--- delegate, a Loader item that changed), the next ui.__tick runs a full garbage collection, so a dropped Timer
--- that nothing else references stops right away instead of firing until the next GC cycle. (One still
--- referenced, e.g. a page kept in a table or by an id, is not collected and keeps ticking.)
-local function dropped() ui.__dropped = true end
+-- delegate, a Loader item that changed), it passes each to dropped(), and the next ui.__tick runs a full garbage
+-- collection when a ticking element is one of them or inside one (droppedTicking), so a dropped Timer that nothing
+-- else references stops right away instead of firing until the next GC cycle. (One still referenced, e.g. a page
+-- kept in a table or by an id, is not collected and keeps ticking.) Content without a ticking element costs no
+-- collection: a full one is proportional to the whole heap, and a Loader whose item function builds a new Text on
+-- every call drops one every frame.
+-- What was dropped since the last tick, weak (a dropped element may be collected before it), and whether something
+-- was dropped that isn't known (droppedAll: everything a failed rebuild built).
+local droppedNodes = setmetatable({}, { __mode = "k" })
+local droppedAll = false
+local function dropped(node)
+    ui.__dropped = true
+    if type(node) == "table" then droppedNodes[node] = true end
+end
 
--- A to-be-closed value that calls dropped() when its block is left by an error: what was built in the block (the
--- delegates of a rebuild a delegate's error cut short) is let go, so the next tick collects it.
-local DROP_ON_ERROR = setmetatable({}, { __close = function(_, err) if err ~= nil then dropped() end end })
+-- Whether a ticking element was dropped since the last call: it is one of the dropped elements, or inside one (its
+-- parents lead to one; a container's parent links outlive the drop). A Timer only a dropped element's function
+-- refers to (not in its tree) isn't looked for: it stops at the next collection cycle. Forgets what was dropped.
+local tickingScratch = {}
+local function droppedTicking()
+    local all, nodes = droppedAll, droppedNodes
+    droppedAll = false
+    if not all and next(nodes) == nil then return false end
+    local n = types.ticking(tickingScratch)
+    local hit = all and n > 0
+    for i = 1, n do
+        local el = tickingScratch[i]
+        tickingScratch[i] = nil -- not kept: a dropped one must be collectable
+        local depth = 0
+        while not hit and el ~= nil do
+            depth = depth + 1
+            -- More ancestors than any tree has: parent links in a cycle. Collect, as before.
+            hit = nodes[el] ~= nil or depth > 10000
+            el = parents[el]
+        end
+    end
+    for k in pairs(nodes) do nodes[k] = nil end
+    return hit
+end
+
+-- A to-be-closed value that marks everything dropped when its block is left by an error: what was built in the block
+-- (the delegates of a rebuild a delegate's error cut short) is let go, so the next tick collects it.
+local DROP_ON_ERROR = setmetatable({}, {
+    __close = function(_, err)
+        if err ~= nil then
+            ui.__dropped = true
+            droppedAll = true
+        end
+    end,
+})
 
 -- Enter and exit of the containers' children (the C++ side: imlui.ui.presence). A container's `enter`, `exit`,
 -- `transition` and `enterOnStart` apply to its content: each child that doesn't set one gets the container's while the
@@ -907,7 +949,7 @@ local holdNow, holdLast = {}, {}
 local function rotatePresenceHold()
     if next(holdLast) == nil and next(holdNow) == nil then return end
     for el in pairs(holdLast) do
-        if not holdNow[el] then dropped() end
+        if not holdNow[el] then dropped(el) end
         holdLast[el] = nil
     end
     holdLast, holdNow = holdNow, holdLast
@@ -969,8 +1011,10 @@ local function takeBack(child, rec)
     if st ~= nil and rawget(child, "__inline") then
         rawset(child, "__presence", nil)
         if st.exiting > 0 then
-            for c in pairs(st.away) do returnTree(c) end
-            dropped()
+            for c in pairs(st.away) do
+                returnTree(c)
+                dropped(c)
+            end
         end
         local prev = st.prev
         for i = 1, st.prevN do
@@ -1188,7 +1232,7 @@ local function presenceList(self, list, stamp)
                     if goneTree(p) then
                         away[p] = nil
                         finishLeave(self, p)
-                        dropped()
+                        dropped(p)
                     else
                         keep = true
                     end
@@ -1353,7 +1397,7 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
             end
         end
         local reused = i - 1
-        local taken, items = {}, {}
+        local taken, items, took = {}, {}, {}
         for j = i, n do
             local item = at(model, j)
             local k = keyOf(self, keyFn, item, j)
@@ -1365,6 +1409,7 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
             end
             if c ~= nil then
                 reused = reused + 1
+                took[c] = true
             else
                 c = { item = item, key = k, old = old } -- no node yet
             end
@@ -1383,6 +1428,13 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
                 if c.node == nil then c.built = buildDelegate(self, c.item, i + idx - 1, c.key) end
             end
         end
+        -- What isn't reused is dropped: an entry whose key went away, or whose row changed.
+        if reused < oldN then
+            for j = i, oldN do
+                local c = cache[j]
+                if not took[c] then dropped(c.node) end
+            end
+        end
         for j = i, n do
             local c = taken[j - i + 1]
             local built = c.built
@@ -1395,9 +1447,8 @@ local function keyedChildren(self, model, n, keyFn, cache, list, fresh)
             cache[j] = c
             list[j] = c.node
         end
-        if reused < oldN then dropped() end
     elseif n < oldN then
-        dropped()
+        for j = n + 1, oldN do dropped(cache[j].node) end
     else
         return false
     end
@@ -1442,7 +1493,7 @@ local function repeaterChildren(self)
             local c = cache[i]
             if not c or c.item ~= item or c.key ~= nil then
                 local old = c and c.node
-                if c then dropped() end
+                if c then dropped(old) end
                 c = buildDelegate(self, item, i, nil)
                 cache[i] = c
                 if old then noteReplaced(self, old, c.node) end
@@ -1454,7 +1505,7 @@ local function repeaterChildren(self)
             end
         end
         if #list > n then
-            dropped()
+            for j = n + 1, #list do dropped(list[j]) end
             if not changed then self.__stamp = (self.__stamp or 0) + 1 end
         end
         for i = n + 1, #list do list[i] = nil; cache[i] = nil end
@@ -1505,11 +1556,11 @@ end
 -- row's any more (the row changed), and a pass at an unchanged revision drops nothing.
 local LIST_KEEP = 256
 
--- One entry of a ListView's cache is gone (the caller unlinked it).
-local function dropEntry(st)
+-- Entry `c` of a ListView's cache is gone (the caller unlinked it).
+local function dropEntry(st, c)
     st.built = st.built - 1
     st.atIndex = nil
-    dropped()
+    dropped(c.node)
 end
 
 -- Drops the keyed entries that `keep(entry, arg)` rejects, keeping the order of each key's chain.
@@ -1524,7 +1575,7 @@ local function filterKeyed(st, keep, arg)
                 if tail then tail.nextSame = c else newHead = c end
                 tail = c
             else
-                dropEntry(st)
+                dropEntry(st, c)
             end
             c = nextC
         end
@@ -1544,7 +1595,7 @@ local function trimView(st, keep)
     table.sort(all, function(a, b) return a.pass > b.pass end)
     local cut = all[keep + 1].pass -- what was shown no later than this goes (ties too)
     for i, c in pairs(st.cache) do
-        if c.pass <= cut then st.cache[i] = nil; dropEntry(st) end
+        if c.pass <= cut then st.cache[i] = nil; dropEntry(st, c) end
     end
     filterKeyed(st, function(c, last) return c.pass > last end, cut)
 end
@@ -1602,7 +1653,7 @@ local function listCount(self, cacheSize)
     if stable then
         -- A list model that didn't change since the last pass: every entry still is what it was, and at its index.
     elseif keyFn ~= nil then
-        for i in pairs(st.cache) do st.cache[i] = nil; dropEntry(st) end -- `key` was set since
+        for i, c in pairs(st.cache) do st.cache[i] = nil; dropEntry(st, c) end -- `key` was set since
         -- A small model: count its keys, and drop the entries past each key's count. A Lua model with the items it
         -- had at the last count needs no count (a plain table model's keys would be asked for every frame). A list
         -- model changed (it isn't stable), and its own keys need no item: its rows aren't converted for this.
@@ -1629,11 +1680,11 @@ local function listCount(self, cacheSize)
         if next(st.keyed) ~= nil then filterKeyed(st, keepNone) end -- `key` was removed
         if model ~= nil then
             for i, c in pairs(st.cache) do
-                if i > n or c.item ~= model[i] then st.cache[i] = nil; dropEntry(st) end
+                if i > n or c.item ~= model[i] then st.cache[i] = nil; dropEntry(st, c) end
             end
         elseif n < st.n then
-            for i in pairs(st.cache) do
-                if i > n then st.cache[i] = nil; dropEntry(st) end
+            for i, c in pairs(st.cache) do
+                if i > n then st.cache[i] = nil; dropEntry(st, c) end
             end
         end
     end
@@ -1708,7 +1759,7 @@ local function listRange(self, first, last)
                 local nc = buildDelegate(self, item, i, k)
                 nc.nextSame, c.nextSame = c.nextSame, nil
                 if tail then tail.nextSame = nc else st.keyed[k] = nc end
-                dropped()
+                dropped(c.node)
                 c = nc
             else
                 c.item = item
@@ -1720,7 +1771,7 @@ local function listRange(self, first, last)
             c = st.cache[i]
             if c ~= nil and fresh and c.item ~= item then
                 st.cache[i] = nil
-                dropEntry(st)
+                dropEntry(st, c)
                 c = nil
             end
             if c == nil then
@@ -1777,7 +1828,7 @@ end
 -- one it replaces as dropped.
 local function show(self, box, item)
     if box[1] == item then return end
-    if box[1] ~= nil then dropped() end
+    if box[1] ~= nil then dropped(box[1]) end
     box[1] = item
     setParent(item, holder(self))
 end
@@ -2735,12 +2786,12 @@ function ui.__tick(now)
         end
     end
     dueScratch = due
-    -- C++ elements that tick every frame, rendered or not (Timer). Dropped children are collected first, so a
-    -- Timer that a container dropped and nothing references stops now (see `dropped` above).
+    -- C++ elements that tick every frame, rendered or not (Timer). Dropped children with a ticking element are
+    -- collected first, so a Timer that a container dropped and nothing references stops now (see `dropped` above).
     if types ~= nil and types.tick then
         if ui.__dropped then
             ui.__dropped = false
-            if types.tickingCount() > 0 then collectgarbage() end
+            if droppedTicking() then collectgarbage() end
         end
         callReporting(types.tick, now)
     end
