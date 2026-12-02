@@ -536,6 +536,70 @@ TEST_F(SystemTest, ATimerOnAKeptLoaderPageKeepsTickingAfterASwitch) {
     EXPECT_EQ(number("n"), 2);
 }
 
+// The tick collects only for dropped content with a ticking element in it: a Loader whose item function builds a new
+// Text on every call drops one every frame, and with a Timer elsewhere, a full collection per frame would cost time in
+// proportion to the whole heap. With the collector stopped, garbage made before the frames is still there after them.
+TEST_F(SystemTest, DroppedContentWithoutATickingElementIsNotCollectedRightAway) {
+    run(R"(
+        n, k = 0, 0
+        root = Column {
+            Timer { interval = 250, onTriggered = function() n = n + 1 end },
+            Loader { item = function() k = k + 1; return Text { text = "item " .. k } end },
+        })");
+    m_h.renderFrames("root", 3);
+    run("collectgarbage(); collectgarbage('stop'); garbage = setmetatable({ {} }, { __mode = 'v' }); k = 0");
+    m_h.renderFrames("root", 4);
+    EXPECT_GE(number("k"), 4); // a new item every frame
+    EXPECT_EQ(number("garbage[1] and 1 or 0"), 1);
+    run("collectgarbage('restart')");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// Dropped content with a ticking element in it, at any depth, is collected on the next frame by the tick itself: with
+// the collector stopped, nothing else collects it. A Loader item, a keyed Repeater's delegate and a ListView's.
+TEST_F(SystemTest, ATimerDeepInDroppedContentStopsWithTheCollectorStopped) {
+    run(R"(
+        hits = { a = 0, b = 0 }
+        s = state { source = "a", items = { 1, 2, 3 }, count = 3 }
+        local current, currentSource
+        local function load(source)
+            return Column { Row { Card { Column {
+                Timer { interval = 250, onTriggered = function() hits[source] = hits[source] + 1 end } } } } }
+        end
+        root = Column {
+            Loader { item = function()
+                if currentSource ~= s.source then currentSource = s.source; current = load(s.source) end
+                return current
+            end },
+            Repeater { model = function() return s.items end, key = function(item) return item end,
+                       delegate = function() return Row { Timer { interval = 250 } } end },
+            ListView { height = 300, model = function() return s.count end,
+                       delegate = function() return Column { Timer { interval = 250 } } end },
+        })");
+    m_h.renderFrames("root", 2 + 4);
+    const auto ticking = Element::tickingElements().size();
+    ASSERT_EQ(ticking, 1u + 3u + 3u);
+    run("collectgarbage(); collectgarbage('stop')");
+
+    run(R"(s.source = "b")");
+    m_h.renderFrames("root", 2); // the Loader drops the old item; the next tick collects it
+    EXPECT_EQ(Element::tickingElements().size(), ticking);
+    run("hits.a = 0");
+    m_h.renderFrames("root", 8);
+    EXPECT_EQ(number("hits.a"), 0);
+    EXPECT_EQ(number("hits.b"), 2);
+
+    run("s.items = { 1, 3 }");
+    m_h.renderFrames("root", 2);
+    EXPECT_EQ(Element::tickingElements().size(), ticking - 1);
+
+    run("s.count = 1");
+    m_h.renderFrames("root", 2);
+    EXPECT_EQ(Element::tickingElements().size(), ticking - 3);
+    run("collectgarbage('restart')");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // ------------------------------------------------------------------ Snackbar
 
 // The harness can't draw a visible snackbar (md::snackbar measures text with the theme fonts, which a

@@ -168,8 +168,10 @@ scaled by `dpiScale()`. (Details: `imlui.theme.dpi`, `src/wrap/window.cppm`.)
    - the C++ ticking elements (`Timer`), rendered or not;
    - the `onFrame` callbacks.
 
-   It returns the seconds until the next timer. If an inline container dropped children last frame, it first runs
-   a full garbage collection, so a dropped `Timer` stops now.
+   It returns the seconds until the next timer. If an inline container dropped children last frame and a ticking
+   element is one of them or inside one (found through its parent links), it first runs a full garbage collection,
+   so a dropped `Timer` stops now. Dropped content without one costs no collection: a full one is proportional to
+   the whole heap (about 20 ms a frame on the bench's `loader` at 5000 rows, a `Loader` whose item changes every frame).
 4. Renders the root element, inside `luaui::renderProtected` (see the error overlay below).
 5. Renders **overlays**: the children of `ui.__overlays`, protected the same way. Today that's the app-wide
    `Snackbar` driven by `snackbar()`. Overlays draw above everything else.

@@ -2,7 +2,7 @@
 //
 // install(state) runs for every new Lua state (each hot reload) before the DSL loads, and sets up:
 //
-//  * `require("imlui.types")`: { names(), isType(name), attach(element), meta(name), tick(now), tickingCount(),
+//  * `require("imlui.types")`: { names(), isType(name), attach(element), meta(name), tick(now), ticking(out),
 //    listen(target, signal), setDispatch(fn), parents }. The DSL's constructors call attach() for registered types,
 //    which creates the C++ instance right away and stores it in the element table as `__native`, a full userdata that
 //    holds the instance itself (constructed in place after the Box: one allocation for both) and whose __gc destroys
@@ -1472,15 +1472,26 @@ int libTick(lua::State* state) {
     return 0;
 }
 
-/// tickingCount(): the number of ticking elements of this state. ui.__tick collects garbage after a container
-/// dropped children only when there are some (a dropped Timer then stops right away).
-int libTickingCount(lua::State* state) {
+/// ticking(out): puts the tables of this state's ticking elements in `out` (a list: what it held past them is
+/// cleared) and returns how many. After a container dropped children, ui.__tick looks for the dropped ones among
+/// their ancestors, and collects garbage only when it finds one (a dropped Timer then stops right away).
+int libTicking(lua::State* state) {
+    if (!lua::istable(state, 1)) lua::error(state, "imlui.types.ticking: table expected");
     static std::vector<std::uint64_t> scratch; // kept between frames, like tickElements'; this one calls no Lua
     Element::tickingElements(scratch);
     lua::State* const main = lua::mainthread(state);
     lua::Integer n = 0;
-    for (const std::uint64_t id : scratch)
-        if (const Element* e = Element::findTicking(id); e && e->luaState() == main) ++n;
+    for (const std::uint64_t id : scratch) {
+        const Element* e = Element::findTicking(id);
+        if (!e || e->luaState() != main || !e->pushSelf()) continue;
+        lua::rawseti(state, 1, ++n);
+    }
+    for (lua::Integer i = n + 1; lua::rawgeti(state, 1, i) != lua::Type::Nil; ++i) {
+        lua::pop(state);
+        lua::pushnil(state);
+        lua::rawseti(state, 1, i);
+    }
+    lua::pop(state);
     lua::pushinteger(state, n);
     return 1;
 }
@@ -1736,9 +1747,9 @@ void TypeRegistry::install(lua::State* state) {
 
     // require("imlui.types")
     lua::createtable(state, 0, 9);
-    const lua::CFunction lib[] = {&libNames, &libIsType,       &libAttach, &libMeta,
-                                  &libTick,  &libTickingCount, &libListen, &libSetDispatch};
-    const char* libNamesList[] = {"names", "isType", "attach", "meta", "tick", "tickingCount", "listen", "setDispatch"};
+    const lua::CFunction lib[] = {&libNames, &libIsType,  &libAttach, &libMeta,
+                                  &libTick,  &libTicking, &libListen, &libSetDispatch};
+    const char* libNamesList[] = {"names", "isType", "attach", "meta", "tick", "ticking", "listen", "setDispatch"};
     for (std::size_t i = 0; i < std::size(lib); ++i) {
         lua::pushlightuserdata(state, this);
         lua::pushcclosure(state, lib[i], 1);
