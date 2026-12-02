@@ -15,7 +15,7 @@ import imlui.diag.cache_registry;
 import imlui.diag.memory_stats;
 import imlui.diag.memory_watch;
 import imlui.log;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 
 export namespace imlui {
 

@@ -12,8 +12,8 @@ import imlui.types.frame;
 import imlui.types.script_object;
 import imlui.types.task;
 import imlui.types.type_builder;
-import imlui.ui.background;
-import imlui.ui.main_thread;
+import imlui.runtime.background;
+import imlui.runtime.main_thread;
 import imlui.test.headless_frame;
 import imlui.test.post_waiter;
 

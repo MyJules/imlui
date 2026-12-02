@@ -9,10 +9,10 @@ import imlui.image.decode;
 import imlui.resources;
 import imlui.resources.mount;
 import imlui.resources.name;
-import imlui.ui.background;
-import imlui.ui.clock;
-import imlui.ui.frame_request;
-import imlui.ui.main_thread;
+import imlui.runtime.background;
+import imlui.runtime.clock;
+import imlui.runtime.frame_request;
+import imlui.runtime.main_thread;
 
 export namespace imlui {
 
@@ -25,7 +25,7 @@ export namespace imlui {
 /// mid-run would have nothing to create them again from; imlui's destroys them only when it shuts down.)
 ///
 /// Decoding takes a frame's time and more for a large image (hundreds of ms for a photo), so with setAsync(true) it
-/// runs on the background pool's decode lane (imlui.ui.background, BackgroundLane::Decodes: its own workers, newest
+/// runs on the background pool's decode lane (imlui.runtime.background, BackgroundLane::Decodes: its own workers, newest
 /// request first): get() returns an image that is loading() at once, the texture is made and registered on the main
 /// thread by a later get() or collect() once the pixels are there, and a frame is requested for it (imlui::post, then
 /// requestFrame(): one post for all the decodes that finish before the main thread takes their results). A decode whose

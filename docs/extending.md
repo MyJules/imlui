@@ -134,7 +134,7 @@ Every built-in element is written this way, so the built-ins are the reference e
 | `attachMenu(clicked)` | The `menu` prop (a `Menu` element) as a popup anchored to the last item: opened when `clicked`, rendered while open. Call it right after the widget that opens it. |
 | `size(key)` | A size prop in pixels, read like the built-ins read `width`/`height` (`fillWidth`, fill-minus values; 0 when unset). An unset `width` of a type declared [`fillsWidth()`](#nonvisual-defaultpropertyname-and-fillswidth) reads as `-1` (fill): the size policy lives in the type, not in the widget. Pass it to the `md::` widgets, which resolve it (0 is their natural size). |
 | `available()` | The space available at the cursor (`ImVec2`, pixels): the width to the right edge of the layout box the parent gave (a fixed `Column`, a `Row` share, a `Grid` cell, else the window's content region), and the height left in the window. Use it instead of `ImGui::GetContentRegionAvail()`, which only knows the window. |
-| `resolvedWidth(natural = 0)`, `resolvedHeight(natural = 0)` | `width` / `height` (`size()`) resolved to pixels against `available()` with the one size rule every element follows (`resolveSize`, module `imlui.ui.item_size`): fixed, `-1` fill, `< -1` fill minus, `natural` when unset; a type that fills by default fills. Use it when the element sizes itself (`ImGui::Dummy`, a draw-list box). |
+| `resolvedWidth(natural = 0)`, `resolvedHeight(natural = 0)` | `width` / `height` (`size()`) resolved to pixels against `available()` with the one size rule every element follows (`resolveSize`, module `imlui.runtime.item_size`): fixed, `-1` fill, `< -1` fill minus, `natural` when unset; a type that fills by default fills. Use it when the element sizes itself (`ImGui::Dummy`, a draw-list box). |
 | `labelId(text, id)`, `alignFactor(align)` | `"text###id"` for labels whose text changes; an `Align` (`Align::Start`/`Center`/`End`, module `imlui.ui.props`) as 0/0.5/1. |
 | `dp(v)` | dp to pixels at the current scale (monitor content scale times the user zoom). |
 | `drawList()` | The current window's `ImDrawList*`. Use the [md shape helpers](development.md#adding-an-element) (`strokeArc`, `fillRoundRect`, `textTop`, ...) for Material-quality shapes; they build nothing outside the clip rect, and `md::rectVisible(dl, a, b)` lets your own drawing skip an off-screen element the same way. |
@@ -209,10 +209,10 @@ it on its first frame. Read sizes in the ID
 scope the children render in (inside your `BeginChild`, if you open one). Never keep your own copies of children's
 sizes in `ImGui::GetStateStorage()` or members: the cache drops the sizes of elements that went away, and the
 copies would miss the convergence. For a size of your own that you place by before you know it (a shadow drawn
-under content of last frame's height, a total), use the cache directly (module `imlui.ui.layout_cache`):
+under content of last frame's height, a total), use the cache directly (module `imlui.runtime.layout_cache`):
 `layout::lastSize(id)`, `layout::assumeWidth/assumeHeight(id, used)` before, `layout::recordSize(id, size)` after.
 
-Layout boxes (module `imlui.ui.layout_box`, namespace `imlui::layout`) are what `available()` reads. To give all
+Layout boxes (module `imlui.runtime.layout_box`, namespace `imlui::layout`) are what `available()` reads. To give all
 your children a narrower width, push one around them: `const layout::BoxScope box{layout::boxTo(right)};` (for one
 child, `child.render(right)` does it). An element that opens its own region (`ImGui::BeginChild`, a popup) can push
 `layout::BoxScope{layout::regionBox(), layout::Mirror::None}` after it; without one, its children measure
@@ -1783,7 +1783,7 @@ Shared rules:
   handler, released on settle, and every input is settled by the time the result is, so all of it is freed then.
   An empty (default-constructed) input counts as cancelled. Values are copied out of the inputs (`T` must be
   copyable). `race` and `all` report no progress.
-- **The timer.** `delay` (and `withTimeout`'s clock) is a main-thread timer of `imlui.ui.main_timers`
+- **The timer.** `delay` (and `withTimeout`'s clock) is a main-thread timer of `imlui.runtime.main_timers`
   (`addMainTimer(seconds, fn) -> MainTimerId`, `removeMainTimer`), on the app clock. The engine runs the due timers
   at every loop iteration, after the posted functions and outside any frame, and sleeps no longer than until the
   next one, so it fires on time while the app idles, without rendering a frame or needing a Lua state (a delay
@@ -1951,7 +1951,7 @@ between two loop iterations cost one apply and one `notify`.
 
 ### The background pool
 
-`imlui::runInBackground(work)` (module `imlui.ui.background`) queues `std::function<void(std::stop_token)> work` from
+`imlui::runInBackground(work)` (module `imlui.runtime.background`) queues `std::function<void(std::stop_token)> work` from
 any thread on a process-wide pool that starts lazily: threads are created as work comes in, up to
 `backgroundThreadLimit()` (`hardware_concurrency() - 1`, clamped to [2, 8]). Tasks start in the order they were
 queued. One that throws is reported on the main thread (`background task: <what>`).
@@ -1973,7 +1973,7 @@ threads at process exit. The pool's and the main-thread queue's state are never 
 
 ### Lower level: handles and posts
 
-`imlui::post(fn)` (module `imlui.ui.main_thread`) queues a function on the main thread from any thread:
+`imlui::post(fn)` (module `imlui.runtime.main_thread`) queues a function on the main thread from any thread:
 
 ```cpp
 imlui::post([&backend, result] { backend.setResult(result); }); // thread-safe; wakes the loop
@@ -2055,9 +2055,9 @@ last one's target is taken for the next frame, but only the first such frame ask
 shown (a timer, a poller), turns on **ticking** with `setTicking(true)` (protected; typically in the constructor or
 in a setter). While it's on, `tick(now)` runs at the start of every frame, before the tree renders, whether the
 element is rendered or not, with its properties synced first. `now` is the app clock's time in seconds
-(`clockTime()` from `imlui.ui.clock`, what `ui.time()` returns). Turning ticking on requests a frame, so the first
+(`clockTime()` from `imlui.runtime.clock`, what `ui.time()` returns). Turning ticking on requests a frame, so the first
 `tick()` comes on the next frame; after that, frames are rendered on demand, so ask for the frame you need with
-`requestFrameAfter(seconds)` (module `imlui.ui.frame_request`). `setTicking(false)` stops it, and so does the
+`requestFrameAfter(seconds)` (module `imlui.runtime.frame_request`). `setTicking(false)` stops it, and so does the
 destructor.
 
 ```cpp
@@ -2320,17 +2320,17 @@ skeleton.
 | `imlui.types.list_model` | `ListModel`: rows for Lua (`count`, `pushItem`, `hasKeys`/`key`), the notifications (`rowsInserted`, `rowsRemoved`, `rowsChanged`, `rowsMoved`, `rowsRemapped`, `reset`), `revision`, its Lua value (`pushLua`, `pushShared`, `fromLua`); `LuaConvert` of a model, a pointer to one and a `shared_ptr` |
 | `imlui.types.vector_model` | `VectorModel<T>`: a `ListModel` over a `std::vector<T>` (`append`, `insert`, `erase`, `set`, `update`, `move`, `sort`, `replace`, `clear`, ...), optional keys, `appender()` (`VectorModel<T>::Appender`, thread-safe) |
 | `imlui.types.live` | `Live<T>`: a property any thread `set()`s, applied on the main thread at most once per loop iteration (latest wins); `Live<T>::Writer` |
-| `imlui.ui.background` | `runInBackground(work)`: the process-wide worker pool; `shutdownBackground(wait)` (the engine calls it), `backgroundThreadLimit`, `backgroundTaskCount` |
-| `imlui.ui.main_thread` | `post(fn)`: hand work to the main thread from any thread; `runPosted`, `clearPosted`, `postedCount`, `setPostWakeHandler` (used by the engine) |
-| `imlui.ui.main_timers` | `addMainTimer(seconds, fn) -> MainTimerId`, `removeMainTimer(id)`: a function run once on the main thread after a delay on the app clock, without Lua (what `delay` uses); `runDueMainTimers`, `secondsUntilMainTimer`, `clearMainTimers`, `mainTimerCount` (used by the engine and tests) |
+| `imlui.runtime.background` | `runInBackground(work)`: the process-wide worker pool; `shutdownBackground(wait)` (the engine calls it), `backgroundThreadLimit`, `backgroundTaskCount` |
+| `imlui.runtime.main_thread` | `post(fn)`: hand work to the main thread from any thread; `runPosted`, `clearPosted`, `postedCount`, `setPostWakeHandler` (used by the engine) |
+| `imlui.runtime.main_timers` | `addMainTimer(seconds, fn) -> MainTimerId`, `removeMainTimer(id)`: a function run once on the main thread after a delay on the app clock, without Lua (what `delay` uses); `runDueMainTimers`, `secondsUntilMainTimer`, `clearMainTimers`, `mainTimerCount` (used by the engine and tests) |
 | `imlui.types.frame` | `Frame`: the render-time context; `Frame::Child`: a child handle |
 | `imlui.types.element` | `Element`: `render`, `intrinsicSize`, `contentFillsWidth`, `componentComplete`, `destroyed`, `tick` / `setTicking` |
 | `imlui.types.type_info` | `TypeInfo`: the type-erased member table a `TypeBuilder` fills in, with the members' Lua types; `RawRead` |
 | `imlui.types.type_builder` | `TypeBuilder<T>`: `property` (with an optional default), `signal` (optionally typed: `signal<Args...>(name, argNames)`), `method` (optionally with parameter names), `rawProperty`, `nonVisual`, `defaultProperty`, `fillsWidth` / `fillsWidthWhen`, `extends` |
 | `imlui.types.lua_types` | `LuaTypes`: the named types (`claim`, `define`) the Lua definitions declare, and helpers for type expressions (`fromName`, `grouped`, `optional`, `required`, `isIdentifier`, `quoted`) |
 | `imlui.types.lua_definitions` | `luaTypeDefinitions(registry)`, `writeLuaDefinitions(registry, dir, prelude)`, `luaPreludeDefinitions`: the LuaLS definitions |
-| `imlui.ui.layout_box` | Layout boxes (`imlui::layout`): `BoxScope`, `boxTo`, `regionBox`, `shrinkToFitBox`, `insetBox`, `pushBox`/`popBox`, `availableWidth`, `claimWidth`: the space a container gives its children |
-| `imlui.ui.layout_cache` | The layout cache (`imlui::layout`): `lastSize`, `assumeWidth`/`assumeHeight`, `recordSize`: last frame's sizes by ImGui ID and convergence (another frame when a layout placed something by a stale size) |
+| `imlui.runtime.layout_box` | Layout boxes (`imlui::layout`): `BoxScope`, `boxTo`, `regionBox`, `shrinkToFitBox`, `insetBox`, `pushBox`/`popBox`, `availableWidth`, `claimWidth`: the space a container gives its children |
+| `imlui.runtime.layout_cache` | The layout cache (`imlui::layout`): `lastSize`, `assumeWidth`/`assumeHeight`, `recordSize`: last frame's sizes by ImGui ID and convergence (another frame when a layout placed something by a stale size) |
 | `imlui.types.overload` | `overload<Args...>(&T::fn)`, `constOverload<Args...>(&T::fn)`: pick one of overloaded members |
 | `imlui.types.registry` | `TypeRegistry`: `registerType<T>`, `registerSingleton<T>` (reference or `shared_ptr`; a type with a `LuaConvert`, such as a list model, is that value as a global), `install`, `activate`, `sync`, `typeNames`, `singletonTypes`; it is the `Renderer::Types` the renderer dispatches every element to |
 | `imlui.ui.elements.builtin` | `registerBuiltinTypes(TypeRegistry&)`: every built-in element |

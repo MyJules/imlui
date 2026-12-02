@@ -24,9 +24,9 @@ import imlui.types.lua_definitions;
 import imlui.types.script_object;
 import imlui.types.type_builder;
 import imlui.types.vector_model;
-import imlui.ui.background;
-import imlui.ui.frame_request;
-import imlui.ui.main_thread;
+import imlui.runtime.background;
+import imlui.runtime.frame_request;
+import imlui.runtime.main_thread;
 import imlui.test.headless_frame;
 import imlui.test.post_waiter;
 

@@ -21,7 +21,7 @@
 // copyable token a worker thread holds to post work back to the object, which runs only if the object is still
 // alive by then (Lua may collect an element, or close its state on hot reload, at any time).
 //
-// runAsync(work, done[, fail]) is the usual way to use one: `work` runs on the background pool (imlui.ui.background)
+// runAsync(work, done[, fail]) is the usual way to use one: `work` runs on the background pool (imlui.runtime.background)
 // with a stop token that stops when the object dies, and `done(result)` runs on the main thread while it lives; the
 // Task it returns (imlui.types.task) cancels it. runAsync(work) returns a Future of the result instead
 // (imlui.types.future), which a method can return to Lua; work taking an imlui::Progress reports progress to it.
@@ -44,9 +44,9 @@ import imlui.types.lua_convert;
 import imlui.types.lua_function;
 import imlui.types.progress;
 import imlui.types.task;
-import imlui.ui.background;
-import imlui.ui.frame_request;
-import imlui.ui.main_thread;
+import imlui.runtime.background;
+import imlui.runtime.frame_request;
+import imlui.runtime.main_thread;
 import imlui.diag.cache_registry;
 
 export namespace imlui {

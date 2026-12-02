@@ -3,14 +3,14 @@
 // The engine only renders when something asks for a frame: input (a short
 // settle period), animations that are still moving, timers that come due,
 // or code that calls requestFrame(). All times are on the app clock
-// (imlui.ui.clock); callers pass relative delays in seconds.
+// (imlui.runtime.clock); callers pass relative delays in seconds.
 // Main thread only.
-export module imlui.ui.frame_request;
+export module imlui.runtime.frame_request;
 
 import std;
 
 import imlui.diag.cache_registry;
-import imlui.ui.clock;
+import imlui.runtime.clock;
 
 export namespace imlui {
 

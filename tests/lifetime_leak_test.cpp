@@ -15,7 +15,7 @@ import imlui.types.future;
 import imlui.types.lua_function;
 import imlui.types.script_object;
 import imlui.types.type_builder;
-import imlui.ui.main_thread;
+import imlui.runtime.main_thread;
 import imlui.test.headless_frame;
 
 using namespace imlui;

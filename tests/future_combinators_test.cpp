@@ -1,4 +1,4 @@
-// Main-thread timers (imlui.ui.main_timers), the future combinators (imlui.types.future_combinators: delay,
+// Main-thread timers (imlui.runtime.main_timers), the future combinators (imlui.types.future_combinators: delay,
 // withTimeout, race, all) over C++ and Lua futures, the prelude's timeout and race, and the guarantees of
 // imlui.types.future they rely on: first settlement wins, handlers run in order and are released on settle, no state
 // outlives its settlement. Timers run on a simulated clock.
@@ -13,9 +13,9 @@ import imlui.types.future;
 import imlui.types.future_combinators;
 import imlui.types.lua_convert;
 import imlui.types.type_builder;
-import imlui.ui.clock;
-import imlui.ui.main_thread;
-import imlui.ui.main_timers;
+import imlui.runtime.clock;
+import imlui.runtime.main_thread;
+import imlui.runtime.main_timers;
 import imlui.test.headless_frame;
 
 using namespace imlui;

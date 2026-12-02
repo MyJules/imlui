@@ -21,12 +21,12 @@
 // is what the parent leaves, the rest of a row). Everywhere else (a window, a Column's child, a Row's fill) it aligns
 // them in the box, as wide as the box. Boxes made from the current one (insetBox()) keep it; a box with an edge of
 // its own (a fixed width, a Row's share) doesn't.
-export module imlui.ui.layout_box;
+export module imlui.runtime.layout_box;
 
 import std;
 
 import imgui;
-import imlui.ui.layout_cache;
+import imlui.runtime.layout_cache;
 
 export namespace imlui::layout {
 

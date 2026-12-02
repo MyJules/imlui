@@ -17,7 +17,7 @@ import imlui.color;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
 import imlui.theme.fluent_colors;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.widgets.common;
 
 export namespace imlui::fluent {

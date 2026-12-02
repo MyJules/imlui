@@ -14,8 +14,8 @@ import imlui.types.live;
 import imlui.types.progress;
 import imlui.types.script_object;
 import imlui.types.task;
-import imlui.ui.background;
-import imlui.ui.main_thread;
+import imlui.runtime.background;
+import imlui.runtime.main_thread;
 import imlui.test.post_waiter;
 
 using namespace imlui;

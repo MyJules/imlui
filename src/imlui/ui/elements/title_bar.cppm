@@ -22,7 +22,7 @@ import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.elements.row;
 import imlui.ui.elements.stack_props;
-import imlui.ui.layout_box;
+import imlui.runtime.layout_box;
 import imlui.ui.window_controls;
 import imlui.ui.window_drag;
 import imlui.widgets.common;

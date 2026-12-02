@@ -89,7 +89,7 @@ using `imlui.widgets.common`:
 - `dp()` for every size.
 - `animate(id, target)` for transitions. It requests frames while the value moves; for a value in pixels or dp pass
   `pixelEpsilon` as its settling distance (`animate(id, x, speed, pixelEpsilon)`). Anything else that changes on
-  its own over time must call `requestFrame()` from `imlui.ui.frame_request` (frames are rendered on demand).
+  its own over time must call `requestFrame()` from `imlui.runtime.frame_request` (frames are rendered on demand).
 - `itemWidth(requested, natural)` so `width`/`fillWidth` behave like the other widgets.
 - `scopedWindowName(label, id)` to name a top-level window or a modal popup (`ImGui::Begin`, `BeginPopupModal`).
   ImGui names those by the string alone, ignoring the ID stack, so a fixed name would make two instances share one
@@ -237,9 +237,9 @@ conventions they share, and new built-ins follow them:
    chart) and timer texts differ by nature.
 9. **Sizes** go through one rule: pass `frame.size("width")` to a skin control (the `md::` widget resolves it with
    `md::itemWidth`), or resolve it yourself with `frame.resolvedWidth(natural)` / `frame.resolvedHeight(natural)`
-   when the element sizes itself. Both use `resolveSize` (`imlui.ui.item_size`), so `-1` is exactly the available
+   when the element sizes itself. Both use `resolveSize` (`imlui.runtime.item_size`), so `-1` is exactly the available
    space and `< -1` exactly that minus `|v|` dp everywhere. Don't compute `avail + w` by hand, and don't read
-   `ImGui::GetContentRegionAvail()` for a width: `frame.available()` (the layout box, `imlui.ui.layout_box`) knows
+   `ImGui::GetContentRegionAvail()` for a width: `frame.available()` (the layout box, `imlui.runtime.layout_box`) knows
    what the parent gave, the window region doesn't.
 
 ## Adding a native function
@@ -1107,7 +1107,7 @@ pass, `embedded` among them: without it, the library's files come from the sourc
 | `state()`, `frames()` | The Lua state and the number of frames rendered. |
 | `reload(code = "") -> std::string` | A hot reload as the Engine does it: a new Lua state (types and singletons installed) runs `code`; on success it replaces the old one (closed: its elements die), else it is closed and the old one stays, its singletons pointed back at it. Returns the error, or `""`. |
 | `Options::textureBackend` | Plays a renderer backend's part with the textures after each frame (created, updated, destroyed once unused), so textures ImGui or the image cache drop are really destroyed. Off by default; the leak suite turns it on. |
-| `time()`, `advanceTime(seconds)` | The harness replaces the app clock (`imlui.ui.clock`) with a simulated one that starts at 0 and advances by `deltaTime` at the start of each frame. `advanceTime` moves it between frames, like the app idling (the next frame's ImGui `DeltaTime` includes the idle time, as with a backend). `ui.time()`, the timers, `Timer`, the snackbar and the frame requests all run on it. |
+| `time()`, `advanceTime(seconds)` | The harness replaces the app clock (`imlui.runtime.clock`) with a simulated one that starts at 0 and advances by `deltaTime` at the start of each frame. `advanceTime` moves it between frames, like the app idling (the next frame's ImGui `DeltaTime` includes the idle time, as with a backend). `ui.time()`, the timers, `Timer`, the snackbar and the frame requests all run on it. |
 
 Script errors go to `luaui::errors()`, which the harness clears when it's created and destroyed. One harness at a
 time (ImGui's context, the font pointers and the error list are global; every harness loads its own fonts).

@@ -6,7 +6,7 @@
 //   imlui::Future<void> Lab::later(int ms) { return imlui::delay(std::chrono::milliseconds{ms}); }
 //   imlui::Future<std::vector<Report>> Backend::fetchAll(std::vector<std::string> urls); // all(...) of fetch(url)
 //
-// - delay(ms) -> Future<void>: done after `ms` on the app clock, a main-thread timer (imlui.ui.main_timers) the loop
+// - delay(ms) -> Future<void>: done after `ms` on the app clock, a main-thread timer (imlui.runtime.main_timers) the loop
 //   runs without a Lua state and wakes for. Cancelling it removes the timer; a timer dropped without ringing
 //   (clearMainTimers: the Engine's shutdown) cancels it.
 // - withTimeout(f, ms) -> Future<T>: settles like `f` (with its progress) or, if `f` is still pending after `ms`, fails
@@ -37,7 +37,7 @@ export module imlui.types.future_combinators;
 import std;
 
 import imlui.types.future;
-import imlui.ui.main_timers;
+import imlui.runtime.main_timers;
 
 export namespace imlui {
 

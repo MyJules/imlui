@@ -27,11 +27,11 @@ import imlui.platform.stack;
 import imlui.diag.cache_registry;
 import imlui.ui.culling;
 import imlui.ui.draw_transform;
-import imlui.ui.layout_box;
-import imlui.ui.layout_cache;
-import imlui.ui.frame_request;
-import imlui.ui.id_map;
-import imlui.ui.item_size;
+import imlui.runtime.layout_box;
+import imlui.runtime.layout_cache;
+import imlui.runtime.frame_request;
+import imlui.runtime.id_map;
+import imlui.runtime.item_size;
 import imlui.ui.presence;
 import imlui.ui.transition;
 import imlui.ui.window_drag;
@@ -111,7 +111,7 @@ public:
     /// Renders the element at stack index `idx`. Returns false if it was hidden (visible = false), of an unknown
     /// type ("unknown element type" is reported) or has no instance (its constructor threw). It renders in its own
     /// ImGui ID scope (pushElementId), and a visual element's size (its group's) is recorded in the layout cache
-    /// (imlui.ui.layout_cache) under elementImGuiId(): the key Frame::Child::id() gives it.
+    /// (imlui.runtime.layout_cache) under elementImGuiId(): the key Frame::Child::id() gives it.
     bool render(lua::State* state, int idx);
 
     /// The element's identity (Types::elementId): unique, never reused; 0 without an instance.
@@ -241,8 +241,8 @@ public:
     bool renderShown(const luaui::Node& node, const Types::Identity& identity);
 
     /// Renders children top-to-bottom. `spacing` (dp) overrides the gap
-    /// between visible items; `align` positions them horizontally in the layout box (imlui.ui.layout_box), by their
-    /// intrinsic widths or else last frame's (imlui.ui.layout_cache). Returns the right edge (screen x) of the widest
+    /// between visible items; `align` positions them horizontally in the layout box (imlui.runtime.layout_box), by their
+    /// intrinsic widths or else last frame's (imlui.runtime.layout_cache). Returns the right edge (screen x) of the widest
     /// visual child, or the stack's left edge without one: for a container that pads its content on the right.
     float renderStack(const luaui::Node& node);
     /// The same with the gap given: an element that holds its `spacing` synced (Column, ScrollView, Card) passes it, so

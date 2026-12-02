@@ -10,7 +10,7 @@ import imlui.theme.font_scope;
 import imlui.ui.elements.divider;
 import imlui.types.frame;
 import imlui.types.type_builder;
-import imlui.ui.layout_box;
+import imlui.runtime.layout_box;
 
 export namespace imlui {
 

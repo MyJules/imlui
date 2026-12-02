@@ -1,4 +1,4 @@
-// PostWaiter: runs the main-thread queue (imlui.ui.main_thread) until a condition holds, woken by the posts
+// PostWaiter: runs the main-thread queue (imlui.runtime.main_thread) until a condition holds, woken by the posts
 // themselves (it installs the post wake handler, as the Engine does), so tests of worker threads wait without sleeps
 // or busy loops. Test-only (built into imlui_tests). Main thread, one at a time (the wake handler is global).
 //
@@ -9,7 +9,7 @@ export module imlui.test.post_waiter;
 
 import std;
 
-import imlui.ui.main_thread;
+import imlui.runtime.main_thread;
 
 export namespace imlui::test {
 

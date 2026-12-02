@@ -26,7 +26,7 @@ import imlui.types.frame;
 import imlui.types.lua_convert;
 import imlui.types.lua_types;
 import imlui.types.type_builder;
-import imlui.ui.clock;
+import imlui.runtime.clock;
 import imlui.ui.enum_names;
 import imlui.ui.pointer_input;
 import imlui.ui.touch_scroll;

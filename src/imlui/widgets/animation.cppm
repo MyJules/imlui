@@ -15,7 +15,7 @@ export module imlui.widgets.animation;
 import std;
 
 import imgui;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.diag.cache_registry;
 
 export namespace imlui::md {

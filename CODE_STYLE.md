@@ -118,7 +118,7 @@ rules, checked in review (see the [review checklist](docs/development.md#review-
   (`imlui::diag::registerCache` with its `diag::Bound`, or a `diag::CacheRegistration` member; see
   [Memory stats, the overlay and leak warnings](docs/development.md#memory-stats-the-overlay-and-leak-warnings)), so
   the memory stats, the overlay and the leak suite see it and check its bound. *Owned*: released when its element
-  dies, through the element's `windows::Owner` (`Element::ownedState()`, `imlui.ui.owned_windows`) for what ImGui
+  dies, through the element's `windows::Owner` (`Element::ownedState()`, `imlui.runtime.owned_windows`) for what ImGui
   keeps by an ID the element made (windows, popups, tables, state storage entries), or a member of the element.
   *Bounded*: an LRU,
   an age (dropped after N unused frames or seconds), a cap or a byte budget, so whatever the app does it can't grow

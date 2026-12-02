@@ -12,8 +12,8 @@ import imlui.test.churn;
 import imlui.test.headless_frame;
 import imlui.theme.dpi;
 import imlui.theme.theme;
-import imlui.ui.background;
-import imlui.ui.main_thread;
+import imlui.runtime.background;
+import imlui.runtime.main_thread;
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size);
 

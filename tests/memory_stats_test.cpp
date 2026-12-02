@@ -11,8 +11,8 @@ import imlui.diag.memory_overlay;
 import imlui.diag.memory_stats;
 import imlui.diag.memory_watch;
 import imlui.lua.errors;
-import imlui.ui.clock;
-import imlui.ui.frame_request;
+import imlui.runtime.clock;
+import imlui.runtime.frame_request;
 import imlui.test.headless_frame;
 
 using namespace imlui;

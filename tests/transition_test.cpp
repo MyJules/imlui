@@ -17,7 +17,7 @@ import imlui.ui.elements.card;
 import imlui.ui.elements.progress_bar;
 import imlui.ui.elements.slider;
 import imlui.ui.elements.text;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.ui.props;
 import imlui.ui.transition;
 import imlui.widgets.animation;

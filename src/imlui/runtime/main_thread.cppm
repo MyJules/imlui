@@ -15,7 +15,7 @@
 //
 // The queue is never destroyed (not even by static destruction), so post() stays safe from a worker thread that
 // outlives main().
-export module imlui.ui.main_thread;
+export module imlui.runtime.main_thread;
 
 import std;
 

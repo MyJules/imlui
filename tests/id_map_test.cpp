@@ -1,10 +1,10 @@
-// imlui.ui.id_map: the open-addressing map of the renderer's memos, the layout cache, the presence states and the
+// imlui.runtime.id_map: the open-addressing map of the renderer's memos, the layout cache, the presence states and the
 // culling pins. Lookups survive erasures, and the slots shrink once few entries are left.
 #include <gtest/gtest.h>
 
 import std;
 
-import imlui.ui.id_map;
+import imlui.runtime.id_map;
 
 using imlui::IdMap;
 

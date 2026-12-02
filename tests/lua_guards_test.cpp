@@ -16,7 +16,7 @@ import imlui.theme.theme;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.test.headless_frame;
 
 using namespace imlui;

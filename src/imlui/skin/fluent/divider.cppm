@@ -9,7 +9,7 @@ import std;
 import imgui;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
-import imlui.ui.layout_box;
+import imlui.runtime.layout_box;
 import imlui.widgets.common;
 import imlui.widgets.text;
 

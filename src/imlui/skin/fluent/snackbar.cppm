@@ -20,7 +20,7 @@ export module imlui.skin.fluent.snackbar;
 import std;
 
 import imgui;
-import imlui.ui.owned_windows;
+import imlui.runtime.owned_windows;
 import imlui.color;
 import imlui.controls;
 import imlui.skin.fluent.common;

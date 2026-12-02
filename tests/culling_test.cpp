@@ -17,7 +17,7 @@ import imlui.types.type_builder;
 import imlui.test.headless_frame;
 import imlui.theme.dpi;
 import imlui.ui.culling;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.ui.renderer;
 
 using namespace imlui;

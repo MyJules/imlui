@@ -4,7 +4,7 @@ export module imlui.ui.elements.tree_node;
 import std;
 
 import imgui;
-import imlui.ui.owned_windows;
+import imlui.runtime.owned_windows;
 import imlui.theme.typography;
 import imlui.theme.font_scope;
 import imlui.types.element;

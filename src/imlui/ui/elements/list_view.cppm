@@ -31,10 +31,10 @@ import imlui.types.lua_convert;
 import imlui.types.type_builder;
 import imlui.ui.culling;
 import imlui.ui.elements.scroll_view;
-import imlui.ui.frame_request;
-import imlui.ui.item_size;
-import imlui.ui.layout_box;
-import imlui.ui.layout_cache;
+import imlui.runtime.frame_request;
+import imlui.runtime.item_size;
+import imlui.runtime.layout_box;
+import imlui.runtime.layout_cache;
 import imlui.ui.props;
 import imlui.ui.renderer;
 

@@ -6,7 +6,7 @@ import std;
 import imgui;
 import imlui.widgets;
 import imlui.skin;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;

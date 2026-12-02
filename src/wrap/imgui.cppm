@@ -507,7 +507,7 @@ using ImGui::DockBuilderFinish;
 using ImGui::DockBuilderDockWindow; // tests: moves a window as the user dragging it would
 using ImGui::FindWindowByID; // a saved dock layout: where each Window is docked
 using ImGui::FindWindowByName; // tests: a window by its name (owned_windows_test)
-using ImGui::TableFindByID;    // a dead element's table (imlui.ui.owned_windows)
+using ImGui::TableFindByID;    // a dead element's table (imlui.runtime.owned_windows)
 using ImGui::TableRemove;
 using ImGui::FocusWindow;    // a restored dock layout: the selected tab of the focused node
 // layout

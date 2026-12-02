@@ -17,9 +17,9 @@ import imgui;
 import imlui.platform.leak_report;
 import imlui.types.frame;
 import imlui.types.script_object;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.diag.cache_registry;
-import imlui.ui.owned_windows;
+import imlui.runtime.owned_windows;
 import imlui.ui.presence;
 
 export namespace imlui {
@@ -68,14 +68,14 @@ public:
 
     /// While ticking is on (setTicking(true)): called at the start of every rendered frame, before the tree
     /// renders, whether or not the element is rendered, with its properties synced first. `now` is the
-    /// app clock's time in seconds (clockTime(), module imlui.ui.clock, what ui.time() returns). Frames are rendered on demand: request the frame you need (requestFrameAfter).
+    /// app clock's time in seconds (clockTime(), module imlui.runtime.clock, what ui.time() returns). Frames are rendered on demand: request the frame you need (requestFrameAfter).
     virtual void tick(double now);
 
     /// Whether tick() is called every frame.
     [[nodiscard]] bool isTicking() const;
 
     /// What the element made in ImGui by IDs of its own (its windows, tables, state storage entries), deleted once it
-    /// is gone (imlui.ui.owned_windows). Current while it renders (the type registry's windows::Scope).
+    /// is gone (imlui.runtime.owned_windows). Current while it renders (the type registry's windows::Scope).
     [[nodiscard]] windows::Owner& ownedState();
 
     /// The ids (objectId()) of the ticking elements, in the order they started ticking (TypeRegistry runs them).

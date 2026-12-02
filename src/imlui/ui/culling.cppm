@@ -16,7 +16,7 @@ import std;
 
 import imgui;
 import imlui.theme.dpi;
-import imlui.ui.id_map;
+import imlui.runtime.id_map;
 import imlui.diag.cache_registry;
 
 export namespace imlui::cull {

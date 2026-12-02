@@ -9,7 +9,7 @@ import std;
 import lua;
 import imgui;
 import imlui.lua.errors;
-import imlui.ui.frame_request;
+import imlui.runtime.frame_request;
 import imlui.ui.elements.snackbar;
 import imlui.ui.elements.imgui_demo;
 import imlui.ui.elements.timer;

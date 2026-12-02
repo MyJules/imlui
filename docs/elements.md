@@ -333,7 +333,7 @@ Repeater { model = function() return s.items end, key = function(item) return it
 ### Sizes
 
 Props of type `size` (mostly `width` and `height`, read *raw*) share one set of rules, applied by one function
-(`resolveSize`, `src/imlui/ui/item_size.cppm`) for every element and Material widget, so a fill is exactly the
+(`resolveSize`, `src/imlui/runtime/item_size.cppm`) for every element and Material widget, so a fill is exactly the
 available width (or height) everywhere:
 
 | Value | Meaning |

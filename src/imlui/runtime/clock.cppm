@@ -3,7 +3,7 @@
 // current outside a frame too (a function posted after an idle period, a script loading), so a time taken there
 // isn't already in the past when the next frame comes.
 // Main thread only.
-export module imlui.ui.clock;
+export module imlui.runtime.clock;
 
 import std;
 

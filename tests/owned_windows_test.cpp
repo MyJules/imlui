@@ -1,4 +1,4 @@
-// The child windows of dead elements are deleted (imlui.ui.owned_windows, imgui::discardWindows): views that build
+// The child windows of dead elements are deleted (imlui.runtime.owned_windows, imgui::discardWindows): views that build
 // their elements again (a Repeater over a new model, a ListView whose rows are regrouped as the window is resized) no
 // longer grow ImGui's window list without bound, while a live element keeps its window however long it is hidden.
 #include <gtest/gtest.h>
@@ -8,7 +8,7 @@ import std;
 import lua;
 import imgui;
 import imlui.lua.errors;
-import imlui.ui.owned_windows;
+import imlui.runtime.owned_windows;
 import imlui.theme.theme;
 import imlui.test.headless_frame;
 

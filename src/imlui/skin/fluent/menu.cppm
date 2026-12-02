@@ -27,14 +27,14 @@ export module imlui.skin.fluent.menu;
 import std;
 
 import imgui;
-import imlui.ui.owned_windows;
+import imlui.runtime.owned_windows;
 import imlui.color;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
 import imlui.theme.fluent_colors;
 import imlui.theme.icons;
 import imlui.theme.typography;
-import imlui.ui.layout_box;
+import imlui.runtime.layout_box;
 import imlui.widgets.anchored_popup;
 import imlui.widgets.common;
 import imlui.widgets.menu;

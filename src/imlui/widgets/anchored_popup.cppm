@@ -8,7 +8,7 @@ export module imlui.widgets.anchored_popup;
 import std;
 
 import imgui;
-import imlui.ui.owned_windows;
+import imlui.runtime.owned_windows;
 import imlui.theme.dpi;
 import imlui.widgets.common;
 

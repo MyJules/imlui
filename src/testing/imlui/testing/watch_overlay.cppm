@@ -14,7 +14,7 @@ import imlui.theme.dpi;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
-import imlui.ui.clock;
+import imlui.runtime.clock;
 
 export namespace imlui::testing {
 

@@ -20,10 +20,10 @@ import imlui.theme.theme;
 import imlui.image.image_cache;
 import imlui.lua.node;
 import imlui.types.script_object;
-import imlui.ui.frame_request;
-import imlui.ui.item_size;
-import imlui.ui.layout_box;
-import imlui.ui.layout_cache;
+import imlui.runtime.frame_request;
+import imlui.runtime.item_size;
+import imlui.runtime.layout_box;
+import imlui.runtime.layout_cache;
 import imlui.ui.props;
 import imlui.ui.renderer;
 
@@ -70,7 +70,7 @@ public:
         /// The child's ImGui ID in the parent's ID scope, made from its identity (Renderer::elementId: its
         /// instance's id, never reused, so a child that replaces a collected one at the same table address starts
         /// fresh): the ID of the scope it renders in, the key of its size in the layout cache
-        /// (imlui.ui.layout_cache), and a key for per-child state in ImGui::GetStateStorage().
+        /// (imlui.runtime.layout_cache), and a key for per-child state in ImGui::GetStateStorage().
         [[nodiscard]] ImGuiID id() const;
         /// Pushes the child's ImGui ID scope, the one render() renders it in; pop with ImGui::PopID(). For a
         /// container that renders the child's children itself (TabBar renders the current Tab's content), so
