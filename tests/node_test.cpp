@@ -77,7 +77,6 @@ TEST_F(NodeTest, MissingValuesUseDefaults) {
     EXPECT_DOUBLE_EQ(n.number("width", 7.0), 7.0);
     EXPECT_TRUE(n.boolean("visible", true));
     EXPECT_EQ(n.string("text", "fallback"), "fallback");
-    EXPECT_FALSE(n.color("color").has_value());
     expectBalanced();
 }
 
@@ -85,14 +84,6 @@ TEST_F(NodeTest, NumericStringIsANumber) {
     Node n = element(R"(return { width = "42" })");
     ASSERT_TRUE(n.number("width").has_value());
     EXPECT_DOUBLE_EQ(*n.number("width"), 42.0);
-    expectBalanced();
-}
-
-TEST_F(NodeTest, ReadsColors) {
-    Node n = element(R"(return { hex = "#FF0000", rgb = { 0, 0.5, 1 }, rgba = { 1, 1, 1, 0.25 } })");
-    EXPECT_EQ(n.color("hex"), (Color{1, 0, 0, 1}));
-    EXPECT_EQ(n.color("rgb"), (Color{0, 0.5f, 1, 1}));
-    EXPECT_EQ(n.color("rgba"), (Color{1, 1, 1, 0.25f}));
     expectBalanced();
 }
 
@@ -155,56 +146,16 @@ TEST_F(NodeTest, BindWithoutSourceOrGetterIsNil) {
     expectBalanced();
 }
 
-TEST_F(NodeTest, TextFallsBackToPositionalString) {
-    Node labelled = element(R"(return { "Positional", text = "Named" })");
-    EXPECT_EQ(labelled.text(), "Named");
-    lua::pop(m_state);
-
-    Node positional = element(R"(return { "Positional" })");
-    EXPECT_EQ(positional.text(), "Positional");
-    lua::pop(m_state);
-
-    Node number = element(R"(return { 12 })");
-    EXPECT_EQ(number.text(), "12");
-    lua::pop(m_state);
-
-    Node child = element(R"(return { { __type = "Child" } })");
-    EXPECT_EQ(child.text(), "");
-    lua::pop(m_state);
-
-    Node otherKey = element(R"(return { "Positional", title = "Title" })");
-    EXPECT_EQ(otherKey.text("title"), "Title");
-    EXPECT_EQ(otherKey.text("subtitle"), "Positional");
-    expectBalanced();
-}
-
-TEST_F(NodeTest, StringsAndFloats) {
-    Node n = element(R"(
-        return {
-            model = { "a", 2, true },
-            data = { 1, 2.5, -3 },
-            bound = function() return { "x", "y" } end,
-            notTable = "abc",
-        })");
-    EXPECT_EQ(n.strings("model"), (std::vector<std::string>{"a", "2", "true"}));
-    EXPECT_EQ(n.floats("data"), (std::vector<float>{1.0f, 2.5f, -3.0f}));
-    EXPECT_EQ(n.strings("bound"), (std::vector<std::string>{"x", "y"}));
-    EXPECT_TRUE(n.strings("notTable").empty());
-    EXPECT_TRUE(n.floats("missing").empty());
-    expectBalanced();
-}
-
 // Numbers are narrowed to float safely: out-of-range values clamp, NaN reads as 0, infinities stay.
 TEST_F(NodeTest, FloatsAreNarrowedSafely) {
     Node n = element(R"(
-        return { big = 1e300, small = -1e300, nan = 0/0, inf = math.huge, data = { 1e300, 0/0, -math.huge } })");
+        return { big = 1e300, small = -1e300, nan = 0/0, inf = math.huge })");
     constexpr float max = std::numeric_limits<float>::max();
     constexpr float inf = std::numeric_limits<float>::infinity();
     EXPECT_EQ(n.numf("big", 1), max);
     EXPECT_EQ(n.numf("small", 1), -max);
     EXPECT_EQ(n.numf("nan", 1), 0.0f);
     EXPECT_EQ(n.numf("inf", 1), inf);
-    EXPECT_EQ(n.floats("data"), (std::vector<float>{max, 0.0f, -inf}));
     EXPECT_EQ(luaui::toFloat(1e39), max);
     expectBalanced();
 }
@@ -341,9 +292,6 @@ TEST_F(NodeTest, ColorFromTableNeedsRedGreenAndBlue) {
         expectBalanced();
         lua::pop(m_state);
     }
-    Node n = element("return { color = { 1, 0 } }");
-    EXPECT_FALSE(n.color("color").has_value());
-    expectBalanced();
 }
 
 // ------------------------------------------------------------------ errors in bind sources
@@ -408,10 +356,9 @@ TEST_F(NodeTest, ARaisingToStringIsReportedNotRaised) {
     Node n = element(R"(
         local bad = setmetatable({}, { __tostring = function() error("tostring exploded") end })
         local named = setmetatable({}, { __tostring = function() return "named" end })
-        return { __type = "List", label = bad, title = named, items = { "a", bad, named, 4 } })");
+        return { __type = "List", label = bad, title = named })");
     EXPECT_EQ(n.string("label", "def"), "");
     EXPECT_EQ(n.string("title"), "named");
-    EXPECT_EQ(n.strings("items"), (std::vector<std::string>{"a", "", "named", "4"}));
     expectBalanced();
     ASSERT_FALSE(luaui::errors().empty());
     EXPECT_TRUE(contains(luaui::errors().front(), "tostring exploded"));

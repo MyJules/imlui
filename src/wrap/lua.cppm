@@ -142,7 +142,6 @@ bool isboolean(State* state, int idx);
 bool isnumber(State* state, int idx);
 bool isinteger(State* state, int idx);
 bool isstring(State* state, int idx);
-bool isuserdata(State* state, int idx);
 
 // ---------------------------------------------------------------- read
 bool toboolean(State* state, int idx);
@@ -253,7 +252,6 @@ bool setiuservalue(State* state, int idx, int n);
 // ---------------------------------------------------------------- calls
 int pcall(State* state, int nargs, int nresults, int msgh);
 void call(State* state, int nargs, int nresults);
-int loadfile(State* state, const char* path);
 int loadbuffer(State* state, std::string_view code, const char* name);
 /// loadbuffer with a mode: "t" text only, "b" binary only, "bt" both.
 int loadbufferx(State* state, std::string_view code, const char* name, const char* mode);
@@ -268,9 +266,6 @@ void traceback(State* state, State* thread, const char* msg, int level);
 // ---------------------------------------------------------------- refs
 int ref(State* state, int t = registryIndex);
 void unref(State* state, int r, int t = registryIndex);
-
-// ---------------------------------------------------------------- aux
-void requiref(State* state, const char* name, CFunction open, bool global);
 
 } // namespace lua
 
@@ -701,7 +696,6 @@ bool isboolean(State* state, int idx) { return lua_isboolean(state, idx); }
 bool isnumber(State* state, int idx) { return lua_isnumber(state, idx) != 0; }
 bool isinteger(State* state, int idx) { return lua_isinteger(state, idx) != 0; }
 bool isstring(State* state, int idx) { return lua_isstring(state, idx) != 0; }
-bool isuserdata(State* state, int idx) { return lua_isuserdata(state, idx) != 0; }
 
 // ---------------------------------------------------------------- read
 bool toboolean(State* state, int idx) { return lua_toboolean(state, idx) != 0; }
@@ -790,7 +784,6 @@ bool setiuservalue(State* state, int idx, int n) { return lua_setiuservalue(stat
 // ---------------------------------------------------------------- calls
 int pcall(State* state, int nargs, int nresults, int msgh) { return lua_pcall(state, nargs, nresults, msgh); }
 void call(State* state, int nargs, int nresults) { lua_call(state, nargs, nresults); }
-int loadfile(State* state, const char* path) { return luaL_loadfile(state, path); }
 int loadbuffer(State* state, std::string_view code, const char* name) {
     return luaL_loadbuffer(state, code.data(), code.size(), name);
 }
@@ -812,10 +805,5 @@ void raise(State* state) {
 // ---------------------------------------------------------------- refs
 int ref(State* state, int t) { return luaL_ref(state, t); }
 void unref(State* state, int r, int t) { luaL_unref(state, t, r); }
-
-// ---------------------------------------------------------------- aux
-void requiref(State* state, const char* name, CFunction open, bool global) {
-    luaL_requiref(state, name, open, global ? 1 : 0);
-}
 
 } // namespace lua

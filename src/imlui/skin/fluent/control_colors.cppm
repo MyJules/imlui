@@ -36,18 +36,12 @@ struct ControlColors {
 
 /// Whether `look.colors` are a dark scheme's: lighter text than background.
 [[nodiscard]] bool darkColors(const Look& look);
-/// The opaque fill of a slider's thumb: neutralBackground1 (Fluent 2's thumb is a Background1 ring around a brand
-/// dot).
-[[nodiscard]] Color solidControlFill(const Look& look);
 /// The fill of an accent toggle (a checked checkbox or switch, a slider's value and thumb dot) in `state`, whatever
 /// `tokens.buttonFill`: compoundBrandBackground (Hover, Pressed), neutralBackgroundDisabled when disabled.
 [[nodiscard]] Color accentToggleFill(const Look& look, State state);
 /// The glyph on an accent toggle (a checkbox's check, a checked switch's thumb): neutralForegroundInverted (white in
 /// light, grey 14 in dark, on compoundBrandBackground), neutralForegroundDisabled when disabled.
 [[nodiscard]] Color accentToggleGlyph(const Look& look, State state);
-/// The fill of an unchecked checkbox, radio or switch: none in Fluent 2 (subtleBackground, transparent), in every
-/// state.
-[[nodiscard]] Color altFill(const Look& look, State state);
 /// The outline of an unchecked checkbox, radio or switch: neutralStrokeAccessible (Hover, Pressed),
 /// neutralStrokeDisabled when disabled.
 [[nodiscard]] Color strongStroke(const Look& look, State state);
@@ -137,8 +131,6 @@ bool darkColors(const Look& look) {
     return luma(look.colors.neutralForeground1) > luma(look.colors.neutralBackground1);
 }
 
-Color solidControlFill(const Look& look) { return look.colors.neutralBackground1; }
-
 Color accentToggleFill(const Look& look, State state) {
     const Colors& c = look.colors;
     switch (state) {
@@ -153,8 +145,6 @@ Color accentToggleFill(const Look& look, State state) {
 Color accentToggleGlyph(const Look& look, State state) {
     return state == State::Disabled ? look.colors.neutralForegroundDisabled : look.colors.neutralForegroundInverted;
 }
-
-Color altFill(const Look& look, State /*state*/) { return look.colors.subtleBackground; }
 
 Color strongStroke(const Look& look, State state) {
     const Colors& c = look.colors;

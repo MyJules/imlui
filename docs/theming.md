@@ -411,7 +411,7 @@ Button styles) and their checked ToggleButton fills (`toggleColors`: `brandBackg
 `neutralBackground1Selected`, `subtleBackgroundSelected` at rest), a checked checkbox's or switch's fill
 (`accentToggleFill`: `compoundBrandBackground`, whatever `buttonFill` says) and glyph (`accentToggleGlyph`:
 `neutralForegroundInverted`), an unchecked toggle's outline (`strongStroke`: `neutralStrokeAccessible`) over no fill,
-and a slider thumb's ring (`solidControlFill`: `neutralBackground1`). Tags pick theirs in `imlui.skin.fluent.chip`
+and a slider thumb's ring is `neutralBackground1`. Tags pick theirs in `imlui.skin.fluent.chip`
 (`tagColors`).
 
 ## Scheme generation

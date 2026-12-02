@@ -65,8 +65,6 @@ public:
     /// warning. Returns false (and logs why) when neither starts. Once per create().
     bool open(GraphicsApi requested);
     void destroy();
-    /// The renderer in use since open(): OpenGL, Direct3D12, Vulkan or Metal; Auto before.
-    [[nodiscard]] GraphicsApi graphicsApi() const;
     /// The renderer in use and its device, as logged (`SDL_GPU direct3d12 (NVIDIA ...)`); empty before open().
     [[nodiscard]] std::string rendererDescription() const;
 
@@ -525,8 +523,6 @@ bool Window::open(GraphicsApi requested) {
     m_hadEvents = false;
     return true;
 }
-
-GraphicsApi Window::graphicsApi() const { return m_backend ? m_backend->api() : GraphicsApi::Auto; }
 
 std::string Window::rendererDescription() const { return m_backend ? m_backend->description() : std::string{}; }
 

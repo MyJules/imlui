@@ -22,6 +22,7 @@ import imlui.ui.elements.list_view;
 import imlui.ui.elements.row;
 import imlui.ui.elements.scroll_view;
 import imlui.ui.elements.section;
+import imlui.ui.elements.stack_props;
 import imlui.ui.elements.tab;
 import imlui.ui.elements.tab_bar;
 import imlui.ui.elements.tree_node;
@@ -383,7 +384,7 @@ TEST_F(LayoutTest, ColumnReportsAnUnknownAlignOnce) {
     EXPECT_NE(luaui::errors()[0].find(R"(got string "right")"), std::string::npos) << luaui::errors()[0];
 }
 
-// A Row's `justify` is a RowJustify name: a typo is reported with the names, and the row keeps its justification.
+// A Row's `justify` is a Justify name: a typo is reported with the names, and the row keeps its justification.
 TEST_F(LayoutTest, RowReportsAnUnknownJustify) {
     run(R"(
         a = Probe { w = 50 } b = Probe { w = 30 }
@@ -394,11 +395,11 @@ TEST_F(LayoutTest, RowReportsAnUnknownJustify) {
     run(R"(root.justify = "spaceAround")");
     m_h.renderFrames("root", 3);
     ASSERT_EQ(luaui::errors().size(), 1u);
-    EXPECT_NE(luaui::errors()[0].find(R"(Row.justify: RowJustify ('start'|'center'|'end'|'spaceBetween') expected, )"
+    EXPECT_NE(luaui::errors()[0].find(R"(Row.justify: Justify ('start'|'center'|'end'|'spaceBetween') expected, )"
                                       R"(got string "spaceAround")"),
               std::string::npos)
         << luaui::errors()[0];
-    EXPECT_EQ(m_h.instance<Row>("root")->justify(), Row::Justify::End);
+    EXPECT_EQ(m_h.instance<Row>("root")->justify(), Justify::End);
     EXPECT_FLOAT_EQ(probe("a").pos().x, x0 + 320.0f);
     // `end` isn't a vertical alignment (it used to place the children at the top).
     // (A full sync, after any write to the element, reports a field still wrong again: set right first.)
@@ -588,7 +589,7 @@ TEST_F(LayoutTest, RowSpacingAlignAndDefaults) {
     Row* row = m_h.instance<Row>("root");
     ASSERT_NE(row, nullptr);
     EXPECT_EQ(row->align(), Row::Align::Center);
-    EXPECT_EQ(row->justify(), Row::Justify::Start);
+    EXPECT_EQ(row->justify(), Justify::Start);
     EXPECT_EQ(row->spacing(), 10.0);
     m_h.renderFrames("root", 3);
     EXPECT_FLOAT_EQ(probe("b").pos().x - probe("a").pos().x, 60.0f);

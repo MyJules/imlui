@@ -15,7 +15,6 @@ import std;
 
 import lua;
 import imlui.color;
-import imlui.theme.color_spec;
 import imlui.lua.element_scope;
 import imlui.lua.errors;
 import imlui.lua.value;
@@ -95,14 +94,6 @@ public:
     [[nodiscard]] bool boolean(const char* key, bool def) const;
     [[nodiscard]] bool boolean(const lua::Key& key, bool def) const;
     [[nodiscard]] std::string string(const char* key, std::string_view def = {}) const;
-    [[nodiscard]] std::optional<Color> color(const char* key) const;
-
-    /// The element's main text: `text` property, or the first positional string.
-    [[nodiscard]] std::string text(const char* key = "text") const;
-
-    /// Reads a list model of strings (or values convertible to string).
-    [[nodiscard]] std::vector<std::string> strings(const char* key) const;
-    [[nodiscard]] std::vector<float> floats(const char* key) const;
 
     /// Writes a property, honouring bindings:
     ///  * two-way bind -> writes the bound source
@@ -269,56 +260,6 @@ std::string Node::string(const char* key, std::string_view def) const {
                                                                          : toDisplayString(m_state, -1);
     lua::pop(m_state);
     return r;
-}
-
-std::optional<Color> Node::color(const char* key) const {
-    std::optional<Color> r;
-    lua::Type t = push(key);
-    if (t == lua::Type::String)
-        r = resolveColor(lua::tostring(m_state, -1));
-    else if (t == lua::Type::Table)
-        r = colorFromTable(m_state, -1);
-    lua::pop(m_state);
-    return r;
-}
-
-std::string Node::text(const char* key) const {
-    if (has(key)) return string(key);
-    lua::rawgeti(m_state, m_index, 1);
-    lua::Type t = lua::type(m_state, -1);
-    std::string r =
-        t == lua::Type::String || t == lua::Type::Number ? std::string{lua::tostring(m_state, -1)} : std::string{};
-    lua::pop(m_state);
-    return r;
-}
-
-std::vector<std::string> Node::strings(const char* key) const {
-    std::vector<std::string> out;
-    if (push(key) == lua::Type::Table) {
-        lua::Integer n = lua::rawlen(m_state, -1);
-        for (lua::Integer i = 1; i <= n; ++i) {
-            lua::rawgeti(m_state, -1, i);
-            out.push_back(toDisplayString(m_state, -1)); // a __tostring that raises is reported
-            lua::pop(m_state);
-        }
-    }
-    lua::pop(m_state);
-    return out;
-}
-
-std::vector<float> Node::floats(const char* key) const {
-    std::vector<float> out;
-    if (push(key) == lua::Type::Table) {
-        lua::Integer n = lua::rawlen(m_state, -1);
-        out.reserve(static_cast<std::size_t>(n));
-        for (lua::Integer i = 1; i <= n; ++i) {
-            lua::rawgeti(m_state, -1, i);
-            out.push_back(toFloat(lua::tonumber(m_state, -1)));
-            lua::pop(m_state);
-        }
-    }
-    lua::pop(m_state);
-    return out;
 }
 
 void Node::set(const char* key, const Value& v) const {

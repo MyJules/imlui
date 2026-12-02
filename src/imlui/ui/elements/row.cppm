@@ -22,6 +22,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.lua_convert;
 import imlui.types.type_builder;
+import imlui.ui.elements.stack_props;
 import imlui.ui.layout_box;
 
 export namespace imlui {
@@ -35,9 +36,6 @@ class Row final : public Element {
 public:
     /// The children's vertical alignment against the tallest.
     enum class Align { Top, Center, Bottom };
-    /// The horizontal distribution of the children, while the row has no fills.
-    enum class Justify { Start, Center, End, SpaceBetween };
-
     static void declare(TypeBuilder<Row>& type);
 
     void render(Frame& frame) override;
@@ -79,18 +77,6 @@ struct imlui::EnumNames<imlui::Row::Align> {
     static constexpr std::string_view doc = "A Row's vertical alignment of its children against the tallest.";
     static constexpr std::pair<imlui::Row::Align, std::string_view> values[] = {
         {imlui::Row::Align::Top, "top"}, {imlui::Row::Align::Center, "center"}, {imlui::Row::Align::Bottom, "bottom"}};
-};
-
-template <>
-struct imlui::EnumNames<imlui::Row::Justify> {
-    static constexpr std::string_view name = "RowJustify";
-    static constexpr std::string_view doc = "A Row's horizontal distribution of its children (while it has no fills).";
-    static constexpr std::pair<imlui::Row::Justify, std::string_view> values[] = {
-        {imlui::Row::Justify::Start, "start"},
-        {imlui::Row::Justify::Center, "center"},
-        {imlui::Row::Justify::End, "end"},
-        {imlui::Row::Justify::SpaceBetween, "spaceBetween"},
-    };
 };
 
 module :private;
@@ -181,14 +167,9 @@ Plan plan(const Row& row, const Frame& frame, float rowW, bool heights, Sizes si
     const float free = std::max(0.0f, rowW - fixedW - gaps);
     plan.share = plan.fills > 0 ? free / static_cast<float>(plan.fills) : 0.0f;
     if (plan.fills == 0) {
-        switch (row.justify()) {
-        case Row::Justify::Center: plan.offset = free * 0.5f; break;
-        case Row::Justify::End: plan.offset = free; break;
-        case Row::Justify::SpaceBetween:
-            if (count > 1) plan.extraGap = free / static_cast<float>(count - 1);
-            break;
-        case Row::Justify::Start: break;
-        }
+        const Distribution d = distribute(row.justify(), free, count);
+        plan.offset = d.offset;
+        plan.extraGap = d.extraGap;
     } else if (heights || !expected) {
         std::size_t i = 0;
         frame.forEachChild([&](Frame::Child& c) {
@@ -313,7 +294,7 @@ std::optional<double> Row::spacing() const { return m_spacing; }
 void Row::setSpacing(std::optional<double> spacing) { m_spacing = spacing; }
 Row::Align Row::align() const { return m_align; }
 void Row::setAlign(Align align) { m_align = align; }
-Row::Justify Row::justify() const { return m_justify; }
+Justify Row::justify() const { return m_justify; }
 void Row::setJustify(Justify justify) { m_justify = justify; }
 
 } // namespace imlui

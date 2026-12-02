@@ -28,7 +28,6 @@ inline constexpr std::string_view systemFontPrefix = "system:/fonts/";
 /// Turns the system fonts off (every lookup then finds none, as on a system without them) or back on (the default).
 /// For tests, which must measure the same text on every machine; call before a theme is applied.
 void setSystemFontsEnabled(bool enabled);
-[[nodiscard]] bool systemFontsEnabled();
 
 } // namespace imlui
 
@@ -68,6 +67,5 @@ std::optional<ResourceData> readSystemFont(std::string_view name) {
 }
 
 void setSystemFontsEnabled(bool on) { enabled = on; }
-bool systemFontsEnabled() { return enabled; }
 
 } // namespace imlui
