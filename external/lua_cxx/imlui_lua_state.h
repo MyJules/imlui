@@ -5,7 +5,8 @@
 #include "lua.h"
 
 /// luaL_newstate with the memory allocator `f` (called with `ud`) instead of lauxlib's: the same panic function and
-/// warning function (warnings off until "@on"), which are private to lauxlib.c. NULL when the state can't be created.
+/// warning functions, which are private to lauxlib.c, but warnings off until "@on" (5.5's luaL_newstate starts them on,
+/// 5.4's off). A hash seed like luaL_newstate's (luaL_makeseed). NULL when the state can't be created.
 lua_State* imlui_lua_newstate(lua_Alloc f, void* ud);
 
 /// Makes room in the hash part of the table at `idx` for `n` more keys, in one resize: a table that gets several new

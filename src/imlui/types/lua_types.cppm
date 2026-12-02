@@ -153,9 +153,11 @@ std::string_view LuaTypes::required(std::string_view expr) {
 }
 
 bool LuaTypes::isIdentifier(std::string_view text) {
-    static constexpr std::array<std::string_view, 22> keywords{
-        "and", "break", "do",  "else", "elseif", "end",    "false",  "for",  "function", "goto",  "if",
-        "in",  "local", "nil", "not",  "or",     "repeat", "return", "then", "true",     "until", "while"};
+    // Lua 5.5's reserved words (`global` is one, though Lua's default build still takes it as a name where a
+    // declaration can't start: LUA_COMPAT_GLOBAL).
+    static constexpr std::array<std::string_view, 23> keywords{
+        "and", "break", "do",  "else", "elseif", "end",    "false",  "for",  "function", "global", "goto", "if",
+        "in",  "local", "nil", "not",  "or",     "repeat", "return", "then", "true",     "until",  "while"};
     if (text.empty() || (text[0] >= '0' && text[0] <= '9')) return false;
     const bool chars = std::ranges::all_of(text, [](char c) {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';

@@ -1,30 +1,34 @@
-// Lua 5.4, compiled as C++ in a single translation unit (Lua's own onelua.c), so that raising an error throws a C++
+// Lua 5.5, compiled as C++ in a single translation unit (Lua's own onelua.c), so that raising an error throws a C++
 // exception instead of longjmp-ing: the destructors of the C++ frames between a raise and the protected call that
 // catches it run. The vendored sources are unchanged; only the error-handling hooks ldo.c leaves to the build
 // (LUAI_THROW / LUAI_TRY, used when they're defined) are set here:
 //   - Lua throws imlui_lua_error (a type the wrapper module can name: lua::Raised), not its internal lua_longjmp*.
+//     It carries the protected call it's for (its lua_longjmp), as Lua's own C++ handling does: a try block that
+//     catches an error meant for an outer one rethrows it. Lua 5.5 throws past the innermost protected call when a
+//     coroutine closes itself (coroutine.close() of the running coroutine: luaD_throwbaselevel).
 //   - A std::bad_alloc thrown by C++ code under a protected call becomes a Lua memory error ("not enough memory").
-//   - Any other foreign C++ exception becomes status -1, as in upstream Lua: not an error with a usable message.
+//   - Any other foreign C++ exception becomes status IMLUI_LUA_ERRFOREIGN (255: upstream Lua's -1 in 5.5's byte-sized
+//     status): not an error with a usable message.
 //     The library's C functions turn their C++ exceptions into Lua errors themselves (luaui::catchCxx).
 // It also defines the additions of imlui_lua_state.h, which need Lua's internals: luaL_newstate with another allocator
 // (lauxlib's private panic and warning functions), imlui_lua_reservehash and imlui_lua_compacthash (ltable.c),
 // imlui_lua_rawgetfield and
-// imlui_lua_strid (lapi.c's helpers, the strings' hashes) and imlui_lua_tablestamp (a table's nodes).
+// imlui_lua_strid (lapi.c's helpers, the strings' hashes) and imlui_lua_tablestamp (a table's array and nodes).
 #include <new>
 
 #include "imlui_lua_error.h"
 
-#define LUAI_THROW(L, c) throw imlui_lua_error{}
-#define LUAI_TRY(L, c, a)                                                                                              \
+#define LUAI_THROW(L, c) throw imlui_lua_error{c}
+#define LUAI_TRY(L, c, f, ud)                                                                                          \
     try {                                                                                                              \
-        a                                                                                                              \
-    } catch (const imlui_lua_error&) { /* (c)->status is already set */                                               \
+        (f)(L, ud);                                                                                                    \
+    } catch (const imlui_lua_error& e) {                                                                               \
+        if (e.target != (c)) throw; /* for an outer protected call; else (c)->status is already set */                 \
     } catch (const std::bad_alloc&) {                                                                                  \
         if ((c)->status == 0) (c)->status = LUA_ERRMEM;                                                                \
     } catch (...) {                                                                                                    \
-        if ((c)->status == 0) (c)->status = -1;                                                                        \
+        if ((c)->status == 0) (c)->status = IMLUI_LUA_ERRFOREIGN;                                                      \
     }
-#define luai_jmpbuf int /* unused */
 
 // Every read of a field by name (lua_getfield, imlui_lua_rawgetfield) finds its key through luaS_new's cache of
 // recently used C strings, by address and then compared with strcmp. imlui reads ~20 fields per element per frame,
@@ -53,12 +57,13 @@ static inline int imlui_strcmp(const char* a, const char* b) {
 
 #include "imlui_lua_state.h"
 
-// lauxlib.c's luaL_newstate, with `f` for its l_alloc.
+// lauxlib.c's luaL_newstate, with `f` for its luaL_alloc. Unlike 5.5's luaL_newstate (warnings on), warnings start
+// off, as they did in 5.4: a script turns them on with warn("@on").
 lua_State* imlui_lua_newstate(lua_Alloc f, void* ud) {
-    lua_State* L = lua_newstate(f, ud);
+    lua_State* L = lua_newstate(f, ud, luaL_makeseed(nullptr));
     if (L) {
         lua_atpanic(L, &panic);
-        lua_setwarnf(L, warnfoff, L); /* default is warnings off */
+        lua_setwarnf(L, warnfoff, L);
     }
     return L;
 }
@@ -71,7 +76,7 @@ void imlui_lua_reservehash(lua_State* L, int idx, int n) {
             if (!isempty(gval(node))) ++used;
         if (used + static_cast<unsigned int>(n) <= sizenode(t)) return;
     }
-    luaH_resize(L, t, luaH_realasize(t), used + static_cast<unsigned int>(n));
+    luaH_resize(L, t, t->asize, used + static_cast<unsigned int>(n));
 }
 
 int imlui_lua_compacthash(lua_State* L, int idx, int minnodes) {
@@ -81,7 +86,7 @@ int imlui_lua_compacthash(lua_State* L, int idx, int minnodes) {
     for (Node *node = gnode(t, 0), *end = gnode(t, sizenode(t)); node < end; ++node)
         if (!isempty(gval(node))) ++used;
     if (used * 4 >= sizenode(t)) return 0;
-    luaH_resize(L, t, luaH_realasize(t), used);
+    luaH_resize(L, t, t->asize, used);
     return 1;
 }
 
@@ -90,7 +95,7 @@ int imlui_lua_rawgetfield(lua_State* L, int idx, const char* k) {
     Table* t = gettable(L, idx);
     // luaS_new: the string cache by address, checked with strcmp, else interned (a new string is garbage once this
     // returns, and no collection step runs before then).
-    return finishrawget(L, luaH_getstr(t, luaS_new(L, k)));
+    return finishrawget(L, luaH_getstr(t, luaS_new(L, k), s2v(L->top.p)));
 }
 
 unsigned long long imlui_lua_strid(lua_State* L, int idx) {
@@ -121,7 +126,7 @@ KeyCache* keyCache(lua_State* L) {
     auto** extra = static_cast<KeyCache**>(lua_getextraspace(L));
     if (*extra) return *extra;
     // A thread made before the cache was: the main thread has it, or makes it now.
-    auto** main = static_cast<KeyCache**>(lua_getextraspace(G(L)->mainthread));
+    auto** main = static_cast<KeyCache**>(lua_getextraspace(mainthread(G(L))));
     if (!*main) *main = new KeyCache{};
     *extra = *main;
     return *extra;
@@ -163,10 +168,10 @@ int imlui_lua_rawgetkey(lua_State* L, int idx, int slot, const char* k) {
     if (!key) key = makeKey(L, cache, slot, k); // before `idx` is resolved: it pushes and pops
     lua_lock(L);
     Table* t = gettable(L, idx);
-    return finishrawget(L, luaH_getstr(t, key));
+    return finishrawget(L, luaH_getstr(t, key, s2v(L->top.p)));
 }
 
-void* imlui_lua_keys(lua_State* L) { return *static_cast<void**>(lua_getextraspace(G(L)->mainthread)); }
+void* imlui_lua_keys(lua_State* L) { return *static_cast<void**>(lua_getextraspace(mainthread(G(L)))); }
 
 void imlui_lua_freekeys(void* keys) {
     auto* cache = static_cast<KeyCache*>(keys);
@@ -197,7 +202,7 @@ unsigned long long stampValue(lu_byte tt, const Value& v) {
         TString* ts = gco2ts(v.gc);
         const bool shortString = tt == ctb(LUA_VSHRSTR);
         const unsigned long long hash = shortString ? ts->hash : luaS_hashlongstr(ts);
-        x ^= (hash << 32) ^ (shortString ? ts->shrlen : ts->u.lnglen);
+        x ^= (hash << 32) ^ tsslen(ts);
     }
     return x;
 }
@@ -212,8 +217,9 @@ unsigned long long imlui_lua_tablestamp(lua_State* L, int idx, int maxnodes) {
         return 0;
     }
     unsigned long long h = stampMix(reinterpret_cast<unsigned long long>(t->metatable) + 0x9E3779B97F4A7C15ull);
-    if (luaH_realasize(t) > 0 && !isempty(&t->array[0]))
-        h = stampMix(h ^ stampValue(rawtt(&t->array[0]), t->array[0].value_) ^ 1);
+    // The array part (5.5): values before t->array, tags after it.
+    if (t->asize > 0 && !tagisempty(*getArrTag(t, 0)))
+        h = stampMix(h ^ stampValue(*getArrTag(t, 0), *getArrVal(t, 0)) ^ 1);
     for (const Node *node = gnode(t, 0), *end = gnode(t, sizenode(t)); node < end; ++node) {
         if (isempty(gval(node))) continue; // (the collector may mark the key of an empty node dead)
         h = stampMix(h ^ stampValue(keytt(node), keyval(node)) ^ (stampValue(rawtt(gval(node)), gval(node)->value_) *

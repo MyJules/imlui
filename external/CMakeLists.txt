@@ -44,7 +44,7 @@ function(_imlui_use_app_library name app_target)
     message(STATUS "imlui: using the project's ${app_target}")
 endfunction()
 
-# ---------------------------------------------------------------- Lua 5.4 (as C++)
+# ---------------------------------------------------------------- Lua 5.5 (as C++)
 # Compiled as C++ in one translation unit (lua_cxx/imlui_lua.cpp includes Lua's onelua.c): a Lua error is a C++
 # exception (imlui_lua_error, lua_cxx/imlui_lua_error.h) instead of a longjmp, so the C++ frames it unwinds run their
 # destructors. The Lua API therefore has C++ linkage: its headers are included without extern "C" (src/wrap/lua.cppm).

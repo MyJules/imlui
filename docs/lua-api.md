@@ -12,6 +12,11 @@ resource, the entry script and every component, gets its own thin environment ov
 `theme`, `themeState` and `resource` know the script's name, so [relative names](#resources) resolve against its
 folder. Globals, app-level ids and fields set on `ui` are shared by all scripts, as if they ran in `ui.env` itself.)
 
+Scripts run on Lua 5.5. Its `global` declarations go through the script's environment like any free name, but once a
+scope declares one (`global x`, `global function f() end`), every other free name in that scope must be declared too:
+`Column`, `print` and app-level ids then fail to compile ("variable 'Column' not declared") unless the scope also says
+`global *`. A `for` loop's control variable is read-only.
+
 A free name `x` in a script is looked up in this order:
 
 1. **Globals the scripts assigned**: `count = 0` at a script's top level (or in any function it runs) sets a global

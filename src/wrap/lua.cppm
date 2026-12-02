@@ -1,4 +1,4 @@
-// Module wrapper around the Lua 5.4 C API. Its own library (imlui_lua), so the resource tools, which can't depend
+// Module wrapper around the Lua 5.5 C API. Its own library (imlui_lua), so the resource tools, which can't depend
 // on imlui, evaluate manifests with it too.
 //
 // Most of the Lua API is made of macros (lua_pop, lua_tostring, lua_pcall ...),
@@ -59,15 +59,17 @@ inline constexpr int registryIndex = LUA_REGISTRYINDEX;
 inline constexpr int noRef = LUA_NOREF;
 inline constexpr int refNil = LUA_REFNIL;
 inline constexpr int errMem = LUA_ERRMEM;
+/// The status of a protected call that a foreign C++ exception ended (see IMLUI_LUA_ERRFOREIGN): no message.
+inline constexpr int errForeign = IMLUI_LUA_ERRFOREIGN;
 inline constexpr int maskCount = LUA_MASKCOUNT;
 
 /// Type of a Lua value, as returned by type(), getfield(), rawgeti() ...
 enum class Type : int { None = -1, Nil, Boolean, LightUserData, Number, String, Table, Function, UserData, Thread };
 
 // ---------------------------------------------------------------- state
-/// A new state (luaL_newstate's panic and warning functions), nullptr when out of memory. Its memory comes from a pool
-/// of its own (small blocks from size-class free lists), which close() releases: the state is used by one thread at
-/// a time, like any Lua state. trimMemory() gives back what a peak left unused.
+/// A new state (luaL_newstate's panic and warning functions, warnings off until warn("@on")), nullptr when out of
+/// memory. Its memory comes from a pool of its own (small blocks from size-class free lists), which close() releases:
+/// the state is used by one thread at a time, like any Lua state. trimMemory() gives back what a peak left unused.
 State* newstate();
 /// A state whose memory comes from `allocator` (called with `ud`), e.g. to cap a sandbox's memory.
 State* newstate(Alloc allocator, void* ud);
@@ -613,7 +615,9 @@ State* newstate() {
     return state;
 }
 #endif
-State* newstate(Alloc allocator, void* ud) { return lua_newstate(allocator, ud); }
+State* newstate(Alloc allocator, void* ud) {
+    return lua_newstate(allocator, ud, luaL_makeseed(nullptr)); // 5.5 takes the strings' hash seed from the caller
+}
 void close(State* state) {
     Pool* pool = poolOf(state);
     void* keys = imlui_lua_keys(state); // used until the end of lua_close (a finalizer may read fields)
