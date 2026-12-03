@@ -332,36 +332,37 @@ local prefs = state("prefs", { dark = true, size = 14 }) -- by name: survives ad
 ```
 
 **UI state across a hot reload.** What the user did to the UI itself (scrolled a view, opened a tree node, picked a
-tab) isn't in a `state`, so a reload starts it over, unless the element asks to keep it: give it an `id` and
-`keepUiState = true`.
+tab) isn't in a `state`, but a `ScrollView`, `ListView`, `TreeNode` or `TabBar` with an `id` keeps it anyway. The
+`id` is what finds the new element's predecessor.
 
 ```lua
-ScrollView { id = "log", keepUiState = true, ... }          -- keeps its scroll position
-TreeNode { "Files", id = "files", keepUiState = true, ... } -- stays open (or closed)
-TabBar { id = "pages", keepUiState = true, ... }            -- keeps its tab
+ScrollView { id = "log", ... }               -- keeps its scroll position
+TreeNode { "Files", id = "files", ... }      -- stays open (or closed)
+TabBar { id = "pages", ... }                 -- keeps its tab
+ScrollView { id = "log", keepUiState = false, ... } -- starts at the top on every reload
 ```
 
 - **What is kept.** A `ScrollView`'s scroll position, a `ListView`'s (its first item in view and how far past it the
   view's top is; at the end with `followBottom`, it starts at the end anyway), a `TreeNode`'s open state and a
-  `TabBar`'s selected tab (written back to `currentIndex`, without `onCurrentChanged`). Nothing else: other elements
-  take the prop and keep nothing, and docked `Window`s keep their places through their `DockSpace`'s own `layout` and
+  `TabBar`'s selected tab (written back to `currentIndex`, without `onCurrentChanged`). Nothing else: other built-in
+  elements keep nothing (an app's C++ element that implements `saveUiState` keeps its state with
+  `keepUiState = true`), and docked `Window`s keep their places through their `DockSpace`'s own `layout` and
   `persist`.
-- **Both or nothing.** Without the `id`, or without `keepUiState`, the element starts fresh as before. The prop is
-  read when the element is built.
+- **An `id` is needed.** Without one the element starts fresh: there's nothing to match it by. `keepUiState = false`
+  opts an element out; the prop is read when the element is built.
 - **Matching.** The new element takes the state of the old one with the same `id` in the same place: the same
   component or delegate scope, found by the component's or delegate's script, the component instance's own `id`, and
   a delegate's item key (or index) and its container's `id`. So each row of a list keeps its own. Two instances of a
   component that have no `id` of their own can't be told apart: the first one built keeps its state, the other
-  doesn't (a warning in the log). Give such instances an `id`.
+  doesn't (a warning in the log when it set `keepUiState = true`). Give such instances an `id`.
 - **When it no longer fits, it's dropped.** An element of another type under the same id (a `ScrollView` that
   became a `ListView`), or a `TabBar` whose tabs' titles changed (added, removed, renamed, reordered), starts fresh.
 - **Not carried.** A fresh reload (`reload { fresh = true }`, Ctrl+Shift+R, **Reload fresh**) and
   `EngineConfig::keepState = false` carry no UI state either. Elements built later than the first two frames after
   the reload (a page shown later, a row scrolled into view) start fresh. A reload that fails leaves the running UI
   as it is.
-- **Not `EngineConfig::keepState`.** That one is about `state {}` values, for the whole app, and is on by default;
-  `keepUiState` is per element and off by default. Only scripts know which views are worth keeping, so the UI state
-  is opt-in, while the script's own data isn't.
+- **`EngineConfig::keepState = false`** turns it off for the whole app, with the `state {}` values. A shipped build
+  never reloads, so it never applies there.
 
 ### `watch(state, key, fn) -> stop`
 

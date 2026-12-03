@@ -75,8 +75,8 @@ public:
     /// Whether tick() is called every frame.
     [[nodiscard]] bool isTicking() const;
 
-    /// What the element keeps of its UI state over a hot reload when the script opts in (`keepUiState = true` with an
-    /// `id`): its scroll position, open state, selected tab (UiState). nullopt (the default): nothing, or nothing yet
+    /// What the element keeps of its UI state over a hot reload when it has an `id` (and `keepUiState`, on by default
+    /// for the built-in types that implement this): its scroll position, open state, selected tab (UiState). nullopt (the default): nothing, or nothing yet
     /// (it never rendered). Read from the old Lua state's elements before the new script loads
     /// (imlui.types.carried_ui_states).
     [[nodiscard]] virtual std::optional<UiState> saveUiState() const;

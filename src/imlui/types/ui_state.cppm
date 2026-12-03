@@ -1,5 +1,5 @@
-// UiState: what an element keeps of its UI state over a hot reload when the script opts in (`keepUiState = true` with
-// an `id`): a ScrollView's scroll position, a ListView's first item in view, a TreeNode's open state, a TabBar's
+// UiState: what an element keeps of its UI state over a hot reload when it has an `id` (and `keepUiState`, on by
+// default for the built-in types that save one): a ScrollView's scroll position, a ListView's first item in view, a TreeNode's open state, a TabBar's
 // selected tab. Plain values, copied from the old element (Element::saveUiState) to the new one (restoreUiState):
 // nothing ImGui made for the old element (its windows, its state storage, its layout cache sizes) is handed over,
 // so the elements' ImGui IDs, and what owns what they made, stay as they are (imlui.types.carried_ui_states).

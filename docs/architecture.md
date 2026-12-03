@@ -882,7 +882,7 @@ identity across time; the id is. It identifies an element wherever something out
   (`RenderHost::Types::elementId`, which creates the instance of a table built without the constructor) and pushes it
   as the element's ImGui ID scope. `Frame::Child::id()` is the same ID seen from the parent, and the layout cache
   key. So a new element never inherits a dead one's cached size or ImGui state (an open tree, a scroll position, a
-  text edit), with one opt-in exception: over a hot reload, an element built with `keepUiState` and an `id` is
+  text edit), with one exception: over a hot reload, an element with an `id` that keeps its UI state (`keepUiState`) is
   *given* its predecessor's scroll position, open state or tab as values (below, and [Hot reload](#hot-reload)); its
   IDs are still its own. A container that renders a child's children itself pushes the child's scope with
   `Frame::Child::pushId()` (`TabBar`'s pages). An element without an instance (its constructor threw, which is
@@ -917,8 +917,9 @@ identity across time; the id is. It identifies an element wherever something out
   again 40 times and checks that ImGui's windows, tables and storage entries stay put).
 
 A hot reload builds new elements, so they start fresh too: no cached sizes and no ImGui state from the old tree. (The
-script's `state {}` values carry over: [Hot reload](#hot-reload).) The exception is opt-in and narrow: an element
-built with `keepUiState = true` and an `id` takes what its predecessor (same key, same type) saved
+script's `state {}` values carry over: [Hot reload](#hot-reload).) The exception is narrow: an element with an `id`
+that keeps its UI state (a `ScrollView`, `ListView`, `TreeNode` or `TabBar` unless built with `keepUiState = false`,
+another type with `keepUiState = true`) takes what its predecessor (same key, same type) saved
 (`Element::saveUiState`): a `ScrollView`'s scroll offset, a `ListView`'s first item in view, a `TreeNode`'s open
 state, a `TabBar`'s tab. It applies them on its first render, through the same calls a script's own request makes
 (`SetNextWindowScroll`, `SetNextItemOpen`, `currentIndex`), so nothing ImGui made for the old element (its windows,
@@ -1040,7 +1041,9 @@ was taken) start fresh. The first `ui.__tick` drops the snapshot and stops recor
 (their order depends on what the user did). The rules as a script sees them:
 [State across a hot reload](lua-api.md#state-across-a-hot-reload).
 
-**Carrying the UI states.** An element built with `keepUiState = true` and an `id` keeps its UI state
+**Carrying the UI states.** An element with an `id` keeps its UI state, by default when its type has one (the DSL's
+`KEEPS_UI_STATE`: `ScrollView`, `ListView`, `TreeNode`, `TabBar`) and else with `keepUiState = true`;
+`keepUiState = false` opts out. Other elements with an id get no key, so they cost nothing here
 (`imlui.types.carried_ui_states`; the DSL's "UI state across a hot reload" in `src/resources/imlui/_dsl/elements.lua`).
 Its constructor gives it a *stable key*: its id and the path of id scopes it was built in, outermost first, each
 scope as its kind, its function's script (`debug.getinfo(fn).source`, not the line, which an edit above it moves)

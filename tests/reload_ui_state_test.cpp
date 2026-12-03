@@ -1,7 +1,7 @@
 // UI state across a hot reload (imlui.types.carried_ui_states, the DSL's "UI state across a hot reload"): an element
-// built with `keepUiState = true` and an `id` takes its predecessor's scroll position (ScrollView, ListView), open
-// state (TreeNode) or selected tab (TabBar), matched by a key made of its id and its scope path. Without both
-// nothing carries; another type, other tabs, a duplicate key, a fresh or a failed reload carry nothing either, and
+// with an `id` takes its predecessor's scroll position (ScrollView, ListView), open state (TreeNode) or selected tab
+// (TabBar), matched by a key made of its id and its scope path: by default for those types, for another one with
+// `keepUiState = true`. Without an id, or with `keepUiState = false`, nothing carries; another type, other tabs, a duplicate key, a fresh or a failed reload carry nothing either, and
 // what no element takes is dropped a few frames after the load.
 #include <gtest/gtest.h>
 
@@ -73,14 +73,32 @@ TEST_F(ReloadUiStateTest, AScrollViewKeepsItsScroll) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-TEST_F(ReloadUiStateTest, NothingCarriesWithoutBothTheFlagAndAnId) {
-    for (const char* props : {"id = 'sv',", "keepUiState = true,", "id = 'sv', keepUiState = false,"}) {
+TEST_F(ReloadUiStateTest, AnIdIsEnoughAndFalseOptsOut) {
+    // A ScrollView, ListView, TreeNode or TabBar with an id keeps its UI state by default.
+    {
+        const std::string script = scrollView("sv", "id = 'sv',") + "root = Column { sv }";
+        load(script);
+        scrollDown("sv");
+        const float before = scrollY("sv");
+        load(script);
+        EXPECT_NEAR(scrollY("sv"), before, 0.5f);
+    }
+    // Without an id there's nothing to match it by; `keepUiState = false` opts out.
+    for (const char* props : {"keepUiState = true,", "id = 'sv', keepUiState = false,"}) {
         const std::string script = scrollView("sv", props) + "root = Column { sv }";
         load(script);
         scrollDown("sv");
         load(script);
         EXPECT_EQ(scrollY("sv"), 0.0f) << props;
     }
+}
+
+TEST_F(ReloadUiStateTest, ElementsWithoutAUiStateDontRegisterByDefault) {
+    // A Text or a Button with an id saves no UI state: no key unless the script asks for one.
+    load("t = Text { 'a', id = 't' }\nb = Button { 'b', id = 'b' }\nroot = Column { t, b }");
+    run("local m = ui.__memory(); assert(m.uiStateKeys == 0, m.uiStateKeys)");
+    load("t = Text { 'a', id = 't', keepUiState = true }\nroot = Column { t }");
+    run("local m = ui.__memory(); assert(m.uiStateKeys == 1, m.uiStateKeys)");
 }
 
 TEST_F(ReloadUiStateTest, ATreeNodeKeepsItsOpenState) {
@@ -168,6 +186,14 @@ TEST_F(ReloadUiStateTest, ADuplicateKeyKeepsOnlyTheFirst) {
     run("a:scrollTo(nil, 30); b:scrollTo(nil, 30)");
     m_h.renderFrames("root", 4);
     load(script);
+    run("assert(math.abs(a.contentY - 30) < 1, a.contentY); assert((b.contentY or 0) == 0, b.contentY)");
+    // The same by default (no keepUiState), without the warning: two instances of a component are common.
+    const std::string byDefault = "local Comp = ui.component(function() return " +
+                                  scrollView("_", "id = 'sv',").substr(4) + " end)\na = Comp {}\nb = Comp {}\nroot = Column { a, b }";
+    load(byDefault);
+    run("a:scrollTo(nil, 30); b:scrollTo(nil, 30)");
+    m_h.renderFrames("root", 4);
+    load(byDefault);
     run("assert(math.abs(a.contentY - 30) < 1, a.contentY); assert((b.contentY or 0) == 0, b.contentY)");
     // With an id each, each keeps its own.
     const std::string named = "local Comp = ui.component(function() return " +

@@ -1,4 +1,4 @@
-// The UI states of the elements that keep theirs over a hot reload (`keepUiState = true` with an `id`), carried from
+// The UI states of the elements that keep theirs over a hot reload (an `id`, and `keepUiState`), carried from
 // the old Lua state's elements to the new state's.
 //
 // Opting in is the DSL's (src/resources/imlui/_dsl/elements.lua, "UI state across a hot reload"): it gives such an

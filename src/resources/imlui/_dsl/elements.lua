@@ -203,13 +203,14 @@ end
 -------------------------------------------------------------------------------
 -- UI state across a hot reload
 -------------------------------------------------------------------------------
--- An element built with `keepUiState = true` and an `id` keeps its UI state (a ScrollView's scroll, a TreeNode's open
--- state, a TabBar's tab: Element::saveUiState) over a hot reload, from the old Lua state's element to the new one's
--- (imlui.types.carried_ui_states). They are matched by a key that stays the same from one load of the script to the
+-- An element with an `id` keeps its UI state (a ScrollView's scroll, a TreeNode's open state, a TabBar's tab:
+-- Element::saveUiState) over a hot reload: by default for the types that have one (KEEPS_UI_STATE), and for any type
+-- built with `keepUiState = true`; `keepUiState = false` opts out. It goes from the old Lua state's element to the new
+-- one's (imlui.types.carried_ui_states). They are matched by a key that stays the same from one load of the script to the
 -- next: the element's id and its scope path (newScope), each scope as its kind, its function's script (not its line,
 -- which an edit above it moves) and its slot, outermost first. So the same element of two rows of a list, or of two
 -- instances of a component that have ids, has a key of its own; two instances without an id share theirs, and the
--- second one built during the load doesn't keep its state (logged). C++ reads the elements from `uiStateOwners`
+-- second one built during the load doesn't keep its state (logged when it set `keepUiState = true`). C++ reads the elements from `uiStateOwners`
 -- before the new state is made, and the new elements get their predecessors' state as they are built
 -- (imlui.types.keepUiState). App-level ids are unique across the scripts (ui.ids), so the key has no script then.
 
@@ -242,12 +243,29 @@ debug.getregistry()["imlui.uiStateKeys"] = uiStateOwners
 -- element of a key replaces the last one (a rebuilt delegate).
 local loadUiKeys = {}
 
--- Element `el`, built with `keepUiState` and id `id` in `scope` (nil: app level), keeps its UI state.
+-- The built-in types that save a UI state (Element::saveUiState): an element of one of them with an `id` keeps it
+-- unless built with `keepUiState = false`. Another type (an app's C++ element) keeps it with `keepUiState = true`.
+local KEEPS_UI_STATE = { ScrollView = true, ListView = true, TreeNode = true, TabBar = true }
+
+-- Element `el` (with an id) keeps its UI state over a hot reload: `keepUiState` when set, else by its type. Returns
+-- whether it does and whether the script asked for it.
+local function keepsUiState(el)
+    local flag = rawget(el, "keepUiState")
+    if flag ~= nil then return flag == true, true end
+    return KEEPS_UI_STATE[rawget(el, "__type")] == true, false
+end
+
+-- Element `el`, with id `id` in `scope` (nil: app level), keeps its UI state (see keepsUiState).
 local function keepUiState(el, scope, id)
     if types == nil then return end
+    local keeps, asked = keepsUiState(el)
+    if not keeps then return end
     local key = uiStateKey(scope, id)
     if loadUiKeys ~= nil then
         if loadUiKeys[key] then
+            -- Logged only when the script asked for it: by default, two instances of a component without an id are
+            -- common and just start fresh.
+            if not asked then return end
             local msg = "keepUiState: element '%s' has the same key as another one built before it (%s), so it "
                 .. "doesn't keep its UI state over a hot reload; give the component instance or container an id"
             native.log("warn", msg:format(tostring(id), key))
@@ -261,14 +279,14 @@ end
 
 --- Registers `props.id` (if set) in the current scope: the innermost component instance or delegate being built,
 --- or app level (ui.ids, checked with ui.checkId) outside of them. Every element constructor calls it, the Lua-side
---- containers (Repeater, ListView, If, Loader, Responsive) too. With `keepUiState`, the element keeps its UI state
---- over a hot reload.
+--- containers (Repeater, ListView, If, Loader, Responsive) too. The element may keep its UI state over a hot reload
+--- (keepUiState).
 function ui.registerId(props)
     local id = rawget(props, "id")
     if id ~= nil then
         local scope = scopes[#scopes] or nil
         registerIn(scope, props, id)
-        if rawget(props, "keepUiState") then keepUiState(props, scope, id) end
+        keepUiState(props, scope, id)
     end
 end
 
@@ -536,7 +554,7 @@ function ui.element(name)
                 if scope ~= nil then scopeOf[props] = scope end
                 if id ~= nil then
                     registerIn(scope, props, id)
-                    if rawget(props, "keepUiState") then keepUiState(props, scope, id) end
+                    keepUiState(props, scope, id)
                 end
                 return props
             end

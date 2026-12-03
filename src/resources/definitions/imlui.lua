@@ -117,7 +117,7 @@ ui = {}
 ---@class ElementProps<Self>
 ---@field [integer] Element|string|number|false|nil A child, or the type's positional prop.
 ---@field id? string Makes the element reachable by name (`nameField.text`, `ids.nameField` in a component).
----@field keepUiState? boolean With an `id`: the element keeps its UI state over a hot reload (a `ScrollView`'s or `ListView`'s scroll position, a `TreeNode`'s open state, a `TabBar`'s tab), matched by its id and its component or delegate scope. Read when it is built.
+---@field keepUiState? boolean With an `id`: the element keeps its UI state over a hot reload (a `ScrollView`'s or `ListView`'s scroll position, a `TreeNode`'s open state, a `TabBar`'s tab), matched by its id and its component or delegate scope. On by default for those four types; `false` opts out. Read when it is built.
 ---@field visible? boolean|(fun(self: Self): boolean?)|Binding
 ---@field enabled? boolean|(fun(self: Self): boolean?)|Binding
 ---@field tooltip? string|(fun(self: Self): string?)|Binding
