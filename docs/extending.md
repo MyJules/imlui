@@ -1513,23 +1513,29 @@ template <> struct imlui::LuaConvert<Vec2> {
 Without one, its `name` is used when it is a LuaLS built-in type (`number`, `string`, `table`, `function`, ...), and
 `any` otherwise.
 
-**What LuaLS isn't told.** Element ids the plugin doesn't declare (**Element ids** above) are undefined globals to the
-language server: reach them through `ui.ids` (an `Ids`: `table<string, any>`, like a component's and a delegate's `ids`,
-since an id can name any type) or annotate a local (`---@type TextField` above `local nameField = ui.ids.nameField`). An
-unknown key in a constructor's table isn't flagged (LuaLS allows extra fields in a table literal), and neither is a prop
-a parent reads from a child of any type (a `TabBar` reads the `title` and `icon` of a child that isn't a `Tab`): only
-the child's own class is known. The fields imlui sets for itself (`__type`, `__base`, `__radioGroup`, ...) aren't
-declared. A binding function's result isn't checked against the prop's type (LuaLS checks the function, not the table it
-returns). `connect`'s overloads match the target's type loosely, so a signal of another type isn't always flagged. An
-element's class has what the C++ side holds (`nameField.text` is a `string`), though a field a script set to a binding
-function holds that function. `state(init)` returns a `table<string, any>` (a field initialized to `nil` would otherwise
-be typed `nil` for good), and `await(f)` unwraps a `Future<T>` to `T` (anything else passes through as `any`). A
-`Repeater`'s or `ListView`'s delegate gets its `item` as `any`, also for a `ListModel<T>` model: LuaLS 3.19 doesn't
-infer a callback's parameter from a generic table field, nor from a generic constructor (`---@generic T` over a props
-table) or class (`ListViewProps<T>`), and overloads per row type cancel each other out once there are two. Type it where
-it is written, with the `Delegate<T>` alias of the prelude's definitions (`KeyFunction<T>` for a `key`): `---@type
-Delegate<LogLine>` on the line above `delegate = function(line) ... end`, or `---@param line LogLine` above the
-function. `connect(model, signal, fn)` checks the signal against `ListModelSignal`.
+**What LuaLS isn't told.**
+
+- Element ids the plugin doesn't declare (**Element ids** above) are undefined globals to the language server: reach
+  them through `ui.ids` (an `Ids`: `table<string, any>`, like a component's and a delegate's `ids`, since an id can name
+  any type) or annotate a local (`---@type TextField` above `local nameField = ui.ids.nameField`).
+- An unknown key in a constructor's table isn't flagged (LuaLS allows extra fields in a table literal), and neither is a
+  prop a parent reads from a child of any type (a `TabBar` reads the `title` and `icon` of a child that isn't a `Tab`):
+  only the child's own class is known.
+- The fields imlui sets for itself (`__type`, `__base`, `__radioGroup`, ...) aren't declared.
+- A binding function's result isn't checked against the prop's type (LuaLS checks the function, not the table it
+  returns).
+- `connect`'s overloads match the target's type loosely, so a signal of another type isn't always flagged.
+- An element's class has what the C++ side holds (`nameField.text` is a `string`), though a field a script set to a
+  binding function holds that function.
+- `state(init)` returns a `table<string, any>` (a field initialized to `nil` would otherwise be typed `nil` for good),
+  and `await(f)` unwraps a `Future<T>` to `T` (anything else passes through as `any`).
+- A `Repeater`'s or `ListView`'s delegate gets its `item` as `any`, also for a `ListModel<T>` model: LuaLS 3.19 doesn't
+  infer a callback's parameter from a generic table field, nor from a generic constructor (`---@generic T` over a props
+  table) or class (`ListViewProps<T>`), and overloads per row type cancel each other out once there are two. Type it
+  where it is written, with the `Delegate<T>` alias of the prelude's definitions (`KeyFunction<T>` for a `key`):
+  `---@type Delegate<LogLine>` on the line above `delegate = function(line) ... end`, or `---@param line LogLine` above
+  the function.
+- `connect(model, signal, fn)` checks the signal against `ListModelSignal`.
 
 ## Threading and frame requests
 

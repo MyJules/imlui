@@ -197,20 +197,24 @@ Column { padding = function() return s.dense and 4 or 16 end, transition = { pad
 | `false` | No transition for that prop (to leave it out of `default`). |
 | `default = ...` | The entry for every animatable prop the table doesn't name. |
 
-- **What animates.** `opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`; `width` and `height` between two
-  fixed sizes (a change to or from fill, fill-minus or automatic jumps: there is no size to ease from); and the
-  element type's own float and double props (a `Slider` or `ProgressBar` `value`, a `Column`'s or `Card`'s
-  `padding`, a `Grid`'s `spacing`), optional ones too (a `Card`'s `rounding` and `spacing`, a `Column`'s, `Row`'s
-  or `ScrollView`'s `spacing`, a `Column`'s `paddingLeft`, ...: between two values it eases, to or from unset (the
-  type's default) it jumps), and its color props (a `Text`'s or `Icon`'s `color`, a `Card`'s, an `Image`'s
-  `tint`: each channel eased; a role, a hex or a table alike). A color that becomes or was unset (the theme's
-  default) jumps, and so does every color when the theme changes: the new theme's colors appear at once, not faded
-  in. Integer and choice props and strings don't, and neither do the raw props a type
-  reads itself (an `ApplicationWindow`'s or `Dialog`'s `spacing`), nor the number props an in-between value means nothing for: a `Slider`'s or
-  `SpinBox`'s `from`, `to` and `stepSize`, a `SpinBox`'s `value`, a `RadioGroup`'s or `SegmentedButton`'s
-  `currentIndex`, a `Timer`'s `interval`, a `Snackbar`'s `shownAt` and `duration`. `default` covers every prop that
-  animates and skips the others; an entry that names one that doesn't is reported once in the error overlay, and the
-  prop takes its new value at once. A prop that is unset takes its default at once.
+- **What animates.**
+  - `opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`.
+  - `width` and `height` between two fixed sizes (a change to or from fill, fill-minus or automatic jumps: there is no
+    size to ease from).
+  - The element type's own float and double props (a `Slider` or `ProgressBar` `value`, a `Column`'s or `Card`'s
+    `padding`, a `Grid`'s `spacing`), optional ones too (a `Card`'s `rounding` and `spacing`, a `Column`'s, `Row`'s
+    or `ScrollView`'s `spacing`, a `Column`'s `paddingLeft`, ...: between two values it eases, to or from unset (the
+    type's default) it jumps).
+  - Its color props (a `Text`'s or `Icon`'s `color`, a `Card`'s, an `Image`'s `tint`: each channel eased; a role, a
+    hex or a table alike). A color that becomes or was unset (the theme's default) jumps, and so does every color
+    when the theme changes: the new theme's colors appear at once, not faded in.
+  - Not: integer and choice props and strings, the raw props a type reads itself (an `ApplicationWindow`'s or
+    `Dialog`'s `spacing`), and the number props an in-between value means nothing for: a `Slider`'s or `SpinBox`'s
+    `from`, `to` and `stepSize`, a `SpinBox`'s `value`, a `RadioGroup`'s or `SegmentedButton`'s `currentIndex`, a
+    `Timer`'s `interval`, a `Snackbar`'s `shownAt` and `duration`.
+  - `default` covers every prop that animates and skips the others; an entry that names one that doesn't is reported
+    once in the error overlay, and the prop takes its new value at once. A prop that is unset takes its default at
+    once.
 - **Only what C++ reads is eased.** The table, and a `bind()`'s source, keep the target value. A value the widget sets
   itself (a `Slider` dragged with `value = bind(s, "volume")`, a field it writes back) is taken at once, never eased;
   a handler that then changes it again (rounds what the user picked) eases from the widget's value.

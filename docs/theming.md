@@ -603,7 +603,9 @@ onto 174 Fluent icons) draw **Fluent UI System Icons** Regular instead (`externa
 MIT, from [microsoft/fluentui-system-icons](https://github.com/microsoft/fluentui-system-icons) at commit
 `a3de63245b4fa49c30e20d9838593a105affe774`). Fluent draws each icon for a pixel size, so the bundled font has the 16,
 20 and 24px designs and a glyph takes the one nearest the pixels drawn (below 18px the 16, up to 22px the 20, else the
-24). The rest of the names stay Material Icons. The mapped names, by Material name: `account_circle`, `add`,
+24). The rest of the names stay Material Icons.
+
+The mapped names, by Material name: `account_circle`, `add`,
 `add_box`, `add_circle`, `alarm`, `announcement`, `apps`, `archive`, `arrow_back`, `arrow_downward`, `arrow_drop_down`,
 `arrow_drop_up`, `arrow_forward`, `arrow_left`, `arrow_right`, `arrow_upward`, `attach_file`, `attach_money`,
 `autorenew`, `backspace`, `badge`, `bar_chart`, `block`, `book`, `bookmark`, `bookmark_border`, `broken_image`,

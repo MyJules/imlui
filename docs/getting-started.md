@@ -288,6 +288,8 @@ When a file changes, it builds a **fresh Lua state** and runs the script again:
 You can also reload from Lua with `reload()`, from a menu item for example; `reload { fresh = true }` also starts the
 states from their initial values.
 
+What a reload keeps and what it builds anew, in one list: [What a hot reload keeps](behavior.md#what-a-hot-reload-keeps).
+
 ## Dev and ship builds
 
 Two options decide where a build reads its files from; the second follows the first unless you set it:
