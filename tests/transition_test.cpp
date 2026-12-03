@@ -20,7 +20,7 @@ import imlui.ui.elements.text;
 import imlui.runtime.frame_request;
 import imlui.ui.props;
 import imlui.ui.transition;
-import imlui.widgets.animation;
+import imlui.runtime.animation;
 import imlui.test.headless_frame;
 import imlui.theme.theme;
 

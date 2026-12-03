@@ -27,7 +27,7 @@ import imgui;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.lua.value;
-import imlui.widgets.animation;
+import imlui.runtime.animation;
 import imlui.diag.cache_registry;
 
 export namespace imlui::transition {

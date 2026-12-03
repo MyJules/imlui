@@ -12,7 +12,7 @@ import imlui.skin.fluent.common;
 import imlui.skin.fluent.motion;
 import imlui.theme.dpi;
 import imlui.theme.theme;
-import imlui.widgets.animation;
+import imlui.runtime.animation;
 import imlui.test.headless_frame;
 
 using namespace imlui;

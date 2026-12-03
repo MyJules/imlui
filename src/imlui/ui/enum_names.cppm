@@ -25,7 +25,7 @@ import imlui.theme.typography;
 // ---- (C) layout and theme: imports
 import imlui.theme.theme;
 import imlui.ui.props;
-import imlui.widgets.animation;
+import imlui.runtime.animation;
 // ---- end (C)
 
 // -- Button

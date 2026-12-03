@@ -22,6 +22,24 @@ These rules apply to all C++ in `src/`, `tools/` and `tests/`, and to apps built
   compressor). Every module in `src/` is compiled into the library, so a wrapper in `src/wrap/` would link a library
   the runtime doesn't need (it only decompresses, through `zstd`).
 
+### Layers
+
+The library's modules form layers, and **imports only go down**: a module imports its own layer and the ones below,
+never one above. From the bottom:
+
+1. the wrappers (`src/wrap/`: `lua`, `imgui`, `imlui.log`, `imlui.platform.*`) and the base modules
+   (`imlui.color.*`, `imlui.theme.*`, the Lua bridge's `imlui.lua.node`/`value`/`errors`, `imlui.diag.cache_registry`);
+2. `imlui.runtime.*`: services with no element in them (the clock, frame requests, the main thread, layout boxes and
+   the layout cache, the animation core);
+3. two layers side by side, neither importing the other: `imlui.types.*` (the type system, `Element`, `Frame` and the
+   common props every element has) and the drawing layer (`imlui.widgets.*`, `imlui.skin.*`, `imlui.controls`);
+4. `imlui.ui.*`: the `Renderer`, the layouts and the built-in elements, which draw through the skins;
+5. the app: `imlui.app.*`, the Lua API's tables (`imlui.lua.native`, `painter`, `theme_table`), the `imlui` umbrella.
+
+A lower layer that must call into a higher one does it through an interface it defines itself, which the higher one
+implements, never by importing it. The
+[module map](docs/architecture.md#module-map) lists the imports that still go up, each with its reason.
+
 ### One thing per module
 
 A module exports exactly one of:

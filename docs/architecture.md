@@ -147,7 +147,7 @@ forever). A value settles within its epsilon, or once a frame's step left it whe
 is below a float's resolution: a spring to 300 used to freeze 3e-4 short with a velocity above the epsilon). A tween
 whose target changes while it moves keeps its progress and bends its curve (its start is solved again), so a target
 that changes every frame is followed at the same pace at any frame rate. (Details:
-`src/imlui/widgets/animation.cppm`.)
+`src/imlui/runtime/animation.cppm`.)
 
 The common `transition` prop (`imlui.ui.transition`) eases props through that store: the readers of the visual props
 and of `width`/`height` (`imlui.ui.props`) and the property sync of float, double and color properties
@@ -1647,12 +1647,20 @@ CMake (4.5+, Ninja) compiles the BMIs in the app's build. Hence:
 All project code is C++20 modules in `src/`. Each module exports one class or one family of functions, and the
 implementation goes after `module :private;`. See [Development](development.md#module-conventions).
 
-The layers import downward only: the wrappers (`src/wrap/`) and the base modules (color, theme, Lua bridge, diagnostics)
-first, then `imlui.runtime.*`, then `imlui.types.*`, then `imlui.ui.*` (the renderer and the elements), then the
-widgets and skins they draw with. Two kinds of import still go up: `imlui.types.frame` and `imlui.types.registry`
-import the `Renderer` and the prop helpers (`imlui.ui.renderer`, `imlui.ui.stack_layout` for `frame`, `imlui.ui.props`,
-`imlui.ui.transition`), and `imlui.types.element`
-imports `imlui.ui.presence`; those modules in turn use the animation core (`imlui.widgets.animation`).
+The layers import downward only (the rule is in `CODE_STYLE.md`): the wrappers (`src/wrap/`) and the base modules
+(color, theme, Lua bridge, diagnostics) first, then `imlui.runtime.*`, then side by side `imlui.types.*` and the drawing
+layer (the widgets, skins and controls, which import only the runtime and below), then `imlui.ui.*` (the renderer and the
+elements, which draw through the skins), then the app (`imlui.app.*`, the Lua API's `imlui.lua.native`, `painter` and
+`theme_table`, the umbrella). What still goes up:
+
+- `imlui.types.frame` and `imlui.types.registry` import the `Renderer` and the prop helpers (`imlui.ui.renderer`,
+  `imlui.ui.stack_layout` for `frame`, `imlui.ui.props`, `imlui.ui.transition`), and `imlui.types.element` imports
+  `imlui.ui.presence`.
+- Three services that live in `imlui.ui` but import only the runtime and below: `imlui.ui.draw_transform`
+  (`imlui.skin.fluent.motion`, `imlui.skin.fluent.navigation_drawer`), `imlui.ui.touch_scroll` (`imlui.widgets.slider`)
+  and `imlui.ui.pointer_input` (the wrapper `imlui.platform.pointer_events`, which feeds it).
+- The diagnostics' `memory_stats`, `memory_watch` and `memory_overlay` read the type system's counts (`imlui.types`),
+  and `imlui.image.image_cache` uses the runtime's threads and frame requests: they sit above the other base modules.
 
 ### Third-party wrappers (`src/wrap/`)
 
@@ -1737,7 +1745,7 @@ imports `imlui.ui.presence`; those modules in turn use the animation core (`imlu
 | `imlui.widgets.common` | Umbrella of the shared helpers below (the widgets and skins import it) |
 | `imlui.widgets.theme_access` | `scheme()`, `shape()` (the current theme's), `col` (a `Color` as `ImU32`, without ImGui's style alpha), `itemDisabled`, `disabledContent`, `disabledContainer`, inert scopes (`beginInert`/`endInert`: no input, through the disabled item flag, without the disabled look; `inertOnly`, `inertDepth`/`restoreInertDepth`) |
 | `imlui.widgets.labels` | `labelEnd`, `visibleLabel` (`"Text##id"` -> `"Text"`), `scopedWindowName` (and `scopedWindowId`, its allocation-free form without a title) |
-| `imlui.widgets.animation` | Per-id animated values in one store, each requesting frames while it moves and stepping once a frame: `animate` (exponential smoothing to a target; `fractionEpsilon`, `pixelEpsilon`, `animateKeepFrames`), `tween` (a fixed duration along an `Easing`, or a CSS `CubicBezier`, a design system's curve; `ease`, `easingNames`, `easingByName`), `spring` (stiffness and damping ratio, keeping its velocity), `animateColor` (per channel), `jumpTo`, `forget`, `hasValue`, `stateLayer` |
+| `imlui.widgets.animation` | `stateLayer` (the Material hover/press state-layer opacity, animated), and the animation core (`imlui.runtime.animation`) re-exported |
 | `imlui.widgets.focus` | Keyboard navigation: `navButton`, `focusVisible`, `focusRing` (the focus tokens) |
 | `imlui.widgets.tokens` | The tokens the `md::` widgets draw with: `tokens()` (the innermost `pushTokens()`'s, else `materialTokens()`), `pushTokens`/`popTokens`, and the metrics in pixels: `controlHeight(extra)`, `compactHeight(extra)`, `controlPadding(materialDp)`, `controlGap`, `controlIconSize` (dp), `strokeWidth`, `controlRounding(height)`, `overlayRadius`, `focusRingWidth`, `focusRingOffset`, `focusedIndicatorWidth` |
 | `imlui.widgets.popup_over` | `popupOver`, `notePopupOver`: a popup open over the current window, kept across a frame (one Escape closes one popup) |
@@ -1812,7 +1820,8 @@ imports `imlui.ui.presence`; those modules in turn use the animation core (`imlu
 ### Runtime (`src/imlui/runtime/`)
 
 The services under the type system and the elements: the app clock, frame requests, the main-thread queue and
-timers, the background pool, layout boxes and the layout cache, `IdMap` and what elements made in ImGui. They
+timers, the background pool, layout boxes and the layout cache, `IdMap`, what elements made in ImGui, and the
+animation core (`imlui.runtime.animation`). They
 import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlui.theme.dpi` and each other, never
 `imlui.types.*`, `imlui.ui.*` or the widgets, so everything above can use them.
 
@@ -1828,6 +1837,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | `imlui.runtime.layout_box` | Layout boxes (namespace `imlui::layout`): `Box` (right edge, optional bottom, optional wrap edge, `shrinkToFit`, `placedBySize`), `BoxScope` and `pushBox`/`popBox` (push a box, mirrored to ImGui's item width and text wrap position per `Mirror`), `availableWidth`, `availableHeight`, `boxRight`, `textWrapPos`, `shrinkToFit`, `placedBySize`, `claimWidth`, `regionBox`, `boxTo`, `insetBox`, `placedBySizeBox`, `shrinkToFitBox` (auto-sized windows): the space a container gives its children (see the layout notes in [Children and inline containers](#children-and-inline-containers)) |
 | `imlui.runtime.layout_cache` | The layout cache (namespace `imlui::layout`): `lastSize`, `settledSize`, `assumeWidth`/`assumeHeight`, `recordSize`, `recordElement`/`elementRect` (an element's own entry also keeps its identity and corner: `rectOf`), `maxSettleFrames`, `keepFrames`/`keepSeconds`/`maxEntries`/`capTarget`/`capRetryFrames`/`capRetryGrowth`, `cacheEntries`: the last measured sizes by ImGui ID (kept while hidden, bounded by age and an LRU cap), and another frame when a layout placed something by a stale size (convergence) |
 | `imlui.runtime.owned_windows` | What dead elements made in ImGui (namespace `imlui::windows`): `Owner` (every element's, `Element::ownedState()`: releases its windows, tables and state storage entries when destroyed), `Scope` (makes one current while its element renders), `note()` / `noteTable()` / `noteStorage(key)` / `noteChildWindowsSince(n)` (into the current Owner), `collect()` (the Engine, after each frame), `pendingCount`, `clear` |
+| `imlui.runtime.animation` | Per-id animated values in one store, each requesting frames while it moves and stepping once a frame: `animate` (exponential smoothing to a target; `fractionEpsilon`, `pixelEpsilon`, `animateKeepFrames`), `tween` (a fixed duration along an `Easing`, or a CSS `CubicBezier`, a design system's curve; `ease`, `easingNames`, `easingByName`), `spring` (stiffness and damping ratio, keeping its velocity), `animateColor` (per channel), `jumpTo`, `forget`, `hasValue`, `valueOf`, `channelId` (namespace `imlui::md`). The animation core: the common props that ease and the widgets and skins all step their motion here |
 
 ### UI (`src/imlui/ui/`)
 

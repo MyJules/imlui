@@ -26,7 +26,7 @@ import imlui.lua.node;
 import imlui.lua.value;
 import imlui.ui.presence;
 import imlui.ui.transition;
-import imlui.widgets.animation;
+import imlui.runtime.animation;
 import imlui.diag.cache_registry;
 
 export namespace imlui {

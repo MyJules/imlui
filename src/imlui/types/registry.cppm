@@ -78,7 +78,7 @@ import imlui.runtime.owned_windows;
 import imlui.ui.props;
 import imlui.ui.renderer;
 import imlui.ui.transition;
-import imlui.widgets.animation;
+import imlui.runtime.animation;
 import imlui.types.script_object;
 import imlui.types.element;
 import imlui.types.frame;

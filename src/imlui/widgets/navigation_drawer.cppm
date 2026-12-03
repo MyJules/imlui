@@ -8,7 +8,7 @@ import imlui.runtime.owned_windows;
 import imlui.color;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
-import imlui.widgets.animation;
+import imlui.runtime.animation;
 import imlui.widgets.common;
 import imlui.widgets.surface;
 

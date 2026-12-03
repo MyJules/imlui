@@ -57,7 +57,7 @@ export using ::ImGuiWindowFlags_Tooltip;
 export using ::ImGuiWindowFlags_Modal;
 export using ::ImGuiInputTextCallback;
 // ImGui's string and data hashes: the id of an element's animated prop, its name hashed with the element's id as the
-// seed (imlui.ui.transition), and of a color's channel (imlui.widgets.animation)
+// seed (imlui.ui.transition), and of a color's channel (imlui.runtime.animation)
 export using ::ImHashStr;
 export using ::ImHashData;
 export using ::ImGuiInputTextCallbackData;

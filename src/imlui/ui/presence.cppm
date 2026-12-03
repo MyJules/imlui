@@ -39,7 +39,7 @@ import imlui.runtime.clock;
 import imlui.runtime.frame_request;
 import imlui.runtime.id_map;
 import imlui.ui.transition;
-import imlui.widgets.animation;
+import imlui.runtime.animation;
 import imlui.diag.cache_registry;
 
 export namespace imlui::presence {

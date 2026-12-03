@@ -2031,7 +2031,8 @@ look changes over time by itself (a clock, an indeterminate animation, a timer) 
 `render()`: `frame.requestFrame()` for "as soon as possible", or `frame.requestFrameAfter(seconds)` for the next
 due time. The built-in `Timer` does the latter.
 
-A transition doesn't need either: the animation helpers of `imlui.widgets.animation` request frames while their value
+A transition doesn't need either: the animation helpers of `imlui.runtime.animation` (namespace `imlui::md`; `imlui.widgets.animation` and `import imlui;`
+re-export them) request frames while their value
 moves and stop once it has settled. Each is called every frame from `render()` with the current target, keyed by an
 ImGui ID (the item's, plus a small offset per value), returns this frame's value, and starts at the target on its first
 call (nothing animates on appear). They run at the same pace at any frame rate.
