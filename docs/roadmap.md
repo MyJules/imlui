@@ -99,7 +99,8 @@ Follow-ups not scheduled yet:
   by the heap's growth), an element's C++ instance lives in its `__native` userdata (one allocation per element),
   and the `Box` is 216 bytes instead of 272 (the singleton-only fields out of line), and a constructor's common case
   is one C++ call (`types.build`: `eager` 5000's build 51.0 → 34.6 ms, the first frames of `tiles`, `controls`,
-  `nested` and `loader` 5000 18 to 21% shorter). Profiled (a sampling profiler of the bench's main thread, and cycle
+  `nested` and `loader` 5000 18 to 21% shorter; a script's top-level build counts its elements without a call each,
+  34.6 ms after that). Profiled (a sampling profiler of the bench's main thread, and cycle
   counters around each step of `attachInstance` for the experiment, `eager` 5000: 40 000 elements, 4.5 GHz) before
   that change: the build was 1.26 µs per element, of which `types.attach` 0.42 µs (the instance's own constructor
   9 ns of it, its `sharedDefaults` 1 ns; the userdata 52 ns; inserting into `imlui.anchors` 37 ns and the

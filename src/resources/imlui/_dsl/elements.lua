@@ -385,10 +385,9 @@ local function beginBulk(elements)
     bulk, bulkElements, bulkBuilt = true, elements == true, 0
     return BULK_END
 end
--- Counts a delegate (element) built in a bulk build: pauses the collector at the GC_PAUSE_MIN-th, and checks the bound
--- after.
-local function noteBuilt()
-    bulkBuilt = bulkBuilt + 1
+-- What noteBuilt does once bulkBuilt counts the delegate (element): pauses the collector at the GC_PAUSE_MIN-th, and
+-- checks the bound after. Only at those counts: the constructors count an element themselves and call this only then.
+local function checkBuilt()
     if gcLimit then
         if bulkBuilt % GC_CHECK_EVERY == 0 and collectgarbage("count") > gcLimit then resumeGc() end
     elseif bulkBuilt == GC_PAUSE_MIN and collectgarbage("isrunning") then
@@ -396,6 +395,11 @@ local function noteBuilt()
         gcLimit = kb + math.max(kb, GC_PAUSE_GROWTH)
         collectgarbage("stop")
     end
+end
+-- Counts a delegate (element) built in a bulk build.
+local function noteBuilt()
+    bulkBuilt = bulkBuilt + 1
+    checkBuilt()
 end
 -- Counts a delegate a container built (a Repeater's or a ListView's): in a bulk build that counts delegates, the
 -- Repeater call's (beginBulk), noteBuilt.
@@ -426,7 +430,11 @@ function ui.element(name)
     local plainPath = typed and name ~= "Responsive"
     local build = plainPath and types.build or nil
     return function(props)
-        if bulkElements then noteBuilt() end
+        if bulkElements then -- noteBuilt, without a call for most elements
+            local n = bulkBuilt + 1
+            bulkBuilt = n
+            if n == GC_PAUSE_MIN or n % GC_CHECK_EVERY == 0 then checkBuilt() end
+        end
         if type(props) ~= "table" then props = { props } end
         if plainPath then
             local built, id = build(props, name, linkChild)
