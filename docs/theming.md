@@ -139,12 +139,12 @@ Fluent 2's. What is left is listed in the [Roadmap](roadmap.md).
 **Motion.** Fluent 2's duration tokens (`durationUltraFast` 50ms, `Faster` 100, `Fast` 150, `Normal` 200, `Gentle`
 250, `Slow` 300, `Slower` 400, `UltraSlow` 500) and curves (`curveEasyEase` `cubic-bezier(0.33, 0, 0.67, 1)`,
 `curveDecelerateMid` `(0, 0, 0, 1)`, `curveDecelerateMax` `(0.1, 0.9, 0.2, 1)`, `curveAccelerateMid` `(1, 0, 1, 1)`,
-`curveAccelerateMin` `(0.8, 0, 0.78, 1)`, ...) are `fluent::motion` (`imlui.skin.fluent.motion`), run by
-`md::tween(id, target, seconds, md::CubicBezier)`. Each control moves as its v9 component does:
+`curveAccelerateMin` `(0.8, 0, 0.78, 1)`, ...) drive the controls' motion
+([how](architecture.md#fluent-motion-shadows-and-colors)). Each control moves as its v9 component does:
 
 | What | Motion |
 |---|---|
-| Buttons, icon buttons, tags, segments | background, border and colors fade between rest, hover and pressed over `durationFaster` along `curveEasyEase` (`fluent::fadedColors`); into disabled at once |
+| Buttons, icon buttons, tags, segments | background, border and colors fade between rest, hover and pressed over `durationFaster` along `curveEasyEase`; into disabled at once |
 | `Switch` | the thumb's slide and the track's colors over `durationNormal` along `curveEasyEase` |
 | `Checkbox`, `RadioButton`, `Slider` | none: v9's indicators and thumb change at once |
 | An input's underline | in over `durationNormal` along `curveDecelerateMid`, out over `durationUltraFast` along `curveAccelerateMid` |
@@ -155,8 +155,8 @@ Fluent 2's. What is left is listed in the [Roadmap](roadmap.md).
 | `ModalNavigationDrawer` | in over `durationGentle` along `curveDecelerateMid`, out along `curveAccelerateMin`, the pane fading with its slide (OverlayDrawerMotion, size small) |
 | Snackbar (Toast) | a fade over `durationSlower` along `curveEasyEase`, in and out (CollapseDelayed's; its room in a toast stack isn't needed by one floating toast) |
 
-A surface's enter motion fades, moves and scales the vertices its window drew (`fluent::beginSurfaceMotion` /
-`endSurfaceMotion`, with `imlui.runtime.draw_transform`); its layout and hit area stay put while it moves. imlui has no
+A surface's enter motion fades, moves and scales what its window drew; its layout and hit area stay put while it
+moves. imlui has no
 reduced-motion setting yet, so the motion always runs.
 
 **Line heights.** Under Fluent, text of several lines (a `Text` with line breaks or `wrap`) spaces its lines by Fluent
@@ -174,12 +174,8 @@ tags, icon buttons) are `controlHeight` high at each, their labeled fields one h
 under a card, `shadow8` under a tooltip or a toast, `shadow16` under a menu or a list flyout, `shadow28` under a
 floating window, `shadow64` under a dialog or the overlay drawer. Each token is two CSS box shadows, an ambient one
 (`0 0 blur`) and a key one (`0 y blur`), black at 12% / 14% in light and 24% / 28% in dark.
-`imlui.skin.fluent.shadow` draws both as one mesh of ten soft rings around the element's rounded outline
-(`fluent::drawShadow`, and `fluent::drawWindowShadow` for a window's own): each vertex takes the two layers' Gaussian
-blur (sigma = blur / 2) where it lies, the rings are denser near the edge, and nothing is drawn inside the element,
-which its opaque fill covers. A mesh is 280 vertices, built once per size, radius and token and then copied: about a
-microsecond a shadow (200 elevated cards in view, 0.75ms a frame before and 0.77ms after; 1000, about 740 in view,
-about 0.8ms more; Material's elevation shadow has about three times the vertices).
+Both are drawn together around the element's rounded outline, nothing inside it (its opaque fill covers that), at
+about a microsecond a shadow ([how](architecture.md#fluent-motion-shadows-and-colors)).
 
 Every control is Fluent-drawn:
 
@@ -331,7 +327,7 @@ and puts its text on a 24dp line 8dp above the bottom, from Material's 56dp up. 
 for both (less than 2dp would be left between them: below about 35dp with the default fonts) doesn't float its label:
 the label shows at rest, in an empty field that isn't focused, and fades out as the field takes focus or a value,
 while the text is centered (a spin box, always holding a value, then shows no label). Outlined fields, whose label
-sits on the outline, and multi-line ones are unaffected (`md::field::filledLayout`).
+sits on the outline, and multi-line ones are unaffected.
 
 What the tokens don't cover keeps Material 3's metrics: the checkbox, radio and switch marks, the slider, the progress
 indicators, the navigation bar and rail, the snackbar, cards' and dialogs' padding, the FAB's own padding and icon.
@@ -356,21 +352,22 @@ skin subclass that overrides `tokens()` restyles its controls, not ImGui's style
 
 ### Fluent colors
 
-The Fluent skin paints with Fluent 2's **alias color tokens** (`imlui::fluent::Colors`, module
-`imlui.theme.fluent_colors`; Fluent's `tokens.color*` without the `color` prefix): `fluentColorsFor(theme)` is
-`fluent::colorsFor(fluentBrandKey(theme), theme.dark)`. Every value is Fluent's own, from `alias/lightColor.ts` and
+The Fluent skin paints with Fluent 2's **alias color tokens** (Fluent's `tokens.color*` without the `color` prefix;
+in C++, see [Fluent motion, shadows and colors](architecture.md#fluent-motion-shadows-and-colors)). Every value is Fluent's own, from `alias/lightColor.ts` and
 `alias/darkColor.ts` (webLightTheme, webDarkTheme): each token is one of Fluent's greys (`fluent::grey(n)`, the sRGB
 grey of n percent: `grey(14)` is `#242424`) or a slot of the brand ramp, so they are opaque except the transparent,
 overlay and shadow ones.
 
-**The brand ramp** (`fluent::BrandRamp`, Fluent's `BrandVariants`: slots 10, 20, ..., 160, dark to light) is made from
-one key color by `fluent::brandRamp(key)`: the key is the theme's `seed`, or its `primary` when `colors = { primary =
-... }` overrides it (`fluentBrandKey`). The ramp keeps Fluent's web brand ramp's lightness ladder (`brandWeb`, the
+**The brand ramp** (Fluent's `BrandVariants`: slots 10, 20, ..., 160, dark to light) is made from one key color: the
+theme's `seed`, or its `primary` when `colors = { primary = ... }` overrides it.
+
+The ramp keeps Fluent's web brand ramp's lightness ladder (`brandWeb`, the
 ramp of `#0F6CBD`) and carries the key's hue and chroma over, in OKLCH: each slot has `brandWeb`'s lightness, its
 chroma times the key's chroma over `#0F6CBD`'s, and its hue turned by the key's hue minus `#0F6CBD`'s (gamut-mapped
 by lowering the chroma). So `#0F6CBD` gives `brandWeb` back exactly (and with it `webLightTheme` / `webDarkTheme`), a
-grey key gives a grey ramp, and Teams' key `#5B5FC7` comes within a few percent of Fluent's own `brandTeams`. This is
-the same idea as imlui's Material tonal palettes (a fixed lightness ladder, the seed's hue and chroma), with
+grey key gives a grey ramp, and Teams' key `#5B5FC7` comes within a few percent of Fluent's own `brandTeams`.
+
+This is the same idea as imlui's Material tonal palettes (a fixed lightness ladder, the seed's hue and chroma), with
 Fluent's ladder instead of Material's tones; Fluent's theme designer bends its curve through the key color instead,
 which puts an arbitrary key at a slot of its own lightness and moves every token with it. The ladder keeps the
 contrast Fluent designed for (white text on `brandBackground`, brand text on `neutralBackground1`) whatever the seed.
@@ -405,14 +402,12 @@ reach the Fluent colors. `colors = { ... }` overrides restyle the Material roles
 | `statusDanger`, `statusSuccess`, `statusWarning` (`background1`, `background3`, `foreground1`, `foreground3`, `border1`, `border2`) | Fluent's status colors (cranberry, green, orange shared colors); `statusDanger.border2` is an input's border in error, `statusDanger.foreground1` its validation message (v9 uses the red palette's: imlui keeps to the status tokens) |
 | `shadow2`, `shadow4`, `shadow8`, `shadow16`, `shadow28`, `shadow64` | Fluent's two-part shadows (`fluent::Shadow`: an ambient blur and a key offset and blur, black 12% / 14% in light, 24% / 28% in dark): cards (4), tooltips and toasts (8), menus and flyouts (16), floating windows (28), dialogs and the overlay drawer (64); see [The Fluent design](#the-fluent-design) |
 
-Some colors the controls need are picked by `imlui.skin.fluent.control_colors`: the three button appearances
-(`controlColors`: accent = Fluent 2's primary button, standard = secondary, subtle = subtle; Fluent UI React v9's
-Button styles) and their checked ToggleButton fills (`toggleColors`: `brandBackgroundSelected`,
-`neutralBackground1Selected`, `subtleBackgroundSelected` at rest), a checked checkbox's or switch's fill
-(`accentToggleFill`: `compoundBrandBackground`, whatever `buttonFill` says) and glyph (`accentToggleGlyph`:
-`neutralForegroundInverted`), an unchecked toggle's outline (`strongStroke`: `neutralStrokeAccessible`) over no fill,
-and a slider thumb's ring is `neutralBackground1`. Tags pick theirs in `imlui.skin.fluent.chip`
-(`tagColors`).
+Some colors are picked per control: the three button appearances (accent = Fluent 2's primary button, standard =
+secondary, subtle = subtle; Fluent UI React v9's Button styles) and their checked ToggleButton fills
+(`brandBackgroundSelected`, `neutralBackground1Selected`, `subtleBackgroundSelected` at rest), a checked checkbox's or
+switch's fill (`compoundBrandBackground`, whatever `buttonFill` says) and glyph (`neutralForegroundInverted`), an
+unchecked toggle's outline (`neutralStrokeAccessible`) over no fill, and a slider thumb's ring (`neutralBackground1`).
+Tags pick theirs too. Where in the code: [Fluent motion, shadows and colors](architecture.md#fluent-motion-shadows-and-colors).
 
 ## Scheme generation
 
@@ -608,7 +603,9 @@ onto 174 Fluent icons) draw **Fluent UI System Icons** Regular instead (`externa
 MIT, from [microsoft/fluentui-system-icons](https://github.com/microsoft/fluentui-system-icons) at commit
 `a3de63245b4fa49c30e20d9838593a105affe774`). Fluent draws each icon for a pixel size, so the bundled font has the 16,
 20 and 24px designs and a glyph takes the one nearest the pixels drawn (below 18px the 16, up to 22px the 20, else the
-24). The rest of the names stay Material Icons. The mapped names, by Material name: `account_circle`, `add`,
+24). The rest of the names stay Material Icons.
+
+The mapped names, by Material name: `account_circle`, `add`,
 `add_box`, `add_circle`, `alarm`, `announcement`, `apps`, `archive`, `arrow_back`, `arrow_downward`, `arrow_drop_down`,
 `arrow_drop_up`, `arrow_forward`, `arrow_left`, `arrow_right`, `arrow_upward`, `attach_file`, `attach_money`,
 `autorenew`, `backspace`, `badge`, `bar_chart`, `block`, `book`, `bookmark`, `bookmark_border`, `broken_image`,

@@ -1,6 +1,8 @@
 # Concepts
 
 The ideas you need before reading the rest of the docs. Each section is short and links to the full reference.
+[How it behaves](behavior.md) follows on from here: the rules behind the surprises (when a binding runs, why a
+widget snaps back, why a size takes a frame, what a hot reload keeps).
 
 ## 1. A script returns a tree of tables
 
@@ -55,7 +57,7 @@ section 5). Measured on a Release build, one binding adds about 0.25 µs per ren
 visible cells, each with four bindings, renders in about 1.6 ms. Plain bindings are cheap. Keep heavy work (sorting,
 filtering a big list) out of them: do it in a handler or a `watch`, and store the result.
 
-Reference: [State and bindings](lua-api.md#state-and-bindings),
+Reference: [State and bindings](lua-api.md#state-and-bindings), [Who owns a value](behavior.md#who-owns-a-value),
 [Property resolution](architecture.md#property-resolution).
 
 ## 3. Frames are rendered on demand
@@ -77,7 +79,8 @@ the prop animates to whatever its binding returns, asking for frames only while 
 same for an appearance and a removal (`visible`, `If`, `Loader`, `Repeater` rows): `exit = { opacity = 0 }` fades an
 element out in its slot before it goes. An element that sets none of these pays nothing for them.
 
-Reference: [Frame loop](architecture.md#frame-loop), [Timers and frames](lua-api.md#timers-and-frames).
+Reference: [When a frame is drawn](behavior.md#when-a-frame-is-drawn), [Timers and frames](lua-api.md#timers-and-frames),
+[Frame loop](architecture.md#frame-loop).
 
 ## 4. Children can be dynamic
 
@@ -104,11 +107,12 @@ Reference: [Dynamic children](lua-api.md#dynamic-children), [Components and `req
 ## 5. Only what is in view is rendered
 
 Stacks (`Column`, `ScrollView`, `Card`, ...) and `Grid` skip children that are out of view, beyond a small margin,
-once they know the child's size from earlier frames. A skipped child isn't synced, so its bindings don't run. A page with thousands of elements
-costs about as much per frame as the part on screen. Building the tree is still proportional to its size: a
-`Repeater` builds every delegate up front, while a `ListView` builds only the rows it shows.
+once they know the child's size from earlier frames. A skipped child isn't synced, so its bindings don't run. A page
+with thousands of elements costs about as much per frame as the part on screen. Building the tree is still
+proportional to its size: a `Repeater` builds every delegate up front, while a `ListView` builds only the rows it
+shows.
 
-Reference: [Culling](architecture.md#culling).
+Reference: [Off-screen children are culled](behavior.md#off-screen-children-are-culled), [Culling](architecture.md#culling).
 
 ## 6. Every element type is a C++ class
 
@@ -127,7 +131,8 @@ to fire a signal.
 An element's identity is its C++ instance, not its table's address. ImGui state such as an open tree node, a scroll
 position or a text edit belongs to that instance, and a new element never inherits a dead one's state.
 
-Reference: [Registering C++ types](extending.md), [Element identity](architecture.md#element-identity).
+Reference: [Registering C++ types](extending.md), [New elements start fresh](behavior.md#new-elements-start-fresh),
+[Element identity](architecture.md#element-identity).
 
 ## 7. The look comes from a skin and a theme
 
@@ -145,10 +150,12 @@ at the bottom of the window. Only that value or call fails, and the rest of the 
 while the app runs reloads it (hot reload), keeping the values of its `state {}` tables, and the overlay's **Reload**
 button does the same.
 
-Reference: [Error overlay](architecture.md#rendering-a-frame), [Hot reload](architecture.md#hot-reload).
+Reference: [What a hot reload keeps](behavior.md#what-a-hot-reload-keeps), [Error overlay](architecture.md#rendering-a-frame),
+[Hot reload](architecture.md#hot-reload).
 
 ## Where to go next
 
+- Learn the rules behind the surprises: [How it behaves](behavior.md).
 - Build your first app: [Getting started](getting-started.md).
 - Look up an element: [Elements](elements.md).
 - Add your own C++ element or singleton: [Registering C++ types](extending.md).

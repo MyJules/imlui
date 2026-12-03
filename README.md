@@ -83,18 +83,27 @@ ctest --preset clang-debug
 
 ## Documentation
 
+**Using imlui**
+
 | Page | What it covers |
 |---|---|
 | [Concepts](docs/concepts.md) | the ideas in a few minutes: elements, bindings, state, signals, ids |
+| [How it behaves](docs/behavior.md) | when bindings run and frames are drawn, who owns a value, layout settling, culling, hot reload |
 | [Getting started](docs/getting-started.md) | adding imlui to an app, hot reload, dev and ship builds |
 | [Lua API](docs/lua-api.md) | everything a script can call |
 | [Elements](docs/elements.md) | every built-in element and its props |
 | [Theming](docs/theming.md) | designs, colors, tokens, fonts |
 | [Registering C++ types](docs/extending.md) | your own elements and singletons |
 | [UI tests](docs/ui-tests.md) | testing an app's UI from Lua |
+
+**Internals**
+
+| Page | What it covers |
+|---|---|
 | [Architecture](docs/architecture.md) | how it works inside, and the repository layout |
 | [Development](docs/development.md) | building, testing and the tooling for imlui itself |
-| [Changelog](docs/changelog.md) / [Roadmap](docs/roadmap.md) | what changed, and what's next |
+
+[Changelog](docs/changelog.md) / [Roadmap](docs/roadmap.md): what changed, and what's next.
 
 ## License
 

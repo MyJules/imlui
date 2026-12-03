@@ -575,18 +575,22 @@ is synced when something needs it:
   sync the element each time;
 - when a **parent or another element** asks for it: `Frame::Child::as<T>()` and `TypeRegistry::sync(node)`.
 
-While a frame renders, an element is synced **once**: a layout that asks a child whether it fills, for its intrinsic
-size or for `as<T>()`, and then renders it, syncs it on the first of these, and the others reuse that sync (a
-`Row` child's function-bound prop runs once a frame, not three times). Lua code that may have changed element
-tables in between (a signal handler, a `notify` write-back: anything run through `luaui::safeCall`, which counts in
-`luaui::changes()`) makes the next of them sync again, so a change a handler made earlier in the frame is rendered
-in the same frame. Property reads (bindings, bind sources, `__children`) run through `luaui::safeRead` and don't
-count. A method called from such a read (a binding that calls `other:formatted()`) reuses the frame's sync the same
-way; called from anything else (a handler, a script), it syncs, because Lua code there may have changed what the
-bindings read without the count seeing it. `TypeRegistry::sync(node)` and `tick()` always sync. A skip also checks a fingerprint of the
-element's declared fields (taken again only when a stamp of the whole table, one scan of its hash part, moved), so a write to them that bypassed the count is synced anyway, and a debug build reports it
-as a script error: C++ that writes a Lua table writes through `luaui::Node::set` (or calls `luaui::noteChange()`
-after a raw `lua::setfield`), and a binding only reads.
+**Once a frame.** While a frame renders, an element is synced **once**: a layout that asks a child whether it fills,
+for its intrinsic size or for `as<T>()`, and then renders it, syncs it on the first of these, and the others reuse
+that sync (a `Row` child's function-bound prop runs once a frame, not three times).
+
+- Lua code that may have changed element tables in between (a signal handler, a `notify` write-back) makes the next
+  of them sync again, so a change a handler made earlier in the frame is rendered in the same frame. Property reads
+  (bindings, bind sources) don't count.
+- A method called from such a read (a binding that calls `other:formatted()`) reuses the frame's sync the same way.
+  Called from anything else (a handler, a script), it syncs, because Lua code there may have changed what the
+  bindings read without the count seeing it.
+- `TypeRegistry::sync(node)` and `tick()` always sync.
+- **C++ that writes a Lua table** writes through `luaui::Node::set`, or calls `luaui::noteChange()` after a raw
+  `lua::setfield`. A write to the element's declared fields that bypasses both is still synced (the skip checks a
+  fingerprint of them), and a debug build reports it as a script error. A binding only reads.
+
+How the count and the fingerprint work: [Layout](architecture.md#layout), "One sync a frame".
 
 `componentComplete()` runs once, right after the first sync, wherever that happens (first render, first method
 call, or a parent's `as<T>()`). An exception thrown by `componentComplete()`, `tick()` or `destroyed()` is
@@ -1509,23 +1513,29 @@ template <> struct imlui::LuaConvert<Vec2> {
 Without one, its `name` is used when it is a LuaLS built-in type (`number`, `string`, `table`, `function`, ...), and
 `any` otherwise.
 
-**What LuaLS isn't told.** Element ids the plugin doesn't declare (**Element ids** above) are undefined globals to the
-language server: reach them through `ui.ids` (an `Ids`: `table<string, any>`, like a component's and a delegate's `ids`,
-since an id can name any type) or annotate a local (`---@type TextField` above `local nameField = ui.ids.nameField`). An
-unknown key in a constructor's table isn't flagged (LuaLS allows extra fields in a table literal), and neither is a prop
-a parent reads from a child of any type (a `TabBar` reads the `title` and `icon` of a child that isn't a `Tab`): only
-the child's own class is known. The fields imlui sets for itself (`__type`, `__base`, `__radioGroup`, ...) aren't
-declared. A binding function's result isn't checked against the prop's type (LuaLS checks the function, not the table it
-returns). `connect`'s overloads match the target's type loosely, so a signal of another type isn't always flagged. An
-element's class has what the C++ side holds (`nameField.text` is a `string`), though a field a script set to a binding
-function holds that function. `state(init)` returns a `table<string, any>` (a field initialized to `nil` would otherwise
-be typed `nil` for good), and `await(f)` unwraps a `Future<T>` to `T` (anything else passes through as `any`). A
-`Repeater`'s or `ListView`'s delegate gets its `item` as `any`, also for a `ListModel<T>` model: LuaLS 3.19 doesn't
-infer a callback's parameter from a generic table field, nor from a generic constructor (`---@generic T` over a props
-table) or class (`ListViewProps<T>`), and overloads per row type cancel each other out once there are two. Type it where
-it is written, with the `Delegate<T>` alias of the prelude's definitions (`KeyFunction<T>` for a `key`): `---@type
-Delegate<LogLine>` on the line above `delegate = function(line) ... end`, or `---@param line LogLine` above the
-function. `connect(model, signal, fn)` checks the signal against `ListModelSignal`.
+**What LuaLS isn't told.**
+
+- Element ids the plugin doesn't declare (**Element ids** above) are undefined globals to the language server: reach
+  them through `ui.ids` (an `Ids`: `table<string, any>`, like a component's and a delegate's `ids`, since an id can name
+  any type) or annotate a local (`---@type TextField` above `local nameField = ui.ids.nameField`).
+- An unknown key in a constructor's table isn't flagged (LuaLS allows extra fields in a table literal), and neither is a
+  prop a parent reads from a child of any type (a `TabBar` reads the `title` and `icon` of a child that isn't a `Tab`):
+  only the child's own class is known.
+- The fields imlui sets for itself (`__type`, `__base`, `__radioGroup`, ...) aren't declared.
+- A binding function's result isn't checked against the prop's type (LuaLS checks the function, not the table it
+  returns).
+- `connect`'s overloads match the target's type loosely, so a signal of another type isn't always flagged.
+- An element's class has what the C++ side holds (`nameField.text` is a `string`), though a field a script set to a
+  binding function holds that function.
+- `state(init)` returns a `table<string, any>` (a field initialized to `nil` would otherwise be typed `nil` for good),
+  and `await(f)` unwraps a `Future<T>` to `T` (anything else passes through as `any`).
+- A `Repeater`'s or `ListView`'s delegate gets its `item` as `any`, also for a `ListModel<T>` model: LuaLS 3.19 doesn't
+  infer a callback's parameter from a generic table field, nor from a generic constructor (`---@generic T` over a props
+  table) or class (`ListViewProps<T>`), and overloads per row type cancel each other out once there are two. Type it
+  where it is written, with the `Delegate<T>` alias of the prelude's definitions (`KeyFunction<T>` for a `key`):
+  `---@type Delegate<LogLine>` on the line above `delegate = function(line) ... end`, or `---@param line LogLine` above
+  the function.
+- `connect(model, signal, fn)` checks the signal against `ListModelSignal`.
 
 ## Threading and frame requests
 

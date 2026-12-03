@@ -581,6 +581,32 @@ raises is reported and reads as `""`. Colors accept a role name, `role/alpha`, h
 [Theming](theming.md#color-specs)). A positional string is the element's default property: `Button { "OK" }` is the
 same as `Button { text = "OK" }` ([Elements](elements.md)).
 
+### How the common props work
+
+What the renderer does for the [common props](elements.md#common-props) every element takes, and what they cost.
+
+**Visual props** (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`). The renderer rewrites the vertices an
+element drew after it drew them (`imlui.runtime.draw_transform`). Unset, they cost nothing per frame: the element's
+sync, which checks the table's stamp anyway, tells which of them (and of `enter` and `exit`) the table holds, so the
+others aren't looked up, and nothing is done to the drawing. An element with a metatable of its own (made from a
+prototype, whose `__index` may answer them) reads all of them, six raw lookups a frame. `opacity = 1` with no offset
+or scale costs no draw-list work either.
+
+**Presses** (`pressed`, a common `onClicked`; the rules a script sees are in
+[Presses and clicks](elements.md#presses-and-clicks)). After an element's group, the renderer adds an item over its
+rect that takes no layout space (its *press item*, `PointerProps::trackPress`, `imlui.ui.pointer_props`) and runs
+ImGui's button logic on it. ImGui gives the pointer to the first item hovered in a frame, and to none while another is
+active, and everything inside the element was submitted before its press item, so whatever inside is hovered or active
+keeps the pointer. The press item's hover test sees the child windows the element rendered (a `Card`'s) as its own
+window, but not a later `Box` layer drawn over it.
+
+**Pointer props' cost.** An element without `pressed`, `onPressedChanged`, `onClicked` (or `hovered`,
+`onHoverChanged`) looks none of them up: its sync tells by the table's stamp that it holds none (like the visual
+props; a table with a metatable of its own reads them, five raw lookups). On the frame a press starts, every visual
+element makes one C++ test (did an item inside its group just activate), so the innermost one is found. An `onClicked`
+on a type that declares its own (a `Button`) doesn't count: the type registry leaves it out of the keys it keeps
+(`TypeInfo::declaresOnClicked`, a flag), so such an element looks nothing up either.
+
 ## Signals
 
 Handlers are `on*` fields called as `handler(self, ...args)` through `safeCall`. Return values are ignored, and
@@ -687,7 +713,9 @@ than the native stack holds (N levels; ...)". So a host that renders on a thread
 instead of a crash. Sanitized programs on Windows get a larger stack (see
 [Development](development.md#building-and-testing)), so they nest as deep as the others.
 
-Layout notes. ImGui lays items out as they are submitted, so a container must decide where a child goes, and how
+### Layout
+
+ImGui lays items out as they are submitted, so a container must decide where a child goes, and how
 much width it gets, before the child draws. imlui's layout is built on that: **constraints go down** (layout boxes),
 **sizes come up** (intrinsic sizes, else the layout cache), and a stale size **converges** within a frame.
 
@@ -726,6 +754,9 @@ much width it gets, before the child draws. imlui's layout is built on that: **c
   asking, so a layout that can't settle doesn't render forever. A mismatch on a frame that already asked for the next
   one (`frameRequested()`: an animation moves the size, input) doesn't count towards that: the frame the size stops
   on must still be followed by one that fits it (a `Card` around a child whose height eased stayed a step short).
+- **`rectOf`.** `ui.rectOf` walks the layout cache: each visual element's entry also keeps where it was laid out on the
+  last frame, which costs three stores per element into the entry the renderer already writes (measured below
+  the benchmark's noise).
 - **Retention.** A hidden page (another `TabBar` tab, an `If` branch, a collapsed `Section`) keeps its sizes, so it
   is in place on the frame it comes back. Entries are dropped when old in both frames and time, or least recently
   used first above a size cap (limits and sweep rules: `imlui.runtime.layout_cache`). Keys are the element's ImGui ID,
@@ -740,6 +771,8 @@ much width it gets, before the child draws. imlui's layout is built on that: **c
   N). A fill-minus child under `align = "center"` is centered with N/2 on each side on its first frame.
 - **One sync a frame.** A layout's questions about a child (`fillsWidth`, `intrinsicSize`, `as<T>()`) and its
   render share one property sync while `luaui::changes()` stands still, so a `Row` child's bindings run once a frame.
+  Lua run through `luaui::safeCall` (signal handlers, `notify` write-backs) counts in `luaui::changes()`; property
+  reads (bindings, bind sources, `__children`) run through `luaui::safeRead` and don't count.
   The answers are memoized per element the same way (`TypeRegistry`), so nested containers neither sync nor measure
   an element twice. `visible`, `width`, `fillWidth` and `height` bindings are memoized too (`imlui.types.props`).
   The skip doesn't trust the count alone: a fingerprint of the element table's declared raw fields catches a write
@@ -1472,6 +1505,35 @@ type ramp, and icons with the bundled Fluent UI System Icons (see [Fluent fonts 
 - A focused slider owns the keys that step it (`md::sliderKeys`, shared by both skins): Left/Right, Home/End,
   PageUp/PageDown. Up/Down and Tab still move the focus.
 - A keyboard activation of a slider leaves its value alone. Only a mouse press drags.
+
+#### Fluent motion, shadows and colors
+
+The code behind what [The Fluent design](theming.md#the-fluent-design) and [Fluent colors](theming.md#fluent-colors)
+describe.
+
+- **Motion.** Fluent 2's duration tokens and curves are `fluent::motion` (`imlui.skin.fluent.motion`), run by
+  `md::tween(id, target, seconds, md::CubicBezier)`. The buttons', icon buttons', tags' and segments' state colors fade
+  through `fluent::fadedColors`. A surface's enter motion (a menu, a flyout, a dialog) moves the vertices its window
+  drew with `fluent::beginSurfaceMotion` / `endSurfaceMotion`, on top of `imlui.runtime.draw_transform`.
+- **Shadows.** `imlui.skin.fluent.shadow` draws a token's two box shadows (ambient and key) as one mesh of ten soft
+  rings around the element's rounded outline (`fluent::drawShadow`, and `fluent::drawWindowShadow` for a window's own):
+  each vertex takes the two layers' Gaussian blur (sigma = blur / 2) where it lies, the rings are denser near the edge,
+  and nothing is drawn inside the element, which its opaque fill covers. A mesh is 280 vertices, built once per size,
+  radius and token and then copied: about a microsecond a shadow (200 elevated cards in view, 0.75ms a frame before and
+  0.77ms after; 1000, about 740 in view, about 0.8ms more; Material's elevation shadow has about three times the
+  vertices).
+- **Colors.** The alias tokens are `imlui::fluent::Colors` (module `imlui.theme.fluent_colors`):
+  `fluentColorsFor(theme)` is `fluent::colorsFor(fluentBrandKey(theme), theme.dark)`. The brand ramp is a
+  `fluent::BrandRamp`, made by `fluent::brandRamp(key)` from the key `fluentBrandKey` picks (the `seed`, or a `primary`
+  override).
+- **Per-control colors.** Some colors the controls need are picked by `imlui.skin.fluent.control_colors`: the three
+  button appearances (`controlColors`: accent = Fluent 2's primary button, standard = secondary, subtle = subtle; Fluent
+  UI React v9's Button styles) and their checked ToggleButton fills (`toggleColors`: `brandBackgroundSelected`,
+  `neutralBackground1Selected`, `subtleBackgroundSelected` at rest), a checked checkbox's or switch's fill
+  (`accentToggleFill`: `compoundBrandBackground`, whatever `buttonFill` says) and glyph (`accentToggleGlyph`:
+  `neutralForegroundInverted`), an unchecked toggle's outline (`strongStroke`: `neutralStrokeAccessible`) over no fill,
+  and a slider thumb's ring is `neutralBackground1`. Tags pick theirs in `imlui.skin.fluent.chip` (`tagColors`).
+- **Short filled fields.** The label and text positions of a filled field are computed by `md::field::filledLayout`.
 
 #### Fluent fonts and icons
 

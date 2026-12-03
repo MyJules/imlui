@@ -1392,3 +1392,23 @@ from the injected position. Real input is unchanged: nothing is dropped until so
 backend is unpatched. `ui_tests.watch_viewports` (label `gl`) clicks through the sample app with multi-viewports on in
 a 400 x 300 window; it failed before.
 Script errors and `log.error` output appear on stderr, which a CI job can scan.
+
+### Inside the UI test runner
+
+How the [UI test](ui-tests.md) runner is put together, for work on it.
+
+**Screenshots.** The runner registers `__uitest_snapshots` (`imlui.testing.snapshots`) for every test. `t:snapshot`
+calls its `capture()`, renders one frame (the runner rasterizes `ImGui::GetDrawData()` right after that frame's
+`ImGui::Render`, through `HeadlessFrame::Options::afterRender`), then `check(...)` crops, reads the golden image
+(stb_image), compares, and writes PNGs (stb_image_write, vendored for `imlui_testing` only). The textures are read
+from their `ImTextureData`'s CPU pixels (headless, nothing uploads them, so nothing frees them); with
+`HeadlessFrame::Options::textureBackend`, `keepTextures` keeps a copy of each texture as it is created or updated, as
+a GPU would hold it. The rasterizer is `imlui.testing.rasterizer`.
+
+**Watch mode.** The runner registers the singleton `__uitest_watch` (`imlui.testing.watch_session`: the current test,
+the options, the report, the input) and the element type `UiTestOverlay` (`imlui.testing.watch_overlay`) on an
+`Engine` whose entry script is `imlui:/uitest/watch.lua`. That driver loads the app (`ui.__load`) and returns its
+root, puts the overlay in `ui.__overlays`, starts the test and steps it from `ui.onFrame`, sets
+`uitest.holdActions` so each action stops at a step `"action"` before its input, and reloads (`ui.native.reload()`)
+for the next test or quits after the last. The step protocol is unchanged otherwise, and headless never sees
+`"action"`.
