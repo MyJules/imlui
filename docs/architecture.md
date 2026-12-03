@@ -771,6 +771,8 @@ much width it gets, before the child draws. imlui's layout is built on that: **c
   N). A fill-minus child under `align = "center"` is centered with N/2 on each side on its first frame.
 - **One sync a frame.** A layout's questions about a child (`fillsWidth`, `intrinsicSize`, `as<T>()`) and its
   render share one property sync while `luaui::changes()` stands still, so a `Row` child's bindings run once a frame.
+  Lua run through `luaui::safeCall` (signal handlers, `notify` write-backs) counts in `luaui::changes()`; property
+  reads (bindings, bind sources, `__children`) run through `luaui::safeRead` and don't count.
   The answers are memoized per element the same way (`TypeRegistry`), so nested containers neither sync nor measure
   an element twice. `visible`, `width`, `fillWidth` and `height` bindings are memoized too (`imlui.types.props`).
   The skip doesn't trust the count alone: a fingerprint of the element table's declared raw fields catches a write
