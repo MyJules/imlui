@@ -9,10 +9,12 @@ on:
   pull_request:
   workflow_dispatch:
 
-# A newer push to the same branch or PR cancels the run still going.
+# One run per branch at a time. On master a newer push waits for the running check to finish (a run takes 1.5 to 2
+# hours, so cancelling could leave master unchecked), and of several waiting pushes only the newest runs. A newer push
+# to a pull request cancels its run still going.
 concurrency:
   group: check-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

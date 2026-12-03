@@ -903,8 +903,9 @@ clang-debug` for those on a desktop.
 ### Continuous integration
 
 `.github/workflows/check.yml` runs `pwsh tools/check.ps1 -Tidy` on a GitHub-hosted Windows runner (`windows-2025`)
-on every push to `master`, on pull requests, and by hand (**Run workflow** on the Actions tab). A newer push to the
-same branch cancels the run still going. The job installs the toolchain imlui is developed with, pinned at the top of
+on every push to `master`, on pull requests, and by hand (**Run workflow** on the Actions tab). One run per branch at
+a time: on `master` a newer push waits for the running check to finish (only the newest of several waiting pushes
+runs), while a newer push to a pull request cancels its run still going. The job installs the toolchain imlui is developed with, pinned at the top of
 the workflow (LLVM, CMake, Ninja, lua-language-server; bump them there and in
 [Prerequisites](getting-started.md#prerequisites) together), sets up the MSVC developer environment for the STL and
 the Windows SDK, and uploads `build/check/*.log` and ctest's `LastTest.log` as the `check-logs` artifact, pass or fail.
