@@ -1,0 +1,86 @@
+# The pre-merge check (tools/check.ps1) on a GitHub-hosted Windows runner: build, headless tests, the leak suite in
+# long mode, AddressSanitizer + UBSan, lua-language-server on the definitions and clang-tidy. See
+# docs/development.md#continuous-integration.
+name: check
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch or PR cancels the run still going.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The toolchain imlui is developed with; bump together with docs/getting-started.md#prerequisites.
+  LLVM_VERSION: 22.1.7
+  CMAKE_VERSION: 4.5.1
+  NINJA_VERSION: 1.13.2
+  LUALS_VERSION: 3.19.2
+
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $tools = 'C:\imlui-tools'
+          New-Item -ItemType Directory -Force $tools | Out-Null
+
+          # LLVM: its own folder, ahead of the runner's preinstalled LLVM on PATH.
+          $llvm = Join-Path $tools 'llvm'
+          Invoke-WebRequest "https://github.com/llvm/llvm-project/releases/download/llvmorg-$env:LLVM_VERSION/LLVM-$env:LLVM_VERSION-win64.exe" -OutFile "$tools\llvm.exe"
+          Start-Process "$tools\llvm.exe" -ArgumentList '/S', "/D=$llvm" -Wait
+
+          Invoke-WebRequest "https://github.com/Kitware/CMake/releases/download/v$env:CMAKE_VERSION/cmake-$env:CMAKE_VERSION-windows-x86_64.zip" -OutFile "$tools\cmake.zip"
+          Expand-Archive "$tools\cmake.zip" $tools
+          $cmake = Join-Path $tools "cmake-$env:CMAKE_VERSION-windows-x86_64\bin"
+
+          Invoke-WebRequest "https://github.com/ninja-build/ninja/releases/download/v$env:NINJA_VERSION/ninja-win.zip" -OutFile "$tools\ninja.zip"
+          Expand-Archive "$tools\ninja.zip" (Join-Path $tools 'ninja')
+
+          Invoke-WebRequest "https://github.com/LuaLS/lua-language-server/releases/download/$env:LUALS_VERSION/lua-language-server-$env:LUALS_VERSION-win32-x64.zip" -OutFile "$tools\luals.zip"
+          Expand-Archive "$tools\luals.zip" (Join-Path $tools 'luals')
+
+          # Read by the check step, which puts them first on PATH after the MSVC environment is set up.
+          "IMLUI_TOOL_PATH=$llvm\bin;$cmake;$tools\ninja;$tools\luals\bin" | Out-File -Append $env:GITHUB_ENV
+
+      # clang targets x86_64-pc-windows-msvc: it uses MSVC's standard library (and its std module source) and the
+      # Windows SDK. The developer environment makes them findable the way a Developer PowerShell does.
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: tools/check.ps1
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:IMLUI_TOOL_PATH;$env:PATH"
+          clang++ --version
+          cmake --version
+          ninja --version
+          lua-language-server --version
+          pwsh tools/check.ps1 -Tidy
+
+      - name: Upload the stage logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-logs
+          path: |
+            build/check/*.log
+            build/clang-debug/Testing/Temporary/LastTest.log
+            build/clang-asan/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+          retention-days: 14

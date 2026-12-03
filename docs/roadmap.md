@@ -16,8 +16,8 @@ presets, and three audits (C++ per-element state and caches, the Lua bridge, chu
    dev-build "possible leak" warnings when a counter passes a threshold.
 2. **Checked on every merge.** *Done*: `tools/check.ps1` builds `clang-debug`, runs every headless test, the leak
    suite again in long mode, the `clang-asan-headless` preset and `lua_check` (`-Tidy`: clang-tidy too), and prints a
-   PASS / FAIL table ([Development](development.md#before-merging-toolscheckps1)). Run before each merge; it becomes
-   the CI job unchanged when CI lands.
+   PASS / FAIL table ([Development](development.md#before-merging-toolscheckps1)). Run before each merge; it is
+   the [CI](development.md#continuous-integration) job.
 3. **Soak tests on the example apps.** *Done* ([changelog](changelog.md), [Development](development.md#soak-tests)):
    `tools/soak.ps1` runs an app's soak mode (imlui-steam, imlui-studio and imlui-motion each have one) for as long as
    asked and fails on a trend after the warm-up; `native.memoryStats()` gained `heapBytes`. The first runs (75
@@ -82,8 +82,15 @@ Follow-ups not scheduled yet:
 - clang-tidy 22.1.7 crashes in `readability-identifier-naming` on some modules, a clang-tidy bug triggered by the
   mix of global-module-fragment includes and `import std` (see [Development](development.md#clang-tidy-and-clice)):
   report it upstream with a reduced repro, and re-check with the next LLVM release.
-- **Run `tidy` (and the sanitizer preset) in CI**: no CI yet, GitHub Actions deferred. When it lands, it runs `tidy`,
-  `lua_check` and the `clang-debug-headless` / `clang-asan-headless` test presets (no GL smoke tests).
+- CI on more platforms: [CI](development.md#continuous-integration) runs `tools/check.ps1` on Windows only. Linux
+  (clang with libc++ or libstdc++'s `std` module) and macOS jobs come with the leak suite's step 6 above.
+- **Accessibility.** imlui exposes nothing to screen readers: Dear ImGui keeps no accessibility tree, so a screen
+  reader sees an empty window. The plan, when it's scheduled: each element type declares a role, a name and its states (`TypeBuilder` gains them, the built-in elements fill them in,
+  Lua can override them per element: `accessibleName`, `accessibleRole`), the renderer builds a tree of the rendered
+  elements every rendered frame with their laid out rects, and [AccessKit](https://accesskit.dev) hands it to the OS
+  (UI Automation on Windows, NSAccessibility on macOS, AT-SPI on Linux) and turns its actions (focus, click, set value,
+  scroll into view) into input. Open questions: culled children (a screen reader expects the whole list), `Canvas`
+  content, and ImGui widgets that own their own text (`TextField`, tables).
 - Per-child cost left after the sync stamp: each question that reaches the `TypeRegistry` still pays for the skip
   check's frame of calls (`instanceBox`'s `__native` read, a stamp scan of the element table); a stamp once a frame
   is not enough, because a write that bypasses `luaui::changes()` (a raw `lua_setfield` from C++, a binding that

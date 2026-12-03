@@ -412,7 +412,7 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
 labelled `gl`. Without a desktop session or a
 GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test presets, which also skip
-the slow package tests (`-LE "gl|package"`). There's no CI yet; these are the presets it would run:
+the slow package tests (`-LE "gl|package"`). [CI](#continuous-integration) runs the headless presets:
 
 ```sh
 ctest --preset clang-debug -LE gl
@@ -869,7 +869,7 @@ with CRT debug headers):
 
 ### Before merging: `tools/check.ps1`
 
-One command runs what a merge needs (PowerShell 7, from any folder; the CI job will call it unchanged when CI lands):
+One command runs what a merge needs (PowerShell 7, from any folder; [CI](#continuous-integration) calls it unchanged):
 
 ```powershell
 pwsh tools/check.ps1           # leak suite at 1200 cycles per scenario
@@ -896,6 +896,20 @@ ones, run by other tests or by hand), each with its stage. It exits with 0 or 1,
 (before it, a native command's stderr with `$ErrorActionPreference = 'Stop'` can end a stage that passed). Each stage's output is also written to `build/check/<stage>.log`. Tests run in parallel (`-Jobs`, the processor
 count by default). The window tests (`gl`) and the package tests aren't part of it: run `ctest --preset
 clang-debug` for those on a desktop.
+
+### Continuous integration
+
+`.github/workflows/check.yml` runs `pwsh tools/check.ps1 -Tidy` on a GitHub-hosted Windows runner (`windows-2025`)
+on every push to `master`, on pull requests, and by hand (**Run workflow** on the Actions tab). A newer push to the
+same branch cancels the run still going. The job installs the toolchain imlui is developed with, pinned at the top of
+the workflow (LLVM, CMake, Ninja, lua-language-server; bump them there and in
+[Prerequisites](getting-started.md#prerequisites) together), sets up the MSVC developer environment for the STL and
+the Windows SDK, and uploads `build/check/*.log` and ctest's `LastTest.log` as the `check-logs` artifact, pass or fail.
+
+It runs every stage but `release`. The runner has 4 cores and no GPU, so the window tests (`gl`) and the package tests
+aren't run, and a run builds from scratch: about four times the first-build times in the table above. `build/` isn't
+cached: a checkout gives every source a new time stamp, so Ninja would rebuild it all anyway. The repository is public,
+so GitHub-hosted runs cost nothing.
 
 ### Soak tests
 

@@ -1,5 +1,7 @@
 # imlui
 
+[![check](https://github.com/MyJules/imlui/actions/workflows/check.yml/badge.svg)](https://github.com/MyJules/imlui/actions/workflows/check.yml)
+
 **Desktop UI in Lua, rendered by C++ and Dear ImGui.**
 
 You describe the whole UI in Lua, QML style: windows, layout, state, bindings and theme. imlui is the C++20 library
@@ -36,6 +38,12 @@ Save the script while the app runs and the window updates in place.
 - **Hot reload in development, one file to ship:** dev builds read scripts from the source tree. Release builds embed
   everything into the executable (or `.pak` archives).
 - **Renderers:** OpenGL 3.3, or SDL_GPU (Direct3D 12, Vulkan, Metal).
+
+## Not there yet
+
+- **Accessibility:** screen readers see nothing of an imlui window (Dear ImGui keeps no accessibility tree). It's
+  planned, through AccessKit: see the [roadmap](docs/roadmap.md#next).
+- **Platforms:** imlui is developed and tested on Windows. macOS and Linux builds are untested.
 
 ## Using it in an app
 
