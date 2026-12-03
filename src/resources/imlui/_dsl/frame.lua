@@ -167,6 +167,60 @@ ui.sizeClass = native.sizeClass             -- sizeClass() -> "compact" | "mediu
 ui.sizeClassFor = native.sizeClassFor       -- sizeClassFor(widthDp) -> name
 ui.setWindowSize = native.setWindowSize     -- setWindowSize(w, h) in dp (times the content scale), after this frame
 
+-- The platform: the OS this build runs on, fixed for the life of the process, so a script reads it while it builds
+-- its UI (a plain `if`, nothing re-checked each frame). A plain field: a test sets it to build another platform's UI.
+-- isPlatform and byPlatform read it when called.
+ui.PLATFORMS = { windows = "desktop", macos = "desktop", linux = "desktop", android = "mobile", ios = "mobile" }
+-- "windows" | "macos" | "linux" | "android" | "ios" | "unknown" (also for a stub native without it: tests' own)
+ui.platform = native.platform and native.platform() or "unknown"
+
+-- The names isPlatform and byPlatform take: the platforms and their groups (and for byPlatform, `default`).
+local PLATFORM_NAMES = { desktop = true, mobile = true }
+for name in pairs(ui.PLATFORMS) do PLATFORM_NAMES[name] = true end
+
+local function checkPlatformName(fn, name)
+    if not PLATFORM_NAMES[name] then
+        error(fn .. ": unknown platform " .. string.format("%q", tostring(name))
+              .. " (windows, macos, linux, android, ios, desktop or mobile)", 3)
+    end
+end
+
+--- isPlatform(...) -> whether ui.platform is one of the names given, or in one of the groups (desktop, mobile).
+function ui.isPlatform(...)
+    local n = select("#", ...)
+    if n == 0 then error("isPlatform: at least one platform name expected", 2) end
+    local p = ui.platform
+    local group = ui.PLATFORMS[p]
+    for i = 1, n do
+        local name = select(i, ...)
+        checkPlatformName("isPlatform", name)
+        if name == p or name == group then return true end
+    end
+    return false
+end
+
+--- byPlatform { windows = A, macos = B, desktop = C, default = D } -> the value for ui.platform: its own key, else
+--- its group's (desktop, mobile), else `default`, else nil. `false` counts as a value (nothing, for a child). The
+--- value is returned as it is: a function stays a function (a binding, for a prop).
+function ui.byPlatform(t)
+    if type(t) ~= "table" then error("byPlatform: a table of values by platform expected, got " .. type(t), 2) end
+    for k in pairs(t) do
+        if k ~= "default" and not PLATFORM_NAMES[k] then
+            error("byPlatform: unknown key " .. string.format("%q", tostring(k))
+                  .. " (windows, macos, linux, android, ios, desktop, mobile or default)", 2)
+        end
+    end
+    local p = ui.platform
+    local v = t[p]
+    if v ~= nil then return v end
+    local group = ui.PLATFORMS[p]
+    if group then
+        v = t[group]
+        if v ~= nil then return v end
+    end
+    return t.default
+end
+
 -- The window's caption actions and state, for an app that draws its own title bar (ApplicationWindow { titleBar = false },
 -- TitleBar): minimize, maximize and restore apply after this frame; close quits as the OS's close button does.
 ui.minimizeWindow = native.minimizeWindow

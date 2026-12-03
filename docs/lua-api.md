@@ -778,6 +778,41 @@ The former gallery's shell (`src/resources/main.lua` at the tag `full-gallery` o
 [imlui-example](getting-started.md#the-example-app-imlui-example) repository) shows the full pattern: a modal drawer opened from the top app bar on compact windows, a rail on medium
 ones, the standard drawer from expanded up, and grids whose `columns` follow the width.
 
+## Platform
+
+The OS the app runs on. A build targets one OS, so it never changes while the app runs. Read it **while you build
+the UI**, with a plain `if` or `byPlatform`, not in a binding or an `If`: those re-check every frame for a value that
+can't change, and build the elements of every platform.
+
+| Name | Description |
+|---|---|
+| `platform` | `"windows"`, `"macos"`, `"linux"`, `"android"`, `"ios"`, or `"unknown"`. A plain field: a test sets `ui.platform = "macos"` before building a UI to build another platform's. |
+| `PLATFORMS` | Each platform's group: `desktop` (windows, macos, linux) or `mobile` (android, ios). |
+| `isPlatform(...) -> bool` | Whether `platform` is one of the names given, or in one of the groups (`"desktop"`, `"mobile"`). |
+| `byPlatform(t) -> value` | `t[platform]`, else `t[group]` (`desktop`, `mobile`), else `t.default`, else `nil`. `false` counts as a value. The value is returned as it is: a function stays a function, so it can be a binding. |
+
+`isPlatform` and `byPlatform` raise for a name they don't know (`widows`), at the caller's line. Use it for
+**behaviour and conventions**: shortcut keys, where the menu goes, dialogs. Not for looks: what should look different
+belongs in the [theme](theming.md).
+
+```lua
+local saveKey = byPlatform { macos = "Cmd+S", default = "Ctrl+S" }
+
+Column {
+    byPlatform { windows = MenuBar { ... }, linux = MenuBar { ... } }, -- nil on macOS: no child
+    Button { text = "Save", shortcut = saveKey },
+    padding = byPlatform { mobile = 16, default = 8 },
+}
+```
+
+A `nil` or `false` among the children is skipped. Lua builds every argument before the call, so the elements for the
+other platforms in a `byPlatform` table are built too (and dropped). For a large subtree, use `isPlatform` so the
+other side isn't built:
+
+```lua
+isPlatform("windows", "linux") and BigMenuBar { ... } or nil
+```
+
 ## Theme
 
 See [Theming](theming.md) for the table fields and the color roles.
@@ -1152,6 +1187,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.windowSize() -> w, h` | Backs `windowSize()`. |
 | `native.sizeClass() -> name` | Backs `sizeClass()`. |
 | `native.sizeClassFor(w) -> name` | Backs `sizeClassFor()`. |
+| `native.platform() -> name` | The OS the build targets, known at compile time. `ui.platform` is read from it once, when the library loads. |
 | `native.setWindowSize(w, h)` | Backs `setWindowSize()`. |
 | `native.minimizeWindow()` | Backs `minimizeWindow()`. |
 | `native.maximizeWindow()` | Backs `maximizeWindow()`. |

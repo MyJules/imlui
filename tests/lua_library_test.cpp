@@ -16,6 +16,7 @@ protected:
                                   local now = 0
                                   reported = {}
                                   return { time = function() return now end, log = function() end,
+                                           platform = function() return "linux" end,
                                            reportError = function(msg) reported[#reported + 1] = msg end }
                               end
                               ui = require("imlui"))";
@@ -162,6 +163,64 @@ TEST_F(LuaLibraryTest, NativeWrappersAreExposed) {
         assert(ui.isDark == native.isDark)
         assert(ui.deltaTime == native.deltaTime)
         assert(ui.imguiVersion == native.imguiVersion)
+    )");
+}
+
+TEST_F(LuaLibraryTest, PlatformComesFromNative) {
+    run(R"(
+        assert(ui.platform == "linux", "read from the stub's native platform function")
+        assert(ui.isPlatform("linux") and ui.isPlatform("desktop"))
+    )");
+}
+
+TEST_F(LuaLibraryTest, IsPlatformMatchesNamesAndGroups) {
+    run(R"(
+        ui.platform = "macos"
+        assert(ui.isPlatform("macos"))
+        assert(ui.isPlatform("windows", "macos"))
+        assert(ui.isPlatform("desktop"))
+        assert(not ui.isPlatform("mobile"))
+        assert(not ui.isPlatform("windows", "linux"))
+        ui.platform = "ios"
+        assert(ui.isPlatform("mobile") and not ui.isPlatform("desktop"))
+        ui.platform = "unknown"
+        assert(not ui.isPlatform("desktop") and not ui.isPlatform("mobile"))
+        assert(not pcall(ui.isPlatform, "widows"), "a misspelled name raises")
+        assert(not pcall(ui.isPlatform), "no names raises")
+    )");
+}
+
+TEST_F(LuaLibraryTest, ByPlatformPicksOwnKeyThenGroupThenDefault) {
+    run(R"(
+        local t = { macos = "M", desktop = "D", default = "X" }
+        ui.platform = "macos"
+        assert(ui.byPlatform(t) == "M")
+        ui.platform = "linux"
+        assert(ui.byPlatform(t) == "D", "linux falls back to desktop")
+        ui.platform = "android"
+        assert(ui.byPlatform(t) == "X", "android falls back to default")
+        assert(ui.byPlatform({ windows = 1 }) == nil, "nothing matches: nil")
+        ui.platform = "windows"
+        assert(ui.byPlatform({ windows = false, default = "X" }) == false, "false is a value")
+        local f = function() return 1 end
+        assert(ui.byPlatform({ default = f }) == f, "a function is returned as it is, not called")
+        assert(not pcall(ui.byPlatform, { widows = 1 }), "an unknown key raises")
+        assert(not pcall(ui.byPlatform, "windows"), "not a table raises")
+    )");
+}
+
+TEST_F(LuaLibraryTest, ByPlatformNothingIsSkippedAmongChildren) {
+    run(R"(
+        ui.platform = "macos"
+        -- nil (nothing matched) and false (nothing, on purpose) among positional children build fine; the element
+        -- walks and the renderer skip what isn't an element.
+        local col = ui.Column {
+            ui.byPlatform { windows = ui.Text { text = "menu" } },
+            ui.byPlatform { macos = false, default = ui.Text { text = "bar" } },
+            ui.Text { text = "body" },
+        }
+        assert(rawget(col, 1) == nil and rawget(col, 2) == false)
+        assert(rawget(col, 3).text == "body")
     )");
 }
 

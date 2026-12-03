@@ -359,6 +359,25 @@ constexpr NativeFn nativeFns[] = {
          lua::pushstring(state, sizeClassName(sizeClassForWidth(windowSizeDp().x)));
          return 1;
      }},
+    // platform() -> "windows" | "macos" | "linux" | "android" | "ios" | "unknown": the OS this build targets, known at
+    // compile time (a build runs on one OS only).
+    {"platform",
+     [](lua::State* state) -> int {
+#if defined(_WIN32)
+         lua::pushstring(state, "windows");
+#elif defined(__ANDROID__)
+         lua::pushstring(state, "android");
+#elif defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__) // clang's, no header needed
+         lua::pushstring(state, "ios");
+#elif defined(__APPLE__)
+         lua::pushstring(state, "macos");
+#elif defined(__linux__)
+         lua::pushstring(state, "linux");
+#else
+         lua::pushstring(state, "unknown");
+#endif
+         return 1;
+     }},
     // sizeClassFor(widthDp) -> name: the size class of any width.
     {"sizeClassFor",
      [](lua::State* state) -> int {

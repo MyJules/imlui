@@ -24,6 +24,12 @@ ui = {}
 ---A Material 3 window size class.
 ---@alias SizeClass "compact"|"medium"|"expanded"|"large"|"extraLarge"
 
+---The OS a build runs on (`ui.platform`).
+---@alias Platform "windows"|"macos"|"linux"|"android"|"ios"|"unknown"
+
+---A platform name, or a group of them, as `isPlatform` and `byPlatform` take.
+---@alias PlatformName "windows"|"macos"|"linux"|"android"|"ios"|"desktop"|"mobile"
+
 ---A color scheme: `{ role = "#RRGGBB" }`.
 ---@alias Scheme table<string, string>
 
@@ -388,6 +394,30 @@ function sizeClass() end
 ---@param width number
 ---@return SizeClass
 function sizeClassFor(width) end
+
+-------------------------------------------------------------------------------
+-- Platform
+-------------------------------------------------------------------------------
+
+---The group of each platform: `{ windows = "desktop", ..., android = "mobile", ios = "mobile" }`.
+---@type table<Platform, "desktop"|"mobile">
+PLATFORMS = {}
+
+---The OS this build runs on. Fixed for the process; a plain field, so a test can set it before building a UI.
+---@type Platform
+platform = "windows"
+
+---Whether `platform` is one of `names`, or in one of the groups among them (`desktop`, `mobile`).
+---@param ... PlatformName
+---@return boolean
+function isPlatform(...) end
+
+---The value for `platform`: its own key, else its group's (`desktop`, `mobile`), else `default`, else nil.
+---`false` counts as a value. The value is returned as it is (a function stays a binding).
+---@generic V
+---@param t { windows?: V, macos?: V, linux?: V, android?: V, ios?: V, desktop?: V, mobile?: V, default?: V }
+---@return V?
+function byPlatform(t) end
 
 ---Resizes the native window to `w` x `h` dp, after the current frame.
 ---@param w number
@@ -774,6 +804,7 @@ function culling() end
 ---@field windowSize fun(): number, number
 ---@field sizeClass fun(): SizeClass
 ---@field sizeClassFor fun(width: number): SizeClass
+---@field platform fun(): Platform The OS this build targets (backs `ui.platform`).
 ---@field setWindowSize fun(w: number, h: number)
 ---@field minimizeWindow fun()
 ---@field maximizeWindow fun()
@@ -830,6 +861,10 @@ ui.pickSizeClass = pickSizeClass
 ui.windowSize = windowSize
 ui.sizeClass = sizeClass
 ui.sizeClassFor = sizeClassFor
+ui.PLATFORMS = PLATFORMS
+ui.platform = platform
+ui.isPlatform = isPlatform
+ui.byPlatform = byPlatform
 ui.setWindowSize = setWindowSize
 ui.minimizeWindow = minimizeWindow
 ui.maximizeWindow = maximizeWindow

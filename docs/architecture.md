@@ -52,7 +52,7 @@ table. It then runs the rest of the DSL, its parts in `src/resources/imlui/_dsl/
 | `presence` | What containers drop (`dropped`, `droppedTicking`) and the enter and exit of their children (`presenceList`, `inheritPresence`, the exiting children held for a frame) | `elements` |
 | `containers` | `resolve` (`ui.__resolve`), delegates and keyed children, `Repeater`, `ListView` (`listCount`, `listRange`), `If`, `Loader`, `Responsive`, `pickSizeClass` | `elements`, `state`, `presence` |
 | `async` | Futures, `async`/`await`, `all`, `race`, `timeout`, `sleep`, the futures C++ pushes and reads (`__futureLink`, `__futureAdopt`), the `coroutine` functions that give each coroutine a scope stack | `elements`, `state` (timers), `presence` |
-| `frame` | `ui.__tick`, the snackbar, `ui.log`, `ui.print`, the `native` functions `ui` passes on | `elements`, `state`, `presence`, `async` |
+| `frame` | `ui.__tick`, the snackbar, `ui.log`, `ui.print`, the `native` functions `ui` passes on, the platform (`ui.platform`, `isPlatform`, `byPlatform`) | `elements`, `state`, `presence`, `async` |
 | `scripts` | `ui.theme`, `themeState`, `scheme`; `ui.env` and the script environments (`chunkEnv`); `ui.resource` and `Image`; `ui.storage` and `ui.app`; the component searcher and `ui.__load`; `ui.__memory` | `elements`, `state`, `presence`, `async` |
 
 - **How the parts share.** A part is a chunk run with `(ui, dsl)`. `dsl` holds `native`, the whole debug library,
