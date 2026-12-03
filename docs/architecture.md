@@ -149,8 +149,8 @@ whose target changes while it moves keeps its progress and bends its curve (its 
 that changes every frame is followed at the same pace at any frame rate. (Details:
 `src/imlui/runtime/animation.cppm`.)
 
-The common `transition` prop (`imlui.ui.transition`) eases props through that store: the readers of the visual props
-and of `width`/`height` (`imlui.ui.props`) and the property sync of float, double and color properties
+The common `transition` prop (`imlui.types.transition`) eases props through that store: the readers of the visual props
+and of `width`/`height` (`imlui.types.props`) and the property sync of float, double and color properties
 (`imlui.types.registry`) pass what they read through it. A color property eases each channel (`md::channelId` of its
 id) and is written into the instance as an exact `{r, g, b, a}` table (`Property::heldColor` reads it back: the hex a
 color pushes as is rounded); an unset color jumps, and so does every color on the first sync after a theme change
@@ -166,7 +166,7 @@ changed it, and a handler the target), settles a property within 1/10000 of its 
 static property each frame. A property declared `animatable(false)` isn't eased (`default` skips it; an entry for it,
 or for an integer or choice property, is reported).
 
-`enter` and `exit` (`imlui.ui.presence`) work through the same store and ids. Each element with one has a state by its
+`enter` and `exit` (`imlui.types.presence`) work through the same store and ids. Each element with one has a state by its
 identity (New, Shown, Exiting, Hidden), dropped when its instance dies. `visualProps` asks it for the frame's
 `Motion`: on an appearance it puts each prop `enter` names at its value (`md::jumpTo`), and those props are then eased,
 set or not, by their `transition` entry or a 200 ms tween until they settle; while it exits, the props `exit` names
@@ -564,7 +564,7 @@ shows up because those render a frame anyway. Only a binding whose value changes
 
 **Cost.** Within one frame, a binding runs once per element, not once per layout pass. The sync and the
 `visible`/size reads share one result until Lua code that may change tables runs (`luaui::changes()`, see
-`imlui.types.registry` and `imlui.ui.props`). Elements that are culled ([Culling](#culling)) aren't synced, so their
+`imlui.types.registry` and `imlui.types.props`). Elements that are culled ([Culling](#culling)) aren't synced, so their
 bindings don't run. Measured with `imlui_bench` (Release, 2026-11-29): a binding adds about 0.25 µs per rendered
 frame to its element, on top of about 0.85 µs to render a `Text`. A grid of 800 visible cells with four bindings each
 renders in about 1.6 ms, against 0.7 ms with plain values. Dependency tracking would save only the binding part, and
@@ -741,7 +741,7 @@ much width it gets, before the child draws. imlui's layout is built on that: **c
 - **One sync a frame.** A layout's questions about a child (`fillsWidth`, `intrinsicSize`, `as<T>()`) and its
   render share one property sync while `luaui::changes()` stands still, so a `Row` child's bindings run once a frame.
   The answers are memoized per element the same way (`TypeRegistry`), so nested containers neither sync nor measure
-  an element twice. `visible`, `width`, `fillWidth` and `height` bindings are memoized too (`imlui.ui.props`).
+  an element twice. `visible`, `width`, `fillWidth` and `height` bindings are memoized too (`imlui.types.props`).
   The skip doesn't trust the count alone: a fingerprint of the element table's declared raw fields catches a write
   that bypassed it on the same frame. The check first compares a stamp of the table (`lua::tableStamp`: one scan of
   its hash part, its `[1]` and its metatable, no lookups) with the one taken with the fingerprint, and fingerprints
@@ -1653,9 +1653,8 @@ layer (the widgets, skins and controls, which import only the runtime and below)
 elements, which draw through the skins), then the app (`imlui.app.*`, the Lua API's `imlui.lua.native`, `painter` and
 `theme_table`, the umbrella). What still goes up:
 
-- `imlui.types.frame` and `imlui.types.registry` import the `Renderer` and the prop helpers (`imlui.ui.renderer`,
-  `imlui.ui.stack_layout` for `frame`, `imlui.ui.props`, `imlui.ui.transition`), and `imlui.types.element` imports
-  `imlui.ui.presence`.
+- `imlui.types.frame` and `imlui.types.registry` import the `Renderer` (`imlui.ui.renderer`, and
+  `imlui.ui.stack_layout` for `frame`).
 - Three services that live in `imlui.ui` but import only the runtime and below: `imlui.ui.draw_transform`
   (`imlui.skin.fluent.motion`, `imlui.skin.fluent.navigation_drawer`), `imlui.ui.touch_scroll` (`imlui.widgets.slider`)
   and `imlui.ui.pointer_input` (the wrapper `imlui.platform.pointer_events`, which feeds it).
@@ -1845,9 +1844,6 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 |---|---|
 | `imlui.ui.pointer_input` | Pen and touch beyond ImGui's mouse (namespace `imlui::pointer`): fed by the platform and the injectors (`penMotion`, `penAxis`, `penButton`, `penTouch`, `penProximity`, `touch`, `pinch`), read per frame (`penSamples`: one `PenSample` per pen update, `Down`/`Move`/`Up` while touching and `Hover` in range above the tablet, `pen` (with distance, slider and tangential pressure), `lastPenDown`, `touchSamples`, `fingers`, `pinchScale`); what is fed while frame N is current belongs to frame N + 1, like ImGui's input queue |
 | `imlui.ui.touch_scroll` | Touch-driven scrolling (namespace `imlui::touch`): a touch press held until it moves past the slop (`pressHeld`, `heldTap` for widgets that wait), the innermost scroll view that `offer`s itself along the drag's axis taking it with the offered views around it along that axis (the chain: each frame's move, the finger's or the fling's, goes to the innermost view as far as its range goes and the rest outwards, from what each view reported last frame through `scrolled`; `scrollDelta`, `holdActive`: ImGui's active item moves to the view), the fling after a fast release, the overscroll of what no view of the chain takes (`overscroll`: rubber-banded while held, bounded by `overscrollLimit`, a critically damped spring back, a fling's bounce), the press's `zoomView` (the innermost zoomable view under it) and `takePress` (a second finger: the view zooms instead of scrolling), `claimPinch` / `pinchClaimed` (the innermost element under the mouse takes a trackpad's pinch), `wheelZoom` / `claimWheelZoom` / `wheelZoomClaimed` (Ctrl + mouse wheel: the innermost zoomable view under the mouse takes it, and the app's own Ctrl + wheel zoom leaves it), `claimPress` (a `Canvas` keeping its fingers) |
-| `imlui.ui.props` | Prop helpers: `sizeProp`, `labelId`, `Align` and `alignFactor`, `shown` (`visible`, and an exit that plays), the visual props (`VisualProp`, `visualProp`: the one reader of each, `VisualProps` with `exiting`, `visualProps`, and `VisualKeys`/`visualKeys`: which of their fields a table holds, so `visualProps` skips the others); both ease through the element's `transition`, and play its `enter` / `exit` |
-| `imlui.ui.presence` | The common `enter` and `exit` props (namespace `imlui::presence`): a state per element with one (by its identity; dropped by `Element`'s destructor: `forget`), `motion` and `settle` (what `visualProps` does on a frame: an enter starts from the `enter` values with `md::jumpTo`, an exit moves to the `exit` ones), `exiting` (`shown` on the `visible = false` path), `leave`/`gone`/`comeBack` (the Lua-side containers' children, through `native.presenceLeave`/`presenceGone`/`presenceReturn`), `noteTreeFrame` (the tree's first frame, for `enterOnStart`), `maxExitSeconds`, `defaultSpec`, `entries` |
-| `imlui.ui.transition` | The common `transition` prop (namespace `imlui::transition`): `Spec`, `Transitions` (`find`, `names`), `transitionsOf` (parsed, cached per table and frame, one raw lookup and no entry without a `transition`; bad entries reported once; durations cut to `maxDurationMs`), `propId` (element identity + prop name) and `typedPropId` (a declared property's, apart), `animateTo`, `transitioned`, `transitionedSize`/`dropSize` (`width`/`height`), `setElementKeyOf` (the registry's hook) and `elementKey`, `cacheEntries`, `setMinSweepForTesting` |
 | `imlui.ui.draw_transform` | The visual props on the draw lists (namespace `imlui::draw`): `DrawMark` and `mark` (where an element's drawing begins), `DrawTransform` and `transform` (its vertices' alpha and positions, its clip rects, its child windows' draw lists, the foreground draw list's vertices), `setLayerBound` (a `Box` layer's bound) |
 | `imlui.ui.docking` | The named dock areas (namespace `imlui::docking`): `spaceId` (a dock space's ImGui ID from its name, app-wide), `enabled`, `publish` (a `DockSpace` publishes its name and its layout's areas every frame it renders; a name another DockSpace published on the same frame is refused), `find` (a name published on this frame or the last: its dock node, its layout generation and whether its DockSpace has rendered yet this frame; a node the user merged away falls back to the central one), `nextGeneration`; a layout's places for windows by name (`place`, `placement`), the live `Window`s by `layoutName` or title (`nameWindow`, `forgetWindow`, `namedWindows`), `withdraw` (a destroyed DockSpace's names) |
 | `imlui.ui.dock_chrome` | The dock look (namespace `imlui::dock_chrome`): `install` (once per ImGui context: the context hooks below), `hostColors` with `pushHostStyle`/`popHostStyle` (ImGui's own drawing of a dock host made transparent, around `ImGui::DockSpace()`), the end-of-frame pass drawing the skin's panes, tabs, indicators, floating frames and splitter handles, and its geometry for tests (`areaLook` + `AreaLook`, `indicatorRect`, `splitterRect`, `splitterId`, `handleRect`, `drawsTab`) |
@@ -1880,6 +1876,9 @@ See [Registering C++ types](extending.md).
 | `imlui.types.list_model` | `ListModel`: rows in C++ read lazily by Lua (`count`, `pushItem`, optional `key`), row-level notifications that keep per-row ids and bump `revision()`, its Lua value (a userdata per model and state, with a weak item cache by row id; `pushShared` for an owned model) and the `LuaConvert`s of models (see [List models](#children-and-inline-containers)) |
 | `imlui.types.vector_model` | `VectorModel<T>`: a `ListModel` over `std::vector<T>` whose edits notify (`append`, `insert`, `erase`, `set`, `update`, `move`, `sort`, `replace` matched by key or index); optional keys; `setMaxRows(n)`, a cap that erases the oldest rows in the same edit; `appender()`, a thread-safe batch applied once per loop iteration like `Live<T>`, and `appender(onApplied)`, one whose applies call `onApplied(appended, erased)` |
 | `imlui.types.live` | `Live<T>`: a property any thread `set()`s; one apply per loop iteration through the owner's handle (latest value, then `notify`); `writer()` for workers that may outlive the owner |
+| `imlui.types.props` | Prop helpers: `sizeProp`, `labelId`, `Align` and `alignFactor`, `shown` (`visible`, and an exit that plays), the visual props (`VisualProp`, `visualProp`: the one reader of each, `VisualProps` with `exiting`, `visualProps`, and `VisualKeys`/`visualKeys`: which of their fields a table holds, so `visualProps` skips the others); both ease through the element's `transition`, and play its `enter` / `exit` |
+| `imlui.types.presence` | The common `enter` and `exit` props (namespace `imlui::presence`): a state per element with one (by its identity; dropped by `Element`'s destructor: `forget`), `motion` and `settle` (what `visualProps` does on a frame: an enter starts from the `enter` values with `md::jumpTo`, an exit moves to the `exit` ones), `exiting` (`shown` on the `visible = false` path), `leave`/`gone`/`comeBack` (the Lua-side containers' children, through `native.presenceLeave`/`presenceGone`/`presenceReturn`), `noteTreeFrame` (the tree's first frame, for `enterOnStart`), `maxExitSeconds`, `defaultSpec`, `entries` |
+| `imlui.types.transition` | The common `transition` prop (namespace `imlui::transition`): `Spec`, `Transitions` (`find`, `names`), `transitionsOf` (parsed, cached per table and frame, one raw lookup and no entry without a `transition`; bad entries reported once; durations cut to `maxDurationMs`), `propId` (element identity + prop name) and `typedPropId` (a declared property's, apart), `animateTo`, `transitioned`, `transitionedSize`/`dropSize` (`width`/`height`), `setElementKeyOf` (the registry's hook) and `elementKey`, `cacheEntries`, `setMinSweepForTesting` |
 | `imlui.types.frame` | `Frame`: render-time context: children (`renderChildren`, `renderStack`, `forEachChild` with `Frame::Child` handles: `render`, `render(right)` (inside a layout box), `renderUnseen`, `isVisual`, `fillsWidth`, `node`, `type`, `id`, `pushId`, `intrinsicSize`, `expectedSize`/`expectedWidth`/`expectedHeight`, `lastWidth`/`lastHeight`, `as<T>()`), `stackSize`, element-valued props (`withElementProp`, `renderElementProp`), `attachMenu`, `size` (with the type's fill policy), `available`, `resolvedWidth`/`resolvedHeight`, `widthIn`, `labelId`, `alignFactor`, `dp`, `drawList`, `requestFrame`, theme, `images()`, `setWindowTitle`, `node()` |
 | `imlui.types.element` | `Element`: `render(Frame&)`, `intrinsicSize(frame, maxWidth)`, `contentFillsWidth(frame)`, `componentComplete()`, `destroyed()`, `tick(now)` / `setTicking(on)`; the ticking list by id (`tickingElements()`, `findTicking(id)`) |
 | `imlui.types.type_info` | `TypeInfo`: the type-erased member table (properties, methods, signals, raw properties, factory (`Factory`: size, alignment and a placement constructor, `factoryOf<T>()`), visual flag, fills-width policy), indexed by name (`findProperty`/`findMethod`/`hasSignal`; `declaresOnClicked`, a flag; `Method::syncs`, cleared by `TypeBuilder::unsynced()`), with the members' Lua types for the editor definitions |

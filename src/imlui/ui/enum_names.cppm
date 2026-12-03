@@ -24,7 +24,7 @@ import imlui.theme.typography;
 // ---- end (B)
 // ---- (C) layout and theme: imports
 import imlui.theme.theme;
-import imlui.ui.props;
+import imlui.types.props;
 import imlui.runtime.animation;
 // ---- end (C)
 

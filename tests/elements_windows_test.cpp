@@ -19,7 +19,7 @@ import imlui.test.headless_frame;
 import imlui.testing.headless_frame;
 import imlui.test.render_counter;
 import imlui.test.last_item_probe;
-import imlui.ui.props;
+import imlui.types.props;
 
 using namespace imlui;
 

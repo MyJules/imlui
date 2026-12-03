@@ -1,7 +1,7 @@
 // The animation core: per-id animated values (animate(), tween(), spring(), animateColor()) in one store.
 //
-// A runtime service, like the clock and the frame requests it uses: the common props that ease (imlui.ui.transition,
-// imlui.ui.presence, imlui.ui.props, the property sync of imlui.types.registry) and the widgets and skins all
+// A runtime service, like the clock and the frame requests it uses: the common props that ease (imlui.types.transition,
+// imlui.types.presence, imlui.types.props, the property sync of imlui.types.registry) and the widgets and skins all
 // step their motion here. imlui.widgets.animation re-exports it with the widgets' own state layer (md::stateLayer).
 //
 // Every function here is called every frame with the value's current target, keyed by an ImGuiID, and returns this

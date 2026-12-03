@@ -35,7 +35,7 @@ import imlui.runtime.frame_request;
 import imlui.runtime.item_size;
 import imlui.ui.renderer;
 import imlui.runtime.layout_cache;
-import imlui.ui.props;
+import imlui.types.props;
 import imlui.color;
 import imlui.widgets.card;
 import imlui.widgets.surface;

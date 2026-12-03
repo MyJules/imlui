@@ -14,7 +14,7 @@ import imlui.runtime.layout_box;
 import imlui.ui.renderer;
 import imlui.ui.stack_layout;
 import imlui.ui.enum_names;
-import imlui.ui.props;
+import imlui.types.props;
 
 export namespace imlui {
 

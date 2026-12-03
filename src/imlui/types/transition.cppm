@@ -5,7 +5,7 @@
 //            transition = { width = 200, opacity = { duration = 150, easing = "outCubic" }, offsetY = { spring = true } } }
 //
 // The readers of the animatable props ease what they read through transitioned(): the visual props and `width` /
-// `height` (imlui.ui.props), and a typed element's float, double and color properties (the property sync,
+// `height` (imlui.types.props), and a typed element's float, double and color properties (the property sync,
 // imlui.types.registry: a color channel by channel). Each value is an md::tween() or md::spring() of the animation store, keyed by propId(): the
 // element's identity (its instance's objectId(), not the ImGui ID stack, which the sync runs outside of) hashed with
 // the prop's name. The store steps a value once a frame, so the several passes of a layout see one value. A declared
@@ -18,7 +18,7 @@
 // `transition` costs one raw lookup of it per read, and has no entry in the cache; one with it a hash map find more. A
 // binding is called once a frame; its new spec applies from the frame that reads it. dropSize(), which every auto or
 // fill size read calls, costs nothing while no element has eased a size.
-export module imlui.ui.transition;
+export module imlui.types.transition;
 
 import std;
 

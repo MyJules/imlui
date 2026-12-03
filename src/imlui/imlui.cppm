@@ -27,7 +27,7 @@ export import imlui.lua.theme_table;
 export import imlui.lua.painter;
 export import imlui.lua.native;
 export import imlui.lua.resources;
-export import imlui.ui.props;
+export import imlui.types.props;
 export import imlui.ui.renderer;
 export import imlui.ui.stack_layout;
 export import imlui.ui.navigation_scope;

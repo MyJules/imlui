@@ -29,7 +29,7 @@ import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.test.headless_frame;
 import imlui.controls;
-import imlui.ui.props;
+import imlui.types.props;
 
 using namespace imlui;
 

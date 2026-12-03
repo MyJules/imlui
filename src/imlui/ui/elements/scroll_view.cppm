@@ -49,7 +49,7 @@ import imlui.ui.draw_transform;
 import imlui.runtime.frame_request;
 import imlui.runtime.owned_windows;
 import imlui.ui.pointer_input;
-import imlui.ui.props;
+import imlui.types.props;
 import imlui.ui.touch_scroll;
 
 export namespace imlui {

@@ -30,9 +30,9 @@ import imlui.ui.enum_names;
 import imlui.runtime.frame_request;
 import imlui.runtime.layout_cache;
 import imlui.ui.pointer_input;
-import imlui.ui.presence;
+import imlui.types.presence;
 import imlui.ui.size_class;
-import imlui.ui.transition;
+import imlui.types.transition;
 import imlui.ui.window_controls;
 
 export namespace imlui::luaui {
@@ -304,7 +304,7 @@ constexpr NativeFn nativeFns[] = {
          if (auto& fn = hostHooks(state).setZoomShortcuts) fn(lua::toboolean(state, 1));
          return 0;
      }},
-    // The Lua-side containers' exits (imlui.ui.presence): presenceLeave(el) -> exits (the container took it out of its
+    // The Lua-side containers' exits (imlui.types.presence): presenceLeave(el) -> exits (the container took it out of its
     // children; true: keep rendering it until presenceGone(el)), presenceGone(el) -> its exit ended, and
     // presenceReturn(el) (it is back among the children). An argument that isn't a table does nothing (false, true).
     {"presenceLeave",

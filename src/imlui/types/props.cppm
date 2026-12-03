@@ -6,15 +6,15 @@
 // table and binding, and holds while the ImGui frame and luaui::changes() stand still: a handler, a write-back or a
 // script between frames makes the next read run the binding again. A plain value is read directly.
 //
-// They are also where the common `transition` prop (imlui.ui.transition) eases the visual props and `width` / `height`:
+// They are also where the common `transition` prop (imlui.types.transition) eases the visual props and `width` / `height`:
 // what a reader gets is this frame's eased value, the same on every pass (the animation store steps once a frame).
-// And where `enter` and `exit` (imlui.ui.presence) act: shown() keeps an element that exits rendering after its
+// And where `enter` and `exit` (imlui.types.presence) act: shown() keeps an element that exits rendering after its
 // `visible` went false, and visualProps() starts an enter from the `enter` values and moves an exit to the `exit` ones.
 //
 // The renderer reads the visual props of every visual element on every frame, and most set none of them: it passes
 // visualProps() the VisualKeys the type registry keeps by the table's stamp, and fields known to be absent aren't
 // looked up.
-export module imlui.ui.props;
+export module imlui.types.props;
 
 import std;
 
@@ -24,8 +24,8 @@ import imlui.theme.dpi;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.lua.value;
-import imlui.ui.presence;
-import imlui.ui.transition;
+import imlui.types.presence;
+import imlui.types.transition;
 import imlui.runtime.animation;
 import imlui.diag.cache_registry;
 
@@ -73,7 +73,7 @@ enum class VisualProp : std::uint8_t { Opacity, OffsetX, OffsetY, Scale, ScaleX,
 /// unset, not a number or not finite; `opacity` clamped to [0, 1], a scale to +-1e4 and an offset to +-1e6 (where
 /// the vertices they move stay finite); the offsets in dp. Unset costs one raw lookup.
 /// The one place these props are read: a set one is eased here when the element's `transition` names it (an unset one
-/// is its default at once), and one its `enter` or `exit` names, set or not, while that plays (imlui.ui.presence).
+/// is its default at once), and one its `enter` or `exit` names, set or not, while that plays (imlui.types.presence).
 [[nodiscard]] float visualProp(const luaui::Node& node, VisualProp prop);
 
 /// An element's visual props together, as the renderer applies them.

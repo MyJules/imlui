@@ -1,4 +1,4 @@
-// Tests for the common `enter` and `exit` props (imlui.ui.presence): an element that appears starts its visual props at
+// Tests for the common `enter` and `exit` props (imlui.types.presence): an element that appears starts its visual props at
 // its `enter` values, one that goes (`visible = false`, or taken out of an If, a Loader or a Repeater) keeps rendering
 // in its slot, without input, while they move to its `exit` values, and is gone once they settle. Renders headless
 // ImGui frames (tests/support/headless_frame.cppm) 1/64 s apart, so a 250 ms linear tween moves 1/16 a frame.
@@ -12,8 +12,8 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.runtime.frame_request;
-import imlui.ui.presence;
-import imlui.ui.props;
+import imlui.types.presence;
+import imlui.types.props;
 import imlui.widgets.theme_access;
 import imlui.test.headless_frame;
 import imlui.test.last_item_probe;

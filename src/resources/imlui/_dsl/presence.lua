@@ -66,7 +66,7 @@ local DROP_ON_ERROR = setmetatable({}, {
     end,
 })
 
--- Enter and exit of the containers' children (the C++ side: imlui.ui.presence). A container's `enter`, `exit`,
+-- Enter and exit of the containers' children (the C++ side: imlui.types.presence). A container's `enter`, `exit`,
 -- `transition` and `enterOnStart` apply to its content: each child that doesn't set one gets the container's while the
 -- container shows it (inheritPresence, releasePresence). A container with an `enter` or `exit`, or a child with one,
 -- keeps track of what it shows (`__animates`): a child that leaves its children list goes on rendering where it was
@@ -88,7 +88,7 @@ local inherited = setmetatable({}, WEAK_KEYS)
 local holdNow, holdLast = {}, {}
 
 -- Called by ui.__tick at the start of every frame: lets go of the exiting children not rendered on the last frame (it
--- ended their exits: imlui.ui.presence ends an exit that isn't rendered), and has the tick collect them.
+-- ended their exits: imlui.types.presence ends an exit that isn't rendered), and has the tick collect them.
 local function rotatePresenceHold()
     if next(holdLast) == nil and next(holdNow) == nil then return end
     for el in pairs(holdLast) do

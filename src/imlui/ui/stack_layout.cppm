@@ -17,7 +17,7 @@ import imlui.runtime.layout_box;
 import imlui.runtime.layout_cache;
 import imlui.ui.culling;
 import imlui.ui.enum_names;
-import imlui.ui.props;
+import imlui.types.props;
 import imlui.ui.renderer;
 
 export namespace imlui {

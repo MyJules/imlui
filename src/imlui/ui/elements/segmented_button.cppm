@@ -9,7 +9,7 @@ import imlui.skin;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
-import imlui.ui.props;
+import imlui.types.props;
 
 export namespace imlui {
 

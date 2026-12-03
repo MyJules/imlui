@@ -54,7 +54,7 @@ public:
         bool takesFunction = false;
         /// True for a writable float, double or color property (optional or not), unless declared
         /// TypeBuilder::animatable(false): the element's `transition` may ease what the sync writes into it
-        /// (imlui.ui.transition). An optional one eases between two values; to or from unset, it jumps.
+        /// (imlui.types.transition). An optional one eases between two values; to or from unset, it jumps.
         bool animatable = false;
         /// The property's value type is a float or a double, or an optional one: what animatable(true) may apply to.
         bool numeric = false;

@@ -53,7 +53,7 @@
 //
 // An element's identity is its instance's ScriptObject::objectId() (elementId()): the renderer's ImGui ID scope and
 // layout cache key, never reused, unlike the table's address. It is also what keys the element's animated props
-// (imlui.ui.transition, which finds it through the hook the registry installs).
+// (imlui.types.transition, which finds it through the hook the registry installs).
 //
 // The element's `transition` eases the declared float, double and color properties it names: the sync converts this
 // frame's eased value instead of the one the table resolves to (the table, and a bind's source, keep the target: only
@@ -75,9 +75,9 @@ import imlui.lua.node;
 import imlui.theme.theme;
 import imlui.runtime.layout_box;
 import imlui.runtime.owned_windows;
-import imlui.ui.props;
+import imlui.types.props;
 import imlui.ui.renderer;
-import imlui.ui.transition;
+import imlui.types.transition;
 import imlui.runtime.animation;
 import imlui.types.script_object;
 import imlui.types.element;

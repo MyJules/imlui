@@ -326,7 +326,7 @@ public:
     }
 
     /// Whether the property declared last (right before, or before its doc()) may be eased by the element's
-    /// `transition` (imlui.ui.transition). A writable float, double or color property, or an optional one, is by
+    /// `transition` (imlui.types.transition). A writable float, double or color property, or an optional one, is by
     /// default; `.animatable(false)` opts out one where an in-between value means nothing or does harm: an index, a
     /// step, a count, an interval, a range's ends. `default` then skips it, and an entry naming it is reported. Throws
     /// std::invalid_argument when the member declared last isn't a property, or for `true` on one that isn't a

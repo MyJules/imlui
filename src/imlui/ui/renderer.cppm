@@ -31,10 +31,10 @@ import imlui.runtime.layout_box;
 import imlui.runtime.layout_cache;
 import imlui.runtime.frame_request;
 import imlui.runtime.id_map;
-import imlui.ui.presence;
-import imlui.ui.transition;
+import imlui.types.presence;
+import imlui.types.transition;
 import imlui.ui.window_drag;
-import imlui.ui.props;
+import imlui.types.props;
 import imlui.ui.pointer_props;
 
 export namespace imlui {
@@ -872,7 +872,7 @@ Renderer::ChildRef::Fact* Renderer::ChildRef::fact() const {
 }
 
 // Each answer is stored only when the fact still holds after the lookup: a lookup that counted as a change (a binding
-// that failed) leaves nothing, like the prop memo (imlui.ui.props).
+// that failed) leaves nothing, like the prop memo (imlui.types.props).
 bool Renderer::ChildRef::shown() const {
     if (const Fact* f = fact(); f && f->visible >= 0) return f->visible != 0;
     const bool v = imlui::shown(node());

@@ -24,7 +24,7 @@ import imlui.runtime.frame_request;
 import imlui.runtime.item_size;
 import imlui.runtime.layout_box;
 import imlui.runtime.layout_cache;
-import imlui.ui.props;
+import imlui.types.props;
 import imlui.ui.renderer;
 import imlui.ui.stack_layout;
 
