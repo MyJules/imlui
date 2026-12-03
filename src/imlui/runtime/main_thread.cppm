@@ -7,8 +7,8 @@
 // until the queue is run ride along.
 //
 // No loop running: functions are kept, in order, and run by the next runPosted() (an Engine's first loop
-// iteration). Engine::run() drops what is still queued when it returns (the functions are destroyed on the main
-// thread, without running).
+// iteration). Engine::run() drops what is still queued when it returns (clearPosted(): the functions are destroyed on
+// the main thread, without running, and so is what their destructors post).
 //
 // To post to an element or singleton that Lua may destroy before the function runs, use ScriptObject::handle()
 // (module imlui.types.script_object): its post() runs the function only if the object is still alive.
@@ -35,7 +35,9 @@ void post(std::function<void()> fn);
 /// wait for the next call. Returns the number of functions run.
 std::size_t runPosted();
 
-/// Main thread: drops every queued function without running it. Their captures are destroyed here.
+/// Main thread: drops every queued function without running it. Their captures are destroyed here, and what their
+/// destructors post meanwhile (a promise's last copy posts its future's cancel) is dropped too, at once: the queue is
+/// empty afterwards, but for what other threads post meanwhile.
 void clearPosted();
 
 /// The number of queued functions. Thread-safe (but stale as soon as it returns).
@@ -78,10 +80,15 @@ Queue& queue() {
     return *instance;
 }
 
+/// True on the main thread while clearPosted() destroys the functions it dropped: what their destructors post is
+/// dropped as well.
+thread_local bool droppingPosts = false;
+
 } // namespace
 
 void post(std::function<void()> fn) {
     if (!fn) return;
+    if (droppingPosts) return; // posted by a dropped function's destructor: destroyed here, with what it captured
     Queue& q = queue();
     {
         std::scoped_lock lock{q.mutex};
@@ -126,7 +133,12 @@ void clearPosted() {
         std::scoped_lock lock{q.mutex};
         dropped.swap(q.functions);
     }
-    // Destroyed here, outside the lock: a capture's destructor may post again.
+    // Destroyed here, outside the lock. A capture's destructor may post (a promise's last copy posts its future's
+    // cancel, holding the future's state): that is dropped too, at once (see post()), instead of staying queued, which
+    // at exit would keep it, and what it holds, alive for good.
+    const bool nested = std::exchange(droppingPosts, true);
+    dropped.clear();
+    droppingPosts = nested;
 }
 
 std::size_t postedCount() {
