@@ -827,7 +827,7 @@ that wants them:
 | `restoreWindow()` | Restores it from maximized (or minimized) to its normal size, after the current frame. |
 | `toggleMaximizeWindow()` | `maximizeWindow()`, or `restoreWindow()` while it is maximized: what a maximize caption button does. |
 | `closeWindow()` | Closes it as the OS's close button does: the frame loop ends and the app quits. |
-| `windowMaximized() -> bool` | Whether it is maximized, as the frame began. |
+| `windowMaximized() -> bool` | Whether it is maximized, as the frame began. While fullscreen: whether it was maximized before, which leaving fullscreen returns to. |
 | `windowFocused() -> bool` | Whether it has the keyboard focus (it is the active window), as the frame began. A caption draws its glyphs dimmed when not. |
 | `setFullscreen(on)` | `true`: the window fills its monitor (borderless, at the desktop's resolution: no mode change), after the current frame; `false`: back to how it was before (its size, maximized or not). In fullscreen a window without a title bar has no drag areas and no resize edges. |
 | `toggleFullscreen()` | `setFullscreen(true)`, or `setFullscreen(false)` while fullscreen. No key does it by default: bind one with [`shortcut`](#shortcutkeys-fn---stop), e.g. `shortcut("F11", toggleFullscreen)`. |

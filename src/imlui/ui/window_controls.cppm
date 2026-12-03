@@ -24,7 +24,7 @@ enum class WindowAction {
 
 /// The app window as the host saw it when the frame began.
 struct WindowState {
-    bool maximized = false;
+    bool maximized = false; ///< while fullscreen: whether it was before, which leaving fullscreen returns to
     bool fullscreen = false;
     /// The size it has when neither maximized, minimized nor fullscreen, in dp at 100 % (ApplicationWindow's
     /// width/height): what a restore returns to. 0 x 0 before the host set it.

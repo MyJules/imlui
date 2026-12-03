@@ -219,6 +219,9 @@ private:
     std::optional<WindowAction> m_pendingWindowAction;
     /// The window's size on the last frame it was neither maximized, minimized nor fullscreen (WindowState).
     std::pair<int, int> m_normalSize{0, 0};
+    /// Whether the window was maximized on the last frame it wasn't fullscreen (or minimized): what leaving fullscreen
+    /// returns to (SDL restores it), and what WindowState::maximized says while fullscreen, where SDL reports false.
+    bool m_maximizedBeforeFullscreen = false;
     /// The root's `maximized` / `fullscreen`, read at each load and applied once, when the window first shows.
     bool m_openMaximized = false;
     bool m_openFullscreen = false;
@@ -505,6 +508,7 @@ bool Engine::runWindow(const platform::Window::Config& wc) {
     // The root's maximized / fullscreen: from its normal size (centered above), which a restore then returns to. Noted
     // now: no frame sees the window at that size before it maximizes.
     m_normalSize = m_window.scaledSize();
+    m_maximizedBeforeFullscreen = m_openMaximized;
     if (m_openMaximized) m_window.maximize();
     if (m_openFullscreen) m_window.setFullscreen(true);
     m_lastCheck = std::chrono::steady_clock::now();
@@ -619,7 +623,7 @@ void Engine::shutdown() {
     m_presentedSize = {-1, -1};
     m_presentedScale = 0.0f;
     m_normalSize = {0, 0};
-    m_openMaximized = m_openFullscreen = false;
+    m_openMaximized = m_openFullscreen = m_maximizedBeforeFullscreen = false;
 }
 
 // ------------------------------------------------------------ frame
@@ -654,7 +658,8 @@ void Engine::renderPass() {
     syncScale();
     // The window as this frame sees it: a TitleBar's restore glyph and dimmed buttons, windowMaximized() bindings.
     if (!m_window.maximized() && !m_window.minimized() && !m_window.fullscreen()) m_normalSize = m_window.scaledSize();
-    setWindowState({.maximized = m_window.maximized(),
+    if (!m_window.minimized() && !m_window.fullscreen()) m_maximizedBeforeFullscreen = m_window.maximized();
+    setWindowState({.maximized = m_window.fullscreen() ? m_maximizedBeforeFullscreen : m_window.maximized(),
                     .fullscreen = m_window.fullscreen(),
                     .normalWidth = m_normalSize.first,
                     .normalHeight = m_normalSize.second,
