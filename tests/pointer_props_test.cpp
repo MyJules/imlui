@@ -15,7 +15,7 @@ import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.runtime.frame_request;
 import imlui.ui.pointer_input;
-import imlui.ui.props;
+import imlui.types.props;
 import imlui.ui.touch_scroll;
 import imlui.test.headless_frame;
 import imlui.test.last_item_probe;

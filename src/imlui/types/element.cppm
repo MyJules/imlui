@@ -20,14 +20,14 @@ import imlui.types.script_object;
 import imlui.runtime.frame_request;
 import imlui.diag.cache_registry;
 import imlui.runtime.owned_windows;
-import imlui.ui.presence;
+import imlui.types.presence;
 
 export namespace imlui {
 
 class Element : public ScriptObject {
 public:
     Element();
-    ~Element() override; ///< stops ticking, drops its enter / exit state (imlui.ui.presence)
+    ~Element() override; ///< stops ticking, drops its enter / exit state (imlui.types.presence)
     Element(const Element&) = delete;
     Element& operator=(const Element&) = delete;
     Element(Element&&) = delete;

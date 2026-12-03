@@ -135,7 +135,7 @@ Every built-in element is written this way, so the built-ins are the reference e
 | `size(key)` | A size prop in pixels, read like the built-ins read `width`/`height` (`fillWidth`, fill-minus values; 0 when unset). An unset `width` of a type declared [`fillsWidth()`](#nonvisual-defaultpropertyname-and-fillswidth) reads as `-1` (fill): the size policy lives in the type, not in the widget. Pass it to the `md::` widgets, which resolve it (0 is their natural size). |
 | `available()` | The space available at the cursor (`ImVec2`, pixels): the width to the right edge of the layout box the parent gave (a fixed `Column`, a `Row` share, a `Grid` cell, else the window's content region), and the height left in the window. Use it instead of `ImGui::GetContentRegionAvail()`, which only knows the window. |
 | `resolvedWidth(natural = 0)`, `resolvedHeight(natural = 0)` | `width` / `height` (`size()`) resolved to pixels against `available()` with the one size rule every element follows (`resolveSize`, module `imlui.runtime.item_size`): fixed, `-1` fill, `< -1` fill minus, `natural` when unset; a type that fills by default fills. Use it when the element sizes itself (`ImGui::Dummy`, a draw-list box). |
-| `labelId(text, id)`, `alignFactor(align)` | `"text###id"` for labels whose text changes; an `Align` (`Align::Start`/`Center`/`End`, module `imlui.ui.props`) as 0/0.5/1. |
+| `labelId(text, id)`, `alignFactor(align)` | `"text###id"` for labels whose text changes; an `Align` (`Align::Start`/`Center`/`End`, module `imlui.types.props`) as 0/0.5/1. |
 | `dp(v)` | dp to pixels at the current scale (monitor content scale times the user zoom). |
 | `drawList()` | The current window's `ImDrawList*`. Use the [md shape helpers](development.md#adding-an-element) (`strokeArc`, `fillRoundRect`, `textTop`, ...) for Material-quality shapes; they build nothing outside the clip rect, and `md::rectVisible(dl, a, b)` lets your own drawing skip an off-screen element the same way. |
 | `requestFrame()`, `requestFrameAfter(s)` | Frames are [rendered on demand](architecture.md#on-demand-rendering): anything that changes on its own asks for the next one. |
@@ -143,7 +143,7 @@ Every built-in element is written this way, so the built-ins are the reference e
 | `images()` | The `ImageCache` (module `imlui.image.image_cache`) that `Image` draws from: `images()->get("app:/x.png")` gives a decoded image (`ready()`, `width()`, `texture()` for `drawList()->AddImage`), or its `error()`. The reference is valid until the end of the frame: an image not drawn for two frames may be evicted (the cache's byte budget) and is decoded again on the next `get`. Null when the host set none. |
 | `setWindowTitle(title)` | The native window title (what `ApplicationWindow`'s `title` sets). |
 | `node()` | The element table as a `luaui::Node`: an escape hatch to raw Lua (`node().pushRaw("__children")`, a painter callback, a table of rows). |
-| `renderer()` | The `Renderer`, for the rare layout the members above don't cover (`Grid` walks every child, hidden ones too, with `renderer().forEachChild`). Prefer the members. |
+| `renderer()` | The renderer as the type layer sees it, a `RenderHost` (`imlui.types.render_host`), for the rare layout the members above don't cover (`Box` walks every child, hidden ones too, with `renderer().forEachChild`). Its culling and the stack layout's `StackFlow` are the whole `Renderer`'s: `Renderer::of(frame.renderer())` (`imlui.ui.renderer`). Prefer the members. |
 
 ### Child handles
 
@@ -2035,7 +2035,8 @@ look changes over time by itself (a clock, an indeterminate animation, a timer) 
 `render()`: `frame.requestFrame()` for "as soon as possible", or `frame.requestFrameAfter(seconds)` for the next
 due time. The built-in `Timer` does the latter.
 
-A transition doesn't need either: the animation helpers of `imlui.widgets.animation` request frames while their value
+A transition doesn't need either: the animation helpers of `imlui.runtime.animation` (namespace `imlui::md`; `imlui.widgets.animation` and `import imlui;`
+re-export them) request frames while their value
 moves and stop once it has settled. Each is called every frame from `render()` with the current target, keyed by an
 ImGui ID (the item's, plus a small offset per value), returns this frame's value, and starts at the target on its first
 call (nothing animates on appear). They run at the same pace at any frame rate.
@@ -2330,6 +2331,7 @@ skeleton.
 | `imlui.runtime.main_thread` | `post(fn)`: hand work to the main thread from any thread; `runPosted`, `clearPosted`, `postedCount`, `setPostWakeHandler` (used by the engine) |
 | `imlui.runtime.main_timers` | `addMainTimer(seconds, fn) -> MainTimerId`, `removeMainTimer(id)`: a function run once on the main thread after a delay on the app clock, without Lua (what `delay` uses); `runDueMainTimers`, `secondsUntilMainTimer`, `clearMainTimers`, `mainTimerCount` (used by the engine and tests) |
 | `imlui.types.frame` | `Frame`: the render-time context; `Frame::Child`: a child handle |
+| `imlui.types.render_host` | `RenderHost`: what a `Frame` reaches of the renderer (`forEachChild`, `ChildRef`, identities, `RenderHost::Types`, the interface the type registry implements); the `Renderer` is the one implementation |
 | `imlui.types.element` | `Element`: `render`, `intrinsicSize`, `contentFillsWidth`, `componentComplete`, `destroyed`, `tick` / `setTicking` |
 | `imlui.types.type_info` | `TypeInfo`: the type-erased member table a `TypeBuilder` fills in, with the members' Lua types; `RawRead` |
 | `imlui.types.type_builder` | `TypeBuilder<T>`: `property` (with an optional default), `signal` (optionally typed: `signal<Args...>(name, argNames)`), `method` (optionally with parameter names), `rawProperty`, `nonVisual`, `defaultProperty`, `fillsWidth` / `fillsWidthWhen`, `extends` |
@@ -2338,7 +2340,7 @@ skeleton.
 | `imlui.runtime.layout_box` | Layout boxes (`imlui::layout`): `BoxScope`, `boxTo`, `regionBox`, `shrinkToFitBox`, `insetBox`, `pushBox`/`popBox`, `availableWidth`, `claimWidth`: the space a container gives its children |
 | `imlui.runtime.layout_cache` | The layout cache (`imlui::layout`): `lastSize`, `assumeWidth`/`assumeHeight`, `recordSize`: last frame's sizes by ImGui ID and convergence (another frame when a layout placed something by a stale size) |
 | `imlui.types.overload` | `overload<Args...>(&T::fn)`, `constOverload<Args...>(&T::fn)`: pick one of overloaded members |
-| `imlui.types.registry` | `TypeRegistry`: `registerType<T>`, `registerSingleton<T>` (reference or `shared_ptr`; a type with a `LuaConvert`, such as a list model, is that value as a global), `install`, `activate`, `sync`, `typeNames`, `singletonTypes`; it is the `Renderer::Types` the renderer dispatches every element to |
+| `imlui.types.registry` | `TypeRegistry`: `registerType<T>`, `registerSingleton<T>` (reference or `shared_ptr`; a type with a `LuaConvert`, such as a list model, is that value as a global), `install`, `activate`, `sync`, `typeNames`, `singletonTypes`; it is the `RenderHost::Types` the renderer dispatches every element to |
 | `imlui.ui.elements.builtin` | `registerBuiltinTypes(TypeRegistry&)`: every built-in element |
 | `imlui.skin` | `Skin` (the Material skin; subclass it for another look), `MaterialSkin` and `FluentSkin` (the built-in `"material"` and `"fluent"`), `skin()` (the active one), `registerSkin(name, factory)` (`SkinFactory`), `hasSkin`, `skinNames` ([Skins](#skins)) |
 

@@ -25,7 +25,7 @@
 // The readers are imlui::shown() (exiting(), on the `visible = false` path only) and imlui::visualProps() (motion(),
 // settle()). An element with neither prop pays two raw lookups in exiting(), and none in visualProps() when the
 // renderer knows its table holds neither (imlui::visualKeys()): nothing here runs for it.
-export module imlui.ui.presence;
+export module imlui.types.presence;
 
 import std;
 
@@ -38,8 +38,8 @@ import imlui.platform.leak_report;
 import imlui.runtime.clock;
 import imlui.runtime.frame_request;
 import imlui.runtime.id_map;
-import imlui.ui.transition;
-import imlui.widgets.animation;
+import imlui.types.transition;
+import imlui.runtime.animation;
 import imlui.diag.cache_registry;
 
 export namespace imlui::presence {
@@ -194,7 +194,7 @@ void reportBad(const luaui::Node& node, std::string_view prop, std::string_view 
     luaui::reportError(std::move(msg));
 }
 
-/// The largest offset (dp) and scale a value takes, as the visual props clamp them (imlui.ui.props).
+/// The largest offset (dp) and scale a value takes, as the visual props clamp them (imlui.types.props).
 constexpr double maxOffset = 1e6;
 constexpr double maxScale = 1e4;
 

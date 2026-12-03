@@ -13,7 +13,7 @@ import std;
 import imlui.types.lua_convert;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
-import imlui.ui.props;
+import imlui.types.props;
 
 export namespace imlui {
 

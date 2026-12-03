@@ -34,8 +34,10 @@ import imlui.theme.theme;
 import imlui.runtime.frame_request;
 import imlui.runtime.item_size;
 import imlui.ui.renderer;
+import imlui.ui.stack_layout;
+import imlui.types.registry;
 import imlui.runtime.layout_cache;
-import imlui.ui.props;
+import imlui.types.props;
 import imlui.color;
 import imlui.widgets.card;
 import imlui.widgets.surface;
@@ -325,6 +327,20 @@ protected:
 
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true, .fullDebug = true}}; // debug.getmetatable
 };
+
+// ------------------------------------------------------------ the stack layout's wiring
+
+// Frame::renderStack and Frame::stackSize run the stack layout the Renderer was given (it can't import
+// imlui.ui.stack_layout): the harness passes stackLayout(), as the Engine does.
+TEST_F(LayoutTest, TheRendererIsGivenTheStackLayout) {
+    const Renderer::StackLayout stack = stackLayout();
+    EXPECT_NE(stack.render, nullptr);
+    EXPECT_NE(stack.size, nullptr);
+    EXPECT_TRUE(m_h.renderer().hasStackLayout());
+    TypeRegistry types;
+    const Renderer bare{types, {}};
+    EXPECT_FALSE(bare.hasStackLayout());
+}
 
 // ------------------------------------------------------------ Column
 

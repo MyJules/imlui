@@ -56,6 +56,7 @@ import imlui.runtime.frame_request;
 import imlui.runtime.main_timers;
 import imlui.runtime.owned_windows;
 import imlui.ui.renderer;
+import imlui.ui.stack_layout;
 import imlui.ui.window_drag;
 import imlui.ui.elements.builtin;
 import imlui.types.element;
@@ -217,7 +218,7 @@ private:
     std::set<std::string> m_loaded;
     ImGuiContext* m_context = nullptr;
     TypeRegistry m_types;
-    Renderer m_renderer{m_types};
+    Renderer m_renderer{m_types, stackLayout()};
     ImageCache m_images{m_resources};
     luaui::NativeHooks m_hooks;
     Storage m_storage{m_options.storageDir}; ///< ui.storage; outlives the state (closed first)

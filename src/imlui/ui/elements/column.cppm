@@ -14,7 +14,7 @@ import imlui.runtime.layout_box;
 import imlui.ui.renderer;
 import imlui.ui.stack_layout;
 import imlui.ui.enum_names;
-import imlui.ui.props;
+import imlui.types.props;
 
 export namespace imlui {
 
@@ -188,7 +188,7 @@ void Column::render(Frame& frame) {
         if (tall) inner.bottom = p.y + contentH;
         const layout::BoxScope box{inner};
         const StackFlow stackFlow = tall ? flow(frame, contentH) : StackFlow{};
-        right = std::max(right, renderStack(frame.renderer(), frame.node(), m_spacing, stackFlow));
+        right = std::max(right, renderStack(Renderer::of(frame.renderer()), frame.node(), m_spacing, stackFlow));
         if (tall) {
             // The column is as tall as its height (its content may still be taller): an empty item at the content's
             // bottom extends it there.

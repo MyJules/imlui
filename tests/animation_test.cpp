@@ -1,4 +1,4 @@
-// Tests for the animation core (imlui.widgets.animation): animate(), tween(), spring() and animateColor() called in
+// Tests for the animation core (imlui.runtime.animation): animate(), tween(), spring() and animateColor() called in
 // ImGui frames of the headless harness's context, each test choosing its frame rate.
 #include <gtest/gtest.h>
 
@@ -6,7 +6,7 @@ import std;
 
 import imgui;
 import imlui.runtime.frame_request;
-import imlui.widgets.animation;
+import imlui.runtime.animation;
 import imlui.test.headless_frame;
 
 using namespace imlui;

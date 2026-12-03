@@ -31,7 +31,7 @@
 // registerType<Column>("Item")). Each name is its own type to Lua; an instance belongs to the name it was
 // created for.
 //
-// The registry is what the Renderer dispatches to (Renderer::Types): rendering an element of a registered
+// The registry is what the Renderer dispatches to (RenderHost::Types): rendering an element of a registered
 // type syncs the declared properties from the element table into the instance (setters run only on a changed
 // value; nil resets a property to its default), and then calls Element::render(). Elements that aren't rendered are
 // synced lazily: before a method called from Lua runs on them (unless it was declared TypeBuilder::unsynced(), and the
@@ -53,7 +53,7 @@
 //
 // An element's identity is its instance's ScriptObject::objectId() (elementId()): the renderer's ImGui ID scope and
 // layout cache key, never reused, unlike the table's address. It is also what keys the element's animated props
-// (imlui.ui.transition, which finds it through the hook the registry installs).
+// (imlui.types.transition, which finds it through the hook the registry installs).
 //
 // The element's `transition` eases the declared float, double and color properties it names: the sync converts this
 // frame's eased value instead of the one the table resolves to (the table, and a bind's source, keep the target: only
@@ -75,10 +75,10 @@ import imlui.lua.node;
 import imlui.theme.theme;
 import imlui.runtime.layout_box;
 import imlui.runtime.owned_windows;
-import imlui.ui.props;
-import imlui.ui.renderer;
-import imlui.ui.transition;
-import imlui.widgets.animation;
+import imlui.types.props;
+import imlui.types.render_host;
+import imlui.types.transition;
+import imlui.runtime.animation;
 import imlui.types.script_object;
 import imlui.types.element;
 import imlui.types.frame;
@@ -90,7 +90,7 @@ import imlui.diag.cache_registry;
 
 export namespace imlui {
 
-class TypeRegistry final : public Renderer::Types {
+class TypeRegistry final : public RenderHost::Types {
 public:
     TypeRegistry();
     TypeRegistry(const TypeRegistry&) = delete;
@@ -151,12 +151,12 @@ public:
     /// The singletons: their global names and types, sorted by name (for the Lua definitions).
     [[nodiscard]] std::vector<std::pair<std::string, const TypeInfo*>> singletonTypes() const;
 
-    // Renderer::Types: the Renderer renders every element through these.
+    // RenderHost::Types: the Renderer renders every element through these.
     [[nodiscard]] Kind kind(const luaui::Node& node) const override;
     [[nodiscard]] VisualKeys prepareRender(const luaui::Node& node) override;
-    void renderElement(Renderer& renderer, const luaui::Node& node, bool synced) override;
-    [[nodiscard]] bool fillsWidth(Renderer& renderer, const luaui::Node& node) override;
-    [[nodiscard]] std::optional<ImVec2> intrinsicSize(Renderer& renderer, const luaui::Node& node,
+    void renderElement(RenderHost& renderer, const luaui::Node& node, bool synced) override;
+    [[nodiscard]] bool fillsWidth(RenderHost& renderer, const luaui::Node& node) override;
+    [[nodiscard]] std::optional<ImVec2> intrinsicSize(RenderHost& renderer, const luaui::Node& node,
                                                       float maxWidth) override;
     [[nodiscard]] std::uint64_t elementId(const luaui::Node& node) override;
     [[nodiscard]] Identity identity(const luaui::Node& node) override;
@@ -1607,7 +1607,7 @@ VisualKeys TypeRegistry::prepareRender(const Node& node) {
     return keys;
 }
 
-void TypeRegistry::renderElement(Renderer& renderer, const Node& node, bool synced) {
+void TypeRegistry::renderElement(RenderHost& renderer, const Node& node, bool synced) {
     // `synced`: prepareRender() synced it, and nothing ran since: its sync holds, as the check below would find, and
     // its box is the one it found (no second stamp of the table, no `__native` lookup). Unless componentComplete()'s
     // handlers counted a change after the sync.
@@ -1626,7 +1626,7 @@ void TypeRegistry::renderElement(Renderer& renderer, const Node& node, bool sync
     b->element->render(frame);
 }
 
-std::optional<ImVec2> TypeRegistry::intrinsicSize(Renderer& renderer, const Node& node, float maxWidth) {
+std::optional<ImVec2> TypeRegistry::intrinsicSize(RenderHost& renderer, const Node& node, float maxWidth) {
     Box* b = instanceBox(*this, node);
     // No instance because its constructor threw: it renders nothing, so its size is known, zero. A layout that waited
     // for it to have a size (a Row's first frame, rendered unseen) would wait, and ask for frames, forever.
@@ -1646,7 +1646,7 @@ std::optional<ImVec2> TypeRegistry::intrinsicSize(Renderer& renderer, const Node
     return size;
 }
 
-bool TypeRegistry::fillsWidth(Renderer& renderer, const Node& node) {
+bool TypeRegistry::fillsWidth(RenderHost& renderer, const Node& node) {
     Box* b = syncBox(*this, node, Sync::OncePerFrame);
     if (!b) {
         const TypeInfo* info = find(node.type()); // no instance (its constructor failed): what the type says
@@ -1670,7 +1670,7 @@ std::uint64_t TypeRegistry::elementId(const Node& node) {
 }
 
 // elementId() and kind() with one lookup of the instance: Frame::Child asks for both on every pass over the children.
-Renderer::Types::Identity TypeRegistry::identity(const Node& node) {
+RenderHost::Types::Identity TypeRegistry::identity(const Node& node) {
     lua::checkstack(node.state(), 4);
     const Box* b = instanceBox(*this, node);
     if (!b || !b->type) return {0, kind(node)};

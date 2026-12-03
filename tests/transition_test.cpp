@@ -1,4 +1,4 @@
-// Tests for the common `transition` prop (imlui.ui.transition): the visual props, `width` / `height` and a typed
+// Tests for the common `transition` prop (imlui.types.transition): the visual props, `width` / `height` and a typed
 // element's float and double properties eased towards what they resolve to, frame by frame. Renders headless ImGui
 // frames (tests/support/headless_frame.cppm) 1/64 s apart, so a tween's elapsed time adds up exactly.
 #include <gtest/gtest.h>
@@ -18,9 +18,9 @@ import imlui.ui.elements.progress_bar;
 import imlui.ui.elements.slider;
 import imlui.ui.elements.text;
 import imlui.runtime.frame_request;
-import imlui.ui.props;
-import imlui.ui.transition;
-import imlui.widgets.animation;
+import imlui.types.props;
+import imlui.types.transition;
+import imlui.runtime.animation;
 import imlui.test.headless_frame;
 import imlui.theme.theme;
 

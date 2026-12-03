@@ -102,7 +102,7 @@ void Grid::render(Frame& frame) {
     const float pad = frame.dp(spacingToUse(m_spacing)) * 0.5f;
     ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, {pad, pad});
     const float width = frame.resolvedWidth();
-    Renderer& r = frame.renderer();
+    Renderer& r = Renderer::of(frame.renderer());
     if (ImGui::BeginTable("##grid", cols, f, {width, 0.0f})) {
         windows::noteTable(); // its ImGui table: removed once it is gone
         // Not frame.forEachChild(): that skips hidden children, and a hidden child keeps its (empty) cell here,

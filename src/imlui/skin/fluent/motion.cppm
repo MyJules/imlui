@@ -29,7 +29,7 @@ import imlui.color;
 import imlui.skin.fluent.control_colors;
 import imlui.skin.fluent.state;
 import imlui.ui.draw_transform;
-import imlui.widgets.animation;
+import imlui.runtime.animation;
 import imlui.diag.cache_registry;
 
 export namespace imlui::fluent {

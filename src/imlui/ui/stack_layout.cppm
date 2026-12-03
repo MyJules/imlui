@@ -2,7 +2,8 @@
 // its `spacing` asks for, children out of view culled (Renderer::Culling). Column, ScrollView, Card, Tab, Section, the
 // windows and dialogs render their content with it (Frame::renderStack) and size it with stackSize()
 // (Frame::stackSize). Free functions over a Renderer: they use only its public interface (forEachChild, render, the
-// culling helpers).
+// culling helpers). A Frame reaches them through its RenderHost: whoever makes a Renderer passes stackLayout() to it,
+// since the Renderer can't import this module.
 export module imlui.ui.stack_layout;
 
 import std;
@@ -17,7 +18,7 @@ import imlui.runtime.layout_box;
 import imlui.runtime.layout_cache;
 import imlui.ui.culling;
 import imlui.ui.enum_names;
-import imlui.ui.props;
+import imlui.types.props;
 import imlui.ui.renderer;
 
 export namespace imlui {
@@ -56,6 +57,10 @@ float renderStack(Renderer& renderer, const luaui::Node& node, std::optional<dou
 [[nodiscard]] std::optional<ImVec2> stackSize(Renderer& renderer, const luaui::Node& node, float maxWidth);
 [[nodiscard]] std::optional<ImVec2> stackSize(Renderer& renderer, const luaui::Node& node, float maxWidth,
                                               std::optional<double> spacing);
+
+/// renderStack() and stackSize() for the Renderer's constructor (`Renderer renderer{types, stackLayout()}`): what
+/// Frame::renderStack and Frame::stackSize run.
+[[nodiscard]] Renderer::StackLayout stackLayout();
 
 } // namespace imlui
 
@@ -378,5 +383,19 @@ std::optional<ImVec2> stackSize(Renderer& renderer, const Node& node, float maxW
     // (Column::contentFillsWidth), and aligns them in the box.
     return ImVec2{fills ? width : widest, bottom};
 }
+
+namespace {
+
+float renderStackOf(Renderer& renderer, const Node& node, std::optional<double> spacing) {
+    return renderStack(renderer, node, spacing);
+}
+
+std::optional<ImVec2> stackSizeOf(Renderer& renderer, const Node& node, float maxWidth, std::optional<double> spacing) {
+    return stackSize(renderer, node, maxWidth, spacing);
+}
+
+} // namespace
+
+Renderer::StackLayout stackLayout() { return {.render = &renderStackOf, .size = &stackSizeOf}; }
 
 } // namespace imlui
