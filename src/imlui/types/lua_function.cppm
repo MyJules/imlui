@@ -49,13 +49,18 @@ public:
     struct Weak {};
     static constexpr Weak weak{};
 
+    /// Pushes the table of the element `object` (the type registry's ScriptObject) onto `state` and returns true;
+    /// pushes nothing and returns false when it has none (being collected).
+    using PushOwner = bool (*)(lua::State* state, const void* object);
+
     /// Main thread, RAII: while it lives, the handles made on this thread belong to the element whose
-    /// ScriptObject::objectId() is `objectId` (0: to no element, they keep their function in the registry). Scopes
-    /// nest; each restores the one it replaced. The type registry opens one around a property sync and a method call
-    /// (an element's, or 0 for a singleton's), and a call of a LuaFunction opens one for 0 around the Lua code it runs.
+    /// ScriptObject::objectId() is `objectId` (0: to no element, they keep their function in the registry), whose
+    /// table `push(state, object)` pushes (the element lives as long as the scope). Scopes nest; each restores the one
+    /// it replaced. The type registry opens one around a property sync and a method call (an element's, or 0 for a
+    /// singleton's), and a call of a LuaFunction opens one for 0 around the Lua code it runs.
     class Owner {
     public:
-        explicit Owner(std::uint64_t objectId);
+        explicit Owner(std::uint64_t objectId, PushOwner push = nullptr, const void* object = nullptr);
         ~Owner();
         Owner(const Owner&) = delete;
         Owner& operator=(const Owner&) = delete;
@@ -63,7 +68,11 @@ public:
         Owner& operator=(Owner&&) = delete;
 
     private:
-        std::uint64_t m_previous;
+        friend class LuaFunction;
+        std::uint64_t m_id;
+        PushOwner m_push;
+        const void* m_object;
+        const Owner* m_previous;
     };
 
     /// An empty handle: expired, calls do nothing.
@@ -143,10 +152,11 @@ private:
     /// doesn't keep was collected. Returns whether it pushed the function.
     bool pushFunction(lua::State* state) const;
     /// Makes the handle of the function at `idx` (absolute) of `state`, a live state whose token is `life`: kept with
-    /// the element `owner` (when its table is found), else in the registry when `keep`, else not at all.
-    void make(lua::State* state, int idx, const std::shared_ptr<Life>& life, std::uint64_t owner, bool keep);
-    /// The owner scope of this thread: an element's id, or 0.
-    static std::uint64_t& currentOwner();
+    /// the element of the scope `owner` (when it has one, whose table is found), else in the registry when `keep`, else
+    /// not at all.
+    void make(lua::State* state, int idx, const std::shared_ptr<Life>& life, const Owner* owner, bool keep);
+    /// The innermost owner scope of this thread, or nullptr.
+    static const Owner*& currentOwner();
     /// releaseOwner's protected part.
     static int releaseOwnerFn(lua::State* state);
     /// Reports "LuaFunction: bad result (<why>)".
@@ -208,7 +218,9 @@ constexpr const char* ownedKey = "imlui.LuaFunction.owned";
 /// lived (releaseOwner), kept until those handles die.
 constexpr const char* orphansKey = "imlui.LuaFunction.orphans";
 /// Registry key of ScriptObject's links, { [objectId] = element table or singleton } (weak values): how an owner's id
-/// finds its table (imlui.types.script_object, which imports this module, uses the same key).
+/// finds its table once its scope ended (the Ref's release). An element links itself through its box, not here, so
+/// make() enters the elements it keeps functions for (imlui.types.script_object, which imports this module, uses the
+/// same key).
 constexpr const char* linksKey = "imlui.objects";
 
 /// Pushes the registry table under `key`, made on first use with `mode` as its __mode.
@@ -418,12 +430,13 @@ const std::shared_ptr<LuaFunction::Life>& LuaFunction::lifeOf(lua::State* state)
     return cache.life;
 }
 
-std::uint64_t& LuaFunction::currentOwner() {
-    thread_local std::uint64_t owner = 0;
+const LuaFunction::Owner*& LuaFunction::currentOwner() {
+    thread_local const Owner* owner = nullptr;
     return owner;
 }
 
-LuaFunction::Owner::Owner(std::uint64_t objectId) : m_previous{std::exchange(currentOwner(), objectId)} {}
+LuaFunction::Owner::Owner(std::uint64_t objectId, PushOwner push, const void* object)
+    : m_id{objectId}, m_push{push}, m_object{object}, m_previous{std::exchange(currentOwner(), this)} {}
 LuaFunction::Owner::~Owner() { currentOwner() = m_previous; }
 
 LuaFunction::LuaFunction(lua::State* state, int idx) {
@@ -439,14 +452,24 @@ LuaFunction::LuaFunction(lua::State* state, int idx, Weak) {
     idx = lua::absindex(state, idx);
     const std::shared_ptr<Life>& life = lifeOf(state);
     if (!life->alive) return;
-    make(state, idx, life, 0, false);
+    make(state, idx, life, nullptr, false);
 }
 
-void LuaFunction::make(lua::State* state, int idx, const std::shared_ptr<Life>& life, std::uint64_t owner, bool keep) {
+void LuaFunction::make(lua::State* state, int idx, const std::shared_ptr<Life>& life, const Owner* scope, bool keep) {
     const void* identity = lua::topointer(state, idx);
-    lua::checkstack(state, 6);
+    lua::checkstack(state, 8);
     const int top = lua::gettop(state);
-    if (owner != 0 && !pushOwner(state, owner)) owner = 0; // no table (being finalized): kept like any other
+    std::uint64_t owner = scope ? scope->m_id : 0;
+    // No table (being finalized): kept like any other.
+    if (owner != 0 && !(scope->m_push ? scope->m_push(state, scope->m_object) : pushOwner(state, owner))) owner = 0;
+    if (owner != 0 && scope->m_push) { // the link the Ref's release finds the table by: links[owner] = table
+        pushWeakTable(state, linksKey, "v");
+        if (lua::rawgeti(state, -1, static_cast<lua::Integer>(owner)) == lua::Type::Nil) {
+            lua::pushvalue(state, top + 1);
+            lua::rawseti(state, -3, static_cast<lua::Integer>(owner));
+        }
+        lua::pop(state, 2);
+    }
     if (owner == 0 && keep) {
         lua::pushvalue(state, idx);
         const int ref = lua::ref(state);

@@ -1190,7 +1190,8 @@ a model owned by an element dies with it, and a value whose model died reads as 
   bookkeeping, at the type's alignment, whatever it is), so an element costs one allocation, from the Lua state's
   memory pool for most types, and its bytes count toward Lua's heap (`collectgarbage("count")`), which paces the
   collector. So the type's own `operator new`, if it has one, isn't used, and nothing but the registry may destroy
-  an instance. The userdata lives exactly as long as the table: a script that drops or overwrites
+  an instance. The userdata lives exactly as long as the table (which also holds it under a key no script can
+  see: [Lua memory](architecture.md#lua-memory)): a script that drops or overwrites
   `__native` gets the same instance back at the next query, never a second one. A box copied from another
   element (`a.__native = b.__native`) doesn't count either: each table keeps its own instance (and id). The
   element table gets the metatable all elements of the type share (`require("imlui.types").meta(name)`), whose

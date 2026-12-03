@@ -264,12 +264,10 @@ constexpr const char* typeMetaKey = "imlui.typemeta"; ///< { [TypeInfo*] = eleme
 constexpr const char* parentsKey = "imlui.parents";   ///< { [element] = parent }, weak keys and values
 constexpr const char* singletonsKey = "imlui.singletons";
 constexpr const char* sentinelKey = "imlui.types.sentinel";
-constexpr const char* anchorsKey = "imlui.anchors"; ///< { [element table] = its box }, weak keys (an ephemeron table)
 // The registry tables that every element's construction reads (attachInstance), read through the state's key cache:
 // no hashing or lookup of their names.
 const lua::Key instanceMetaSlot{instanceMetaKey};
 const lua::Key typeMetaSlot{typeMetaKey};
-const lua::Key anchorsSlot{anchorsKey};
 
 /// What a box userdata starts with: the address of this constant, ahead of the Box. boxAt() checks it, so no Lua code
 /// can make a foreign userdata pass for a box: it can't write raw bytes into a userdata, and `debug.setmetatable` can
@@ -644,6 +642,11 @@ void pushPerType(lua::State* state, const lua::Key& key, const TypeInfo* info) {
     lua::remove(state, -2);
 }
 
+/// LuaFunction::Owner's pusher: pushes the table of the element `object` (a ScriptObject) onto `state`.
+bool pushOwnerTable(lua::State* state, const void* object) {
+    return static_cast<const ScriptObject*>(object)->pushSelf(state);
+}
+
 // ------------------------------------------------------------ metamethods
 
 int instanceGc(lua::State* state) {
@@ -847,7 +850,7 @@ void syncProperty(lua::State* state, const Node& node, Box& b, std::size_t index
     }
     // A function the value holds (a LuaFunction property) is kept with the element, not in the registry: one that
     // refers to the element doesn't keep it alive.
-    const LuaFunction::Owner owner{b.object->objectId()};
+    const LuaFunction::Owner owner{b.object->objectId(), &pushOwnerTable, b.object};
     if (p.assign(state, -1, *b.object) == TypeInfo::Assign::TypeMismatch)
         luaui::reportError(mismatchMessage(state, -1, info, p));
     lua::pop(state);
@@ -1034,7 +1037,7 @@ int methodTrampoline(lua::State* state) {
             if (!b->object) lua::error(state, "method called on a destroyed object");
             // The functions an element's method keeps (its arguments, a future's link) are kept with the element; a
             // singleton's in the registry.
-            const LuaFunction::Owner owner{b->element ? b->object->objectId() : 0};
+            const LuaFunction::Owner owner{b->element ? b->object->objectId() : 0, &pushOwnerTable, b->object};
             return method.call(state, *b->object, 2);
         },
         info->name(), " method"); // (TypeBuilder methods report their own exceptions, with the method name)
@@ -1172,26 +1175,12 @@ bool constructionFailed(lua::State* state, int tbl) {
     return failed;
 }
 
-/// Pushes the anchors table ({ [element table] = box }, weak keys), creating it on first use.
-void pushAnchors(lua::State* state) {
-    if (lua::rawget(state, lua::registryIndex, anchorsSlot) == lua::Type::Table) return;
-    lua::pop(state);
-    lua::newtable(state);
-    lua::createtable(state, 0, 1);
-    lua::pushstring(state, "k");
-    lua::setfield(state, -2, "__mode");
-    lua::setmetatable(state, -2);
-    lua::pushvalue(state, -1);
-    lua::setfield(state, lua::registryIndex, anchorsKey);
-}
-
-/// The box anchored to the element table at `tbl` (absolute), put back as its `__native`: a script dropped or replaced
-/// the field. nullptr when the table never had one, or its instance is gone (a finalizer a script called: the table may
-/// get a new one).
-/// With the anchors table at `anchors` (absolute; pushAnchors).
-Box* restoreBox(lua::State* state, int tbl, int anchors) {
-    lua::pushvalue(state, tbl);
-    lua::rawget(state, anchors);
+/// The box anchored to the element table at `tbl` (the table's hidden slot: lua::hiddenKey(), which no script can read
+/// or clear), put back as its `__native`: a script dropped or replaced the field. nullptr when the table never had one,
+/// or its instance is gone (a finalizer a script called: the table may get a new one).
+Box* restoreBox(lua::State* state, int tbl) {
+    tbl = lua::absindex(state, tbl);
+    lua::rawgethidden(state, tbl);
     Box* b = boxAt(state, -1);
     if (b && !b->element) b = nullptr;
     if (b) {
@@ -1199,13 +1188,6 @@ Box* restoreBox(lua::State* state, int tbl, int anchors) {
         lua::pushvalue(state, -2);
         lua::rawset(state, tbl);
     }
-    lua::pop(state);
-    return b;
-}
-
-Box* restoreBox(lua::State* state, int tbl) {
-    pushAnchors(state);
-    Box* b = restoreBox(state, tbl, lua::gettop(state));
     lua::pop(state);
     return b;
 }
@@ -1223,16 +1205,10 @@ Box* attachInstance(lua::State* state, int tbl, const TypeInfo& info) {
     const bool failed = lua::isboolean(state, -1) && !lua::toboolean(state, -1);
     lua::pop(state);
     if (existing) return existing;
-    // The anchors table stays on the stack below what follows: read for the table's box, then written with the new one.
-    pushAnchors(state);
-    const int anchors = lua::gettop(state);
     // Not a box, though the table had one: a script dropped or replaced `__native`. The instance is still the table's
-    // (the anchor kept it), so it comes back instead of a second one.
-    Box* restored = restoreBox(state, tbl, anchors);
-    if (restored || !info.factory() || failed) {
-        lua::pop(state); // anchors
-        return restored;
-    }
+    // (its hidden slot kept it), so it comes back instead of a second one.
+    Box* restored = restoreBox(state, tbl);
+    if (restored || !info.factory() || failed) return restored;
 
     // The userdata first, with the instance's memory after the Box: one allocation for both, and a Lua memory error
     // can't leak a constructed instance. Its finalizer destroys the instance in place (instanceGc).
@@ -1262,7 +1238,7 @@ Box* attachInstance(lua::State* state, int tbl, const TypeInfo& info) {
         discard();
     }
     if (!b->element) {
-        lua::pop(state, 2); // ud, anchors
+        lua::pop(state); // ud
         lua::pushkey(state, luaui::keys::native);
         lua::pushboolean(state, false);
         lua::rawset(state, tbl);
@@ -1278,17 +1254,17 @@ Box* attachInstance(lua::State* state, int tbl, const TypeInfo& info) {
     lua::pushkey(state, luaui::keys::native);
     lua::pushvalue(state, ud);
     lua::rawset(state, tbl);
-    lua::pushvalue(state, tbl); // the box lives as long as the table, whatever happens to `__native`
-    lua::pushvalue(state, ud);
-    lua::rawset(state, anchors);
+    lua::pushvalue(state, ud); // the box lives as long as the table, whatever happens to `__native`
+    lua::rawsethidden(state, tbl);
     if (lua::getmetatable(state, tbl) == 0) {
         pushTypeMeta(state, info);
         lua::setmetatable(state, tbl);
     } else {
         lua::pop(state); // the table has its own metatable: keep it (methods unreachable via `:`)
     }
-    b->element->attach(state, tbl, false, &info, &pushProperty);
-    lua::pop(state, 2); // ud, anchors
+    // Linked through the box (its user value is the table): no entry in a side table.
+    b->element->attach(state, tbl, false, &info, &pushProperty, lua::touserdata(state, ud));
+    lua::pop(state); // ud
     return b;
 }
 
@@ -1339,7 +1315,7 @@ int libIsType(lua::State* state) {
 void attachElement(lua::State* state, const TypeRegistry& registry, int tbl, int name) {
     const bool named = name != 0 && lua::isstring(state, name);
     if (named) {
-        lua::reservehash(state, tbl, 2);
+        lua::reservehash(state, tbl, 3); // `__type`, `__native` and the box's hidden slot (attachInstance)
         lua::pushcstring(state, "__type");
         lua::pushvalue(state, name);
         lua::rawset(state, tbl);
@@ -1363,9 +1339,9 @@ void attachElement(lua::State* state, const TypeRegistry& registry, int tbl, int
 }
 
 /// attach(element [, name]): creates the C++ instance of a registered element table. Returns the table. With `name`,
-/// first sets `element.__type = name` (a raw set), the hash part sized once for it and `__native`: the DSL's
-/// constructors pass it for a table without a metatable, so building an element resizes its table once, not twice;
-/// the table then always gets the type's metatable.
+/// first sets `element.__type = name` (a raw set), the hash part sized once for it, `__native` and the hidden slot: the
+/// DSL's constructors pass it for a table without a metatable, so building an element resizes its table once, not
+/// twice; the table then always gets the type's metatable.
 int libAttach(lua::State* state) {
     return luaui::catchCxx(
         state,
@@ -1607,17 +1583,18 @@ bool collectorCycled(lua::State* state) {
     return cycled;
 }
 
-/// Shrinks the registry's weak side tables (the element tables' anchors and parents, the objects' links) when their
+/// Shrinks the registry's weak side tables (the element tables' parents, the objects' links) when their
 /// hash parts hold far fewer entries than they have room for. An entry goes when the collector clears it, but Lua
 /// shrinks a hash part only when an insertion finds it full: elements made faster than the collector runs (a Loader
 /// whose item builds a new page each frame) crowd the table with dead ones, its hash part grows to that crowd, and the
-/// next crowd, under a heap made bigger by it, is bigger still. Measured: imlui.anchors at 4096 slots for 4 entries,
+/// next crowd, under a heap made bigger by it, is bigger still. Measured: imlui.anchors (a side table of the boxes,
+/// replaced since by each table's hidden slot) at 4096 slots for 4 entries,
 /// the Lua heap after a full collection growing by ~12 KB per cycle of the leak suite's popup scenario. Looked at once
 /// per collector cycle (right after it cleared the dead entries): a walk over each table's slots, resized only below a
 /// quarter full.
 void compactSideTables(lua::State* state) {
     if (!collectorCycled(state)) return;
-    for (const char* key : {anchorsKey, parentsKey, ScriptObject::linksRegistryKey()}) {
+    for (const char* key : {parentsKey, ScriptObject::linksRegistryKey()}) {
         if (lua::getfield(state, lua::registryIndex, key) == lua::Type::Table) lua::compactHash(state, -1);
         lua::pop(state);
     }
@@ -1993,8 +1970,7 @@ namespace {
 
 // The cache registry (imlui.diag.cache_registry): its size and bound.
 /// The weak side tables of every element (compacted once per collector cycle: compactSideTables).
-const bool registeredSideTables = diag::registerLuaTable("lua.anchors", anchorsKey, diag::Bound::ownedByElement()) &&
-                                  diag::registerLuaTable("lua.parents", parentsKey, diag::Bound::ownedByElement());
+const bool registeredSideTables = diag::registerLuaTable("lua.parents", parentsKey, diag::Bound::ownedByElement());
 
 } // namespace
 

@@ -111,8 +111,27 @@ Follow-ups not scheduled yet:
   than in code: the three weak side tables every element is entered in (`imlui.anchors`, so the box outlives a
   dropped `__native`; `imlui.objects`, so C++ finds the table from the instance; `parents`), about 100 ns together
   plus their share of every collector cycle (`imlui.anchors` is an ephemeron table); the userdata; and `__type` and
-  `__native` in the table's hash part. A redesign that kept the box and the parent in the element table itself
-  (a hidden slot, e.g. a `Table` field in the vendored Lua) would drop the three tables. After both changes `types.build`
+  `__native` in the table's hash part. The box now is in the element table itself, under a key no script sees
+  (the hidden key: one marked patch to the vendored Lua, `luaH_next` skips it), so `imlui.anchors` is gone: release,
+  21 interleaved runs pinned to one core, medians, master / hidden key: the first frames of `tiles`, `controls`,
+  `nested` and `loader` 5000 4 to 6% shorter (42.8 / 41.3, 57.8 / 54.4, 63.7 / 60.5, 56.7 / 54.6 ms), `eager` 5000's
+  build about 5% (a bimodal measure: its lower mode 34.7 / 33.1 ms), steady frames the same; memory (`drop --count
+  10000`) a little up, the element tables' hash parts sized for one more key against the side table they no longer
+  fill: Lua heap peak 76.3 / 77.3 MiB, private peak 91.3 / 93.3. Then the instance found its table through its box
+  (`lua::pushuserdata` from the box's address, its user value the table; a second marked patch, in `lgc.c`'s
+  `separatetobefnz`, marks the boxes the collector found unreachable, so a table being collected is never handed
+  back), so elements no longer enter `imlui.objects` either (21 runs, step 1 / step 2): first frames 5000 `tiles`
+  43.5 / 42.8, `controls` 56.1 / 54.5, `nested` 60.7 / 57.0, `loader` 57.0 / 53.9 ms (faster in 13 to 21 of the 21
+  paired runs), `eager` 5000's build (lower mode) 35.3 / 32.6 ms, steady frames of `loader` 5000 (a dropped item per
+  frame) 0.865 / 0.810 ms; memory 77.3 / 76.8 MiB Lua peak, 93.3 / 92.1 private peak (master 76.3, 91.3), the Lua heap
+  after the drop 5.2 / 4.0 MiB. Both together against master: first frames 5000 3 to 12% shorter (`nested` 65.6 /
+  57.0 ms), `eager` 5000's build 8% (lower mode 35.6 / 32.6 ms). Kept in a side table: the parent (a hidden slot holds
+  its value strongly, and a child a script keeps, moved out of its parent without a relink, would keep the whole old
+  parent alive; `parent` must stay weak). Options weighed for the slot: a `Table` field (8 bytes more for every
+  table, 16 in the pool's 16-byte classes, and the collector's traversal, barriers and weak-table clearing patched
+  for it; the field alone, unused, measured `drop --count 10000` at 78.4 MiB Lua peak and 96.1 private against 76.8
+  and 92.1 with both changes), a key in the hash part (only element tables pay; the collector needs no change; chosen), a per-table
+  metatable (the shared metatables are what makes element tables cheap). After both changes `types.build`
   is about 60% of the `eager` build (the instance's constructors 4%), the Lua around it (the rows' `state`s, `bind`s,
   closures and the constructors' own calls) the rest. Tried and measured no gain: `types.build` checking its eight
   not-plain keys in one pass over a small hash part's slots instead of eight lookups (eager 5000's build 34.6 → 35.7
@@ -125,6 +144,18 @@ Follow-ups not scheduled yet:
   lazily built `Repeater` would change what it means (all its children exist), so long lists stay `ListView`'s job. The `__load` pause checks the heap at elements only: a
   script's top level that makes a lot of garbage with no element built in between grows the heap until the next one
   or the load's end (a count hook would catch it, but slows every instruction while set).
+- Steady frames since the layering (checked, nothing to fix): the 0 to 3% the `RenderHost` merge measured is real
+  but code layout, not work. Release, 21 interleaved runs of 300 frames each pinned to one core, median `anim`, the
+  commit before it (07effd7) / the merge (0435cbf) / master (03ec64c): `controls` 5000 0.782 / 0.828 / 0.802 ms,
+  `nested` 5000 1.469 / 1.508 / 1.505, `eager` 5000 0.815 / 0.852 / 0.823, `loader` 5000 0.851 / 0.885 / 0.867 (all ten
+  scenario rows 2 to 6% and 1 to 3% slower, in 13 to 21 of 21 paired runs). A sampling profile of `controls` 5000's
+  steady frames (07effd7 / master) has the same functions with the same inclusive shares; the exclusive differences
+  are scattered over unchanged code (`ImGui::GetCursorPosY`, `lua_getmetatable`, `layout::settledSize` up, the key
+  reads `imlui_lua_rawgetkey` and `lua_type` down), and the `RenderHost` virtual calls don't show. Built both with
+  functions and loops aligned to 64 bytes (`-falign-functions=64 -falign-loops=64`), the difference is gone: master
+  / 07effd7 -2.1 to +0.7% per row, faster in about half the paired runs. So where the linker puts the hot loops moves
+  steady frames by a few percent either way; a change that measures within that needs the aligned build (or more
+  scenarios) to tell.
 - Standard globals in bindings: a free name like `math`, `string` or `tostring` in an app script's binding goes
   through its environment's lookup (`chunkEnv` in `src/resources/imlui/_dsl/scripts.lua`: a function call, then a script
   global, the bound functions, `ui`, `_G`) every time it runs; only `ui` and the bound functions are cached. Tried:
