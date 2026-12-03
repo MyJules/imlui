@@ -328,6 +328,7 @@ export using ::ImGuiKey_PageUp;
 export using ::ImGuiKey_PageDown;
 export using ::ImGuiInputFlags_;
 export using ::ImGuiInputFlags_Repeat; // a held key repeats (IsKeyPressed with an owner: a focused slider's steps)
+export using ::ImGuiInputFlags_RouteGlobal; // Shortcut(): unless a focused window or active item claims it
 export using ::ImGuiKey_NamedKey_BEGIN;
 export using ::ImGuiKey_NamedKey_END;
 export using ::ImGuiKey_MouseLeft;
@@ -645,6 +646,7 @@ using ImGui::IsMouseHoveringRect;
 using ImGui::IsMouseReleased;
 using ImGui::IsKeyPressed;
 using ImGui::IsKeyChordPressed;
+using ImGui::Shortcut;
 using ImGui::IsKeyDown;
 using ImGui::SetKeyOwner;
 using ImGui::RenderTextEllipsis; // a fixed-width Text's line, cut with an ellipsis (md::textIn)

@@ -829,6 +829,9 @@ that wants them:
 | `closeWindow()` | Closes it as the OS's close button does: the frame loop ends and the app quits. |
 | `windowMaximized() -> bool` | Whether it is maximized, as the frame began. |
 | `windowFocused() -> bool` | Whether it has the keyboard focus (it is the active window), as the frame began. A caption draws its glyphs dimmed when not. |
+| `setFullscreen(on)` | `true`: the window fills its monitor (borderless, at the desktop's resolution: no mode change), after the current frame; `false`: back to how it was before (its size, maximized or not). In fullscreen a window without a title bar has no drag areas and no resize edges. |
+| `toggleFullscreen()` | `setFullscreen(true)`, or `setFullscreen(false)` while fullscreen. No key does it by default: bind one with [`shortcut`](#shortcutkeys-fn---stop), e.g. `shortcut("F11", toggleFullscreen)`. |
+| `windowFullscreen() -> bool` | Whether it is fullscreen, as the frame began. |
 
 Maximizing, restoring and focusing send window events, which render a frame, and bindings are re-evaluated on every
 frame, so a function prop that reads `windowMaximized()` or `windowFocused()` follows them, also when the user
@@ -839,7 +842,7 @@ IconButton { icon = function() return windowMaximized() and "filter_none" or "cr
              onClicked = function() toggleMaximizeWindow() end }
 ```
 
-Minimize, maximize and restore wait for the end of the frame, as `setWindowSize()` does, so a click handler doesn't
+Minimize, maximize, restore and fullscreen wait for the end of the frame, as `setWindowSize()` does, so a click handler doesn't
 resize the window under the frame it runs in. Without a window (the test harness) they do nothing, and the state is
 not maximized and focused.
 
@@ -971,6 +974,31 @@ setTimeout(function() clearTimer(id) end, 10000)
 ```
 
 For a timer declared as an element, see the [`Timer` element](elements.md#timer).
+
+### `shortcut(keys, fn) -> stop`
+
+Calls `fn()` when the key chord `keys` is pressed: an app-level keyboard shortcut, wherever the focus is. imlui binds
+no app keys of its own (apart from the zoom shortcuts and the dev reload hotkeys); an app picks its own:
+
+```lua
+shortcut("F11", toggleFullscreen)
+shortcut("Ctrl+S", save)
+local stop = shortcut("Ctrl+Shift+P", openPalette) -- stop() removes it
+```
+
+- **`keys`**: modifiers `Ctrl` (or `Control`), `Shift`, `Alt` and `Super` (or `Cmd`, `Win`), and one key by its
+  ImGui name (`A`, `F11`, `Escape`, `Enter`, `Space`, `Delete`, `Equal`, `LeftArrow`, ...), joined by `+`, in any
+  case and spacing. A chord it can't read raises an error at the call (`shortcut: 'Ctrl+Nope': unknown key 'Nope'`),
+  as does a `fn` that isn't a function.
+- **When it fires**: once per press, on the frame the key goes down, not on key repeat. The modifiers must match
+  exactly: `"Ctrl+S"` doesn't fire for Ctrl+Shift+S.
+- **Who wins**: it is routed as an ImGui global shortcut (`ImGuiInputFlags_RouteGlobal`), so a focused window or an
+  active item that claims the chord takes it first: a text field keeps its Ctrl+A, Ctrl+C and the like, and a chord
+  without a modifier that types a character (`"F"`, `"Shift+F"`) doesn't fire while a text field is being typed in.
+  Function keys, Escape and chords with Ctrl or Alt still do.
+- **Scope**: it is an [`onFrame`](#timers-and-frames) callback, so it is scoped like one: at app level it lasts until
+  `stop()` or the next reload (the script sets it up again), inside a component instance or delegate it is dropped
+  with it. An error in `fn` is reported like any frame callback's.
 
 ### Transitions
 
@@ -1286,6 +1314,9 @@ it. The ones not wrapped are marked **native only**.
 | `native.closeWindow()` | Backs `closeWindow()`. |
 | `native.windowMaximized() -> bool` | Backs `windowMaximized()`. |
 | `native.windowFocused() -> bool` | Backs `windowFocused()`. |
+| `native.setFullscreen(on)`, `native.toggleFullscreen()`, `native.windowFullscreen() -> bool` | Back `setFullscreen()`, `toggleFullscreen()` and `windowFullscreen()`. |
+| `native.keyChord(keys) -> chord` | Backs `shortcut()`: `"Ctrl+S"` as an ImGui key chord (an integer), or an error naming what it can't read. |
+| `native.shortcutPressed(chord) -> bool` | Backs `shortcut()`: whether `chord` was pressed this frame, routed as an ImGui global shortcut (`ImGui::Shortcut`, `ImGuiInputFlags_RouteGlobal`). |
 | `native.requestFrame(seconds?)` | Backs `requestFrame()`. Note: **seconds**, where `requestFrame` takes ms. |
 | `native.textSize(text, style?, font?) -> w, h` | Backs `textSize()`. |
 | `native.setTitle(title)` | Backs `setTitle()`. |

@@ -395,11 +395,14 @@ publishes again, the same areas. Each publish replaces the last: an element that
 next frame (the store is `windowDrag.areas`, drained every frame).
 
 **The controls.** `imlui.ui.window_controls` holds the window's state as the frame began (`WindowState`: `maximized`,
-`focused`, `titleBar`; the Engine sets it at the start of every pass) and the actions (`requestWindowAction`:
-`Minimize`, `Maximize`, `Restore`, `ToggleMaximize`, `Close`). The Engine's handler closes at once (the OS close's
+`fullscreen`, `focused`, `titleBar`; the Engine sets it at the start of every pass) and the actions
+(`requestWindowAction`: `Minimize`, `Maximize`, `Restore`, `ToggleMaximize`, `EnterFullscreen`, `ExitFullscreen`,
+`ToggleFullscreen`, `Close`). Fullscreen is SDL's borderless desktop fullscreen (`Window::setFullscreen`: no mode
+change), and while in it the hit test answers `Normal` everywhere: no edges to resize by and no drag areas. The Engine's handler closes at once (the OS close's
 path: `Window::requestClose`) and runs the others after the frame (`applyPendingWindowAction`, next to the pending
 `setWindowSize`), so a click doesn't resize the window under its own frame. The TitleBar's caption buttons and the Lua
-functions (`minimizeWindow()`, ..., `windowMaximized()`, `windowFocused()`; [Lua API](lua-api.md#window-controls)) both
+functions (`minimizeWindow()`, ..., `windowMaximized()`, `windowFocused()`, `setFullscreen()`, `toggleFullscreen()`,
+`windowFullscreen()`; [Lua API](lua-api.md#window-controls)) both
 go through it. A maximize, restore or focus change is a window event, which renders a frame, so the bindings that read
 the state follow a double click on the caption or Win+Up as well as a button.
 
@@ -1758,7 +1761,7 @@ CMake (4.5+, Ninja) compiles the BMIs in the app's build. Hence:
   `imlui`): clang refuses to import a BMI built with a different overflow setting. Sanitizer flags
   (`IMLUI_SANITIZERS`) are interface options of `imlui_lua` the same way.
 - The module `std` isn't installed either, and nothing in imlui builds it: every imlui module does `import std;`, and
-  CMake 4.5 builds `std` itself for any C++20 target it scans for modules, the app's included (no setting), from the
+  CMake 4.5 builds `std` itself for any C++20-or-later target it scans for modules, the app's included (no setting), from the
   standard library's own module source (the MSVC STL's `modules/std.ixx`, or the `std` entry of
   `libc++.modules.json` / `libstdc++.modules.json`), once per set of compile options its importers use (`-ftrapv` in
   Debug, the sanitizers: clang won't import a BMI built otherwise). With an installed imlui, the BMIs the app builds
@@ -1777,7 +1780,7 @@ CMake (4.5+, Ninja) compiles the BMIs in the app's build. Hence:
 
 ## Module map
 
-All project code is C++20 modules in `src/`. Each module exports one class or one family of functions, and the
+All project code is C++23 modules in `src/`. Each module exports one class or one family of functions, and the
 implementation goes after `module :private;`. See [Development](development.md#module-conventions).
 
 The layers import downward only (the rule is in `CODE_STYLE.md`): the wrappers (`src/wrap/`) and the base modules
@@ -1823,7 +1826,7 @@ bottom layer with the wrappers and imports only them and `imlui.diag.cache_regis
 
 | Module | Purpose |
 |---|---|
-| `imlui.input.key_chord` | `parseKeyChord("Ctrl+Shift+R", what)`: a dev hotkey's text as an ImGui key chord (the memory overlay's, the fresh reload's) |
+| `imlui.input.key_chord` | `tryParseKeyChord("Ctrl+Shift+R")`: a chord's text as an ImGui key chord, or why it isn't one (`std::expected`; the scripts' `shortcut()`); `parseKeyChord(text, what)`: the same for a dev hotkey (the memory overlay's, the fresh reload's), logged and 0 when it can't be read |
 | `imlui.input.pointer_input` | Pen and touch beyond ImGui's mouse (namespace `imlui::pointer`): fed by the platform and the injectors (`penMotion`, `penAxis`, `penButton`, `penTouch`, `penProximity`, `touch`, `pinch`), read per frame (`penSamples`: one `PenSample` per pen update, `Down`/`Move`/`Up` while touching and `Hover` in range above the tablet, `pen` (with distance, slider and tangential pressure), `lastPenDown`, `touchSamples`, `fingers`, `pinchScale`); what is fed while frame N is current belongs to frame N + 1, like ImGui's input queue |
 
 ### Color (`src/imlui/color/`)

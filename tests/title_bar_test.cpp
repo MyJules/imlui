@@ -330,6 +330,18 @@ TEST_F(TitleBarTest, LuaWindowFunctions) {
     EXPECT_EQ(windowActionName(WindowAction::ToggleMaximize), "toggleMaximize");
 }
 
+// Fullscreen: setFullscreen(on) and toggleFullscreen() ask the host; windowFullscreen() reads the frame's state.
+TEST_F(TitleBarTest, LuaFullscreenFunctions) {
+    run("setFullscreen(true); setFullscreen(false); toggleFullscreen(); ui.toggleFullscreen()");
+    EXPECT_EQ(m_actions, (std::vector{WindowAction::EnterFullscreen, WindowAction::ExitFullscreen,
+                                    WindowAction::ToggleFullscreen, WindowAction::ToggleFullscreen}));
+    check("windowFullscreen() == false");
+    setWindowState({.fullscreen = true});
+    check("ui.windowFullscreen() == true");
+    setWindowState({});
+    EXPECT_EQ(windowActionName(WindowAction::ToggleFullscreen), "toggleFullscreen");
+}
+
 // ApplicationWindow declares `titleBar` (raw, read by the engine before the window opens) and TitleBar its props.
 TEST(TitleBarDeclaration, ApplicationWindowTakesTitleBar) {
     TypeRegistry registry;

@@ -452,6 +452,17 @@ function windowMaximized() end
 ---@return boolean
 function windowFocused() end
 
+---Puts the native window in fullscreen (filling its monitor, no mode change) or back as it was, after the current frame.
+---@param on boolean
+function setFullscreen(on) end
+
+---Enters fullscreen, or exits it when fullscreen, after the current frame.
+function toggleFullscreen() end
+
+---Whether the native window is fullscreen, as the frame began.
+---@return boolean
+function windowFullscreen() end
+
 -------------------------------------------------------------------------------
 -- Theme
 -------------------------------------------------------------------------------
@@ -566,6 +577,13 @@ function clearTimer(id) end
 ---@param fn fun(time: number)
 ---@return fun() stop
 function onFrame(fn) end
+
+---Calls `fn()` when the key chord `keys` ("F11", "Ctrl+S", "Ctrl+Shift+P") is pressed, unless a focused window or an
+---active item claims it (a text field keeps its Ctrl+A and plain keys while typing). Returns a function that removes it.
+---@param keys string
+---@param fn fun()
+---@return fun() stop
+function shortcut(keys, fn) end
 
 ---Asks for a frame now, or after `ms` milliseconds.
 ---@param ms? number
@@ -821,6 +839,11 @@ function culling() end
 ---@field closeWindow fun()
 ---@field windowMaximized fun(): boolean
 ---@field windowFocused fun(): boolean
+---@field setFullscreen fun(on: boolean)
+---@field toggleFullscreen fun()
+---@field windowFullscreen fun(): boolean
+---@field keyChord fun(keys: string): integer Backs `shortcut()`: the chord, or an error.
+---@field shortcutPressed fun(chord: integer): boolean Backs `shortcut()`: pressed this frame, routed as a global shortcut.
 ---@field requestFrame fun(seconds?: number)
 ---@field textSize fun(text: string|number, style?: TextStyle, font?: string): number, number
 ---@field setTitle fun(title: string)
@@ -881,6 +904,9 @@ ui.toggleMaximizeWindow = toggleMaximizeWindow
 ui.closeWindow = closeWindow
 ui.windowMaximized = windowMaximized
 ui.windowFocused = windowFocused
+ui.setFullscreen = setFullscreen
+ui.toggleFullscreen = toggleFullscreen
+ui.windowFullscreen = windowFullscreen
 ui.theme = theme
 ui.scheme = scheme
 ui.schemeFor = schemeFor
@@ -891,6 +917,7 @@ ui.setTimeout = setTimeout
 ui.setInterval = setInterval
 ui.clearTimer = clearTimer
 ui.onFrame = onFrame
+ui.shortcut = shortcut
 ui.requestFrame = requestFrame
 ui.rectOf = rectOf
 ui.async = async

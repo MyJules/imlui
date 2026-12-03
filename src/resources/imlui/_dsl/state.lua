@@ -543,6 +543,19 @@ function ui.onFrame(fn)
     end
 end
 
+--- Calls fn() when the key chord `keys` ("F11", "Ctrl+S", "Ctrl+Shift+P") is pressed: once per press, not on key
+--- repeat, wherever the focus is, unless a focused window or an active item claims the chord (a text field keeps its
+--- Ctrl+A, and any plain key while typing). Raises an error at the call for a chord it can't read. Scoped like
+--- onFrame (it is one): inside a component instance or delegate, dropped with it. Returns a function that removes it.
+function ui.shortcut(keys, fn)
+    if type(fn) ~= "function" then error("shortcut: a function expected, got " .. type(fn), 2) end
+    local ok, chord = pcall(native.keyChord, keys)
+    if not ok then error(chord, 2) end
+    return ui.onFrame(function()
+        if native.shortcutPressed(chord) then fn() end
+    end)
+end
+
 --- Asks for a frame to be rendered (after `ms` milliseconds if given). The engine
 --- only renders on input, animations, timers and these requests.
 function ui.requestFrame(ms) native.requestFrame((ms or 0) / 1000) end

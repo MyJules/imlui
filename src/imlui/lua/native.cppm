@@ -29,6 +29,7 @@ import imlui.ui.culling;
 import imlui.ui.enum_names;
 import imlui.runtime.frame_request;
 import imlui.runtime.layout_cache;
+import imlui.input.key_chord;
 import imlui.input.pointer_input;
 import imlui.platform.pointer_events;
 import imlui.types.presence;
@@ -422,6 +423,41 @@ constexpr NativeFn nativeFns[] = {
      [](lua::State*) -> int {
          requestWindowAction(WindowAction::Close);
          return 0;
+     }},
+    // setFullscreen(on), toggleFullscreen(), windowFullscreen(): after the current frame, as the frame began.
+    {"setFullscreen",
+     [](lua::State* state) -> int {
+         requestWindowAction(lua::toboolean(state, 1) ? WindowAction::EnterFullscreen : WindowAction::ExitFullscreen);
+         return 0;
+     }},
+    {"toggleFullscreen",
+     [](lua::State*) -> int {
+         requestWindowAction(WindowAction::ToggleFullscreen);
+         return 0;
+     }},
+    {"windowFullscreen",
+     [](lua::State* state) -> int {
+         lua::pushboolean(state, windowState().fullscreen);
+         return 1;
+     }},
+    // keyChord(text) -> chord: "Ctrl+Shift+S" read once (imlui.input.key_chord), an error when it isn't a chord.
+    {"keyChord",
+     [](lua::State* state) -> int {
+         if (lua::type(state, 1) != lua::Type::String)
+             lua::error(state, "shortcut: keys must be a string like \"Ctrl+S\"");
+         const std::string_view text = lua::tostring(state, 1);
+         const auto chord = tryParseKeyChord(text);
+         if (!chord) lua::error(state, std::format("shortcut: '{}': {}", text, chord.error()));
+         lua::pushinteger(state, *chord);
+         return 1;
+     }},
+    // shortcutPressed(chord) -> bool: pressed this frame (not a key repeat), routed as a global shortcut: a focused
+    // window or an active item that claims the chord (a text field and its Ctrl+A, any plain key while typing) wins.
+    {"shortcutPressed",
+     [](lua::State* state) -> int {
+         const auto chord = static_cast<ImGuiKeyChord>(lua::tointeger(state, 1));
+         lua::pushboolean(state, ImGui::Shortcut(chord, ImGuiInputFlags_RouteGlobal));
+         return 1;
      }},
     {"windowMaximized",
      [](lua::State* state) -> int {

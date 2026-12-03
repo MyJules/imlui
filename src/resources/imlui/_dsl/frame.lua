@@ -241,3 +241,7 @@ ui.toggleMaximizeWindow = native.toggleMaximizeWindow -- maximize, or restore wh
 ui.closeWindow = native.closeWindow
 ui.windowMaximized = native.windowMaximized -- windowMaximized() -> bool, as the frame began
 ui.windowFocused = native.windowFocused     -- windowFocused() -> bool: the window is the active one
+-- Fullscreen fills the monitor without a mode change (after this frame); exiting puts the window back as it was.
+ui.setFullscreen = native.setFullscreen       -- setFullscreen(on)
+ui.toggleFullscreen = native.toggleFullscreen -- enter, or exit when fullscreen
+ui.windowFullscreen = native.windowFullscreen -- windowFullscreen() -> bool, as the frame began

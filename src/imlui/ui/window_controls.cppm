@@ -1,8 +1,8 @@
 // The app window's controls, for what draws its own title bar (ApplicationWindow { titleBar = false }, TitleBar): its
-// state as the host saw it at the start of the frame (maximized, focused), and the actions a caption button or a
-// script asks for (minimize, maximize, restore, close). The host (the Engine) sets the state every frame and handles
-// the actions; without a host (the test harness, before the window opens) the state is the default one and an action
-// goes to whatever handler a test set, or nowhere.
+// state as the host saw it at the start of the frame (maximized, fullscreen, focused), and the actions a caption button
+// or a script asks for (minimize, maximize, restore, fullscreen, close). The host (the Engine) sets the state every
+// frame and handles the actions; without a host (the test harness, before the window opens) the state is the default
+// one and an action goes to whatever handler a test set, or nowhere.
 // Main thread only.
 export module imlui.ui.window_controls;
 
@@ -14,14 +14,18 @@ export namespace imlui {
 enum class WindowAction {
     Minimize,
     Maximize,
-    Restore,        ///< from maximized (or minimized) to its normal size
-    ToggleMaximize, ///< Maximize, or Restore when maximized
-    Close,          ///< as the OS's close button: the app quits
+    Restore,          ///< from maximized (or minimized) to its normal size
+    ToggleMaximize,   ///< Maximize, or Restore when maximized
+    EnterFullscreen,  ///< fill the monitor (borderless, the desktop's mode)
+    ExitFullscreen,   ///< back to how it was before fullscreen
+    ToggleFullscreen, ///< EnterFullscreen, or ExitFullscreen when fullscreen
+    Close,            ///< as the OS's close button: the app quits
 };
 
 /// The app window as the host saw it when the frame began.
 struct WindowState {
     bool maximized = false;
+    bool fullscreen = false;
     bool focused = true;  ///< it has the keyboard focus (the active window): a caption draws its glyphs dimmed when not
     bool titleBar = true; ///< it has the system title bar (ApplicationWindow's `titleBar`)
 };
@@ -30,8 +34,8 @@ struct WindowState {
 [[nodiscard]] const WindowState& windowState();
 void setWindowState(const WindowState& state);
 
-/// Asks the host for `action`. The Engine closes at once and minimizes, maximizes or restores after the current frame
-/// (so the frame isn't laid out at two sizes). Without a handler, nothing happens.
+/// Asks the host for `action`. The Engine closes at once and minimizes, maximizes, restores or goes fullscreen after
+/// the current frame (so the frame isn't laid out at two sizes). Without a handler, nothing happens.
 void requestWindowAction(WindowAction action);
 /// The host's handler of requestWindowAction() (empty: none). The Engine sets it while its window is open.
 void setWindowActionHandler(std::function<void(WindowAction)> handler);
@@ -67,6 +71,9 @@ std::string_view windowActionName(WindowAction action) {
     case WindowAction::Maximize: return "maximize";
     case WindowAction::Restore: return "restore";
     case WindowAction::ToggleMaximize: return "toggleMaximize";
+    case WindowAction::EnterFullscreen: return "enterFullscreen";
+    case WindowAction::ExitFullscreen: return "exitFullscreen";
+    case WindowAction::ToggleFullscreen: return "toggleFullscreen";
     case WindowAction::Close: return "close";
     }
     return "?";

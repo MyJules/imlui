@@ -1,6 +1,6 @@
 // Key chords written as text, for the dev hotkeys (the memory overlay's "Ctrl+Shift+M", the fresh reload's
-// "Ctrl+Shift+R"): modifiers Ctrl (or Control), Shift, Alt and Super (or Cmd, Win), and one ImGui key name, joined by
-// "+" in any case and spacing.
+// "Ctrl+Shift+R") and the scripts' shortcut(): modifiers Ctrl (or Control), Shift, Alt and Super (or Cmd, Win), and one
+// ImGui key name, joined by "+" in any case and spacing.
 export module imlui.input.key_chord;
 
 import std;
@@ -9,6 +9,10 @@ import imgui;
 import imlui.log;
 
 export namespace imlui {
+
+/// `text` ("Ctrl+Shift+M") as an ImGui key chord, or why it isn't one ("unknown key 'Foo'", "names no key, only
+/// modifiers"; an empty text: "no key").
+[[nodiscard]] std::expected<ImGuiKeyChord, std::string> tryParseKeyChord(std::string_view text);
 
 /// `text` ("Ctrl+Shift+M") as an ImGui key chord; 0 for an empty text, or for one it can't read (logged, naming
 /// `what`: the hotkey's owner, "memory overlay").
@@ -38,9 +42,9 @@ std::string_view trim(std::string_view s) {
 
 } // namespace
 
-ImGuiKeyChord parseKeyChord(std::string_view text, std::string_view what) {
+std::expected<ImGuiKeyChord, std::string> tryParseKeyChord(std::string_view text) {
     text = trim(text);
-    if (text.empty()) return 0;
+    if (text.empty()) return std::unexpected{"no key"};
     ImGuiKeyChord chord = 0;
     ImGuiKey key = ImGuiKey_None;
     std::size_t start = 0;
@@ -66,17 +70,21 @@ ImGuiKeyChord parseKeyChord(std::string_view text, std::string_view what) {
                     break;
                 }
             }
-            if (key == ImGuiKey_None) {
-                log::warn("{}: unknown hotkey '{}' (no hotkey)", what, text);
-                return 0;
-            }
+            if (key == ImGuiKey_None) return std::unexpected{std::format("unknown key '{}'", part)};
         }
     }
-    if (key == ImGuiKey_None) {
-        log::warn("{}: hotkey '{}' names no key (no hotkey)", what, text);
+    if (key == ImGuiKey_None) return std::unexpected{"names no key, only modifiers"};
+    return chord | key;
+}
+
+ImGuiKeyChord parseKeyChord(std::string_view text, std::string_view what) {
+    if (trim(text).empty()) return 0;
+    const auto chord = tryParseKeyChord(text);
+    if (!chord) {
+        log::warn("{}: hotkey '{}': {} (no hotkey)", what, text, chord.error());
         return 0;
     }
-    return chord | key;
+    return *chord;
 }
 
 } // namespace imlui

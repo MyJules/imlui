@@ -94,12 +94,17 @@ public:
 
     [[nodiscard]] bool minimized() const;
     [[nodiscard]] bool maximized() const;
+    /// The window fills its monitor (setFullscreen).
+    [[nodiscard]] bool fullscreen() const;
     /// The window has the keyboard focus (it is the active window).
     [[nodiscard]] bool focused() const;
     /// Minimizes, maximizes or restores the window (from minimized or maximized). Nothing before open().
     void minimize();
     void maximize();
     void restore();
+    /// Puts the window in fullscreen (borderless, the monitor's desktop mode: no mode change) or back to how it was
+    /// before (its size, maximized or not). Nothing before open().
+    void setFullscreen(bool on);
     /// The window's size in window coordinates (pixels on Windows, points on macOS); {0, 0} before open().
     [[nodiscard]] std::pair<int, int> size() const;
 
@@ -734,6 +739,12 @@ void Window::maximize() {
 }
 void Window::restore() {
     if (m_window) SDL_RestoreWindow(m_window);
+}
+bool Window::fullscreen() const { return m_window && (SDL_GetWindowFlags(m_window) & SDL_WINDOW_FULLSCREEN) != 0; }
+void Window::setFullscreen(bool on) {
+    if (!m_window) return;
+    SDL_SetWindowFullscreenMode(m_window, nullptr); // borderless desktop fullscreen, not an exclusive mode
+    SDL_SetWindowFullscreen(m_window, on);
 }
 
 std::pair<int, int> Window::size() const {

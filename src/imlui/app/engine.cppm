@@ -627,7 +627,10 @@ void Engine::renderPass() {
     beginFrameRequests(); // requests made from here on are for the next frame
     syncScale();
     // The window as this frame sees it: a TitleBar's restore glyph and dimmed buttons, windowMaximized() bindings.
-    setWindowState({.maximized = m_window.maximized(), .focused = m_window.focused(), .titleBar = m_window.titleBar()});
+    setWindowState({.maximized = m_window.maximized(),
+                    .fullscreen = m_window.fullscreen(),
+                    .focused = m_window.focused(),
+                    .titleBar = m_window.titleBar()});
     m_window.beginFrame();
     renderTree();
     // The error overlay and the fresh-reload hotkey: the reload runs between frames.
@@ -680,12 +683,17 @@ void Engine::applyPendingWindowAction() {
         else
             m_window.maximize();
         break;
+    case WindowAction::EnterFullscreen: m_window.setFullscreen(true); break;
+    case WindowAction::ExitFullscreen: m_window.setFullscreen(false); break;
+    case WindowAction::ToggleFullscreen: m_window.setFullscreen(!m_window.fullscreen()); break;
     case WindowAction::Close: m_window.requestClose(); break;
     }
     requestFramesFor(settleSeconds);
 }
 
 platform::WindowHit Engine::hitTest(float x, float y) const {
+    // Fullscreen: no edges to resize by and no drag areas (a drag would pull the window out of it). The app's own.
+    if (m_window.fullscreen()) return platform::WindowHit::Normal;
     const auto [w, h] = m_window.size();
     // The band is in screen coordinates like the point: dp times the monitor's content scale (not the zoom).
     return platform::windowHitTest(x, y, static_cast<float>(w), static_cast<float>(h), m_window.maximized(),
