@@ -101,10 +101,11 @@ resource `app:/main.lua`, e.g. `imlui::defaultConfig(argc, argv, imlui::embedded
 | `src/wrap/` | third-party wrappers: `lua` (+ `lua.stack_guard`), `imgui`, `imlui.log` (spdlog), `imlui.platform.window` (SDL3 + the ImGui platform backend), its renderers `imlui.platform.opengl_backend` (OpenGL 3.3) and `imlui.platform.gpu_backend` (SDL_GPU: Direct3D 12, Vulkan, Metal) behind `imlui.platform.render_backend` |
 | `src/imlui/color/` | `imlui.color.*`: colors and hex, OKLCH, tonal palettes |
 | `src/imlui/theme/` | `imlui.theme.*`: Material 3 scheme from a seed, typography, icons, DPI, mapping onto ImGuiStyle |
+| `src/imlui/input/` | `imlui.input.pointer_input`: pen and touch beyond ImGui's mouse, fed by the platform and the test injectors |
 | `src/imlui/lua/` | `imlui.lua.*`: Lua bridge (`Node` bindings and signals, values, errors, theme tables, Canvas painter, `imlui.native`) |
 | `src/imlui/widgets/` | `imlui.widgets.*`: Material widgets drawn with ImGui (buttons, selection, slider, fields, menus, ...) |
 | `src/imlui/ui/` | `imlui.ui.renderer` (walks the Lua element tree every frame and renders each element through the type registry), `imlui.ui.navigation_scope`, `imlui.ui.size_class` |
-| `src/imlui/runtime/` | `imlui.runtime.*`: what the type system and the elements run on: the app clock, frame requests, the main-thread queue and timers, the background pool, layout boxes and the layout cache, `IdMap`, what elements made in ImGui, the animation core |
+| `src/imlui/runtime/` | `imlui.runtime.*`: what the type system and the elements run on: the app clock, frame requests, the main-thread queue and timers, the background pool, layout boxes and the layout cache, `IdMap`, what elements made in ImGui, the animation core, the draw lists' transform (`draw_transform`), touch scrolling (`touch_scroll`) |
 | `src/imlui/ui/elements/` | `imlui.ui.elements.*`: the built-in elements, one typed `Element` class per module (`button.cppm`, `row.cppm`, ...), and `registerBuiltinTypes` (`builtin.cppm`) |
 | `src/imlui/types/` | `imlui.types.*`: the C++ type system: `ScriptObject`, `Element`, `Frame`, `TypeBuilder`, `LuaConvert`, `TypeRegistry`, and the common props every element has (`props`, `transition`, `presence`) |
 | `src/imlui/resources/` | `imlui.resources*`: resource names (`app:/main.lua`), the `Mount` interface, `DirectoryMount`, `EmbeddedMount`, `PakMount` and the `.pak` format, `Resources` (stacked mounts) |

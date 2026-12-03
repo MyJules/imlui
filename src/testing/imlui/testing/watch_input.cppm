@@ -8,12 +8,11 @@
 //     changes: the app sees only the input the test injects, and ImGui keeps the state the injected events gave it.
 //     The window class's own event watch (SDL_AddEventWatch, window.cppm) runs after the filter, so it doesn't see
 //     the dropped events either; none of them is one it handles.
-//   * ImGui's SDL backend replaces the mouse position by the OS pointer's when the app has the keyboard focus and the
-//     pointer is outside every window of the app (ImGui_ImplSDL3_UpdateMouseData). placeWatchCursor() keeps the OS
-//     pointer inside, where the test's pointer is: while the window has the focus it confines the pointer to it
-//     (SDL_SetWindowMouseGrab) and moves it there (SDL_WarpMouseInWindow). Without the focus the backend doesn't
-//     look at the OS pointer, so the pointer is left alone. Where SDL can't move the pointer (Wayland) the backend
-//     doesn't read it either (its global mouse state is off there).
+//   * placeWatchCursor() keeps the OS pointer where the test's pointer is, so a person sees it move to what is
+//     clicked: while the window has the focus it confines the pointer to it (SDL_SetWindowMouseGrab) and moves it
+//     there (SDL_WarpMouseInWindow); without the focus the pointer is left alone. What a test clicks doesn't depend on
+//     it: injected input owns ImGui's mouse against what the backend reads of the OS pointer on its own
+//     (imlui.platform.pointer_events). Where SDL can't move the pointer (Wayland), the overlay's pointer shows it.
 //
 // Main thread only, except the filter, which SDL calls on the thread that pushes an event: it reads atomics and takes
 // a lock only for a hotkey (keyboard events come from the main thread's event pump).

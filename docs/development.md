@@ -408,7 +408,7 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 
 **Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`,
 `smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.rerun`,
-`smoke.modes`), the UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`)
+`smoke.modes`), the UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`)
 and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
 labelled `gl`. Without a desktop session or a
 GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test presets, which also skip
@@ -1142,7 +1142,7 @@ stopping it, a `Slider` in a scroll view waiting for the drag to decide (and a t
 the pen not drag-scrolling, the pen driving a slider and a button, a `Canvas`'s mouse, pen (pressure, tilt, eraser,
 barrel, three samples in one frame) and finger strokes, a pen stroke that starts beside it, the two-finger gesture,
 a canvas in a scroll view keeping its finger, the painter's pen fields, `native.pen()` / `native.touches()`, the
-injectors' argument checks, and `imlui.ui.pointer_input` itself (one sample per pen update, the frame a sample
+injectors' argument checks, and `imlui.input.pointer_input` itself (one sample per pen update, the frame a sample
 belongs to, fingers and the system pinch). It resets `pointer::reset()` and `touch::reset()` around each test (both
 are global, like ImGui's context). `touch_gestures_test.cpp` drives the follow-ups the same way: nested scroll views
 handing a drag and a fling on at their end (and a view across the drag staying out of it), the overscroll (its
@@ -1154,7 +1154,7 @@ two-finger pan, a view that isn't zoomable, the system pinch, a `Canvas` keeping
 (`native.injectKey` holding Ctrl, `native.injectMouse`'s wheel: about the mouse, in and out and by a fraction of a
 notch, the range, no scrolling while Ctrl is held, Ctrl + Alt, nested zoomable views, a view that isn't zoomable), and a `Canvas`'s
 `onPointerHovered` / `onPointerLeft` (the pen's hover samples, a press and a lift, leaving the canvas and the range;
-the mouse), the pen's distance, slider and tangential pressure, and the hover samples of `imlui.ui.pointer_input`.
+the mouse), the pen's distance, slider and tangential pressure, and the hover samples of `imlui.input.pointer_input`.
 `scroll_view_position_test.cpp` covers a `ScrollView`'s position from a script and its scrollbars: `contentX` /
 `contentY` following the wheel and setting the scroll (bound or not, clamped and written back, NaN ignored, no frames
 asked for once settled), `scrollTo` / `scrollToTop` / `scrollToBottom` (also before the first render), a position set
@@ -1343,7 +1343,7 @@ every frame. `tests/rect_of_test.cpp` covers it.
 and `native.injectPen(x, y, opts?)` one pen update (`{ down, pressure, tiltX, tiltY, rotation, distance, slider,
 tangentialPressure, eraser, barrel }`, a
 field left out keeping its value, `{ proximity = false }` taking the pen away), each the way SDL sends them: into
-`imlui.ui.pointer_input` (what a `Canvas` and `native.pen()` / `native.touches()` read) and into ImGui's mouse, as a
+`imlui.input.pointer_input` (what a `Canvas` and `native.pen()` / `native.touches()` read) and into ImGui's mouse, as a
 touch screen (the first finger only) or as the pen. A touch press reaches ImGui a frame after its position (ImGui's
 "no hover before a touch press"), so give a finger two frames before it moves:
 
@@ -1362,7 +1362,15 @@ test; what the platform layer (`imlui.platform.pointer_events`) does with SDL's 
 
 ImGui processes a press and its release in different frames, so leave at least a frame between them, as above.
 `injectMouse` starts the same 0.3 s settle period as real input, so the UI renders and reacts without real input.
-While the window is focused and the real cursor is outside it, the ImGui SDL3 backend replaces injected positions
-with the real cursor position on every frame. Injected clicks are reliable while the real cursor rests over the
-window, or while the window isn't focused.
+Injected input owns ImGui's mouse until the next real mouse, pen or finger event of the app's windows: where the real
+pointer is doesn't matter, with multi-viewports on or off. Each frame the ImGui SDL3 backend reads the OS pointer on
+its own (`ImGui_ImplSDL3_UpdateMouseData`): with the window focused and the pointer outside it, it replaces the mouse
+position with the pointer's, and with multi-viewports on and the pointer over no window of the app, it reports as
+hovered a viewport without an OS window (its lookup of window id 0 matches the null handle of ImGui's implicit
+`Debug##Default` window's viewport, which exists when that 400 x 400 window doesn't fit inside the app window), so ImGui
+hit-tested no window and every injected click missed. While injected input owns the mouse, `Window::beginFrame`
+drops those readings (`imlui.platform.pointer_events`, `dropOsPointerReadings`) and ImGui finds the hovered viewport
+from the injected position. Real input is unchanged: nothing is dropped until something is injected. The vendored
+backend is unpatched. `ui_tests.watch_viewports` (label `gl`) clicks through the sample app with multi-viewports on in
+a 400 x 300 window; it failed before.
 Script errors and `log.error` output appear on stderr, which a CI job can scan.

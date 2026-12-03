@@ -156,7 +156,7 @@ Fluent 2's. What is left is listed in the [Roadmap](roadmap.md).
 | Snackbar (Toast) | a fade over `durationSlower` along `curveEasyEase`, in and out (CollapseDelayed's; its room in a toast stack isn't needed by one floating toast) |
 
 A surface's enter motion fades, moves and scales the vertices its window drew (`fluent::beginSurfaceMotion` /
-`endSurfaceMotion`, with `imlui.ui.draw_transform`); its layout and hit area stay put while it moves. imlui has no
+`endSurfaceMotion`, with `imlui.runtime.draw_transform`); its layout and hit area stay put while it moves. imlui has no
 reduced-motion setting yet, so the motion always runs.
 
 **Line heights.** Under Fluent, text of several lines (a `Text` with line breaks or `wrap`) spaces its lines by Fluent

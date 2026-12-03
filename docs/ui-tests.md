@@ -429,10 +429,17 @@ for unattended runs (the `gl` CTests run so): its window also opens without taki
 keyboard or the pointer of whoever works meanwhile.
 
 **Real input.** While a test runs, the real mouse, touch, pen and keyboard don't reach the app: an SDL event filter
-drops them (keeping the hotkeys), so ImGui sees only what the test injects. ImGui's SDL backend would still replace
-the injected mouse position with the OS pointer's when the window has the focus and the pointer is outside it; so
-while the window has the focus, the OS pointer is confined to it and moved to the test's pointer (you see it move to
-what is clicked; Alt+Tab or Escape gets it back). Without the focus the pointer is left alone, and needs to be.
+drops them (keeping the hotkeys), so ImGui sees only what the test injects. Injected input also owns ImGui's mouse
+against what ImGui's SDL backend reads of the OS pointer on its own each frame (its position when the window has the
+focus and the pointer is outside it; the viewport it is over, with multi-viewports on), so where the real pointer is
+doesn't change what a test clicks, with `viewports = true` too (see
+[Development](development.md#scripted-ui-tests)). While the window has the focus, the OS pointer is still confined to
+it and moved to the test's pointer, so you see it move to what is clicked (Alt+Tab or Escape gets it back); without
+the focus it is left alone.
+
+**Multi-viewports.** An app with `viewports = true` runs its watched tests with multi-viewports on, as it ships
+(`ui_tests.watch_viewports` checks clicks so). Headless runs have no OS windows, so the flag changes nothing there:
+queries, `t:hover`, screenshots and the rest see the app window alone either way.
 
 **The clock is real.** Timers, animations and `ui.time()` run on wall time: `t:wait(2000)` takes two seconds, and
 `t.timeout` and `t:waitUntil`'s timeout are wall time too. The time an action is held (`--slow`, `--step`) isn't

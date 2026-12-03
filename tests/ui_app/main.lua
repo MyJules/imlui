@@ -8,8 +8,11 @@ counter = state { count = 0, name = "" }
 picks = state { picked = "", more = false }
 fruits = { "Apple", "Banana", "Cherry" }
 
+-- IMLUI_UI_APP_VIEWPORTS=1: multi-viewports on (ui_tests.watch_viewports: injected clicks with viewports on).
+local viewports = os.getenv("IMLUI_UI_APP_VIEWPORTS") == "1"
+
 return ApplicationWindow {
-    title = "UI test app", width = 640, height = 480,
+    title = "UI test app", width = 640, height = 480, viewports = viewports,
     org = "imlui", app = "ui_test_app", -- ui.storage (in a temporary folder per test)
     Column {
         padding = 16, spacing = 8,

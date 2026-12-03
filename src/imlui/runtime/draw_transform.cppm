@@ -29,7 +29,7 @@
 // culling look at the layout, not at where the drawing goes: mark() widens the clip rect while a moved element renders
 // to what lands inside its bound once moved (by its size on the last frame), so a shrunk column shows its lower
 // children and a text its lower lines. Its commands are cut back to the bound afterwards.
-export module imlui.ui.draw_transform;
+export module imlui.runtime.draw_transform;
 
 import std;
 

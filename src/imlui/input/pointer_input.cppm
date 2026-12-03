@@ -10,7 +10,7 @@
 // Positions are in window coordinates (ImGui's units, the main viewport's origin at 0, 0); toImGui() adds the main
 // viewport's position, which is where the window is with multi-viewports on.
 // Main thread only.
-export module imlui.ui.pointer_input;
+export module imlui.input.pointer_input;
 
 import std;
 

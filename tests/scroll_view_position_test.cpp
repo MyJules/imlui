@@ -13,8 +13,8 @@ import imlui.theme.dpi;
 import imlui.theme.theme;
 import imlui.ui.elements.scroll_view;
 import imlui.runtime.frame_request;
-import imlui.ui.pointer_input;
-import imlui.ui.touch_scroll;
+import imlui.input.pointer_input;
+import imlui.runtime.touch_scroll;
 import imlui.test.headless_frame;
 
 using namespace imlui;

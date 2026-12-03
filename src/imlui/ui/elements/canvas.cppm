@@ -3,12 +3,12 @@
 // area in dp relative to its top-left corner.
 //
 // Pointer events: onPointerPressed / onPointerMoved / onPointerReleased(self, e) follow a stroke of the mouse, the pen
-// (every pen sample of the frame, with pressure, tilt and the other axes: imlui.ui.pointer_input) or each finger on it,
+// (every pen sample of the frame, with pressure, tilt and the other axes: imlui.input.pointer_input) or each finger on it,
 // onPointerHovered / onPointerLeft(self, e) the mouse or the pen moving over it without pressing (the pen in range
 // above the tablet, every hover sample), and onGesture(self, g) two or more fingers' pinch, rotation and pan (or the
 // system's pinch). A canvas with any of those
 // handlers keeps a finger that lands on it: a scroll view around it doesn't scroll with that finger
-// (imlui.ui.touch_scroll).
+// (imlui.runtime.touch_scroll).
 export module imlui.ui.elements.canvas;
 
 import std;
@@ -28,8 +28,8 @@ import imlui.types.lua_types;
 import imlui.types.type_builder;
 import imlui.runtime.clock;
 import imlui.ui.enum_names;
-import imlui.ui.pointer_input;
-import imlui.ui.touch_scroll;
+import imlui.input.pointer_input;
+import imlui.runtime.touch_scroll;
 
 export namespace imlui {
 

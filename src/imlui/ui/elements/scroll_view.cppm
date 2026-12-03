@@ -6,11 +6,11 @@
 // gives it a new path, so ImGui would start the new window at the top. The element remembers its scroll and
 // puts it back when its window appears at another path.
 //
-// A touch drag on the content scrolls it, and a fast release flings it (imlui.ui.touch_scroll decides which views a
+// A touch drag on the content scrolls it, and a fast release flings it (imlui.runtime.touch_scroll decides which views a
 // drag belongs to, and shares it out between nested ones): the view offers itself to a touch press over it, and moves
 // its scroll by the gesture's delta before its window begins, so the content follows the finger on the same frame.
 // Pulled past an end, it draws the overscroll touch_scroll keeps for it by transforming what its content drew
-// (imlui.ui.draw_transform): a stretch anchored at that end, or a shift; the layout and the hit tests don't move.
+// (imlui.runtime.draw_transform): a stretch anchored at that end, or a shift; the layout and the hit tests don't move.
 //
 // Zoom (`zoomable`): two fingers that landed on the view and pinch (or a trackpad's system pinch over it, unless
 // something inside under the mouse takes it: a Canvas with onGesture, an inner zoomable view) change its two-way
@@ -45,12 +45,12 @@ import imlui.types.type_builder;
 import imlui.ui.elements.stack_props;
 import imlui.runtime.layout_box;
 import imlui.ui.enum_names;
-import imlui.ui.draw_transform;
+import imlui.runtime.draw_transform;
 import imlui.runtime.frame_request;
 import imlui.runtime.owned_windows;
-import imlui.ui.pointer_input;
+import imlui.input.pointer_input;
 import imlui.types.props;
-import imlui.ui.touch_scroll;
+import imlui.runtime.touch_scroll;
 
 export namespace imlui {
 

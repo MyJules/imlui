@@ -3,7 +3,7 @@
 // release, a tap still clicking, a Slider in a scroll view not following a scrolling drag, the mouse and the pen not
 // scrolling, a Canvas's pointer events from the mouse, the pen (pressure, tilt, eraser, barrel, every sample of a
 // frame) and fingers, its two-finger gesture and its claim on the fingers that draw, native.pen() and
-// native.touches(), and imlui.ui.pointer_input's pen samples and frame boundaries.
+// native.touches(), and imlui.input.pointer_input's pen samples and frame boundaries.
 #include <gtest/gtest.h>
 
 import std;
@@ -20,8 +20,8 @@ import imlui.ui.elements.list_view;
 import imlui.ui.elements.scroll_view;
 import imlui.ui.elements.slider;
 import imlui.runtime.frame_request;
-import imlui.ui.pointer_input;
-import imlui.ui.touch_scroll;
+import imlui.input.pointer_input;
+import imlui.runtime.touch_scroll;
 import imlui.test.headless_frame;
 import imlui.test.last_item_probe;
 

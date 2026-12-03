@@ -48,7 +48,7 @@ export using ::ImGuiDockNode; // DockSpace: its layout, built with the DockBuild
 // a dock node's tabs: a DockSpace saves and restores their order and the selected one (imlui.ui.elements.dock_space)
 export using ::ImGuiTabBar;
 export using ::ImGuiTabItem;
-// draw lists' vertices and commands, and a window's child windows: the common visual props (imlui.ui.draw_transform)
+// draw lists' vertices and commands, and a window's child windows: the common visual props (imlui.runtime.draw_transform)
 export using ::ImDrawVert;
 export using ::ImDrawCmd;
 export using ::ImGuiWindowFlags_ChildWindow;
@@ -373,7 +373,7 @@ export using ::ImGuiColorEditFlags_NoTooltip;
 export using ::ImGuiMouseSource_Mouse;
 export using ::ImGuiMouseSource_TouchScreen;
 export using ::ImGuiMouseSource_Pen;
-// internal: touch scrolling asks whether a press is on a window's scrollbar (imlui.ui.touch_scroll)
+// internal: touch scrolling asks whether a press is on a window's scrollbar (imlui.runtime.touch_scroll)
 export using ::ImGuiAxis;
 export using ::ImGuiAxis_X;
 export using ::ImGuiAxis_Y;
@@ -656,7 +656,7 @@ using ImGui::GetItemID;
 using ImGui::GetItemFlags;
 using ImGui::PushItemFlag;
 using ImGui::PopItemFlag;
-// internal: a touch drag that becomes a scroll takes the press from the item under the finger (imlui.ui.touch_scroll)
+// internal: a touch drag that becomes a scroll takes the press from the item under the finger (imlui.runtime.touch_scroll)
 using ImGui::GetActiveID;
 using ImGui::SetActiveID;
 using ImGui::ClearActiveID;

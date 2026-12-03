@@ -619,7 +619,7 @@ void Window::handleEvent(const SDL_Event& event) {
     }
     const int queued = imguiQueuedEvents();
     ImGui_ImplSDL3_ProcessEvent(&event);
-    // Pen, finger and pinch events (imlui.ui.pointer_input), and the pen's mouse events marked as the pen's.
+    // Pen, finger and pinch events (imlui.input.pointer_input), and the pen's mouse events marked as the pen's.
     if (forwardPointerEvent(event, m_window, queued)) m_hadEvents = true;
     switch (event.type) {
     case SDL_EVENT_QUIT: m_shouldClose = true; break;
@@ -775,7 +775,11 @@ void Window::beginFrame() {
     }
     if (m_backend) {
         m_backend->newFrame();
+        const int queued = imguiQueuedEvents();
         ImGui_ImplSDL3_NewFrame();
+        // While injected input owns the mouse, what the backend just read of the OS pointer doesn't apply
+        // (imlui.platform.pointer_events).
+        dropOsPointerReadings(queued);
     }
     ImGui::NewFrame();
 }

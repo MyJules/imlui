@@ -18,7 +18,7 @@
 //   toast:        CollapseDelayed's fade, 400ms in and out along curveEasyEase (its room opening and closing in the
 //                 stack, 200ms each, is left out: a lone floating toast pushes nothing)
 //
-// The surfaces move after they are drawn: their window's vertices are faded, moved and scaled (imlui.ui.draw_transform)
+// The surfaces move after they are drawn: their window's vertices are faded, moved and scaled (imlui.runtime.draw_transform)
 // when they end; their layout and hit testing stay where they are.
 export module imlui.skin.fluent.motion;
 
@@ -28,7 +28,7 @@ import imgui;
 import imlui.color;
 import imlui.skin.fluent.control_colors;
 import imlui.skin.fluent.state;
-import imlui.ui.draw_transform;
+import imlui.runtime.draw_transform;
 import imlui.runtime.animation;
 import imlui.diag.cache_registry;
 
