@@ -209,6 +209,9 @@ private:
 };
 /// rawget of `t[key]` for the table at `idx`: pushes the value, returns its type (rawgetfield with a Key).
 Type rawget(State* state, int idx, const Key& key);
+/// Pushes the string `key` names, from the state's key cache (no hashing or lookup of the name): the key of a raw write
+/// (rawset) of a field read with rawget(state, idx, key).
+void pushkey(State* state, const Key& key);
 void setfield(State* state, int idx, const char* k);
 Type gettable(State* state, int idx);
 void settable(State* state, int idx);
@@ -754,6 +757,7 @@ int Key::nextSlot() {
 Type rawget(State* state, int idx, const Key& key) {
     return toType(imlui_lua_rawgetkey(state, idx, key.slot(), key.name().c_str()));
 }
+void pushkey(State* state, const Key& key) { imlui_lua_pushkey(state, key.slot(), key.name().c_str()); }
 void setfield(State* state, int idx, const char* k) { lua_setfield(state, idx, k); }
 Type gettable(State* state, int idx) { return toType(lua_gettable(state, idx)); }
 void settable(State* state, int idx) { lua_settable(state, idx); }

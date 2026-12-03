@@ -527,8 +527,11 @@ namespace {
 constexpr const char* linksKey = "imlui.objects";
 
 /// Pushes the links table, creating it on first use.
+/// linksKey through the state's key cache: every element's construction reads it (attach), with no lookup of the name.
+const lua::Key linksSlot{linksKey};
+
 void pushLinks(lua::State* state) {
-    if (lua::getfield(state, lua::registryIndex, linksKey) == lua::Type::Table) return;
+    if (lua::rawget(state, lua::registryIndex, linksSlot) == lua::Type::Table) return;
     lua::pop(state);
     lua::createtable(state, 0, 8);
     lua::createtable(state, 0, 1);

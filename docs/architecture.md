@@ -928,6 +928,15 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
   - The constructor (`finishElement`) links its children (positional, `menu` / `menuBar` / `header` / `otherwise`,
     a `Responsive`'s classes) to its *holder*: itself, or for an inline container its own parent, so inline
     containers are skipped. When an inline container gets a parent, its children are re-linked.
+  - Most elements skip `finishElement`: a constructor of a registered type called with a fresh table (no
+    metatable, none of `parent`, `__list`, `__box`, `__inline` or the element-valued keys above: `NOT_PLAIN_KEYS`)
+    makes one C++ call, `types.build(props, name, linkChild)` (`libBuild` in `src/imlui/types/registry.cppm`). It reads
+    `id` and `lastIndex`, attaches the instance (`__type` set raw in a hash part sized once for it and `__native`,
+    the type's metatable), and links the positional children that are elements: their type's metatable when they
+    have none, `parents[child] = props`. A child it can't link without running Lua (an inline container, an
+    unregistered type, a metatable of its own, another parent already: `==` could call an `__eq`) goes to the DSL's
+    `linkChild`. The DSL then records the scope and registers the id. For any other table `build` returns false
+    having changed nothing, and the constructor takes the general path.
   - Delegates and `Loader` / `Responsive` items are linked when built or shown.
 
 ## Hot reload

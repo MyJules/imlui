@@ -368,6 +368,31 @@ TEST_F(ElementScopesTest, AFreshTableAndOneWithAMetatableBuildTheSameElement) {
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 
+// The short path links its positional children in C++ (types.build) and hands the ones it can't to the DSL's
+// linkChild: every kind of child ends up as the general path links it.
+TEST_F(ElementScopesTest, TheShortPathLinksEveryKindOfChild) {
+    run(R"(
+        local types = require("imlui.types")
+        bare = { __type = "Probe" }                      -- a registered type's table built without the constructor
+        unknown = { __type = "NoSuchType" }              -- a type that isn't registered (the DSL's PLAIN_META)
+        own = setmetatable({ __type = "Probe" }, {})     -- a metatable of its own, kept
+        moved = Probe {}
+        first = Column { moved }
+        twice = Probe {}
+        notElement = { __type = 5 }
+        root = Column { bare, unknown, own, moved, twice, twice, notElement,
+                        If { condition = true, Probe { id = "inIf" } } }
+        assert(getmetatable(bare) == types.meta("Probe") and rawget(bare, "__native") == nil, "bare: the shared meta")
+        assert(bare.parent == root and unknown.parent == root, "bare and unknown")
+        assert(getmetatable(unknown).__imlui_shared, "unknown: the DSL's shared metatable")
+        assert(getmetatable(own).__index == nil and types.parents[own] == root, "own: its metatable kept, linked")
+        assert(moved.parent == root, "a child moves to its new parent")
+        assert(twice.parent == root, "a child listed twice")
+        assert(types.parents[notElement] == nil and getmetatable(notElement) == nil, "not an element")
+        assert(root[8].parent == root and inIf.parent == root, "an inline container's children: its holder"))");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
 TEST_F(ElementScopesTest, AnInlineRootHoldsItsChildren) {
     run(R"(
         made = {}
