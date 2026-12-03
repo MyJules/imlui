@@ -566,7 +566,7 @@ TEST_F(LuaWrapperTest, CompactHashShrinksASparseHashPart) {
     EXPECT_EQ(keys.others, 11);
 }
 
-// The hidden key (lua::hiddenKey(), the one local patch to Lua: ltable.c's luaH_next) holds a value no traversal shows:
+// The hidden key (lua::hiddenKey(), a local patch to Lua: ltable.c's luaH_next) holds a value no traversal shows:
 // `next`, `pairs` and lua::next skip it, so a script can't read or clear it, and intKeys doesn't count it. A raw read
 // finds it, and the collector keeps it as long as the table, in either collector mode.
 TEST_F(LuaWrapperTest, TheHiddenKeyIsSkippedByEveryTraversal) {
@@ -607,6 +607,58 @@ TEST_F(LuaWrapperTest, TheHiddenKeyIsSkippedByEveryTraversal) {
         run("t = nil collectgarbage() collectgarbage() return w[1] == nil");
         EXPECT_TRUE(lua::toboolean(m_state, -1)) << "the table gone, so is its hidden value";
         lua::pop(m_state);
+    }
+}
+
+namespace {
+
+/// The block of the userdata `b` (PushUserdataFailsOnceTheCollectorSeparatedIt), and what pushuserdata answered for it
+/// from the finalizer of `a`.
+void* separatedBlock = nullptr;
+int pushedFromFinalizer = -1;
+
+int finalizerPushingB(lua::State* state) {
+    pushedFromFinalizer = lua::pushuserdata(state, separatedBlock, 1) ? 1 : 0;
+    if (pushedFromFinalizer) lua::pop(state);
+    return 0;
+}
+
+} // namespace
+
+// lua::pushuserdata (imlui_lua_pushuserdata, with a local patch to Lua: lgc.c's separatetobefnz marks what it
+// separates) pushes a userdata from its block while it lives, and no more once the collector found it unreachable: in
+// the finalizer of `a`, collected in the same cycle as `b` (made first, so finalized after it), `b` isn't pushed,
+// as a weak table's value would read nil. In either collector mode.
+TEST_F(LuaWrapperTest, PushUserdataFailsOnceTheCollectorSeparatedIt) {
+    for (const char* mode : {"generational", "incremental"}) {
+        SCOPED_TRACE(mode);
+        run(std::string{"collectgarbage('"} + mode + "') return true");
+        lua::pop(m_state);
+        separatedBlock = lua::newuserdata(m_state, 16, 1); // b, with a __gc so the collector separates it
+        lua::createtable(m_state, 0, 1);
+        lua::pushcfunction(m_state, [](lua::State*) { return 0; });
+        lua::setfield(m_state, -2, "__gc");
+        lua::setmetatable(m_state, -2);
+        lua::newtable(m_state); // b's user value
+        lua::setiuservalue(m_state, -2, 1);
+        lua::setglobal(m_state, "b");
+        lua::newuserdata(m_state, 16, 0); // a
+        lua::createtable(m_state, 0, 1);
+        lua::pushcfunction(m_state, &finalizerPushingB);
+        lua::setfield(m_state, -2, "__gc");
+        lua::setmetatable(m_state, -2);
+        lua::setglobal(m_state, "a");
+        run("collectgarbage() collectgarbage() return true");
+        lua::pop(m_state);
+        ASSERT_TRUE(lua::pushuserdata(m_state, separatedBlock, 1)) << "alive";
+        lua::getglobal(m_state, "b");
+        EXPECT_TRUE(lua::rawequal(m_state, -1, -2));
+        EXPECT_EQ(lua::getiuservalue(m_state, -2, 1), lua::Type::Table);
+        lua::pop(m_state, 3);
+        pushedFromFinalizer = -1;
+        run("a = nil b = nil collectgarbage() return true");
+        lua::pop(m_state);
+        EXPECT_EQ(pushedFromFinalizer, 0) << "b was separated with a, its finalizer still pending";
     }
 }
 

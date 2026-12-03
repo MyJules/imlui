@@ -9,11 +9,19 @@
 /// 5.4's off). A hash seed like luaL_newstate's (luaL_makeseed). NULL when the state can't be created.
 lua_State* imlui_lua_newstate(lua_Alloc f, void* ud);
 
-/// The hidden key: a light userdata that no traversal returns (lua_next, `next`, `pairs` skip it: the one local patch to
+/// The hidden key: a light userdata that no traversal returns (lua_next, `next`, `pairs` skip it: a local patch to
 /// Lua, in ltable.c's luaH_next), so no script can obtain it, read what a table holds under it or clear it. Read and
 /// written with lua_rawgetp / lua_rawsetp; never with lua_gettable / lua_settable (a metamethod would see the key).
 /// The value is an ordinary table entry: the collector keeps it alive as long as the table (unless the table is weak).
 const void* imlui_lua_hiddenkey(void);
+
+/// Pushes the full userdata whose memory block (lua_touserdata's address) is `block`, made with `nuvalue` user values
+/// (lua_newuserdatauv), and returns 1; pushes nothing and returns 0 once the collector has found it unreachable and
+/// separated it for finalization (its __gc is pending or ran: the other local patch, lgc.c's separatetobefnz, marks it
+/// then), as a weak table's value would read nil from then on. For C++ code that keeps the address of a userdata with
+/// a __gc whose finalizer tells it the userdata is gone: until then the block is valid. Only such a userdata, of this
+/// state.
+int imlui_lua_pushuserdata(lua_State* L, void* block, int nuvalue);
 
 /// Makes room in the hash part of the table at `idx` for `n` more keys, in one resize: a table that gets several new
 /// keys at once (an element table: `__type`, then `__native`) otherwise grows at each key that doesn't fit, which

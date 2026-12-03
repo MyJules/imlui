@@ -252,6 +252,11 @@ const void* hiddenKey();
 /// rawgetp / rawsetp under hiddenKey().
 inline Type rawgethidden(State* state, int idx) { return rawgetp(state, idx, hiddenKey()); }
 inline void rawsethidden(State* state, int idx) { rawsetp(state, idx, hiddenKey()); }
+/// Pushes the full userdata whose memory block is `block` (touserdata's address; made with `nuvalue` user values) and
+/// returns true, unless the collector has found it unreachable and separated it for finalization (its __gc is pending
+/// or ran: imlui_lua_pushuserdata), then pushes nothing and returns false, as a weak table's value would read nil. For
+/// C++ code that keeps the address of a userdata with a __gc that tells it when the userdata goes (an element's box).
+bool pushuserdata(State* state, void* block, int nuvalue);
 /// t[k] = v (raw) with the key below the value on top; pops both.
 void rawset(State* state, int idx);
 bool rawequal(State* state, int idx1, int idx2);
@@ -792,6 +797,7 @@ int setmetatable(State* state, int idx) { return lua_setmetatable(state, idx); }
 Type rawgetp(State* state, int idx, const void* p) { return toType(lua_rawgetp(state, idx, p)); }
 void rawsetp(State* state, int idx, const void* p) { lua_rawsetp(state, idx, p); }
 const void* hiddenKey() { return imlui_lua_hiddenkey(); }
+bool pushuserdata(State* state, void* block, int nuvalue) { return imlui_lua_pushuserdata(state, block, nuvalue) != 0; }
 void rawset(State* state, int idx) { lua_rawset(state, idx); }
 bool rawequal(State* state, int idx1, int idx2) { return lua_rawequal(state, idx1, idx2) != 0; }
 Type getiuservalue(State* state, int idx, int n) { return toType(lua_getiuservalue(state, idx, n)); }

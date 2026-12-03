@@ -1013,6 +1013,12 @@ static GCObject **findlast (GCObject **p) {
 }
 
 
+/* imlui patch (external/lua_cxx/imlui_lua.cpp, docs/architecture.md
+** "Third-party code"): the build may note each object it separates. */
+#if !defined(IMLUI_LUA_SEPARATED)
+#define IMLUI_LUA_SEPARATED(o)	((void)0)
+#endif
+
 /*
 ** Move all unreachable objects (or 'all' objects) that need
 ** finalization from list 'finobj' to list 'tobefnz' (to be finalized).
@@ -1035,6 +1041,7 @@ static void separatetobefnz (global_State *g, int all) {
       curr->next = *lastnext;  /* link at the end of 'tobefnz' list */
       *lastnext = curr;
       lastnext = &curr->next;
+      IMLUI_LUA_SEPARATED(curr);  /* imlui patch */
     }
   }
 }

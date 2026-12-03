@@ -117,7 +117,15 @@ Follow-ups not scheduled yet:
   `nested` and `loader` 5000 4 to 6% shorter (42.8 / 41.3, 57.8 / 54.4, 63.7 / 60.5, 56.7 / 54.6 ms), `eager` 5000's
   build about 5% (a bimodal measure: its lower mode 34.7 / 33.1 ms), steady frames the same; memory (`drop --count
   10000`) a little up, the element tables' hash parts sized for one more key against the side table they no longer
-  fill: Lua heap peak 76.3 / 77.3 MiB, private peak 91.3 / 93.3. Kept in a side table: the parent (a hidden slot holds
+  fill: Lua heap peak 76.3 / 77.3 MiB, private peak 91.3 / 93.3. Then the instance found its table through its box
+  (`lua::pushuserdata` from the box's address, its user value the table; a second marked patch, in `lgc.c`'s
+  `separatetobefnz`, marks the boxes the collector found unreachable, so a table being collected is never handed
+  back), so elements no longer enter `imlui.objects` either (21 runs, step 1 / step 2): first frames 5000 `tiles`
+  43.5 / 42.8, `controls` 56.1 / 54.5, `nested` 60.7 / 57.0, `loader` 57.0 / 53.9 ms (faster in 13 to 21 of the 21
+  paired runs), `eager` 5000's build (lower mode) 35.3 / 32.6 ms, steady frames of `loader` 5000 (a dropped item per
+  frame) 0.865 / 0.810 ms; memory 77.3 / 76.8 MiB Lua peak, 93.3 / 92.1 private peak (master 76.3, 91.3), the Lua heap
+  after the drop 5.2 / 4.0 MiB. Both together against master: first frames 5000 3 to 12% shorter (`nested` 65.6 /
+  57.0 ms), `eager` 5000's build 8% (lower mode 35.6 / 32.6 ms). Kept in a side table: the parent (a hidden slot holds
   its value strongly, and a child a script keeps, moved out of its parent without a relink, would keep the whole old
   parent alive; `parent` must stay weak). Options weighed for the slot: a `Table` field (8 bytes more for every
   table, 16 in the pool's 16-byte classes, and the collector's traversal, barriers and weak-table clearing patched

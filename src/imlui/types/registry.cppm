@@ -642,6 +642,11 @@ void pushPerType(lua::State* state, const lua::Key& key, const TypeInfo* info) {
     lua::remove(state, -2);
 }
 
+/// LuaFunction::Owner's pusher: pushes the table of the element `object` (a ScriptObject) onto `state`.
+bool pushOwnerTable(lua::State* state, const void* object) {
+    return static_cast<const ScriptObject*>(object)->pushSelf(state);
+}
+
 // ------------------------------------------------------------ metamethods
 
 int instanceGc(lua::State* state) {
@@ -845,7 +850,7 @@ void syncProperty(lua::State* state, const Node& node, Box& b, std::size_t index
     }
     // A function the value holds (a LuaFunction property) is kept with the element, not in the registry: one that
     // refers to the element doesn't keep it alive.
-    const LuaFunction::Owner owner{b.object->objectId()};
+    const LuaFunction::Owner owner{b.object->objectId(), &pushOwnerTable, b.object};
     if (p.assign(state, -1, *b.object) == TypeInfo::Assign::TypeMismatch)
         luaui::reportError(mismatchMessage(state, -1, info, p));
     lua::pop(state);
@@ -1032,7 +1037,7 @@ int methodTrampoline(lua::State* state) {
             if (!b->object) lua::error(state, "method called on a destroyed object");
             // The functions an element's method keeps (its arguments, a future's link) are kept with the element; a
             // singleton's in the registry.
-            const LuaFunction::Owner owner{b->element ? b->object->objectId() : 0};
+            const LuaFunction::Owner owner{b->element ? b->object->objectId() : 0, &pushOwnerTable, b->object};
             return method.call(state, *b->object, 2);
         },
         info->name(), " method"); // (TypeBuilder methods report their own exceptions, with the method name)
@@ -1257,7 +1262,8 @@ Box* attachInstance(lua::State* state, int tbl, const TypeInfo& info) {
     } else {
         lua::pop(state); // the table has its own metatable: keep it (methods unreachable via `:`)
     }
-    b->element->attach(state, tbl, false, &info, &pushProperty);
+    // Linked through the box (its user value is the table): no entry in a side table.
+    b->element->attach(state, tbl, false, &info, &pushProperty, lua::touserdata(state, ud));
     lua::pop(state); // ud
     return b;
 }
