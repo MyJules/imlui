@@ -74,6 +74,7 @@ if not typesOk then types = nil end
 
 local ui = {}
 ui.native = native
+
 -------------------------------------------------------------------------------
 -- Element ids and their scopes
 -------------------------------------------------------------------------------
@@ -105,6 +106,12 @@ end
 -- The elements registered under an id since the last ui.__tick. Ids are weak, so until then, while a script still
 -- builds its tree (`Text { id = "title" }` as a statement, used by name in the root later), they're kept here.
 local pinned = {}
+-- ui.__tick lets them go at the start of every frame: the tree holds what it shows now.
+local function unpinIds()
+    if pinned[1] ~= nil then pinned = {} end
+end
+-- The list of them now, for the memory stats (unpinIds replaces it).
+local function pinnedIds() return pinned end
 
 -- A to-be-closed value that pops the innermost scope: `local _ <close> = POP_SCOPE` right after pushing one keeps
 -- the stack right however the block is left, a component that raises included.
@@ -459,6 +466,11 @@ local function noteBuilt()
         collectgarbage("stop")
     end
 end
+-- Counts a delegate a container built (a Repeater's or a ListView's): in a bulk build that counts delegates, the
+-- Repeater call's (beginBulk), noteBuilt.
+local function noteDelegate()
+    if bulk and not bulkElements then noteBuilt() end
+end
 
 -------------------------------------------------------------------------------
 -- Elements
@@ -554,6 +566,25 @@ function ui.RadioButton(props)
         props.__radioGroup = members
     end
     return props
+end
+
+
+--- Reusable component: `fn(props, ids)` builds one instance's element tree. Locals created inside are per instance
+--- (like a QML component's own properties), and so is `ids`: the ids declared while fn runs (nested elements
+--- included, but not those of a nested component instance, which has its own) register there instead of at app
+--- level, so two instances don't clash and the ids aren't free names. `MyComp { id = "x" }` registers the instance's
+--- root element as `x` in the scope that creates the instance. The functions of the instance's elements (bindings,
+--- handlers) and the timers and watchers it sets up run in its scope later too (see scopeOf), so the elements they
+--- build register in `ids` as well.
+function ui.component(fn)
+    return function(props)
+        props = props or {}
+        local scope = newScope("component", fn)
+        local root = inScope(scope, fn, props, scope.ids)
+        local id = type(props) == "table" and rawget(props, "id") or nil
+        if id ~= nil and type(root) == "table" then registerIn(scopes[#scopes] or nil, root, id) end
+        return root
+    end
 end
 
 -------------------------------------------------------------------------------
@@ -702,23 +733,6 @@ function ui.bind(t, k)
     return { __bind = true, t = t, k = k }
 end
 
---- Reusable component: `fn(props, ids)` builds one instance's element tree. Locals created inside are per instance
---- (like a QML component's own properties), and so is `ids`: the ids declared while fn runs (nested elements
---- included, but not those of a nested component instance, which has its own) register there instead of at app
---- level, so two instances don't clash and the ids aren't free names. `MyComp { id = "x" }` registers the instance's
---- root element as `x` in the scope that creates the instance. The functions of the instance's elements (bindings,
---- handlers) and the timers and watchers it sets up run in its scope later too (see scopeOf), so the elements they
---- build register in `ids` as well.
-function ui.component(fn)
-    return function(props)
-        props = props or {}
-        local scope = newScope("component", fn)
-        local root = inScope(scope, fn, props, scope.ids)
-        local id = type(props) == "table" and rawget(props, "id") or nil
-        if id ~= nil and type(root) == "table" then registerIn(scopes[#scopes] or nil, root, id) end
-        return root
-    end
-end
 
 -------------------------------------------------------------------------------
 -- Signals: several listeners
@@ -839,37 +853,96 @@ end
 if types ~= nil then types.setDispatch(dispatch) end
 
 -------------------------------------------------------------------------------
--- Dynamic children: Repeater, ListView, If, Loader
+-- Timers & misc
+-------------------------------------------------------------------------------
+
+local timers, nextTimer = {}, 0
+
+-- A timer set inside a component instance or delegate runs in its id scope, and stops when the scope is collected
+-- (its function is a record of the scope, see newRecord). Frames are on demand: it asks for the frame it's due in
+-- (ui.__tick asks for the following ones), also when it was set while the app sleeps (a posted function) or during a
+-- frame, whose own request for the next due time was already made.
+-- `owned` false: a timer of the async machinery (sleep, timeout), which belongs to its future, not to the scope: a
+-- task awaiting a sleep in a component instance that goes away still resumes (and finishes, or is cancelled).
+local function addTimer(fn, ms, rep, owned)
+    nextTimer = nextTimer + 1
+    local rec = owned and newRecord(fn) or appRecord(fn)
+    timers[nextTimer] = { rec = rec, interval = ms / 1000, due = native.time() + ms / 1000, rep = rep }
+    native.requestFrame(ms / 1000)
+    return nextTimer
+end
+local function describe(ms) return type(ms) == "number" and tostring(ms) or type(ms) end
+-- Raises at the caller of `fn` (setTimeout, sleep, timeout) unless `ms` is a finite number >= 0.
+local function checkDelay(fn, ms)
+    if type(ms) ~= "number" or not (ms >= 0 and ms < math.huge) then
+        error(fn .. ": the delay must be a finite number of milliseconds >= 0, got " .. describe(ms), 3)
+    end
+end
+--- `ms` must be a finite number >= 0 (nil is 0): a NaN or infinite delay would never fire, and a NaN due time would
+--- keep the app rendering continuously.
+function ui.setTimeout(fn, ms)
+    if type(fn) ~= "function" then error("setTimeout: a function expected, got " .. type(fn), 2) end
+    if ms == nil then ms = 0 end
+    checkDelay("setTimeout", ms)
+    return addTimer(fn, ms, false, true)
+end
+--- `ms` must be a positive, finite number: an interval of 0 (or nil) would run every frame and keep the app
+--- rendering continuously.
+function ui.setInterval(fn, ms)
+    if type(fn) ~= "function" then error("setInterval: a function expected, got " .. type(fn), 2) end
+    if type(ms) ~= "number" or not (ms > 0 and ms < math.huge) then
+        error("setInterval: the interval must be a positive, finite number of milliseconds, got " .. describe(ms), 2)
+    end
+    return addTimer(fn, ms, true, true)
+end
+--- Stops a timer. An id that isn't one (nil, from a timer that was never set) is ignored.
+function ui.clearTimer(id)
+    if id == nil or id ~= id then return end -- nil or NaN can't index a table
+    local t = timers[id]
+    if t ~= nil then
+        timers[id] = nil
+        dropRecord(t.rec)
+    end
+end
+
+local frameCallbacks = {} -- records (see newRecord)
+--- Calls fn(time) at the start of every rendered frame. Frames are rendered on
+--- demand: call ui.requestFrame() from fn to keep them coming while animating.
+--- Returns a function that removes the callback.
+--- Inside a component instance or delegate, fn runs in its id scope (like the timers and watchers) and is dropped
+--- with it (when its elements are collected).
+function ui.onFrame(fn)
+    if type(fn) ~= "function" then error("onFrame: a function expected, got " .. type(fn), 2) end
+    local rec = newRecord(fn)
+    addRecord(frameCallbacks, rec)
+    return function()
+        dropRecord(rec)
+        removeFrom(frameCallbacks, rec)
+    end
+end
+
+--- Asks for a frame to be rendered (after `ms` milliseconds if given). The engine
+--- only renders on input, animations, timers and these requests.
+function ui.requestFrame(ms) native.requestFrame((ms or 0) / 1000) end
+
+--- Where an element was laid out on the last frame rendered: { x, y, width, height } in dp from the window's top-left
+--- (the layout's rect: `offsetX` / `scale` and the like move the drawing, not this), or nil when it wasn't rendered on
+--- that frame (culled out of view, a hidden page, not in the tree) or isn't a visual element. `target` is an element or
+--- the id of one in the app scope (ui.ids). For UI tests and tools: it walks the layout cache, so not per frame.
+function ui.rectOf(target)
+    local el = target
+    if type(target) == "string" then el = ui.ids[target] end
+    if type(el) ~= "table" then return nil end
+    local x, y, width, height = native.elementRect(el)
+    if x == nil then return nil end
+    return { x = x, y = y, width = width, height = height }
+end
+
+-------------------------------------------------------------------------------
+-- Dropped children, enter and exit
 -------------------------------------------------------------------------------
 
 local EMPTY = {}
-
--- The Lua-side containers take a table of props (their model, delegate, condition, item or classes are named), raising
--- at the caller's line for anything else: `Repeater "x"` would fail later on a field of a string, far from the cause.
-local function checkProps(name, p)
-    if type(p) ~= "table" then error(("%s: a table of props expected, got %s"):format(name, type(p)), 3) end
-end
-
--- The value of a container's prop `v`: v(self) for a function (in the scope `self` was built in, see scopeOf),
--- the bound value for a bind, else v. A bind reads like the C++ side's (luaui::Node::resolveBind): its fields raw, t[k]
--- for a truthy `t`, else get() when `get` is a function, else nil (bind(nil, k) reads nil, as on a C++ property).
-local function resolve(self, v)
-    if type(v) == "function" then
-        local scope = scopeOf[self]
-        if scope ~= nil then return inScope(scope, v, self) end
-        return v(self)
-    end
-    if type(v) == "table" and rawget(v, "__bind") then -- raw, like the C++ side: an __index doesn't run
-        local t = rawget(v, "t")
-        if t then return t[rawget(v, "k")] end
-        local get = rawget(v, "get")
-        if type(get) == "function" then return get() end
-        return nil
-    end
-    return v
-end
--- Internal, for the UI tests (uitest: t:prop, text queries): a prop's value as the element shows it, read as here.
-ui.__resolve = resolve
 
 -- Ticking C++ elements (Timer) tick until Lua collects their table. When a container drops children (a rebuilt
 -- delegate, a Loader item that changed), it passes each to dropped(), and the next ui.__tick runs a full garbage
@@ -1274,11 +1347,53 @@ local function presenceList(self, list, stamp)
     return out
 end
 
+-- With container `self` tracking its children (presenceList): `new`, built in the place of `old` (the same index
+-- without a key, the same key), replaces it without an exit and without an enter (see `swap` there).
+local function noteReplaced(self, old, new)
+    local st = rawget(self, "__presence")
+    if st ~= nil and type(old) == "table" and type(new) == "table" and old ~= new then
+        st.swap[old] = new
+        st.swap[new] = false
+    end
+end
+
+-------------------------------------------------------------------------------
+-- Dynamic children: Repeater, ListView, If, Loader
+-------------------------------------------------------------------------------
+
+-- The Lua-side containers take a table of props (their model, delegate, condition, item or classes are named), raising
+-- at the caller's line for anything else: `Repeater "x"` would fail later on a field of a string, far from the cause.
+local function checkProps(name, p)
+    if type(p) ~= "table" then error(("%s: a table of props expected, got %s"):format(name, type(p)), 3) end
+end
+
+-- The value of a container's prop `v`: v(self) for a function (in the scope `self` was built in, see scopeOf),
+-- the bound value for a bind, else v. A bind reads like the C++ side's (luaui::Node::resolveBind): its fields raw, t[k]
+-- for a truthy `t`, else get() when `get` is a function, else nil (bind(nil, k) reads nil, as on a C++ property).
+local function resolve(self, v)
+    if type(v) == "function" then
+        local scope = scopeOf[self]
+        if scope ~= nil then return inScope(scope, v, self) end
+        return v(self)
+    end
+    if type(v) == "table" and rawget(v, "__bind") then -- raw, like the C++ side: an __index doesn't run
+        local t = rawget(v, "t")
+        if t then return t[rawget(v, "k")] end
+        local get = rawget(v, "get")
+        if type(get) == "function" then return get() end
+        return nil
+    end
+    return v
+end
+-- Internal, for the UI tests (uitest: t:prop, text queries): a prop's value as the element shows it, read as here.
+ui.__resolve = resolve
+
+
 -- Builds the delegate for `item` at index `i` in its own id scope, parented to the container's holder. A delegate
 -- that returns nil shows nothing for the item: its node is `false`, so the child list has no hole (`#list`, which the
 -- containers use on their own lists, would stop there) and a keyed entry isn't rebuilt every call.
 local function buildDelegate(self, item, i, key)
-    if bulk and not bulkElements then noteBuilt() end
+    noteDelegate()
     local scope = newScope(rawget(self, "__type") .. " delegate", self.delegate)
     local node = inScope(scope, self.delegate, item, i, scope.ids)
     if node == nil then node = false end
@@ -1293,15 +1408,6 @@ local function buildDelegate(self, item, i, key)
     return c
 end
 
--- With container `self` tracking its children (presenceList): `new`, built in the place of `old` (the same index
--- without a key, the same key), replaces it without an exit and without an enter (see `swap` there).
-local function noteReplaced(self, old, new)
-    local st = rawget(self, "__presence")
-    if st ~= nil and type(old) == "table" and type(new) == "table" and old ~= new then
-        st.swap[old] = new
-        st.swap[new] = false
-    end
-end
 
 -- Item `i` of a model table (or a C++ list model), and of a numeric model (no table: the item is the index).
 local function rawItem(model, i) return model[i] end
@@ -1908,174 +2014,6 @@ function ui.Responsive(p)
 end
 
 -------------------------------------------------------------------------------
--- Theme (decided entirely on the Lua side)
--------------------------------------------------------------------------------
-
---[[
-  ui.theme {
-      design    = "material",   -- the skin that draws the controls: "material", "fluent", or one the app registered (registerSkin)
-      tokens    = { controlHeight = 32, controlRadius = 4 },  -- override the design's metrics (Fluent draws with them)
-      preset    = "material",   -- or "imgui-dark" | "imgui-light" | "imgui-classic"
-      seed      = "#6750A4",    -- Material 3 scheme is generated from this color
-      dark      = true,
-      spacing   = 8,            -- base spacing unit (dp)
-      fontScale = 1.0,
-      shape     = { extraSmall = 4, small = 8, medium = 12, large = 16, extraLarge = 28 },
-      colors    = { primary = "#FF5722", surface = "#101010" },   -- override any role
-      imgui     = { WindowBg = "#000000" },                      -- override raw ImGuiCol_*
-      style     = { FrameRounding = 6, ItemSpacing = { 10, 6 } }, -- override raw ImGuiStyle fields
-      fonts     = {                     -- resource names, full or relative to this script's folder; unset: Roboto
-          regular  = "app:/fonts/Inter-Regular.ttf",   -- type-scale faces
-          medium   = "fonts/Inter-Medium.ttf",
-          fallback = { "app:/fonts/NotoSansJP.otf" },  -- merged into every text font for missing glyphs
-          mono     = "app:/fonts/JetBrainsMono.ttf",   -- any other key: a named font, Text { font = "mono" }
-      },
-  }
-  Returns the resulting color scheme { primary = "#...", ... }.
-  Color props everywhere accept a role name ("primary"), role with alpha
-  ("onSurface/0.6"), a hex string, or {r, g, b, a} in 0..1.
-]]
-
--- The full name of the resource script holding the code that called the function at stack level `level` (1: the
--- caller of callingScript), or nil when that code isn't a resource script (code loaded from a string) or Lua
--- dropped its frame (the function was tail-called; then the second result is true). Scripts loaded as resources
--- don't need this: their `ui` and free names carry their own script (see chunkEnv below); it serves code that uses
--- the plain `ui` table.
-local function callingScript(level)
-    local fn = debug.getinfo(level + 1, "t")
-    if fn and fn.istailcall then return nil, true end
-    local caller = debug.getinfo(level + 2, "S")
-    local source = caller and caller.source
-    if source and source:match("^@%l[%w_%-]+:/") then return source:sub(2) end
-    return nil
-end
-
--- Applies theme `t`. Relative font names resolve against the folder of `script` (a full resource name).
-local function applyTheme(t, script)
-    ui.__theme = t
-    return native.setTheme(t, script)
-end
-
-function ui.theme(t)
-    return applyTheme(t, callingScript(1) or ui.__script or "app:/")
-end
-
---- Current color scheme as { role = "#RRGGBB" }.
-function ui.scheme() return native.scheme() end
-
---- Scheme a theme table *would* produce, without applying it.
-function ui.schemeFor(t) return native.schemeFor(t) end
-
--- The theme is the app's: a themeState made in a component instance re-applies on every change also once the instance
--- is gone, so its watcher is an app record (appRecord), not one of the instance (as ui.watch's would be).
-local function themeStateFor(init, script)
-    local s = ui.state(init)
-    local function apply() applyTheme(ui.raw(s), script) end
-    addWatcher(watchers[s], "*", appRecord(apply))
-    apply()
-    return s
-end
-
---- A ui.state whose every change re-applies it as the theme. Bind switches,
---- color pickers, sliders... directly to it.
-function ui.themeState(init)
-    return themeStateFor(init, callingScript(1) or ui.__script or "app:/")
-end
-
-ui.color = {
-    mix = native.mix,        -- mix(a, b, t)
-    tone = native.tone,      -- tone(color, 0..100)  (Material tone of the color's hue)
-    alpha = native.alpha,    -- alpha(color, a)
-    resolve = native.color,  -- resolve("primary") -> "#RRGGBB"
-}
-
--------------------------------------------------------------------------------
--- Timers & misc
--------------------------------------------------------------------------------
-
-local timers, nextTimer = {}, 0
-
--- A timer set inside a component instance or delegate runs in its id scope, and stops when the scope is collected
--- (its function is a record of the scope, see newRecord). Frames are on demand: it asks for the frame it's due in
--- (ui.__tick asks for the following ones), also when it was set while the app sleeps (a posted function) or during a
--- frame, whose own request for the next due time was already made.
--- `owned` false: a timer of the async machinery (sleep, timeout), which belongs to its future, not to the scope: a
--- task awaiting a sleep in a component instance that goes away still resumes (and finishes, or is cancelled).
-local function addTimer(fn, ms, rep, owned)
-    nextTimer = nextTimer + 1
-    local rec = owned and newRecord(fn) or appRecord(fn)
-    timers[nextTimer] = { rec = rec, interval = ms / 1000, due = native.time() + ms / 1000, rep = rep }
-    native.requestFrame(ms / 1000)
-    return nextTimer
-end
-local function describe(ms) return type(ms) == "number" and tostring(ms) or type(ms) end
--- Raises at the caller of `fn` (setTimeout, sleep, timeout) unless `ms` is a finite number >= 0.
-local function checkDelay(fn, ms)
-    if type(ms) ~= "number" or not (ms >= 0 and ms < math.huge) then
-        error(fn .. ": the delay must be a finite number of milliseconds >= 0, got " .. describe(ms), 3)
-    end
-end
---- `ms` must be a finite number >= 0 (nil is 0): a NaN or infinite delay would never fire, and a NaN due time would
---- keep the app rendering continuously.
-function ui.setTimeout(fn, ms)
-    if type(fn) ~= "function" then error("setTimeout: a function expected, got " .. type(fn), 2) end
-    if ms == nil then ms = 0 end
-    checkDelay("setTimeout", ms)
-    return addTimer(fn, ms, false, true)
-end
---- `ms` must be a positive, finite number: an interval of 0 (or nil) would run every frame and keep the app
---- rendering continuously.
-function ui.setInterval(fn, ms)
-    if type(fn) ~= "function" then error("setInterval: a function expected, got " .. type(fn), 2) end
-    if type(ms) ~= "number" or not (ms > 0 and ms < math.huge) then
-        error("setInterval: the interval must be a positive, finite number of milliseconds, got " .. describe(ms), 2)
-    end
-    return addTimer(fn, ms, true, true)
-end
---- Stops a timer. An id that isn't one (nil, from a timer that was never set) is ignored.
-function ui.clearTimer(id)
-    if id == nil or id ~= id then return end -- nil or NaN can't index a table
-    local t = timers[id]
-    if t ~= nil then
-        timers[id] = nil
-        dropRecord(t.rec)
-    end
-end
-
-local frameCallbacks = {} -- records (see newRecord)
---- Calls fn(time) at the start of every rendered frame. Frames are rendered on
---- demand: call ui.requestFrame() from fn to keep them coming while animating.
---- Returns a function that removes the callback.
---- Inside a component instance or delegate, fn runs in its id scope (like the timers and watchers) and is dropped
---- with it (when its elements are collected).
-function ui.onFrame(fn)
-    if type(fn) ~= "function" then error("onFrame: a function expected, got " .. type(fn), 2) end
-    local rec = newRecord(fn)
-    addRecord(frameCallbacks, rec)
-    return function()
-        dropRecord(rec)
-        removeFrom(frameCallbacks, rec)
-    end
-end
-
---- Asks for a frame to be rendered (after `ms` milliseconds if given). The engine
---- only renders on input, animations, timers and these requests.
-function ui.requestFrame(ms) native.requestFrame((ms or 0) / 1000) end
-
---- Where an element was laid out on the last frame rendered: { x, y, width, height } in dp from the window's top-left
---- (the layout's rect: `offsetX` / `scale` and the like move the drawing, not this), or nil when it wasn't rendered on
---- that frame (culled out of view, a hidden page, not in the tree) or isn't a visual element. `target` is an element or
---- the id of one in the app scope (ui.ids). For UI tests and tools: it walks the layout cache, so not per frame.
-function ui.rectOf(target)
-    local el = target
-    if type(target) == "string" then el = ui.ids[target] end
-    if type(el) ~= "table" then return nil end
-    local x, y, width, height = native.elementRect(el)
-    if x == nil then return nil end
-    return { x = x, y = y, width = width, height = height }
-end
-
--------------------------------------------------------------------------------
 -- Async: futures, async/await
 -------------------------------------------------------------------------------
 
@@ -2110,13 +2048,17 @@ local function newFuture() return setmetatable({ state = "pending" }, FUTURE) en
 -- code that attaches a handler right after (in the same posted function or handler) isn't reported.
 local unhandled = {}
 
+-- Reports the rejections still unhandled (ui.__tick, at the start of every frame).
 local function reportUnhandled()
+    if unhandled[1] == nil then return end
     local list = unhandled
     unhandled = {}
     for _, f in ipairs(list) do
         if not f.__handled then ui.reportError("unhandled future rejection: " .. (f.__trace or display(f.error))) end
     end
 end
+-- The list of those rejections now, for the memory stats (reportUnhandled replaces it).
+local function unhandledList() return unhandled end
 
 -- The future each owned entry of a future's handler or progress list works for (see onSettle): [fn] = owner. Weak keys:
 -- an entry goes with its function.
@@ -2382,10 +2324,12 @@ local rawCreate, rawResume, rawClose, rawStatus = coroutine.create, coroutine.re
 -- cancelled }. The stack starts with the scope the async function was called in (false: app level).
 local tasks = setmetatable({}, { __mode = "k" })
 
+-- The scope stack in use is scopeStack[1] (see the elements part: `scopes` there, swapped with useScopes).
+
 -- Closes the coroutine of `task` (its pending to-be-closed variables, POP_SCOPEs included) with its scope stack in
 -- place, and puts the current one back.
 local function closeTask(task)
-    local saved = scopes
+    local saved = scopeStack[1]
     useScopes(task.scopes)
     rawClose(task.co) -- returns an error a __close raised; never raises
     useScopes(saved)
@@ -2417,7 +2361,7 @@ end
 -- Resumes `task` with `...`, with its own scope stack in place (the scope it was started in, and those it entered).
 local function step(task, ...)
     task.waiting = nil
-    local saved = scopes
+    local saved = scopeStack[1]
     useScopes(task.scopes)
     return finish(task, saved, rawResume(task.co, ...)) -- resume never raises: `saved` is always put back
 end
@@ -2430,6 +2374,7 @@ function ui.async(fn)
     if type(fn) ~= "function" then error("async: a function expected, got " .. type(fn), 2) end
     return function(...)
         local f = newFuture()
+        local scopes = scopeStack[1]
         local task = { co = rawCreate(fn), future = f, scopes = { scopes[#scopes] or false } }
         tasks[task.co] = task
         f.__cancel = function()
@@ -2483,6 +2428,7 @@ end
 local function coCreate(fn)
     if type(fn) ~= "function" then error("bad argument #1 to 'create' (function expected)", 2) end
     local co = rawCreate(fn)
+    local scopes = scopeStack[1]
     coScopes[co] = { scopes[#scopes] or false }
     return co
 end
@@ -2492,8 +2438,8 @@ end
 local function coResume(co, ...)
     if type(co) ~= "thread" then error("bad argument #1 to 'resume' (coroutine expected)", 2) end
     local own = coScopes[co]
-    if own == nil or own == scopes then return rawResume(co, ...) end
-    local saved = scopes
+    local saved = scopeStack[1]
+    if own == nil or own == saved then return rawResume(co, ...) end
     useScopes(own)
     return coRestore(saved, rawResume(co, ...))
 end
@@ -2504,8 +2450,8 @@ local function coClose(co)
     if type(co) ~= "thread" then error("bad argument #1 to 'close' (coroutine expected)", 2) end
     local own = coScopes[co]
     local status = rawStatus(co)
-    if own == nil or own == scopes or (status ~= "suspended" and status ~= "dead") then return rawClose(co) end
-    local saved = scopes
+    local saved = scopeStack[1]
+    if own == nil or own == saved or (status ~= "suspended" and status ~= "dead") then return rawClose(co) end
     useScopes(own)
     return coRestore(saved, rawClose(co))
 end
@@ -2731,6 +2677,10 @@ function ui.__futureAdopt(f, core, receiver)
     return link
 end
 
+-------------------------------------------------------------------------------
+-- The frame
+-------------------------------------------------------------------------------
+
 -- Scratch lists of ui.__tick, reused from frame to frame instead of a new table each (a frame with nothing due makes
 -- no garbage). Taken while in use (the local is nil then): a callback that runs ui.__tick again (a test, a script
 -- driving frames by hand) gets fresh ones and doesn't clobber the outer call's. Emptied after use, so they hold no
@@ -2747,10 +2697,10 @@ end
 --- Called by the engine at the start of every frame. Returns the seconds until
 --- the next timer is due (nil when there are no timers), so the engine wakes up for it.
 function ui.__tick(now)
-    -- The tree holds what it shows now; ids no longer keep their elements (see `pinned`).
-    if pinned[1] ~= nil then pinned = {} end
+    -- The tree holds what it shows now; ids no longer keep their elements (see `pinned` in the elements part).
+    unpinIds()
     rotatePresenceHold()
-    if unhandled[1] ~= nil then reportUnhandled() end
+    reportUnhandled()
     -- Collect first: callbacks may add or clear timers.
     local due = dueScratch or {}
     dueScratch = nil
@@ -2894,360 +2844,33 @@ ui.windowMaximized = native.windowMaximized -- windowMaximized() -> bool, as the
 ui.windowFocused = native.windowFocused     -- windowFocused() -> bool: the window is the active one
 
 -------------------------------------------------------------------------------
--- Script environment & loading
+-- The parts
 -------------------------------------------------------------------------------
 
--- Lookup order for free names inside UI scripts: ui.*, Lua globals (C++
--- singletons are globals), app-level element ids (QML style: `nameField.text`;
--- ids in a component or delegate scope are in its `ids` table instead), then any
--- Capitalized name becomes an element constructor (so elements registered
--- from C++ just work; registered types get typed constructors).
---
--- Those constructors are cached in a table of their own, read after the ids, never in `ui`: `ui` is read first, so a
--- constructor cached there would shadow an app id of the same name for good. An id read before its element registers
--- (a binding `Details ~= nil` that runs before a Loader builds `Card { id = "Details" }`), or after a weak id was
--- collected, would stay a constructor (`Details.text` then fails), and ui.checkId would report the id as colliding
--- with "ui member 'ui.Details'". Cached here, the id wins as soon as it exists.
-local implicitCtors = {}
+-- The DSL is being split into parts, imlui:/imlui/_dsl/<name>.lua (src/resources/imlui/_dsl/), each a chunk run
+-- once with (ui, dsl) after the code above. `dsl` holds what they share: native, the whole debug library, types,
+-- lastIndex, what the code above makes for them and what each part adds for the ones after it. A part copies what it
+-- uses into locals when it runs. The parts are found as require finds a module, but not loaded through require:
+-- package.loaded holds none of them, so a script can't reach the DSL's internals with require.
+local dsl = { native = native, debug = debug, types = types, lastIndex = lastIndex }
+dsl.weakIds, dsl.atAppLevel, dsl.appRecord, dsl.beginBulk = weakIds, atAppLevel, appRecord, beginBulk
+dsl.watchers, dsl.addWatcher, dsl.scopeStack, dsl.pinnedIds = watchers, addWatcher, scopeStack, pinnedIds
+dsl.scopeOf, dsl.ownedFns, dsl.stores, dsl.watchedKeys = scopeOf, ownedFns, stores, watchedKeys
+dsl.connections, dsl.modelConnections, dsl.appModelHolds = connections, modelConnections, appModelHolds
+dsl.scopeModelHolds, dsl.timers, dsl.frameCallbacks, dsl.inherited = scopeModelHolds, timers, frameCallbacks, inherited
+dsl.unhandledList, dsl.tasks, dsl.coScopes = unhandledList, tasks, coScopes
 
--- The implicit constructor for free name `k`, past the ids: one for any Capitalized name, else nil.
-local function implicitCtor(k)
-    local v = implicitCtors[k]
-    if v ~= nil then return v end
-    if type(k) == "string" and k:match("^%u") then
-        v = ui.element(k)
-        implicitCtors[k] = v
-        return v
+local function runPart(name)
+    local module = "imlui._dsl." .. name
+    local tried = {}
+    for _, searcher in ipairs(package.searchers) do
+        local loader, data = searcher(module)
+        if type(loader) == "function" then return loader(ui, dsl, data) end
+        if type(loader) == "string" then tried[#tried + 1] = loader end
     end
-    return nil
+    error(("module '%s' not found:%s"):format(module, table.concat(tried)), 2)
 end
 
--- The caches of the chunk environments (see chunkEnv), weak: a global a script assigns (a new key of ui.env) is
--- removed from them, so it takes precedence there as it does in ui.env.
-local envCaches = setmetatable({}, { __mode = "k" })
-
--- Its own fields are the globals UI scripts assigned (`ui` is served by __index, so assigning it is a new key too).
-ui.env = setmetatable({}, {
-    __index = function(_, k)
-        if k == "ui" then return ui end
-        local v = ui[k]
-        if v ~= nil then return v end
-        v = _G[k]
-        if v ~= nil then return v end
-        v = ui.ids[k]
-        if v ~= nil then return v end
-        return implicitCtor(k)
-    end,
-    __newindex = function(env, k, v)
-        rawset(env, k, v)
-        for cache in pairs(envCaches) do rawset(cache, k, nil) end
-    end,
-})
-
--------------------------------------------------------------------------------
--- Resources
--------------------------------------------------------------------------------
-
--- Scripts and data are resources named `prefix:/path` (`app:/main.lua`, `imlui:/imlui.lua`), served by the
--- engine's mounts. The native library is absent when the library runs without an engine.
-local resourceOk, resource = pcall(require, "imlui.resource")
-if not resourceOk then resource = nil end
-
-local function needResources()
-    if resource == nil then error("ui.resource: no resource system (the library runs without an engine)", 3) end
-end
-
--- `name` resolved against the folder of resource `script`. Errors at the caller of the ui.resource function calling
--- this. Stack: 1 = resolveIn, 2 = the ui.resource function, 3 = its caller.
-local function resolveIn(script, name)
-    if type(name) ~= "string" then error("resource name must be a string, got " .. type(name), 3) end
-    local full, err = resource.resolve(script, name)
-    if not full then error(err, 3) end
-    return full
-end
-
--- The script the plain ui.resource functions resolve `name` against: the one holding the code that called them, or
--- the main script when that code isn't a resource script (code loaded from a string). Stack: 1 = this, 2 = the
--- ui.resource function, 3 = its caller.
-local function callerScript(name)
-    local script, tail = callingScript(2)
-    if tail and type(name) == "string" and not name:match("^%a[%w_%-]*:") then
-        -- `return ui.resource.read("x")` in code that uses the plain `ui` (require("imlui")): Lua dropped the
-        -- caller's frame, so its script is unknown. A resource script's own `ui` doesn't have this problem.
-        error("ui.resource: a relative name in a tail call (`return ui.resource.f(name)`) can't be resolved in " ..
-              "code that isn't a resource script; use a full name or wrap the call in parentheses", 3)
-    end
-    return script or ui.__script or "app:/"
-end
-
--- The ui.resource functions, resolving relative names against scriptFor(name). They call it directly, so its stack
--- level 2 is the function and 3 its caller, and keep their results in locals: a tail call would hide the caller.
-local function resourceApi(scriptFor)
-    local api = {}
-
-    --- The full, normalized name of `name`.
-    function api.url(name)
-        needResources()
-        local full = resolveIn(scriptFor(name), name)
-        return full
-    end
-
-    --- The contents of resource `name` as a string, or nil and a message when there is no such file.
-    function api.read(name)
-        needResources()
-        local full = resolveIn(scriptFor(name), name)
-        local text, err = resource.read(full)
-        return text, err
-    end
-
-    --- True when resource `name` is a file or a folder.
-    function api.exists(name)
-        needResources()
-        local full = resolveIn(scriptFor(name), name)
-        local found = resource.exists(full)
-        return found
-    end
-
-    return api
-end
-
---- ui.resource: files from the app's resources. Names are full (`app:/data/items.json`, `imlui:/...`) or
---- relative to the folder of the calling script (`data/items.json`, `../shared/x.lua`).
-ui.resource = resourceApi(callerScript)
-
---- Image { source = "logo.png" }: `source` is a resource name; a relative one is resolved (in C++, at every render,
---- so bindings work too) against the folder of the script that created the Image, stored as `__base`.
-local image = ui.Image
-local function imageIn(props, script)
-    if type(props) ~= "table" then props = { props } end
-    props.__base = script
-    return image(props)
-end
-function ui.Image(props)
-    return imageIn(props, callingScript(1) or ui.__script or "app:/")
-end
-
--------------------------------------------------------------------------------
--- Storage
--------------------------------------------------------------------------------
-
--- The app's own files that persist between runs (settings, layouts, recent files), in the per-user folder the OS gives
--- the app that `ApplicationWindow { org, app }` names (imlui.lua.storage). The native library is absent when the
--- library runs without an engine.
-local storageOk, storage = pcall(require, "imlui.storage")
-if not storageOk then storage = nil end
-
--- Raises, at the caller of the ui.storage function `fn` calling this, why it can't run: no storage, no app named, or
--- (when `hasName`) a bad `name`. Stack: 1 = checkStorage, 2 = the ui.storage function, 3 = its caller.
-local function checkStorage(fn, hasName, name)
-    if storage == nil then error("ui.storage." .. fn .. ": no storage (the library runs without an engine)", 3) end
-    local problem
-    if hasName then problem = storage.problem(name) else problem = storage.problem() end
-    if problem then error("ui.storage." .. fn .. ": " .. problem, 3) end
-end
-
---- ui.storage: the app's own files, kept between runs in its per-user folder (`ApplicationWindow { org, app }`).
---- Names are plain file names (`"settings.lua"`): no folders. Writes replace a file atomically. Bytes in, bytes out.
-ui.storage = {}
-
---- The contents of `name`; nil when there is no such file; nil and a message when it can't be read.
-function ui.storage.read(name)
-    checkStorage("read", true, name)
-    local bytes, err = storage.read(name)
-    return bytes, err
-end
-
---- Replaces the contents of `name` with `bytes` (a string), atomically. true, or false and a message.
-function ui.storage.write(name, bytes)
-    checkStorage("write", true, name)
-    if type(bytes) ~= "string" then
-        error("ui.storage.write: the contents must be a string, got " .. type(bytes), 2)
-    end
-    local ok, err = storage.write(name, bytes)
-    return ok, err
-end
-
---- Deletes `name`. true (also when there was none), or false and a message.
-function ui.storage.remove(name)
-    checkStorage("remove", true, name)
-    local ok, err = storage.remove(name)
-    return ok, err
-end
-
---- Whether `name` is a file in the app's storage.
-function ui.storage.exists(name)
-    checkStorage("exists", true, name)
-    local found = storage.exists(name)
-    return found
-end
-
---- The names of the app's stored files, sorted; nil and a message when the folder can't be read.
-function ui.storage.list()
-    checkStorage("list", false)
-    local names, err = storage.list()
-    return names, err
-end
-
---- The storage folder as an OS path (to show the user), or nil and a message.
-function ui.storage.folder()
-    checkStorage("folder", false)
-    local dir, err = storage.folder()
-    return dir, err
-end
-
--- The app this load named (ui.app or ApplicationWindow { org, app }): { org = string|nil, app = string }, nil until
--- then. Each load is a new Lua state, so a hot reload names its app anew.
-local namedApp = nil
-
--- Names the app's storage: `who` ("ui.app", "ApplicationWindow") for messages, `level` the stack level of the script
--- line to blame (from this function). A second naming in one load must agree with the first.
-local function nameApp(who, org, app, level)
-    level = level + 1
-    if app == nil then error(who .. ": `org` needs `app` (the app's name) too", level) end
-    if type(app) ~= "string" then error(who .. ": `app` must be a string, got " .. type(app), level) end
-    if org ~= nil and type(org) ~= "string" then error(who .. ": `org` must be a string, got " .. type(org), level) end
-    if org == "" then org = nil end
-    if namedApp ~= nil then
-        if namedApp.org ~= org or namedApp.app ~= app then
-            local function show(o, a) return o and (("org = %q, app = %q"):format(o, a)) or ("app = %q"):format(a) end
-            error(("%s { %s } doesn't match the app already named { %s } (by %s): name it once, or the same"):format(
-                who, show(org, app), show(namedApp.org, namedApp.app), namedApp.by), level)
-        end
-        return
-    end
-    if storage ~= nil then
-        local err = storage.setApp(org, app)
-        if err then error(who .. ": " .. err, level) end
-    end
-    namedApp = { org = org, app = app, by = who }
-end
-
---- Names the app whose files ui.storage keeps: `ui.app { org = "MyCompany", app = "MyApp" }` (`org` optional). Call it
---- first in the entry script, before any require: ui.storage works from then on. `ApplicationWindow { org, app }` is
---- a shorthand for it; naming the app again in one load must give the same names.
-function ui.app(t)
-    if type(t) ~= "table" then error("ui.app: expected a table { org = ..., app = ... }, got " .. type(t), 2) end
-    nameApp("ui.app", t.org, t.app, 2)
-end
-
--- ApplicationWindow { org, app }: the shorthand for ui.app, taking effect when the window is made (code that runs
--- before it, a script's top level above `return ApplicationWindow`, can't use ui.storage unless ui.app named the app).
-local applicationWindow = ui.ApplicationWindow
-function ui.ApplicationWindow(props)
-    props = applicationWindow(props)
-    local org, app = rawget(props, "org"), rawget(props, "app")
-    if org ~= nil or app ~= nil then nameApp("ApplicationWindow", org, app, 2) end
-    return props
-end
-
--------------------------------------------------------------------------------
--- Script loading
--------------------------------------------------------------------------------
-
--- What a script loaded as a resource sees as `ui`: the ui table, with the functions that resolve relative names
--- (ui.resource.*, Image, theme, themeState) bound to `script`, so they work wherever its code runs, tail calls
--- included. Everything else reads and writes the ui table itself. Reads are a chain of tables (the empty proxy, then
--- `own`, then ui): no function runs for them. Returns the proxy and `own` (read it raw: its __index is ui).
-local function scriptUi(script)
-    local own = setmetatable({
-        resource = resourceApi(function() return script end),
-        Image = function(props) return imageIn(props, script) end,
-        theme = function(t) return applyTheme(t, script) end,
-        themeState = function(init) return themeStateFor(init, script) end,
-    }, { __index = ui })
-    return setmetatable({}, { __index = own, __newindex = ui }), own
-end
-
--- The environment of a UI script loaded as resource `script` (the entry script, components): ui.env, except that
--- `ui` and the free names of the bound functions (Image, theme, ...) come from scriptUi(script). Globals it assigns
--- go to ui.env, so they're shared between scripts as before.
---
--- Free names are looked up every frame (bindings), so the lookup is short: the environment stays empty (every
--- assignment reaches ui.env) and reads go to a cache table, then to one function that does the whole lookup in
--- order: a global a script assigned (raw in ui.env), `ui` and the bound functions (scriptUi), ui, the Lua globals,
--- the app-level ids, an implicit constructor. The cache holds only what can't change behind it: `ui` and the bound
--- functions, which only a global of the same name could shadow, and assigning one removes them from every cache
--- (ui.env's __newindex). Everything else is looked up again each time, so ids, ui members and globals that change
--- are seen as before.
-local function chunkEnv(script)
-    local scoped, own = scriptUi(script)
-    local env = ui.env
-    local cache = setmetatable({}, {
-        __index = function(cache, k)
-            local v = rawget(env, k) -- a global a script assigned wins, as in ui.env
-            if v ~= nil then
-                if k == "ui" and v == ui then return scoped end
-                return v
-            end
-            if k == "ui" then v = scoped else v = rawget(own, k) end
-            if v ~= nil then
-                rawset(cache, k, v)
-                return v
-            end
-            v = ui[k]
-            if v ~= nil then return v end
-            v = _G[k]
-            if v ~= nil then return v end
-            v = ui.ids[k]
-            if v ~= nil then return v end
-            return implicitCtor(k)
-        end,
-    })
-    envCaches[cache] = true
-    return setmetatable({}, { __index = cache, __newindex = env })
-end
-
--- `require "MyComponent"` inside a UI script loads MyComponent.lua from the entry script's folder (a resource
--- folder such as `app:/`) in its own environment (chunkEnv), like QML files as components. Modules not found there
--- are looked up in `imlui:/` by the engine's searcher, and nowhere else: registerResources removed Lua's file and C
--- searchers (no package.path, no DLLs). loadModule finds and loads it with one read (a folder named
--- `MyComponent.lua` doesn't count: `MyComponent/init.lua` is next); the environment, which depends on the name it
--- found, is set after.
-table.insert(package.searchers, 2, function(name)
-    if not ui.__dir or resource == nil then return nil end
-    local chunk, full = resource.loadModule(name, ui.__dir)
-    if chunk == nil then return full end -- the names it tried
-    if chunk == false then error(full, 0) end -- the load error
-    debug.setupvalue(chunk, 1, chunkEnv(full)) -- a main chunk's only upvalue is _ENV
-    -- A module's top level is app level, even when a component instance requires it first.
-    return function(...) return atAppLevel(chunk, ...) end, full
-end)
-ui.import = require
-
---- Runs the UI script `name` (a full resource name such as `app:/main.lua`) in its environment (chunkEnv) and
---- returns its result. Its folder is where `require` finds components.
-function ui.__load(name)
-    if resource == nil then error("ui.__load: no resource system", 0) end
-    ui.__script = name
-    ui.ids = weakIds() -- a load starts with no ids (a hot reload makes a new Lua state anyway)
-    ui.__dir = name:match("^(.*/)") or name
-    local chunk, err = resource.load(name, chunkEnv(name))
-    if not chunk then error(err, 0) end
-    -- The page a script builds at its top level is a bulk build (see beginBulk).
-    local _ <close> = beginBulk(true)
-    return chunk()
-end
-
--- The DSL's own tables, for the memory stats (native.memoryStats, the cache registry's `lua.dsl.*` stores): the
--- entries of each, by name (`watchKeys`: the keys watched over all states). Internal: it walks every table, so the
--- stats call it once per snapshot.
-function ui.__memory()
-    local function count(t)
-        local n = 0
-        for _ in next, t do n = n + 1 end
-        return n
-    end
-    local keys = 0
-    for _, k in next, watchedKeys do keys = keys + k[1] end
-    -- frameCallbacks is a list (addRecord's `pruneAt` is a field of it, not a callback).
-    return {
-        timers = count(timers), frameCallbacks = #frameCallbacks, watchers = count(watchers),
-        watchKeys = keys, stores = count(stores), connections = count(connections),
-        modelConnections = count(modelConnections), appModelHolds = count(appModelHolds),
-        scopeModelHolds = count(scopeModelHolds), inherited = count(inherited), scopeOf = count(scopeOf),
-        ownedFns = count(ownedFns), unhandled = count(unhandled), tasks = count(tasks), coScopes = count(coScopes),
-        envCaches = count(envCaches), pinned = count(pinned), scopes = count(scopes),
-    }
-end
+runPart("scripts")
 
 return ui

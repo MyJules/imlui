@@ -991,12 +991,21 @@ TEST(LuaDefinitions, PreludeDefinitionsCoverEveryUiMember) {
 }
 
 // The `imlui.native` class of the definitions keeps up with the library: every `native.X` the prelude
-// (src/resources/imlui.lua) uses is declared there, and its fields are exactly the members of the real `imlui.native`.
+// (src/resources/imlui.lua and its parts, src/resources/imlui/_dsl/*.lua) uses is declared there, and its fields are
+// exactly the members of the real `imlui.native`.
 TEST(LuaDefinitions, NativeDefinitionsMatchTheLibrary) {
     std::string definitions = readSource(std::filesystem::path{IMLUI_RESOURCES_DIR} / "definitions" / "imlui.lua");
     std::erase(definitions, '\r'); // a checkout may have CRLF line ends
-    const std::string prelude = readSource(std::filesystem::path{IMLUI_RESOURCES_DIR} / "imlui.lua");
+    std::string prelude = readSource(std::filesystem::path{IMLUI_RESOURCES_DIR} / "imlui.lua");
     ASSERT_FALSE(prelude.empty());
+    int parts = 0;
+    for (const auto& entry : std::filesystem::directory_iterator{std::filesystem::path{IMLUI_RESOURCES_DIR} / "imlui" /
+                                                                 "_dsl"}) {
+        if (entry.path().extension() != ".lua") continue;
+        prelude += readSource(entry.path());
+        ++parts;
+    }
+    ASSERT_GT(parts, 0);
     const std::size_t begin = definitions.find("---@class imlui.native\n");
     ASSERT_NE(begin, std::string::npos);
     const std::string cls = definitions.substr(begin, definitions.find("\nnative = {}", begin) - begin);
