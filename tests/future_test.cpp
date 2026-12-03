@@ -79,6 +79,10 @@ std::optional<Promise<int>> asked;
 std::optional<Future<int>> askedFuture;
 /// The future Backend::keep got.
 std::optional<Future<Report>> keptReport;
+/// The future Backend::keepInt got.
+std::optional<Future<int>> keptInt;
+/// The states of the futures Backend::glance got (and dropped).
+std::vector<std::weak_ptr<future_detail::State<int>>> glanced;
 /// Released by Backend::download's work once it reported its progress; the work then waits for `downloadGo`.
 std::counting_semaphore<> downloadReported{0};
 std::counting_semaphore<> downloadGo{0};
@@ -95,6 +99,8 @@ public:
             .method("ask", &Backend::ask)
             .method("kept", &Backend::kept)
             .method("keep", &Backend::keep)
+            .method("keepInt", &Backend::keepInt)
+            .method("glance", &Backend::glance)
             .method("plusOne", &Backend::plusOne)
             .method("same", &Backend::same)
             .method("download", &Backend::download)
@@ -134,6 +140,10 @@ public:
     [[nodiscard]] const Promise<int>& keptPromise() const { return m_kept.first; }
     /// Takes a Lua future: the test inspects it.
     void keep(Future<Report> f) { keptReport = std::move(f); }
+    /// Takes a Lua future as an int one: the test inspects it.
+    void keepInt(Future<int> f) { keptInt = std::move(f); }
+    /// Takes a Lua future as an int one and drops it (the test sees whether its state lives on).
+    void glance(Future<int> f) { glanced.emplace_back(future_detail::Access<int>::state(f)); }
     /// A future of f's value + 1, or of its error.
     Future<int> plusOne(Future<int> f) {
         auto [promise, out] = makePromise<int>();
@@ -275,6 +285,8 @@ protected:
         asked.reset();
         askedFuture.reset();
         keptReport.reset();
+        keptInt.reset();
+        glanced.clear();
         while (downloadReported.try_acquire()) {
         }
         while (downloadGo.try_acquire()) {
@@ -290,6 +302,8 @@ protected:
         asked.reset();
         askedFuture.reset();
         keptReport.reset();
+        keptInt.reset();
+        glanced.clear();
         runPosted(); // the promises' destructors hand their state to the main thread
         clearPosted();
         luaui::clearErrors();
@@ -1412,6 +1426,93 @@ TEST_F(LuaFutureTest, ALuaMadeFutureIsReadIntoCxx) {
     EXPECT_TRUE(luaui::errors().empty()); // C++ took the rejection: not reported
 
     EXPECT_NE(m_h->run("w:keep(5)").find("future expected, got number"), std::string::npos);
+}
+
+// A pending Lua future read into C++ over and over (every frame, say) as a type other than its first adopter's, each
+// C++ future dropped: the Lua future keeps the entries (progress forwarder, settle handler) of the adopters that
+// still have a use, not one set per read, and the C++ states of the others go.
+TEST_F(LuaFutureTest, APendingFutureAdoptedOverAndOverKeepsOnlyTheLiveAdopters) {
+    ASSERT_EQ(m_h->run(R"(
+        f = future()
+        w:keep(f) -- the first adopter (a Future<Report>): a later read as one is itself
+        local maxHandlers, maxProgress = 0, 0
+        for i = 1, 10000 do
+            w:glance(f) -- a Future<int>, dropped
+            maxHandlers = math.max(maxHandlers, #f.__handlers)
+            maxProgress = math.max(maxProgress, #f.__onProgress)
+        end
+        assert(maxHandlers <= 16 and maxProgress <= 16, maxHandlers .. " handlers, " .. maxProgress .. " forwarders")
+        assert(type(f.__adopterLink) == "function") -- one link for all the adopters
+    )"),
+              "");
+    runPosted(); // the states let go are destroyed on the main thread's queue
+    ASSERT_EQ(glanced.size(), 10000U);
+    const auto alive = std::ranges::count_if(glanced, [](const auto& state) { return !state.expired(); });
+    EXPECT_LE(alive, 16);
+    ASSERT_EQ(m_h->run("f:resolve({ title = 'kept', pages = 2 })"), "");
+    ASSERT_EQ(keptReport->status(), FutureStatus::Done);
+    EXPECT_EQ(keptReport->value()->title, "kept");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// The adopters that still have a use (a kept Future, an onSettled handler) get what the Lua future does after many
+// dropped ones were let go: progress, the value (converted per adopter), a rejection, a cancel either way.
+TEST_F(LuaFutureTest, LiveAdoptersAreReachedAfterDroppedOnesWentAway) {
+    test::PostWaiter posts;
+    ASSERT_EQ(m_h->run(R"(
+        function adoptMany(f)
+            w:keep(f) -- the first adopter: Future<Report>
+            for i = 1, 1000 do w:glance(f) end
+            plus = w:plusOne(f) -- a Future<int> C++ drops, with an onSettled handler
+            for i = 1, 1000 do w:glance(f) end
+            w:keepInt(f) -- a Future<int> C++ keeps
+            for i = 1, 1000 do w:glance(f) end
+        end
+        f = future()
+        adoptMany(f)
+        f:report(0.5)
+    )"),
+              "");
+    ASSERT_TRUE(keptInt && keptReport);
+    EXPECT_EQ(keptInt->progress(), 0.5);
+    EXPECT_EQ(keptReport->progress(), 0.5);
+    ASSERT_EQ(m_h->run("f:resolve(7)"), "");
+    ASSERT_EQ(keptInt->status(), FutureStatus::Done);
+    EXPECT_EQ(*keptInt->value(), 7);
+    EXPECT_EQ(keptReport->status(), FutureStatus::Failed); // 7 isn't a Report
+    ASSERT_TRUE(runUntil(posts, "plus.state == 'done' and plus.value == 8"));
+
+    ASSERT_EQ(m_h->run("g = future(); adoptMany(g); g:reject('nope')"), "");
+    EXPECT_EQ(keptInt->status(), FutureStatus::Failed);
+    EXPECT_EQ(keptInt->error(), "nope");
+    ASSERT_TRUE(runUntil(posts, "plus.state == 'failed' and plus.error == 'nope'"));
+
+    ASSERT_EQ(m_h->run("h = future(); adoptMany(h)"), "");
+    EXPECT_TRUE(keptInt->cancel());
+    EXPECT_EQ(m_h->run("assert(h.state == 'cancelled')"), "");
+    EXPECT_EQ(keptReport->status(), FutureStatus::Cancelled);
+
+    ASSERT_EQ(m_h->run("k = future(); adoptMany(k); k:cancel()"), "");
+    EXPECT_EQ(keptInt->status(), FutureStatus::Cancelled);
+    EXPECT_EQ(keptReport->status(), FutureStatus::Cancelled);
+    runPosted();
+    EXPECT_LE(std::ranges::count_if(glanced, [](const auto& state) { return !state.expired(); }), 16);
+}
+
+// A settled Lua future read into C++ over and over, frame after frame (collections in between, the posted functions
+// run): each read settles at once and adds nothing to the Lua future, and a C++ future pushed back is still the same
+// Lua object.
+TEST_F(LuaFutureTest, ASettledFutureReadOverAndOverAddsNothing) {
+    ASSERT_EQ(m_h->run("s = future(); s:resolve(3)"), "");
+    for (int i = 0; i < 200; ++i) {
+        ASSERT_EQ(m_h->run("assert(rawequal(w:same(s), s)); collectgarbage(); assert(rawequal(w:same(s), s))"), "");
+        runPosted(); // the receivers' finalizers let their C++ states go: the next read adopts again
+    }
+    EXPECT_EQ(m_h->run(R"(
+        assert(s.__adopters == nil and type(s.__adopterLink) == "function") -- one link for all the adopters
+        assert(s.__handlers == nil and s.__onProgress == nil)
+    )"),
+              "");
 }
 
 TEST_F(LuaFutureTest, AValueThatDoesNotConvertRejectsWithItsPath) {

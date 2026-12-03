@@ -406,11 +406,15 @@ std::vector<std::string> boundViolations(const MemoryStats& stats) {
     return out;
 }
 
-/// A singleton that survives the reloads: a property, a signal, a method with a future.
+/// A singleton that survives the reloads: a property, a signal, a method with a future, methods that take one.
 class Service final : public ScriptObject {
 public:
     static void declare(TypeBuilder<Service>& type) {
-        type.property("count", &Service::count).signal("onTick").method("later", &Service::later);
+        type.property("count", &Service::count)
+            .signal("onTick")
+            .method("later", &Service::later)
+            .method("peek", &Service::peek)
+            .method("glance", &Service::glance);
     }
     Future<int> later(int x) {
         auto [promise, future] = makePromise<int>();
@@ -419,6 +423,9 @@ public:
         (void)x;
         return future;
     }
+    /// Take a Lua future (adopted, as two types) and drop it.
+    void peek(Future<int> f) { (void)f; }
+    void glance(Future<void> f) { (void)f; }
     [[nodiscard]] int count() const { return m_count; }
     void tick() {
         ++m_count;
@@ -961,8 +968,16 @@ TEST_F(LeakChurnTest, FuturesTimersWatchersAndStorageInBulk) {
         ui.app { app = "LeakChurn" }
         s = state { n = 0 }
         root = ApplicationWindow { Text { text = function() return tostring(s.n) end } }
+        ready = future() -- pending for good, read into C++ every cycle
+        done = future()
+        done:resolve(1)
         function bulk(gen)
             local made = {}
+            for i = 1, 50 do
+                service:peek(ready) -- the first read's type: the same C++ future each time
+                service:glance(ready) -- another type: a new adopter each time, C++ drops it
+                service:glance(done)
+            end
             for i = 1, 50 do
                 local f = future()
                 local chained = f:next(function(v) return v end):catch(function() end)
