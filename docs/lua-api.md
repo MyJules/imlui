@@ -992,7 +992,8 @@ local stop = shortcut("Ctrl+Shift+P", openPalette) -- stop() removes it
   case and spacing. A chord it can't read raises an error at the call (`shortcut: 'Ctrl+Nope': unknown key 'Nope'`),
   as does a `fn` that isn't a function.
 - **When it fires**: once per press, on the frame the key goes down, not on key repeat. The modifiers must match
-  exactly: `"Ctrl+S"` doesn't fire for Ctrl+Shift+S.
+  exactly: `"Ctrl+S"` doesn't fire for Ctrl+Shift+S. Any number of shortcuts may be set, several on one chord too:
+  they all fire, in the order they were set.
 - **Who wins**: it is routed as an ImGui global shortcut (`ImGuiInputFlags_RouteGlobal`), so a focused window or an
   active item that claims the chord takes it first: a text field keeps its Ctrl+A, Ctrl+C and the like, and a chord
   without a modifier that types a character (`"F"`, `"Shift+F"`) doesn't fire while a text field is being typed in.

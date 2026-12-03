@@ -61,6 +61,18 @@ TEST_F(ShortcutTest, FiresOncePerPressOfItsChord) {
     check("saves == 1");
 }
 
+// Two shortcuts on one chord (two modules that each want F11) both fire, in the order they were added.
+TEST_F(ShortcutTest, TwoOnTheSameChordBothFire) {
+    run(R"(
+        seen = {}
+        shortcut("F11", function() seen[#seen + 1] = "a" end)
+        shortcut("f11", function() seen[#seen + 1] = "b" end)
+        root = Column {})");
+    m_h.renderFrames("root", 2);
+    press({ImGuiKey_F11});
+    check("table.concat(seen, ',') == 'a,b'");
+}
+
 TEST_F(ShortcutTest, StopRemovesIt) {
     run(R"(
         n = 0
