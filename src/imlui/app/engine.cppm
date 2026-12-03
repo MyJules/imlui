@@ -391,7 +391,16 @@ bool Engine::writeLuaDefinitions(const std::filesystem::path& dir) {
 
 int Engine::run() {
     // A build step or CI job asked for the editor definitions: nothing to show.
-    if (!m_config.luaDefinitions.empty()) return writeLuaDefinitions(m_config.luaDefinitions) ? 0 : 1;
+    if (!m_config.luaDefinitions.empty()) {
+        const bool written = writeLuaDefinitions(m_config.luaDefinitions);
+        // What the host started while it set up (a singleton's first scan, queued at registration) ends as at the end
+        // of a run (shutdown()): tokens stopped, workers joined, what they posted dropped. Otherwise a task still
+        // running, or its post, is live at exit (the debug build's exit leak report lists it).
+        shutdownBackground();
+        clearPosted();
+        clearMainTimers();
+        return written ? 0 : 1;
+    }
     // The window starts hidden: its title and size come from the script.
     platform::Window::Config wc = m_config.window;
     wc.visible = false;
