@@ -6,7 +6,7 @@
 // types and their props come from the registry (readModel()), each prop's values from its LuaLS type (a boolean, a
 // number, a string, a color, a name of an `---@alias`, a list), so a new element type or prop is churned without a
 // change here. What the generator knows by name: which types are containers (their children are elements of any type),
-// which are placed by dedicated code (`If`, `Loader`, `Match`, `Repeater`, `ListView`, `TabBar`, the navigation, menus, dialogs,
+// which are placed by dedicated code (`If`, `Loader`, `Repeater`, `ListView`, `TabBar`, the navigation, menus, dialogs,
 // drawers, windows and the `DockSpace`), and a few props whose valid values a type can't tell (overrides()).
 // Every other type is a leaf.
 //
@@ -267,7 +267,6 @@ const std::set<std::string, std::less<>> specialTypes{
     "Repeater",
     "If",
     "Loader",
-    "Match",
     "Responsive",
     "ListView",
     "TabBar",
@@ -701,7 +700,6 @@ private:
     NodePtr navigation(const Ctx& ctx);
     NodePtr dialog(const Ctx& ctx, bool drawer);
     NodePtr responsive(const Ctx& ctx);
-    NodePtr match(const Ctx& ctx);
     NodePtr navigationItem(const Ctx& ctx);
     NodePtr root();
     Action action();
@@ -970,26 +968,6 @@ NodePtr Generator::responsive(const Ctx& ctx) {
     return n;
 }
 
-NodePtr Generator::match(const Ctx& ctx) {
-    auto n = std::make_unique<Node>();
-    n->type = "Match";
-    const std::string k = stateKey("w", PropModel{.name = "", .kind = Kind::Choice, .choices = {"1", "2", "3"}});
-    n->fields.push_back(textField("on", "function() return s." + k + " end", false));
-    // Case 1 an element, case 2 built the first time it shows; 3 the default, when there is one.
-    Field cases{.key = "cases", .parts = {}, .removable = false};
-    cases.parts.push_back({.text = "{ [1] = ", .node = nullptr});
-    cases.parts.push_back({.text = {}, .node = element(Ctx{.builder = ctx.builder, .depth = ctx.depth + 1})});
-    cases.parts.push_back({.text = ", [2] = function() return ", .node = nullptr});
-    cases.parts.push_back({.text = {}, .node = element(Ctx{.builder = true, .depth = ctx.depth + 1})});
-    cases.parts.push_back({.text = " end }", .node = nullptr});
-    n->fields.push_back(std::move(cases));
-    if (m_r.chance(40) && m_budget > 0)
-        n->fields.push_back(nodeField("default", element(Ctx{.builder = ctx.builder, .depth = ctx.depth + 1})));
-    if (m_r.chance(20)) n->fields.push_back(textField("enter", m_r.pick(motions)));
-    if (m_r.chance(20)) n->fields.push_back(textField("exit", m_r.pick(motions)));
-    return n;
-}
-
 NodePtr Generator::element(const Ctx& ctx) {
     if (m_budget <= 0 || ctx.depth >= 5 || m_model.leaves.empty()) {
         return leaf(m_model.leaves.empty() ? std::string{"Column"} : m_r.pick(m_model.leaves), ctx);
@@ -999,8 +977,7 @@ NodePtr Generator::element(const Ctx& ctx) {
     if (c < 44) return leaf(m_r.pick(m_model.leaves), ctx);
     if (c < 66 && !m_model.containers.empty()) return container(m_r.pick(m_model.containers), ctx);
     if (c < 73) return ifNode(ctx);
-    if (c < 77) return loader(ctx);
-    if (c < 79) return match(ctx);
+    if (c < 79) return loader(ctx);
     if (c < 85) return repeater(ctx, false);
     if (c < 88) return repeater(ctx, true);
     if (c < 91) return tabBar(ctx);

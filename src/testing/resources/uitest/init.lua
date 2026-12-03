@@ -303,7 +303,7 @@ end
 
 -- Calls f(child) for the children element `el` holds now, in the order the renderer draws them: a window's menu bar,
 -- a header, what an inline container shows (a Repeater's delegates, a Loader's item, a Responsive's item then its
--- other classes, a Match's case then the other cases it built, a ListView's delegates), the positional children (an If's), `otherwise`, a context `menu`. Read
+-- other classes, a ListView's delegates), the positional children (an If's), `otherwise`, a context `menu`. Read
 -- with rawget only, as the DSL keeps them (forEachChild in imlui/_dsl/elements.lua): nothing is called, built or
 -- remembered.
 local function eachChild(el, f)
@@ -318,7 +318,7 @@ local function eachChild(el, f)
         if type(list) == "table" then
             for i = 1, rawlen(list) do one(rawget(list, i)) end
         end
-    elseif kind == "Loader" or kind == "Responsive" or kind == "Match" then
+    elseif kind == "Loader" or kind == "Responsive" then
         local box = rawget(el, "__box")
         local shown = type(box) == "table" and rawget(box, 1) or nil
         one(shown)
@@ -326,14 +326,6 @@ local function eachChild(el, f)
             for _, k in ipairs(SIZE_CLASSES) do
                 local c = rawget(el, k)
                 if c ~= shown then one(c) end
-            end
-        elseif kind == "Match" then -- the cases it holds that aren't shown, built ones only
-            local held = rawget(el, "__held")
-            if type(held) == "table" then
-                for i = 1, rawlen(held) do
-                    local c = rawget(held, i)
-                    if c ~= shown then one(c) end
-                end
             end
         end
     elseif kind == "ListView" then

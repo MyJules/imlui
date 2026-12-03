@@ -1,4 +1,4 @@
-// InlineContainer: Repeater, If, Loader, Match and Responsive when one is the root element, as a typed element.
+// InlineContainer: Repeater, If, Loader and Responsive when one is the root element, as a typed element.
 //
 // These containers are implemented in Lua (src/resources/imlui/_dsl/containers.lua): they are `__inline` and give their
 // children through `__children(self)` (the delegates, the branch that holds, the loaded item). A parent splices
@@ -18,11 +18,10 @@ import imlui.types.type_builder;
 
 export namespace imlui {
 
-/// The C++ side of the inline containers Repeater, If, Loader, Match and Responsive. They are implemented in Lua
+/// The C++ side of the inline containers Repeater, If, Loader and Responsive. They are implemented in Lua
 /// (`__inline`, `__children`): parents splice their children in, so this only renders as the root element.
 ///
-/// Raw:     model, delegate, condition, otherwise, item, on, cases, default, pick and the size-class props (read on the
-///          Lua side)
+/// Raw:     model, delegate, condition, otherwise, item and the size-class props (read on the Lua side)
 class InlineContainer final : public Element {
 public:
     static void declare(TypeBuilder<InlineContainer>& type);
@@ -37,7 +36,7 @@ module :private;
 namespace imlui {
 
 void InlineContainer::declare(TypeBuilder<InlineContainer>& type) {
-    // One class for five Lua-side containers: the doc of the name being registered.
+    // One class for four Lua-side containers: the doc of the name being registered.
     const std::string& name = type.info().name();
     std::string doc;
     if (name == "Repeater")
@@ -47,10 +46,6 @@ void InlineContainer::declare(TypeBuilder<InlineContainer>& type) {
         doc = "Shows its children while `condition` is truthy, else the `otherwise` element (if any).";
     else if (name == "Loader")
         doc = "Shows `item`: an element, or a function returning one.";
-    else if (name == "Match")
-        doc = "Shows the case for the value of `on`: `cases[value]` (or what `pick(cases, value)` returns), else "
-              "`default`. A case is an element, `false`, or a function that builds one the first time it is shown; "
-              "every case is kept once built.";
     else if (name == "Responsive")
         doc = "Shows the element given for the window's size class (`compact`, `medium`, `expanded`, `large`, "
               "`extraLarge`): an element, a function returning one, or `false`.";

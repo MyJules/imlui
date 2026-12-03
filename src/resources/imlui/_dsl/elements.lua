@@ -286,7 +286,7 @@ local CHILD_KEYS = { "otherwise", "menuBar", "header", "menu" }
 local SIZE_CLASS_KEYS = { "compact", "medium", "expanded", "large", "extraLarge" }
 
 -- Calls f(child, arg) for the children `el` holds now: positional, CHILD_KEYS, a Responsive's classes, the delegates a
--- Repeater or ListView built, the item a Loader or Responsive shows and a Match's cases (`__held`, shown or not). Positional children are walked to lastIndex,
+-- Repeater or ListView built and the item a Loader or Responsive shows. Positional children are walked to lastIndex,
 -- as the renderer does (a nil hole is skipped: the children after one would render without a parent otherwise).
 local function forEachChild(el, f, arg)
     for i = 1, lastIndex(el) do
@@ -311,10 +311,6 @@ local function forEachChild(el, f, arg)
     end
     local box = rawget(el, "__box")
     if box and isElement(box[1]) then f(box[1], arg) end
-    local held = rawget(el, "__held") -- a Match's cases, shown or not
-    if held then
-        for i = 1, #held do f(held[i], arg) end
-    end
 end
 
 -- Makes `parent` the parent of element `child`, or of any value (nothing for one that isn't an element) with

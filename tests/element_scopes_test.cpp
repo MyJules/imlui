@@ -180,29 +180,6 @@ TEST_F(ElementScopesTest, ALoaderBuildsItsItemInTheScopeItWasCreatedIn) {
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 
-TEST_F(ElementScopesTest, AMatchBuildsAFunctionCaseInTheScopeItWasCreatedIn) {
-    run(R"(
-        s = state { page = "a" }
-        Page = component(function(props, ids)
-            pageIds = ids
-            return Column { Match { on = function() return s.page end, cases = {
-                a = Text { id = "eager" },
-                b = function() return Text { id = "lazy" } end,
-            } } }
-        end)
-        root = Column { Page {} })");
-    m_h.renderFrames("root", 2);
-    run(R"(
-        assert(pageIds.eager ~= nil)
-        assert(pageIds.lazy == nil, "built before it was shown")
-        s.page = "b")");
-    m_h.renderFrames("root", 2);
-    run(R"(
-        assert(pageIds.lazy ~= nil, "a case the Match built at render time isn't in its component's scope")
-        assert(ui.ids.lazy == nil))");
-    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
-}
-
 // ------------------------------------------------------------------ weak ids
 
 TEST_F(ElementScopesTest, AnIdOfARemovedElementReadsNilAndBindingsUsingItReportAnError) {

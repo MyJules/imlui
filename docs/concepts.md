@@ -89,10 +89,9 @@ The array part is a fixed list. For lists and conditions, use the containers the
 | `ListView { model, delegate }` | A scrolling list that builds only the rows in view. Use it for long lists. |
 | `If { condition, ..., otherwise = ... }` | Show children while a condition holds. |
 | `Loader { item }` | Show one element that can be swapped. |
-| `Match { on, cases, default }` | Show the case for a value (a page by name); cases are kept, and can be built the first time they show. |
 | `Responsive { compact, medium, ... }` | Pick a layout by window size class. |
 
-`Repeater`, `If`, `Loader`, `Match` and `Responsive` are **inline**: their children are laid out as if they were direct
+`Repeater`, `If`, `Loader` and `Responsive` are **inline**: their children are laid out as if they were direct
 children of the parent. A `Repeater` in a `Row` flows horizontally. `ListView` is not inline. It is its own
 scroll area.
 

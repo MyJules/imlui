@@ -85,7 +85,7 @@ ui.native = native
 --               builds, the element constructors (ui.element, the built-in types, ui.component)
 --   state       ui.state, watch, bind; connect and the dispatch of signals; timers, onFrame, requestFrame, rectOf
 --   presence    the children containers drop (collected at the next tick), enter and exit of their children
---   containers  Repeater, ListView, If, Loader, Match, Responsive
+--   containers  Repeater, ListView, If, Loader, Responsive
 --   async       futures, async/await, all/race/timeout/sleep, the coroutine library's scope-keeping functions
 --   frame       ui.__tick, the snackbar, logging, the native functions ui passes on
 --   scripts     the theme, the environment of UI scripts, ui.resource, ui.storage, ui.__load, ui.__memory
