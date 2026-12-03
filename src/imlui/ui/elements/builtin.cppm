@@ -100,6 +100,7 @@ void registerBuiltinTypes(TypeRegistry& types) {
     types.registerType<InlineContainer>("Repeater");
     types.registerType<InlineContainer>("If");
     types.registerType<InlineContainer>("Loader");
+    types.registerType<InlineContainer>("Match");
     types.registerType<InlineContainer>("Responsive");
 
     // App bars, navigation and menus

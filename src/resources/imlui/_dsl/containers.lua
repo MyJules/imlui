@@ -1,7 +1,7 @@
 -- imlui._dsl.containers: a part of the DSL, internal (not a module for scripts). src/resources/imlui.lua runs it
 -- once per Lua state, after the parts before it, with `ui` and `dsl` (what the parts share): see "The parts" there.
 --
--- The Lua-side containers: Repeater, ListView (its delegates in view), If, Loader and Responsive.
+-- The Lua-side containers: Repeater, ListView (its delegates in view), If, Loader, Match and Responsive.
 local ui, dsl = ...
 if type(dsl) ~= "table" then error("imlui._dsl.containers is a part of the DSL, not a module: require \"imlui\"", 2) end
 local types, lastIndex = dsl.types, dsl.lastIndex
@@ -617,6 +617,96 @@ function ui.Loader(p)
             shownAt = calls
         end
         show(self, box, item)
+        return presenceList(self, box)
+    end
+    return finishElement(p)
+end
+
+-- Adds element `el` to `self.__held` (every element a Match holds, shown or not, in the order it got them) once, and
+-- parents it, so the element walks (forEachChild, the UI tests' queries) see a case that isn't shown.
+local function hold(self, el)
+    local held = rawget(self, "__held")
+    for i = 1, #held do
+        if held[i] == el then return end
+    end
+    held[#held + 1] = el
+    setParent(el, holder(self))
+    if rawget(self, "__animates") ~= true and hasPresence(el) then rawset(self, "__animates", true) end
+end
+
+--- Match { on = function() return s.page end, cases = { home = Home {}, settings = function() return Settings {} end },
+---          default = NotFound {}, pick = function(cases, value) ... end }
+--- Shows the case for the value of `on` (a value, a function or a bind): `pick(cases, value)`, by default
+--- `cases[value]`; else `default`. A case is an element, `false` (nothing), or a function that builds one: it's called
+--- the first time its case is shown, in the scope the Match was built in, and the element it returns is kept. Every
+--- case stays alive once built, so its state survives switching away and back. Inline, like Loader; `enter`, `exit`
+--- and `transition` apply to the case shown, as a Loader's to its item.
+function ui.Match(p)
+    checkProps("Match", p)
+    if rawget(p, "on") == nil then error("Match: `on` expected (the value that picks the case)", 2) end
+    local cases = rawget(p, "cases")
+    if cases ~= nil and type(cases) ~= "table" then
+        error("Match: `cases` must be a table of cases by value, got " .. type(cases), 2)
+    end
+    local pick = rawget(p, "pick")
+    if pick ~= nil and type(pick) ~= "function" then
+        error("Match: `pick` must be a function(cases, value), got " .. type(pick), 2)
+    end
+    if lastIndex(p) > 0 then error("Match: its elements go in `cases` (and `default`), not as positional children", 2) end
+    p.__type = "Match"
+    p.__inline = true
+    local box = {}
+    p.__box = box
+    p.__held = {}
+    if hasPresence(p) then p.__animates = true end
+    -- The element cases, in a fixed order (by key) so the walks over them don't depend on `pairs`; then `default`.
+    if cases ~= nil then
+        local keys = {}
+        for k, v in pairs(cases) do
+            if isElement(v) then keys[#keys + 1] = k end
+        end
+        table.sort(keys, function(a, b)
+            local ta, tb = type(a), type(b)
+            if ta ~= tb then return ta < tb end
+            if ta == "number" or ta == "string" then return a < b end
+            return tostring(a) < tostring(b)
+        end)
+        for _, k in ipairs(keys) do hold(p, cases[k]) end
+    end
+    if isElement(rawget(p, "default")) then hold(p, rawget(p, "default")) end
+    local built = {} -- builder function -> the element it built
+    p.__children = function(self)
+        local value = resolve(self, rawget(self, "on"))
+        local cs = rawget(self, "cases") or EMPTY
+        local fn = rawget(self, "pick")
+        local case
+        if fn ~= nil then
+            local scope = scopeOf[self]
+            if scope ~= nil then case = inScope(scope, fn, cs, value) else case = fn(cs, value) end
+        elseif value ~= nil then
+            case = cs[value]
+        end
+        if case == nil then case = rawget(self, "default") end
+        if type(case) == "function" then
+            local el = built[case]
+            if el == nil then
+                el = resolve(self, case)
+                if isElement(el) then
+                    built[case] = el
+                    hold(self, el)
+                end
+            end
+            case = el
+        end
+        if case ~= nil and case ~= false and not isElement(case) then
+            ui.reportError(("Match: the case for %s is a %s; a case is an element, false or a function that builds one")
+                :format(tostring(value), type(case)))
+            case = nil
+        end
+        local item = case or nil
+        if item ~= nil then hold(self, item) end
+        -- The case left isn't dropped: it stays held, alive for when its value comes back.
+        box[1] = item
         return presenceList(self, box)
     end
     return finishElement(p)

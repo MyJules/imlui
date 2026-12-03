@@ -243,6 +243,15 @@ function ListModel:set(i, v) end
 ---@class LoaderProps
 ---@field item Element|(fun(self: Loader): Element?)|Binding|nil The element shown.
 
+---A case of a `Match`: an element, `false` (nothing), or a function that builds one the first time it is shown (kept).
+---@alias MatchCase Element|false|(fun(self: Match): Element?)
+
+---@class MatchProps
+---@field on any|(fun(self: Match): any)|Binding The value that picks the case.
+---@field cases? table<any, MatchCase> The cases by value.
+---@field default? MatchCase Shown when no case matches.
+---@field pick? fun(cases: table<any, MatchCase>, value: any): MatchCase? Finds the case instead of `cases[value]` (`ui.pickSizeClass` falls back to smaller size classes).
+
 ---Each size class takes an element, `false` (nothing) or a function returning one; a `bind` is reported, not shown.
 ---@class ResponsiveProps
 ---@field compact? Element|false|(fun(self: Responsive): Element?)

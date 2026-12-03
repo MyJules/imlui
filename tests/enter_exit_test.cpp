@@ -635,6 +635,39 @@ TEST_F(EnterExitTest, LoaderOldItemExitsNewItemEnters) {
     EXPECT_LE(framesUntilIdle(), 2);
 }
 
+// A Match switches cases as a Loader switches items: the old case exits in its slot while the new one enters; it's
+// kept, so switching back shows the same element entering again.
+TEST_F(EnterExitTest, MatchOldCaseExitsNewCaseEnters) {
+    run(std::string{R"(
+        s = state { page = "one" }
+        one = Probe {} -- `two` is built the first time its case shows (probe() finds them by global)
+        root = Column { Match { on = function() return s.page end,
+                                cases = { one = one, two = function() two = Probe {}; return two end },
+                                enter = { opacity = 0 }, exit = { opacity = 0 }, )"} +
+        std::string{linear} + " } }");
+    framesUntilIdle();
+    const float top = probe("one").top;
+    run(R"(assert(two == nil, "built before its case shows"))");
+    run(R"(s.page = "two")");
+    frame();
+    ASSERT_TRUE(rendered("one"));
+    ASSERT_TRUE(rendered("two"));
+    EXPECT_TRUE(probe("one").look.exiting);
+    EXPECT_FLOAT_EQ(probe("one").look.opacity, 15.0f / 16.0f);
+    EXPECT_FLOAT_EQ(probe("two").look.opacity, 1.0f / 16.0f);
+    EXPECT_EQ(probe("one").top, top);
+    frames(16);
+    EXPECT_FALSE(rendered("one"));
+    EXPECT_EQ(probe("two").top, top);
+    framesUntilIdle();
+    run(R"(s.page = "one")");
+    frame();
+    ASSERT_TRUE(rendered("one"));
+    EXPECT_FALSE(probe("one").look.exiting);
+    EXPECT_FLOAT_EQ(probe("one").look.opacity, 1.0f / 16.0f);
+    EXPECT_LE(framesUntilIdle(), 18);
+}
+
 // An exit that never settles on its own (a spring that rings a long time) ends after presence::maxExitSeconds; an
 // exiting element that stops being rendered (its parent hidden) is gone at once. Either way the frames stop.
 TEST_F(EnterExitTest, FrameRequestsStop) {

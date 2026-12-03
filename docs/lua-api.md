@@ -693,6 +693,37 @@ replaced on the call right after the one that showed it is dropped without an ex
 `Loader`'s `enter`: an `item` function that builds a new element on every call doesn't animate, so give `exit` a
 stable item. See [Enter and exit](elements.md#enter-and-exit).
 
+### `Match { on, cases, default, pick }`
+
+Shows the case for a value: `cases[value]`, else `default`. `on` is the value: a function (re-read every frame, like
+any binding), a `bind`, or a plain value. Any value can be a key: a string, a number, `true`.
+
+```lua
+Match {
+    on = function() return nav.page end,
+    cases = {
+        home     = HomePage {},                            -- built now
+        settings = function() return SettingsPage {} end,  -- built the first time it's shown
+    },
+    default = NotFound {},
+}
+```
+
+A case is an element, `false` (nothing), or a **function that builds one**. The function is called once, the first
+time its case is shown, in the [id scope](#element-ids) the `Match` was built in; the element it returns is kept.
+Unlike a `Loader`'s `item`, this function is a builder, not a binding: it isn't called again. Every case stays alive
+once built, shown or not, so its state (a scroll position, text typed, a running `Timer`) survives switching away and
+back. Switching never drops anything; to free a page, use a `Loader`.
+
+`pick = function(cases, value)` finds the case instead of `cases[value]`: `pick = ui.pickSizeClass` with
+`on = ui.sizeClass` and size-class keys falls back to the nearest smaller class, as [`Responsive`](#responsive--compact-medium-expanded-large-extralarge-) does.
+When neither the case nor `default` is there, nothing shows. A case of another type (a number, a `bind`) is reported
+and shows nothing. `on` is required, `cases` must be a table and `pick` a function, and the elements go in `cases`
+and `default`, not as positional children: the constructor raises otherwise.
+
+With `enter` and `exit`, the old case exits in its slot while the new one enters, as with a `Loader`, and a case
+shown again enters again. See [Enter and exit](elements.md#enter-and-exit).
+
 ## Window size and adaptive layouts
 
 The UI can adapt to the window with the Material 3 **window size classes**, picked by the window width in dp:

@@ -19,7 +19,7 @@ built-in and your own.
 - [Layout](#layout): [Column / Item](#column--item), [Row](#row), [Box](#box), [Grid](#grid), [ScrollView](#scrollview),
   [ListView](#listview), [Card](#card), [TabBar / Tab](#tabbar--tab), [Section / Expander](#section--expander),
   [TreeNode](#treenode)
-- [Inline containers](#inline-containers): Repeater, If, Loader, Responsive
+- [Inline containers](#inline-containers): Repeater, If, Loader, Match, Responsive
 - [App bars, navigation and menus](#app-bars-navigation-and-menus): [TopAppBar](#topappbar),
   [NavigationItem](#navigationitem), [NavigationBar](#navigationbar), [NavigationRail](#navigationrail),
   [ModalNavigationDrawer](#modalnavigationdrawer), [MenuBar, Menu, MenuItem](#menubar-menu-menuitem)
@@ -1122,7 +1122,7 @@ An ImGui tree node (`bodyLarge`) whose children render inside it (not stacked: n
 
 ## Inline containers
 
-`Repeater`, `If`, `Loader` and `Responsive` produce children on the Lua side (`__children`), and they're
+`Repeater`, `If`, `Loader`, `Match` and `Responsive` produce children on the Lua side (`__children`), and they're
 **inline**: their parent lays the children out as its own, so a `Repeater` in a `Row` flows horizontally. On the
 C++ side they're one class (`InlineContainer`) with no props of its own; it only renders when one of them is the
 root. `visible = false` hides all of their children. Their `enter`, `exit` and `transition` are their content's (see
@@ -1133,6 +1133,7 @@ root. `visible = false` hides all of their children. Their `enter`, `exit` and `
 | `Repeater` | `model` (list, [C++ list model](lua-api.md#c-list-models), number, function or `bind`), `delegate = function(item, index, ids)`, optional `key = function(item, index)`. See [Repeater](lua-api.md#repeater--model-delegate-). Over a list model, a frame does nothing while the model doesn't change, and only the delegates of changed rows are rebuilt (with keys: of new and changed rows). |
 | `If` | `condition`, array children, `otherwise` (one element). See [If](lua-api.md#if--condition-children-otherwise--element-). |
 | `Loader` | `item` (an element, or a function returning one). See [Loader](lua-api.md#loader--item-). |
+| `Match` | `on` (the value), `cases` (by value: an element, `false`, or a function that builds one the first time it's shown, kept), optional `default` and `pick = function(cases, value)`. Every case stays alive once built. See [Match](lua-api.md#match--on-cases-default-pick-). |
 | `Responsive` | `compact`, `medium`, `expanded`, `large`, `extraLarge`: the element (or a function returning one, or `false`) for each window size class. See [Responsive](lua-api.md#responsive--compact-medium-expanded-large-extralarge-). |
 
 ---

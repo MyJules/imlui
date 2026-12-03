@@ -536,6 +536,28 @@ TEST_F(SystemTest, ATimerOnAKeptLoaderPageKeepsTickingAfterASwitch) {
     EXPECT_EQ(number("n"), 2);
 }
 
+// A Match keeps every case: a Timer on a case not shown keeps ticking, and switching never counts as dropped content.
+TEST_F(SystemTest, ATimerOnAMatchCaseKeepsTickingAfterASwitch) {
+    run(R"(
+        n = 0
+        s = state { page = "timer" }
+        root = Column { Match { on = function() return s.page end, cases = {
+            probe = Probe { id = "p1" },
+            timer = function() return Column { Timer { interval = 250, onTriggered = function() n = n + 1 end } } end,
+        } } })");
+    // The timer case is built on the first frame, so its Timer counts from there: a frame more than a Loader's.
+    m_h.renderFrames("root", 1 + 1 + 4);
+    EXPECT_EQ(number("n"), 1);
+    const auto ticking = Element::tickingElements().size();
+
+    run("s.page = 'probe'");
+    m_h.renderFrames("root", 2);
+    EXPECT_EQ(Element::tickingElements().size(), ticking);
+    run("n = 0");
+    m_h.renderFrames("root", 8);
+    EXPECT_EQ(number("n"), 2);
+}
+
 // The tick collects only for dropped content with a ticking element in it: a Loader whose item function builds a new
 // Text on every call drops one every frame, and with a Timer elsewhere, a full collection per frame would cost time in
 // proportion to the whole heap. With the collector stopped, garbage made before the frames is still there after them.
