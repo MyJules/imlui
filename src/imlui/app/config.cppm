@@ -23,7 +23,8 @@ struct EngineConfig {
     bool hotReload = true;
     /// Whether a hot reload carries the values of the script's `state {}` tables over to the new script (plain data,
     /// matched by name or order: docs/lua-api.md, "State across a hot reload"). Off: every reload starts them from
-    /// their initial values, as `ui.reload{ fresh = true }` does once.
+    /// their initial values, as `ui.reload{ fresh = true }` does once. It covers the UI states the elements built with
+    /// `keepUiState = true` keep too (scroll, open, tab: imlui.types.carried_ui_states): off, none is carried.
     bool keepState = true;
     /// Prefixes (`app`) whose folders hot reload doesn't walk for new `.lua` files: it watches only the files the
     /// script read, loaded or looked for (a `require` that found nothing, `ui.resource.exists`), so creating one of
@@ -64,6 +65,11 @@ struct EngineConfig {
     std::string memoryOverlayHotkey = "Ctrl+Shift+M";
     /// Whether the memory overlay is open from the start (IMLUI_MEMORY_OVERLAY=open).
     bool memoryOverlayOpen = false;
+    /// The key chord that reloads the script with every `state {}` at its initial values (as `ui.reload{ fresh = true }`
+    /// and the error overlay's "Reload fresh" do), written like memoryOverlayHotkey. Empty (the default): no hotkey, so
+    /// a shipped app's users can't reset it by accident; defaultConfig() sets "Ctrl+Shift+R" in a dev build of the
+    /// library's files (like fullDebugLibrary).
+    std::string freshReloadHotkey;
 };
 
 /// Applies the environment variable IMLUI_MEMORY_OVERLAY to `config`: `0` turns memoryDiagnostics off, `1` on, `open`

@@ -1,6 +1,7 @@
 // What the type registry's `imlui.types` library does every frame (imlui.types.registry): tick(now), which syncs and
-// ticks the ticking elements (Element::setTicking) and compacts the registry's weak side tables once per collector
-// cycle, and ticking(out), the ticking elements' tables.
+// ticks the ticking elements (Element::setTicking), compacts the registry's weak side tables once per collector
+// cycle and drains the UI states a hot reload carried (CarriedUiStates::tick), and ticking(out), the ticking
+// elements' tables.
 //
 // Internal to the registry's modules, in namespace imlui::registry_detail; `import imlui;` doesn't export it.
 // Main thread only.
@@ -15,6 +16,7 @@ import imlui.types.element;
 import imlui.types.instance_box;
 import imlui.types.property_sync;
 import imlui.types.instances;
+import imlui.types.carried_ui_states;
 
 export namespace imlui::registry_detail {
 
@@ -113,6 +115,7 @@ void compactSideTables(lua::State* state) {
 int libTick(lua::State* state) {
     const double now = lua::tonumber(state, 1);
     luaui::catchCxx(state, [&] { tickElements(state, now); }, "imlui.types.tick");
+    CarriedUiStates::tick(); // the UI states a hot reload carried and no element took go at the load's third frame
     compactSideTables(state);
     return 0;
 }

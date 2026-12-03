@@ -487,6 +487,7 @@ using ImGui::SetScrollY;
 using ImGui::SetScrollX;
 using ImGui::GetScrollMaxX;
 using ImGui::SetNextWindowScroll;
+using ImGui::SetNextWindowContentSize;
 using ImGui::IsWindowHovered;
 using ImGui::PushClipRect;
 using ImGui::PopClipRect;

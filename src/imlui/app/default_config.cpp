@@ -21,6 +21,7 @@ EngineConfig withLibraryFiles(int argc, char** argv, std::vector<ResourcePackage
 #if IMLUI_FULL_DEBUG_LIBRARY
     cfg.fullDebugLibrary = true;
     cfg.memoryDiagnostics = true; // the memory overlay's hotkey and the leak warnings: dev builds only
+    cfg.freshReloadHotkey = "Ctrl+Shift+R"; // a reload with every state at its initial values: dev builds only
 #endif
     applyMemoryOverlayEnvironment(cfg);
     return cfg;

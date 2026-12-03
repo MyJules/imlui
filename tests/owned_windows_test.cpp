@@ -371,6 +371,42 @@ INSTANTIATE_TEST_SUITE_P(
                       Churn{"fluent", R"(Window { title = "W" .. item[2], Text { "x" } })"},
                       Churn{"fluent", R"(Dialog { open = true, title = "T", Text { "x" } })"}));
 
+// The opt-in exception to "a new element never inherits a dead one's state" (architecture.md, Element identity): over
+// a hot reload, an element with `keepUiState` and an `id` takes its predecessor's UI state. As values (a scroll offset,
+// an open state): the new element makes IDs of its own, and the old one's windows and storage entries go as every dead
+// element's do. 40 reloads leave ImGui as the first ones did, and the state is still carried at the end.
+TEST(DeadElementStateCarveOutTest, KeptUiStateIsHandedOverAsValues) {
+    test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
+    const std::string script = R"(
+        sv = ScrollView { id = "sv", keepUiState = true, height = 60,
+                          Repeater { model = 20, delegate = function(_, i) return Text { "r" .. i } end } }
+        root = Column {
+            sv,
+            TreeNode { "t", id = "tree", keepUiState = true, expanded = true, Text { "x" } },
+            Repeater { model = 3, delegate = function()
+                return ScrollView { id = "row", keepUiState = true, height = 30, Text { "x" }, Text { "y" } } end },
+        })";
+    const auto reload = [&] {
+        ASSERT_EQ(h.reload(script), "");
+        for (int i = 0; i < 3; ++i) {
+            ASSERT_EQ(h.run("collectgarbage(); collectgarbage()"), "");
+            h.renderFrame("root");
+        }
+    };
+    reload();
+    ASSERT_EQ(h.run("sv:scrollTo(nil, 30)"), "");
+    h.renderFrames("root", 4);
+    reload();
+    reload();
+    const ImGuiState steady = imguiState();
+    for (int i = 0; i < 40; ++i)
+        reload();
+    EXPECT_EQ(imguiState(), steady) << "after: " << describe(imguiState()) << "\nbefore: " << describe(steady);
+    EXPECT_EQ(windows::pendingCount(), 0U);
+    EXPECT_EQ(h.run("assert(math.abs(sv.contentY - 30) < 1, sv.contentY)"), "");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // A menu opened from a button that is then built again: the menu's popup window goes with the dead button (it was a
 // new window for every button that ever opened its menu).
 TEST_F(OwnedWindowsTest, AnOpenedMenuGoesWithItsButton) {

@@ -181,11 +181,12 @@ local function plainCopy(v, path, depth, budget)
 end
 
 -- The snapshot of this state's load-time states, for the next reload (C++ copies it into the new state). A key whose
--- value isn't plain data (see plainCopy) is left out. nil after ui.reload{ fresh = true }.
+-- value isn't plain data (see plainCopy) is left out. false after ui.reload{ fresh = true }: C++ then carries nothing
+-- over, the elements' UI states (keepUiState) neither.
 local function snapshot()
     local fresh = freshNext
     freshNext = false
-    if fresh then return nil end
+    if fresh then return false end
     local budget = { SNAPSHOT_BUDGET }
     local function entry(proxy)
         local data = stores[proxy]

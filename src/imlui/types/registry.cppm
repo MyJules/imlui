@@ -3,7 +3,8 @@
 // install(state) runs for every new Lua state (each hot reload) before the DSL loads, and sets up:
 //
 //  * `require("imlui.types")`: { names(), isType(name), attach(element), build(props, name, linkChild),
-//    plainPathKeys(), meta(name), tick(now), ticking(out), listen(target, signal), setDispatch(fn), parents }. The DSL's constructors call build()
+//    plainPathKeys(), meta(name), tick(now), ticking(out), listen(target, signal), setDispatch(fn),
+//    keepUiState(element, key), parents }. The DSL's constructors call build()
 //    for most elements (a fresh table: it attaches the instance and links the positional children in one call) and
 //    attach() for the others of registered types,
 //    which creates the C++ instance right away and stores it in the element table as `__native`, a full userdata that
@@ -76,6 +77,7 @@ import imlui.types.instance_box;
 import imlui.types.property_sync;
 import imlui.types.instances;
 import imlui.types.ticking;
+import imlui.types.carried_ui_states;
 import imlui.diag.cache_registry;
 
 export namespace imlui {
@@ -522,6 +524,21 @@ Box* instanceBox(const TypeRegistry& registry, const Node& node) {
     return info ? attachInstance(state, node.index(), *info) : nullptr;
 }
 
+/// keepUiState(element, key): the element table `element` keeps its UI state over a hot reload under `key` (the DSL's
+/// stable key: imlui.types.carried_ui_states). Its instance (created now if it has none yet) gets the state the element
+/// that had the key in the script the reload replaced saved, when that one was of the same type.
+int libKeepUiState(lua::State* state) {
+    return luaui::catchCxx(
+        state,
+        [&] {
+            if (!lua::istable(state, 1) || lua::type(state, 2) != lua::Type::String) return 0;
+            const Box* b = instanceBox(*upvalueRegistry(state), Node{state, 1});
+            if (b && b->element && b->type) CarriedUiStates::restore(*b->element, b->type->name(), lua::tostring(state, 2));
+            return 0;
+        },
+        "imlui.types.keepUiState");
+}
+
 /// The identity of the element table `node` (its instance's objectId()), 0 without an instance: the hook that keys
 /// its animated props (transition::setElementKeyOf). Reads only `__native`, so it serves every registry.
 std::uint64_t elementKeyOf(const Node& node) {
@@ -766,11 +783,11 @@ void TypeRegistry::install(lua::State* state) {
     }
 
     // require("imlui.types")
-    lua::createtable(state, 0, 11);
-    const lua::CFunction lib[] = {&libNames, &libIsType,  &libAttach, &libBuild,       &libPlainPathKeys,
-                                  &libMeta,  &libTick,    &libTicking, &libListen, &libSetDispatch};
-    const char* libNamesList[] = {"names", "isType", "attach",  "build",  "plainPathKeys",
-                                  "meta",  "tick",   "ticking", "listen", "setDispatch"};
+    lua::createtable(state, 0, 12);
+    const lua::CFunction lib[] = {&libNames, &libIsType, &libAttach,  &libBuild,  &libPlainPathKeys, &libMeta,
+                                  &libTick,  &libTicking, &libListen, &libSetDispatch, &libKeepUiState};
+    const char* libNamesList[] = {"names", "isType", "attach",  "build",  "plainPathKeys", "meta",
+                                  "tick",  "ticking", "listen", "setDispatch", "keepUiState"};
     for (std::size_t i = 0; i < std::size(lib); ++i) {
         lua::pushlightuserdata(state, this);
         lua::pushcclosure(state, lib[i], 1);

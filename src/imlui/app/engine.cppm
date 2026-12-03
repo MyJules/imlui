@@ -67,10 +67,12 @@ import imlui.types.script_object;
 import imlui.types.element;
 import imlui.types.type_info;
 import imlui.types.registry;
+import imlui.types.carried_ui_states;
 import imlui.types.lua_definitions;
 import imlui.app.config;
 import imlui.app.host_settings;
 import imlui.app.file_snapshot;
+import imlui.app.reload_controls;
 import imlui.platform.leak_report;
 
 export namespace imlui {
@@ -119,7 +121,11 @@ public:
     void post(std::function<void()> fn);
 
     void requestQuit();
+    /// Reloads the script before the next frame, carrying its state over (as a changed file does).
     void requestReload();
+    /// Reloads the script before the next frame with every `state {}` at its initial values (Ctrl+Shift+R in a dev
+    /// build, the error overlay's "Reload fresh", `ui.reload{ fresh = true }`).
+    void requestFreshReload();
     platform::Window& window();
 
     /// Writes the Lua language-server definitions (LuaLS `---@meta` files) of the registered types and singletons into
@@ -159,7 +165,6 @@ private:
     /// How long the loop may sleep before it has to check for changed files.
     [[nodiscard]] double secondsUntilFileCheck() const;
     void renderTree();
-    void drawErrors();
 
     /// Starts a scan of the watched files on m_scanThread every 400 ms, and takes the result of the last one: drops
     /// the changed images and sets m_reload when a watched resource changed (see resourcesChanged).
@@ -199,6 +204,7 @@ private:
     bool m_quit = false;
     int m_framesRendered = 0; ///< counted only for EngineConfig::exitAfterFrames
     bool m_reload = false;
+    bool m_reloadFresh = false; ///< the reload m_reload asks for starts every state fresh (requestFreshReload)
     int m_appliedWidth = 0;
     int m_appliedHeight = 0;
     /// The root's `renderer` at the last load: the window opens with it (unless EngineConfig::renderer says otherwise)
@@ -231,6 +237,8 @@ private:
     std::chrono::steady_clock::time_point m_lastCheck;
     /// The memory overlay and its leak warnings (EngineConfig::memoryDiagnostics); none when off.
     std::optional<MemoryOverlay> m_memoryOverlay;
+    /// The error overlay and the fresh-reload hotkey (EngineConfig::freshReloadHotkey).
+    ReloadControls m_reloadControls{m_config.freshReloadHotkey};
 };
 
 } // namespace imlui
@@ -367,6 +375,7 @@ void Engine::post(std::function<void()> fn) { imlui::post(std::move(fn)); }
 
 void Engine::requestQuit() { m_quit = true; }
 void Engine::requestReload() { m_reload = true; }
+void Engine::requestFreshReload() { m_reload = m_reloadFresh = true; }
 platform::Window& Engine::window() { return m_window; }
 
 bool Engine::writeLuaDefinitions(const std::filesystem::path& dir) {
@@ -576,7 +585,7 @@ void Engine::shutdown() {
     // What this run left, so a second run() on the same Engine starts as the first did. The frame count is reset when
     // the next run starts: run() reports it after this.
     m_quit = false;
-    m_reload = false;
+    m_reload = m_reloadFresh = false;
     m_rootRef = m_tickRef = m_overlayRef = lua::noRef; // references into the state closed above
     m_appliedWidth = m_appliedHeight = 0;               // the next window gets the root's size again
     m_watching = false;
@@ -621,7 +630,12 @@ void Engine::renderPass() {
     setWindowState({.maximized = m_window.maximized(), .focused = m_window.focused(), .titleBar = m_window.titleBar()});
     m_window.beginFrame();
     renderTree();
-    drawErrors();
+    // The error overlay and the fresh-reload hotkey: the reload runs between frames.
+    switch (m_reloadControls.frame()) {
+    case ReloadRequest::None: break;
+    case ReloadRequest::Reload: requestReload(); break;
+    case ReloadRequest::Fresh: requestFreshReload(); break;
+    }
     // After the tree, outside it: a window of its own, which asks for frames only while open.
     if (m_memoryOverlay) m_memoryOverlay->frame(m_state, clockTime());
     handleZoomShortcuts(); // after the tree: a zoomable view under the mouse takes Ctrl + wheel first
@@ -766,41 +780,6 @@ void Engine::renderTree() {
     }
 }
 
-void Engine::drawErrors() {
-    const auto& errs = luaui::errors();
-    if (errs.empty()) return;
-    const Scheme& s = theme().scheme;
-    const ImGuiViewport* vp = ImGui::GetMainViewport();
-    const float d = dpiScale();
-    ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y - 16 * d},
-                            ImGuiCond_Always, {0.5f, 1.0f});
-    ImGui::SetNextWindowSizeConstraints({vp->WorkSize.x * 0.6f, 0}, {vp->WorkSize.x * 0.9f, vp->WorkSize.y * 0.6f});
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, s.errorContainer.vec4());
-    ImGui::PushStyleColor(ImGuiCol_Text, s.onErrorContainer.vec4());
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12 * d);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {16 * d, 16 * d});
-    ImGui::Begin("##imlui_errors", nullptr,
-                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
-                     ImGuiWindowFlags_NoDocking);
-    // The window fits its content, 60-90% of the viewport wide: the list takes the minimum, not the window's
-    // current width (which would keep the window as wide as it ever was).
-    layout::pushBox(layout::shrinkToFitBox(vp->WorkSize.x * 0.6f - 32 * d, vp->WorkSize.x * 0.9f - 32 * d));
-    md::text("Lua error", TextStyle::TitleMedium);
-    ImGui::BeginChild("##errlist", {layout::availableWidth(), 0}, ImGuiChildFlags_AutoResizeY);
-    for (const auto& e : errs) {
-        md::text(e, TextStyle::BodySmall, std::nullopt, true);
-        ImGui::Spacing();
-    }
-    ImGui::EndChild();
-    if (skin().button("Dismiss", ButtonVariant::Text, {0, 0}, {})) luaui::clearErrors();
-    ImGui::SameLine();
-    if (skin().button("Reload", ButtonVariant::Text, {0, 0}, {})) m_reload = true;
-    layout::popBox();
-    ImGui::End();
-    ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor(2);
-}
-
 // ------------------------------------------------------------ loading
 
 void Engine::checkForChanges() {
@@ -855,9 +834,15 @@ void Engine::stopScanThread() {
 void Engine::reloadNow() {
     luaui::clearErrors();
     // The old script's states, carried over to the new one (taken before the new state's setup relinks the
-    // singletons). A failed load leaves the old state as it was: taking the snapshot only reads it.
+    // singletons), unless this reload starts them fresh. A failed load leaves the old state as it was: taking the
+    // snapshot only reads it.
+    const bool fresh = std::exchange(m_reloadFresh, false);
     const luaui::CarriedStates carried =
-        m_state && m_config.keepState ? luaui::CarriedStates::take(m_state) : luaui::CarriedStates{};
+        m_state && m_config.keepState && !fresh ? luaui::CarriedStates::take(m_state) : luaui::CarriedStates{};
+    // And the UI states of the elements that keep theirs (`keepUiState`), which the new script's elements take as they
+    // are built: pending from before the load, dropped if it fails (the old elements were only read).
+    (m_state && m_config.keepState && !fresh && !carried.fresh() ? CarriedUiStates::take(m_state) : CarriedUiStates{})
+        .give();
     lua::State* state = nullptr;
     int root = lua::noRef;
     int tick = lua::noRef;
@@ -911,6 +896,7 @@ void Engine::reloadNow() {
             loaded = true;
         });
         if (!loaded) {
+            CarriedUiStates::drop(); // the new elements that took theirs go with the state
             // Before the settings are restored: closing runs the state's finalizers, which may set them too.
             lua::close(state);          // destroys its instances and detaches the singletons from it
             m_types.detachState(state); // also when the setup failed before install() made the state detach them

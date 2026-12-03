@@ -1,0 +1,82 @@
+// Key chords written as text, for the dev hotkeys (the memory overlay's "Ctrl+Shift+M", the fresh reload's
+// "Ctrl+Shift+R"): modifiers Ctrl (or Control), Shift, Alt and Super (or Cmd, Win), and one ImGui key name, joined by
+// "+" in any case and spacing.
+export module imlui.input.key_chord;
+
+import std;
+
+import imgui;
+import imlui.log;
+
+export namespace imlui {
+
+/// `text` ("Ctrl+Shift+M") as an ImGui key chord; 0 for an empty text, or for one it can't read (logged, naming
+/// `what`: the hotkey's owner, "memory overlay").
+[[nodiscard]] ImGuiKeyChord parseKeyChord(std::string_view text, std::string_view what);
+
+} // namespace imlui
+
+module :private;
+
+namespace imlui {
+
+namespace {
+
+bool equalsIgnoringCase(std::string_view a, std::string_view b) {
+    return a.size() == b.size() && std::ranges::equal(a, b, [](char x, char y) {
+               return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
+           });
+}
+
+std::string_view trim(std::string_view s) {
+    while (!s.empty() && s.front() == ' ')
+        s.remove_prefix(1);
+    while (!s.empty() && s.back() == ' ')
+        s.remove_suffix(1);
+    return s;
+}
+
+} // namespace
+
+ImGuiKeyChord parseKeyChord(std::string_view text, std::string_view what) {
+    text = trim(text);
+    if (text.empty()) return 0;
+    ImGuiKeyChord chord = 0;
+    ImGuiKey key = ImGuiKey_None;
+    std::size_t start = 0;
+    while (start <= text.size()) {
+        const std::size_t plus = text.find('+', start + 1); // "Ctrl++" : the last part may be "+"
+        const std::string_view part = trim(text.substr(start, plus == std::string_view::npos ? plus : plus - start));
+        start = plus == std::string_view::npos ? text.size() + 1 : plus + 1;
+        if (equalsIgnoringCase(part, "ctrl") || equalsIgnoringCase(part, "control")) {
+            chord |= ImGuiMod_Ctrl;
+        } else if (equalsIgnoringCase(part, "shift")) {
+            chord |= ImGuiMod_Shift;
+        } else if (equalsIgnoringCase(part, "alt")) {
+            chord |= ImGuiMod_Alt;
+        } else if (equalsIgnoringCase(part, "super") || equalsIgnoringCase(part, "cmd") ||
+                   equalsIgnoringCase(part, "win")) {
+            chord |= ImGuiMod_Super;
+        } else {
+            key = ImGuiKey_None;
+            for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k) {
+                const char* name = ImGui::GetKeyName(static_cast<ImGuiKey>(k));
+                if (name && equalsIgnoringCase(part, name)) {
+                    key = static_cast<ImGuiKey>(k);
+                    break;
+                }
+            }
+            if (key == ImGuiKey_None) {
+                log::warn("{}: unknown hotkey '{}' (no hotkey)", what, text);
+                return 0;
+            }
+        }
+    }
+    if (key == ImGuiKey_None) {
+        log::warn("{}: hotkey '{}' names no key (no hotkey)", what, text);
+        return 0;
+    }
+    return chord | key;
+}
+
+} // namespace imlui

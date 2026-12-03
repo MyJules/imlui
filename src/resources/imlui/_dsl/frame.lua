@@ -10,6 +10,7 @@ local timers, frameCallbacks = dsl.timers, dsl.frameCallbacks
 local listenerOf, dropRecord, liveFns, callReporting = dsl.listenerOf, dsl.dropRecord, dsl.liveFns, dsl.callReporting
 local unpinIds, rotatePresenceHold, droppedTicking = dsl.unpinIds, dsl.rotatePresenceHold, dsl.droppedTicking
 local reportUnhandled, endLoad, requestFreshReload = dsl.reportUnhandled, dsl.endLoad, dsl.requestFreshReload
+local endUiStateLoad = dsl.endUiStateLoad
 
 -------------------------------------------------------------------------------
 -- The frame
@@ -32,6 +33,7 @@ end
 --- the next timer is due (nil when there are no timers), so the engine wakes up for it.
 function ui.__tick(now)
     endLoad() -- the states made from now on aren't matched across a hot reload (see the state part)
+    endUiStateLoad() -- an element's key no longer counts as a duplicate (see the elements part)
     -- The tree holds what it shows now; ids no longer keep their elements (see `pinned` in the elements part).
     unpinIds()
     rotatePresenceHold()

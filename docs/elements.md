@@ -10,7 +10,7 @@ way your own elements are written: see [Registering C++ types](extending.md) (wh
 built-in and your own.
 
 - [Reading this page](#reading-this-page)
-- [Common props](#common-props): `id`, `visible`, `enabled`, `tooltip`, `opacity`, `offsetX`/`offsetY`, `scale`, `transition`, sizes, `menu`, stacking
+- [Common props](#common-props): `id`, `keepUiState`, `visible`, `enabled`, `tooltip`, `opacity`, `offsetX`/`offsetY`, `scale`, `transition`, sizes, `menu`, stacking
 - [Values that come back from C++](#values-that-come-back-from-c)
 - [Positional strings](#positional-strings)
 - [Windows and overlays](#windows-and-overlays): [ApplicationWindow](#applicationwindow), [Window](#window),
@@ -74,6 +74,7 @@ and their handlers for the visual ones only).
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `id` | string | — | Makes the element reachable by name: `nameField.text` at app level, `ids.nameField` inside a [component or delegate](lua-api.md#element-ids), which has its own scope. Ids are weak (they don't keep the element alive); a duplicate in a scope is reported, and so is an app-level id that collides with a `ui` member or a Lua global, since the name would resolve to that instead. Every constructor registers it (`ui.registerId`), the Lua-side `Repeater`, `ListView`, `If`, `Loader` and `Responsive` included: `ListView { id = "list" }` is `list`. |
+| `keepUiState` | bool | `false` | With an `id`: the element keeps its UI state over a hot reload (a `ScrollView`'s or `ListView`'s scroll position, a `TreeNode`'s open state, a `TabBar`'s tab), matched by its id and its component or delegate scope. Read when the element is built; other types keep nothing. See [UI state across a hot reload](lua-api.md#state-across-a-hot-reload). |
 | `parent` | element | — | *Read-only, Lua side.* The element that lays this one out (inline containers are skipped), `nil` for the root: `self.parent` in a binding or handler. A weak reference, kept in a side table; assigning it has no effect (the next sync drops the field; debug builds report it). See [`self.parent`](lua-api.md#selfparent). |
 | `visible` | bool | `true` | `false` skips the element entirely: it isn't rendered and takes no space (after its [`exit`](#enter-and-exit) plays, if it has one). On an inline container it hides all of its children. (A `Grid` keeps a hidden child's empty cell.) A binding runs once a frame, however many passes a layout makes over its children (so do `width`, `fillWidth` and `height` bindings); a handler that ran in between makes the next pass run it again. |
 | `enabled` | bool | `true` | `false` disables the element and everything inside it, with the Material disabled colors. |

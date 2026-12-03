@@ -14,6 +14,7 @@ import imgui;
 import imlui.diag.cache_registry;
 import imlui.diag.memory_stats;
 import imlui.diag.memory_watch;
+import imlui.input.key_chord;
 import imlui.log;
 import imlui.runtime.frame_request;
 
@@ -109,20 +110,6 @@ std::string formatValue(std::string_view name, double v) {
     return std::format("{:.0f}", v);
 }
 
-bool equalsIgnoringCase(std::string_view a, std::string_view b) {
-    return a.size() == b.size() && std::ranges::equal(a, b, [](char x, char y) {
-               return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
-           });
-}
-
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && s.front() == ' ')
-        s.remove_prefix(1);
-    while (!s.empty() && s.back() == ' ')
-        s.remove_suffix(1);
-    return s;
-}
-
 } // namespace
 
 MemoryOverlay::MemoryOverlay(MemoryOverlayOptions options)
@@ -133,46 +120,7 @@ MemoryOverlay::MemoryOverlay(MemoryOverlayOptions options)
     m_capacity = static_cast<std::size_t>(std::clamp(span / step, 2.0, 4096.0));
 }
 
-ImGuiKeyChord MemoryOverlay::parseHotkey(std::string_view text) {
-    text = trim(text);
-    if (text.empty()) return 0;
-    ImGuiKeyChord chord = 0;
-    ImGuiKey key = ImGuiKey_None;
-    std::size_t start = 0;
-    while (start <= text.size()) {
-        const std::size_t plus = text.find('+', start + 1); // "Ctrl++" : the last part may be "+"
-        const std::string_view part = trim(text.substr(start, plus == std::string_view::npos ? plus : plus - start));
-        start = plus == std::string_view::npos ? text.size() + 1 : plus + 1;
-        if (equalsIgnoringCase(part, "ctrl") || equalsIgnoringCase(part, "control")) {
-            chord |= ImGuiMod_Ctrl;
-        } else if (equalsIgnoringCase(part, "shift")) {
-            chord |= ImGuiMod_Shift;
-        } else if (equalsIgnoringCase(part, "alt")) {
-            chord |= ImGuiMod_Alt;
-        } else if (equalsIgnoringCase(part, "super") || equalsIgnoringCase(part, "cmd") ||
-                   equalsIgnoringCase(part, "win")) {
-            chord |= ImGuiMod_Super;
-        } else {
-            key = ImGuiKey_None;
-            for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k) {
-                const char* name = ImGui::GetKeyName(static_cast<ImGuiKey>(k));
-                if (name && equalsIgnoringCase(part, name)) {
-                    key = static_cast<ImGuiKey>(k);
-                    break;
-                }
-            }
-            if (key == ImGuiKey_None) {
-                log::warn("memory overlay: unknown hotkey '{}' (no hotkey)", text);
-                return 0;
-            }
-        }
-    }
-    if (key == ImGuiKey_None) {
-        log::warn("memory overlay: hotkey '{}' names no key (no hotkey)", text);
-        return 0;
-    }
-    return chord | key;
-}
+ImGuiKeyChord MemoryOverlay::parseHotkey(std::string_view text) { return parseKeyChord(text, "memory overlay"); }
 
 void MemoryOverlay::setOpen(bool open) {
     if (open && !m_open) m_lastSample = -std::numeric_limits<double>::infinity(); // a fresh sample at once

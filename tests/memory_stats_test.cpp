@@ -222,6 +222,7 @@ TEST(MemoryStatsTest, RegistryCoversTheCaches) {
              "font.loggedErrors",
              "font.warnedNames",
              "windows.pending",
+             "uistate.pending",
              "mainTimers",
              "posted",
              "backgroundTasks",

@@ -14,7 +14,7 @@ local stores, watchedKeys, connections = dsl.stores, dsl.watchedKeys, dsl.connec
 local modelConnections, appModelHolds, scopeModelHolds = dsl.modelConnections, dsl.appModelHolds, dsl.scopeModelHolds
 local timers, frameCallbacks, inherited = dsl.timers, dsl.frameCallbacks, dsl.inherited
 local unhandledList, tasks, coScopes = dsl.unhandledList, dsl.tasks, dsl.coScopes
-local loadStateCount = dsl.loadStateCount
+local loadStateCount, uiStateOwners = dsl.loadStateCount, dsl.uiStateOwners
 
 -------------------------------------------------------------------------------
 -- Theme (decided entirely on the Lua side)
@@ -457,6 +457,6 @@ function ui.__memory()
         scopeModelHolds = count(scopeModelHolds), inherited = count(inherited), scopeOf = count(scopeOf),
         ownedFns = count(ownedFns), unhandled = count(unhandledList()), tasks = count(tasks),
         coScopes = count(coScopes), envCaches = count(envCaches), pinned = count(pinnedIds()),
-        scopes = count(scopeStack[1]), reloadStates = loadStateCount(),
+        scopes = count(scopeStack[1]), reloadStates = loadStateCount(), uiStateKeys = count(uiStateOwners),
     }
 end

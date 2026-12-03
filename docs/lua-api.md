@@ -311,17 +311,56 @@ builds, up to the first frame.
   `init` and isn't in the new one is dropped. A key the state gained while it ran (`sel[row] = true` on a
   `state()`) carries over. A table value is taken whole: `pos = { x = 0, y = 0, z = 0 }` in the new `init` doesn't
   add `z` to the old `pos`.
+- **A state that is a list: put the list in a key.** The rules above apply to a state's own keys, and a list's
+  items are keys too: `local todos = state { "a", "b", "c" }` whose `"c"` was removed at runtime (`todos[3] = nil`)
+  gets it back from `init` after a reload (a key cleared at runtime starts from its initial value), while items
+  added at runtime carry over. A list held in a key, `state { items = { "a", "b", "c" } }`, is a value, and is
+  taken whole as it was: removed items stay removed.
 - **Not carried.** States made after the load (in a delegate built while rendering, a `Loader`'s component shown
   later, a handler) start fresh, and aren't remembered for the next reload either: the order they come in depends on
   what the user did. Watchers, connections and timers belong to the Lua state and are made again by the new script.
-- **Starting fresh.** `reload { fresh = true }` reloads with every state at its initial values, once.
-  `EngineConfig::keepState = false` makes every reload do that (the UI test runner's watch mode does, so each test
+- **Starting fresh.** `reload { fresh = true }` reloads with every state at its initial values, once. So do
+  **Ctrl+Shift+R** in a dev build (`EngineConfig::freshReloadHotkey`, which `defaultConfig()` sets only when the
+  library's files are a dev variant) and the error overlay's **Reload fresh** button, next to its **Reload** (which
+  carries the states over, as a changed file does). `EngineConfig::keepState = false` makes every reload do that (the UI test runner's watch mode does, so each test
   starts from the app's initial state). A reload that fails keeps the running script and its states as they are.
 
 ```lua
 local counter = state { count = 0 }                      -- by order: the first unnamed state of this file
 local prefs = state("prefs", { dark = true, size = 14 }) -- by name: survives adding states above it
 ```
+
+**UI state across a hot reload.** What the user did to the UI itself (scrolled a view, opened a tree node, picked a
+tab) isn't in a `state`, so a reload starts it over, unless the element asks to keep it: give it an `id` and
+`keepUiState = true`.
+
+```lua
+ScrollView { id = "log", keepUiState = true, ... }          -- keeps its scroll position
+TreeNode { "Files", id = "files", keepUiState = true, ... } -- stays open (or closed)
+TabBar { id = "pages", keepUiState = true, ... }            -- keeps its tab
+```
+
+- **What is kept.** A `ScrollView`'s scroll position, a `ListView`'s (its first item in view and how far past it the
+  view's top is; at the end with `followBottom`, it starts at the end anyway), a `TreeNode`'s open state and a
+  `TabBar`'s selected tab (written back to `currentIndex`, without `onCurrentChanged`). Nothing else: other elements
+  take the prop and keep nothing, and docked `Window`s keep their places through their `DockSpace`'s own `layout` and
+  `persist`.
+- **Both or nothing.** Without the `id`, or without `keepUiState`, the element starts fresh as before. The prop is
+  read when the element is built.
+- **Matching.** The new element takes the state of the old one with the same `id` in the same place: the same
+  component or delegate scope, found by the component's or delegate's script, the component instance's own `id`, and
+  a delegate's item key (or index) and its container's `id`. So each row of a list keeps its own. Two instances of a
+  component that have no `id` of their own can't be told apart: the first one built keeps its state, the other
+  doesn't (a warning in the log). Give such instances an `id`.
+- **When it no longer fits, it's dropped.** An element of another type under the same id (a `ScrollView` that
+  became a `ListView`), or a `TabBar` whose tabs' titles changed (added, removed, renamed, reordered), starts fresh.
+- **Not carried.** A fresh reload (`reload { fresh = true }`, Ctrl+Shift+R, **Reload fresh**) and
+  `EngineConfig::keepState = false` carry no UI state either. Elements built later than the first two frames after
+  the reload (a page shown later, a row scrolled into view) start fresh. A reload that fails leaves the running UI
+  as it is.
+- **Not `EngineConfig::keepState`.** That one is about `state {}` values, for the whole app, and is on by default;
+  `keepUiState` is per element and off by default. Only scripts know which views are worth keeping, so the UI state
+  is opt-in, while the script's own data isn't.
 
 ### `watch(state, key, fn) -> stop`
 
