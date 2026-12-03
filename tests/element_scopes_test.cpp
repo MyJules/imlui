@@ -393,6 +393,28 @@ TEST_F(ElementScopesTest, TheShortPathLinksEveryKindOfChild) {
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 
+// types.build's not-plain keys live in C++, the DSL's in Lua (CHILD_KEYS): the DSL checks at load that they are the
+// same keys, and a difference fails the load with both lists named.
+TEST_F(ElementScopesTest, ThePlainPathKeysOfCxxAndTheDslAreTheSame) {
+    run(R"(
+        local cxx = require("imlui.types").plainPathKeys()
+        ui.__checkPlainPathKeys(cxx)
+        local want = {}
+        for _, k in ipairs(ui.__plainPathKeys) do want[k] = true end
+        assert(#cxx == #ui.__plainPathKeys, "the same number of keys")
+        for _, k in ipairs(cxx) do assert(want[k], k .. " isn't the DSL's") end
+        assert(want.parent and want.__inline and want.menu and want.otherwise, "the DSL's list")
+        local short = {}
+        for i = 1, #cxx do if cxx[i] ~= "menu" then short[#short + 1] = cxx[i] end end
+        local ok, err = pcall(ui.__checkPlainPathKeys, short)
+        assert(not ok and err:find("missing {menu}, extra {}", 1, true), tostring(err))
+        local more = { table.unpack(cxx) }
+        more[#more + 1] = "footer"
+        ok, err = pcall(ui.__checkPlainPathKeys, more)
+        assert(not ok and err:find("missing {}, extra {footer}", 1, true), tostring(err)))");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
 TEST_F(ElementScopesTest, AnInlineRootHoldsItsChildren) {
     run(R"(
         made = {}

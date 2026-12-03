@@ -2,8 +2,8 @@
 //
 // install(state) runs for every new Lua state (each hot reload) before the DSL loads, and sets up:
 //
-//  * `require("imlui.types")`: { names(), isType(name), attach(element), build(props, name, linkChild), meta(name),
-//    tick(now), ticking(out), listen(target, signal), setDispatch(fn), parents }. The DSL's constructors call build()
+//  * `require("imlui.types")`: { names(), isType(name), attach(element), build(props, name, linkChild),
+//    plainPathKeys(), meta(name), tick(now), ticking(out), listen(target, signal), setDispatch(fn), parents }. The DSL's constructors call build()
 //    for most elements (a fresh table: it attaches the instance and links the positional children in one call) and
 //    attach() for the others of registered types,
 //    which creates the C++ instance right away and stores it in the element table as `__native`, a full userdata that
@@ -1377,13 +1377,25 @@ int libAttach(lua::State* state) {
         "imlui.types.attach");
 }
 
-// The keys that make ui.element's constructors take their general path (NOT_PLAIN_KEYS in
-// src/resources/imlui/_dsl/elements.lua, which build() stands for: keep the two in step).
+// The keys that make ui.element's constructors take their general path (`parent`, `__list`, `__box`, `__inline` and
+// the DSL's CHILD_KEYS in src/resources/imlui/_dsl/elements.lua). The DSL checks when it loads that this list is
+// exactly those (plainPathKeys(), ui.__checkPlainPathKeys), and fails to load otherwise.
 const std::array<lua::Key, 8> notPlainKeys{lua::Key{"parent"},    lua::Key{"__list"},  lua::Key{"__box"},
                                            lua::Key{"__inline"},  lua::Key{"otherwise"}, lua::Key{"menuBar"},
                                            lua::Key{"header"},    lua::Key{"menu"}};
 const lua::Key idKey{"id"};
 const lua::Key inlineKey{"__inline"};
+
+/// plainPathKeys() -> { name... }: notPlainKeys, for the DSL's check at load.
+int libPlainPathKeys(lua::State* state) {
+    lua::createtable(state, static_cast<int>(notPlainKeys.size()), 0);
+    lua::Integer i = 0;
+    for (const lua::Key& key : notPlainKeys) {
+        lua::pushstring(state, key.name());
+        lua::rawseti(state, -2, ++i);
+    }
+    return 1;
+}
 const lua::Key parentsSlot{parentsKey};
 
 /// Links the element table `child` (absolute) to its parent `parent` (absolute) as the DSL's linkChild does, for the
@@ -1898,11 +1910,11 @@ void TypeRegistry::install(lua::State* state) {
     }
 
     // require("imlui.types")
-    lua::createtable(state, 0, 10);
-    const lua::CFunction lib[] = {&libNames, &libIsType,  &libAttach, &libBuild,      &libMeta,
-                                  &libTick,  &libTicking, &libListen, &libSetDispatch};
-    const char* libNamesList[] = {"names",  "isType",  "attach", "build",      "meta",
-                                  "tick",   "ticking", "listen", "setDispatch"};
+    lua::createtable(state, 0, 11);
+    const lua::CFunction lib[] = {&libNames, &libIsType,  &libAttach, &libBuild,       &libPlainPathKeys,
+                                  &libMeta,  &libTick,    &libTicking, &libListen, &libSetDispatch};
+    const char* libNamesList[] = {"names", "isType", "attach",  "build",  "plainPathKeys",
+                                  "meta",  "tick",   "ticking", "listen", "setDispatch"};
     for (std::size_t i = 0; i < std::size(lib); ++i) {
         lua::pushlightuserdata(state, this);
         lua::pushcclosure(state, lib[i], 1);

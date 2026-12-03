@@ -929,7 +929,7 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
     a `Responsive`'s classes) to its *holder*: itself, or for an inline container its own parent, so inline
     containers are skipped. When an inline container gets a parent, its children are re-linked.
   - Most elements skip `finishElement`: a constructor of a registered type called with a fresh table (no
-    metatable, none of `parent`, `__list`, `__box`, `__inline` or the element-valued keys above: `NOT_PLAIN_KEYS`)
+    metatable, none of `parent`, `__list`, `__box`, `__inline` or the element-valued keys above: `PLAIN_PATH_KEYS`)
     makes one C++ call, `types.build(props, name, linkChild)` (`libBuild` in `src/imlui/types/registry.cppm`). It reads
     `id` and `lastIndex`, attaches the instance (`__type` set raw in a hash part sized once for it and `__native`,
     the type's metatable), and links the positional children that are elements: their type's metatable when they
@@ -937,6 +937,10 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
     unregistered type, a metatable of its own, another parent already: `==` could call an `__eq`) goes to the DSL's
     `linkChild`. The DSL then records the scope and registers the id. For any other table `build` returns false
     having changed nothing, and the constructor takes the general path.
+  - `types.build` checks those keys in C++ (`notPlainKeys`), the general path's walk reads the DSL's `CHILD_KEYS`:
+    the DSL loads only when the two lists are the same keys (`ui.__checkPlainPathKeys(types.plainPathKeys())` at the
+    load of `src/resources/imlui/_dsl/elements.lua`, which raises naming the keys missing and extra), so a child key
+    added on one side only fails every test instead of leaving children without their parent.
   - Delegates and `Loader` / `Responsive` items are linked when built or shown.
 
 ## Hot reload
