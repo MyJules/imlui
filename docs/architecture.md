@@ -1504,6 +1504,35 @@ type ramp, and icons with the bundled Fluent UI System Icons (see [Fluent fonts 
   PageUp/PageDown. Up/Down and Tab still move the focus.
 - A keyboard activation of a slider leaves its value alone. Only a mouse press drags.
 
+#### Fluent motion, shadows and colors
+
+The code behind what [The Fluent design](theming.md#the-fluent-design) and [Fluent colors](theming.md#fluent-colors)
+describe.
+
+- **Motion.** Fluent 2's duration tokens and curves are `fluent::motion` (`imlui.skin.fluent.motion`), run by
+  `md::tween(id, target, seconds, md::CubicBezier)`. The buttons', icon buttons', tags' and segments' state colors fade
+  through `fluent::fadedColors`. A surface's enter motion (a menu, a flyout, a dialog) moves the vertices its window
+  drew with `fluent::beginSurfaceMotion` / `endSurfaceMotion`, on top of `imlui.runtime.draw_transform`.
+- **Shadows.** `imlui.skin.fluent.shadow` draws a token's two box shadows (ambient and key) as one mesh of ten soft
+  rings around the element's rounded outline (`fluent::drawShadow`, and `fluent::drawWindowShadow` for a window's own):
+  each vertex takes the two layers' Gaussian blur (sigma = blur / 2) where it lies, the rings are denser near the edge,
+  and nothing is drawn inside the element, which its opaque fill covers. A mesh is 280 vertices, built once per size,
+  radius and token and then copied: about a microsecond a shadow (200 elevated cards in view, 0.75ms a frame before and
+  0.77ms after; 1000, about 740 in view, about 0.8ms more; Material's elevation shadow has about three times the
+  vertices).
+- **Colors.** The alias tokens are `imlui::fluent::Colors` (module `imlui.theme.fluent_colors`):
+  `fluentColorsFor(theme)` is `fluent::colorsFor(fluentBrandKey(theme), theme.dark)`. The brand ramp is a
+  `fluent::BrandRamp`, made by `fluent::brandRamp(key)` from the key `fluentBrandKey` picks (the `seed`, or a `primary`
+  override).
+- **Per-control colors.** Some colors the controls need are picked by `imlui.skin.fluent.control_colors`: the three
+  button appearances (`controlColors`: accent = Fluent 2's primary button, standard = secondary, subtle = subtle; Fluent
+  UI React v9's Button styles) and their checked ToggleButton fills (`toggleColors`: `brandBackgroundSelected`,
+  `neutralBackground1Selected`, `subtleBackgroundSelected` at rest), a checked checkbox's or switch's fill
+  (`accentToggleFill`: `compoundBrandBackground`, whatever `buttonFill` says) and glyph (`accentToggleGlyph`:
+  `neutralForegroundInverted`), an unchecked toggle's outline (`strongStroke`: `neutralStrokeAccessible`) over no fill,
+  and a slider thumb's ring is `neutralBackground1`. Tags pick theirs in `imlui.skin.fluent.chip` (`tagColors`).
+- **Short filled fields.** The label and text positions of a filled field are computed by `md::field::filledLayout`.
+
 #### Fluent fonts and icons
 
 The Fluent design looks the same on every OS: its fonts are bundled with the library, at `imlui:/fonts/` with Roboto

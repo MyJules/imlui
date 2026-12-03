@@ -364,7 +364,7 @@ an `Image { smooth = false }`'s nearest sampling (a backend callback: drawn bili
 the display's DPI scale (headless is 1). Compare the GPU renderers with each other by hand with
 `tests/compare_renderers.ps1`.
 
-**Determinism.** The rasterizer (`imlui.testing.rasterizer`) decides coverage in integers: vertices snapped to 1/256
+**Determinism.** The rasterizer decides coverage in integers: vertices snapped to 1/256
 pixel, 64-bit edge functions with the top-left fill rule (an edge two triangles share draws each pixel once); colors,
 texture coordinates (1/256 texel), the bilinear weights and the blend are integer arithmetic too. Its few float
 operations are single IEEE operations with contraction into fused multiply-adds turned off, so ARM and x64, Debug and
@@ -376,13 +376,7 @@ compiler may contract differently on another CPU: the tolerance absorbs a level 
 **Watch mode** takes no screenshots: `t:snapshot` renders a frame and logs that it skipped the comparison (the
 window's own DPI scale, fonts and GPU would make other pixels). `--update-snapshots` doesn't go with `--watch`.
 
-How it works: the runner registers `__uitest_snapshots` (`imlui.testing.snapshots`) for every test. `t:snapshot`
-calls its `capture()`, renders one frame (the runner rasterizes `ImGui::GetDrawData()` right after that frame's
-`ImGui::Render`, through `HeadlessFrame::Options::afterRender`), then `check(...)` crops, reads the golden image
-(stb_image), compares, and writes PNGs (stb_image_write, vendored for `imlui_testing` only). The textures are read
-from their `ImTextureData`'s CPU pixels (headless, nothing uploads them, so nothing frees them); with
-`HeadlessFrame::Options::textureBackend`, `keepTextures` keeps a copy of each texture as it is created or updated, as
-a GPU would hold it.
+How the snapshots are taken: [Inside the UI test runner](development.md#inside-the-ui-test-runner).
 
 ## Watching tests
 
@@ -453,13 +447,7 @@ the window manager ignores the request not to take the focus, an unattended run 
 
 Queries walk from `uitest.root`, which the driver sets to the app's root as the headless runner does.
 
-How it works: the runner registers the singleton `__uitest_watch` (`imlui.testing.watch_session`: the current test,
-the options, the report, the input) and the element type `UiTestOverlay` (`imlui.testing.watch_overlay`) on an
-`Engine` whose entry script is `imlui:/uitest/watch.lua`. That driver loads the app (`ui.__load`) and returns its
-root, puts the overlay in `ui.__overlays`, starts the test and steps it from `ui.onFrame`, sets
-`uitest.holdActions` so each action stops at a step `"action"` before its input, and reloads (`ui.native.reload()`)
-for the next test or quits after the last. The step protocol is unchanged otherwise, and headless never sees
-`"action"`.
+How watch mode drives the app: [Inside the UI test runner](development.md#inside-the-ui-test-runner).
 
 ## Flaky tests
 
