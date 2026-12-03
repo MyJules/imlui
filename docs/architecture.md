@@ -216,7 +216,9 @@ scaled by `dpiScale()`. (Details: `imlui.theme.dpi`, `src/wrap/window.cppm`.)
 4. Renders the root element, inside `luaui::renderProtected` (see the error overlay below).
 5. Renders **overlays**: the children of `ui.__overlays`, protected the same way. Today that's the app-wide
    `Snackbar` driven by `snackbar()`. Overlays draw above everything else.
-6. Draws the **error overlay** if any script errors were recorded. Then the zoom shortcuts are handled, after the
+6. Draws the **error overlay** if any script errors were recorded, and checks the fresh-reload hotkey
+   (`ReloadControls`, `imlui.app.reload_controls`; the reload runs before the next frame). Then the zoom shortcuts
+   are handled, after the
    tree, so that a zoomable `ScrollView` under the mouse takes Ctrl + wheel first (`touch::wheelZoomClaimed`).
 7. `window.endFrame()`: clears to `WindowBg`, renders the ImGui draw data and presents it (the renderer's).
 8. Sets the native window title from `Renderer::windowTitle()`: the root `ApplicationWindow`'s `title`, else the
@@ -236,7 +238,9 @@ handler once. (Details: `src/imlui/app/engine.cppm`.)
 
 **Error overlay.** All calls into Lua go through `luaui::safeCall`, which runs `pcall` with a traceback handler.
 Errors are logged with the source tag `lua`, deduplicated, and capped at the last 32. While any are recorded, a panel
-at the bottom center shows them, with **Dismiss** and **Reload** buttons. An error in a binding or handler only
+at the bottom center shows them, with **Dismiss**, **Reload** and **Reload fresh** buttons (the last one, like
+Ctrl+Shift+R in a dev build, `EngineConfig::freshReloadHotkey`, starts every state from its initial values: see
+[Hot reload](#hot-reload)). An error in a binding or handler only
 affects that value or call, and the rest of the UI keeps rendering. Reads and writes of a `bind(t, k)` source also go
 through `safeCall`, since a `state{}` proxy's `__newindex` runs `watch()` callbacks.
 
@@ -953,7 +957,9 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
    `"imlui.stateSnapshot"`, set by the DSL's `state` part), which returns the plain data of the states the old script
    made while it loaded, by script and by order or name, and copies the result out of the old Lua heap into C++
    (booleans, numbers, strings and tables of those). It only reads the old state, so a failed load leaves it as it
-   was. `ui.reload{ fresh = true }` makes the next snapshot empty. The copy lives in a local of `reloadNow`: it is
+   was. `ui.reload{ fresh = true }` makes the next snapshot empty; a fresh reload the host asks for
+   (`Engine::requestFreshReload`: Ctrl+Shift+R, the error overlay's **Reload fresh**) takes none. The copy lives in a
+   local of `reloadNow`: it is
    freed when the reload ends, whatever the outcome.
 1. **Save the host settings.** It clears recorded errors. Through `HostSettings::reload` it remembers what a script
    can change: the theme, culling, the window title, the zoom shortcuts, a pending zoom or window size. Then it resets
@@ -1722,6 +1728,7 @@ bottom layer with the wrappers and imports only them and `imlui.diag.cache_regis
 
 | Module | Purpose |
 |---|---|
+| `imlui.input.key_chord` | `parseKeyChord("Ctrl+Shift+R", what)`: a dev hotkey's text as an ImGui key chord (the memory overlay's, the fresh reload's) |
 | `imlui.input.pointer_input` | Pen and touch beyond ImGui's mouse (namespace `imlui::pointer`): fed by the platform and the injectors (`penMotion`, `penAxis`, `penButton`, `penTouch`, `penProximity`, `touch`, `pinch`), read per frame (`penSamples`: one `PenSample` per pen update, `Down`/`Move`/`Up` while touching and `Hover` in range above the tablet, `pen` (with distance, slider and tangential pressure), `lastPenDown`, `touchSamples`, `fingers`, `pinchScale`); what is fed while frame N is current belongs to frame N + 1, like ImGui's input queue |
 
 ### Color (`src/imlui/color/`)
@@ -1978,10 +1985,11 @@ See [Registering C++ types](extending.md).
 
 | Module | Purpose |
 |---|---|
-| `imlui.app.config` | `EngineConfig` (resources, entry name, window config, hot reload, `exitAfterFrames`, `luaDefinitions`: `--lua-defs <dir>` / `IMLUI_LUA_DEFS`, `storageDir`: `IMLUI_STORAGE_DIR`, `memoryDiagnostics`, `memoryOverlayHotkey`, `memoryOverlayOpen`: `IMLUI_MEMORY_OVERLAY`), `applyMemoryOverlayEnvironment(config)`, `defaultConfig(argc, argv, std::vector<ResourcePackage>)` and `defaultConfig(argc, argv, {a::packages(), b::packages()})`, `mountPaks(resources, folder, skipPrefix)`. Declarations only: the definitions are in the implementation units `config.cpp` (in `imlui_core`) and `default_config.cpp` (in the target that holds the library's files), so the module has no private module fragment, which would forbid other units |
+| `imlui.app.config` | `EngineConfig` (resources, entry name, window config, hot reload, `exitAfterFrames`, `luaDefinitions`: `--lua-defs <dir>` / `IMLUI_LUA_DEFS`, `storageDir`: `IMLUI_STORAGE_DIR`, `memoryDiagnostics`, `memoryOverlayHotkey`, `memoryOverlayOpen`: `IMLUI_MEMORY_OVERLAY`, `freshReloadHotkey`: Ctrl+Shift+R in a dev build), `applyMemoryOverlayEnvironment(config)`, `defaultConfig(argc, argv, std::vector<ResourcePackage>)` and `defaultConfig(argc, argv, {a::packages(), b::packages()})`, `mountPaks(resources, folder, skipPrefix)`. Declarations only: the definitions are in the implementation units `config.cpp` (in `imlui_core`) and `default_config.cpp` (in the target that holds the library's files), so the module has no private module fragment, which would forbid other units |
 | `imlui.app.host_settings` | `HostSettings`: what a script sets on its host through `imlui.native` (`install(hooks)`: title, zoom, zoom shortcuts, window size; the zoom and size are taken between frames with `takePendingZoom`/`takePendingWindowSize`), and `reload(attempt)`: a load as a transaction that starts from the default theme and zoom shortcuts and, when it fails, puts the theme, culling, title, zoom shortcuts and pending zoom and size back |
 | `imlui.app.file_snapshot` | `FileSnapshot` (watched resource names and their modification times), `resourcesChanged(before, after, loaded, beforeTakenAt)`: the rule the hot reload compares two scans by, and `scanResources(resources, watched, unscanned)`: one scan (see [Hot reload](#hot-reload)) |
-| `imlui.app.engine` | `Engine`: window, Lua state, frame loop, hot reload, error overlay, the memory overlay (`EngineConfig::memoryDiagnostics`); `registerType<T>`, `registerSingleton`, `types()`, `resources()`, `post` (thread-safe), `requestQuit`, `requestReload`, `window()`, `writeLuaDefinitions(dir)`, `run()` (writes the Lua definitions instead, without a window, when `EngineConfig::luaDefinitions` is set; may be called again after it returned, and starts over) |
+| `imlui.app.reload_controls` | `ReloadControls`: the error overlay (Dismiss, Reload, Reload fresh) and the fresh-reload hotkey, drawn after the tree; `frame()` returns the `ReloadRequest` (`None`, `Reload`, `Fresh`) of the frame, `buttonRect` (tests) |
+| `imlui.app.engine` | `Engine`: window, Lua state, frame loop, hot reload, the error overlay and the fresh-reload hotkey (`ReloadControls`), the memory overlay (`EngineConfig::memoryDiagnostics`); `registerType<T>`, `registerSingleton`, `types()`, `resources()`, `post` (thread-safe), `requestQuit`, `requestReload`, `requestFreshReload`, `window()`, `writeLuaDefinitions(dir)`, `run()` (writes the Lua definitions instead, without a window, when `EngineConfig::luaDefinitions` is set; may be called again after it returned, and starts over) |
 | `imlui` | Umbrella for apps: `import imlui;` |
 
 The host is the app's `main.cpp`, outside this repository. It has no `#include`, only `import imlui;` and

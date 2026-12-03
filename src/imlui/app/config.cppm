@@ -64,6 +64,11 @@ struct EngineConfig {
     std::string memoryOverlayHotkey = "Ctrl+Shift+M";
     /// Whether the memory overlay is open from the start (IMLUI_MEMORY_OVERLAY=open).
     bool memoryOverlayOpen = false;
+    /// The key chord that reloads the script with every `state {}` at its initial values (as `ui.reload{ fresh = true }`
+    /// and the error overlay's "Reload fresh" do), written like memoryOverlayHotkey. Empty (the default): no hotkey, so
+    /// a shipped app's users can't reset it by accident; defaultConfig() sets "Ctrl+Shift+R" in a dev build of the
+    /// library's files (like fullDebugLibrary).
+    std::string freshReloadHotkey;
 };
 
 /// Applies the environment variable IMLUI_MEMORY_OVERLAY to `config`: `0` turns memoryDiagnostics off, `1` on, `open`

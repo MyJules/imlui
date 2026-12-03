@@ -298,8 +298,10 @@ builds, up to the first frame.
 - **Not carried.** States made after the load (in a delegate built while rendering, a `Loader`'s component shown
   later, a handler) start fresh, and aren't remembered for the next reload either: the order they come in depends on
   what the user did. Watchers, connections and timers belong to the Lua state and are made again by the new script.
-- **Starting fresh.** `reload { fresh = true }` reloads with every state at its initial values, once.
-  `EngineConfig::keepState = false` makes every reload do that (the UI test runner's watch mode does, so each test
+- **Starting fresh.** `reload { fresh = true }` reloads with every state at its initial values, once. So do
+  **Ctrl+Shift+R** in a dev build (`EngineConfig::freshReloadHotkey`, which `defaultConfig()` sets only when the
+  library's files are a dev variant) and the error overlay's **Reload fresh** button, next to its **Reload** (which
+  carries the states over, as a changed file does). `EngineConfig::keepState = false` makes every reload do that (the UI test runner's watch mode does, so each test
   starts from the app's initial state). A reload that fails keeps the running script and its states as they are.
 
 ```lua
