@@ -53,22 +53,35 @@ Every constructor registers its `id` (`ui.registerId(props)`), the Lua-side `Rep
 | later, by any other code (functions of app-level elements, timers and watchers set at app level) | the app scope | yes |
 
 **Functions run in their element's scope.** Every element built in a component instance or delegate remembers that
-scope, and its functions run in it whenever imlui calls them: its bindings (`text = function(self) ... end`), its
-`on*` handlers (from C++ widgets and registered types alike, `on<Name>Changed` included), a `Canvas`'s `onPaint`,
-and the functions the Lua-side containers call (`model`, `condition`, a `Loader`'s `item`, a `Responsive` class
-function). So a button inside a component that builds a `Text { id = "row" }` when clicked registers it in that
-instance's `ids`, and two instances don't clash. `ui.setTimeout`, `ui.setInterval`, `ui.watch`, `ui.onFrame` and
-`connect` capture the scope that is active when they're called, and run their callback in it, the app scope included:
-an app-level watcher that a component's handler triggers (by writing the state) builds into `ui.ids`, not into the
-component's `ids`, and so does an app-level listener of an element that a component's code makes emit (a method that
-emits right away). So do a future's `next`/`catch`/`onProgress` handlers and an async function's coroutine. The scope
-is popped however the call ends (a to-be-closed variable), so a handler that raises can't leave it behind. An async
-function keeps its scopes to itself: one that awaits while a component it builds is in its scope doesn't leave that
-scope active for other code while it waits, gets it back when it resumes, and pops it when it's cancelled. A plain
-coroutine (`coroutine.create`, `coroutine.wrap`) does the same: it runs in the scope it was created in, wherever it is
-resumed, a scope it yields inside stays with it, and `coroutine.close` pops it from the coroutine's stack. Not covered: the getter and
-setter of a `bind(getter, setter)` (they run in whatever scope is active, app level when imlui calls them), and
-functions of an app-level element, which run in whatever scope is active (app level whenever the engine calls them).
+scope, and its functions run in it whenever imlui calls them:
+
+- its bindings (`text = function(self) ... end`);
+- its `on*` handlers (from C++ widgets and registered types alike, `on<Name>Changed` included);
+- a `Canvas`'s `onPaint`;
+- the functions the Lua-side containers call (`model`, `condition`, a `Loader`'s `item`, a `Responsive` class
+  function).
+
+So a button inside a component that builds a `Text { id = "row" }` when clicked registers it in that instance's
+`ids`, and two instances don't clash.
+
+**Callbacks run in the scope they were set up in.** `ui.setTimeout`, `ui.setInterval`, `ui.watch`, `ui.onFrame` and
+`connect` capture the scope that is active when they're called, and run their callback in it, the app scope included.
+So do a future's `next`/`catch`/`onProgress` handlers and an async function's coroutine. For example:
+
+- an app-level watcher that a component's handler triggers (by writing the state) builds into `ui.ids`, not into the
+  component's `ids`;
+- so does an app-level listener of an element that a component's code makes emit (a method that emits right away).
+
+**Scopes don't leak.** The scope is popped however the call ends (a to-be-closed variable), so a handler that raises
+can't leave it behind. An async function keeps its scopes to itself: one that awaits while a component it builds is in
+its scope doesn't leave that scope active for other code while it waits, gets it back when it resumes, and pops it
+when it's cancelled. A plain coroutine (`coroutine.create`, `coroutine.wrap`) does the same: it runs in the scope it
+was created in, wherever it is resumed, a scope it yields inside stays with it, and `coroutine.close` pops it from the
+coroutine's stack.
+
+**Not covered:** the getter and setter of a `bind(getter, setter)` (they run in whatever scope is active, app level
+when imlui calls them), and functions of an app-level element, which run in whatever scope is active (app level
+whenever the engine calls them).
 
 So two instances of a component can both declare `id = "field"`: each reaches its own as `ids.field`, and neither
 is a free name. A nested component instance has its own `ids`, which the outer one doesn't see. The app-level ids
@@ -119,9 +132,8 @@ frame rendered, in dp from the window's top-left. `target` is an element, or the
 when the element wasn't rendered on that frame (culled out of view, on a hidden page, not in the tree), isn't visual
 (`Timer`, `Repeater`), or isn't an element. The rect is the layout's: `offsetX`, `scale` and the other
 [visual props](elements.md#common-props) move what is drawn, not it. Called inside a frame (a timer, `onFrame`, a handler),
-it is the frame before. It's meant for UI tests and tools (it walks the layout cache), not for every frame; the cost to
-the app is three stores per element into the layout cache entry the renderer already writes, measured below the
-benchmark's noise. See [Development](development.md#scripted-ui-tests).
+it is the frame before. It's meant for UI tests and tools, not for every frame; keeping it
+available costs the app nothing measurable ([how](architecture.md#layout)). See [Development](development.md#scripted-ui-tests).
 
 ### `self.parent`
 
@@ -147,9 +159,8 @@ Card { variant = "outlined",
 - It's read-only. `parent = ...` in a constructor is reported and ignored. Assigning it later stores a field that the
   next sync of the element drops (debug builds report it), so it has no lasting effect.
 
-`parent` isn't stored in the element. It's in one side table (`parents[element] = parent`, weak keys and values),
-which the metatable that all elements of a type share reads: `rawget(el, "parent")` is `nil`, and it isn't a
-property the C++ side syncs. Writes to elements don't go through any hook.
+`parent` isn't a field of the element: `rawget(el, "parent")` is `nil`, and it isn't a property the C++ side syncs
+(how it's kept: [Element ids and parent links](architecture.md#element-ids-and-parent-links)).
 
 Indices (`currentIndex`, `currentRow`, delegate `index`) are **1-based**.
 
@@ -194,6 +205,8 @@ their own constructors ([below](#dynamic-children)). Props and signals are in [E
 | plain | `text = "Hello"` | A constant. If a widget changes it (for example, typing), the new value is stored on the element. |
 | binding | `text = function(self) return ... end` | Called on every read, every frame. Widget edits are ignored, because the function owns the value. |
 | two-way | `value = bind(s, "volume")` | Reads `s.volume`. Widget edits write `s.volume`. |
+
+Why a widget snaps back under a binding, and the pattern to use instead: [Who owns a value](behavior.md#who-owns-a-value).
 
 A registered C++ type may declare a property that takes a function (a callback, `LuaFunction` in C++): there a
 function is the value itself, not a binding, and isn't called on reads. The same holds for method arguments:
@@ -257,18 +270,21 @@ In the editor, the [Lua definitions](extending.md#editor-support-lua-definitions
 ### `state(init) -> proxy` / `state(name, init) -> proxy`
 
 Creates an observable table. Reads and writes look like a plain table. A write that changes a value (`old ~= new`)
-calls the watchers for that key and then the `"*"` watchers. Each watcher is called protected, like a
-[listener](#connecttarget-signal-fn---disconnect): its error goes to the error overlay (with a traceback), the other
-watchers still run, and the write doesn't raise. A watcher may write the state again. A write of **another** key
-notifies its watchers right away, and then the outer write's remaining watchers run as usual. A write of the **same**
-key (a watcher that clamps the value) supersedes the value being delivered: the nested write notifies every watcher
-(`"*"` included) of the new value, with the superseded one as `old`, and the outer write's remaining watchers aren't
-called with the value the key no longer has. So with `watch(s, "v", clamp)` first, `s.v = 15` leaves `s.v == 10`, and
-every later watcher sees `10` once. `pairs(s)` and `#s` work, as on the data table: `#s` is its border, the same as
-`#t` of a plain table (with holes, Lua picks one: `#{ a, nil, c }` is 1 in Lua 5.5), like a model's `#model`. A write
-keeps nothing per key once its watchers have run, so keys that come and go (`sel[row] = true`, then `nil`) don't grow
-the state, watched or not. Only top-level keys are
-observed: `table.insert(s.items, x)` doesn't notify. Bindings still show the change, because they run every frame.
+calls the watchers for that key and then the `"*"` watchers. Only top-level keys are observed:
+`table.insert(s.items, x)` doesn't notify. Bindings still show the change, because they run every frame.
+
+- **Errors.** Each watcher is called protected, like a [listener](#connecttarget-signal-fn---disconnect): its error
+  goes to the error overlay (with a traceback), the other watchers still run, and the write doesn't raise.
+- **Writes from a watcher.** A watcher may write the state again. A write of **another** key notifies its watchers
+  right away, and then the outer write's remaining watchers run as usual. A write of the **same** key (a watcher that
+  clamps the value) supersedes the value being delivered: the nested write notifies every watcher (`"*"` included) of
+  the new value, with the superseded one as `old`, and the outer write's remaining watchers aren't called with the
+  value the key no longer has. So with `watch(s, "v", clamp)` first, `s.v = 15` leaves `s.v == 10`, and every later
+  watcher sees `10` once.
+- **`pairs(s)` and `#s`** work, as on the data table: `#s` is its border, the same as `#t` of a plain table (with
+  holes, Lua picks one: `#{ a, nil, c }` is 1 in Lua 5.5), like a model's `#model`.
+- **Memory.** A write keeps nothing per key once its watchers have run, so keys that come and go (`sel[row] = true`,
+  then `nil`) don't grow the state, watched or not.
 
 ```lua
 local s = state { count = 0, items = {} }
@@ -530,8 +546,9 @@ Each instance's ids go to its own `ids` (a new table per instance), so every row
 delegates' [`parent`](#selfparent) is the element the `Repeater` is in.
 
 All of a `Repeater`'s delegates exist once it has rendered: its first frame builds them all (a long list that should
-build only what is in view is a [`ListView`](elements.md#listview)). While one call builds 64 delegates or more, the
-garbage collector is paused from the 64th on (`collectgarbage("isrunning")` is false in the delegate), since nearly all
+build only what is in view is a [`ListView`](elements.md#listview)).
+
+**Garbage collection while building.** While one call builds 64 delegates or more, the garbage collector is paused from the 64th on (`collectgarbage("isrunning")` is false in the delegate), since nearly all
 it allocates stays alive, and it resumes when the call returns, or a delegate raises, or the heap has doubled (and
 grown by 256 MiB) since the pause began. A collector the script stopped itself stays stopped. The engine's load of the
 main script does the same from the 64th element the script builds at its top level, until the script returns.
@@ -878,7 +895,7 @@ The amount (`t`, `a`) is a number: a missing one, or any other value, raises an 
 
 ## Timers and frames
 
-Frames are **rendered on demand** (see [Architecture](architecture.md#frame-loop)): after input, while an animation
+Frames are **rendered on demand** (see [When a frame is drawn](behavior.md#when-a-frame-is-drawn)): after input, while an animation
 or indeterminate indicator is moving, when a timer comes due, and when a script asks for one. When nothing changes,
 the app sleeps. Timers run at the start of a frame, and the engine wakes up for the next one, so an interval keeps
 its rate even with no input. An interval's periods start where the last one ended, not at the frame that ran it,

@@ -754,6 +754,9 @@ much width it gets, before the child draws. imlui's layout is built on that: **c
   asking, so a layout that can't settle doesn't render forever. A mismatch on a frame that already asked for the next
   one (`frameRequested()`: an animation moves the size, input) doesn't count towards that: the frame the size stops
   on must still be followed by one that fits it (a `Card` around a child whose height eased stayed a step short).
+- **`rectOf`.** `ui.rectOf` walks the layout cache: each visual element's entry also keeps where it was laid out on the
+  last frame, which costs three stores per element into the entry the renderer already writes (measured below
+  the benchmark's noise).
 - **Retention.** A hidden page (another `TabBar` tab, an `If` branch, a collapsed `Section`) keeps its sizes, so it
   is in place on the frame it comes back. Entries are dropped when old in both frames and time, or least recently
   used first above a size cap (limits and sweep rules: `imlui.runtime.layout_cache`). Keys are the element's ImGui ID,
