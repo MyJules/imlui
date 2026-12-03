@@ -73,6 +73,22 @@ TEST_F(ReloadStateTest, KeysFollowTheNewInitialValues) {
         assert(s.added == true, 'a new key has its initial value'))");
 }
 
+// The type rule is about the script's initial value, not the value at runtime: a placeholder (`false`, `0`, `""`) that
+// the app replaces with a value of another type is carried while the initial value keeps its type.
+TEST_F(ReloadStateTest, APlaceholderReplacedByAnotherTypeIsCarried) {
+    const std::string script = "s = state { selected = false, count = 0, label = '' }";
+    load(script);
+    check("s.selected = 730; s.count = 'many'; s.label = { 'a', 'b' }");
+    load(script);
+    check(R"(
+        assert(s.selected == 730, tostring(s.selected))
+        assert(s.count == 'many', tostring(s.count))
+        assert(type(s.label) == 'table' and s.label[2] == 'b', 'a table that replaced a string'))");
+    // Changing the initial value's type in the script still starts the key fresh.
+    load("s = state { selected = 0, count = 0, label = '' }");
+    check("assert(s.selected == 0, tostring(s.selected)); assert(s.count == 'many')");
+}
+
 TEST_F(ReloadStateTest, NestedPlainTablesCarryWhole) {
     load("s = state { todos = {}, pos = { x = 0, y = 0 } }");
     check("s.todos = { { text = 'a', done = false }, { text = 'b', done = true, tags = { 'x', 'y' } } }\n"

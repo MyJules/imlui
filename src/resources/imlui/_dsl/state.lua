@@ -81,10 +81,10 @@ local REGISTRY = debug.getregistry()
 -- that's gone isn't carried. `names` keeps a name taken also once its state is gone, so a second state of the same
 -- name never takes the first one's place. Made during the load only: bounded by the script's code.
 local loadStates = {}
-local initKeysOf = setmetatable({}, { __mode = "k" }) -- proxy -> { [key] = true }: the keys of its `init`
+local initKeysOf = setmetatable({}, { __mode = "k" }) -- proxy -> { [key] = type name }: its `init`'s keys and types
 local loading = true -- until the first ui.__tick
 -- The previous state's snapshot ({ [source] = { order = { [i] = entry }, named = { [name] = entry } } }, each entry
--- { data = {...}, init = { [key] = true } }), during the load. An entry is taken when its state is matched.
+-- { data = {...}, init = { [key] = <its initial value's type name> } }), during the load. An entry is taken when its state is matched.
 local carried = REGISTRY["imlui.carriedStates"]
 REGISTRY["imlui.carriedStates"] = nil
 local freshNext = false -- ui.reload{ fresh = true }: the next snapshot is empty
@@ -99,16 +99,21 @@ local function scriptStates(source)
     return t
 end
 
--- Fills `data` (a copy of `init`) with the values of `old` (a snapshot entry) that carry over: a key of `init` keeps
--- the old value when it has the same type (a key whose type changed starts from `init`'s value); a key that was in
--- the old state's `init` but isn't in this one is dropped; a key the old state gained while it ran (not in its
--- `init`) carries over. Values are whole: a table is the old one, not merged with `init`'s.
+-- Fills `data` (a copy of `init`) with the values of `old` (a snapshot entry) that carry over. A key of `init` keeps
+-- the old value unless the script changed the type of its initial value (old.init holds the old initial values'
+-- types): the value itself may have any type, so a placeholder (`selected = false`) the app replaced with an appid is
+-- carried. A key the old state gained while it ran (not in its `init`) and that is in this `init` now keeps the old
+-- value when it has the initial value's type. A key that was in the old state's `init` but isn't in this one is
+-- dropped; one gained at runtime and still not in `init` carries over. Values are whole: a table is the old one, not
+-- merged with `init`'s.
 local function restore(data, init, old)
     local oldInit = old.init or {}
     for k, v in pairs(old.data or {}) do
-        local iv = init ~= nil and init[k] or nil
+        local iv = nil -- not `init and init[k] or nil`: that drops an initial value of `false`
+        if init ~= nil then iv = init[k] end
         if iv ~= nil then
-            if type(iv) == type(v) then data[k] = v end
+            local was = oldInit[k]
+            if (was ~= nil and was == type(iv)) or (was == nil and type(v) == type(iv)) then data[k] = v end
         elseif not oldInit[k] then
             data[k] = v
         end
@@ -132,7 +137,7 @@ local function matchState(proxy, data, init, name, source)
     end
     local keys = {}
     if init ~= nil then
-        for k in pairs(init) do keys[k] = true end
+        for k, v in pairs(init) do keys[k] = type(v) end
     end
     initKeysOf[proxy] = keys
     local old = carried and carried[source] and carried[source][slot]
@@ -200,9 +205,9 @@ local function snapshot()
             end
         end
         local init = {}
-        for k in next, initKeysOf[proxy] or {} do
+        for k, tv in next, initKeysOf[proxy] or {} do
             local tk = type(k)
-            if tk == "boolean" or tk == "number" or tk == "string" then init[k] = true end
+            if tk == "boolean" or tk == "number" or tk == "string" then init[k] = tv end
         end
         return { data = copy, init = init }
     end

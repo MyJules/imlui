@@ -306,8 +306,9 @@ builds, up to the first frame.
 - **What carries over.** Plain data only: booleans, numbers, strings, and tables of those (nested, without a
   metatable or a cycle). A key whose value is anything else (a function, an element, a future, a table with a
   metatable) starts from its initial value, or is gone when the initial values don't have it.
-- **The initial values decide the keys.** A key in the new `init` keeps the old value when the type is the same; when
-  the type changed (`count = 0` became `count = "0"`), it starts from the new initial value. A key that was in the old
+- **The initial values decide the keys.** A key in the new `init` keeps the old value, whatever type the value has
+  now: `selected = false` that became an appid is carried. Only when you change the type of the initial value in the
+  script (`count = 0` became `count = "0"`) does the key start from the new initial value. A key that was in the old
   `init` and isn't in the new one is dropped. A key the state gained while it ran (`sel[row] = true` on a
   `state()`) carries over. A table value is taken whole: `pos = { x = 0, y = 0, z = 0 }` in the new `init` doesn't
   add `z` to the old `pos`.
