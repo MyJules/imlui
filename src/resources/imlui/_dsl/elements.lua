@@ -19,7 +19,7 @@ local native, debug, types, lastIndex = dsl.native, dsl.debug, dsl.types, dsl.la
 local function weakIds() return setmetatable({}, { __mode = "v" }) end
 ui.ids = weakIds()
 
--- The scope stack, innermost last: { ids = table, what = function() -> description }, or false for app level
+-- The scope stack, innermost last: { ids = table, path = see newScope }, or false for app level
 -- (atAppLevel). Empty: app level too. `scopes[#scopes] or nil` is the current scope, nil at app level. Each async
 -- function's coroutine has a stack of its own, swapped in while it runs (see step): a coroutine that awaits inside a
 -- scope keeps it to itself, and the pops of its to-be-closed POP_SCOPEs (when it resumes, or is closed) apply to it.
@@ -166,16 +166,22 @@ local function liveFns(list, into)
     return m
 end
 
--- A new scope for one instance of `kind` built by `fn`; `what()` names it in duplicate-id reports.
-local function newScope(kind, fn)
-    return {
-        ids = weakIds(),
-        what = function()
-            local info = type(fn) == "function" and debug.getinfo(fn, "S")
-            if info then return ("%s (%s:%d)"):format(kind, info.short_src, info.linedefined) end
-            return kind
-        end,
-    }
+-- A new scope for one instance of `kind` built by `fn` (a component's function, a delegate) inside the current scope.
+-- Its `path` is where it sits among the scopes, for the stable keys of the UI states kept over a hot reload (see
+-- uiStateKey): { kind, fn, slot, container id, up = the enclosing scope's path or false }, `slot` telling it from its
+-- siblings (a component instance's `id`, a delegate's key or index; nil: none). The path holds no ids or callbacks,
+-- so a scope's path keeps nothing of the enclosing scope alive but its own path (and function).
+local function newScope(kind, fn, slot, container)
+    local up = scopes[#scopes]
+    return { ids = weakIds(), path = { kind, fn, slot, container, up = up and up.path or false } }
+end
+
+-- The description of `scope` in duplicate-id reports: "component (file:line)".
+local function describeScope(scope)
+    local kind, fn = scope.path[1], scope.path[2]
+    local info = type(fn) == "function" and debug.getinfo(fn, "S")
+    if info then return ("%s (%s:%d)"):format(kind, info.short_src, info.linedefined) end
+    return kind
 end
 
 -- Registers element `el` under `id` in `scope` (nil: app level). The first element registered under an id keeps
@@ -186,7 +192,7 @@ local function registerIn(scope, el, id)
     if existing == el then return end
     if existing ~= nil then
         ui.reportError(("duplicate element id '%s' in %s; the first element keeps it"):format(
-            tostring(id), scope and scope.what() or "the app scope"))
+            tostring(id), scope and describeScope(scope) or "the app scope"))
         return
     end
     if scope == nil then ui.checkId(id) end
@@ -194,12 +200,76 @@ local function registerIn(scope, el, id)
     pinned[#pinned + 1] = el
 end
 
+-------------------------------------------------------------------------------
+-- UI state across a hot reload
+-------------------------------------------------------------------------------
+-- An element built with `keepUiState = true` and an `id` keeps its UI state (a ScrollView's scroll, a TreeNode's open
+-- state, a TabBar's tab: Element::saveUiState) over a hot reload, from the old Lua state's element to the new one's
+-- (imlui.types.carried_ui_states). They are matched by a key that stays the same from one load of the script to the
+-- next: the element's id and its scope path (newScope), each scope as its kind, its function's script (not its line,
+-- which an edit above it moves) and its slot, outermost first. So the same element of two rows of a list, or of two
+-- instances of a component that have ids, has a key of its own; two instances without an id share theirs, and the
+-- second one built during the load doesn't keep its state (logged). C++ reads the elements from `uiStateOwners`
+-- before the new state is made, and the new elements get their predecessors' state as they are built
+-- (imlui.types.keepUiState). App-level ids are unique across the scripts (ui.ids), so the key has no script then.
+
+local function sourceOf(fn)
+    local info = type(fn) == "function" and debug.getinfo(fn, "S")
+    return info and info.source or "?"
+end
+
+-- The stable key of element id `id` in `scope` (nil: app level).
+local function uiStateKey(scope, id)
+    local parts = {}
+    local p = scope and scope.path
+    while p do
+        local slot = p[3] ~= nil and tostring(p[3]) or ""
+        local container = p[4] ~= nil and tostring(p[4]) .. ":" or ""
+        parts[#parts + 1] = ("%s@%s[%s%s]"):format(p[1], sourceOf(p[2]), container, slot)
+        p = p.up
+    end
+    local n = #parts
+    for i = 1, n // 2 do parts[i], parts[n + 1 - i] = parts[n + 1 - i], parts[i] end
+    parts[n + 1] = tostring(id)
+    return table.concat(parts, "/")
+end
+
+-- [key] = the element that last kept its UI state under the key (weak values: a collected element's entry goes). In
+-- the registry, where C++ reads it (CarriedUiStates::take).
+local uiStateOwners = setmetatable({}, { __mode = "v" })
+debug.getregistry()["imlui.uiStateKeys"] = uiStateOwners
+-- The keys taken during the load (until the first ui.__tick: endUiStateLoad), for the duplicates; nil after. Later an
+-- element of a key replaces the last one (a rebuilt delegate).
+local loadUiKeys = {}
+
+-- Element `el`, built with `keepUiState` and id `id` in `scope` (nil: app level), keeps its UI state.
+local function keepUiState(el, scope, id)
+    if types == nil then return end
+    local key = uiStateKey(scope, id)
+    if loadUiKeys ~= nil then
+        if loadUiKeys[key] then
+            local msg = "keepUiState: element '%s' has the same key as another one built before it (%s), so it "
+                .. "doesn't keep its UI state over a hot reload; give the component instance or container an id"
+            native.log("warn", msg:format(tostring(id), key))
+            return
+        end
+        loadUiKeys[key] = true
+    end
+    uiStateOwners[key] = el
+    types.keepUiState(el, key)
+end
+
 --- Registers `props.id` (if set) in the current scope: the innermost component instance or delegate being built,
 --- or app level (ui.ids, checked with ui.checkId) outside of them. Every element constructor calls it, the Lua-side
---- containers (Repeater, ListView, If, Loader, Responsive) too.
+--- containers (Repeater, ListView, If, Loader, Responsive) too. With `keepUiState`, the element keeps its UI state
+--- over a hot reload.
 function ui.registerId(props)
     local id = rawget(props, "id")
-    if id ~= nil then registerIn(scopes[#scopes] or nil, props, id) end
+    if id ~= nil then
+        local scope = scopes[#scopes] or nil
+        registerIn(scope, props, id)
+        if rawget(props, "keepUiState") then keepUiState(props, scope, id) end
+    end
 end
 
 --- Shows a script error in the error overlay (logged once; the script keeps running).
@@ -464,7 +534,10 @@ function ui.element(name)
             if built then
                 local scope = scopes[#scopes] or nil
                 if scope ~= nil then scopeOf[props] = scope end
-                if id ~= nil then registerIn(scope, props, id) end
+                if id ~= nil then
+                    registerIn(scope, props, id)
+                    if rawget(props, "keepUiState") then keepUiState(props, scope, id) end
+                end
                 return props
             end
         end
@@ -532,7 +605,7 @@ end
 function ui.component(fn)
     return function(props)
         props = props or {}
-        local scope = newScope("component", fn)
+        local scope = newScope("component", fn, type(props) == "table" and rawget(props, "id") or nil)
         local root = inScope(scope, fn, props, scope.ids)
         local id = type(props) == "table" and rawget(props, "id") or nil
         if id ~= nil and type(root) == "table" then registerIn(scopes[#scopes] or nil, root, id) end
@@ -544,6 +617,9 @@ end
 dsl.weakIds, dsl.pinnedIds, dsl.unpinIds = weakIds, pinnedIds, unpinIds
 dsl.scopeStack, dsl.useScopes, dsl.scopeOf = scopeStack, useScopes, scopeOf
 dsl.inScope, dsl.inCurrentScope, dsl.atAppLevel, dsl.newScope = inScope, inCurrentScope, atAppLevel, newScope
+dsl.uiStateOwners = uiStateOwners
+-- The load ends at the first ui.__tick: from then on a key's newest element replaces the last (a rebuilt delegate).
+dsl.endUiStateLoad = function() loadUiKeys = nil end
 dsl.WEAK_VALUES, dsl.ownedFns, dsl.listenerOf = WEAK_VALUES, ownedFns, listenerOf
 dsl.appRecord, dsl.newRecord, dsl.dropRecord = appRecord, newRecord, dropRecord
 dsl.pruneRecords, dsl.addRecord, dsl.liveFns = pruneRecords, addRecord, liveFns

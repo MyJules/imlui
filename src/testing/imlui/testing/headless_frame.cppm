@@ -33,6 +33,7 @@ import std;
 import lua;
 import imgui;
 import imlui.lua.carried_states;
+import imlui.types.carried_ui_states;
 import imlui.lua.errors;
 import imlui.lua.native;
 import imlui.lua.node;
@@ -371,6 +372,7 @@ std::string HeadlessFrame::reload(std::string_view code) {
     m_loaded.clear(); // what the new script reads
     const luaui::CarriedStates carried =
         m_options.keepState ? luaui::CarriedStates::take(m_state) : luaui::CarriedStates{}; // as the Engine
+    (m_options.keepState && !carried.fresh() ? CarriedUiStates::take(m_state) : CarriedUiStates{}).give();
     Boot refs;
     lua::State* state = newState(refs, &carried);
     std::string error = refs.run == lua::noRef ? "the Lua state failed to start" : "";
@@ -382,6 +384,7 @@ std::string HeadlessFrame::reload(std::string_view code) {
     }
     if (!error.empty()) {
         // As the Engine after a failed load: the new state goes, the old one serves the singletons again.
+        CarriedUiStates::drop();
         lua::close(state);
         m_types.detachState(state);
         if (m_state) m_types.activate(m_state);

@@ -24,6 +24,9 @@ public:
     /// raise a Lua error in `to` (out of memory): call it protected.
     void give(lua::State* to) const;
     [[nodiscard]] bool empty() const { return m_tokens.empty(); }
+    /// The old script asked for a fresh reload (`ui.reload{ fresh = true }`): nothing carries over, the elements' UI
+    /// states (`keepUiState`) neither.
+    [[nodiscard]] bool fresh() const { return m_fresh; }
 
 private:
     enum class Kind : std::uint8_t { False, True, Integer, Number, String, Table, End };
@@ -43,6 +46,7 @@ private:
     void push(lua::State* state, std::size_t& i) const;
 
     std::vector<Token> m_tokens;
+    bool m_fresh = false;
 };
 
 } // namespace imlui::luaui
@@ -70,6 +74,8 @@ CarriedStates CarriedStates::take(lua::State* from) {
                       lua::toStringAny(from, -1));
         else if (lua::istable(from, -1))
             out.read(from, -1, 0);
+        else if (lua::isboolean(from, -1) && !lua::toboolean(from, -1))
+            out.m_fresh = true; // the snapshot function's answer to ui.reload{ fresh = true }
     }
     lua::settop(from, top);
     return out;

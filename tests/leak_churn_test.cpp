@@ -947,10 +947,18 @@ TEST_F(LeakChurnTest, HotReloadsWithASingleton) {
             Text { text = function() return "count " .. service.count end },
             Repeater { model = function() local t = {} for i = 1, 30 do t[i] = i end return t end,
                        delegate = function(n) return Button { text = "b" .. n } end },
+            -- UI states kept over the reloads (keepUiState): carried as values, the old elements' windows collected.
+            ScrollView { id = "kept", keepUiState = true, height = 60,
+                         Repeater { model = 20, delegate = function(_, i) return Text { "r" .. i } end } },
+            TreeNode { "t", id = "tree", keepUiState = true, expanded = true, Text { "x" } },
+            TabBar { id = "tabs", keepUiState = true, Tab { title = "A", Text { "a" } }, Tab { title = "B", Text { "b" } } },
+            Repeater { model = 3, delegate = function()
+                return ScrollView { id = "row", keepUiState = true, height = 30, Text { "x" }, Text { "y" } } end },
         } })";
     run(script);
     frame(2);
     churn("hot reload", 6, 40, [&](int i) {
+        run(std::format("kept:scrollTo(nil, {}); tabs.currentIndex = {}", i % 4 * 10, i % 2 + 1));
         if (i % 3 == 2) {
             EXPECT_NE(m_h.reload(script + "\nerror('broken')"), ""); // a failed reload: the old state stays
         } else {

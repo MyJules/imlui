@@ -50,6 +50,7 @@ import imlui.runtime.frame_request;
 import imlui.runtime.owned_windows;
 import imlui.input.pointer_input;
 import imlui.types.props;
+import imlui.types.ui_state;
 import imlui.runtime.touch_scroll;
 
 export namespace imlui {
@@ -119,6 +120,12 @@ public:
     /// The scroll offset in pixels when the element was last rendered.
     [[nodiscard]] ImVec2 scroll() const;
 
+    /// Its scroll offset, once it rendered (`keepUiState` over a hot reload).
+    [[nodiscard]] std::optional<UiState> saveUiState() const override;
+    /// Puts the scroll offset back from its first render on, as for a window that appears at another path (a position
+    /// a script sets wins).
+    void restoreUiState(const UiState& state) override;
+
 protected:
     /// The content, inside the child window (whose ID scope and layout box are current): the children stacked with
     /// `spacing` and `align` (Frame::renderStack). Not called while the window is clipped away.
@@ -174,6 +181,8 @@ private:
     ImGuiID m_childWindow = 0;            ///< the child window's own ImGuiWindow::ID last frame (its name's hash)
     int m_lastFrame = -1;                 ///< ImGui frame of the last render
     int m_restoreFrames = 0;              ///< frames left to put m_scroll back into a new window
+    /// restoreUiState()'s content size, for its window's first frame (0, 0: none).
+    ImVec2 m_restoreContent{0.0f, 0.0f};
     ImVec2 m_contentOrigin{0.0f, 0.0f};   ///< last frame: where the content's (0, 0) is, unscrolled (ImGui coordinates)
     bool m_hovered = false;               ///< last frame: the view (or a window inside it) was hovered
     ImRect m_visible{};                   ///< last frame: the part of the view in sight (ImGui coordinates)
@@ -371,6 +380,12 @@ void ScrollView::render(Frame& frame) {
     // Not scrollable: no scrollbars, and the wheel goes to the view it is in.
     const ImGuiWindowFlags wf = m_scrollable ? ImGuiWindowFlags_HorizontalScrollbar
                                              : ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+    if (m_restoreContent.x > 0.0f || m_restoreContent.y > 0.0f) {
+        // A view restoreUiState() gave a scroll: its new window starts with the content size its predecessor had,
+        // so the scroll isn't clamped to nothing on its first frame (once: ImGui measures it from then on).
+        ImGui::SetNextWindowContentSize(m_restoreContent);
+        m_restoreContent = {0.0f, 0.0f};
+    }
     const bool visible = ImGui::BeginChild("##scroll", {frame.resolvedWidth(), frame.resolvedHeight(0.0f)}, cf, wf);
     windows::note();
     ImGui::PopStyleVar();
@@ -601,6 +616,27 @@ void ScrollView::setSpacing(std::optional<double> spacing) { m_spacing = spacing
 Align ScrollView::align() const { return m_align; }
 void ScrollView::setAlign(Align align) { m_align = align; }
 ImVec2 ScrollView::scroll() const { return m_scroll; }
+
+std::optional<UiState> ScrollView::saveUiState() const {
+    if (m_lastFrame < 0) return std::nullopt; // never rendered: nothing to keep
+    UiState state;
+    state.scroll = m_scroll;
+    const ImGuiContext* ctx = ImGui::GetCurrentContext();
+    if (const auto* w = ctx && m_childWindow != 0
+                            ? static_cast<const ImGuiWindow*>(ctx->WindowsById.GetVoidPtr(m_childWindow))
+                            : nullptr)
+        state.contentSize = w->ContentSize;
+    return state;
+}
+
+void ScrollView::restoreUiState(const UiState& state) {
+    if (!state.scroll) return;
+    m_scroll = *state.scroll;
+    m_restoreContent = state.contentSize;
+    // ImGui clamps a scroll to the content its window measured last frame, which a new window hasn't: its first frame
+    // takes the old content's size (m_restoreContent), and the restore is retried until it sticks.
+    m_restoreFrames = restoreAttempts;
+}
 std::optional<Overscroll> ScrollView::overscroll() const { return m_overscroll; }
 void ScrollView::setOverscroll(std::optional<Overscroll> overscroll) { m_overscroll = overscroll; }
 bool ScrollView::scrollable() const { return m_scrollable; }

@@ -9,6 +9,7 @@ import imlui.skin;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
+import imlui.types.ui_state;
 import imlui.ui.enum_names;
 import imlui.types.props;
 import imlui.ui.elements.tab;
@@ -38,7 +39,16 @@ public:
     [[nodiscard]] TabsVariant variant() const;
     void setVariant(TabsVariant variant);
 
+    /// Its selected tab and the tabs' titles, once it laid them out (`keepUiState` over a hot reload).
+    [[nodiscard]] std::optional<UiState> saveUiState() const override;
+    /// Selects the tab it had, on its first render or measure, when its tabs have the same titles in the same order
+    /// (else the state is dropped): `currentIndex` is written back, as a pick is (without onCurrentChanged).
+    void restoreUiState(const UiState& state) override;
+
 private:
+    /// Applies what restoreUiState() gave, once: before the first render or measure.
+    void applyRestore(const Frame& frame);
+
     /// Fills `tabs` with the headers of the visual children; returns the index of the current one among them.
     int collectTabs(const Frame& frame, std::vector<TabInfo>& tabs) const;
 
@@ -47,6 +57,7 @@ private:
     /// The headers, kept from frame to frame: their strings are assigned in place, so a render allocates nothing
     /// while the titles fit. Taken while in use (moved out and back), like Row's plan.
     std::vector<TabInfo> m_tabs;
+    std::unique_ptr<UiState> m_restore; ///< restoreUiState()'s, until applyRestore()
 };
 
 } // namespace imlui
@@ -93,6 +104,7 @@ int TabBar::collectTabs(const Frame& frame, std::vector<TabInfo>& tabs) const {
 }
 
 void TabBar::render(Frame& frame) {
+    applyRestore(frame);
     std::vector<TabInfo> tabs = std::move(m_tabs);
     int cur = collectTabs(frame, tabs);
     if (skin().tabs("##tabs", tabs, &cur, m_variant == TabsVariant::Secondary, frame.size("width"))) {
@@ -115,6 +127,7 @@ void TabBar::render(Frame& frame) {
 }
 
 std::optional<ImVec2> TabBar::intrinsicSize(const Frame& frame, float maxWidth) {
+    applyRestore(frame);
     std::vector<TabInfo> tabs = std::move(m_tabs);
     const int cur = collectTabs(frame, tabs);
     const ImVec2 header = skin().tabsSize(tabs, m_variant == TabsVariant::Secondary, frame.widthIn(maxWidth));
@@ -139,5 +152,32 @@ int TabBar::currentIndex() const { return m_currentIndex; }
 void TabBar::setCurrentIndex(int index) { m_currentIndex = index; }
 TabsVariant TabBar::variant() const { return m_variant; }
 void TabBar::setVariant(TabsVariant variant) { m_variant = variant; }
+
+std::optional<UiState> TabBar::saveUiState() const {
+    if (m_tabs.empty()) return std::nullopt; // never laid out, or no tabs
+    UiState state;
+    state.tab = m_currentIndex;
+    for (const TabInfo& t : m_tabs)
+        state.tabTitles.push_back(t.label);
+    return state;
+}
+
+void TabBar::restoreUiState(const UiState& state) {
+    if (state.tab) m_restore = std::make_unique<UiState>(state);
+}
+
+void TabBar::applyRestore(const Frame& frame) {
+    if (!m_restore) return;
+    const std::unique_ptr<UiState> restore = std::move(m_restore);
+    std::vector<TabInfo> tabs = std::move(m_tabs);
+    (void)collectTabs(frame, tabs);
+    // Other tabs (added, removed, renamed, reordered): the index would select another page.
+    const bool same = std::ranges::equal(tabs, restore->tabTitles,
+                                         [](const TabInfo& t, const std::string& title) { return t.label == title; });
+    m_tabs = std::move(tabs);
+    if (!same || *restore->tab == m_currentIndex) return;
+    m_currentIndex = *restore->tab;
+    notify("currentIndex");
+}
 
 } // namespace imlui

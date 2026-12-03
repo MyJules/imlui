@@ -23,7 +23,8 @@ struct EngineConfig {
     bool hotReload = true;
     /// Whether a hot reload carries the values of the script's `state {}` tables over to the new script (plain data,
     /// matched by name or order: docs/lua-api.md, "State across a hot reload"). Off: every reload starts them from
-    /// their initial values, as `ui.reload{ fresh = true }` does once.
+    /// their initial values, as `ui.reload{ fresh = true }` does once. It covers the UI states the elements built with
+    /// `keepUiState = true` keep too (scroll, open, tab: imlui.types.carried_ui_states): off, none is carried.
     bool keepState = true;
     /// Prefixes (`app`) whose folders hot reload doesn't walk for new `.lua` files: it watches only the files the
     /// script read, loaded or looked for (a `require` that found nothing, `ui.resource.exists`), so creating one of

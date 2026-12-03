@@ -48,6 +48,7 @@ ui = {}
 ---handler (`onHoverChanged`) is typed like the element.
 ---@class Element<Self>
 ---@field id? string
+---@field keepUiState? boolean With an `id`: keeps its scroll position, open state or tab over a hot reload.
 ---@field parent? Element The element that lays this one out (read-only; nil for the root).
 ---@field visible? boolean
 ---@field enabled? boolean
@@ -116,6 +117,7 @@ ui = {}
 ---@class ElementProps<Self>
 ---@field [integer] Element|string|number|false|nil A child, or the type's positional prop.
 ---@field id? string Makes the element reachable by name (`nameField.text`, `ids.nameField` in a component).
+---@field keepUiState? boolean With an `id`: the element keeps its UI state over a hot reload (a `ScrollView`'s or `ListView`'s scroll position, a `TreeNode`'s open state, a `TabBar`'s tab), matched by its id and its component or delegate scope. Read when it is built.
 ---@field visible? boolean|(fun(self: Self): boolean?)|Binding
 ---@field enabled? boolean|(fun(self: Self): boolean?)|Binding
 ---@field tooltip? string|(fun(self: Self): string?)|Binding

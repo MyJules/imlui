@@ -48,7 +48,9 @@ ui.__resolve = resolve
 -- containers use on their own lists, would stop there) and a keyed entry isn't rebuilt every call.
 local function buildDelegate(self, item, i, key)
     noteDelegate()
-    local scope = newScope(rawget(self, "__type") .. " delegate", self.delegate)
+    -- Its slot, for the UI states kept over a hot reload (keepUiState): the item's key, else its index.
+    local scope = newScope(rawget(self, "__type") .. " delegate", self.delegate, key ~= nil and key or i,
+        rawget(self, "id"))
     local node = inScope(scope, self.delegate, item, i, scope.ids)
     if node == nil then node = false end
     local c = { item = item, key = key, node = node }

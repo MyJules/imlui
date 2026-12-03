@@ -849,7 +849,9 @@ identity across time; the id is. It identifies an element wherever something out
   (`RenderHost::Types::elementId`, which creates the instance of a table built without the constructor) and pushes it
   as the element's ImGui ID scope. `Frame::Child::id()` is the same ID seen from the parent, and the layout cache
   key. So a new element never inherits a dead one's cached size or ImGui state (an open tree, a scroll position, a
-  text edit). A container that renders a child's children itself pushes the child's scope with
+  text edit), with one opt-in exception: over a hot reload, an element built with `keepUiState` and an `id` is
+  *given* its predecessor's scroll position, open state or tab as values (below, and [Hot reload](#hot-reload)); its
+  IDs are still its own. A container that renders a child's children itself pushes the child's scope with
   `Frame::Child::pushId()` (`TabBar`'s pages). An element without an instance (its constructor threw, which is
   reported) isn't rendered.
 - **Culling's memo.** `Renderer::Culling` remembers a container's children by position from the last frame, by
@@ -882,7 +884,15 @@ identity across time; the id is. It identifies an element wherever something out
   again 40 times and checks that ImGui's windows, tables and storage entries stay put).
 
 A hot reload builds new elements, so they start fresh too: no cached sizes and no ImGui state from the old tree. (The
-script's `state {}` values carry over: [Hot reload](#hot-reload).)
+script's `state {}` values carry over: [Hot reload](#hot-reload).) The exception is opt-in and narrow: an element
+built with `keepUiState = true` and an `id` takes what its predecessor (same key, same type) saved
+(`Element::saveUiState`): a `ScrollView`'s scroll offset, a `ListView`'s first item in view, a `TreeNode`'s open
+state, a `TabBar`'s tab. It applies them on its first render, through the same calls a script's own request makes
+(`SetNextWindowScroll`, `SetNextItemOpen`, `currentIndex`), so nothing ImGui made for the old element (its windows,
+storage entries, tables) is handed over or reused: those go with it as every dead element's do, and the new one makes
+its own IDs from its own instance (`DeadElementStateCarveOutTest` reloads such elements 40 times and checks ImGui
+stays put). Its layout cache entries start empty like any new element's: the state is applied before it first
+measures itself (a `TabBar`'s in `intrinsicSize` too), so its first size is the restored one's.
 
 ### Element ids and parent links
 
@@ -960,7 +970,9 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
    was. `ui.reload{ fresh = true }` makes the next snapshot empty; a fresh reload the host asks for
    (`Engine::requestFreshReload`: Ctrl+Shift+R, the error overlay's **Reload fresh**) takes none. The copy lives in a
    local of `reloadNow`: it is
-   freed when the reload ends, whatever the outcome.
+   freed when the reload ends, whatever the outcome. Then the UI states of the elements that keep theirs
+   (`CarriedUiStates::take`, below), unless the snapshot said fresh; they are given (`give()`) before the load, as
+   its elements take them while they are built.
 1. **Save the host settings.** It clears recorded errors. Through `HostSettings::reload` it remembers what a script
    can change: the theme, culling, the window title, the zoom shortcuts, a pending zoom or window size. Then it resets
    the theme to `Theme{}` (seed `#6750A4`, dark), turns the zoom shortcuts on and clears the `ui.setTitle` title, so
@@ -994,6 +1006,24 @@ runtime (not in its `init`); keys dropped from `init` and values that weren't pl
 was taken) start fresh. The first `ui.__tick` drops the snapshot and stops recording: states made later aren't matched
 (their order depends on what the user did). The rules as a script sees them:
 [State across a hot reload](lua-api.md#state-across-a-hot-reload).
+
+**Carrying the UI states.** An element built with `keepUiState = true` and an `id` keeps its UI state
+(`imlui.types.carried_ui_states`; the DSL's "UI state across a hot reload" in `src/resources/imlui/_dsl/elements.lua`).
+Its constructor gives it a *stable key*: its id and the path of id scopes it was built in, outermost first, each
+scope as its kind, its function's script (`debug.getinfo(fn).source`, not the line, which an edit above it moves)
+and its slot (a component instance's `id`; a delegate's item key, else its index, with the container's `id`). Each
+scope keeps that path (`newScope`: `{ kind, fn, slot, container id, up }`, which holds nothing of the enclosing scope
+but its path), and the key is only built for an element that opts in. The DSL records `key -> element` in the
+registry's `"imlui.uiStateKeys"` (weak values; `lua.dsl.uiStateKeys`): during the load, a second element of a key
+is logged and left out (two instances of a component without an id), later a key's newest element replaces the last
+(a rebuilt delegate). Then `imlui.types.keepUiState(element, key)` gives the new element the pending state of the key
+when it was saved from an element of the same type (`CarriedUiStates::restore`; taken either way). `take` reads each
+element's `Element::saveUiState()` with no Lua run; the pending states live in a static store
+(`uistate.pending`, drained) until the new load's third frame (`imlui.types.tick`), and a failed load drops them
+(`drop()`), leaving the old elements as they were. `restoreUiState` only stores the values, before the element's
+first sync; the element applies them on its first render, and drops what no longer fits: a `TabBar` whose tabs'
+titles changed, a key whose element changed type. Only the values travel: no ImGui ID is derived differently, and
+docking (whose dock nodes and windows are keyed by names) isn't involved.
 
 Consequences to keep in mind:
 
@@ -1930,7 +1960,9 @@ See [Registering C++ types](extending.md).
 | `imlui.types.transition` | The common `transition` prop (namespace `imlui::transition`): `Spec`, `Transitions` (`find`, `names`), `transitionsOf` (parsed, cached per table and frame, one raw lookup and no entry without a `transition`; bad entries reported once; durations cut to `maxDurationMs`), `propId` (element identity + prop name) and `typedPropId` (a declared property's, apart), `animateTo`, `transitioned`, `transitionedSize`/`dropSize` (`width`/`height`), `setElementKeyOf` (the registry's hook) and `elementKey`, `cacheEntries`, `setMinSweepForTesting` |
 | `imlui.types.frame` | `Frame`: render-time context: children (`renderChildren`, `renderStack`, `forEachChild` with `Frame::Child` handles: `render`, `render(right)` (inside a layout box), `renderUnseen`, `isVisual`, `fillsWidth`, `node`, `type`, `id`, `pushId`, `intrinsicSize`, `expectedSize`/`expectedWidth`/`expectedHeight`, `lastWidth`/`lastHeight`, `as<T>()`), `stackSize`, element-valued props (`withElementProp`, `renderElementProp`), `attachMenu`, `size` (with the type's fill policy), `available`, `resolvedWidth`/`resolvedHeight`, `widthIn`, `labelId`, `alignFactor`, `dp`, `drawList`, `requestFrame`, theme, `images()`, `setWindowTitle`, `node()`, `renderer()` (the `RenderHost`). It imports nothing above the type layer: it renders through `imlui.types.render_host` |
 | `imlui.types.render_host` | `RenderHost`: what a `Frame` reaches of the renderer, so the type layer needn't import `imlui.ui.renderer`. Not virtual, used on every pass of every layout: `forEachChild` (`ChildRef`, `Memo`: the children memo the passes of a frame share; `pushChildren`, the `__children(self)` cache), `elementId`/`identity`/`imguiId`/`elementImGuiId`/`pushElementId` (element identity), `isVisual`, `fillsWidth`, `intrinsicSize`, the nesting count (`maxDepth`, `stackReserve`), the window title, the `ImageCache` (`images`/`setImages`); `RenderHost::Types`, the element types it dispatches to (the type registry implements it). Virtual, one call around a whole element's or container's render, implemented by the `Renderer`: `renderShown`, `renderUnseen`, `renderChildren`, `attachMenu`, `renderStack`, `stackSize` |
-| `imlui.types.element` | `Element`: `render(Frame&)`, `intrinsicSize(frame, maxWidth)`, `contentFillsWidth(frame)`, `componentComplete()`, `destroyed()`, `tick(now)` / `setTicking(on)`; the ticking list by id (`tickingElements()`, `findTicking(id)`) |
+| `imlui.types.element` | `Element`: `render(Frame&)`, `intrinsicSize(frame, maxWidth)`, `contentFillsWidth(frame)`, `componentComplete()`, `destroyed()`, `tick(now)` / `setTicking(on)`, `saveUiState()` / `restoreUiState(state)` (`keepUiState` over a hot reload); the ticking list by id (`tickingElements()`, `findTicking(id)`) |
+| `imlui.types.ui_state` | `UiState`: the values an element keeps over a hot reload with `keepUiState` (a scroll offset, a `ListView`'s first item in view, a `TreeNode`'s open state, a `TabBar`'s tab and its tabs' titles) |
+| `imlui.types.carried_ui_states` | `CarriedUiStates`: `take(state)` (the old state's opted-in elements' `saveUiState()`, read from the DSL's `"imlui.uiStateKeys"`), `give()` (pending for the next load), `drop()` (a failed load), `restore(element, type, key)` (`imlui.types.keepUiState`), `tick()` (what no element took goes at the load's third frame), `pendingCount()`; see [Hot reload](#hot-reload) |
 | `imlui.types.type_info` | `TypeInfo`: the type-erased member table (properties, methods, signals, raw properties, factory (`Factory`: size, alignment and a placement constructor, `factoryOf<T>()`), visual flag, fills-width policy), indexed by name (`findProperty`/`findMethod`/`hasSignal`; `declaresOnClicked`, a flag; `Method::syncs`, cleared by `TypeBuilder::unsynced()`), with the members' Lua types for the editor definitions |
 | `imlui.types.type_builder` | `TypeBuilder<T>`: `property`, `signal` (or `signal<Args...>(name, argNames)`, typed for the definitions), `method` (optional parameter names), `rawProperty` (a prop the element reads from its table, declared for the definitions only), `nonVisual`, `defaultProperty`, `fillsWidth`/`fillsWidthWhen` (an unset width fills; a `Row` shares space with it), `extends<Base>` (a subclass's declaration extends its base's) |
 | `imlui.types.lua_types` | `LuaTypes`: the named types (structs, enums) a set of Lua definitions declares once (`claim`, `define`, sorted `definitions`), and the type-expression helpers (`fromName`, `grouped`, `optional`, `required`, `isIdentifier`, `quoted`); `LuaConvert<T>::luaType` and `luaTypeOf<T>` build on it |
@@ -1939,7 +1971,7 @@ See [Registering C++ types](extending.md).
 | `imlui.types.instance_box` | Internal to the registry (namespace `imlui::registry_detail`, imported by the registry's modules only, not by `import imlui;`): `Box`, the userdata behind `__native` and a singleton global (its tag, the instance after it, the layout memo), `boxAt`/`selfBox`, `InUse` |
 | `imlui.types.property_sync` | Internal to the registry: `syncInstance`, the property sync (the fingerprint and the table's stamp, the dynamic fields, the transitions), `Sync`, `resetProperty` |
 | `imlui.types.instances` | Internal to the registry: the registry tables of a state, the boxes' metamethods, `methodTrampoline`, the metatable an element type's tables share (`pushTypeMeta`), `attachInstance` |
-| `imlui.types.ticking` | Internal to the registry: `imlui.types`'s `tick(now)` (syncs and ticks the ticking elements, compacts the weak side tables once per collector cycle) and `ticking(out)` |
+| `imlui.types.ticking` | Internal to the registry: `imlui.types`'s `tick(now)` (syncs and ticks the ticking elements, compacts the weak side tables once per collector cycle, drains the carried UI states) and `ticking(out)` |
 
 ### Resources (`src/imlui/resources/`)
 

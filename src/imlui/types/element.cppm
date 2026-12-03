@@ -21,6 +21,7 @@ import imlui.runtime.frame_request;
 import imlui.diag.cache_registry;
 import imlui.runtime.owned_windows;
 import imlui.types.presence;
+import imlui.types.ui_state;
 
 export namespace imlui {
 
@@ -73,6 +74,17 @@ public:
 
     /// Whether tick() is called every frame.
     [[nodiscard]] bool isTicking() const;
+
+    /// What the element keeps of its UI state over a hot reload when the script opts in (`keepUiState = true` with an
+    /// `id`): its scroll position, open state, selected tab (UiState). nullopt (the default): nothing, or nothing yet
+    /// (it never rendered). Read from the old Lua state's elements before the new script loads
+    /// (imlui.types.carried_ui_states).
+    [[nodiscard]] virtual std::optional<UiState> saveUiState() const;
+    /// Gives the element its predecessor's saveUiState(): an element of the same type that kept its UI state under the
+    /// same key in the script the reload replaced. Called when the element is built, before its first sync: it applies
+    /// `state` on its first render (or measure), unless it no longer fits (a TabBar's tabs changed). The default
+    /// ignores it.
+    virtual void restoreUiState(const UiState& state);
 
     /// What the element made in ImGui by IDs of its own (its windows, tables, state storage entries), deleted once it
     /// is gone (imlui.runtime.owned_windows). Current while it renders (the type registry's windows::Scope).
@@ -170,6 +182,8 @@ bool Element::contentFillsWidth(const Frame&) { return false; }
 void Element::componentComplete() {}
 void Element::destroyed() {}
 void Element::tick(double) {}
+std::optional<UiState> Element::saveUiState() const { return std::nullopt; }
+void Element::restoreUiState(const UiState&) {}
 
 windows::Owner& Element::ownedState() { return m_owned; }
 

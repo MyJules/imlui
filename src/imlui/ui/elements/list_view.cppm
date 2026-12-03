@@ -29,6 +29,7 @@ import imlui.types.frame;
 import imlui.types.list_model;
 import imlui.types.lua_convert;
 import imlui.types.type_builder;
+import imlui.types.ui_state;
 import imlui.ui.culling;
 import imlui.ui.elements.scroll_view;
 import imlui.runtime.frame_request;
@@ -92,6 +93,14 @@ public:
     void positionViewAtBeginning();
     /// Scrolls to the end.
     void positionViewAtEnd();
+
+    /// ScrollView's, with the first item in view and how far the view's top is past it, and whether followBottom kept
+    /// the view at the end.
+    [[nodiscard]] std::optional<UiState> saveUiState() const override;
+    /// ScrollView's scroll offset, then the first item in view it was saved with (as positionViewAtIndex does, the
+    /// view's top as far past the item's): the estimated heights of the items not measured yet may place the offset
+    /// elsewhere. At the end (followBottom), it starts there anyway.
+    void restoreUiState(const UiState& state) override;
 
 protected:
     void renderContent(Frame& frame) override;
@@ -231,7 +240,8 @@ private:
     struct PendingPosition {
         std::int64_t index = 1;
         Position mode = Position::Beginning;
-        int frames = 0; ///< scroll targets set for it so far
+        int frames = 0;      ///< scroll targets set for it so far
+        float offset = 0.0f; ///< pixels added to the scroll that places the item (restoreUiState)
     };
     /// Frames a position may take to land before it is dropped (heights that keep changing).
     static constexpr int maxPositionFrames = 20;
@@ -244,6 +254,7 @@ private:
     float m_followTarget = -1.0f; ///< the scroll followBottom asked for last frame (-1: none), and the scroll then
     float m_followScroll = -1.0f;
     std::int64_t m_firstVisible = 0;
+    float m_firstVisibleOffset = 0.0f; ///< last frame: how far the view's top was past the first item in view's (pixels)
     std::optional<PendingPosition> m_position;
     int m_steerFrame = -1; ///< ImGui frame of the last render that scrolled for the above (the first one of a frame)
     /// Without a delegate: where the item a position is for was placed last frame (top, height), to tell it landed.
@@ -413,6 +424,24 @@ void ListView::positionViewAtIndex(std::int64_t index, std::optional<Position> m
     requestFrame();
 }
 void ListView::scrollRequested() { m_position.reset(); }
+
+std::optional<UiState> ListView::saveUiState() const {
+    std::optional<UiState> state = ScrollView::saveUiState();
+    if (!state) return state;
+    state->firstVisible = m_firstVisible;
+    state->firstVisibleOffset = m_firstVisibleOffset;
+    state->atEnd = m_followBottom && m_following;
+    return state;
+}
+
+void ListView::restoreUiState(const UiState& state) {
+    if (state.atEnd) return; // a followBottom list starts at the end
+    // The scroll offset first (its first frame shows about the same place), then the item, which the heights measured
+    // on the frames after put exactly where it was (the estimates of the first frame may place it elsewhere).
+    ScrollView::restoreUiState(state);
+    if (state.firstVisible > 0)
+        m_position = PendingPosition{state.firstVisible, Position::Beginning, 0, state.firstVisibleOffset};
+}
 void ListView::positionViewAtBeginning() { positionViewAtIndex(1, Position::Beginning); }
 void ListView::positionViewAtEnd() { positionViewAtIndex(std::numeric_limits<std::int64_t>::max(), Position::End); }
 
@@ -1313,7 +1342,8 @@ void ListView::settleScroll(Frame& frame, const Metrics& m, const View& view, co
             const auto index =
                 static_cast<std::size_t>(std::clamp<std::int64_t>(m_position->index, 1, static_cast<std::int64_t>(n)));
             const float target = std::clamp(std::round(positionScroll(index - 1, m_position->mode, view.scrollY,
-                                                                      view.visibleHeight, gap, est2, fixed)),
+                                                                      view.visibleHeight, gap, est2, fixed) +
+                                                       m_position->offset),
                                             0.0f, maxScroll);
             // There: the scroll is at the target by the heights this frame rendered at, and none of them changed.
             const bool landed = !span.changed && std::abs(total - view.prevTotal) <= 0.5f &&
@@ -1352,7 +1382,11 @@ void ListView::settleScroll(Frame& frame, const Metrics& m, const View& view, co
         const float s = stepOf(span.anchor, m);
         if (span.anchorTop + (s > 0.0f ? s - gap : 0.0f) <= view.viewTop + 0.5f) ++firstVisible;
     }
-    if (view.steer) publishFirstVisible(n > 0 ? static_cast<std::int64_t>(firstVisible) + 1 : 0);
+    if (view.steer) {
+        publishFirstVisible(n > 0 ? static_cast<std::int64_t>(firstVisible) + 1 : 0);
+        const float firstTop = firstVisible == span.anchor ? span.anchorTop : span.anchorTop + stepOf(span.anchor, m);
+        m_firstVisibleOffset = n > 0 ? std::max(0.0f, view.viewTop - firstTop) : 0.0f;
+    }
 }
 
 void ListView::renderContent(Frame& frame) {

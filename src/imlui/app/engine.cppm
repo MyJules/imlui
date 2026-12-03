@@ -67,6 +67,7 @@ import imlui.types.script_object;
 import imlui.types.element;
 import imlui.types.type_info;
 import imlui.types.registry;
+import imlui.types.carried_ui_states;
 import imlui.types.lua_definitions;
 import imlui.app.config;
 import imlui.app.host_settings;
@@ -838,6 +839,10 @@ void Engine::reloadNow() {
     const bool fresh = std::exchange(m_reloadFresh, false);
     const luaui::CarriedStates carried =
         m_state && m_config.keepState && !fresh ? luaui::CarriedStates::take(m_state) : luaui::CarriedStates{};
+    // And the UI states of the elements that keep theirs (`keepUiState`), which the new script's elements take as they
+    // are built: pending from before the load, dropped if it fails (the old elements were only read).
+    (m_state && m_config.keepState && !fresh && !carried.fresh() ? CarriedUiStates::take(m_state) : CarriedUiStates{})
+        .give();
     lua::State* state = nullptr;
     int root = lua::noRef;
     int tick = lua::noRef;
@@ -891,6 +896,7 @@ void Engine::reloadNow() {
             loaded = true;
         });
         if (!loaded) {
+            CarriedUiStates::drop(); // the new elements that took theirs go with the state
             // Before the settings are restored: closing runs the state's finalizers, which may set them too.
             lua::close(state);          // destroys its instances and detaches the singletons from it
             m_types.detachState(state); // also when the setup failed before install() made the state detach them

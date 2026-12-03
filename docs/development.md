@@ -785,14 +785,14 @@ and its stores read 0). A store that knows its bytes reports them too
 then samples it and checks its bound, and the overlay graphs it. Registered today: `layout.cache`, `cull.pins`,
 `presence.states`, `transition.tables`, `props.memos`, `animation.values` (both skins' animated values),
 `draw.capCenters`, `fluent.shadowMeshes`, `fluent.pendingMotion`, `painter.colorSpecs`, `font.library`, `font.named`,
-`font.checked`, `font.loggedErrors`, `font.warnedNames`, `windows.pending`, `mainTimers`, `posted`, `backgroundTasks`,
+`font.checked`, `font.loggedErrors`, `font.warnedNames`, `windows.pending`, `uistate.pending`, `mainTimers`, `posted`, `backgroundTasks`,
 `touch.gesture`, `pointer.pending`, `frame.requests`, `windowDrag.areas`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
 `element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,
 `renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, the Lua tables
 `lua.anchors`, `lua.parents`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`, `lua.functionsWeak`,
 `lua.functionsLife`, and the DSL's `lua.dsl.timers`, `frameCallbacks`, `watchers`, `watchKeys`, `stores`,
 `connections`, `modelConnections`, `appModelHolds`, `scopeModelHolds`, `inherited`, `scopeOf`, `ownedFns`,
-`unhandled`, `tasks`, `coScopes`, `envCaches`, `pinned`, `scopes` and `reloadStates`.
+`unhandled`, `tasks`, `coScopes`, `envCaches`, `pinned`, `scopes`, `reloadStates` and `uiStateKeys`.
 
 **The overlay.** In a dev build (`EngineConfig::memoryDiagnostics`, which `defaultConfig()` turns on when the library's
 files are a dev variant, `IMLUI_DEV_PATHS=ON`, never in an installed or shipped build), **Ctrl+Shift+M** toggles the
