@@ -502,7 +502,9 @@ bool Engine::runWindow(const platform::Window::Config& wc) {
     if (applyPendingTheme()) watchThemeFonts();
     syncTitleBar();
     m_window.show();
-    // The root's maximized / fullscreen: from its normal size (centered above), which a restore then returns to.
+    // The root's maximized / fullscreen: from its normal size (centered above), which a restore then returns to. Noted
+    // now: no frame sees the window at that size before it maximizes.
+    m_normalSize = m_window.scaledSize();
     if (m_openMaximized) m_window.maximize();
     if (m_openFullscreen) m_window.setFullscreen(true);
     m_lastCheck = std::chrono::steady_clock::now();

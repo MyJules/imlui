@@ -8,10 +8,11 @@
 #
 # With TITLE_BAR=0, it runs with IMLUI_SMOKE_TITLE_BAR=0 (the smoke app opens without the system title bar and draws a
 # TitleBar) and must log that the window has none. With NO_TICK=1, it runs with IMLUI_SMOKE_NO_TICK=1 (the smoke app
-# clears ui.__tick): no error may be reported for it.
+# clears ui.__tick): no error may be reported for it. With MAXIMIZED=1, it runs with IMLUI_SMOKE_MAXIMIZED=1 (the smoke
+# app's root opens maximized): its onQuit must still log the normal size, 480x360.
 #
 #   cmake -DEXE=<executable> -DWORK=<scratch folder> -DEXPECT=<text> [-DRENDERER=gpu -DEXPECT_RENDERER=<text>]
-#         [-DRUNS=2] [-DTITLE_BAR=0] [-DNO_TICK=1] -P smoke_run.cmake
+#         [-DRUNS=2] [-DTITLE_BAR=0] [-DNO_TICK=1] [-DMAXIMIZED=1] -P smoke_run.cmake
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK})
 cmake_path(GET EXE PARENT_PATH bin)
@@ -32,6 +33,9 @@ if(TITLE_BAR STREQUAL "0")
 endif()
 if(NO_TICK)
     set(ENV{IMLUI_SMOKE_NO_TICK} 1)
+endif()
+if(MAXIMIZED)
+    set(ENV{IMLUI_SMOKE_MAXIMIZED} 1)
 endif()
 execute_process(COMMAND ${WORK}/${exeName}
                 WORKING_DIRECTORY ${WORK}

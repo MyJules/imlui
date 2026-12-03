@@ -53,6 +53,7 @@ onQuit(function() log.info("smoke: quit at %dx%d", windowNormalSize()) end)
 local root = {
     title = "imlui smoke test", width = 480, height = 360,
     titleBar = not ownTitleBar,
+    maximized = os.getenv("IMLUI_SMOKE_MAXIMIZED") == "1", -- smoke.maximized: onQuit still logs 480x360
     Column {
         padding = ownTitleBar and 24 or nil,
         spacing = 12,

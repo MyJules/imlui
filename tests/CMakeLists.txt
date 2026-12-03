@@ -106,12 +106,13 @@ imlui_tidy_depends(imlui_test_support imlui_tests imlui_smoke_host)
 # RUNS (optional): IMLUI_SMOKE_RUNS, how many times the test host calls Engine::run() on one Engine.
 # TITLE_BAR (optional): 0 runs the smoke app without the system title bar (IMLUI_SMOKE_TITLE_BAR=0, its own TitleBar).
 # NO_TICK (optional): 1 has the smoke app clear ui.__tick (IMLUI_SMOKE_NO_TICK=1).
+# MAXIMIZED (optional): 1 opens the smoke app maximized (IMLUI_SMOKE_MAXIMIZED=1, the root's `maximized`).
 function(imlui_add_smoke_test name target expect)
-    cmake_parse_arguments(PARSE_ARGV 3 arg "" "RENDERER;EXPECT_RENDERER;RUNS;TITLE_BAR;NO_TICK" "")
+    cmake_parse_arguments(PARSE_ARGV 3 arg "" "RENDERER;EXPECT_RENDERER;RUNS;TITLE_BAR;NO_TICK;MAXIMIZED" "")
     add_test(NAME ${name}
              COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:${target}> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/${name}
                      -DEXPECT=${expect} -DRENDERER=${arg_RENDERER} -DEXPECT_RENDERER=${arg_EXPECT_RENDERER}
-                     -DRUNS=${arg_RUNS} -DTITLE_BAR=${arg_TITLE_BAR} -DNO_TICK=${arg_NO_TICK}
+                     -DRUNS=${arg_RUNS} -DTITLE_BAR=${arg_TITLE_BAR} -DNO_TICK=${arg_NO_TICK} -DMAXIMIZED=${arg_MAXIMIZED}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/smoke_run.cmake)
     set_tests_properties(${name} PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 endfunction()
@@ -141,6 +142,9 @@ imlui_add_smoke_test(smoke.no_title_bar.gpu imlui_smoke_host "embedded 'smoke_ap
 # A script that clears ui.__tick: the engine calls no tick (no error on every frame).
 imlui_add_smoke_test(smoke.no_tick.opengl imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
                      RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" NO_TICK 1)
+# Opened maximized (the root's `maximized`): windowNormalSize() in onQuit is still the root's size, not the monitor's.
+imlui_add_smoke_test(smoke.maximized imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
+                     RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" MAXIMIZED 1)
 # Engine::run() twice on one Engine: the second run opens the window and renders the app again.
 imlui_add_smoke_test(smoke.rerun imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua" RUNS 2)
 
