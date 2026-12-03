@@ -28,9 +28,10 @@ The library's modules form layers, and **imports only go down**: a module import
 never one above. From the bottom:
 
 1. the wrappers (`src/wrap/`: `lua`, `imgui`, `imlui.log`, `imlui.platform.*`) and the base modules
-   (`imlui.color.*`, `imlui.theme.*`, the Lua bridge's `imlui.lua.node`/`value`/`errors`, `imlui.diag.cache_registry`);
+   (`imlui.color.*`, `imlui.theme.*`, the Lua bridge's `imlui.lua.node`/`value`/`errors`, `imlui.diag.cache_registry`,
+   `imlui.input.pointer_input`, which the platform's `imlui.platform.pointer_events` feeds);
 2. `imlui.runtime.*`: services with no element in them (the clock, frame requests, the main thread, layout boxes and
-   the layout cache, the animation core);
+   the layout cache, the animation core, the draw lists' transform and touch scrolling);
 3. two layers side by side, neither importing the other: `imlui.types.*` (the type system, `Element`, `Frame` and the
    common props every element has) and the drawing layer (`imlui.widgets.*`, `imlui.skin.*`, `imlui.controls`);
 4. `imlui.ui.*`: the `Renderer`, the layouts and the built-in elements, which draw through the skins;

@@ -1140,7 +1140,7 @@ stopping it, a `Slider` in a scroll view waiting for the drag to decide (and a t
 the pen not drag-scrolling, the pen driving a slider and a button, a `Canvas`'s mouse, pen (pressure, tilt, eraser,
 barrel, three samples in one frame) and finger strokes, a pen stroke that starts beside it, the two-finger gesture,
 a canvas in a scroll view keeping its finger, the painter's pen fields, `native.pen()` / `native.touches()`, the
-injectors' argument checks, and `imlui.ui.pointer_input` itself (one sample per pen update, the frame a sample
+injectors' argument checks, and `imlui.input.pointer_input` itself (one sample per pen update, the frame a sample
 belongs to, fingers and the system pinch). It resets `pointer::reset()` and `touch::reset()` around each test (both
 are global, like ImGui's context). `touch_gestures_test.cpp` drives the follow-ups the same way: nested scroll views
 handing a drag and a fling on at their end (and a view across the drag staying out of it), the overscroll (its
@@ -1152,7 +1152,7 @@ two-finger pan, a view that isn't zoomable, the system pinch, a `Canvas` keeping
 (`native.injectKey` holding Ctrl, `native.injectMouse`'s wheel: about the mouse, in and out and by a fraction of a
 notch, the range, no scrolling while Ctrl is held, Ctrl + Alt, nested zoomable views, a view that isn't zoomable), and a `Canvas`'s
 `onPointerHovered` / `onPointerLeft` (the pen's hover samples, a press and a lift, leaving the canvas and the range;
-the mouse), the pen's distance, slider and tangential pressure, and the hover samples of `imlui.ui.pointer_input`.
+the mouse), the pen's distance, slider and tangential pressure, and the hover samples of `imlui.input.pointer_input`.
 `scroll_view_position_test.cpp` covers a `ScrollView`'s position from a script and its scrollbars: `contentX` /
 `contentY` following the wheel and setting the scroll (bound or not, clamped and written back, NaN ignored, no frames
 asked for once settled), `scrollTo` / `scrollToTop` / `scrollToBottom` (also before the first render), a position set
@@ -1341,7 +1341,7 @@ every frame. `tests/rect_of_test.cpp` covers it.
 and `native.injectPen(x, y, opts?)` one pen update (`{ down, pressure, tiltX, tiltY, rotation, distance, slider,
 tangentialPressure, eraser, barrel }`, a
 field left out keeping its value, `{ proximity = false }` taking the pen away), each the way SDL sends them: into
-`imlui.ui.pointer_input` (what a `Canvas` and `native.pen()` / `native.touches()` read) and into ImGui's mouse, as a
+`imlui.input.pointer_input` (what a `Canvas` and `native.pen()` / `native.touches()` read) and into ImGui's mouse, as a
 touch screen (the first finger only) or as the pen. A touch press reaches ImGui a frame after its position (ImGui's
 "no hover before a touch press"), so give a finger two frames before it moves:
 

@@ -29,7 +29,7 @@ import imlui.ui.culling;
 import imlui.ui.enum_names;
 import imlui.runtime.frame_request;
 import imlui.runtime.layout_cache;
-import imlui.ui.pointer_input;
+import imlui.input.pointer_input;
 import imlui.platform.pointer_events;
 import imlui.types.presence;
 import imlui.ui.size_class;

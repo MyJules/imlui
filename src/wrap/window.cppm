@@ -619,7 +619,7 @@ void Window::handleEvent(const SDL_Event& event) {
     }
     const int queued = imguiQueuedEvents();
     ImGui_ImplSDL3_ProcessEvent(&event);
-    // Pen, finger and pinch events (imlui.ui.pointer_input), and the pen's mouse events marked as the pen's.
+    // Pen, finger and pinch events (imlui.input.pointer_input), and the pen's mouse events marked as the pen's.
     if (forwardPointerEvent(event, m_window, queued)) m_hadEvents = true;
     switch (event.type) {
     case SDL_EVENT_QUIT: m_shouldClose = true; break;

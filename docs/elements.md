@@ -95,7 +95,7 @@ and their handlers for the visual ones only).
 
 The visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`) take plain values or bindings, and
 change how the element is drawn, never its layout: it keeps its slot, its size and its place for whatever follows,
-and the renderer rewrites the vertices it drew after it drew them (`imlui.ui.draw_transform`). So:
+and the renderer rewrites the vertices it drew after it drew them (`imlui.runtime.draw_transform`). So:
 
 - **Hit-testing doesn't follow.** Clicks, hover (`hovered`, `tooltip`), presses (`pressed`, a common `onClicked`) and
   keyboard focus stay on the element's laid out rect, not where it is drawn: a button that shrinks while `pressed`

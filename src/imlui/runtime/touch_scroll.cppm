@@ -38,7 +38,7 @@
 // A widget that wants the finger for itself (a Canvas with pointer handlers) claims the press (claimPress()): no view
 // takes it, scrolls with it or zooms with it. The pen and the mouse never scroll this way: they select and drag like a
 // mouse. Main thread only.
-export module imlui.ui.touch_scroll;
+export module imlui.runtime.touch_scroll;
 
 import std;
 

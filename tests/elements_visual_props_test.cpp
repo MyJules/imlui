@@ -1,5 +1,5 @@
 // The common visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`): applied by the renderer to
-// the vertices an element drew (imlui.ui.draw_transform), never to its layout. A test element draws a rect of a color
+// the vertices an element drew (imlui.runtime.draw_transform), never to its layout. A test element draws a rect of a color
 // of its own, found again in the frame's draw data, so the tests see where it was drawn and at what alpha, next to
 // where the layout put it. Renders headless ImGui frames (tests/support/headless_frame.cppm).
 #include <gtest/gtest.h>

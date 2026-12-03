@@ -1,4 +1,4 @@
-// SDL's pen, finger and pinch events, handed to imlui.ui.pointer_input; and the pen's mouse events marked as the pen's
+// SDL's pen, finger and pinch events, handed to imlui.input.pointer_input; and the pen's mouse events marked as the pen's
 // for ImGui.
 //
 // SDL turns a pen into a mouse too (SDL_PEN_MOUSEID: the tip is the left button), and the first finger on a touch
@@ -32,7 +32,7 @@ export module imlui.platform.pointer_events;
 
 import std;
 
-import imlui.ui.pointer_input;
+import imlui.input.pointer_input;
 
 export namespace imlui::platform {
 
@@ -41,7 +41,7 @@ export namespace imlui::platform {
 
 /// Call after the ImGui backend handled `event`, with imguiQueuedEvents() from before: marks the mouse events it
 /// queued for a pen as the pen's, and hands the pen, finger and pinch events of `window` (the app's main window) to
-/// imlui.ui.pointer_input. Returns true for those: input the frame loop wakes up for.
+/// imlui.input.pointer_input. Returns true for those: input the frame loop wakes up for.
 bool forwardPointerEvent(const SDL_Event& event, SDL_Window* window, int queuedBefore);
 
 /// Injected input moved ImGui's mouse (native.injectMouse, injectTouch, injectPen): it owns the mouse until the next

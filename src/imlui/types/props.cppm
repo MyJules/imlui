@@ -66,7 +66,7 @@ enum class Align { Start, Center, End };
 [[nodiscard]] float progressFraction(double value);
 
 /// The common visual props of every visual element, which change how it is drawn but not its layout (the
-/// renderer's per-element wrapper applies them, imlui.ui.draw_transform).
+/// renderer's per-element wrapper applies them, imlui.runtime.draw_transform).
 enum class VisualProp : std::uint8_t { Opacity, OffsetX, OffsetY, Scale, ScaleX, ScaleY };
 
 /// One visual prop of `node`, a plain value or a binding: its default (opacity and the scales 1, the offsets 0) when
