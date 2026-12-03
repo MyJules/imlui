@@ -911,7 +911,7 @@ the workflow (LLVM, CMake, Ninja, lua-language-server; bump them there and in
 the Windows SDK, and uploads `build/check/*.log` and ctest's `LastTest.log` as the `check-logs` artifact, pass or fail.
 
 It runs every stage but `release`. The runner has 4 cores and no GPU, so the window tests (`gl`) and the package tests
-aren't run, and a run builds from scratch: about four times the first-build times in the table above. `build/` isn't
+aren't run, and a run builds from scratch: about 40 minutes in all (the first run that passed: 36 minutes). `build/` isn't
 cached: a checkout gives every source a new time stamp, so Ninja would rebuild it all anyway. The repository is public,
 so GitHub-hosted runs cost nothing.
 
