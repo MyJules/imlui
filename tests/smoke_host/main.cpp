@@ -96,8 +96,14 @@ int main(int argc, char** argv) {
     engine.registerType<LayoutProbe>("Probe");
     // IMLUI_SMOKE_SETUP_WORK=1 (test-only; lua_definitions.imlui_smoke_host): work started while the host sets up, as
     // a singleton's first scan is: a background task that holds memory until it is stopped (or 10 s passed) and then
-    // posts, and a post. run() must end both, so the exit leak report sees neither, --lua-defs runs included.
+    // posts, and a post. run() must end both, so the exit leak report sees neither, --lua-defs runs included. And a
+    // post that holds a promise, as the result of a finished runAsync/runAsyncThen does: dropping it unrun drops the
+    // promise, which posts its future's cancel from the destructor; that post must be dropped too (it holds the
+    // future's state, and with it the state's handlers).
     if (environment("IMLUI_SMOKE_SETUP_WORK") == "1") {
+        auto [promise, future] = imlui::makePromise<int>();
+        future.onSettled([held = std::make_shared<std::string>(256, 'h')](const imlui::Future<int>&) {});
+        imlui::post([promise] {});
         imlui::runInBackground([held = std::make_shared<std::string>(256, 'w')](std::stop_token stop) {
             const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{10};
             while (!stop.stop_requested() && std::chrono::steady_clock::now() < until)

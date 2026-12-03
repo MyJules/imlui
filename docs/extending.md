@@ -1990,7 +1990,8 @@ that throws is reported like a script error (the error overlay and the log, `pos
 functions after it still run. `notify` and `emit` run protected, so a Lua error they meet (a script's `__newindex` on
 the element table, out of memory) is reported the same way instead of aborting the process. Functions posted before
 `run()` wait and run at its first loop iteration. Functions still queued when `run()` returns are dropped (destroyed
-on the main thread without running).
+on the main thread without running), and so is what their destructors post (a `Promise`'s last copy posts its
+future's cancel): nothing of theirs stays queued.
 
 This is fine for objects the host owns and keeps alive (the `Engine`, a singleton held by a `shared_ptr`). It is
 **not** enough for an element: Lua owns it and deletes it when it collects the element table, when a page is

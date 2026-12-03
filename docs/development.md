@@ -549,8 +549,8 @@ On this target:
   `plugin.lua` only with a plugin text) and the
   `--lua-defs` / `IMLUI_LUA_DEFS` options of `defaultConfig`. The ctest `lua_definitions.imlui_smoke_host`
   (`tests/lua_definitions_run.cmake`) runs the test host alone with both and checks the files (it opens no window,
-  so it isn't labelled `gl`), with `IMLUI_SMOKE_SETUP_WORK=1` (a background task and a post queued while the host
-  sets up, as a singleton's first scan is): a `[leak report]` at exit fails it, so such a run must end that work as
+  so it isn't labelled `gl`), with `IMLUI_SMOKE_SETUP_WORK=1` (a background task, a post, and a post holding
+  the last copy of a promise, queued while the host sets up, as a singleton's first scan is): a `[leak report]` at exit fails it, so such a run must end that work as
   `Engine::run()` does at the end of a run. The `lua_check` target checks the written files with lua-language-server (see
   [clang-tidy and clice](#clang-tidy-and-clice)).
 - `lua_id_plugin_test.cpp` covers the editor plugin (`src/resources/definitions/plugin.lua`) in a plain Lua state,

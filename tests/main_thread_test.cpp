@@ -10,6 +10,7 @@ import imlui.lua.errors;
 import imlui.runtime.main_thread;
 import imlui.types.element;
 import imlui.types.frame;
+import imlui.types.future;
 import imlui.types.script_object;
 import imlui.types.type_builder;
 import imlui.test.headless_frame;
@@ -191,6 +192,38 @@ TEST_F(MainThreadTest, ClearPostedDropsWithoutRunning) {
     clearPosted();
     EXPECT_EQ(runPosted(), 0u);
     EXPECT_EQ(ran, 0);
+}
+
+// What a dropped function posts as it is destroyed (a promise it held posts its future's cancel) is dropped too: it
+// would stay queued otherwise, holding what it captured, until the next runPosted() (at exit: never, and the debug
+// build's exit leak report lists it).
+TEST_F(MainThreadTest, ClearPostedDropsWhatTheDroppedFunctionsPost) {
+    struct PostsWhenDestroyed {
+        std::shared_ptr<int> held;
+        int* ran;
+        ~PostsWhenDestroyed() {
+            post([held = held, ran = ran] { ++*ran; });
+        }
+    };
+    int ran = 0;
+    auto held = std::make_shared<int>(1);
+    post([outer = std::make_shared<PostsWhenDestroyed>(held, &ran)] {});
+    clearPosted();
+    EXPECT_EQ(postedCount(), 0u);
+    EXPECT_EQ(held.use_count(), 1); // the dropped functions' captures are gone
+    EXPECT_EQ(runPosted(), 0u);
+    EXPECT_EQ(ran, 0);
+
+    // The futures' case: a dropped function holds the last copy of a promise.
+    bool settled = false;
+    {
+        auto [promise, future] = makePromise<int>();
+        future.onSettled([&settled](const Future<int>&) { settled = true; });
+        post([promise] {});
+    }
+    clearPosted();
+    EXPECT_EQ(postedCount(), 0u);
+    EXPECT_FALSE(settled); // dropped with its state: its handlers are destroyed without running
 }
 
 TEST_F(MainThreadTest, FunctionsPostedWhileRunningWaitForTheNextRun) {
