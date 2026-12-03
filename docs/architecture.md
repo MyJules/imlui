@@ -687,7 +687,9 @@ than the native stack holds (N levels; ...)". So a host that renders on a thread
 instead of a crash. Sanitized programs on Windows get a larger stack (see
 [Development](development.md#building-and-testing)), so they nest as deep as the others.
 
-Layout notes. ImGui lays items out as they are submitted, so a container must decide where a child goes, and how
+### Layout
+
+ImGui lays items out as they are submitted, so a container must decide where a child goes, and how
 much width it gets, before the child draws. imlui's layout is built on that: **constraints go down** (layout boxes),
 **sizes come up** (intrinsic sizes, else the layout cache), and a stale size **converges** within a frame.
 
