@@ -112,7 +112,11 @@ Follow-ups not scheduled yet:
   dropped `__native`; `imlui.objects`, so C++ finds the table from the instance; `parents`), about 100 ns together
   plus their share of every collector cycle (`imlui.anchors` is an ephemeron table); the userdata; and `__type` and
   `__native` in the table's hash part. A redesign that kept the box and the parent in the element table itself
-  (a hidden slot, e.g. a `Table` field in the vendored Lua) would drop the three tables. Tried and measured no gain on the Lua side of a
+  (a hidden slot, e.g. a `Table` field in the vendored Lua) would drop the three tables. After both changes `types.build`
+  is about 60% of the `eager` build (the instance's constructors 4%), the Lua around it (the rows' `state`s, `bind`s,
+  closures and the constructors' own calls) the rest. Tried and measured no gain: `types.build` checking its eight
+  not-plain keys in one pass over a small hash part's slots instead of eight lookups (eager 5000's build 34.6 → 35.7
+  ms, `tiles` 5000's first frame 46.2 → 43.8, median of 9: noise either way). Tried and measured no gain on the Lua side of a
   delegate: one shared metatable for the scopes' `ids`, a scope named without a closure per scope (`what`), a
   state's watcher and write-count tables made by its first watch or write, and its `__pairs`/`__len` shared instead
   of a closure each (tiles 64.4 → 69.8 ms, eager 81.3 → 83.1, median of 20, within noise). Lua's generational GC
