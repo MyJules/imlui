@@ -30,6 +30,7 @@ import imlui.ui.enum_names;
 import imlui.runtime.frame_request;
 import imlui.runtime.layout_cache;
 import imlui.ui.pointer_input;
+import imlui.platform.pointer_events;
 import imlui.types.presence;
 import imlui.ui.size_class;
 import imlui.types.transition;
@@ -182,6 +183,7 @@ void mouseAt(ImGuiMouseSource source, float x, float y) {
     const ImVec2 origin = ImGui::GetMainViewport()->Pos;
     io.AddMouseSourceEvent(source);
     io.AddMousePosEvent(origin.x + x, origin.y + y);
+    platform::pointerInjected(); // not overridden by the OS pointer until real input comes
 }
 
 /// ImGui's left button, from `source`.
@@ -520,6 +522,9 @@ constexpr NativeFn nativeFns[] = {
          // main viewport's position (0, 0 without them).
          const ImVec2 origin = ImGui::GetMainViewport()->Pos;
          io.AddMousePosEvent(origin.x + toFloat(lua::tonumber(state, 1)), origin.y + toFloat(lua::tonumber(state, 2)));
+         // The injected position stays ImGui's until real pointer input comes: the ImGui backend's own reading of
+         // the OS pointer (where it is, which viewport it is over) is dropped meanwhile (imlui.platform.pointer_events).
+         platform::pointerInjected();
          if (!lua::isnoneornil(state, 3)) io.AddMouseButtonEvent(0, lua::toboolean(state, 3));
          if (lua::isnumber(state, 4)) io.AddMouseWheelEvent(0.0f, toFloat(lua::tonumber(state, 4)));
          requestFramesFor(0.3); // like real input: let the UI react and settle

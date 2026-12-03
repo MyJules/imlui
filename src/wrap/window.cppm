@@ -775,7 +775,11 @@ void Window::beginFrame() {
     }
     if (m_backend) {
         m_backend->newFrame();
+        const int queued = imguiQueuedEvents();
         ImGui_ImplSDL3_NewFrame();
+        // While injected input owns the mouse, what the backend just read of the OS pointer doesn't apply
+        // (imlui.platform.pointer_events).
+        dropOsPointerReadings(queued);
     }
     ImGui::NewFrame();
 }

@@ -408,7 +408,7 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 
 **Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`,
 `smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.rerun`,
-`smoke.modes`), the UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`)
+`smoke.modes`), the UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`)
 and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
 labelled `gl`. Without a desktop session or a
 GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test presets, which also skip
@@ -1360,7 +1360,15 @@ test; what the platform layer (`imlui.platform.pointer_events`) does with SDL's 
 
 ImGui processes a press and its release in different frames, so leave at least a frame between them, as above.
 `injectMouse` starts the same 0.3 s settle period as real input, so the UI renders and reacts without real input.
-While the window is focused and the real cursor is outside it, the ImGui SDL3 backend replaces injected positions
-with the real cursor position on every frame. Injected clicks are reliable while the real cursor rests over the
-window, or while the window isn't focused.
+Injected input owns ImGui's mouse until the next real mouse, pen or finger event of the app's windows: where the real
+pointer is doesn't matter, with multi-viewports on or off. Each frame the ImGui SDL3 backend reads the OS pointer on
+its own (`ImGui_ImplSDL3_UpdateMouseData`): with the window focused and the pointer outside it, it replaces the mouse
+position with the pointer's, and with multi-viewports on and the pointer over no window of the app, it reports as
+hovered a viewport without an OS window (its lookup of window id 0 matches the null handle of ImGui's implicit
+`Debug##Default` window's viewport, which exists when that 400 x 400 window doesn't fit inside the app window), so ImGui
+hit-tested no window and every injected click missed. While injected input owns the mouse, `Window::beginFrame`
+drops those readings (`imlui.platform.pointer_events`, `dropOsPointerReadings`) and ImGui finds the hovered viewport
+from the injected position. Real input is unchanged: nothing is dropped until something is injected. The vendored
+backend is unpatched. `ui_tests.watch_viewports` (label `gl`) clicks through the sample app with multi-viewports on in
+a 400 x 300 window; it failed before.
 Script errors and `log.error` output appear on stderr, which a CI job can scan.
