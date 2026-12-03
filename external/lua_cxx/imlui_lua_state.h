@@ -38,6 +38,11 @@ unsigned long long imlui_lua_strid(lua_State* L, int idx);
 /// imlui_lua_freekeys().
 int imlui_lua_rawgetkey(lua_State* L, int idx, int slot, const char* k);
 
+/// Pushes the string of slot `slot` of the state's key cache (made on its first use, with `k`, as imlui_lua_rawgetkey
+/// does): a known key pushed with no hashing or lookup of `k`, for a write (lua_rawset) of a field read with
+/// imlui_lua_rawgetkey.
+void imlui_lua_pushkey(lua_State* L, int slot, const char* k);
+
 /// The key cache of `L`'s state (null when none was made). Read it before lua_close, which may still use it (a
 /// finalizer that reads fields), and free it with imlui_lua_freekeys() after.
 void* imlui_lua_keys(lua_State* L);

@@ -97,10 +97,26 @@ Follow-ups not scheduled yet:
   as much to build (a pool allocator per Lua state, the constructors' short path), a bulk build runs without the
   collector (a `Repeater`'s from its 64th delegate, `ui.__load`'s from the 64th element its script builds, bounded
   by the heap's growth), an element's C++ instance lives in its `__native` userdata (one allocation per element),
-  and the `Box` is 216 bytes instead of 272 (the singleton-only fields out of line). What's left: the constructors
-  themselves (`ui.element`'s path, `attachInstance`, the instance's own constructor) are about three quarters of the
-  `eager` build, the rows' `state`s, `bind`s and closures the rest (measured: the rows without them took about 60 of
-  75 ms, the rows' tables with them but without constructors about 20); a profile of `attachInstance` is next. Tried and measured no gain on the Lua side of a
+  and the `Box` is 216 bytes instead of 272 (the singleton-only fields out of line), and a constructor's common case
+  is one C++ call (`types.build`: `eager` 5000's build 51.0 → 34.6 ms, the first frames of `tiles`, `controls`,
+  `nested` and `loader` 5000 18 to 21% shorter; a script's top-level build counts its elements without a call each,
+  34.6 ms after that). Profiled (a sampling profiler of the bench's main thread, and cycle
+  counters around each step of `attachInstance` for the experiment, `eager` 5000: 40 000 elements, 4.5 GHz) before
+  that change: the build was 1.26 µs per element, of which `types.attach` 0.42 µs (the instance's own constructor
+  9 ns of it, its `sharedDefaults` 1 ns; the userdata 52 ns; inserting into `imlui.anchors` 37 ns and the
+  `imlui.objects` link 11 ns; the type's name looked up in a `std::map` 37 ns; `__type` with the hash part resized
+  38 ns; the type's metatable 15 ns; the registry tables found by their names 25 ns), and `ui.element`'s Lua path around
+  it 0.29 µs (the not-plain checks, `lastIndex`, `type`/`getmetatable` and the children's `isElement`/`linkChild`/
+  `shareMeta` calls: Lua function calls, about 40 ns each). What's left per element, all of it in the design rather
+  than in code: the three weak side tables every element is entered in (`imlui.anchors`, so the box outlives a
+  dropped `__native`; `imlui.objects`, so C++ finds the table from the instance; `parents`), about 100 ns together
+  plus their share of every collector cycle (`imlui.anchors` is an ephemeron table); the userdata; and `__type` and
+  `__native` in the table's hash part. A redesign that kept the box and the parent in the element table itself
+  (a hidden slot, e.g. a `Table` field in the vendored Lua) would drop the three tables. After both changes `types.build`
+  is about 60% of the `eager` build (the instance's constructors 4%), the Lua around it (the rows' `state`s, `bind`s,
+  closures and the constructors' own calls) the rest. Tried and measured no gain: `types.build` checking its eight
+  not-plain keys in one pass over a small hash part's slots instead of eight lookups (eager 5000's build 34.6 → 35.7
+  ms, `tiles` 5000's first frame 46.2 → 43.8, median of 9: noise either way). Tried and measured no gain on the Lua side of a
   delegate: one shared metatable for the scopes' `ids`, a scope named without a closure per scope (`what`), a
   state's watcher and write-count tables made by its first watch or write, and its `__pairs`/`__len` shared instead
   of a closure each (tiles 64.4 → 69.8 ms, eager 81.3 → 83.1, median of 20, within noise). Lua's generational GC

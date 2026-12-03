@@ -2,8 +2,10 @@
 //
 // install(state) runs for every new Lua state (each hot reload) before the DSL loads, and sets up:
 //
-//  * `require("imlui.types")`: { names(), isType(name), attach(element), meta(name), tick(now), ticking(out),
-//    listen(target, signal), setDispatch(fn), parents }. The DSL's constructors call attach() for registered types,
+//  * `require("imlui.types")`: { names(), isType(name), attach(element), build(props, name, linkChild),
+//    plainPathKeys(), meta(name), tick(now), ticking(out), listen(target, signal), setDispatch(fn), parents }. The DSL's constructors call build()
+//    for most elements (a fresh table: it attaches the instance and links the positional children in one call) and
+//    attach() for the others of registered types,
 //    which creates the C++ instance right away and stores it in the element table as `__native`, a full userdata that
 //    holds the instance itself (constructed in place after the Box: one allocation for both) and whose __gc destroys
 //    it. The table gets the metatable all elements of its type share (meta(name)): its __index
@@ -234,6 +236,14 @@ private:
     std::vector<std::unique_ptr<TypeInfo>> m_infos;
     /// The current element types by name (a re-registration replaces).
     std::map<std::string, const TypeInfo*, std::less<>> m_types;
+    /// find()'s last answers by the address of the name's characters: the names it is asked are mostly Lua strings
+    /// (an element's `__type`, a constructor's name), the same few objects again and again. An entry is taken only when
+    /// its type's name equals the name asked (an address reused by another string is a miss); a registration empties it.
+    struct FoundType {
+        const char* data = nullptr;
+        const TypeInfo* info = nullptr;
+    };
+    mutable std::array<FoundType, 64> m_found{};
     std::vector<Singleton> m_singletons;
 };
 
@@ -255,6 +265,11 @@ constexpr const char* parentsKey = "imlui.parents";   ///< { [element] = parent 
 constexpr const char* singletonsKey = "imlui.singletons";
 constexpr const char* sentinelKey = "imlui.types.sentinel";
 constexpr const char* anchorsKey = "imlui.anchors"; ///< { [element table] = its box }, weak keys (an ephemeron table)
+// The registry tables that every element's construction reads (attachInstance), read through the state's key cache:
+// no hashing or lookup of their names.
+const lua::Key instanceMetaSlot{instanceMetaKey};
+const lua::Key typeMetaSlot{typeMetaKey};
+const lua::Key anchorsSlot{anchorsKey};
 
 /// What a box userdata starts with: the address of this constant, ahead of the Box. boxAt() checks it, so no Lua code
 /// can make a foreign userdata pass for a box: it can't write raw bytes into a userdata, and `debug.setmetatable` can
@@ -614,8 +629,16 @@ void pushRegistryTable(lua::State* state, const char* key) {
     lua::setfield(state, lua::registryIndex, key);
 }
 
+void pushRegistryTable(lua::State* state, const lua::Key& key) {
+    if (lua::rawget(state, lua::registryIndex, key) == lua::Type::Table) return;
+    lua::pop(state);
+    lua::newtable(state);
+    lua::pushvalue(state, -1);
+    lua::setfield(state, lua::registryIndex, key.name().c_str());
+}
+
 /// Pushes registry[key][info] (nil if absent).
-void pushPerType(lua::State* state, const char* key, const TypeInfo* info) {
+void pushPerType(lua::State* state, const lua::Key& key, const TypeInfo* info) {
     pushRegistryTable(state, key);
     lua::rawgetp(state, -1, info);
     lua::remove(state, -2);
@@ -1119,7 +1142,7 @@ int typeIndex(lua::State* state) {
 /// and `parent`). Made on first use and kept in the registry (with the methods table), so a type registered after
 /// the state was installed works too.
 void pushTypeMeta(lua::State* state, const TypeInfo& info) {
-    pushPerType(state, typeMetaKey, &info);
+    pushPerType(state, typeMetaSlot, &info);
     if (!lua::isnil(state, -1)) return;
     lua::pop(state);
     pushMethodsTable(state, info);        // methods
@@ -1135,7 +1158,7 @@ void pushTypeMeta(lua::State* state, const TypeInfo& info) {
     lua::setfield(state, -2, "__index");     // meta
     lua::pushboolean(state, true);
     lua::setfield(state, -2, luaui::sharedMetaMarker); // property reads skip it (Node::pushRaw)
-    pushRegistryTable(state, typeMetaKey);
+    pushRegistryTable(state, typeMetaSlot);
     lua::pushvalue(state, -2);
     lua::rawsetp(state, -2, &info); // registry[typeMetaKey][info] = meta
     lua::pop(state);                // meta
@@ -1151,7 +1174,7 @@ bool constructionFailed(lua::State* state, int tbl) {
 
 /// Pushes the anchors table ({ [element table] = box }, weak keys), creating it on first use.
 void pushAnchors(lua::State* state) {
-    if (lua::getfield(state, lua::registryIndex, anchorsKey) == lua::Type::Table) return;
+    if (lua::rawget(state, lua::registryIndex, anchorsSlot) == lua::Type::Table) return;
     lua::pop(state);
     lua::newtable(state);
     lua::createtable(state, 0, 1);
@@ -1165,18 +1188,25 @@ void pushAnchors(lua::State* state) {
 /// The box anchored to the element table at `tbl` (absolute), put back as its `__native`: a script dropped or replaced
 /// the field. nullptr when the table never had one, or its instance is gone (a finalizer a script called: the table may
 /// get a new one).
-Box* restoreBox(lua::State* state, int tbl) {
-    pushAnchors(state);
+/// With the anchors table at `anchors` (absolute; pushAnchors).
+Box* restoreBox(lua::State* state, int tbl, int anchors) {
     lua::pushvalue(state, tbl);
-    lua::rawget(state, -2);
+    lua::rawget(state, anchors);
     Box* b = boxAt(state, -1);
     if (b && !b->element) b = nullptr;
     if (b) {
-        lua::pushstring(state, "__native");
+        lua::pushkey(state, luaui::keys::native);
         lua::pushvalue(state, -2);
         lua::rawset(state, tbl);
     }
-    lua::pop(state, 2);
+    lua::pop(state);
+    return b;
+}
+
+Box* restoreBox(lua::State* state, int tbl) {
+    pushAnchors(state);
+    Box* b = restoreBox(state, tbl, lua::gettop(state));
+    lua::pop(state);
     return b;
 }
 
@@ -1193,17 +1223,23 @@ Box* attachInstance(lua::State* state, int tbl, const TypeInfo& info) {
     const bool failed = lua::isboolean(state, -1) && !lua::toboolean(state, -1);
     lua::pop(state);
     if (existing) return existing;
+    // The anchors table stays on the stack below what follows: read for the table's box, then written with the new one.
+    pushAnchors(state);
+    const int anchors = lua::gettop(state);
     // Not a box, though the table had one: a script dropped or replaced `__native`. The instance is still the table's
     // (the anchor kept it), so it comes back instead of a second one.
-    if (Box* b = restoreBox(state, tbl)) return b;
-    if (!info.factory() || failed) return nullptr;
+    Box* restored = restoreBox(state, tbl, anchors);
+    if (restored || !info.factory() || failed) {
+        lua::pop(state); // anchors
+        return restored;
+    }
 
     // The userdata first, with the instance's memory after the Box: one allocation for both, and a Lua memory error
     // can't leak a constructed instance. Its finalizer destroys the instance in place (instanceGc).
     const TypeInfo::Factory& factory = info.factory();
     Box* b = newBox(state, 1, instanceBytes(factory)); // user value 1: the table (Box::table)
     const int ud = lua::gettop(state);
-    lua::getfield(state, lua::registryIndex, instanceMetaKey);
+    lua::rawget(state, lua::registryIndex, instanceMetaSlot);
     lua::setmetatable(state, ud);
     // An instance constructed before what follows it threw (sharedDefaults) is destroyed again. (A constructor that
     // throws constructed nothing.)
@@ -1226,8 +1262,8 @@ Box* attachInstance(lua::State* state, int tbl, const TypeInfo& info) {
         discard();
     }
     if (!b->element) {
-        lua::pop(state);
-        lua::pushstring(state, "__native");
+        lua::pop(state, 2); // ud, anchors
+        lua::pushkey(state, luaui::keys::native);
         lua::pushboolean(state, false);
         lua::rawset(state, tbl);
         return nullptr;
@@ -1239,14 +1275,12 @@ Box* attachInstance(lua::State* state, int tbl, const TypeInfo& info) {
     lua::pushvalue(state, tbl); // the box keeps its table: Box::table names no other while the box lives
     lua::setiuservalue(state, ud, 1);
 
-    lua::pushstring(state, "__native");
+    lua::pushkey(state, luaui::keys::native);
     lua::pushvalue(state, ud);
     lua::rawset(state, tbl);
-    pushAnchors(state); // the box lives as long as the table, whatever happens to `__native`
-    lua::pushvalue(state, tbl);
+    lua::pushvalue(state, tbl); // the box lives as long as the table, whatever happens to `__native`
     lua::pushvalue(state, ud);
-    lua::rawset(state, -3);
-    lua::pop(state);
+    lua::rawset(state, anchors);
     if (lua::getmetatable(state, tbl) == 0) {
         pushTypeMeta(state, info);
         lua::setmetatable(state, tbl);
@@ -1254,7 +1288,7 @@ Box* attachInstance(lua::State* state, int tbl, const TypeInfo& info) {
         lua::pop(state); // the table has its own metatable: keep it (methods unreachable via `:`)
     }
     b->element->attach(state, tbl, false, &info, &pushProperty);
-    lua::pop(state); // ud
+    lua::pop(state, 2); // ud, anchors
     return b;
 }
 
@@ -1300,6 +1334,34 @@ int libIsType(lua::State* state) {
     return 1;
 }
 
+/// attach()'s work on the element table at `tbl` (absolute), with the type name at `name` (absolute; 0: none). Leaves
+/// the stack as it was.
+void attachElement(lua::State* state, const TypeRegistry& registry, int tbl, int name) {
+    const bool named = name != 0 && lua::isstring(state, name);
+    if (named) {
+        lua::reservehash(state, tbl, 2);
+        lua::pushcstring(state, "__type");
+        lua::pushvalue(state, name);
+        lua::rawset(state, tbl);
+    }
+    // With `name`, `__type` is that string (just set raw); else the field is read as a script would.
+    if (!named) lua::getfield(state, tbl, "__type");
+    const int typeIdx = named ? name : lua::gettop(state);
+    const TypeInfo* info = lua::isstring(state, typeIdx) ? registry.find(lua::tostring(state, typeIdx)) : nullptr;
+    if (!named) lua::pop(state);
+    if (info) attachInstance(state, tbl, *info);
+    // With `name`, the table gets the type's metatable even without an instance (no factory, a constructor that
+    // failed), as the DSL's shareMeta would give it.
+    if (info && named) {
+        if (lua::getmetatable(state, tbl) == 0) {
+            pushTypeMeta(state, *info);
+            lua::setmetatable(state, tbl);
+        } else {
+            lua::pop(state);
+        }
+    }
+}
+
 /// attach(element [, name]): creates the C++ instance of a registered element table. Returns the table. With `name`,
 /// first sets `element.__type = name` (a raw set), the hash part sized once for it and `__native`: the DSL's
 /// constructors pass it for a table without a metatable, so building an element resizes its table once, not twice;
@@ -1308,31 +1370,127 @@ int libAttach(lua::State* state) {
     return luaui::catchCxx(
         state,
         [&] {
-            if (lua::istable(state, 1)) {
-                if (lua::isstring(state, 2)) {
-                    lua::reservehash(state, 1, 2);
-                    lua::pushcstring(state, "__type");
-                    lua::pushvalue(state, 2);
-                    lua::rawset(state, 1);
-                }
-                lua::getfield(state, 1, "__type");
-                const TypeInfo* info =
-                    lua::isstring(state, -1) ? upvalueRegistry(state)->find(lua::tostring(state, -1)) : nullptr;
-                lua::pop(state);
-                if (info) attachInstance(state, 1, *info);
-                // With `name`, the table gets the type's metatable even without an instance (no factory, a constructor
-                // that failed), as the DSL's shareMeta would give it.
-                if (info && lua::isstring(state, 2)) {
-                    if (lua::getmetatable(state, 1) == 0) {
-                        pushTypeMeta(state, *info);
-                        lua::setmetatable(state, 1);
-                    } else {
-                        lua::pop(state);
-                    }
-                }
-            }
+            if (lua::istable(state, 1)) attachElement(state, *upvalueRegistry(state), 1, lua::gettop(state) >= 2 ? 2 : 0);
             lua::settop(state, 1);
             return 1;
+        },
+        "imlui.types.attach");
+}
+
+// The keys that make ui.element's constructors take their general path (`parent`, `__list`, `__box`, `__inline` and
+// the DSL's CHILD_KEYS in src/resources/imlui/_dsl/elements.lua). The DSL checks when it loads that this list is
+// exactly those (plainPathKeys(), ui.__checkPlainPathKeys), and fails to load otherwise.
+const std::array<lua::Key, 8> notPlainKeys{lua::Key{"parent"},    lua::Key{"__list"},  lua::Key{"__box"},
+                                           lua::Key{"__inline"},  lua::Key{"otherwise"}, lua::Key{"menuBar"},
+                                           lua::Key{"header"},    lua::Key{"menu"}};
+const lua::Key idKey{"id"};
+const lua::Key inlineKey{"__inline"};
+
+/// plainPathKeys() -> { name... }: notPlainKeys, for the DSL's check at load.
+int libPlainPathKeys(lua::State* state) {
+    lua::createtable(state, static_cast<int>(notPlainKeys.size()), 0);
+    lua::Integer i = 0;
+    for (const lua::Key& key : notPlainKeys) {
+        lua::pushstring(state, key.name());
+        lua::rawseti(state, -2, ++i);
+    }
+    return 1;
+}
+const lua::Key parentsSlot{parentsKey};
+
+/// Links the element table `child` (absolute) to its parent `parent` (absolute) as the DSL's linkChild does, for the
+/// common case: a child that isn't the parent, has no metatable or a shared one (an element type's, which has no
+/// __eq, so `==` is raw equality) and isn't an inline container, of a registered type when it has no metatable yet,
+/// with no parent or this one. Returns false, having changed nothing, for any other child (the DSL's linkChild
+/// handles it). `parents` (absolute): the parents table.
+bool linkPlainChild(lua::State* state, const TypeRegistry& registry, int child, int parent, int parents) {
+    if (lua::rawequal(state, child, parent)) return true; // linkChild: `child == parent` (no __eq: see above)
+    lua::rawget(state, child, inlineKey);
+    const bool isInline = lua::toboolean(state, -1);
+    lua::pop(state);
+    if (isInline) return false;
+    const TypeInfo* info = nullptr; // set when the child gets its type's metatable
+    if (lua::getmetatable(state, child) != 0) {
+        const bool shared = lua::rawget(state, -1, luaui::keys::sharedMeta) == lua::Type::Boolean &&
+                            lua::toboolean(state, -1);
+        lua::pop(state, 2);
+        if (!shared) return false; // its own metatable: `==` may call its __eq
+    } else {
+        lua::rawget(state, child, luaui::keys::type);
+        info = lua::type(state, -1) == lua::Type::String ? registry.find(lua::tostring(state, -1)) : nullptr;
+        lua::pop(state);
+        if (!info) return false; // not a registered type: the DSL's PLAIN_META
+    }
+    lua::pushvalue(state, child);
+    const lua::Type old = lua::rawget(state, parents);
+    const bool same = lua::rawequal(state, -1, parent);
+    lua::pop(state);
+    if (old != lua::Type::Nil && !same) return false; // another parent: `==` may call its __eq
+    if (info) { // shareMeta
+        pushTypeMeta(state, *info);
+        lua::setmetatable(state, child);
+    }
+    if (same) return true;
+    lua::pushvalue(state, child);
+    lua::pushvalue(state, parent);
+    lua::rawset(state, parents);
+    return true;
+}
+
+/// build(props, name, linkChild) -> true, id | false: what ui.element's constructor of the registered type `name`
+/// does for the common case, a table `props` without a metatable and without any of notPlainKeys (most elements: a
+/// fresh table with props and positional children), in one call: reads `props.id`, attaches the instance (attach(props,
+/// name)) and links the positional children (up to lastIndex) that are elements to `props` (`parents`, their type's
+/// metatable), each one linkPlainChild can't with `linkChild(child, props)`. Returns true and the id; the DSL then
+/// registers it and the scope. For any other `props`, false, having changed nothing: the DSL takes its general path.
+int libBuild(lua::State* state) {
+    return luaui::catchCxx(
+        state,
+        [&] {
+            lua::settop(state, 3);
+            if (!lua::istable(state, 1) || lua::getmetatable(state, 1) != 0) {
+                lua::pushboolean(state, false);
+                return 1;
+            }
+            for (const lua::Key& key : notPlainKeys) {
+                const bool absent = lua::rawget(state, 1, key) == lua::Type::Nil;
+                lua::pop(state);
+                if (!absent) {
+                    lua::pushboolean(state, false);
+                    return 1;
+                }
+            }
+            const TypeRegistry& registry = *upvalueRegistry(state);
+            const lua::Integer n = lua::lastIndex(state, 1);
+            lua::rawget(state, 1, idKey); // 4: the id, read before the instance is attached (as the DSL read it)
+            attachElement(state, registry, 1, 2);
+            if (n > 0) {
+                lua::checkstack(state, 8);
+                if (lua::rawget(state, lua::registryIndex, parentsSlot) != lua::Type::Table) {
+                    lua::pop(state);
+                    pushParents(state);
+                }
+                const int parents = lua::gettop(state);
+                for (lua::Integer i = 1; i <= n; ++i) {
+                    // Raw: the table has its type's metatable now, whose __index has no integer keys.
+                    if (lua::rawgeti(state, 1, i) == lua::Type::Table &&
+                        lua::rawget(state, -1, luaui::keys::type) == lua::Type::String) { // isElement
+                        lua::pop(state);
+                        const int child = lua::gettop(state);
+                        if (!linkPlainChild(state, registry, child, 1, parents)) {
+                            lua::pushvalue(state, 3);
+                            lua::pushvalue(state, child);
+                            lua::pushvalue(state, 1);
+                            lua::call(state, 2, 0);
+                        }
+                    }
+                    lua::settop(state, parents);
+                }
+                lua::settop(state, 4);
+            }
+            lua::pushboolean(state, true);
+            lua::pushvalue(state, 4);
+            return 2;
         },
         "imlui.types.attach");
 }
@@ -1533,6 +1691,7 @@ TypeInfo& TypeRegistry::addType(std::unique_ptr<TypeInfo> info) {
     TypeInfo& ref = *info;
     m_infos.push_back(std::move(info));
     m_types.insert_or_assign(ref.name(), &ref); // the last registration of a name wins
+    m_found = {};
     return ref;
 }
 
@@ -1565,8 +1724,13 @@ TypeInfo& TypeRegistry::addSingleton(std::string name, ScriptObject& object, std
 }
 
 const TypeInfo* TypeRegistry::find(std::string_view name) const {
+    FoundType& found =
+        m_found[(std::bit_cast<std::uintptr_t>(name.data()) >> 3) * 0x9E3779B97F4A7C15ull >> 58]; // 64 slots
+    if (found.data == name.data() && found.info && found.info->name() == name) return found.info;
     const auto it = m_types.find(name);
-    return it == m_types.end() ? nullptr : it->second;
+    if (it == m_types.end()) return nullptr;
+    found = {name.data(), it->second};
+    return it->second;
 }
 
 std::vector<std::string> TypeRegistry::typeNames() const {
@@ -1746,10 +1910,11 @@ void TypeRegistry::install(lua::State* state) {
     }
 
     // require("imlui.types")
-    lua::createtable(state, 0, 9);
-    const lua::CFunction lib[] = {&libNames, &libIsType,  &libAttach, &libMeta,
-                                  &libTick,  &libTicking, &libListen, &libSetDispatch};
-    const char* libNamesList[] = {"names", "isType", "attach", "meta", "tick", "ticking", "listen", "setDispatch"};
+    lua::createtable(state, 0, 11);
+    const lua::CFunction lib[] = {&libNames, &libIsType,  &libAttach, &libBuild,       &libPlainPathKeys,
+                                  &libMeta,  &libTick,    &libTicking, &libListen, &libSetDispatch};
+    const char* libNamesList[] = {"names", "isType", "attach",  "build",  "plainPathKeys",
+                                  "meta",  "tick",   "ticking", "listen", "setDispatch"};
     for (std::size_t i = 0; i < std::size(lib); ++i) {
         lua::pushlightuserdata(state, this);
         lua::pushcclosure(state, lib[i], 1);

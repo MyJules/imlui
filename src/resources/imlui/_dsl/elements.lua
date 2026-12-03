@@ -330,10 +330,32 @@ setParent = function(child, parent)
 end
 
 -- The keys that make finishElement do more than link positional children, the scope and the id: a `parent` prop to
--- drop, element-valued children, the children a container built, an inline container's holder. ui.element's
--- constructors take their shortcut only without any of them.
-local NOT_PLAIN_KEYS = { "parent", "__list", "__box", "__inline" }
-for _, k in ipairs(CHILD_KEYS) do NOT_PLAIN_KEYS[#NOT_PLAIN_KEYS + 1] = k end
+-- drop, element-valued children (CHILD_KEYS), the children a container built (`__list`, `__box`), an inline
+-- container's holder (`__inline`). ui.element's constructors take their shortcut (types.build) only without any of them:
+-- types.build checks them in C++ (notPlainKeys in src/imlui/types/registry.cppm), so the two lists must be the same
+-- keys, which ui.__checkPlainPathKeys checks right here, when the DSL loads: a key added to CHILD_KEYS (or taken out)
+-- but not to the C++ list fails the load (every test), instead of children that silently miss their parent.
+local PLAIN_PATH_KEYS = { "parent", "__list", "__box", "__inline" }
+for _, k in ipairs(CHILD_KEYS) do PLAIN_PATH_KEYS[#PLAIN_PATH_KEYS + 1] = k end
+ui.__plainPathKeys = PLAIN_PATH_KEYS
+
+--- Raises unless the list `keys` (types.plainPathKeys()) holds the same keys as PLAIN_PATH_KEYS, in any order.
+function ui.__checkPlainPathKeys(keys)
+    local want, got = {}, {}
+    for _, k in ipairs(PLAIN_PATH_KEYS) do want[k] = true end
+    for _, k in ipairs(keys) do got[k] = true end
+    local missing, extra = {}, {}
+    for k in pairs(want) do if not got[k] then missing[#missing + 1] = k end end
+    for k in pairs(got) do if not want[k] then extra[#extra + 1] = k end end
+    if #missing > 0 or #extra > 0 then
+        table.sort(missing)
+        table.sort(extra)
+        error(("imlui: types.build's plain-path keys (notPlainKeys in src/imlui/types/registry.cppm) differ from the " ..
+            "DSL's (PLAIN_PATH_KEYS: `parent`, `__list`, `__box`, `__inline` and CHILD_KEYS): missing {%s}, extra {%s}")
+            :format(table.concat(missing, ", "), table.concat(extra, ", ")), 2)
+    end
+end
+if types ~= nil then ui.__checkPlainPathKeys(types.plainPathKeys()) end
 
 -- The end of every constructor, once `__type` is set: the shared metatable (a `parent` prop is reported and
 -- dropped), the children's parent links, the scope the element is built in (see scopeOf) and the id.
@@ -386,10 +408,9 @@ local function beginBulk(elements)
     bulk, bulkElements, bulkBuilt = true, elements == true, 0
     return BULK_END
 end
--- Counts a delegate (element) built in a bulk build: pauses the collector at the GC_PAUSE_MIN-th, and checks the bound
--- after.
-local function noteBuilt()
-    bulkBuilt = bulkBuilt + 1
+-- What noteBuilt does once bulkBuilt counts the delegate (element): pauses the collector at the GC_PAUSE_MIN-th, and
+-- checks the bound after. Only at those counts: the constructors count an element themselves and call this only then.
+local function checkBuilt()
     if gcLimit then
         if bulkBuilt % GC_CHECK_EVERY == 0 and collectgarbage("count") > gcLimit then resumeGc() end
     elseif bulkBuilt == GC_PAUSE_MIN and collectgarbage("isrunning") then
@@ -397,6 +418,11 @@ local function noteBuilt()
         gcLimit = kb + math.max(kb, GC_PAUSE_GROWTH)
         collectgarbage("stop")
     end
+end
+-- Counts a delegate (element) built in a bulk build.
+local function noteBuilt()
+    bulkBuilt = bulkBuilt + 1
+    checkBuilt()
 end
 -- Counts a delegate a container built (a Repeater's or a ListView's): in a bulk build that counts delegates, the
 -- Repeater call's (beginBulk), noteBuilt.
@@ -420,27 +446,22 @@ function ui.element(name)
     local typed = types ~= nil and types.isType(name)
     -- Most elements are built from a fresh table: no metatable (so its fields read raw, with no call), at most
     -- positional children, no `parent` prop. For those of a registered type the constructor does what
-    -- finishElement does with less work: attach sets `__type` (the table resized once for it and `__native`) and the
-    -- type's metatable, and only the positional children are walked. Same result.
+    -- finishElement does with less work, in one call to C++ (types.build): `__type` set (the table resized once for
+    -- it and `__native`), the instance attached, the type's metatable, and only the positional children linked (each
+    -- one it can't link in C++ with linkChild). Same result. build returns false for any other table, having changed
+    -- nothing.
     local plainPath = typed and name ~= "Responsive"
+    local build = plainPath and types.build or nil
     return function(props)
-        if bulkElements then noteBuilt() end
+        if bulkElements then -- noteBuilt, without a call for most elements
+            local n = bulkBuilt + 1
+            bulkBuilt = n
+            if n == GC_PAUSE_MIN or n % GC_CHECK_EVERY == 0 then checkBuilt() end
+        end
         if type(props) ~= "table" then props = { props } end
-        if plainPath and getmetatable(props) == nil then
-            local plain = true
-            for i = 1, #NOT_PLAIN_KEYS do
-                if props[NOT_PLAIN_KEYS[i]] ~= nil then
-                    plain = false
-                    break
-                end
-            end
-            if plain then
-                local n, id = lastIndex(props), props.id
-                types.attach(props, name)
-                for i = 1, n do
-                    local c = props[i] -- raw: a hole reads the type's methods, which have no integer keys
-                    if isElement(c) then linkChild(c, props) end
-                end
+        if plainPath then
+            local built, id = build(props, name, linkChild)
+            if built then
                 local scope = scopes[#scopes] or nil
                 if scope ~= nil then scopeOf[props] = scope end
                 if id ~= nil then registerIn(scope, props, id) end

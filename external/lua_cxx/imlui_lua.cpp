@@ -172,6 +172,16 @@ int imlui_lua_rawgetkey(lua_State* L, int idx, int slot, const char* k) {
     return finishrawget(L, luaH_getstr(t, key, s2v(L->top.p)));
 }
 
+void imlui_lua_pushkey(lua_State* L, int slot, const char* k) {
+    KeyCache* cache = keyCache(L);
+    TString* key = slot < cache->size ? cache->keys[slot] : nullptr;
+    if (!key) key = makeKey(L, cache, slot, k);
+    lua_lock(L);
+    setsvalue2s(L, L->top.p, key);
+    api_incr_top(L);
+    lua_unlock(L);
+}
+
 void* imlui_lua_keys(lua_State* L) { return *static_cast<void**>(lua_getextraspace(mainthread(G(L)))); }
 
 void imlui_lua_freekeys(void* keys) {

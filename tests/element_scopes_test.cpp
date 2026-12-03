@@ -368,6 +368,53 @@ TEST_F(ElementScopesTest, AFreshTableAndOneWithAMetatableBuildTheSameElement) {
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 
+// The short path links its positional children in C++ (types.build) and hands the ones it can't to the DSL's
+// linkChild: every kind of child ends up as the general path links it.
+TEST_F(ElementScopesTest, TheShortPathLinksEveryKindOfChild) {
+    run(R"(
+        local types = require("imlui.types")
+        bare = { __type = "Probe" }                      -- a registered type's table built without the constructor
+        unknown = { __type = "NoSuchType" }              -- a type that isn't registered (the DSL's PLAIN_META)
+        own = setmetatable({ __type = "Probe" }, {})     -- a metatable of its own, kept
+        moved = Probe {}
+        first = Column { moved }
+        twice = Probe {}
+        notElement = { __type = 5 }
+        root = Column { bare, unknown, own, moved, twice, twice, notElement,
+                        If { condition = true, Probe { id = "inIf" } } }
+        assert(getmetatable(bare) == types.meta("Probe") and rawget(bare, "__native") == nil, "bare: the shared meta")
+        assert(bare.parent == root and unknown.parent == root, "bare and unknown")
+        assert(getmetatable(unknown).__imlui_shared, "unknown: the DSL's shared metatable")
+        assert(getmetatable(own).__index == nil and types.parents[own] == root, "own: its metatable kept, linked")
+        assert(moved.parent == root, "a child moves to its new parent")
+        assert(twice.parent == root, "a child listed twice")
+        assert(types.parents[notElement] == nil and getmetatable(notElement) == nil, "not an element")
+        assert(root[8].parent == root and inIf.parent == root, "an inline container's children: its holder"))");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// types.build's not-plain keys live in C++, the DSL's in Lua (CHILD_KEYS): the DSL checks at load that they are the
+// same keys, and a difference fails the load with both lists named.
+TEST_F(ElementScopesTest, ThePlainPathKeysOfCxxAndTheDslAreTheSame) {
+    run(R"(
+        local cxx = require("imlui.types").plainPathKeys()
+        ui.__checkPlainPathKeys(cxx)
+        local want = {}
+        for _, k in ipairs(ui.__plainPathKeys) do want[k] = true end
+        assert(#cxx == #ui.__plainPathKeys, "the same number of keys")
+        for _, k in ipairs(cxx) do assert(want[k], k .. " isn't the DSL's") end
+        assert(want.parent and want.__inline and want.menu and want.otherwise, "the DSL's list")
+        local short = {}
+        for i = 1, #cxx do if cxx[i] ~= "menu" then short[#short + 1] = cxx[i] end end
+        local ok, err = pcall(ui.__checkPlainPathKeys, short)
+        assert(not ok and err:find("missing {menu}, extra {}", 1, true), tostring(err))
+        local more = { table.unpack(cxx) }
+        more[#more + 1] = "footer"
+        ok, err = pcall(ui.__checkPlainPathKeys, more)
+        assert(not ok and err:find("missing {}, extra {footer}", 1, true), tostring(err)))");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
 TEST_F(ElementScopesTest, AnInlineRootHoldsItsChildren) {
     run(R"(
         made = {}
