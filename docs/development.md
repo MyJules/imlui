@@ -52,7 +52,8 @@ const std::string& Example::name() const { return m_name; }
 
 - Function bodies, static/global state and non-exported helpers (in an anonymous namespace) go in the private
   fragment. Templates, `constexpr` functions and `= default`/`= delete` members are the exceptions and stay in
-  the interface. One function lives in a separate implementation unit instead: `defaultConfig()`
+  the interface, and so do `inline` functions other modules call on a hot path: clang inlines no function of another
+  module that isn't `inline` (`imlui.types.instance_box`, whose module comment says which and why). One function lives in a separate implementation unit instead: `defaultConfig()`
   (`src/imlui/app/default_config.cpp`, `module imlui.app.config;`), compiled with the library's own files rather than
   with the modules ([Architecture](architecture.md#embedding-or-not)).
 - **No module re-exports another** (umbrellas aside). Import the module that defines each type you name, for

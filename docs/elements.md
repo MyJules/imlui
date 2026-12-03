@@ -401,7 +401,7 @@ wide as its bar or its labels. A stack that holds a fill fills (in a `Row`, its 
 ## Values that come back from C++
 
 Whole numbers reach Lua as **integers**: `math.type(v) == "integer"`, and `tostring(v)` is `"5"`, not `"5.0"`.
-`LuaConvert` (`src/imlui/types/lua_convert.cppm`) pushes a floating-point value that is a whole number as a Lua
+`LuaConvert` (`src/imlui/types/lua_convert_core.cppm`) pushes a floating-point value that is a whole number as a Lua
 integer, and integer-typed props as integers. That covers every value the element hands to Lua: two-way
 write-backs, `on<Prop>Changed` values and signal arguments. So `TabBar.currentIndex`, a `Slider` value with an
 integral `stepSize`, `onActivated(self, index, text)`'s `index` and `Canvas.onClicked`'s whole `x`, `y` are
