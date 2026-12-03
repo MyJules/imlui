@@ -581,6 +581,32 @@ raises is reported and reads as `""`. Colors accept a role name, `role/alpha`, h
 [Theming](theming.md#color-specs)). A positional string is the element's default property: `Button { "OK" }` is the
 same as `Button { text = "OK" }` ([Elements](elements.md)).
 
+### How the common props work
+
+What the renderer does for the [common props](elements.md#common-props) every element takes, and what they cost.
+
+**Visual props** (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`). The renderer rewrites the vertices an
+element drew after it drew them (`imlui.runtime.draw_transform`). Unset, they cost nothing per frame: the element's
+sync, which checks the table's stamp anyway, tells which of them (and of `enter` and `exit`) the table holds, so the
+others aren't looked up, and nothing is done to the drawing. An element with a metatable of its own (made from a
+prototype, whose `__index` may answer them) reads all of them, six raw lookups a frame. `opacity = 1` with no offset
+or scale costs no draw-list work either.
+
+**Presses** (`pressed`, a common `onClicked`; the rules a script sees are in
+[Presses and clicks](elements.md#presses-and-clicks)). After an element's group, the renderer adds an item over its
+rect that takes no layout space (its *press item*, `PointerProps::trackPress`, `imlui.ui.pointer_props`) and runs
+ImGui's button logic on it. ImGui gives the pointer to the first item hovered in a frame, and to none while another is
+active, and everything inside the element was submitted before its press item, so whatever inside is hovered or active
+keeps the pointer. The press item's hover test sees the child windows the element rendered (a `Card`'s) as its own
+window, but not a later `Box` layer drawn over it.
+
+**Pointer props' cost.** An element without `pressed`, `onPressedChanged`, `onClicked` (or `hovered`,
+`onHoverChanged`) looks none of them up: its sync tells by the table's stamp that it holds none (like the visual
+props; a table with a metatable of its own reads them, five raw lookups). On the frame a press starts, every visual
+element makes one C++ test (did an item inside its group just activate), so the innermost one is found. An `onClicked`
+on a type that declares its own (a `Button`) doesn't count: the type registry leaves it out of the keys it keeps
+(`TypeInfo::declaresOnClicked`, a flag), so such an element looks nothing up either.
+
 ## Signals
 
 Handlers are `on*` fields called as `handler(self, ...args)` through `safeCall`. Return values are ignored, and

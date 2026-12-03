@@ -4,10 +4,9 @@ The reference for every built-in element: props with their defaults, signals wit
 props, positional strings and non-visual elements. The Lua side (`state`, `bind`, components, dynamic children,
 timers, snackbar) is in the [Lua API](lua-api.md).
 
-Every built-in element is a typed C++ class (`imlui::Element`), one module per element in
-`src/imlui/ui/elements/<name>.cppm`, registered under its Lua name and aliases by `registerBuiltinTypes()`
-(`src/imlui/ui/elements/builtin.cppm`). Your own elements are written the same way: see
-[Registering C++ types](extending.md). [`ui.types()`](lua-api.md#types----name--) lists every registered type name,
+Every built-in element is a typed C++ class (`imlui::Element`) registered under its Lua name and aliases, the same
+way your own elements are written: see [Registering C++ types](extending.md) (where the built-ins live:
+[Module map](architecture.md#module-map)). [`ui.types()`](lua-api.md#types----name--) lists every registered type name,
 built-in and your own.
 
 - [Reading this page](#reading-this-page)
@@ -69,7 +68,7 @@ Each element has a short description, a props table, then **Signals** and **Two-
 
 ## Common props
 
-These are handled by the renderer (`Renderer::render`) for every element (`hovered`, `pressed`, a common `onClicked`
+Every element takes these: the renderer handles them, whatever the type (`hovered`, `pressed`, a common `onClicked`
 and their handlers for the visual ones only).
 
 | Prop | Type | Default | Notes |
@@ -95,7 +94,8 @@ and their handlers for the visual ones only).
 
 The visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`) take plain values or bindings, and
 change how the element is drawn, never its layout: it keeps its slot, its size and its place for whatever follows,
-and the renderer rewrites the vertices it drew after it drew them (`imlui.runtime.draw_transform`). So:
+and the renderer moves, scales and fades what the element drew after drawing it
+([how](architecture.md#how-the-common-props-work)). So:
 
 - **Hit-testing doesn't follow.** Clicks, hover (`hovered`, `tooltip`), presses (`pressed`, a common `onClicked`) and
   keyboard focus stay on the element's laid out rect, not where it is drawn: a button that shrinks while `pressed`
@@ -120,11 +120,10 @@ and the renderer rewrites the vertices it drew after it drew them (`imlui.runtim
   or a `Window` are windows of their own and aren't.
 - **An error doesn't undo them.** When an error cuts the render pass short, what an element drew before it is still
   faded and moved (its clip rects aren't moved then).
-- Unset, they cost nothing per frame: the element's sync, which checks the table's stamp anyway, tells which of them
-  (and of `enter` and `exit`) the table holds, so the others aren't looked up, and nothing is done to the drawing. A
+- **Unset, they cost nothing** per frame, and `opacity = 1` with no offset or scale costs no drawing work either. A
   field written later (also with `rawset`) is seen on the next render. An element with a metatable of its own (made
-  from a prototype, whose `__index` may answer them) reads all of them, six raw lookups a frame. `opacity = 1` with no
-  offset or scale costs no draw-list work either.
+  from a prototype) reads all of them every frame, a few lookups. See
+  [How the common props work](architecture.md#how-the-common-props-work).
 
 ### Presses and clicks
 
@@ -143,12 +142,8 @@ A press goes to the innermost element under the pointer that takes it, so `press
   as on a release, so a push-to-talk button always hears the end of the press. One that keeps rendering but stops
   asking for it while held (its `pressed` and `onPressedChanged` set to `nil`) is forgotten: nothing is written.
 
-How: after an element's group, the renderer adds an item over its rect that takes no layout space (its *press item*,
-`PointerProps::trackPress`, `imlui.ui.pointer_props`) and runs ImGui's button logic on it. ImGui gives the pointer to the first item hovered in a
-frame, and to none while another is active, and everything inside the element was submitted before its press item,
-so whatever inside is hovered or active keeps the pointer. The press item's hover test sees the child windows the
-element rendered (a `Card`'s) as its own window, but not a later `Box` layer drawn over it. Hover is unaffected:
-`hovered` is still true for a card and the button inside.
+Hover is unaffected: `hovered` is still true for a card and the button inside. (How presses are routed:
+[How the common props work](architecture.md#how-the-common-props-work).)
 
 ```lua
 local p
@@ -157,12 +152,10 @@ p = Card { pressed = false, onClicked = function(self, x, y) print("card at", x,
            Text { "Tap the card" }, Button { "Not the card", onClicked = function() print("button") end } }
 ```
 
-**Cost.** An element without `pressed`, `onPressedChanged`, `onClicked` (or `hovered`, `onHoverChanged`) looks none
-of them up: its sync tells by the table's stamp that it holds none (like the visual props; a table with a metatable
-of its own reads them, five raw lookups). On the frame a press starts, every visual element makes one C++ test (did
-an item inside its group just activate), so the innermost one is found. An `onClicked` on a type that declares its
-own (a `Button`) doesn't count: the type registry leaves it out of the keys it keeps (`TypeInfo::declaresOnClicked`, a
-flag), so such an element looks nothing up either.
+**Cost.** An element without `pressed`, `onPressedChanged`, `onClicked` (or `hovered`, `onHoverChanged`) pays
+nothing for them, and neither does a type with an `onClicked` of its own (a `Button`). On the frame a press starts,
+every visual element makes one quick test to find the innermost one. Details:
+[How the common props work](architecture.md#how-the-common-props-work).
 
 **Keyboard focus.** A click on an element with a common `onClicked` gives it the keyboard focus, as a click on a
 `Button` does. ImGui's first Tab after the mouse (while no focus ring shows) shows the ring on the focused element
@@ -287,8 +280,7 @@ Repeater { model = function() return s.items end, key = function(item) return it
   disabled look: it fades out as it was; a disabled element inside it still looks disabled). An item inside that
   was active (a focused `TextField` being typed in, a held control) is released when the exit starts, and Tab skips
   the controls inside. `hovered` is false from then on (with `onHoverChanged`), and no tooltip shows inside it:
-  neither its own `tooltip` nor that of any element in it (`md::tooltip` and the skins' tooltips skip an inert
-  scope). An `exit` with nothing to move (empty, or bad and reported) doesn't exit: the element goes at once.
+  neither its own `tooltip` nor that of any element in it. An `exit` with nothing to move (empty, or bad and reported) doesn't exit: the element goes at once.
 - **Its slot stays, then collapses at once.** What follows doesn't move until the exit ends. (`width` and `height`
   don't ease to 0 in this version.)
 - **Shown again mid-exit, it turns around** from where its props are, to what they resolve to: no jump.
@@ -332,9 +324,8 @@ Repeater { model = function() return s.items end, key = function(item) return it
 
 ### Sizes
 
-Props of type `size` (mostly `width` and `height`, read *raw*) share one set of rules, applied by one function
-(`resolveSize`, `src/imlui/runtime/item_size.cppm`) for every element and Material widget, so a fill is exactly the
-available width (or height) everywhere:
+Props of type `size` (mostly `width` and `height`, read *raw*) share one set of rules, applied the same way by every
+element and Material widget, so a fill is exactly the available width (or height) everywhere:
 
 | Value | Meaning |
 |---|---|
@@ -377,18 +368,23 @@ one) of 10,000 children costs 10,000 cheap steps a frame even when 20 are in vie
 front. A [`ListView`](#listview) builds and visits only the items in and near view, so a frame costs the same for any
 length.
 
-How `align` knows a child's width before drawing it: every built-in element whose size follows from its props, the
-font and the theme knows it up front (its *intrinsic size*: `Text`, `Icon`, `Button`, `Checkbox`, `Chip`,
-`TextField`, `ProgressBar`, `Image`, ... see [what still lags](architecture.md#children-and-inline-containers)), and so do `Column`,
-`Row`, `Card`, `Section`, `TopAppBar` and `NavigationBar` when all their children do, so they're in place on every
-frame, the first included. Any other child (a custom element without an intrinsic size, a stack holding one, a
-`ScrollView`, `Grid`, `Table`, `TabBar`, `TreeNode`) is placed by its width on the last frame; when that changed,
-another frame follows right away, so the layout settles by itself even when nothing else is redrawing (a `Timer`
-changing a label, a script setting a prop). On a child's very first frame, when neither is known, it is laid out but
-not shown, and appears in place on the next frame. The same goes for `Row` (see there: only where a wrong width
-would shift its siblings), `TopAppBar` actions and `NavigationRail` destinations. A size, once measured, is kept while the child is hidden (another tab, an
-`If` branch, a collapsed section, for at least a minute), so a child that comes back is in place on its first frame.
-A fill or fill-minus child needs no measured width: it is as wide as the stack, less its `-N`.
+**How `align` knows a child's width before drawing it** (the rules are in
+[Sizes can take a frame to settle](behavior.md#sizes-can-take-a-frame-to-settle)):
+
+- Every built-in element whose size follows from its props, the font and the theme knows it up front (its *intrinsic
+  size*: `Text`, `Icon`, `Button`, `Checkbox`, `Chip`, `TextField`, `ProgressBar`, `Image`, ...). So do `Column`,
+  `Row`, `Card`, `Section`, `TopAppBar` and `NavigationBar` when all their children do. They're in place on every
+  frame, the first included.
+- Any other child (a custom element without an intrinsic size, a stack holding one, a `ScrollView`, `Grid`, `Table`,
+  `TabBar`, `TreeNode`) is placed by its width on the last frame. When that changed, another frame follows right away,
+  so the layout settles by itself even when nothing else is redrawing (a `Timer` changing a label, a script setting a
+  prop). See [what still lags](architecture.md#layout).
+- On a child's very first frame, when neither is known, it is laid out but not shown, and appears in place on the
+  next frame. The same goes for `Row` (see there: only where a wrong width would shift its siblings), `TopAppBar`
+  actions and `NavigationRail` destinations.
+- A size, once measured, is kept while the child is hidden (another tab, an `If` branch, a collapsed section, for at
+  least a minute), so a child that comes back is in place on its first frame.
+- A fill or fill-minus child needs no measured width: it is as wide as the stack, less its `-N`.
 
 **Where an aligned stack aligns.** A stack without a `width` of its own (a `Column` with an `align`) aligns its children
 in the available width when its parent lays it out in a box (a window, a `Column` with `align = "start"`, a `Card`,
@@ -401,7 +397,7 @@ wide as its bar or its labels. A stack that holds a fill fills (in a `Row`, its 
 ## Values that come back from C++
 
 Whole numbers reach Lua as **integers**: `math.type(v) == "integer"`, and `tostring(v)` is `"5"`, not `"5.0"`.
-`LuaConvert` (`src/imlui/types/lua_convert_core.cppm`) pushes a floating-point value that is a whole number as a Lua
+[`LuaConvert`](extending.md#value-conversion) pushes a floating-point value that is a whole number as a Lua
 integer, and integer-typed props as integers. That covers every value the element hands to Lua: two-way
 write-backs, `on<Prop>Changed` values and signal arguments. So `TabBar.currentIndex`, a `Slider` value with an
 integral `stepSize`, `onActivated(self, index, text)`'s `index` and `Canvas.onClicked`'s whole `x`, `y` are
@@ -1905,7 +1901,7 @@ A timer element. It **ticks even when it isn't rendered**: a `Timer` on a page t
 first, so it also sees `running` turn true through a binding. It ticks from the moment the element is created
 until it's collected (or the script reloads). Use `running = false` to stop it. A `Timer` that a container drops (a
 `Repeater` / `ListView` delegate rebuilt or removed because the model changed, a `Loader` or `Responsive` item
-replaced) stops on the next frame when nothing else references it: the next `ui.__tick` collects garbage first
+replaced) stops on the next frame when nothing else references it: the next frame collects garbage first
 (only when a ticking element was in what was dropped). One
 still referenced (a page kept in a table, an `id`) keeps ticking. See
 [ticking elements](extending.md#ticking-elements). The engine wakes up for the next
