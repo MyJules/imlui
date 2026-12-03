@@ -94,6 +94,18 @@ int main(int argc, char** argv) {
     if (environment("IMLUI_SMOKE_NO_EMBEDDED_APP") != "1") app = imlui::embedded::smoke_app::packages();
     imlui::Engine engine{imlui::defaultConfig(argc, argv, std::move(app))};
     engine.registerType<LayoutProbe>("Probe");
+    // IMLUI_SMOKE_SETUP_WORK=1 (test-only; lua_definitions.imlui_smoke_host): work started while the host sets up, as
+    // a singleton's first scan is: a background task that holds memory until it is stopped (or 10 s passed) and then
+    // posts, and a post. run() must end both, so the exit leak report sees neither, --lua-defs runs included.
+    if (environment("IMLUI_SMOKE_SETUP_WORK") == "1") {
+        imlui::runInBackground([held = std::make_shared<std::string>(256, 'w')](std::stop_token stop) {
+            const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+            while (!stop.stop_requested() && std::chrono::steady_clock::now() < until)
+                std::this_thread::sleep_for(std::chrono::milliseconds{5});
+            imlui::post([held] {});
+        });
+        imlui::post([held = std::make_shared<std::string>(256, 'p')] {});
+    }
     const std::string runsVar = environment("IMLUI_SMOKE_RUNS");
     const int runs = std::max(1, std::atoi(runsVar.c_str()));
     int result = 0;

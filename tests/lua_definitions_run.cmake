@@ -12,6 +12,9 @@ cmake_path(GET EXE FILENAME exeName)
 file(GLOB dlls ${bin}/*.dll ${bin}/*.pak) # and the archives a packed build ships
 file(COPY ${EXE} ${dlls} DESTINATION ${WORK})
 set(ENV{IMLUI_DEV_PATHS} 0)
+# Work the host starts while it sets up (a background task, a post; see the host) must not outlive the run: a debug
+# build's exit leak report would list it.
+set(ENV{IMLUI_SMOKE_SETUP_WORK} 1)
 
 function(check_run dir)
     execute_process(COMMAND ${WORK}/${exeName} ${ARGN}
@@ -23,6 +26,10 @@ function(check_run dir)
     message("${out}")
     if(NOT result EQUAL 0)
         message(FATAL_ERROR "${exeName} exited with '${result}'")
+    endif()
+    string(FIND "${out}" "[leak report]" found)
+    if(NOT found EQUAL -1)
+        message(FATAL_ERROR "${exeName} left memory live at exit (the leak report above)")
     endif()
     foreach(level error critical)
         string(FIND "${out}" "] [${level}]" found)
