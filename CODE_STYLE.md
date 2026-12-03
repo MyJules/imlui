@@ -95,8 +95,9 @@ const std::string& Example::name() const { return m_name; }
 - All function bodies, static/global state and helpers go **after `module :private;`**. Helpers that are not
   exported go in an anonymous namespace there.
 - Exceptions, because importers need the body: **templates** (e.g. `log::info<Args...>`,
-  `Renderer::forEachChild<F>`), **`constexpr`** functions and constants, and **`= default` / `= delete`**
-  special members.
+  `Renderer::forEachChild<F>`), **`constexpr`** functions and constants, **`= default` / `= delete`**
+  special members, and **`inline`** functions that other modules call on a hot path (clang inlines no function of
+  another module that isn't `inline`; the module comment says why, as `imlui.types.instance_box`'s does).
 
 ## Naming
 

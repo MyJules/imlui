@@ -151,7 +151,7 @@ that changes every frame is followed at the same pace at any frame rate. (Detail
 
 The common `transition` prop (`imlui.types.transition`) eases props through that store: the readers of the visual props
 and of `width`/`height` (`imlui.types.props`) and the property sync of float, double and color properties
-(`imlui.types.registry`) pass what they read through it. A color property eases each channel (`md::channelId` of its
+(`imlui.types.property_sync`) pass what they read through it. A color property eases each channel (`md::channelId` of its
 id) and is written into the instance as an exact `{r, g, b, a}` table (`Property::heldColor` reads it back: the hex a
 color pushes as is rounded); an unset color jumps, and so does every color on the first sync after a theme change
 (the sync's `themeGeneration()` moved), so a theme switch doesn't fade the whole UI. Each value's id is the element's identity (its instance's
@@ -269,7 +269,7 @@ C++ exceptions are converted at the library's C functions:
 - An unconverted exception (a bug) is reported as `unknown C++ exception` (or `"not enough memory"`).
 
 A constructor that throws is reported once as `<Type>: constructor failed: <what>`. The element then renders
-nothing, with zero size. (Details: `src/imlui/types/registry.cppm`, `src/imlui/ui/renderer.cppm`.) The property sync
+nothing, with zero size. (Details: `src/imlui/types/instances.cppm`, `src/imlui/ui/renderer.cppm`.) The property sync
 of a typed element runs as a protected call, so a Lua error inside it is reported, not raised.
 
 ### Renderers
@@ -510,7 +510,7 @@ from size-class free lists in 64 KiB chunks. Larger ones go to the C heap.
   each time the heap grew. So does `ui.__load` (an app's main script) from the 64th element its script builds. The
   pause ends early once the heap has doubled (and grown by 256 MiB) since it began, checked every 128 delegates (or
   elements) (`beginBulk` in `src/resources/imlui/_dsl/elements.lua`).
-- An element's `Box` (the userdata's header before the instance, `src/imlui/types/registry.cppm`) keeps only what
+- An element's `Box` (the userdata's header before the instance, `src/imlui/types/instance_box.cppm`) keeps only what
   every element needs: what only a singleton's box holds (its owning defaults pointer, its life handle and
   registration flag) is out of line (`Box::SingletonLife`), the defaults are a plain pointer (the `TypeInfo` keeps
   them), and the layout memo is packed: 216 bytes instead of 272.
@@ -564,7 +564,7 @@ shows up because those render a frame anyway. Only a binding whose value changes
 
 **Cost.** Within one frame, a binding runs once per element, not once per layout pass. The sync and the
 `visible`/size reads share one result until Lua code that may change tables runs (`luaui::changes()`, see
-`imlui.types.registry` and `imlui.types.props`). Elements that are culled ([Culling](#culling)) aren't synced, so their
+`imlui.types.property_sync` and `imlui.types.props`). Elements that are culled ([Culling](#culling)) aren't synced, so their
 bindings don't run. Measured with `imlui_bench` (Release, 2026-11-29): a binding adds about 0.25 µs per rendered
 frame to its element, on top of about 0.85 µs to render a `Text`. A grid of 800 visible cells with four bindings each
 renders in about 1.6 ms, against 0.7 ms with plain values. Dependency tracking would save only the binding part, and
@@ -747,7 +747,7 @@ much width it gets, before the child draws. imlui's layout is built on that: **c
   its hash part, its `[1]` and its metatable, no lookups) with the one taken with the fingerprint, and fingerprints
   the declared fields only when it moved, so asking an element several times a frame costs one scan per question. A debug build reports such a write as a script error (`Gauge: a declared field
   of the element table changed without luaui::changes() counting it ...`). C++ that writes Lua writes through
-  `luaui::Node::set` (or calls `luaui::noteChange()`). Details: `imlui.types.registry`.
+  `luaui::Node::set` (or calls `luaui::noteChange()`). Details: `imlui.types.property_sync`.
 - **Static properties sync once.** Across frames, a sync converts only the *dynamic* properties (functions,
   `bind()`s, tables, userdata, fields answered by a script's own metatable) while the fingerprint and
   `themeGeneration()` are unchanged. Element tables have no `__newindex`, so any write is a raw store that changes the
@@ -1909,6 +1909,10 @@ See [Registering C++ types](extending.md).
 | `imlui.types.lua_types` | `LuaTypes`: the named types (structs, enums) a set of Lua definitions declares once (`claim`, `define`, sorted `definitions`), and the type-expression helpers (`fromName`, `grouped`, `optional`, `required`, `isIdentifier`, `quoted`); `LuaConvert<T>::luaType` and `luaTypeOf<T>` build on it |
 | `imlui.types.lua_definitions` | `luaTypeDefinitions(registry)`: the LuaLS `types.lua` of the registered types and singletons (props/element classes, constructors, signal aliases, `connect` overloads); `writeLuaDefinitions(registry, dir, prelude, plugin)` writes it, the hand-written `imlui:/definitions/imlui.lua` (`luaPreludeDefinitions`) and the editor plugin `imlui:/definitions/plugin.lua` (`luaIdPlugin`: app-level element ids as typed globals), leaving unchanged files alone |
 | `imlui.types.registry` | `TypeRegistry`: registered types (by name) and singletons (`typeNames`, `singletonTypes`); `install` into each Lua state (first calling the singletons' `scriptReloading()`; `imlui.types.listen`/`setDispatch` for `connect`); `detachState(mainThread)`, which only compares, so the engine calls it with a state it closed already; the property sync; the instance boxes (hidden metatables, anchored to their element table, the instance constructed in place after the `Box`); the `ScriptObject::PropertyPusher` that `notify()` reads a property through; the ticking; implements `RenderHost::Types` (`kind`, `renderElement`, `fillsWidth`, `intrinsicSize`, `elementId`; the layout answers memoized per frame), so the renderer renders every element through it |
+| `imlui.types.instance_box` | Internal to the registry (namespace `imlui::registry_detail`, imported by the registry's modules only, not by `import imlui;`): `Box`, the userdata behind `__native` and a singleton global (its tag, the instance after it, the layout memo), `boxAt`/`selfBox`, `InUse` |
+| `imlui.types.property_sync` | Internal to the registry: `syncInstance`, the property sync (the fingerprint and the table's stamp, the dynamic fields, the transitions), `Sync`, `resetProperty` |
+| `imlui.types.instances` | Internal to the registry: the registry tables of a state, the boxes' metamethods, `methodTrampoline`, the metatable an element type's tables share (`pushTypeMeta`), `attachInstance` |
+| `imlui.types.ticking` | Internal to the registry: `imlui.types`'s `tick(now)` (syncs and ticks the ticking elements, compacts the weak side tables once per collector cycle) and `ticking(out)` |
 
 ### Resources (`src/imlui/resources/`)
 
