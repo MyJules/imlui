@@ -1379,68 +1379,68 @@ std::string reproText(const Program& program, const std::vector<Action>& cycle, 
 }
 
 std::optional<Repro> parseRepro(std::string_view text, std::string& error) {
-    lua::State* L = lua::newstate();
-    lua::openbase(L);
+    lua::State* state = lua::newstate();
+    lua::openbase(state);
     Repro repro;
     const auto fail = [&](std::string why) {
         error = std::move(why);
-        lua::close(L);
+        lua::close(state);
         return std::nullopt;
     };
-    if (lua::loadbuffer(L, text, "=repro") != lua::ok || lua::pcall(L, 0, 1, 0) != lua::ok)
-        return fail(lua::toStringAny(L, -1));
-    if (!lua::istable(L, -1)) return fail("a repro returns a table");
-    if (lua::getfield(L, -1, "setup") != lua::Type::String) return fail("setup: a string expected");
-    repro.setup = std::string{lua::tostring(L, -1)};
-    lua::pop(L);
-    if (lua::getfield(L, -1, "cycle") != lua::Type::Table) return fail("cycle: a table expected");
+    if (lua::loadbuffer(state, text, "=repro") != lua::ok || lua::pcall(state, 0, 1, 0) != lua::ok)
+        return fail(lua::toStringAny(state, -1));
+    if (!lua::istable(state, -1)) return fail("a repro returns a table");
+    if (lua::getfield(state, -1, "setup") != lua::Type::String) return fail("setup: a string expected");
+    repro.setup = std::string{lua::tostring(state, -1)};
+    lua::pop(state);
+    if (lua::getfield(state, -1, "cycle") != lua::Type::Table) return fail("cycle: a table expected");
     const auto number = [&](int idx, const char* key, double& out) {
-        const bool found = lua::getfield(L, idx, key) == lua::Type::Number;
-        if (found) out = lua::tonumber(L, -1);
-        lua::pop(L);
+        const bool found = lua::getfield(state, idx, key) == lua::Type::Number;
+        if (found) out = lua::tonumber(state, -1);
+        lua::pop(state);
         return found;
     };
-    const int cycle = lua::gettop(L);
+    const int cycle = lua::gettop(state);
     for (lua::Integer i = 1;; ++i) {
-        if (lua::rawgeti(L, cycle, i) != lua::Type::Table) break;
-        const int actionAt = lua::gettop(L);
+        if (lua::rawgeti(state, cycle, i) != lua::Type::Table) break;
+        const int actionAt = lua::gettop(state);
         Action action;
         for (lua::Integer j = 1;; ++j) {
-            lua::settop(L, actionAt);
-            if (lua::rawgeti(L, actionAt, j) != lua::Type::Table) break;
+            lua::settop(state, actionAt);
+            if (lua::rawgeti(state, actionAt, j) != lua::Type::Table) break;
             Op op;
-            const int at = lua::gettop(L);
-            if (lua::getfield(L, at, "lua") == lua::Type::String) {
+            const int at = lua::gettop(state);
+            if (lua::getfield(state, at, "lua") == lua::Type::String) {
                 op.kind = Op::Kind::Lua;
-                op.text = std::string{lua::tostring(L, -1)};
-            } else if (lua::getfield(L, at, "text") == lua::Type::String) {
+                op.text = std::string{lua::tostring(state, -1)};
+            } else if (lua::getfield(state, at, "text") == lua::Type::String) {
                 op.kind = Op::Kind::Text;
-                op.text = std::string{lua::tostring(L, -1)};
-            } else if (lua::getfield(L, at, "sample") == lua::Type::Boolean) {
+                op.text = std::string{lua::tostring(state, -1)};
+            } else if (lua::getfield(state, at, "sample") == lua::Type::Boolean) {
                 op.kind = Op::Kind::Sample;
-            } else if (lua::getfield(L, at, "reload") == lua::Type::Boolean) {
-                op.kind = lua::toboolean(L, -1) ? Op::Kind::Reload : Op::Kind::ReloadFail;
+            } else if (lua::getfield(state, at, "reload") == lua::Type::Boolean) {
+                op.kind = lua::toboolean(state, -1) ? Op::Kind::Reload : Op::Kind::ReloadFail;
                 number(at, "at", op.a);
             } else if (number(at, "frames", op.a)) {
                 op.kind = Op::Kind::Frames;
             } else if (number(at, "advance", op.a)) {
                 op.kind = Op::Kind::Advance;
-            } else if (lua::getfield(L, at, "size") == lua::Type::Table) {
+            } else if (lua::getfield(state, at, "size") == lua::Type::Table) {
                 op.kind = Op::Kind::Size;
-                const int size = lua::gettop(L);
-                lua::rawgeti(L, size, 1);
-                op.a = lua::tonumber(L, -1);
-                lua::rawgeti(L, size, 2);
-                op.b = lua::tonumber(L, -1);
+                const int size = lua::gettop(state);
+                lua::rawgeti(state, size, 1);
+                op.a = lua::tonumber(state, -1);
+                lua::rawgeti(state, size, 2);
+                op.b = lua::tonumber(state, -1);
             } else {
                 return fail(std::format("cycle[{}][{}]: an unknown op", i, j));
             }
             action.ops.push_back(std::move(op));
         }
-        lua::settop(L, cycle);
+        lua::settop(state, cycle);
         repro.cycle.push_back(std::move(action));
     }
-    lua::close(L);
+    lua::close(state);
     return repro;
 }
 

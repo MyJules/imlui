@@ -64,7 +64,7 @@ protected:
     TitleBarTest() {
         m_h.registerType<Pad>("Pad");
         setWindowState({});
-        setWindowActionHandler([this](WindowAction a) { actions.push_back(a); });
+        setWindowActionHandler([this](WindowAction a) { m_actions.push_back(a); });
     }
     ~TitleBarTest() override {
         setWindowActionHandler({});
@@ -97,7 +97,7 @@ protected:
     }
 
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
-    std::vector<WindowAction> actions;
+    std::vector<WindowAction> m_actions;
 };
 
 } // namespace
@@ -240,7 +240,7 @@ TEST_F(TitleBarTest, MaterialLayoutPutsTheButtonsAtTheRightEnd) {
     click(right - 4.0f - 24.0f, origin.y + 24.0f);
     click(right - 4.0f - 48.0f - 24.0f, origin.y + 24.0f);
     click(right - 4.0f - 96.0f - 24.0f, origin.y + 24.0f);
-    EXPECT_EQ(actions, (std::vector{WindowAction::Close, WindowAction::Maximize, WindowAction::Minimize}));
+    EXPECT_EQ(m_actions, (std::vector{WindowAction::Close, WindowAction::Maximize, WindowAction::Minimize}));
     // Over a button the probe is blocked: the hit test leaves it to the button.
     mouse(right - 28.0f, origin.y + 24.0f);
     EXPECT_TRUE(window_drag::areas().probeBlocked);
@@ -259,7 +259,7 @@ TEST_F(TitleBarTest, ContentTooWideIsClippedBeforeTheButtons) {
     ASSERT_EQ(areas.drag.size(), 1u);
     const float right = areas.drag[0].maxX, top = areas.drag[0].minY;
     click(right - 4.0f - 24.0f, top + 24.0f); // Material's close button (see above)
-    EXPECT_EQ(actions, (std::vector{WindowAction::Close}));
+    EXPECT_EQ(m_actions, (std::vector{WindowAction::Close}));
     EXPECT_EQ(m_h.run("assert(wideClicks == 0, 'the content under the button took the click')"), "");
 }
 
@@ -281,10 +281,10 @@ TEST_F(TitleBarTest, FluentButtonsFillTheBarAndRestoreWhenMaximized) {
     frames();
     click(bar.maxX - 46.0f - 23.0f, y);
     click(bar.maxX - 138.0f + 1.0f, y);
-    EXPECT_EQ(actions, (std::vector{WindowAction::Close, WindowAction::Maximize, WindowAction::Restore,
+    EXPECT_EQ(m_actions, (std::vector{WindowAction::Close, WindowAction::Maximize, WindowAction::Restore,
                                     WindowAction::Minimize}));
     click(bar.maxX - 138.0f - 2.0f, y); // left of the buttons: the bar's own, nothing happens
-    EXPECT_EQ(actions.size(), 4u);
+    EXPECT_EQ(m_actions.size(), 4u);
 }
 
 // Taller content makes the bar taller; `height` sets it; `buttons = false` leaves the buttons out and gives the
@@ -306,7 +306,7 @@ TEST_F(TitleBarTest, PropsSizeTheBar) {
     const float barRight = window_drag::areas().drag.at(0).maxX;
     EXPECT_FLOAT_EQ(end.x + 30.0f, barRight - 8.0f);
     EXPECT_EQ(window_drag::areas().drag.size(), 1u); // only the first bar drags
-    EXPECT_TRUE(actions.empty());
+    EXPECT_TRUE(m_actions.empty());
 }
 
 // ------------------------------------------------------------------ Lua and the prop
@@ -315,7 +315,7 @@ TEST_F(TitleBarTest, PropsSizeTheBar) {
 // set when the frame began.
 TEST_F(TitleBarTest, LuaWindowFunctions) {
     run("minimizeWindow(); maximizeWindow(); restoreWindow(); toggleMaximizeWindow(); closeWindow()");
-    EXPECT_EQ(actions, (std::vector{WindowAction::Minimize, WindowAction::Maximize, WindowAction::Restore,
+    EXPECT_EQ(m_actions, (std::vector{WindowAction::Minimize, WindowAction::Maximize, WindowAction::Restore,
                                     WindowAction::ToggleMaximize, WindowAction::Close}));
     check("windowMaximized() == false and windowFocused() == true");
     setWindowState({.maximized = true, .focused = false, .titleBar = false});
