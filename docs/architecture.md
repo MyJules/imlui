@@ -48,11 +48,11 @@ table. It then runs the rest of the DSL, its parts in `src/resources/imlui/_dsl/
 | Part | Holds | Uses (from the parts before it) |
 |---|---|---|
 | `elements` | Element ids and their scopes (the scope stack `scopes`/`scopeStack`, `inScope`, `scopeOf`, the pinned ids), the records that hold callbacks (`newRecord`, `ownedFns`), `ui.reportError` and `callReporting`, parent links (`parents`, `setParent`, `finishElement`), bulk builds (`beginBulk`), `ui.element`, the built-in constructors, `RadioButton` groups, `ui.component` | `imlui.lua` only |
-| `state` | `ui.state`, `watch`, `raw`, `bind`; `ui.connect` and the dispatch of signals (`types.setDispatch`); `setTimeout`, `setInterval`, `clearTimer`, `onFrame`, `requestFrame`, `rectOf` | `elements` |
+| `state` | `ui.state`, `watch`, `raw`, `bind`; the states carried over a hot reload (the snapshot, `newState`, `endLoad`); `ui.connect` and the dispatch of signals (`types.setDispatch`); `setTimeout`, `setInterval`, `clearTimer`, `onFrame`, `requestFrame`, `rectOf` | `elements` |
 | `presence` | What containers drop (`dropped`, `droppedTicking`) and the enter and exit of their children (`presenceList`, `inheritPresence`, the exiting children held for a frame) | `elements` |
 | `containers` | `resolve` (`ui.__resolve`), delegates and keyed children, `Repeater`, `ListView` (`listCount`, `listRange`), `If`, `Loader`, `Responsive`, `pickSizeClass` | `elements`, `state`, `presence` |
 | `async` | Futures, `async`/`await`, `all`, `race`, `timeout`, `sleep`, the futures C++ pushes and reads (`__futureLink`, `__futureAdopt`), the `coroutine` functions that give each coroutine a scope stack | `elements`, `state` (timers), `presence` |
-| `frame` | `ui.__tick`, the snackbar, `ui.log`, `ui.print`, the `native` functions `ui` passes on, the platform (`ui.platform`, `isPlatform`, `byPlatform`) | `elements`, `state`, `presence`, `async` |
+| `frame` | `ui.__tick`, `ui.reload`, the snackbar, `ui.log`, `ui.print`, the `native` functions `ui` passes on, the platform (`ui.platform`, `isPlatform`, `byPlatform`) | `elements`, `state`, `presence`, `async` |
 | `scripts` | `ui.theme`, `themeState`, `scheme`; `ui.env` and the script environments (`chunkEnv`); `ui.resource` and `Image`; `ui.storage` and `ui.app`; the component searcher and `ui.__load`; `ui.__memory` | `elements`, `state`, `presence`, `async` |
 
 - **How the parts share.** A part is a chunk run with `(ui, dsl)`. `dsl` holds `native`, the whole debug library,
@@ -877,7 +877,8 @@ identity across time; the id is. It identifies an element wherever something out
   element-scoped ID must note it the same way (`owned_windows_test`'s `DeadElementStateTest` builds each such element
   again 40 times and checks that ImGui's windows, tables and storage entries stay put).
 
-A hot reload builds new elements, so they start fresh too: no cached sizes and no ImGui state from the old tree.
+A hot reload builds new elements, so they start fresh too: no cached sizes and no ImGui state from the old tree. (The
+script's `state {}` values carry over: [Hot reload](#hot-reload).)
 
 ### Element ids and parent links
 
@@ -947,11 +948,19 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
 
 `Engine::reloadNow()` runs a load as a transaction:
 
+0. **Take the old script's states** (`luaui::CarriedStates::take`, `imlui.lua.carried_states`), unless
+   `EngineConfig::keepState` is off. It calls the old state's snapshot function (the registry's
+   `"imlui.stateSnapshot"`, set by the DSL's `state` part), which returns the plain data of the states the old script
+   made while it loaded, by script and by order or name, and copies the result out of the old Lua heap into C++
+   (booleans, numbers, strings and tables of those). It only reads the old state, so a failed load leaves it as it
+   was. `ui.reload{ fresh = true }` makes the next snapshot empty. The copy lives in a local of `reloadNow`: it is
+   freed when the reload ends, whatever the outcome.
 1. **Save the host settings.** It clears recorded errors. Through `HostSettings::reload` it remembers what a script
    can change: the theme, culling, the window title, the zoom shortcuts, a pending zoom or window size. Then it resets
    the theme to `Theme{}` (seed `#6750A4`, dark), turns the zoom shortcuts on and clears the `ui.setTitle` title, so
    whatever the script's top level sets wins.
-2. **Create a new `lua_State`.** It opens the standard libraries, registers `imlui.native` (a `package.preload`
+2. **Create a new `lua_State`.** It opens the standard libraries, puts the carried states in its registry
+   (`"imlui.carriedStates"`, `CarriedStates::give`), registers `imlui.native` (a `package.preload`
    entry) and the Canvas painter metatable, and installs the registered C++ types and singletons
    (`TypeRegistry::install`). Before relinking a singleton, `install` calls its `scriptReloading()` while it is still
    linked to the old state, so it can stop work started for the old script.
@@ -969,6 +978,16 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
    `EngineConfig::window.title`, so a script that dropped its title doesn't keep the last one), the size (only if it
    changed since the last load) and the icon (the root's raw `icon`, else `imlui:/icon/icon.png`; the file is watched
    too).
+
+**Carrying the states.** The DSL's `state` part (`src/resources/imlui/_dsl/state.lua`, "States across a hot reload")
+takes `"imlui.carriedStates"` out of the registry when it runs. Every `state` (and `themeState`) made from then until
+the first `ui.__tick` (the load) is recorded by its script (the calling chunk's source) and its order among the
+script's unnamed states, or its name, in weak tables (`loadStates`; the memory stats' `lua.dsl.reloadStates`), and
+takes its predecessor's values: the keys of its `init` whose type didn't change, and those the old state gained at
+runtime (not in its `init`); keys dropped from `init` and values that weren't plain data (filtered when the snapshot
+was taken) start fresh. The first `ui.__tick` drops the snapshot and stops recording: states made later aren't matched
+(their order depends on what the user did). The rules as a script sees them:
+[State across a hot reload](lua-api.md#state-across-a-hot-reload).
 
 Consequences to keep in mind:
 
@@ -1740,6 +1759,7 @@ bottom layer with the wrappers and imports only them and `imlui.diag.cache_regis
 | `imlui.lua.errors` | `reportError`, `errors`, `clearErrors`, `tracebackHandler`, `panicHandler`, `safeCall`, `safeRead` (a call that only reads), `changes`/`noteChange` (a count that moves when Lua may have changed tables: one sync a frame); `catchCxx` / `reportCxx` (C++ exceptions at Lua C functions: raised as Lua errors / reported), `protectedCall` (C++ code that uses the Lua API outside any Lua call, run protected), `raiseException`, `toDisplayString` (protected `tostring`, a read) |
 | `imlui.lua.protected_render` | `renderProtected`: runs a render pass in protected mode, reporting an escaped Lua error and recovering ImGui's stacks |
 | `imlui.lua.value` | `Value` variant (nil/bool/number/string), `pushValue`, `isBind`, `toFloat` (a Lua number narrowed safely) |
+| `imlui.lua.carried_states` | `CarriedStates`: the plain data of the old Lua state's `state {}` tables, copied out (`take`, the DSL's snapshot) and into the new state (`give`) over a hot reload |
 | `imlui.lua.node` | `Node`: typed, binding-aware prop reads, `set`/`setTop` (write-back), `emit` (signals) |
 | `imlui.lua.element_scope` | `setScopeHooks` (the DSL's `scopeOf`, `inScope` and scope stack, at registry keys), `ElementScope` (a C++ call of an element's function runs in the element's id scope), `scopedArgs` (the same through `inScope`) |
 | `imlui.lua.listeners` | `setListenerDispatch` (the DSL's `connect` dispatch, at a registry key), `callListeners` (what `ScriptObject::emit`/`notify` call after the slot), `changedSignal` (`"value"` -> `"onValueChanged"`) |

@@ -35,6 +35,7 @@ import imlui.theme.icons;
 import imlui.theme.theme;
 import imlui.widgets;
 import imlui.skin;
+import imlui.lua.carried_states;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.lua.native;
@@ -853,6 +854,10 @@ void Engine::stopScanThread() {
 
 void Engine::reloadNow() {
     luaui::clearErrors();
+    // The old script's states, carried over to the new one (taken before the new state's setup relinks the
+    // singletons). A failed load leaves the old state as it was: taking the snapshot only reads it.
+    const luaui::CarriedStates carried =
+        m_state && m_config.keepState ? luaui::CarriedStates::take(m_state) : luaui::CarriedStates{};
     lua::State* state = nullptr;
     int root = lua::noRef;
     int tick = lua::noRef;
@@ -876,6 +881,7 @@ void Engine::reloadNow() {
         // a script error instead of reaching the panic handler, which aborts.
         luaui::protectedCall(state, "loading the script", [&] {
             lua::openlibs(state);
+            carried.give(state); // before the DSL runs: it takes the states from the registry
             luaui::registerNative(state, &m_hooks);
             luaui::registerStorage(state, storage.get());
             luaui::registerPainter(state);

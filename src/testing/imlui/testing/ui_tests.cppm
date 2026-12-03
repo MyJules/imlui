@@ -838,6 +838,7 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
         engineConfig.entry = std::string{watchEntry};
         engineConfig.window.title = "UI tests";
         engineConfig.hotReload = false;
+        engineConfig.keepState = false; // each test starts from the app's initial state, not the last test's
         engineConfig.storageDir = storage.path();
         // As an app's host: IMLUI_RENDERER picks the renderer (what the app's root asks for otherwise).
         if (const std::string renderer = environment("IMLUI_RENDERER"); !renderer.empty()) {

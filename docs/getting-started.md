@@ -277,13 +277,16 @@ tried to `require` without finding it (creating it reloads). A script given on t
 is watched only that way: its folder's subfolders aren't searched for new `.lua` files, since it may be any folder.
 When a file changes, it builds a **fresh Lua state** and runs the script again:
 
-- Lua state (all `state{}` tables, element-local values, timers) starts over, and the theme resets to the default
-  before the script runs.
+- Lua state (element-local values, timers, connections) starts over, and the theme resets to the default before the
+  script runs. The `state{}` tables keep their values: plain data (numbers, strings, booleans, tables of those) carries
+  over to the matching state of the new script, by order within the file or by name (`state("prefs", { ... })`). See
+  [State across a hot reload](lua-api.md#state-across-a-hot-reload).
 - The window size is applied again only if the script changed `width`/`height`.
 - If the new script fails to load, the **previous UI keeps running**. The error appears in an overlay at the
   bottom of the window, with **Dismiss** and **Reload** buttons.
 
-You can also reload from Lua with `reload()`, from a menu item for example.
+You can also reload from Lua with `reload()`, from a menu item for example; `reload { fresh = true }` also starts the
+states from their initial values.
 
 ## Dev and ship builds
 

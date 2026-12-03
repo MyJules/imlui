@@ -83,7 +83,8 @@ ui.native = native
 -- one once, using what the parts before it made:
 --   elements    element ids and their scopes, the records that hold callbacks, error reports, parent links, bulk
 --               builds, the element constructors (ui.element, the built-in types, ui.component)
---   state       ui.state, watch, bind; connect and the dispatch of signals; timers, onFrame, requestFrame, rectOf
+--   state       ui.state, watch, bind, the states carried over a hot reload; connect and the dispatch of signals;
+--               timers, onFrame, requestFrame, rectOf
 --   presence    the children containers drop (collected at the next tick), enter and exit of their children
 --   containers  Repeater, ListView, If, Loader, Responsive
 --   async       futures, async/await, all/race/timeout/sleep, the coroutine library's scope-keeping functions

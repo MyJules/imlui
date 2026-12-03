@@ -256,8 +256,11 @@ function ListModel:set(i, v) end
 -------------------------------------------------------------------------------
 
 ---An observable table: a write that changes a top-level value calls the watchers of its key, then the `"*"` ones.
+---A hot reload carries its plain data over to the new script's matching state: by order within the file, or by
+---`name` (`state("prefs", { ... })`).
 ---@param init? table
 ---@return table<string, any>
+---@overload fun(name: string, init?: table): table<string, any>
 function state(init) end
 
 ---Calls `fn(new, old, key)` whenever `state[key]` changes (`"*"`: any key). Returns a function that removes it.
@@ -498,10 +501,11 @@ function scheme() end
 ---@return Scheme
 function schemeFor(t) end
 
----A state() that applies itself as the theme now and on every change.
+---A state() that applies itself as the theme now and on every change. Carried over a hot reload like a state().
 ---@generic T: table
 ---@param init T
 ---@return T
+---@overload fun(name: string, init: table): table
 function themeState(init) end
 
 ---Color functions; they return `"#RRGGBB"` (or `"#RRGGBBAA"`) and raise for an invalid color.
@@ -723,8 +727,10 @@ function imguiVersion() end
 ---Ends the frame loop and exits.
 function quit() end
 
----Reloads the script before the next frame.
-function reload() end
+---Reloads the script before the next frame. The states keep their values; `fresh = true` starts them from their
+---initial values.
+---@param opts? { fresh?: boolean }
+function reload(opts) end
 
 ---Sets the native window title (unless the ApplicationWindow has a `title`).
 ---@param title string
