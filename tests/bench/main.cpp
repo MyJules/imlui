@@ -2,8 +2,9 @@
 // app's stress page) in a test::HeadlessFrame (real ImGui frames, no window or GPU) and prints, per scenario and
 // count: the time to build the element tree, the first frame, and the steady-state time per frame with a value that
 // every item reads changing every frame ("anim") and with nothing changing ("idle": a frame forced while the UI
-// stands still). Built only when imlui is the top-level project; not a test (ctest doesn't run it). Measure with a
-// Release build:
+// stands still). Every build starts from a full collection, so the collector's phase doesn't decide whether a cycle
+// lands in the build or the first frame. Built only when imlui is the top-level project; not a test (ctest doesn't run
+// it). Measure with a Release build:
 //
 //   cmake --preset clang-release && cmake --build --preset clang-release --target imlui_bench
 //   build/clang-release/bin/imlui_bench                          # every scenario at 1000 and 5000
@@ -150,6 +151,10 @@ Result runScenario(const std::string& script, const std::string& scenario, int c
     Result r;
     r.scenario = scenario;
     r.count = count;
+    // The build starts from a finished collection: otherwise the collector's phase when it starts (which the setup's
+    // allocations decide: a few bytes more or less in any of them move it) decides whether a cycle's marking falls
+    // into the build or the first frame, and that swings them by more than most changes being measured.
+    check(h, "collectgarbage()");
 
     auto start = Clock::now();
     check(h, std::format("benchScenario, benchCount = '{}', {}; root = ui.__load('app:/page.lua')", scenario, count));
