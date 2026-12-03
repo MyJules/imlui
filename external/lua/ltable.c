@@ -358,6 +358,13 @@ static unsigned findindex (lua_State *L, Table *t, TValue *key,
 }
 
 
+/* imlui patch (external/lua_cxx/imlui_lua.cpp, docs/architecture.md
+** "Third-party code"): a node whose key is the build's hidden key is
+** skipped by traversals, so no script can see that key. */
+#if !defined(IMLUI_LUA_HIDDENKEY)
+#define IMLUI_LUA_HIDDENKEY(n)	0
+#endif
+
 int luaH_next (lua_State *L, Table *t, StkId key) {
   unsigned int asize = t->asize;
   unsigned int i = findindex(L, t, s2v(key), asize);  /* find original key */
@@ -370,7 +377,8 @@ int luaH_next (lua_State *L, Table *t, StkId key) {
     }
   }
   for (i -= asize; i < sizenode(t); i++) {  /* hash part */
-    if (!isempty(gval(gnode(t, i)))) {  /* a non-empty entry? */
+    if (!isempty(gval(gnode(t, i))) &&  /* a non-empty entry? */
+        !IMLUI_LUA_HIDDENKEY(gnode(t, i))) {  /* imlui patch */
       Node *n = gnode(t, i);
       getnodekey(L, s2v(key), n);
       setobj2s(L, key + 1, gval(n));

@@ -502,7 +502,12 @@ from size-class free lists in 64 KiB chunks. Larger ones go to the C heap.
   (`lua::TrimOptions`). The Engine calls it at the start of every rendered frame, outside every Lua call.
 - An element's C++ instance lives in its `__native` userdata, constructed in place (`TypeInfo::Factory`: the
   type's size, alignment and a placement constructor; destroyed in place by the userdata's `__gc`), so it is Lua
-  memory too: one allocation per element, from the pool for most types, and counted by the collector. Under ASan the
+  memory too: one allocation per element, from the pool for most types, and counted by the collector. The element
+  table also holds the userdata under the **hidden key** (`lua::hiddenKey()`: a light userdata that no traversal
+  returns, the one local patch to Lua, see [Third-party code](#third-party-code)), which no script can read or clear:
+  the box lives as long as its table, whatever a script does to `__native` (it gets the same box back:
+  `restoreBox`), with no side table. That entry is an ordinary strong one, so the collector needs nothing special
+  for it, in either mode. Under ASan the
   destroyed instance's bytes are poisoned until Lua frees the userdata (`lua::poisonUserdata`).
 - The C heap (ImGui, layout caches, what instances allocate themselves) is left alone.
 - A `Repeater` call that builds 64 delegates or more pauses the collector from the 64th on, until it returns: nearly
@@ -525,7 +530,7 @@ doubled, one entry per configuration in use, drained) and a function that tells 
 as the program registers from its module's private fragment (`const bool registered = diag::registerCache(...)`:
 modules initialize what they import first); one an object owns (`ImageCache`, `Renderer`) keeps a
 `diag::CacheRegistration`, which unregisters it with the object. The Lua tables the C++ side keeps in the registry
-(`imlui.anchors`, `imlui.parents`, the `LuaFunction` tables) register with `registerLuaTable`, the DSL's own tables
+(`imlui.parents`, `imlui.objects`, the `LuaFunction` tables) register with `registerLuaTable`, the DSL's own tables
 (timers, watchers, connections, tasks, scopes, ...) through `ui.__memory()` as `lua.dsl.<name>`. A size function
 changes nothing (it reads, never sweeps).
 
@@ -919,11 +924,11 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
   - No element has a metatable or proxy of its own, and writes go straight to the table. C++ property reads
     (`Node::pushRaw`) read the table raw and skip these shared metatables (marked `__imlui_shared`).
   - A raw `parent` field would shadow the side table, so `syncInstance` drops it (and reports it in debug builds).
-  - The weak side tables in the registry (`imlui.parents`, `imlui.anchors`, `imlui.objects`) are compacted once per
+  - The weak side tables in the registry (`imlui.parents`, `imlui.objects`) are compacted once per
     collector cycle (`compactSideTables`, from `imlui.types.tick`; a weak sentinel tells when a cycle ended): Lua
     shrinks a hash part only when an insertion finds it full, so elements made faster than the collector runs left
-    each one with the room of its biggest crowd of dead entries, and that room grew with the heap (`imlui.anchors` at
-    4096 slots holding 4). A table below a quarter full is resized to what it holds (`lua::compactHash`,
+    each one with the room of its biggest crowd of dead entries, and that room grew with the heap (`imlui.anchors`,
+    the boxes' side table before the hidden key replaced it, at 4096 slots holding 4). A table below a quarter full is resized to what it holds (`lua::compactHash`,
     `imlui_lua_compacthash`).
   - The constructor (`finishElement`) links its children (positional, `menu` / `menuBar` / `header` / `otherwise`,
     a `Responsive`'s classes) to its *holder*: itself, or for an inline container its own parent, so inline
@@ -2005,9 +2010,17 @@ See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-
   place their strokes themselves, and the few direct calls give whole-pixel or outline coordinates.
 - **Lua 5.5.1**, compiled as C++ in one translation unit (`external/lua_cxx/imlui_lua.cpp` includes Lua's
   `onelua.c`), without the `lua`/`luac` executables.
-  - The vendored sources are unchanged: the `v5.5.1` tag of Lua's GitHub mirror (`lua/lua`) without `manual/` and
+  - The vendored sources are the `v5.5.1` tag of Lua's GitHub mirror (`lua/lua`) without `manual/` and
     `testes/`, that is the release tarball's `src/` (`lua-5.5.1.tar.gz`) plus `onelua.c`, `ltests.*`, `makefile`, `all`
-    and the mirror's `README.md`. Its license is the MIT notice at the end of `lua.h`, which
+    and the mirror's `README.md`, with **one local patch**, marked `imlui patch` (`git grep "imlui patch" external/lua`
+    finds it; an upgrade applies it again): `luaH_next` in `ltable.c` skips a node whose key `IMLUI_LUA_HIDDENKEY`
+    names, a macro that is `0` unless the build defines it. `imlui_lua.cpp` defines it as the light userdata
+    `imlui_lua_hiddenkey()` returns, so `lua_next`, `next` and `pairs` never return that key: no script can see it, read
+    what a table holds under it or clear it (an element table's box: [Lua memory](#lua-memory)). Nothing else in Lua
+    treats it apart (a raw read or write finds it as any key; the collector traverses the value as any other); C++
+    code reads and writes it raw only (`lua::rawgethidden`, `lua::rawsethidden`), so no `__index`/`__newindex` ever
+    gets it. Lua's own test suite (`testes/`) isn't vendored or run; `lua_wrapper_test`'s
+    `TheHiddenKeyIsSkippedByEveryTraversal` checks the patch. Its license is the MIT notice at the end of `lua.h`, which
     `external/lua_cxx/LICENSE.txt` copies for the install (`share/imlui/licenses/lua.txt`). `luaconf.h` keeps its
     defaults, so `LUA_COMPAT_GLOBAL` is on: `global` is a declaration only where one can start, a name elsewhere.
   - The file sets the error-handling hooks (`LUAI_THROW`/`LUAI_TRY`), so Lua throws `imlui_lua_error`
@@ -2017,7 +2030,7 @@ See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-
   - The API has C++ linkage: `src/wrap/lua.cppm` includes the headers without `extern "C"`.
   - After `onelua.c`, the file adds functions that need Lua's internals (`external/lua_cxx/imlui_lua_state.h`):
     `imlui_lua_newstate` (another allocator; warnings off, as in 5.4, where 5.5's `luaL_newstate` turns them on),
-    `imlui_lua_reservehash`, `imlui_lua_tablestamp` (5.5's array part: values and tags apart), `imlui_lua_intkeys`
+    `imlui_lua_hiddenkey` (above), `imlui_lua_reservehash`, `imlui_lua_tablestamp` (5.5's array part: values and tags apart), `imlui_lua_intkeys`
     (a table's largest integer key: where a children walk ends, how long a `std::vector<T>` is), and the fast field
     reads of the render path (`imlui_lua_rawgetfield`, `imlui_lua_rawgetkey` for `lua::Key`, `imlui_lua_strid`). It
     also tunes the string cache and `strcmp` (details: comments in `external/lua_cxx/imlui_lua.cpp`). A protected

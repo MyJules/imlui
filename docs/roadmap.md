@@ -111,8 +111,18 @@ Follow-ups not scheduled yet:
   than in code: the three weak side tables every element is entered in (`imlui.anchors`, so the box outlives a
   dropped `__native`; `imlui.objects`, so C++ finds the table from the instance; `parents`), about 100 ns together
   plus their share of every collector cycle (`imlui.anchors` is an ephemeron table); the userdata; and `__type` and
-  `__native` in the table's hash part. A redesign that kept the box and the parent in the element table itself
-  (a hidden slot, e.g. a `Table` field in the vendored Lua) would drop the three tables. After both changes `types.build`
+  `__native` in the table's hash part. The box now is in the element table itself, under a key no script sees
+  (the hidden key: one marked patch to the vendored Lua, `luaH_next` skips it), so `imlui.anchors` is gone: release,
+  21 interleaved runs pinned to one core, medians, master / hidden key: the first frames of `tiles`, `controls`,
+  `nested` and `loader` 5000 4 to 6% shorter (42.8 / 41.3, 57.8 / 54.4, 63.7 / 60.5, 56.7 / 54.6 ms), `eager` 5000's
+  build about 5% (a bimodal measure: its lower mode 34.7 / 33.1 ms), steady frames the same; memory (`drop --count
+  10000`) a little up, the element tables' hash parts sized for one more key against the side table they no longer
+  fill: Lua heap peak 76.3 / 77.3 MiB, private peak 91.3 / 93.3. Kept in a side table: the parent (a hidden slot holds
+  its value strongly, and a child a script keeps, moved out of its parent without a relink, would keep the whole old
+  parent alive; `parent` must stay weak). Options weighed for the slot: a `Table` field (8 bytes more for every
+  table, 16 in the pool's 16-byte classes, and the collector's traversal, barriers and weak-table clearing patched
+  for it), a key in the hash part (only element tables pay; the collector needs no change; chosen), a per-table
+  metatable (the shared metatables are what makes element tables cheap). After both changes `types.build`
   is about 60% of the `eager` build (the instance's constructors 4%), the Lua around it (the rows' `state`s, `bind`s,
   closures and the constructors' own calls) the rest. Tried and measured no gain: `types.build` checking its eight
   not-plain keys in one pass over a small hash part's slots instead of eight lookups (eager 5000's build 34.6 → 35.7

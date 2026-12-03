@@ -94,9 +94,9 @@ TEST(MemoryStatsTest, ValuesAreSane) {
     ASSERT_TRUE(layout);
     EXPECT_EQ(layout->bound.kind, diag::BoundKind::Lru);
     EXPECT_GT(layout->size.entries, 50u);
-    const diag::CacheInfo* anchors = findCache(s, "lua.anchors");
-    ASSERT_TRUE(anchors);
-    EXPECT_GE(anchors->size.entries, 100u);
+    const diag::CacheInfo* links = findCache(s, "lua.objects");
+    ASSERT_TRUE(links);
+    EXPECT_GE(links->size.entries, 100u);
 
     // The counters hold the same values, each store once.
     const std::vector<MemoryCounter> counters = memoryCounters(s);
@@ -114,12 +114,12 @@ TEST(MemoryStatsTest, ValuesAreSane) {
     const MemoryStats after = memoryStats(h.state());
     EXPECT_LT(after.elements + 90, s.elements);
     EXPECT_LT(after.imguiWindows + 40, s.imguiWindows);
-    EXPECT_LT(findCache(after, "lua.anchors")->size.entries + 90, anchors->size.entries);
+    EXPECT_LT(findCache(after, "lua.objects")->size.entries + 90, links->size.entries);
 
     // Without a Lua state, the Lua counts are 0.
     const MemoryStats noLua = memoryStats();
     EXPECT_EQ(noLua.luaHeapBytes, 0u);
-    EXPECT_EQ(findCache(noLua, "lua.anchors")->size.entries, 0u);
+    EXPECT_EQ(findCache(noLua, "lua.objects")->size.entries, 0u);
 }
 
 // Lua 5.5's luaL_unref leaves the freed slot holding the next free one (an integer): the count skips those and the
@@ -238,7 +238,6 @@ TEST(MemoryStatsTest, RegistryCoversTheCaches) {
              "lua.functionsWeak",
              "lua.functionsLife",
              "lua.objects",
-             "lua.anchors",
              "lua.parents",
              "scriptObjects",
              "element.ticking",

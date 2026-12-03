@@ -566,6 +566,50 @@ TEST_F(LuaWrapperTest, CompactHashShrinksASparseHashPart) {
     EXPECT_EQ(keys.others, 11);
 }
 
+// The hidden key (lua::hiddenKey(), the one local patch to Lua: ltable.c's luaH_next) holds a value no traversal shows:
+// `next`, `pairs` and lua::next skip it, so a script can't read or clear it, and intKeys doesn't count it. A raw read
+// finds it, and the collector keeps it as long as the table, in either collector mode.
+TEST_F(LuaWrapperTest, TheHiddenKeyIsSkippedByEveryTraversal) {
+    for (const char* mode : {"generational", "incremental"}) {
+        SCOPED_TRACE(mode);
+        run(std::string{"collectgarbage('"} + mode +
+            "') t = { 'a', x = 1 } w = setmetatable({}, { __mode = 'v' }) return t");
+        const int t = lua::gettop(m_state);
+        lua::newtable(m_state); // the hidden value, which only the hidden slot keeps once w lets it go
+        lua::getglobal(m_state, "w");
+        lua::pushvalue(m_state, -2);
+        lua::rawseti(m_state, -2, 1);
+        lua::pop(m_state);
+        lua::rawsethidden(m_state, t);
+        EXPECT_EQ(lua::rawgethidden(m_state, t), lua::Type::Table);
+        lua::pop(m_state);
+        int keys = 0;
+        lua::pushnil(m_state);
+        while (lua::next(m_state, t) != 0) {
+            ++keys;
+            EXPECT_NE(lua::type(m_state, -2), lua::Type::LightUserData);
+            lua::pop(m_state);
+        }
+        EXPECT_EQ(keys, 2);
+        EXPECT_EQ(lua::intKeys(m_state, t, true).others, 1);
+        lua::pop(m_state);
+        run(R"(
+            local n = 0
+            for k in pairs(t) do n = n + 1 end
+            local k1 = next(t)
+            local k2 = next(t, k1)
+            local ok = n == 2 and next(t, k2) == nil and #t == 1
+            for _ = 1, 3 do collectgarbage() end
+            for _ = 1, 50 do local garbage = {} collectgarbage('step') end
+            return ok and w[1] ~= nil)");
+        EXPECT_TRUE(lua::toboolean(m_state, -1));
+        lua::pop(m_state);
+        run("t = nil collectgarbage() collectgarbage() return w[1] == nil");
+        EXPECT_TRUE(lua::toboolean(m_state, -1)) << "the table gone, so is its hidden value";
+        lua::pop(m_state);
+    }
+}
+
 // newstate() starts with Lua's warnings off, as 5.4 did (5.5's luaL_newstate turns them on): warn() prints nothing
 // until a script asks for them with warn("@on").
 TEST_F(LuaWrapperTest, WarningsStartOff) {

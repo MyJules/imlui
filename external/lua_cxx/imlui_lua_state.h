@@ -9,6 +9,12 @@
 /// 5.4's off). A hash seed like luaL_newstate's (luaL_makeseed). NULL when the state can't be created.
 lua_State* imlui_lua_newstate(lua_Alloc f, void* ud);
 
+/// The hidden key: a light userdata that no traversal returns (lua_next, `next`, `pairs` skip it: the one local patch to
+/// Lua, in ltable.c's luaH_next), so no script can obtain it, read what a table holds under it or clear it. Read and
+/// written with lua_rawgetp / lua_rawsetp; never with lua_gettable / lua_settable (a metamethod would see the key).
+/// The value is an ordinary table entry: the collector keeps it alive as long as the table (unless the table is weak).
+const void* imlui_lua_hiddenkey(void);
+
 /// Makes room in the hash part of the table at `idx` for `n` more keys, in one resize: a table that gets several new
 /// keys at once (an element table: `__type`, then `__native`) otherwise grows at each key that doesn't fit, which
 /// reallocates and rehashes the whole hash part each time. Only a hint: does nothing when the keys fit already.
