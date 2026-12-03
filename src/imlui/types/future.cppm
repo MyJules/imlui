@@ -54,7 +54,7 @@
 // the C++ future is cancelled.
 //
 // Main thread only, except Promise (any thread), Promise::stopToken() and Progress. Unhandled-rejection reports are
-// Lua's: see the Async section of src/resources/imlui.lua.
+// Lua's: see src/resources/imlui/_dsl/async.lua.
 export module imlui.types.future;
 
 import std;
@@ -471,7 +471,7 @@ namespace {
 constexpr const char* cancellerMetaKey = "imlui.Future.canceller";
 /// Registry key of the metatable of an adopted Lua future's receiver upvalue (its __gc cancels the state).
 constexpr const char* receiverMetaKey = "imlui.Future.receiver";
-/// Registry key of the prelude's future metatable (set by the Async section of imlui.lua).
+/// Registry key of the prelude's future metatable (set by src/resources/imlui/_dsl/async.lua).
 constexpr const char* futureMetaKey = "imlui.future";
 
 /// Pushes require("imlui")[name], which must be a function (raises otherwise).

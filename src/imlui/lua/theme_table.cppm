@@ -24,8 +24,8 @@ import imlui.ui.enum_names;
 
 export namespace imlui::luaui {
 
-/// Builds a Theme from a Lua table (see docs in src/resources/imlui.lua `ui.theme`). Relative font names resolve
-/// against the folder of `script` (a full resource name, the script that declared the theme; see readFonts()).
+/// Builds a Theme from a Lua table (see docs in src/resources/imlui/_dsl/scripts.lua `ui.theme`). Relative font names
+/// resolve against the folder of `script` (a full resource name, the script that declared the theme; see readFonts()).
 Theme themeFromTable(lua::State* state, int idx, std::string_view script = {});
 
 /// Reads the `fonts` field of the theme table at `idx` into `fonts` (names only; nothing is loaded), reporting

@@ -1,7 +1,7 @@
-// Element id scopes and parent links (src/resources/imlui.lua), with the built-in types registered and rendered
-// through the headless frame harness: per-instance `ids` of components and delegates, app-level ids as free names,
-// weak ids, duplicate reports, and the read-only, weak `parent` of every element. App-level callbacks triggered from a
-// component stay at app level, and an async function keeps the scopes it enters to itself.
+// Element id scopes and parent links (src/resources/imlui/_dsl/elements.lua), with the built-in types registered and
+// rendered through the headless frame harness: per-instance `ids` of components and delegates, app-level ids as free
+// names, weak ids, duplicate reports, and the read-only, weak `parent` of every element. App-level callbacks triggered
+// from a component stay at app level, and an async function keeps the scopes it enters to itself.
 #include <gtest/gtest.h>
 
 import std;

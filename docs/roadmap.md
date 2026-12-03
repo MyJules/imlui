@@ -110,9 +110,9 @@ Follow-ups not scheduled yet:
   script's top level that makes a lot of garbage with no element built in between grows the heap until the next one
   or the load's end (a count hook would catch it, but slows every instruction while set).
 - Standard globals in bindings: a free name like `math`, `string` or `tostring` in an app script's binding goes
-  through its environment's lookup (`chunkEnv` in `src/resources/imlui.lua`: a function call, then a script global,
-  the bound functions, `ui`, `_G`) every time it runs; only `ui` and the bound functions are cached. Tried: caching
-  the standard names found in `_G` in that cache, invalidated by a script global's assignment (`ui.env`'s
+  through its environment's lookup (`chunkEnv` in `src/resources/imlui/_dsl/scripts.lua`: a function call, then a script
+  global, the bound functions, `ui`, `_G`) every time it runs; only `ui` and the bound functions are cached. Tried:
+  caching the standard names found in `_G` in that cache, invalidated by a script global's assignment (`ui.env`'s
   `__newindex`, as today). Measured on the bench's `stdlib` (a `Grid` of `Text`s whose bindings read `string`,
   `tostring` and `math`; release, interleaved, 15 runs pinned to one core, median anim): 1.37 → 1.14 ms at 5000, the
   upper bound, since it doesn't keep the semantics. Not adopted, because no write hook can see every shadowing: a

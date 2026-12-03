@@ -471,7 +471,7 @@ TEST_F(CullingTest, OldPinsAreDropped) {
 }
 
 // The memo of a container's children (Renderer::Culling) remembers them by position and table address, which Lua
-// reuses once a table is collected (imlui.lua collects after drops): a new element at a dead one's address and
+// reuses once a table is collected (the DSL collects after drops): a new element at a dead one's address and
 // position is another element, not the one remembered. Simulated deterministically: the culled table is emptied, loses
 // its instance and takes a Dialog's contents, as a table reallocated at its address would. The Dialog isn't taken for
 // the culled Box it replaced (visual, of the Box's key and size): it renders, and opens.

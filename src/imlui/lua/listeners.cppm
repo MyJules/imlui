@@ -1,9 +1,9 @@
 // Signal listeners: the functions `connect(target, signal, fn)` adds to a signal, besides its one handler slot.
 //
-// The DSL (src/resources/imlui.lua, ui.connect) keeps the listeners: per target (an element table or a singleton
-// userdata) and signal, in connect order. It hands C++ one function through setListenerDispatch (the `imlui.types`
-// library's setDispatch): dispatch(target, signal, args...) calls the listeners connected when it starts, each
-// protected, and returns whether one ran without an error. ScriptObject::emit and notify call it through
+// The DSL (src/resources/imlui/_dsl/state.lua, ui.connect) keeps the listeners: per target (an element table or a
+// singleton userdata) and signal, in connect order. It hands C++ one function through setListenerDispatch (the
+// `imlui.types` library's setDispatch): dispatch(target, signal, args...) calls the listeners connected when it starts,
+// each protected, and returns whether one ran without an error. ScriptObject::emit and notify call it through
 // callListeners, after the handler slot, once a listener was connected to the object (ScriptObject::noteConnection):
 // an object without listeners pays nothing more than a flag check.
 export module imlui.lua.listeners;

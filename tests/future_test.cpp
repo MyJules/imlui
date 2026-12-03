@@ -1,5 +1,5 @@
 // Future<T>, Promise<T> and runAsync(work) (imlui.types.future, imlui.types.script_object), and the Lua side (the
-// Async section of src/resources/imlui.lua): async/await, next/catch, cancel, sleep, all, future(), unhandled
+// src/resources/imlui/_dsl/async.lua): async/await, next/catch, cancel, sleep, all, future(), unhandled
 // rejections, and what happens when the object or the Lua state dies before a future settles. Progress, Lua futures
 // read back into C++ (method arguments), and cancellation through next/catch chains and all. runAsyncThen(work, then):
 // the main-thread step, its value, errors, cancels and progress, and the settlement right after it. whenSettled() and

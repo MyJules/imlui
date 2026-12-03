@@ -1133,9 +1133,10 @@ TEST(ReleaseConfig, HeadlessUiRunsOnEmbeddedLuaAndFonts) {
     options.fullDebug = true; // debug.getinfo
     test::HeadlessFrame h{options};
     EXPECT_TRUE(h.resources().origin("imlui:/imlui.lua").starts_with(libraryOrigin("imlui:/")));
+    EXPECT_TRUE(h.resources().origin("imlui:/imlui/_dsl/elements.lua").starts_with(libraryOrigin("imlui:/")));
     ASSERT_EQ(h.run(R"(
         local info = debug.getinfo(ui.element, "S")
-        assert(info.source == "@imlui:/imlui.lua", info.source)
+        assert(info.source == "@imlui:/imlui/_dsl/elements.lua", info.source)
         root = Column { Text { text = "hello" }, Button { text = "ok", icon = "check" } }
     )"),
               "");

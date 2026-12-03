@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart TD
-    S["Lua script<br/>(returns the root element)"] --> P["DSL prelude<br/>src/resources/imlui.lua: constructors, state, bind, Repeater, theme, timers"]
+    S["Lua script<br/>(returns the root element)"] --> P["DSL prelude<br/>src/resources/imlui.lua and its parts (imlui/_dsl/): constructors, state, bind, Repeater, theme, timers"]
     P --> T["Element tree<br/>plain Lua tables { __type = 'Button', ... }"]
     T --> R["Renderer<br/>imlui.ui.renderer"]
     R -->|"every element, by __type"| TY["C++ type system<br/>imlui.types.*: TypeRegistry, Element, Frame, TypeBuilder, LuaConvert"]
@@ -28,7 +28,7 @@ flowchart TD
 | Layer | Responsibility |
 |---|---|
 | **Lua script** | Builds the element tree and returns the root. It owns all state and all decisions, including theme, window title and size. |
-| **DSL prelude** (`src/resources/imlui.lua`) | Turns tables into elements (`Button {...}` tags the table with `__type`). Provides observable state, bindings, dynamic children, theme helpers, timers, the snackbar and logging. Also sets up the script environment, the `require` searcher for components and `ui.resource`. |
+| **DSL prelude** (`src/resources/imlui.lua` and its parts in `src/resources/imlui/_dsl/`, see [The DSL's files](#the-dsls-files)) | Turns tables into elements (`Button {...}` tags the table with `__type`). Provides observable state, bindings, dynamic children, theme helpers, timers, the snackbar and logging. Also sets up the script environment, the `require` searcher for components and `ui.resource`. |
 | **Element tree** | Ordinary Lua tables. Props are fields, children are the array part, signals are `on*` functions. An element's identity is its C++ instance's id (see [Element identity](#element-identity)). Its ImGui ID scope is built from that id, so per-widget state (animations, focus) survives across frames and never passes to a new element. |
 | **Renderer** | Walks the tree on every rendered frame (immediate mode). For each element it applies the common props (`visible`, `enabled`, `tooltip`, the ID scope, the layout group) and hands the element to the type registry by its `__type`. After a visual element's group it applies the visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`) to what it drew: `draw::mark` before the group records the window draw list's vertex and command counts and its child windows, `draw::transform` after it scales the alpha of the vertices added since and moves them (about the center of the group's rect), with the child windows begun meanwhile and the foreground draw list's vertices. A moved element starts a draw command of its own, held by a zero-area triangle so ImGui can't drop or merge it, and its clip rects are moved and cut to the clip rect it began in (a `Box` layer's: the box's, `draw::setLayerBound`); while it renders, ImGui's clip rect is widened to what its transform brings into view (by its last size), so ImGui's culling and imlui's draw what will show. An error unwinding its render still applies the props to the vertices (`UnwindTransform`). The layout never sees them: the element keeps its slot and its size in the layout cache, and hit-testing stays on its laid out rect. Vertex alpha rather than ImGui's style `Alpha`, because the widgets draw with explicit colors that ignore it (`imlui.ui.draw_transform` says more). The render's sync comes first (`Types::prepareRender`): the type registry keeps which of their fields (and `enter`, `exit`) the element table holds (`imlui::visualKeys`, raw lookups) with the table's stamp it takes for the sync anyway (`lua::tableStamp`, which any write to the table moves, `rawset` too), so unset they cost no lookup and no draw-list work, and the render skips its second sync check. A table with a metatable of its own (a prototype's `__index`, which the stamp doesn't watch) reads them all. After the group come the pointer props, for the elements whose table holds one of their fields (one more bit of the same key set, `pointerKeys`): `hovered` (`PointerProps::trackHover`, `imlui.ui.pointer_props`: the rect test), and `pressed`, `onPressedChanged` and a common `onClicked` (`PointerProps::trackPress`: a *press item* over the group's rect, `ImGui::ItemAdd` without layout space plus `ButtonBehavior`, submitted after everything inside, so an item inside that is hovered or active keeps the pointer: the innermost element wins; its hover test counts the child windows begun inside the element as its own window, a later `Box` layer not; the group stays the last item; Tab-navigable with a common `onClicked`, Space or Enter clicking it). On the frame the primary button goes down, every visual element checks whether its group holds the item just activated (`notePress`, the first one is the innermost), so `Button { pressed = ... }` is pressed by its own control and its ancestors aren't. `Types::declaresOnClicked` keeps the types' own `onClicked`. An unregistered name reports "unknown element type" and takes no layout space. |
 | **C++ type system** | `imlui.types.*`. `registerType<T>()` registers element classes (one instance per element table). `registerSingleton()` registers Lua globals. Properties, signals and methods are declared through `TypeBuilder<T>`. To render, the registry syncs the declared properties into the instance and calls `Element::render(Frame&)`. Ticking elements (`Element::setTicking`) also get `tick(now)` at the start of every frame, rendered or not. See [Registering C++ types](extending.md). |
@@ -38,6 +38,45 @@ flowchart TD
 | **Material widgets** | Material 3 controls drawn with ImGui primitives (`InvisibleButton` plus the draw list), using the current `imlui::theme()`. |
 | **Resources** | `imlui.resources`. Every file the engine and scripts load (Lua, fonts, data) is a resource named `prefix:/path`, served by stacked mounts. See [Resources](#resources). |
 | **ImGui / platform** | Dear ImGui with the SDL3 platform backend and a renderer backend, behind the `imgui` and `imlui.platform.window` modules. SDL3 handles window, input and events. Rendering is OpenGL 3.3 core or SDL_GPU (Direct3D 12, Vulkan, Metal), as the root's `renderer` prop asks (see [Renderers](#renderers)). |
+
+### The DSL's files
+
+`require "imlui"` runs `src/resources/imlui.lua` (`imlui:/imlui.lua`): the header that shows the DSL at a glance,
+`native`, `lastIndex`, the shipped build's restrictions (the debug library and binary chunks), `types` and the `ui`
+table. It then runs the rest of the DSL, its parts in `src/resources/imlui/_dsl/`, in this order, and returns `ui`:
+
+| Part | Holds | Uses (from the parts before it) |
+|---|---|---|
+| `elements` | Element ids and their scopes (the scope stack `scopes`/`scopeStack`, `inScope`, `scopeOf`, the pinned ids), the records that hold callbacks (`newRecord`, `ownedFns`), `ui.reportError` and `callReporting`, parent links (`parents`, `setParent`, `finishElement`), bulk builds (`beginBulk`), `ui.element`, the built-in constructors, `RadioButton` groups, `ui.component` | `imlui.lua` only |
+| `state` | `ui.state`, `watch`, `raw`, `bind`; `ui.connect` and the dispatch of signals (`types.setDispatch`); `setTimeout`, `setInterval`, `clearTimer`, `onFrame`, `requestFrame`, `rectOf` | `elements` |
+| `presence` | What containers drop (`dropped`, `droppedTicking`) and the enter and exit of their children (`presenceList`, `inheritPresence`, the exiting children held for a frame) | `elements` |
+| `containers` | `resolve` (`ui.__resolve`), delegates and keyed children, `Repeater`, `ListView` (`listCount`, `listRange`), `If`, `Loader`, `Responsive`, `pickSizeClass` | `elements`, `state`, `presence` |
+| `async` | Futures, `async`/`await`, `all`, `race`, `timeout`, `sleep`, the futures C++ pushes and reads (`__futureLink`, `__futureAdopt`), the `coroutine` functions that give each coroutine a scope stack | `elements`, `state` (timers), `presence` |
+| `frame` | `ui.__tick`, the snackbar, `ui.log`, `ui.print`, the `native` functions `ui` passes on | `elements`, `state`, `presence`, `async` |
+| `scripts` | `ui.theme`, `themeState`, `scheme`; `ui.env` and the script environments (`chunkEnv`); `ui.resource` and `Image`; `ui.storage` and `ui.app`; the component searcher and `ui.__load`; `ui.__memory` | `elements`, `state`, `presence`, `async` |
+
+- **How the parts share.** A part is a chunk run with `(ui, dsl)`. `dsl` holds `native`, the whole debug library,
+  `types`, `lastIndex` and what each part adds for the parts after it (`dsl.inScope = inScope`). A part copies what
+  it uses from `dsl` into locals when it runs, so its functions reach them as upvalues, as they did when the DSL was
+  one file, and nothing reads `dsl` afterwards. There are no cycles: a part uses only the parts before it.
+- **State a part rebinds** can't be shared by value, so the other parts reach it through the part that owns it. The
+  scope stack in use (`scopes` in `elements`, swapped while an async function or a script's coroutine runs) is also
+  `scopeStack[1]`, which C++ reads too: `async` swaps it with `useScopes` and reads `scopeStack[1]`. The ids pinned
+  until the next tick are let go by `unpinIds()`, the unhandled rejections reported by `reportUnhandled()` (both
+  from `ui.__tick`), and the memory stats read both lists through `pinnedIds()` and `unhandledList()`. The bulk build's
+  flags stay in `elements`: a container counts a delegate with `noteDelegate()`. What `presence` rebinds (`droppedAll`,
+  the exiting children of this frame and the last) is used there only.
+- **The whole debug library.** In a shipped build the global `debug` is the scripts' (`traceback` only) by the time
+  the parts run, so a part that needs more takes `dsl.debug` (`local debug = dsl.debug`), never the global.
+- **Internal, not modules.** The parts are named `imlui._dsl.<part>` and found as `require` finds a module (the
+  resource searcher: `imlui:/imlui/_dsl/elements.lua`, also the stock file searcher of the tests that load the DSL
+  from the source tree), but `imlui.lua` runs each chunk itself instead of requiring it: `package.loaded` holds none
+  of them, so a script can't get at the DSL's internals through `require`, and a part a script requires raises
+  ("a part of the DSL, not a module"). The `_` segment keeps the names apart from the libraries C++ preloads
+  (`imlui.native`, `imlui.types`, `imlui.storage`, `imlui.resource`: one plain word after `imlui.`), which
+  `package.preload` would serve first, and tells app code they aren't API.
+- **Per state.** A hot reload makes a new Lua state, which runs `imlui.lua` and its parts anew: nothing is cached
+  between states. Loading a part marks it for hot reload like any resource the state reads, so editing one reloads.
 
 ## Frame loop
 
@@ -139,7 +178,8 @@ when the scope ends (`ActiveIdIsAlive` tells it was submitted there), and no too
 inside (`md::inertDepth`). Around the children of an element with an `enter` it opens a `presence::EnterScope`: an
 element that appears while its nearest such ancestor enters on the same frame doesn't play its own. When an enter
 settles, its props' store values go (`md::forget`), so an exit starts where each prop is. The Lua-side `If`, `Loader` and `Repeater`, once
-they or a child have an `enter` or `exit` (`__animates`), keep what they returned (`presenceList` in `imlui.lua`): a
+they or a child have an `enter` or `exit` (`__animates`), keep what they returned (`presenceList` in
+`imlui/_dsl/presence.lua`): a
 child new in their list gets their `enter`/`exit`/`transition`/`enterOnStart` (`inheritPresence`, taken back by
 `releasePresence` once it is gone); a child that leaves their list is told to `native.presenceLeave` and stays in it,
 after what preceded it, until `native.presenceGone`; one that comes back is told `native.presenceReturn`. An inline
@@ -469,7 +509,7 @@ from size-class free lists in 64 KiB chunks. Larger ones go to the C heap.
   everything it allocates stays alive, and the collector's steps meanwhile would traverse the new elements again
   each time the heap grew. So does `ui.__load` (an app's main script) from the 64th element its script builds. The
   pause ends early once the heap has doubled (and grown by 256 MiB) since it began, checked every 128 delegates (or
-  elements) (`beginBulk` in `src/resources/imlui.lua`).
+  elements) (`beginBulk` in `src/resources/imlui/_dsl/elements.lua`).
 - An element's `Box` (the userdata's header before the instance, `src/imlui/types/registry.cppm`) keeps only what
   every element needs: what only a singleton's box holds (its owning defaults pointer, its life handle and
   registration flag) is out of line (`Box::SingletonLife`), the defaults are a plain pointer (the `TypeInfo` keeps
@@ -841,7 +881,7 @@ A hot reload builds new elements, so they start fresh too: no cached sizes and n
 
 ### Element ids and parent links
 
-Both are kept by the DSL (`src/resources/imlui.lua`). C++ calls element functions in their scope and reads
+Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls element functions in their scope and reads
 `parent` through the types' shared metatables.
 
 - **Id scopes.** A stack of scopes, each `{ ids, what }`. `ui.component(fn)` pushes a new scope around
@@ -1055,8 +1095,9 @@ Details, including why it mirrors stb_truetype's parser rather than sandboxing i
 Lua sees resources in several ways (`imlui.lua.resources`):
 
 - **Module search.** `require("imlui")` and `require("a.b")` look in `imlui:/` (`a/b.lua`, then `a/b/init.lua`)
-  through a `package.searchers` entry. `src/resources/imlui.lua` puts its own searcher in front, for components next
-  to the entry script (`ui.__dir`). Chunks are named `@app:/main.lua`, so errors read `app:/main.lua:12: ...`.
+  through a `package.searchers` entry. The DSL (`src/resources/imlui/_dsl/scripts.lua`) puts its own searcher in
+  front, for components next to the entry script (`ui.__dir`). Chunks are named `@app:/main.lua`, so errors read
+  `app:/main.lua:12: ...`.
 - **Module files.** A candidate counts only when it reads as a file (a folder named `x.lua` doesn't hide
   `x/init.lua`). The script-folder searcher uses `resource.loadModule(module, folder)`, then sets the chunk's `_ENV`
   to its `chunkEnv`.
@@ -1067,7 +1108,7 @@ Lua sees resources in several ways (`imlui.lua.resources`):
   using the plain `ui` table finds the calling script from the stack, falls back to the main script, and raises a
   clear error for a relative `ui.resource` name in a tail call.
 - **Free-name lookup cost.** Bindings look free names up every frame, so the lookup is kept short with a per-script
-  cache. The precedence is the same as without it (details: `chunkEnv` in `src/resources/imlui.lua`).
+  cache. The precedence is the same as without it (details: `chunkEnv` in `src/resources/imlui/_dsl/scripts.lua`).
 - **`ui.resource.read`, `exists`, `url` and `ui.theme { fonts = ... }`** resolve relative names as above (fonts in
   C++, `readFonts(state, idx, fonts, script)`, the script passed as `native.setTheme`'s second argument).
 
@@ -1076,8 +1117,8 @@ Lua sees resources in several ways (`imlui.lua.resources`):
 `Image` elements draw from the `ImageCache` (module `imlui.image.image_cache`) that the Engine owns and hands to the
 `Renderer` (`Frame::images()`).
 
-- The `Image` constructor in `src/resources/imlui.lua` stores the creating script's name as `__base`. The element
-  resolves `source` against it at every render.
+- The `Image` constructor in `src/resources/imlui/_dsl/scripts.lua` stores the creating script's name as `__base`. The
+  element resolves `source` against it at every render.
 - The cache keys images by normalized name and decodes each once with stb_image (PNG and JPEG).
 - Pixels become an `ImTextureData` registered with `ImGui::RegisterUserTexture`. The renderer's ImGui backend
   (OpenGL or SDL_GPU) creates the texture before the first frame that draws it, so no graphics call happens outside
@@ -1274,10 +1315,10 @@ generated module in each variant:
 | `imlui` (alias `imlui::imlui`) | as `IMLUI_EMBED_RESOURCES` says, with source folders as `IMLUI_DEV_PATHS` says; the module is public (the tests import it) | everything in the build tree: the tests, the tools that need the library, an app that adds imlui as a subproject |
 | `imlui_files_install` (with `IMLUI_INSTALL=ON`) | always, without source folders; the module is private | nothing in the build: installed as `imlui::imlui_files`, which the installed `imlui::imlui` links |
 
-So in a dev build, editing `src/resources/imlui.lua` re-embeds `imlui_files_install` only. `imlui`, the tests and the
-tools have nothing to rebuild. `imlui_core` never refers to the files (an app calls `defaultConfig()` in the files'
-target, which calls `defaultConfigWith()` in `imlui_core`), so a single-pass linker gets the libraries in a working
-order.
+So in a dev build, editing the DSL (`src/resources/imlui.lua`, its parts) re-embeds `imlui_files_install` only. `imlui`,
+the tests and the tools have nothing to rebuild. `imlui_core` never refers to the files (an app calls `defaultConfig()`
+in the files' target, which calls `defaultConfigWith()` in `imlui_core`), so a single-pass linker gets the libraries in
+a working order.
 
 **`.pak` archives** (`imlui.resources.pak_format`) use the same encoding. The layout, with little-endian integers:
 

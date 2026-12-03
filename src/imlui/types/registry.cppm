@@ -1089,7 +1089,7 @@ void pushMethodsTable(lua::State* state, const TypeInfo& info) {
 }
 
 /// Pushes the parents table: { [element] = parent }, weak keys and values. The DSL sets the entries (`types.parents`,
-/// see src/resources/imlui.lua), `element.parent` reads them through the type's metatable (typeIndex).
+/// see src/resources/imlui/_dsl/elements.lua), `element.parent` reads them through the type's metatable (typeIndex).
 void pushParents(lua::State* state) {
     if (lua::getfield(state, lua::registryIndex, parentsKey) == lua::Type::Table) return;
     lua::pop(state);

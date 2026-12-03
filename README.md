@@ -80,8 +80,9 @@ zstd 1.5.7; stb_image_write 1.19 for the UI tests' screenshots only) and are bui
 `external/fonts/` holds Roboto Regular and Medium plus Material Icons Round (Apache 2.0), and for the Fluent design
 (`theme { design = "fluent" }`, Fluent 2 as on the web, the same on every OS) Selawik Regular and Semibold (SIL OFL
 1.1) and a subset of Fluent UI System Icons (MIT). The library embeds
-them and `src/resources/imlui.lua` (zstd-compressed, listed in the resource manifest `src/resources/resources.lua`),
-and `imlui_add_resources` embeds an app's own files the same way, from its own manifest, so an executable runs on
+them and the Lua DSL (`src/resources/imlui.lua` and its parts in `src/resources/imlui/_dsl/`; zstd-compressed, listed in
+the resource manifest `src/resources/resources.lua`), and `imlui_add_resources` embeds an app's own files the same way,
+from its own manifest, so an executable runs on
 its own; a `.pak` archive or loose files next to it still override.
 ImGui (since 1.92) rasterizes glyphs on demand, so every text style and icon size stays sharp, including
 when the theme's `fontScale` changes.
@@ -113,7 +114,7 @@ resource `app:/main.lua`, e.g. `imlui::defaultConfig(argc, argv, imlui::embedded
 | `src/imlui/imlui.cppm` | `import imlui;` umbrella |
 | `tests/` | GoogleTest unit tests and the smoke test (`ctest --preset clang-debug`); `smoke_host/` is a tiny test app host, `data/` the fixtures (`smoke_app/`, test images), `package/` the package tests (a consumer app built with add_subdirectory, FetchContent and find_package) |
 | `src/CMakeLists.txt` | the library targets `imlui_lua` and `imlui` (`imlui::imlui`; module globs), the embedding of `src/resources/` and their install rules |
-| `src/resources/` | the library's resources: `resources.lua` (manifest: this folder at `imlui:/`, the fonts from `external/fonts/` at `imlui:/fonts/`) and `imlui.lua`, the DSL (elements, `state`, `bind`, `Repeater`, `theme`, timers); `definitions/imlui.lua`, its Lua language-server definitions, and `definitions/plugin.lua`, the language-server plugin that declares element ids |
+| `src/resources/` | the library's resources: `resources.lua` (manifest: this folder at `imlui:/`, the fonts from `external/fonts/` at `imlui:/fonts/`) and `imlui.lua`, the DSL (elements, `state`, `bind`, `Repeater`, `theme`, timers), with its parts in `imlui/_dsl/` (internal, see [The DSL's files](docs/architecture.md#the-dsls-files)); `definitions/imlui.lua`, its Lua language-server definitions, and `definitions/plugin.lua`, the language-server plugin that declares element ids |
 
 ## Concepts
 

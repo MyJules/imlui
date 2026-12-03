@@ -17,7 +17,8 @@ target_sources(imlui_test_support
         FILES ${IMLUI_TEST_MODULES}
 )
 target_link_libraries(imlui_test_support PUBLIC imlui imlui_testing ext::lua ext::imgui)
-# The harness loads src/resources/imlui.lua from the source tree, and the Roboto fonts from external/fonts.
+# The harness loads src/resources/imlui.lua (and its parts) from the source tree, and the Roboto fonts from
+# external/fonts.
 target_compile_definitions(imlui_test_support PRIVATE IMLUI_RESOURCES_DIR="${PROJECT_SOURCE_DIR}/src/resources"
                                                       IMLUI_FONT_DIR="${PROJECT_SOURCE_DIR}/external/fonts")
 imlui_set_warnings(imlui_test_support)
@@ -31,7 +32,8 @@ target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui imlui_testing
                                           ext::spdlog ext::gtest_main)
 imlui_set_warnings(imlui_tests)
 imlui_set_hardening(imlui_tests)
-# lua_library_test loads src/resources/imlui.lua from the source tree, other tests the Roboto fonts from external/fonts.
+# lua_library_test loads src/resources/imlui.lua (and its parts) from the source tree, other tests the Roboto fonts
+# from external/fonts.
 target_compile_definitions(imlui_tests PRIVATE IMLUI_RESOURCES_DIR="${PROJECT_SOURCE_DIR}/src/resources"
                                                IMLUI_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
                                                IMLUI_FONT_DIR="${PROJECT_SOURCE_DIR}/external/fonts")
