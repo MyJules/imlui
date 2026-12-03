@@ -143,6 +143,18 @@ Follow-ups not scheduled yet:
   lazily built `Repeater` would change what it means (all its children exist), so long lists stay `ListView`'s job. The `__load` pause checks the heap at elements only: a
   script's top level that makes a lot of garbage with no element built in between grows the heap until the next one
   or the load's end (a count hook would catch it, but slows every instruction while set).
+- Steady frames since the layering (checked, nothing to fix): the 0 to 3% the `RenderHost` merge measured is real
+  but code layout, not work. Release, 21 interleaved runs of 300 frames each pinned to one core, median `anim`, the
+  commit before it (07effd7) / the merge (0435cbf) / master (03ec64c): `controls` 5000 0.782 / 0.828 / 0.802 ms,
+  `nested` 5000 1.469 / 1.508 / 1.505, `eager` 5000 0.815 / 0.852 / 0.823, `loader` 5000 0.851 / 0.885 / 0.867 (all ten
+  scenario rows 2 to 6% and 1 to 3% slower, in 13 to 21 of 21 paired runs). A sampling profile of `controls` 5000's
+  steady frames (07effd7 / master) has the same functions with the same inclusive shares; the exclusive differences
+  are scattered over unchanged code (`ImGui::GetCursorPosY`, `lua_getmetatable`, `layout::settledSize` up, the key
+  reads `imlui_lua_rawgetkey` and `lua_type` down), and the `RenderHost` virtual calls don't show. Built both with
+  functions and loops aligned to 64 bytes (`-falign-functions=64 -falign-loops=64`), the difference is gone: master
+  / 07effd7 -2.1 to +0.7% per row, faster in about half the paired runs. So where the linker puts the hot loops moves
+  steady frames by a few percent either way; a change that measures within that needs the aligned build (or more
+  scenarios) to tell.
 - Standard globals in bindings: a free name like `math`, `string` or `tostring` in an app script's binding goes
   through its environment's lookup (`chunkEnv` in `src/resources/imlui/_dsl/scripts.lua`: a function call, then a script
   global, the bound functions, `ui`, `_G`) every time it runs; only `ui` and the bound functions are cached. Tried:
