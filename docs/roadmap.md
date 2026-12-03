@@ -129,7 +129,8 @@ Follow-ups not scheduled yet:
   its value strongly, and a child a script keeps, moved out of its parent without a relink, would keep the whole old
   parent alive; `parent` must stay weak). Options weighed for the slot: a `Table` field (8 bytes more for every
   table, 16 in the pool's 16-byte classes, and the collector's traversal, barriers and weak-table clearing patched
-  for it), a key in the hash part (only element tables pay; the collector needs no change; chosen), a per-table
+  for it; the field alone, unused, measured `drop --count 10000` at 78.4 MiB Lua peak and 96.1 private against 76.8
+  and 92.1 with both changes), a key in the hash part (only element tables pay; the collector needs no change; chosen), a per-table
   metatable (the shared metatables are what makes element tables cheap). After both changes `types.build`
   is about 60% of the `eager` build (the instance's constructors 4%), the Lua around it (the rows' `state`s, `bind`s,
   closures and the constructors' own calls) the rest. Tried and measured no gain: `types.build` checking its eight
