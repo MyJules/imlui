@@ -187,13 +187,17 @@ Details: [Element identity](architecture.md#element-identity), [Element ids](lua
 ## What a hot reload keeps
 
 Saving a script while the app runs, `reload()` and the error overlay's **Reload** button run the script again in a
-new Lua state.
+new Lua state. **Reload fresh** on the overlay, Ctrl+Shift+R in a dev build and `reload { fresh = true }` do the
+same, but keep no `state {}` values and no UI state.
 
 **Kept:**
 
 - **The values of `state {}` tables** made while the script loads, matched by their order in each file, or by name
   (`state("prefs", { ... })`). Only plain data carries over: booleans, numbers, strings and tables of those. A key
   whose initial value changed type starts fresh. See [State across a hot reload](lua-api.md#state-across-a-hot-reload).
+- **The UI state of an element with an `id` and `keepUiState = true`**: a `ScrollView`'s or `ListView`'s scroll
+  position, a `TreeNode`'s open state, a `TabBar`'s tab (while its tab titles stay the same). Matched by the id and
+  the component or delegate it's in. See [State across a hot reload](lua-api.md#state-across-a-hot-reload).
 - **C++ singletons and their data.** They are linked to the new state. Their background work keeps running unless
   the singleton stops it in `scriptReloading()`.
 - **The window size**, unless the script changed `width` or `height`.
@@ -202,8 +206,8 @@ new Lua state.
 
 **Not kept:**
 
-- **Every element is new**, so nothing from the [section above](#new-elements-start-fresh) survives: scroll positions,
-  open tree nodes, text being edited, cached sizes, and what widgets wrote into plain props (a `TabBar`'s
+- **Every element is new**, so nothing from the [section above](#new-elements-start-fresh) survives, except what
+  `keepUiState` keeps: scroll positions, open tree nodes, text being edited, cached sizes, and what widgets wrote into plain props (a `TabBar`'s
   `currentIndex = 1` is 1 again). An `enter` plays again (unless `enterOnStart = false`).
 - **States made after the load**: in a delegate built while rendering, a page a `Loader` shows later, a handler.
 - **Timers, watchers, `onFrame` callbacks, connections and handlers on singletons.** The new script sets them up
@@ -211,9 +215,8 @@ new Lua state.
 - **The theme** goes back to the default before the script runs, so the script's `theme {}` decides.
 - **Ids.** Each load starts without any.
 
-To keep a piece of UI state across a reload, put it in a `state {}` and bind the prop to it:
-`TabBar { currentIndex = bind(nav, "tab"), ... }`. To reload with every state at its initial values, use
-`reload { fresh = true }`.
+To keep a piece of UI state across a reload, give the element an `id` and `keepUiState = true`, or put the value in a
+`state {}` and bind the prop to it: `TabBar { currentIndex = bind(nav, "tab"), ... }`.
 
 Details: [Hot reload](getting-started.md#hot-reload), [Hot reload internals](architecture.md#hot-reload),
 [Hot reload for C++ types](extending.md#hot-reload).
