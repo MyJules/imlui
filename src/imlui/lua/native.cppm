@@ -440,6 +440,22 @@ constexpr NativeFn nativeFns[] = {
          lua::pushboolean(state, windowState().fullscreen);
          return 1;
      }},
+    // windowNormalSize() -> w, h: the size a restore returns to, in dp at 100 % (ApplicationWindow's width/height),
+    // as the frame began. Without a host (the test harness): the current size in those units.
+    {"windowNormalSize",
+     [](lua::State* state) -> int {
+         const WindowState& ws = windowState();
+         if (ws.normalWidth > 0 && ws.normalHeight > 0) {
+             lua::pushinteger(state, ws.normalWidth);
+             lua::pushinteger(state, ws.normalHeight);
+             return 2;
+         }
+         const ImVec2 dp = windowSizeDp();
+         const float toUnzoomed = dpiScale() / contentScale();
+         lua::pushinteger(state, static_cast<lua::Integer>(std::lround(dp.x * toUnzoomed)));
+         lua::pushinteger(state, static_cast<lua::Integer>(std::lround(dp.y * toUnzoomed)));
+         return 2;
+     }},
     // keyChord(text) -> chord: "Ctrl+Shift+S" read once (imlui.input.key_chord), an error when it isn't a chord.
     {"keyChord",
      [](lua::State* state) -> int {

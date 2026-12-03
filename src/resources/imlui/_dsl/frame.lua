@@ -245,3 +245,4 @@ ui.windowFocused = native.windowFocused     -- windowFocused() -> bool: the wind
 ui.setFullscreen = native.setFullscreen       -- setFullscreen(on)
 ui.toggleFullscreen = native.toggleFullscreen -- enter, or exit when fullscreen
 ui.windowFullscreen = native.windowFullscreen -- windowFullscreen() -> bool, as the frame began
+ui.windowNormalSize = native.windowNormalSize -- windowNormalSize() -> w, h: what a restore returns to (dp at 100 %)

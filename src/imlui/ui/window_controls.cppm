@@ -26,6 +26,10 @@ enum class WindowAction {
 struct WindowState {
     bool maximized = false;
     bool fullscreen = false;
+    /// The size it has when neither maximized, minimized nor fullscreen, in dp at 100 % (ApplicationWindow's
+    /// width/height): what a restore returns to. 0 x 0 before the host set it.
+    int normalWidth = 0;
+    int normalHeight = 0;
     bool focused = true;  ///< it has the keyboard focus (the active window): a caption draws its glyphs dimmed when not
     bool titleBar = true; ///< it has the system title bar (ApplicationWindow's `titleBar`)
 };

@@ -395,7 +395,9 @@ publishes again, the same areas. Each publish replaces the last: an element that
 next frame (the store is `windowDrag.areas`, drained every frame).
 
 **The controls.** `imlui.ui.window_controls` holds the window's state as the frame began (`WindowState`: `maximized`,
-`fullscreen`, `focused`, `titleBar`; the Engine sets it at the start of every pass) and the actions
+`fullscreen`, `normalWidth`/`normalHeight`, `focused`, `titleBar`; the Engine sets it at the start of every pass,
+the normal size from `Window::scaledSize()` on the passes where the window is neither maximized, minimized nor
+fullscreen) and the actions
 (`requestWindowAction`: `Minimize`, `Maximize`, `Restore`, `ToggleMaximize`, `EnterFullscreen`, `ExitFullscreen`,
 `ToggleFullscreen`, `Close`). Fullscreen is SDL's borderless desktop fullscreen (`Window::setFullscreen`: no mode
 change), and while in it the hit test answers `Normal` everywhere: no edges to resize by and no drag areas. The Engine's handler closes at once (the OS close's

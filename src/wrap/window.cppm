@@ -149,6 +149,8 @@ public:
     /// Sets the size in unscaled units (dp at 100 %): multiplied by the content scale, which is in screen coordinates
     /// (pixels on Windows, points on macOS).
     void setScaledSize(int w, int h);
+    /// The size in setScaledSize's units (dp at 100 %): size() divided by the content scale, rounded.
+    [[nodiscard]] std::pair<int, int> scaledSize() const;
     void show();
     /// Centers the window on the primary monitor.
     void center();
@@ -903,6 +905,12 @@ void Window::setSize(int w, int h) {
 void Window::setScaledSize(int w, int h) {
     setSize(static_cast<int>(static_cast<float>(w) * m_scale + 0.5f),
             static_cast<int>(static_cast<float>(h) * m_scale + 0.5f));
+}
+std::pair<int, int> Window::scaledSize() const {
+    const auto [w, h] = size();
+    const float scale = m_scale > 0.0f ? m_scale : 1.0f;
+    return {static_cast<int>(static_cast<float>(w) / scale + 0.5f),
+            static_cast<int>(static_cast<float>(h) / scale + 0.5f)};
 }
 void Window::show() {
     if (m_window) SDL_ShowWindow(m_window);

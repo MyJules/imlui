@@ -46,6 +46,10 @@ local ownTitleBar = os.getenv("IMLUI_SMOKE_TITLE_BAR") == "0"
 -- the engine then calls no tick, instead of calling nil and reporting an error on every frame.
 if os.getenv("IMLUI_SMOKE_NO_TICK") == "1" then ui.__tick = nil end
 
+-- When the loop ends (IMLUI_EXIT_AFTER_FRAMES): the size a restore returns to, the root's 480 x 360 (smoke_run.cmake
+-- checks this line).
+onQuit(function() log.info("smoke: quit at %dx%d", windowNormalSize()) end)
+
 local root = {
     title = "imlui smoke test", width = 480, height = 360,
     titleBar = not ownTitleBar,

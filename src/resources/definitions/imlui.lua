@@ -463,6 +463,12 @@ function toggleFullscreen() end
 ---@return boolean
 function windowFullscreen() end
 
+---The size a restore returns to (the window's size when neither maximized, minimized nor fullscreen), in dp at 100 %
+---zoom: ApplicationWindow's width/height units. As the frame began.
+---@return integer w
+---@return integer h
+function windowNormalSize() end
+
 -------------------------------------------------------------------------------
 -- Theme
 -------------------------------------------------------------------------------
@@ -584,6 +590,12 @@ function onFrame(fn) end
 ---@param fn fun()
 ---@return fun() stop
 function shortcut(keys, fn) end
+
+---Calls `fn()` once when the app is about to quit (close button, closeWindow(), the OS), after the last frame, with
+---the window still there. Not on a hot reload, nor when the process is killed. Returns a function that removes it.
+---@param fn fun()
+---@return fun() stop
+function onQuit(fn) end
 
 ---Asks for a frame now, or after `ms` milliseconds.
 ---@param ms? number
@@ -842,6 +854,7 @@ function culling() end
 ---@field setFullscreen fun(on: boolean)
 ---@field toggleFullscreen fun()
 ---@field windowFullscreen fun(): boolean
+---@field windowNormalSize fun(): integer, integer
 ---@field keyChord fun(keys: string): integer Backs `shortcut()`: the chord, or an error.
 ---@field shortcutPressed fun(chord: integer): boolean Backs `shortcut()`: pressed this frame, routed as a global shortcut.
 ---@field requestFrame fun(seconds?: number)
@@ -907,6 +920,7 @@ ui.windowFocused = windowFocused
 ui.setFullscreen = setFullscreen
 ui.toggleFullscreen = toggleFullscreen
 ui.windowFullscreen = windowFullscreen
+ui.windowNormalSize = windowNormalSize
 ui.theme = theme
 ui.scheme = scheme
 ui.schemeFor = schemeFor
@@ -918,6 +932,7 @@ ui.setInterval = setInterval
 ui.clearTimer = clearTimer
 ui.onFrame = onFrame
 ui.shortcut = shortcut
+ui.onQuit = onQuit
 ui.requestFrame = requestFrame
 ui.rectOf = rectOf
 ui.async = async

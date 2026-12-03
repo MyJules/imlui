@@ -30,8 +30,8 @@ export namespace imlui {
 ///          (the native window's icon: a PNG or JPEG resource name, relative to the entry script's folder; false: none
 ///          set; unset: imlui's own), renderer ("auto", "opengl", "gpu", "direct3d12", "vulkan", "metal": what the
 ///          window renders with, from the first load only), titleBar (false: the OS window has no system title bar and
-///          frame; the app draws its own, a TitleBar; from the first load only); the last seven read by the engine at
-///          load; org, app (the app's ui.storage folder: read by the prelude's constructor, imlui.lua.storage)
+///          frame; the app draws its own, a TitleBar; from the first load only), maximized, fullscreen (how the window
+///          first shows; not applied again on a reload); the last nine read by the engine at load; org, app (the app's ui.storage folder: read by the prelude's constructor, imlui.lua.storage)
 ///
 /// Without a `title` prop, the last ui.setTitle() (or "imlui") sticks.
 class ApplicationWindow final : public Element, public StackAlign {
@@ -116,6 +116,14 @@ void ApplicationWindow::declare(TypeBuilder<ApplicationWindow>& type) {
              "double click and resizes from its edges, and on Windows 11 keeps its shadow and rounded corners. "
              "Default `true`. Read by the engine when the script first loads, before the window opens; a reload that "
              "changes it applies at the next start.")
+        .rawProperty<bool>("maximized")
+        .doc("`true`: the window opens maximized (from its `width` x `height`, which a restore returns to). Read by "
+             "the engine when the window first shows; a reload doesn't apply it again. To reopen as the user left it, "
+             "save `windowMaximized()` in `onQuit` and pass it here.")
+        .rawProperty<bool>("fullscreen")
+        .doc("`true`: the window opens fullscreen (filling its monitor, no mode change; leaving it returns to "
+             "`maximized` or `width` x `height`). Read by the engine when the window first shows; a reload doesn't "
+             "apply it again. `setFullscreen()` changes it while the app runs.")
         .rawProperty<bool>("viewports")
         .doc("`true`: a `Window` dragged out of the app window becomes an OS window of its own (ImGui's "
              "multi-viewports), and merges back when dropped inside it. Read by the engine when the script loads "

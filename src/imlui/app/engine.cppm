@@ -146,6 +146,8 @@ private:
     /// Undoes what runWindow() set up (wake handlers, timers, posts, the Lua state, the window, the background pool).
     /// run() calls it however the loop leaves; a second call does nothing harmful.
     void shutdown();
+    /// Runs the script's onQuit callbacks (ui.__quit): the loop ended, the window and the state are still there.
+    void runQuitCallbacks();
     /// One complete frame, presented. Also called from inside event processing while
     /// the window is being resized. After the window size or the scale changed, a frame whose layout was stale
     /// (layout::staleCount: placed by sizes of the last frame's width) is rendered again before it is presented, up to
@@ -215,6 +217,11 @@ private:
     bool m_requestedTitleBar = true;
     /// A minimize, maximize or restore asked for during the frame (requestWindowAction): run after it.
     std::optional<WindowAction> m_pendingWindowAction;
+    /// The window's size on the last frame it was neither maximized, minimized nor fullscreen (WindowState).
+    std::pair<int, int> m_normalSize{0, 0};
+    /// The root's `maximized` / `fullscreen`, read at each load and applied once, when the window first shows.
+    bool m_openMaximized = false;
+    bool m_openFullscreen = false;
     float m_themeScale = 0.0f; ///< dpiScale() the ImGui style was last built for
     float m_wheelZoom = 0.0f;  ///< Ctrl + wheel notches not yet turned into zoom steps
     std::pair<int, int> m_presentedSize{-1, -1}; ///< framebuffer size of the last presented frame
@@ -495,6 +502,9 @@ bool Engine::runWindow(const platform::Window::Config& wc) {
     if (applyPendingTheme()) watchThemeFonts();
     syncTitleBar();
     m_window.show();
+    // The root's maximized / fullscreen: from its normal size (centered above), which a restore then returns to.
+    if (m_openMaximized) m_window.maximize();
+    if (m_openFullscreen) m_window.setFullscreen(true);
     m_lastCheck = std::chrono::steady_clock::now();
 
     // On-demand rendering: sleep in waitEvents() until input arrives or the next
@@ -538,7 +548,19 @@ bool Engine::runWindow(const platform::Window::Config& wc) {
             if (m_config.exitAfterFrames > 0 && ++m_framesRendered >= m_config.exitAfterFrames) m_quit = true;
         }
     }
+    runQuitCallbacks();
     return true;
+}
+
+void Engine::runQuitCallbacks() {
+    if (!m_state) return;
+    lua::StackGuard guard{m_state};
+    constexpr std::string_view quit = R"(local quit = require("imlui").__quit; if quit then quit() end)";
+    if (lua::loadbuffer(m_state, quit, "=imlui.quit") != lua::ok) {
+        luaui::reportError(std::string{lua::tostring(m_state, -1)});
+        return;
+    }
+    luaui::safeCall(m_state, 0, 0);
 }
 
 void Engine::shutdown() {
@@ -594,6 +616,8 @@ void Engine::shutdown() {
     m_wheelZoom = 0.0f;
     m_presentedSize = {-1, -1};
     m_presentedScale = 0.0f;
+    m_normalSize = {0, 0};
+    m_openMaximized = m_openFullscreen = false;
 }
 
 // ------------------------------------------------------------ frame
@@ -627,8 +651,11 @@ void Engine::renderPass() {
     beginFrameRequests(); // requests made from here on are for the next frame
     syncScale();
     // The window as this frame sees it: a TitleBar's restore glyph and dimmed buttons, windowMaximized() bindings.
+    if (!m_window.maximized() && !m_window.minimized() && !m_window.fullscreen()) m_normalSize = m_window.scaledSize();
     setWindowState({.maximized = m_window.maximized(),
                     .fullscreen = m_window.fullscreen(),
+                    .normalWidth = m_normalSize.first,
+                    .normalHeight = m_normalSize.second,
                     .focused = m_window.focused(),
                     .titleBar = m_window.titleBar()});
     m_window.beginFrame();
@@ -937,6 +964,8 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
     bool viewports = false;
     bool docking = false;
     bool titleBar = true;
+    bool maximized = false;
+    bool fullscreen = false;
     std::string renderer;
     std::optional<std::string> icon{std::string{defaultWindowIcon}}; // nullopt: `icon = false`
     // Protected: the root table's own metatable (a script's __index) may raise.
@@ -950,6 +979,8 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
         docking = n.boolean("docking", false);
         renderer = n.string("renderer", "");
         titleBar = n.boolean("titleBar", true);
+        maximized = n.boolean("maximized", false);
+        fullscreen = n.boolean("fullscreen", false);
         const lua::Type t = n.push("icon");
         if (t == lua::Type::String)
             icon = std::string{lua::tostring(state, -1)};
@@ -974,6 +1005,9 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
     if (m_openedWith && !m_config.renderer && m_requestedRenderer != *m_openedWith)
         log::info("renderer \"{}\" applies when the app starts again (running on {})",
                   platform::graphicsApiName(m_requestedRenderer), m_window.rendererDescription());
+    // How the window first shows (runWindow). A reload doesn't apply them again: the user may have changed it since.
+    m_openMaximized = maximized;
+    m_openFullscreen = fullscreen;
     // Like the renderer: the OS window is made with or without its title bar.
     m_requestedTitleBar = titleBar;
     if (m_openedWith && m_requestedTitleBar != m_window.titleBar())

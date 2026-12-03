@@ -832,6 +832,7 @@ that wants them:
 | `setFullscreen(on)` | `true`: the window fills its monitor (borderless, at the desktop's resolution: no mode change), after the current frame; `false`: back to how it was before (its size, maximized or not). In fullscreen a window without a title bar has no drag areas and no resize edges. |
 | `toggleFullscreen()` | `setFullscreen(true)`, or `setFullscreen(false)` while fullscreen. No key does it by default: bind one with [`shortcut`](#shortcutkeys-fn---stop), e.g. `shortcut("F11", toggleFullscreen)`. |
 | `windowFullscreen() -> bool` | Whether it is fullscreen, as the frame began. |
+| `windowNormalSize() -> w, h` | The size a restore returns to: the window's size on the last frame it was neither maximized, minimized nor fullscreen, in dp at 100 % zoom, the units of the root `ApplicationWindow`'s `width`/`height` (integers). What an app saves to open at the same size next time ([`onQuit`](#onquitfn---stop)). Without a window (the test harness): the current size in those units. |
 
 Maximizing, restoring and focusing send window events, which render a frame, and bindings are re-evaluated on every
 frame, so a function prop that reads `windowMaximized()` or `windowFocused()` follows them, also when the user
@@ -999,6 +1000,24 @@ local stop = shortcut("Ctrl+Shift+P", openPalette) -- stop() removes it
 - **Scope**: it is an [`onFrame`](#timers-and-frames) callback, so it is scoped like one: at app level it lasts until
   `stop()` or the next reload (the script sets it up again), inside a component instance or delegate it is dropped
   with it. An error in `fn` is reported like any frame callback's.
+
+### `onQuit(fn) -> stop`
+
+Calls `fn()` once when the app is about to quit: the window's close button, `closeWindow()`, Alt+F4, the OS ending
+the session. It runs after the last frame, with the window and the Lua state still there, so it can read the window
+and save what it wants kept:
+
+```lua
+onQuit(function()
+    local w, h = windowNormalSize()
+    ui.storage.write("window.lua", ("{ width = %d, height = %d, maximized = %s, zoom = %.4g }")
+        :format(w, h, tostring(windowMaximized()), zoom()))
+end)
+```
+
+The callbacks run in the order they were added; one that raises an error is reported and the others still run. Not
+on a hot reload (the app goes on), and not when the process is killed or crashes. Scoped like `onFrame`: at app level
+until `stop()` or the next reload, inside a component instance or delegate dropped with it.
 
 ### Transitions
 
@@ -1315,6 +1334,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.windowMaximized() -> bool` | Backs `windowMaximized()`. |
 | `native.windowFocused() -> bool` | Backs `windowFocused()`. |
 | `native.setFullscreen(on)`, `native.toggleFullscreen()`, `native.windowFullscreen() -> bool` | Back `setFullscreen()`, `toggleFullscreen()` and `windowFullscreen()`. |
+| `native.windowNormalSize() -> w, h` | Backs `windowNormalSize()`. |
 | `native.keyChord(keys) -> chord` | Backs `shortcut()`: `"Ctrl+S"` as an ImGui key chord (an integer), or an error naming what it can't read. |
 | `native.shortcutPressed(chord) -> bool` | Backs `shortcut()`: whether `chord` was pressed this frame, routed as an ImGui global shortcut (`ImGui::Shortcut`, `ImGuiInputFlags_RouteGlobal`). |
 | `native.requestFrame(seconds?)` | Backs `requestFrame()`. Note: **seconds**, where `requestFrame` takes ms. |

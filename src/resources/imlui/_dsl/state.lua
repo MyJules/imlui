@@ -543,6 +543,28 @@ function ui.onFrame(fn)
     end
 end
 
+local quitCallbacks = {} -- records (see newRecord)
+--- Calls fn() once when the app is about to quit (the window's close button, closeWindow(), the OS ending it): after
+--- the last frame, with the window and the state still there, so it can read windowNormalSize(), windowMaximized()
+--- and the rest and save them. Not on a hot reload, and not when the process is killed. Scoped like onFrame: inside
+--- a component instance or delegate, dropped with it. Returns a function that removes it.
+function ui.onQuit(fn)
+    if type(fn) ~= "function" then error("onQuit: a function expected, got " .. type(fn), 2) end
+    local rec = newRecord(fn)
+    addRecord(quitCallbacks, rec)
+    return function()
+        dropRecord(rec)
+        removeFrom(quitCallbacks, rec)
+    end
+end
+
+--- Called by the engine when its frame loop ends: runs the onQuit callbacks, in the order they were added. One that
+--- raises an error is reported; the others still run.
+function ui.__quit()
+    local fns = {}
+    for i = 1, liveFns(quitCallbacks, fns) do callReporting(fns[i]) end
+end
+
 --- Calls fn() when the key chord `keys` ("F11", "Ctrl+S", "Ctrl+Shift+P") is pressed: once per press, not on key
 --- repeat, wherever the focus is, unless a focused window or an active item claims the chord (a text field keeps its
 --- Ctrl+A, and any plain key while typing). Raises an error at the call for a chord it can't read. Scoped like
