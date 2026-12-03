@@ -90,7 +90,7 @@ struct DslTable {
     const char* name;
     diag::Bound bound;
 };
-constexpr std::array<DslTable, 18> dslTables{{
+constexpr std::array<DslTable, 19> dslTables{{
     {"timers", diag::Bound::ownedByScript()},
     {"frameCallbacks", diag::Bound::ownedByScript()},
     {"watchers", diag::Bound::ownedByScript()},
@@ -109,6 +109,7 @@ constexpr std::array<DslTable, 18> dslTables{{
     {"envCaches", diag::Bound::perState()},
     {"pinned", diag::Bound::drained()},
     {"scopes", diag::Bound::drained()},
+    {"reloadStates", diag::Bound::perState()},
 }};
 
 /// What `ui.__memory()` returned for one snapshot: called once per snapshot, whichever of its stores asks first.

@@ -1357,6 +1357,8 @@ protected:
     std::string startScript(const std::string& setup) {
         luaui::clearErrors();
         m_h.setSize(800.0f, 600.0f);
+        // Each setup is another script: its states don't take the last one's values (hot reload's carry-over).
+        if (std::string error = m_h.run("ui.reload { fresh = true }"); !error.empty()) return error;
         if (std::string error = m_h.reload(setup); !error.empty()) return "the script failed: " + error;
         churnFrame(3);
         std::string error;

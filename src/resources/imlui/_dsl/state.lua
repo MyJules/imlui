@@ -1,11 +1,11 @@
 -- imlui._dsl.state: a part of the DSL, internal (not a module for scripts). src/resources/imlui.lua runs it
 -- once per Lua state, after the parts before it, with `ui` and `dsl` (what the parts share): see "The parts" there.
 --
--- ui.state, watch and bind; connect and the dispatch of signals to their listeners; timers, onFrame, requestFrame and
+-- ui.state, watch and bind, and the states carried over a hot reload; connect and the dispatch of signals to their listeners; timers, onFrame, requestFrame and
 -- rectOf.
 local ui, dsl = ...
 if type(dsl) ~= "table" then error("imlui._dsl.state is a part of the DSL, not a module: require \"imlui\"", 2) end
-local native, types = dsl.native, dsl.types
+local native, types, debug = dsl.native, dsl.types, dsl.debug
 local newRecord, appRecord, dropRecord, listenerOf = dsl.newRecord, dsl.appRecord, dsl.dropRecord, dsl.listenerOf
 local addRecord, pruneRecords, liveFns, callReporting = dsl.addRecord, dsl.pruneRecords, dsl.liveFns, dsl.callReporting
 
@@ -62,12 +62,182 @@ local function notify(list, v, old, k, writes, n)
     return true
 end
 
---- Observable state table. Reads/writes look like a plain table; writes
---- notify watchers registered with ui.watch().
-function ui.state(init)
+-------------------------------------------------------------------------------
+-- States across a hot reload
+-------------------------------------------------------------------------------
+-- A hot reload runs the script in a new Lua state, whose states start from their initial values. The plain data of
+-- the old ones is carried over: before the new state is made, C++ (imlui.lua.carried_states) calls the old state's
+-- snapshot function (the registry's "imlui.stateSnapshot", below), copies its result into the new state's registry
+-- ("imlui.carriedStates") and this part takes it from there when it runs. Each state made from then until the new
+-- state's first ui.__tick (the load: the script's top level and the components it builds) looks for its predecessor:
+-- by its name, when it has one, else by its place among the states its script made during its load (the n-th
+-- unnamed one). A script is the chunk that called ui.state (its source, `@app:/main.lua`); a name is that script's.
+-- States made later (a delegate's, a Loader's component) aren't matched, nor remembered for the next reload: the
+-- order they're made in depends on what the user did.
+
+local REGISTRY = debug.getregistry()
+-- [source] = { n = <unnamed states made during the load>, order = { [i] = proxy }, named = { [name] = proxy },
+-- names = { [name] = true } }: the states this load made, which the next reload's snapshot reads. Weak values: a state
+-- that's gone isn't carried. `names` keeps a name taken also once its state is gone, so a second state of the same
+-- name never takes the first one's place. Made during the load only: bounded by the script's code.
+local loadStates = {}
+local initKeysOf = setmetatable({}, { __mode = "k" }) -- proxy -> { [key] = true }: the keys of its `init`
+local loading = true -- until the first ui.__tick
+-- The previous state's snapshot ({ [source] = { order = { [i] = entry }, named = { [name] = entry } } }, each entry
+-- { data = {...}, init = { [key] = true } }), during the load. An entry is taken when its state is matched.
+local carried = REGISTRY["imlui.carriedStates"]
+REGISTRY["imlui.carriedStates"] = nil
+local freshNext = false -- ui.reload{ fresh = true }: the next snapshot is empty
+
+local function scriptStates(source)
+    local t = loadStates[source]
+    if t == nil then
+        local weak = { __mode = "v" }
+        t = { n = 0, order = setmetatable({}, weak), named = setmetatable({}, weak), names = {} }
+        loadStates[source] = t
+    end
+    return t
+end
+
+-- Fills `data` (a copy of `init`) with the values of `old` (a snapshot entry) that carry over: a key of `init` keeps
+-- the old value when it has the same type (a key whose type changed starts from `init`'s value); a key that was in
+-- the old state's `init` but isn't in this one is dropped; a key the old state gained while it ran (not in its
+-- `init`) carries over. Values are whole: a table is the old one, not merged with `init`'s.
+local function restore(data, init, old)
+    local oldInit = old.init or {}
+    for k, v in pairs(old.data or {}) do
+        local iv = init ~= nil and init[k] or nil
+        if iv ~= nil then
+            if type(iv) == type(v) then data[k] = v end
+        elseif not oldInit[k] then
+            data[k] = v
+        end
+    end
+end
+
+-- Tracks the state `proxy`, made from `init` by `source` (named `name`, or nil) during the load, and fills `data`
+-- from its predecessor's entry, if any.
+local function matchState(proxy, data, init, name, source)
+    local t = scriptStates(source)
+    local key, slot
+    if name ~= nil then
+        if t.names[name] then return end -- a second state of the name starts fresh
+        t.names[name] = true
+        t.named[name] = proxy
+        key, slot = name, "named"
+    else
+        t.n = t.n + 1
+        t.order[t.n] = proxy
+        key, slot = t.n, "order"
+    end
+    local keys = {}
+    if init ~= nil then
+        for k in pairs(init) do keys[k] = true end
+    end
+    initKeysOf[proxy] = keys
+    local old = carried and carried[source] and carried[source][slot]
+    local entry = old and old[key]
+    if entry ~= nil then
+        old[key] = nil
+        restore(data, init, entry)
+    end
+end
+
+-- The load ends at the first frame (ui.__tick): the snapshot goes.
+local function endLoad()
+    loading = false
+    carried = nil
+end
+
+-- At most this many values are copied into a snapshot (a table counts once per place it's reached from); past it,
+-- the remaining states aren't carried. Tables nest at most MAX_DEPTH deep.
+local SNAPSHOT_BUDGET, MAX_DEPTH = 1000000, 100
+
+-- A copy of `v` if it's plain data (a boolean, number, string, or table of those without a metatable, no cycle, not
+-- nested deeper than MAX_DEPTH), else nil. `path`: the tables being copied (a cycle); `budget`: { values left }.
+local function plainCopy(v, path, depth, budget)
+    budget[1] = budget[1] - 1
+    if budget[1] < 0 then return nil end
+    local tv = type(v)
+    if tv == "boolean" or tv == "number" or tv == "string" then return v end
+    if tv ~= "table" or getmetatable(v) ~= nil or path[v] or depth >= MAX_DEPTH then return nil end
+    path[v] = true
+    local out = {}
+    for k, x in next, v do
+        local tk = type(k)
+        if tk ~= "boolean" and tk ~= "number" and tk ~= "string" then
+            out = nil
+            break
+        end
+        local c = plainCopy(x, path, depth + 1, budget)
+        if c == nil then
+            out = nil
+            break
+        end
+        out[k] = c
+    end
+    path[v] = nil
+    return out
+end
+
+-- The snapshot of this state's load-time states, for the next reload (C++ copies it into the new state). A key whose
+-- value isn't plain data (see plainCopy) is left out. nil after ui.reload{ fresh = true }.
+local function snapshot()
+    local fresh = freshNext
+    freshNext = false
+    if fresh then return nil end
+    local budget = { SNAPSHOT_BUDGET }
+    local function entry(proxy)
+        local data = stores[proxy]
+        if data == nil then return nil end
+        local copy = {}
+        for k, v in next, data do
+            local tk = type(k)
+            if tk == "boolean" or tk == "number" or tk == "string" then
+                local c = plainCopy(v, {}, 1, budget)
+                if c ~= nil then copy[k] = c end
+            end
+        end
+        local init = {}
+        for k in next, initKeysOf[proxy] or {} do
+            local tk = type(k)
+            if tk == "boolean" or tk == "number" or tk == "string" then init[k] = true end
+        end
+        return { data = copy, init = init }
+    end
+    local out = {}
+    for source, t in next, loadStates do
+        local order, named = {}, {}
+        for i, proxy in next, t.order do order[i] = entry(proxy) end
+        for name, proxy in next, t.named do named[name] = entry(proxy) end
+        out[source] = { order = order, named = named }
+    end
+    if budget[1] < 0 then
+        native.log("warn", "hot reload: the states hold too much data to carry over; some start from their "
+            .. "initial values")
+    end
+    return out
+end
+REGISTRY["imlui.stateSnapshot"] = snapshot
+
+-- The number of states the next reload's snapshot would read (for the memory stats).
+local function loadStateCount()
+    local n = 0
+    for _, t in next, loadStates do
+        for _ in next, t.order do n = n + 1 end
+        for _ in next, t.named do n = n + 1 end
+    end
+    return n
+end
+
+-- A state made from `init` (nil for none) by the code of `source` (a chunk's source), named `name` (nil for none).
+local function newState(init, name, source)
     local data = {}
-    for k, v in pairs(init or {}) do data[k] = v end
+    if init ~= nil then
+        for k, v in pairs(init) do data[k] = v end
+    end
     local proxy = {}
+    if loading then matchState(proxy, data, init, name, source) end
     stores[proxy] = data
     watchers[proxy] = {}
     -- [key] = the number of the write of the key whose watchers are being notified (see notify). Only while they are:
@@ -94,6 +264,30 @@ function ui.state(init)
         __pairs = function() return next, data, nil end,
         __len = function() return #data end,
     })
+end
+
+-- ui.state's and ui.themeState's arguments: (init) or (name, init). Raises at the caller of `fn`'s caller.
+local function stateArgs(fn, a, b)
+    if type(a) ~= "string" then return nil, a end
+    if a == "" then error(fn .. ": a state's name must not be empty", 3) end
+    return a, b
+end
+
+-- The source of the chunk whose code called ui.state (the caller of callerSource's caller), "?" when there's none.
+-- A tail call (`return state {...}`) gives the source of the code below it: the same on every load, which is all the
+-- matching needs.
+local function callerSource()
+    local info = debug.getinfo(3, "S")
+    return info and info.source or "?"
+end
+
+--- Observable state table. Reads/writes look like a plain table; writes
+--- notify watchers registered with ui.watch().
+--- ui.state(init) or ui.state(name, init): a hot reload carries its plain data over (see "States across a hot
+--- reload" above), matched by `name` when given, else by order.
+function ui.state(a, b)
+    local name, init = stateArgs("state", a, b)
+    return newState(init, name, callerSource())
 end
 
 -- Removes fn from list (by identity) if it is still there.
@@ -361,6 +555,8 @@ function ui.rectOf(target)
 end
 
 -- For the parts after this one.
+dsl.newState, dsl.stateArgs, dsl.endLoad, dsl.loadStateCount = newState, stateArgs, endLoad, loadStateCount
+dsl.requestFreshReload = function() freshNext = true end
 dsl.watchers, dsl.stores, dsl.watchedKeys, dsl.addWatcher = watchers, stores, watchedKeys, addWatcher
 dsl.connections, dsl.modelConnections, dsl.modelFnsOf = connections, modelConnections, modelFnsOf
 dsl.appModelHolds, dsl.scopeModelHolds = appModelHolds, scopeModelHolds

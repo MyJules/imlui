@@ -32,6 +32,7 @@ import std;
 
 import lua;
 import imgui;
+import imlui.lua.carried_states;
 import imlui.lua.errors;
 import imlui.lua.native;
 import imlui.lua.node;
@@ -91,6 +92,9 @@ public:
         /// The folder `ui.storage` (and `DockSpace { persist }`) use, as EngineConfig::storageDir. Unset: the OS's
         /// per-user folder of the app the script names, which a test shouldn't touch.
         std::filesystem::path storageDir{};
+        /// reload() carries the old state's `state {}` values over, as EngineConfig::keepState. Off: every reload
+        /// starts them from their initial values.
+        bool keepState = true;
         /// Plays a renderer backend's part with the textures after each frame, as the OpenGL backend does (without a
         /// GPU): a texture that wants creating gets an id, one that wants updates is up to date, and one that wants
         /// destroying (and wasn't used in the frame) is destroyed. Without it, textures ImGui or the image cache drop
@@ -154,7 +158,9 @@ public:
     /// singletons installed into it, TypeRegistry::install calling the singletons' scriptReloading() first) runs
     /// `code`; when that succeeds the old state is closed (its elements die) and the new one takes its place, else the
     /// new state is closed and the old one stays, its singletons pointed back at it. The names scripts set in the old
-    /// state are gone; the ImGui context, the renderer and the resources stay. Returns the error, or "" on success.
+    /// state are gone; the ImGui context, the renderer and the resources stay. The old state's `state {}` values are
+    /// carried over (Options::keepState; `ui.reload{ fresh = true }` before it doesn't). Returns the error, or
+    /// "" on success.
     std::string reload(std::string_view code = {});
     /// The Lua state (started on demand).
     [[nodiscard]] lua::State* state();
@@ -209,7 +215,8 @@ private:
     };
     /// A new Lua state set up for the scripts (its references in `refs`; none, with the error reported, when
     /// imlui:/imlui.lua failed to load).
-    lua::State* newState(Boot& refs);
+    /// `carried`: the old state's states, handed to the new state's DSL (reload()).
+    lua::State* newState(Boot& refs, const luaui::CarriedStates* carried = nullptr);
     /// The textures' backend step (Options::textureBackend).
     void updateTextures();
 
@@ -320,10 +327,11 @@ void HeadlessFrame::start() {
     m_overlayRef = refs.overlays;
 }
 
-lua::State* HeadlessFrame::newState(Boot& refs) {
+lua::State* HeadlessFrame::newState(Boot& refs, const luaui::CarriedStates* carried) {
     lua::State* state = lua::newstate();
     lua::atpanic(state, &luaui::panicHandler);
     lua::openlibs(state);
+    if (carried) carried->give(state);
     m_hooks.fullDebug = m_options.fullDebug; // as EngineConfig::fullDebugLibrary: off unless asked for, as shipped
     // setWindowSize(w, h) resizes the display from the next frame on, as the Engine resizes the window after the frame.
     m_hooks.setWindowSize = [this](int w, int h) {
@@ -361,8 +369,10 @@ lua::State* HeadlessFrame::newState(Boot& refs) {
 std::string HeadlessFrame::reload(std::string_view code) {
     start();
     m_loaded.clear(); // what the new script reads
+    const luaui::CarriedStates carried =
+        m_options.keepState ? luaui::CarriedStates::take(m_state) : luaui::CarriedStates{}; // as the Engine
     Boot refs;
-    lua::State* state = newState(refs);
+    lua::State* state = newState(refs, &carried);
     std::string error = refs.run == lua::noRef ? "the Lua state failed to start" : "";
     if (error.empty() && !code.empty()) {
         lua::rawgeti(state, lua::registryIndex, refs.run);

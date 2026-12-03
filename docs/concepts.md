@@ -142,7 +142,8 @@ Reference: [Theming](theming.md), [Skins](architecture.md#skins).
 
 Every call into Lua is protected. An error in a binding, handler or watcher is logged and shown in an error overlay
 at the bottom of the window. Only that value or call fails, and the rest of the UI keeps working. Saving a script
-while the app runs reloads it (hot reload), and the overlay's **Reload** button does the same.
+while the app runs reloads it (hot reload), keeping the values of its `state {}` tables, and the overlay's **Reload**
+button does the same.
 
 Reference: [Error overlay](architecture.md#rendering-a-frame), [Hot reload](architecture.md#hot-reload).
 

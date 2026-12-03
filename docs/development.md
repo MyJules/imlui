@@ -662,7 +662,9 @@ switches, window resizes, wheel scrolling, touch flings and pinches, hot reloads
 and futures, timers, watchers, connections and `ui.storage` in bulk; then a minimal test per leak the audit found.
 The harness plays the Engine's part between frames: the pending theme and a scale change applied, the posted
 functions run, and the textures created and destroyed as a renderer backend does
-(`HeadlessFrame::Options::textureBackend`); `HeadlessFrame::reload(code)` is a hot reload like the Engine's.
+(`HeadlessFrame::Options::textureBackend`); `HeadlessFrame::reload(code)` is a hot reload like the Engine's, which
+carries the `state {}` values over (`HeadlessFrame::Options::keepState`; the random churn reloads each new setup
+fresh, `reload { fresh = true }`, since its states have nothing to do with the last setup's).
 
 **Long mode:** `IMLUI_LEAK_CYCLES=<n>` runs `n` cycles per scenario instead of the default (30 to 80), so a slow leak
 (bytes per cycle) can't hide in the allowance: `IMLUI_LEAK_CYCLES=600 ctest --preset clang-debug -L leak -V`.
@@ -789,7 +791,7 @@ then samples it and checks its bound, and the overlay graphs it. Registered toda
 `lua.anchors`, `lua.parents`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`, `lua.functionsWeak`,
 `lua.functionsLife`, and the DSL's `lua.dsl.timers`, `frameCallbacks`, `watchers`, `watchKeys`, `stores`,
 `connections`, `modelConnections`, `appModelHolds`, `scopeModelHolds`, `inherited`, `scopeOf`, `ownedFns`,
-`unhandled`, `tasks`, `coScopes`, `envCaches`, `pinned` and `scopes`.
+`unhandled`, `tasks`, `coScopes`, `envCaches`, `pinned`, `scopes` and `reloadStates`.
 
 **The overlay.** In a dev build (`EngineConfig::memoryDiagnostics`, which `defaultConfig()` turns on when the library's
 files are a dev variant, `IMLUI_DEV_PATHS=ON`, never in an installed or shipped build), **Ctrl+Shift+M** toggles the

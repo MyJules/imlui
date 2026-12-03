@@ -254,7 +254,7 @@ In the editor, the [Lua definitions](extending.md#editor-support-lua-definitions
 
 ## State and bindings
 
-### `state(init) -> proxy`
+### `state(init) -> proxy` / `state(name, init) -> proxy`
 
 Creates an observable table. Reads and writes look like a plain table. A write that changes a value (`old ~= new`)
 calls the watchers for that key and then the `"*"` watchers. Each watcher is called protected, like a
@@ -273,6 +273,38 @@ observed: `table.insert(s.items, x)` doesn't notify. Bindings still show the cha
 ```lua
 local s = state { count = 0, items = {} }
 s.count = s.count + 1
+```
+
+#### State across a hot reload
+
+A hot reload runs the script in a new Lua state, but its states keep their values: each `state` made while the new
+script loads takes the values of its predecessor in the old one. The load is the script's top level and everything it
+builds, up to the first frame.
+
+- **Matching.** An unnamed state matches by its place: the n-th unnamed state a script makes while it loads takes the
+  values of the n-th one that script made in the last load. The script is the chunk whose code calls `state` (the
+  file: `app:/main.lua`, a component's file), so a state added in one file doesn't shift those of another. Adding,
+  removing or reordering states in a file shifts the ones after it in that file; give those a **name**:
+  `state("settings", { ... })` matches by name within its file, wherever it is made. A second state with the same name
+  in the same file starts fresh (a component used several times: leave its state unnamed, it matches by order).
+- **What carries over.** Plain data only: booleans, numbers, strings, and tables of those (nested, without a
+  metatable or a cycle). A key whose value is anything else (a function, an element, a future, a table with a
+  metatable) starts from its initial value, or is gone when the initial values don't have it.
+- **The initial values decide the keys.** A key in the new `init` keeps the old value when the type is the same; when
+  the type changed (`count = 0` became `count = "0"`), it starts from the new initial value. A key that was in the old
+  `init` and isn't in the new one is dropped. A key the state gained while it ran (`sel[row] = true` on a
+  `state()`) carries over. A table value is taken whole: `pos = { x = 0, y = 0, z = 0 }` in the new `init` doesn't
+  add `z` to the old `pos`.
+- **Not carried.** States made after the load (in a delegate built while rendering, a `Loader`'s component shown
+  later, a handler) start fresh, and aren't remembered for the next reload either: the order they come in depends on
+  what the user did. Watchers, connections and timers belong to the Lua state and are made again by the new script.
+- **Starting fresh.** `reload { fresh = true }` reloads with every state at its initial values, once.
+  `EngineConfig::keepState = false` makes every reload do that (the UI test runner's watch mode does, so each test
+  starts from the app's initial state). A reload that fails keeps the running script and its states as they are.
+
+```lua
+local counter = state { count = 0 }                      -- by order: the first unnamed state of this file
+local prefs = state("prefs", { dark = true, size = 14 }) -- by name: survives adding states above it
 ```
 
 ### `watch(state, key, fn) -> stop`
@@ -822,7 +854,7 @@ See [Theming](theming.md) for the table fields and the color roles.
 | `theme(t) -> scheme` | Applies theme table `t` **at the start of the next frame**. Returns the scheme `t` produces, as `{ role = "#RRGGBB" }`. Also stores `t` in `ui.__theme`. Fonts in `t.fonts` are loaded at once and errors reported (see [Fonts](theming.md#fonts)). |
 | `scheme() -> scheme` | The scheme of the theme **currently in effect**. Right after `theme{}` it still returns the old scheme until the next frame. Cheap enough for a binding: the table is built once per theme and each call returns a fresh copy of it (changing your copy changes nothing else). |
 | `schemeFor(t) -> scheme` | The scheme `t` would produce, without applying it. |
-| `themeState(init) -> state` | A `state` that applies itself as the theme now and on every change. Bind controls straight to it. Made in a component instance, it still applies once the instance is gone. |
+| `themeState(init) -> state` / `themeState(name, init)` | A `state` that applies itself as the theme now and on every change. Bind controls straight to it. Made in a component instance, it still applies once the instance is gone. A hot reload carries its values over like a `state`'s ([State across a hot reload](#state-across-a-hot-reload)), and the new script applies them. |
 
 ```lua
 local look = themeState { seed = "#6750A4", dark = true, fontScale = 1.0 }
@@ -1147,7 +1179,7 @@ Script errors are logged at error level automatically.
 | `isDark() -> bool` | Whether the current theme is dark. |
 | `imguiVersion() -> string` | Dear ImGui version, for example `"1.93.1"`. |
 | `quit()` | Ends the frame loop and exits. |
-| `reload()` | Reloads the script before the next frame (like saving a file). A reload that fails keeps the old UI and undoes what the failed script set while loading: the theme, the title, the zoom, the window size, the zoom shortcuts and culling stay as they were. |
+| `reload(opts?)` | Reloads the script before the next frame (like saving a file). The states keep their values ([State across a hot reload](#state-across-a-hot-reload)); `reload { fresh = true }` starts them from their initial values. A reload that fails keeps the old UI and undoes what the failed script set while loading: the theme, the title, the zoom, the window size, the zoom shortcuts and culling stay as they were. |
 | `setTitle(title)` | Sets the native window title, unless the `ApplicationWindow` has a `title` prop. See the note below. |
 | `setCulling(on)` | Turns [culling](architecture.md#culling) on or off for every container (on by default, and again after a reload). Off, every child renders every frame, also those scrolled out of view: for debugging and comparison. A single container takes `cull = false`. |
 | `culling() -> bool` | Whether culling is on. |

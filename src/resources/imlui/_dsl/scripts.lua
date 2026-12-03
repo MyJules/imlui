@@ -7,13 +7,14 @@ local ui, dsl = ...
 if type(dsl) ~= "table" then error("imlui._dsl.scripts is a part of the DSL, not a module: require \"imlui\"", 2) end
 local native, debug = dsl.native, dsl.debug
 local weakIds, atAppLevel, appRecord, beginBulk = dsl.weakIds, dsl.atAppLevel, dsl.appRecord, dsl.beginBulk
-local watchers, addWatcher = dsl.watchers, dsl.addWatcher
+local watchers, addWatcher, newState, stateArgs = dsl.watchers, dsl.addWatcher, dsl.newState, dsl.stateArgs
 -- The tables ui.__memory counts.
 local scopeStack, pinnedIds, scopeOf, ownedFns = dsl.scopeStack, dsl.pinnedIds, dsl.scopeOf, dsl.ownedFns
 local stores, watchedKeys, connections = dsl.stores, dsl.watchedKeys, dsl.connections
 local modelConnections, appModelHolds, scopeModelHolds = dsl.modelConnections, dsl.appModelHolds, dsl.scopeModelHolds
 local timers, frameCallbacks, inherited = dsl.timers, dsl.frameCallbacks, dsl.inherited
 local unhandledList, tasks, coScopes = dsl.unhandledList, dsl.tasks, dsl.coScopes
+local loadStateCount = dsl.loadStateCount
 
 -------------------------------------------------------------------------------
 -- Theme (decided entirely on the Lua side)
@@ -76,8 +77,8 @@ function ui.schemeFor(t) return native.schemeFor(t) end
 
 -- The theme is the app's: a themeState made in a component instance re-applies on every change also once the instance
 -- is gone, so its watcher is an app record (appRecord), not one of the instance (as ui.watch's would be).
-local function themeStateFor(init, script)
-    local s = ui.state(init)
+local function themeStateFor(name, init, script)
+    local s = newState(init, name, "@" .. script)
     local function apply() applyTheme(ui.raw(s), script) end
     addWatcher(watchers[s], "*", appRecord(apply))
     apply()
@@ -86,8 +87,10 @@ end
 
 --- A ui.state whose every change re-applies it as the theme. Bind switches,
 --- color pickers, sliders... directly to it.
-function ui.themeState(init)
-    return themeStateFor(init, callingScript(1) or ui.__script or "app:/")
+--- ui.themeState(init) or ui.themeState(name, init): carried over a hot reload like ui.state.
+function ui.themeState(a, b)
+    local name, init = stateArgs("themeState", a, b)
+    return themeStateFor(name, init, callingScript(1) or ui.__script or "app:/")
 end
 
 ui.color = {
@@ -357,7 +360,10 @@ local function scriptUi(script)
         resource = resourceApi(function() return script end),
         Image = function(props) return imageIn(props, script) end,
         theme = function(t) return applyTheme(t, script) end,
-        themeState = function(init) return themeStateFor(init, script) end,
+        themeState = function(a, b)
+            local name, init = stateArgs("themeState", a, b)
+            return themeStateFor(name, init, script)
+        end,
     }, { __index = ui })
     return setmetatable({}, { __index = own, __newindex = ui }), own
 end
@@ -451,6 +457,6 @@ function ui.__memory()
         scopeModelHolds = count(scopeModelHolds), inherited = count(inherited), scopeOf = count(scopeOf),
         ownedFns = count(ownedFns), unhandled = count(unhandledList()), tasks = count(tasks),
         coScopes = count(coScopes), envCaches = count(envCaches), pinned = count(pinnedIds()),
-        scopes = count(scopeStack[1]),
+        scopes = count(scopeStack[1]), reloadStates = loadStateCount(),
     }
 end

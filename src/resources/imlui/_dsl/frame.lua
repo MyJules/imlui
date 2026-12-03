@@ -9,7 +9,7 @@ local native, types = dsl.native, dsl.types
 local timers, frameCallbacks = dsl.timers, dsl.frameCallbacks
 local listenerOf, dropRecord, liveFns, callReporting = dsl.listenerOf, dsl.dropRecord, dsl.liveFns, dsl.callReporting
 local unpinIds, rotatePresenceHold, droppedTicking = dsl.unpinIds, dsl.rotatePresenceHold, dsl.droppedTicking
-local reportUnhandled = dsl.reportUnhandled
+local reportUnhandled, endLoad, requestFreshReload = dsl.reportUnhandled, dsl.endLoad, dsl.requestFreshReload
 
 -------------------------------------------------------------------------------
 -- The frame
@@ -31,6 +31,7 @@ end
 --- Called by the engine at the start of every frame. Returns the seconds until
 --- the next timer is due (nil when there are no timers), so the engine wakes up for it.
 function ui.__tick(now)
+    endLoad() -- the states made from now on aren't matched across a hot reload (see the state part)
     -- The tree holds what it shows now; ids no longer keep their elements (see `pinned` in the elements part).
     unpinIds()
     rotatePresenceHold()
@@ -146,7 +147,15 @@ ui.fps = native.fps
 ui.isDark = native.isDark
 ui.imguiVersion = native.imguiVersion
 ui.quit = native.quit
-ui.reload = native.reload
+--- Reloads the script before the next frame. ui.reload{ fresh = true }: its states start from their initial values
+--- instead of carrying the current ones over.
+function ui.reload(opts)
+    if opts ~= nil then
+        if type(opts) ~= "table" then error("reload: an options table expected, got " .. type(opts), 2) end
+        if opts.fresh then requestFreshReload() end
+    end
+    native.reload()
+end
 ui.setTitle = native.setTitle
 ui.textSize = native.textSize
 

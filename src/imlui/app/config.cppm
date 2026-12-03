@@ -21,6 +21,10 @@ struct EngineConfig {
     /// Reload when a Lua file in a mutable mount (a directory) changes: scanned on the background pool every 400 ms,
     /// and not at all when no mount can change (Resources::mayChange: only embedded files and .pak archives).
     bool hotReload = true;
+    /// Whether a hot reload carries the values of the script's `state {}` tables over to the new script (plain data,
+    /// matched by name or order: docs/lua-api.md, "State across a hot reload"). Off: every reload starts them from
+    /// their initial values, as `ui.reload{ fresh = true }` does once.
+    bool keepState = true;
     /// Prefixes (`app`) whose folders hot reload doesn't walk for new `.lua` files: it watches only the files the
     /// script read, loaded or looked for (a `require` that found nothing, `ui.resource.exists`), so creating one of
     /// those still reloads. defaultConfig() puts `app` here for a script given on the command line, whose folder may be
