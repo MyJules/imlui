@@ -25,7 +25,7 @@ target_sources(imlui_resource_tools
             lib/rc.cppm
 )
 target_link_libraries(imlui_resource_tools PUBLIC imlui_lua imlui_glob PRIVATE ext::zstd_compress)
-target_compile_features(imlui_resource_tools PUBLIC cxx_std_20)
+target_compile_features(imlui_resource_tools PUBLIC cxx_std_23)
 imlui_set_warnings(imlui_resource_tools)
 imlui_set_hardening(imlui_resource_tools)
 

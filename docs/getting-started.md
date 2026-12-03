@@ -12,8 +12,8 @@ Clang.
 
 | Tool | Notes |
 |---|---|
-| **LLVM / clang** | `clang` and `clang++` must be on `PATH` (the presets set `CMAKE_C_COMPILER=clang`, `CMAKE_CXX_COMPILER=clang++`). It needs to be recent enough for C++20 modules with CMake's module scanning. |
-| **CMake ≥ 4.5** | imlui's modules `import std;`, and CMake 4.5 is the first to build the module `std` for clang on the MSVC STL (for any C++20 target, nothing to set). |
+| **LLVM / clang** | `clang` and `clang++` must be on `PATH` (the presets set `CMAKE_C_COMPILER=clang`, `CMAKE_CXX_COMPILER=clang++`). It needs to be recent enough for C++23 and C++20 modules with CMake's module scanning. |
+| **CMake ≥ 4.5** | imlui's modules `import std;`, and CMake 4.5 is the first to build the module `std` for clang on the MSVC STL (for any C++20-or-later target, nothing to set). |
 | **Ninja** | The presets use the Ninja generator, which CMake requires for C++ modules. |
 | **Visual Studio or Build Tools, with a Windows SDK** | On Windows, clang uses the MSVC STL and the Windows SDK libraries. If clang can't find them, configure from a *Developer PowerShell for VS*. imlui's modules `import std;`, which CMake builds from the STL's `modules/std.ixx` (MSVC toolset 14.36, Visual Studio 2022 17.6, or newer). Elsewhere the standard library must ship its module source (libc++ or libstdc++ with `*.modules.json`). |
 | OpenGL | Provided by the system driver (`find_package(OpenGL)`). |
@@ -54,18 +54,19 @@ Every way gives the app the same names: the target `imlui::imlui`, the helpers `
 cmake_minimum_required(VERSION 4.5)
 project(my_app LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/bin)
 ```
 
-followed by one of these, then `add_subdirectory(src)`.
+imlui is C++23 (`cxx_std_23` is a public compile feature of `imlui::imlui`, so the app's targets that link it are
+C++23 too). Then one of these, then `add_subdirectory(src)`.
 
 `cmake_minimum_required(VERSION 4.5)` is the part that matters for `import std`: imlui's modules, and the module
-`imlui_add_resources` generates, import `std`, which CMake 4.5 builds for every C++20 target with module scanning
-(the default), the app's too, with that target's own compile options. There's nothing to turn on (CMake 4.5 has no
+`imlui_add_resources` generates, import `std`, which CMake 4.5 builds for every C++20-or-later target with module
+scanning (the default), the app's too, with that target's own compile options. There's nothing to turn on (CMake 4.5 has no
 `CMAKE_CXX_MODULE_STD` any more). An app that compiles its targets with `-Werror` and its own warning flags (not
 `imlui_set_warnings`) adds `-Wno-include-angled-in-module-purview`: `std` is compiled with them, and the MSVC STL's
 `std.ixx` includes its headers in the module purview.

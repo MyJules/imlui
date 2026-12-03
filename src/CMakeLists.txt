@@ -22,7 +22,7 @@ target_sources(imlui_lua
         FILES wrap/lua.cppm
 )
 target_link_libraries(imlui_lua PRIVATE ext::lua)
-target_compile_features(imlui_lua PUBLIC cxx_std_20)
+target_compile_features(imlui_lua PUBLIC cxx_std_23)
 set_target_properties(imlui_lua PROPERTIES EXPORT_NAME imlui_lua)
 imlui_set_warnings(imlui_lua)
 # imlui_set_hardening's -ftrapv is part of how a module is compiled: clang refuses to import a BMI built with a
@@ -52,7 +52,7 @@ target_sources(imlui_glob
         FILES imlui/resources/glob.cppm
 )
 target_link_libraries(imlui_glob PUBLIC imlui_lua)
-target_compile_features(imlui_glob PUBLIC cxx_std_20)
+target_compile_features(imlui_glob PUBLIC cxx_std_23)
 set_target_properties(imlui_glob PROPERTIES EXPORT_NAME imlui_glob)
 imlui_set_warnings(imlui_glob)
 imlui_set_hardening(imlui_glob)
@@ -81,7 +81,7 @@ target_link_libraries(imlui_core PUBLIC imlui_lua imlui_glob
 if(WIN32)
     target_link_libraries(imlui_core PRIVATE dwmapi shell32 ole32 comctl32) # comctl32: SetWindowSubclass (window.cppm)
 endif()
-target_compile_features(imlui_core PUBLIC cxx_std_20)
+target_compile_features(imlui_core PUBLIC cxx_std_23)
 imlui_set_warnings(imlui_core)
 imlui_set_hardening(imlui_core) # -ftrapv in Debug, which imlui_lua already makes a usage requirement
 

@@ -45,7 +45,7 @@ target_sources(imlui_testing
 # input filter (imlui.testing.watch_input), the one module here that includes it. stb_image_write: the screenshots'
 # PNGs (imlui.testing.png), vendored for this library only.
 target_link_libraries(imlui_testing PUBLIC imlui PRIVATE ext::lua ext::imgui ext::sdl3 ext::stb_image_write)
-target_compile_features(imlui_testing PUBLIC cxx_std_20)
+target_compile_features(imlui_testing PUBLIC cxx_std_23)
 imlui_set_warnings(imlui_testing)
 imlui_set_hardening(imlui_testing)
 # Public, like the library's imlui.embedded.imlui: the harness's module (public) imports it.

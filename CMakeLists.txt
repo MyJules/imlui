@@ -1,5 +1,5 @@
 # 4.5: `import std`. Every imlui module, tool and test imports `std` instead of including the standard headers, and
-# CMake 4.5 builds the module for any C++20 target it scans for modules (nothing to set: there's no
+# CMake 4.5 builds the module for any C++20-or-later target it scans for modules (nothing to set: there's no
 # CMAKE_CXX_MODULE_STD any more), from the standard library's own module source (the MSVC STL's modules/std.ixx,
 # libc++'s or libstdc++'s modules.json), once per set of compile options its importers use (-ftrapv in Debug, the
 # sanitizers: clang refuses a BMI built with a different -ftrapv). 4.4 has no `import std` for clang on the MSVC STL.
@@ -20,7 +20,7 @@ if(NOT PROJECT_IS_TOP_LEVEL)
     set(imlui_VERSION ${imlui_VERSION} CACHE INTERNAL "imlui's version, for the project that added it")
 endif()
 
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 

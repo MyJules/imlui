@@ -4,7 +4,7 @@
 
 **Desktop UI in Lua, rendered by C++ and Dear ImGui.**
 
-You describe the whole UI in Lua, QML style: windows, layout, state, bindings and theme. imlui is the C++20 library
+You describe the whole UI in Lua, QML style: windows, layout, state, bindings and theme. imlui is the C++23 library
 that runs those scripts and draws them every frame with [Dear ImGui](https://github.com/ocornut/imgui), in a
 **Material 3** or **Fluent 2** look. Your C++ app stays small: it starts the engine and, when it needs to, registers
 its own element types and objects for the scripts to use.
