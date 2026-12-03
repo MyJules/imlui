@@ -486,8 +486,7 @@ TEST_F(CullingTest, ANewElementAtARecycledTableAddressIsntTakenForTheDeadOne) {
     m_h->renderFrames("root", 4); // `slot` is culled, at its settled size
     run(R"(
         local new = Dialog { open = true, title = "T", Box { id = "inDialog" } }
-        local native = rawget(slot, "__native")
-        debug.getmetatable(native).__gc(native)
+        debug.getregistry()["imlui.anchors"][slot] = nil
         for k in next, slot do rawset(slot, k, nil) end
         for k, v in next, new do if k ~= "__native" then rawset(slot, k, v) end end
         setmetatable(slot, getmetatable(new)))");

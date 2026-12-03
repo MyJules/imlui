@@ -786,7 +786,7 @@ then samples it and checks its bound, and the overlay graphs it. Registered toda
 `touch.gesture`, `pointer.pending`, `frame.requests`, `windowDrag.areas`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
 `element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,
 `renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, the Lua tables
-`lua.parents`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`, `lua.functionsWeak`,
+`lua.anchors`, `lua.parents`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`, `lua.functionsWeak`,
 `lua.functionsLife`, and the DSL's `lua.dsl.timers`, `frameCallbacks`, `watchers`, `watchKeys`, `stores`,
 `connections`, `modelConnections`, `appModelHolds`, `scopeModelHolds`, `inherited`, `scopeOf`, `ownedFns`,
 `unhandled`, `tasks`, `coScopes`, `envCaches`, `pinned` and `scopes`.

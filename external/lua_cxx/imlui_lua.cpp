@@ -1,8 +1,7 @@
 // Lua 5.5, compiled as C++ in a single translation unit (Lua's own onelua.c), so that raising an error throws a C++
 // exception instead of longjmp-ing: the destructors of the C++ frames between a raise and the protected call that
-// catches it run. The vendored sources are unchanged but for two marked patches (the hidden key and the separation
-// mark, below); the error-handling hooks ldo.c leaves to the build (LUAI_THROW / LUAI_TRY, used when they're defined)
-// are set here:
+// catches it run. The vendored sources are unchanged; only the error-handling hooks ldo.c leaves to the build
+// (LUAI_THROW / LUAI_TRY, used when they're defined) are set here:
 //   - Lua throws imlui_lua_error (a type the wrapper module can name: lua::Raised), not its internal lua_longjmp*.
 //     It carries the protected call it's for (its lua_longjmp), as Lua's own C++ handling does: a try block that
 //     catches an error meant for an outer one rethrows it. Lua 5.5 throws past the innermost protected call when a
@@ -13,9 +12,9 @@
 //     The library's C functions turn their C++ exceptions into Lua errors themselves (luaui::catchCxx).
 // It also defines the additions of imlui_lua_state.h, which need Lua's internals: luaL_newstate with another allocator
 // (lauxlib's private panic and warning functions), imlui_lua_reservehash and imlui_lua_compacthash (ltable.c),
-// imlui_lua_hiddenkey and imlui_lua_pushuserdata (with the two local patches to the vendored sources),
-// imlui_lua_rawgetfield and imlui_lua_strid (lapi.c's helpers, the strings' hashes), imlui_lua_tablestamp and
-// imlui_lua_intkeys (a table's array and nodes).
+// imlui_lua_rawgetfield and
+// imlui_lua_strid (lapi.c's helpers, the strings' hashes), imlui_lua_tablestamp and imlui_lua_intkeys (a table's array
+// and nodes).
 #include <new>
 
 #include "imlui_lua_error.h"
@@ -53,20 +52,6 @@ static inline int imlui_strcmp(const char* a, const char* b) {
 // leaves it uninitialized, so every new state starts without one. (New threads copy the main thread's.)
 #define luai_userstateopen(L) (*static_cast<void**>(lua_getextraspace(L)) = nullptr)
 
-// The hidden key (imlui_lua_hiddenkey): a light userdata, the address of this variable. A local patch to the
-// vendored sources (marked "imlui patch" in ltable.c's luaH_next) skips a node with this key in every traversal
-// (lua_next, so `next` and `pairs`), so no script can see the key, read it from a table or clear what it holds. Nothing
-// else treats it apart: the collector traverses its value as any other (a strong value of a table that isn't weak).
-static char imlui_hidden_key = 0;
-#define IMLUI_LUA_HIDDENKEY(n) (keytt(n) == LUA_VLIGHTUSERDATA && keyval(n).p == static_cast<void*>(&imlui_hidden_key))
-
-// The separation mark (imlui_lua_pushuserdata): the other local patch (marked "imlui patch" in lgc.c's
-// separatetobefnz) calls this for every object the collector found unreachable and moved to the list of objects to be
-// finalized. It sets the header's TESTBIT, which only ltests.c uses (LUA_DEBUG builds, not this one) and the collector
-// never clears (its color and age updates keep the other bits): the object was doomed, whatever happens to it after
-// (its finalizer may resurrect it). Only objects with a __gc get there.
-#define IMLUI_LUA_SEPARATED(o) l_setbit((o)->marked, TESTBIT)
-
 #define MAKE_LIB
 #include "onelua.c"
 #undef strcmp
@@ -82,19 +67,6 @@ lua_State* imlui_lua_newstate(lua_Alloc f, void* ud) {
         lua_setwarnf(L, warnfoff, L);
     }
     return L;
-}
-
-const void* imlui_lua_hiddenkey() { return &imlui_hidden_key; }
-
-int imlui_lua_pushuserdata(lua_State* L, void* block, int nuvalue) {
-    Udata* u = reinterpret_cast<Udata*>(static_cast<char*>(block) - udatamemoffset(nuvalue));
-    lua_assert(u->nuvalue == nuvalue && getudatamem(u) == static_cast<char*>(block));
-    if (testbit(u->marked, TESTBIT)) return 0; // separated for finalization: being collected
-    lua_lock(L);
-    setuvalue(L, s2v(L->top.p), u);
-    api_incr_top(L);
-    lua_unlock(L);
-    return 1;
 }
 
 void imlui_lua_reservehash(lua_State* L, int idx, int n) {
@@ -275,7 +247,6 @@ void imlui_lua_intkeys(lua_State* L, int idx, int count, imlui_lua_IntKeys* out)
     lua_Integer maxn = 0, hashInts = 0, others = 0;
     for (const Node *node = gnode(t, 0), *end = gnode(t, sizenode(t)); node < end; ++node) {
         if (isempty(gval(node))) continue; // (the collector may mark the key of an empty node dead)
-        if (IMLUI_LUA_HIDDENKEY(node)) continue; // not a key any script sees
         if (keytt(node) == LUA_VNUMINT && keyival(node) > 0) {
             ++hashInts;
             if (keyival(node) > maxn) maxn = keyival(node);

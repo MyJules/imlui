@@ -1384,7 +1384,7 @@ protected:
         Sample s = sample();
         if (m_verbose) { // the live elements by type: what a growth of imlui.scriptObjects is
             run(R"(local n = {}
-                   for e in pairs(debug.getregistry()["imlui.parents"] or {}) do -- the linked ones
+                   for _, e in pairs(debug.getregistry()["imlui.objects"] or {}) do
                        local t = type(e) == "table" and rawget(e, "__type") or type(e)
                        n[t] = (n[t] or 0) + 1
                    end

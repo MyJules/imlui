@@ -319,19 +319,16 @@ public:
     /// How many ScriptObjects (elements, singletons) live now in the process: a debug count for the leak suite
     /// (tests/leak_churn_test.cpp), which checks that elements built and dropped over and over die.
     [[nodiscard]] static std::size_t liveCount();
-    /// The registry key of the weak table of the objects' links ({ [objectId()] = linked value }: singletons, and
-    /// the elements LuaFunction keeps functions for), which TypeRegistry compacts with its other side tables.
+    /// The registry key of the weak table of the objects' links ({ [objectId()] = linked value }), which
+    /// TypeRegistry compacts with its other side tables.
     [[nodiscard]] static const char* linksRegistryKey();
 
     /// The Lua state this object is linked to (its main thread), or nullptr.
     [[nodiscard]] lua::State* luaState() const;
 
     /// Pushes the linked Lua value (element table or singleton userdata). Pushes nothing and returns
-    /// false without a link, or when the element table was already collected (or is being collected: found
-    /// unreachable, its finalizers pending).
+    /// false without a link, or when the element table was already collected.
     bool pushSelf() const;
-    /// pushSelf() onto `state`, a thread of the linked state (or any state when there is no link: then false).
-    bool pushSelf(lua::State* state) const;
 
     // ---- linking, used by TypeRegistry
 
@@ -341,12 +338,9 @@ public:
                                     std::string_view name);
 
     /// Links the object to the value at `idx` in `state` (any thread of it: the link keeps the main thread). notify()
-    /// reads properties through `pushProperty(type, ...)`; without one it writes nothing back. `box`: for an element
-    /// table whose instance lives in a userdata with one user value, the table, and a __gc that detaches the instance
-    /// (the type registry's box), that userdata's memory block (lua::touserdata): pushSelf() then reaches the table
-    /// through it (lua::pushuserdata, which tells when it is being collected) instead of an entry in the links table.
+    /// reads properties through `pushProperty(type, ...)`; without one it writes nothing back.
     void attach(lua::State* state, int idx, bool singleton, const void* type = nullptr,
-                PropertyPusher pushProperty = nullptr, void* box = nullptr);
+                PropertyPusher pushProperty = nullptr);
     /// Points the link at `state` again, where attach() was already called (a reload that failed).
     void relink(lua::State* state);
     /// A listener was connected to one of this object's signals in its linked state: emit() and notify() call the
@@ -510,7 +504,6 @@ private:
 
     std::uint64_t m_objectId;
     lua::State* m_state = nullptr;
-    void* m_box = nullptr;                      ///< attach()'s `box`: the element's box userdata (pushSelf)
     const void* m_type = nullptr;               ///< attach()'s `type`
     PropertyPusher m_pushProperty = nullptr;   ///< attach()'s `pushProperty`
     bool m_singleton = false;
@@ -529,9 +522,8 @@ namespace imlui {
 namespace {
 
 /// Registry key of the weak-valued table { [objectId()] = linked value }. Keyed by id, not address: an entry
-/// a dead object left behind can't link a new object at its address. A singleton's link; an element's box links it
-/// instead (attach's `box`), and LuaFunction enters here only the elements it keeps functions for
-/// (imlui.types.lua_function, linksKey).
+/// a dead object left behind can't link a new object at its address. LuaFunction finds the element that keeps a
+/// function here too (imlui.types.lua_function, linksKey).
 constexpr const char* linksKey = "imlui.objects";
 
 /// Pushes the links table, creating it on first use.
@@ -597,8 +589,7 @@ ScriptObject::~ScriptObject() {
     // Destructors run on the main thread, like the posted functions that check it: none can run past this point.
     m_handles.request_stop(); // no-op without a state
     if (!m_state) return;
-    // Destroyed while still linked (e.g. a singleton that dies before the engine): forget the link. (An element linked
-    // through its box may have an entry LuaFunction made: dropped too.)
+    // Destroyed while still linked (e.g. a singleton that dies before the engine): forget the link.
     pushLinks(m_state);
     lua::pushnil(m_state);
     lua::rawseti(m_state, -2, linkKey(m_objectId));
@@ -656,31 +647,20 @@ std::string ScriptObject::asyncContext() const { return std::format(" ({})", typ
 
 lua::State* ScriptObject::luaState() const { return m_state; }
 
-bool ScriptObject::pushSelf() const { return pushSelf(m_state); }
-
-bool ScriptObject::pushSelf(lua::State* state) const {
+bool ScriptObject::pushSelf() const {
     if (!m_state) return false;
-    if (m_box) {
-        // The box, unless the collector found it unreachable (then its table is being collected too: a weak link would
-        // read nil from then on), and the table its user value holds.
-        if (!lua::pushuserdata(state, m_box, 1)) return false;
-        const bool table = lua::getiuservalue(state, -1, 1) == lua::Type::Table;
-        lua::remove(state, -2);
-        if (!table) lua::pop(state);
-        return table;
-    }
-    pushLinks(state);
-    const lua::Type t = lua::rawgeti(state, -1, linkKey(m_objectId));
-    lua::remove(state, -2);
+    pushLinks(m_state);
+    const lua::Type t = lua::rawgeti(m_state, -1, linkKey(m_objectId));
+    lua::remove(m_state, -2);
     if (t == lua::Type::Nil) {
-        lua::pop(state);
+        lua::pop(m_state);
         return false;
     }
     return true;
 }
 
 void ScriptObject::attach(lua::State* state, int idx, bool singleton, const void* type,
-                          PropertyPusher pushProperty, void* box) {
+                          PropertyPusher pushProperty) {
     idx = lua::absindex(state, idx);
     m_type = type;
     m_pushProperty = pushProperty;
@@ -690,8 +670,6 @@ void ScriptObject::attach(lua::State* state, int idx, bool singleton, const void
     m_state = lua::mainthread(state);
     m_singleton = singleton;
     m_connected = false; // a new state has no listeners yet
-    m_box = box;
-    if (box) return; // pushSelf() reaches the table through the box
     pushLinks(state);
     lua::pushvalue(state, idx);
     lua::rawseti(state, -2, linkKey(m_objectId));
