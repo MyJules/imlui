@@ -2,7 +2,8 @@
 // its `spacing` asks for, children out of view culled (Renderer::Culling). Column, ScrollView, Card, Tab, Section, the
 // windows and dialogs render their content with it (Frame::renderStack) and size it with stackSize()
 // (Frame::stackSize). Free functions over a Renderer: they use only its public interface (forEachChild, render, the
-// culling helpers).
+// culling helpers). A Frame reaches them through its RenderHost: this module installs them in the Renderer
+// (Renderer::setStackLayout), which can't import it.
 export module imlui.ui.stack_layout;
 
 import std;
@@ -378,5 +379,21 @@ std::optional<ImVec2> stackSize(Renderer& renderer, const Node& node, float maxW
     // (Column::contentFillsWidth), and aligns them in the box.
     return ImVec2{fills ? width : widest, bottom};
 }
+
+namespace {
+
+float renderStackOf(Renderer& renderer, const Node& node, std::optional<double> spacing) {
+    return renderStack(renderer, node, spacing);
+}
+
+std::optional<ImVec2> stackSizeOf(Renderer& renderer, const Node& node, float maxWidth, std::optional<double> spacing) {
+    return stackSize(renderer, node, maxWidth, spacing);
+}
+
+/// The stack layout in the Renderer, for Frame::renderStack and Frame::stackSize (RenderHost::renderStack, stackSize),
+/// before main() runs: this module is linked wherever a Column, a ScrollView or a Card is.
+const bool installed = (Renderer::setStackLayout({.render = &renderStackOf, .size = &stackSizeOf}), true);
+
+} // namespace
 
 } // namespace imlui

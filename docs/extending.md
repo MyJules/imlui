@@ -143,7 +143,7 @@ Every built-in element is written this way, so the built-ins are the reference e
 | `images()` | The `ImageCache` (module `imlui.image.image_cache`) that `Image` draws from: `images()->get("app:/x.png")` gives a decoded image (`ready()`, `width()`, `texture()` for `drawList()->AddImage`), or its `error()`. The reference is valid until the end of the frame: an image not drawn for two frames may be evicted (the cache's byte budget) and is decoded again on the next `get`. Null when the host set none. |
 | `setWindowTitle(title)` | The native window title (what `ApplicationWindow`'s `title` sets). |
 | `node()` | The element table as a `luaui::Node`: an escape hatch to raw Lua (`node().pushRaw("__children")`, a painter callback, a table of rows). |
-| `renderer()` | The `Renderer`, for the rare layout the members above don't cover (`Grid` walks every child, hidden ones too, with `renderer().forEachChild`). Prefer the members. |
+| `renderer()` | The renderer as the type layer sees it, a `RenderHost` (`imlui.types.render_host`), for the rare layout the members above don't cover (`Box` walks every child, hidden ones too, with `renderer().forEachChild`). Its culling and the stack layout's `StackFlow` are the whole `Renderer`'s: `Renderer::of(frame.renderer())` (`imlui.ui.renderer`). Prefer the members. |
 
 ### Child handles
 
@@ -2327,6 +2327,7 @@ skeleton.
 | `imlui.runtime.main_thread` | `post(fn)`: hand work to the main thread from any thread; `runPosted`, `clearPosted`, `postedCount`, `setPostWakeHandler` (used by the engine) |
 | `imlui.runtime.main_timers` | `addMainTimer(seconds, fn) -> MainTimerId`, `removeMainTimer(id)`: a function run once on the main thread after a delay on the app clock, without Lua (what `delay` uses); `runDueMainTimers`, `secondsUntilMainTimer`, `clearMainTimers`, `mainTimerCount` (used by the engine and tests) |
 | `imlui.types.frame` | `Frame`: the render-time context; `Frame::Child`: a child handle |
+| `imlui.types.render_host` | `RenderHost`: what a `Frame` reaches of the renderer (`forEachChild`, `ChildRef`, identities, `RenderHost::Types`, the interface the type registry implements); the `Renderer` is the one implementation |
 | `imlui.types.element` | `Element`: `render`, `intrinsicSize`, `contentFillsWidth`, `componentComplete`, `destroyed`, `tick` / `setTicking` |
 | `imlui.types.type_info` | `TypeInfo`: the type-erased member table a `TypeBuilder` fills in, with the members' Lua types; `RawRead` |
 | `imlui.types.type_builder` | `TypeBuilder<T>`: `property` (with an optional default), `signal` (optionally typed: `signal<Args...>(name, argNames)`), `method` (optionally with parameter names), `rawProperty`, `nonVisual`, `defaultProperty`, `fillsWidth` / `fillsWidthWhen`, `extends` |

@@ -37,7 +37,9 @@ never one above. From the bottom:
 5. the app: `imlui.app.*`, the Lua API's tables (`imlui.lua.native`, `painter`, `theme_table`), the `imlui` umbrella.
 
 A lower layer that must call into a higher one does it through an interface it defines itself, which the higher one
-implements, never by importing it. The
+implements, never by importing it: `Frame` renders its children through `RenderHost` (`imlui.types.render_host`), which
+the `Renderer` implements, and the `Renderer` reaches the element types through `RenderHost::Types`, which the type
+registry implements. The
 [module map](docs/architecture.md#module-map) lists the imports that still go up, each with its reason.
 
 ### One thing per module

@@ -2,7 +2,7 @@
 // props (sizes, alignment, the `menu` popup), dp scaling, the ImGui draw list, the theme, frame requests, and
 // the underlying luaui::Node as an escape hatch to everything the low-level element API can do.
 //
-// Children are visited as Frame::Child handles. A handle renders the child through the renderer (so the
+// Children are visited as Frame::Child handles. A handle renders the child through the renderer, a RenderHost (so the
 // per-element wrapper applies: visible, enabled, group, tooltip, ID scope), tells whether it takes layout
 // space, gives its node, type and ImGui ID (made from its identity, which is never reused), gives its size from
 // the last frame (the layout cache: immediate-mode layouts place children by the sizes they had on the previous
@@ -25,8 +25,7 @@ import imlui.runtime.item_size;
 import imlui.runtime.layout_box;
 import imlui.runtime.layout_cache;
 import imlui.types.props;
-import imlui.ui.renderer;
-import imlui.ui.stack_layout;
+import imlui.types.render_host;
 
 export namespace imlui {
 
@@ -41,8 +40,8 @@ public:
     public:
         Child(const Frame& frame, const luaui::Node& node);
         /// A child forEachChild() met: what the passes over its siblings learned of it on this frame is reused
-        /// (Renderer::ChildRef).
-        Child(const Frame& frame, const Renderer::ChildRef& ref);
+        /// (RenderHost::ChildRef).
+        Child(const Frame& frame, const RenderHost::ChildRef& ref);
 
         /// Renders the child at the ImGui cursor, through the renderer's per-element wrapper. False when it's
         /// hidden or of an unknown type. A rendered visual child is the last ImGui item afterwards (its group),
@@ -68,7 +67,7 @@ public:
         [[nodiscard]] const luaui::Node& node() const;
         /// The element type (`__type`), e.g. "Spacer".
         [[nodiscard]] std::string type() const;
-        /// The child's ImGui ID in the parent's ID scope, made from its identity (Renderer::elementId: its
+        /// The child's ImGui ID in the parent's ID scope, made from its identity (RenderHost::elementId: its
         /// instance's id, never reused, so a child that replaces a collected one at the same table address starts
         /// fresh): the ID of the scope it renders in, the key of its size in the layout cache
         /// (imlui.runtime.layout_cache), and a key for per-child state in ImGui::GetStateStorage().
@@ -113,9 +112,9 @@ public:
     private:
         const Frame& m_frame;
         luaui::Node m_node;
-        Renderer::ChildRef m_ref;
-        /// Its identity and kind, looked up once (Renderer::identity): render() needs no other lookup.
-        Renderer::Types::Identity m_identity;
+        RenderHost::ChildRef m_ref;
+        /// Its identity and kind, looked up once (RenderHost::identity): render() needs no other lookup.
+        RenderHost::Types::Identity m_identity;
         ImGuiID m_id;
         bool m_visual;
         /// The last intrinsicSize() query (maxWidth, result): a layout asks for the width and the height.
@@ -125,7 +124,7 @@ public:
     /// `instances` (may be null) resolves typed children for Child::as(); the TypeRegistry passes its own.
     /// `fillsWidth`: the element's type fills the width when `width` is unset (TypeBuilder::fillsWidth /
     /// fillsWidthWhen), so size("width") and resolvedWidth() treat an unset width as a fill.
-    Frame(Renderer& renderer, const luaui::Node& node, const InstanceLookup* instances = nullptr,
+    Frame(RenderHost& renderer, const luaui::Node& node, const InstanceLookup* instances = nullptr,
           bool fillsWidth = false);
 
     // ---- children
@@ -157,7 +156,7 @@ public:
     /// The same for the children of another element.
     template <class F>
     void forEachChild(const luaui::Node& parent, F&& f) const {
-        m_renderer.forEachChild(parent, [&](const Renderer::ChildRef& ref) {
+        m_renderer.forEachChild(parent, [&](const RenderHost::ChildRef& ref) {
             if (!ref.shown()) return;
             Child child{*this, ref};
             f(child);
@@ -226,7 +225,7 @@ public:
     [[nodiscard]] const Theme& theme() const;
     [[nodiscard]] const Scheme& scheme() const;
 
-    /// The image cache that Image elements draw from (Renderer::images()); null when the host set none.
+    /// The image cache that Image elements draw from (RenderHost::images()); null when the host set none.
     [[nodiscard]] ImageCache* images() const;
 
     /// Sets the native window title (ApplicationWindow's `title`).
@@ -234,11 +233,13 @@ public:
 
     /// The element table, for anything the typed API doesn't cover (raw props, `__children`, painters).
     [[nodiscard]] const luaui::Node& node() const;
-    /// The renderer. Prefer the Frame members; they cover what the built-in elements need.
-    [[nodiscard]] Renderer& renderer() const;
+    /// The renderer, as the type layer knows it (imlui.types.render_host). Prefer the Frame members; they cover what
+    /// the built-in elements need. Code above the type layer that needs the whole Renderer (its culling, the stack
+    /// layout's StackFlow) takes `Renderer::of(frame.renderer())` (imlui.ui.renderer).
+    [[nodiscard]] RenderHost& renderer() const;
 
 private:
-    Renderer& m_renderer;
+    RenderHost& m_renderer;
     const luaui::Node& m_node;
     const InstanceLookup* m_instances;
     bool m_fillsWidth;
@@ -254,12 +255,12 @@ namespace imlui {
 
 Frame::Child::Child(const Frame& frame, const luaui::Node& node)
     : m_frame{frame}, m_node{node}, m_ref{frame.m_renderer, node.state(), node.index()},
-      m_identity{frame.m_renderer.identity(node)}, m_id{Renderer::imguiId(m_identity.id)},
-      m_visual{m_identity.kind == Renderer::Types::Kind::Visual} {}
+      m_identity{frame.m_renderer.identity(node)}, m_id{RenderHost::imguiId(m_identity.id)},
+      m_visual{m_identity.kind == RenderHost::Types::Kind::Visual} {}
 
-Frame::Child::Child(const Frame& frame, const Renderer::ChildRef& ref)
+Frame::Child::Child(const Frame& frame, const RenderHost::ChildRef& ref)
     : m_frame{frame}, m_node{ref.node()}, m_ref{ref}, m_identity{ref.identity()},
-      m_id{Renderer::imguiId(m_identity.id)}, m_visual{m_identity.kind == Renderer::Types::Kind::Visual} {}
+      m_id{RenderHost::imguiId(m_identity.id)}, m_visual{m_identity.kind == RenderHost::Types::Kind::Visual} {}
 
 // Every Child is made right after its `visible` was read as true (forEachChild, withElementProp, ListView), so the
 // render doesn't read it again.
@@ -277,7 +278,7 @@ bool Frame::Child::fillsWidth() const { return m_ref.fillsWidth(); }
 const luaui::Node& Frame::Child::node() const { return m_node; }
 std::string Frame::Child::type() const { return m_node.type(); }
 ImGuiID Frame::Child::id() const { return m_id; }
-void Frame::Child::pushId() const { ImGui::PushOverrideID(m_id); } // what Renderer::pushElementId pushes
+void Frame::Child::pushId() const { ImGui::PushOverrideID(m_id); } // what RenderHost::pushElementId pushes
 
 std::optional<ImVec2> Frame::Child::intrinsicSize(float maxWidth) const {
     if (!m_visual) return std::nullopt;
@@ -325,20 +326,24 @@ ScriptObject* Frame::Child::syncProperties() const {
 
 // ------------------------------------------------------------ Frame
 
-Frame::Frame(Renderer& renderer, const luaui::Node& node, const InstanceLookup* instances, bool fillsWidth)
+Frame::Frame(RenderHost& renderer, const luaui::Node& node, const InstanceLookup* instances, bool fillsWidth)
     : m_renderer{renderer}, m_node{node}, m_instances{instances}, m_fillsWidth{fillsWidth} {}
 
 void Frame::renderChildren() { m_renderer.renderChildren(m_node); }
-void Frame::renderStack() { imlui::renderStack(m_renderer, m_node); }
-void Frame::renderStack(std::optional<double> spacing) { imlui::renderStack(m_renderer, m_node, spacing); }
+// The stack layout is the Renderer's (imlui.ui.stack_layout, through RenderHost); `spacing` is read here when it isn't
+// given.
+void Frame::renderStack() { m_renderer.renderStack(m_node, m_node.number("spacing")); }
+void Frame::renderStack(std::optional<double> spacing) { m_renderer.renderStack(m_node, spacing); }
 void Frame::renderChildren(const luaui::Node& parent) { m_renderer.renderChildren(parent); }
-void Frame::renderStack(const luaui::Node& parent) { imlui::renderStack(m_renderer, parent); }
-std::optional<ImVec2> Frame::stackSize(float maxWidth) const { return imlui::stackSize(m_renderer, m_node, maxWidth); }
+void Frame::renderStack(const luaui::Node& parent) { m_renderer.renderStack(parent, parent.number("spacing")); }
+std::optional<ImVec2> Frame::stackSize(float maxWidth) const {
+    return m_renderer.stackSize(m_node, maxWidth, m_node.number("spacing"));
+}
 std::optional<ImVec2> Frame::stackSize(const luaui::Node& parent, float maxWidth) const {
-    return imlui::stackSize(m_renderer, parent, maxWidth);
+    return m_renderer.stackSize(parent, maxWidth, parent.number("spacing"));
 }
 std::optional<ImVec2> Frame::stackSize(float maxWidth, std::optional<double> spacing) const {
-    return imlui::stackSize(m_renderer, m_node, maxWidth, spacing);
+    return m_renderer.stackSize(m_node, maxWidth, spacing);
 }
 
 bool Frame::renderElementProp(const char* key) {
@@ -377,7 +382,7 @@ const Scheme& Frame::scheme() const { return imlui::theme().scheme; }
 void Frame::setWindowTitle(std::string title) { m_renderer.setWindowTitle(std::move(title)); }
 
 const luaui::Node& Frame::node() const { return m_node; }
-Renderer& Frame::renderer() const { return m_renderer; }
+RenderHost& Frame::renderer() const { return m_renderer; }
 ImageCache* Frame::images() const { return m_renderer.images(); }
 
 } // namespace imlui
