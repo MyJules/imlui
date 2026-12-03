@@ -295,6 +295,11 @@ builds, up to the first frame.
   `init` and isn't in the new one is dropped. A key the state gained while it ran (`sel[row] = true` on a
   `state()`) carries over. A table value is taken whole: `pos = { x = 0, y = 0, z = 0 }` in the new `init` doesn't
   add `z` to the old `pos`.
+- **A state that is a list: put the list in a key.** The rules above apply to a state's own keys, and a list's
+  items are keys too: `local todos = state { "a", "b", "c" }` whose `"c"` was removed at runtime (`todos[3] = nil`)
+  gets it back from `init` after a reload (a key cleared at runtime starts from its initial value), while items
+  added at runtime carry over. A list held in a key, `state { items = { "a", "b", "c" } }`, is a value, and is
+  taken whole as it was: removed items stay removed.
 - **Not carried.** States made after the load (in a delegate built while rendering, a `Loader`'s component shown
   later, a handler) start fresh, and aren't remembered for the next reload either: the order they come in depends on
   what the user did. Watchers, connections and timers belong to the Lua state and are made again by the new script.
