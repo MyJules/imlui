@@ -50,8 +50,10 @@
 // sleep, all, next) is adopted: the C++ future settles when it does, its first value converted with LuaConvert<T>
 // then (a value that doesn't convert fails it, "bad future value (<mismatch>)"), and follows its progress. Cancelling
 // either side cancels the other: they are one future. While the Lua future is pending it keeps the C++ state alive
-// (like a promise), so onSettled handlers run although the method dropped its Future. If the Lua state closes first,
-// the C++ future is cancelled.
+// (like a promise), so onSettled handlers run although the method dropped its Future; one with no handler that only
+// the Lua future holds, and that a later read can't give back (it isn't the Lua future's first adopter), is let go
+// instead (ui.__futureAdopt asks its receiver), so a pending future read every frame keeps no state per read. If the
+// Lua state closes first, the C++ future is cancelled.
 //
 // Main thread only, except Promise (any thread), Promise::stopToken() and Progress. Unhandled-rejection reports are
 // Lua's: see src/resources/imlui/_dsl/async.lua.
@@ -149,6 +151,9 @@ private:
     virtual void resolveFromLua(lua::State* state, int idx) = 0;
     /// What the receiver of an adopted Lua future got: (kind, ...) at stack index 1 on.
     void receive(lua::State* state);
+    /// Whether this adopted state, which `holders` shared_ptrs hold (its receiver's among them), still has a use: it is
+    /// pending, and something else holds it, a C++ handler waits on it or a Lua future of another state follows it.
+    [[nodiscard]] bool used(long holders) const;
     /// Pushes the settlement arguments of the Lua link (see ui.__futureLink) and returns their number.
     int pushSettlement(lua::State* state) const;
     /// cancel(), without telling the Lua state `state` belongs to (its future cancelled itself). The futures of other
@@ -172,6 +177,7 @@ private:
     void pushCanceller(lua::State* state);
     /// Pushes the receiver of an adopted Lua future: a C closure whose upvalue holds a strong reference to this state,
     /// and whose finalizer (the future settled, or the state closing) cancels it if pending and releases it.
+    /// receiver("used") returns used(); false releases the reference (the Lua future then drops this adopter).
     void pushReceiver(lua::State* state);
     /// Arg 1: the Core (a light userdata). Pushes its settlement arguments (pushSettlement), for a protected call.
     static int luaPushSettlement(lua::State* state);
@@ -734,9 +740,9 @@ void Core::adopt(lua::State* state, int idx) {
     pushReceiver(state);
     // A future that settled already settles this one inside the call, before the link is kept: Lua isn't told back.
     lua::call(state, 3, 1);
-    // Weak: the Lua future holds its link. One that Lua dropped while pending can't settle any more, and goes (its
-    // receiver's finalizer cancels this state), instead of staying in the registry for good, held by this state's
-    // link (which the receiver kept alive).
+    // Weak: the Lua future holds its link (one for all its adopters). One that Lua dropped while pending can't settle
+    // any more, and goes (its receiver's finalizer cancels this state), instead of staying in the registry for good,
+    // held by this state's link (which the receiver kept alive).
     m_links.push_back({LuaFunction{state, -1, LuaFunction::weak}, lua::mainthread(state), true});
     lua::pop(state);
 }
@@ -801,8 +807,23 @@ void Core::pushReceiver(lua::State* state) {
     lua::pushcclosure(state, &luaReceive, 1);
 }
 
+bool Core::used(long holders) const {
+    if (m_status != FutureStatus::Pending) return false;
+    if (holders > 1 || !m_handlers.empty() || !m_progressHandlers.empty()) return true;
+    return std::ranges::any_of(m_links, [](const Link& link) { return !link.adopted && !link.fn.expired(); });
+}
+
 int Core::luaReceive(lua::State* state) {
-    const auto* strong = taggedAt<StrongCore>(state, lua::upvalueindex(1), strongTag);
+    auto* strong = taggedAt<StrongCore>(state, lua::upvalueindex(1), strongTag);
+    if (lua::type(state, 1) == lua::Type::String && lua::tostring(state, 1) == "used") {
+        // ui.__futureAdopt asks for an adopter that isn't the future's first: one C++ dropped without a handler is let
+        // go (it can't be reached again: the Lua future's __core is another state). It is destroyed in a posted
+        // function, like in receiverGc: its links must not be released while this state may be closing.
+        const bool use = strong && *strong && (*strong)->used(strong->use_count());
+        if (!use && strong && *strong) imlui::post([core = std::move(*strong)] {});
+        lua::pushboolean(state, use);
+        return 1;
+    }
     if (!strong || !*strong) return 0;
     const std::shared_ptr<Core> core = *strong; // a handler may drop the receiver
     luaui::catchCxx(state, [&] { core->receive(state); }, "Future");

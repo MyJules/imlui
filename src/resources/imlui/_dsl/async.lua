@@ -23,8 +23,9 @@ local addTimer, checkDelay = dsl.addTimer, dsl.checkDelay
 -- released when it is cancelled), __handled (something takes its outcome: an awaiter, next/catch, all, a C++
 -- handler), __resolvable (made by future()), __core (the C++ future it was pushed from or read into: a userdata C++
 -- reads back), __cxx (pushed from C++: cancel() cancels the C++ side first), __link (pushed from C++: the function C++
--- settles it through, which C++ may not keep itself), __adopters (read into C++: the links C++ cancels it through, kept
--- only by the future), __trace (a Lua error's traceback, for the report).
+-- settles it through, which C++ may not keep itself), __adopterLink (read into C++: the link C++ cancels it through,
+-- one for every C++ future that adopted it, kept only by the future), __trace (a Lua error's traceback, for the
+-- report).
 --
 -- Handlers run synchronously when a future settles: an awaiting coroutine resumes inside the resolve(), the timer or
 -- the posted C++ function that settled it, inside a frame or outside one. Settling requests a frame.
@@ -57,17 +58,20 @@ end
 -- The list of those rejections now, for the memory stats (reportUnhandled replaces it).
 local function unhandledList() return unhandled end
 
--- The future each owned entry of a future's handler or progress list works for (see onSettle): [fn] = owner. Weak keys:
--- an entry goes with its function.
+-- What each owned entry of a future's handler or progress list works for (see onSettle): [fn] = owner, a future
+-- or a function that says whether the entry still has a use (an adopter's, see ui.__futureAdopt). Weak keys: an entry
+-- goes with its function.
 local entryOwner = setmetatable({}, WEAK_KEYS)
 
--- Whether entry `fn` still has something to do: it has no owner, or its owner is pending.
+-- Whether entry `fn` still has something to do: it has no owner, its owner is pending, or its owner function says so.
 local function wanted(fn)
     local owner = entryOwner[fn]
-    return owner == nil or owner.state == "pending"
+    if owner == nil then return true end
+    if type(owner) == "function" then return owner() end
+    return owner.state == "pending"
 end
 
--- Appends `fn` (owned by future `owner`, if given) to `list`, a future's __handlers or __onProgress. Each time the list
+-- Appends `fn` (owned by `owner`, if given) to `list`, a future's __handlers or __onProgress. Each time the list
 -- has doubled since it was last compacted, the entries whose owner settled meanwhile go first (not while the list is
 -- being run): a long-pending future that timeouts come and go on (`timeout(ready, 50)` every second for hours) keeps
 -- about the entries of the consumers still waiting, not one per consumer it ever had. The others keep their order.
@@ -644,10 +648,20 @@ end
 -- follows it through `receiver` (a C function): receiver("done", values...), receiver("failed", message),
 -- receiver("cancelled"), receiver("progress", value). Returns the link C++ keeps: link() returns the future,
 -- link("cancelled") cancels it. `core` is set as f.__core unless it has one.
+--
+-- The first adopter becomes f.__core (a later read as its type is that C++ future again), kept while f is pending. A
+-- later one (a read as another type, or after the first went) is owned by receiver("used"): once C++ dropped its future
+-- without a handler on it, that lets the C++ state go and says false, and addEntry drops its two entries as the
+-- lists grow. So a pending future read into C++ every frame keeps about the adopters that still have a use.
 function ui.__futureAdopt(f, core, receiver)
-    if f.__core == nil then f.__core = core end
+    local owner
+    if f.__core == nil then
+        f.__core = core
+    else
+        owner = function() return receiver("used") end
+    end
     if f.state == "pending" then
-        addProgress(f, function(value) receiver("progress", value) end)
+        addProgress(f, function(value) receiver("progress", value) end, owner)
         if f.progress ~= nil then receiver("progress", f.progress) end
     end
     onSettle(f, function()
@@ -658,19 +672,18 @@ function ui.__futureAdopt(f, core, receiver)
         else
             receiver("cancelled")
         end
-    end)
-    local function link(kind)
-        if kind == nil then return f end
-        if kind == "cancelled" then FUTURE_METHODS.cancel(f) end
+    end, owner)
+    -- One link serves every adopter: it only returns or cancels the future. The future holds it (C++'s handles are
+    -- weak): once Lua drops a pending future, nothing can settle it, and it goes with its receivers, whose finalizers
+    -- cancel the C++ side.
+    local link = f.__adopterLink
+    if link == nil then
+        link = function(kind)
+            if kind == nil then return f end
+            if kind == "cancelled" then FUTURE_METHODS.cancel(f) end
+        end
+        f.__adopterLink = link
     end
-    -- The future holds the links (C++'s handle is weak): once Lua drops a pending future, nothing can settle it, and it
-    -- goes with its receiver, whose finalizer cancels the C++ side.
-    local adopters = f.__adopters
-    if adopters == nil then
-        adopters = {}
-        f.__adopters = adopters
-    end
-    adopters[#adopters + 1] = link
     return link
 end
 

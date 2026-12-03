@@ -339,12 +339,19 @@ TEST_F(LifetimeLeakTest, ReloadsLeaveNothingBehind) {
         ASSERT_EQ(m_h->run("service:ping()"), "");
         runPosted();
     };
+    // The live state's own garbage is in the count too (Lua allocates from the CRT heap): uncollected, it is 0 or about
+    // 50 KB depending on where the collector stands after the script ran, which is noise here. Measured after a full
+    // collection, only what the closed states left remains.
+    const auto measure = [&] {
+        EXPECT_EQ(m_h->run("collectgarbage(); collectgarbage()"), "");
+        return heapBytes();
+    };
     for (int i = 0; i < 20; ++i)
         cycle();
-    const std::optional<std::size_t> before = heapBytes();
+    const std::optional<std::size_t> before = measure();
     for (int i = 0; i < 180; ++i)
         cycle();
-    const std::optional<std::size_t> after = heapBytes();
+    const std::optional<std::size_t> after = measure();
     EXPECT_EQ(liveHolders, 1);
     EXPECT_EQ(liveKeepers, 1);
     if (!before || !after) GTEST_SKIP() << "no debug CRT: the heap isn't counted";

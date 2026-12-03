@@ -1836,6 +1836,10 @@ void Lab::after(imlui::Future<Report> f) { // lab:after(f), lab:after(async(fn)(
   handlers run even when the method kept no `Future`. If the Lua state closes first (hot reload, shutdown), the C++
   future is cancelled (at the next loop iteration). The C++ side doesn't keep the Lua future: one that Lua dropped while
   pending can never settle, so it is collected, and that cancels the C++ future too (at the next loop iteration).
+  Reading the same pending Lua future over and over (every frame) costs nothing that stays: a read as the type of its
+  first read gives that first C++ future back, and a read as another type whose `Future` C++ dropped without an
+  `onSettled`/`onProgress` handler (and didn't push into another Lua state) is let go, with its Lua entries, the next
+  time the Lua future's lists grow. A settled Lua future read again adds nothing to it.
 - A non-future argument raises `bad argument #1 to 'lab:after' (future expected, got number)`.
 
 **Any future: `Future<void>`.** `T` decides which Lua futures a parameter takes. `Future<void>` takes **every** Lua
