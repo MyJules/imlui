@@ -970,7 +970,8 @@ Text { text = function() return loading.state == "pending" and "Loading..." or "
   reported.
 - **Long-pending futures.** What a consumer that settled (a `timeout` that fired or was cancelled, a cancelled `next`,
   a decided `race`) left on a future still pending is dropped: a `setInterval` that calls `timeout(ready, 50)` for hours
-  on a future that stays pending keeps about the handlers of the consumers still waiting, not one per call.
+  on a future that stays pending keeps about the handlers of the consumers still waiting, not one per call. The same
+  holds for a future passed to C++ methods over and over: the C++ futures the methods dropped are let go.
 - **Futures as C++ arguments.** A method declared with an `imlui::Future<T>` parameter takes any future (`lab:after(f)`);
   it settles from this one (its first value converted to `T`; one that doesn't convert fails the C++ side with
   the field path). Passing a future counts as handling its rejection. A `Future<void>` parameter takes every future
