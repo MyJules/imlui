@@ -1,0 +1,178 @@
+-- imlui._dsl.frame: a part of the DSL, internal (not a module for scripts). src/resources/imlui.lua runs it
+-- once per Lua state, after the parts before it, with `ui` and `dsl` (what the parts share): see "The parts" there.
+--
+-- ui.__tick, which the engine calls at the start of every frame (timers, ticking elements, frame callbacks), the
+-- snackbar, logging and the native functions ui passes on.
+local ui, dsl = ...
+if type(dsl) ~= "table" then error("imlui._dsl.frame is a part of the DSL, not a module: require \"imlui\"", 2) end
+local native, types = dsl.native, dsl.types
+local timers, frameCallbacks = dsl.timers, dsl.frameCallbacks
+local listenerOf, dropRecord, liveFns, callReporting = dsl.listenerOf, dsl.dropRecord, dsl.liveFns, dsl.callReporting
+local unpinIds, rotatePresenceHold, droppedTicking = dsl.unpinIds, dsl.rotatePresenceHold, dsl.droppedTicking
+local reportUnhandled = dsl.reportUnhandled
+
+-------------------------------------------------------------------------------
+-- The frame
+-------------------------------------------------------------------------------
+
+-- Scratch lists of ui.__tick, reused from frame to frame instead of a new table each (a frame with nothing due makes
+-- no garbage). Taken while in use (the local is nil then): a callback that runs ui.__tick again (a test, a script
+-- driving frames by hand) gets fresh ones and doesn't clobber the outer call's. Emptied after use, so they hold no
+-- callback alive and the next use starts at length 0.
+local dueScratch, frameScratch = {}, {}
+
+-- The order timers fire in when several come due in one frame: by due time, then by the order they were set.
+local function dueFirst(a, b)
+    local da, db = timers[a].due, timers[b].due
+    if da ~= db then return da < db end
+    return a < b
+end
+
+--- Called by the engine at the start of every frame. Returns the seconds until
+--- the next timer is due (nil when there are no timers), so the engine wakes up for it.
+function ui.__tick(now)
+    -- The tree holds what it shows now; ids no longer keep their elements (see `pinned` in the elements part).
+    unpinIds()
+    rotatePresenceHold()
+    reportUnhandled()
+    -- Collect first: callbacks may add or clear timers.
+    local due = dueScratch or {}
+    dueScratch = nil
+    local ndue = 0
+    for id, t in pairs(timers) do
+        if listenerOf(t.rec) == nil then
+            timers[id] = nil -- set in a scope that was collected since (clearing a field during pairs is allowed)
+        elseif now >= t.due then
+            ndue = ndue + 1
+            due[ndue] = id
+        end
+    end
+    -- In the order they came due (then the order they were set), not pairs' order: a timeout of 10 ms and one of 20 ms
+    -- that both come due in one frame fire in that order.
+    if ndue > 1 then table.sort(due, dueFirst) end
+    for i = 1, ndue do
+        local id = due[i]
+        due[i] = nil -- emptied as it goes: the list is empty again however the loop ends
+        local t = timers[id]
+        local fn = t and listenerOf(t.rec)
+        if fn == nil then
+            if t then timers[id] = nil end
+        else
+            if t.rep then
+                -- The next period starts where this one ended, not at the frame time (frames come late: the period
+                -- would drift). A frame later than a whole period skips the missed ones: one call per frame.
+                t.due = t.due + (math.floor((now - t.due) / t.interval) + 1) * t.interval
+            else
+                timers[id] = nil
+                dropRecord(t.rec)
+            end
+            callReporting(fn)
+        end
+    end
+    dueScratch = due
+    -- C++ elements that tick every frame, rendered or not (Timer). Dropped children with a ticking element are
+    -- collected first, so a Timer that a container dropped and nothing references stops now (see `dropped` above).
+    if types ~= nil and types.tick then
+        if ui.__dropped then
+            ui.__dropped = false
+            if droppedTicking() then collectgarbage() end
+        end
+        callReporting(types.tick, now)
+    end
+    -- Iterate a snapshot: a callback may remove itself (or others), or add one, while running; the frame calls the
+    -- ones there were when it started (their functions: one removed meanwhile still runs this frame). No limit on how
+    -- many there are (a loop, not table.unpack).
+    if frameCallbacks[1] ~= nil then
+        local snapshot = frameScratch or {}
+        frameScratch = nil
+        for i = 1, liveFns(frameCallbacks, snapshot) do
+            local fn = snapshot[i]
+            snapshot[i] = nil
+            callReporting(fn, now)
+        end
+        frameScratch = snapshot
+    end
+    local nextDue
+    for _, t in pairs(timers) do
+        -- A NaN due time never comes (and math.max(0, NaN) is 0: a frame every iteration); the checks above keep
+        -- it out, this keeps it from spinning the loop if one gets in anyway.
+        if t.due == t.due and (not nextDue or t.due < nextDue) then nextDue = t.due end
+    end
+    return nextDue and math.max(0, nextDue - now) or nil
+end
+
+-- Snackbar: one app-wide instance, rendered by the engine above everything.
+local snack = ui.element("Snackbar") { shownAt = -1 }
+ui.__overlays = { snack }
+
+--- Shows a brief message at the bottom of the window.
+---   ui.snackbar("Item removed", { action = "Undo", onAction = fn, duration = 4000, closable = false })
+function ui.snackbar(text, opts)
+    opts = opts or {}
+    snack.text = text
+    snack.actionText = opts.action or ""
+    snack.onAction = opts.onAction and function() opts.onAction() end or nil
+    snack.duration = opts.duration or 4000
+    snack.closable = opts.closable or false
+    snack.shownAt = native.time()
+end
+
+-- Logging goes through spdlog on the C++ side. A message at a level that's off isn't built: no string.format, and
+-- no __tostring of the arguments (a log.debug in a binding costs a call and a check when debug is off).
+local logEnabled = native.logEnabled or function() return true end -- (a stub native without it logs everything)
+local function logAt(level)
+    return function(fmt, ...)
+        if not logEnabled(level) then return end
+        local msg = select("#", ...) > 0 and string.format(fmt, ...) or tostring(fmt)
+        native.log(level, msg)
+    end
+end
+ui.log = { trace = logAt("trace"), debug = logAt("debug"), info = logAt("info"),
+           warn = logAt("warn"), error = logAt("error"),
+           --- enabled(level) -> whether log[level] logs, for a message that costs something to gather.
+           enabled = logEnabled }
+
+--- print() in UI scripts logs at info level.
+function ui.print(...)
+    if not logEnabled("info") then return end
+    local parts = {}
+    for i = 1, select("#", ...) do parts[i] = tostring((select(i, ...))) end
+    native.log("info", table.concat(parts, "\t"))
+end
+
+ui.time = native.time
+ui.deltaTime = native.deltaTime
+ui.fps = native.fps
+ui.isDark = native.isDark
+ui.imguiVersion = native.imguiVersion
+ui.quit = native.quit
+ui.reload = native.reload
+ui.setTitle = native.setTitle
+ui.textSize = native.textSize
+
+-- Scaling: sizes are in dp; dp -> pixels = monitor content scale * user zoom.
+ui.zoom = native.zoom                       -- zoom() -> current (or pending) zoom factor
+ui.setZoom = native.setZoom                 -- setZoom(z), clamped to 0.5..3, applied next frame
+ui.dpiScale = native.dpiScale               -- dpiScale() -> effective dp -> pixel factor
+ui.contentScale = native.contentScale       -- contentScale() -> monitor content scale
+ui.setZoomShortcuts = native.setZoomShortcuts -- setZoomShortcuts(false) turns off Ctrl +/-/0/wheel
+
+-- Culling: containers skip the children out of view (only their cached size is laid out). On by default.
+ui.setCulling = native.setCulling           -- setCulling(false) renders every child, for debugging and comparison
+ui.culling = native.culling                 -- culling() -> whether it's on
+
+-- Window size (dp) and Material 3 window size classes.
+ui.windowSize = native.windowSize           -- windowSize() -> w, h of the window in dp (pixels / dpiScale())
+ui.sizeClass = native.sizeClass             -- sizeClass() -> "compact" | "medium" | "expanded" | "large" | "extraLarge"
+ui.sizeClassFor = native.sizeClassFor       -- sizeClassFor(widthDp) -> name
+ui.setWindowSize = native.setWindowSize     -- setWindowSize(w, h) in dp (times the content scale), after this frame
+
+-- The window's caption actions and state, for an app that draws its own title bar (ApplicationWindow { titleBar = false },
+-- TitleBar): minimize, maximize and restore apply after this frame; close quits as the OS's close button does.
+ui.minimizeWindow = native.minimizeWindow
+ui.maximizeWindow = native.maximizeWindow
+ui.restoreWindow = native.restoreWindow
+ui.toggleMaximizeWindow = native.toggleMaximizeWindow -- maximize, or restore when maximized
+ui.closeWindow = native.closeWindow
+ui.windowMaximized = native.windowMaximized -- windowMaximized() -> bool, as the frame began
+ui.windowFocused = native.windowFocused     -- windowFocused() -> bool: the window is the active one
