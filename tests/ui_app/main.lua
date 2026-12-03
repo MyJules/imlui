@@ -11,6 +11,10 @@ fruits = { "Apple", "Banana", "Cherry" }
 -- IMLUI_UI_APP_VIEWPORTS=1: multi-viewports on (ui_tests.watch_viewports: injected clicks with viewports on).
 local viewports = os.getenv("IMLUI_UI_APP_VIEWPORTS") == "1"
 
+-- Picked by platform while the app builds (tests/platform_test.lua: the runner's --platform is set by then). A global,
+-- not an element, so the snapshots don't depend on it.
+saveShortcut = byPlatform { macos = "Cmd+S", default = "Ctrl+S" }
+
 return ApplicationWindow {
     title = "UI test app", width = 640, height = 480, viewports = viewports,
     org = "imlui", app = "ui_test_app", -- ui.storage (in a temporary folder per test)

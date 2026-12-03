@@ -64,6 +64,9 @@ struct UiTestsConfig {
     std::string entry = "app:/main.lua"; ///< the app's main script, which returns the root element
     float width = 1280.0f;               ///< the display size in pixels (the dp scale is 1)
     float height = 800.0f;
+    /// The platform the app is loaded as (`--platform <name>`): `ui.platform` is set to it before the app's entry
+    /// script runs, so the app builds that platform's UI. Empty: the build's own (`native.platform()`).
+    std::string platform;
     /// Which tests run: a test whose id (`<file>::<name>`) is the filter; when no id is, those whose id contains it,
     /// or matches it as a glob when it has `*` or `?` (`*` any characters, `?` one). Empty: all.
     std::string filter;
@@ -100,7 +103,7 @@ struct UiTestsConfig {
 };
 
 /// A config for `tests` of `app` from the command line: `--list`, `--filter <pattern>` (or `--filter=<pattern>`),
-/// `--size <width>x<height>` (or `--size=...`), `--snapshots <dir>` (or `--snapshots=<dir>`), `--update-snapshots`,
+/// `--size <width>x<height>` (or `--size=...`), `--platform <name>` (or `--platform=<name>`), `--snapshots <dir>` (or `--snapshots=<dir>`), `--update-snapshots`,
 /// and the watch mode's `--watch`, `--slow <ms>` (or `--slow=<ms>`),
 /// `--step` and `--no-pause`, which need `--watch`. Anything else is a usage error (UiTestsConfig::usageError).
 [[nodiscard]] UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> app,
@@ -238,16 +241,20 @@ constexpr std::string_view hostName = "__uitest_host";
 constexpr std::string_view snapshotsName = "__uitest_snapshots";
 /// The folder of the golden images in the test files' source folder.
 constexpr std::string_view snapshotFolder = "__snapshots__";
+/// What `--platform` takes: the platforms of `ui.PLATFORMS`.
+constexpr std::array<std::string_view, 5> platformNames{"windows", "macos", "linux", "android", "ios"};
 
 void printUsage(std::ostream& out) {
     out << "usage: <ui tests> [--list] [--filter <pattern>] [--size <width>x<height>] [--repeat <n>]\n"
-           "                  [--snapshots <dir>] [--update-snapshots]\n"
+           "                  [--platform <name>] [--snapshots <dir>] [--update-snapshots]\n"
            "                  [--watch [--slow <ms>] [--step] [--no-pause]]\n"
            "  --list               print the test ids (<file>::<name>), one per line\n"
            "  --filter <pattern>   run the test with that id, else those whose id contains it or matches it as a\n"
            "                       glob (* and ?)\n"
            "  --size <w>x<h>       the display size in pixels (default 1280x800); with --watch, the window's in dp\n"
            "  --repeat <n>         run every test n times; one that passes and fails is reported FLAKY\n"
+           "  --platform <name>    load the app as windows, macos, linux, android or ios (ui.platform; default:\n"
+           "                       the build's own)\n"
            "  --snapshots <dir>    the folder of t:snapshot's golden images (default: __snapshots__ in the test\n"
            "                       files' source folder)\n"
            "  --update-snapshots   write t:snapshot's golden images instead of comparing (new or changed ones)\n"
@@ -483,6 +490,10 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
             if (n < 1) config.usageError = "--repeat needs a number of runs >= 1";
             config.repeatCount = std::max(n, 1);
             repeatGiven = true;
+        } else if (auto name = optionValue(args, i, "--platform", missing)) {
+            if (missing || std::ranges::find(platformNames, std::string_view{*name}) == platformNames.end())
+                config.usageError = "--platform needs one of windows, macos, linux, android, ios";
+            config.platform = std::move(*name);
         } else if (auto filter = optionValue(args, i, "--filter", missing)) {
             if (missing) config.usageError = "--filter needs a pattern";
             config.filter = std::move(*filter);
@@ -626,7 +637,11 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
         out.message = std::move(message);
         return out;
     };
-    // The app as the Engine loads it, then the test file and the test.
+    // The platform asked for, before the app builds its UI; then the app as the Engine loads it, the test file and
+    // the test.
+    if (!m_config.platform.empty())
+        if (std::string error = h.run(std::format("ui.platform = {}", quote(m_config.platform))); !error.empty())
+            return fail("setting the platform: " + error);
     if (std::string error = h.run(std::format("{} = ui.__load({})", rootName, quote(m_config.entry))); !error.empty())
         return fail("loading " + m_config.entry + ": " + error);
     {
@@ -784,6 +799,7 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                              .maxFrames = m_config.maxFrames,
                              .width = static_cast<double>(m_config.width),
                              .height = static_cast<double>(m_config.height),
+                             .platform = m_config.platform,
                              .storage = storage.path(),
                              .activate = m_config.pauseOnFailure,
                          },

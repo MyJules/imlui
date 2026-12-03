@@ -34,7 +34,7 @@ set_tests_properties(ui_tests.failing PROPERTIES LABELS uitest TIMEOUT 300)
 # the focus, so the pointer of whoever works meanwhile isn't moved).
 add_test(NAME ui_tests.watch
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests> "-DARGS=--watch;--slow;0;--no-pause"
-                 -DEXPECT=0 "-DLINES=[==========] Running 37 UI tests.;[  PASSED  ] 37 tests." "-DNOT_LINES=FAILED"
+                 -DEXPECT=0 "-DLINES=[==========] Running 38 UI tests.;[  PASSED  ] 38 tests." "-DNOT_LINES=FAILED"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 add_test(NAME ui_tests.watch_failing
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_failing> "-DARGS=--watch;--slow;0;--no-pause"
@@ -51,5 +51,18 @@ add_test(NAME ui_tests.watch_viewports
                  -DEXPECT=0 "-DLINES=[       OK ] counter_test.lua::counts clicks;[  PASSED  ] 2 tests." "-DNOT_LINES=FAILED"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 set_tests_properties(ui_tests.watch_viewports PROPERTIES ENVIRONMENT IMLUI_UI_APP_VIEWPORTS=1)
-set_tests_properties(ui_tests.watch ui_tests.watch_failing ui_tests.watch_viewports
+# --platform: the app loaded as another platform than the build's (macos), headless and in watch mode;
+# tests/platform_test.lua reads the platform asked for from IMLUI_UI_APP_PLATFORM. watch_run.cmake checks the output.
+add_test(NAME ui_tests.platform
+         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests> "-DARGS=--platform;macos;--filter;platform_test.lua"
+                 -DEXPECT=0 "-DLINES=[  PASSED  ] 2 tests." "-DNOT_LINES=FAILED"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
+set_tests_properties(ui_tests.platform PROPERTIES LABELS uitest TIMEOUT 300 ENVIRONMENT IMLUI_UI_APP_PLATFORM=macos)
+add_test(NAME ui_tests.watch_platform
+         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests>
+                 "-DARGS=--watch;--slow;0;--no-pause;--platform;macos;--filter;platform_test.lua"
+                 -DEXPECT=0 "-DLINES=[  PASSED  ] 2 tests." "-DNOT_LINES=FAILED"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
+set_tests_properties(ui_tests.watch_platform PROPERTIES ENVIRONMENT IMLUI_UI_APP_PLATFORM=macos)
+set_tests_properties(ui_tests.watch ui_tests.watch_failing ui_tests.watch_viewports ui_tests.watch_platform
                      PROPERTIES LABELS gl TIMEOUT 300 RUN_SERIAL ON)

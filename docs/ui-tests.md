@@ -146,6 +146,7 @@ at run time.
 | `--list` | Prints the tests, one id per line (`counter_test.lua::counts clicks`), and exits. |
 | `--filter <pattern>` | Runs the tests whose id is `<pattern>`, matches it as a glob (with `*` or `?`), or contains it. |
 | `--size <W>x<H>` | The display size in pixels (default 1280x800); with `--watch`, the window's size in dp. |
+| `--platform <name>` | Loads the app as `windows`, `macos`, `linux`, `android` or `ios`: `ui.platform` is set to it before the app's entry script runs, so the app builds that platform's UI ([Platform](lua-api.md#platform)), and the test sees the same value. `native.platform()` still gives the build's own. Default: the build's own. Headless and with `--watch`. |
 | `--repeat <n>` | Runs every selected test `n` times, each in a fresh state. A test that passes on some runs and fails on others is reported `[  FLAKY   ] <id> (failed k of n runs)` with its first failure, and counts as failed. Not with `--watch`. |
 | `--snapshots <dir>` | The folder of `t:snapshot`'s golden images (default: `__snapshots__` in the test files' source folder). See [Screenshots](#screenshots). |
 | `--update-snapshots` | Writes the golden images instead of comparing: the missing ones and those that don't match. Not with `--watch`. |

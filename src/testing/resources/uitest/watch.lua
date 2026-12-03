@@ -30,6 +30,9 @@ local entry = session.entry
 
 session:begin()
 
+-- The platform asked for (--platform), before the app builds its UI, as headless.
+if session.platform ~= "" then ui.platform = session.platform end
+
 --- The app, loaded as the Engine loads it. A failure fails the test (as headless) and leaves an empty window.
 local failure = nil
 local ok, root = xpcall(ui.__load, function(e) return debug.traceback(tostring(e), 2) end, entry)

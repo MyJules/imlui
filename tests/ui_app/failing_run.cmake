@@ -100,6 +100,8 @@ expect_line("${out}" "the coin: expected 1, got 2")
 run_exe(out 0 --repeat 3 --filter "passes")
 expect_line("${out}" "[       OK ] expect_test.lua::passes")
 run_exe(out 2 --repeat 0) # a usage error (the message goes to stderr)
+run_exe(out 2 --platform widows) # not a platform: a usage error
+run_exe(out 2 --platform) # no name: a usage error
 
 # t:snapshot: the image taken and the difference are written next to the executable, and named.
 get_filename_component(exe_dir "${EXE}" DIRECTORY)
