@@ -57,6 +57,7 @@ import imlui.runtime.main_thread;
 import imlui.runtime.main_timers;
 import imlui.runtime.owned_windows;
 import imlui.ui.renderer;
+import imlui.ui.stack_layout;
 import imlui.ui.touch_scroll;
 import imlui.ui.window_controls;
 import imlui.ui.window_drag;
@@ -183,7 +184,7 @@ private:
     EngineConfig m_config;
     platform::Window m_window;
     TypeRegistry m_types;
-    Renderer m_renderer{m_types};
+    Renderer m_renderer{m_types, stackLayout()};
     ImageCache m_images{m_config.resources}; ///< what Image elements draw; outlives the ImGui context (see ~ImageCache)
     HostSettings m_settings{m_renderer};     ///< title, zoom, zoom shortcuts, window size: what m_hooks set
     luaui::NativeHooks m_hooks;

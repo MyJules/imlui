@@ -39,8 +39,18 @@ export namespace imlui {
 
 class Renderer final : public RenderHost {
 public:
-    /// `types` must outlive the renderer.
-    explicit Renderer(Types& types);
+    /// The stack layout's functions (imlui.ui.stack_layout's stackLayout()). That module is built on the Renderer, so
+    /// this one can't import it: whoever makes a Renderer (the Engine, the test harness) passes them in.
+    struct StackLayout {
+        float (*render)(Renderer&, const luaui::Node&, std::optional<double>) = nullptr;
+        std::optional<ImVec2> (*size)(Renderer&, const luaui::Node&, float, std::optional<double>) = nullptr;
+    };
+
+    /// `types` must outlive the renderer. `stack`: imlui::stackLayout() (imlui.ui.stack_layout), what
+    /// Frame::renderStack and Frame::stackSize run; without it they report an error and render the children plainly.
+    Renderer(Types& types, const StackLayout& stack);
+    /// Whether the stack layout was passed in (both functions).
+    [[nodiscard]] bool hasStackLayout() const { return m_stack.render && m_stack.size; }
 
     /// The Renderer a Frame renders through (Frame::renderer()): it is the only RenderHost.
     [[nodiscard]] static Renderer& of(RenderHost& host) { return static_cast<Renderer&>(host); }
@@ -59,17 +69,10 @@ public:
     /// render() of an element whose `visible` the caller has just read as true: not read again.
     bool renderShown(lua::State* state, int idx);
     bool renderShown(const luaui::Node& node, const Types::Identity& identity) override;
-    /// Through imlui.ui.stack_layout, which installs itself (setStackLayout()).
+    /// Through the stack layout passed to the constructor.
     float renderStack(const luaui::Node& node, std::optional<double> spacing) override;
     [[nodiscard]] std::optional<ImVec2> stackSize(const luaui::Node& node, float maxWidth,
                                                   std::optional<double> spacing) override;
-    /// The stack layout's functions. imlui.ui.stack_layout is built on the Renderer, so this module can't import it:
-    /// it installs them as the program starts (a static of its own).
-    struct StackLayout {
-        float (*render)(Renderer&, const luaui::Node&, std::optional<double>) = nullptr;
-        std::optional<ImVec2> (*size)(Renderer&, const luaui::Node&, float, std::optional<double>) = nullptr;
-    };
-    static void setStackLayout(const StackLayout& layout);
 
     /// Whether the children of `node` that are out of view are skipped (imlui.ui.culling): culling is on
     /// (ui.setCulling) and `node`'s `cull` prop isn't false. renderStack() and Grid cull.
@@ -196,6 +199,10 @@ private:
         IdMap<std::unique_ptr<CullMemo>> byId; ///< (a Culling points into its memo: they stay put)
     };
 
+    /// Reports, once, that the stack layout wasn't passed in.
+    static void reportNoStackLayout();
+
+    StackLayout m_stack;
     CullMemos m_cullMemos;
     PointerProps m_pointer;   ///< `hovered`, `pressed`, a common `onClicked` (imlui.ui.pointer_props)
     int m_convergeFrame = -1; ///< the frame m_convergeLeft is for
@@ -293,25 +300,29 @@ private:
 
 } // namespace
 
-namespace {
-
-/// The stack layout's functions (Renderer::setStackLayout). Constant-initialized: imlui.ui.stack_layout's static sets
-/// them, whatever the order of the statics.
-constinit Renderer::StackLayout stackLayout{};
-
-} // namespace
-
-void Renderer::setStackLayout(const StackLayout& layout) { stackLayout = layout; }
+void Renderer::reportNoStackLayout() {
+    luaui::reportError("the Renderer was made without the stack layout (pass imlui::stackLayout() from "
+                       "imlui.ui.stack_layout to its constructor): stacks render their children unplaced");
+}
 
 float Renderer::renderStack(const Node& node, std::optional<double> spacing) {
-    return stackLayout.render(*this, node, spacing);
+    if (!m_stack.render) [[unlikely]] {
+        reportNoStackLayout();
+        renderChildren(node);
+        return ImGui::GetCursorScreenPos().x;
+    }
+    return m_stack.render(*this, node, spacing);
 }
 
 std::optional<ImVec2> Renderer::stackSize(const Node& node, float maxWidth, std::optional<double> spacing) {
-    return stackLayout.size(*this, node, maxWidth, spacing);
+    if (!m_stack.size) [[unlikely]] {
+        reportNoStackLayout();
+        return std::nullopt;
+    }
+    return m_stack.size(*this, node, maxWidth, spacing);
 }
 
-Renderer::Renderer(Types& types) : RenderHost{types} {
+Renderer::Renderer(Types& types, const StackLayout& stack) : RenderHost{types}, m_stack{stack} {
     // The memos of culled lists and tracked states: dropped once their elements stop rendering for a while. Their
     // bytes are the maps' slots (a memo's own allocation not included). (The children memos are RenderHost's.)
     const auto add = [&](const char* name, diag::Bound bound, auto size) {
