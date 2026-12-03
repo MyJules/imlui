@@ -1,11 +1,11 @@
 // ListView: a ScrollView whose children come from `model` / `delegate`, virtualized: it builds and renders only the
 // delegates in view (and a margin around it), and stands in empty space for the others.
 //
-// The Lua side (src/resources/imlui.lua) builds the delegates: `__count(self)` resolves the model once a render and
-// returns its length, `__range(self, first, last)` returns the delegates for model indices first..last (built on
-// demand, cached). This element decides which indices that is, from the scroll position and the items' heights:
-// `itemHeight` when it's set, otherwise the heights it measured, with their average standing in for the items it
-// hasn't rendered yet. Items above the first one in view are measured too (the margin), and when that changes where
+// The Lua side (src/resources/imlui/_dsl/containers.lua) builds the delegates: `__count(self)` resolves the model once
+// a render and returns its length, `__range(self, first, last)` returns the delegates for model indices first..last
+// (built on demand, cached). This element decides which indices that is, from the scroll position and the items'
+// heights: `itemHeight` when it's set, otherwise the heights it measured, with their average standing in for the items
+// it hasn't rendered yet. Items above the first one in view are measured too (the margin), and when that changes where
 // the first one in view starts, the scroll moves by the same amount on the next frame, so what is on screen doesn't
 // jump. With a C++ list model (`__count`'s second result), the measured heights follow their rows: the model's change
 // log (ListModel::changesSince) moves them along with insertions, removals, moves and sorts, instead of each index

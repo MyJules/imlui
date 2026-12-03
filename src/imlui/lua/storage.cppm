@@ -1,4 +1,5 @@
-// The `imlui.storage` Lua library: the native side of `ui.storage` (src/resources/imlui.lua), over a Storage.
+// The `imlui.storage` Lua library: the native side of `ui.storage` (src/resources/imlui/_dsl/scripts.lua), over a
+// Storage.
 export module imlui.lua.storage;
 
 import std;

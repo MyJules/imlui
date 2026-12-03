@@ -311,7 +311,7 @@ public:
         [[nodiscard]] bool cullsBelow() const { return m_cullsBelow; }
         /// Moves to the next child; returns whether it is visual (isVisual()), from the memo when it is the element
         /// at this position last frame: the same table, with the same instance. The table's address alone isn't
-        /// enough: Lua reuses a collected table's address (imlui.lua collects after drops), and a new element there
+        /// enough: Lua reuses a collected table's address (the DSL collects after drops), and a new element there
         /// would take the dead one's kind and key (a Dialog culled at the size of the Box it replaced). The
         /// instance's id (elementId()) is never reused; it is read without creating one (0 when there is none yet).
         bool next(const ChildRef& child);

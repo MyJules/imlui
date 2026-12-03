@@ -1,8 +1,9 @@
 # Lua API
 
-Everything here is defined in `src/resources/imlui.lua` (the DSL prelude) or in the native `imlui.native` library it
-wraps. For completion and type checks in an editor, an app writes Lua language-server definitions of all of it and of
-its registered types with `--lua-defs <dir>` ([Editor support](extending.md#editor-support-lua-definitions)).
+Everything here is defined in `src/resources/imlui.lua` (the DSL prelude) and its parts in `src/resources/imlui/_dsl/`
+([The DSL's files](architecture.md#the-dsls-files)) or in the native `imlui.native` library it wraps. For completion and
+type checks in an editor, an app writes Lua language-server definitions of all of it and of its registered types with
+`--lua-defs <dir>` ([Editor support](extending.md#editor-support-lua-definitions)).
 
 ## The script environment
 

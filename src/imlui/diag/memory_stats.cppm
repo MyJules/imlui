@@ -4,7 +4,7 @@
 // bound. Lua reads them through `native.memoryStats()` (pushMemoryStats); the dev overlay (imlui.diag.memory_overlay)
 // graphs memoryCounters(), and its warnings (imlui.diag.memory_watch) and the leak suite check them.
 //
-// Also registers the DSL's own tables (imlui.lua's timers, watchers, connections, scopes, ...: `ui.__memory()`) as
+// Also registers the DSL's own tables (the DSL's timers, watchers, connections, scopes, ...: `ui.__memory()`) as
 // `lua.dsl.<name>` stores.
 export module imlui.diag.memory_stats;
 

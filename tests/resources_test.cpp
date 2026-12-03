@@ -811,9 +811,16 @@ TEST_F(LuaResourcesTest, ImluiIsLoadedThroughTheResourceSearcher) {
     run(R"(
         assert(package.loaded.imlui == ui)
         local info = debug.getinfo(ui.element, "S")
-        assert(info.source == "@imlui:/imlui.lua", info.source)
+        assert(info.source == "@imlui:/imlui/_dsl/elements.lua", info.source)
+        -- Its parts are found as modules are, but not kept as modules: a script can't reach their internals.
+        for name in pairs(package.loaded) do assert(not name:match("^imlui%._dsl"), name) end
+        local ok, err = pcall(require, "imlui._dsl.state")
+        assert(not ok and err:match("a part of the DSL, not a module"), err)
     )");
     EXPECT_TRUE(m_frame.loadedResources().contains("imlui:/imlui.lua"));
+    // Each part is watched for hot reload, like imlui.lua.
+    for (const char* part : {"elements", "state", "presence", "containers", "async", "frame", "scripts"})
+        EXPECT_TRUE(m_frame.loadedResources().contains(std::string{"imlui:/imlui/_dsl/"} + part + ".lua")) << part;
 }
 
 TEST_F(LuaResourcesTest, LoadRunsTheEntryScriptAndRequiresComponentsNextToIt) {

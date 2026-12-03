@@ -2,8 +2,8 @@
 -- at `benchCount` (globals the bench sets), built by stress.lua's stress.build.
 --
 -- stdlib is built here, not in stress.lua: its bindings read standard globals (math, string, tostring) as free names,
--- which an app's script looks up through its own environment (chunkEnv in imlui.lua), not ui.env. A dense grid of
--- small Texts, so a few hundred of them are in view (only those render).
+-- which an app's script looks up through its own environment (chunkEnv in imlui/_dsl/scripts.lua), not ui.env. A dense
+-- grid of small Texts, so a few hundred of them are in view (only those render).
 local s = stress.s
 
 local function stdlibCell(i)

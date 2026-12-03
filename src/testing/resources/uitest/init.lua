@@ -267,9 +267,9 @@ end
 
 local SIZE_CLASSES = ui.SIZE_CLASSES
 
--- The delegates a ListView keeps (`__view`, see listRange in imlui.lua: those in view and those cached), in the order
--- it lays them out: by where they were laid out on the last frame (top to bottom, left to right), then the ones not
--- on screen, by index where the view keeps them by index.
+-- The delegates a ListView keeps (`__view`, see listRange in imlui/_dsl/containers.lua: those in view and those
+-- cached), in the order it lays them out: by where they were laid out on the last frame (top to bottom, left to right),
+-- then the ones not on screen, by index where the view keeps them by index.
 local function listViewDelegates(view)
     local nodes, order = {}, {}
     local function add(c, rank)
@@ -304,7 +304,8 @@ end
 -- Calls f(child) for the children element `el` holds now, in the order the renderer draws them: a window's menu bar,
 -- a header, what an inline container shows (a Repeater's delegates, a Loader's item, a Responsive's item then its
 -- other classes, a ListView's delegates), the positional children (an If's), `otherwise`, a context `menu`. Read
--- with rawget only, as the DSL keeps them (forEachChild in imlui.lua): nothing is called, built or remembered.
+-- with rawget only, as the DSL keeps them (forEachChild in imlui/_dsl/elements.lua): nothing is called, built or
+-- remembered.
 local function eachChild(el, f)
     local function one(c)
         if isElement(c) then f(c) end

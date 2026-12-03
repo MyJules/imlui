@@ -1,12 +1,12 @@
 // Element scopes: C++ calls of an element's functions (its bindings and on* handlers) run in the id scope the element
 // was built in, so elements they build register their ids there (a component instance's or a delegate's `ids`).
 //
-// The DSL (src/resources/imlui.lua) owns the scopes. At load it hands over, through native.setScopeHooks, a table
-// { [element] = scope } (weak keys; only elements built inside a scope are in it), `callIn(scope, fn, ...)`, which
-// calls fn(...) with that scope active and pops it however the call ends, and a table whose [1] is the scope stack in
-// use (the DSL swaps it while an async function's coroutine runs). Around a call of a function of an element, C++ code
-// pushes the element's scope on that stack itself (ElementScope), which saves the Lua call of callIn; scopedArgs()
-// passes the call through callIn instead.
+// The DSL (src/resources/imlui/_dsl/elements.lua) owns the scopes. At load it hands over, through native.setScopeHooks,
+// a table { [element] = scope } (weak keys; only elements built inside a scope are in it), `callIn(scope, fn, ...)`,
+// which calls fn(...) with that scope active and pops it however the call ends, and a table whose [1] is the scope
+// stack in use (the DSL swaps it while an async function's coroutine runs). Around a call of a function of an element,
+// C++ code pushes the element's scope on that stack itself (ElementScope), which saves the Lua call of callIn;
+// scopedArgs() passes the call through callIn instead.
 export module imlui.lua.element_scope;
 
 import std;

@@ -1,6 +1,6 @@
 // RadioButton: the Material 3 radio button with an optional label, as a typed element.
-// Buttons sharing a `group` value act as one group: src/resources/imlui.lua wraps the constructor and puts the group's
-// member set in `__radioGroup`; a click unchecks the other members through their bindings.
+// Buttons sharing a `group` value act as one group: src/resources/imlui/_dsl/elements.lua wraps the constructor and
+// puts the group's member set in `__radioGroup`; a click unchecks the other members through their bindings.
 export module imlui.ui.elements.radio_button;
 
 import std;
@@ -50,7 +50,7 @@ namespace imlui {
 
 namespace {
 
-// Unchecks the other members of the button's `group`. src/resources/imlui.lua puts the
+// Unchecks the other members of the button's `group`. src/resources/imlui/_dsl/elements.lua puts the
 // group's member set (a weak-keyed table) in `__radioGroup`.
 void uncheckRadioPeers(const luaui::Node& n) {
     lua::State* state = n.state();

@@ -265,7 +265,7 @@ double heapBytes() {
 }
 
 /// The Lua side, as one script: the heap after a full collection, the registry's entries, and the entries of each
-/// table an imlui.lua function keeps in an upvalue (found from the `ui` table, through the functions' upvalues and
+/// table a function of the DSL keeps in an upvalue (found from the `ui` table, through the functions' upvalues and
 /// the functions in those tables, two levels down), by its local name. Needs the whole debug library (fullDebug).
 constexpr std::string_view luaProbe = R"(
     collectgarbage(); collectgarbage()

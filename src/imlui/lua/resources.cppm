@@ -16,7 +16,7 @@ export namespace imlui::luaui {
 ///    `loadModule(module, folder)` is find and load with one read: the chunk (in the global environment) and its
 ///    full name, nil and find's message when there is no such module, or false and load's message.
 ///  * a package.searchers entry, second after the preload searcher, finds modules in `imlui:/`: `imlui` is
-///    `imlui:/imlui.lua`, `a.b` is `imlui:/a/b.lua` or `imlui:/a/b/init.lua`. src/resources/imlui.lua adds its
+///    `imlui:/imlui.lua`, `a.b` is `imlui:/a/b.lua` or `imlui:/a/b/init.lua`. The DSL (imlui/_dsl/scripts.lua) adds its
 ///    own entry in front of it for components next to the script.
 ///  * `require` finds nothing else: the stock file searchers are removed (the Lua-file one, which reads
 ///    `package.path`, on Windows `.\?.lua` and the like relative to the current folder, and the C and all-in-one

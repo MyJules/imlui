@@ -736,6 +736,15 @@ TEST(EmbeddedLibrary, CarriesTheLuaSideAndTheFonts) {
     Resources res;
     embedded::imlui::mount(res);
     EXPECT_EQ(text(res.read("imlui:/imlui.lua")), readSource(std::string{IMLUI_RESOURCES_DIR} + "/imlui.lua"));
+    // The DSL's parts, next to it (imlui:/imlui/_dsl/, src/resources/imlui/_dsl/).
+    int parts = 0;
+    for (const auto& entry :
+         std::filesystem::directory_iterator{std::filesystem::path{IMLUI_RESOURCES_DIR} / "imlui" / "_dsl"}) {
+        const std::string name = "imlui:/imlui/_dsl/" + entry.path().filename().string();
+        EXPECT_EQ(text(res.read(name)), readSource(entry.path())) << name;
+        ++parts;
+    }
+    EXPECT_GT(parts, 0);
     for (const char* font : {"Roboto-Regular.ttf", "Roboto-Medium.ttf", "MaterialIconsRound-Regular.otf",
                              "MaterialIconsRound-Regular.codepoints"})
         EXPECT_EQ(text(res.read(std::string{"imlui:/fonts/"} + font)),
@@ -1124,9 +1133,10 @@ TEST(ReleaseConfig, HeadlessUiRunsOnEmbeddedLuaAndFonts) {
     options.fullDebug = true; // debug.getinfo
     test::HeadlessFrame h{options};
     EXPECT_TRUE(h.resources().origin("imlui:/imlui.lua").starts_with(libraryOrigin("imlui:/")));
+    EXPECT_TRUE(h.resources().origin("imlui:/imlui/_dsl/elements.lua").starts_with(libraryOrigin("imlui:/")));
     ASSERT_EQ(h.run(R"(
         local info = debug.getinfo(ui.element, "S")
-        assert(info.source == "@imlui:/imlui.lua", info.source)
+        assert(info.source == "@imlui:/imlui/_dsl/elements.lua", info.source)
         root = Column { Text { text = "hello" }, Button { text = "ok", icon = "check" } }
     )"),
               "");

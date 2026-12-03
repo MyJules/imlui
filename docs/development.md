@@ -180,9 +180,10 @@ types.registerType<Rating>("Rating");
 - `type.nonVisual()` for elements that take no layout space (windows, timers); `setTicking(true)` for elements
   that act while they aren't rendered ([ticking elements](extending.md#ticking-elements)).
 
-**3. Lua side.** Add the name to the `BUILTIN` list in `src/resources/imlui.lua`. Any Capitalized name already works as
-a constructor, but a `BUILTIN` entry makes it a real `ui.*` field, so an element id or a global with the same name can't
-shadow it. The type registry is installed before the DSL loads, so `BUILTIN` constructors of typed elements create their
+**3. Lua side.** Add the name to the `BUILTIN` list in `src/resources/imlui/_dsl/elements.lua`. Any Capitalized name
+already works as a constructor, but a `BUILTIN` entry makes it a real `ui.*` field, so an element id or a global with
+the same name can't shadow it. The type registry is installed before the DSL loads, so `BUILTIN` constructors of typed
+elements create their
 C++ instances too.
 
 **4. Docs.** Add the element to [Elements](elements.md) and the README element table, and try it in a real window
@@ -253,8 +254,9 @@ doesn't depend on `Engine`.
    `lua::error(state, "...")` for bad arguments. A C++ exception it throws becomes the Lua error
    `imlui.native.name: what`. Lua is compiled as C++, so a Lua error unwinds like an exception: the function may raise
    with C++ objects alive (a `std::string` message, ...). If the function needs the app, add a hook to `NativeHooks`.
-2. Expose it from the prelude if scripts should call it directly: `ui.name = native.name` in `src/resources/imlui.lua`.
-   Scripts can always reach it as `native.name`.
+2. Expose it from the prelude if scripts should call it directly: `ui.name = native.name` in
+   `src/resources/imlui/_dsl/frame.lua` (with the other functions `ui` passes on). Scripts can always reach it as
+   `native.name`.
 3. Document it in [Lua API](lua-api.md#native).
 
 ## Logging
@@ -423,7 +425,8 @@ The presets but `clang-ship` and `clang-pak` are dev builds (`IMLUI_DEV_PATHS=ON
 the tools link) has an `imlui.embedded.imlui` that only names `src/resources/` and `external/fonts/`, as in an app's
 dev build. Built on its own, imlui has its install rules on (`IMLUI_INSTALL`), so the build also has an embedded copy
 of those files for the install (`imlui_files_install`, see [Architecture](architecture.md#embedding-or-not)), which
-nothing in the build links: after editing `src/resources/imlui.lua`, a build only re-embeds that copy (embed, compile,
+nothing in the build links: after editing the DSL (`src/resources/imlui.lua` or a part of it in
+`src/resources/imlui/_dsl/`), a build only re-embeds that copy (embed, compile,
 archive; the always-run file-list checks aside, nothing else runs). The tests check whichever shape the build has,
 plus both shapes of the smoke app's manifest in every configuration (`imlui.embedded.smoke_embedded`, `EMBED ON`;
 `imlui.embedded.smoke_sources`, `EMBED OFF`, dev builds only); the package tests check the install's copy. Before
@@ -646,7 +649,7 @@ stays passes. What it samples:
   only). A store registered
   tomorrow is sampled by every scenario without a change to the suite. Every sample also checks each store's hard
   bound (an LRU cap, a cap, a byte budget): one over it fails the scenario (`boundViolations`);
-- Lua: the heap after a full collection, the stack, the registry, every table an `imlui.lua` function keeps in an
+- Lua: the heap after a full collection, the stack, the registry, every table a function of the DSL keeps in an
   upvalue (timers, watchers, connections, tasks, ...) and the tables two levels below, and every object reachable
   (`lua.objects`; by root, printed to pinpoint what grows).
 
@@ -769,8 +772,9 @@ const bool registered = diag::registerCache("painter.colorSpecs", diag::Bound::c
 
 A store an object owns keeps a `diag::CacheRegistration` member instead (`ImageCache`, `Renderer`); a Lua table in the
 registry uses `diag::registerLuaTable(name, registryKey, bound)`; a table of the DSL is added to `ui.__memory()` in
-`src/resources/imlui.lua` and to `dslTables` in `memory_stats.cppm` (a test checks both lists agree; a `ui.__memory()`
-that fails is reported once as a script error, and its stores read 0). A store that knows its bytes reports them too
+`src/resources/imlui/_dsl/scripts.lua` (the part that makes it hands it on through `dsl`) and to `dslTables` in
+`memory_stats.cppm` (a test checks both lists agree; a `ui.__memory()` that fails is reported once as a script error,
+and its stores read 0). A store that knows its bytes reports them too
 (`CacheSize::bytes`): the `IdMap` stores (`layout.cache`, `cull.pins`, `presence.states`, `renderer.childMemos`,
 `renderer.cullMemos`, `renderer.tracked`) report their slot arrays, which shrink when the entries go. The leak suite
 then samples it and checks its bound, and the overlay graphs it. Registered today: `layout.cache`, `cull.pins`,
