@@ -421,3 +421,30 @@ read, so with `IMLUI_INSTALL=ON` a dev build also builds an embedded copy of the
 and rebuilds nothing the tests use. The package tests
 (`ctest --preset clang-debug -L package`, see [Development](development.md#package-tests)) build a small app against
 imlui in each of the three ways.
+
+## Android (in progress)
+
+imlui doesn't build for Android yet: there's no Android toolchain set up for it (the NDK, or clang with a libc++ that
+ships `import std`), so none of the following has been compiled or run. What is in place:
+
+- **Cross-compiling.** `imlui_rc` and `imlui_pack` run during the build, so a cross build uses copies built for the
+  build machine: `-DIMLUI_HOST_TOOLS_DIR=<folder>`, e.g. `build/clang-release/bin` after
+  `cmake --build build/clang-release --target imlui_rc imlui_pack` (see
+  [Resource tools](development.md#resource-tools)). Without it the configure stops and says so. The tests are off by
+  default (`IMLUI_BUILD_TESTS`), and an app's `imlui_add_lua_definitions` and `imlui_add_ui_tests` register nothing
+  (the executables can't run on the build machine; a native build of the app does that). A cross-compiled install
+  has no tools in `bin/`: an app built against it sets `IMLUI_HOST_TOOLS_DIR` too. `CMakePresets.json` has a hidden
+  `android-base` preset, a placeholder: its toolchain file comes from the environment variable
+  `IMLUI_ANDROID_TOOLCHAIN_FILE`, which nothing sets yet.
+- **Rendering.** `renderer = "auto"` is SDL_GPU on Vulkan, falling back to OpenGL ES 3.0 (`"opengl"` on Android); see
+  [Renderers](architecture.md#renderers).
+- **Logging** goes to logcat, tag `imlui`.
+- **SDL** is built with the same trimmed options; SDL's Java side (`SDLActivity`) isn't vendored and `SDL3.jar` isn't
+  built: the app brings them.
+
+Not done: the app side, which lives in a separate repository with its Gradle project (SDL's Java sources, the
+activity, packaging the app's native library). Its entry point needs a decision: imlui hosts have a plain `main`
+(`SDL_MAIN_HANDLED`), while `SDLActivity` calls `SDL_main` unless the activity's `getMainFunction()` names another.
+Resources must be embedded (`IMLUI_DEV_PATHS=OFF`): there's no source folder on the device, and `.pak` archives are
+looked for next to the executable, which on Android is the system's app process, not the app (reading them from the
+APK's assets isn't written). Touch, the on-screen keyboard, rotation and the pause/resume life cycle are untested.

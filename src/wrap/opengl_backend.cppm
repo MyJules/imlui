@@ -1,9 +1,15 @@
 // The OpenGL 3.3 core renderer: an SDL GL context on the window, imgui_impl_opengl3 and imgui_impl_sdl3 for OpenGL.
-// The only module that includes GL headers.
+// The only module that includes GL headers. On Android it is OpenGL ES 3.0 (every device since Android 4.3 has it,
+// and there is no desktop OpenGL): an ES context, ES headers, and ImGui's ES 3 shaders (external/CMakeLists.txt
+// defines IMGUI_IMPL_OPENGL_ES3 for the backend).
 module;
 
 #include <SDL3/SDL.h>
+#if defined(__ANDROID__)
+#include <GLES3/gl3.h> // glGetString, glViewport, glClear...: the NDK's, linked from libGLESv3
+#else
 #include <SDL3/SDL_opengl.h>
+#endif
 #include "imgui.h"
 #include "imgui_impl_opengl3.h"
 #include "imgui_impl_sdl3.h"
@@ -54,17 +60,38 @@ namespace imlui::platform {
 
 OpenGLBackend::~OpenGLBackend() { detach(); }
 
+namespace {
+
+#if defined(__ANDROID__)
+constexpr std::string_view apiName = "OpenGL ES 3.0";
+constexpr const char* glslVersion = "#version 300 es"; // ImGui's shaders for ES 3
+#else
+constexpr std::string_view apiName = "OpenGL 3.3";
+constexpr const char* glslVersion = "#version 330";
+#endif
+
+} // namespace
+
 std::string OpenGLBackend::description() const {
-    return m_device.empty() ? std::string{"OpenGL 3.3"} : std::format("OpenGL 3.3 ({})", m_device);
+    return m_device.empty() ? std::string{apiName} : std::format("{} ({})", apiName, m_device);
 }
 
 SDL_WindowFlags OpenGLBackend::prepareWindow() {
     // Read by SDL_CreateWindow (the pixel format) and when the context is created; they stay set for the
     // multi-viewport windows imgui_impl_sdl3 creates.
+#if defined(__ANDROID__)
+    // An ES context through EGL. No forward-compatible flag: it's a desktop OpenGL flag, which EGL_KHR_create_context
+    // makes an error for an ES context.
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, 0);
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+#endif
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
@@ -86,7 +113,7 @@ bool OpenGLBackend::attach(SDL_Window* window, bool vsync) {
     // while ImGui wants text (a focused text field) and stops it after, and places the IME's candidate window at the
     // caret.
     m_platformReady = ImGui_ImplSDL3_InitForOpenGL(window, m_context);
-    m_rendererReady = m_platformReady && ImGui_ImplOpenGL3_Init("#version 330");
+    m_rendererReady = m_platformReady && ImGui_ImplOpenGL3_Init(glslVersion);
     if (!m_rendererReady) {
         log::warn("the ImGui OpenGL backends didn't start");
         detach();

@@ -51,6 +51,19 @@
       }
     },
     {
+      "name": "android-base",
+      "hidden": true,
+      "displayName": "Android cross-compiling base (in progress, placeholder)",
+      "description": "Not usable yet: the Android toolchain file comes from the environment variable IMLUI_ANDROID_TOOLCHAIN_FILE (nothing sets it), and the resource tools from a native clang-release build (cmake --build build/clang-release --target imlui_rc imlui_pack). The NDK's ANDROID_ABI and ANDROID_PLATFORM, if that toolchain is the NDK's, are still to choose.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "toolchainFile": "$env{IMLUI_ANDROID_TOOLCHAIN_FILE}",
+      "cacheVariables": {
+        "IMLUI_HOST_TOOLS_DIR": "${sourceDir}/build/clang-release/bin",
+        "IMLUI_DEV_PATHS": "OFF"
+      }
+    },
+    {
       "name": "clang-fuzz",
       "inherits": "clang-base",
       "displayName": "Clang RelWithDebInfo + libFuzzer + AddressSanitizer + UBSan (tests/fuzz)",

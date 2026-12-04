@@ -283,7 +283,7 @@ in `src/wrap/`:
 
 | Renderer | Module | ImGui backend | What it holds |
 |---|---|---|---|
-| OpenGL 3.3 core | `imlui.platform.opengl_backend` (`OpenGLBackend`) | `imgui_impl_opengl3` | an SDL GL context on the window |
+| OpenGL 3.3 core (OpenGL ES 3.0 on Android) | `imlui.platform.opengl_backend` (`OpenGLBackend`) | `imgui_impl_opengl3` | an SDL GL context on the window |
 | SDL_GPU: Direct3D 12, Vulkan or Metal | `imlui.platform.gpu_backend` (`GpuBackend`) | `imgui_impl_sdlgpu3` | an SDL GPU device that claims the window (its swapchain) |
 
 `platform::Window` owns the SDL window, the events and the ImGui context, and calls the backend for everything that
@@ -330,6 +330,15 @@ So a higher start (about 15 MB of working set on a small app, 3 MB on imlui-stea
 memory that doesn't grow. `"auto"` names Direct3D 12 rather than `"gpu"`: SDL may pick Vulkan, which costs about
 twice as much. An app that wants the smallest start asks for `renderer = "opengl"`. macOS is the next platform where
 SDL_GPU (Metal) should become the default, once checked there: Apple's OpenGL is deprecated.
+
+**Android (in progress: written, not yet built or run).** There is no desktop OpenGL there: the OpenGL renderer asks
+SDL for an OpenGL ES 3.0 context (EGL), includes the NDK's `GLES3/gl3.h`, starts `imgui_impl_opengl3` with
+`#version 300 es` (`IMGUI_IMPL_OPENGL_ES3`, linked to `GLESv3` and `EGL`) and calls itself `OpenGL ES 3.0`. `"auto"`
+is `"vulkan"` (SDL_GPU): Vulkan is Android's primary graphics API, and SDL_GPU recreates its surface when the app
+returns from the background. On a device without the Vulkan features SDL_GPU needs, the window falls back to OpenGL
+ES 3.0, which every device has; to reach more devices, `GpuBackend` doesn't ask for the features `imgui_impl_sdlgpu3`
+never uses there (clip distances, indirect draws' first instance, anisotropy). Which default is better (start time,
+memory, battery) is to be measured on devices, as the table above was on Windows.
 
 **Same pixels on both.** The SDL_GPU swapchain is `SDL_GPU_SWAPCHAINCOMPOSITION_SDR` (8-bit UNORM, not sRGB): colors
 are written as they are, as into OpenGL's default framebuffer, so neither renderer converts gamma.
@@ -1743,10 +1752,10 @@ library's own rules in `src/CMakeLists.txt`):
 
 | Path under `<prefix>` | What |
 |---|---|
-| `bin/` | `imlui_rc`, `imlui_pack`: imported as `imlui::imlui_rc`, `imlui::imlui_pack`, which the helpers run. |
+| `bin/` | `imlui_rc`, `imlui_pack`: imported as `imlui::imlui_rc`, `imlui::imlui_pack`, which the helpers run. Not in a cross-compiled install (Android): it builds no tools, and an app built against it sets `IMLUI_HOST_TOOLS_DIR` too (see [Getting started](getting-started.md#android-in-progress)). |
 | `lib/` | `imlui_core` (the modules, exported as `imlui::imlui`, which an app links), `imlui_files` (the library's own files, embedded, and `defaultConfig()`: `imlui::imlui_files`, linked by `imlui::imlui`), `imlui_lua` (`imlui::imlui_lua`), `imlui_glob` (`imlui::imlui_glob`), all static. The build tree's target `imlui` isn't installed. |
 | `lib/imlui/` | The vendored static libraries the library needs: `imlui::ext_lua`, `ext_imgui`, `ext_sdl3` (with `ext_sdl3_headers`), `ext_spdlog` (compiled, `SPDLOG_COMPILED_LIB`, bundled fmt), `ext_stb_image`, `ext_zstd` (the decompressor). Link-only for the app, except through the modules' BMIs. |
-| `lib/cmake/imlui/` | `imluiConfig.cmake` (finds Threads and OpenGL, includes the targets and the helpers), `imluiConfigVersion.cmake` (`SameMinorVersion`: 0.1 accepts 0.1.*, not 0.2), `imluiTargets*.cmake`, `cxx-modules/` (which module each interface unit provides, per configuration), `ImluiResources.cmake`, `ImluiWarnings.cmake`, `ImluiLuaDefinitions.cmake`, `imlui_icon.ico` (the Windows executable icon `imlui_add_resources` compiles into an app). |
+| `lib/cmake/imlui/` | `imluiConfig.cmake` (finds Threads and OpenGL, but not on Android, includes the targets and the helpers), `imluiConfigVersion.cmake` (`SameMinorVersion`: 0.1 accepts 0.1.*, not 0.2), `imluiTargets*.cmake`, `cxx-modules/` (which module each interface unit provides, per configuration), `ImluiResources.cmake`, `ImluiWarnings.cmake`, `ImluiLuaDefinitions.cmake`, `imlui_icon.ico` (the Windows executable icon `imlui_add_resources` compiles into an app). |
 | `include/imlui/modules/` | The module interface units, as laid out in `src/` (`imlui/...`, `wrap/...`). Not `imlui.embedded.imlui`: in an install it's private to `imlui_files`, whose archive holds the blob. |
 | `include/imlui/ext/<name>/` | The vendored headers the wrappers include in their global module fragments: `lua/` (`lua.h`, `lualib.h`, `lauxlib.h`, `luaconf.h`), `imgui/` (the ImGui headers, the SDL3, OpenGL3 and SDL_GPU backend headers, `imlui_imconfig.h`), `SDL/SDL3/` (with the `SDL_revision.h` the build generated), `spdlog/spdlog/` (with the bundled fmt), `stb/stb_image.h`, `zstd/` (`zstd.h`, `zstd_errors.h`). Each is its `imlui::ext_*` target's include folder; under `imlui/` so they never meet another copy of the same library. |
 | `share/imlui/licenses/` | imlui's own license (`imlui.txt`, MIT), the vendored code's licenses and the fonts'. Lua's (`lua.txt`) is `external/lua_cxx/LICENSE.txt`, a copy of the MIT notice at the end of `lua.h` (Lua ships no license file; `package.licenses` checks the copy against `lua.h`). |
@@ -1805,7 +1814,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imgui` | Re-exports the ImGui API subset that imlui uses (types, flags, `ImGui::` functions, the user-texture calls `RegisterUserTexture`/`UnregisterUserTexture`); macros become `constexpr` functions; `imgui::discardWindows` deletes windows nothing submits any more (ImGui has no call for it), `imgui::windowCount` |
 | `stb_image` | stb_image (PNG and JPEG only, from memory) in namespace `stbi`; the implementation is compiled in `external/imlui_stb_image.c` |
 | `stb_truetype` | A private, static copy of ImGui's stb_truetype (`imstb_truetype.h`) for `imlui.theme.font_check`, in namespace `stbtt`: `initFont`, `findGlyphIndex`, `getGlyphBox`, `getGlyphShape`, `freeShape`, and `AssertWatch`, which tells whether an `STBTT_assert` tripped (recorded in `errno` instead of aborting). ImGui's own copy is `STBTT_STATIC` inside `imgui_draw.cpp` and aborts on an assert, so this one is compiled separately |
-| `imlui.log` | spdlog behind a `std::format` API: `imlui::log::info(...)` (`trace` to `critical`), `write(level, msg, source)`, `addFileSink(path)` (any file name on Windows; false when it can't be opened; safe while other threads log), `setLevel`, `enabled(level)` (checked before formatting, also by Lua's `log.*` through `native.logEnabled`) |
+| `imlui.log` | spdlog behind a `std::format` API: `imlui::log::info(...)` (`trace` to `critical`), `write(level, msg, source)`, `addFileSink(path)` (any file name on Windows; false when it can't be opened; safe while other threads log), `setLevel`, `enabled(level)` (checked before formatting, also by Lua's `log.*` through `native.logEnabled`). The default sink is stderr; on Android, logcat (tag `imlui`) |
 | `imlui.platform.window` | `platform::Window` + `Window::Config`: SDL3 window, ImGui context, the ImGui platform backend and a `RenderBackend` (`create()` starts SDL and ImGui, `open(GraphicsApi)` makes the OS window with a renderer, falling back to the other one; `rendererDescription()`), refresh and content-scale callbacks, `waitEvents`, `postEmptyEvent`, `setScaledSize`, `refreshRate` (of the window's monitor, cached), `setTitleBarColors` (DWM on Windows: dark mode, caption and text colors), `setIcon` (RGBA pixels, `SDL_SetWindowIcon`), `setViewports` (ImGui's multi-viewports; turned on before the first `NewFrame` only), `setDocking` (ImGui's docking, applied at the next `beginFrame`), `setTitleBar` / `titleBar` (a borderless window for `titleBar = false`, its DWM shadow and rounded corners) and `setHitTest` (`SDL_SetWindowHitTest`), `minimize` / `maximize` / `restore` / `maximized` / `focused` / `size` |
 | `imlui.platform.window_hit` | `windowHitTest(x, y, width, height, maximized, border, HitAreas)`: the hit test of a window without the title bar as a pure function (`WindowHit`: `Normal`, `Draggable`, the eight resize edges; `HitRect`, `HitAreas`: the last frame's drag areas and pointer probe, `probeTolerance`), `windowHitName`. No SDL; `imlui.platform.window` maps it to SDL's. See [Windows without a title bar](#windows-without-a-title-bar) |
 | `imlui.platform.graphics_api` | `GraphicsApi` (`Auto`, `OpenGL`, `Gpu`, `Direct3D12`, `Vulkan`, `Metal`): the renderer asked for or in use; `parseGraphicsApi`/`graphicsApiName` (the `renderer` prop's names), `defaultGraphicsApi()` (what `Auto` is), `isGpuApi` |
@@ -2173,12 +2182,15 @@ See `external/CMakeLists.txt` and [Getting started](getting-started.md#1-adding-
     platform has them) are used. Audio, the 2D renderer, camera, joystick and gamepad, haptic, HIDAPI, power, sensor
     and dialogs are off (their functions exist and fail). Vulkan needs no SDK: SDL carries the headers and loads the
     loader (`vulkan-1`) at run time.
+  - Android (in progress, not built yet): the same options, plus OpenGL ES (SDL's default) for EGL. SDL's Java side
+    (`SDLActivity`, from `android-project/`) isn't vendored, so `SDL_ANDROID_JAR` is off: the app's Gradle project
+    brings it.
   - `SDL_REVISION` is set, as the archive has no `REVISION.txt`.
   - imlui sets `SDL_HINT_VIDEO_ALLOW_SCREENSAVER` and `SDL_HINT_NO_SIGNAL_HANDLERS` (a UI app leaves the screen saver
     and Ctrl+C alone), defines `SDL_MAIN_HANDLED` and calls `SDL_SetMainReady()`, so apps keep their plain `main`, and
     routes SDL's log to imlui's (tag `[sdl]`).
 - **spdlog 1.15.3**, built from its sources as its own CMake would build the static library: `SPDLOG_COMPILED_LIB`
-  with the bundled fmt.
+  with the bundled fmt. On Android it also links `log` (liblog), for the logcat sink `imlui.log` uses there.
 - **GoogleTest 1.17.0** (`googletest/` only, for the tests: `IMLUI_BUILD_TESTS`), built from `gtest-all.cc` and
   `gtest_main.cc`.
 - **stb_image 2.34** (`external/stb/`, public domain or MIT), compiled as C in `external/imlui_stb_image.c` with only

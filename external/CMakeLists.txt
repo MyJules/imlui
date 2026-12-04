@@ -72,6 +72,12 @@ add_library(ext::lua ALIAS imlui_ext_lua)
 # (Direct3D 12, Vulkan and Metal, as the platform has them). The other subsystems (audio, the 2D renderer, camera,
 # joystick and gamepad, haptic, HIDAPI, power, sensor, dialogs) are off; their functions still exist and fail
 # (imgui_impl_sdl3 asks for gamepads and gets none).
+# Android (in progress, not built yet): the same options. SDL's Android core (src/core/android) is always built, and
+# guards the JNI callbacks of the subsystems that are off (joystick, haptic) or sends them to SDL's own layer (audio);
+# OpenGL ES (SDL_OPENGLES, on by default) gives the EGL context the OpenGL renderer asks for, and Vulkan the SDL_GPU
+# one. SDL's Java side (SDLActivity and friends, the android-project/ sources) isn't vendored: the app's Gradle
+# project brings it, so SDL_ANDROID_JAR (building SDL3.jar from those sources) is off. HIDAPI's Android file
+# (src/hidapi/android/hid.cpp, C++) is compiled whatever SDL_HIDAPI says.
 if(TARGET SDL3::SDL3)
     _imlui_use_app_library(sdl3 SDL3::SDL3)
 else()
@@ -85,6 +91,9 @@ else()
     foreach(option SDL_GPU SDL_VULKAN)
         set(${option} ON CACHE BOOL "" FORCE)
     endforeach()
+    if(ANDROID) # an option that exists only there: set elsewhere it would leave an unused cache entry
+        set(SDL_ANDROID_JAR OFF CACHE BOOL "" FORCE)
+    endif()
     # A GitHub archive has no REVISION.txt: without a revision SDL would ask git, which would describe imlui's checkout.
     set(SDL_REVISION "SDL-release-3.4.20" CACHE STRING "" FORCE)
     add_subdirectory(SDL EXCLUDE_FROM_ALL)
@@ -123,8 +132,16 @@ target_compile_definitions(imlui_ext_imgui PUBLIC
     IMGUI_DISABLE_OBSOLETE_FUNCTIONS
     IMGUI_USER_CONFIG="imlui_imconfig.h")
 target_link_libraries(imlui_ext_imgui PUBLIC ext::sdl3)
-find_package(OpenGL REQUIRED)
-target_link_libraries(imlui_ext_imgui PUBLIC OpenGL::GL)
+if(ANDROID)
+    # OpenGL ES 3.0 instead of desktop OpenGL (src/wrap/opengl_backend.cppm), linked by name from the NDK's sysroot:
+    # there's no FindOpenGL target for it. imgui_impl_opengl3 would detect ES 3 on Android by itself; the definition
+    # is PUBLIC so the wrapper, which includes the backend's header, and an installed package's importers say the same.
+    target_link_libraries(imlui_ext_imgui PUBLIC GLESv3 EGL)
+    target_compile_definitions(imlui_ext_imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
+else()
+    find_package(OpenGL REQUIRED)
+    target_link_libraries(imlui_ext_imgui PUBLIC OpenGL::GL)
+endif()
 # Third-party code is not ours to scan for modules.
 set_target_properties(imlui_ext_imgui PROPERTIES CXX_SCAN_FOR_MODULES OFF SYSTEM ON EXPORT_NAME ext_imgui)
 add_library(ext::imgui ALIAS imlui_ext_imgui)
@@ -145,6 +162,11 @@ else()
                                                        $<INSTALL_INTERFACE:${ext_include}/spdlog>)
     target_compile_definitions(imlui_ext_spdlog PUBLIC SPDLOG_COMPILED_LIB)
     target_link_libraries(imlui_ext_spdlog PUBLIC Threads::Threads)
+    # Android's log (liblog: __android_log_write), for the logcat sink src/wrap/log.cppm uses there; spdlog's own
+    # CMakeLists.txt links it the same way, so an app's spdlog::spdlog has it too.
+    if(ANDROID)
+        target_link_libraries(imlui_ext_spdlog PUBLIC log)
+    endif()
     set_target_properties(imlui_ext_spdlog PROPERTIES CXX_SCAN_FOR_MODULES OFF SYSTEM ON EXPORT_NAME ext_spdlog)
     add_library(ext::spdlog ALIAS imlui_ext_spdlog)
 endif()

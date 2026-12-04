@@ -5,6 +5,7 @@
 #
 #   <prefix>/
 #     bin/                       imlui_rc, imlui_pack            (imported executables imlui::imlui_rc, imlui::imlui_pack)
+#                                when built natively: a cross-compiled install has no tools (see below)
 #     lib/                       imlui_core (the modules, exported as imlui::imlui), imlui_files (the library's own
 #                                files, embedded, and defaultConfig(): imlui::imlui_files), imlui_lua, imlui_glob; all
 #                                static. The build tree's target `imlui` isn't installed.
@@ -35,7 +36,11 @@ set(ext ${PROJECT_SOURCE_DIR}/external)
 # a module file set is installed (for the exported module list) only from install rules in the target's own directory.
 
 # ------------------------------------------------------------------ resource tools
-install(TARGETS imlui_rc imlui_pack EXPORT imluiTargets RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+# Only when built here. Tools taken from IMLUI_HOST_TOOLS_DIR aren't installed: a cross-compiled install holds
+# binaries for the target, and an app built against it names build-machine tools with IMLUI_HOST_TOOLS_DIR too.
+if(TARGET imlui_rc)
+    install(TARGETS imlui_rc imlui_pack EXPORT imluiTargets RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
 
 # ------------------------------------------------------------------ vendored libraries and their headers
 install(TARGETS imlui_ext_lua imlui_ext_imgui SDL3-static SDL3_Headers imlui_ext_spdlog imlui_ext_stb_image

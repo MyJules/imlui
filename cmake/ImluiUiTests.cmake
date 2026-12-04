@@ -20,6 +20,9 @@
 #     the folder of the app's Lua definitions, at configure time: LUA_DEFINITIONS <dir> (relative: to the current
 #     source dir), by default the folder the last imlui_add_lua_definitions call writes (so the .luarc.json it wrote
 #     with LUARC already reads it). NONE, or no such call before this one, copies nothing.
+#
+#     Cross-compiling (Android), ctest would run <target> on the build machine, which can't: the executable is still
+#     linked to imlui::testing (run it on the device by hand), but no CTest is registered and nothing is copied.
 include_guard(GLOBAL)
 
 # The script ctest runs to list the tests (ImluiUiTestsDiscover.cmake, next to this file in imlui's tree and in an
@@ -43,6 +46,11 @@ function(imlui_add_ui_tests target)
                             "imlui doesn't ship it yet: add imlui with add_subdirectory or FetchContent)")
     endif()
     target_link_libraries(${target} PRIVATE imlui::testing)
+    if(CMAKE_CROSSCOMPILING)
+        message(STATUS "imlui_add_ui_tests(${target}): no CTests when cross-compiling (${target} can't run on this "
+                       "machine)")
+        return()
+    endif()
 
     set(definitions_dir ${arg_LUA_DEFINITIONS})
     if(NOT definitions_dir)

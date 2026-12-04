@@ -268,7 +268,8 @@ doesn't depend on `Engine`.
   example `"lua"`), `log::setLevel(level)` and `log::addFileSink(path)` (a `std::filesystem::path`, so any file name on Windows;
   returns false, with the reason logged, when the file can't be opened; safe to call while other threads log).
 - Output goes to stderr in color: `[HH:MM:SS.mmm] [imlui] [level] msg`. The default level is `debug`.
-  Messages at `warn` and above are flushed immediately.
+  Messages at `warn` and above are flushed immediately. On Android (in progress) it goes to logcat instead, tag
+  `imlui`, the message alone (logcat adds the time and level): `adb logcat -s imlui`.
 - **Lua**: `log.info("x = %d", x)` and the other levels, plus `print(...)` at info level. Script errors are logged
   at error level with the tag `[lua]`. SDL's log lines (warnings and errors, and why a window couldn't be created) are tagged `[sdl]`.
 
@@ -1034,6 +1035,13 @@ is the `imlui_resource_tools` library (`tools/lib/`, links the zstd compressor, 
 which is embedded with it), and the archive writer is `imlui_pack_lib` (links `imlui_core` for
 `imlui.resources.pak_format`, not the library's files). Generated modules are not checked by `tidy`; the generator is. To see what a manifest
 selects, run `build/<preset>/bin/imlui_rc --list <manifest> <file>` and read the file.
+
+**Cross-compiling.** The tools run during the build, so a cross-compiling build (Android) can't use the ones it would
+build. It takes build-machine copies from `-DIMLUI_HOST_TOOLS_DIR=<folder>` (e.g. `build/clang-release/bin` after
+`cmake --build build/clang-release --target imlui_rc imlui_pack`); `cmake/ImluiResources.cmake` imports them as
+`imlui::imlui_rc` and `imlui::imlui_pack` and `tools/` builds no executables (only its two libraries, on demand).
+Without the variable, a cross-compiling configure stops and says so. It works in a native build too (one set of tools
+for several build trees).
 
 **The Fluent icon subset.** `external/fonts/FluentSystemIcons-Regular.ttf` and `.codepoints` are made, not
 downloaded: `tools/fonts/subset_fluent_icons.py` (Python 3 with fontTools, `pip install fonttools`; a dev-time

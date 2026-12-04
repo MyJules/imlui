@@ -20,7 +20,9 @@ endif()
 file(GLOB_RECURSE IMLUI_TIDY_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/src/*.cppm ${PROJECT_SOURCE_DIR}/src/*.cpp)
 file(GLOB_RECURSE IMLUI_TIDY_TOOL_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/tools/*.cppm)
 list(APPEND IMLUI_TIDY_FILES ${IMLUI_TIDY_TOOL_FILES})
-set(IMLUI_TIDY_DEPENDS imlui imlui_pack)
+# imlui_pack_lib, not the tool: the BMIs of tools/ are what clang-tidy reads, and the executables aren't built when
+# IMLUI_HOST_TOOLS_DIR provides them.
+set(IMLUI_TIDY_DEPENDS imlui imlui_pack_lib)
 if(TARGET imlui_tests)
     # Every file of the tests' targets is in this build's compile commands. The package consumer
     # (tests/package/consumer/) isn't: a package test configures it as a project of its own.

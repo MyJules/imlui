@@ -11,7 +11,8 @@
 #     OUTPUT defaults to <current binary dir>/lua-definitions; a relative one is relative to the current binary dir.
 #     ALL builds it with `all`, so the definitions follow every change of the registered types; otherwise build it
 #     when you want them (`cmake --build <build> --target <target>_lua_definitions`). The files are rewritten only
-#     when their content changes. The host runs on the build machine, so this doesn't work when cross-compiling.
+#     when their content changes. The host runs on the build machine, so a cross-compiling build (Android) skips the
+#     call, with a message, and writes no .luarc.json either: the app's native build makes the definitions.
 #
 #     LUARC <dir> also writes <dir>/.luarc.json at configure time (usually LUARC ${PROJECT_SOURCE_DIR}: the folder
 #     the editor opens), so the language server finds the definitions with no setup: Lua 5.5, the OUTPUT folder as a
@@ -105,6 +106,13 @@ function(imlui_add_lua_definitions target)
     endif()
     if(NOT TARGET ${target})
         message(FATAL_ERROR "imlui_add_lua_definitions: ${target} is not a target")
+    endif()
+    # Skipped, not an error, so an app's CMakeLists.txt serves its native and its Android builds alike. The .luarc.json
+    # too: it would point the editor at this build's folder, where no definitions are written.
+    if(CMAKE_CROSSCOMPILING)
+        message(STATUS "imlui_add_lua_definitions(${target}): skipped when cross-compiling (${target} can't run on "
+                       "this machine); a native build writes the definitions")
+        return()
     endif()
     set(output ${arg_OUTPUT})
     if(NOT output AND arg_LUARC)
