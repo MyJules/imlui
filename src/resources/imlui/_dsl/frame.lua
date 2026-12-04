@@ -109,10 +109,13 @@ local snack = ui.element("Snackbar") { shownAt = -1 }
 ui.__overlays = { snack }
 
 --- Shows a brief message at the bottom of the window.
----   ui.snackbar("Item removed", { action = "Undo", onAction = fn, duration = 4000, closable = false })
+---   ui.snackbar("Item removed", { action = "Undo", onAction = fn, duration = 4000, closable = false,
+---               body = "More text below the message", intent = "info" })
 function ui.snackbar(text, opts)
     opts = opts or {}
     snack.text = text
+    snack.body = opts.body or ""
+    snack.intent = opts.intent or "info"
     snack.actionText = opts.action or ""
     snack.onAction = opts.onAction and function() opts.onAction() end or nil
     snack.duration = opts.duration or 4000

@@ -39,6 +39,30 @@ enum class Overscroll { Stretch, Bounce, None };
 /// maximized) or close.
 enum class CaptionButton { Minimize, Maximize, Restore, Close };
 
+/// A snackbar's intent (Fluent UI React v9's Toast `intent`): under design "fluent" its icon and the icon's color;
+/// Material 3's snackbar has none and ignores it. Its Lua names ("info", "success", ...) are in imlui.ui.enum_names.
+enum class ToastIntent { Info, Success, Warning, Error };
+
+/// A tooltip's appearance (Fluent UI React v9's Tooltip `appearance`): `Inverted` is a dark tooltip in both themes
+/// under design "fluent"; Material's plain tooltip is already the inverse surface and draws both alike. The renderer
+/// reads it from the common `tooltipAppearance` prop ("normal", "inverted").
+enum class TooltipAppearance { Normal, Inverted };
+
+/// What a snackbar shows.
+struct SnackbarContent {
+    std::string_view message{}; ///< the first line(s): Fluent's ToastTitle
+    std::string_view body{};    ///< below the message, "" for none: Fluent's ToastBody
+    std::string_view action{};  ///< the action's label, "" for none
+    ToastIntent intent = ToastIntent::Info;
+    bool closeIcon = false;
+};
+
+/// What a snackbar did this frame.
+struct SnackbarResult {
+    bool acted = false;  ///< the action was clicked
+    bool closed = false; ///< the close icon was clicked
+};
+
 /// One tab of a tabs header.
 struct TabInfo {
     std::string label, icon;

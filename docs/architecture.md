@@ -1880,7 +1880,7 @@ bottom layer with the wrappers and imports only them and `imlui.diag.cache_regis
 
 | Module | Purpose |
 |---|---|
-| `imlui.controls` | The control vocabulary every skin takes: `ButtonVariant`, `IconButtonVariant`, `ChipVariant`, `CardVariant`, `TabsVariant` (the TabBar's `variant`), `TopAppBarVariant` (the TopAppBar element draws the bar; `Skin::topAppBarChrome` takes the variant), `Overscroll` (a ScrollView's `overscroll`; `Skin::overscroll` picks it when unset: Material stretches, Fluent bounces), `CaptionButton` (a TitleBar's minimize, maximize, restore and close buttons, `Skin::captionButton`), `TabInfo`, `TextFieldOptions`, `TextFieldResult` (`changed`, `accepted` on Enter, `committed` when the input lost focus after an edit, `trailingClicked`), `DropdownOptions`, `ListItemOptions`, `ChartOptions`. Their Lua names are in `imlui.ui.enum_names` |
+| `imlui.controls` | The control vocabulary every skin takes: `ButtonVariant`, `IconButtonVariant`, `ChipVariant`, `CardVariant`, `TabsVariant` (the TabBar's `variant`), `TopAppBarVariant` (the TopAppBar element draws the bar; `Skin::topAppBarChrome` takes the variant), `Overscroll` (a ScrollView's `overscroll`; `Skin::overscroll` picks it when unset: Material stretches, Fluent bounces), `CaptionButton` (a TitleBar's minimize, maximize, restore and close buttons, `Skin::captionButton`), `ToastIntent` (a Snackbar's `intent`), `TooltipAppearance` (the common `tooltipAppearance`, `Skin::tooltip`), `SnackbarContent` / `SnackbarResult` (`Skin::snackbar`'s content and what was clicked), `TabInfo`, `TextFieldOptions`, `TextFieldResult` (`changed`, `accepted` on Enter, `committed` when the input lost focus after an edit, `trailingClicked`), `DropdownOptions`, `ListItemOptions`, `ChartOptions`. Their Lua names are in `imlui.ui.enum_names` |
 
 ### Widgets (`src/imlui/widgets/`, namespace `imlui::md`)
 
@@ -1955,8 +1955,8 @@ bottom layer with the wrappers and imports only them and `imlui.diag.cache_regis
 | `imlui.skin.fluent.navigation_drawer` | `fluent::beginModalDrawer`/`endModalDrawer` (Fluent 2's NavDrawer as an OverlayDrawer) |
 | `imlui.skin.fluent.card` | `fluent::beginCard`, `endCard`, `cardSize`, `cardColors` (+ `CardColors`): md's card child window and card stack, Fluent 2's Card colors, stroke and `shadow4` |
 | `imlui.skin.fluent.dialog` | `fluent::beginDialog`, `endDialog` (Fluent 2's Dialog), its metrics |
-| `imlui.skin.fluent.snackbar` | `fluent::snackbar`, `snackbarLayout` (+ `SnackbarLayout`), `snackbarActionLabel` (Fluent 2's Toast) |
-| `imlui.skin.fluent.tooltip` | `fluent::tooltip` (Fluent 2's Tooltip) |
+| `imlui.skin.fluent.snackbar` | `fluent::snackbar`, `snackbarLayout` (+ `SnackbarLayout`), `snackbarActionLabel`, `toastIntentIcon`, `toastIntentColor` (Fluent 2's Toast: v9's ToastTitle / ToastBody and intents) |
+| `imlui.skin.fluent.tooltip` | `fluent::tooltip`, `tooltipColors` (+ `TooltipColors`) (Fluent 2's Tooltip, `normal` and `inverted`) |
 | `imlui.skin.fluent.divider` | `fluent::divider`, `dividerSize` (in a menu, Fluent 2's MenuDivider: `menuDividerHeight`, `menuDividerLine`) |
 | `imlui.skin.fluent.table` | `fluent::tableHeaderCell`, `tableCell` |
 | `imlui.skin.fluent.chart` | `fluent::chart`, `chartSize` |

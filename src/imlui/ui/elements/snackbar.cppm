@@ -1,24 +1,26 @@
-// Snackbar: the Material 3 snackbar, as a typed element. Normally there is one, driven by
-// ui.snackbar() and rendered by the engine as an overlay above everything (ui.__overlays).
+// Snackbar: the snackbar (Material 3's snackbar, Fluent 2's Toast), as a typed element. Normally there is one, driven
+// by ui.snackbar() and rendered by the engine as an overlay above everything (ui.__overlays).
 export module imlui.ui.elements.snackbar;
 
 import std;
 
 import imgui;
+import imlui.controls;
 import imlui.lua.errors;
 import imlui.widgets;
 import imlui.skin;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
+import imlui.ui.enum_names;
 import imlui.runtime.clock;
 
 export namespace imlui {
 
-/// The Material snackbar: the app-wide overlay behind ui.snackbar(). Non-visual.
+/// The snackbar: the app-wide overlay behind ui.snackbar(). Non-visual.
 ///
-/// Props:   text = "", actionText = "", shownAt = -1 (clockTime() in s, ui.time(); < 0 hidden), duration = 4000 (ms),
-///          closable = false
+/// Props:   text = "", body = "", intent = "info", actionText = "", shownAt = -1 (clockTime() in s, ui.time(); < 0
+///          hidden), duration = 4000 (ms), closable = false
 /// Signals: onAction(self)
 /// Two-way: shownAt
 ///
@@ -33,6 +35,10 @@ public:
 
     [[nodiscard]] const std::string& text() const;
     void setText(std::string text);
+    [[nodiscard]] const std::string& body() const;
+    void setBody(std::string body);
+    [[nodiscard]] ToastIntent intent() const;
+    void setIntent(ToastIntent intent);
     [[nodiscard]] const std::string& actionText() const;
     void setActionText(std::string actionText);
     [[nodiscard]] double shownAt() const; ///< s
@@ -44,6 +50,8 @@ public:
 
 private:
     std::string m_text;
+    std::string m_body;
+    ToastIntent m_intent = ToastIntent::Info;
     std::string m_actionText;
     double m_shownAt = -1.0;
     double m_duration = 4000.0; ///< as set; render() uses the default for an invalid one
@@ -66,12 +74,19 @@ constexpr double defaultDuration = 4000.0; // ms
 } // namespace
 
 void Snackbar::declare(TypeBuilder<Snackbar>& type) {
-    type.doc("The Material snackbar: one app-wide instance, made by the prelude and drawn by the engine above "
-             "everything. Show it with `ui.snackbar(text, opts)`; you don't normally create one. Non-visual.\n"
+    type.doc("The snackbar (Material 3's snackbar, Fluent 2's Toast): one app-wide instance, made by the prelude and "
+             "drawn by the engine above everything. Show it with `ui.snackbar(text, opts)`; you don't normally create "
+             "one. Non-visual.\n"
              "The bar is as wide as its content, 344-672dp (at most the viewport less 16dp on each side); a long "
              "message wraps.")
         .property("text", &Snackbar::text, &Snackbar::setText)
-        .doc("The message.")
+        .doc("The message (Fluent: the toast's title, Semibold).")
+        .property("body", &Snackbar::body, &Snackbar::setBody)
+        .doc("More text below the message, `\"\"` for none (Fluent: the toast's body, Regular; Material: further "
+             "lines of the message).")
+        .property("intent", &Snackbar::intent, &Snackbar::setIntent)
+        .doc("`\"info\"` (default), `\"success\"`, `\"warning\"` or `\"error\"`: under design \"fluent\" the "
+             "toast's icon and its color; Material's snackbar has no intents and ignores it.")
         .property("actionText", &Snackbar::actionText, &Snackbar::setActionText)
         .doc("The action button's label; `\"\"` for none.")
         .property("shownAt", &Snackbar::shownAt, &Snackbar::setShownAt)
@@ -111,9 +126,10 @@ void Snackbar::render(Frame& frame) {
         frame.requestFrame();
     else
         frame.requestFrameAfter(dur - age);
-    bool closed = false;
-    const bool acted = skin().snackbar(m_text, m_actionText, t, m_closable, &closed);
-    if (closed || acted) {
+    const SnackbarResult r = skin().snackbar(
+        {.message = m_text, .body = m_body, .action = m_actionText, .intent = m_intent, .closeIcon = m_closable}, t);
+    const bool acted = r.acted;
+    if (r.closed || acted) {
         // fade out now
         m_shownAt = now - dur;
         notify("shownAt");
@@ -124,6 +140,10 @@ void Snackbar::render(Frame& frame) {
 
 const std::string& Snackbar::text() const { return m_text; }
 void Snackbar::setText(std::string text) { m_text = std::move(text); }
+const std::string& Snackbar::body() const { return m_body; }
+void Snackbar::setBody(std::string body) { m_body = std::move(body); }
+ToastIntent Snackbar::intent() const { return m_intent; }
+void Snackbar::setIntent(ToastIntent intent) { m_intent = intent; }
 const std::string& Snackbar::actionText() const { return m_actionText; }
 void Snackbar::setActionText(std::string actionText) { m_actionText = std::move(actionText); }
 double Snackbar::shownAt() const { return m_shownAt; }

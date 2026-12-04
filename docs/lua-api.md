@@ -1253,9 +1253,12 @@ current message. It's rendered as an overlay above everything else.
 | `onAction` | `nil` | Called when the action is clicked. The snackbar then closes. |
 | `duration` | `4000` | Visible time in ms (plus a short fade). |
 | `closable` | `false` | Shows a close icon. |
+| `body` | `""` | More text below the message: under design `"fluent"` the toast's body under its Semibold title; Material shows it as further lines of the message. |
+| `intent` | `"info"` | `"info"`, `"success"`, `"warning"` or `"error"`: the toast's icon and its color under design `"fluent"`. Material's snackbar has no intents and ignores it. |
 
 ```lua
 snackbar("Message archived", { action = "Undo", onAction = function() restore() end })
+snackbar("Upload failed", { body = "The server didn't answer.", intent = "error", action = "Retry", onAction = retry })
 ```
 
 ## Logging

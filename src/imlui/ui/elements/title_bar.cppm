@@ -181,7 +181,7 @@ void TitleBar::render(Frame& frame) {
         for (const Caption& c : captions) {
             ImGui::SetCursorScreenPos({x, y});
             if (skin().captionButton(c.id, c.kind, size, window.focused)) requestWindowAction(c.action);
-            if (ImGui::IsItemHovered()) skin().tooltip(c.tip);
+            if (ImGui::IsItemHovered()) skin().tooltip(c.tip, TooltipAppearance::Normal);
             x += size.x + l.gap;
         }
     }

@@ -116,8 +116,7 @@ TEST_F(WidgetsTest, ClosableSnackbarKeepsItsWidthWhateverTheThemeSpacing) {
                 std::vector<float> widths;
                 for (int i = 0; i < 12; ++i) {
                     frame([&] {
-                        bool closed = false;
-                        md::snackbar(message, action, 1.0f, true, &closed);
+                        md::snackbar({.message = message, .action = action, .closeIcon = true}, 1.0f);
                         // Appends to the snackbar's window to read its size.
                         ImGui::Begin(md::scopedWindowName("", "snackbar").c_str());
                         widths.push_back(ImGui::GetWindowWidth());
@@ -153,8 +152,7 @@ TEST_F(WidgetsTest, ALongSnackbarMessageWrapsInsideTheBar) {
     const ImU32 textColor = md::col(md::scheme().inverseOnSurface);
     for (int i = 0; i < 6; ++i) {
         frame([&] {
-            bool closed = false;
-            md::snackbar(message, "Undo", 1.0f, false, &closed);
+            md::snackbar({.message = message, .action = "Undo"}, 1.0f);
             ImGui::Begin(md::scopedWindowName("", "snackbar").c_str());
             sizes.push_back(ImGui::GetWindowSize());
             pos = ImGui::GetWindowPos();
@@ -194,6 +192,27 @@ TEST_F(WidgetsTest, ALongSnackbarMessageWrapsInsideTheBar) {
     }
     EXPECT_EQ(md::snackbarLines("one\ntwo", dp(400)), (std::vector<std::string_view>{"one", "two"}));
     EXPECT_EQ(md::snackbarLines("", dp(400)).size(), 1u);
+}
+
+// Material 3's snackbar has no title and body: a body's lines follow the message's (two lines: 68dp), and the intent
+// changes nothing (it has no intents either).
+TEST_F(WidgetsTest, AMaterialSnackbarShowsTheBodyAsMoreLines) {
+    const auto height = [&](const SnackbarContent& content) {
+        float h = 0;
+        for (int i = 0; i < 3; ++i) {
+            frame([&] {
+                md::snackbar(content, 1.0f);
+                ImGui::Begin(md::scopedWindowName("", "snackbar").c_str());
+                h = ImGui::GetWindowSize().y;
+                ImGui::End();
+            });
+        }
+        return h;
+    };
+    const float one = height({.message = "Saved"});
+    EXPECT_FLOAT_EQ(one, dp(48) + 2.0f * dp(4));
+    EXPECT_FLOAT_EQ(height({.message = "Saved", .body = "3 files"}), dp(68) + 2.0f * dp(4));
+    EXPECT_FLOAT_EQ(height({.message = "Saved", .intent = ToastIntent::Error}), one);
 }
 
 // ------------------------------------------------------------------ Menus
@@ -1014,11 +1033,11 @@ TEST_F(WidgetsTest, SnackbarFadesAllItsParts) {
         ImU32 alpha = 0;
         int count = 0;
         frame([&] {
-            bool closed = false;
+            const SnackbarContent content{.message = "Saved", .action = "Undo", .closeIcon = true};
             if (fluentSkin)
-                fluent::snackbar(look, "Saved", "Undo", t, true, &closed);
+                fluent::snackbar(look, content, t);
             else
-                md::snackbar("Saved", "Undo", t, true, &closed);
+                md::snackbar(content, t);
             ImGui::Begin(md::scopedWindowName("", "snackbar").c_str()); // appends to the snackbar's window
             const ImDrawList* dl = ImGui::GetWindowDrawList();
             count = dl->VtxBuffer.Size;

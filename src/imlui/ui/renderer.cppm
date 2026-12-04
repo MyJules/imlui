@@ -16,6 +16,7 @@ import imgui;
 import imlui.theme.dpi;
 import imlui.widgets;
 import imlui.skin;
+import imlui.controls;
 import imlui.image.image_cache;
 import imlui.lua.errors;
 import imlui.lua.node;
@@ -281,6 +282,17 @@ private:
     int m_exceptions = m_mark.window ? std::uncaught_exceptions() : 0; // asked only when marked: unset props skip it
 };
 
+/// The element's `tooltipAppearance` ("normal" when unset); another value is reported (once) and draws "normal".
+TooltipAppearance tooltipAppearance(const Node& n) {
+    if (!n.has(luaui::keys::tooltipAppearance)) return TooltipAppearance::Normal;
+    const std::string s = n.string("tooltipAppearance");
+    if (s == "inverted") return TooltipAppearance::Inverted;
+    if (s != "normal")
+        luaui::reportError(std::format(
+            "{}.tooltipAppearance: \"{}\" is not \"normal\" or \"inverted\"; \"normal\" is used", n.type(), s));
+    return TooltipAppearance::Normal;
+}
+
 /// The tooltip of the element whose group is the last item, hovered. Out of renderElement, whose frame is on the native
 /// stack once per nesting level (RendererDepth), so its locals don't add to every level.
 /// ImGui's tooltip delay follows the last item's ID, and a group's changes: EndGroup gives it the active item inside
@@ -293,7 +305,7 @@ private:
     const ImGuiID group = std::exchange(g.LastItemData.ID, ImGui::GetID("##tooltip"));
     const bool overlap = g.ActiveIdAllowOverlap;
     if (g.ActiveId != 0 && g.ActiveId == group) g.ActiveIdAllowOverlap = true;
-    skin().tooltip(n.string("tooltip"));
+    skin().tooltip(n.string("tooltip"), tooltipAppearance(n));
     g.ActiveIdAllowOverlap = overlap;
     g.LastItemData.ID = group;
 }
@@ -463,7 +475,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
         if (focusedPress != 0) {
             auto& last = ImGui::GetCurrentContext()->LastItemData;
             const ImGuiID group = std::exchange(last.ID, focusedPress);
-            skin().tooltip(n.string("tooltip"));
+            skin().tooltip(n.string("tooltip"), tooltipAppearance(n));
             last.ID = group;
         } else if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
             hoveredTooltip(n);

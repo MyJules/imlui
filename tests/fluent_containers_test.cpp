@@ -14,8 +14,10 @@ import imlui.skin.fluent.card;
 import imlui.skin.fluent.common;
 import imlui.skin.fluent.dialog;
 import imlui.skin.fluent.snackbar;
+import imlui.skin.fluent.tooltip;
 import imlui.theme.dpi;
 import imlui.theme.fluent_colors;
+import imlui.theme.icons;
 import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.types.element;
@@ -27,6 +29,7 @@ import imlui.widgets.common;
 import imlui.widgets.snackbar;
 import imlui.widgets.surface;
 import imlui.widgets.text;
+import imlui.widgets.theme_access;
 import imlui.test.headless_frame;
 import imlui.controls;
 
@@ -294,7 +297,10 @@ TEST_F(FluentContainersTest, SnackbarActionAndCloseWork) {
     m_h.advanceTime(1000.0);
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     fluent::SnackbarLayout l;
-    inFrame([&] { l = fluent::snackbarLayout(fluentSkin().look(), "Saved", "Undo", true, display.x); });
+    inFrame([&] {
+        l = fluent::snackbarLayout(fluentSkin().look(), {.message = "Saved", .action = "Undo", .closeIcon = true},
+                                   display.x);
+    });
     EXPECT_FLOAT_EQ(l.height, dp(46)); // a Toast: a 20dp line inside 12dp of padding and a 1dp border
     EXPECT_GE(l.width, dp(344));
     EXPECT_FLOAT_EQ(l.actionSize.y, dp(20)); // a link, on the first line
@@ -330,7 +336,8 @@ TEST_F(FluentContainersTest, ASnackbarShownAgainByItsActionStaysShown) {
     m_h.advanceTime(1000.0);
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     fluent::SnackbarLayout l;
-    inFrame([&] { l = fluent::snackbarLayout(fluentSkin().look(), "Saved", "Undo", false, display.x); });
+    inFrame(
+        [&] { l = fluent::snackbarLayout(fluentSkin().look(), {.message = "Saved", .action = "Undo"}, display.x); });
     const ImVec2 bar{(display.x - l.width) * 0.5f, display.y - dp(16) - l.height};
     run(R"(
         snack = Snackbar { text = "Saved", actionText = "Undo", duration = 60000,
@@ -353,10 +360,88 @@ TEST_F(FluentContainersTest, ALongSnackbarMessageWraps) {
         return s;
     }();
     fluent::SnackbarLayout l;
-    inFrame([&] { l = fluent::snackbarLayout(fluentSkin().look(), words, "Undo", false, 800.0f); });
+    inFrame([&] { l = fluent::snackbarLayout(fluentSkin().look(), {.message = words, .action = "Undo"}, 800.0f); });
     ASSERT_GT(l.lines.size(), 1u);
     EXPECT_FLOAT_EQ(l.width, md::snackbarWidth(dp(10000), 800.0f));
     EXPECT_FLOAT_EQ(l.height, static_cast<float>(l.lines.size()) * dp(20) + 2.0f * dp(13));
+}
+
+// v9's ToastTitle intents: the icon (the Regular icon nearest v9's Filled one in the bundled subset) and its color.
+TEST_F(FluentContainersTest, ToastIntentsTakeV9sIconsAndColors) {
+    const fluent::Colors& c = fluentSkin().colors();
+    EXPECT_EQ(fluent::toastIntentIcon(ToastIntent::Info), "info");
+    EXPECT_EQ(fluent::toastIntentIcon(ToastIntent::Success), "check_circle");
+    EXPECT_EQ(fluent::toastIntentIcon(ToastIntent::Warning), "warning");
+    EXPECT_EQ(fluent::toastIntentIcon(ToastIntent::Error), "cancel");
+    EXPECT_EQ(fluentIconName("check_circle"), "checkmark_circle");
+    EXPECT_EQ(fluentIconName("cancel"), "dismiss_circle");
+    EXPECT_EQ(fluent::toastIntentColor(c, ToastIntent::Info), c.neutralForeground2);
+    EXPECT_EQ(fluent::toastIntentColor(c, ToastIntent::Success), c.statusSuccess.foreground1);
+    EXPECT_EQ(fluent::toastIntentColor(c, ToastIntent::Warning), c.statusWarning.foreground1);
+    EXPECT_EQ(fluent::toastIntentColor(c, ToastIntent::Error), c.statusDanger.foreground1);
+}
+
+// v9's ToastBody: below the title, 6dp down, in the title's column; the wider of the two sizes the toast, and a long
+// body wraps there like the title.
+TEST_F(FluentContainersTest, AToastBodyLiesBelowTheTitle) {
+    fluent::SnackbarLayout l, plain, wide;
+    const std::string words = [] {
+        std::string s;
+        for (int i = 0; i < 60; ++i)
+            s += "word ";
+        return s;
+    }();
+    inFrame([&] {
+        const fluent::Look& look = fluentSkin().look();
+        plain = fluent::snackbarLayout(look, {.message = "Saved", .action = "Undo"}, 800.0f);
+        l = fluent::snackbarLayout(look, {.message = "Saved", .body = "3 files", .action = "Undo"}, 800.0f);
+        wide = fluent::snackbarLayout(look, {.message = "Saved", .body = words}, 800.0f);
+    });
+    ASSERT_EQ(l.bodyLines.size(), 1u);
+    EXPECT_TRUE(plain.bodyLines.empty());
+    EXPECT_EQ(l.bodyLines[0], "3 files");
+    EXPECT_FLOAT_EQ(l.bodyFirstLineCenter, l.firstLineCenter + dp(20) + dp(6));
+    EXPECT_FLOAT_EQ(l.height, plain.height + dp(6) + dp(20));
+    EXPECT_FLOAT_EQ(l.width, plain.width);
+    EXPECT_FLOAT_EQ(l.actionPos.y, plain.actionPos.y); // the action stays on the title's line
+    ASSERT_GT(wide.bodyLines.size(), 1u);
+    EXPECT_EQ(wide.lines.size(), 1u);
+    EXPECT_FLOAT_EQ(wide.width, md::snackbarWidth(dp(10000), 800.0f));
+    EXPECT_FLOAT_EQ(wide.height, 2.0f * dp(13) + dp(20) + dp(6) + static_cast<float>(wide.bodyLines.size()) * dp(20));
+}
+
+// `intent` and `body` reach the drawing: the error icon in statusDanger.foreground1, the body under the title. An
+// unknown intent is reported; ui.snackbar passes both options on.
+TEST_F(FluentContainersTest, ASnackbarDrawsItsIntentAndBody) {
+    m_h.advanceTime(1000.0);
+    run(R"(snack = Snackbar { text = "Saved", body = "3 files", intent = "error", duration = 60000 }
+           snack.shownAt = ui.time())");
+    m_h.renderFrames("snack", 60); // past the fade-in
+    const ImGuiWindow* bar = nullptr;
+    for (const ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+        if (std::string_view{w->Name}.find("snackbar") != std::string_view::npos && w->WasActive) bar = w;
+    ASSERT_NE(bar, nullptr);
+    const fluent::Colors& c = fluentSkin().colors();
+    const auto has = [&](Color color) {
+        const ImU32 col = md::col(color);
+        return std::ranges::any_of(bar->DrawList->VtxBuffer, [&](const ImDrawVert& v) { return v.col == col; });
+    };
+    EXPECT_TRUE(has(c.statusDanger.foreground1));
+    EXPECT_FALSE(has(c.neutralForeground2)); // not the info icon's
+    run(R"(assert(snack.intent == "error" and snack.body == "3 files"))");
+    EXPECT_TRUE(luaui::errors().empty());
+
+    run(R"(snack.intent = "bogus")");
+    m_h.renderFrame("snack");
+    EXPECT_TRUE(hasError("bogus"));
+    luaui::clearErrors();
+
+    run(R"(ui.snackbar("Hi", { body = "More", intent = "warning" })
+           local s = ui.__overlays[1]
+           assert(s.body == "More" and s.intent == "warning", s.body .. " " .. s.intent)
+           ui.snackbar("Again")
+           assert(s.body == "" and s.intent == "info", s.body .. " " .. s.intent))");
+    EXPECT_TRUE(luaui::errors().empty());
 }
 
 // ------------------------------------------------------------------ Tooltip, divider, table, chart, chrome
@@ -373,6 +458,39 @@ TEST_F(FluentContainersTest, TooltipIsAFlyout) {
     EXPECT_FLOAT_EQ(tip->WindowRounding, fluent::controlRadius(fluentSkin().look()));
     EXPECT_FLOAT_EQ(tip->WindowBorderSize, 0.0f); // Fluent's border is transparent: a shadow8 instead
     EXPECT_TRUE(luaui::errors().empty());
+}
+
+// v9's Tooltip appearance="inverted": neutralBackgroundStatic with neutralForegroundStaticInverted text, dark in both
+// themes; "normal" (and unset) neutralBackground1. Another value is reported and draws "normal".
+TEST_F(FluentContainersTest, AnInvertedTooltipIsDarkInBothThemes) {
+    for (const bool dark : {false, true}) {
+        applyTheme(std::format(R"(theme {{ design = "fluent", dark = {} }})", dark));
+        const fluent::Colors& c = fluentSkin().colors();
+        EXPECT_EQ(fluent::tooltipColors(c, TooltipAppearance::Inverted).fill, fluent::grey(dark ? 24 : 20));
+        EXPECT_EQ(fluent::tooltipColors(c, TooltipAppearance::Inverted).text, fluent::grey(100));
+        EXPECT_EQ(fluent::tooltipColors(c, TooltipAppearance::Normal).fill, c.neutralBackground1);
+        for (const std::string_view appearance : {"inverted", "normal", "bogus"}) {
+            run(std::format(R"(a = Spot {{}}; root = Column {{ spacing = 0, a,
+                    Button {{ "Hover", width = 100, tooltip = "A tip", tooltipAppearance = "{}" }} }})",
+                            appearance));
+            m_h.renderFrames("root", 2);
+            const ImVec2 at = spot("a")->pos();
+            run(std::format("ui.native.injectMouse({}, {})", at.x + 50.0f, at.y + 1.0f + dp(16)));
+            for (int i = 0; i < 90 && !activeWindow("##Tooltip"); ++i)
+                m_h.renderFrame("root");
+            const ImGuiWindow* tip = activeWindow("##Tooltip");
+            ASSERT_NE(tip, nullptr);
+            const Color fill = appearance == "inverted" ? c.neutralBackgroundStatic : c.neutralBackground1;
+            const ImU32 col = md::col(fill);
+            EXPECT_TRUE(
+                std::ranges::any_of(tip->DrawList->VtxBuffer, [&](const ImDrawVert& v) { return v.col == col; }))
+                << appearance << (dark ? " dark" : " light");
+            EXPECT_EQ(hasError("bogus"), appearance == "bogus");
+            run("ui.native.injectMouse(-100, -100)");
+            m_h.renderFrames("root", 2);
+        }
+        luaui::clearErrors();
+    }
 }
 
 TEST_F(FluentContainersTest, DividerTableAndChartKeepTheirSizes) {

@@ -16,11 +16,12 @@ import imlui.widgets.button;
 
 export namespace imlui::md {
 
-/// Draws a snackbar at the bottom of the viewport. `t` in [0, 1] is its
-/// show animation. Returns true when the action was clicked. A message wider than the bar leaves for it (the bar's
-/// width less the padding and the actions) wraps there: the bar grows from 48dp by 20dp a line (68dp for two
-/// lines), and the actions stay on the right, centered vertically.
-bool snackbar(std::string_view message, std::string_view action, float t, bool closeIcon, bool* closed);
+/// Draws a snackbar at the bottom of the viewport. `t` in [0, 1] is its show animation. Returns whether the action or
+/// the close icon was clicked. A message wider than the bar leaves for it (the bar's width less the padding and the
+/// actions) wraps there: the bar grows from 48dp by 20dp a line (68dp for two lines), and the actions stay on the
+/// right, centered vertically. The body's lines follow the message's, in the same style (Material 3's snackbar has no
+/// title and body); the intent is ignored (it has no intents either).
+SnackbarResult snackbar(const SnackbarContent& content, float t);
 
 /// The snackbar's width for `content` pixels (the message, the actions and the padding) on a viewport
 /// `viewportWidth` wide: within 344-672dp, and at most the viewport less 16dp on each side, which wins.
@@ -64,8 +65,11 @@ float snackbarWidth(float content, float viewportWidth) {
     return std::max(1.0f, std::min(most, std::max(dp(344), content)));
 }
 
-bool snackbar(std::string_view message, std::string_view action, float t, bool closeIcon, bool* closed) {
-    if (t <= 0.001f) return false;
+SnackbarResult snackbar(const SnackbarContent& content, float t) {
+    SnackbarResult result;
+    if (t <= 0.001f) return result;
+    const std::string_view message = content.message, body = content.body, action = content.action;
+    const bool closeIcon = content.closeIcon;
     const Scheme& s = scheme();
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const float ease = 1.0f - (1.0f - t) * (1.0f - t);
@@ -77,7 +81,9 @@ bool snackbar(std::string_view message, std::string_view action, float t, bool c
     // viewport, which wins). A spacer pushes the actions to the right edge.
     const float padX = dp(16);
     const float actionGap = dp(8), closeGap = 0.0f; // the close button's 48 dp target already has its inset
-    const float msgW = measure(TextStyle::BodyMedium, message).x;
+    // The body wraps in the same room: the bar's width comes from the wider of the two.
+    const float msgW = std::max(measure(TextStyle::BodyMedium, message).x,
+                                body.empty() ? 0.0f : measure(TextStyle::BodyMedium, body).x);
     float right = 0;
     if (!action.empty()) right += actionGap + measure(TextStyle::LabelLarge, action).x + dp(24);
     if (closeIcon) right += closeGap + dp(48);
@@ -97,7 +103,6 @@ bool snackbar(std::string_view message, std::string_view action, float t, bool c
     ImGui::PopStyleVar(5);
     ImGui::PopStyleColor();
     pushSurface(s.inverseSurface);
-    bool clicked = false;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     // The window's background fades with the style alpha; its content (explicit colors, which ignore it) with the
     // vertices, below.
@@ -105,7 +110,9 @@ bool snackbar(std::string_view message, std::string_view action, float t, bool c
     // The message wraps in what the bar leaves for it (only when the bar is at its widest): 48dp for one line, 20dp
     // more for each further one (M3: 68dp for two), with 14dp above and below the lines.
     const float msgRoom = std::max(dp(48), width - 2.0f * padX - right);
-    const std::vector<std::string_view> lines = snackbarLines(message, msgW > msgRoom ? msgRoom : hugeExtent);
+    std::vector<std::string_view> lines = snackbarLines(message, msgW > msgRoom ? msgRoom : hugeExtent);
+    if (!body.empty())
+        std::ranges::copy(snackbarLines(body, msgW > msgRoom ? msgRoom : hugeExtent), std::back_inserter(lines));
     const float msgBoxW = std::min(msgW, msgRoom);
     const float lineH = dp(20);
     const float h = std::max(dp(48), static_cast<float>(lines.size()) * lineH + 2.0f * dp(14));
@@ -127,7 +134,7 @@ bool snackbar(std::string_view message, std::string_view action, float t, bool c
         // Text button in inversePrimary. An invisible button draws no label, so its ID needn't carry the action.
         ImVec2 bp = ImGui::GetCursorScreenPos();
         float bw = measure(TextStyle::LabelLarge, action).x + dp(24);
-        clicked = navButton("###snack_action", {bw, dp(40)});
+        result.acted = navButton("###snack_action", {bw, dp(40)});
         float layer = stateLayer(ImGui::GetItemID(), ImGui::IsItemHovered(), ImGui::IsItemActive());
         if (focusVisible()) focusRing(dl, bp, {bp.x + bw, bp.y + dp(40)}, dp(20));
         if (layer > 0) fillRoundRect(dl, bp, {bp.x + bw, bp.y + dp(40)}, dp(20), s.inversePrimary.withAlpha(layer));
@@ -136,14 +143,13 @@ bool snackbar(std::string_view message, std::string_view action, float t, bool c
     if (closeIcon) {
         ImGui::SameLine(0, closeGap);
         ImGui::SetCursorPosY(lineY + (h - dp(48)) * 0.5f);
-        if (iconButton("##snack_close", "close", IconButtonVariant::Standard, false, false, s.inverseOnSurface) &&
-            closed)
-            *closed = true;
+        result.closed =
+            iconButton("##snack_close", "close", IconButtonVariant::Standard, false, false, s.inverseOnSurface);
     }
     fadeVertices(dl, from, ease);
     popSurface();
     ImGui::End();
-    return clicked;
+    return result;
 }
 
 } // namespace imlui::md

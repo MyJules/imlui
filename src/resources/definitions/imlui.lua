@@ -53,6 +53,7 @@ ui = {}
 ---@field visible? boolean
 ---@field enabled? boolean
 ---@field tooltip? string
+---@field tooltipAppearance? "normal"|"inverted" The tooltip's look: `"inverted"` is dark in both themes under design "fluent" (Material's tooltip is already inverse).
 ---@field hovered? boolean True while the mouse is over the element (opt-in: give it `hovered = false` or `onHoverChanged`; visual elements only).
 ---@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes (visual elements only).
 ---@field pressed? boolean True while the primary pointer button, pressed on the element, is held (opt-in: give it `pressed = false` or `onPressedChanged`; visual elements only).
@@ -121,6 +122,7 @@ ui = {}
 ---@field visible? boolean|(fun(self: Self): boolean?)|Binding
 ---@field enabled? boolean|(fun(self: Self): boolean?)|Binding
 ---@field tooltip? string|(fun(self: Self): string?)|Binding
+---@field tooltipAppearance? "normal"|"inverted"|(fun(self: Self): string?)|Binding `"normal"` (default) or `"inverted"`: Fluent 2's inverted tooltip, dark in both themes (Material's plain tooltip is already the inverse surface and draws both alike).
 ---@field hovered? boolean|(fun(self: Self): boolean?)|Binding Opt-in hover tracking on a visual element: imlui keeps it true while the mouse is over it.
 ---@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes; turns hover tracking on (visual elements only).
 ---@field pressed? boolean|(fun(self: Self): boolean?)|Binding Opt-in press tracking on a visual element: imlui keeps it true while the primary pointer button, pressed on it, is held (only the innermost element that takes the press).
@@ -706,6 +708,8 @@ function future() end
 ---@field onAction? fun() Called when the action is clicked.
 ---@field duration? number Visible time in ms (default 4000).
 ---@field closable? boolean Shows a close icon.
+---@field body? string More text below the message (Fluent: the toast's body under its Semibold title).
+---@field intent? ToastIntent `"info"` (default), `"success"`, `"warning"` or `"error"`: the toast's icon and color under design "fluent" (Material ignores it).
 
 ---Shows a brief message at the bottom of the window.
 ---@param text string

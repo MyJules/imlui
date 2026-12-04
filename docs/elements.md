@@ -10,7 +10,7 @@ way your own elements are written: see [Registering C++ types](extending.md) (wh
 built-in and your own.
 
 - [Reading this page](#reading-this-page)
-- [Common props](#common-props): `id`, `keepUiState`, `visible`, `enabled`, `tooltip`, `opacity`, `offsetX`/`offsetY`, `scale`, `transition`, sizes, `menu`, stacking
+- [Common props](#common-props): `id`, `keepUiState`, `visible`, `enabled`, `tooltip`, `tooltipAppearance`, `opacity`, `offsetX`/`offsetY`, `scale`, `transition`, sizes, `menu`, stacking
 - [Values that come back from C++](#values-that-come-back-from-c)
 - [Positional strings](#positional-strings)
 - [Windows and overlays](#windows-and-overlays): [ApplicationWindow](#applicationwindow), [Window](#window),
@@ -85,6 +85,7 @@ and their handlers for the visual ones only).
 | `onClicked` | function | — | *Visual elements whose type has no `onClicked` of its own* (a `Card`, a `Column`, `Text`, `Image`, ...): `onClicked(self, x, y)` on a click, a press and a release on the element's rect (out and back in before the release still clicks), with `x`, `y` in dp from its top-left corner, as on a `Canvas`. Presses that an item inside takes don't click it (see [Presses and clicks](#presses-and-clicks)); neither does a disabled or exiting element, nor a touch drag a scroll view took (past the touch slop). With one, the element is a keyboard stop: Tab reaches it (Material's focus ring around its rect) and Space or Enter clicks it, at its center. Types that declare their own (`Button`, `IconButton`, `ListItem`, `Chip`, `Canvas`, `NavigationItem`, `RadioButton`; the [signals table](#signals)) keep theirs, with their own arguments, and the renderer doesn't call it. A Lua handler only: `connect()` doesn't take it on such an element. |
 | `windowDrag` | bool | `false` | *Visual elements.* `true`: the element's rect is a **drag area** of a window without the system title bar ([`ApplicationWindow { titleBar = false }`](#applicationwindow)). A press there where nothing inside takes the pointer (a `Button`, a `TextField`, any control: an item ImGui reports hovered) moves the window, a double click maximizes or restores it, and a drag to a screen edge snaps it, as on a system title bar: the OS does all of it, through the window's hit test, which reads the drag areas the last frame rendered (see [Architecture](architecture.md#windows-without-a-title-bar)). Only the part in view counts (clipped by its window); none while the element exits; it stops being one on the frame it stops rendering or turns `false`. A [`TitleBar`](#titlebar) is one by itself. In a window with the system title bar it does nothing. |
 | `tooltip` | string | — | A plain tooltip (inverse surface colors, `bodySmall`) on hover, also while disabled, placed at the element (centered on it, 4dp above it, below it when the window has no room above; it doesn't follow the mouse), and on an element with a common `onClicked` while Tab focuses it. None inside an exiting element. Read only while the element is hovered (or focused): a binding that formats the text costs nothing otherwise. |
+| `tooltipAppearance` | string | `"normal"` | The tooltip's look: `"normal"` or `"inverted"` (Fluent 2's inverted tooltip, dark in both themes; see [Theming](theming.md#the-fluent-design)). Material's plain tooltip is already the inverse surface, so it draws both alike. Another value is reported, and `"normal"` is used. Read with `tooltip`, only while it shows. |
 | `opacity` | number | `1` | *Visual elements.* 0 to 1 (clamped; a string Lua reads as a number, `"0.5"`, counts as that number, as for the sizes; anything else, or a value that isn't finite, counts as unset): fades everything the element draws, its child windows (`Card`, `ScrollView`, a `Box`'s layers) included. Nested opacities multiply. At `0` the element still lays out, renders and takes input: it is only invisible, so a transition can fade it in (use `visible = false` to remove it). |
 | `offsetX`, `offsetY` | number | `0` | *Visual elements.* dp: moves what the element draws, right and down (at most 1e6 either way). See the notes below the table. |
 | `scale` | number | `1` | *Visual elements.* Scales what the element draws about the center of its rect. `scaleX` and `scaleY` multiply it on one axis (`scale = 2, scaleX = 0.5`: 1 x 2). Each, and their product, is kept within -10000 to 10000; 0 shrinks it to a point, a negative scale mirrors it. |
@@ -663,13 +664,15 @@ Dialog { title = "Delete file?", icon = "delete", open = bind(s, "confirm"),
 
 ### Snackbar
 
-The Material snackbar. There is one app-wide instance, created by the prelude and rendered by the engine as an
-overlay above everything; you show it with [`ui.snackbar(text, opts)`](lua-api.md#snackbar) and don't normally
-create one. Non-visual.
+The snackbar: Material 3's snackbar, Fluent 2's Toast under design `"fluent"`. There is one app-wide instance, created
+by the prelude and rendered by the engine as an overlay above everything; you show it with
+[`ui.snackbar(text, opts)`](lua-api.md#snackbar) and don't normally create one. Non-visual.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `text` | string | `""` | Message. |
+| `text` | string | `""` | Message. Under Fluent the toast's title (Semibold). |
+| `body` | string | `""` | More text below the message; empty for none. Under Fluent the toast's body (Regular, 6dp below the title, in its column); Material's snackbar has no title and body, so its lines follow the message's in the same style. |
+| `intent` | string | `"info"` | `"info"`, `"success"`, `"warning"` or `"error"`: under Fluent the toast's icon and its color ([Theming](theming.md#the-fluent-design)). Material 3's snackbar has no intents and ignores it. |
 | `actionText` | string | `""` | Action button label; empty for none. |
 | `shownAt` | number | `-1` | Time it was shown (`ui.time()`, seconds); `< 0` hides it. Written back as `-1` once it has faded out; the action and the close icon move it back to start the fade. |
 | `duration` | number | `4000` | Visible time in ms, after a 0.18s slide-in and before a 0.15s fade. A value that isn't a finite number >= 0 is reported, and `4000` is used. |
