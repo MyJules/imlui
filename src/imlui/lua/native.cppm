@@ -24,6 +24,7 @@ import imlui.lua.node;
 import imlui.lua.theme_table;
 import imlui.lua.value;
 import imlui.types.lua_convert;
+import imlui.runtime.back_press;
 import imlui.runtime.clock;
 import imlui.ui.culling;
 import imlui.ui.enum_names;
@@ -500,10 +501,13 @@ constexpr NativeFn nativeFns[] = {
      }},
     // shortcutPressed(chord) -> bool: pressed this frame (not a key repeat), routed as a global shortcut: a focused
     // window or an active item that claims the chord (a text field and its Ctrl+A, any plain key while typing) wins.
+    // A shortcut on AppBack takes the Back press: imlui's own handling of Back (imlui.runtime.back_press) leaves it.
     {"shortcutPressed",
      [](lua::State* state) -> int {
          const auto chord = static_cast<ImGuiKeyChord>(lua::tointeger(state, 1));
-         lua::pushboolean(state, ImGui::Shortcut(chord, ImGuiInputFlags_RouteGlobal));
+         const bool pressed = ImGui::Shortcut(chord, ImGuiInputFlags_RouteGlobal);
+         if (pressed && chord == ImGuiKey_AppBack) back::take();
+         lua::pushboolean(state, pressed);
          return 1;
      }},
     {"windowMaximized",

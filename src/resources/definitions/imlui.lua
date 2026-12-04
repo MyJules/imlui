@@ -604,6 +604,13 @@ function shortcut(keys, fn) end
 ---@return fun() stop
 function onQuit(fn) end
 
+---Calls `fn()` when Back is pressed (Android's Back button or gesture, a keyboard's Browser Back key) and nothing in the
+---UI took it (no dialog, drawer, menu or popup closed, no text field stopped). Return true when it handled it; the
+---newest runs first; unhandled, Android minimizes the app (a desktop does nothing). Returns a function that removes it.
+---@param fn fun(): boolean?
+---@return fun() stop
+function onBack(fn) end
+
 ---Asks for a frame now, or after `ms` milliseconds.
 ---@param ms? number
 function requestFrame(ms) end
@@ -945,6 +952,7 @@ ui.clearTimer = clearTimer
 ui.onFrame = onFrame
 ui.shortcut = shortcut
 ui.onQuit = onQuit
+ui.onBack = onBack
 ui.requestFrame = requestFrame
 ui.rectOf = rectOf
 ui.async = async

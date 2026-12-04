@@ -328,6 +328,7 @@ export using ::ImGuiKey_Home;
 export using ::ImGuiKey_End;
 export using ::ImGuiKey_PageUp;
 export using ::ImGuiKey_PageDown;
+export using ::ImGuiKey_AppBack; // Android's Back, a keyboard's Browser Back key (imlui.runtime.back_press)
 export using ::ImGuiInputFlags_;
 export using ::ImGuiInputFlags_Repeat; // a held key repeats (IsKeyPressed with an owner: a focused slider's steps)
 export using ::ImGuiInputFlags_RouteGlobal; // Shortcut(): unless a focused window or active item claims it
@@ -665,6 +666,8 @@ using ImGui::PopItemFlag;
 using ImGui::GetActiveID;
 using ImGui::SetActiveID;
 using ImGui::ClearActiveID;
+// internal: Back closes the top popup, as ImGui's Escape does (imlui.runtime.back_press)
+using ImGui::ClosePopupToLevel;
 using ImGui::KeepAliveID;
 using ImGui::GetCurrentWindow;
 using ImGui::GetWindowScrollbarID;

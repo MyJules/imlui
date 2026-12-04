@@ -49,6 +49,7 @@ import imlui.resources.name;
 import imlui.image.decode;
 import imlui.image.image_cache;
 import imlui.storage;
+import imlui.runtime.back_press;
 import imlui.runtime.background;
 import imlui.runtime.clock;
 import imlui.runtime.frame_request;
@@ -168,6 +169,8 @@ private:
     /// How long the loop may sleep before it has to check for changed files.
     [[nodiscard]] double secondsUntilFileCheck() const;
     void renderTree();
+    /// Runs the script's onBack handlers (ui.__back): Back was pressed and nothing in the UI took it.
+    void runBackHandlers();
 
     /// Starts a scan of the watched files on m_scanThread every 400 ms, and takes the result of the last one: drops
     /// the changed images and sets m_reload when a watched resource changed (see resourcesChanged).
@@ -824,7 +827,21 @@ void Engine::renderTree() {
         lua::rawgeti(m_state, lua::registryIndex, m_overlayRef);
         luaui::renderProtected(m_state, 1,
                                [this](lua::State* state) { m_renderer.renderChildren(luaui::Node{state, 1}); });
+        lua::settop(m_state, 0);
     }
+    // A Back press nothing in the tree took: a text field, a menu, else the app's onBack handlers (ui.__back).
+    if (back::finishFrame()) runBackHandlers();
+}
+
+void Engine::runBackHandlers() {
+    constexpr std::string_view back = R"(local back = require("imlui").__back; if back then back() end)";
+    if (lua::loadbuffer(m_state, back, "=imlui.back") != lua::ok) {
+        luaui::reportError(std::string{lua::tostring(m_state, -1)});
+        lua::settop(m_state, 0);
+        return;
+    }
+    luaui::safeCall(m_state, 0, 0);
+    lua::settop(m_state, 0);
 }
 
 // ------------------------------------------------------------ loading

@@ -52,6 +52,7 @@ import imlui.theme.icons;
 import imlui.theme.system_fonts;
 import imlui.theme.theme;
 import imlui.theme.typography;
+import imlui.runtime.back_press;
 import imlui.runtime.background;
 import imlui.runtime.clock;
 import imlui.runtime.frame_request;
@@ -173,7 +174,7 @@ public:
 
     /// Renders one ImGui frame: advances the time by Options::deltaTime, runs ui.__tick (timers, onFrame),
     /// and renders the element held by `root` in the script environment inside a full-display window
-    /// (Options::rootWindow).
+    /// (Options::rootWindow), then the overlays and, for a Back press nothing took, ui.__back (like the Engine).
     /// Key and mouse events queued before (native.injectKey / injectMouse, or ImGui::GetIO()) are seen. Ends with
     /// images().collect(), like the Engine.
     void renderFrame(std::string_view root);
@@ -502,6 +503,12 @@ void HeadlessFrame::renderFrame(std::string_view root) {
         if (lua::istable(m_state, -1))
             luaui::renderProtected(m_state, 1,
                                    [this](lua::State* state) { m_renderer.renderChildren(luaui::Node{state, 1}); });
+        lua::settop(m_state, top);
+    }
+    // A Back press nothing in the tree took: a text field, a menu, else the app's onBack handlers, like the Engine.
+    if (back::finishFrame()) {
+        constexpr std::string_view back = R"(local back = require("imlui").__back; if back then back() end)";
+        if (lua::loadbuffer(m_state, back, "=imlui.back") == lua::ok) luaui::safeCall(m_state, 0, 0);
         lua::settop(m_state, top);
     }
     if (m_options.afterTree) m_options.afterTree();

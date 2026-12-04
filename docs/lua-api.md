@@ -980,7 +980,8 @@ For a timer declared as an element, see the [`Timer` element](elements.md#timer)
 ### `shortcut(keys, fn) -> stop`
 
 Calls `fn()` when the key chord `keys` is pressed: an app-level keyboard shortcut, wherever the focus is. imlui binds
-no app keys of its own (apart from the zoom shortcuts and the dev reload hotkeys); an app picks its own:
+no app keys of its own (apart from the zoom shortcuts, the dev reload hotkeys and [Back](#onbackfn---stop)); an app
+picks its own:
 
 ```lua
 shortcut("F11", toggleFullscreen)
@@ -1002,6 +1003,10 @@ local stop = shortcut("Ctrl+Shift+P", openPalette) -- stop() removes it
 - **Scope**: it is an [`onFrame`](#timers-and-frames) callback, so it is scoped like one: at app level it lasts until
   `stop()` or the next reload (the script sets it up again), inside a component instance or delegate it is dropped
   with it. An error in `fn` is reported like any frame callback's.
+- **`"AppBack"`** (Android's Back, a keyboard's Browser Back key) can be bound too, and then takes every Back press
+  first: imlui's own handling of Back (closing a dialog, a menu, the app's `onBack` handlers, minimizing on Android)
+  doesn't run while it is set. Prefer [`onBack`](#onbackfn---stop), which runs only when nothing in the UI took the
+  press.
 
 ### `onQuit(fn) -> stop`
 
@@ -1020,6 +1025,41 @@ end)
 The callbacks run in the order they were added; one that raises an error is reported and the others still run. Not
 on a hot reload (the app goes on), and not when the process is killed or crashes. Scoped like `onFrame`: at app level
 until `stop()` or the next reload, inside a component instance or delegate dropped with it.
+
+### `onBack(fn) -> stop`
+
+Calls `fn()` when **Back** is pressed and nothing in the UI took it. Back is Android's Back button or back gesture, or
+a keyboard's Browser Back key on a desktop (the key `AppBack`). One press does one thing, the first of these that
+applies (innermost first):
+
+1. a text field being typed in stops (its text is kept);
+2. else the top menu, `ComboBox` list or other popup closes;
+3. else the top-most open [`Dialog`](elements.md#dialog) or
+   [`ModalNavigationDrawer`](elements.md#modalnavigationdrawer) closes, as on Escape;
+4. the `onBack` handlers run, the newest first, until one returns `true`;
+5. none did: the platform's default. On **Android** the app goes to the background, as Android's own apps do from
+   their first screen: [`minimizeWindow()`](#window-controls), the app kept in memory, and back as it was when the
+   user returns. On a **desktop** nothing happens (Back never quits).
+
+`fn` returns `true` when it handled Back, for example by going back a page; anything else (`false`, `nil`) passes it
+on to the handler set before it, and then to the default:
+
+```lua
+local s = state { page = 1 }
+onBack(function()
+    if s.page == 1 then return false end -- the first page: Android leaves the app
+    s.page = 1
+    return true
+end)
+```
+
+Set inside a component instance or delegate, a handler runs in its id scope and is dropped with it, so a page can
+handle Back while it is shown; at app level it lasts until `stop()` or the next reload. A handler that raises an error
+is reported and passes Back on. Escape is not Back: it closes dialogs, drawers and menus as it always did and never
+calls `onBack`. A [`shortcut("AppBack", fn)`](#shortcutkeys-fn---stop) takes every press before all of this. On
+Android the soft keyboard takes the Back that hides it: the app sees no press then. In a test, inject the key:
+`native.injectKey("AppBack", true); native.injectKey("AppBack", false)`, or `t:press("AppBack")` in a
+[UI test](ui-tests.md).
 
 ### Transitions
 

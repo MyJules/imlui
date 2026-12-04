@@ -4,6 +4,7 @@ export module imlui.widgets.navigation_drawer;
 import std;
 
 import imgui;
+import imlui.runtime.back_press;
 import imlui.runtime.owned_windows;
 import imlui.color;
 import imlui.theme.dpi;
@@ -16,8 +17,8 @@ export namespace imlui::md {
 
 /// Modal navigation drawer driven by `*open`. It covers the main viewport with a 32% scrim and slides a
 /// surfaceContainerLow sheet, `width` dp wide (at most 80% of the viewport), in from the left. Clicking the scrim
-/// or pressing Escape sets `*open` to false; the sheet then slides out. Returns true while the sheet's contents
-/// should be rendered (a scrolling region with 12dp padding); then call endModalDrawer().
+/// or pressing Escape or Back sets `*open` to false; the sheet then slides out. Returns true while the sheet's
+/// contents should be rendered (a scrolling region with 12dp padding); then call endModalDrawer().
 bool beginModalDrawer(const char* id, bool* open, float width = 360.0f);
 void endModalDrawer();
 
@@ -41,8 +42,8 @@ struct ModalDrawerFrame {
 };
 /// beginModalDrawer()'s behaviour, shared with the other skins' drawers: slides the sheet (`width` dp, at most 80% of
 /// the viewport) by `*open`, and begins the window over the viewport, focused when it appears. A click on the scrim
-/// right of the sheet, or Escape (unless a popup over the drawer takes it), sets `*open` to false, unless it is inert
-/// (beginInert: an exiting element). nullopt when it is closed (nothing begun). The caller draws the scrim and the sheet, then calls beginModalDrawerSheet().
+/// right of the sheet, or Escape or Back (unless a popup over the drawer takes it), sets `*open` to false, unless it is
+/// inert (beginInert: an exiting element). nullopt when it is closed (nothing begun). The caller draws the scrim and the sheet, then calls beginModalDrawerSheet().
 [[nodiscard]] std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* open, float width,
                                                                      const DrawerMotion* motion = nullptr);
 /// Begins the sheet's scrolling region, `padding` inside it, over `surface` (pushSurface()); endModalDrawer() ends it.
@@ -106,10 +107,11 @@ std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* ope
     ImGui::SetCursorScreenPos({f.sheetMax.x, vp->Pos.y});
     const ImVec2 scrim{std::max(1.0f, f.viewportMax.x - f.sheetMax.x), std::max(1.0f, vp->Size.y)};
     if (ImGui::InvisibleButton("##scrim", scrim)) *open = false;
-    // Escape closes it too, unless a menu or popup opened from the drawer takes the key first (or took it: ImGui's
-    // nav closes a menu in NewFrame), or it is inert (an exiting element: the scrim's button is disabled by then).
+    // Escape or Back closes it too, unless a menu or popup opened from the drawer takes the key first (or took it:
+    // ImGui's nav closes a menu in NewFrame), or it is inert (an exiting element: the scrim's button is disabled by
+    // then). Back is taken last: only when it closes the drawer (back::dismissPressed).
     if (*open && inertDepth() == 0 && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
-        !popupOver(ImGuiPopupFlags_AnyPopup) && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+        !popupOver(ImGuiPopupFlags_AnyPopup) && back::dismissPressed(false))
         *open = false;
     return f;
 }
