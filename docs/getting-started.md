@@ -408,6 +408,7 @@ ctest --preset clang-debug
 | `clang-release` | `build/clang-release` | Release |
 | `clang-ship` | `build/clang-ship` | Release with `IMLUI_DEV_PATHS=OFF`: everything embedded, no source paths (a build you ship or install) |
 | `clang-asan` | `build/clang-asan` | Debug + AddressSanitizer + UBSan |
+| `android-arm64`, `android-x86_64` | `build/android-arm64`, `build/android-x86_64` | Release cross build for Android, everything embedded ([Android](#android-in-progress)) |
 
 Every `src/**/*.cppm` file is picked up by a `CONFIGURE_DEPENDS` glob (in `src/CMakeLists.txt`), so adding or removing a
 module needs no CMake edits. `compile_commands.json` is exported, which clangd, clice and clang-tidy use. To try a
@@ -424,18 +425,81 @@ imlui in each of the three ways.
 
 ## Android (in progress)
 
-imlui doesn't build for Android yet: there's no Android toolchain set up for it (the NDK, or clang with a libc++ that
-ships `import std`), so none of the following has been compiled or run. What is in place:
+imlui compiles and links for Android (arm64-v8a for devices, x86_64 for the emulator), but nothing has run on a device
+or an emulator yet. The NDK's own clang and libc++ can't build it (no `import std`), so the build uses the host clang
+(the one the [prerequisites](#prerequisites) ask for) with the NDK's sysroot and a libc++ built from the same LLVM
+release, with its module sources.
 
-- **Cross-compiling.** `imlui_rc` and `imlui_pack` run during the build, so a cross build uses copies built for the
-  build machine: `-DIMLUI_HOST_TOOLS_DIR=<folder>`, e.g. `build/clang-release/bin` after
-  `cmake --build build/clang-release --target imlui_rc imlui_pack` (see
-  [Resource tools](development.md#resource-tools)). Without it the configure stops and says so. The tests are off by
-  default (`IMLUI_BUILD_TESTS`), and an app's `imlui_add_lua_definitions` and `imlui_add_ui_tests` register nothing
-  (the executables can't run on the build machine; a native build of the app does that). A cross-compiled install
-  has no tools in `bin/`: an app built against it sets `IMLUI_HOST_TOOLS_DIR` too. `CMakePresets.json` has a hidden
-  `android-base` preset, a placeholder: its toolchain file comes from the environment variable
-  `IMLUI_ANDROID_TOOLCHAIN_FILE`, which nothing sets yet.
+**1. The toolchain, once.** `tools/android/build-toolchain.sh` (Git Bash on Windows, or Linux) downloads the NDK
+(r30) and the LLVM sources of the host clang's version, and builds a static libc++ per ABI. About 2.5 GB under `ROOT`:
+
+```sh
+ROOT=E:/Android bash tools/android/build-toolchain.sh
+```
+
+It prints the two folders the toolchain file `cmake/toolchains/android-clang.cmake` takes, as CMake variables or
+environment variables: `ANDROID_NDK` (`$ROOT/ndk/r30`) and `IMLUI_ANDROID_LIBCXX`
+(`$ROOT/toolchain/llvm-<version>-android`). The toolchain file also takes `ANDROID_ABI` (`arm64-v8a`, the default, or
+`x86_64`) and `ANDROID_PLATFORM` (the minimum API level, 29 by default). After a clang upgrade, run the script
+again: the libc++ must match the compiler.
+
+**2. The resource tools**, built for the build machine (`imlui_rc` and `imlui_pack` run during the build, see
+[Resource tools](development.md#resource-tools)):
+
+```sh
+cmake --preset clang-release
+cmake --build build/clang-release --target imlui_rc imlui_pack
+```
+
+**3. Build** with the presets `android-arm64` and `android-x86_64` (Release, everything embedded,
+`IMLUI_HOST_TOOLS_DIR=build/clang-release/bin`), which take the toolchain file from the environment variable
+`IMLUI_ANDROID_TOOLCHAIN_FILE`:
+
+```sh
+export IMLUI_ANDROID_TOOLCHAIN_FILE=$PWD/cmake/toolchains/android-clang.cmake
+export ANDROID_NDK=E:/Android/ndk/r30 IMLUI_ANDROID_LIBCXX=E:/Android/toolchain/llvm-22.1.7-android
+cmake --preset android-arm64
+cmake --build --preset android-arm64    # build/android-arm64; android-x86_64 the same
+```
+
+The environment is needed for the first configure only (the toolchain file caches the two folders).
+
+**An app** builds a shared library named `main` (`libmain.so`, what SDL's `SDLActivity` loads) instead of an
+executable, configured with the same toolchain file and variables,
+`-DIMLUI_HOST_TOOLS_DIR=<imlui>/build/clang-release/bin` and `-DIMLUI_DEV_PATHS=OFF` (resources embedded: there's no source folder on the device, and `.pak` archives are
+looked for next to the executable, which on Android is the system's app process; reading them from the APK's assets
+isn't written). `SDLActivity` calls `SDL_main` unless the activity's `getMainFunction()` names another, so the host
+exports one, alongside or instead of `main`:
+
+```cmake
+add_library(my_app SHARED main.cpp)   # in src/CMakeLists.txt, when ANDROID
+set_target_properties(my_app PROPERTIES OUTPUT_NAME main)
+```
+
+```cpp
+// main.cpp: the same host, run from both entry points
+namespace {
+int run(int argc, char** argv) {
+    imlui::Engine engine{imlui::defaultConfig(argc, argv, imlui::embedded::my_app::packages())};
+    return engine.run();
+}
+} // namespace
+
+[[gnu::visibility("default")]] int main(int argc, char** argv) { return run(argc, argv); }
+extern "C" [[gnu::visibility("default")]] int SDL_main(int argc, char** argv) { return run(argc, argv); }
+```
+
+Such a library links the C++ runtime statically and hides it (`--exclude-libs`), so an app is one `libmain.so`
+(two shared libraries would each carry their own libc++). It needs only system libraries: `libc`, `libm`, `libdl`,
+`liblog`, `libandroid` and `libGLESv3` (and `libGLESv1_CM` and `libGLESv2`, which SDL links and which provide some of
+the same GL functions; every device has all three).
+
+What else is in place:
+
+- **Cross-compiling.** Without `IMLUI_HOST_TOOLS_DIR` the configure stops and says so. The tests are off by default
+  (`IMLUI_BUILD_TESTS`), and an app's `imlui_add_lua_definitions` and `imlui_add_ui_tests` register nothing (the
+  executables can't run on the build machine; a native build of the app does that). A cross-compiled install has no
+  tools in `bin/`: an app built against it sets `IMLUI_HOST_TOOLS_DIR` too.
 - **Rendering.** `renderer = "auto"` is SDL_GPU on Vulkan, falling back to OpenGL ES 3.0 (`"opengl"` on Android); see
   [Renderers](architecture.md#renderers).
 - **Logging** goes to logcat, tag `imlui`.
@@ -443,8 +507,5 @@ ships `import std`), so none of the following has been compiled or run. What is 
   built: the app brings them.
 
 Not done: the app side, which lives in a separate repository with its Gradle project (SDL's Java sources, the
-activity, packaging the app's native library). Its entry point needs a decision: imlui hosts have a plain `main`
-(`SDL_MAIN_HANDLED`), while `SDLActivity` calls `SDL_main` unless the activity's `getMainFunction()` names another.
-Resources must be embedded (`IMLUI_DEV_PATHS=OFF`): there's no source folder on the device, and `.pak` archives are
-looked for next to the executable, which on Android is the system's app process, not the app (reading them from the
-APK's assets isn't written). Touch, the on-screen keyboard, rotation and the pause/resume life cycle are untested.
+activity, packaging `libmain.so` per ABI into the APK). Nothing has run yet: starting up, both renderers, touch, the
+on-screen keyboard, rotation and the pause/resume life cycle are untested.

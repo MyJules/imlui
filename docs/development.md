@@ -268,7 +268,7 @@ doesn't depend on `Engine`.
   example `"lua"`), `log::setLevel(level)` and `log::addFileSink(path)` (a `std::filesystem::path`, so any file name on Windows;
   returns false, with the reason logged, when the file can't be opened; safe to call while other threads log).
 - Output goes to stderr in color: `[HH:MM:SS.mmm] [imlui] [level] msg`. The default level is `debug`.
-  Messages at `warn` and above are flushed immediately. On Android (in progress) it goes to logcat instead, tag
+  Messages at `warn` and above are flushed immediately. On Android it goes to logcat instead, tag
   `imlui`, the message alone (logcat adds the time and level): `adb logcat -s imlui`.
 - **Lua**: `log.info("x = %d", x)` and the other levels, plus `print(...)` at info level. Script errors are logged
   at error level with the tag `[lua]`. SDL's log lines (warnings and errors, and why a window couldn't be created) are tagged `[sdl]`.

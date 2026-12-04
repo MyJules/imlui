@@ -222,7 +222,8 @@ add_library(ext::stb_image_write ALIAS imlui_ext_stb_image_write)
 # ---------------------------------------------------------------- zstd 1.5.7
 # Only lib/common, lib/compress and lib/decompress are vendored (no legacy formats, dictionary builder, programs
 # or tests). The runtime (imlui) links only the decompressor; the build-time resource tools (tools/) also link the
-# compressor. Single-threaded, no hand-written assembly (portable across the MSVC and GNU targets clang builds).
+# compressor. Single-threaded, no hand-written assembly (portable across the MSVC and GNU targets clang builds), no
+# tracing hooks (ZSTD_TRACE=0: on ELF targets they're weak undefined symbols a shared library would look up at load).
 set(ZSTD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/zstd/lib)
 file(GLOB ZSTD_COMMON_SOURCES CONFIGURE_DEPENDS ${ZSTD_DIR}/common/*.c)
 file(GLOB ZSTD_DECOMPRESS_SOURCES CONFIGURE_DEPENDS ${ZSTD_DIR}/decompress/*.c)
@@ -232,7 +233,8 @@ add_library(imlui_ext_zstd_compress STATIC ${ZSTD_COMPRESS_SOURCES})
 foreach(target imlui_ext_zstd imlui_ext_zstd_compress)
     target_include_directories(${target} PUBLIC $<BUILD_INTERFACE:${ZSTD_DIR}>
                                                 $<INSTALL_INTERFACE:${ext_include}/zstd>)
-    target_compile_definitions(${target} PRIVATE ZSTD_DISABLE_ASM ZSTD_LEGACY_SUPPORT=0 ZSTD_MULTITHREAD_SUPPORT_DEFAULT=0)
+    target_compile_definitions(${target} PRIVATE ZSTD_DISABLE_ASM ZSTD_LEGACY_SUPPORT=0 ZSTD_MULTITHREAD_SUPPORT_DEFAULT=0
+                                                 ZSTD_TRACE=0)
     set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C SYSTEM ON)
 endforeach()
 target_link_libraries(imlui_ext_zstd_compress PUBLIC imlui_ext_zstd) # lib/common lives in the decompressor
