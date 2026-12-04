@@ -13,6 +13,15 @@
 #ifndef IMLUI_TEST_ASAN
 #define IMLUI_TEST_ASAN 0
 #endif
+// glibc's malloc keeps big freed blocks too: it maps a block above its mmap threshold on its own, but freeing one raises
+// the threshold to its size, so the next ones of that size come from its heap, which keeps them when they're freed. The
+// private bytes (Linux: the resident anonymous memory) then say nothing about what the image cache released.
+// (__GLIBC__ comes with gtest.h's C headers.)
+#if defined(__GLIBC__)
+#define IMLUI_TEST_HEAP_KEEPS_FREED 1
+#else
+#define IMLUI_TEST_HEAP_KEEPS_FREED 0
+#endif
 
 import std;
 
@@ -980,7 +989,7 @@ TEST(ImageCache, EvictionGivesTheMemoryBack) {
     EXPECT_TRUE(cache.names().empty());
     EXPECT_EQ(registeredTextures(), textures);
     const std::optional<std::size_t> after = platform::privateBytes();
-    if (before && loaded && after && !IMLUI_TEST_ASAN) {
+    if (before && loaded && after && !IMLUI_TEST_ASAN && !IMLUI_TEST_HEAP_KEEPS_FREED) {
         EXPECT_GT(*loaded, *before + (std::size_t{100} << 20)) << "the decoded pixels were counted";
         EXPECT_LT(*after, *before + (std::size_t{16} << 20)) << "released: the memory went back";
     }
@@ -1001,7 +1010,7 @@ TEST(ImageCache, EvictionGivesTheMemoryBack) {
         }
     EXPECT_EQ(uploaded, 30);
     const std::optional<std::size_t> onGpu = platform::privateBytes();
-    if (before && onGpu && !IMLUI_TEST_ASAN)
+    if (before && onGpu && !IMLUI_TEST_ASAN && !IMLUI_TEST_HEAP_KEEPS_FREED)
         EXPECT_LT(*onGpu, *before + (std::size_t{16} << 20)) << "the pixels live on the GPU only";
     cache.setBudget(std::size_t{3} * 1920 * 620 * 4); // the budget: 27 of them go
     h.renderFrame("nothing");

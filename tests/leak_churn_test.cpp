@@ -250,7 +250,9 @@ private:
 #endif
 };
 
-/// The heap's live bytes: the debug CRT's count of its blocks (exact) in a debug build, else the private bytes.
+/// The heap's live bytes: the debug CRT's count of its blocks (exact) in a Windows debug build; outside Windows malloc's
+/// own count where it has one (glibc's mallinfo2), as the private bytes there (Linux: the resident anonymous memory)
+/// move with what malloc keeps or trims; else the private bytes.
 double heapBytes() {
 #if defined(_WIN32) && defined(_DEBUG)
     _CrtMemState state{};
@@ -259,6 +261,9 @@ double heapBytes() {
     for (const std::size_t size : state.lSizes)
         bytes += size;
     return static_cast<double>(bytes);
+#elif !defined(_WIN32)
+    if (const std::optional<std::size_t> live = platform::heapBytes()) return static_cast<double>(*live);
+    return static_cast<double>(platform::privateBytes().value_or(0));
 #else
     return static_cast<double>(platform::privateBytes().value_or(0));
 #endif

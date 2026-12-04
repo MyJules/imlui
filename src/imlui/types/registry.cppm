@@ -110,7 +110,9 @@ public:
     TypeInfo& registerSingleton(std::string name, T& object) {
         auto info = std::make_unique<TypeInfo>(name);
         declareType<T>(*info);
-        return addSingleton(std::move(name), object, std::move(info), nullptr, valuePusher<T>(*info));
+        // Before the call: its arguments are evaluated in no set order, and one of them moves `info` away.
+        ValuePusher push = valuePusher<T>(*info);
+        return addSingleton(std::move(name), object, std::move(info), nullptr, std::move(push));
     }
 
     /// Exposes `object` to Lua as the global `name` and keeps it alive as long as the registry (the Engine)

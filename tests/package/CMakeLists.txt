@@ -32,6 +32,8 @@ function(imlui_add_package_test mode)
                      -DGENERATOR=${CMAKE_GENERATOR} -DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
                      -DC_COMPILER=${CMAKE_C_COMPILER} -DCXX_COMPILER=${CMAKE_CXX_COMPILER}
                      -DBUILD_TYPE=${CMAKE_BUILD_TYPE} -DMSVC_RUNTIME=${CMAKE_MSVC_RUNTIME_LIBRARY}
+                     "-DC_FLAGS=${CMAKE_C_FLAGS}" "-DCXX_FLAGS=${CMAKE_CXX_FLAGS}"
+                     "-DEXE_LINKER_FLAGS=${CMAKE_EXE_LINKER_FLAGS}" "-DBUILD_RPATH=${CMAKE_BUILD_RPATH}"
                      -DPACK=${IMLUI_PACK_RESOURCES} ${ARGN}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/run.cmake)
     # Each one builds with every core: one at a time.

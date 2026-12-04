@@ -385,6 +385,7 @@ Presets (`CMakePresets.json`), all clang + Ninja, build into `build/<preset>/`:
 | `clang-pak` | Release with `IMLUI_DEV_PATHS=OFF` and `IMLUI_PACK_RESOURCES=ON`: nothing embedded, every manifest written to a `.pak` next to the executables (`bin/imlui.pak` for the library's files). See [Packed builds](architecture.md#packed-builds). |
 | `clang-asan` | Debug code with AddressSanitizer + UndefinedBehaviorSanitizer on every target, vendored ones included. |
 | `clang-fuzz` | RelWithDebInfo with ASan + UBSan + libFuzzer coverage on every target, and the libFuzzer executables. See [Fuzzing](#fuzzing). |
+| `clang-linux-debug` | Linux only: Debug with libc++ (`-stdlib=libc++`), whose `libc++.modules.json` CMake builds `std` from. Test presets `clang-linux-debug` and `clang-linux-debug-headless`. See [Building on Linux](#building-on-linux). |
 
 ```sh
 cmake --preset clang-debug
@@ -478,6 +479,62 @@ On this target:
   build/clang-asan/bin/imlui_tests --gtest_brief=1 --gtest_shuffle --gtest_repeat=200 \
       --gtest_filter='AsyncStress*:BackgroundTest*:RunAsyncTest*:LiveTest*:FutureTest*:LuaFutureTest*:Signal*:LuaFunctionTest*:LuaValues*:MainThreadTest*:ScriptObjectHandleTest*'
   ```
+
+### Building on Linux
+
+imlui builds on Linux x86_64 with clang and **libc++**, and its headless tests pass. It was checked on WSL2 (Ubuntu
+26.04) with the LLVM 22.1.7 and CMake 4.5.1 release archives unpacked in the home folder, no root needed (their
+`bin/` folders first on `PATH`). libc++ rather than libstdc++, as the Android port will use it; the LLVM archive carries
+its module source (`lib/x86_64-unknown-linux-gnu/libc++.modules.json`), which CMake finds through
+`clang++ -stdlib=libc++ -print-file-name=libc++.modules.json`.
+
+```sh
+# The toolchain's libc++ at run time: the executables need its libc++.so.1 (a system libc++1 of an older version
+# could miss symbols), so give the build an RPATH to it.
+LIBCXX_DIR=$(dirname "$(clang++ -stdlib=libc++ -print-file-name=libc++.so)")
+cmake --preset clang-linux-debug -B ~/build/imlui-linux -DCMAKE_BUILD_RPATH="$LIBCXX_DIR"
+cmake --build ~/build/imlui-linux
+ctest --test-dir ~/build/imlui-linux -LE "gl|package" -j 16    # what the clang-linux-debug-headless test preset runs
+```
+
+`-B` is only for a build folder outside the source tree: under WSL a checkout on a Windows drive (`/mnt/e/...`) is
+slow to build in, so the build goes to the Linux file system. In a native checkout `cmake --preset clang-linux-debug`,
+`cmake --build --preset clang-linux-debug` and `ctest --preset clang-linux-debug-headless` work as on Windows.
+
+- **No X11 or Wayland dev packages** (and no root to install them): SDL's configure stops. Add
+  `-DSDL_UNIX_CONSOLE_BUILD=ON` for a build without windows (SDL's dummy and offscreen video drivers): everything
+  but the window tests (`gl`) runs. Or unpack the `-dev` packages into a folder (`apt download <pkg>`,
+  `dpkg -x <deb> <folder>`, then point the `.so` links in it at the system's libraries) and configure with
+  `-DCMAKE_PREFIX_PATH=<folder>/usr "-DCMAKE_C_FLAGS=-I<folder>/usr/include"` (and `-DSDL_X11_XTEST=OFF` without
+  `libxtst-dev`).
+- **Results** (Debug, WSL2, the build above): `ctest -LE "gl|package"` runs 1826 tests, all pass. Skipped by design:
+  the leak-report and heap-count tests that need the Windows debug CRT (`LeakReportTest.*`,
+  `LifetimeLeakTest.ReloadsLeaveNothingBehind`), the names-without-UTF-8 tests (file names are bytes on Linux),
+  `Storage.AFailedReplaceKeepsTheOldContents` (a rename replaces a locked file there) and the churn's env-driven modes.
+  With the X11 and GL dev headers unpacked (above), under WSLg's X server: the OpenGL smoke tests, `smoke.rerun`,
+  `smoke.maximized` and the UI test runner's `watch`, `watch_viewports` and `watch_platform` pass (llvmpipe). Not
+  passing there, not looked into further: the SDL_GPU ones (`smoke.gpu`, `smoke.vulkan`, `smoke.no_title_bar.gpu`:
+  WSL's Vulkan driver gives SDL_GPU no device), `smoke.modes` (the dev run's probe sees 1 draw command where the
+  embedded and packed runs see 3, and it varies with the frame count: likely the image's load from the slow `/mnt/e`
+  folder) and `ui_tests.watch_failing` (its waits give up after 200 frames before their time runs out: no vsync under
+  llvmpipe, so frames come much faster than at 60 Hz). Package tests: `package.install`, `package.licenses`,
+  `package.find_package` and `package.fetchcontent_find` pass (the consumer gets the parent's `CMAKE_CXX_FLAGS` and
+  linker flags, so the same `-stdlib=libc++`); `package.subdirectory` and `package.fetchcontent` configure SDL afresh
+  in the consumer, which doesn't get the unpacked X11 headers' prefix, so they pass only with the X11 dev packages
+  installed on the system.
+- `libunwind: __unw_add_dynamic_fde: bad fde` on stderr with Mesa's llvmpipe: the LLVM archive's libc++abi uses LLVM's
+  libunwind, whose `__register_frame` takes one FDE where llvmpipe's JIT passes a whole `.eh_frame` (as libgcc's
+  takes). Harmless here.
+- clang 22.1.7 crashed once (exit 139) compiling `tests/ui_app/main.cpp` in a parallel build; the same build run again
+  passed. Not reproduced.
+- **The Itanium ABI shows what the MSVC ABI hides.** Two things that worked on Windows failed on Linux:
+  - A type in an anonymous namespace is mangled `(anonymous namespace)::Name` whatever its module, where the MSVC ABI
+    gives each translation unit's anonymous namespace a name of its own. When a module imports another (directly or
+    not) and both instantiate a template with a file-local type of the same name (`std::map<std::string, Entry>` in
+    both `imlui.theme.font_library` and `imlui.skin.registry`), clang emits two definitions with one mangled name
+    ("definition with same mangled name"). Give such a type a name of its own (`SkinEntry`).
+  - Function arguments are evaluated in no set order: right to left on Windows, left to right on Linux.
+    `f(std::move(p), use(*p))` worked on Windows only. Take what needs `p` into a local first.
 
 ## Testing
 

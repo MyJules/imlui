@@ -56,13 +56,13 @@ constexpr std::string_view materialDesign = material::designName;
 const Skin materialFallback{};
 
 /// A registered skin: its factory, and the Registry::version it was registered at.
-struct Entry {
+struct SkinEntry {
     SkinFactory make;
     std::uint64_t version = 0;
 };
 
 struct Registry {
-    std::map<std::string, Entry, std::less<>> factories;
+    std::map<std::string, SkinEntry, std::less<>> factories;
     /// Moves on every registerSkin(): skin() resolves again once the frame of `frame` is over (the active skin is made
     /// again only when its own registration is the one that changed).
     std::uint64_t version = 0;
@@ -73,8 +73,9 @@ struct Registry {
 Registry& registry() {
     static Registry r = [] {
         Registry init;
-        init.factories.emplace(std::string{materialDesign}, Entry{[] { return std::make_unique<MaterialSkin>(); }});
-        init.factories.emplace(std::string{fluent::designName}, Entry{[] { return std::make_unique<FluentSkin>(); }});
+        init.factories.emplace(std::string{materialDesign}, SkinEntry{[] { return std::make_unique<MaterialSkin>(); }});
+        init.factories.emplace(std::string{fluent::designName},
+                               SkinEntry{[] { return std::make_unique<FluentSkin>(); }});
         return init;
     }();
     return r;
@@ -85,7 +86,7 @@ struct Active {
     std::unique_ptr<Skin> owned; ///< null: materialFallback
     const Skin* skin = &materialFallback;
     std::string design;     ///< the registry name it was made from ("" before the first resolve)
-    std::uint64_t made = 0; ///< the Entry::version of the registration it was made from
+    std::uint64_t made = 0; ///< the SkinEntry::version of the registration it was made from
     std::uint64_t seen = 0; ///< Registry::version at the last resolve
     std::uint64_t generation = std::numeric_limits<std::uint64_t>::max(); ///< themeGeneration() it is current for
 };
@@ -130,7 +131,7 @@ const Skin& skin() {
 void registerSkin(std::string name, SkinFactory factory) {
     Registry& reg = registry();
     ++reg.version;
-    reg.factories.insert_or_assign(std::move(name), Entry{std::move(factory), reg.version});
+    reg.factories.insert_or_assign(std::move(name), SkinEntry{std::move(factory), reg.version});
     reg.frame = ImGui::GetCurrentContext() ? std::optional{ImGui::GetFrameCount()} : std::nullopt;
 }
 

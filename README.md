@@ -43,7 +43,9 @@ Save the script while the app runs and the window updates in place.
 
 - **Accessibility:** screen readers see nothing of an imlui window (Dear ImGui keeps no accessibility tree). It's
   planned, through AccessKit: see the [roadmap](docs/roadmap.md#next).
-- **Platforms:** imlui is developed and tested on Windows. macOS and Linux builds are untested.
+- **Platforms:** imlui is developed and tested on Windows. Linux (x86_64, clang with libc++) builds and passes the
+  headless tests, checked under WSL2 only: its windows, input and renderers have hardly been tried there (see
+  [Building on Linux](docs/development.md#building-on-linux)). macOS is untested.
 
 ## Using it in an app
 

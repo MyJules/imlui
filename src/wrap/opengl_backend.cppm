@@ -39,8 +39,19 @@ public:
     void present() override;
 
 private:
+    /// The few GL entry points called here, from the context's driver (SDL_GL_GetProcAddress), so nothing links the
+    /// system's GL library (a Linux system without its dev package has no libGL.so to link; imgui_impl_opengl3 loads
+    /// its own the same way).
+    struct Gl {
+        const GLubyte*(APIENTRY* getString)(GLenum) = nullptr;
+        void(APIENTRY* viewport)(GLint, GLint, GLsizei, GLsizei) = nullptr;
+        void(APIENTRY* clearColor)(GLfloat, GLfloat, GLfloat, GLfloat) = nullptr;
+        void(APIENTRY* clear)(GLbitfield) = nullptr;
+    };
+
     SDL_Window* m_window = nullptr;
     SDL_GLContext m_context = nullptr;
+    Gl m_gl;
     bool m_platformReady = false;
     bool m_rendererReady = false;
     std::string m_device; ///< GL_RENDERER, for description()
@@ -80,7 +91,17 @@ bool OpenGLBackend::attach(SDL_Window* window, bool vsync) {
     m_window = window;
     SDL_GL_MakeCurrent(window, m_context);
     SDL_GL_SetSwapInterval(vsync ? 1 : 0);
-    if (const auto* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER))) m_device = renderer;
+    const auto load = [](auto& entry, const char* name) {
+        entry = reinterpret_cast<std::remove_reference_t<decltype(entry)>>(SDL_GL_GetProcAddress(name));
+        return entry != nullptr;
+    };
+    if (!(load(m_gl.getString, "glGetString") && load(m_gl.viewport, "glViewport") &&
+          load(m_gl.clearColor, "glClearColor") && load(m_gl.clear, "glClear"))) {
+        log::write(log::Level::Warn, std::format("SDL_GL_GetProcAddress: {}", SDL_GetError()), "sdl");
+        detach();
+        return false;
+    }
+    if (const auto* renderer = reinterpret_cast<const char*>(m_gl.getString(GL_RENDERER))) m_device = renderer;
 
     // Clipboard and the IME are the platform backend's (ImGui's platform IO): it starts SDL's text input on the window
     // while ImGui wants text (a focused text field) and stops it after, and places the IME's candidate window at the
@@ -102,6 +123,7 @@ void OpenGLBackend::detach() {
     if (m_context) SDL_GL_DestroyContext(m_context);
     m_context = nullptr;
     m_window = nullptr;
+    m_gl = {};
 }
 
 void OpenGLBackend::setVsync(bool on) { SDL_GL_SetSwapInterval(on ? 1 : 0); }
@@ -111,9 +133,9 @@ void OpenGLBackend::newFrame() { ImGui_ImplOpenGL3_NewFrame(); }
 void OpenGLBackend::draw(ImDrawData* data, std::array<float, 3> clear) {
     int w = 0, h = 0;
     SDL_GetWindowSizeInPixels(m_window, &w, &h);
-    glViewport(0, 0, w, h);
-    glClearColor(clear[0], clear[1], clear[2], 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
+    m_gl.viewport(0, 0, w, h);
+    m_gl.clearColor(clear[0], clear[1], clear[2], 1.0f);
+    m_gl.clear(GL_COLOR_BUFFER_BIT);
     // The textures the frame asked for are created and updated in here.
     ImGui_ImplOpenGL3_RenderDrawData(data);
 }
