@@ -1499,10 +1499,19 @@ A 40dp icon container (`controlHeight`) with a 48dp touch target.
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `text` | string | `""` | Positional. Label. |
-| `checked` | bool | `false` | **two-way.** |
+| `checked` | bool \| `"mixed"` | `false` | **two-way.** `"mixed"` is the indeterminate state (some of what the box stands for is checked): Material 3's dash in the filled box, Fluent's filled square in a brand outline. A click writes `true` from `"mixed"` (as Fluent and the web do) and from `false`, `false` from `true`. Another string is reported. |
 
-**Signals:** `onToggled(self, checked)`.
+**Signals:** `onToggled(self, checked)` (`true` after a click from `"mixed"`).
 **Two-way:** `checked`.
+
+```lua
+-- A "select all" box: mixed while some are picked.
+local s = state { a = true, b = false }
+Checkbox { "All", checked = function()
+    if s.a and s.b then return true elseif s.a or s.b then return "mixed" end
+    return false
+end, onToggled = function(_, on) s.a, s.b = on, on end }
+```
 
 ### Switch
 
@@ -1561,14 +1570,30 @@ A 32dp Material chip.
 | `checked` | bool | `false` | **two-way** for a checkable `filter` chip. Selected state. |
 | `checkable` | bool | `true` | `false` stops a filter chip from toggling itself (it still reports clicks). |
 | `icon` | icon | `""` | Leading icon. |
+| `dismissible` | bool | `false` | Adds a dismiss button at the end, a button of its own (Material: the input chip's 18dp remove icon; Fluent: v9's InteractionTag dismiss button). Clicking it, or Delete / Backspace while the chip has the keyboard focus, emits `onDismissed`, not `onClicked`. The chip stays until the handler removes it. |
 
-**Signals:** `onClicked(self, checked)`, where `checked` is `not` the state before the click (for every variant).
+**Signals:** `onClicked(self, checked)`, where `checked` is `not` the state before the click (for every variant);
+`onDismissed(self)`.
 **Two-way:** `checked` (checkable filter chips).
 
 ```lua
 Row { spacing = 8,
     Repeater { model = { "lua", "cpp" }, delegate = function(tag)
         return Chip { tag, checked = bind(sel.tags, tag) }
+    end },
+}
+
+-- Tags the user can remove:
+local tags = state { list = { "lua", "cpp" } }
+local function without(list, tag)
+    local out = {}
+    for _, t in ipairs(list) do if t ~= tag then out[#out + 1] = t end end
+    return out
+end
+Row { spacing = 8,
+    Repeater { model = function() return tags.list end, delegate = function(tag)
+        return Chip { tag, variant = "input", dismissible = true,
+                      onDismissed = function() tags.list = without(tags.list, tag) end }
     end },
 }
 ```
@@ -1646,6 +1671,7 @@ A numeric field (56dp) with decrement and increment icon buttons.
 | `decimals` | integer | `0` | Shown decimals, clamped to 0..15. |
 | `label` | string | `""` | Floating label. |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |
+| `required`, `horizontal` | bool | `false` | The label's asterisk and side, as on [`TextField`](#textfield--textarea). |
 | `width` | size | `0` (200dp) | *Raw.* |
 
 **Signals:** `onValueModified(self, value)`.
@@ -1666,6 +1692,8 @@ multi-line. Clicking anywhere in the container (but the trailing icon) focuses t
 | `leadingIcon`, `trailingIcon` | icon | `""` | Icons. The trailing icon is clickable. |
 | `supportingText` | string | `""` | Helper text below. Error-colored while `error` is set. |
 | `error` | bool | `false` | Error colors. |
+| `required` | bool | `false` | Marks the field as required: an asterisk after the `label` (Material 3: `Label*` in the label's color; Fluent: v9's red asterisk 4dp after it). Only the look: nothing checks the value. No label, no asterisk. |
+| `horizontal` | bool | `false` | Fluent: v9's horizontal Field, the `label` at the left in a column a third of the field's width, the box and `supportingText` in the rest (the column stays without a label, so such fields line up). The natural width is the box's and the column. Material keeps its label in the field and ignores it. |
 | `password` | bool | `false` | Masks the input and adds a visibility toggle, unless `trailingIcon` is set. |
 | `echoMode` | `"normal"` \| `"password"` | `"normal"` | `"password"` does the same as `password = true`. `""` is an alias of `"normal"`. |
 | `readOnly` | bool | `false` | |
@@ -1696,6 +1724,7 @@ A Material exposed dropdown menu: a text-field look, with the menu anchored belo
 | `supportingText` | string | `""` | |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |
 | `error` | bool | `false` | |
+| `required`, `horizontal` | bool | `false` | The label's asterisk and side, as on [`TextField`](#textfield--textarea). |
 | `width` | size | `0` (240dp) | *Raw.* |
 
 **Signals:** `onActivated(self, index, text)`.
@@ -1710,6 +1739,7 @@ A swatch with the hex value. Clicking it opens a picker popup with a hue bar and
 | `color` | color | — | **two-way.** Any color spec; written back as `"#RRGGBB"` (`"#RRGGBBAA"` with alpha). Unset shows white. |
 | `label` | string | `""` | |
 | `alpha` | bool | `false` | Adds an alpha bar. Without it the color stays opaque, also when the hex field gets `#RGBA` or `#RRGGBBAA`. |
+| `required`, `horizontal` | bool | `false` | The label's asterisk and side, as on [`TextField`](#textfield--textarea). |
 | `width` | size | `0` (natural) | *Raw.* |
 
 The hex field applies a whole `#RRGGBB` or `#RRGGBBAA` as you type, and the short `#RGB` / `#RGBA` only when the edit
@@ -1970,7 +2000,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoverChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
 | `MenuItem`, `Timer` | `onTriggered(self)` |
 | `Checkbox`, `Switch` | `onToggled(self, checked)` |
-| `Chip` | `onClicked(self, checked)` |
+| `Chip` | `onClicked(self, checked)`, `onDismissed(self)` |
 | `RadioGroup`, `SegmentedButton`, `ComboBox` | `onActivated(self, index, text)` |
 | `Slider` | `onMoved(self, value)`, `onReleased(self, value)` |
 | `SpinBox` | `onValueModified(self, value)` |

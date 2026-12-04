@@ -6,6 +6,7 @@ import std;
 import imgui;
 import imlui.runtime.owned_windows;
 import imlui.color;
+import imlui.controls;
 import imlui.theme.dpi;
 import imlui.theme.typography;
 import imlui.widgets.common;
@@ -15,8 +16,9 @@ import imlui.widgets.button;
 export namespace imlui::md {
 
 /// Numeric field with decrement / increment icon buttons. Returns true when the value changed.
+/// `fieldOptions.required` adds the asterisk to the label; `horizontal` doesn't apply (the label is in the field).
 bool spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals, std::string_view label,
-             float width = 0.0f, bool outlined = false);
+             float width = 0.0f, bool outlined = false, const FieldOptions& fieldOptions = {});
 /// The size of spinBox() with the same `label` and `width` (resolved like itemWidth(): 0 is the natural 200dp).
 [[nodiscard]] ImVec2 spinBoxSize(std::string_view label, float width, bool outlined);
 
@@ -104,7 +106,7 @@ ImVec2 spinBoxSize(std::string_view label, float width, bool outlined) {
 }
 
 bool spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals, std::string_view label,
-             float width, bool outlined) {
+             float width, bool outlined, const FieldOptions& fieldOptions) {
     const float w = spinBoxSize(label, width, outlined).x;
     const float h = controlHeight(16);
     ImGui::PushID(id);
@@ -137,8 +139,8 @@ bool spinBox(const char* id, double* v, double vmin, double vmax, double step, i
     ImGui::PopStyleColor(3);
     ImGui::PopFont();
 
-    field::drawFieldDecor(f, label, in.active, in.hovered, true, false, in.disabled, {}, {}, ImGui::GetID("##lbl"),
-                          false);
+    field::drawFieldDecor(f, field::requiredLabel(label, fieldOptions.required), in.active, in.hovered, true, false,
+                          in.disabled, {}, {}, ImGui::GetID("##lbl"), false);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
     ImGui::SetCursorScreenPos({f.p.x + w - buttons - dp(2), f.p.y + (h - iconButtonSize().y) * 0.5f});
     // BeginDisabled() only when disabled: BeginDisabled(false) still counts on ImGui's disabled stack, which an

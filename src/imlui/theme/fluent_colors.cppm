@@ -158,6 +158,8 @@ struct Colors {
 
     // Status: danger (cranberry), success (green), warning (orange), Fluent's shared colors.
     StatusColors statusDanger, statusSuccess, statusWarning;
+    /// colorPaletteRedForeground3 (red primary #D13438 / red tint30 #E37D80): a required field's asterisk.
+    Color paletteRedForeground3;
 
     // Shadows: ambient black 12% / 24%, key black 14% / 28%.
     Shadow shadow2, shadow4, shadow8, shadow16, shadow28, shadow64;
@@ -313,6 +315,7 @@ Colors lightColors(const BrandRamp& brand) {
     c.strokeFocus2 = black;
 
     c.statusDanger = lightStatus(cranberry);
+    c.paletteRedForeground3 = hex(0xD13438); // global/colors.ts red.primary (lightColorPalette.ts)
     c.statusSuccess = lightStatus(green);
     c.statusWarning = lightStatus(orange);
     // The warning one-offs: foreground1, foreground3 and border2 are shade20.
@@ -409,6 +412,7 @@ Colors darkColors(const BrandRamp& brand) {
     c.strokeFocus2 = white;
 
     c.statusDanger = darkStatus(cranberry);
+    c.paletteRedForeground3 = hex(0xE37D80); // red.tint30 (darkColorPalette.ts's one-off patch)
     c.statusSuccess = darkStatus(green);
     c.statusWarning = darkStatus(orange);
     // The dark one-offs.

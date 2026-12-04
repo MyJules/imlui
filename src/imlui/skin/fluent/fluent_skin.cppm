@@ -87,15 +87,16 @@ public:
     bool iconButton(const char* id, std::string_view iconName, IconButtonVariant variant, bool toggle, bool selected,
                     std::optional<Color> tint) const override;
     [[nodiscard]] ImVec2 iconButtonSize() const override;
-    bool checkbox(const char* label, bool* v) const override;
+    bool checkbox(const char* label, bool* v, bool mixed) const override;
     [[nodiscard]] ImVec2 checkboxSize(const char* label) const override;
     bool radio(const char* label, bool selected) const override;
     [[nodiscard]] ImVec2 radioSize(const char* label) const override;
     bool switchToggle(const char* label, bool* v, bool withIcons) const override;
     [[nodiscard]] ImVec2 switchSize(const char* label) const override;
-    bool chip(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon) const override;
-    [[nodiscard]] ImVec2 chipSize(const char* label, bool selected, ChipVariant variant,
-                                  std::string_view leadingIcon) const override;
+    ChipResult chip(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon,
+                    bool dismissible) const override;
+    [[nodiscard]] ImVec2 chipSize(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon,
+                                  bool dismissible) const override;
     bool segmented(const char* id, const std::vector<std::string>& items, int* current, float width,
                    const std::vector<std::string>& icons) const override;
     [[nodiscard]] ImVec2 segmentedSize(const std::vector<std::string>& items, float width) const override;
@@ -113,13 +114,16 @@ public:
     TextFieldResult textField(const char* id, std::string& value, const TextFieldOptions& o) const override;
     [[nodiscard]] ImVec2 textFieldSize(const TextFieldOptions& o) const override;
     bool spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals, std::string_view label,
-                 float width, bool outlined) const override;
-    [[nodiscard]] ImVec2 spinBoxSize(std::string_view label, float width, bool outlined) const override;
+                 float width, bool outlined, const FieldOptions& field) const override;
+    [[nodiscard]] ImVec2 spinBoxSize(std::string_view label, float width, bool outlined,
+                                     const FieldOptions& field) const override;
     bool dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,
                   const std::vector<std::string>& icons) const override;
     [[nodiscard]] ImVec2 dropdownSize(const DropdownOptions& o) const override;
-    bool colorField(const char* id, Color* c, std::string_view label, bool alpha, float width) const override;
-    [[nodiscard]] ImVec2 colorFieldSize(Color c, std::string_view label, float width) const override;
+    bool colorField(const char* id, Color* c, std::string_view label, bool alpha, float width,
+                    const FieldOptions& field) const override;
+    [[nodiscard]] ImVec2 colorFieldSize(Color c, std::string_view label, float width,
+                                        const FieldOptions& field) const override;
     // ======== end (B) ========
 
     // ======== (C) lists, menus, navigation, containers, messages; element chrome ========
@@ -217,7 +221,9 @@ bool FluentSkin::iconButton(const char* id, std::string_view iconName, IconButto
     return fluent::iconButton(look(), id, iconName, variant, toggle, selected, tint);
 }
 ImVec2 FluentSkin::iconButtonSize() const { return fluent::iconButtonSize(look()); }
-bool FluentSkin::checkbox(const char* label, bool* v) const { return fluent::checkbox(look(), label, v); }
+bool FluentSkin::checkbox(const char* label, bool* v, bool mixed) const {
+    return fluent::checkbox(look(), label, v, mixed);
+}
 ImVec2 FluentSkin::checkboxSize(const char* label) const { return fluent::checkboxSize(look(), label); }
 bool FluentSkin::radio(const char* label, bool selected) const { return fluent::radio(look(), label, selected); }
 ImVec2 FluentSkin::radioSize(const char* label) const { return fluent::radioSize(look(), label); }
@@ -225,11 +231,13 @@ bool FluentSkin::switchToggle(const char* label, bool* v, bool withIcons) const 
     return fluent::switchToggle(look(), label, v, withIcons);
 }
 ImVec2 FluentSkin::switchSize(const char* label) const { return fluent::switchSize(look(), label); }
-bool FluentSkin::chip(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon) const {
-    return fluent::chip(look(), label, selected, variant, leadingIcon);
+ChipResult FluentSkin::chip(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon,
+                            bool dismissible) const {
+    return fluent::chip(look(), label, selected, variant, leadingIcon, dismissible);
 }
-ImVec2 FluentSkin::chipSize(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon) const {
-    return fluent::chipSize(look(), label, selected, variant, leadingIcon);
+ImVec2 FluentSkin::chipSize(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon,
+                            bool dismissible) const {
+    return fluent::chipSize(look(), label, selected, variant, leadingIcon, dismissible);
 }
 bool FluentSkin::segmented(const char* id, const std::vector<std::string>& items, int* current, float width,
                            const std::vector<std::string>& icons) const {
@@ -257,22 +265,23 @@ TextFieldResult FluentSkin::textField(const char* id, std::string& value, const 
 }
 ImVec2 FluentSkin::textFieldSize(const TextFieldOptions& o) const { return fluent::textFieldSize(look(), o); }
 bool FluentSkin::spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals,
-                         std::string_view label, float width, bool outlined) const {
-    return fluent::spinBox(look(), id, v, vmin, vmax, step, decimals, label, width, outlined);
+                         std::string_view label, float width, bool outlined, const FieldOptions& field) const {
+    return fluent::spinBox(look(), id, v, vmin, vmax, step, decimals, label, width, outlined, field);
 }
-ImVec2 FluentSkin::spinBoxSize(std::string_view label, float width, bool outlined) const {
-    return fluent::spinBoxSize(look(), label, width, outlined);
+ImVec2 FluentSkin::spinBoxSize(std::string_view label, float width, bool outlined, const FieldOptions& field) const {
+    return fluent::spinBoxSize(look(), label, width, outlined, field);
 }
 bool FluentSkin::dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,
                           const std::vector<std::string>& icons) const {
     return fluent::dropdown(look(), id, items, current, o, icons);
 }
 ImVec2 FluentSkin::dropdownSize(const DropdownOptions& o) const { return fluent::dropdownSize(look(), o); }
-bool FluentSkin::colorField(const char* id, Color* c, std::string_view label, bool alpha, float width) const {
-    return fluent::colorField(look(), id, c, label, alpha, width);
+bool FluentSkin::colorField(const char* id, Color* c, std::string_view label, bool alpha, float width,
+                            const FieldOptions& field) const {
+    return fluent::colorField(look(), id, c, label, alpha, width, field);
 }
-ImVec2 FluentSkin::colorFieldSize(Color c, std::string_view label, float width) const {
-    return fluent::colorFieldSize(look(), c, label, width);
+ImVec2 FluentSkin::colorFieldSize(Color c, std::string_view label, float width, const FieldOptions& field) const {
+    return fluent::colorFieldSize(look(), c, label, width, field);
 }
 // ======== end (B) ========
 

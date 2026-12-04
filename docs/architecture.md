@@ -1640,7 +1640,7 @@ cleanly:
 1. **A module of free functions**: `src/imlui/skin/fluent/<family>.cppm` (module `imlui.skin.fluent.<family>`,
    namespace `imlui::fluent`; the CMake globs pick it up).
    - It exports the draw and size functions with the `md::` widget's parameters after a leading `const Look& look`
-     (`bool checkbox(const Look& look, const char* label, bool* v)`,
+     (`bool checkbox(const Look& look, const char* label, bool* v, bool mixed)`,
      `ImVec2 checkboxSize(const Look& look, const char* label)`), plus any option structs of its own.
    - It imports `imlui.skin.fluent.common`, the `md::` module of its vocabulary types (`imlui.widgets.selection`), and
      `imlui.widgets.common` / `imlui.theme.dpi` for the helpers.
@@ -1680,10 +1680,10 @@ cleanly:
      the `fluent::motion` tokens; none where v9 has none.
 5. **Declare and forward** in `fluent_skin.cppm`, inside the group's markers:
    - the import above `// ---- end (X) imports`;
-   - the overrides above `// ======== end (X) ========` in the class (`bool checkbox(const char* label, bool* v)
+   - the overrides above `// ======== end (X) ========` in the class (`bool radio(const char* label, bool selected)
      const override;`, `[[nodiscard]]` on the size function, exactly the base signature);
    - the forwards above the second `end (X)` marker, one line each:
-     `bool FluentSkin::checkbox(const char* label, bool* v) const { return fluent::checkbox(look(), label, v); }`.
+     `bool FluentSkin::radio(const char* label, bool selected) const { return fluent::radio(look(), label, selected); }`.
 
    Override every draw function together with its size function (and begin with end).
 6. **Shared primitives.** Something two families need goes to the `imlui.skin.fluent.common` module it belongs to

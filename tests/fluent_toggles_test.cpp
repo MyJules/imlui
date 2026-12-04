@@ -227,6 +227,46 @@ TEST_F(FluentTogglesTest, ChipsAreTags) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// v9's mixed Checkbox: the same size as the others, a click from mixed checks it.
+TEST_F(FluentTogglesTest, MixedCheckboxIsCheckedByAClick) {
+    EXPECT_FLOAT_EQ(laidOut(R"(Checkbox { text = "Go", checked = "mixed" })").x,
+                    laidOut(R"(Checkbox { text = "Go" })").x);
+    run(R"(s = state { cb = "mixed", off = "mixed" }; s1, s2 = Spot {}, Spot {})");
+    column(R"(s1, Checkbox { text = "A", checked = bind(s, "cb") },
+              s2, Checkbox { text = "B", checked = bind(s, "off"), enabled = false })");
+    clickAfter("s1", dp(10), dp(16));
+    clickAfter("s2", dp(10), dp(16));
+    check(R"(assert(s.cb == true and s.off == "mixed", tostring(s.cb) .. " " .. tostring(s.off)))");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// v9's InteractionTag with an InteractionTagSecondary: the primary's right padding 8dp, then the 32dp dismiss button
+// (1dp border, 5dp, the 20dp icon, 5dp, 1dp). A click there dismisses; a click on the rest is the tag's.
+TEST_F(FluentTogglesTest, DismissibleTagHasADismissButton) {
+    const fluent::Look l = look();
+    EXPECT_FLOAT_EQ(fluent::tagDismissWidth(l), dp(32));
+    const float tag = laidOut(R"(Chip { "Tag" })").x;
+    const ImVec2 dismissible = laidOut(R"(Chip { "Tag", dismissible = true })");
+    EXPECT_FLOAT_EQ(dismissible.x, tag + dp(1) + dp(32));
+    EXPECT_FLOAT_EQ(dismissible.y, dp(32));
+    EXPECT_FLOAT_EQ(laidOut(R"(Chip { "Tag", dismissible = true, icon = "add" })").x, dismissible.x + dp(24));
+
+    run(R"(s = state { on = false, dismissed = 0, clicks = 0 }; s1, s2 = Spot {}, Spot {})");
+    column(R"(s1, Chip { "One", dismissible = true, checked = bind(s, "on"),
+                         onClicked = function() s.clicks = s.clicks + 1 end,
+                         onDismissed = function() s.dismissed = s.dismissed + 1 end },
+              s2, Chip { "Two", dismissible = true, enabled = false,
+                         onDismissed = function() s.dismissed = s.dismissed + 100 end })");
+    const float w = textW("One") + dp(7 + 2 + 2 + 8 + 32);
+    clickAfter("s1", w - dp(16), dp(16)); // the dismiss icon
+    check(R"(assert(s.dismissed == 1 and s.clicks == 0 and s.on == false, s.dismissed .. " " .. s.clicks))");
+    clickAfter("s1", 4.0f, dp(16));
+    check(R"(assert(s.dismissed == 1 and s.clicks == 1 and s.on == true, s.dismissed .. " " .. s.clicks))");
+    clickAfter("s2", textW("Two") + dp(7 + 2 + 2 + 8 + 16), dp(16)); // disabled: nothing
+    check(R"(assert(s.dismissed == 1, s.dismissed))");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 TEST_F(FluentTogglesTest, SegmentedSizesAndSelection) {
     const ImVec2 seg = laidOut(R"(SegmentedButton { model = { "Day", "Week", "Month" } })");
     const auto strongW = [](std::string_view t) { return md::measure(fluent::strongStyle, t).x; };
@@ -300,4 +340,6 @@ TEST_F(FluentTogglesTest, MaterialKeepsItsSizes) {
     EXPECT_FLOAT_EQ(laidOut(R"(Checkbox { text = "Go" })").y, md::checkboxSize("Go").y);
     EXPECT_FLOAT_EQ(laidOut(R"(IconButton { "menu" })").x, md::iconButtonSize().x);
     EXPECT_FLOAT_EQ(laidOut(R"(Chip { "Tag" })").x, md::chipSize("Tag", false).x);
+    EXPECT_FLOAT_EQ(laidOut(R"(Chip { "Tag", dismissible = true })").x,
+                    md::chipSize("Tag", false, ChipVariant::Filter, {}, true).x);
 }

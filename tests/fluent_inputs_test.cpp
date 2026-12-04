@@ -7,11 +7,14 @@
 import std;
 
 import imgui;
+import imlui.color;
+import imlui.controls;
 import imlui.lua.errors;
 import imlui.skin;
 import imlui.skin.fluent.common;
 import imlui.skin.fluent.inputs;
 import imlui.theme.dpi;
+import imlui.theme.fluent_colors;
 import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.types.element;
@@ -92,6 +95,15 @@ protected:
 float header(float density = 1.0f) { return std::max(linePixels(TextStyle::BodyMedium), dp(20)) + dp(6.0f * density); }
 /// A hint's height: 2dp and a caption line of at least 16dp.
 float description() { return dp(2) + std::max(linePixels(TextStyle::BodySmall), dp(16)); }
+
+/// Whether the last frame drew anything in exactly `color` (a glyph's vertices carry the text color).
+bool drewColor(Color color) {
+    const ImU32 col = color.u32();
+    for (const ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+        for (const ImDrawVert& v : w->DrawList->VtxBuffer)
+            if (v.col == col) return true;
+    return false;
+}
 
 } // namespace
 
@@ -419,6 +431,92 @@ TEST_F(FluentInputsTest, UnderlineGrowsFromTheMiddleAndBack) {
     // 50ms (curveAccelerateMid ends steeply: the clock's float sum lands a hair short of it), then at rest.
     EXPECT_NEAR(frame(false), 0.0f, 1e-3f);
     EXPECT_FLOAT_EQ(frame(false), 0.0f);
+}
+
+// v9's required Label: a colorPaletteRedForeground3 asterisk after the label of every field (none without a label,
+// neutralForegroundDisabled when disabled); the field keeps its size.
+TEST_F(FluentInputsTest, RequiredFieldsMarkTheirLabel) {
+    const Color red = fluentLook().colors.paletteRedForeground3;
+    EXPECT_EQ(toHex(fluent::colorsFor(fluent::webBrandKey, false).paletteRedForeground3), "#D13438");
+    EXPECT_EQ(toHex(fluent::colorsFor(fluent::webBrandKey, true).paletteRedForeground3), "#E37D80");
+    EXPECT_FLOAT_EQ(laidOut(R"(TextField { width = 300, label = "Name", required = true })").y, header() + dp(32));
+    EXPECT_TRUE(drewColor(red));
+    laidOut(R"(TextField { width = 300, label = "Name" })");
+    EXPECT_FALSE(drewColor(red));
+    laidOut(R"(TextField { width = 300, required = true })");
+    EXPECT_FALSE(drewColor(red));
+    laidOut(R"(TextField { width = 300, label = "Name", required = true, enabled = false })");
+    EXPECT_FALSE(drewColor(red));
+    for (const char* field : {R"(TextArea { width = 300, label = "Notes", required = true })",
+                              R"(SpinBox { label = "Count", required = true })",
+                              R"(ComboBox { model = { "a" }, label = "Pick", required = true })",
+                              R"(ColorPicker { color = "#336699", label = "Seed", required = true })"}) {
+        laidOut(field);
+        EXPECT_TRUE(drewColor(red)) << field;
+    }
+    // Above the box, the asterisk widens a color field whose label is its widest part.
+    const char* longLabel = R"(ColorPicker { color = "#336699", label = "The color everything else is made from" )";
+    EXPECT_FLOAT_EQ(laidOut(std::string{longLabel} + ", required = true }").x,
+                    laidOut(std::string{longLabel} + "}").x + dp(4) + md::measure(fluent::bodyStyle, "*").x);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// v9's horizontal Field: the label in a column a third of the width, the control and the hint in the rest, no header
+// above. The natural width is the control's and the column.
+TEST_F(FluentInputsTest, HorizontalFieldsPutTheLabelInAColumn) {
+    EXPECT_FLOAT_EQ(fluent::horizontalLabelFraction, 0.33f);
+    const ImVec2 tf = laidOut(R"(TextField { width = 300, label = "Name", horizontal = true })");
+    EXPECT_FLOAT_EQ(tf.x, 300.0f);
+    EXPECT_FLOAT_EQ(tf.y, dp(32));
+    EXPECT_FLOAT_EQ(
+        laidOut(R"(TextField { width = 300, label = "Name", horizontal = true, supportingText = "Help" })").y,
+        dp(32) + description());
+    EXPECT_FLOAT_EQ(laidOut(R"(TextArea { width = 300, label = "Notes", horizontal = true })").y, dp(120));
+    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { model = { "a" }, label = "Pick", horizontal = true })").x,
+                    std::round(dp(240) / 0.67f));
+    EXPECT_FLOAT_EQ(laidOut(R"(ComboBox { model = { "a" }, label = "Pick", horizontal = true })").y, dp(32));
+    EXPECT_FLOAT_EQ(laidOut(R"(SpinBox { label = "Count", horizontal = true })").x, std::round(dp(200) / 0.67f));
+    EXPECT_FLOAT_EQ(laidOut(R"(SpinBox { label = "Count", horizontal = true })").y, dp(32));
+    const fluent::FieldBox box = fluent::fieldBox(fluentLook(), 300.0f, "Name", {.horizontal = true});
+    EXPECT_FLOAT_EQ(box.labelW, 99.0f);
+    EXPECT_FLOAT_EQ(box.controlW, 201.0f);
+    EXPECT_FLOAT_EQ(box.headerH, 0.0f);
+    // Without a label the column stays, so horizontal fields line up.
+    EXPECT_FLOAT_EQ(fluent::fieldBox(fluentLook(), 300.0f, "", {.horizontal = true}).labelW, 99.0f);
+    EXPECT_FLOAT_EQ(laidOut(R"(ColorPicker { color = "#336699", label = "Seed", horizontal = true })").y, dp(32));
+
+    // A click in the label's column doesn't focus the input; one in the box does.
+    run(R"(
+        s = state { t = "" }
+        root = Probe { TextField { text = bind(s, "t"), width = 300, label = "Name", horizontal = true } })");
+    frames(2);
+    const ImVec2 a = probe().min();
+    click(a.x + 20.0f, a.y + dp(16));
+    frames();
+    ImGui::GetIO().AddInputCharacter('x');
+    frames(3);
+    run(R"(assert(s.t == "", s.t))");
+    click(a.x + 99.0f + 50.0f, a.y + dp(16));
+    frames();
+    ImGui::GetIO().AddInputCharacter('o');
+    ImGui::GetIO().AddInputCharacter('k');
+    frames(3);
+    run(R"(assert(s.t == "ok", s.t))");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// Material's label is in the field: `horizontal` doesn't change it, `required` puts the asterisk in the label.
+TEST_F(FluentInputsTest, MaterialFieldsTakeTheFieldProps) {
+    applyTheme(R"(theme { design = "material" })");
+    const ImVec2 plain = laidOut(R"(TextField { width = 300, label = "Name" })");
+    const ImVec2 horizontal = laidOut(R"(TextField { width = 300, label = "Name", horizontal = true })");
+    EXPECT_FLOAT_EQ(horizontal.x, plain.x);
+    EXPECT_FLOAT_EQ(horizontal.y, plain.y);
+    EXPECT_FLOAT_EQ(laidOut(R"(SpinBox { label = "Count", horizontal = true, required = true })").x,
+                    laidOut(R"(SpinBox { label = "Count" })").x);
+    EXPECT_GT(laidOut(R"(ColorPicker { color = "#336699", label = "A long label for a color", required = true })").x,
+              laidOut(R"(ColorPicker { color = "#336699", label = "A long label for a color" })").x);
+    EXPECT_TRUE(luaui::errors().empty());
 }
 
 // v9's Field: the label above (2dp, a 20dp line, 4dp), the hint below (2dp, a 16dp line); the Dropdown's chevron

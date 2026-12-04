@@ -14,6 +14,7 @@ import imlui.ui.elements.radio_group;
 import imlui.ui.elements.chip;
 import imlui.ui.elements.segmented_button;
 import imlui.ui.elements.list_item;
+import imlui.widgets.selection;
 import imlui.test.headless_frame;
 
 using namespace imlui;
@@ -72,9 +73,10 @@ TEST_F(ControlsTest, ButtonReportsAnUnknownVariant) {
     m_h.renderFrame("root");
     EXPECT_EQ(m_h.instance<Button>("root")->variant(), ButtonVariant::Tonal);
     ASSERT_EQ(luaui::errors().size(), 1u);
-    EXPECT_NE(luaui::errors()[0].find(
-                  R"(Button.variant: ButtonVariant ('filled'|'tonal'|'outlined'|'text'|'elevated'|'fab') expected, got string "tonla")"),
-              std::string::npos)
+    EXPECT_NE(
+        luaui::errors()[0].find(
+            R"(Button.variant: ButtonVariant ('filled'|'tonal'|'outlined'|'text'|'elevated'|'fab') expected, got string "tonla")"),
+        std::string::npos)
         << luaui::errors()[0];
 }
 
@@ -156,13 +158,44 @@ TEST_F(ControlsTest, CheckboxTogglesThroughBindAndEmitsOnToggled) {
     Checkbox* c = m_h.instance<Checkbox>("root");
     ASSERT_NE(c, nullptr);
     EXPECT_EQ(c->text(), "Wi-Fi");
-    EXPECT_FALSE(c->checked());
+    EXPECT_EQ(c->checked(), CheckState::Unchecked);
 
     click(28, 28);
     run("assert(s.on == true); assert(s.toggled[1] == true); assert(s.onAtSignal == true)");
     click(28, 28);
     run("assert(s.on == false); assert(s.toggled[2] == false); assert(#s.toggled == 2)");
     expectNoErrors();
+}
+
+// `checked = "mixed"` is the indeterminate state: a click checks the box (writes `true`), as the web's does; any
+// other string is reported with what the prop takes, and the box keeps its state.
+TEST_F(ControlsTest, CheckboxMixedIsCheckedByAClick) {
+    run(R"(
+        s = state { on = "mixed", toggled = {} }
+        root = Checkbox { "All", checked = bind(s, "on"),
+                          onToggled = function(_, v) s.toggled[#s.toggled + 1] = v end })");
+    m_h.renderFrame("root");
+    EXPECT_EQ(m_h.instance<Checkbox>("root")->checked(), CheckState::Mixed);
+    click(28, 28);
+    run("assert(s.on == true, tostring(s.on)); assert(s.toggled[1] == true)");
+    EXPECT_EQ(m_h.instance<Checkbox>("root")->checked(), CheckState::Checked);
+    click(28, 28);
+    run("assert(s.on == false, tostring(s.on)); assert(s.toggled[2] == false)");
+    run(R"(s.on = "mixed")");
+    m_h.renderFrame("root");
+    EXPECT_EQ(m_h.instance<Checkbox>("root")->checked(), CheckState::Mixed);
+    run("s.on = 1"); // any other value by its truthiness, as a bool prop
+    m_h.renderFrame("root");
+    EXPECT_EQ(m_h.instance<Checkbox>("root")->checked(), CheckState::Checked);
+    expectNoErrors();
+
+    run(R"(s.on = "mixd")");
+    m_h.renderFrame("root");
+    EXPECT_EQ(m_h.instance<Checkbox>("root")->checked(), CheckState::Checked);
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    EXPECT_NE(luaui::errors()[0].find(R"(Checkbox.checked: true, false or "mixed" expected, got string "mixd")"),
+              std::string::npos)
+        << luaui::errors()[0];
 }
 
 TEST_F(ControlsTest, SwitchTogglesThroughBindAndKeepsIcons) {
@@ -292,6 +325,47 @@ TEST_F(ControlsTest, ChipThatIsNotCheckableOnlyEmits) {
                          onClicked = function(_, v) s.clicked[#s.clicked + 1] = v end })");
     click(24, 24);
     run("assert(s.assist == false); assert(s.clicked[2] == true)");
+    expectNoErrors();
+}
+
+// A dismissible chip has a remove button at its end: a click there emits onDismissed (and not onClicked, nor a
+// toggle); a click on the rest of the chip is an ordinary click. Delete or Backspace on the focused chip dismisses.
+TEST_F(ControlsTest, DismissibleChipEmitsOnDismissed) {
+    run(R"(
+        s = state { on = false, clicks = 0, dismissed = 0 }
+        root = Chip { "Tag", dismissible = true, checked = bind(s, "on"),
+                      onClicked = function() s.clicks = s.clicks + 1 end,
+                      onDismissed = function(self) s.dismissed = s.dismissed + 1; s.self = self end })");
+    m_h.renderFrame("root");
+    Chip* c = m_h.instance<Chip>("root");
+    ASSERT_NE(c, nullptr);
+    EXPECT_TRUE(c->dismissible());
+    // Material's input chip: the label, 8dp, the 18dp remove icon, 8dp instead of the 16dp trailing padding.
+    const float w = md::chipSize("Tag", false, ChipVariant::Filter, {}, true).x;
+    EXPECT_FLOAT_EQ(w, md::chipSize("Tag", false).x - 16.0f + 34.0f);
+
+    click(8.0f + w - 17.0f, 24.0f); // the remove icon
+    run("assert(s.dismissed == 1, s.dismissed); assert(s.clicks == 0); assert(s.on == false); assert(s.self == root)");
+    click(20.0f, 24.0f); // the label
+    run("assert(s.clicks == 1, s.clicks); assert(s.on == true); assert(s.dismissed == 1)");
+    // The chip has the focus from the click: Delete and Backspace dismiss it.
+    for (const char* key : {"Delete", "Backspace"}) {
+        run(std::string{"ui.native.injectKey('"} + key + "', true)");
+        m_h.renderFrames("root", 2);
+        run(std::string{"ui.native.injectKey('"} + key + "', false)");
+        m_h.renderFrames("root", 2);
+    }
+    run("assert(s.dismissed == 3, s.dismissed); assert(s.clicks == 1)");
+
+    // Not dismissible: no remove button, and the keys do nothing.
+    run("root.dismissible = false");
+    m_h.renderFrame("root");
+    EXPECT_FALSE(m_h.instance<Chip>("root")->dismissible());
+    run("ui.native.injectKey('Delete', true)");
+    m_h.renderFrames("root", 2);
+    run("ui.native.injectKey('Delete', false)");
+    m_h.renderFrames("root", 2);
+    run("assert(s.dismissed == 3, s.dismissed)");
     expectNoErrors();
 }
 

@@ -5,10 +5,12 @@
 //               borderRadiusSmall): unchecked a 1dp neutralStrokeAccessible outline (Hover, Pressed), checked a
 //               compoundBrandBackground fill and border (Hover, Pressed) with a 12dp neutralForegroundInverted check
 //               (v9's Checkmark12Filled); disabled a neutralStrokeDisabled outline and a neutralForegroundDisabled
-//               check, no fill
+//               check, no fill; mixed (indeterminate) no fill, a compoundBrandStroke border (Hover, Pressed) around a
+//               compoundBrandForeground1 square (Hover, Pressed) half the box (v9's Square12Filled), disabled
+//               neutralStrokeDisabled and neutralForegroundDisabled
 //   radio    -> a 16dp circle: unchecked like the checkbox, checked a compoundBrandStroke ring (Hover, Pressed)
-//               around a compoundBrandForeground1 dot of 10dp (0.625 of the circle); disabled neutralStrokeDisabled and a
-//               neutralForegroundDisabled dot
+//               around a compoundBrandForeground1 dot of 10dp (0.625 of the circle); disabled neutralStrokeDisabled and
+//               a neutralForegroundDisabled dot
 //   switch   -> a 40 x 20dp pill (2 iconSize x iconSize) with a 1dp border: off a neutralStrokeAccessible border and
 //               thumb (Hover, Pressed), on a compoundBrandBackground fill (Hover, Pressed) with a
 //               neutralForegroundInverted thumb; the 14dp thumb (0.7 of the track) slides between the ends. Disabled:
@@ -18,8 +20,9 @@
 // v9's layout: the mark `gap` (spacingHorizontalS, 8dp) in from the item's left, then `gap` + gap / 2 (12dp) to the
 // label (body1), and `gap` after it; without a label `gap` on both sides of the mark (a 32dp square for the
 // checkbox). Label colors: a checkbox's and a radio's unchecked neutralForeground3 (Hover neutralForeground2, Pressed
-// neutralForeground1), checked neutralForeground1; a switch's neutralForeground1; disabled neutralForegroundDisabled.
-// Height: controlHeight (at least the mark). The whole item is the hit area and the focus rectangle's frame.
+// neutralForeground1), checked (or mixed) neutralForeground1; a switch's neutralForeground1; disabled
+// neutralForegroundDisabled. Height: controlHeight (at least the mark). The whole item is the hit area and the focus
+// rectangle's frame.
 export module imlui.skin.fluent.toggles;
 
 import std;
@@ -33,8 +36,9 @@ import imlui.widgets.common;
 
 export namespace imlui::fluent {
 
-/// A checkbox (md::checkbox's parameters): toggles `*v` on a click; returns whether it was clicked.
-bool checkbox(const Look& look, const char* label, bool* v);
+/// A checkbox (md::checkbox's parameters): toggles `*v` on a click; returns whether it was clicked. `mixed` draws v9's
+/// mixed state whatever `*v` is (the caller passes `*v` false, so a click checks it, as v9's).
+bool checkbox(const Look& look, const char* label, bool* v, bool mixed);
 /// The size checkbox() takes with `label`.
 [[nodiscard]] ImVec2 checkboxSize(const Look& look, const char* label);
 /// A radio button (md::radio's parameters); returns whether it was clicked.
@@ -125,6 +129,15 @@ void drawCheck(ImDrawList* dl, ImVec2 c, float size, Color color) {
     dl->AddPolyline(points.data(), static_cast<int>(points.size()), color.u32(), 1.5f * u, ImDrawFlags_AALineEnds);
 }
 
+/// v9's Square12Filled, centered at `c` in a box `box` pixels wide: the 12-unit icon is 12dp in the 16dp box, its
+/// square 8 units wide with 1.5-unit corners (half the box).
+void drawMixedSquare(ImDrawList* dl, ImVec2 c, float box, Color color) {
+    if (color.a <= 0 || box <= 0) return;
+    const float u = box * 0.75f / 12.0f; // the 12-unit icon is 12dp in the 16dp box
+    const float half = 4.0f * u;
+    md::fillRoundRect(dl, {c.x - half, c.y - half}, {c.x + half, c.y + half}, 1.5f * u, color);
+}
+
 } // namespace
 
 float markDp(const Look& look) { return std::max(4.0f, look.tokens.iconSize - 4.0f); }
@@ -148,7 +161,7 @@ ImVec2 switchSize(const Look& look, const char* label) {
     return {l.w, l.h};
 }
 
-bool checkbox(const Look& look, const char* label, bool* v) {
+bool checkbox(const Look& look, const char* label, bool* v, bool mixed) {
     const MarkLayout l = markLayout(look, label, square(markDp(look)));
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const bool clicked = invisibleButton(label, {l.w, l.h});
@@ -160,6 +173,31 @@ bool checkbox(const Look& look, const char* label, bool* v) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 a = markOrigin(p, l), b{a.x + l.markW, a.y + l.markH};
     const float radius = controlRadius(look) * 0.5f;
+    if (mixed && !clicked) {
+        // v9's mixed state: no fill, the brand border and square (compoundBrandStroke, compoundBrandForeground1).
+        const Colors& col = look.colors;
+        Color border = col.compoundBrandStroke, dot = col.compoundBrandForeground1;
+        switch (state) {
+        case State::Hover:
+            border = col.compoundBrandStrokeHover;
+            dot = col.compoundBrandForeground1Hover;
+            break;
+        case State::Pressed:
+            border = col.compoundBrandStrokePressed;
+            dot = col.compoundBrandForeground1Pressed;
+            break;
+        case State::Disabled:
+            border = col.neutralStrokeDisabled;
+            dot = col.neutralForegroundDisabled;
+            break;
+        case State::Rest: break;
+        }
+        drawControl(dl, a, b, radius, {clear, border, border, clear}, strokeWidth(look));
+        drawMixedSquare(dl, {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}, l.markW, dot);
+        drawLabel(dl, look, l, p, markLabelColor(look, state, true));
+        if (item.focused) drawFocusRect(dl, p, {p.x + l.w, p.y + l.h}, controlRadius(look), look);
+        return clicked;
+    }
     // v9's checkbox has no transition: the check shows at once.
     const float t = *v ? 1.0f : 0.0f;
     // Unchecked: the outline; checked: the brand fill and border (disabled: the disabled outline, no fill).

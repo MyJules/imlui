@@ -89,9 +89,12 @@ TextFieldLayout textFieldLayout(const TextFieldOptions& o) {
     if (o.multiline) l.inputY = (hasLabel && !o.outlined) ? dp(24) : dp(16);
     // Under the floating label: a 24dp line 8dp above the bottom (at 24dp in Material's 56dp field), closer in a
     // shorter field, centered in one too short for a floating label (field::filledLayout).
-    else if (hasLabel && !o.outlined && l.h >= dp(56)) l.inputY = l.h - dp(32) + (dp(24) - l.lineH) * 0.5f;
-    else if (hasLabel && !o.outlined) l.inputY = field::filledLayout(l.h).lineCenter - l.lineH * 0.5f;
-    else l.inputY = (l.h - l.lineH) * 0.5f;
+    else if (hasLabel && !o.outlined && l.h >= dp(56))
+        l.inputY = l.h - dp(32) + (dp(24) - l.lineH) * 0.5f;
+    else if (hasLabel && !o.outlined)
+        l.inputY = field::filledLayout(l.h).lineCenter - l.lineH * 0.5f;
+    else
+        l.inputY = (l.h - l.lineH) * 0.5f;
     // The items textField() submits: the input (at least a line), the trailing button, the container's dummy and
     // the supporting text's below it.
     const float input = o.multiline ? l.inputY + std::max(l.h - l.inputY - dp(8), l.lineH) : l.inputY + l.lineH;
@@ -236,8 +239,8 @@ TextFieldResult textField(const char* id, std::string& value, const TextFieldOpt
         ImGui::SetCursorScreenPos({f.p.x + w - dp(48) - dp(2), f.p.y + (o.multiline ? dp(4) : (h - dp(48)) * 0.5f)});
         textFieldTrailingButton(st, o, {dp(48), dp(48)}, res);
     }
-    field::drawFieldDecor(f, o.label, active, hovered, !value.empty(), o.error, dis, o.leadingIcon, trailing,
-                          ImGui::GetID("##lbl"), o.multiline);
+    field::drawFieldDecor(f, field::requiredLabel(o.label, o.field.required), active, hovered, !value.empty(), o.error,
+                          dis, o.leadingIcon, trailing, ImGui::GetID("##lbl"), o.multiline);
     textFieldClaimHover(claimContainer);
 
     ImGui::SetCursorScreenPos(f.p);
