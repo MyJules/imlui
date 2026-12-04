@@ -78,23 +78,61 @@ if(WIN32)
 endif()
 
 # The tools run on the build machine. A cross-compiling build (Android) makes binaries for another one, so it can't
-# build them: it runs copies built for the build machine instead, from the folder IMLUI_HOST_TOOLS_DIR names (the bin/
-# of a native build of imlui, or of an install), as imported executables under the usual names, and imlui's tools/
-# then builds none. Usable without cross-compiling too, to share one set of tools between build trees. An installed
-# package that has the tools defines them first (imluiTargets.cmake), and they win: an install only carries them when
-# it was built natively. GLOBAL: the helpers run in the app's directories, which may be siblings of this one.
+# build them with its own toolchain: it runs copies built for the build machine instead, as imported executables under
+# the usual names, and imlui's tools/ then builds none. They come from the folder IMLUI_HOST_TOOLS_DIR names (the bin/
+# of a native build of imlui, or of an install), or, when it's empty and this file is in imlui's source tree (a
+# subproject), from a native build of imlui's tools that the build makes itself: an ExternalProject (target
+# imlui_host_tools) configured with IMLUI_HOST_C_COMPILER / IMLUI_HOST_CXX_COMPILER (clang and clang++ from PATH) in
+# IMLUI_HOST_TOOLS_BUILD_DIR (default <build>/imlui_host_tools; builds of several ABIs may share one, if they don't
+# run at once), Release, built on the first build and kept up to date by later ones. An installed package that has
+# the tools defines them first (imluiTargets.cmake), and they win: an install only carries them when it was built
+# natively; a cross-compiled install has no source to build them from, so it needs IMLUI_HOST_TOOLS_DIR.
+# IMLUI_HOST_TOOLS_DIR works without cross-compiling too, to share one set of tools between build trees. GLOBAL: the
+# helpers run in the app's directories, which may be siblings of this one.
 set(IMLUI_HOST_TOOLS_DIR "" CACHE PATH
-    "Folder with imlui_rc and imlui_pack built for the build machine (required when cross-compiling)")
+    "Folder with imlui_rc and imlui_pack built for the build machine (cross-compiling: default, imlui builds them)")
 if(NOT TARGET imlui::imlui_rc AND (IMLUI_HOST_TOOLS_DIR OR CMAKE_CROSSCOMPILING))
-    if(NOT IMLUI_HOST_TOOLS_DIR)
-        message(FATAL_ERROR "imlui: cross-compiling needs imlui_rc and imlui_pack built for this machine (they run "
-                            "during the build). Build them natively (e.g. `cmake --preset clang-release` and "
-                            "`cmake --build build/clang-release --target imlui_rc imlui_pack` in imlui's checkout, "
-                            "or install imlui natively) and set -DIMLUI_HOST_TOOLS_DIR=<that build's bin folder>.")
+    set(_imlui_tools_dir ${IMLUI_HOST_TOOLS_DIR})
+    if(NOT _imlui_tools_dir)
+        cmake_path(GET CMAKE_CURRENT_LIST_DIR PARENT_PATH _imlui_source)
+        if(NOT EXISTS ${_imlui_source}/tools/rc.cpp)
+            message(FATAL_ERROR "imlui: cross-compiling needs imlui_rc and imlui_pack built for this machine (they "
+                                "run during the build), and an installed imlui has no source to build them from. "
+                                "Install imlui natively too, or build them in imlui's checkout (`cmake --preset "
+                                "clang-release`, `cmake --build build/clang-release --target imlui_rc imlui_pack`), "
+                                "and set -DIMLUI_HOST_TOOLS_DIR=<that bin folder>.")
+        endif()
+        set(IMLUI_HOST_C_COMPILER clang CACHE STRING "The build machine's C compiler, for imlui's resource tools")
+        set(IMLUI_HOST_CXX_COMPILER clang++ CACHE STRING
+            "The build machine's C++ compiler, for imlui's resource tools")
+        set(IMLUI_HOST_TOOLS_BUILD_DIR ${CMAKE_BINARY_DIR}/imlui_host_tools CACHE PATH
+            "Where imlui builds its resource tools for the build machine when cross-compiling")
+        # imlui's CMAKE_RUNTIME_OUTPUT_DIRECTORY at the top level.
+        set(_imlui_tools_dir ${IMLUI_HOST_TOOLS_BUILD_DIR}/bin)
+        include(ExternalProject)
+        # CMAKE_TOOLCHAIN_FILE empty: the environment variable of that name would make it a cross build too.
+        # BUILD_ALWAYS: Ninja's no-op build of the tools, so a change to their sources rebuilds them; the byproducts
+        # are the files the custom commands that run them depend on, which orders them after it.
+        ExternalProject_Add(imlui_host_tools
+            SOURCE_DIR ${_imlui_source}
+            BINARY_DIR ${IMLUI_HOST_TOOLS_BUILD_DIR}
+            PREFIX ${CMAKE_BINARY_DIR}/imlui_host_tools_ep
+            CMAKE_ARGS -DCMAKE_TOOLCHAIN_FILE= -DCMAKE_C_COMPILER=${IMLUI_HOST_C_COMPILER}
+                       -DCMAKE_CXX_COMPILER=${IMLUI_HOST_CXX_COMPILER} -DCMAKE_BUILD_TYPE=Release
+                       -DIMLUI_BUILD_TESTS=OFF -DIMLUI_INSTALL=OFF -DIMLUI_DEV_PATHS_RELEASE_OK=ON
+            BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --target imlui_rc imlui_pack
+            INSTALL_COMMAND ""
+            BUILD_ALWAYS ON
+            BUILD_BYPRODUCTS ${_imlui_tools_dir}/imlui_rc${CMAKE_HOST_EXECUTABLE_SUFFIX}
+                             ${_imlui_tools_dir}/imlui_pack${CMAKE_HOST_EXECUTABLE_SUFFIX}
+            EXCLUDE_FROM_ALL ON
+            USES_TERMINAL_BUILD ON
+        )
+        unset(_imlui_source)
     endif()
     foreach(_imlui_tool imlui_rc imlui_pack)
-        set(_imlui_tool_path ${IMLUI_HOST_TOOLS_DIR}/${_imlui_tool}${CMAKE_HOST_EXECUTABLE_SUFFIX})
-        if(NOT EXISTS ${_imlui_tool_path})
+        set(_imlui_tool_path ${_imlui_tools_dir}/${_imlui_tool}${CMAKE_HOST_EXECUTABLE_SUFFIX})
+        if(IMLUI_HOST_TOOLS_DIR AND NOT EXISTS ${_imlui_tool_path})
             message(FATAL_ERROR "imlui: IMLUI_HOST_TOOLS_DIR has no ${_imlui_tool}${CMAKE_HOST_EXECUTABLE_SUFFIX} "
                                 "(${_imlui_tool_path}): build it natively first")
         endif()
@@ -105,11 +143,20 @@ if(NOT TARGET imlui::imlui_rc AND (IMLUI_HOST_TOOLS_DIR OR CMAKE_CROSSCOMPILING)
     endforeach()
     unset(_imlui_tool)
     unset(_imlui_tool_path)
+    unset(_imlui_tools_dir)
 endif()
 
 # Dev builds bake each embedded block's source folder into it (imlui_add_resources), and defaultConfig() mounts those
 # folders over the embedded copies, so editing an app's scripts hot-reloads. OFF for a release: no source paths.
-option(IMLUI_DEV_PATHS "Mount the source folders of embedded files over them (hot reload while editing)" ON)
+# OFF by default when cross-compiling: the target machine (an Android device) has no source tree.
+if(CMAKE_CROSSCOMPILING)
+    set(_imlui_dev_paths_default OFF)
+else()
+    set(_imlui_dev_paths_default ON)
+endif()
+option(IMLUI_DEV_PATHS "Mount the source folders of embedded files over them (hot reload while editing)"
+       ${_imlui_dev_paths_default})
+unset(_imlui_dev_paths_default)
 # Whether imlui_add_resources ships the files as .pak archives next to the executables instead of embedding them
 # (unless a call says PACK ON|OFF): a smaller executable, and the files can be replaced without relinking it.
 option(IMLUI_PACK_RESOURCES
@@ -174,6 +221,10 @@ function(_imlui_manifest_listing out manifest file target)
         COMMENT "Checking the file list of ${manifest}"
         VERBATIM
     )
+    # A target runs an imported tool without depending on its build (the custom commands depend on its file).
+    if(TARGET imlui_host_tools)
+        add_dependencies(${target} imlui_host_tools)
+    endif()
     set(${out} ${file} PARENT_SCOPE)
 endfunction()
 

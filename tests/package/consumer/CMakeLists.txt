@@ -11,8 +11,9 @@ project(imlui_consumer LANGUAGES C CXX)
 #                        fetchcontent_find FetchContent_Declare(... FIND_PACKAGE_ARGS 0.1 CONFIG): must find the
 #                                          installed package instead of building the source
 #
-# It sets its own output folder (out/), as an app may, and uses every helper: imlui_set_warnings/_hardening,
-# imlui_add_resources (src/resources/, module imlui.embedded.consumer) and imlui_add_pak (src/pak/, consumer.pak).
+# It sets its own output folder (out/), as an app may, and uses every helper: imlui_add_app,
+# imlui_set_warnings/_hardening, imlui_add_resources (src/resources/, module imlui.embedded.consumer) and imlui_add_pak
+# (src/pak/, consumer.pak).
 #
 #   IMLUI_CONSUMER_OWN_DEPS  ON: the app has its own SDL3 and spdlog (imlui's vendored sources stand in for the app's
 #                            copies), with their upstream target names: SDL3 added before imlui (imlui must use it,
@@ -77,8 +78,8 @@ if(NOT imlui_VERSION VERSION_EQUAL 0.1.0)
     message(FATAL_ERROR "imlui_VERSION is '${imlui_VERSION}'")
 endif()
 
-add_executable(consumer main.cpp)
-target_link_libraries(consumer PRIVATE imlui::imlui)
+# imlui_add_app: the executable here (on Android it would be libmain.so and consumer_apk), linking imlui::imlui.
+imlui_add_app(consumer main.cpp PACKAGE org.imlui.consumer LABEL "imlui consumer")
 if(IMLUI_CONSUMER_OWN_DEPS)
     target_link_libraries(consumer PRIVATE SDL3::SDL3 spdlog::spdlog) # one SDL in the executable: the app's
 endif()

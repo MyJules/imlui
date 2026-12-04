@@ -48,7 +48,7 @@ module globs (`*.cppm`) don't see the scripts.
 
 ### 1. Adding imlui to your project
 
-Every way gives the app the same names: the target `imlui::imlui`, the helpers `imlui_add_resources`,
+Every way gives the app the same names: the target `imlui::imlui`, the helpers `imlui_add_app`, `imlui_add_resources`,
 `imlui_add_pak`, `imlui_set_warnings` and `imlui_set_hardening`, and the options `IMLUI_DEV_PATHS` and
 `IMLUI_EMBED_RESOURCES` (table below). The top-level `CMakeLists.txt` starts the same way in all three:
 
@@ -141,6 +141,7 @@ the install either way.
 | What | Notes |
 |---|---|
 | target `imlui::imlui` | The library, with its C++20 modules (`import imlui;`, also `imgui` and the other wrappers) and its own embedded files (the Lua DSL, `src/resources/imlui.lua` and its parts in `src/resources/imlui/_dsl/`, the fonts). Linking it is enough, also for modules that `import imgui;`. In Debug it adds `-ftrapv` to the targets that link it: a BMI records that setting, and clang refuses to import a module built with a different one. As a subproject the target is also called `imlui`. |
+| `imlui_add_app(<target> <source>... [PACKAGE <id>] [LABEL <text>] ...)` | Creates `<target>` and links `imlui::imlui`: an executable, or on Android `libmain.so` and the target `<target>_apk` that packages the APK ([Your first Android app](#your-first-android-app)). The same `CMakeLists.txt` builds both. |
 | `imlui_add_resources(<target> <manifest> [NAME <name>] [EMBED ON\|OFF] [DEV_PATHS ON\|OFF] [PACK ON\|OFF])` | Embeds the files a manifest lists into `<target>` as module `imlui.embedded.<name>` ([Shipping an app](#shipping-an-app)); in dev builds it only records their folders ([Dev and ship builds](#dev-and-ship-builds)); in a packed build it writes them to `<name>.pak` next to the executables instead. `EMBED`, `DEV_PATHS` and `PACK` override `IMLUI_EMBED_RESOURCES`, `IMLUI_DEV_PATHS` and `IMLUI_PACK_RESOURCES` for this call. On Windows it also compiles the file icon (Explorer, a pinned task bar button) into an executable `<target>`: imlui's own unless `imlui_set_app_icon` says otherwise. |
 | `imlui_set_app_icon(<target> <file.ico>\|NONE)` | The `.ico` compiled into executable `<target>` on Windows instead of imlui's own (before or after `imlui_add_resources`); `NONE` compiles none in, for an app whose own `.rc` has an icon (id 1 would clash). Does nothing elsewhere. The window's own icon is the root's [`icon`](elements.md#applicationwindow) prop. |
 | `imlui_add_pak(<name> <manifest> [OUTPUT <file>])` | A target that builds a `.pak` archive (default: `<name>.pak` in `CMAKE_RUNTIME_OUTPUT_DIRECTORY`). |
@@ -150,6 +151,7 @@ the install either way.
 | option `IMLUI_DEV_PATHS_RELEASE_OK` (default `OFF`) | Silences the configure warning about `IMLUI_DEV_PATHS=ON` in a `Release` or `MinSizeRel` build ([Dev and ship builds](#dev-and-ship-builds)). |
 | option `IMLUI_EMBED_RESOURCES` (default: `OFF` with `IMLUI_DEV_PATHS` or `IMLUI_PACK_RESOURCES`, else `ON`) | Whether `imlui_add_resources` embeds the files: `OFF` in dev builds, so editing a resource needs no build; `ON` for a build you ship. `OFF` needs `IMLUI_DEV_PATHS=ON` or `IMLUI_PACK_RESOURCES=ON`. |
 | option `IMLUI_PACK_RESOURCES` (default `OFF`) | Ship the files as `.pak` archives next to the executables instead of embedding them ([Dev and ship builds](#dev-and-ship-builds)). As a subproject, the library's own files too (`imlui.pak`). |
+| cache variables `IMLUI_HOST_TOOLS_DIR`, `IMLUI_HOST_TOOLS_BUILD_DIR`, `IMLUI_HOST_C_COMPILER`, `IMLUI_HOST_CXX_COMPILER` | Cross-compiling: where the build-machine copies of the resource tools come from ([Android](#android-in-progress)). |
 | variable `imlui_VERSION` | `0.1.0`: the `project()` version, or the found package's. |
 | options `IMLUI_BUILD_TESTS`, `IMLUI_INSTALL` | As a subproject (a, b): default `OFF` (`ON` when imlui is the top-level project). |
 | cache variable `IMLUI_SANITIZERS` | As a subproject: e.g. `address,undefined` (see `cmake/ImluiSanitizers.cmake`). The flags reach imlui, its vendored libraries and every target that links `imlui::imlui`. On Windows ASan also needs `CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL` (as in the `clang-asan` preset). |
@@ -184,6 +186,9 @@ imlui_set_warnings(my_app)   # imlui's warning policy: strict flags, -Werror
 imlui_set_hardening(my_app)  # -ftrapv in Debug
 imlui_add_resources(my_app resources/resources.lua NAME my_app)  # generates module imlui.embedded.my_app
 ```
+
+`imlui_add_app(my_app main.cpp ...)` may stand for the first and third lines: the same executable, and on Android an
+APK ([Your first Android app](#your-first-android-app)).
 
 ### 3. main.cpp
 
@@ -427,10 +432,10 @@ imlui in each of the three ways.
 
 ## Android (in progress)
 
-imlui compiles and links for Android (arm64-v8a for devices, x86_64 for the emulator), and an app has run on the
-emulator (x86_64, Android 16), not yet on a device. The NDK's own clang and libc++ can't build it (no `import std`), so the build uses the host clang
-(the one the [prerequisites](#prerequisites) ask for) with the NDK's sysroot and a libc++ built from the same LLVM
-release, with its module sources.
+imlui builds for Android (arm64-v8a for devices, x86_64 for the emulator), and an app runs on the emulator (x86_64,
+Android 16), not yet checked on a device. The NDK's own clang and libc++ can't build it (no `import std`), so the build
+uses the host clang (the one the [prerequisites](#prerequisites) ask for) with the NDK's sysroot and a libc++ built
+from the same LLVM release, with its module sources. No Gradle: CMake builds the APK.
 
 **1. The toolchain, once.** `tools/android/build-toolchain.sh` (Git Bash on Windows, or Linux) downloads the NDK
 (r30) and the LLVM sources of the host clang's version, and builds a static libc++ per ABI. About 2.5 GB under `ROOT`:
@@ -445,112 +450,185 @@ environment variables: `ANDROID_NDK` (`$ROOT/ndk/r30`) and `IMLUI_ANDROID_LIBCXX
 `x86_64`) and `ANDROID_PLATFORM` (the minimum API level, 29 by default). After a clang upgrade, run the script
 again: the libc++ must match the compiler.
 
-**2. The resource tools**, built for the build machine (`imlui_rc` and `imlui_pack` run during the build, see
-[Resource tools](development.md#resource-tools)):
+**2. The Android SDK and a JDK**, to package an app (not needed to build imlui alone): a JDK 17 or later
+(`JAVA_HOME`), and the SDK (`ANDROID_HOME`) with a build-tools and a platform. With Google's
+[command-line tools](https://developer.android.com/studio#command-line-tools-only) unpacked to
+`<sdk>/cmdline-tools/latest`:
 
 ```sh
-cmake --preset clang-release
-cmake --build build/clang-release --target imlui_rc imlui_pack
+sdkmanager --sdk_root=<sdk> --licenses
+sdkmanager --sdk_root=<sdk> platform-tools "build-tools;37.0.0" "platforms;android-36"
+sdkmanager --sdk_root=<sdk> emulator "system-images;android-36;google_apis;x86_64"   # for the emulator
 ```
 
-**3. Build** with the presets `android-arm64` and `android-x86_64` (Release, everything embedded,
-`IMLUI_HOST_TOOLS_DIR=build/clang-release/bin`), which take the toolchain file from the environment variable
-`IMLUI_ANDROID_TOOLCHAIN_FILE`:
+**Building imlui alone** for Android: the presets `android-arm64` and `android-x86_64` (Release, everything embedded):
 
 ```sh
-export IMLUI_ANDROID_TOOLCHAIN_FILE=$PWD/cmake/toolchains/android-clang.cmake
 export ANDROID_NDK=E:/Android/ndk/r30 IMLUI_ANDROID_LIBCXX=E:/Android/toolchain/llvm-22.1.7-android
 cmake --preset android-arm64
 cmake --build --preset android-arm64    # build/android-arm64; android-x86_64 the same
 ```
 
-The environment is needed for the first configure only (the toolchain file caches the two folders).
+The environment is needed for the first configure only (the toolchain file caches the two folders). The resource
+tools `imlui_rc` and `imlui_pack` run during the build, so they must be built for the build machine: the first build
+does that itself (`build/host-tools`, which both presets share; see [Resource tools](development.md#resource-tools)).
 
-**An app** builds a shared library named `main` (`libmain.so`, what SDL's `SDLActivity` loads) instead of an
-executable, configured with the same toolchain file and variables,
-`-DIMLUI_HOST_TOOLS_DIR=<imlui>/build/clang-release/bin` and `-DIMLUI_DEV_PATHS=OFF` (resources embedded: there's no source folder on the device, and `.pak` archives are
-looked for next to the executable, which on Android is the system's app process; reading them from the APK's assets
-isn't written). `SDLActivity` calls `SDL_main` unless the activity's `getMainFunction()` names another, so the host
-exports one, alongside or instead of `main`:
+### Your first Android app
+
+An Android app is the same app as on the desktop: a `main.cpp` with a plain `main`, and its Lua. Three changes make
+it build an APK too.
+
+**1. `src/CMakeLists.txt`: `imlui_add_app` instead of `add_executable`.** It creates the target and links
+`imlui::imlui`: an executable on the desktop, and on Android `libmain.so` plus a target `<target>_apk` that packages
+it with SDL's Java side and imlui's activity, `ImluiActivity`, into `bin/<target>-<ABI>.apk`. Nothing else changes,
+and the same file builds both:
 
 ```cmake
-add_library(my_app SHARED main.cpp)   # in src/CMakeLists.txt, when ANDROID
-set_target_properties(my_app PROPERTIES OUTPUT_NAME main)
+# src/CMakeLists.txt
+imlui_add_app(my_app main.cpp PACKAGE org.example.my_app LABEL "My app")
+imlui_set_warnings(my_app)
+imlui_set_hardening(my_app)
+imlui_add_resources(my_app resources/resources.lua NAME my_app)
 ```
 
+`main.cpp` stays as on the desktop, with `main` visible to the dynamic linker (it is by default; with
+`-fvisibility=hidden`, mark it `[[gnu::visibility("default")]]`):
+
 ```cpp
-// main.cpp: the same host, run from both entry points
-namespace {
-int run(int argc, char** argv) {
+int main(int argc, char** argv) {
     imlui::Engine engine{imlui::defaultConfig(argc, argv, imlui::embedded::my_app::packages())};
     return engine.run();
 }
-} // namespace
-
-[[gnu::visibility("default")]] int main(int argc, char** argv) { return run(argc, argv); }
-extern "C" [[gnu::visibility("default")]] int SDL_main(int argc, char** argv) { return run(argc, argv); }
 ```
 
-Such a library links the C++ runtime statically and hides it (`--exclude-libs` on the runtime's archives: `libc++.a`,
-`libc++abi.a`, `libunwind.a`, the builtins), so an app is one `libmain.so` (two shared libraries would each carry
-their own libc++). The other static libraries keep what they export: SDL's `JNI_OnLoad`, which registers SDL's Java
-methods when `SDLActivity` loads the library, must stay in its dynamic symbols (hiding it, as `--exclude-libs,ALL`
-did, makes the activity fail on its first native call). A version script that exports only `main` (and `SDL_main`)
-and `JNI_OnLoad` keeps the rest local:
+**2. `CMakePresets.json`: a preset per ABI**, with imlui's toolchain file (here imlui is the submodule
+`vendor/imlui`), next to the desktop ones:
+
+```json
+{
+  "name": "android-base", "hidden": true, "inherits": "clang-base",
+  "toolchainFile": "${sourceDir}/vendor/imlui/cmake/toolchains/android-clang.cmake",
+  "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "IMLUI_HOST_TOOLS_BUILD_DIR": "${sourceDir}/build/host-tools" }
+},
+{ "name": "android-arm64", "inherits": "android-base", "cacheVariables": { "ANDROID_ABI": "arm64-v8a" } },
+{ "name": "android-x86_64", "inherits": "android-base", "cacheVariables": { "ANDROID_ABI": "x86_64" } }
+```
+
+`IMLUI_HOST_TOOLS_BUILD_DIR` lets both ABIs share one build of the resource tools (optional). `IMLUI_DEV_PATHS` is
+`OFF` by default when cross-compiling, so the app's resources are embedded: a device has no source tree.
+
+**3. Build, install, run:**
+
+```sh
+export ANDROID_NDK=... IMLUI_ANDROID_LIBCXX=... ANDROID_HOME=... JAVA_HOME=...   # the first configure only
+cmake --preset android-arm64
+cmake --build build/android-arm64 --target my_app_apk     # build/android-arm64/bin/my_app-arm64-v8a.apk
+adb install -r build/android-arm64/bin/my_app-arm64-v8a.apk
+adb shell am start -n org.example.my_app/org.imlui.ImluiActivity
+adb logcat -s imlui SDL AndroidRuntime DEBUG                # imlui logs to logcat with the tag imlui
+```
+
+The APK is signed with the debug key `~/.android/debug.keystore` (created on first use, password `android`), as
+Android Studio's debug builds are: fine for sideloading, not for a store. The imlui-android repository (a separate
+repository, an app laid out like this) is the complete example.
+
+**`imlui_add_app`** (`cmake/ImluiAndroid.cmake`):
 
 ```cmake
-# src/CMakeLists.txt, when ANDROID; libmain.map: { global: main; JNI_OnLoad; local: *; };
-target_link_options(my_app PRIVATE "LINKER:--version-script=${PROJECT_SOURCE_DIR}/libmain.map")
+imlui_add_app(<target> <source>...
+              [PACKAGE <id>] [LABEL <text>] [ICON <png>]
+              [VERSION_CODE <n>] [VERSION_NAME <text>] [MIN_SDK <api>] [TARGET_SDK <api>]
+              [ACTIVITY <class>] [JAVA_SOURCES <file>...] [RES_DIR <dir>] [MANIFEST <file>]
+              [KEYSTORE <file>] [KEY_ALIAS <alias>] [KEYSTORE_PASS <spec>] [KEY_PASS <spec>])
 ```
 
-An activity whose `getLibraries()` returns `{ "main" }` (SDL is linked into `libmain.so`: there is no
-`libSDL3.so`) and whose `getMainFunction()` returns `"main"` runs a plain `main`, with no `SDL_main`.
+| Option | Notes |
+|---|---|
+| `PACKAGE` | The application id, e.g. `org.example.my_app`. Required on Android; checked everywhere. |
+| `LABEL` | The name under the launcher icon (default: `<target>`): the string resource `imlui_app_label`, which `RES_DIR` may translate (`values-fr/strings.xml`). |
+| `ICON` | The launcher icon, a PNG (default: imlui's), packaged as `mipmap-xxxhdpi/ic_launcher.png`. |
+| `VERSION_CODE`, `VERSION_NAME` | Default `1` and `1.0`. |
+| `MIN_SDK` | Default: the toolchain's `ANDROID_PLATFORM` (29), which `libmain.so` is built for; not lower. |
+| `TARGET_SDK` | Default: the newest platform in the SDK, whose `android.jar` the Java is compiled against. |
+| `ACTIVITY` | The activity class (default `org.imlui.ImluiActivity`): a subclass of `ImluiActivity` from `JAVA_SOURCES`. `.Name` means `<PACKAGE>.Name`. |
+| `JAVA_SOURCES` | The app's own `.java` files. |
+| `RES_DIR` | The app's own Android resources (a `res/` folder), over imlui's: a file of the same name and configuration replaces imlui's (the theme `ImluiTheme`, the icon, the label). |
+| `MANIFEST` | The app's own `AndroidManifest.xml` template instead of imlui's (`android/AndroidManifest.xml.in`), configured the same way (`@IMLUI_APK_PACKAGE@`, `@IMLUI_APK_ACTIVITY@`): for permissions, intent filters, other activities. |
+| `KEYSTORE`, `KEY_ALIAS`, `KEYSTORE_PASS`, `KEY_PASS` | Sign with this keystore instead of the debug one. The passwords in apksigner's forms (`pass:<text>`, `env:<variable>`, `file:<file>`; prefer `env:`: the command line is in the build files); without them apksigner asks. |
 
-The library needs only system libraries: `libc`, `libm`, `libdl`,
-`liblog`, `libandroid` and `libGLESv3` (and `libGLESv1_CM` and `libGLESv2`, which SDL links and which provide some of
-the same GL functions; every device has all three).
+The tools are found at configure time and cached: the SDK from `ANDROID_HOME` (`-D`, or the environment's
+`ANDROID_HOME` or `ANDROID_SDK_ROOT`), its newest build-tools (`IMLUI_ANDROID_BUILD_TOOLS` picks a version), the JDK
+from `JAVA_HOME` (else `javac` on `PATH`). When one is missing the configure warns, `<target>_apk` fails saying what
+is missing, and `libmain.so` still builds. `<target>_apk` isn't part of `all` (a build preset can name it in
+`targets`). It runs javac (Java 11 bytecode) and d8 on SDL's Java side and imlui's activity (plus `JAVA_SOURCES`),
+aapt2 on the manifest and resources, adds `libmain.so` stripped and stored uncompressed (`extractNativeLibs="false"`:
+Android maps it from the APK), aligns it to 16 KB pages (`zipalign -P 16`) and signs it (`apksigner`).
+
+One APK holds one ABI: the ABI of its build. Phones are arm64-v8a, the emulator on a PC x86_64. An APK with several
+ABIs (one `lib/<abi>/libmain.so` each, as Gradle's are) isn't written yet.
+
+**`ImluiActivity`** (`android/java/org/imlui/ImluiActivity.java`) is SDL's `SDLActivity` set up for imlui: it loads
+`libmain.so` (SDL is linked into it: there is no `libSDL3.so`) and calls its `main`, keeps the window edge to edge
+with the safe area that imlui expects, and applies imlui's requests for the system bars' icons (below). It is used
+as is (the manifest names it); an app that needs Java of its own (an intent, a permission request) subclasses it,
+passes the file in `JAVA_SOURCES` and names the class in `ACTIVITY`. Its methods are all overridable (`getLibraries`,
+`getMainFunction`, `createSDLSurface`, `applyEdgeToEdge`, `applySystemBarsAppearance`). SDL's Java side
+(`org.libsdl.app`) is vendored unmodified with SDL, from the same release
+(`external/SDL/android-project/app/src/main/java`).
+
+**Underneath.** On Android `imlui_add_app` makes `<target>` a shared library named `main` (`libmain.so`, what
+`SDLActivity` loads), with the version script `android/libmain.map`: it exports only `main` (the activity's
+`getMainFunction()`) and SDL's `JNI_OnLoad`, which registers SDL's Java methods when the library loads and must stay
+in its dynamic symbols. Everything else is local, so `--gc-sections` drops what nothing calls. The library links the
+C++ runtime statically and hides it (`--exclude-libs` on the runtime's archives, in the toolchain file), so an app is
+one `libmain.so`, which needs only system libraries: `libc`, `libm`, `libdl`, `liblog`, `libandroid` and `libGLESv3`
+(and `libGLESv1_CM` and `libGLESv2`, which SDL links and which provide some of the same GL functions; every device has
+all three). Resources are embedded: `.pak` archives are looked for next to the executable, which on Android is the
+system's app process, and reading them from the APK's assets isn't written.
 
 What else is in place:
 
-- **Cross-compiling.** Without `IMLUI_HOST_TOOLS_DIR` the configure stops and says so. The tests are off by default
-  (`IMLUI_BUILD_TESTS`), and an app's `imlui_add_lua_definitions` and `imlui_add_ui_tests` register nothing (the
-  executables can't run on the build machine; a native build of the app does that). A cross-compiled install has no
-  tools in `bin/`: an app built against it sets `IMLUI_HOST_TOOLS_DIR` too.
+- **Cross-compiling.** The resource tools come from a native build that the build makes itself (an `ExternalProject`,
+  target `imlui_host_tools`, with `IMLUI_HOST_C_COMPILER` and `IMLUI_HOST_CXX_COMPILER`: `clang` and `clang++` on
+  `PATH`, in `IMLUI_HOST_TOOLS_BUILD_DIR`: `<build>/imlui_host_tools` unless set; builds that share one mustn't run at
+  once), or from `IMLUI_HOST_TOOLS_DIR`, a folder with copies built natively (a native build's or install's `bin/`). A
+  cross-compiled install of imlui has neither the tools nor their source: an app built against it sets
+  `IMLUI_HOST_TOOLS_DIR`. The tests are off by default (`IMLUI_BUILD_TESTS`), and an app's `imlui_add_lua_definitions`
+  and `imlui_add_ui_tests` register nothing (the executables can't run on the build machine; a native build of the app
+  does that).
 - **Rendering.** `renderer = "auto"` is SDL_GPU on Vulkan, falling back to OpenGL ES 3.0 (`"opengl"` on Android); see
   [Renderers](architecture.md#renderers).
 - **Logging** goes to logcat, tag `imlui`.
-- **SDL** is built with the same trimmed options; SDL's Java side (`SDLActivity`) isn't vendored and `SDL3.jar` isn't
-  built: the app brings them.
+- **SDL** is built with the same trimmed options; `SDL3.jar` isn't built (`imlui_add_app` compiles SDL's Java with the
+  app's).
 
-The app side lives in a separate repository: SDL's Java sources, the activity, and packaging `libmain.so` per ABI
-into the APK. On the emulator (Android 16, x86_64) an app starts on SDL_GPU with Vulkan when the emulator passes the
-host's GPU through (`-gpu host`), and on OpenGL ES 3.0 with SwiftShader's software GPU (no Vulkan for SDL_GPU there);
-it draws at the display's density, and its touch input, touch scrolling and fling, the on-screen keyboard, rotation
-and pausing and resuming (Home, then back to the app) work with both. Not done: a real device, resources from the
-APK's assets.
+On the emulator (Android 16, x86_64) an app starts on SDL_GPU with Vulkan when the emulator passes the host's GPU
+through (`-gpu host`), and on OpenGL ES 3.0 with SwiftShader's software GPU (no Vulkan for SDL_GPU there); it draws at
+the display's density, and its touch input, touch scrolling and fling, the on-screen keyboard, rotation and pausing
+and resuming (Home, then back to the app) work with both. Not done: a real device, resources from the APK's assets.
 
 **Edge to edge and the system bars.** imlui lays the content out inside the [safe area](elements.md#the-safe-area)
 SDL reports, and paints the background (and a bottom `NavigationBar`'s) under the bars. For that the window must be
 edge to edge, which is the activity's choice, not SDL's: SDL's activity sets no transparent bars, and every change of
 the window's style it makes (`COMMAND_CHANGE_WINDOW_STYLE`: fullscreen or not, at start-up too) resets the system UI
-flags. The activity (a subclass of `SDLActivity`) therefore, on Android 11 and later (SDL reports insets only there):
+flags. `ImluiActivity` does the four things below on Android 11 and later (SDL reports insets only there; on Android
+10 the window stays inside the bars); an activity of an app's own that doesn't subclass it must do the same:
 
-- in its theme: transparent `statusBarColor` and `navigationBarColor`, `enforceStatusBarContrast` and
-  `enforceNavigationBarContrast` off, `windowLayoutInDisplayCutoutMode` `always`, and not a `Fullscreen` theme;
-- in `onCreate` and after each `COMMAND_CHANGE_WINDOW_STYLE` (override `sendCommand` and post to the main looper,
-  which runs after SDL's handler): `getWindow().setDecorFitsSystemWindows(false)`, the transparent bars and
+- in its theme (`ImluiTheme`, `android/res`): transparent `statusBarColor` and `navigationBarColor`,
+  `enforceStatusBarContrast` and `enforceNavigationBarContrast` off, `windowLayoutInDisplayCutoutMode` `always`, and
+  not a `Fullscreen` theme;
+- in `onCreate` and after each `COMMAND_CHANGE_WINDOW_STYLE` (`sendCommand` posts to the main looper, which runs after
+  SDL's handler): `getWindow().setDecorFitsSystemWindows(false)`, the transparent bars and
   `layoutInDisplayCutoutMode = LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`;
-- the bars' icons: imlui sends `SDL_SendAndroidMessage(0x8100, light)` (`platform::Window::androidSystemBarsCommand`)
-  whenever the app's background turns light (`light` 1: dark icons wanted) or dark (0), so the activity's
-  `onUnhandledMessage(0x8100, Integer)` calls `getWindowInsetsController().setSystemBarsAppearance` with
+- the bars' icons: imlui sends `SDL_SendAndroidMessage(0x8100, light)` (`platform::Window::androidSystemBarsCommand`,
+  `ImluiActivity.COMMAND_SYSTEM_BARS`; the test `android.constants` checks the two agree) whenever the app's
+  background turns light (`light` 1: dark icons wanted) or dark (0), and `onUnhandledMessage(0x8100, Integer)` calls
+  `getWindowInsetsController().setSystemBarsAppearance` with
   `APPEARANCE_LIGHT_STATUS_BARS | APPEARANCE_LIGHT_NAVIGATION_BARS` set or cleared. An activity that doesn't handle
-  it logs SDL's "error handling message" once per change, harmless.
-
+  it logs SDL's "error handling message" once per change, harmless;
 - the gesture insets: SDL's surface (`SDLSurface.onApplyWindowInsets`) reports the system gestures' insets in the
   safe area too, which with gesture navigation are a band on the left and right edges (the back gesture's) and a
   taller one at the bottom: the whole UI would move inwards. They aren't for content (Android keeps only draggable
-  things out of them), so the activity returns a subclass of `SDLSurface` from `createSDLSurface` whose
-  `onApplyWindowInsets` sets `WindowInsets.Type.systemGestures()` and `mandatorySystemGestures()` to `Insets.NONE`
-  before calling SDL's: the safe area is then the bars and the cutout.
-
-The Android demo app (a repository of its own) has a `DemoActivity` that does all four.
+  things out of them), so `createSDLSurface` returns `ImluiActivity.Surface`, whose `onApplyWindowInsets` sets
+  `WindowInsets.Type.systemGestures()` and `mandatorySystemGestures()` to `Insets.NONE` before calling SDL's: the safe
+  area is then the bars and the cutout.

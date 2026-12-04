@@ -13,8 +13,10 @@
 #     lib/cmake/imlui/           imluiConfig.cmake, imluiConfigVersion.cmake, imluiTargets*.cmake, cxx-modules/
 #                                (module metadata), the helpers (ImluiResources.cmake, ImluiWarnings.cmake,
 #                                ImluiLuaDefinitions.cmake, ImluiUiTests.cmake and ImluiUiTestsDiscover.cmake, though
-#                                imlui::testing isn't installed yet) and imlui_icon.ico (the executable icon
-#                                ImluiResources.cmake compiles in)
+#                                imlui::testing isn't installed yet, ImluiAndroid.cmake and ImluiAndroidApk.cmake),
+#                                imlui_icon.ico (the executable icon ImluiResources.cmake compiles in) and android/
+#                                (what imlui_add_app packages: ImluiActivity, SDL's Java side, the manifest template,
+#                                the theme, the version script, the launcher icon)
 #     include/imlui/modules/     the module interface units, as laid out in src/ (imlui/..., wrap/...); not
 #                                imlui.embedded.imlui, private to imlui_files, whose archive holds the blob
 #     include/imlui/ext/<name>/  the vendored headers the modules include: lua, imgui, SDL, spdlog, stb, zstd
@@ -94,7 +96,17 @@ install(FILES ${PROJECT_BINARY_DIR}/imluiConfig.cmake ${PROJECT_BINARY_DIR}/imlu
               ${PROJECT_SOURCE_DIR}/cmake/ImluiResources.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiWarnings.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiLuaDefinitions.cmake
               ${PROJECT_SOURCE_DIR}/cmake/ImluiUiTests.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiUiTestsDiscover.cmake
+              ${PROJECT_SOURCE_DIR}/cmake/ImluiAndroid.cmake ${PROJECT_SOURCE_DIR}/cmake/ImluiAndroidApk.cmake
         DESTINATION ${IMLUI_INSTALL_CMAKEDIR})
+# What imlui_add_app packages into an APK (ImluiAndroid.cmake finds it next to itself), installed by every build, as
+# a native install can't tell which builds will use it: the version script, the manifest template, the theme, the
+# default launcher icon (imlui's), ImluiActivity and SDL's Java side (SDL's license is SDL.txt, below).
+set(android ${IMLUI_INSTALL_CMAKEDIR}/android)
+install(FILES ${PROJECT_SOURCE_DIR}/android/libmain.map ${PROJECT_SOURCE_DIR}/android/AndroidManifest.xml.in
+        DESTINATION ${android})
+install(FILES ${PROJECT_SOURCE_DIR}/src/resources/icon/icon.png DESTINATION ${android} RENAME ic_launcher.png)
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/android/res ${PROJECT_SOURCE_DIR}/android/java DESTINATION ${android})
+install(DIRECTORY ${ext}/SDL/android-project/app/src/main/java/ DESTINATION ${android}/sdl-java)
 # The executable icon imlui_add_resources compiles into an app on Windows, found next to ImluiResources.cmake.
 install(FILES ${PROJECT_SOURCE_DIR}/src/resources/icon/icon.ico DESTINATION ${IMLUI_INSTALL_CMAKEDIR}
         RENAME imlui_icon.ico)

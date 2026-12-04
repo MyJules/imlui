@@ -9,10 +9,10 @@ project(imlui VERSION 0.1.0 LANGUAGES C CXX)
 # imlui is a library. An app consumes it in one of three ways (docs/getting-started.md, "Adding imlui to your
 # project"): add_subdirectory (e.g. a git submodule in vendor/imlui), FetchContent, or find_package(imlui CONFIG) on
 # an installed copy (cmake --install). Each gives the targets imlui::imlui, imlui::imlui_rc and imlui::imlui_pack and
-# the CMake helpers imlui_add_resources, imlui_add_pak, imlui_set_warnings, imlui_set_hardening,
+# the CMake helpers imlui_add_app, imlui_add_resources, imlui_add_pak, imlui_set_warnings, imlui_set_hardening,
 # imlui_add_lua_definitions and imlui_add_ui_tests (whose imlui::testing isn't installed yet). Built on its own,
 # it builds the library, the tools and the tests. Cross-compiling (Android, in progress: docs/getting-started.md), it
-# builds the library only and runs build-machine copies of the tools (IMLUI_HOST_TOOLS_DIR, ImluiResources.cmake).
+# builds the library only and runs build-machine copies of the tools, which it builds itself (ImluiResources.cmake).
 # Paths below are relative to this project (PROJECT_SOURCE_DIR, CMAKE_CURRENT_*), never to the top-level project, and
 # nothing here sets global flags.
 
@@ -44,6 +44,7 @@ include(ImluiSanitizers)
 include(ImluiResources)
 include(ImluiLuaDefinitions) # imlui_add_lua_definitions: an app's editor definitions as a build step
 include(ImluiUiTests) # imlui_add_ui_tests: an app's scripted UI tests as CTests (links imlui::testing)
+include(ImluiAndroid) # imlui_add_app: an app's target, an executable or on Android libmain.so and its APK
 
 # Not by default when cross-compiling (Android): ctest runs the tests on the build machine, which can't run them.
 if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_CROSSCOMPILING)
