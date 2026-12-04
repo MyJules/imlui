@@ -21,6 +21,8 @@ module;
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h> // VirtualAlloc, VirtualFree: the pool's chunks
+#else
+#include <sys/mman.h> // mmap, munmap, madvise: the pool's chunks
 #endif
 
 // Under AddressSanitizer, newstate() keeps Lua's plain allocator: the pool would hide Lua's memory from ASan (a
@@ -309,7 +311,8 @@ std::atomic<std::byte*> spareChunk{nullptr};
 /// Chunks come from the OS in slabs of 1 to `slabChunks` chunks (64 KiB to 1 MiB, doubling as the pool grows), so a
 /// small state takes 64 KiB (the last closed state's, when there is one: spareChunk) and a big one makes one OS call
 /// per MiB. trim() decommits each empty chunk (the OS takes back its memory but the slab keeps the address range,
-/// where a later chunk is committed again) and releases a slab once none of its chunks is committed.
+/// where a later chunk is committed again) and releases a slab once none of its chunks is committed. The OS calls:
+/// VirtualAlloc and VirtualFree on Windows, mmap, madvise and munmap elsewhere (POSIX).
 class Pool {
 public:
     Pool() = default;
@@ -544,7 +547,7 @@ private:
         std::byte* expected = nullptr;
         const bool kept = slab->chunks == 1 && slab->committed == 1 &&
                           spareChunk.compare_exchange_strong(expected, slab->base, std::memory_order_release);
-        if (!kept) osRelease(slab->base);
+        if (!kept) osRelease(slab->base, slab->chunks * chunkSize);
         std::free(slab);
     }
 
@@ -559,24 +562,33 @@ private:
         }
         return base;
 #else
-        return static_cast<std::byte*>(std::aligned_alloc(chunkSize, bytes));
+        // mmap's ranges start on a page: a chunk more is mapped, and what lies outside the aligned range unmapped.
+        void* mapped = ::mmap(nullptr, bytes + chunkSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (mapped == MAP_FAILED) return nullptr;
+        auto* start = static_cast<std::byte*>(mapped);
+        const std::size_t head = (chunkSize - reinterpret_cast<std::uintptr_t>(start) % chunkSize) % chunkSize;
+        if (head > 0) ::munmap(start, head);
+        if (const std::size_t tail = chunkSize - head; tail > 0) ::munmap(start + head + bytes, tail);
+        return start + head;
 #endif
     }
-    static void osRelease(std::byte* base) {
+    /// Gives back the `bytes` at `base` that osAllocate() made.
+    static void osRelease(std::byte* base, std::size_t bytes) {
 #if defined(_WIN32)
+        static_cast<void>(bytes);
         VirtualFree(base, 0, MEM_RELEASE);
 #else
-        std::free(base);
+        ::munmap(base, bytes);
 #endif
     }
 
-    /// The OS takes the chunk's memory back; its address range stays the slab's. (Elsewhere a decommitted chunk
-    /// stays as it is, until its whole slab goes.)
+    /// The OS takes the chunk's memory back; its address range stays the slab's. (POSIX: MADV_DONTNEED drops the
+    /// pages, which read as zeros when touched again, so commit() has nothing to do.)
     static void decommit(void* chunk) {
 #if defined(_WIN32)
         VirtualFree(chunk, chunkSize, MEM_DECOMMIT);
 #else
-        static_cast<void>(chunk);
+        ::madvise(chunk, chunkSize, MADV_DONTNEED);
 #endif
     }
     static void* commit(void* chunk) {

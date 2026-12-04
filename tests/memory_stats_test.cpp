@@ -68,6 +68,14 @@ TEST(MemoryStatsTest, ValuesAreSane) {
     EXPECT_GT(*s.heapBytes, std::size_t{0});
 #endif
     EXPECT_LT(*s.heapBytes, *s.privateBytes);
+#elif defined(__linux__)
+    // /proc/self/status (RssAnon, VmSwap). heapBytes() is glibc's count (mallinfo2), compared with nothing: malloc's
+    // bytes in use include blocks it mapped and the program hasn't touched yet, which RssAnon doesn't count.
+    ASSERT_TRUE(s.privateBytes);
+    EXPECT_GT(*s.privateBytes, std::size_t{1} << 20);
+    ASSERT_TRUE(s.privateWorkingSet);
+    EXPECT_GT(*s.privateWorkingSet, std::size_t{1} << 20);
+    EXPECT_GE(*s.privateBytes, *s.privateWorkingSet);
 #endif
     EXPECT_GE(s.elements, 100u); // 50 cards and their texts
     EXPECT_GE(s.scriptObjects, s.elements);
