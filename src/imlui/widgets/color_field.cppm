@@ -145,8 +145,7 @@ bool colorField(const char* id, Color* c, std::string_view rawLabel, bool alpha,
     if (th > 0)
         strokeRoundRect(dl, p, {p.x + w, p.y + h}, rnd,
                         dis ? disabledContainer() : (open ? s.primary : s.outlineVariant), th);
-    float layer = dis ? 0.0f : stateLayer(iid, hov, act);
-    if (layer > 0) fillRoundRect(dl, p, {p.x + w, p.y + h}, rnd, s.onSurface.withAlpha(layer));
+    if (!dis) drawStateLayer(dl, {p, {p.x + w, p.y + h}, rnd}, s.onSurface, {iid, hov, act, focused});
     const float dy = (h - dp(56)) * 0.5f; // the content is centered: Material's 56dp field, moved
     const ImVec2 sw{p.x + dp(8), p.y + dy + dp(8)};
     fillRoundRect(dl, sw, {sw.x + dp(40), sw.y + dp(40)}, dp(shape().small), c->withAlpha(1.0f));

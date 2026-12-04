@@ -136,13 +136,12 @@ bool button(const char* label, ButtonVariant variant, ImVec2 size, std::string_v
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 q{p.x + w, p.y + h};
-    float layer = dis ? 0.0f : stateLayer(id, hov, act);
     // Material 3: hovering raises a button with a container by one level; Text and Outlined have no surface to lift.
     const bool lifts = !dis && variant != ButtonVariant::Text && variant != ButtonVariant::Outlined &&
                        !(outlineFill && (variant == ButtonVariant::Filled || variant == ButtonVariant::Tonal));
     drawShadow(dl, p, q, rounding, elevation + (hov && lifts ? 1.0f : 0.0f));
     fillRoundRect(dl, p, q, rounding, bg);
-    if (layer > 0) fillRoundRect(dl, p, q, rounding, fg.withAlpha(layer));
+    if (!dis) drawStateLayer(dl, {p, q, rounding}, fg, {id, hov, act, focused});
     if (strokeWidth() > 0) strokeRoundRect(dl, p, q, rounding, border, strokeWidth());
 
     float x = p.x + (w - content) * 0.5f;
@@ -212,8 +211,7 @@ bool iconButton(const char* id, std::string_view iconName, IconButtonVariant v, 
         else
             strokeRoundRect(dl, a, b, rounding, border, strokeWidth());
     }
-    float layer = dis ? 0.0f : stateLayer(iid, hov, act);
-    if (layer > 0) fill(fg.withAlpha(layer));
+    if (!dis) drawStateLayer(dl, {a, b, circle ? r : rounding}, fg, {iid, hov, act, focused});
     drawIcon(dl, iconName, c, 24.0f, fg);
     if (focused) focusRing(dl, a, b, rounding);
     return clicked;

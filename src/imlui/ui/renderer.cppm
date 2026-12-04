@@ -35,6 +35,7 @@ import imlui.ui.window_drag;
 import imlui.types.props;
 import imlui.types.render_host;
 import imlui.ui.pointer_props;
+import imlui.ui.scroll_link;
 
 export namespace imlui {
 
@@ -395,6 +396,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     }
     const ImGuiID id = imguiId(key);
     const MaterialStacksGuard stacks;
+    const scroll_link::Level linkLevel; // a TopAppBar's link to the view below it closes with its parent
     ImGui::PushOverrideID(id); // what imguiId(key) is, without hashing it again
     const bool disabled = n.has(luaui::keys::enabled) && !n.boolean(luaui::keys::enabled, true);
     if (disabled) ImGui::BeginDisabled();

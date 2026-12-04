@@ -9,7 +9,9 @@ export import imlui.runtime.animation;
 
 export namespace imlui::md {
 
-/// Hover/press state-layer opacity (Material: 8% hover, 10% pressed), animated.
+/// Hover/press state-layer opacity (Material: 8% hover, 10% pressed), animated: a uniform layer, for a part that shows
+/// no ripple (a slider's handle, a dock tab). A finger hovers nothing. The controls draw theirs with drawStateLayer()
+/// (imlui.widgets.state_layer).
 float stateLayer(ImGuiID id, bool hovered, bool active);
 
 } // namespace imlui::md
@@ -19,7 +21,8 @@ module :private;
 namespace imlui::md {
 
 float stateLayer(ImGuiID id, bool hovered, bool active) {
-    return animate(id + 0x5157, active ? 0.10f : (hovered ? 0.08f : 0.0f), 22.0f);
+    const bool hover = hovered && ImGui::GetIO().MouseSource != ImGuiMouseSource_TouchScreen;
+    return animate(id + 0x5157, active ? 0.10f : (hover ? 0.08f : 0.0f), 22.0f);
 }
 
 } // namespace imlui::md

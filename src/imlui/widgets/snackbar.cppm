@@ -134,9 +134,9 @@ SnackbarResult snackbar(const SnackbarContent& content, float t) {
         ImVec2 bp = ImGui::GetCursorScreenPos();
         float bw = measure(TextStyle::LabelLarge, action).x + dp(24);
         result.acted = navButton("###snack_action", {bw, dp(40)});
-        float layer = stateLayer(ImGui::GetItemID(), ImGui::IsItemHovered(), ImGui::IsItemActive());
-        if (focusVisible()) focusRing(dl, bp, {bp.x + bw, bp.y + dp(40)}, dp(20));
-        if (layer > 0) fillRoundRect(dl, bp, {bp.x + bw, bp.y + dp(40)}, dp(20), s.inversePrimary.withAlpha(layer));
+        const Interaction in = lastItemInteraction();
+        if (in.focused) focusRing(dl, bp, {bp.x + bw, bp.y + dp(40)}, dp(20));
+        drawStateLayer(dl, {bp, {bp.x + bw, bp.y + dp(40)}, dp(20)}, s.inversePrimary, in);
         drawTextV(dl, TextStyle::LabelLarge, bp.x + dp(12), bp.y + dp(20), s.inversePrimary, action);
     }
     if (closeIcon) {

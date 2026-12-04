@@ -7,6 +7,7 @@ export import imlui.widgets.tokens;
 export import imlui.widgets.labels;
 export import imlui.widgets.animation;
 export import imlui.widgets.focus;
+export import imlui.widgets.state_layer;
 export import imlui.widgets.popup_over;
 export import imlui.widgets.placement;
 export import imlui.widgets.draw;

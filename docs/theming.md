@@ -202,7 +202,7 @@ Every control is Fluent-drawn:
 | `Divider` | A 1dp `neutralStroke2` line (Material's size and insets). In a menu, Fluent 2's MenuDivider: across the whole menu, 11dp high with the line 5dp down (4dp and the menu list's 2dp gap on each side, less the rows' half gaps), no insets. |
 | `Table` | Fluent 2's Table / DataGrid (size medium): `neutralStroke2` rules, the selected row in `subtleBackgroundSelected` with primary text, 8dp cell padding (`spacingHorizontalS`), a 32dp header (`controlHeight`), 44dp rows (`controlHeight` + 12dp, TableCell's medium height) unless the Table sets `rowHeight`; header and body cells in body text (v9's header cells are Regular) and `neutralForeground1`; an `outlined` table sits in an outlined Fluent card. |
 | `Plot` | Material's chart (axis, sizes, gaps, hover) with the series in `brandBackground` (or `color`), `neutralStroke2` gridlines over a `neutralStrokeAccessible` base line, axis labels in `neutralForeground2`, bars with the control radius at the top, and a flyout for the hover readout. |
-| `TopAppBar` | WinUI's title/command bar: a 48dp top row (`small`, `center`); `medium` and `large` are 104dp and 128dp with the title below the row. The current surface's color, the title in the primary text color. |
+| `TopAppBar` | WinUI's title/command bar: a 48dp top row (`small`, `center`); `medium` and `large` are 104dp and 128dp with the title below the row. The current surface's color, the title in the primary text color, the same while content scrolls under it. |
 | `TitleBar` | Windows 11's title bar (WinUI's TitleBar), the one place the look follows Windows rather than the web: a 32dp bar (Windows' caption height), 16dp of padding, no background of its own. The caption buttons are Windows 11's: 46dp wide and the bar's full height at its very right end, no corners, transparent at rest, `subtleBackgroundHover` / `subtleBackgroundPressed` under the pointer (faded as the buttons' fills are); the close button `#C42B1C` (Windows' caption red; 90% of it pressed) with a `neutralForegroundOnBrand` (white) glyph. The glyphs are Segoe Fluent Icons' caption glyphs drawn as lines (Fluent UI System Icons has no maximize or restore square): 10dp, a 1dp stroke on whole pixels, a line, a square with 1dp corners, two overlapped squares while maximized, an X (its diagonals between the centers of the corner pixels, with anti-aliased ends); `neutralForeground1`, `neutralForegroundDisabled` while the window isn't active (full again under the pointer). Under Material: a 48dp bar with standard icon buttons (`remove`, `crop_square` / `filter_none`, `close`), their icons at 38% `onSurfaceVariant` while the window isn't active. |
 | `Separator`, `Link` | A separator's label in `neutralForeground2`; a link in `brandForegroundLink` (Fluent 2's Link). |
 | `ApplicationWindow` | `neutralBackground2`, the app canvas the controls' `neutralBackground1` stands on (unless `imgui = { WindowBg = ... }` sets it). |
@@ -648,13 +648,30 @@ These are Material's. The Fluent skin changes fills instead of drawing state lay
 and shows a focus rectangle for keyboard focus (see [The Fluent design](#the-fluent-design)).
 
 - **State layers.** Interactive widgets draw an animated overlay in their content color: **8%** on hover and
-  **10%** while pressed. It fades in and out per widget ID.
+  **10%** while they have the keyboard focus, fading in and out per widget ID. A finger hovers nothing: on a touch
+  screen the press is all there is.
+- **Ripples.** A press shows as a **ripple** at the pressed opacity (**10%**), as Compose's Material ripple draws it:
+  a circle of 30% of the control's longer side around the press point that grows in 225ms (fast-out-slow-in) to cover
+  the control (half its diagonal plus 10dp), its center moving to the control's center, faded in over 75ms; held, it
+  stays; let go, it fades out in 150ms once it has spread. It is clipped to the control's shape (a button's pill, a
+  list row, an icon button's circle, a navigation destination's indicator, the 40dp circle of a checkbox, radio button
+  or switch) and drawn in its content color. A press from the keyboard spreads from the center. A touch press on a row
+  of a scrolling list waits, as Android's tap timeout does: the ripple shows when the touch lifts as a tap or after
+  100ms held still, and never when the finger moves on to scroll the list. Buttons, icon buttons, chips, segmented
+  buttons, tabs, list items and expanders, navigation items (drawer, bar, rail), checkboxes, radio buttons, switches,
+  the color field and the snackbar's action ripple; a slider's handle keeps its uniform 10% pressed layer, and menu
+  rows ImGui's 10% pressed fill. imlui has no reduced-motion setting yet, so the ripple always plays. C++:
+  `md::drawStateLayer` (`imlui.widgets.state_layer`).
 - **Disabled.** `enabled = false` wraps the element in `ImGui::BeginDisabled()`. Widgets detect this and use the
   Material disabled colors instead of ImGui's global alpha: **containers at 12%** and **content at 38%** of
   `onSurface`. Elevation shadows are dropped. With the `material` preset, ImGui's own `DisabledAlpha` is also set
   to 0.38 for raw ImGui widgets.
 - **Surfaces.** Cards, dialogs, colored `ScrollView`s and windows push their background as the "current surface".
   Widgets that need a cutout (for example, the `TopAppBar` default background) read it.
+- **On scroll.** A `TopAppBar` rests in the surface color, as Material 3's does, and takes **`surfaceContainer`**
+  (what elevation level 2 tints a surface to) while the content below it is scrolled, eased by a critically damped
+  spring (Compose's): the first `ScrollView` or `ListView` its parent renders after it tells it. Its background
+  under a phone's status bar changes with it. The Fluent design keeps its bar as it is.
 - **Keyboard focus.** Every control is reachable with Tab and the arrow keys, and Space or Enter activates it (a
   focused `Slider` steps with Left/Right, PageUp/PageDown and Home/End). The focused control shows Material's focus
   indicator, a 3dp ring in `secondary` 2dp outside it, while the focus came from the keyboard (not after a click);

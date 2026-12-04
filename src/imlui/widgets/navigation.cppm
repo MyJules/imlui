@@ -66,10 +66,9 @@ bool navigationItem(const char* id, std::string_view iconName, std::string_view 
         fillRoundRect(dl, {p.x + inset, p.y}, {p.x + w - inset, p.y + h}, rnd, ind.withAlpha(ind.a * t));
     }
     Color fg = dis ? disabledContent() : (selected ? s.onSecondaryContainer : s.onSurfaceVariant);
-    float layer = dis ? 0.0f : stateLayer(iid, hov, act);
-    if (layer > 0)
-        fillRoundRect(dl, p, {p.x + w, p.y + h}, rnd,
-                      (selected ? s.onSecondaryContainer : s.onSurface).withAlpha(layer));
+    if (!dis)
+        drawStateLayer(dl, {p, {p.x + w, p.y + h}, rnd}, selected ? s.onSecondaryContainer : s.onSurface,
+                       {iid, hov, act, focused});
     float x = p.x + controlPadding(16);
     const float cy = p.y + h * 0.5f;
     if (hasIcon(iconName)) {
@@ -141,10 +140,10 @@ bool destination(const char* id, std::string_view iconName, std::string_view lab
         const Color ind = dis ? disabledContainer() : s.secondaryContainer;
         fillRoundRect(dl, {cx - half, ia.y}, {cx + half, ib.y}, ih * 0.5f, ind.withAlpha(ind.a * t));
     }
-    // M3 puts the hover / press layer on the indicator, not on the whole target.
-    const float layer = dis ? 0.0f : stateLayer(iid, hov, act);
-    if (layer > 0)
-        fillRoundRect(dl, ia, ib, ih * 0.5f, (selected ? s.onSecondaryContainer : s.onSurface).withAlpha(layer));
+    // M3 puts the hover / press layer (and the ripple) on the indicator, not on the whole target.
+    if (!dis)
+        drawStateLayer(dl, {ia, ib, ih * 0.5f}, selected ? s.onSecondaryContainer : s.onSurface,
+                       {iid, hov, act, focused});
 
     const ImVec2 ic{cx, (ia.y + ib.y) * 0.5f};
     const Color iconColor = dis ? disabledContent() : (selected ? s.onSecondaryContainer : s.onSurfaceVariant);

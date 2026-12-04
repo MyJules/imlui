@@ -94,6 +94,7 @@ Skin::TopAppBarChrome topAppBarChrome(const Look& look, TopAppBarVariant variant
                       : variant == TopAppBarVariant::Large ? dp(128)
                                                            : row,
             .background = md::surfaceColor(),
+            .scrolledBackground = md::surfaceColor(), // Fluent's bar stays as it is
             .title = look.colors.neutralForeground1};
 }
 

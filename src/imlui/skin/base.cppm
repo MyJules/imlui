@@ -190,6 +190,9 @@ public:
         float rowHeight = 0; ///< the top row (navigation icon, actions, a small title), pixels
         float height = 0;    ///< the whole bar, pixels
         Color background;    ///< used when the bar has no `color`
+        /// While content scrolls under the bar (and it has no `scrolledColor`); the same as `background` for a design
+        /// whose bar doesn't change.
+        Color scrolledBackground;
         Color title;
     };
     /// A Table's look.
@@ -218,6 +221,7 @@ public:
     [[nodiscard]] virtual Color navigationBarColor() const;
     /// The NavigationRail's container color when it has no `color`.
     [[nodiscard]] virtual Color navigationRailColor() const;
+    /// Here (Material 3): 64dp rows; the current surface at rest, surfaceContainer while content scrolls under it.
     [[nodiscard]] virtual TopAppBarChrome topAppBarChrome(TopAppBarVariant variant) const;
     [[nodiscard]] virtual TableChrome tableChrome() const;
     /// A Separator's label color.
@@ -653,6 +657,8 @@ Skin::TopAppBarChrome Skin::topAppBarChrome(TopAppBarVariant variant) const {
                       : variant == TopAppBarVariant::Large ? dp(152)
                                                            : row,
             .background = md::surfaceColor(),
+            // Material 3's on-scroll container (what elevation level 2 tints a surface to).
+            .scrolledBackground = md::scheme().surfaceContainer,
             .title = md::scheme().onSurface};
 }
 

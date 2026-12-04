@@ -85,7 +85,9 @@ using `imlui.widgets.common`:
   one's rect and draws its ring after the loop, so the next item doesn't paint over it. A plain `ImGui::InvisibleButton` only for what isn't a tab stop (a scrim, a text
   field's trailing icon).
 - `scheme()` and `shape()` for colors and radii.
-- `stateLayer(id, hovered, active)` for the hover and press overlay.
+- `drawStateLayer(dl, {a, b, radius}, contentColor, {id, hovered, active, focused})` (or `lastItemInteraction()` for
+  the interaction) right after the button, for the hover and focus layer and the press ripple, clipped to the shape;
+  `stateLayer(id, hovered, active)` for a uniform layer without a ripple (a slider's handle).
 - `itemDisabled()` with `disabledContent()`/`disabledContainer()` for the disabled state.
 - `dp()` for every size.
 - `animate(id, target)` for transitions. It requests frames while the value moves; for a value in pixels or dp pass

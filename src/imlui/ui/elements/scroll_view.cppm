@@ -42,6 +42,7 @@ import imlui.theme.dpi;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
+import imlui.ui.scroll_link;
 import imlui.ui.elements.stack_props;
 import imlui.runtime.layout_box;
 import imlui.ui.enum_names;
@@ -410,6 +411,10 @@ void ScrollView::render(Frame& frame) {
         m_hovered =
             ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
         touch::scrolled(m_windowId, now, {ImGui::GetScrollMaxX(), ImGui::GetScrollMaxY()}, window->InnerRect.GetSize());
+        // The content below a TopAppBar tells it whether it is scrolled (its on-scroll color, imlui.ui.scroll_link).
+        // A view that only scrolls sideways (a row of chips) isn't that content, nor is one that doesn't scroll.
+        if (m_scrollable && !(ImGui::GetScrollMaxY() <= 0.0f && ImGui::GetScrollMaxX() > 0.0f))
+            scroll_link::report(now.y >= 1.0f);
         // Not scrollable: touch drags aren't this view's (an enclosing one takes them).
         touch::offer(m_windowId, m_hovered, m_scrollable && ImGui::GetScrollMaxX() > 0.0f,
                      m_scrollable && ImGui::GetScrollMaxY() > 0.0f, m_zoomable);

@@ -63,6 +63,11 @@ void fillRoundRect(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, Color c,
 void strokeRoundRect(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, Color c, float thickness,
                      ImDrawFlags corners = ImDrawFlags_RoundAll);
 void fillCircle(ImDrawList* dl, ImVec2 center, float radius, Color c);
+/// Fills the part of the circle (`center`, `r`) that lies inside the rect [a, b] with rounded corners (as
+/// fillRoundRect() takes `radius` and `corners`): a bounded ripple. A circle covering the whole rect fills it as
+/// fillRoundRect() does.
+void fillRoundRectCircle(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, ImVec2 center, float r, Color c,
+                         ImDrawFlags corners = ImDrawFlags_RoundAll);
 /// Strokes a circle inside `radius` (the outer edge of the ring).
 void strokeCircle(ImDrawList* dl, ImVec2 center, float radius, Color c, float thickness);
 /// Strokes an open arc centered on `radius`, from angle `a0` to `a1` (radians, clockwise from +x).
@@ -374,6 +379,65 @@ void fillCircle(ImDrawList* dl, ImVec2 center, float radius, Color c) {
     if (c.a <= 0.0f || radius <= 0.0f) return;
     if (!rectVisible(dl, {center.x - radius, center.y - radius}, {center.x + radius, center.y + radius})) return;
     pathCircle(dl, center, radius);
+    dl->PathFillConvex(col(c));
+}
+
+namespace {
+
+/// fillRoundRectCircle()'s polygons: main thread only, like all ImGui code; reused so a ripple allocates nothing.
+std::vector<ImVec2> clipOutline, clipped, clipScratch;
+
+/// Keeps the part of the convex polygon `poly` on the inner side of the edge e0 -> e1 of a clockwise (on screen)
+/// convex outline (one step of Sutherland-Hodgman).
+void clipByEdge(std::vector<ImVec2>& poly, std::vector<ImVec2>& out, ImVec2 e0, ImVec2 e1) {
+    out.clear();
+    const ImVec2 d{e1.x - e0.x, e1.y - e0.y};
+    const auto side = [&](ImVec2 p) { return d.x * (p.y - e0.y) - d.y * (p.x - e0.x); }; // >= 0: inside
+    for (std::size_t i = 0; i < poly.size(); ++i) {
+        const ImVec2 p = poly[i], q = poly[(i + 1) % poly.size()];
+        const float sp = side(p), sq = side(q);
+        if (sp >= 0.0f) out.push_back(p);
+        if ((sp >= 0.0f) != (sq >= 0.0f)) {
+            const float t = sp / (sp - sq);
+            out.push_back({p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t});
+        }
+    }
+    poly.swap(out);
+}
+
+} // namespace
+
+void fillRoundRectCircle(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, ImVec2 center, float r, Color c,
+                         ImDrawFlags corners) {
+    if (c.a <= 0.0f || !(r > 0.0f)) return;
+    corners = cornerFlags(corners);
+    const ImVec2 sa = snap(a), sb = snap(b);
+    if (sb.x <= sa.x || sb.y <= sa.y) return;
+    // What can show: the circle's box inside the rect.
+    const ImVec2 va{std::max(sa.x, center.x - r), std::max(sa.y, center.y - r)};
+    const ImVec2 vb{std::min(sb.x, center.x + r), std::min(sb.y, center.y + r)};
+    if (vb.x <= va.x || vb.y <= va.y || !rectVisible(dl, va, vb)) return;
+    const auto inside = [&](ImVec2 p) {
+        const float dx = p.x - center.x, dy = p.y - center.y;
+        return dx * dx + dy * dy <= r * r;
+    };
+    if (inside(sa) && inside(sb) && inside({sa.x, sb.y}) && inside({sb.x, sa.y})) {
+        fillRoundRect(dl, a, b, radius, c, corners);
+        return;
+    }
+    // The circle cut by each edge of the rect's outline: both are convex and run clockwise, so is what is left.
+    const bool pill = radius >= maxRadius(a, b, corners) - 0.01f;
+    pathRoundRect(dl, sa, sb, pill ? hugeExtent : radius, corners);
+    clipOutline.assign(dl->_Path.begin(), dl->_Path.end());
+    dl->PathClear();
+    pathCircle(dl, center, r);
+    clipped.assign(dl->_Path.begin(), dl->_Path.end());
+    dl->PathClear();
+    for (std::size_t i = 0; i < clipOutline.size() && clipped.size() >= 3; ++i)
+        clipByEdge(clipped, clipScratch, clipOutline[i], clipOutline[(i + 1) % clipOutline.size()]);
+    if (clipped.size() < 3) return;
+    for (const ImVec2 p : clipped)
+        dl->_Path.push_back(p);
     dl->PathFillConvex(col(c));
 }
 
