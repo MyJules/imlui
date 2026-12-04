@@ -26,7 +26,9 @@
 // ImGui's mouse goes away (touchMouseLifted(): no position), as a finger that left the screen points at nothing.
 // ImGui takes one change of each kind per frame (its input queue trickles), so the release is still handled where the
 // finger was (the click lands, a drag flings) and the mouse leaves on the next frame. A mouse or a pen keeps its
-// position, where it still is.
+// position, where it still is. The next finger down brings the mouse back where it touches (touchMousePressed(),
+// before the backend queues the press): SDL sends its touch mouse's motion only when the position changed, so a tap on
+// the very spot of the last one would press with no position, and land nowhere.
 module;
 
 #include <SDL3/SDL.h>
@@ -55,6 +57,9 @@ bool forwardPointerEvent(const SDL_Event& event, SDL_Window* window, int queuedB
 /// A touch screen's finger lifted (the touch mouse's button went up): queues ImGui's mouse away (no position), after
 /// the release, so nothing stays hovered. Native.injectTouch calls it too.
 void touchMouseLifted();
+/// Call before the ImGui backend handles `event`: a touch mouse's press (SDL_TOUCH_MOUSEID) first queues ImGui's
+/// mouse at the press, which touchMouseLifted() took away (SDL sends no motion to the spot it lifted from).
+void touchMousePressed(const SDL_Event& event);
 
 /// Injected input moved ImGui's mouse (native.injectMouse, injectTouch, injectPen): it owns the mouse until the next
 /// real pointer event (see the top of this file).
@@ -212,6 +217,26 @@ bool forwardPenOrTouch(const SDL_Event& event, SDL_Window* window) {
 void touchMouseLifted() {
     if (!ImGui::GetCurrentContext()) return;
     ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+}
+
+void touchMousePressed(const SDL_Event& event) {
+    if (event.type != SDL_EVENT_MOUSE_BUTTON_DOWN || event.button.which != SDL_TOUCH_MOUSEID ||
+        !ImGui::GetCurrentContext())
+        return;
+    SDL_Window* window = SDL_GetWindowFromID(event.button.windowID);
+    if (!window) return;
+    // In ImGui's coordinates, as the backend maps the touch mouse's motion (screen ones with multi-viewports). Queued
+    // whether or not the mouse still has a position: a lift's "none" may still be in the queue.
+    ImGuiIO& io = ImGui::GetIO();
+    ImVec2 pos{event.button.x, event.button.y};
+    if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
+        int x = 0, y = 0;
+        SDL_GetWindowPosition(window, &x, &y);
+        pos.x += static_cast<float>(x);
+        pos.y += static_cast<float>(y);
+    }
+    io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+    io.AddMousePosEvent(pos.x, pos.y);
 }
 
 bool forwardPointerEvent(const SDL_Event& event, SDL_Window* window, int queuedBefore) {

@@ -25,7 +25,9 @@ export namespace imlui::keyboard {
 /// caret's line. Call after the field's input was submitted, while it is active.
 void fieldBounds(ImVec2 min, ImVec2 max);
 /// After the tree (the host): scrolls the active text input's windows to keep it in view above the keyboard (see the
-/// top of this file). Returns true when it asked a window to scroll (the host renders another frame).
+/// top of this file). Right after the work rect changed (a rotation) it also holds an input being edited that the new
+/// layout's first frames left out, so its editing doesn't end. Returns true when it asked a window to scroll or
+/// held the input (the host renders another frame).
 bool keepActiveInputInView();
 /// The margin kept above and below the field, in dp.
 inline constexpr float revealMargin = 16.0f;
@@ -47,6 +49,40 @@ ImGuiID revealedId = 0;
 float revealedBottom = 0.0f;
 const ImGuiContext* revealedIn = nullptr;
 
+/// The main viewport's work rect on the last frame (its size: the display's less the system bars and the keyboard),
+/// and the frame it last changed on (a rotation, a resize, the bars or the keyboard moving).
+ImRect lastWork{};
+int workChangedFrame = -1000;
+const ImGuiContext* workIn = nullptr;
+/// Frames after a change of the work rect the input being edited is held through.
+constexpr int resizeHoldFrames = 4;
+
+/// A rotation can leave the input being edited out of a frame or two while the new layout settles (on Android the
+/// frames as the bars, the keyboard and the window's size change): ImGui would end its editing (an active item not
+/// submitted is dropped), and the backend's IME callback would stop the text input and put the keyboard down. Right
+/// after the work rect changed, such an input is kept alive and the IME data held as it was. True when it held one
+/// (another frame is wanted).
+bool holdThroughResize(ImGuiContext& g, ImGuiID id) {
+    const int frame = ImGui::GetFrameCount();
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const ImRect work{vp->WorkPos, {vp->WorkPos.x + vp->WorkSize.x, vp->WorkPos.y + vp->WorkSize.y}};
+    if (workIn != &g) {
+        workIn = &g;
+        lastWork = work;
+        workChangedFrame = -1000;
+    } else if (lastWork.Min.x != work.Min.x || lastWork.Min.y != work.Min.y || lastWork.Max.x != work.Max.x ||
+               lastWork.Max.y != work.Max.y) {
+        lastWork = work;
+        workChangedFrame = frame;
+    }
+    if (id == 0 || g.ActiveIdIsAlive == id || frame - workChangedFrame > resizeHoldFrames ||
+        ImGui::GetInputTextState(id) == nullptr)
+        return false;
+    ImGui::KeepAliveID(id);
+    g.PlatformImeData = g.PlatformImeDataPrev;
+    return true;
+}
+
 /// The scroll that brings [top, bottom] into [visTop, visBottom]: the top wins when it doesn't fit.
 float scrollDelta(float top, float bottom, float visTop, float visBottom) {
     if (bottom - top > visBottom - visTop) return top - visTop;
@@ -67,6 +103,7 @@ bool keepActiveInputInView() {
     ImGuiContext* g = ImGui::GetCurrentContext();
     if (!g) return false;
     const ImGuiID id = ImGui::GetActiveID();
+    if (holdThroughResize(*g, id)) return true;
     if (!visible() || ImGui::GetInputTextState(id) == nullptr || g->ActiveIdWindow == nullptr ||
         !g->PlatformImeData.WantVisible) {
         revealedId = 0;

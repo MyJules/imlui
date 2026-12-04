@@ -22,7 +22,10 @@
 // key) sends SDL_EVENT_SCREEN_KEYBOARD_HIDDEN while a field is still being edited: keyboard::hiddenBySystem(), and the
 // field stops being edited. A hide this module's stop caused (nothing being edited) is told apart: it comes within a
 // second of the stop; if a field became active meanwhile (SDL doesn't show the keyboard while it still thinks it
-// shown), the keyboard is asked for again. A tap on a field already being edited asks for it too
+// shown), the keyboard is asked for again. So is a rotation's: Android reports the keyboard gone while the window
+// turns, with SDL's text input still on. A hide with the text input on is settled a moment later (hideSettleMs): a
+// resize or a turn of the window around it, or the keyboard back, keeps the field edited and asks for the keyboard
+// again; else (the keyboard's hide key) the editing ends. A tap on a field already being edited asks for it too
 // (keyboard::requestShow()), if it is hidden.
 //
 // Main thread only, but nativeKeyboardInset (Android's UI thread).
@@ -151,6 +154,12 @@ std::uint64_t ownHideAt = 0;
 constexpr std::uint64_t ownHideMs = 1000;
 /// The keyboard is to be asked for again (a field became active while SDL still thought it shown).
 bool reshow = false;
+/// A hide with SDL's text input still on, not settled yet (SDL_GetTicks), 0 for none; and the last resize or turn of
+/// the window, which makes such a hide a rotation's.
+std::uint64_t pendingHideAt = 0;
+std::uint64_t resizedAt = 0;
+constexpr std::uint64_t hideSettleMs = 400;
+constexpr std::uint64_t resizeNearMs = 1000;
 
 /// The keyboard's height the activity reported (window coordinates), -1 before any; and the event it wakes the loop
 /// with (0 while there is no window). insetMutex is held from reading the type until the push returns, and by
@@ -257,6 +266,22 @@ void setImeData(ImGuiContext* ctx, ImGuiViewport* viewport, ImGuiPlatformImeData
     if (!SDL_PushEvent(&event)) insetEventPending = false;
 }
 
+/// Wakes the frame loop in `ms` (an SDL timer pushing the inset event), so a pending hide settles while nothing else
+/// happens.
+void wakeIn(std::uint64_t ms) {
+    SDL_AddTimer(static_cast<Uint32>(ms),
+                 [](void*, SDL_TimerID, Uint32) -> Uint32 {
+                     const std::scoped_lock lock{insetMutex};
+                     if (const std::uint32_t type = insetEventType; type != 0) {
+                         SDL_Event event{};
+                         event.type = type;
+                         SDL_PushEvent(&event);
+                     }
+                     return 0;
+                 },
+                 nullptr);
+}
+
 } // namespace
 
 TextInputProperties textInputProperties(const keyboard::Options& o) {
@@ -338,6 +363,8 @@ void installTextInput(SDL_Window* window) {
     withheld.reset();
     ownHideAt = 0;
     reshow = false;
+    pendingHideAt = 0;
+    resizedAt = 0;
     keyboard::setPlatformShown(SDL_ScreenKeyboardShown(window));
     keyboard::setPlatformInset(static_cast<float>(std::max(0, reportedInset.load())));
     const std::scoped_lock lock{insetMutex};
@@ -372,17 +399,27 @@ bool handleTextInputEvent(const SDL_Event& event) {
         return true;
     }
     switch (event.type) {
-    case SDL_EVENT_SCREEN_KEYBOARD_SHOWN: keyboard::setPlatformShown(true); return true;
+    case SDL_EVENT_WINDOW_RESIZED:
+    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+    case SDL_EVENT_DISPLAY_ORIENTATION: resizedAt = std::max<std::uint64_t>(SDL_GetTicks(), 1); return false;
+    case SDL_EVENT_SCREEN_KEYBOARD_SHOWN:
+        keyboard::setPlatformShown(true);
+        pendingHideAt = 0; // back before the hide settled: nothing to do
+        return true;
     case SDL_EVENT_SCREEN_KEYBOARD_HIDDEN: {
         keyboard::setPlatformShown(false);
-        const std::uint64_t now = SDL_GetTicks();
+        const std::uint64_t now = std::max<std::uint64_t>(SDL_GetTicks(), 1);
         if (ownHideAt != 0 && now - ownHideAt < ownHideMs) {
             // This module's stop hid it. A field active since then started its text input while SDL still thought the
             // keyboard shown, which doesn't show it: asked for again.
             ownHideAt = 0;
             reshow = wanted;
+        } else if (wanted && imeWindow && SDL_TextInputActive(imeWindow)) {
+            // The keyboard's hide key, or a rotation: settled in syncTextInput().
+            pendingHideAt = now;
+            wakeIn(hideSettleMs);
         } else if (wanted) {
-            keyboard::hiddenBySystem();
+            keyboard::hiddenBySystem(); // Back: SDL's editor stopped the text input
         }
         return true;
     }
@@ -399,7 +436,20 @@ void syncTextInput() {
     if (!wanted || SDL_GetKeyboardFocus() != imeWindow) {
         keyboard::takeShowRequest();
         reshow = false;
+        pendingHideAt = 0;
         return;
+    }
+    if (pendingHideAt != 0) {
+        const std::uint64_t now = SDL_GetTicks();
+        const bool turned = resizedAt != 0 && resizedAt + resizeNearMs >= pendingHideAt && resizedAt <= now;
+        if (turned) {
+            pendingHideAt = 0;
+            reshow = true; // the window turned: the field is still edited, and wants its keyboard back
+        } else if (now - pendingHideAt >= hideSettleMs) {
+            pendingHideAt = 0;
+            keyboard::hiddenBySystem(); // the keyboard's own hide key
+            return;
+        }
     }
     if (SDL_TextInputActive(imeWindow)) {
         if (const keyboard::Options options = currentOptions(); options != applied) changeTextInput(imeWindow, options);

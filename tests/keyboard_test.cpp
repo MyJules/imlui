@@ -253,7 +253,8 @@ TEST_F(KeyboardTest, NextMovesTheFocusToTheNextField) {
         a = TextField { label = "A", imeAction = "next", onAccepted = function(self, t) accepted[#accepted + 1] = "a" end }
         skipped = TextField { label = "Read only", readOnly = true }
         b = TextField { label = "B", imeAction = "done", onAccepted = function(self, t) accepted[#accepted + 1] = "b" end }
-        root = ApplicationWindow { padding = 16, a, skipped, b })");
+        root = ApplicationWindow { padding = 16, a, skipped, b }
+        native.injectKeyboard(300))");
     frames(2);
     tap("a");
     ASSERT_TRUE(editing());
@@ -265,6 +266,7 @@ TEST_F(KeyboardTest, NextMovesTheFocusToTheNextField) {
     // The read-only field is passed over: B takes the focus, and the typing.
     ASSERT_TRUE(editing());
     EXPECT_FALSE(keyboard::hopping()); // landed
+    EXPECT_FALSE(ImGui::GetCurrentContext()->NavCursorVisible); // no navigation frame from the action key's Enter
     run(R"(ui.native.injectText("two"))");
     frames(2);
     EXPECT_EQ(string("b.text"), "two");
@@ -367,6 +369,22 @@ TEST_F(KeyboardTest, ScrollingAwayWhileTypingIsLeftAlone) {
     run(R"(ui.native.injectText("x"))");
     frames(4);
     EXPECT_EQ(number("view.contentY"), revealed);
+}
+
+TEST_F(KeyboardTest, ARotationKeepsTheFieldEdited) {
+    run(std::string{form});
+    frames(3);
+    tap("f12");
+    ASSERT_TRUE(editing());
+    run("native.injectKeyboard(320)");
+    frames(4);
+    ASSERT_TRUE(editing());
+    // The window turns: wider, lower, a lower keyboard. The field stays edited, and in view above the keyboard.
+    m_h.setSize(displayH, displayW);
+    run("native.injectKeyboard(200)");
+    frames(4);
+    ASSERT_TRUE(editing());
+    EXPECT_LE(bottomOf("f12"), static_cast<double>(displayW) - 200.0);
 }
 
 TEST_F(KeyboardTest, TheSystemHidingTheKeyboardEndsTheEditing) {

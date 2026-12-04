@@ -513,6 +513,7 @@ with it, frame by frame.
   keyboard; a [`SpinBox`](#spinbox) brings up a number pad by itself.
 - When the system hides the keyboard (Back, the keyboard's own hide key) the field stops being edited (its text
   stays), and a tap on it brings the keyboard back. A tap on a field still being edited shows a hidden keyboard again.
+  A rotation keeps the field edited and its keyboard up.
 - [`keyboardInset()`](lua-api.md#window-size-and-adaptive-layouts) returns how high the keyboard reaches (dp, 0 while
   it is down), and UI tests bring one up with [`native.injectKeyboard`](lua-api.md#native). `safeArea()` leaves the
   keyboard out.
