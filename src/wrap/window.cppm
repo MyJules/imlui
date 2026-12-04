@@ -92,6 +92,28 @@ public:
     /// Wakes a waitEvents() call from anywhere (thread-safe).
     static void postEmptyEvent();
 
+    /// The app's lifecycle, as a phone's OS tells it (SDL's app events, which a desktop doesn't send).
+    enum class Lifecycle {
+        Background,  ///< the app left the screen; the OS may kill it from now on without another word
+        Foreground,  ///< back on the screen, its surface there again
+        LowMemory,   ///< the OS is short of memory: free what can be rebuilt
+        Terminating, ///< the OS is ending the app (Android: the activity is destroyed); the loop's quit follows
+    };
+    /// Called for each lifecycle event, on the window's thread, while SDL sends it: from inside the event poll, before
+    /// the poll returns. It must finish its work before it returns: on Android, SDL blocks the loop in the poll once
+    /// the background event was handled, until the app is back (SDL_HINT_ANDROID_BLOCK_ON_PAUSE, on by default).
+    /// What it throws is held and rethrown when the poll ends, as the refresh callback's is.
+    void setLifecycleCallback(std::function<void(Lifecycle)> fn);
+    /// The app is in the background: from SDL's will-enter-background event until its did-enter-foreground event (the
+    /// GL context and the surface are back then). Nothing is drawn or presented meanwhile (draw() and present() skip
+    /// the renderer, and no refresh runs); a frame loop should render nothing.
+    [[nodiscard]] bool background() const;
+    /// Sends `event` as a phone's OS would have SDL send it: SDL's app events (will and did enter the background, or
+    /// the foreground; low memory; terminating) pushed on this thread, so the event watch handles them at once
+    /// (lifecycle callback, background()), then rethrows what the callback threw. For tests and tools
+    /// (native.injectLifecycle): between frames, after open().
+    void simulateLifecycle(Lifecycle event);
+
     [[nodiscard]] bool minimized() const;
     [[nodiscard]] bool maximized() const;
     /// The window fills its monitor (setFullscreen).
@@ -205,6 +227,10 @@ private:
     void watchMainEvent(const SDL_Event& event);
     /// An event taken from the queue: to ImGui, and the window's own state.
     void handleEvent(const SDL_Event& event);
+    /// One of SDL's app events, on the window's thread: background(), then the lifecycle callback; may throw.
+    void onAppEvent(std::uint32_t type);
+    /// The app events SDL sent on another thread (m_foreignAppEvents), handled now on the window's.
+    void runForeignAppEvents();
     /// After an event poll: resumes vsync (refreshDuringEvents) and forgets the frames it presented.
     void endPoll();
     /// endPoll(), then rethrows what a callback threw inside the event watch (m_eventError), if anything.
@@ -224,6 +250,12 @@ private:
     bool m_docking = false;
     int m_secondaryWindows = 0; ///< OS windows of ImGui windows dragged out, as last logged
     std::function<void(float)> m_onContentScale;
+    std::function<void(Lifecycle)> m_onLifecycle;
+    bool m_background = false; ///< background()
+    /// App events SDL sent on another thread than the window's (SDL 3 sends them on the thread that pumps the events,
+    /// so none is expected): kept for the next poll's end, the loop woken. At most a few.
+    std::mutex m_foreignMutex;
+    std::vector<std::uint32_t> m_foreignAppEvents;
     bool m_inPoll = false, m_inRefresh = false;
     /// What a callback threw inside watchEvent(), which SDL (and on Windows the OS's modal loop) called: held there,
     /// rethrown by finishPoll() once the poll returned to this code.
@@ -300,6 +332,20 @@ float contentScaleOf(SDL_Window* window) {
     const float density = SDL_GetWindowPixelDensity(window);
     const float scale = display > 0.0f && density > 0.0f ? display / density : 0.0f;
     return scale > 0.0f ? scale : 1.0f;
+}
+
+/// SDL's app events: sent only to the event watches (SDL_SendAppEvent queues none), from the thread that pumps the
+/// events (Android: SDL's thread, the frame loop's, from Android_PumpEvents; iOS: the main thread).
+bool isAppEvent(std::uint32_t type) {
+    switch (type) {
+    case SDL_EVENT_TERMINATING:
+    case SDL_EVENT_LOW_MEMORY:
+    case SDL_EVENT_WILL_ENTER_BACKGROUND:
+    case SDL_EVENT_DID_ENTER_BACKGROUND:
+    case SDL_EVENT_WILL_ENTER_FOREGROUND:
+    case SDL_EVENT_DID_ENTER_FOREGROUND: return true;
+    default: return false;
+    }
 }
 
 /// Logs why an SDL call failed (SDL_GetError).
@@ -587,6 +633,11 @@ void Window::destroy() {
         m_sdlInitialized = false;
     }
     m_refreshRate.reset();
+    m_background = false;
+    {
+        const std::scoped_lock lock{m_foreignMutex};
+        m_foreignAppEvents.clear();
+    }
     m_titleBarColors.reset();
     m_titleBarDark.reset();
     m_title.clear();
@@ -601,12 +652,34 @@ void Window::setRefreshCallback(std::function<void()> fn) { m_refresh = std::mov
 
 void Window::setContentScaleCallback(std::function<void(float)> fn) { m_onContentScale = std::move(fn); }
 
+void Window::setLifecycleCallback(std::function<void(Lifecycle)> fn) { m_onLifecycle = std::move(fn); }
+bool Window::background() const { return m_background; }
+
 bool Window::watchEvent(void* userdata, SDL_Event* event) {
     // Any thread may push an event (postEmptyEvent), and on Android SDL sends the window's own events (a resize, the
     // surface coming back after a pause) from the Java UI thread, while the frame loop runs on SDL's thread: rendering
     // from there would race it (two threads presenting to one Vulkan swapchain). Only events sent on the window's
     // thread are looked at here; the others reach handleEvent() through the queue.
     auto* self = static_cast<Window*>(userdata);
+    // The app's lifecycle (a phone's): SDL sends these to the watches alone, and the app must act before the watch
+    // returns (save before it may be killed). On the window's thread, at once; from another thread (not expected),
+    // kept for the end of the poll and the loop woken.
+    if (isAppEvent(event->type)) {
+        if (SDL_GetCurrentThreadID() != self->m_thread) {
+            {
+                const std::scoped_lock lock{self->m_foreignMutex};
+                if (self->m_foreignAppEvents.size() < 16) self->m_foreignAppEvents.push_back(event->type);
+            }
+            postEmptyEvent();
+            return true;
+        }
+        try {
+            self->onAppEvent(event->type);
+        } catch (...) {
+            if (!self->m_eventError) self->m_eventError = std::current_exception();
+        }
+        return true;
+    }
     if (SDL_GetCurrentThreadID() != self->m_thread) return true;
     // A secondary viewport's window (an ImGui window dragged out): the backend moves and sizes it itself, and its
     // size, repaint and monitor aren't the app window's.
@@ -649,6 +722,69 @@ void Window::watchMainEvent(const SDL_Event& event) {
     }
 }
 
+void Window::onAppEvent(std::uint32_t type) {
+    switch (type) {
+    case SDL_EVENT_WILL_ENTER_BACKGROUND:
+    case SDL_EVENT_DID_ENTER_BACKGROUND:
+        // Android sends both at once (onPause); the first one counts.
+        if (m_background) return;
+        m_background = true;
+        log::info("app: in the background");
+        if (m_onLifecycle) m_onLifecycle(Lifecycle::Background);
+        break;
+    case SDL_EVENT_WILL_ENTER_FOREGROUND: break; // Android: SDL restores the GL context after this one
+    case SDL_EVENT_DID_ENTER_FOREGROUND:
+        if (!m_background) return;
+        m_background = false;
+        m_hadEvents = true;
+        m_presentedInPoll.reset(); // the surface may be a new one: what was presented isn't on it
+        log::info("app: in the foreground");
+        if (m_onLifecycle) m_onLifecycle(Lifecycle::Foreground);
+        break;
+    case SDL_EVENT_LOW_MEMORY:
+        if (m_onLifecycle) m_onLifecycle(Lifecycle::LowMemory);
+        break;
+    case SDL_EVENT_TERMINATING:
+        log::info("app: terminating");
+        if (m_onLifecycle) m_onLifecycle(Lifecycle::Terminating);
+        break;
+    default: break;
+    }
+}
+
+void Window::runForeignAppEvents() {
+    std::vector<std::uint32_t> events;
+    {
+        const std::scoped_lock lock{m_foreignMutex};
+        events.swap(m_foreignAppEvents);
+    }
+    for (const std::uint32_t type : events)
+        try {
+            onAppEvent(type);
+        } catch (...) {
+            if (!m_eventError) m_eventError = std::current_exception();
+        }
+}
+
+void Window::simulateLifecycle(Lifecycle event) {
+    if (!m_window) return;
+    std::vector<std::uint32_t> types;
+    switch (event) {
+    case Lifecycle::Background: types = {SDL_EVENT_WILL_ENTER_BACKGROUND, SDL_EVENT_DID_ENTER_BACKGROUND}; break;
+    case Lifecycle::Foreground: types = {SDL_EVENT_WILL_ENTER_FOREGROUND, SDL_EVENT_DID_ENTER_FOREGROUND}; break;
+    case Lifecycle::LowMemory: types = {SDL_EVENT_LOW_MEMORY}; break;
+    case Lifecycle::Terminating: types = {SDL_EVENT_TERMINATING}; break;
+    }
+    for (const std::uint32_t type : types) {
+        // SDL_PushEvent runs the event watches on this thread before it queues the event; the queued copy is left to
+        // handleEvent(), which has nothing to do with it.
+        SDL_Event e{};
+        e.type = type;
+        if (!SDL_PushEvent(&e)) logSdlError("SDL_PushEvent");
+    }
+    if (m_eventError) std::rethrow_exception(std::exchange(m_eventError, nullptr));
+}
+
 void Window::handleEvent(const SDL_Event& event) {
     if (wakeEventType != 0 && event.type == wakeEventType) {
         wakePending = false;
@@ -685,6 +821,12 @@ void Window::handleEvent(const SDL_Event& event) {
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         // A secondary viewport's close (Alt+F4 on a dragged-out window) is the backend's: ImGui closes that window.
         if (isMainWindowEvent(event)) m_shouldClose = true;
+        break;
+    case SDL_EVENT_RENDER_DEVICE_RESET:
+        // Android with OpenGL ES: the EGL context didn't survive the background and SDL made a new one, without the
+        // textures and buffers the renderer made.
+        log::warn("the graphics context was lost and made again: textures may be missing (renderer {})",
+                  rendererDescription());
         break;
     case SDL_EVENT_SYSTEM_THEME_CHANGED:
         // SDL switched the title bar to the OS's light or dark mode: the app's colors again.
@@ -886,15 +1028,16 @@ void Window::endFrame(float r, float g, float b) {
 void Window::draw(float r, float g, float b) {
     ImGui::Render();
     // Also when the frame is drawn again before it's shown: the backend creates and updates the textures the frame
-    // asked for (new glyphs, images) here.
-    if (m_backend) m_backend->draw(ImGui::GetDrawData(), {r, g, b});
+    // asked for (new glyphs, images) here. Not in the background: the surface may be gone (and the GL context with
+    // it); the textures wait for the next frame drawn.
+    if (m_backend && !m_background) m_backend->draw(ImGui::GetDrawData(), {r, g, b});
     // Multi-viewports: creates, moves, resizes and destroys the secondary windows for this frame. ImGui needs it after
     // every frame (a frame drawn again included) while viewports are on; it returns at once while they're off.
     ImGui::UpdatePlatformWindows();
 }
 
 void Window::present() {
-    if (!m_backend) return;
+    if (!m_backend || m_background) return;
     // The secondary windows show the frame draw() ended last (no extra vertical blank per window).
     if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) m_backend->renderPlatformWindows();
     // A window dragged out or merged back: rare, and worth a line.
@@ -1059,7 +1202,7 @@ int Window::refreshRate() {
 void Window::refreshDuringEvents(bool resized) {
     // Only from inside pollEvents(): no frame is in progress then. Not after one threw (rethrown when the poll ends):
     // the app's state may be half-way through a frame.
-    if (!m_inPoll || m_inRefresh || !m_refresh || m_eventError) return;
+    if (!m_inPoll || m_inRefresh || !m_refresh || m_eventError || m_background) return;
     // The repaint that follows a resize step, at the size just presented: that frame shows it already. Rendering it
     // again would wait for another vertical blank on every step of the drag.
     if (!resized && m_presentedInPoll == framebufferSize()) return;
@@ -1089,6 +1232,7 @@ void Window::endPoll() {
 
 void Window::finishPoll() {
     endPoll();
+    runForeignAppEvents();
     if (m_eventError) std::rethrow_exception(std::exchange(m_eventError, nullptr));
 }
 

@@ -9,10 +9,12 @@
 # With TITLE_BAR=0, it runs with IMLUI_SMOKE_TITLE_BAR=0 (the smoke app opens without the system title bar and draws a
 # TitleBar) and must log that the window has none. With NO_TICK=1, it runs with IMLUI_SMOKE_NO_TICK=1 (the smoke app
 # clears ui.__tick): no error may be reported for it. With MAXIMIZED=1, it runs with IMLUI_SMOKE_MAXIMIZED=1 (the smoke
-# app's root opens maximized): its onQuit must still log the normal size, 480x360.
+# app's root opens maximized): its onQuit must still log the normal size, 480x360. With LIFECYCLE=1, it runs with
+# IMLUI_SMOKE_LIFECYCLE=1 (the smoke app goes to the background and back, with a low-memory warning there): it must
+# render no frame in the background, trim its memory, and render again once back.
 #
 #   cmake -DEXE=<executable> -DWORK=<scratch folder> -DEXPECT=<text> [-DRENDERER=gpu -DEXPECT_RENDERER=<text>]
-#         [-DRUNS=2] [-DTITLE_BAR=0] [-DNO_TICK=1] [-DMAXIMIZED=1] -P smoke_run.cmake
+#         [-DRUNS=2] [-DTITLE_BAR=0] [-DNO_TICK=1] [-DMAXIMIZED=1] [-DLIFECYCLE=1] -P smoke_run.cmake
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK})
 cmake_path(GET EXE PARENT_PATH bin)
@@ -36,6 +38,9 @@ if(NO_TICK)
 endif()
 if(MAXIMIZED)
     set(ENV{IMLUI_SMOKE_MAXIMIZED} 1)
+endif()
+if(LIFECYCLE)
+    set(ENV{IMLUI_SMOKE_LIFECYCLE} 1)
 endif()
 execute_process(COMMAND ${WORK}/${exeName}
                 WORKING_DIRECTORY ${WORK}
@@ -67,6 +72,16 @@ if(TITLE_BAR STREQUAL "0")
     if(found EQUAL -1)
         message(FATAL_ERROR "${exeName} didn't open its window without the title bar")
     endif()
+endif()
+if(LIFECYCLE)
+    foreach(line "app: in the background" "app: background: " "smoke: low memory, 0 frames in the background"
+                 "low memory: released Lua" "app: in the foreground" "smoke: foreground, 0 frames in the background"
+                 "smoke: rendered again after the foreground")
+        string(FIND "${out}" "${line}" found)
+        if(found EQUAL -1)
+            message(FATAL_ERROR "${exeName} didn't log '${line}'")
+        endif()
+    endforeach()
 endif()
 foreach(level error critical)
     string(FIND "${out}" "] [${level}]" found)

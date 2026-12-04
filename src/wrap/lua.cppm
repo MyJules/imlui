@@ -114,6 +114,9 @@ std::size_t trimMemory(State* state, const TrimOptions& options = {});
 [[nodiscard]] MemoryStats memoryStats(State* state);
 /// The bytes the state's heap holds now (live objects and garbage not collected yet): collectgarbage("count").
 [[nodiscard]] std::size_t heapBytes(State* state);
+/// A full collection cycle (collectgarbage("collect")): what the state no longer reaches is freed now, its finalizers
+/// run. Never from inside a Lua call that holds what should go; between frames.
+void collectGarbage(State* state);
 /// Under AddressSanitizer, for a state newstate() made: marks the `size` bytes at `p`, inside a full userdata the state
 /// still holds, unaddressable until Lua frees the userdata, so an access to what an object destroyed in place there
 /// left behind is reported like a use after free. A no-op otherwise: without ASan, or for a state with another
@@ -679,6 +682,7 @@ std::size_t heapBytes(State* state) {
     const int rest = lua_gc(state, LUA_GCCOUNTB);
     return static_cast<std::size_t>(std::max(kib, 0)) * 1024 + static_cast<std::size_t>(std::max(rest, 0));
 }
+void collectGarbage(State* state) { lua_gc(state, LUA_GCCOLLECT); }
 void openlibs(State* state) { luaL_openlibs(state); }
 CFunction atpanic(State* state, CFunction panicf) { return lua_atpanic(state, panicf); }
 void sethook(State* state, Hook hook, int mask, int count) { lua_sethook(state, hook, mask, count); }

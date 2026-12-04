@@ -303,6 +303,11 @@ const bool registeredMeshes = diag::registerCache(
     "fluent.shadowMeshes", diag::Bound::lru(shadowCacheLimit, shadowKeepFrames + shadowSweepFrames),
     [](const diag::CacheContext&) {
         return diag::CacheSize{.entries = meshes.size(), .bytes = meshes.size() * sizeof(CachedMesh)};
+    },
+    // Low memory: the meshes not drawn on this frame or the last go (a shadow drawn again builds its mesh again).
+    [] {
+        const int frame = ImGui::GetCurrentContext() ? ImGui::GetFrameCount() : 0;
+        std::erase_if(meshes, [&](const auto& e) { return e.second.used > frame || frame - e.second.used > 1; });
     });
 
 } // namespace

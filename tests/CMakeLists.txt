@@ -107,12 +107,14 @@ imlui_tidy_depends(imlui_test_support imlui_tests imlui_smoke_host)
 # TITLE_BAR (optional): 0 runs the smoke app without the system title bar (IMLUI_SMOKE_TITLE_BAR=0, its own TitleBar).
 # NO_TICK (optional): 1 has the smoke app clear ui.__tick (IMLUI_SMOKE_NO_TICK=1).
 # MAXIMIZED (optional): 1 opens the smoke app maximized (IMLUI_SMOKE_MAXIMIZED=1, the root's `maximized`).
+# LIFECYCLE (optional): 1 sends the smoke app to the background and back (IMLUI_SMOKE_LIFECYCLE=1).
 function(imlui_add_smoke_test name target expect)
-    cmake_parse_arguments(PARSE_ARGV 3 arg "" "RENDERER;EXPECT_RENDERER;RUNS;TITLE_BAR;NO_TICK;MAXIMIZED" "")
+    cmake_parse_arguments(PARSE_ARGV 3 arg "" "RENDERER;EXPECT_RENDERER;RUNS;TITLE_BAR;NO_TICK;MAXIMIZED;LIFECYCLE" "")
     add_test(NAME ${name}
              COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:${target}> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/${name}
                      -DEXPECT=${expect} -DRENDERER=${arg_RENDERER} -DEXPECT_RENDERER=${arg_EXPECT_RENDERER}
                      -DRUNS=${arg_RUNS} -DTITLE_BAR=${arg_TITLE_BAR} -DNO_TICK=${arg_NO_TICK} -DMAXIMIZED=${arg_MAXIMIZED}
+                     -DLIFECYCLE=${arg_LIFECYCLE}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/smoke_run.cmake)
     set_tests_properties(${name} PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 endfunction()
@@ -145,6 +147,12 @@ imlui_add_smoke_test(smoke.no_tick.opengl imlui_smoke_host "embedded 'smoke_app 
 # Opened maximized (the root's `maximized`): windowNormalSize() in onQuit is still the root's size, not the monitor's.
 imlui_add_smoke_test(smoke.maximized imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
                      RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" MAXIMIZED 1)
+# A phone's lifecycle simulated through SDL's event watch: no frame in the background, a frame when back, a
+# low-memory trim (on both renderers: neither may draw or present in the background).
+imlui_add_smoke_test(smoke.lifecycle.opengl imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
+                     RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" LIFECYCLE 1)
+imlui_add_smoke_test(smoke.lifecycle.gpu imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
+                     RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU " LIFECYCLE 1)
 # Engine::run() twice on one Engine: the second run opens the window and renders the app again.
 imlui_add_smoke_test(smoke.rerun imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua" RUNS 2)
 

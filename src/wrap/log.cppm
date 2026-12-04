@@ -41,6 +41,10 @@ void setLevel(Level level);
 /// Logs an already formatted message; `source` tags it, e.g. "lua". Does nothing when `level` isn't enabled().
 void write(Level level, std::string_view msg, std::string_view source = {});
 
+/// Writes out what the sinks hold (a log file's buffer): before the process may be killed (an app sent to the
+/// background on a phone). Warnings and errors are flushed as they are logged.
+void flush();
+
 template <class... A> void trace(std::format_string<A...> f, A&&... a) {
     if (enabled(Level::Trace)) write(Level::Trace, std::format(f, std::forward<A>(a)...));
 }
@@ -181,5 +185,7 @@ void write(Level level, std::string_view msg, std::string_view source) {
     else lg.log(spdLevel, "[{}] {}", source, msg);
     if (level >= Level::Warn) lg.flush();
 }
+
+void flush() { logger().flush(); }
 
 } // namespace imlui::log

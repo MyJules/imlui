@@ -50,6 +50,27 @@ if os.getenv("IMLUI_SMOKE_NO_TICK") == "1" then ui.__tick = nil end
 -- checks this line).
 onQuit(function() log.info("smoke: quit at %dx%d", windowNormalSize()) end)
 
+-- IMLUI_SMOKE_LIFECYCLE=1 (smoke.lifecycle): a phone's lifecycle, simulated through SDL's event watch as the OS would
+-- send it (native.injectLifecycle). The app goes to the background on its second frame while it asks for a frame on
+-- every one (as an animation does), gets a low-memory warning there and comes back 300 ms later: no frame may be
+-- rendered in between, and one must follow (smoke_run.cmake checks the lines).
+if os.getenv("IMLUI_SMOKE_LIFECYCLE") == "1" then
+    local frames, atBackground = 0, nil
+    onFrame(function()
+        frames = frames + 1
+        ui.requestFrame()
+        if frames == 2 then native.injectLifecycle("background") end
+        if atBackground and frames == atBackground + 1 then log.info("smoke: rendered again after the foreground") end
+    end)
+    onBackground(function()
+        atBackground = frames
+        native.injectLifecycle("lowMemory", 100)
+        native.injectLifecycle("foreground", 300)
+    end)
+    onLowMemory(function() log.info("smoke: low memory, %d frames in the background", frames - atBackground) end)
+    onForeground(function() log.info("smoke: foreground, %d frames in the background", frames - atBackground) end)
+end
+
 local root = {
     title = "imlui smoke test", width = 480, height = 360,
     titleBar = not ownTitleBar,

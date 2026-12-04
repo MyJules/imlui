@@ -43,6 +43,11 @@ Rendering is **on demand**. With nothing pending, the app sleeps and uses no CPU
 - a script asks: `ui.requestFrame()` (now) or `ui.requestFrame(ms)` (later);
 - a [layout is settling](#sizes-can-take-a-frame-to-settle).
 
+While the app is **in the background** (a phone: another app in front, the screen off), no frame is drawn at all,
+whatever asks for one: timers, `onFrame` callbacks and animations wait, and a frame follows when the app is back.
+Save what must survive in [`onBackground`](lua-api.md#onbackgroundfn-onforegroundfn-onlowmemoryfn---stop): the OS
+may kill a backgrounded app without a quit. A desktop never sends the app to the background.
+
 Anything that changes in a handler, a watcher or a timer callback shows at once, because those run in a frame or
 request one. **A value that changes by itself doesn't**: a binding that reads `time()` or `os.date()`, a C++ property
 changed without `notify`, a file. Such a binding shows a stale value until something else draws a frame.

@@ -604,6 +604,24 @@ function shortcut(keys, fn) end
 ---@return fun() stop
 function onQuit(fn) end
 
+---Calls `fn()` when the app goes to the background (a phone's home button, another app in front): right away, before
+---the OS may kill it without a quit, so save what must survive here. No frames until it is back. Returns a function
+---that removes it.
+---@param fn fun()
+---@return fun() stop
+function onBackground(fn) end
+
+---Calls `fn()` when the app is back in the foreground; a frame follows. Returns a function that removes it.
+---@param fn fun()
+---@return fun() stop
+function onForeground(fn) end
+
+---Calls `fn()` when the OS runs low on memory: drop what the app can rebuild. imlui then trims its own caches and
+---collects garbage. Returns a function that removes it.
+---@param fn fun()
+---@return fun() stop
+function onLowMemory(fn) end
+
 ---Asks for a frame now, or after `ms` milliseconds.
 ---@param ms? number
 function requestFrame(ms) end
@@ -878,6 +896,7 @@ function culling() end
 ---@field elementRect fun(element: table): number?, number?, number?, number? Where the element was laid out on the last frame rendered (x, y, width, height in dp from the window's top-left), or nil when it wasn't rendered on it.
 ---@field injectMouse fun(x: number, y: number, down?: boolean, wheel?: number)
 ---@field injectKey fun(key: string, down: boolean, ctrl?: boolean, shift?: boolean, alt?: boolean)
+---@field injectLifecycle fun(event: "background"|"foreground"|"lowMemory"|"terminating", ms?: number) The OS's lifecycle event after `ms` milliseconds (0: once the current call is over), as a phone sends it (UI tests, tools).
 ---@field injectText fun(text: string) Typed characters (UTF-8) for the focused text field (UI tests), as a backend's text input.
 ---@field injectSafeArea fun(top?: number, right?: number, bottom?: number, left?: number) The safe area's insets in dp from the next frame on, in place of the platform's (UI tests); no arguments: the platform's again.
 ---@field injectTouch fun(id: integer, phase: "down"|"move"|"up"|"cancel", x: number, y: number, pressure?: number) A finger event in window pixels (UI tests); the first finger also moves the mouse, as a touch screen.
@@ -945,6 +964,9 @@ ui.clearTimer = clearTimer
 ui.onFrame = onFrame
 ui.shortcut = shortcut
 ui.onQuit = onQuit
+ui.onBackground = onBackground
+ui.onForeground = onForeground
+ui.onLowMemory = onLowMemory
 ui.requestFrame = requestFrame
 ui.rectOf = rectOf
 ui.async = async

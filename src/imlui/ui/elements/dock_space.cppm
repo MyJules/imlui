@@ -10,6 +10,7 @@ import imlui.log;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.lua.storage;
+import imlui.runtime.save_hooks;
 import imlui.storage;
 import imlui.types.element;
 import imlui.types.frame;
@@ -107,6 +108,11 @@ private:
     Storage* persistStorage();
     /// Saves `text` under `persist` (a failure is logged).
     void persistText(std::string_view text);
+    /// m_saveHook's function (saveNow(): the app goes to the background): saves at once what would be saved on a later
+    /// frame, so it isn't lost if the OS kills the app there: the deletion a resetLayout() asked for, an arrangement
+    /// loadLayout() built that hasn't settled, a change the user is still dragging. Nothing else (a built `layout` the
+    /// user didn't change stays unsaved, as on any frame).
+    void savePending();
 
     std::string m_name{"dockspace"};
     bool m_resizable = true;
@@ -117,6 +123,7 @@ private:
     bool m_restored = false;       ///< restore() ran
     bool m_forget = false;         ///< resetLayout(): delete the saved arrangement on the next frame
     bool m_saveAfterBuild = false; ///< loadLayout(): save what it built once that settled
+    SaveHook m_saveHook;           ///< savePending(), registered at the first render (the element no longer moves)
     std::string m_persistProblem;  ///< the reason persistStorage() reported last ("": none)
     bool m_built = false;
     std::string m_builtName; ///< the name the layout was built for: a new name builds it again
@@ -247,6 +254,7 @@ void DockSpace::render(Frame& frame) {
     const ImGuiID space = docking::spaceId(m_name);
     imgui::repairDockRoots(); // a window that left an area earlier on this frame (imgui::repairDockRoots)
     if (!m_restored || m_forget) restore(frame.node().state());
+    if (!m_saveHook.active()) m_saveHook = SaveHook{[this] { savePending(); }};
     if (!m_built || m_builtName != m_name) build(frame, space, size);
     ImGuiDockNodeFlags flags = ImGuiDockNodeFlags_None;
     if (!m_resizable) flags |= ImGuiDockNodeFlags_NoResize;
@@ -540,6 +548,23 @@ void DockSpace::persistText(std::string_view text) {
     if (!storage) return;
     if (const std::string error = storage->write(m_persist, text); !error.empty())
         log::warn("DockSpace: can't save the layout to \"{}\": {}", m_persist, error);
+}
+
+void DockSpace::savePending() {
+    if (!m_restored || m_persist.empty()) return;
+    if (std::exchange(m_forget, false)) {
+        if (Storage* storage = persistStorage())
+            if (const std::string error = storage->remove(m_persist); !error.empty())
+                log::warn("DockSpace: can't delete the saved layout \"{}\": {}", m_persist, error);
+        return;
+    }
+    if (m_loaded) return; // a layout loaded and not built yet: what is there now isn't it
+    std::string text;
+    if (!writeLayout(text)) return;
+    // A user's change not told yet (a drag in progress): saved, and still told (and saved again) when it ends.
+    const bool changed = m_quiet == 0 && m_settle == 0 && text != m_lastText;
+    if (!changed && !std::exchange(m_saveAfterBuild, false)) return;
+    persistText(text);
 }
 
 std::optional<DockLayoutText> DockSpace::saveLayout() const {

@@ -302,6 +302,15 @@ const bool registeredCache = diag::registerCache(
     [](const diag::CacheContext&) {
         if (cache.context != ImGui::GetCurrentContext()) return diag::CacheSize{};
         return diag::CacheSize{.entries = cache.entries.size(), .bytes = cache.entries.bytes()};
+    },
+    // Low memory: every entry that isn't live goes. An element shown again lays out from scratch (a frame late at
+    // worst, as after the age sweep).
+    [] {
+        if (!cache.context || cache.context != ImGui::GetCurrentContext()) return;
+        const int frame = ImGui::GetFrameCount();
+        cache.entries.eraseIf([&](std::uint64_t, const Entry& e) { return frame - e.touched >= liveFrames; });
+        cache.capBlockedFrame = -1;
+        cache.capBlockedSize = 0;
     });
 
 } // namespace

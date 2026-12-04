@@ -6,7 +6,9 @@
 // A store that lives as long as the program registers from its module's private fragment, with a namespace-scope
 // `const bool registered = diag::registerCache(...)` (modules initialize what they import first, so the registry is
 // there); one that belongs to an object (an ImageCache, a Renderer) keeps a CacheRegistration, which unregisters it
-// when the object goes. Main thread only, like everything that renders: the size functions run there.
+// when the object goes. A store that holds what it can rebuild (entries not in use) may also register a trim function,
+// which trimCaches() calls when the OS runs low on memory. Main thread only, like everything that renders: the size and
+// trim functions run there.
 export module imlui.diag.cache_registry;
 
 import std;
@@ -68,6 +70,10 @@ struct CacheContext {
 };
 
 using CacheSizeFn = std::function<CacheSize(const CacheContext&)>;
+/// Drops what the store can rebuild when it is needed again (entries not in use now): trimCaches() calls it, between
+/// frames, when the OS runs low on memory. What the current or the previous frame used (a draw list still to be drawn
+/// may refer to it) stays.
+using CacheTrimFn = std::function<void()>;
 
 /// A registered store and its size now.
 struct CacheInfo {
@@ -76,8 +82,9 @@ struct CacheInfo {
     CacheSize size{};
 };
 
-/// Registers a store that lives as long as the program. Returns true, for a namespace-scope initializer.
-bool registerCache(std::string name, Bound bound, CacheSizeFn size);
+/// Registers a store that lives as long as the program, with its trim function if it has one. Returns true, for a
+/// namespace-scope initializer.
+bool registerCache(std::string name, Bound bound, CacheSizeFn size, CacheTrimFn trim = {});
 /// Registers a Lua table the state keeps in its registry under `registryKey`: its entries are counted (a walk).
 bool registerLuaTable(std::string name, std::string registryKey, Bound bound);
 
@@ -85,7 +92,7 @@ bool registerLuaTable(std::string name, std::string registryKey, Bound bound);
 class CacheRegistration {
 public:
     CacheRegistration() = default;
-    CacheRegistration(std::string name, Bound bound, CacheSizeFn size);
+    CacheRegistration(std::string name, Bound bound, CacheSizeFn size, CacheTrimFn trim = {});
     ~CacheRegistration();
     CacheRegistration(CacheRegistration&& other) noexcept;
     CacheRegistration& operator=(CacheRegistration&& other) noexcept;
@@ -99,6 +106,16 @@ private:
 /// Every registered store with its size now, in the order they registered. Stores registered by several objects (two
 /// image caches) appear once per registration.
 [[nodiscard]] std::vector<CacheInfo> cacheSnapshot(const CacheContext& context = {});
+/// A store trimCaches() trimmed: its size before and after.
+struct CacheTrim {
+    std::string name{};
+    CacheSize before{};
+    CacheSize after{};
+};
+/// Calls every registered trim function (in the order they registered), between frames, and returns the stores it
+/// trimmed with their sizes before and after.
+std::vector<CacheTrim> trimCaches(const CacheContext& context = {});
+
 /// The names registered, sorted, each once.
 [[nodiscard]] std::vector<std::string> cacheNames();
 
@@ -125,6 +142,7 @@ struct Entry {
     std::string name{};
     Bound bound{};
     CacheSizeFn size;
+    CacheTrimFn trim;
 };
 
 /// Allocated once and never destroyed: a CacheRegistration may be destroyed during static destruction (an Engine in
@@ -135,16 +153,16 @@ std::vector<Entry>& entries() {
 }
 std::uint64_t nextId = 1;
 
-std::uint64_t add(std::string name, Bound bound, CacheSizeFn size) {
+std::uint64_t add(std::string name, Bound bound, CacheSizeFn size, CacheTrimFn trim) {
     const std::uint64_t id = nextId++;
-    entries().push_back({id, std::move(name), bound, std::move(size)});
+    entries().push_back({id, std::move(name), bound, std::move(size), std::move(trim)});
     return id;
 }
 
 } // namespace
 
-bool registerCache(std::string name, Bound bound, CacheSizeFn size) {
-    add(std::move(name), bound, std::move(size));
+bool registerCache(std::string name, Bound bound, CacheSizeFn size, CacheTrimFn trim) {
+    add(std::move(name), bound, std::move(size), std::move(trim));
     return true;
 }
 
@@ -166,8 +184,8 @@ bool registerLuaTable(std::string name, std::string registryKey, Bound bound) {
     });
 }
 
-CacheRegistration::CacheRegistration(std::string name, Bound bound, CacheSizeFn size)
-    : m_id{add(std::move(name), bound, std::move(size))} {}
+CacheRegistration::CacheRegistration(std::string name, Bound bound, CacheSizeFn size, CacheTrimFn trim)
+    : m_id{add(std::move(name), bound, std::move(size), std::move(trim))} {}
 
 CacheRegistration::~CacheRegistration() {
     if (m_id != 0) std::erase_if(entries(), [&](const Entry& e) { return e.id == m_id; });
@@ -193,6 +211,27 @@ std::vector<CacheInfo> cacheSnapshot(const CacheContext& asked) {
     for (std::size_t i = 0; i < entries().size(); ++i) {
         const Entry& e = entries()[i];
         out.push_back({e.name, e.bound, e.size ? e.size(context) : CacheSize{}});
+    }
+    return out;
+}
+
+std::vector<CacheTrim> trimCaches(const CacheContext& context) {
+    // By id, looked up again around each call: a trim function may register or unregister stores (the list moves).
+    std::vector<std::uint64_t> ids;
+    for (const Entry& e : entries())
+        if (e.trim) ids.push_back(e.id);
+    std::vector<CacheTrim> out;
+    for (const std::uint64_t id : ids) {
+        const auto find = [&] { return std::ranges::find(entries(), id, &Entry::id); };
+        auto it = find();
+        if (it == entries().end()) continue;
+        CacheTrim trimmed{.name = it->name, .before = it->size ? it->size(context) : CacheSize{}};
+        const CacheTrimFn trim = it->trim; // a copy: `it` may not outlive the call
+        trim();
+        it = find();
+        if (it == entries().end()) continue;
+        trimmed.after = it->size ? it->size(context) : CacheSize{};
+        out.push_back(std::move(trimmed));
     }
     return out;
 }
