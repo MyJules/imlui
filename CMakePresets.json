@@ -66,13 +66,13 @@
       "name": "android-base",
       "hidden": true,
       "displayName": "Android cross-compiling base",
-      "description": "The toolchain file comes from the environment variable IMLUI_ANDROID_TOOLCHAIN_FILE (cmake/toolchains/android-clang.cmake, see docs/getting-started.md#android), the resource tools from a native clang-release build (cmake --build build/clang-release --target imlui_rc imlui_pack). Release, everything embedded.",
+      "description": "The toolchain file cmake/toolchains/android-clang.cmake (ANDROID_NDK and IMLUI_ANDROID_LIBCXX from the environment on the first configure, see docs/getting-started.md#android). The resource tools are built for the build machine by the build itself, in build/host-tools, which both ABIs share. Release, everything embedded.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
-      "toolchainFile": "$env{IMLUI_ANDROID_TOOLCHAIN_FILE}",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/android-clang.cmake",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "IMLUI_HOST_TOOLS_DIR": "${sourceDir}/build/clang-release/bin",
+        "IMLUI_HOST_TOOLS_BUILD_DIR": "${sourceDir}/build/host-tools",
         "IMLUI_DEV_PATHS": "OFF"
       }
     },

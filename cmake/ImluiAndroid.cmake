@@ -1,0 +1,301 @@
+# An imlui app's target, for the desktop and for Android from the same CMakeLists.txt (imlui_add_app), and its APK.
+# imlui's CMakeLists.txt includes this file, and so does the installed package's imluiConfig.cmake. See
+# docs/getting-started.md, "Your first Android app".
+#
+#   imlui_add_app(<target> <source>...
+#                 [PACKAGE <id>] [LABEL <text>] [ICON <png>]
+#                 [VERSION_CODE <n>] [VERSION_NAME <text>] [MIN_SDK <api>] [TARGET_SDK <api>]
+#                 [ACTIVITY <class>] [JAVA_SOURCES <file>...] [RES_DIR <dir>] [MANIFEST <file>]
+#                 [KEYSTORE <file>] [KEY_ALIAS <alias>] [KEYSTORE_PASS <spec>] [KEY_PASS <spec>])
+#
+#     Creates <target> from <source>... and links imlui::imlui: an executable on the desktop; on Android (the
+#     toolchain file cmake/toolchains/android-clang.cmake) a shared library named `main` (libmain.so, which
+#     ImluiActivity loads and whose `main` it calls), exporting only `main` and SDL's JNI_OnLoad (android/libmain.map),
+#     plus the target <target>_apk, which packages it into <runtime output dir>/<target>-<ABI>.apk (the runtime output
+#     dir: CMAKE_RUNTIME_OUTPUT_DIRECTORY, else the current binary dir): SDL's Java side (vendored with SDL,
+#     external/SDL/android-project), ImluiActivity and JAVA_SOURCES through javac and d8, a manifest and resources
+#     through aapt2, libmain.so stripped, stored uncompressed and 16 KB-aligned (zipalign -P 16), signed with
+#     apksigner. Not built by `all`: `cmake --build <dir> --target <target>_apk`. Everything else (warnings,
+#     imlui_add_resources) the app adds as for any target. The options only matter on Android, and are checked
+#     everywhere:
+#       PACKAGE       the application id, e.g. org.example.app (required on Android)
+#       LABEL         the name under the launcher icon (default: <target>); a string resource, imlui_app_label,
+#                     which RES_DIR may translate (values-fr/strings.xml)
+#       ICON          the launcher icon, a PNG (default: imlui's), as mipmap-xxxhdpi/ic_launcher.png
+#       VERSION_CODE  default 1; VERSION_NAME default 1.0
+#       MIN_SDK       default: the toolchain's ANDROID_PLATFORM (29), which libmain.so is built for; not lower
+#       TARGET_SDK    default: the newest platform installed in the SDK, whose android.jar the Java is compiled with
+#       ACTIVITY      the activity's class (default: org.imlui.ImluiActivity): a subclass of it, from JAVA_SOURCES;
+#                     `.Name` means <PACKAGE>.Name
+#       JAVA_SOURCES  the app's own .java files
+#       RES_DIR       the app's own Android resources (res/ layout), over imlui's: a file of the same name and
+#                     configuration replaces imlui's (the theme ImluiTheme, the icon, the label)
+#       MANIFEST      the app's AndroidManifest.xml instead of imlui's (android/AndroidManifest.xml.in), configured
+#                     the same way (@IMLUI_APK_PACKAGE@, @IMLUI_APK_ACTIVITY@)
+#       KEYSTORE      the keystore to sign with (default: the debug keystore ~/.android/debug.keystore, created with
+#                     keytool on first use, password `android`, alias androiddebugkey: for sideloading, not a store)
+#       KEY_ALIAS, KEYSTORE_PASS, KEY_PASS  for KEYSTORE: the key's alias (default: its only key), and the passwords in
+#                     apksigner's forms: pass:<text>, env:<variable>, file:<file> (default: apksigner asks)
+#
+# The tools come from the Android SDK and a JDK (17 or later), found at configure time:
+#   ANDROID_HOME               the SDK (-D, or the environment's ANDROID_HOME or ANDROID_SDK_ROOT): build-tools and
+#                              platforms/android-<TARGET_SDK>/android.jar
+#   IMLUI_ANDROID_BUILD_TOOLS  the build-tools version (default: the newest installed)
+#   JAVA_HOME                  the JDK (-D or the environment; else javac on PATH): javac, jar, keytool, and the java
+#                              that d8 and apksigner run
+# Both cached, so a re-configure needs no environment. When one is missing, <target>_apk fails and says what is
+# missing; libmain.so still builds.
+include_guard(GLOBAL)
+
+# imlui's Android files: next to this file in an installed package (ImluiInstall.cmake), else imlui's source tree.
+if(EXISTS ${CMAKE_CURRENT_LIST_DIR}/android/libmain.map)
+    set_property(GLOBAL PROPERTY IMLUI_ANDROID_DIR ${CMAKE_CURRENT_LIST_DIR}/android)
+    set_property(GLOBAL PROPERTY IMLUI_ANDROID_SDL_JAVA_DIR ${CMAKE_CURRENT_LIST_DIR}/android/sdl-java)
+    set_property(GLOBAL PROPERTY IMLUI_ANDROID_ICON ${CMAKE_CURRENT_LIST_DIR}/android/ic_launcher.png)
+else()
+    cmake_path(GET CMAKE_CURRENT_LIST_DIR PARENT_PATH _imlui_root)
+    set_property(GLOBAL PROPERTY IMLUI_ANDROID_DIR ${_imlui_root}/android)
+    set_property(GLOBAL PROPERTY IMLUI_ANDROID_SDL_JAVA_DIR
+                 ${_imlui_root}/external/SDL/android-project/app/src/main/java)
+    set_property(GLOBAL PROPERTY IMLUI_ANDROID_ICON ${_imlui_root}/src/resources/icon/icon.png)
+    unset(_imlui_root)
+endif()
+set_property(GLOBAL PROPERTY IMLUI_ANDROID_APK_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/ImluiAndroidApk.cmake)
+
+function(imlui_add_app target)
+    set(one_value PACKAGE LABEL ICON VERSION_CODE VERSION_NAME MIN_SDK TARGET_SDK ACTIVITY RES_DIR MANIFEST KEYSTORE
+                  KEY_ALIAS KEYSTORE_PASS KEY_PASS)
+    cmake_parse_arguments(PARSE_ARGV 1 opt "" "${one_value}" "JAVA_SOURCES")
+    set(caller "imlui_add_app(${target})")
+    set(sources ${opt_UNPARSED_ARGUMENTS})
+    if(NOT sources)
+        message(FATAL_ERROR "${caller}: no source files")
+    endif()
+    if(DEFINED opt_PACKAGE AND NOT opt_PACKAGE MATCHES "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+        message(FATAL_ERROR "${caller}: PACKAGE '${opt_PACKAGE}' isn't an application id (e.g. org.example.app)")
+    endif()
+    foreach(number VERSION_CODE MIN_SDK TARGET_SDK)
+        if(DEFINED opt_${number} AND NOT opt_${number} MATCHES "^[1-9][0-9]*$")
+            message(FATAL_ERROR "${caller}: ${number} '${opt_${number}}' isn't a positive number")
+        endif()
+    endforeach()
+    foreach(path ICON RES_DIR MANIFEST KEYSTORE)
+        if(DEFINED opt_${path})
+            cmake_path(ABSOLUTE_PATH opt_${path} BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} NORMALIZE)
+            if(NOT EXISTS ${opt_${path}} AND NOT path STREQUAL "KEYSTORE")
+                message(FATAL_ERROR "${caller}: ${path} '${opt_${path}}' doesn't exist")
+            endif()
+        endif()
+    endforeach()
+    set(java_sources "")
+    foreach(file IN LISTS opt_JAVA_SOURCES)
+        cmake_path(ABSOLUTE_PATH file BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} NORMALIZE)
+        list(APPEND java_sources ${file})
+    endforeach()
+
+    if(NOT ANDROID)
+        add_executable(${target} ${sources})
+        target_link_libraries(${target} PRIVATE imlui::imlui)
+        return()
+    endif()
+
+    if(NOT opt_PACKAGE)
+        message(FATAL_ERROR "${caller}: PACKAGE (the application id, e.g. org.example.app) is required on Android")
+    endif()
+    get_property(android_dir GLOBAL PROPERTY IMLUI_ANDROID_DIR)
+    get_property(sdl_java_dir GLOBAL PROPERTY IMLUI_ANDROID_SDL_JAVA_DIR)
+
+    # SDLActivity loads libmain.so and calls its `main` (ImluiActivity.getMainFunction()). The version script keeps
+    # `main` and SDL's JNI_OnLoad in its dynamic symbols, nothing else.
+    add_library(${target} SHARED ${sources})
+    target_link_libraries(${target} PRIVATE imlui::imlui)
+    set_target_properties(${target} PROPERTIES OUTPUT_NAME main LINK_DEPENDS ${android_dir}/libmain.map)
+    target_link_options(${target} PRIVATE "LINKER:--version-script=${android_dir}/libmain.map")
+
+    # ------------------------------------------------------------------ the tools
+    set(errors "")
+    _imlui_android_cache_path(ANDROID_HOME "the Android SDK (build-tools, platforms)" ANDROID_HOME ANDROID_SDK_ROOT)
+    _imlui_android_cache_path(JAVA_HOME "a JDK 17 or later (javac, jar, keytool)" JAVA_HOME)
+    set(sdk ${ANDROID_HOME})
+    set(exe ${CMAKE_HOST_EXECUTABLE_SUFFIX})
+    if(CMAKE_HOST_WIN32)
+        set(bat .bat)
+    else()
+        set(bat "")
+    endif()
+    set(build_tools "")
+    set(android_jar "")
+    set(target_sdk "")
+    if(NOT sdk OR NOT IS_DIRECTORY ${sdk})
+        list(APPEND errors "no Android SDK: set ANDROID_HOME (environment or -D) to it")
+    else()
+        if(NOT IMLUI_ANDROID_BUILD_TOOLS)
+            _imlui_android_newest(newest ${sdk}/build-tools "^[0-9]+(\\.[0-9]+)*$" "")
+            set(IMLUI_ANDROID_BUILD_TOOLS "${newest}" CACHE STRING "The Android SDK build-tools version (newest)")
+        endif()
+        set(build_tools ${sdk}/build-tools/${IMLUI_ANDROID_BUILD_TOOLS})
+        if(NOT IMLUI_ANDROID_BUILD_TOOLS OR NOT IS_DIRECTORY ${build_tools})
+            list(APPEND errors "no build-tools '${IMLUI_ANDROID_BUILD_TOOLS}' in ${sdk} "
+                               "(sdkmanager \"build-tools;<version>\", or set IMLUI_ANDROID_BUILD_TOOLS)")
+        else()
+            foreach(tool aapt2${exe} d8${bat} zipalign${exe} apksigner${bat})
+                if(NOT EXISTS ${build_tools}/${tool})
+                    list(APPEND errors "no ${tool} in ${build_tools}")
+                endif()
+            endforeach()
+        endif()
+        set(target_sdk ${opt_TARGET_SDK})
+        if(NOT target_sdk)
+            _imlui_android_newest(target_sdk ${sdk}/platforms "^android-[0-9]+$" "android-")
+        endif()
+        set(android_jar ${sdk}/platforms/android-${target_sdk}/android.jar)
+        if(NOT target_sdk OR NOT EXISTS ${android_jar})
+            list(APPEND errors "no platform android-${target_sdk} in ${sdk} (sdkmanager \"platforms;android-<api>\")")
+        endif()
+    endif()
+    foreach(tool javac jar keytool)
+        if(JAVA_HOME AND EXISTS ${JAVA_HOME}/bin/${tool}${exe})
+            set(${tool} ${JAVA_HOME}/bin/${tool}${exe})
+        else()
+            find_program(IMLUI_ANDROID_${tool} ${tool} NO_CMAKE_FIND_ROOT_PATH)
+            set(${tool} ${IMLUI_ANDROID_${tool}})
+            if(NOT ${tool})
+                list(APPEND errors "no ${tool}: set JAVA_HOME (environment or -D) to a JDK 17 or later")
+            endif()
+        endif()
+    endforeach()
+    # The NDK's llvm-strip (the toolchain file caches ANDROID_NDK), else CMake's strip.
+    if(CMAKE_HOST_WIN32)
+        set(ndk_host windows-x86_64)
+    elseif(CMAKE_HOST_APPLE)
+        set(ndk_host darwin-x86_64)
+    else()
+        set(ndk_host linux-x86_64)
+    endif()
+    set(strip ${ANDROID_NDK}/toolchains/llvm/prebuilt/${ndk_host}/bin/llvm-strip${exe})
+    if(NOT ANDROID_NDK OR NOT EXISTS ${strip})
+        set(strip ${CMAKE_STRIP})
+    endif()
+
+    set(min_sdk ${ANDROID_NATIVE_API_LEVEL})
+    if(NOT min_sdk)
+        set(min_sdk 29)
+    endif()
+    if(opt_MIN_SDK)
+        if(opt_MIN_SDK LESS min_sdk)
+            message(FATAL_ERROR "${caller}: MIN_SDK ${opt_MIN_SDK} is below the API level libmain.so is built for "
+                                "(${min_sdk}, ANDROID_PLATFORM)")
+        endif()
+        set(min_sdk ${opt_MIN_SDK})
+    endif()
+
+    # ------------------------------------------------------------------ the manifest and resources (configure time)
+    set(work ${CMAKE_CURRENT_BINARY_DIR}/imlui_android/${target})
+    set(IMLUI_APK_PACKAGE ${opt_PACKAGE})
+    set(IMLUI_APK_ACTIVITY org.imlui.ImluiActivity)
+    if(opt_ACTIVITY)
+        set(IMLUI_APK_ACTIVITY ${opt_ACTIVITY})
+    endif()
+    set(manifest_in ${android_dir}/AndroidManifest.xml.in)
+    if(opt_MANIFEST)
+        set(manifest_in ${opt_MANIFEST})
+    endif()
+    configure_file(${manifest_in} ${work}/AndroidManifest.xml @ONLY)
+    set(label ${target})
+    if(DEFINED opt_LABEL)
+        set(label "${opt_LABEL}")
+    endif()
+    # Android resource strings: XML escapes, and \ ' " @ ? escaped for aapt2.
+    string(REPLACE "&" "&amp;" label "${label}")
+    string(REPLACE "<" "&lt;" label "${label}")
+    string(REPLACE ">" "&gt;" label "${label}")
+    string(REGEX REPLACE "([\\\\'\"])" "\\\\\\1" label "${label}")
+    string(REGEX REPLACE "^([@?])" "\\\\\\1" label "${label}")
+    set(strings "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- Generated by imlui_add_app(${target}) -->\n")
+    string(APPEND strings "<resources>\n    <string name=\"imlui_app_label\">${label}</string>\n</resources>\n")
+    file(CONFIGURE OUTPUT ${work}/res/values/imlui_app.xml CONTENT "${strings}" @ONLY)
+    configure_file(${android_dir}/res/values/styles.xml ${work}/res/values/styles.xml COPYONLY)
+    configure_file(${android_dir}/res/values-v30/styles.xml ${work}/res/values-v30/styles.xml COPYONLY)
+    get_property(icon GLOBAL PROPERTY IMLUI_ANDROID_ICON)
+    if(opt_ICON)
+        set(icon ${opt_ICON})
+    endif()
+    configure_file(${icon} ${work}/res/mipmap-xxxhdpi/ic_launcher.png COPYONLY)
+    set(res_files ${work}/res/values/imlui_app.xml ${work}/res/values/styles.xml ${work}/res/values-v30/styles.xml
+                  ${work}/res/mipmap-xxxhdpi/ic_launcher.png)
+    if(opt_RES_DIR)
+        file(GLOB_RECURSE app_res CONFIGURE_DEPENDS ${opt_RES_DIR}/*)
+        list(APPEND res_files ${app_res})
+    endif()
+
+    # ------------------------------------------------------------------ the APK (build time)
+    get_property(script GLOBAL PROPERTY IMLUI_ANDROID_APK_SCRIPT)
+    set(out_dir ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
+    if(NOT out_dir)
+        set(out_dir ${CMAKE_CURRENT_BINARY_DIR})
+    endif()
+    set(apk ${out_dir}/${target}-${ANDROID_ABI}.apk)
+    if(errors)
+        list(JOIN errors "\n  " text)
+        message(WARNING "${caller}: ${target}_apk can't build an APK:\n  ${text}")
+        list(JOIN errors "; " text)
+        add_custom_target(${target}_apk
+            COMMAND ${CMAKE_COMMAND} -E echo "${caller}: can't build the APK: ${text}"
+            COMMAND ${CMAKE_COMMAND} -E false
+            VERBATIM)
+        return()
+    endif()
+
+    file(GLOB_RECURSE sdl_java CONFIGURE_DEPENDS ${sdl_java_dir}/*.java)
+    set(all_java ${sdl_java} ${android_dir}/java/org/imlui/ImluiActivity.java ${java_sources})
+    list(TRANSFORM all_java REPLACE "^(.*)$" "\"\\1\"" OUTPUT_VARIABLE quoted)
+    list(JOIN quoted "\n" quoted)
+    file(CONFIGURE OUTPUT ${work}/java_sources.txt CONTENT "${quoted}\n" @ONLY)
+    set(common -DJAVA_HOME=${JAVA_HOME} -DWORK=${work} -DANDROID_JAR=${android_jar} -DBUILD_TOOLS=${build_tools}
+               -DJAR=${jar} -P ${script})
+    add_custom_command(OUTPUT ${work}/dex/classes.dex
+        COMMAND ${CMAKE_COMMAND} -DSTEP=dex -DJAVAC=${javac} -DMIN_SDK=${min_sdk} ${common}
+        DEPENDS ${all_java} ${work}/java_sources.txt ${script}
+        COMMENT "Compiling ${target}'s Java to classes.dex (javac, d8)"
+        VERBATIM)
+    add_custom_command(OUTPUT ${apk}
+        COMMAND ${CMAKE_COMMAND} -DSTEP=package -DLIB=$<TARGET_FILE:${target}> -DABI=${ANDROID_ABI}
+                -DSTRIP=${strip} -DMANIFEST=${work}/AndroidManifest.xml -DAPP_RES=${opt_RES_DIR}
+                -DMIN_SDK=${min_sdk} -DTARGET_SDK=${target_sdk} -DVERSION_CODE=${opt_VERSION_CODE}
+                -DVERSION_NAME=${opt_VERSION_NAME} -DKEYTOOL=${keytool} -DKEYSTORE=${opt_KEYSTORE}
+                -DKEY_ALIAS=${opt_KEY_ALIAS} -DKEYSTORE_PASS=${opt_KEYSTORE_PASS} -DKEY_PASS=${opt_KEY_PASS}
+                -DAPK=${apk} ${common}
+        DEPENDS ${target} ${work}/dex/classes.dex ${work}/AndroidManifest.xml ${res_files} ${script}
+        COMMENT "Packaging ${apk} (aapt2, zipalign, apksigner)"
+        VERBATIM)
+    add_custom_target(${target}_apk DEPENDS ${apk})
+endfunction()
+
+# <var> from -D<var>, else the first of the environment variables <env>... that is set, cached as a PATH.
+function(_imlui_android_cache_path var doc)
+    if(NOT ${var})
+        foreach(env IN LISTS ARGN)
+            if(DEFINED ENV{${env}} AND NOT "$ENV{${env}}" STREQUAL "")
+                file(TO_CMAKE_PATH "$ENV{${env}}" value)
+                set(${var} "${value}" CACHE PATH "${doc}" FORCE)
+                break()
+            endif()
+        endforeach()
+    endif()
+    set(${var} "${${var}}" PARENT_SCOPE)
+endfunction()
+
+# The highest-versioned folder of <dir> whose name matches <regex>, without <prefix>, in <out> ("" when none).
+function(_imlui_android_newest out dir regex prefix)
+    file(GLOB entries LIST_DIRECTORIES true RELATIVE ${dir} ${dir}/*)
+    set(best "")
+    foreach(entry IN LISTS entries)
+        if(IS_DIRECTORY ${dir}/${entry} AND entry MATCHES "${regex}")
+            string(REPLACE "${prefix}" "" version "${entry}")
+            if(best STREQUAL "" OR version VERSION_GREATER best)
+                set(best ${version})
+            endif()
+        endif()
+    endforeach()
+    set(${out} "${best}" PARENT_SCOPE)
+endfunction()

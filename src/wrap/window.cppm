@@ -146,9 +146,9 @@ public:
     void setTitleBarColors(std::array<float, 3> background, std::array<float, 3> text);
     /// On Android, setTitleBarColors() asks the activity for the system bars' icons that suit `background`: SDL's
     /// SDL_SendAndroidMessage(androidSystemBarsCommand, light), where `light` is 1 for a light background (dark icons)
-    /// and 0 for a dark one, sent when it changes. The app's activity (a subclass of SDL's SDLActivity) applies it in
-    /// onUnhandledMessage (WindowInsetsController.setSystemBarsAppearance); one that doesn't know it logs it and goes
-    /// on.
+    /// and 0 for a dark one, sent when it changes. imlui's activity (ImluiActivity, android/java) applies it in
+    /// onUnhandledMessage (WindowInsetsController.setSystemBarsAppearance) as its COMMAND_SYSTEM_BARS, the same number
+    /// (the test android.constants checks); an activity that doesn't know it logs it and goes on.
     static constexpr std::uint32_t androidSystemBarsCommand = 0x8100;
     /// Sets the size in screen coordinates.
     void setSize(int w, int h);

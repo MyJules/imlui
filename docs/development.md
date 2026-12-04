@@ -666,6 +666,9 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   Vulkan driver, say), where the window falls back to OpenGL. `smoke.rerun` sets `IMLUI_SMOKE_RUNS=2` (the `RUNS` option): the host calls `Engine::run()` twice on one
   `Engine`, and fails unless the second run renders the app too. An app can reuse `tests/smoke_run.cmake` for its own
   executable (`cmake -DEXE=... -DWORK=... -DEXPECT=... -P vendor/imlui/tests/smoke_run.cmake`).
+- **`android.constants`** (`tests/android_constants.cmake`, every platform, no window) checks the numbers the C++
+  side and `ImluiActivity`'s Java must agree on and no compiler compares: today the system bars' message,
+  `platform::Window::androidSystemBarsCommand` and `ImluiActivity.COMMAND_SYSTEM_BARS`.
 - **Dev/shipped parity test** (`smoke.modes`, `tests/smoke_modes.cmake`) runs the same host three ways, each copied
   alone into its own folder under `build/<preset>/tests/smoke/smoke.modes/`, and fails unless all three see the same
   thing: `dev` with the build's defaults (in a dev build the smoke app's source folders, filtered by the manifest,
@@ -1094,11 +1097,17 @@ which is embedded with it), and the archive writer is `imlui_pack_lib` (links `i
 selects, run `build/<preset>/bin/imlui_rc --list <manifest> <file>` and read the file.
 
 **Cross-compiling.** The tools run during the build, so a cross-compiling build (Android) can't use the ones it would
-build. It takes build-machine copies from `-DIMLUI_HOST_TOOLS_DIR=<folder>` (e.g. `build/clang-release/bin` after
-`cmake --build build/clang-release --target imlui_rc imlui_pack`); `cmake/ImluiResources.cmake` imports them as
-`imlui::imlui_rc` and `imlui::imlui_pack` and `tools/` builds no executables (only its two libraries, on demand).
-Without the variable, a cross-compiling configure stops and says so. It works in a native build too (one set of tools
-for several build trees).
+build. `cmake/ImluiResources.cmake` builds them for the build machine itself: an `ExternalProject` (target
+`imlui_host_tools`) configures imlui's own source natively (Release, `IMLUI_HOST_C_COMPILER` and
+`IMLUI_HOST_CXX_COMPILER`, default `clang` and `clang++` from `PATH`) in `IMLUI_HOST_TOOLS_BUILD_DIR` (default
+`<build>/imlui_host_tools`; imlui's Android presets share `build/host-tools`) and builds `imlui_rc` and `imlui_pack`
+there on every build (a no-op once built). It imports them as `imlui::imlui_rc` and `imlui::imlui_pack`; the custom
+commands that run them depend on their files, which the external project's build step produces, and the file-list
+targets depend on it, so nothing runs a tool before it's built. `tools/` then builds no executables (only its two
+libraries, on demand). `-DIMLUI_HOST_TOOLS_DIR=<folder>` takes copies built elsewhere instead (e.g.
+`build/clang-release/bin` after `cmake --build build/clang-release --target imlui_rc imlui_pack`, or a native
+install's `bin/`); a cross-compiled install, which has no source to build them from, needs it. It works in a native
+build too (one set of tools for several build trees).
 
 **The Fluent icon subset.** `external/fonts/FluentSystemIcons-Regular.ttf` and `.codepoints` are made, not
 downloaded: `tools/fonts/subset_fluent_icons.py` (Python 3 with fontTools, `pip install fonttools`; a dev-time

@@ -188,13 +188,14 @@ Follow-ups not scheduled yet:
   on macOS (Metal) and Linux (Vulkan; Wayland and X11), and make it the default on macOS, where OpenGL is deprecated,
   once it holds there (it's been run on Windows only, Direct3D 12 and Vulkan); mobile targets. Android is in
   progress ([Getting started](getting-started.md#android-in-progress)): the cross-compiling build (build-machine
-  tools from `IMLUI_HOST_TOOLS_DIR`; the host clang with a libc++ built for Android,
+  tools built by the build itself, or from `IMLUI_HOST_TOOLS_DIR`; the host clang with a libc++ built for Android,
   `cmake/toolchains/android-clang.cmake` and `tools/android/build-toolchain.sh`), OpenGL ES 3.0, SDL_GPU on Vulkan as
   the default and logcat compile, and an app's `libmain.so` links (arm64-v8a, x86_64) and runs on the emulator (SDL_GPU on Vulkan and OpenGL ES 3.0: start-up, touch,
   the on-screen keyboard, rotation, pause and resume), with the content inside the safe area of an edge-to-edge
-  window ([The safe area](elements.md#the-safe-area)); left: real devices, and resources from the APK's assets. SDL's
-  surface counts the system gestures' insets in the safe area; an app's activity filters them out (see Getting
-  started), which SDL could do itself one day. iOS isn't started.
+  window ([The safe area](elements.md#the-safe-area)), and an app is packaged by `imlui_add_app` with imlui's
+  `ImluiActivity`, no Gradle; left: real devices, resources from the APK's assets, and an APK holding several ABIs
+  (today one per ABI build). SDL's surface counts the system gestures' insets in the safe area; `ImluiActivity`
+  filters them out (see Getting started), which SDL could do itself one day. iOS isn't started.
   Pen and touch input landed (touch scrolling with fling, nested scrolling and overscroll, `Canvas` pointer, hover and
   gesture events with every pen axis, a zoomable `ScrollView`; see [changelog](changelog.md)); left: checking it all on
   real hardware (it was verified through injected events only: the SDL event translation, the feel of the fling, the

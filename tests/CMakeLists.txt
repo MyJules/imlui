@@ -173,6 +173,11 @@ add_test(NAME lua_definitions.imlui_smoke_host
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/lua_definitions_run.cmake)
 set_tests_properties(lua_definitions.imlui_smoke_host PROPERTIES TIMEOUT 120)
 
+# The numbers ImluiActivity's Java shares with the C++ side (android_constants.cmake): checked on every platform, as
+# the files are the same everywhere.
+add_test(NAME android.constants
+         COMMAND ${CMAKE_COMMAND} -DSOURCE=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/android_constants.cmake)
+
 # The UI test runner end to end (ui_app/CMakeLists.txt): a small app and its scripted UI tests, through
 # imlui_add_ui_tests (label `uitest`), and a runner whose tests fail on purpose.
 add_subdirectory(ui_app)
