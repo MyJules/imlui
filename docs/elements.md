@@ -461,6 +461,7 @@ The root element. It fills the native window, with no decoration, and stacks its
 | `padding` | number | `24` | Content padding. |
 | `color` | color | — | Background. Unset: the theme's window background (`surface`). |
 | `scrollable` | bool | `true` | `false`: the window doesn't scroll, neither by a scrollbar nor by the wheel (content taller than it is cut off at its bottom). The scroll views inside it still scroll. |
+| `scrollbars` | `"bars"`, `"overlay"` or `"none"` | `"bars"` | How the window shows that its content scrolls, as a [ScrollView](#scrollview)'s `scrollbars`, and the default for every ScrollView, ListView and navigation region inside it that has none of its own. A phone's look on phones only: `scrollbars = byPlatform { mobile = "overlay", default = "bars" }` ([Platform](lua-api.md#platform)). |
 | `safeArea` | bool | `true` | `true`: the content is laid out inside the [safe area](#the-safe-area), clear of a phone's status bar, navigation or gesture bar and display cutout, while the background (`color`) still fills the whole window, under the bars. `false`: the content covers the whole window too, for an app that draws under the bars itself ([`safeArea()`](lua-api.md#window-size-and-adaptive-layouts) gives the insets). On a desktop the safe area is the whole window: no difference. |
 | `imageCacheBudget` | integer | — | Bytes of decoded image pixels (4 per pixel) the image cache keeps; `0`: no limit, a negative value reads as `0`. Applied every frame while the prop exists (so it can be a binding); without it the cache keeps its default, 64 MiB (the process pays about twice the pixels with Direct3D 12: [Architecture](architecture.md#images)). Over the budget, the images drawn least recently are evicted after a frame (never one drawn in that frame or the one before) and decoded again when next drawn. |
 | `imageCacheIdleSeconds` | number | — | Seconds an image may go undrawn before the image cache releases it (its texture and its memory), within the budget too; `0`: never, a negative value reads as `0`. Applied every frame while the prop exists; without it the cache keeps its default, 30 s. Also while the app is idle (rendering no frames): the engine wakes once per batch of images to release (a quarter of the idle time apart at the closest). An image drawn in the last two frames (on screen) is never released; a released one is decoded again when next drawn. |
@@ -892,6 +893,7 @@ A scrolling child region that stacks its children.
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers). |
 | `overscroll` | `"stretch"`, `"bounce"` or `"none"` | the skin's | How a finger pulling the view past its end shows (see **Touch** below). Unset: Material stretches, Fluent bounces. |
 | `scrollable` | bool | `true` | `false`: the view doesn't scroll. No scrollbars, content past its size is clipped, and the mouse wheel and touch drags over it scroll the view it is in. A clipped panel with a background (`color`, `rounding`, `padding`), such as a list row, without a `Card`'s shadow or border. |
+| `scrollbars` | `"bars"`, `"overlay"` or `"none"` | the ApplicationWindow's | How the view shows that it scrolls: see **Scrollbars** below. Unset: the [ApplicationWindow](#applicationwindow)'s `scrollbars` (`"bars"` when it has none). |
 | `zoomable` | bool | `false` | A two-finger pinch (or a trackpad's pinch, or Ctrl + mouse wheel) zooms the view: see **Zoom** below. |
 | `zoom` | number | `1` | **two-way.** The zoom factor a pinch or Ctrl + wheel writes, within `minZoom`..`maxZoom`. The view scales nothing itself: its content reads `zoom`. |
 | `minZoom`, `maxZoom` | number | `0.5`, `4` | The range a pinch or Ctrl + wheel keeps `zoom` in. |
@@ -906,8 +908,13 @@ A scrolling child region that stacks its children.
 **Two-way:** `zoom` (`onZoomChanged(self, zoom)`), `contentX`, `contentY` (`onContentXChanged(self, x)`,
 `onContentYChanged(self, y)`).
 
-**Scrollbars.** Content taller than the view shows a vertical scrollbar, and content wider than it (a zoomed image,
-a `Row` of fixed widths, a `Canvas` wider than the view) a horizontal one, at the bottom; each only while it's needed.
+**Scrollbars.** With `scrollbars = "bars"` (the default), content taller than the view shows a vertical
+scrollbar, and content wider than it (a zoomed image, a `Row` of fixed widths, a `Canvas` wider than the view) a
+horizontal one, at the bottom; each only while it's needed, in a gutter of its own. With `"overlay"` (a phone's views; set it
+app-wide on the ApplicationWindow, per platform with `byPlatform`) there is no gutter and nothing at rest: while the view scrolls (a finger, a fling,
+the wheel, `scrollTo`), a thin 4dp thumb shows over its right edge (and over its bottom edge for a horizontal scroll),
+held half a second after it stops and then faded out in a quarter of one. The thumb takes no input. `"none"` shows
+nothing; the view still scrolls. The rest of this paragraph is about bars.
 Children that fill the width (the default for most) never make it wider, and content exactly as tall as the view
 less its `padding` (a 56dp list row with `padding = 12` round 32dp of content) shows no vertical scrollbar at any zoom:
 the padding is in whole pixels (truncated, like ImGui's own sizes). A zoom step, or a vertical scrollbar appearing, can
@@ -1359,7 +1366,8 @@ top and bottom insets it touches (the status bar), while its header and destinat
 When the destinations don't fit, they **scroll** vertically (mouse wheel) and a thin themed scrollbar appears in
 the rail's right gutter, **only then**; the destinations keep their place and width, and a 12dp bottom margin
 scrolls with them. While they fit there's no scrollbar, and `align` places the group in the height left below the
-header.
+header With the ApplicationWindow's `scrollbars = "overlay"` it is a thin thumb only while they scroll instead
+(as a [ScrollView](#scrollview)'s); so is a `NavigationSuite` drawer's.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|

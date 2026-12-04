@@ -42,6 +42,7 @@ import imlui.theme.dpi;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
+import imlui.ui.scroll_indicator;
 import imlui.ui.scroll_link;
 import imlui.ui.elements.stack_props;
 import imlui.runtime.layout_box;
@@ -60,7 +61,8 @@ export namespace imlui {
 /// else. ListView extends it.
 ///
 /// Props:   padding = 0, color = unset (transparent), rounding = unset (theme shape.medium), border = false,
-///          spacing = unset, align = "start", overscroll = unset (the skin's), scrollable = true, zoomable = false, zoom = 1,
+///          spacing = unset, align = "start", overscroll = unset (the skin's), scrollbars = unset (the
+///          ApplicationWindow's), scrollable = true, zoomable = false, zoom = 1,
 ///          minZoom = 0.5, maxZoom = 4, contentX = 0, contentY = 0
 /// Raw:     width, height, cull (default true: children out of view are skipped, Renderer::skipOutOfView)
 /// Two-way: zoom (written by a pinch on a zoomable view; onZoomChanged), contentX, contentY (the scroll position in
@@ -89,6 +91,9 @@ public:
     /// How a touch pulling the view past its end shows; unset: the skin's (Skin::overscroll).
     [[nodiscard]] std::optional<Overscroll> overscroll() const;
     void setOverscroll(std::optional<Overscroll> overscroll);
+    /// How the view shows that it scrolls; unset: the ApplicationWindow's (imlui.ui.scroll_indicator).
+    [[nodiscard]] std::optional<Scrollbars> scrollbars() const;
+    void setScrollbars(std::optional<Scrollbars> scrollbars);
     /// Whether the view scrolls at all (false: a clipped container with no scrollbar, the wheel and touch drags going
     /// to the view it is in).
     [[nodiscard]] bool scrollable() const;
@@ -163,6 +168,7 @@ private:
     std::optional<double> m_spacing;
     Align m_align = Align::Start;
     std::optional<Overscroll> m_overscroll;
+    std::optional<Scrollbars> m_scrollbars;
     bool m_scrollable = true;
     bool m_zoomable = false;
     double m_zoom = 1.0;
@@ -292,6 +298,11 @@ void ScrollView::declare(TypeBuilder<ScrollView>& type) {
         .doc("How a finger pulling the view past its end shows, springing back when it lets go: `\"stretch\"` (the "
              "content stretches from that end), `\"bounce\"` (it shifts) or `\"none\"`. Unset: the skin's (Material "
              "stretches, Fluent bounces). Touch only.")
+        .property("scrollbars", &ScrollView::scrollbars, &ScrollView::setScrollbars)
+        .doc("How the view shows that it scrolls: `\"bars\"` (scrollbars in a gutter of their own, while the content "
+             "overflows), `\"overlay\"` (no gutter; a thin thumb over the edge only while the view scrolls, fading "
+             "out after it stops, as on a phone) or `\"none\"` (it still scrolls). Unset: the ApplicationWindow's "
+             "`scrollbars` (bars when it has none).")
         .property("scrollable", &ScrollView::scrollable, &ScrollView::setScrollable)
         .doc("`false`: the view doesn't scroll. No scrollbars, content past its size is clipped, and the mouse wheel "
              "and touch drags over it scroll the view it is in. A clipped panel with a background (`color`, "
@@ -379,7 +390,8 @@ void ScrollView::render(Frame& frame) {
     // Unset: the available width (the layout box), and ImGui's default height (0: the remaining space). Content wider
     // than the view shows a horizontal scrollbar, as content taller shows a vertical one.
     // Not scrollable: no scrollbars, and the wheel goes to the view it is in.
-    const ImGuiWindowFlags wf = m_scrollable ? ImGuiWindowFlags_HorizontalScrollbar
+    // `scrollbars` other than bars: no ImGui scrollbars (an overlay thumb is drawn instead, drawScrollIndicator).
+    const ImGuiWindowFlags wf = m_scrollable ? ImGuiWindowFlags_HorizontalScrollbar | scrollbarFlags(m_scrollbars)
                                              : ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
     if (m_restoreContent.x > 0.0f || m_restoreContent.y > 0.0f) {
         // A view restoreUiState() gave a scroll: its new window starts with the content size its predecessor had,
@@ -456,6 +468,7 @@ void ScrollView::render(Frame& frame) {
         if (overscrolled)
             draw::transform(mark, overscrollTransform(effect, pulled, ImGui::GetCurrentWindow()->InnerRect));
     }
+    if (track && m_scrollable) drawScrollIndicator(m_scrollbars);
     if (track && m_zoomable) {
         systemPinch(frame);
         wheelZoom(frame);
@@ -644,6 +657,8 @@ void ScrollView::restoreUiState(const UiState& state) {
 }
 std::optional<Overscroll> ScrollView::overscroll() const { return m_overscroll; }
 void ScrollView::setOverscroll(std::optional<Overscroll> overscroll) { m_overscroll = overscroll; }
+std::optional<Scrollbars> ScrollView::scrollbars() const { return m_scrollbars; }
+void ScrollView::setScrollbars(std::optional<Scrollbars> scrollbars) { m_scrollbars = scrollbars; }
 bool ScrollView::scrollable() const { return m_scrollable; }
 void ScrollView::setScrollable(bool scrollable) { m_scrollable = scrollable; }
 bool ScrollView::zoomable() const { return m_zoomable; }

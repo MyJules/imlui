@@ -15,6 +15,9 @@ import imlui.ui.elements.scroll_view;
 import imlui.runtime.frame_request;
 import imlui.input.pointer_input;
 import imlui.runtime.touch_scroll;
+import imlui.runtime.clock;
+import imlui.controls;
+import imlui.ui.scroll_indicator;
 import imlui.test.headless_frame;
 
 using namespace imlui;
@@ -395,4 +398,57 @@ TEST_F(ScrollPositionTest, ListRowsStayWithoutScrollbarsAcrossZoom) {
     EXPECT_TRUE(wide[0]->ScrollbarX);
     EXPECT_GT(wide[0]->ScrollMax.x, 0.0f);
     EXPECT_TRUE(luaui::errors().empty()) << (luaui::errors().empty() ? "" : luaui::errors().front());
+}
+
+namespace {
+
+/// The vertices on the main viewport's foreground draw list last frame: the overlay thumb's, in these tests.
+int foregroundVertices() { return ImGui::GetForegroundDrawList(ImGui::GetMainViewport())->VtxBuffer.Size; }
+
+} // namespace
+
+// `scrollbars = "overlay"`: no ImGui scrollbar (no gutter), the wheel still scrolls, a thumb shows while the scroll
+// changes and is gone once its hold and fade are over; "none" scrolls with nothing shown; "bars" is the default.
+TEST_F(ScrollPositionTest, OverlayScrollbarsShowOnlyWhileScrolling) {
+    double now = 100.0;
+    setClockSource([&] { return now; });
+    run(R"(
+        s = state { mode = "overlay" }
+        root = ScrollView { id = "view", width = 300, height = 200, spacing = 0,
+                            scrollbars = function() return s.mode end,
+            Column { spacing = 0, Spacer { width = 100, height = 1000 } } })");
+    frames(3);
+    ImGuiWindow* w = scrollWindow();
+    ASSERT_NE(w, nullptr);
+    EXPECT_FALSE(w->ScrollbarY);
+    EXPECT_EQ(foregroundVertices(), 0); // at rest: nothing
+    run("native.injectMouse(100, 100)");
+    frames();
+    run("native.injectMouse(100, 100, nil, -2)");
+    frames(2);
+    EXPECT_GT(view().scroll().y, 0.0f);
+    EXPECT_GT(foregroundVertices(), 0); // scrolling: the thumb
+    now += 0.3;
+    frames();
+    EXPECT_GT(foregroundVertices(), 0); // held
+    now += 1.0;
+    frames();
+    EXPECT_EQ(foregroundVertices(), 0); // faded out
+
+    run("s.mode = 'none'");
+    frames();
+    run("native.injectMouse(100, 100, nil, -2)");
+    frames(2);
+    EXPECT_FALSE(scrollWindow()->ScrollbarY);
+    EXPECT_EQ(foregroundVertices(), 0);
+
+    run("s.mode = nil");
+    frames(2);
+    EXPECT_TRUE(scrollWindow()->ScrollbarY); // unset: the default, bars
+    setDefaultScrollbars(Scrollbars::Overlay); // what an ApplicationWindow with scrollbars = "overlay" sets
+    frames(2);
+    EXPECT_FALSE(scrollWindow()->ScrollbarY);
+    setDefaultScrollbars(Scrollbars::Bars);
+    setClockSource({});
+    EXPECT_TRUE(luaui::errors().empty());
 }

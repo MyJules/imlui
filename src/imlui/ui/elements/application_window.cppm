@@ -5,6 +5,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.controls;
 import imlui.image.image_cache;
 import imlui.skin;
 import imlui.types.element;
@@ -13,6 +14,7 @@ import imlui.types.type_builder;
 import imlui.ui.elements.stack_props;
 import imlui.runtime.layout_box;
 import imlui.ui.enum_names;
+import imlui.ui.scroll_indicator;
 
 export namespace imlui {
 
@@ -20,7 +22,8 @@ export namespace imlui {
 ///
 /// Props:   title = unset (the native window title, applied every frame while the prop exists), align = "start"
 ///          ("center", "end"; the children's, StackAlign),
-///          color = unset (surface), padding = 24, scrollable = true,
+///          color = unset (surface), padding = 24, scrollable = true, scrollbars = unset (bars; also the default of
+///          every scroll view inside),
 ///          safeArea = true (the content keeps inside the safe area, clear of a phone's system bars and display
 ///          cutout, while the background goes edge to edge; false: the content covers the whole window too),
 ///          imageCacheBudget = unset (bytes of decoded image pixels the image cache keeps, ImageCache::setBudget;
@@ -51,6 +54,10 @@ public:
     void setPadding(float padding);
     [[nodiscard]] bool scrollable() const;
     void setScrollable(bool scrollable);
+    /// How the window shows that it scrolls, and the default for the scroll views inside it; unset: bars
+    /// (imlui.ui.scroll_indicator).
+    [[nodiscard]] std::optional<Scrollbars> scrollbars() const;
+    void setScrollbars(std::optional<Scrollbars> scrollbars);
     /// Whether the content keeps inside the safe area (the main viewport's work rect).
     [[nodiscard]] bool safeArea() const;
     void setSafeArea(bool safeArea);
@@ -66,6 +73,7 @@ private:
     std::optional<Color> m_color;
     float m_padding = 24.0f;
     bool m_scrollable = true;
+    std::optional<Scrollbars> m_scrollbars;
     bool m_safeArea = true;
     std::int64_t m_imageCacheBudget = static_cast<std::int64_t>(ImageCache::defaultBudget);
     double m_imageCacheIdleSeconds = ImageCache::defaultIdleSeconds;
@@ -89,6 +97,11 @@ void ApplicationWindow::declare(TypeBuilder<ApplicationWindow>& type) {
         .doc("The content padding (dp), 24 by default.")
         .property("scrollable", &ApplicationWindow::scrollable, &ApplicationWindow::setScrollable)
         .doc("`false` hides the scrollbar.")
+        .property("scrollbars", &ApplicationWindow::scrollbars, &ApplicationWindow::setScrollbars)
+        .doc("How the window shows that its content scrolls, and the default for every ScrollView, ListView and "
+             "navigation region inside it without `scrollbars` of its own: `\"bars\"` (the default), `\"overlay\"` "
+             "(a thin thumb only while it scrolls, as on a phone) or `\"none\"`. Per platform: "
+             "`byPlatform { mobile = \"overlay\", default = \"bars\" }`.")
         .property("safeArea", &ApplicationWindow::safeArea, &ApplicationWindow::setSafeArea)
         .doc("`true` (the default): the content is laid out inside the safe area, the part of the window no system "
              "bar (a phone's status bar, its navigation or gesture bar) or display cutout covers, while the "
@@ -174,6 +187,9 @@ void ApplicationWindow::render(Frame& frame) {
     if (menu) flags |= ImGuiWindowFlags_MenuBar;
     // Not scrollable: no scrollbar, and the wheel doesn't scroll it either (as ScrollView { scrollable = false }).
     if (!m_scrollable) flags |= ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+    // The app's default for the views inside, this frame (they render within this window).
+    setDefaultScrollbars(m_scrollbars.value_or(Scrollbars::Bars));
+    flags |= scrollbarFlags(m_scrollbars);
     const float pad = frame.dp(m_padding);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {pad, pad});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
@@ -195,6 +211,7 @@ void ApplicationWindow::render(Frame& frame) {
         const layout::BoxScope box{layout::regionBox(), layout::Mirror::None};
         frame.renderStack();
     }
+    if (m_scrollable) drawScrollIndicator(m_scrollbars);
     ImGui::End();
 }
 
@@ -206,6 +223,8 @@ float ApplicationWindow::padding() const { return m_padding; }
 void ApplicationWindow::setPadding(float padding) { m_padding = padding; }
 bool ApplicationWindow::scrollable() const { return m_scrollable; }
 void ApplicationWindow::setScrollable(bool scrollable) { m_scrollable = scrollable; }
+std::optional<Scrollbars> ApplicationWindow::scrollbars() const { return m_scrollbars; }
+void ApplicationWindow::setScrollbars(std::optional<Scrollbars> scrollbars) { m_scrollbars = scrollbars; }
 bool ApplicationWindow::safeArea() const { return m_safeArea; }
 void ApplicationWindow::setSafeArea(bool safeArea) { m_safeArea = safeArea; }
 std::int64_t ApplicationWindow::imageCacheBudget() const { return m_imageCacheBudget; }
