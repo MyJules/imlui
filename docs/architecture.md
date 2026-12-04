@@ -315,6 +315,36 @@ uses it (posted, or after a delay as a C++ main timer), and the smoke tests `smo
 rendered in the background and one follows the foreground. In the headless harness `native.injectLifecycle` runs
 `handleLifecycle` before the next frame, with no background state (UI tests render the frames they ask for).
 
+### System colors
+
+A theme can follow the OS's colors (see [Theming](theming.md#system-colors-and-dynamic-color)): `dark = "system"`, the
+OS's light or dark mode, and `dynamicColor = true`, Android 12's dynamic color (Material You: five tonal palettes the
+system derives from the wallpaper). What the OS says is kept in `imlui.theme.system_colors` (`systemColors()`), which
+`themeFromTable` reads as it makes a theme.
+
+1. `platform::readSystemAppearance()` (`imlui.platform.system_appearance`, the only module with JNI) reads it:
+   `SDL_GetSystemTheme()` for the mode (SDL follows Windows' app mode, macOS's appearance, Android's dark theme:
+   `SDLActivity` reports `Configuration.uiMode`, which the manifest's `configChanges` lets it handle without a
+   restart), and on Android `ImluiActivity.getSystemPalettes()`, called through JNI from the frame loop's thread
+   (`SDL_GetAndroidJNIEnv`, `SDL_GetAndroidActivity`): an `int[65]` of ARGB colors, `android.R.color.system_accent1_0`
+   ... `system_neutral2_1000` in a fixed order (the test `android.constants` checks the Java side's name, count and
+   order against the C++ side's), or `null` before Android 12. An activity that isn't an `ImluiActivity` has no such
+   method: logged, no palettes. No native method of the library's own is needed (`libmain.so` exports only `main` and
+   `JNI_OnLoad`): C++ calls Java, never the other way.
+2. The Engine reads it (`refreshSystemColors`) before the script loads, when SDL reports
+   `SDL_EVENT_SYSTEM_THEME_CHANGED` (`Window::setSystemThemeCallback`), and when the app comes back to the foreground.
+   When it changed (`setSystemColors`), the Engine runs `ui.__systemColors`, which makes the theme in effect again from
+   its table (`ui.__theme`, with its script `ui.__themeScript`) if that table follows the system (`dark = "system"` or
+   `dynamicColor = true`), and asks for frames. A `themeState` is made again from its current values the same way.
+3. The palettes change with the wallpaper, which the user changes outside the app. Android then recreates the
+   activity (a configuration change an app can't handle itself, from Android 12L on): SDL ends the app's `main` (a
+   quit, after the background's saves), and as `SDL_HINT_ANDROID_ALLOW_RECREATE_ACTIVITY` is off by default it ends the
+   process, which Android starts anew for the new activity. The new start reads the new palettes; the read on the
+   foreground covers a change that came without a recreation.
+
+Tests and tools inject them: `native.injectSystemColors{ dark =, palettes = }` sets them as the platform would and runs
+`ui.__systemColors` when they changed.
+
 ### Rendering a frame
 
 `renderFrame()` renders one complete frame:
@@ -1952,6 +1982,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.opengl_backend` | `OpenGLBackend`: an SDL GL 3.3 core context, `imgui_impl_opengl3`. The only module with GL headers; the few GL functions it calls itself come from `SDL_GL_GetProcAddress`, so nothing links the GL library (`imgui_impl_opengl3` loads its own) |
 | `imlui.platform.gpu_backend` | `GpuBackend`: `create(GraphicsApi)` makes an SDL_GPU device (null when SDL can't), which claims the window; `imgui_impl_sdlgpu3`. The only module with `SDL_gpu.h` |
 | `imlui.platform.pointer_events` | `forwardPointerEvent(event, window, queuedBefore)` and `imguiQueuedEvents()`: after the ImGui backend handled an SDL event, marks the mouse events it queued for a pen (`SDL_PEN_MOUSEID`) as `ImGuiMouseSource_Pen` (the backend says mouse), and hands the main window's pen, finger and pinch events to `imlui.input.pointer_input` (SDL's pen-made fingers left out). Injected input owns ImGui's mouse until the next real pointer event (`pointerInjected()`, called by `native`'s injectors; `pointerIsInjected()`): meanwhile `dropOsPointerReadings(queuedBefore)`, after `ImGui_ImplSDL3_NewFrame()`, drops the mouse positions and the hovered viewport the backend read from the OS pointer, so an injected click doesn't depend on where the real pointer is (see [Development](development.md#scripted-ui-tests)). After the touch mouse's button-up (`SDL_TOUCH_MOUSEID`), `touchMouseLifted()` queues ImGui's mouse away (no position): ImGui's trickling input queue handles the release at the finger first, so nothing stays hovered after a tap (`native.injectTouch` calls it too). See [Pen and touch](lua-api.md#pen-and-touch) |
+| `imlui.platform.system_appearance` | `readSystemAppearance()` (`SystemAppearance`): the OS's light or dark mode (`SDL_GetSystemTheme`) and, on Android 12 and later, the dynamic color palettes, which it asks `ImluiActivity.getSystemPalettes()` for through JNI (`SDL_GetAndroidJNIEnv`, `SDL_GetAndroidActivity`); `androidSystemPalettesMethod`, `androidSystemPalettesCount`. See [System colors](#system-colors) |
 | `imlui.platform.system_fonts` | `systemFontFolder()`: the OS's font folder (`SHGetKnownFolderPath(FOLDERID_Fonts)` on Windows; nullopt elsewhere). See [System fonts](#system-fonts) |
 | `imlui.platform.leak_report` | The debug CRT's heap tracking (the library's only file with `crtdbg.h`): `heapCheckpoint()` / `leaksSince()` (the blocks allocated after a checkpoint and still live), the exit-time leak report (`enableExitLeakReport`: the Engine, the test executable), `LeakIgnoreScope` and `newUntilExit<T>()` (a never-deleted singleton left out of the report, emptied right before it). No-ops outside debug builds on Windows. See [Development](development.md#the-exit-time-leak-report) |
 | `imlui.platform.memory` | `privateBytes()` (the process's private bytes: `GetProcessMemoryInfo` on Windows; on Linux `RssAnon + VmSwap` of `/proc/self/status`, as Linux commits lazily; nullopt elsewhere), for the Engine's log line after a Lua memory trim and `imlui_bench drop`; `privateWorkingSet()` (its part in physical memory, Task Manager's number: `PROCESS_MEMORY_COUNTERS_EX2`; Linux: `RssAnon`) and `heapBytes()` (the bytes allocated in every heap of the process: `HeapSummary` over `GetProcessHeaps`; with glibc, malloc's own count, `mallinfo2`), for the memory stats |
@@ -1984,7 +2015,8 @@ bottom layer with the wrappers and imports only them and `imlui.diag.cache_regis
 | Module | Purpose |
 |---|---|
 | `imlui.theme.dpi` | `contentScale`/`setContentScale`, `zoom`/`setZoom`, `zoomStep`, `dpiScale` (their product), `dp(v)` |
-| `imlui.theme.scheme` | `Scheme` (all M3 color roles), `roles()`, `findRole`, `generateScheme(seed, dark)` |
+| `imlui.theme.scheme` | `Scheme` (all M3 color roles), `roles()`, `findRole`, `generateScheme(seed, dark)`, `schemeFromPalettes(palettes, dark)` (Android's dynamic color) |
+| `imlui.theme.system_colors` | What the OS says about the app's colors: `SystemColors` (`dark`, `palettes`), `systemColors()`, `setSystemColors` (true when they changed), `systemColorsGeneration`; Android's palettes: `SystemPalette` (13 stops, `stopTones`, `stopNames`, `tone(t)`), `SystemPalettes`, `systemPalettesFrom(argb)`. See [System colors](#system-colors) |
 | `imlui.theme.typography` | `TextStyle`, `Weight`, `textStyleInfo`, `textStyleFromName`, `loadFonts(resources)`, `font` (the scope's face override, else the theme's face for the weight), `fontSize`, `fontPixels` (at most `maxTextPixels`, 512), `linePixels` (`GetFontSize()` inside `pushFont`, without the push), `pushFont` |
 | `imlui.theme.font_library` | The text fonts in the atlas, one per resource name + fallback list, reused while the bytes are unchanged: `FontSet` (a theme's `regular`, `medium`, `fallback`, `named`), `resetFontLibrary(resources)`, `clearFontLibrary`, `loadFontSet` (adds fonts, returns errors; safe in a frame), `useFontSet` (makes a set current and removes fonts no longer needed; between frames), `regularFace`, `mediumFace`, `namedFont`, `declaresFont`, `faceOverride`/`setFaceOverride`, `libraryFontCount`, `fontCheckCount` |
 | `imlui.theme.font_check` | `checkFont(bytes)`: why font data can't go to ImGui (`notAFont`, or what is damaged), nullopt when it can; a structural check of what stb_truetype reads, then the glyphs ImGui can draw: TrueType outlines decoded like `stbtt_GetGlyphShape`, CFF charstrings run through stb_truetype |

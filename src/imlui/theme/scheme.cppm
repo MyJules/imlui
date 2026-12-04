@@ -1,4 +1,5 @@
-// Scheme: the Material 3 color roles, and their generation from a seed color.
+// Scheme: the Material 3 color roles, and their generation from a seed color or from the system's palettes (Android's
+// dynamic color).
 export module imlui.theme.scheme;
 
 import std;
@@ -6,6 +7,7 @@ import std;
 import imlui.color;
 import imlui.color.oklch;
 import imlui.color.tonal_palette;
+import imlui.theme.system_colors;
 
 export namespace imlui {
 
@@ -42,6 +44,12 @@ inline constexpr float achromaticChroma = 1e-4f;
 /// Generates a full Material 3 scheme from a seed color. A grey seed (chroma below achromaticChroma) gives a grey
 /// scheme: every role but the error ones is neutral. The last few results are cached (per thread).
 Scheme generateScheme(Color seed, bool dark);
+
+/// The Material 3 scheme of Android's dynamic color: the roles take the same tones as generateScheme()'s, from the
+/// system palettes (primary from accent1, secondary accent2, tertiary accent3, the surfaces neutral1, the variants
+/// and outlines neutral2), as Material's DynamicColors does. The error roles keep generateScheme()'s error palette:
+/// the system has none.
+Scheme schemeFromPalettes(const SystemPalettes& palettes, bool dark);
 
 } // namespace imlui
 
@@ -98,6 +106,14 @@ constexpr auto rolesByName = [] {
 /// generateScheme() without its caching.
 Scheme makeScheme(Color seed, bool dark);
 
+/// The error palette, the same for every scheme.
+constexpr TonalPalette errorPalette{25.0f, 0.19f};
+
+/// The scheme of the M3 tones over five palettes (anything with tone(float) -> Color) and the error one.
+template <class Palette>
+Scheme assignTones(const Palette& primary, const Palette& secondary, const Palette& tertiary, const Palette& neutral,
+                   const Palette& neutralVariant, bool dark);
+
 } // namespace
 
 std::span<const RoleEntry> roles() { return roleTable; }
@@ -145,10 +161,14 @@ Scheme makeScheme(Color seed, bool dark) {
     TonalPalette tertiary{o.h + 60.0f >= 360.0f ? o.h - 300.0f : o.h + 60.0f, 0.07f * tint};
     TonalPalette neutral{o.h, 0.008f * tint};
     TonalPalette neutralVariant{o.h, 0.018f * tint};
-    TonalPalette error{25.0f, 0.19f};
+    return assignTones(primary, secondary, tertiary, neutral, neutralVariant, dark);
+}
 
+template <class Palette>
+Scheme assignTones(const Palette& primary, const Palette& secondary, const Palette& tertiary, const Palette& neutral,
+                   const Palette& neutralVariant, bool dark) {
     Scheme s{};
-    auto assign = [&](TonalPalette p, Color& base, Color& on, Color& cont, Color& onCont) {
+    auto assign = [&](const auto& p, Color& base, Color& on, Color& cont, Color& onCont) {
         base = p.tone(dark ? 80 : 40);
         on = p.tone(dark ? 20 : 100);
         cont = p.tone(dark ? 30 : 90);
@@ -157,10 +177,10 @@ Scheme makeScheme(Color seed, bool dark) {
     assign(primary, s.primary, s.onPrimary, s.primaryContainer, s.onPrimaryContainer);
     assign(secondary, s.secondary, s.onSecondary, s.secondaryContainer, s.onSecondaryContainer);
     assign(tertiary, s.tertiary, s.onTertiary, s.tertiaryContainer, s.onTertiaryContainer);
-    assign(error, s.error, s.onError, s.errorContainer, s.onErrorContainer);
+    assign(errorPalette, s.error, s.onError, s.errorContainer, s.onErrorContainer);
 
-    const TonalPalette& n = neutral;
-    const TonalPalette& nv = neutralVariant;
+    const Palette& n = neutral;
+    const Palette& nv = neutralVariant;
     if (dark) {
         s.surface = n.tone(6);            s.onSurface = n.tone(90);
         s.surfaceVariant = nv.tone(30);   s.onSurfaceVariant = nv.tone(80);
@@ -192,5 +212,9 @@ Scheme makeScheme(Color seed, bool dark) {
 }
 
 } // namespace
+
+Scheme schemeFromPalettes(const SystemPalettes& palettes, bool dark) {
+    return assignTones(palettes.accent1, palettes.accent2, palettes.accent3, palettes.neutral1, palettes.neutral2, dark);
+}
 
 } // namespace imlui

@@ -569,10 +569,12 @@ ABIs (one `lib/<abi>/libmain.so` each, as Gradle's are) isn't written yet.
 
 **`ImluiActivity`** (`android/java/org/imlui/ImluiActivity.java`) is SDL's `SDLActivity` set up for imlui: it loads
 `libmain.so` (SDL is linked into it: there is no `libSDL3.so`) and calls its `main`, keeps the window edge to edge
-with the safe area that imlui expects, and applies imlui's requests for the system bars' icons (below). It is used
-as is (the manifest names it); an app that needs Java of its own (an intent, a permission request) subclasses it,
-passes the file in `JAVA_SOURCES` and names the class in `ACTIVITY`. Its methods are all overridable (`getLibraries`,
-`getMainFunction`, `createSDLSurface`, `applyEdgeToEdge`, `applySystemBarsAppearance`). SDL's Java side
+with the safe area that imlui expects, applies imlui's requests for the system bars' icons (below), and hands imlui
+the system's dynamic color palettes (`getSystemPalettes()`, Android 12 and later: see
+[System colors and dynamic color](theming.md#system-colors-and-dynamic-color)). It is used as is (the manifest names
+it); an app that needs Java of its own (an intent, a permission request) subclasses it, passes the file in
+`JAVA_SOURCES` and names the class in `ACTIVITY`. Its methods are all overridable (`getLibraries`, `getMainFunction`,
+`createSDLSurface`, `applyEdgeToEdge`, `applySystemBarsAppearance`, `getSystemPalettes`). SDL's Java side
 (`org.libsdl.app`) is vendored unmodified with SDL, from the same release
 (`external/SDL/android-project/app/src/main/java`).
 

@@ -27,6 +27,7 @@ import imgui;
 import lua.stack_guard;
 import imlui.controls;
 import imlui.diag.memory_overlay;
+import imlui.color;
 import imlui.log;
 import imlui.platform.memory;
 import imlui.platform.window;
@@ -80,6 +81,8 @@ import imlui.app.lifecycle;
 import imlui.app.file_snapshot;
 import imlui.app.reload_controls;
 import imlui.platform.leak_report;
+import imlui.platform.system_appearance;
+import imlui.theme.system_colors;
 
 export namespace imlui {
 
@@ -158,6 +161,11 @@ private:
     /// A lifecycle event from the window (imlui.app.lifecycle's handleLifecycle, and the engine's part: a full frame on
     /// the foreground, the onQuit callbacks and the quit on terminating). Called between frames, from the event poll.
     void onLifecycle(Lifecycle event);
+    /// Reads the system appearance again (imlui.platform.system_appearance) into systemColors(); when it changed, the
+    /// script's theme follows it (ui.__systemColors) and frames are asked for. At the start, when the OS's light or
+    /// dark mode changed and when the app comes back to the foreground (Android's dynamic colors change while it is
+    /// away, with the wallpaper). Between frames.
+    void refreshSystemColors();
     /// One complete frame, presented. Also called from inside event processing while
     /// the window is being resized. After the window size or the scale changed, a frame whose layout was stale
     /// (layout::staleCount: placed by sizes of the last frame's width) is rendered again before it is presented, up to
@@ -484,6 +492,10 @@ bool Engine::runWindow(const platform::Window::Config& wc) {
     });
     // A phone's lifecycle (imlui.app.lifecycle): from the event poll, between frames.
     m_window.setLifecycleCallback([this](Lifecycle event) { onLifecycle(event); });
+    // The OS's colors: read before the script loads, so a theme that follows them (dark = "system", dynamicColor) has
+    // them at once, and again when they change.
+    m_window.setSystemThemeCallback([this] { refreshSystemColors(); });
+    refreshSystemColors();
     // Moved to a monitor with another DPI: the next frame re-applies the theme.
     m_window.setContentScaleCallback([](float scale) {
         setContentScale(scale);
@@ -603,6 +615,7 @@ void Engine::onLifecycle(Lifecycle event) {
     handleLifecycle(m_state, event);
     switch (event) {
     case Lifecycle::Foreground:
+        refreshSystemColors(); // the wallpaper (Android's dynamic colors) may have changed meanwhile
         // A full frame, laid out again: the surface may be a new one, its size another (rotated meanwhile).
         m_presentedSize = {-1, -1};
         requestFramesFor(settleSeconds);
@@ -615,6 +628,29 @@ void Engine::onLifecycle(Lifecycle event) {
     case Lifecycle::Background:
     case Lifecycle::LowMemory: break;
     }
+}
+
+void Engine::refreshSystemColors() {
+    if (m_rendering) {
+        post([this] { refreshSystemColors(); });
+        return;
+    }
+    static_assert(platform::androidSystemPalettesCount == systemPaletteColors);
+    const platform::SystemAppearance appearance = platform::readSystemAppearance();
+    if (!setSystemColors({.dark = appearance.dark, .palettes = systemPalettesFrom(appearance.palettes)})) return;
+    const SystemColors& colors = systemColors();
+    log::info("system colors: {}, {}", colors.dark ? (*colors.dark ? "dark" : "light") : "light or dark unknown",
+              colors.palettes ? "dynamic color palettes (accent1 600: " + toHex(colors.palettes->accent1.stops[8]) + ")"
+                              : std::string{"no dynamic color"});
+    requestFramesFor(settleSeconds);
+    if (!m_state) return; // before the script loads: its theme reads them as it is made
+    lua::StackGuard guard{m_state};
+    constexpr std::string_view call = R"(local f = require("imlui").__systemColors; if f then f() end)";
+    if (lua::loadbuffer(m_state, call, "=imlui.systemColors") != lua::ok) {
+        luaui::reportError(std::string{lua::tostring(m_state, -1)});
+        return;
+    }
+    luaui::safeCall(m_state, 0, 0);
 }
 
 void Engine::runQuitCallbacks() {
@@ -648,6 +684,7 @@ void Engine::shutdown() {
     m_window.setRefreshCallback({});
     m_window.setContentScaleCallback({});
     m_window.setLifecycleCallback({});
+    m_window.setSystemThemeCallback({});
     m_window.setHitTest({});
     setWindowActionHandler({});
     setWindowState({});

@@ -27,7 +27,8 @@ local loadStateCount, uiStateOwners = dsl.loadStateCount, dsl.uiStateOwners
       tokens    = { controlHeight = 32, controlRadius = 4 },  -- override the design's metrics (Fluent draws with them)
       preset    = "material",   -- or "imgui-dark" | "imgui-light" | "imgui-classic"
       seed      = "#6750A4",    -- Material 3 scheme is generated from this color
-      dark      = true,
+      dark      = true,         -- or "system": the OS's light or dark mode, followed when it changes
+      dynamicColor = true,      -- Android 12+: the scheme from the system's (wallpaper) colors; elsewhere the seed's
       spacing   = 8,            -- base spacing unit (dp)
       fontScale = 1.0,
       shape     = { extraSmall = 4, small = 8, medium = 12, large = 16, extraLarge = 28 },
@@ -62,9 +63,20 @@ end
 
 -- Applies theme `t`. Relative font names resolve against the folder of `script` (a full resource name).
 local function applyTheme(t, script)
-    ui.__theme = t
+    ui.__theme, ui.__themeScript = t, script
     return native.setTheme(t, script)
 end
+
+--- Called by the engine when the system colors changed (the OS's light or dark mode, Android's dynamic colors): the
+--- theme in effect is made again from its table when it follows them (dark = "system", dynamicColor = true).
+function ui.__systemColors()
+    local t = ui.__theme
+    if type(t) == "table" and (t.dark == "system" or t.dynamicColor == true) then applyTheme(t, ui.__themeScript) end
+end
+
+--- What the OS says about the app's colors: { dark = bool or nil, palettes = { accent1 = { [0] = "#RRGGBB", [10] =
+--- ..., [1000] = ... }, accent2, accent3, neutral1, neutral2 } or nil } (palettes: Android 12 and later).
+function ui.systemColors() return native.systemColors() end
 
 function ui.theme(t)
     return applyTheme(t, callingScript(1) or ui.__script or "app:/")

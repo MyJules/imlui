@@ -914,9 +914,10 @@ See [Theming](theming.md) for the table fields and the color roles.
 
 | Function | Description |
 |---|---|
-| `theme(t) -> scheme` | Applies theme table `t` **at the start of the next frame**. Returns the scheme `t` produces, as `{ role = "#RRGGBB" }`. Also stores `t` in `ui.__theme`. Fonts in `t.fonts` are loaded at once and errors reported (see [Fonts](theming.md#fonts)). |
+| `theme(t) -> scheme` | Applies theme table `t` **at the start of the next frame**. Returns the scheme `t` produces, as `{ role = "#RRGGBB" }`. Also stores `t` in `ui.__theme` (and the script in `ui.__themeScript`), from which it is made again when the OS's colors change and `t` follows them (`dark = "system"`, `dynamicColor = true`). Fonts in `t.fonts` are loaded at once and errors reported (see [Fonts](theming.md#fonts)). |
 | `scheme() -> scheme` | The scheme of the theme **currently in effect**. Right after `theme{}` it still returns the old scheme until the next frame. Cheap enough for a binding: the table is built once per theme and each call returns a fresh copy of it (changing your copy changes nothing else). |
 | `schemeFor(t) -> scheme` | The scheme `t` would produce, without applying it. |
+| `systemColors() -> table` | What the OS says about the app's colors: `{ dark = bool \| nil, palettes = { accent1 = { [0] = "#RRGGBB", [10] = ..., [1000] = ... }, accent2, accent3, neutral1, neutral2 } \| nil }` (`palettes`: Android 12 and later's dynamic color). A theme with `dark = "system"` or `dynamicColor = true` follows them by itself; see [System colors and dynamic color](theming.md#system-colors-and-dynamic-color). |
 | `themeState(init) -> state` / `themeState(name, init)` | A `state` that applies itself as the theme now and on every change. Bind controls straight to it. Made in a component instance, it still applies once the instance is gone. A hot reload carries its values over like a `state`'s ([State across a hot reload](#state-across-a-hot-reload)), and the new script applies them. |
 
 ```lua
@@ -1385,6 +1386,8 @@ it. The ones not wrapped are marked **native only**.
 | `native.schemeFor(t) -> scheme` | Backs `schemeFor()`. |
 | `native.scheme() -> scheme` | Backs `scheme()`. |
 | `native.isDark() -> bool` | Backs `isDark()`. |
+| `native.systemColors() -> table` | Backs `systemColors()`. |
+| `native.injectSystemColors(t) -> changed` | **Native only.** Sets the system colors as the OS would, `t` in `systemColors()`'s shape (every palette with its 13 stops as `#hex`), for UI tests and tools; when they changed, the theme follows them as on a real change (`ui.__systemColors`) and a frame is asked for. In an app the platform's values come back when the OS reports a change or the app returns to the foreground. A malformed table raises an error. |
 | `native.color(c) -> hex` | Backs `color.resolve`. |
 | `native.tone(c, t) -> hex` | Backs `color.tone`. |
 | `native.mix(a, b, t) -> hex` | Backs `color.mix`. |

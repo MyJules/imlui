@@ -50,6 +50,16 @@ struct Theme {
     ThemePreset preset = ThemePreset::Material;
     Color seed = *parseHex("#6750A4");
     bool dark = true;
+    /// `dark` follows the OS's light or dark mode (theme { dark = "system" }): systemColors().dark when the theme was
+    /// made, else dark. The Lua theme is made again when the OS's mode changes.
+    bool systemDark = false;
+    /// Dynamic color (theme { dynamicColor = true }): where the OS has dynamic color palettes (Android 12 and later),
+    /// the scheme is made from them (schemeFromPalettes()) and the seed is the system's primary color; elsewhere the
+    /// seed makes it. The Lua theme is made again when the palettes change.
+    bool dynamicColor = false;
+    /// The `primary` the system palettes gave the scheme, before the theme's overrides; nothing when the scheme was
+    /// generated from the seed.
+    std::optional<Color> dynamicPrimary;
     Scheme scheme = generateScheme(seed, dark);
     Shape shape;                                    ///< each in 0..maxStyleValue
     float spacing = 8.0f;                           ///< base spacing unit (dp), in 0..maxStyleValue
@@ -74,7 +84,7 @@ inline constexpr float maxFontScale = 4.0f;
 /// The tokens design "fluent" draws with under `t`: fluentTokens() with `t.tokens` applied.
 [[nodiscard]] SkinTokens fluentTokensFor(const Theme& t);
 /// The key color of the Fluent brand ramp under `t`: the scheme's `primary` when the theme overrides it (`colors = {
-/// primary = ... }`), else the seed.
+/// primary = ... }`), else the seed (with dynamic color on Android 12+, the system's primary).
 [[nodiscard]] Color fluentBrandKey(const Theme& t);
 /// The Fluent colors design "fluent" draws with under `t`: fluent::colorsFor(fluentBrandKey(t), t.dark).
 [[nodiscard]] fluent::Colors fluentColorsFor(const Theme& t);
@@ -414,8 +424,10 @@ const Theme& theme() { return currentTheme; }
 SkinTokens fluentTokensFor(const Theme& t) { return applyTokenOverrides(fluentTokens(), t.tokens); }
 
 Color fluentBrandKey(const Theme& t) {
-    // generateScheme() caches its last few schemes: the theme's own was made from this seed already.
-    return t.scheme.primary != generateScheme(t.seed, t.dark).primary ? t.scheme.primary : t.seed;
+    // generateScheme() caches its last few schemes: the theme's own was made from this seed already. A dynamic scheme
+    // wasn't: its own primary is kept with it.
+    const Color generated = t.dynamicPrimary ? *t.dynamicPrimary : generateScheme(t.seed, t.dark).primary;
+    return t.scheme.primary != generated ? t.scheme.primary : t.seed;
 }
 
 fluent::Colors fluentColorsFor(const Theme& t) { return fluent::colorsFor(fluentBrandKey(t), t.dark); }

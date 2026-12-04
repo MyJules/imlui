@@ -486,7 +486,8 @@ function windowNormalSize() end
 ---@field tokens? ThemeTokens Overrides of the design's metrics (control height, radii, strokes, ...); Material and Fluent both draw with them.
 ---@field preset? "material"|"imgui-dark"|"imgui-light"|"imgui-classic" How ImGui's own style is set (default `"material"`).
 ---@field seed? Color The color the scheme is generated from (default `"#6750A4"`).
----@field dark? boolean Dark or light scheme (default `true`).
+---@field dark? boolean|"system" Dark or light scheme (default `true`); `"system"` follows the OS's light or dark mode (dark where it doesn't say).
+---@field dynamicColor? boolean Android 12+: the scheme from the system's dynamic color palettes (the wallpaper's colors); elsewhere `seed` makes it (default `false`).
 ---@field spacing? number Base spacing unit in dp (default 8).
 ---@field fontScale? number Multiplies every text size, 0.25 to 4 (default 1).
 ---@field shape? table<string, number> Corner radii in dp: `extraSmall`, `small`, `medium`, `large`, `extraLarge`.
@@ -526,6 +527,19 @@ function scheme() end
 ---@param t ThemeTable
 ---@return Scheme
 function schemeFor(t) end
+
+---One of Android's system tonal palettes, by its stop names: `[0]` (tone 100, white), `[10]`, `[50]`, `[100]`, ...,
+---`[900]`, `[1000]` (tone 0, black), each `"#RRGGBB"`.
+---@alias SystemPalette table<integer, string>
+
+---What the OS says about the app's colors (docs/theming.md, System colors and dynamic color).
+---@class SystemColors
+---@field dark? boolean The OS is in dark mode; nil when it doesn't say.
+---@field palettes? { accent1: SystemPalette, accent2: SystemPalette, accent3: SystemPalette, neutral1: SystemPalette, neutral2: SystemPalette } Android 12 and later: the dynamic color palettes.
+
+---What the OS says about the app's colors: its light or dark mode, and Android 12+'s dynamic color palettes.
+---@return SystemColors
+function systemColors() end
 
 ---A state() that applies itself as the theme now and on every change. Carried over a hot reload like a state().
 ---@generic T: table
@@ -859,6 +873,8 @@ function culling() end
 ---@field schemeFor fun(t: table): Scheme
 ---@field scheme fun(): Scheme
 ---@field isDark fun(): boolean
+---@field systemColors fun(): SystemColors
+---@field injectSystemColors fun(t: SystemColors): boolean Sets the system colors as the OS would (UI tests, tools); when they changed, a theme that follows them is made again. Returns whether they changed.
 ---@field color fun(c: Color): string
 ---@field tone fun(c: Color, t: number): string
 ---@field mix fun(a: Color, b: Color, t: number): string
@@ -962,6 +978,7 @@ ui.windowNormalSize = windowNormalSize
 ui.theme = theme
 ui.scheme = scheme
 ui.schemeFor = schemeFor
+ui.systemColors = systemColors
 ui.themeState = themeState
 ui.color = color
 ui.isDark = isDark
