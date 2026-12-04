@@ -60,6 +60,8 @@ import imlui.runtime.frame_request;
 import imlui.runtime.main_timers;
 import imlui.runtime.owned_windows;
 import imlui.runtime.safe_area;
+import imlui.input.keyboard;
+import imlui.runtime.keyboard_reveal;
 import imlui.ui.renderer;
 import imlui.ui.stack_layout;
 import imlui.ui.window_drag;
@@ -488,7 +490,8 @@ void HeadlessFrame::renderFrame(std::string_view root) {
     if (m_options.applyThemes) applyPendingTheme(); // as the Engine's loop does between frames (Engine::syncScale)
     beginFrameRequests();
     ImGui::NewFrame();
-    // native.injectSafeArea's insets, as the Engine applies the window's.
+    // native.injectKeyboard's keyboard and native.injectSafeArea's insets, as the Engine applies the window's.
+    keyboard::beginFrame();
     applySafeArea();
     const int top = lua::gettop(m_state);
     if (m_tickRef != lua::noRef) {
@@ -520,6 +523,7 @@ void HeadlessFrame::renderFrame(std::string_view root) {
         if (lua::loadbuffer(m_state, back, "=imlui.back") == lua::ok) luaui::safeCall(m_state, 0, 0);
         lua::settop(m_state, top);
     }
+    keyboard::keepActiveInputInView(); // the field being typed in stays above the keyboard, as the Engine does it
     if (m_options.afterTree) m_options.afterTree();
     window_drag::publish(); // the frame's drag areas, as the Engine publishes them for the window's hit test
     ImGui::Render();

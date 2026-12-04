@@ -246,6 +246,7 @@ export using ::ImGuiInputTextFlags_EnterReturnsTrue;
 export using ::ImGuiInputTextFlags_Password;
 export using ::ImGuiInputTextFlags_ReadOnly;
 export using ::ImGuiInputTextFlags_CallbackResize;
+export using ::ImGuiInputTextFlags_Multiline; // internal: a raw multi-line input's keyboard (imlui.platform.text_input)
 
 export using ::ImGuiSliderFlags_;
 export using ::ImGuiSliderFlags_None;
@@ -666,6 +667,7 @@ using ImGui::PopItemFlag;
 using ImGui::GetActiveID;
 using ImGui::SetActiveID;
 using ImGui::ClearActiveID;
+using ImGui::GetInputTextState;
 // internal: Back closes the top popup, as ImGui's Escape does (imlui.runtime.back_press)
 using ImGui::ClosePopupToLevel;
 using ImGui::KeepAliveID;

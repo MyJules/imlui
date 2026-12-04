@@ -181,6 +181,41 @@ struct imlui::EnumNames<imlui::TextStyle> {
     };
     static_assert(std::size(values) == static_cast<std::size_t>(imlui::TextStyle::Count), "a name per style");
 };
+
+// -- TextField, TextArea: the on-screen keyboard (imlui.input.keyboard, through imlui.controls)
+template <>
+struct imlui::EnumNames<imlui::keyboard::InputType> {
+    static constexpr std::string_view name = "InputType";
+    static constexpr std::string_view doc = "The kind of text a field takes, which picks a phone's keyboard.";
+    static constexpr std::pair<imlui::keyboard::InputType, std::string_view> values[] = {
+        {imlui::keyboard::InputType::Text, "text"},       {imlui::keyboard::InputType::Number, "number"},
+        {imlui::keyboard::InputType::Decimal, "decimal"}, {imlui::keyboard::InputType::Email, "email"},
+        {imlui::keyboard::InputType::Url, "url"},         {imlui::keyboard::InputType::Phone, "phone"},
+    };
+};
+
+template <>
+struct imlui::EnumNames<imlui::keyboard::Capitalize> {
+    static constexpr std::string_view name = "Capitalize";
+    static constexpr std::string_view doc = "Which letters a phone's keyboard capitalizes as it types.";
+    static constexpr std::pair<imlui::keyboard::Capitalize, std::string_view> values[] = {
+        {imlui::keyboard::Capitalize::None, "none"},
+        {imlui::keyboard::Capitalize::Sentences, "sentences"},
+        {imlui::keyboard::Capitalize::Words, "words"},
+        {imlui::keyboard::Capitalize::Characters, "characters"},
+    };
+};
+
+template <>
+struct imlui::EnumNames<imlui::keyboard::ImeAction> {
+    static constexpr std::string_view name = "ImeAction";
+    static constexpr std::string_view doc = "A phone keyboard's action key, which accepts the field.";
+    static constexpr std::pair<imlui::keyboard::ImeAction, std::string_view> values[] = {
+        {imlui::keyboard::ImeAction::Done, "done"},     {imlui::keyboard::ImeAction::Next, "next"},
+        {imlui::keyboard::ImeAction::Search, "search"}, {imlui::keyboard::ImeAction::Go, "go"},
+        {imlui::keyboard::ImeAction::Send, "send"},
+    };
+};
 // ---- end (B)
 
 // ---- (C) layout and theme

@@ -800,6 +800,7 @@ The UI can adapt to the window with the Material 3 **window size classes**, pick
 | `windowSize() -> w, h` | The window's size in dp: pixels / `dpiScale()`, so zooming in makes it smaller. It's the last rendered frame's size (the display size before the first frame). |
 | `sizeClass() -> name` | The size class of `windowSize()`'s width. |
 | `safeArea() -> { top, right, bottom, left }` | The [safe area](elements.md#the-safe-area)'s insets in dp, this frame's: how far a phone's status bar, navigation or gesture bar and display cutout reach into the window. All `0` on a desktop. The `ApplicationWindow` already keeps its content inside (unless `safeArea = false`), so an app reads it only to draw under the bars itself. |
+| `keyboardInset() -> dp` | How high a phone's [on-screen keyboard](elements.md#the-on-screen-keyboard) reaches over the window's bottom edge, in dp, this frame: `0` while it is down, and on a desktop. The content already lays out above it (the bottom of the work rect is the keyboard's top), and the field being typed in is scrolled into view, so an app reads it only to place something of its own. `safeArea()` leaves the keyboard out. |
 | `sizeClassFor(w) -> name` | The size class of any width in dp. |
 | `setWindowSize(w, h)` | Resizes the native window to `w` x `h` dp, scaled by the monitor content scale (not by the zoom), like the root `ApplicationWindow`'s `width`/`height`. Applied after the current frame. |
 | `pickSizeClass(t, class) -> value` | `t[class]`, else the value for the nearest smaller class that `t` has, else the smallest one it has. `false` counts as a value. `Responsive` uses it. |
@@ -1409,6 +1410,8 @@ it. The ones not wrapped are marked **native only**.
 | `native.windowSize() -> w, h` | Backs `windowSize()`. |
 | `native.safeArea() -> { top, right, bottom, left }` | Backs `safeArea()`. |
 | `native.injectSafeArea(top, right, bottom, left)` | **Native only.** Sets the safe area's insets in dp from the next frame on, in place of the platform's, to lay an app out as a phone would (UI tests, a preview on a desktop); `native.injectSafeArea(nil)` gives the platform's back. A new Lua state (each UI test, a reload) starts without. |
+| `native.keyboardInset() -> dp` | Backs `keyboardInset()`. |
+| `native.injectKeyboard(dp)` | **Native only.** Brings up an on-screen keyboard `dp` high from the next frame on, in place of the platform's, to lay an app out as a phone does while typing (UI tests, a preview on a desktop): the work rect ends above it and the field being typed in scrolls into view; `native.injectKeyboard(nil)` gives the platform's back (none on a desktop). A new Lua state starts without. |
 | `native.sizeClass() -> name` | Backs `sizeClass()`. |
 | `native.sizeClassFor(w) -> name` | Backs `sizeClassFor()`. |
 | `native.platform() -> name` | The OS the build targets, known at compile time. `ui.platform` is read from it once, when the library loads. |

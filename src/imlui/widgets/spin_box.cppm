@@ -12,6 +12,7 @@ import imlui.theme.typography;
 import imlui.widgets.common;
 import imlui.widgets.field;
 import imlui.widgets.button;
+import imlui.input.keyboard;
 
 export namespace imlui::md {
 
@@ -43,6 +44,7 @@ struct SpinBoxInput {
 };
 /// Submits the spin box's input ("##value") at the cursor, `width` wide, in the skin's pushed style: `*v` with
 /// `decimals` decimals (spinBoxApply() then checks what was typed). Stores whether it is active, for spinBoxFocused().
+/// While it is edited it asks for a number keyboard (with a decimal point when `decimals` > 0, and a minus key).
 SpinBoxInput spinBoxInput(double* v, int decimals, float width);
 
 } // namespace imlui::md
@@ -91,6 +93,13 @@ SpinBoxInput spinBoxInput(double* v, int decimals, float width) {
     in.active = ImGui::IsItemActive();
     in.hovered = ImGui::IsItemHovered();
     in.disabled = itemDisabled();
+    if (in.active) {
+        keyboard::Options keys;
+        keys.type = decimals > 0 ? keyboard::InputType::Decimal : keyboard::InputType::Number;
+        keys.signedNumber = true;
+        keys.action = keyboard::ImeAction::Done;
+        keyboard::request(keys);
+    }
     const ImGuiID focusedKey = ImGui::GetID("##focused");
     ImGui::GetStateStorage()->SetBool(focusedKey, in.active);
     windows::noteStorage(focusedKey);

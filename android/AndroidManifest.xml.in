@@ -14,7 +14,9 @@
 
     <!-- extractNativeLibs="false": libmain.so is stored uncompressed and page-aligned in the APK and loaded from it.
          enableOnBackInvokedCallback="false": with predictive back (Android 13+) Android stops sending the Back key,
-         and imlui's Back handling (onBack, closing what is open) would never run. -->
+         and imlui's Back handling (onBack, closing what is open) would never run.
+         windowSoftInputMode="adjustResize": the window doesn't pan for the on-screen keyboard; edge to edge it isn't
+         resized either, and imlui lays the content out above the keyboard's inset (ImluiActivity sets it too). -->
     <application
         android:label="@string/imlui_app_label"
         android:icon="@mipmap/ic_launcher"
@@ -30,6 +32,7 @@
             android:launchMode="singleInstance"
             android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:preferMinimalPostProcessing="true"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

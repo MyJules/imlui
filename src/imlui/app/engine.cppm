@@ -62,6 +62,8 @@ import imlui.runtime.layout_cache;
 import imlui.runtime.main_thread;
 import imlui.runtime.main_timers;
 import imlui.runtime.safe_area;
+import imlui.input.keyboard;
+import imlui.runtime.keyboard_reveal;
 import imlui.runtime.owned_windows;
 import imlui.ui.renderer;
 import imlui.ui.stack_layout;
@@ -772,8 +774,15 @@ void Engine::renderPass() {
     const platform::Window::Insets safe = m_window.safeArea();
     setPlatformSafeArea({safe.top, safe.right, safe.bottom, safe.left});
     m_window.beginFrame();
+    // The on-screen keyboard's height for this frame (0 on a desktop): the work rect ends above it too. A new height
+    // lays the content out again, and layouts placed by last frame's sizes settle over the next frames.
+    const float keyboardBefore = keyboard::inset();
+    keyboard::beginFrame();
+    if (keyboard::inset() != keyboardBefore) requestFramesFor(settleSeconds);
     applySafeArea();
     renderTree();
+    // The field being typed in stays in view above the keyboard: its windows scroll on the next frame.
+    if (keyboard::keepActiveInputInView()) requestFrame();
     // The error overlay and the fresh-reload hotkey: the reload runs between frames.
     switch (m_reloadControls.frame()) {
     case ReloadRequest::None: break;

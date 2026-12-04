@@ -14,6 +14,7 @@ import imlui.theme.icons;
 import imlui.widgets.common;
 import imlui.widgets.field;
 import imlui.runtime.frame_request;
+import imlui.input.keyboard;
 
 export namespace imlui::md {
 
@@ -30,7 +31,7 @@ TextFieldResult textField(const char* id, std::string& value, const TextFieldOpt
 /// A text field's state, from the ImGui storage under the current ID scope.
 struct TextFieldState {
     ImGuiStorage* storage = nullptr;
-    ImGuiID focusKey = 0, revealKey = 0, clickFocusKey = 0;
+    ImGuiID focusKey = 0, revealKey = 0, clickFocusKey = 0, focusRequestKey = 0;
     bool focused = false; ///< the input was being edited last frame (the container is drawn before the input)
     bool reveal = false;  ///< a password field shows its text (its visibility toggle)
     // Set by textFieldInput(), of the input item:
@@ -44,8 +45,10 @@ struct TextFieldState {
 [[nodiscard]] std::string_view textFieldTrailingIcon(const TextFieldOptions& o, bool reveal);
 /// Submits the input ("##input") at the cursor: `size.x` wide, and `size.y` high when multiline (a single line takes
 /// the font's height). `hint` is a single line's placeholder. A password hides its text unless revealed, a click in
-/// the container last frame focuses the input, the value grows as typed. Fills `res` (changed, accepted, committed)
-/// and `st` (active, disabled, hovered), and stores whether the input is active.
+/// the container last frame focuses the input, the value grows as typed. While it is edited it asks for the
+/// on-screen keyboard `o.keyboard` describes (keyboard::request); accepted with the Next action, it moves the focus to
+/// the next text field (keyboard::focusNext), which it takes in turn when it is that one. Fills `res` (changed,
+/// accepted, committed, active) and `st` (active, disabled, hovered), and stores whether the input is active.
 void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptions& o, ImVec2 size,
                     std::string_view hint, TextFieldResult& res);
 /// Whether the container claims the pointer: hovered (field::containerHovered) while the input isn't active and the
@@ -119,10 +122,12 @@ TextFieldState textFieldState() {
     st.focusKey = ImGui::GetID("##focused");
     st.revealKey = ImGui::GetID("##reveal");
     st.clickFocusKey = ImGui::GetID("##clickFocus");
+    st.focusRequestKey = ImGui::GetID("##focusRequest");
     st.focused = st.storage->GetBool(st.focusKey, false);
     windows::noteStorage(st.focusKey);
     windows::noteStorage(st.revealKey);
     windows::noteStorage(st.clickFocusKey);
+    windows::noteStorage(st.focusRequestKey);
     st.reveal = st.storage->GetBool(st.revealKey, false);
     return st;
 }
@@ -132,9 +137,15 @@ void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptio
     ImGuiInputTextFlags flags = ImGuiInputTextFlags_CallbackResize;
     if (o.password && !st.reveal) flags |= ImGuiInputTextFlags_Password;
     if (o.readOnly) flags |= ImGuiInputTextFlags_ReadOnly;
-    if (st.storage->GetBool(st.clickFocusKey, false)) {
-        st.storage->SetBool(st.clickFocusKey, false);
+    const bool clickFocus = st.storage->GetBool(st.clickFocusKey, false);
+    if (clickFocus) st.storage->SetBool(st.clickFocusKey, false);
+    // The field after one accepted with Next takes the focus (and the keyboard stays up); a read-only, disabled or
+    // inert one isn't typed in, so it lets the next one take it.
+    const bool inert = (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
+    const bool nextFocus = !o.readOnly && !inert && keyboard::takeFocusNext();
+    if (clickFocus || nextFocus) {
         ImGui::SetKeyboardFocusHere();
+        st.storage->SetBool(st.focusRequestKey, true);
     }
     if (o.multiline) {
         const int children = ImGui::GetCurrentWindow()->DC.ChildWindows.Size;
@@ -156,6 +167,26 @@ void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptio
     st.active = ImGui::IsItemActive();
     st.disabled = itemDisabled();
     st.hovered = ImGui::IsItemHovered();
+    res.active = st.active;
+    // ImGui activates a focus request as a keyboard-navigation move and turns its navigation frame on; a tap (on the
+    // container, or Next on the on-screen keyboard) moved the focus here, so the field shows it by its own look.
+    if (st.active && st.storage->GetBool(st.focusRequestKey, false)) {
+        st.storage->SetBool(st.focusRequestKey, false);
+        if (ImGui::IsItemActivated()) ImGui::SetNavCursorVisible(false);
+    }
+    if (st.active) {
+        keyboard::Options k = o.keyboard;
+        k.password = o.password;
+        k.passwordVisible = o.password && st.reveal;
+        k.multiline = o.multiline;
+        keyboard::request(k);
+        // A tap on a field already being edited brings the keyboard back if the system hid it meanwhile.
+        if (st.focused && ImGui::IsItemClicked()) keyboard::requestShow();
+    }
+    if (res.accepted && !o.multiline && o.keyboard.action == keyboard::ImeAction::Next) keyboard::focusNext();
+    // The on-screen keyboard's action key arrives as an Enter, which turns ImGui's keyboard-navigation frame on: on a
+    // phone nothing is navigated by keys, so it stays off (the field shows its focus by its own look).
+    if (res.accepted && !o.multiline && keyboard::visible()) ImGui::SetNavCursorVisible(false);
     st.storage->SetBool(st.focusKey, st.active);
 }
 

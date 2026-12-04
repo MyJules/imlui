@@ -500,6 +500,28 @@ buttons or gestures, a rotation). On a desktop it is the whole window, and nothi
 The app's activity decides whether the window is edge to edge on Android (imlui's `ImluiActivity` makes it so, see
 [Getting started](getting-started.md#android-in-progress)): one that isn't gets no insets, and nothing changes.
 
+#### The on-screen keyboard
+
+While a phone's on-screen keyboard is up, the content lays out in what it leaves: the bottom of the safe area is the
+keyboard's top edge (or the bars', where they reach higher), so the `ApplicationWindow`'s content, a `ScrollView` that
+fills it, a bottom bar, the dialogs and the snackbars all end above the keyboard, as Android's `adjustResize` would
+have them; the window itself doesn't pan. The field being typed in is then scrolled into view above the keyboard, the
+whole field with a 16dp margin (just the caret's line when the field is taller than the room): its `ScrollView`, and
+the views around it, scroll when the field is tapped, when the keyboard comes up, slides or changes height, and as
+the text is typed, not otherwise (a user may scroll it away meanwhile). The keyboard sliding in moves the content
+with it, frame by frame.
+
+- A field's [keyboard props](#textfield--textarea) (`inputType`, `capitalize`, `autocorrect`, `imeAction`) pick the
+  keyboard; a [`SpinBox`](#spinbox) brings up a number pad by itself.
+- When the system hides the keyboard (Back, the keyboard's own hide key) the field stops being edited (its text
+  stays), and a tap on it brings the keyboard back. A tap on a field still being edited shows a hidden keyboard again.
+  A rotation keeps the field edited and its keyboard up.
+- [`keyboardInset()`](lua-api.md#window-size-and-adaptive-layouts) returns how high the keyboard reaches (dp, 0 while
+  it is down), and UI tests bring one up with [`native.injectKeyboard`](lua-api.md#native). `safeArea()` leaves the
+  keyboard out.
+
+On a desktop there is none, and nothing of this applies.
+
 ### Window
 
 A floating ImGui window with Material surface colors (`surfaceContainerLow`, an `outlineVariant` border). It
@@ -1807,7 +1829,9 @@ when the finger lifts. A mouse or a pen drags at once, as anywhere.
 
 ### SpinBox
 
-A numeric field (56dp) with decrement and increment icon buttons.
+A numeric field (56dp) with decrement and increment icon buttons. Typed in on a phone, it brings up a number pad, with
+a decimal point when `decimals` > 0 and a minus key, and its action key is Done
+([the on-screen keyboard](#the-on-screen-keyboard)).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -1843,17 +1867,25 @@ multi-line. Clicking anywhere in the container (but the trailing icon) focuses t
 | `password` | bool | `false` | Masks the input and adds a visibility toggle, unless `trailingIcon` is set. |
 | `echoMode` | `"normal"` \| `"password"` | `"normal"` | `"password"` does the same as `password = true`. `""` is an alias of `"normal"`. |
 | `readOnly` | bool | `false` | |
+| `inputType` | `"text"` \| `"number"` \| `"decimal"` \| `"email"` \| `"url"` \| `"phone"` | `"text"` | `InputType`: the phone's [on-screen keyboard](#the-on-screen-keyboard) for the field: a number pad (`"decimal"`: with a decimal point and a minus key), an e-mail or URL keyboard, a phone dial pad. With `password`, a password keyboard (a PIN pad for the number types), visible while the password is revealed. A hint for the keyboard only: what is typed isn't checked, and a desktop ignores it. |
+| `capitalize` | `"none"` \| `"sentences"` \| `"words"` \| `"characters"` | unset | `Capitalize`: which letters the keyboard capitalizes. Unset: `"sentences"` for `"text"`, `"none"` for the other types and passwords. |
+| `autocorrect` | bool | unset | Whether the keyboard corrects and suggests words. Unset: on for `"text"`, off for the other types and passwords. |
+| `imeAction` | `"done"` \| `"next"` \| `"search"` \| `"go"` \| `"send"` | unset | `ImeAction`: the keyboard's action key, which accepts the field as Enter does (`onAccepted`). `"next"` then moves the focus to the next text field (one that isn't read-only or disabled; none after it: the editing ends), the keyboard staying up; Enter does the same on a desktop. The others end the editing, and the keyboard goes down. Unset: the keyboard's own key. **Single-line only:** a `TextArea`'s Enter types a new line. |
 | `width` | size | `0` (fill) | *Raw.* |
 | `height` | size | `0` (`TextArea`: 120dp) | *Raw.* **`TextArea` only;** a single-line field is always 56dp. |
 
-**Signals:** `onTextChanged(self, text)` on every edit, `onAccepted(self, text)` on Enter (single-line only),
-`onTrailingClicked(self)`.
+**Signals:** `onTextChanged(self, text)` on every edit, `onAccepted(self, text)` on Enter or the keyboard's action key
+(single-line only), `onTrailingClicked(self)`.
 **Two-way:** `text`.
 
 ```lua
 TextField { id = "nameField", label = "Name", leadingIcon = "person", text = bind(form, "name"),
             onAccepted = function(_, text) submit(text) end }
 TextArea { label = "Notes", height = 160, text = bind(form, "notes") }
+-- A sign-in form on a phone: an e-mail keyboard with Next, then a password keyboard with Done.
+TextField { label = "E-mail", inputType = "email", imeAction = "next", text = bind(form, "email") }
+TextField { label = "Password", password = true, imeAction = "done", onAccepted = function() signIn() end }
+TextField { label = "Amount", inputType = "decimal" }
 ```
 
 ### ComboBox
