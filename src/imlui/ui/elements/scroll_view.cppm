@@ -62,7 +62,7 @@ export namespace imlui {
 ///
 /// Props:   padding = 0, color = unset (transparent), rounding = unset (theme shape.medium), border = false,
 ///          spacing = unset, align = "start", overscroll = unset (the skin's), scrollbars = unset (the
-///          platform's), scrollable = true, zoomable = false, zoom = 1,
+///          ApplicationWindow's), scrollable = true, zoomable = false, zoom = 1,
 ///          minZoom = 0.5, maxZoom = 4, contentX = 0, contentY = 0
 /// Raw:     width, height, cull (default true: children out of view are skipped, Renderer::skipOutOfView)
 /// Two-way: zoom (written by a pinch on a zoomable view; onZoomChanged), contentX, contentY (the scroll position in
@@ -91,7 +91,7 @@ public:
     /// How a touch pulling the view past its end shows; unset: the skin's (Skin::overscroll).
     [[nodiscard]] std::optional<Overscroll> overscroll() const;
     void setOverscroll(std::optional<Overscroll> overscroll);
-    /// How the view shows that it scrolls; unset: the platform's (imlui.ui.scroll_indicator).
+    /// How the view shows that it scrolls; unset: the ApplicationWindow's (imlui.ui.scroll_indicator).
     [[nodiscard]] std::optional<Scrollbars> scrollbars() const;
     void setScrollbars(std::optional<Scrollbars> scrollbars);
     /// Whether the view scrolls at all (false: a clipped container with no scrollbar, the wheel and touch drags going
@@ -301,8 +301,8 @@ void ScrollView::declare(TypeBuilder<ScrollView>& type) {
         .property("scrollbars", &ScrollView::scrollbars, &ScrollView::setScrollbars)
         .doc("How the view shows that it scrolls: `\"bars\"` (scrollbars in a gutter of their own, while the content "
              "overflows), `\"overlay\"` (no gutter; a thin thumb over the edge only while the view scrolls, fading "
-             "out after it stops, as on a phone) or `\"none\"` (it still scrolls). Unset: the platform's (overlay on "
-             "Android and iOS, bars on the desktop).")
+             "out after it stops, as on a phone) or `\"none\"` (it still scrolls). Unset: the ApplicationWindow's "
+             "`scrollbars` (bars when it has none).")
         .property("scrollable", &ScrollView::scrollable, &ScrollView::setScrollable)
         .doc("`false`: the view doesn't scroll. No scrollbars, content past its size is clipped, and the mouse wheel "
              "and touch drags over it scroll the view it is in. A clipped panel with a background (`color`, "

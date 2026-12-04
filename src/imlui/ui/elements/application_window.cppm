@@ -22,7 +22,8 @@ export namespace imlui {
 ///
 /// Props:   title = unset (the native window title, applied every frame while the prop exists), align = "start"
 ///          ("center", "end"; the children's, StackAlign),
-///          color = unset (surface), padding = 24, scrollable = true, scrollbars = unset (the platform's),
+///          color = unset (surface), padding = 24, scrollable = true, scrollbars = unset (bars; also the default of
+///          every scroll view inside),
 ///          safeArea = true (the content keeps inside the safe area, clear of a phone's system bars and display
 ///          cutout, while the background goes edge to edge; false: the content covers the whole window too),
 ///          imageCacheBudget = unset (bytes of decoded image pixels the image cache keeps, ImageCache::setBudget;
@@ -53,7 +54,8 @@ public:
     void setPadding(float padding);
     [[nodiscard]] bool scrollable() const;
     void setScrollable(bool scrollable);
-    /// How the window shows that it scrolls; unset: the platform's (imlui.ui.scroll_indicator).
+    /// How the window shows that it scrolls, and the default for the scroll views inside it; unset: bars
+    /// (imlui.ui.scroll_indicator).
     [[nodiscard]] std::optional<Scrollbars> scrollbars() const;
     void setScrollbars(std::optional<Scrollbars> scrollbars);
     /// Whether the content keeps inside the safe area (the main viewport's work rect).
@@ -96,9 +98,10 @@ void ApplicationWindow::declare(TypeBuilder<ApplicationWindow>& type) {
         .property("scrollable", &ApplicationWindow::scrollable, &ApplicationWindow::setScrollable)
         .doc("`false` hides the scrollbar.")
         .property("scrollbars", &ApplicationWindow::scrollbars, &ApplicationWindow::setScrollbars)
-        .doc("How the window shows that its content scrolls: `\"bars\"`, `\"overlay\"` (a thin thumb only while it "
-             "scrolls, as on a phone) or `\"none\"`, as a ScrollView's. Unset: the platform's (overlay on Android "
-             "and iOS, bars on the desktop).")
+        .doc("How the window shows that its content scrolls, and the default for every ScrollView, ListView and "
+             "navigation region inside it without `scrollbars` of its own: `\"bars\"` (the default), `\"overlay\"` "
+             "(a thin thumb only while it scrolls, as on a phone) or `\"none\"`. Per platform: "
+             "`byPlatform { mobile = \"overlay\", default = \"bars\" }`.")
         .property("safeArea", &ApplicationWindow::safeArea, &ApplicationWindow::setSafeArea)
         .doc("`true` (the default): the content is laid out inside the safe area, the part of the window no system "
              "bar (a phone's status bar, its navigation or gesture bar) or display cutout covers, while the "
@@ -184,6 +187,8 @@ void ApplicationWindow::render(Frame& frame) {
     if (menu) flags |= ImGuiWindowFlags_MenuBar;
     // Not scrollable: no scrollbar, and the wheel doesn't scroll it either (as ScrollView { scrollable = false }).
     if (!m_scrollable) flags |= ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+    // The app's default for the views inside, this frame (they render within this window).
+    setDefaultScrollbars(m_scrollbars.value_or(Scrollbars::Bars));
     flags |= scrollbarFlags(m_scrollbars);
     const float pad = frame.dp(m_padding);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {pad, pad});

@@ -4,8 +4,9 @@
 // "bars" are ImGui's scrollbars: in a gutter of their own (the content is laid out narrower), shown while the content
 // overflows, draggable. "overlay" is a phone's: no gutter and nothing at rest; while the view scrolls (a finger, a
 // fling, the wheel, a script), a thin thumb shows over its edge, and fades out a moment after it stops. It takes no
-// input. "none" shows nothing; the view still scrolls. Unset is the platform's: overlay on Android and iOS, bars on
-// the desktop.
+// input. "none" shows nothing; the view still scrolls. Unset is the app's: the ApplicationWindow's `scrollbars`, which
+// it sets as the default for the frame before its content renders (setDefaultScrollbars); bars when it has none. The
+// app picks per platform in Lua (`byPlatform { mobile = "overlay", default = "bars" }`): nothing here knows the OS.
 //
 // The thumb is drawn on the viewport's foreground draw list, clipped to the part of the view in sight: the content's
 // own child windows (a Box, a Card, a nested view) draw after the view's draw list, and would cover it there.
@@ -21,14 +22,16 @@ import imlui.runtime.frame_request;
 
 export namespace imlui {
 
-/// The platform's scrollbars: Overlay on Android and iOS, Bars elsewhere.
-[[nodiscard]] Scrollbars platformScrollbars();
+/// What a view without `scrollbars` shows (Bars until an ApplicationWindow sets another).
+[[nodiscard]] Scrollbars defaultScrollbars();
+/// Sets it: the ApplicationWindow, each frame before its content (its own `scrollbars`, unset: Bars).
+void setDefaultScrollbars(Scrollbars mode);
 
-/// The window flags `mode` (unset: the platform's) adds to a scrolling window: none for bars, NoScrollbar otherwise
+/// The window flags `mode` (unset: the default) adds to a scrolling window: none for bars, NoScrollbar otherwise
 /// (the window still scrolls, by the wheel too).
 [[nodiscard]] ImGuiWindowFlags scrollbarFlags(std::optional<Scrollbars> mode);
 
-/// The overlay thumb of the current window: drawn when `mode` (unset: the platform's) is Overlay and the window
+/// The overlay thumb of the current window: drawn when `mode` (unset: the default) is Overlay and the window
 /// scrolled lately, with the frames its fade needs asked for. Runs inside the window, after its content, once a frame.
 /// What it remembers (the last scroll, when it moved) is in the window's own storage, so it goes with the window.
 void drawScrollIndicator(std::optional<Scrollbars> mode);
@@ -60,22 +63,21 @@ std::pair<float, float> thumbSpan(float lo, float hi, float view, float max, flo
 
 } // namespace
 
-Scrollbars platformScrollbars() {
-#if defined(__ANDROID__) || (defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__))
-    return Scrollbars::Overlay;
-#else
-    return Scrollbars::Bars;
-#endif
-}
+namespace {
+Scrollbars appDefault = Scrollbars::Bars;
+} // namespace
+
+Scrollbars defaultScrollbars() { return appDefault; }
+void setDefaultScrollbars(Scrollbars mode) { appDefault = mode; }
 
 ImGuiWindowFlags scrollbarFlags(std::optional<Scrollbars> mode) {
-    return mode.value_or(platformScrollbars()) == Scrollbars::Bars ? ImGuiWindowFlags_None
+    return mode.value_or(defaultScrollbars()) == Scrollbars::Bars ? ImGuiWindowFlags_None
                                                                    : ImGuiWindowFlags_NoScrollbar;
 }
 
 void drawScrollIndicator(std::optional<Scrollbars> mode) {
     ImGuiWindow* window = ImGui::GetCurrentWindow();
-    if (mode.value_or(platformScrollbars()) != Scrollbars::Overlay || window->SkipItems) return;
+    if (mode.value_or(defaultScrollbars()) != Scrollbars::Overlay || window->SkipItems) return;
     const ImVec2 scroll = window->Scroll;
     const ImVec2 max = window->ScrollMax;
     const double now = clockTime();
