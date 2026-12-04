@@ -190,10 +190,9 @@ Follow-ups not scheduled yet:
   progress ([Getting started](getting-started.md#android-in-progress)): the cross-compiling build (build-machine
   tools from `IMLUI_HOST_TOOLS_DIR`; the host clang with a libc++ built for Android,
   `cmake/toolchains/android-clang.cmake` and `tools/android/build-toolchain.sh`), OpenGL ES 3.0, SDL_GPU on Vulkan as
-  the default and logcat compile, and an app's `libmain.so` links (arm64-v8a, x86_64), but nothing has run; left: the
-  app side (a separate repository with the Gradle project and SDL's Java sources; the host exports `SDL_main`),
-  resources from the APK's assets, and checking start-up, both renderers, touch, the on-screen keyboard, rotation and
-  the pause/resume life cycle on devices. iOS isn't started.
+  the default and logcat compile, and an app's `libmain.so` links (arm64-v8a, x86_64) and runs on the emulator (SDL_GPU on Vulkan and OpenGL ES 3.0: start-up, touch,
+  the on-screen keyboard, rotation, pause and resume); left: real devices, safe areas (the window is edge to edge),
+  and resources from the APK's assets. iOS isn't started.
   Pen and touch input landed (touch scrolling with fling, nested scrolling and overscroll, `Canvas` pointer, hover and
   gesture events with every pen axis, a zoomable `ScrollView`; see [changelog](changelog.md)); left: checking it all on
   real hardware (it was verified through injected events only: the SDL event translation, the feel of the fling, the

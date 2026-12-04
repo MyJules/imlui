@@ -228,7 +228,11 @@ scaled by `dpiScale()`. (Details: `imlui.theme.dpi`, `src/wrap/window.cppm`.)
 `SDL_WaitEventTimeout()` doesn't return. The engine registers a **refresh callback** that the window calls from an
 SDL event watch during that loop. It runs the posted functions, the due C++ main timers and `renderFrame()`. It only
 runs inside `waitEvents()`, never during a frame. So the UI keeps up with the drag.
-(Details: `Window::refreshDuringEvents` in `src/wrap/window.cppm`.)
+(Details: `Window::refreshDuringEvents` in `src/wrap/window.cppm`.) The watch acts only on events sent on the window's
+own thread, the one that runs the frame loop: on Android SDL sends the window's events (a resize, the surface coming
+back after a pause) from the Java UI thread, and a frame rendered there would race the loop's (with SDL_GPU, two
+threads destroying one Vulkan swapchain). Those events reach the loop through the queue, which also keeps the content
+scale and the refresh rate up to date for them.
 
 **Frames after a size change.** Some layouts place children using sizes from the last frame (a `Row`'s widths, a
 stack's `align`, the TopAppBar's actions). Right after a resize they would be one frame late. So when the framebuffer

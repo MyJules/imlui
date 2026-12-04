@@ -427,8 +427,8 @@ imlui in each of the three ways.
 
 ## Android (in progress)
 
-imlui compiles and links for Android (arm64-v8a for devices, x86_64 for the emulator), but nothing has run on a device
-or an emulator yet. The NDK's own clang and libc++ can't build it (no `import std`), so the build uses the host clang
+imlui compiles and links for Android (arm64-v8a for devices, x86_64 for the emulator), and an app has run on the
+emulator (x86_64, Android 16), not yet on a device. The NDK's own clang and libc++ can't build it (no `import std`), so the build uses the host clang
 (the one the [prerequisites](#prerequisites) ask for) with the NDK's sysroot and a libc++ built from the same LLVM
 release, with its module sources.
 
@@ -491,8 +491,22 @@ int run(int argc, char** argv) {
 extern "C" [[gnu::visibility("default")]] int SDL_main(int argc, char** argv) { return run(argc, argv); }
 ```
 
-Such a library links the C++ runtime statically and hides it (`--exclude-libs`), so an app is one `libmain.so`
-(two shared libraries would each carry their own libc++). It needs only system libraries: `libc`, `libm`, `libdl`,
+Such a library links the C++ runtime statically and hides it (`--exclude-libs` on the runtime's archives: `libc++.a`,
+`libc++abi.a`, `libunwind.a`, the builtins), so an app is one `libmain.so` (two shared libraries would each carry
+their own libc++). The other static libraries keep what they export: SDL's `JNI_OnLoad`, which registers SDL's Java
+methods when `SDLActivity` loads the library, must stay in its dynamic symbols (hiding it, as `--exclude-libs,ALL`
+did, makes the activity fail on its first native call). A version script that exports only `main` (and `SDL_main`)
+and `JNI_OnLoad` keeps the rest local:
+
+```cmake
+# src/CMakeLists.txt, when ANDROID; libmain.map: { global: main; JNI_OnLoad; local: *; };
+target_link_options(my_app PRIVATE "LINKER:--version-script=${PROJECT_SOURCE_DIR}/libmain.map")
+```
+
+An activity whose `getLibraries()` returns `{ "main" }` (SDL is linked into `libmain.so`: there is no
+`libSDL3.so`) and whose `getMainFunction()` returns `"main"` runs a plain `main`, with no `SDL_main`.
+
+The library needs only system libraries: `libc`, `libm`, `libdl`,
 `liblog`, `libandroid` and `libGLESv3` (and `libGLESv1_CM` and `libGLESv2`, which SDL links and which provide some of
 the same GL functions; every device has all three).
 
@@ -508,6 +522,9 @@ What else is in place:
 - **SDL** is built with the same trimmed options; SDL's Java side (`SDLActivity`) isn't vendored and `SDL3.jar` isn't
   built: the app brings them.
 
-Not done: the app side, which lives in a separate repository with its Gradle project (SDL's Java sources, the
-activity, packaging `libmain.so` per ABI into the APK). Nothing has run yet: starting up, both renderers, touch, the
-on-screen keyboard, rotation and the pause/resume life cycle are untested.
+The app side lives in a separate repository: SDL's Java sources, the activity, and packaging `libmain.so` per ABI
+into the APK. On the emulator (Android 16, x86_64) an app starts on SDL_GPU with Vulkan when the emulator passes the
+host's GPU through (`-gpu host`), and on OpenGL ES 3.0 with SwiftShader's software GPU (no Vulkan for SDL_GPU there);
+it draws at the display's density, and its touch input, touch scrolling and fling, the on-screen keyboard, rotation
+and pausing and resuming (Home, then back to the app) work with both. Not done: a real device, safe areas (the window
+covers the status and navigation bars), resources from the APK's assets.

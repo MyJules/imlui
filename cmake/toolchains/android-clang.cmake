@@ -96,7 +96,9 @@ set(CMAKE_SYSROOT "${_imlui_android_sysroot}")
 
 # The resource dir is the host clang's headers plus the NDK's Android builtins and libunwind (build-toolchain.sh
 # copies them together). Our libc++ headers replace the NDK's (-stdlib++-isystem); libc++.a (libc++abi merged in)
-# is linked statically, and --exclude-libs keeps it hidden inside each shared library. --as-needed: only the system
+# is linked statically, and --exclude-libs keeps it hidden inside each shared library: the runtime's archives only, not
+# ALL, which would also hide what other static libraries export on purpose (SDL's JNI_OnLoad, which the Java side
+# needs to find in libmain.so). --as-needed: only the system
 # libraries a symbol is taken from are NEEDED (SDL asks for EGL, which it loads at run time).
 # No -D_FORTIFY_SOURCE, and __BIONIC_CTYPE_INLINE=inline: Bionic's fortify wrappers and ctype functions are
 # `static inline`, and the std module can't export functions with internal linkage ("using declaration referring
@@ -106,7 +108,7 @@ set(_imlui_android_common
 set(CMAKE_C_FLAGS_INIT   "${_imlui_android_common}")
 set(CMAKE_CXX_FLAGS_INIT
     "${_imlui_android_common} -D__BIONIC_CTYPE_INLINE=inline -stdlib++-isystem ${_imlui_android_stl}/include/c++/v1")
-set(_imlui_android_link "-resource-dir=${_imlui_android_res} -static-libstdc++ -L${_imlui_android_stl}/lib -Wl,--build-id=sha1 -Wl,--as-needed -Wl,--no-undefined -Wl,--gc-sections -Wl,-z,max-page-size=16384 -Wl,--exclude-libs,ALL")
+set(_imlui_android_link "-resource-dir=${_imlui_android_res} -static-libstdc++ -L${_imlui_android_stl}/lib -Wl,--build-id=sha1 -Wl,--as-needed -Wl,--no-undefined -Wl,--gc-sections -Wl,-z,max-page-size=16384 -Wl,--exclude-libs=libc++.a:libc++abi.a:libc++experimental.a:libunwind.a:libatomic.a:libclang_rt.builtins-${_imlui_android_arch}-android.a")
 set(CMAKE_SHARED_LINKER_FLAGS_INIT "${_imlui_android_link}")
 set(CMAKE_MODULE_LINKER_FLAGS_INIT "${_imlui_android_link}")
 set(CMAKE_EXE_LINKER_FLAGS_INIT    "${_imlui_android_link}")
