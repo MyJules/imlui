@@ -51,6 +51,18 @@
       }
     },
     {
+      "name": "clang-linux-debug",
+      "inherits": "clang-base",
+      "displayName": "Clang Debug on Linux, with libc++ (its std module from libc++.modules.json)",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_FLAGS": "-stdlib=libc++",
+        "CMAKE_EXE_LINKER_FLAGS": "-stdlib=libc++",
+        "CMAKE_SHARED_LINKER_FLAGS": "-stdlib=libc++"
+      }
+    },
+    {
       "name": "clang-fuzz",
       "inherits": "clang-base",
       "displayName": "Clang RelWithDebInfo + libFuzzer + AddressSanitizer + UBSan (tests/fuzz)",
@@ -68,7 +80,8 @@
     { "name": "clang-ship", "configurePreset": "clang-ship" },
     { "name": "clang-pak", "configurePreset": "clang-pak" },
     { "name": "clang-asan", "configurePreset": "clang-asan" },
-    { "name": "clang-fuzz", "configurePreset": "clang-fuzz" }
+    { "name": "clang-fuzz", "configurePreset": "clang-fuzz" },
+    { "name": "clang-linux-debug", "configurePreset": "clang-linux-debug" }
   ],
   "testPresets": [
     { "name": "clang-debug", "configurePreset": "clang-debug", "output": { "outputOnFailure": true } },
@@ -76,6 +89,7 @@
     { "name": "clang-pak", "configurePreset": "clang-pak", "output": { "outputOnFailure": true } },
     { "name": "clang-asan", "configurePreset": "clang-asan", "output": { "outputOnFailure": true } },
     { "name": "clang-fuzz", "configurePreset": "clang-fuzz", "output": { "outputOnFailure": true } },
+    { "name": "clang-linux-debug", "configurePreset": "clang-linux-debug", "output": { "outputOnFailure": true } },
     {
       "name": "clang-debug-headless",
       "inherits": "clang-debug",
@@ -86,6 +100,12 @@
       "name": "clang-asan-headless",
       "inherits": "clang-asan",
       "displayName": "clang-asan without a window or GPU: skips the GL smoke tests and the slow package tests (labels gl, package)",
+      "filter": { "exclude": { "label": "gl|package" } }
+    },
+    {
+      "name": "clang-linux-debug-headless",
+      "inherits": "clang-linux-debug",
+      "displayName": "clang-linux-debug without a window or GPU: skips the GL smoke tests and the slow package tests (labels gl, package)",
       "filter": { "exclude": { "label": "gl|package" } }
     }
   ]

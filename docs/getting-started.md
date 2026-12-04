@@ -7,8 +7,9 @@ imlui is a library. An app adds it to its CMake build in one of three ways (a gi
 
 ## Prerequisites
 
-imlui is developed on Windows with clang. Other compilers aren't tested, and CMake warns if the compiler isn't
-Clang.
+imlui is developed on Windows with clang. It also builds on Linux (x86_64, clang with libc++), where the headless
+tests pass; see [Building on Linux](development.md#building-on-linux). Other compilers aren't tested, and CMake warns
+if the compiler isn't Clang.
 
 | Tool | Notes |
 |---|---|
@@ -16,7 +17,8 @@ Clang.
 | **CMake ≥ 4.5** | imlui's modules `import std;`, and CMake 4.5 is the first to build the module `std` for clang on the MSVC STL (for any C++20-or-later target, nothing to set). |
 | **Ninja** | The presets use the Ninja generator, which CMake requires for C++ modules. |
 | **Visual Studio or Build Tools, with a Windows SDK** | On Windows, clang uses the MSVC STL and the Windows SDK libraries. If clang can't find them, configure from a *Developer PowerShell for VS*. imlui's modules `import std;`, which CMake builds from the STL's `modules/std.ixx` (MSVC toolset 14.36, Visual Studio 2022 17.6, or newer). Elsewhere the standard library must ship its module source (libc++ or libstdc++ with `*.modules.json`). |
-| OpenGL | Provided by the system driver (`find_package(OpenGL)`). |
+| OpenGL | Provided by the system driver, loaded at run time: nothing links the GL library (`imgui_impl_opengl3` loads it itself, and imlui asks SDL for the few GL functions it calls), so no GL dev package is needed. |
+| **Linux only** | **libc++ with its module source** (`libc++.modules.json`; the LLVM release archives have it, the `clang-linux-debug` preset passes `-stdlib=libc++`). For windows, SDL needs the **X11 or Wayland development packages** (`libx11-dev libxext-dev`, better also `libxcursor-dev libxi-dev libxrandr-dev libxfixes-dev libxss-dev`, and `libgl-dev libegl-dev` for SDL's OpenGL support; or `libwayland-dev libxkbcommon-dev wayland-protocols`): without either SDL's configure stops, unless you add `-DSDL_UNIX_CONSOLE_BUILD=ON` for a build without windows (the headless tests run, the window tests can't). |
 | Direct3D 12, Vulkan, Metal | For the SDL_GPU renderer (`ApplicationWindow { renderer = "gpu" }`): Direct3D 12 comes with the Windows SDK and the OS, Metal with macOS; Vulkan needs no SDK (SDL carries its headers and loads the system's loader at run time). |
 
 You don't install anything else. Dear ImGui 1.93.1 (docking branch), Lua 5.5.1, SDL 3.4.20, spdlog 1.15.3, stb_image 2.34 and zstd

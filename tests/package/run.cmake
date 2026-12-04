@@ -8,7 +8,11 @@
 #   cmake -DMODE=<subdirectory|fetchcontent|find_package|fetchcontent_find> -DSOURCE=<imlui source> -DWORK=<folder>
 #         -DGENERATOR=<...> -DMAKE_PROGRAM=<...> -DC_COMPILER=<...> -DCXX_COMPILER=<...> -DBUILD_TYPE=<...>
 #         [-DPREFIX=<installed imlui>] [-DMSVC_RUNTIME=<...>] [-DOWN_DEPS=ON] [-DSANITIZERS=<list>] [-DPACK=ON]
+#         [-DC_FLAGS=<...>] [-DCXX_FLAGS=<...>] [-DEXE_LINKER_FLAGS=<...>] [-DBUILD_RPATH=<...>]
 #         -P run.cmake
+#
+# The flags are the parent build's CMAKE_<...>: they choose the standard library (`-stdlib=libc++` in the
+# clang-linux-debug preset), which the consumer must share with the imlui it links, as it must share the MSVC runtime.
 #
 # PACK: the consumer is configured with IMLUI_PACK_RESOURCES=ON and IMLUI_DEV_PATHS=OFF, so its files (and, unless
 # imlui is installed, the library's) are in .pak archives next to it, which are copied with it.
@@ -21,6 +25,11 @@ set(args -G ${GENERATOR} -DCMAKE_MAKE_PROGRAM=${MAKE_PROGRAM} -DCMAKE_C_COMPILER
 if(MSVC_RUNTIME)
     list(APPEND args -DCMAKE_MSVC_RUNTIME_LIBRARY=${MSVC_RUNTIME})
 endif()
+foreach(var C_FLAGS CXX_FLAGS EXE_LINKER_FLAGS BUILD_RPATH)
+    if(NOT "${${var}}" STREQUAL "")
+        list(APPEND args "-DCMAKE_${var}=${${var}}")
+    endif()
+endforeach()
 if(OWN_DEPS)
     list(APPEND args -DIMLUI_CONSUMER_OWN_DEPS=ON)
 endif()
