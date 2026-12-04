@@ -203,7 +203,8 @@ leave ([Elements](elements.md#the-safe-area) for what an app sees). The mechanis
 main viewport, which everything that places itself already used:
 
 1. `platform::Window::safeArea()` holds the insets in window coordinates (ImGui's units) from `SDL_GetWindowSafeArea`
-   (on Android: the system bars', the system gestures' and the cutout's insets SDL's Java side reports), read again on
+   (on Android: the insets SDL's Java side reports: the system bars', the cutout's and the system gestures', which
+   the app's activity filters out, see [Getting started](getting-started.md#android-in-progress)), read again on
    `SDL_EVENT_WINDOW_SAFE_AREA_CHANGED` and every resize (a rotation), which wake the loop. All 0 on a desktop.
 2. Before each frame the Engine hands them to `imlui.runtime.safe_area` (`setPlatformSafeArea`), and right after
    `ImGui::NewFrame()` `applySafeArea()` adds them to the main viewport's work insets (`ImGuiViewportP::WorkInsetMin` /

@@ -546,6 +546,11 @@ flags. The activity (a subclass of `SDLActivity`) therefore, on Android 11 and l
   `APPEARANCE_LIGHT_STATUS_BARS | APPEARANCE_LIGHT_NAVIGATION_BARS` set or cleared. An activity that doesn't handle
   it logs SDL's "error handling message" once per change, harmless.
 
-The Android demo app (a repository of its own) has a `DemoActivity` that does all three. SDL's insets include the
-system gestures' (`systemGestures()`), so with gesture navigation the safe area also leaves out a band on the left and
-right edges, the back gesture's.
+- the gesture insets: SDL's surface (`SDLSurface.onApplyWindowInsets`) reports the system gestures' insets in the
+  safe area too, which with gesture navigation are a band on the left and right edges (the back gesture's) and a
+  taller one at the bottom: the whole UI would move inwards. They aren't for content (Android keeps only draggable
+  things out of them), so the activity returns a subclass of `SDLSurface` from `createSDLSurface` whose
+  `onApplyWindowInsets` sets `WindowInsets.Type.systemGestures()` and `mandatorySystemGestures()` to `Insets.NONE`
+  before calling SDL's: the safe area is then the bars and the cutout.
+
+The Android demo app (a repository of its own) has a `DemoActivity` that does all four.

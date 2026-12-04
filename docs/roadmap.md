@@ -192,9 +192,9 @@ Follow-ups not scheduled yet:
   `cmake/toolchains/android-clang.cmake` and `tools/android/build-toolchain.sh`), OpenGL ES 3.0, SDL_GPU on Vulkan as
   the default and logcat compile, and an app's `libmain.so` links (arm64-v8a, x86_64) and runs on the emulator (SDL_GPU on Vulkan and OpenGL ES 3.0: start-up, touch,
   the on-screen keyboard, rotation, pause and resume), with the content inside the safe area of an edge-to-edge
-  window ([The safe area](elements.md#the-safe-area)); left: real devices, and resources from the APK's assets. The
-  safe area SDL reports includes the back gesture's side bands (`systemGestures()`), which waste a few dp on each
-  side with gesture navigation: telling the gesture insets apart would need SDL's Java side to report them apart. iOS isn't started.
+  window ([The safe area](elements.md#the-safe-area)); left: real devices, and resources from the APK's assets. SDL's
+  surface counts the system gestures' insets in the safe area; an app's activity filters them out (see Getting
+  started), which SDL could do itself one day. iOS isn't started.
   Pen and touch input landed (touch scrolling with fling, nested scrolling and overscroll, `Canvas` pointer, hover and
   gesture events with every pen axis, a zoomable `ScrollView`; see [changelog](changelog.md)); left: checking it all on
   real hardware (it was verified through injected events only: the SDL event translation, the feel of the fling, the
