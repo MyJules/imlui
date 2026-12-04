@@ -14,6 +14,7 @@ import imlui.types.lua_convert;
 import imlui.types.type_builder;
 import imlui.runtime.layout_box;
 import imlui.runtime.owned_windows;
+import imlui.ui.scroll_indicator;
 
 export namespace imlui {
 
@@ -149,7 +150,8 @@ void NavigationRail::renderRail(Frame& frame, float height, Color color, float s
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, std::min(ImGui::GetStyle().ScrollbarSize, frame.dp(8)));
     const bool visible =
-        ImGui::BeginChild("##destinations", {w, regionH}, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+        ImGui::BeginChild("##destinations", {w, regionH}, ImGuiChildFlags_None,
+                          ImGuiWindowFlags_NoBackground | scrollbarFlags(std::nullopt));
     windows::note();
     ImGui::PopStyleVar(2);
     // Clipped away (scrolled out of view): the destinations aren't rendered, so their sizes in the layout cache stay
@@ -184,6 +186,7 @@ void NavigationRail::renderRail(Frame& frame, float height, Color color, float s
         ImGui::SetCursorScreenPos({q.x, iy});
         ImGui::Dummy({1.0f, bottomMargin});
     }
+    drawScrollIndicator(std::nullopt);
     ImGui::EndChild();
     md::popSurface();
     ImGui::SetCursorScreenPos(p);

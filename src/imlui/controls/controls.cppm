@@ -36,6 +36,10 @@ enum class TopAppBarVariant { Small, Center, Medium, Large };
 /// imlui.ui.enum_names. The skin picks one (Skin::overscroll) when the view's `overscroll` is unset.
 enum class Overscroll { Stretch, Bounce, None };
 
+/// How a scrolling view shows that it scrolls; its Lua names ("bars", "overlay", "none") are in imlui.ui.enum_names.
+/// Unset is the platform's (imlui.ui.scroll_indicator: overlay on Android and iOS, bars on the desktop).
+enum class Scrollbars { Bars, Overlay, None };
+
 /// A window caption button of a TitleBar: minimize, maximize, restore (shown instead of maximize while the window is
 /// maximized) or close.
 enum class CaptionButton { Minimize, Maximize, Restore, Close };

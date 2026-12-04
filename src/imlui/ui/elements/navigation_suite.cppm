@@ -20,6 +20,7 @@ import imlui.types.lua_convert;
 import imlui.types.type_builder;
 import imlui.runtime.layout_box;
 import imlui.runtime.owned_windows;
+import imlui.ui.scroll_indicator;
 
 export namespace imlui {
 
@@ -102,7 +103,7 @@ void renderDrawer(Frame& frame, float width, float height, Color color) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {pad, pad});
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, std::min(ImGui::GetStyle().ScrollbarSize, frame.dp(8)));
     const bool visible = ImGui::BeginChild("##drawer", {width, height}, ImGuiChildFlags_AlwaysUseWindowPadding,
-                                           ImGuiWindowFlags_NoBackground);
+                                           ImGuiWindowFlags_NoBackground | scrollbarFlags(std::nullopt));
     windows::note();
     ImGui::PopStyleVar(2);
     if (visible) {
@@ -113,6 +114,7 @@ void renderDrawer(Frame& frame, float width, float height, Color color) {
         frame.forEachChild([](Frame::Child& child) { child.render(); });
         ImGui::PopStyleVar();
     }
+    drawScrollIndicator(std::nullopt);
     ImGui::EndChild();
     md::popSurface();
 }
