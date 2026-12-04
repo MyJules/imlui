@@ -10,9 +10,15 @@ import android.os.Looper;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.RelativeLayout;
 
+import java.util.List;
+
+import org.libsdl.app.ImluiTextEdit;
 import org.libsdl.app.SDLActivity;
 import org.libsdl.app.SDLSurface;
 
@@ -41,6 +47,15 @@ import org.libsdl.app.SDLSurface;
  *
  * <p><b>System bar icons.</b> imlui sends {@link #COMMAND_SYSTEM_BARS} (SDL_SendAndroidMessage) when the app's
  * background turns light or dark: dark icons over a light background, light icons over a dark one.
+ *
+ * <p><b>The on-screen keyboard.</b> The window neither pans nor (edge to edge) resizes for the keyboard
+ * ({@code adjustResize}): {@link Surface} reports the keyboard's height over the window's bottom edge (the IME's window
+ * inset, frame by frame while it slides) to the C++ side ({@link #nativeKeyboardInset}), which lays the content out
+ * above it and scrolls the field being edited into view. Before each text input starts, imlui sends
+ * {@link #COMMAND_IME_OPTIONS} with the IME options (the action key: Done, Next, Search...), which SDL doesn't set;
+ * {@link #textEdit()} puts imlui's {@link ImluiTextEdit} in place of SDL's editor view to apply them. A field asking
+ * for another keyboard while it is up sends {@link #COMMAND_RESTART_INPUT} with its input type: the input restarts
+ * without the keyboard going down (src/wrap/text_input.cppm).
  */
 public class ImluiActivity extends SDLActivity {
     /**
@@ -50,8 +65,27 @@ public class ImluiActivity extends SDLActivity {
      */
     public static final int COMMAND_SYSTEM_BARS = 0x8100;
 
+    /**
+     * imlui's message with the IME options ({@code EditorInfo.imeOptions}: the action, flags) of the next text input:
+     * the C++ side's {@code platform::androidImeOptionsCommand} (src/wrap/text_input.cppm), the same number (the test
+     * android.constants checks).
+     */
+    public static final int COMMAND_IME_OPTIONS = 0x8101;
+
+    /**
+     * imlui's message that restarts the text input with an input type ({@code EditorInfo.inputType}), after
+     * {@link #COMMAND_IME_OPTIONS}: the C++ side's {@code platform::androidRestartInputCommand}.
+     */
+    public static final int COMMAND_RESTART_INPUT = 0x8102;
+
     /** The app's background is light: the bars' icons are dark. */
     private boolean mLightBackground = false;
+
+    /** The keyboard's height last reported to the C++ side, -1 before the first. */
+    private static int sKeyboardInset = -1;
+
+    /** The keyboard's height over the window's bottom edge, in pixels (src/wrap/text_input.cppm). */
+    private static native void nativeKeyboardInset(int inset);
 
     /** {@code libmain.so}, with SDL linked in. */
     @Override
@@ -70,10 +104,55 @@ public class ImluiActivity extends SDLActivity {
         return new Surface(context);
     }
 
-    /** SDL's surface, reporting the safe area without the system gestures' insets. */
+    /**
+     * SDL's surface, reporting the safe area without the system gestures' insets, and the keyboard's height
+     * ({@link #reportKeyboardInset}).
+     */
     public static class Surface extends SDLSurface {
+        /** An animation of the keyboard is running: its frames report the height, not the insets' end state. */
+        private boolean mKeyboardAnimating = false;
+
         public Surface(Context context) {
             super(context);
+            followKeyboard();
+        }
+
+        /**
+         * Reports the keyboard's height as it slides in and out (Android 11 and later): the content above it follows
+         * it. The end state Android dispatches to {@link #onApplyWindowInsets} as the animation starts is left out
+         * meanwhile, and the height it ends at is reported when it ends.
+         */
+        protected void followKeyboard() {
+            if (Build.VERSION.SDK_INT < 30 /* Android 11 (R) */) {
+                return;
+            }
+            setWindowInsetsAnimationCallback(
+                new WindowInsetsAnimation.Callback(WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                    @Override
+                    public void onPrepare(WindowInsetsAnimation animation) {
+                        if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
+                            mKeyboardAnimating = true;
+                        }
+                    }
+
+                    @Override
+                    public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
+                        reportKeyboardInset(insets);
+                        return insets;
+                    }
+
+                    @Override
+                    public void onEnd(WindowInsetsAnimation animation) {
+                        if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) {
+                            return;
+                        }
+                        mKeyboardAnimating = false;
+                        WindowInsets insets = getRootWindowInsets();
+                        if (insets != null) {
+                            reportKeyboardInset(insets);
+                        }
+                    }
+                });
         }
 
         @Override
@@ -84,6 +163,9 @@ public class ImluiActivity extends SDLActivity {
                     .setInsets(WindowInsets.Type.mandatorySystemGestures(), Insets.NONE)
                     .build();
                 super.onApplyWindowInsets(v, content);
+                if (!mKeyboardAnimating) {
+                    reportKeyboardInset(insets);
+                }
                 return insets;
             }
             return super.onApplyWindowInsets(v, insets);
@@ -94,6 +176,7 @@ public class ImluiActivity extends SDLActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         applyEdgeToEdge();
+        applySoftInputMode();
     }
 
     @Override
@@ -113,7 +196,83 @@ public class ImluiActivity extends SDLActivity {
             applySystemBarsAppearance();
             return true;
         }
+        if (handleTextInputMessage(command, param)) {
+            return true;
+        }
         return super.onUnhandledMessage(command, param);
+    }
+
+    // ---------------------------------------------------------------- the on-screen keyboard
+
+    /**
+     * The window neither pans nor (edge to edge) resizes for the keyboard: imlui lays the content out above it. The
+     * manifest imlui_add_app generates says the same; this is for an app's own manifest.
+     */
+    protected void applySoftInputMode() {
+        Window window = getWindow();
+        if (window != null) {
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+    }
+
+    /** imlui's text input messages ({@link #COMMAND_IME_OPTIONS}, {@link #COMMAND_RESTART_INPUT}), on the UI thread. */
+    protected boolean handleTextInputMessage(int command, Object param) {
+        if (command != COMMAND_IME_OPTIONS && command != COMMAND_RESTART_INPUT) {
+            return false;
+        }
+        ImluiTextEdit edit = textEdit();
+        if (edit == null || !(param instanceof Integer)) {
+            return true;
+        }
+        int value = (Integer) param;
+        if (command == COMMAND_IME_OPTIONS) {
+            edit.imeOptions = value;
+        } else {
+            edit.setTextInputType(value);
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.restartInput(edit);
+            }
+        }
+        return true;
+    }
+
+    /**
+     * SDL's text editor view as imlui's {@link ImluiTextEdit}: made (in place of one SDL made) before SDL shows the
+     * keyboard, which only makes its own when there is none. Null before SDL's layout exists.
+     */
+    protected ImluiTextEdit textEdit() {
+        if (mTextEdit instanceof ImluiTextEdit) {
+            return (ImluiTextEdit) mTextEdit;
+        }
+        if (mLayout == null) {
+            return null;
+        }
+        if (mTextEdit != null) {
+            mLayout.removeView(mTextEdit);
+        }
+        ImluiTextEdit edit = new ImluiTextEdit(this);
+        // No size until SDL shows the keyboard and places it at the text input area (as SDL hides it).
+        mLayout.addView(edit, new RelativeLayout.LayoutParams(0, 0));
+        mTextEdit = edit;
+        return edit;
+    }
+
+    /** Tells the C++ side the keyboard's height over the window's bottom edge, when it changed. */
+    protected static void reportKeyboardInset(WindowInsets insets) {
+        if (Build.VERSION.SDK_INT < 30 /* Android 11 (R) */) {
+            return;
+        }
+        int inset = Math.max(0, insets.getInsets(WindowInsets.Type.ime()).bottom);
+        if (inset == sKeyboardInset) {
+            return;
+        }
+        sKeyboardInset = inset;
+        try {
+            nativeKeyboardInset(inset);
+        } catch (UnsatisfiedLinkError e) {
+            // A libmain.so without imlui's text input: nothing to tell.
+        }
     }
 
     /** Lays the window out behind the system bars and the cutout, with transparent bars (Android 11 and later). */

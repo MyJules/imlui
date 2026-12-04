@@ -569,17 +569,20 @@ ABIs (one `lib/<abi>/libmain.so` each, as Gradle's are) isn't written yet.
 
 **`ImluiActivity`** (`android/java/org/imlui/ImluiActivity.java`) is SDL's `SDLActivity` set up for imlui: it loads
 `libmain.so` (SDL is linked into it: there is no `libSDL3.so`) and calls its `main`, keeps the window edge to edge
-with the safe area that imlui expects, and applies imlui's requests for the system bars' icons (below). It is used
-as is (the manifest names it); an app that needs Java of its own (an intent, a permission request) subclasses it,
-passes the file in `JAVA_SOURCES` and names the class in `ACTIVITY`. Its methods are all overridable (`getLibraries`,
-`getMainFunction`, `createSDLSurface`, `applyEdgeToEdge`, `applySystemBarsAppearance`). SDL's Java side
+with the safe area that imlui expects, applies imlui's requests for the system bars' icons and sets up the on-screen
+keyboard (both below). It is used as is (the manifest names it); an app that needs Java of its own (an intent, a
+permission request) subclasses it, passes the file in `JAVA_SOURCES` and names the class in `ACTIVITY`. Its methods
+are all overridable (`getLibraries`, `getMainFunction`, `createSDLSurface`, `applyEdgeToEdge`,
+`applySystemBarsAppearance`, `applySoftInputMode`, `handleTextInputMessage`, `textEdit`). SDL's Java side
 (`org.libsdl.app`) is vendored unmodified with SDL, from the same release
-(`external/SDL/android-project/app/src/main/java`).
+(`external/SDL/android-project/app/src/main/java`); imlui adds one class to its package,
+`android/java/org/libsdl/app/ImluiTextEdit.java` (below).
 
 **Underneath.** On Android `imlui_add_app` makes `<target>` a shared library named `main` (`libmain.so`, what
 `SDLActivity` loads), with the version script `android/libmain.map`: it exports only `main` (the activity's
-`getMainFunction()`) and SDL's `JNI_OnLoad`, which registers SDL's Java methods when the library loads and must stay
-in its dynamic symbols. Everything else is local, so `--gc-sections` drops what nothing calls. The library links the
+`getMainFunction()`), SDL's `JNI_OnLoad`, which registers SDL's Java methods when the library loads and must stay
+in its dynamic symbols, and `ImluiActivity`'s own native methods (`Java_org_imlui_ImluiActivity_*`, which Java looks
+up by name: the keyboard's height). Everything else is local, so `--gc-sections` drops what nothing calls. The library links the
 C++ runtime statically and hides it (`--exclude-libs` on the runtime's archives, in the toolchain file), so an app is
 one `libmain.so`, which needs only system libraries: `libc`, `libm`, `libdl`, `liblog`, `libandroid` and `libGLESv3`
 (and `libGLESv1_CM` and `libGLESv2`, which SDL links and which provide some of the same GL functions; every device has
@@ -632,3 +635,21 @@ flags. `ImluiActivity` does the four things below on Android 11 and later (SDL r
   things out of them), so `createSDLSurface` returns `ImluiActivity.Surface`, whose `onApplyWindowInsets` sets
   `WindowInsets.Type.systemGestures()` and `mandatorySystemGestures()` to `Insets.NONE` before calling SDL's: the safe
   area is then the bars and the cutout.
+
+**The on-screen keyboard.** imlui lays the content out above the keyboard and scrolls the field being typed in into
+view ([Elements](elements.md#the-on-screen-keyboard), [Architecture](architecture.md#on-screen-keyboard)); the window
+itself must neither pan nor resize for it, and imlui must know how high it is. `ImluiActivity` does three things for
+that (an activity of an app's own does the same, or does without: the keyboard then pans the window as SDL's does):
+
+- the soft input mode `adjustResize` (`applySoftInputMode()`, and `android:windowSoftInputMode` in the manifest
+  `imlui_add_app` writes): edge to edge (Android 11 and later) the window then neither pans nor resizes, and gets
+  the keyboard's insets instead (on Android 10, outside edge to edge, it is resized, which imlui lays out the same);
+- the keyboard's height: `ImluiActivity.Surface` reports the IME's window inset (`WindowInsets.Type.ime()`, pixels
+  over the window's bottom edge) through the native method `nativeKeyboardInset`, from `onApplyWindowInsets` and,
+  while the keyboard slides, from a `WindowInsetsAnimation` callback's `onProgress` (so the content follows it);
+- the keyboard's action key and type: SDL sets no IME options, so imlui sends them (`SDL_SendAndroidMessage(0x8101,
+  imeOptions)`, `COMMAND_IME_OPTIONS`) before each text input starts, and `textEdit()` puts
+  `org.libsdl.app.ImluiTextEdit` in place of SDL's invisible editor view (SDL only makes its own when there is none):
+  a subclass in SDL's package, whose `onCreateInputConnection` adds them. A field that asks for another keyboard while
+  it is up sends `0x8102` (`COMMAND_RESTART_INPUT`) with its input type, and the input restarts with it
+  (`InputMethodManager.restartInput`). The test `android.constants` checks the numbers.

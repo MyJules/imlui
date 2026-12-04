@@ -8,6 +8,7 @@ export module imlui.controls;
 import std;
 
 import imlui.color;
+export import imlui.input.keyboard;
 
 export namespace imlui {
 
@@ -91,6 +92,9 @@ struct TextFieldOptions {
     /// resolveSize values (itemWidth): a width of 0 is the natural 280dp, -1 fills (the TextField element passes -1
     /// when its width is unset).
     float width = 0, height = 0;
+    /// The on-screen keyboard it asks for while it is edited (its type, capitalization, autocorrection, action key).
+    /// The input (md::textFieldInput) sets password, passwordVisible and multiline from the options above.
+    keyboard::Options keyboard;
 };
 
 /// What a text field did this frame.
@@ -99,6 +103,7 @@ struct TextFieldResult {
     bool accepted = false;        ///< Enter pressed (single line)
     bool committed = false;       ///< the input lost focus (Enter, Tab, a click elsewhere) after an edit
     bool trailingClicked = false; ///< trailing icon clicked
+    bool active = false;          ///< being edited (the on-screen keyboard keeps the field in view)
 };
 
 /// A dropdown's (combo box's) anchor: a text-field look.

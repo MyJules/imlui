@@ -10,6 +10,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
+import imlui.runtime.keyboard_reveal;
 import imlui.widgets.spin_box;
 
 export namespace imlui {
@@ -73,7 +74,8 @@ constexpr int maxDecimals = 15;
 
 void SpinBox::declare(TypeBuilder<SpinBox>& type) {
     type.doc("A Material 3 numeric field with decrement and increment icon buttons, editing `value` (two-way) "
-             "in `from`..`to`.\n"
+             "in `from`..`to`. Typed in on a phone, it brings up a number pad (with a decimal point when "
+             "`decimals` > 0, and a minus key).\n"
              "Natural size: 200dp wide (`width`, raw), 56dp high.")
         .property("value", &SpinBox::value, &SpinBox::setValue)
         .animatable(false)
@@ -109,8 +111,11 @@ void SpinBox::render(Frame& frame) {
     // Clamped here: the widget builds a "%.<decimals>f" format, and a double has no more than 15 significant
     // decimal digits anyway.
     const int decimals = std::clamp(m_decimals, 0, maxDecimals);
-    if (skin().spinBox("##spin", &v, m_from, m_to, m_stepSize, decimals, m_label, frame.size("width"),
-                       m_variant == FieldVariant::Outlined, m_field)) {
+    const bool changed = skin().spinBox("##spin", &v, m_from, m_to, m_stepSize, decimals, m_label, frame.size("width"),
+                                        m_variant == FieldVariant::Outlined, m_field);
+    // Being typed in: the whole box stays in view above the on-screen keyboard (imlui.runtime.keyboard_reveal).
+    if (ImGui::IsItemActive()) keyboard::fieldBounds(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+    if (changed) {
         m_value = v;
         notify("value");
         emit("onValueModified", m_value);

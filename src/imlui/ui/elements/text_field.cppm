@@ -12,6 +12,7 @@ import imlui.types.frame;
 import imlui.types.lua_convert;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
+import imlui.runtime.keyboard_reveal;
 
 export namespace imlui {
 
@@ -19,7 +20,8 @@ export namespace imlui {
 ///
 /// Props:   text = "", label = "", placeholderText = "", leadingIcon = "", trailingIcon = "", supportingText = "",
 ///          variant = "filled" ("outlined"), password = false, echoMode = "normal" ("password"; "" is normal),
-///          readOnly = false, error = false, required = false, horizontal = false
+///          readOnly = false, error = false, required = false, horizontal = false, inputType = "text",
+///          capitalize = unset, autocorrect = unset, imeAction = unset (the on-screen keyboard)
 /// Raw:     width, height (TextArea only)
 /// Signals: onTextChanged(self, text), onAccepted(self, text), onTrailingClicked(self)
 /// Two-way: text
@@ -63,6 +65,18 @@ public:
     [[nodiscard]] bool horizontal() const;
     void setHorizontal(bool horizontal);
     [[nodiscard]] bool multiline() const;
+    /// The on-screen keyboard's type (a number pad, an e-mail keyboard...).
+    [[nodiscard]] keyboard::InputType inputType() const;
+    void setInputType(keyboard::InputType type);
+    /// Unset: the keyboard's default for the type (sentences for text).
+    [[nodiscard]] std::optional<keyboard::Capitalize> capitalize() const;
+    void setCapitalize(std::optional<keyboard::Capitalize> capitalize);
+    /// Unset: on for text, off for the other types and passwords.
+    [[nodiscard]] std::optional<bool> autocorrect() const;
+    void setAutocorrect(std::optional<bool> autocorrect);
+    /// The keyboard's action key; unset: the keyboard's own.
+    [[nodiscard]] std::optional<keyboard::ImeAction> imeAction() const;
+    void setImeAction(std::optional<keyboard::ImeAction> action);
 
 protected:
     bool m_multiline = false;
@@ -80,6 +94,7 @@ private:
     bool m_readOnly = false;
     bool m_error = false;
     FieldOptions m_field;
+    keyboard::Options m_keyboard;
 };
 
 } // namespace imlui
@@ -132,10 +147,26 @@ void TextField::declare(TypeBuilder<TextField>& type) {
         .property("horizontal", &TextField::horizontal, &TextField::setHorizontal)
         .doc("Fluent: the `label` at the left, in a column a third of the field's width, the control and its text "
              "in the rest (v9's horizontal Field). Material keeps its label in the field and ignores it.")
+        .property("inputType", &TextField::inputType, &TextField::setInputType)
+        .doc("The kind of text, which picks a phone's on-screen keyboard: `\"text\"` (default), `\"number\"` (a "
+             "number pad), `\"decimal\"` (with a decimal point and a minus key), `\"email\"`, `\"url\"` or "
+             "`\"phone\"`. With `password` it is a password keyboard (a PIN pad for the number types). Only a hint "
+             "for the keyboard: what is typed isn't checked, and a desktop ignores it.")
+        .property("capitalize", &TextField::capitalize, &TextField::setCapitalize)
+        .doc("Which letters a phone's keyboard capitalizes: `\"none\"`, `\"sentences\"`, `\"words\"` or "
+             "`\"characters\"`. Unset: sentences for `\"text\"`, none for the other types and passwords.")
+        .property("autocorrect", &TextField::autocorrect, &TextField::setAutocorrect)
+        .doc("Whether a phone's keyboard corrects and suggests words. Unset: on for `\"text\"`, off for the other "
+             "types and passwords.")
+        .property("imeAction", &TextField::imeAction, &TextField::setImeAction)
+        .doc("A phone keyboard's action key, which accepts the field (`onAccepted`) as Enter does: `\"done\"`, "
+             "`\"search\"`, `\"go\"`, `\"send\"` (the field stops being edited and the keyboard goes down) or "
+             "`\"next\"` (the next text field takes the focus, and the keyboard stays up; Enter does that on a desktop "
+             "too). Unset: the keyboard's own. A TextArea's Enter types a new line: it has no action key.")
         .signal<std::string>("onTextChanged", {"text"})
         .doc("Called on every edit, with the new `text` (after it was written back).")
         .signal<std::string>("onAccepted", {"text"})
-        .doc("Called when Enter is pressed, with the `text`.")
+        .doc("Called when Enter (a phone keyboard's action key) is pressed, with the `text`.")
         .signal<>("onTrailingClicked")
         .doc("Called when the trailing icon is clicked (the password visibility toggle too).");
 }
@@ -153,6 +184,7 @@ void TextField::render(Frame& frame) {
     o.readOnly = m_readOnly;
     o.error = m_error;
     o.field = m_field;
+    o.keyboard = m_keyboard;
     o.width = frame.size("width");
     o.height = frame.resolvedHeight(0.0f);
     // The field edits m_text in place, not a copy of it made every frame (a long text, many fields): ImGui writes the
@@ -160,6 +192,8 @@ void TextField::render(Frame& frame) {
     // fields run no Lua, so nothing else touches m_text during the call. Lua runs after it: notify() and the signals
     // (a handler may set `text` again; the sync assigns m_text, and the field shows it on the next frame).
     const TextFieldResult res = skin().textField("##tf", m_text, o);
+    // Being typed in: the whole field stays in view above the on-screen keyboard (imlui.runtime.keyboard_reveal).
+    if (res.active) keyboard::fieldBounds(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     if (res.changed) notify("text"); // writes the text back and emits onTextChanged(text)
     if (res.accepted) emit("onAccepted", m_text);
     if (res.trailingClicked) emit("onTrailingClicked");
@@ -192,6 +226,14 @@ void TextField::setRequired(bool required) { m_field.required = required; }
 bool TextField::horizontal() const { return m_field.horizontal; }
 void TextField::setHorizontal(bool horizontal) { m_field.horizontal = horizontal; }
 bool TextField::multiline() const { return m_multiline; }
+keyboard::InputType TextField::inputType() const { return m_keyboard.type; }
+void TextField::setInputType(keyboard::InputType type) { m_keyboard.type = type; }
+std::optional<keyboard::Capitalize> TextField::capitalize() const { return m_keyboard.capitalize; }
+void TextField::setCapitalize(std::optional<keyboard::Capitalize> capitalize) { m_keyboard.capitalize = capitalize; }
+std::optional<bool> TextField::autocorrect() const { return m_keyboard.autocorrect; }
+void TextField::setAutocorrect(std::optional<bool> autocorrect) { m_keyboard.autocorrect = autocorrect; }
+std::optional<keyboard::ImeAction> TextField::imeAction() const { return m_keyboard.action; }
+void TextField::setImeAction(std::optional<keyboard::ImeAction> action) { m_keyboard.action = action; }
 
 std::optional<ImVec2> TextField::intrinsicSize(const Frame& frame, float maxWidth) {
     const float height = frame.size("height");

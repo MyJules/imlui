@@ -7,12 +7,18 @@
 // the insets are 0 and the work rect is what it always was.
 //
 // Tests and previews set insets without a device (injectSafeArea, in dp; Lua: native.injectSafeArea).
-// Main thread only, like ImGui.
+//
+// The on-screen keyboard (imlui.input.keyboard) takes the bottom of the work rect too while it is up: the bottom inset
+// is the larger of the safe area's and the keyboard's height (which reaches from the window's bottom edge, over the
+// navigation bar), so the content lays out above the keyboard, as Android's adjustResize would have it.
+// safeAreaInsets() leaves the keyboard's part out: it is the system bars' and the cutout's. Main thread only, like
+// ImGui.
 export module imlui.runtime.safe_area;
 
 import std;
 
 import imgui;
+import imlui.input.keyboard;
 import imlui.theme.dpi;
 
 export namespace imlui {
@@ -37,12 +43,12 @@ void setPlatformSafeArea(SafeInsets insets);
 void injectSafeArea(std::optional<SafeInsets> dp);
 /// What injectSafeArea() set, in dp; nullopt while the platform's insets apply.
 [[nodiscard]] std::optional<SafeInsets> injectedSafeArea();
-/// Call right after ImGui::NewFrame(): insets the main viewport's work rect by the safe area (the injected insets, else
-/// the platform's), each pair of opposite insets shrunk to fit when the window is smaller than they are. Nothing while
-/// they are 0.
+/// Call right after ImGui::NewFrame() and keyboard::beginFrame(): insets the main viewport's work rect by the safe area
+/// (the injected insets, else the platform's), each pair of opposite insets shrunk to fit when the window is smaller
+/// than they are, and at the bottom by the on-screen keyboard where it reaches higher. Nothing while they are 0.
 void applySafeArea();
 /// The current frame's safe-area insets of the main viewport, in screen coordinates: how far its work rect is inside
-/// its main rect on each side. 0 without an ImGui context.
+/// its main rect on each side, without the on-screen keyboard's part. 0 without an ImGui context.
 [[nodiscard]] SafeInsets safeAreaInsets();
 
 } // namespace imlui
@@ -55,6 +61,10 @@ namespace {
 
 SafeInsets platformInsets;
 std::optional<SafeInsets> injected;
+/// How much of this frame's bottom work inset is the on-screen keyboard's (beyond the safe area's), and the frame.
+float keyboardPart = 0.0f;
+int keyboardPartFrame = -1;
+const ImGuiContext* keyboardPartIn = nullptr;
 
 /// `a` and `b`, opposite insets, scaled down together to fit in `extent` (a window smaller than its bars).
 void fit(float& a, float& b, float extent) {
@@ -82,13 +92,24 @@ void applySafeArea() {
         const float s = dpiScale();
         in = {injected->top * s, injected->right * s, injected->bottom * s, injected->left * s};
     }
-    if (in.empty()) return;
+    keyboardPart = 0.0f;
+    keyboardPartFrame = ImGui::GetFrameCount();
+    keyboardPartIn = ImGui::GetCurrentContext();
+    const float keyboardInset = keyboard::inset();
+    if (in.empty() && keyboardInset <= 0.0f) return;
     auto* vp = static_cast<ImGuiViewportP*>(ImGui::GetMainViewport());
     // On top of what ImGui locked for this frame (a main menu bar's space, from the last frame).
     const float w = vp->Size.x - vp->WorkInsetMin.x - vp->WorkInsetMax.x;
     const float h = vp->Size.y - vp->WorkInsetMin.y - vp->WorkInsetMax.y;
     fit(in.left, in.right, w);
     fit(in.top, in.bottom, h);
+    // The keyboard covers the bottom from the window's edge up, the navigation bar's inset included: the larger one
+    // counts, and never more than the height the top inset leaves.
+    if (keyboardInset > in.bottom) {
+        const float bottom = std::min(keyboardInset, std::max(h - in.top, in.bottom));
+        keyboardPart = std::round(bottom) - std::round(in.bottom);
+        in.bottom = bottom;
+    }
     vp->WorkInsetMin.x += std::round(in.left);
     vp->WorkInsetMin.y += std::round(in.top);
     vp->WorkInsetMax.x += std::round(in.right);
@@ -99,8 +120,11 @@ void applySafeArea() {
 SafeInsets safeAreaInsets() {
     if (!ImGui::GetCurrentContext()) return {};
     const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const float keyboard = keyboardPartIn == ImGui::GetCurrentContext() && keyboardPartFrame == ImGui::GetFrameCount()
+                               ? keyboardPart
+                               : 0.0f;
     return {vp->WorkPos.y - vp->Pos.y, (vp->Pos.x + vp->Size.x) - (vp->WorkPos.x + vp->WorkSize.x),
-            (vp->Pos.y + vp->Size.y) - (vp->WorkPos.y + vp->WorkSize.y), vp->WorkPos.x - vp->Pos.x};
+            (vp->Pos.y + vp->Size.y) - (vp->WorkPos.y + vp->WorkSize.y) - keyboard, vp->WorkPos.x - vp->Pos.x};
 }
 
 } // namespace imlui

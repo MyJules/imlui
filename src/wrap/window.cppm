@@ -35,6 +35,7 @@ export import imlui.platform.graphics_api;
 import imlui.platform.opengl_backend;
 import imlui.platform.pointer_events;
 import imlui.platform.render_backend;
+import imlui.platform.text_input;
 export import imlui.platform.window_hit;
 
 export namespace imlui::platform {
@@ -598,6 +599,8 @@ bool Window::open(GraphicsApi requested) {
     // The script was loaded at the primary monitor's scale; the window's may be another (it opened elsewhere).
     onContentScale(contentScaleOf(m_window));
     updateSafeArea();
+    // The on-screen keyboard a field asks for, its height (imlui.platform.text_input): over the backend's IME callback.
+    installTextInput(m_window);
     m_hadEvents = false;
     return true;
 }
@@ -610,6 +613,7 @@ void Window::destroy() {
         m_watching = false;
     }
     if (m_backend) {
+        uninstallTextInput();
         m_backend->detach();
         m_backend.reset();
     }
@@ -816,6 +820,8 @@ void Window::handleEvent(const SDL_Event& event) {
         m_hadEvents = true;
     // Pen, finger and pinch events (imlui.input.pointer_input), and the pen's mouse events marked as the pen's.
     if (forwardPointerEvent(event, m_window, queued)) m_hadEvents = true;
+    // The on-screen keyboard shown, hidden or changing height (imlui.platform.text_input): a frame laid out for it.
+    if (handleTextInputEvent(event)) m_hadEvents = true;
     switch (event.type) {
     case SDL_EVENT_QUIT: m_shouldClose = true; break;
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
@@ -1010,6 +1016,8 @@ void Window::beginFrame() {
         log::info("docking {}", m_docking ? "on" : "off");
     }
     if (m_backend) {
+        // Before the backend's NewFrame, which may start or stop the text input: the keyboard the field asks for.
+        syncTextInput();
         m_backend->newFrame();
         const int queued = imguiQueuedEvents();
         ImGui_ImplSDL3_NewFrame();

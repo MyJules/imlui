@@ -13,7 +13,7 @@
 #     ImluiActivity loads and whose `main` it calls), exporting only `main` and SDL's JNI_OnLoad (android/libmain.map),
 #     plus the target <target>_apk, which packages it into <runtime output dir>/<target>-<ABI>.apk (the runtime output
 #     dir: CMAKE_RUNTIME_OUTPUT_DIRECTORY, else the current binary dir): SDL's Java side (vendored with SDL,
-#     external/SDL/android-project), ImluiActivity and JAVA_SOURCES through javac and d8, a manifest and resources
+#     external/SDL/android-project), ImluiActivity (android/java) and JAVA_SOURCES through javac and d8, a manifest and resources
 #     through aapt2, libmain.so stripped, stored uncompressed and 16 KB-aligned (zipalign -P 16), signed with
 #     apksigner. Not built by `all`: `cmake --build <dir> --target <target>_apk`. Everything else (warnings,
 #     imlui_add_resources) the app adds as for any target. The options only matter on Android, and are checked
@@ -247,7 +247,10 @@ function(imlui_add_app target)
     endif()
 
     file(GLOB_RECURSE sdl_java CONFIGURE_DEPENDS ${sdl_java_dir}/*.java)
-    set(all_java ${sdl_java} ${android_dir}/java/org/imlui/ImluiActivity.java ${java_sources})
+    # imlui's: ImluiActivity, and ImluiTextEdit, its subclass of SDL's text editor view (in SDL's package, whose
+    # constructor it needs).
+    file(GLOB_RECURSE imlui_java CONFIGURE_DEPENDS ${android_dir}/java/*.java)
+    set(all_java ${sdl_java} ${imlui_java} ${java_sources})
     list(TRANSFORM all_java REPLACE "^(.*)$" "\"\\1\"" OUTPUT_VARIABLE quoted)
     list(JOIN quoted "\n" quoted)
     file(CONFIGURE OUTPUT ${work}/java_sources.txt CONTENT "${quoted}\n" @ONLY)

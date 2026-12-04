@@ -234,6 +234,71 @@ with the theme's window background, sends `SDL_SendAndroidMessage(Window::androi
 background turns light or dark, and the activity (`ImluiActivity.COMMAND_SYSTEM_BARS`) applies it on its UI thread
 ([Getting started](getting-started.md#android-in-progress)).
 
+### On-screen keyboard
+
+A phone's on-screen keyboard (the IME) covers the bottom of the window while text is typed. What a field asks of it,
+where it is and what the system does with it go through three modules ([Elements](elements.md#the-on-screen-keyboard)
+for what an app sees):
+
+1. **`imlui.input.keyboard`** (a base module, namespace `imlui::keyboard`) holds the state. The text input being
+   edited asks for its keyboard each frame (`request(Options)`: `InputType`, password and multi-line, `Capitalize`,
+   autocorrect, `ImeAction`): `md::textFieldInput` for every skin's `TextField` / `TextArea` from
+   `TextFieldOptions::keyboard` (the element's `inputType`, `capitalize`, `autocorrect`, `imeAction`), and
+   `md::spinBoxInput` (a number pad). The platform reports the keyboard's height over the window's bottom edge
+   (`setPlatformInset`, window coordinates) and whether it is shown; `inject(dp)` (`native.injectKeyboard`) replaces
+   both for tests. `beginFrame()`, right after `ImGui::NewFrame()` in the Engine and the test harness, fixes the
+   frame's `inset()`.
+2. **The layout** (`imlui.runtime.safe_area`): `applySafeArea()` takes the inset off the bottom of the main viewport's
+   work rect, where it reaches higher than the safe area's bottom (it counts from the window's edge, over the
+   navigation bar). Everything placed in the work rect ends above the keyboard, as Android's `adjustResize` resizes
+   a window: the content, a `ScrollView` filling it (shorter, so it scrolls further), bottom bars, dialogs and
+   snackbars. `safeAreaInsets()` (`safeArea()`) leaves the keyboard's part out; `keyboardInset()` reads it in dp.
+3. **The field in view** (`imlui.runtime.keyboard_reveal`): after the tree, `keepActiveInputInView()` scrolls the
+   windows the active text input is in, innermost first and then each parent (as ImGui's `ScrollToRect` does), until
+   the field is inside each one's visible part (its inner clip rect, cut at the keyboard's top) with a 16dp margin:
+   the whole field that `TextField` and `SpinBox` report (`fieldBounds`: the container and its supporting text), or
+   the caret's line (ImGui's IME position) for another input or a field taller than the room. It does so when the
+   input becomes active, when the room changes (the keyboard came, slid, changed height) and when the text is edited,
+   not on other frames, so the user may scroll it away meanwhile; never while no keyboard is up (a desktop).
+
+**Why the work rect and not a pan or padding.** With a pan (Android's `adjustPan`, or moving the whole UI up) the top
+of the app goes off screen with the field, and a field at the bottom of a `ScrollView` that already shows its end
+can't come up at all; padding each scroll view's content at its end (Compose's `imePadding`) would need every
+scrolling element to take part, and a field outside one (a chat's input row under a list) would stay covered. Ending
+the work rect at the keyboard is the one place everything already lays out against (the safe area), and scrolling
+then only has to bring the field into its windows' visible part.
+
+**The platform** (`imlui.platform.text_input`, the wrapper):
+
+- It wraps the ImGui backend's IME callback (`Platform_SetImeDataFn`, `installTextInput()` from `Window::open`), so
+  the text input starts with the field's properties (`SDL_StartTextInputWithProperties`; `textInputProperties()`
+  maps the options to SDL's type, capitalization, autocorrect and multi-line, and to Android's `inputType` and
+  `imeOptions`, also passed as `SDL_PROP_TEXTINPUT_ANDROID_INPUTTYPE_NUMBER`) before the backend's own
+  `SDL_StartTextInput` finds it on. Single-line fields say so: SDL's default is multi-line, which gives no action key.
+  A field asking for another keyboard while the text input is on (a tap from an e-mail field to a number field) gets
+  it each frame (`syncTextInput()`, from `Window::beginFrame`): SDL's properties updated and, on Android, the
+  input restarted with the new type (`androidRestartInputCommand`), the keyboard staying up.
+- **Next**: a single-line field accepted with `ImeAction::Next` (Enter: Android's action key sends it) calls
+  `keyboard::focusNext()`; the next text input submitted on that frame (not read-only, disabled or inert) calls
+  `ImGui::SetKeyboardFocusHere()`, and while the focus is on its way (`hopping()`, a few frames at most) the stop the
+  backend would make in between is held back, so the keyboard doesn't go down and up again.
+- **The system hiding the keyboard**: Back (SDL's editor view turns it into `SDL_StopTextInput`) and the keyboard's
+  own hide key send `SDL_EVENT_SCREEN_KEYBOARD_HIDDEN` while the field is still edited; `keyboard::hiddenBySystem()`,
+  and the next `beginFrame()` stops the editing (`ImGui::ClearActiveID`), as Back does with a hardware keyboard. The
+  field doesn't stay active without a keyboard (before, a tap on it then didn't bring the keyboard back, and a
+  rotation did). A hide the module's own stop caused comes within a second of it and is told apart; a field that
+  became active meanwhile asks for the keyboard again (SDL doesn't show it while it still thinks it shown). A tap on a
+  field still being edited (`keyboard::requestShow()`) shows a hidden keyboard too.
+- **Android** (`ImluiActivity`, [Getting started](getting-started.md#android-in-progress)): the window's soft input
+  mode is `adjustResize`, which edge to edge neither resizes nor pans it; `ImluiActivity.Surface` reports the IME's
+  window inset (`WindowInsets.Type.ime()`), frame by frame while it slides (a `WindowInsetsAnimation` callback), to
+  the native method `ImluiActivity.nativeKeyboardInset` (exported by `android/libmain.map`), which stores it and wakes
+  the loop with an SDL event of the module's own (`handleTextInputEvent`). SDL sets no IME options (no action key);
+  the module sends them first (`androidImeOptionsCommand`), and the activity puts `org.libsdl.app.ImluiTextEdit`, a
+  subclass of SDL's editor view in SDL's package (its constructor is package private; SDL's sources stay unmodified),
+  in place of SDL's, which adds them when the keyboard connects. The keyboard's action key reaches the app as Enter
+  (Android's `BaseInputConnection.performEditorAction`). The test `android.constants` checks the messages' numbers.
+
 ### Back
 
 **Back** is Android's Back button or back gesture, or a keyboard's Browser Back key on a desktop: SDL delivers both as
@@ -1952,6 +2017,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.opengl_backend` | `OpenGLBackend`: an SDL GL 3.3 core context, `imgui_impl_opengl3`. The only module with GL headers; the few GL functions it calls itself come from `SDL_GL_GetProcAddress`, so nothing links the GL library (`imgui_impl_opengl3` loads its own) |
 | `imlui.platform.gpu_backend` | `GpuBackend`: `create(GraphicsApi)` makes an SDL_GPU device (null when SDL can't), which claims the window; `imgui_impl_sdlgpu3`. The only module with `SDL_gpu.h` |
 | `imlui.platform.pointer_events` | `forwardPointerEvent(event, window, queuedBefore)` and `imguiQueuedEvents()`: after the ImGui backend handled an SDL event, marks the mouse events it queued for a pen (`SDL_PEN_MOUSEID`) as `ImGuiMouseSource_Pen` (the backend says mouse), and hands the main window's pen, finger and pinch events to `imlui.input.pointer_input` (SDL's pen-made fingers left out). Injected input owns ImGui's mouse until the next real pointer event (`pointerInjected()`, called by `native`'s injectors; `pointerIsInjected()`): meanwhile `dropOsPointerReadings(queuedBefore)`, after `ImGui_ImplSDL3_NewFrame()`, drops the mouse positions and the hovered viewport the backend read from the OS pointer, so an injected click doesn't depend on where the real pointer is (see [Development](development.md#scripted-ui-tests)). After the touch mouse's button-up (`SDL_TOUCH_MOUSEID`), `touchMouseLifted()` queues ImGui's mouse away (no position): ImGui's trickling input queue handles the release at the finger first, so nothing stays hovered after a tap (`native.injectTouch` calls it too). See [Pen and touch](lua-api.md#pen-and-touch) |
+| `imlui.platform.text_input` | The on-screen keyboard's platform side (see [On-screen keyboard](#on-screen-keyboard)): `textInputProperties(keyboard::Options)` (pure: `TextInputProperties`, SDL's `SdlTextInputType` / `SdlCapitalization`, autocorrect, multi-line, Android's `inputType` and `imeOptions`), `installTextInput(window)` / `uninstallTextInput()` (around the ImGui backend's IME callback), `handleTextInputEvent` (keyboard shown or hidden, the activity's height report), `syncTextInput()` (before each frame: a changed request, a held-back stop, a keyboard asked for again); `androidImeOptionsCommand`, `androidRestartInputCommand` (ImluiActivity's messages); the JNI method `Java_org_imlui_ImluiActivity_nativeKeyboardInset` |
 | `imlui.platform.system_fonts` | `systemFontFolder()`: the OS's font folder (`SHGetKnownFolderPath(FOLDERID_Fonts)` on Windows; nullopt elsewhere). See [System fonts](#system-fonts) |
 | `imlui.platform.leak_report` | The debug CRT's heap tracking (the library's only file with `crtdbg.h`): `heapCheckpoint()` / `leaksSince()` (the blocks allocated after a checkpoint and still live), the exit-time leak report (`enableExitLeakReport`: the Engine, the test executable), `LeakIgnoreScope` and `newUntilExit<T>()` (a never-deleted singleton left out of the report, emptied right before it). No-ops outside debug builds on Windows. See [Development](development.md#the-exit-time-leak-report) |
 | `imlui.platform.memory` | `privateBytes()` (the process's private bytes: `GetProcessMemoryInfo` on Windows; on Linux `RssAnon + VmSwap` of `/proc/self/status`, as Linux commits lazily; nullopt elsewhere), for the Engine's log line after a Lua memory trim and `imlui_bench drop`; `privateWorkingSet()` (its part in physical memory, Task Manager's number: `PROCESS_MEMORY_COUNTERS_EX2`; Linux: `RssAnon`) and `heapBytes()` (the bytes allocated in every heap of the process: `HeapSummary` over `GetProcessHeaps`; with glibc, malloc's own count, `mallinfo2`), for the memory stats |
@@ -1963,12 +2029,14 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 
 ### Input (`src/imlui/input/`)
 
-A base module: the platform wrapper `imlui.platform.pointer_events` feeds it from SDL's events, so it sits in the
-bottom layer with the wrappers and imports only them and `imlui.diag.cache_registry`.
+Base modules: the platform wrappers `imlui.platform.pointer_events` and `imlui.platform.text_input` feed them from
+SDL's events, so they sit in the bottom layer with the wrappers and import only them and the base modules
+(`imlui.diag.cache_registry`, `imlui.theme.dpi`).
 
 | Module | Purpose |
 |---|---|
 | `imlui.input.key_chord` | `tryParseKeyChord("Ctrl+Shift+R")`: a chord's text as an ImGui key chord, or why it isn't one (`std::expected`; the scripts' `shortcut()`); `parseKeyChord(text, what)`: the same for a dev hotkey (the memory overlay's, the fresh reload's), logged and 0 when it can't be read |
+| `imlui.input.keyboard` | The on-screen keyboard's state (namespace `imlui::keyboard`, see [On-screen keyboard](#on-screen-keyboard)): `Options` (`InputType`, `Capitalize`, `ImeAction`, password, multi-line, signed), `request` / `requested` (the active text input's, this frame), `requestShow` / `takeShowRequest`, `focusNext` / `takeFocusNext` / `hopping` (the Next action), `setPlatformInset` / `setPlatformShown` / `hiddenBySystem` (the platform), `inject` / `injected` (dp; `native.injectKeyboard`), `beginFrame` (after `NewFrame`: the frame's inset, the editing stopped after a system hide), `inset` / `visible`, `reset` |
 | `imlui.input.pointer_input` | Pen and touch beyond ImGui's mouse (namespace `imlui::pointer`): fed by the platform and the injectors (`penMotion`, `penAxis`, `penButton`, `penTouch`, `penProximity`, `touch`, `pinch`), read per frame (`penSamples`: one `PenSample` per pen update, `Down`/`Move`/`Up` while touching and `Hover` in range above the tablet, `pen` (with distance, slider and tangential pressure), `lastPenDown`, `touchSamples`, `fingers`, `pinchScale`); what is fed while frame N is current belongs to frame N + 1, like ImGui's input queue |
 
 ### Color (`src/imlui/color/`)
@@ -2126,7 +2194,8 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | `imlui.runtime.touch_scroll` | Touch-driven scrolling (namespace `imlui::touch`): a touch press held until it moves past the slop (`pressHeld`, `heldTap` for widgets that wait), the innermost scroll view that `offer`s itself along the drag's axis taking it with the offered views around it along that axis (the chain: each frame's move, the finger's or the fling's, goes to the innermost view as far as its range goes and the rest outwards, from what each view reported last frame through `scrolled`; `scrollDelta`, `holdActive`: ImGui's active item moves to the view), the fling after a fast release, the overscroll of what no view of the chain takes (`overscroll`: rubber-banded while held, bounded by `overscrollLimit`, a critically damped spring back, a fling's bounce), the press's `zoomView` (the innermost zoomable view under it) and `takePress` (a second finger: the view zooms instead of scrolling), `claimPinch` / `pinchClaimed` (the innermost element under the mouse takes a trackpad's pinch), `wheelZoom` / `claimWheelZoom` / `wheelZoomClaimed` (Ctrl + mouse wheel: the innermost zoomable view under the mouse takes it, and the app's own Ctrl + wheel zoom leaves it), `claimPress` (a `Canvas` keeping its fingers) |
 | `imlui.runtime.back_press` | Back (namespace `imlui::back`, see [Back](#back)): `pending` (`ImGuiKey_AppBack` went down this frame, not taken), `take` (once per press), `dismissPressed` (Escape, or Back taken unless a text field is being typed in: what a `Dialog` and a modal drawer close on), `finishFrame` (after the tree: an active text field stops, the top non-modal popup closes; true when the app's `onBack` handlers get it) |
 | `imlui.runtime.save_hooks` | `SaveHook` (a function registered for as long as the object lives; movable), `saveNow()` (calls them all, in order: what an owner held back for a later frame is saved now, before a phone's OS may kill the app; see [App lifecycle](#app-lifecycle)), `saveHookCount`; the cache registry's `saveHooks` |
-| `imlui.runtime.safe_area` | The safe area (see [Safe area](#safe-area)): `SafeInsets`, `setPlatformSafeArea` (the Engine, from the window), `injectSafeArea` / `injectedSafeArea` (dp; `native.injectSafeArea`), `applySafeArea` (after `ImGui::NewFrame()`: the main viewport's work rect inset by it), `safeAreaInsets` (this frame's, from the work rect) |
+| `imlui.runtime.safe_area` | The safe area (see [Safe area](#safe-area)): `SafeInsets`, `setPlatformSafeArea` (the Engine, from the window), `injectSafeArea` / `injectedSafeArea` (dp; `native.injectSafeArea`), `applySafeArea` (after `ImGui::NewFrame()` and `keyboard::beginFrame()`: the main viewport's work rect inset by it, and at the bottom by the on-screen keyboard where it reaches higher), `safeAreaInsets` (this frame's, from the work rect, without the keyboard's part) |
+| `imlui.runtime.keyboard_reveal` | The field being typed in kept in view above the on-screen keyboard (namespace `imlui::keyboard`, see [On-screen keyboard](#on-screen-keyboard)): `fieldBounds` (a `TextField`'s or `SpinBox`'s whole field, this frame), `keepActiveInputInView` (after the tree: the active input's windows scrolled), `revealMargin` |
 | `imlui.runtime.draw_transform` | The visual props on the draw lists (namespace `imlui::draw`): `DrawMark` and `mark` (where an element's drawing begins), `DrawTransform` and `transform` (its vertices' alpha and positions, its clip rects, its child windows' draw lists, the foreground draw list's vertices), `setLayerBound` (a `Box` layer's bound) |
 
 ### UI (`src/imlui/ui/`)

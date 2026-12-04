@@ -31,6 +31,7 @@ import imlui.ui.enum_names;
 import imlui.runtime.frame_request;
 import imlui.runtime.layout_cache;
 import imlui.runtime.safe_area;
+import imlui.input.keyboard;
 import imlui.input.key_chord;
 import imlui.input.pointer_input;
 import imlui.platform.pointer_events;
@@ -386,6 +387,28 @@ constexpr NativeFn nativeFns[] = {
                  return std::max(0.0f, toFloat(lua::tonumber(state, i)));
              };
              injectSafeArea(SafeInsets{arg(1), arg(2), arg(3), arg(4)});
+         }
+         requestFrame();
+         return 0;
+     }},
+    // keyboardInset() -> dp: how high the on-screen keyboard reaches over the window's bottom edge this frame (0 while
+    // it is down, and on a desktop). The work rect already ends above it (imlui.input.keyboard,
+    // imlui.runtime.safe_area).
+    {"keyboardInset",
+     [](lua::State* state) -> int {
+         lua::pushnumber(state, static_cast<double>(keyboard::inset() / dpiScale()));
+         return 1;
+     }},
+    // injectKeyboard(dp) — an on-screen keyboard `dp` high, shown, from the next frame on, in place of the platform's
+    // (UI tests; a phone's layout previewed on a desktop); injectKeyboard(nil): the platform's again (none on a
+    // desktop).
+    {"injectKeyboard",
+     [](lua::State* state) -> int {
+         if (lua::isnoneornil(state, 1)) {
+             keyboard::inject(std::nullopt);
+         } else {
+             if (!lua::isnumber(state, 1)) lua::error(state, "injectKeyboard expects a height in dp or nil");
+             keyboard::inject(std::max(0.0f, toFloat(lua::tonumber(state, 1))));
          }
          requestFrame();
          return 0;
@@ -849,7 +872,8 @@ void registerNative(lua::State* state, NativeHooks* hooks) {
     }
     touchMouseFinger.reset();
     injectedPen = {};
-    injectSafeArea(std::nullopt); // nor its injected safe area
+    injectSafeArea(std::nullopt);   // nor its injected safe area
+    keyboard::inject(std::nullopt); // nor its injected keyboard
     lua::pushlightuserdata(state, hooks);
     lua::setfield(state, lua::registryIndex, hooksKey);
     lua::getglobal(state, "package");

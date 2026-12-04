@@ -1243,6 +1243,15 @@ work (every task destroyed once); promise copies settling and reporting from sev
 against settling futures; `Live` writers against their owner's death. Their outcomes vary; the checks hold for every
 interleaving.
 
+`keyboard_test.cpp` covers the on-screen keyboard without a device: `textInputProperties` (SDL's type,
+capitalization, autocorrect and multi-line, Android's input type and IME options, for each `InputType`, passwords and
+PINs, the overrides, the action keys, a `TextArea`), what the field being edited asks for (`keyboard::requested()`:
+a `TextField`'s props, a `TextArea`, a `SpinBox`), the Next action moving the focus past a read-only field and ending
+the editing on the last one, `native.injectKeyboard` ending the work rect above it (`keyboardInset()`, `safeArea()`
+without it), the field scrolled above the keyboard (also the last one of a `ScrollView`) and left alone when the user
+scrolls away until it is typed in, the system's hide ending the editing, and a tap on the field being edited asking
+for the keyboard. It resets `keyboard::reset()` around each test.
+
 `pointer_input_test.cpp` covers pen and touch through `native.injectTouch` / `native.injectPen`: touch drags
 scrolling a `ScrollView` and a `ListView` (the pressed button not clicking), a tap clicking, the fling and a press
 stopping it, a `Slider` in a scroll view waiting for the drag to decide (and a tap applied on release), the mouse and
