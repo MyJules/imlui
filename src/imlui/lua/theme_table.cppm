@@ -14,6 +14,7 @@ import imlui.theme.skin_tokens;
 import imlui.theme.theme;
 import imlui.theme.color_spec;
 import imlui.theme.style_fields;
+import imlui.theme.system_colors;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.lua.value;
@@ -153,11 +154,35 @@ void readBase(lua::State* state, int idx, Theme& t) {
                         problemOf(state, lua::gettop(state)));
     }
     lua::pop(state);
-    if (lua::getfield(state, idx, "dark") != lua::Type::Nil) t.dark = lua::toboolean(state, -1);
+    // dark = "system": the OS's light or dark mode (dark when it doesn't say). Another string would be a typo that
+    // toboolean() reads as dark.
+    if (const lua::Type type = lua::getfield(state, idx, "dark"); type == lua::Type::String) {
+        if (lua::tostring(state, -1) == std::string_view{"system"}) {
+            t.systemDark = true;
+            t.dark = systemColors().dark.value_or(true);
+        } else {
+            reportError("theme.dark: expected a boolean or \"system\", got '" + toDisplayString(state, -1) + "'");
+        }
+    } else if (type != lua::Type::Nil) {
+        t.dark = lua::toboolean(state, -1);
+    }
+    lua::pop(state);
+    if (const lua::Type type = lua::getfield(state, idx, "dynamicColor"); type == lua::Type::Boolean)
+        t.dynamicColor = lua::toboolean(state, -1);
+    else if (type != lua::Type::Nil)
+        reportError("theme.dynamicColor: expected a boolean, got '" + toDisplayString(state, -1) + "'");
     lua::pop(state);
     readNumber(state, idx, "spacing", t.spacing, 0.0f, maxStyleValue, "");
     readNumber(state, idx, "fontScale", t.fontScale, minFontScale, maxFontScale, "");
-    t.scheme = generateScheme(t.seed, t.dark);
+    // Dynamic color where the OS has it: the system's palettes make the scheme, and its primary color (accent1 at
+    // tone 40, light primary) is the seed, so a design that takes the seed (Fluent's brand) follows the system too.
+    if (const auto& palettes = systemColors().palettes; t.dynamicColor && palettes) {
+        t.seed = palettes->accent1.tone(40);
+        t.scheme = schemeFromPalettes(*palettes, t.dark);
+        t.dynamicPrimary = t.scheme.primary;
+    } else {
+        t.scheme = generateScheme(t.seed, t.dark);
+    }
 }
 
 /// Corner radii: shape = { extraSmall = 4, small = 8, ... }

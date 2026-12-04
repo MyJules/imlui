@@ -1,6 +1,7 @@
 package org.imlui;
 
 import android.content.Context;
+import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.os.Build;
@@ -41,6 +42,9 @@ import org.libsdl.app.SDLSurface;
  *
  * <p><b>System bar icons.</b> imlui sends {@link #COMMAND_SYSTEM_BARS} (SDL_SendAndroidMessage) when the app's
  * background turns light or dark: dark icons over a light background, light icons over a dark one.
+ *
+ * <p><b>Dynamic color.</b> imlui asks {@link #getSystemPalettes()} (through JNI) for the system's dynamic color
+ * palettes (Material You, Android 12 and later), which a theme with {@code dynamicColor = true} is made from.
  */
 public class ImluiActivity extends SDLActivity {
     /**
@@ -156,4 +160,58 @@ public class ImluiActivity extends SDLActivity {
     protected boolean isLightBackground() {
         return mLightBackground;
     }
+
+    // ---- Dynamic color (Material You) ----
+
+    /**
+     * The system's dynamic color palettes, Android 12 (API 31) and later: accent1, accent2, accent3, neutral1 and
+     * neutral2, each with its 13 stops 0, 10, 50, 100, 200, ..., 900, 1000 (tone 100 to tone 0), as ARGB; null before
+     * Android 12. The system derives them from the wallpaper (or the colors picked in its settings).
+     *
+     * <p>imlui's C++ side ({@code platform::readSystemAppearance}, src/wrap/system_appearance.cppm) calls it through
+     * JNI, from SDL's thread, when the app starts, when the system's dark mode changes and when the app is back in the
+     * foreground: Android recreates the activity when the palettes change, and SDL then starts the app's
+     * {@code main} again. Its name and the number of colors are the C++ side's {@code androidSystemPalettesMethod}
+     * and {@code androidSystemPalettesCount} (the test android.constants checks them and the order below).
+     */
+    public int[] getSystemPalettes() {
+        if (Build.VERSION.SDK_INT < 31 /* Android 12 (S) */) {
+            return null;
+        }
+        Resources resources = getResources();
+        int[] colors = new int[SYSTEM_PALETTES.length];
+        for (int i = 0; i < SYSTEM_PALETTES.length; ++i) {
+            colors[i] = resources.getColor(SYSTEM_PALETTES[i], null);
+        }
+        return colors;
+    }
+
+    /** getSystemPalettes()'s colors, in its order (compile-time constants: nothing is looked up before Android 12). */
+    private static final int[] SYSTEM_PALETTES = {
+        android.R.color.system_accent1_0, android.R.color.system_accent1_10, android.R.color.system_accent1_50,
+        android.R.color.system_accent1_100, android.R.color.system_accent1_200, android.R.color.system_accent1_300,
+        android.R.color.system_accent1_400, android.R.color.system_accent1_500, android.R.color.system_accent1_600,
+        android.R.color.system_accent1_700, android.R.color.system_accent1_800, android.R.color.system_accent1_900,
+        android.R.color.system_accent1_1000,
+        android.R.color.system_accent2_0, android.R.color.system_accent2_10, android.R.color.system_accent2_50,
+        android.R.color.system_accent2_100, android.R.color.system_accent2_200, android.R.color.system_accent2_300,
+        android.R.color.system_accent2_400, android.R.color.system_accent2_500, android.R.color.system_accent2_600,
+        android.R.color.system_accent2_700, android.R.color.system_accent2_800, android.R.color.system_accent2_900,
+        android.R.color.system_accent2_1000,
+        android.R.color.system_accent3_0, android.R.color.system_accent3_10, android.R.color.system_accent3_50,
+        android.R.color.system_accent3_100, android.R.color.system_accent3_200, android.R.color.system_accent3_300,
+        android.R.color.system_accent3_400, android.R.color.system_accent3_500, android.R.color.system_accent3_600,
+        android.R.color.system_accent3_700, android.R.color.system_accent3_800, android.R.color.system_accent3_900,
+        android.R.color.system_accent3_1000,
+        android.R.color.system_neutral1_0, android.R.color.system_neutral1_10, android.R.color.system_neutral1_50,
+        android.R.color.system_neutral1_100, android.R.color.system_neutral1_200, android.R.color.system_neutral1_300,
+        android.R.color.system_neutral1_400, android.R.color.system_neutral1_500, android.R.color.system_neutral1_600,
+        android.R.color.system_neutral1_700, android.R.color.system_neutral1_800, android.R.color.system_neutral1_900,
+        android.R.color.system_neutral1_1000,
+        android.R.color.system_neutral2_0, android.R.color.system_neutral2_10, android.R.color.system_neutral2_50,
+        android.R.color.system_neutral2_100, android.R.color.system_neutral2_200, android.R.color.system_neutral2_300,
+        android.R.color.system_neutral2_400, android.R.color.system_neutral2_500, android.R.color.system_neutral2_600,
+        android.R.color.system_neutral2_700, android.R.color.system_neutral2_800, android.R.color.system_neutral2_900,
+        android.R.color.system_neutral2_1000,
+    };
 }

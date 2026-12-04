@@ -104,6 +104,10 @@ public:
     /// the background event was handled, until the app is back (SDL_HINT_ANDROID_BLOCK_ON_PAUSE, on by default).
     /// What it throws is held and rethrown when the poll ends, as the refresh callback's is.
     void setLifecycleCallback(std::function<void(Lifecycle)> fn);
+    /// Called when the OS's light or dark mode changed (SDL_EVENT_SYSTEM_THEME_CHANGED: Windows' app mode, macOS's
+    /// appearance, Android's dark theme), on the window's thread, from the event poll: the app reads the system
+    /// appearance again (imlui.platform.system_appearance).
+    void setSystemThemeCallback(std::function<void()> fn);
     /// The app is in the background: from SDL's will-enter-background event until its did-enter-foreground event (the
     /// GL context and the surface are back then). Nothing is drawn or presented meanwhile (draw() and present() skip
     /// the renderer, and no refresh runs); a frame loop should render nothing.
@@ -251,6 +255,7 @@ private:
     int m_secondaryWindows = 0; ///< OS windows of ImGui windows dragged out, as last logged
     std::function<void(float)> m_onContentScale;
     std::function<void(Lifecycle)> m_onLifecycle;
+    std::function<void()> m_onSystemTheme;
     bool m_background = false; ///< background()
     /// App events SDL sent on another thread than the window's (SDL 3 sends them on the thread that pumps the events,
     /// so none is expected): kept for the next poll's end, the loop woken. At most a few.
@@ -653,6 +658,7 @@ void Window::setRefreshCallback(std::function<void()> fn) { m_refresh = std::mov
 void Window::setContentScaleCallback(std::function<void(float)> fn) { m_onContentScale = std::move(fn); }
 
 void Window::setLifecycleCallback(std::function<void(Lifecycle)> fn) { m_onLifecycle = std::move(fn); }
+void Window::setSystemThemeCallback(std::function<void()> fn) { m_onSystemTheme = std::move(fn); }
 bool Window::background() const { return m_background; }
 
 bool Window::watchEvent(void* userdata, SDL_Event* event) {
@@ -835,6 +841,8 @@ void Window::handleEvent(const SDL_Event& event) {
             m_titleBarDark.reset();
             setTitleBarColors(colors->first, colors->second);
         }
+        m_hadEvents = true;
+        if (m_onSystemTheme) m_onSystemTheme();
         break;
     // Input, and what changes the window's look: the frame loop wakes up for these (waitEvents() returns true).
     case SDL_EVENT_MOUSE_MOTION:

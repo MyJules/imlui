@@ -14,7 +14,8 @@ theme {
     tokens    = { controlHeight = 32, controlRadius = 4 }, -- the design's metrics; see Tokens
     preset    = "material",   -- or "imgui-dark" | "imgui-light" | "imgui-classic"
     seed      = "#6750A4",    -- any color spec; the scheme is generated from it
-    dark      = true,
+    dark      = true,         -- or "system": the OS's light or dark mode; see System colors and dynamic color
+    dynamicColor = false,     -- true: Android 12+'s dynamic color (the wallpaper's colors); elsewhere the seed's
     spacing   = 8,            -- base spacing unit (dp)
     fontScale = 1.0,
     shape     = { extraSmall = 4, small = 8, medium = 12, large = 16, extraLarge = 28 },
@@ -31,7 +32,8 @@ theme {
 | `tokens` | `{ token = value }` | the design's | Overrides of the design's metrics: control height, radii, strokes, focus and underline styles, padding, density. Both Material and Fluent draw with them. An unknown token, or a value of the wrong kind or out of range, reports an error and keeps the default. See [Tokens](#tokens). |
 | `preset` | string | `"material"` | `"material"` maps the scheme and the tokens onto `ImGuiStyle` (see [Tokens under Material](#tokens-under-material); under design `"fluent"`: the Fluent colors and its tokens, see [The Fluent design](#the-fluent-design)). `"imgui-dark"`, `"imgui-light"` and `"imgui-classic"` use ImGui's stock styles instead. The skins always draw with the scheme. Another name (or a value that isn't a string) reports an error (`theme.preset: unknown preset 'x' (one of: 'material', 'imgui-dark', 'imgui-light', 'imgui-classic')`) and keeps `"material"`. |
 | `seed` | color | `"#6750A4"` | Seed color: hex, `{r,g,b,a}`, or a role (`"primary"`, `"tertiary/1"`) of the theme currently in effect. An invalid value reports an error and keeps the default. |
-| `dark` | bool | `true` | Dark or light scheme. |
+| `dark` | bool or `"system"` | `true` | Dark or light scheme. `"system"` follows the OS's light or dark mode (Android's dark theme, Windows' app mode, macOS's appearance), dark where it doesn't say; see [System colors and dynamic color](#system-colors-and-dynamic-color). Another string reports an error (`theme.dark: expected a boolean or "system"`) and keeps `true`. |
+| `dynamicColor` | bool | `false` | Material You: on Android 12 and later the scheme is made from the system's dynamic color palettes (the wallpaper's colors), and `seed` is ignored; elsewhere `seed` makes it as usual. See [System colors and dynamic color](#system-colors-and-dynamic-color). |
 | `spacing` | number | `8` | Base unit for ImGui paddings and spacings. It's also the default gap in `Column` and `Row`. 0 to 10000. |
 | `fontScale` | number | `1.0` | Multiplies every text size. Glyphs are rasterized at the final size, so text stays sharp. 0.25 to 4; text is at most 512 pixels tall whatever the scale, zoom and monitor (see [Typography](#typography)). |
 | `shape` | table | see above | Material shape scale: corner radii in dp, each 0 to 10000. |
@@ -458,6 +460,52 @@ exact for greys. The color is then converted back to sRGB, with chroma reduced u
 | `inverseOnSurface` | neutral | 95 | 20 |
 | `inversePrimary` | primary | 80 | 40 |
 | `scrim`, `shadow` | — | black | black |
+
+## System colors and dynamic color
+
+A theme can follow the OS's colors, as a native app does:
+
+```lua
+theme { dark = "system", dynamicColor = true, seed = "#6750A4" }
+```
+
+- **`dark = "system"`**: the scheme is light or dark as the OS is (Android's dark theme, Windows' app mode, macOS's
+  appearance; dark where the OS doesn't say). When the user switches, the theme is made again from its table and the
+  app redraws in the other mode. `isDark()` tells which one is in effect.
+- **`dynamicColor = true`**: on Android 12 (API 31) and later, the scheme comes from the five tonal palettes the system
+  derives from the wallpaper (or from the colors picked in its settings), as Material's `DynamicColors` gives native
+  apps. Elsewhere (a desktop, older Android, an activity that isn't imlui's) the seed makes it, so `seed` is the
+  fallback. The seed in effect becomes the system's primary color (`accent1` at tone 40), which design `"fluent"` takes
+  as its brand color: a Fluent app follows the wallpaper too.
+
+Both are opt-in: without them a theme looks the same everywhere. `colors`, `imgui` and every other field apply over the
+system's scheme as over a generated one (role names in `colors` mean the system's scheme). When the OS's colors change
+the theme is made again from its table (`theme{}`'s or a `themeState`'s current values); a theme that doesn't follow
+them stays as it is. `systemColors()` returns what the OS said: `{ dark = true | false | nil, palettes = { accent1 =
+{ [0] = "#FFFFFF", [10] = ..., [1000] = "#000000" }, accent2, accent3, neutral1, neutral2 } | nil }`, Android's
+palettes by its stop names (`system_accent1_600` is `palettes.accent1[600]`).
+
+Android's palettes have 13 stops, at tones 100, 99, 95, 90, 80, 70, ..., 10 and 0 (stops 0, 10, 50, 100, 200, ...,
+900, 1000). `schemeFromPalettes(palettes, dark)` (`imlui.theme.scheme`) gives every role the tone of
+[Tones used](#tones-used), from these palettes:
+
+| Palette | Roles |
+|---|---|
+| `accent1` | `primary`, `onPrimary`, `primaryContainer`, `onPrimaryContainer`, `inversePrimary` |
+| `accent2` | `secondary`, `onSecondary`, `secondaryContainer`, `onSecondaryContainer` |
+| `accent3` | `tertiary`, `onTertiary`, `tertiaryContainer`, `onTertiaryContainer` |
+| `neutral1` | `surface`, `onSurface`, `surfaceDim`, `surfaceBright`, the `surfaceContainer*` roles, `inverseSurface`, `inverseOnSurface` |
+| `neutral2` | `surfaceVariant`, `onSurfaceVariant`, `outline`, `outlineVariant` |
+| (none) | the error roles: the generated scheme's error palette (hue 25°), as the system has none |
+
+So light `primary` is `system_accent1_600` (tone 40) and dark `primary` `system_accent1_200` (tone 80), as in a native
+app. A tone the system has no stop for (`surface`'s 98, the dark surfaces' 4 to 24) is that tone's lightness with the
+hue and chroma interpolated between the two stops around it (in OKLab), as Material's components take one (an
+`lStar` over a system color).
+
+Where: the platform side and the events in [System colors](architecture.md#system-colors); on Android the palettes
+come from `ImluiActivity` ([Getting started](getting-started.md#android-in-progress)). Windows' accent color isn't
+read.
 
 ## Color roles
 

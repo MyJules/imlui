@@ -17,6 +17,7 @@ import imlui.theme.font_face_scope;
 import imlui.theme.font_library;
 import imlui.theme.typography;
 import imlui.theme.color_spec;
+import imlui.theme.system_colors;
 import imlui.theme.theme;
 import imlui.lua.element_scope;
 import imlui.lua.errors;
@@ -200,6 +201,75 @@ void mouseButton(ImGuiMouseSource source, bool down) {
     io.AddMouseButtonEvent(0, down);
 }
 
+/// SystemPalettes' members with their Lua names (Android's: system_accent1_*, ...).
+constexpr std::array<std::pair<const char*, SystemPalette SystemPalettes::*>, 5> paletteNames{{
+    {"accent1", &SystemPalettes::accent1},
+    {"accent2", &SystemPalettes::accent2},
+    {"accent3", &SystemPalettes::accent3},
+    {"neutral1", &SystemPalettes::neutral1},
+    {"neutral2", &SystemPalettes::neutral2},
+}};
+
+/// Pushes { dark = bool | nil, palettes = { accent1 = { [0] = "#RRGGBB", [10] = ..., [1000] = ... }, ... } | nil }.
+void pushSystemColors(lua::State* state, const SystemColors& colors) {
+    lua::createtable(state, 0, 2);
+    if (colors.dark) {
+        lua::pushboolean(state, *colors.dark);
+        lua::setfield(state, -2, "dark");
+    }
+    if (colors.palettes) {
+        lua::createtable(state, 0, static_cast<int>(paletteNames.size()));
+        for (const auto& [name, member] : paletteNames) {
+            const SystemPalette& palette = (*colors.palettes).*member;
+            lua::createtable(state, 0, static_cast<int>(palette.stops.size()));
+            for (std::size_t i = 0; i < palette.stops.size(); ++i) {
+                lua::pushstring(state, toHex(palette.stops[i]));
+                lua::rawseti(state, -2, SystemPalette::stopNames[i]);
+            }
+            lua::setfield(state, -2, name);
+        }
+        lua::setfield(state, -2, "palettes");
+    }
+}
+
+/// The SystemColors of the table at `idx`, in pushSystemColors()'s shape: every palette with all 13 stops. Raises an
+/// error for anything else.
+SystemColors systemColorsArg(lua::State* state, int idx) {
+    idx = lua::absindex(state, idx);
+    if (!lua::istable(state, idx)) lua::error(state, "injectSystemColors expects a table { dark =, palettes = }");
+    SystemColors colors;
+    const lua::Type dark = lua::getfield(state, idx, "dark");
+    if (dark == lua::Type::Boolean)
+        colors.dark = lua::toboolean(state, -1);
+    else if (dark != lua::Type::Nil)
+        lua::error(state, "injectSystemColors: dark must be a boolean or nil");
+    lua::pop(state);
+    const lua::Type palettes = lua::getfield(state, idx, "palettes");
+    if (palettes == lua::Type::Table) {
+        SystemPalettes p;
+        for (const auto& [name, member] : paletteNames) {
+            if (lua::getfield(state, -1, name) != lua::Type::Table)
+                lua::error(state, std::format("injectSystemColors: palettes.{} must be a table", name));
+            SystemPalette& palette = p.*member;
+            for (std::size_t i = 0; i < palette.stops.size(); ++i) {
+                const int stop = SystemPalette::stopNames[i];
+                lua::rawgeti(state, -1, stop);
+                const std::optional<Color> c =
+                    lua::type(state, -1) == lua::Type::String ? parseHex(lua::tostring(state, -1)) : std::nullopt;
+                if (!c) lua::error(state, std::format("injectSystemColors: palettes.{}[{}] must be a hex color", name, stop));
+                palette.stops[i] = clampColor(*c);
+                lua::pop(state);
+            }
+            lua::pop(state);
+        }
+        colors.palettes = p;
+    } else if (palettes != lua::Type::Nil) {
+        lua::error(state, "injectSystemColors: palettes must be a table or nil");
+    }
+    lua::pop(state);
+    return colors;
+}
+
 struct NativeFn {
     const char* name;
     lua::CFunction fn;
@@ -234,6 +304,26 @@ constexpr NativeFn nativeFns[] = {
     {"isDark",
      [](lua::State* state) -> int {
          lua::pushboolean(state, theme().dark);
+         return 1;
+     }},
+    {"systemColors",
+     [](lua::State* state) -> int {
+         pushSystemColors(state, systemColors());
+         return 1;
+     }},
+    // injectSystemColors(t): sets the system colors as the OS would (for UI tests and tools); when they changed, the
+    // script's theme follows them (ui.__systemColors) and a frame is asked for. Returns whether they changed.
+    {"injectSystemColors",
+     [](lua::State* state) -> int {
+         const bool changed = setSystemColors(systemColorsArg(state, 1));
+         if (changed) {
+             constexpr std::string_view call =
+                 R"(local f = require("imlui").__systemColors; if f then f() end)";
+             if (lua::loadbuffer(state, call, "=imlui.systemColors") != lua::ok) lua::raise(state);
+             lua::call(state, 0, 0);
+             requestFrame();
+         }
+         lua::pushboolean(state, changed);
          return 1;
      }},
     {"color",
