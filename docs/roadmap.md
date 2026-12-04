@@ -60,11 +60,12 @@ large presets checked in light and dark). Left for later, each small:
   hover (imlui bundles Regular icons only); the validation message's icon is the Regular `error_circle`, not v9's
   DiamondDismiss12Filled (the icon subset has Regular 16 / 20 / 24 only); v9's small size also sets caption1 text and
   Regular button labels, which the size tokens don't.
-- **Containers**: a `Dialog { actions = ... }` slot for v9's DialogActions; the tooltip's `inverted` appearance and the
-  Toast's intents and title / body; card sizes (small, large) and v9's 12dp medium padding; `Section`'s 12dp panel
-  indent; `ListItem` keeps WinUI's row look and v9's selectable List isn't drawn; the drawer's items take the stack's
-  spacing (v9's 2dp gap is `spacing = 0`); a shadow is cut where its parent clips; a menu reserves the icon slot per
-  row (an `icon` prop), not menu-wide as v9's hasIcons does.
+- **Containers**: a `Dialog { actions = ... }` slot for v9's DialogActions; the Toast's intent icons are Regular (v9's
+  are Filled, and its error icon is DiamondDismiss, not in the subset: `dismiss_circle` stands in); card sizes (small,
+  large) and v9's 12dp medium padding; `Section`'s 12dp panel indent; `ListItem` keeps WinUI's row look and v9's
+  selectable List isn't drawn; the drawer's items take the stack's spacing (v9's 2dp gap is `spacing = 0`); a shadow is
+  cut where its parent clips; a menu reserves the icon slot per row (an `icon` prop), not menu-wide as v9's hasIcons
+  does.
 - **Motion**: exit motion for the dialog (v9 scales it out over 250ms) and the toast's stack room (CollapseDelayed's
   size phase); a reduced-motion setting (imlui has none: no OS query, no theme switch), which v9 honours with
   `prefers-reduced-motion`.

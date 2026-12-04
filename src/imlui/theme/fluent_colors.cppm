@@ -85,6 +85,7 @@ struct Colors {
     Color neutralForegroundDisabled;       ///< g74 / g36
     Color neutralForegroundOnBrand;        ///< white: text on a brand fill
     Color neutralForegroundInverted;       ///< white / g14: text on neutralBackgroundInverted
+    Color neutralForegroundStaticInverted; ///< white / white: text on neutralBackgroundStatic (an inverted tooltip)
     // Brand foregrounds.
     Color brandForeground1;                ///< b80 / b100: brand text and icons, a checked radio's dot
     Color brandForeground2;                ///< b70 / b110
@@ -112,7 +113,8 @@ struct Colors {
     Color neutralBackground4;         ///< g94 / g4
     Color neutralBackground5;         ///< g92 / black
     Color neutralBackground6;         ///< g90 / g20: a progress bar's track
-    Color neutralBackgroundInverted;  ///< g16 / white: a tooltip's inverted fill
+    Color neutralBackgroundInverted;  ///< g16 / white: an inverted surface
+    Color neutralBackgroundStatic;    ///< g20 / g24: dark in both themes (an inverted tooltip's fill)
     Color neutralBackgroundDisabled;  ///< g94 / g8: a disabled button or toggle fill
     Color subtleBackground;           ///< transparent: subtle buttons, list rows, menu items, tabs
     Color subtleBackgroundHover;      ///< g96 / g22
@@ -248,6 +250,7 @@ Colors lightColors(const BrandRamp& brand) {
     c.neutralForegroundDisabled = grey(74);
     c.neutralForegroundOnBrand = white;
     c.neutralForegroundInverted = white;
+    c.neutralForegroundStaticInverted = white;
     c.brandForeground1 = b(80);
     c.brandForeground2 = b(70);
     c.brandForegroundLink = b(70);
@@ -273,6 +276,7 @@ Colors lightColors(const BrandRamp& brand) {
     c.neutralBackground5 = grey(92);
     c.neutralBackground6 = grey(90);
     c.neutralBackgroundInverted = grey(16);
+    c.neutralBackgroundStatic = grey(20);
     c.neutralBackgroundDisabled = grey(94);
     c.subtleBackground = clear;
     c.subtleBackgroundHover = grey(96);
@@ -345,6 +349,7 @@ Colors darkColors(const BrandRamp& brand) {
     c.neutralForegroundDisabled = grey(36);
     c.neutralForegroundOnBrand = white;
     c.neutralForegroundInverted = grey(14);
+    c.neutralForegroundStaticInverted = white;
     c.brandForeground1 = b(100);
     c.brandForeground2 = b(110);
     c.brandForegroundLink = b(100);
@@ -370,6 +375,7 @@ Colors darkColors(const BrandRamp& brand) {
     c.neutralBackground5 = black;
     c.neutralBackground6 = grey(20);
     c.neutralBackgroundInverted = white;
+    c.neutralBackgroundStatic = grey(24);
     c.neutralBackgroundDisabled = grey(8);
     c.subtleBackground = clear;
     c.subtleBackgroundHover = grey(22);

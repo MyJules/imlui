@@ -152,9 +152,8 @@ public:
     [[nodiscard]] virtual ImVec2 cardSize(float width, float padding, float height, float contentHeight) const;
     virtual bool beginDialog(const char* title, bool* open, float width, std::string_view heroIcon) const;
     virtual void endDialog() const;
-    virtual bool snackbar(std::string_view message, std::string_view action, float t, bool closeIcon,
-                          bool* closed) const;
-    virtual void tooltip(std::string_view s) const;
+    virtual SnackbarResult snackbar(const SnackbarContent& content, float t) const;
+    virtual void tooltip(std::string_view s, TooltipAppearance appearance) const;
 
     // Dividers, tables and charts
     virtual void divider(float insetStart, float insetEnd, float width) const;
@@ -576,11 +575,12 @@ void Skin::endDialog() const {
     const TokenScope scope{tokens()};
     md::endDialog();
 }
-bool Skin::snackbar(std::string_view message, std::string_view action, float t, bool closeIcon, bool* closed) const {
+SnackbarResult Skin::snackbar(const SnackbarContent& content, float t) const {
     const TokenScope scope{tokens()};
-    return md::snackbar(message, action, t, closeIcon, closed);
+    return md::snackbar(content, t);
 }
-void Skin::tooltip(std::string_view s) const {
+// Material's plain tooltip is already the inverse surface: both appearances draw it.
+void Skin::tooltip(std::string_view s, TooltipAppearance) const {
     const TokenScope scope{tokens()};
     md::tooltip(s);
 }

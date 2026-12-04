@@ -103,6 +103,20 @@ struct imlui::EnumNames<imlui::TopAppBarVariant> {
     };
 };
 
+// -- Snackbar
+template <>
+struct imlui::EnumNames<imlui::ToastIntent> {
+    static constexpr std::string_view name = "ToastIntent";
+    static constexpr std::string_view doc =
+        "A snackbar's intent: its icon and color under design \"fluent\" (Material ignores it).";
+    static constexpr std::pair<imlui::ToastIntent, std::string_view> values[] = {
+        {imlui::ToastIntent::Info, "info"},
+        {imlui::ToastIntent::Success, "success"},
+        {imlui::ToastIntent::Warning, "warning"},
+        {imlui::ToastIntent::Error, "error"},
+    };
+};
+
 // -- ScrollView
 template <>
 struct imlui::EnumNames<imlui::Overscroll> {

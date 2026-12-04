@@ -173,9 +173,8 @@ public:
     [[nodiscard]] ImVec2 cardSize(float width, float padding, float height, float contentHeight) const override;
     bool beginDialog(const char* title, bool* open, float width, std::string_view heroIcon) const override;
     void endDialog() const override;
-    bool snackbar(std::string_view message, std::string_view action, float t, bool closeIcon,
-                  bool* closed) const override;
-    void tooltip(std::string_view s) const override;
+    SnackbarResult snackbar(const SnackbarContent& content, float t) const override;
+    void tooltip(std::string_view s, TooltipAppearance appearance) const override;
     void divider(float insetStart, float insetEnd, float width) const override;
     [[nodiscard]] ImVec2 dividerSize(float width) const override;
     void tableHeaderCell(std::string_view text, float rowH) const override;
@@ -361,11 +360,12 @@ bool FluentSkin::beginDialog(const char* title, bool* open, float width, std::st
     return fluent::beginDialog(look(), title, open, width, heroIcon);
 }
 void FluentSkin::endDialog() const { fluent::endDialog(look()); }
-bool FluentSkin::snackbar(std::string_view message, std::string_view action, float t, bool closeIcon,
-                          bool* closed) const {
-    return fluent::snackbar(look(), message, action, t, closeIcon, closed);
+SnackbarResult FluentSkin::snackbar(const SnackbarContent& content, float t) const {
+    return fluent::snackbar(look(), content, t);
 }
-void FluentSkin::tooltip(std::string_view s) const { fluent::tooltip(look(), s); }
+void FluentSkin::tooltip(std::string_view s, TooltipAppearance appearance) const {
+    fluent::tooltip(look(), s, appearance);
+}
 void FluentSkin::divider(float insetStart, float insetEnd, float width) const {
     fluent::divider(look(), insetStart, insetEnd, width);
 }
