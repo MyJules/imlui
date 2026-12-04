@@ -164,6 +164,11 @@ public:
     std::size_t refresh(const std::map<std::string, std::optional<ResourceTime>>& times);
     /// Drops every image (loading ones too). Call between frames.
     void clear();
+    /// When memory runs low: releases every image not drawn in the current or the previous frame, idle time or not,
+    /// and forgets the failures (each is reported again if asked for again). Requests a frame when it released a
+    /// texture the backend created, as sweepIdle() does. Returns how many it dropped. Call between frames; the
+    /// "image.cache" store's trim function (diag::trimCaches) calls it.
+    std::size_t trim();
     /// Takes the results of finished background decodes, deletes released textures that the backend has destroyed,
     /// then evicts the images drawn least recently until the cache is within its budget, and the failures asked for
     /// least recently beyond maxFailures, sparing those drawn in the current or the previous frame. Call once per
@@ -338,9 +343,12 @@ bool ImageCache::Image::loading() const { return m_ticket != 0; }
 ImTextureRef ImageCache::Image::texture() const { return m_texture ? m_texture->GetTexRef() : ImTextureRef{}; }
 
 ImageCache::ImageCache(const Resources& resources) : m_resources{resources}, m_inbox{std::make_shared<Inbox>()} {
-    m_registrations.emplace_back("image.cache", diag::Bound::budget(defaultBudget), [this](const diag::CacheContext&) {
-        return diag::CacheSize{.entries = m_images.size() - m_failures, .bytes = m_bytes, .limit = m_budget};
-    });
+    m_registrations.emplace_back(
+        "image.cache", diag::Bound::budget(defaultBudget),
+        [this](const diag::CacheContext&) {
+            return diag::CacheSize{.entries = m_images.size() - m_failures, .bytes = m_bytes, .limit = m_budget};
+        },
+        [this] { trim(); });
     m_registrations.emplace_back("image.failures", diag::Bound::cap(maxFailures),
                                  [this](const diag::CacheContext&) { return diag::CacheSize{.entries = m_failures}; });
     m_registrations.emplace_back(
@@ -626,6 +634,22 @@ void ImageCache::clear() {
         it = drop(it);
     m_bytes = 0;
     m_failures = 0;
+}
+
+std::size_t ImageCache::trim() {
+    const int keepFrom = currentFrame() - 1;
+    std::size_t dropped = 0;
+    for (auto it = m_images.begin(); it != m_images.end();) {
+        // A loading image is spared too: its decode is under way, and it will be drawn when it's done.
+        if (!it->second.loading() && (failed(it->second) || it->second.m_lastUsed < keepFrom)) {
+            it = drop(it);
+            ++dropped;
+        } else {
+            ++it;
+        }
+    }
+    if (!m_released.empty()) requestFrame();
+    return dropped;
 }
 
 void ImageCache::collect() {

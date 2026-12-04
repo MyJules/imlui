@@ -32,6 +32,7 @@ import std;
 
 import lua;
 import imgui;
+import imlui.app.lifecycle;
 import imlui.lua.carried_states;
 import imlui.types.carried_ui_states;
 import imlui.lua.errors;
@@ -340,6 +341,14 @@ lua::State* HeadlessFrame::newState(Boot& refs, const luaui::CarriedStates* carr
     m_hooks.setWindowSize = [this](int w, int h) {
         const float scale = dpiScale();
         setSize(static_cast<float>(w) * scale, static_cast<float>(h) * scale);
+    };
+    // native.injectLifecycle: the app's part of the event (imlui.app.lifecycle, as the Engine does it) before the next
+    // frame, or after `seconds` of the simulated clock. There is no window: frames go on as the test renders them.
+    m_hooks.lifecycle = [this](lua::State*, std::string_view name, double seconds) {
+        const std::optional<Lifecycle> event = lifecycleNamed(name);
+        if (!event) return false;
+        addMainTimer(seconds, [this, e = *event] { handleLifecycle(m_state, e); });
+        return true;
     };
     luaui::registerNative(state, &m_hooks);
     luaui::registerStorage(state, &m_storage);

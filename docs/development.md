@@ -411,7 +411,8 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 
 **Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`,
 `smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.rerun`,
-`smoke.modes`), the UI tests' watch mode (`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`, `ui_tests.watch_platform`)
+`smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`, `smoke.modes`), the UI tests' watch mode (`ui_tests.watch`,
+`ui_tests.watch_failing`, `ui_tests.watch_viewports`, `ui_tests.watch_platform`)
 and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
 labelled `gl`. Without a desktop session or a
 GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test presets, which also skip
@@ -664,7 +665,12 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   logged that renderer (`renderer: OpenGL 3.3`, `renderer: SDL_GPU <driver>`, `renderer: SDL_GPU direct3d12`,
   `renderer: SDL_GPU vulkan`): an SDL_GPU one fails on a machine whose GPU SDL_GPU can't drive with that driver (no
   Vulkan driver, say), where the window falls back to OpenGL. `smoke.rerun` sets `IMLUI_SMOKE_RUNS=2` (the `RUNS` option): the host calls `Engine::run()` twice on one
-  `Engine`, and fails unless the second run renders the app too. An app can reuse `tests/smoke_run.cmake` for its own
+  `Engine`, and fails unless the second run renders the app too. `smoke.lifecycle.opengl` and `smoke.lifecycle.gpu`
+  set `IMLUI_SMOKE_LIFECYCLE=1` (the `LIFECYCLE` option): the smoke app sends itself to the background on its second
+  frame while it asks for a frame on every one, gets a low-memory warning there and comes back 300 ms later, all
+  through SDL's event watch as on a phone (`native.injectLifecycle`), and the run fails unless no frame was rendered
+  in the background, the memory was trimmed and a frame followed the foreground. An app can reuse
+  `tests/smoke_run.cmake` for its own
   executable (`cmake -DEXE=... -DWORK=... -DEXPECT=... -P vendor/imlui/tests/smoke_run.cmake`).
 - **`android.constants`** (`tests/android_constants.cmake`, every platform, no window) checks the numbers the C++
   side and `ImluiActivity`'s Java must agree on and no compiler compares: today the system bars' message,
@@ -836,6 +842,13 @@ const bool registered = diag::registerCache("painter.colorSpecs", diag::Bound::c
 } // namespace
 ```
 
+A store that holds what it can rebuild also passes a **trim function** (`diag::CacheTrimFn`, the last argument of
+`registerCache` and of `CacheRegistration`): it drops the entries not in use now (never what the current or the
+previous frame used), and `diag::trimCaches()` calls them all when the OS runs low on memory
+([App lifecycle](architecture.md#app-lifecycle)). Trimmed today: `layout.cache` (every entry not live),
+`image.cache` (`ImageCache::trim`: every image not drawn in the last two frames, and the failures) and
+`fluent.shadowMeshes`.
+
 A store an object owns keeps a `diag::CacheRegistration` member instead (`ImageCache`, `Renderer`); a Lua table in the
 registry uses `diag::registerLuaTable(name, registryKey, bound)`; a table of the DSL is added to `ui.__memory()` in
 `src/resources/imlui/_dsl/scripts.lua` (the part that makes it hands it on through `dsl`) and to `dslTables` in
@@ -849,11 +862,11 @@ then samples it and checks its bound, and the overlay graphs it. Registered toda
 `font.checked`, `font.loggedErrors`, `font.warnedNames`, `windows.pending`, `uistate.pending`, `mainTimers`, `posted`, `backgroundTasks`,
 `touch.gesture`, `pointer.pending`, `frame.requests`, `windowDrag.areas`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
 `element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,
-`renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, the Lua tables
+`renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `saveHooks`, the Lua tables
 `lua.anchors`, `lua.parents`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`, `lua.functionsWeak`,
-`lua.functionsLife`, and the DSL's `lua.dsl.timers`, `frameCallbacks`, `watchers`, `watchKeys`, `stores`,
-`connections`, `modelConnections`, `appModelHolds`, `scopeModelHolds`, `inherited`, `scopeOf`, `ownedFns`,
-`unhandled`, `tasks`, `coScopes`, `envCaches`, `pinned`, `scopes`, `reloadStates` and `uiStateKeys`.
+`lua.functionsLife`, and the DSL's `lua.dsl.timers`, `frameCallbacks`, `lifecycleCallbacks`, `watchers`,
+`watchKeys`, `stores`, `connections`, `modelConnections`, `appModelHolds`, `scopeModelHolds`, `inherited`, `scopeOf`,
+`ownedFns`, `unhandled`, `tasks`, `coScopes`, `envCaches`, `pinned`, `scopes`, `reloadStates` and `uiStateKeys`.
 
 **The overlay.** In a dev build (`EngineConfig::memoryDiagnostics`, which `defaultConfig()` turns on when the library's
 files are a dev variant, `IMLUI_DEV_PATHS=ON`, never in an installed or shipped build), **Ctrl+Shift+M** toggles the
@@ -1073,6 +1086,7 @@ fills toward its 16384 entries, and the first minutes bake fonts and decode imag
 | `IMLUI_LEAK_REPORT=0` | Debug builds on Windows: no [exit-time leak report](#the-exit-time-leak-report) (apps and the test executable; a leaking test then exits with its own code instead of 3). |
 | `IMLUI_LEAK_BREAK=n` | Debug builds on Windows: stop the debugger at the CRT's allocation number `n` (`_CrtSetBreakAlloc`), the `#n` of an exit-time leak report. |
 | `IMLUI_SMOKE_RUNS=n` | Test host only (`imlui_smoke_host`): call `Engine::run()` `n` times on the same `Engine`, failing when a run renders nothing. For `smoke.rerun`. |
+| `IMLUI_SMOKE_LIFECYCLE=1` | Test host's smoke app only: go to the background and back, with a low-memory warning, as a phone would (`native.injectLifecycle`). For `smoke.lifecycle.*`. |
 | `IMLUI_SMOKE_TITLE_BAR=0` | Test host's smoke app only (`tests/data/smoke_app/main.lua`): open the window without the system title bar and draw the app's own `TitleBar`. For `smoke.no_title_bar.*`. |
 | `IMLUI_OVERLAY_SHOT=<file>` | `MemoryOverlayTest.DISABLED_Screenshot` only: the file the overlay's headless screenshot is written to. See [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings). |
 | `IMLUI_UI_APP_PLATFORM=<name>` | The UI test app only (`tests/ui_app/tests/platform_test.lua`): the platform the CTest passed with `--platform` (`ui_tests.platform`, `ui_tests.watch_platform` set it to `macos`), which the test expects `ui.platform` and the app's `saveShortcut` to follow. |

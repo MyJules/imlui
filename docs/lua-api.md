@@ -1023,7 +1023,9 @@ end)
 ```
 
 The callbacks run in the order they were added; one that raises an error is reported and the others still run. Not
-on a hot reload (the app goes on), and not when the process is killed or crashes. Scoped like `onFrame`: at app level
+on a hot reload (the app goes on), and not when the process is killed or crashes. On a phone, save in
+[`onBackground`](#onbackgroundfn-onforegroundfn-onlowmemoryfn---stop) too: Android kills a backgrounded app without a
+quit. Scoped like `onFrame`: at app level
 until `stop()` or the next reload, inside a component instance or delegate dropped with it.
 
 ### `onBack(fn) -> stop`
@@ -1060,6 +1062,30 @@ calls `onBack`. A [`shortcut("AppBack", fn)`](#shortcutkeys-fn---stop) takes eve
 Android the soft keyboard takes the Back that hides it: the app sees no press then. In a test, inject the key:
 `native.injectKey("AppBack", true); native.injectKey("AppBack", false)`, or `t:press("AppBack")` in a
 [UI test](ui-tests.md).
+
+### `onBackground(fn)`, `onForeground(fn)`, `onLowMemory(fn) -> stop`
+
+A phone's OS runs an app through a lifecycle a desktop doesn't have. These call `fn()` at its events:
+
+| Function | When |
+|---|---|
+| `onBackground(fn)` | The app left the screen (the home button, another app in front, the screen turned off). **Android may kill a backgrounded app without any quit event**, so `onQuit` may never run: save what must survive here. It runs at once, before the OS gets to block or kill the app; `ui.storage` writes are synchronous, so what it writes is on the disk when it returns. Then imlui saves what it held back itself (a `DockSpace`'s [arrangement](elements.md#saving-the-arrangement)). From then on no frame is rendered, whatever asks for one: timers, `onFrame` and animations wait. |
+| `onForeground(fn)` | The app is back on the screen; a frame follows (the whole UI laid out again: the screen may have rotated meanwhile). Timers that came due meanwhile fire on it. |
+| `onLowMemory(fn)` | The OS is short of memory (it may kill the app next). Drop what the app can rebuild: caches of its own, data it can load again. imlui then trims its own caches (the [layout cache](architecture.md#layout), images not on screen, ...), compacts the font atlas and runs a full Lua collection, and logs what that freed. |
+
+```lua
+local doc = state { text = "", page = 1 }
+onBackground(function()
+    ui.storage.write("draft.lua", ("{ text = %q, page = %d }"):format(doc.text, doc.page))
+end)
+onLowMemory(function() thumbnails = {} end) -- rebuilt as they are needed
+```
+
+They run in the order they were added; one that raises an error is reported and the others still run. Scoped like
+`onFrame`: at app level until `stop()` or the next reload, inside a component instance or delegate dropped with it.
+On a desktop none of them is called (the OS has no such events; a minimized window isn't in the background). When
+the OS ends the app (Android destroys its activity), the `onQuit` callbacks run at once, as a last chance, and the
+loop quits. `native.injectLifecycle(event, ms?)` simulates the events, for [UI tests](ui-tests.md) and tools.
 
 ### Transitions
 
@@ -1402,6 +1428,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.elementRect(element) -> x, y, width, height` | Backs `rectOf()`: the element's rect on the last frame rendered, in dp, or `nil`. |
 | `native.injectMouse(x, y, down?, wheel?)` | **Native only.** Feeds ImGui a mouse event for scripted UI tests: position in window coordinates, an optional left-button state, and an optional vertical wheel delta. See [Development](development.md#scripted-ui-tests). |
 | `native.injectKey(key, down, ctrl?, shift?, alt?)` | **Native only.** Feeds ImGui a key event for scripted UI tests, with the modifier states (sent first, so the key sees them). `key` is an ImGui key name, case-insensitive: `"Escape"`, `"Enter"`, `"Tab"`, `"Space"`, `"A"`..`"Z"`, `"0"`..`"9"`, `"F1"`..`"F12"`, `"Equal"`, `"Minus"`, `"LeftArrow"`, `"Keypad1"`, ..., or an alias (`"Esc"`, `"Return"`, `"Left"`/`"Right"`/`"Up"`/`"Down"`, `"Ctrl"`, `"Shift"`, `"Alt"`, `"="`, `"-"`). An unknown name raises an error. Starts the same settle period as real input. A press and a release sent together are seen in consecutive frames. |
+| `native.injectLifecycle(event, ms?)` | **Native only.** Simulates the OS's lifecycle event `event`, `"background"`, `"foreground"`, `"lowMemory"` or `"terminating"`, after `ms` milliseconds (a C++ timer: it fires in the background too), else once the current call is over (between frames). In an app it goes through SDL as a phone's would (its event watch: no frame in the background, a frame when back); in the [UI tests](ui-tests.md)' harness the hooks and saves run before the next frame, and the frames go on as the test renders them. An unknown name or a negative delay raises an error. |
 | `native.injectText(text)` | **Native only.** Feeds ImGui typed characters (a UTF-8 string) for scripted UI tests, as a backend's text input event: the focused text field inserts them on the next frame. Keys that edit or move (`"Backspace"`, `"Enter"`, arrows) go through `injectKey`. A non-string raises an error. Starts the settle period. |
 | `native.injectTouch(id, phase, x, y, pressure?)` | **Native only.** Feeds a finger event for scripted UI tests, as SDL sends one: `id` an integer finger, `phase` `"down"`, `"move"`, `"up"` or `"cancel"`, a position in window coordinates, `pressure` 0..1 (default 1). The first finger down while no other is also moves ImGui's mouse as a touch screen, like SDL's touch mouse, so widgets and touch scrolling see it; when it lifts (`"up"`, `"cancel"`) the mouse goes away after the release, as for a real finger, so nothing stays hovered. A bad argument raises an error. Starts the settle period. See [Development](development.md#scripted-ui-tests). |
 | `native.injectPen(x, y, opts?)` | **Native only.** Feeds one pen update for scripted UI tests, as SDL sends it, with the pen's mouse (the tip is the left button). `opts`: `down`, `pressure` (default 1 while down, 0 up), `tiltX`, `tiltY`, `rotation`, `distance`, `slider`, `tangentialPressure`, `eraser`, `barrel`; a field left out keeps its last value. `{ proximity = false }` takes the pen away (lifting it first). Starts the settle period. |

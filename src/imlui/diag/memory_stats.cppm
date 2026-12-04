@@ -90,9 +90,10 @@ struct DslTable {
     const char* name;
     diag::Bound bound;
 };
-constexpr std::array<DslTable, 20> dslTables{{
+constexpr std::array<DslTable, 21> dslTables{{
     {"timers", diag::Bound::ownedByScript()},
     {"frameCallbacks", diag::Bound::ownedByScript()},
+    {"lifecycleCallbacks", diag::Bound::ownedByScript()},
     {"watchers", diag::Bound::ownedByScript()},
     {"watchKeys", diag::Bound::ownedByScript()},
     {"stores", diag::Bound::ownedByScript()},

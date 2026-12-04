@@ -13,6 +13,9 @@
 //    Lua state, in the folder the root `ApplicationWindow { org, app }` names (EngineConfig::storageDir overrides it)
 //  * owns the TypeRegistry: C++ element types and singletons registered with registerType<T>() and
 //    registerSingleton(), installed into every new Lua state
+//  * follows a phone's app lifecycle (imlui.app.lifecycle): saves and runs the script's onBackground hooks when the app
+//    goes to the background and renders nothing until it is back (then a full frame), trims its caches on low memory,
+//    and runs the onQuit callbacks when the OS says it is terminating
 //  * writes the Lua language-server definitions of those types instead of running, when EngineConfig::luaDefinitions
 //    is set (`--lua-defs <dir>`)
 export module imlui.app.engine;
@@ -73,6 +76,7 @@ import imlui.types.carried_ui_states;
 import imlui.types.lua_definitions;
 import imlui.app.config;
 import imlui.app.host_settings;
+import imlui.app.lifecycle;
 import imlui.app.file_snapshot;
 import imlui.app.reload_controls;
 import imlui.platform.leak_report;
@@ -148,8 +152,12 @@ private:
     /// Undoes what runWindow() set up (wake handlers, timers, posts, the Lua state, the window, the background pool).
     /// run() calls it however the loop leaves; a second call does nothing harmful.
     void shutdown();
-    /// Runs the script's onQuit callbacks (ui.__quit): the loop ended, the window and the state are still there.
+    /// Runs the script's onQuit callbacks (ui.__quit): the loop ended, the window and the state are still there. Once
+    /// per run: not again after the OS's terminating event ran them.
     void runQuitCallbacks();
+    /// A lifecycle event from the window (imlui.app.lifecycle's handleLifecycle, and the engine's part: a full frame on
+    /// the foreground, the onQuit callbacks and the quit on terminating). Called between frames, from the event poll.
+    void onLifecycle(Lifecycle event);
     /// One complete frame, presented. Also called from inside event processing while
     /// the window is being resized. After the window size or the scale changed, a frame whose layout was stale
     /// (layout::staleCount: placed by sizes of the last frame's width) is rendered again before it is presented, up to
@@ -208,6 +216,8 @@ private:
     int m_tickRef = lua::noRef;
     int m_overlayRef = lua::noRef;
     bool m_quit = false;
+    bool m_quitCallbacksRan = false; ///< runQuitCallbacks() ran this run
+    bool m_rendering = false;        ///< inside renderFrame()
     int m_framesRendered = 0; ///< counted only for EngineConfig::exitAfterFrames
     bool m_reload = false;
     bool m_reloadFresh = false; ///< the reload m_reload asks for starts every state fresh (requestFreshReload)
@@ -370,6 +380,18 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
     m_images.setAsync(true); // decodes on the background pool: a large image no longer stalls a frame
     m_hooks.quit = [this] { requestQuit(); };
     m_hooks.reload = [this] { requestReload(); };
+    // native.injectLifecycle: the event goes through SDL as a phone's would (Window::simulateLifecycle), between
+    // frames.
+    m_hooks.lifecycle = [this](lua::State*, std::string_view name, double seconds) {
+        const std::optional<Lifecycle> event = lifecycleNamed(name);
+        if (!event) return false;
+        auto send = [this, e = *event] { m_window.simulateLifecycle(e); };
+        if (seconds > 0.0)
+            addMainTimer(seconds, std::move(send)); // a C++ timer: it fires in the background too
+        else
+            post(std::move(send));
+        return true;
+    };
     m_hooks.fullDebug = m_config.fullDebugLibrary;
     m_settings.install(m_hooks); // title, zoom, zoom shortcuts, window size
     if (m_config.memoryDiagnostics)
@@ -460,6 +482,8 @@ bool Engine::runWindow(const platform::Window::Config& wc) {
         runDueMainTimers();
         renderFrame();
     });
+    // A phone's lifecycle (imlui.app.lifecycle): from the event poll, between frames.
+    m_window.setLifecycleCallback([this](Lifecycle event) { onLifecycle(event); });
     // Moved to a monitor with another DPI: the next frame re-applies the theme.
     m_window.setContentScaleCallback([](float scale) {
         setContentScale(scale);
@@ -533,24 +557,32 @@ bool Engine::runWindow(const platform::Window::Config& wc) {
     while (!m_window.shouldClose() && !m_quit) {
         runPosted();
         runDueMainTimers();
-        checkForChanges();
-        if (m_reload) {
-            m_reload = false;
-            reloadNow();
-            requestFramesFor(settleSeconds);
+        // In the background (a phone's): no frames, file checks, reloads nor image sweeps until the app is back (the
+        // frame requests wait for it). Posts and C++ timers still run; the OS's events and the posts wake the loop. On
+        // Android, SDL blocks it in the poll anyway until the app is back (SDL_HINT_ANDROID_BLOCK_ON_PAUSE).
+        const bool background = m_window.background();
+        if (!background) {
+            checkForChanges();
+            if (m_reload) {
+                m_reload = false;
+                reloadNow();
+                requestFramesFor(settleSeconds);
+            }
         }
         capFrameRate();
         double wait = std::min(secondsUntilFrame(), secondsUntilFileCheck());
         if (m_window.minimized()) wait = std::max(wait, minimizedSeconds);
-        wait = std::min(wait, secondsUntilMainTimer()); // C++ timers fire on time, minimized too: they don't render
         // Images not drawn for their idle time are released while the app sleeps too (one wake per batch).
         wait = std::min(wait, m_images.secondsUntilIdleSweep());
+        if (background) wait = std::numeric_limits<double>::infinity();
+        wait = std::min(wait, secondsUntilMainTimer()); // C++ timers fire on time, minimized too: they don't render
         setLoopAwake(false);
         const bool input = m_window.waitEvents(wait);
         setLoopAwake(true);
         if (input) requestFramesFor(settleSeconds);
         runPosted();        // may notify() and so request a frame
         runDueMainTimers(); // likewise (a delay() settling)
+        if (m_window.background()) continue;
         if (secondsUntilFrame() > 0.0 && m_images.secondsUntilIdleSweep() <= 0.0)
             m_images.sweepIdle(); // asks for the frame in which the backend destroys their textures
         if (secondsUntilFrame() <= 0.0) {
@@ -562,8 +594,31 @@ bool Engine::runWindow(const platform::Window::Config& wc) {
     return true;
 }
 
+void Engine::onLifecycle(Lifecycle event) {
+    // SDL sends them from the event poll, never inside a frame; one that came there anyway waits for the frame's end.
+    if (m_rendering) {
+        post([this, event] { onLifecycle(event); });
+        return;
+    }
+    handleLifecycle(m_state, event);
+    switch (event) {
+    case Lifecycle::Foreground:
+        // A full frame, laid out again: the surface may be a new one, its size another (rotated meanwhile).
+        m_presentedSize = {-1, -1};
+        requestFramesFor(settleSeconds);
+        break;
+    case Lifecycle::Terminating:
+        // The last chance: Android waits a second at most for the loop to end once the activity is destroyed.
+        runQuitCallbacks();
+        requestQuit();
+        break;
+    case Lifecycle::Background:
+    case Lifecycle::LowMemory: break;
+    }
+}
+
 void Engine::runQuitCallbacks() {
-    if (!m_state) return;
+    if (!m_state || std::exchange(m_quitCallbacksRan, true)) return;
     lua::StackGuard guard{m_state};
     constexpr std::string_view quit = R"(local quit = require("imlui").__quit; if quit then quit() end)";
     if (lua::loadbuffer(m_state, quit, "=imlui.quit") != lua::ok) {
@@ -592,6 +647,7 @@ void Engine::shutdown() {
     clearFrameRequests();
     m_window.setRefreshCallback({});
     m_window.setContentScaleCallback({});
+    m_window.setLifecycleCallback({});
     m_window.setHitTest({});
     setWindowActionHandler({});
     setWindowState({});
@@ -617,6 +673,7 @@ void Engine::shutdown() {
     // What this run left, so a second run() on the same Engine starts as the first did. The frame count is reset when
     // the next run starts: run() reports it after this.
     m_quit = false;
+    m_quitCallbacksRan = false;
     m_reload = m_reloadFresh = false;
     m_rootRef = m_tickRef = m_overlayRef = lua::noRef; // references into the state closed above
     m_appliedWidth = m_appliedHeight = 0;               // the next window gets the root's size again
@@ -633,6 +690,11 @@ void Engine::shutdown() {
 // ------------------------------------------------------------ frame
 
 void Engine::renderFrame() {
+    m_rendering = true;
+    struct Rendering {
+        bool& flag;
+        ~Rendering() { flag = false; }
+    } rendering{m_rendering};
     // Before the frame, outside every Lua call (the posts and timers ran, ui.__tick hasn't): the memory a collection
     // freed since the last frame (a big page left) goes back to the OS.
     trimLuaMemory(m_state);

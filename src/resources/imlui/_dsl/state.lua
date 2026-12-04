@@ -598,6 +598,47 @@ function ui.__back()
     if ui.isPlatform("android") then ui.minimizeWindow() end
 end
 
+-- The app's lifecycle on a phone (none of it happens on a desktop): records per event, by ui.__lifecycle's names.
+local lifecycleCallbacks = { background = {}, foreground = {}, lowMemory = {} }
+local function onLifecycle(event, what, fn)
+    if type(fn) ~= "function" then error(what .. ": a function expected, got " .. type(fn), 3) end
+    local list = lifecycleCallbacks[event]
+    local rec = newRecord(fn)
+    addRecord(list, rec)
+    return function()
+        dropRecord(rec)
+        removeFrom(list, rec)
+    end
+end
+--- Calls fn() when the app goes to the background (a phone's home button, another app in front, the screen off):
+--- right away, before the OS may kill it without a quit (Android does), so save what must survive here. No frames are
+--- rendered until it is back (onForeground). Scoped like onFrame. Returns a function that removes it.
+function ui.onBackground(fn)
+    local stop = onLifecycle("background", "onBackground", fn) -- not a tail call: the error names the caller's line
+    return stop
+end
+--- Calls fn() when the app is back in the foreground; a frame follows. Scoped like onFrame. Returns a function that
+--- removes it.
+function ui.onForeground(fn)
+    local stop = onLifecycle("foreground", "onForeground", fn) -- not a tail call: the error names the caller's line
+    return stop
+end
+--- Calls fn() when the OS runs low on memory: drop what the app can rebuild (caches of its own). imlui then trims its
+--- caches and runs a full collection. Scoped like onFrame. Returns a function that removes it.
+function ui.onLowMemory(fn)
+    local stop = onLifecycle("lowMemory", "onLowMemory", fn) -- not a tail call: the error names the caller's line
+    return stop
+end
+
+--- Called by the engine for a lifecycle event ("background", "foreground", "lowMemory"): runs that event's callbacks
+--- in the order they were added. One that raises an error is reported; the others still run.
+function ui.__lifecycle(event)
+    local list = lifecycleCallbacks[event]
+    if list == nil then return end
+    local fns = {}
+    for i = 1, liveFns(list, fns) do callReporting(fns[i]) end
+end
+
 --- Calls fn() when the key chord `keys` ("F11", "Ctrl+S", "Ctrl+Shift+P") is pressed: once per press, not on key
 --- repeat, wherever the focus is, unless a focused window or an active item claims the chord (a text field keeps its
 --- Ctrl+A, and any plain key while typing). Raises an error at the call for a chord it can't read. Scoped like
@@ -635,3 +676,4 @@ dsl.watchers, dsl.stores, dsl.watchedKeys, dsl.addWatcher = watchers, stores, wa
 dsl.connections, dsl.modelConnections, dsl.modelFnsOf = connections, modelConnections, modelFnsOf
 dsl.appModelHolds, dsl.scopeModelHolds = appModelHolds, scopeModelHolds
 dsl.timers, dsl.frameCallbacks, dsl.addTimer, dsl.checkDelay = timers, frameCallbacks, addTimer, checkDelay
+dsl.lifecycleCallbacks = lifecycleCallbacks

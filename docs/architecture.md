@@ -98,6 +98,8 @@ table. It then runs the rest of the DSL, its parts in `src/resources/imlui/_dsl/
      timers run (`imlui.runtime.main_timers`: `delay()`, `withTimeout`). `sleep` and Lua timers resume in `ui.__tick`
      instead ([Async](lua-api.md#async)).
    - `renderFrame()`, only if a frame is due. It first calls `lua::trimMemory` ([Lua memory](#lua-memory)).
+   - In the background (a phone's), none of this but the posts and C++ timers: no frame until the app is back
+     ([App lifecycle](#app-lifecycle)).
 4. When the loop ends (window closed, `quit()`, or an escaping exception), `Engine::shutdown()` drops pending
    timers and posts and closes the Lua state. Every element dies, so its `runAsync` work sees its stop token stop.
    Then the window and fonts go, and `shutdownBackground()` stops and joins the worker pool.
@@ -263,6 +265,55 @@ never reaches `onBack`. On Android the soft keyboard takes the Back that hides i
 stays active (step 3 stops it on the next press). The test harness (`imlui::testing::HeadlessFrame`) runs steps 3 and
 4 after its tree and overlays like the Engine, so tests inject `AppBack` (`native.injectKey`) and see the default as a
 `WindowAction::Minimize` (`setWindowActionHandler`).
+
+### App lifecycle
+
+A phone's OS runs the app through a lifecycle: it sends it to the **background** (another app in front, the screen
+off), may **kill** it there without any quit event (Android does), warns it when **memory runs low**, and **ends** it
+(Android destroys its activity). SDL 3 reports these as app events (`SDL_EVENT_WILL_ENTER_BACKGROUND`,
+`DID_ENTER_BACKGROUND`, `WILL_ENTER_FOREGROUND`, `DID_ENTER_FOREGROUND`, `LOW_MEMORY`, `TERMINATING`), which it
+**doesn't queue**: it calls the event watches with them, and the app must act before the watch returns. On Android
+they come from `Android_PumpEvents`, inside the frame loop's own event poll on SDL's thread (the Java side only
+queues them as lifecycle requests: `nativePause`, `nativeResume`, `nativeLowMemory`, `nativeSendQuit`); right after
+the pause's pair, SDL backs up the EGL context and, with `SDL_HINT_ANDROID_BLOCK_ON_PAUSE` (on by default), blocks in
+that poll until the resume. A desktop sends none of them.
+
+1. `platform::Window` handles them in its event watch, on its own thread, at once (`onAppEvent`): the first of the
+   background pair sets `background()` and calls the lifecycle callback (`setLifecycleCallback`) with `Background`;
+   `DID_ENTER_FOREGROUND` (after SDL restored the GL context) clears it and calls `Foreground`; `LowMemory` and
+   `Terminating` go straight through. An app event sent on another thread (SDL 3 doesn't) is kept and handled at the
+   end of the poll. While `background()`, `draw()` and `present()` leave the renderer alone and no live-resize refresh
+   runs: no GL call nor swapchain use while the surface may be gone. SDL recreates the surface itself (SDL_GPU's Vulkan
+   backend makes a new `VkSurfaceKHR` and swapchain when the old one is lost; a GL context SDL had to make anew is
+   logged: `SDL_EVENT_RENDER_DEVICE_RESET`).
+2. The Engine's callback runs **`handleLifecycle`** (`imlui.app.lifecycle`, which the test harness runs too):
+   - *Background*: the script's `onBackground` hooks (`ui.__lifecycle("background")`), then `saveNow()`
+     (`imlui.runtime.save_hooks`): every `SaveHook` saves what its owner held back for a later frame (a `DockSpace`'s
+     arrangement), what the hooks left too; then the log is flushed. All synchronous, before the watch returns, so
+     done before SDL blocks or the OS kills the process. `ui.storage` writes are synchronous anyway (atomic file
+     replace, flushed to the disk).
+   - *Foreground*: the `onForeground` hooks and a frame; the Engine forgets the last presented size (a full frame,
+     laid out again: the screen may have rotated) and starts the settle period.
+   - *LowMemory*: the `onLowMemory` hooks (the app drops its own caches), then `releaseMemory`: the cache registry's
+     trim functions (`diag::trimCaches`: `layout.cache` drops every entry that isn't live, `image.cache` every image
+     not drawn in the last two frames and the failures, `fluent.shadowMeshes` the meshes not drawn), the font atlas
+     compacted (`imgui::compactFontAtlas`: glyphs of sizes no longer used), a full Lua collection
+     (`lua::collectGarbage`) and the Lua pool's empty chunks given back (`lua::trimMemory`, forced). It logs the Lua
+     heap, the trimmed stores' entries and bytes, the font atlas and the process's private bytes before and after.
+     The released textures are destroyed by the backend in the next frame drawn, so in the background only their CPU
+     side goes at once.
+   - *Terminating*: `saveNow()`, then the Engine runs the `onQuit` callbacks at once (Android waits a second at most for
+     the loop to end once the activity is destroyed; SDL queued a quit before the event) and quits; the loop doesn't
+     run them a second time.
+3. While `background()`, the frame loop renders nothing, checks no files, reloads nothing and sweeps no images: it
+   sleeps until an event, a post or a C++ main timer (those still run). Frame requests (animations, timers, `onFrame`
+   callbacks asking again) wait, and Lua timers come due on the first frame after the foreground.
+
+`Window::simulateLifecycle(event)` pushes the same SDL events on the window's thread (`SDL_PushEvent` calls the
+watches before it queues the event; `handleEvent` ignores the queued copy), between frames: `native.injectLifecycle`
+uses it (posted, or after a delay as a C++ main timer), and the smoke tests `smoke.lifecycle.*` check that no frame is
+rendered in the background and one follows the foreground. In the headless harness `native.injectLifecycle` runs
+`handleLifecycle` before the next frame, with no background state (UI tests render the frames they ask for).
 
 ### Rendering a frame
 
@@ -608,7 +659,9 @@ C heap.
   registration flag) is out of line (`Box::SingletonLife`), the defaults are a plain pointer (the `TypeInfo` keeps
   them), and the layout memo is packed: 216 bytes instead of 272.
 
-So leaving a large page gives most of its memory back. (Details on chunks, slabs and thresholds: `src/wrap/lua.cppm`.)
+So leaving a large page gives most of its memory back. When a phone's OS warns that memory runs low, the Engine also
+runs a full collection and a forced trim ([App lifecycle](#app-lifecycle)). (Details on chunks, slabs and
+thresholds: `src/wrap/lua.cppm`.)
 
 ### Memory diagnostics
 
@@ -2072,6 +2125,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | `imlui.runtime.animation` | Per-id animated values in one store, each requesting frames while it moves and stepping once a frame: `animate` (exponential smoothing to a target; `fractionEpsilon`, `pixelEpsilon`, `animateKeepFrames`), `tween` (a fixed duration along an `Easing`, or a CSS `CubicBezier`, a design system's curve; `ease`, `easingNames`, `easingByName`), `spring` (stiffness and damping ratio, keeping its velocity), `animateColor` (per channel), `jumpTo`, `forget`, `hasValue`, `valueOf`, `channelId` (namespace `imlui::md`). The animation core: the common props that ease and the widgets and skins all step their motion here |
 | `imlui.runtime.touch_scroll` | Touch-driven scrolling (namespace `imlui::touch`): a touch press held until it moves past the slop (`pressHeld`, `heldTap` for widgets that wait), the innermost scroll view that `offer`s itself along the drag's axis taking it with the offered views around it along that axis (the chain: each frame's move, the finger's or the fling's, goes to the innermost view as far as its range goes and the rest outwards, from what each view reported last frame through `scrolled`; `scrollDelta`, `holdActive`: ImGui's active item moves to the view), the fling after a fast release, the overscroll of what no view of the chain takes (`overscroll`: rubber-banded while held, bounded by `overscrollLimit`, a critically damped spring back, a fling's bounce), the press's `zoomView` (the innermost zoomable view under it) and `takePress` (a second finger: the view zooms instead of scrolling), `claimPinch` / `pinchClaimed` (the innermost element under the mouse takes a trackpad's pinch), `wheelZoom` / `claimWheelZoom` / `wheelZoomClaimed` (Ctrl + mouse wheel: the innermost zoomable view under the mouse takes it, and the app's own Ctrl + wheel zoom leaves it), `claimPress` (a `Canvas` keeping its fingers) |
 | `imlui.runtime.back_press` | Back (namespace `imlui::back`, see [Back](#back)): `pending` (`ImGuiKey_AppBack` went down this frame, not taken), `take` (once per press), `dismissPressed` (Escape, or Back taken unless a text field is being typed in: what a `Dialog` and a modal drawer close on), `finishFrame` (after the tree: an active text field stops, the top non-modal popup closes; true when the app's `onBack` handlers get it) |
+| `imlui.runtime.save_hooks` | `SaveHook` (a function registered for as long as the object lives; movable), `saveNow()` (calls them all, in order: what an owner held back for a later frame is saved now, before a phone's OS may kill the app; see [App lifecycle](#app-lifecycle)), `saveHookCount`; the cache registry's `saveHooks` |
 | `imlui.runtime.safe_area` | The safe area (see [Safe area](#safe-area)): `SafeInsets`, `setPlatformSafeArea` (the Engine, from the window), `injectSafeArea` / `injectedSafeArea` (dp; `native.injectSafeArea`), `applySafeArea` (after `ImGui::NewFrame()`: the main viewport's work rect inset by it), `safeAreaInsets` (this frame's, from the work rect) |
 | `imlui.runtime.draw_transform` | The visual props on the draw lists (namespace `imlui::draw`): `DrawMark` and `mark` (where an element's drawing begins), `DrawTransform` and `transform` (its vertices' alpha and positions, its clip rects, its child windows' draw lists, the foreground draw list's vertices), `setLayerBound` (a `Box` layer's bound) |
 
@@ -2181,6 +2235,7 @@ See [Registering C++ types](extending.md).
 | `imlui.app.host_settings` | `HostSettings`: what a script sets on its host through `imlui.native` (`install(hooks)`: title, zoom, zoom shortcuts, window size; the zoom and size are taken between frames with `takePendingZoom`/`takePendingWindowSize`), and `reload(attempt)`: a load as a transaction that starts from the default theme and zoom shortcuts and, when it fails, puts the theme, culling, title, zoom shortcuts and pending zoom and size back |
 | `imlui.app.file_snapshot` | `FileSnapshot` (watched resource names and their modification times), `resourcesChanged(before, after, loaded, beforeTakenAt)`: the rule the hot reload compares two scans by, and `scanResources(resources, watched, unscanned)`: one scan (see [Hot reload](#hot-reload)) |
 | `imlui.app.reload_controls` | `ReloadControls`: the error overlay (Dismiss, Reload, Reload fresh) and the fresh-reload hotkey, drawn after the tree; `frame()` returns the `ReloadRequest` (`None`, `Reload`, `Fresh`) of the frame, `buttonRect` (tests) |
+| `imlui.app.lifecycle` | A phone's app lifecycle (see [App lifecycle](#app-lifecycle)): `Lifecycle` (`platform::Window::Lifecycle`: `Background`, `Foreground`, `LowMemory`, `Terminating`), `lifecycleName`/`lifecycleNamed` (Lua's names), `runLifecycleHooks(state, event)` (`ui.__lifecycle`), `releaseMemory(state)` (`MemoryRelease`: the trims, the atlas, a full collection; logged), `handleLifecycle(state, event)`: the app's part of an event, shared by the Engine and the test harness |
 | `imlui.app.engine` | `Engine`: window, Lua state, frame loop, hot reload, the error overlay and the fresh-reload hotkey (`ReloadControls`), the memory overlay (`EngineConfig::memoryDiagnostics`); `registerType<T>`, `registerSingleton`, `types()`, `resources()`, `post` (thread-safe), `requestQuit`, `requestReload`, `requestFreshReload`, `window()`, `writeLuaDefinitions(dir)`, `run()` (writes the Lua definitions instead, without a window, when `EngineConfig::luaDefinitions` is set; may be called again after it returned, and starts over) |
 | `imlui` | Umbrella for apps: `import imlui;` |
 

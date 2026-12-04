@@ -689,3 +689,33 @@ TEST_F(DockPersistTest, PersistWithoutAnAppIsReported) {
               1);
     EXPECT_FALSE(std::filesystem::exists(saved()));
 }
+
+// The app goes to the background (a phone's OS may kill it there without a quit): what waited for a later frame is
+// saved at once (DockSpace's SaveHook), and nothing else.
+TEST_F(DockPersistTest, TheBackgroundSavesWhatWaitedForALaterFrame) {
+    const auto background = [&] {
+        run("native.injectLifecycle('background')");
+        m_h->advanceTime(0.0); // the loop iteration it comes in
+    };
+    start();
+    background();
+    EXPECT_FALSE(std::filesystem::exists(saved())) << "the built `layout` isn't the user's change: still not saved";
+
+    // A loaded layout, built but not settled: saved now rather than a few frames later.
+    run(R"(assert(ds:loadLayout { split = "right", ratio = 0.4, { area = "scene", windows = { "Scene", "Console" } },
+                                  { area = "view", windows = { "View" } } }))");
+    m_h->renderFrame("root");
+    ASSERT_FALSE(std::filesystem::exists(saved())) << "the test needs the save still pending";
+    background();
+    ASSERT_TRUE(std::filesystem::exists(saved()));
+    EXPECT_NE(savedText().find("\"right\""), std::string::npos) << savedText();
+
+    // A reset deletes the saved arrangement on the next frame: now instead.
+    run("ds:resetLayout()");
+    ASSERT_TRUE(std::filesystem::exists(saved()));
+    background();
+    EXPECT_FALSE(std::filesystem::exists(saved()));
+    m_h->renderFrames("root", 3);
+    EXPECT_FALSE(std::filesystem::exists(saved()));
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}

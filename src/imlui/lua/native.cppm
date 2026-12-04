@@ -51,6 +51,10 @@ struct NativeHooks {
     std::function<void(bool)> setZoomShortcuts;
     /// Resizes the native window to w x h dp (times the monitor content scale, not the zoom).
     std::function<void(int, int)> setWindowSize;
+    /// native.injectLifecycle(event, seconds): simulates the OS's lifecycle event named `event` ("background",
+    /// "foreground", "lowMemory", "terminating") after `seconds` (0: as soon as the current Lua call is over), for UI
+    /// tests and tools. `state` is the calling thread. False for a name it doesn't know.
+    std::function<bool(lua::State* state, std::string_view event, double seconds)> lifecycle;
     /// Whether scripts get the whole Lua `debug` library (EngineConfig::fullDebugLibrary); otherwise `debug.traceback`
     /// alone (the DSL keeps the whole library to itself). `imlui.native` passes it on to the DSL as `fullDebug`.
     bool fullDebug = false;
@@ -427,6 +431,20 @@ constexpr NativeFn nativeFns[] = {
          if (!(w >= 1.0 && h >= 1.0 && w <= 100000.0 && h <= 100000.0))
              lua::error(state, "setWindowSize: width and height must be between 1 and 100000 dp");
          if (auto& fn = hostHooks(state).setWindowSize) fn(static_cast<int>(w + 0.5), static_cast<int>(h + 0.5));
+         return 0;
+     }},
+    // injectLifecycle(event [, ms]) — the OS's lifecycle event (for UI tests and tools), after `ms` milliseconds.
+    {"injectLifecycle",
+     [](lua::State* state) -> int {
+         if (lua::type(state, 1) != lua::Type::String) lua::error(state, "injectLifecycle expects an event name");
+         const std::string name{lua::tostring(state, 1)};
+         const double ms = lua::isnumber(state, 2) ? lua::tonumber(state, 2) : 0.0;
+         if (!(ms >= 0.0 && ms < 1e12)) lua::error(state, "injectLifecycle: the delay must be a finite number >= 0");
+         auto& fn = hostHooks(state).lifecycle;
+         if (!fn) lua::error(state, "injectLifecycle: this host doesn't simulate lifecycle events");
+         if (!fn(state, name, ms / 1000.0))
+             lua::error(state, "injectLifecycle: unknown event '" + name +
+                                   "' (background, foreground, lowMemory or terminating)");
          return 0;
      }},
     // The window's caption actions (imlui.ui.window_controls): the host minimizes, maximizes and restores after the

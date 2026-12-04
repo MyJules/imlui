@@ -612,6 +612,9 @@ return ApplicationWindow { app = "MyEditor", docking = true, padding = 0, scroll
 - Every change the user makes (when `onLayoutChanged` is told, just before it) is saved, and so is a layout the
   script loads with `loadLayout()`, once it is built. The file is replaced atomically.
 - `resetLayout()` deletes it, so the next start builds `layout` too, until the user changes the arrangement again.
+- When the app goes to the background (a phone, where the OS may then kill it without a quit), what waited for a later
+  frame is saved at once: a loaded layout not settled yet, a deletion `resetLayout()` asked for, a change the user is
+  still dragging ([`onBackground`](lua-api.md#onbackgroundfn-onforegroundfn-onlowmemoryfn---stop)).
 - The saved file is the app's own, not the script: one that can't be read or is malformed (an older version's, cut
   short, edited by hand) is a logged warning, and `layout` is built; never the error overlay. A failed save is
   logged too. A `persist` name storage refuses, or a missing `ApplicationWindow { app }`, is reported (once).
