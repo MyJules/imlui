@@ -274,6 +274,7 @@ const std::set<std::string, std::less<>> specialTypes{
     "NavigationItem",
     "NavigationBar",
     "NavigationRail",
+    "NavigationSuite",
     "ModalNavigationDrawer",
     "MenuBar",
     "Menu",
@@ -931,11 +932,17 @@ NodePtr Generator::navigationItem(const Ctx& ctx) {
 }
 
 NodePtr Generator::navigation(const Ctx& ctx) {
-    auto n = leaf(m_r.chance(50) ? "NavigationBar" : "NavigationRail", ctx);
-    if (n->type == "NavigationRail") {
+    static constexpr std::array<const char*, 3> kinds{"NavigationBar", "NavigationRail", "NavigationSuite"};
+    auto n = leaf(m_r.pick(kinds), ctx);
+    if (n->type != "NavigationBar") {
         put(*n, textField("height", "240"));
         if (m_r.chance(30))
             n->fields.push_back(nodeField("header", leaf("IconButton", Ctx{.builder = true, .depth = ctx.depth})));
+    }
+    if (n->type == "NavigationSuite") {
+        // Its page: any element, in what the navigation leaves.
+        const Ctx inner{.builder = ctx.builder, .depth = ctx.depth + 1};
+        if (m_budget > 0) n->fields.push_back(nodeField("content", element(inner)));
     }
     const int items = 1 + static_cast<int>(m_r.below(4));
     for (int i = 0; i < items; ++i)

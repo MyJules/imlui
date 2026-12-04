@@ -782,6 +782,28 @@ TEST_F(LeakChurnTest, DynamicChildrenRebuilt) {
     });
 }
 
+// A NavigationSuite switching layouts (bar, rail, drawer) and pages, its destinations rebuilt every cycle: the rail's
+// and the drawer's child windows, the destinations' animations and the content's sizes go with what made them.
+TEST_F(LeakChurnTest, NavigationSuiteSwitchesLayouts) {
+    run(R"(
+        s = state { gen = 0, layout = "bar", page = 1 }
+        root = ApplicationWindow { padding = 0, spacing = 0, scrollable = false,
+            NavigationSuite { layout = function() return s.layout end, header = IconButton { icon = "menu" },
+                content = Column { height = -1,
+                    Loader { item = function() return Text { "page " .. s.page .. " " .. s.gen } end } },
+                Repeater { model = function() return { s.gen, s.gen + 1, s.gen + 2 } end,
+                           delegate = function(n)
+                               return NavigationItem { text = "d" .. n, icon = "home", badge = n % 2 == 0 and "1" or "",
+                                                       selected = function() return n == s.gen + s.page - 1 end }
+                           end } } })");
+    churn("navigation suite", 10, 60, [&](int i) {
+        static constexpr std::array<std::string_view, 3> layouts{"bar", "rail", "drawer"};
+        run(std::format("s.gen = s.gen + 1; s.layout = '{}'; s.page = {}", layouts[static_cast<std::size_t>(i % 3)],
+                        i % 3 + 1));
+        frame(2);
+    });
+}
+
 // ------------------------------------------------------------------ popups, overlays, windows
 
 // Dialogs, menus, combo boxes, the color picker, drawers, tooltips and snackbars opened and closed; each cycle's

@@ -21,8 +21,7 @@ ui = {}
 ---A two-way binding made by `bind(t, key)` or `bind(getter, setter)`: a widget's edits write through it.
 ---@class Binding
 
----A Material 3 window size class.
----@alias SizeClass "compact"|"medium"|"expanded"|"large"|"extraLarge"
+-- `SizeClass` (sizeClass()'s result, NavigationSuite's drawerFrom) is declared in types.lua, with the other C++ enums.
 
 ---The OS a build runs on (`ui.platform`).
 ---@alias Platform "windows"|"macos"|"linux"|"android"|"ios"|"unknown"

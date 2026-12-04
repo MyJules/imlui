@@ -192,7 +192,7 @@ The registered element type names, sorted: every built-in (`Button`, `Column`, .
 
 Built-in constructors (the `BUILTIN` list): `ApplicationWindow`, `Window`, `Dialog`, `Column`, `Item`, `Row`, `Box`,
 `Grid`, `ScrollView`, `Card`, `TabBar`, `Tab`, `Section`, `Expander`, `TreeNode`, `TopAppBar`, `NavigationItem`,
-`NavigationBar`, `NavigationRail`, `ModalNavigationDrawer`, `MenuBar`, `Menu`, `MenuItem`, `Text`, `Label`, `Icon`, `Image`, `Link`, `Separator`, `Divider`, `Spacer`, `Button`,
+`NavigationBar`, `NavigationRail`, `NavigationSuite`, `ModalNavigationDrawer`, `MenuBar`, `Menu`, `MenuItem`, `Text`, `Label`, `Icon`, `Image`, `Link`, `Separator`, `Divider`, `Spacer`, `Button`,
 `IconButton`, `Checkbox`, `Switch`, `RadioButton`, `RadioGroup`, `Chip`, `SegmentedButton`, `ListItem`, `Slider`,
 `SpinBox`, `TextField`, `TextArea`, `ComboBox`, `ColorPicker`, `ProgressBar`, `CircularProgress`, `BusyIndicator`,
 `Plot`, `Table`, `Canvas`, `Timer`, `ImGuiDemo`. `Repeater`, `ListView`, `If`, `Loader` and `Responsive` have
@@ -868,6 +868,10 @@ Row { align = "top", spacing = 0,
     content,
 }
 ```
+
+For the common case, navigation that is a bottom bar on phones and a rail (or a permanent drawer) on wider windows
+around one page, [`NavigationSuite`](elements.md#navigationsuite) does it in one element, safe area included:
+`Responsive` is for the layouts it doesn't cover.
 
 The former gallery's shell (`src/resources/main.lua` at the tag `full-gallery` of the
 [imlui-example](getting-started.md#the-example-app-imlui-example) repository) shows the full pattern: a modal drawer opened from the top app bar on compact windows, a rail on medium

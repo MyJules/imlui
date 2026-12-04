@@ -34,6 +34,7 @@ import imlui.ui.elements.modal_navigation_drawer;
 import imlui.ui.elements.navigation_bar;
 import imlui.ui.elements.navigation_item;
 import imlui.ui.elements.navigation_rail;
+import imlui.ui.elements.navigation_suite;
 import imlui.ui.elements.plot;
 import imlui.ui.elements.progress_bar;
 import imlui.ui.elements.radio_button;
@@ -108,6 +109,7 @@ void registerBuiltinTypes(TypeRegistry& types) {
     types.registerType<NavigationItem>("NavigationItem");
     types.registerType<NavigationBar>("NavigationBar");
     types.registerType<NavigationRail>("NavigationRail");
+    types.registerType<NavigationSuite>("NavigationSuite");
     types.registerType<ModalNavigationDrawer>("ModalNavigationDrawer");
     types.registerType<MenuBar>("MenuBar");
     types.registerType<Menu>("Menu");

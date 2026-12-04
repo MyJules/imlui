@@ -33,6 +33,10 @@ public:
     [[nodiscard]] const std::optional<Color>& color() const;
     void setColor(std::optional<Color> color);
 
+    /// Renders `frame`'s children as the destinations of a bar `width` wide at the cursor, on `color`: the bar's own
+    /// render, and a NavigationSuite's in its bar layout (its children are the destinations too).
+    static void renderBar(Frame& frame, float width, Color color);
+
 private:
     std::optional<Color> m_color;
 };
@@ -56,10 +60,14 @@ void NavigationBar::declare(TypeBuilder<NavigationBar>& type) {
 }
 
 void NavigationBar::render(Frame& frame) {
+    renderBar(frame, frame.resolvedWidth(), m_color.value_or(skin().navigationBarColor()));
+}
+
+void NavigationBar::renderBar(Frame& frame, float width, Color color) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const float w = frame.resolvedWidth();
+    const float w = width;
     const float h = skin().navigationBarSize(w).y;
-    const Color bg = m_color.value_or(skin().navigationBarColor());
+    const Color bg = color;
     // Along the safe area's bottom edge (a phone's gesture or navigation bar below), the bar owns that inset: its
     // background goes on under the system bar (and the side insets it touches), its destinations stay above it, and
     // snackbars sit above it (md::overlayBottom).
@@ -95,7 +103,7 @@ std::optional<ImVec2> NavigationBar::intrinsicSize(const Frame& frame, float max
     int count = 0;
     frame.forEachChild([&](Frame::Child& child) { count += child.isVisual() ? 1 : 0; });
     const float cell = count > 0 ? w / static_cast<float>(count) : w;
-    // The destinations, asked in the scope render() renders them in, each where its cell starts.
+    // The destinations, asked in the scope renderBar() renders them in, each where its cell starts.
     const NavigationScope scope{{NavigationScope::Style::Bar, cell}};
     float h = skin().navigationBarSize(w).y;
     bool known = true;
