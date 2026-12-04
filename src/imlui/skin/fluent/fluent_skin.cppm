@@ -123,8 +123,8 @@ public:
     // ======== end (B) ========
 
     // ======== (C) lists, menus, navigation, containers, messages; element chrome ========
-    // listItem, expander, menuItem, beginMenu/endMenu, beginAnchoredMenu/endAnchoredMenu, tabs, navigationItem,
-    // navigationBarItem, navigationRailItem, beginModalDrawer/endModalDrawer, beginCard/endCard/cardSize,
+    // listItem, expander, menuItem, beginMenu/beginSplitMenu/endMenu, beginAnchoredMenu/endAnchoredMenu, tabs,
+    // navigationItem, navigationBarItem, navigationRailItem, beginModalDrawer/endModalDrawer, beginCard/endCard/cardSize,
     // beginDialog/endDialog, snackbar, tooltip, divider, tableHeaderCell, tableCell, chart; the chrome hooks
     [[nodiscard]] std::optional<Color> applicationBackground() const override;
     [[nodiscard]] WindowChrome windowChrome() const override;
@@ -139,9 +139,9 @@ public:
     bool expander(const char* id, std::string_view title, std::string_view supporting, bool* open,
                   float width) const override;
     [[nodiscard]] ImVec2 expanderSize(std::string_view supporting, float width) const override;
-    bool menuItem(const char* id, std::string_view label, std::string_view leadingIcon, std::string_view trailing,
-                  bool selected, bool closeOnClick, bool reserveIcon) const override;
+    bool menuItem(const char* id, const MenuItemOptions& o) const override;
     bool beginMenu(const char* label, float minWidth) const override;
+    SplitMenuResult beginSplitMenu(const char* label, float minWidth) const override;
     void endMenu() const override;
     bool beginAnchoredMenu(const char* popupId, ImVec2 a, ImVec2 b, float minWidth) const override;
     void endAnchoredMenu() const override;
@@ -296,9 +296,11 @@ bool FluentSkin::expander(const char* id, std::string_view title, std::string_vi
 ImVec2 FluentSkin::expanderSize(std::string_view supporting, float width) const {
     return fluent::expanderSize(look(), supporting, width);
 }
-bool FluentSkin::menuItem(const char* id, std::string_view label, std::string_view leadingIcon,
-                          std::string_view trailing, bool selected, bool closeOnClick, bool reserveIcon) const {
-    return fluent::menuItem(look(), id, label, leadingIcon, trailing, selected, closeOnClick, reserveIcon);
+bool FluentSkin::menuItem(const char* id, const MenuItemOptions& o) const {
+    return fluent::menuItem(look(), id, o);
+}
+SplitMenuResult FluentSkin::beginSplitMenu(const char* label, float minWidth) const {
+    return fluent::beginSplitMenu(look(), label, minWidth);
 }
 bool FluentSkin::beginMenu(const char* label, float minWidth) const {
     return fluent::beginMenu(look(), label, minWidth);

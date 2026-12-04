@@ -62,10 +62,10 @@ large presets checked in light and dark). Left for later, each small:
   Regular button labels, which the size tokens don't; v9's Checkbox `mixed` state, the Field's horizontal orientation
   and required marker, the tag's dismiss button.
 - **Containers**: a `Dialog { actions = ... }` slot for v9's DialogActions; the tooltip's `inverted` appearance and the
-  Toast's intents and title / body; card sizes (small, large) and v9's 12dp medium padding; the menu's checkmark slot
-  (MenuItemCheckbox), `subText`, split items; `Section`'s 12dp panel
+  Toast's intents and title / body; card sizes (small, large) and v9's 12dp medium padding; `Section`'s 12dp panel
   indent; `ListItem` keeps WinUI's row look and v9's selectable List isn't drawn; the drawer's items take the stack's
-  spacing (v9's 2dp gap is `spacing = 0`); a shadow is cut where its parent clips.
+  spacing (v9's 2dp gap is `spacing = 0`); a shadow is cut where its parent clips; a menu reserves the icon slot per
+  row (an `icon` prop), not menu-wide as v9's hasIcons does.
 - **Motion**: exit motion for the dialog (v9 scales it out over 250ms) and the toast's stack room (CollapseDelayed's
   size phase); a reduced-motion setting (imlui has none: no OS query, no theme switch), which v9 honours with
   `prefers-reduced-motion`.

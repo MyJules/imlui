@@ -52,7 +52,7 @@ Each element has a short description, a props table, then **Signals** and **Two-
   ([property values](lua-api.md#property-values)). A binding that returns `nil` resets the prop to its default.
 - Props marked *raw* aren't C++ properties: the element reads them straight from its table while rendering
   (sizes, element-valued props, a few presence checks). They take the same three forms, except `menu` (the
-  `Menu` itself, never a binding) and `RadioButton`'s `group` (read once, on the Lua side). The editor's
+  `Menu` itself, never a binding) and `RadioButton`'s and `MenuItem`'s `group` (read once, on the Lua side). The editor's
   [Lua definitions](extending.md#editor-support-lua-definitions) know them too.
 - Signal handlers get `self` first: `onToggled = function(self, checked) ... end`. A handler runs after the prop
   it reports on has been written back.
@@ -1339,15 +1339,20 @@ width, and the menu shrinks back when its rows get shorter.
 | `Menu` prop | Type | Default | Notes |
 |---|---|---|---|
 | `title` | string | `""` | Title in a menu bar, or the submenu's label. |
+| `split` | bool | `false` | *A submenu only.* `true` splits its row in two (Fluent's MenuSplitGroup): the label part is chosen like a `MenuItem` (`onTriggered`, the menu closes), and the chevron part after a divider opens the submenu (hovering it, a click, the arrow keys). In a menu bar, or as a `Button`'s `menu`, it does nothing. |
+
+**Signals (`Menu`):** `onTriggered(self)` when a `split` submenu's label part is chosen.
 
 | `MenuItem` prop | Type | Default | Notes |
 |---|---|---|---|
 | `text` | string | `""` | Positional. Label (`bodyLarge`). |
 | `icon` | icon | `""` | Leading icon. Having the prop at all reserves the icon slot, so labels line up. |
 | `shortcut` | string | `""` | Trailing text, e.g. `"Ctrl+S"`. Display only. |
-| `checked` | bool | `false` | **two-way.** If the prop is present at all (a value, a binding or a `bind`), the item is checkable: it shows a check in the icon slot while checked (instead of `icon`), toggles on click and keeps the menu open. Other items close the menu. |
+| `subText` | string | `""` | A second line under the label, in secondary text (Material: `bodyMedium` in `onSurfaceVariant`, the row 64dp; Fluent: caption in `neutralForeground3`, the row 16dp higher). |
+| `checked` | bool | `false` | **two-way.** If the prop is present at all (a value, a binding or a `bind`), the item is checkable: it shows a check mark while checked, toggles on click and keeps the menu open. Other items close the menu. While any item of a menu is checkable, every item of it (a submenu's row too) keeps the check mark's slot, so labels line up: Material shows the check in the icon slot (instead of `icon` while checked), Fluent in a checkmark column of its own before the icon (v9's MenuItemCheckbox). |
+| `group` | any value | — | *Lua side, read when the element is created.* A radio item (v9's MenuItemRadio): choosing it sets `checked` to `true` (never back to `false`) and writes `checked = false` to the other `MenuItem`s and [`RadioButton`](#radiobutton)s with the same `group` (through their `bind`s; a function binding is left alone). It is checkable without a `checked` prop. |
 
-**Signals:** `onTriggered(self)` when the item is chosen (after a checkable item toggled).
+**Signals:** `onTriggered(self)` when the item is chosen (after a checkable item toggled, a radio item was set).
 **Two-way:** `checked` (checkable items).
 
 ```lua
@@ -1356,6 +1361,13 @@ ApplicationWindow { menuBar = MenuBar {
         MenuItem { "Open", icon = "folder_open", shortcut = "Ctrl+O", onTriggered = open },
         Divider {},
         MenuItem { "Word wrap", checked = bind(settings, "wrap") },
+        Menu { title = "Open recent", split = true, onTriggered = openLast,
+            MenuItem { "notes.txt", subText = "C:/Users/me/Documents" },
+        },
+    },
+    Menu { title = "View",
+        MenuItem { "Small", group = "size", checked = bind(view, "small") },
+        MenuItem { "Large", group = "size", checked = bind(view, "large") },
     },
 }, ... }
 ```
@@ -1521,7 +1533,7 @@ A 40dp icon container (`controlHeight`) with a 48dp touch target.
 |---|---|---|---|
 | `text` | string | `""` | Positional. Label. |
 | `checked` | bool | `false` | **two-way.** Set to `true` when clicked. Without a `group` it's never set back to `false`. |
-| `group` | any value | — | *Lua side, read when the element is created.* RadioButtons with the same `group` act as one group: clicking one writes `checked = false` to the others (through their `bind`s; a function binding is left alone). |
+| `group` | any value | — | *Lua side, read when the element is created.* RadioButtons with the same `group` act as one group: clicking one writes `checked = false` to the others (through their `bind`s; a function binding is left alone). A `MenuItem` with the same `group` is a member too. |
 
 **Signals:** `onClicked(self)` (after `checked` and the group were updated).
 **Two-way:** `checked`.
@@ -1968,7 +1980,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `TopAppBar` | `onNavigation(self)` |
 | `NavigationItem`, `Button`, `IconButton`, `RadioButton`, `ListItem` | `onClicked(self)` |
 | any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoverChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
-| `MenuItem`, `Timer` | `onTriggered(self)` |
+| `MenuItem`, `Menu` (`split`), `Timer` | `onTriggered(self)` |
 | `Checkbox`, `Switch` | `onToggled(self, checked)` |
 | `Chip` | `onClicked(self, checked)` |
 | `RadioGroup`, `SegmentedButton`, `ComboBox` | `onActivated(self, index, text)` |

@@ -75,6 +75,23 @@ struct ListItemOptions {
     float width = -1.0f;
 };
 
+/// A menu row (a MenuItem): its texts, its slots, its check mark and whether choosing it closes the menu.
+struct MenuItemOptions {
+    std::string_view label, icon, shortcut;
+    std::string_view subText; ///< a second line under the label
+    bool reserveIcon = false; ///< keep the icon slot without an icon, so labels line up
+    bool checkable = false;   ///< shows `checked` with a check mark (and makes the menu keep its checkmark column)
+    bool checked = false;
+    bool selected = false; ///< the selected row's fill (a combo box's current item)
+    bool closeOnClick = true;
+};
+
+/// What a split submenu row (Skin::beginSplitMenu) did this frame.
+struct SplitMenuResult {
+    bool open = false;      ///< the submenu is open: render its items, then endMenu()
+    bool triggered = false; ///< the main part was chosen (the menu closes)
+};
+
 /// A line or bar chart's range, kind, size, color and title.
 struct ChartOptions {
     float min = 0, max = 1;

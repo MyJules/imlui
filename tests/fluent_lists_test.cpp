@@ -1,7 +1,8 @@
 // The Fluent list rows, expanders and menus: their sizes follow the tokens (density included), fixed and fill widths
 // resolve, clicks, selection, toggling and the disabled state work as under Material, the selection colors are the
 // documented ones, and the menus (a Button's anchored menu, a menu bar's menu) open, choose, keep a checkable row
-// open, close, and leave ImGui's stacks as they found them.
+// open, close, and leave ImGui's stacks as they found them; the menu's checkmark slot, radio items, subText and split
+// rows are v9's.
 #include <gtest/gtest.h>
 
 import std;
@@ -20,6 +21,8 @@ import imlui.theme.theme;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
+import imlui.ui.elements.menu_item;
+import imlui.widgets.menu;
 import imlui.test.headless_frame;
 
 using namespace imlui;
@@ -69,6 +72,24 @@ private:
     ImVec2 m_pos{};
 };
 
+/// Records whether the menu it is in keeps its checkmark column (md::menuHasChecks()), and its menu window's width.
+class ChecksProbe final : public Element {
+public:
+    static void declare(TypeBuilder<ChecksProbe>&) {}
+    std::optional<ImVec2> intrinsicSize(const Frame&, float) override { return ImVec2{1.0f, 1.0f}; }
+    void render(Frame&) override {
+        m_checks = md::menuHasChecks();
+        m_width = ImGui::GetCurrentWindow()->Size.x;
+        ImGui::Dummy({1.0f, 1.0f});
+    }
+    [[nodiscard]] bool checks() const { return m_checks; }
+    [[nodiscard]] float width() const { return m_width; }
+
+private:
+    bool m_checks = false;
+    float m_width = 0.0f;
+};
+
 /// A child window with a menu bar, for a MenuBar child; records the menu bar's rect.
 class MenuBarHost final : public Element {
 public:
@@ -107,6 +128,7 @@ protected:
         m_h.registerType<InFrame>("InFrame");
         m_h.registerType<StackProbe>("StackProbe");
         m_h.registerType<MenuBarHost>("MenuBarHost");
+        m_h.registerType<ChecksProbe>("ChecksProbe");
     }
     ~FluentListsTest() override {
         setTheme(Theme{});
@@ -372,5 +394,133 @@ TEST_F(FluentListsTest, MenuBarMenuOpensAndChooses) {
     frames(2);
     EXPECT_EQ(spot("m1").renders(), closed);
     EXPECT_EQ(stacks("p1"), stacks("p2"));
+    expectNoErrors();
+}
+
+// v9's checkmark slot (MenuList hasCheckmarks): while any row of a menu is checkable, every row of it keeps the slot,
+// the rows above the first checkable one too. A radio item (`group`) is set, unchecks the rest of its group and keeps
+// the menu open.
+TEST_F(FluentListsTest, MenuKeepsItsCheckmarkSlotWhileARowIsCheckable) {
+    run(R"(
+        s = state { small = false, large = true }
+        p1 = StackProbe {}
+        c1, c2 = ChecksProbe {}, ChecksProbe {}
+        s1, s2 = Spot {}, Spot {}
+        root = Column { spacing = 0, p1,
+            Button { "More", menu = Menu {
+                c1,
+                MenuItem { "Plain" },
+                s1,
+                MenuItem { "Small", group = "size", checked = bind(s, "small") },
+                s2,
+                MenuItem { "Large", group = "size", checked = bind(s, "large") },
+                c2 } } })");
+    frames(2);
+    click({m_h.instance<StackProbe>("p1")->pos().x + 20.0f, m_h.instance<StackProbe>("p1")->pos().y + 1.0f + dp(16)});
+    frames(10);
+    const ChecksProbe& c1 = *m_h.instance<ChecksProbe>("c1");
+    const ChecksProbe& c2 = *m_h.instance<ChecksProbe>("c2");
+    EXPECT_TRUE(c1.checks());
+    EXPECT_TRUE(c2.checks());
+
+    // A radio item: set, the other one unchecked, the menu still open.
+    const float row = fluent::menuRowHeight(look());
+    click({spot("s1").pos().x + 60.0f, spot("s1").pos().y + 1.0f + row * 0.5f});
+    check("s.small == true and s.large == false");
+    frames(2);
+    click({spot("s1").pos().x + 60.0f, spot("s1").pos().y + 1.0f + row * 0.5f}); // again: stays set
+    check("s.small == true and s.large == false");
+    frames(2);
+    click({spot("s2").pos().x + 60.0f, spot("s2").pos().y + 1.0f + row * 0.5f}); // Large
+    check("s.small == false and s.large == true");
+    frames(3);
+    EXPECT_GT(spot("s2").renders(), 0);
+    expectNoErrors();
+}
+
+// Without a checkable row the menu has no checkmark slot, and is narrower by it.
+TEST_F(FluentListsTest, MenuWithoutCheckableRowsHasNoCheckmarkSlot) {
+    const auto width = [&](std::string_view extra) {
+        run(std::format(R"(
+            p1 = StackProbe {{}}
+            c1 = ChecksProbe {{}}
+            root = Column {{ spacing = 0, p1,
+                Button {{ "More", menu = Menu {{ c1,
+                    MenuItem {{ "A rather long label that widens the menu" }}{} }} }} }})",
+                                    extra));
+        frames(2);
+        click({m_h.instance<StackProbe>("p1")->pos().x + 20.0f,
+               m_h.instance<StackProbe>("p1")->pos().y + 1.0f + dp(16)});
+        frames(10);
+        const ChecksProbe& c = *m_h.instance<ChecksProbe>("c1");
+        return std::pair{c.checks(), c.width()};
+    };
+    const auto [plainChecks, plain] = width("");
+    EXPECT_FALSE(plainChecks);
+    const auto [checks, wide] = width(R"(, MenuItem { "Wrap", checked = true })");
+    EXPECT_TRUE(checks);
+    EXPECT_FLOAT_EQ(wide - plain, dp(fluent::menuCheckSize + fluent::menuCheckGap));
+    expectNoErrors();
+}
+
+// A subText line under the label grows the row by the caption's line (v9's multiline item: 48dp and the 2dp gap).
+TEST_F(FluentListsTest, MenuItemSubTextGrowsTheRow) {
+    run(R"(
+        p1 = StackProbe {}
+        s1, s2, s3 = Spot {}, Spot {}, Spot {}
+        root = Column { spacing = 0, p1,
+            Button { "More", menu = Menu {
+                s1, MenuItem { id = "two", "Open", subText = "Recent files" },
+                s2, MenuItem { "Close" }, s3 } } })");
+    frames(2);
+    click({m_h.instance<StackProbe>("p1")->pos().x + 20.0f, m_h.instance<StackProbe>("p1")->pos().y + 1.0f + dp(16)});
+    frames(10);
+    ASSERT_GT(spot("s1").renders(), 0);
+    EXPECT_EQ(m_h.instance<MenuItem>("two")->subText(), "Recent files");
+    EXPECT_FLOAT_EQ(fluent::menuRowHeightWithSubText(look()), dp(32 + 2 + 16));
+    EXPECT_FLOAT_EQ(down("s1", "s2"), fluent::menuRowHeightWithSubText(look()));
+    EXPECT_FLOAT_EQ(down("s2", "s3"), fluent::menuRowHeight(look()));
+    expectNoErrors();
+}
+
+// A split row (v9's MenuSplitGroup): a row high; a click on its main part runs onTriggered and closes the menu, a
+// click on its trigger (the last 31dp) opens the submenu.
+TEST_F(FluentListsTest, SplitMenuRowTriggersOrOpensItsSubmenu) {
+    run(R"(
+        s = state { opened = 0 }
+        p1 = StackProbe {}
+        s1, s2, inner = Spot {}, Spot {}, Spot {}
+        root = Column { spacing = 0, p1,
+            Button { "More", menu = Menu {
+                s1,
+                Menu { title = "Open", split = true, onTriggered = function() s.opened = s.opened + 1 end,
+                       inner, MenuItem { "Inner" } },
+                s2 } } })");
+    const ImVec2 button{m_h.instance<StackProbe>("p1")->pos().x + 20.0f,
+                        m_h.instance<StackProbe>("p1")->pos().y + 1.0f + dp(16)};
+    frames(2);
+    click(button);
+    frames(10);
+    ASSERT_GT(spot("s1").renders(), 0);
+    const float row = fluent::menuRowHeight(look());
+    EXPECT_FLOAT_EQ(down("s1", "s2"), row);
+    const float cy = spot("s1").pos().y + 1.0f + row * 0.5f;
+    const ImGuiWindow* menu = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+    ASSERT_NE(menu, nullptr);
+    const float right = menu->Pos.x + menu->Size.x;
+
+    // The trigger opens the submenu, without triggering.
+    click({right - dp(fluent::menuRowInsetX) - dp(10), cy});
+    frames(10);
+    EXPECT_GT(spot("inner").renders(), 0);
+    check("s.opened == 0");
+
+    // The main part triggers and closes the menu.
+    click({spot("s1").pos().x + 40.0f, cy});
+    check("s.opened == 1");
+    frames(3);
+    const int closed = spot("s1").renders();
+    frames(2);
+    EXPECT_EQ(spot("s1").renders(), closed);
     expectNoErrors();
 }
