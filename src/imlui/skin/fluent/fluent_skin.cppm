@@ -18,6 +18,7 @@ import imgui;
 import imlui.color;
 import imlui.skin.base;
 import imlui.skin.fluent.common;
+import imlui.theme.dpi;
 import imlui.theme.fluent_colors;
 import imlui.theme.skin_tokens;
 import imlui.widgets.button;
@@ -130,6 +131,8 @@ public:
     [[nodiscard]] WindowChrome windowChrome() const override;
     void windowShadow() const override;
     [[nodiscard]] SnackbarTiming snackbarTiming() const override;
+    /// DIALOG_GAP above the actions and between them (v9's DialogBody and DialogActions).
+    [[nodiscard]] DialogActionsChrome dialogActionsChrome() const override;
     [[nodiscard]] float scrollViewRounding() const override;
     /// Fluent shifts the content (the Windows touch rubber band).
     [[nodiscard]] Overscroll overscroll() const override;
@@ -283,6 +286,9 @@ void FluentSkin::windowShadow() const { fluent::windowShadow(look()); }
 Skin::SnackbarTiming FluentSkin::snackbarTiming() const {
     const auto fade = static_cast<double>(fluent::motion::toastFade);
     return {.enterSeconds = fade, .exitSeconds = fade};
+}
+Skin::DialogActionsChrome FluentSkin::dialogActionsChrome() const {
+    return {.gap = dp(fluent::dialogGap), .spacing = dp(fluent::dialogGap)};
 }
 float FluentSkin::scrollViewRounding() const { return fluent::scrollViewRounding(look()); }
 Overscroll FluentSkin::overscroll() const { return Overscroll::Bounce; }

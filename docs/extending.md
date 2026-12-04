@@ -2195,7 +2195,8 @@ theme { design = "square" }
   exports them for other skins (the Fluent skin draws with them): `md::spinBoxApply`/`spinStepSize` (a spin box's
   value), `md::sliderRange`/`sliderDragTo`/`sliderFraction`/`sliderStops`/`sliderStopAt` (a slider's drag, snap and
   ticks), `md::colorPickerBody` (a color field's popup content, with your hex box), `md::beginModal`/
-  `closeModalOnRequest` (a dialog's open and close rules), `md::beginModalDrawerWindow`/`beginModalDrawerSheet` (a
+  `closeModalOnRequest` (a dialog's open and close rules; `modalCloseRequested` and `closeModal` apart, for a dialog
+  that plays an exit before it goes), `md::beginModalDrawerWindow`/`beginModalDrawerSheet` (a
   modal drawer's slide, window and dismissal), and `md::drawChart` with a `ChartPalette` (a chart in your colors).
   Your controls then behave like the built-in ones, edge cases included.
 - **Your own elements** can draw controls with `imlui::skin().button(...)` instead of `md::button(...)`, so they
@@ -2262,6 +2263,7 @@ them too; the Material defaults are what those elements always drew:
 | `separatorTextColor()` | `Separator` with text | `onSurfaceVariant` |
 | `linkColor()` | `Link` | `nullopt`: the ImGui style's `TextLink` |
 | `snackbarTiming()` (`Skin::SnackbarTiming`: `enterSeconds`, `exitSeconds`) | `Snackbar`: how long its `t` takes to reach 1 after it shows and 0 once it goes | 0.18 s and 0.15 s (Fluent: 0.4 s each, v9's toast fade) |
+| `dialogActionsChrome()` (`Skin::DialogActionsChrome`: `gap`, `spacing`) | a `Dialog`'s `actions` row: from the content to the row, and between two actions | 24dp and 8dp (Fluent: 8dp and 8dp, v9's DIALOG_GAP) |
 | `dockChrome()` (`Skin::DockChrome`: `pane`, `paneRounding`, `background`, `dockSpace` (a DockSpace's background; unset: what is under it shows), `divider`, `dividerSize`, `indicator`, `indicatorSize`, `indicatorInset`, `indicatorRounding`, `handle`, `handleActive`, `handleSize`, `handleLength`, `handleActiveLength`) | the dock areas (a `DockSpace`'s, a floating group's), drawn at the end of the frame (`imlui.ui.dock_chrome`) | `windowChrome().background`, `shape.medium`, the app background, no `dockSpace`, `outlineVariant` 1dp, `primary` 2dp under the whole tab, `primary` (60 % hovered) 4 x 40dp (48dp dragged) |
 | `dockTab(dl, tab)` (`Skin::DockTab`: the tab's rect, label and its room, `selected`, `hovered`, `pressed`, `focused`, the close button's rect and state) | a dock tab, over ImGui's transparent one | a secondary tab: Title Small, the state layer, the close glyph, the focus ring |
 | `dockFloatingFrame(dl, a, b, radius)` | a floating group of docked windows, over its panes | `windowChrome()`'s outline (Fluent: `shadow28`) |

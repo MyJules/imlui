@@ -244,13 +244,19 @@ TEST_F(FluentContainersTest, DialogOpensClosesAndKeepsItsStacksBalanced) {
     EXPECT_GE(dlg->Size.x, dp(fluent::dialogMinWidth));
     EXPECT_LE(dlg->Size.x, dp(fluent::dialogMaxWidth));
 
-    // Escape closes it: open = false is written back, onClosed runs.
+    // Escape closes it: open = false is written back, onClosed runs; it renders while it exits (250ms), then not.
     run(R"(ui.native.injectKey("Escape", true); ui.native.injectKey("Escape", false))");
     m_h.renderFrames("root", 3);
     run("assert(s.open == false and closed == 1, 'closed ' .. closed)");
+    const int exiting = block("inner")->renders();
+    m_h.renderFrames("root", 2);
+    EXPECT_GT(block("inner")->renders(), exiting);
+    EXPECT_EQ(md::surfaceDepth(), 0u);
+    m_h.renderFrames("root", 20); // past 250ms
     const int shown = block("inner")->renders();
     m_h.renderFrames("root", 2);
     EXPECT_EQ(block("inner")->renders(), shown);
+    run("assert(closed == 1, 'closed ' .. closed)");
 
     // An error inside the open dialog: the stacks are unwound, the dialog still works afterwards.
     run("inner.boom = true; s.open = true");
@@ -283,6 +289,32 @@ TEST_F(FluentContainersTest, DialogFollowsV9sMetrics) {
     // The padding, the title's 28dp line, DIALOG_GAP.
     EXPECT_NEAR(spot("top")->pos().y - dlg->Pos.y, dp(24) + dp(28) + dp(8), 1.0f);
     EXPECT_EQ(fluent::dialogTitleStyle, TextStyle::TitleLarge);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// v9's DialogActions: DIALOG_GAP (8dp) below the content, the actions 8dp apart (DialogActions' gap), end-aligned at
+// the content's edge (the surface's padding, 24dp, inside the dialog's), or at its start (`position = "start"`).
+TEST_F(FluentContainersTest, DialogActionsFollowV9sDialogActions) {
+    run(R"(
+        top = Spot {}
+        a, b = Spot {}, Spot {}
+        root = Column { Dialog { id = "dlg", title = "Title", open = true, top, actions = { a, b } } })");
+    m_h.renderFrames("root", 4);
+    const ImGuiWindow* dlg = activeWindow("Title");
+    ASSERT_NE(dlg, nullptr);
+    EXPECT_FLOAT_EQ(dlg->Size.x, dp(fluent::dialogMinWidth));
+    const float right = dlg->Pos.x + dlg->Size.x - dp(24);
+    EXPECT_FLOAT_EQ(spot("b")->pos().x + 1.0f, right);
+    EXPECT_FLOAT_EQ(spot("b")->pos().x - spot("a")->pos().x, 1.0f + dp(8));
+    EXPECT_FLOAT_EQ(spot("a")->pos().y, spot("top")->pos().y + 1.0f + dp(8));
+    EXPECT_FLOAT_EQ(dlg->Pos.y + dlg->Size.y, spot("a")->pos().y + 1.0f + dp(24));
+    const Skin::DialogActionsChrome chrome = skin().dialogActionsChrome();
+    EXPECT_FLOAT_EQ(chrome.gap, dp(fluent::dialogGap));
+    EXPECT_FLOAT_EQ(chrome.spacing, dp(8));
+
+    run(R"(dlg.actionsPosition = "start")");
+    m_h.renderFrames("root", 2);
+    EXPECT_FLOAT_EQ(spot("a")->pos().x, spot("top")->pos().x);
     EXPECT_TRUE(luaui::errors().empty());
 }
 

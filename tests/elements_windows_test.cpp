@@ -1,6 +1,7 @@
 // The window elements as typed elements (ApplicationWindow, Window, Dialog), through the headless frame
 // harness: props reach the instances, the children and the `menuBar` render, two-way `open` with onClosed,
-// the window title, the defaults, and the width of auto-sized windows (stable with a fill inside, shrinking back).
+// the window title, the defaults, the width of auto-sized windows (stable with a fill inside, shrinking back), and a
+// Dialog's `actions` row.
 #include <gtest/gtest.h>
 
 import std;
@@ -47,6 +48,33 @@ private:
     float m_width = 0.0f;
 };
 
+/// A visual element `w` x 20 px (its intrinsic size); records its rect and its window's on the last frame it rendered.
+class RectProbe final : public Element {
+public:
+    static void declare(TypeBuilder<RectProbe>& type) { type.property("w", &RectProbe::w, &RectProbe::setW); }
+
+    std::optional<ImVec2> intrinsicSize(const Frame&, float) override { return ImVec2{width(), 20.0f}; }
+    void render(Frame&) override {
+        m_min = ImGui::GetCursorScreenPos();
+        ImGui::Dummy({width(), 20.0f});
+        m_windowMin = ImGui::GetWindowPos();
+        m_windowSize = ImGui::GetWindowSize();
+    }
+
+    [[nodiscard]] double w() const { return m_w; }
+    void setW(double w) { m_w = w; }
+    [[nodiscard]] ImVec2 min() const { return m_min; }
+    [[nodiscard]] ImVec2 max() const { return {m_min.x + width(), m_min.y + 20.0f}; }
+    [[nodiscard]] ImVec2 windowMin() const { return m_windowMin; }
+    [[nodiscard]] ImVec2 windowSize() const { return m_windowSize; }
+
+private:
+    [[nodiscard]] float width() const { return static_cast<float>(m_w); }
+
+    double m_w = 40.0;
+    ImVec2 m_min{}, m_windowMin{}, m_windowSize{};
+};
+
 /// Wider than an auto-resized Window's fill and a Dialog's minimum, narrower than a Dialog's maximum.
 constexpr std::string_view longLabel = "A label long enough to widen a dialog past its minimum width";
 
@@ -56,7 +84,9 @@ protected:
         m_h.registerType<Probe>("Probe");
         m_h.registerType<WidthProbe>("WidthProbe");
         m_h.registerType<test::LastItemProbe>("Last");
+        m_h.registerType<RectProbe>("RectProbe");
     }
+    RectProbe& rect(const char* name) { return *m_h.instance<RectProbe>(name); }
     void run(std::string_view code) { ASSERT_EQ(m_h.run(code), ""); }
     int renders(const char* name) { return m_h.instance<Probe>(name)->renders(); }
     /// A press and a release at (x, y), over two frames, then a frame to react.
@@ -354,6 +384,7 @@ TEST_F(WindowsTest, DialogDefaults) {
     EXPECT_FALSE(d->open());
     EXPECT_EQ(d->title(), "");
     EXPECT_EQ(d->icon(), "");
+    EXPECT_EQ(d->actionsPosition(), Dialog::ActionsPosition::End);
 }
 
 TEST_F(WindowsTest, DialogShowsItsChildrenWhileOpen) {
@@ -402,6 +433,58 @@ TEST_F(WindowsTest, DialogOnOpenChangedFollowsTheWriteBack) {
     run(R"(ui.native.injectKey("Escape", true); ui.native.injectKey("Escape", false))");
     m_h.renderFrames("root", 3);
     run("assert(#changes == 1 and changes[1] == false, 'changes: ' .. #changes)");
+}
+
+// Material 3's basic dialog: its actions end-aligned at the content's right edge, 8dp apart, 24dp below the content,
+// the padding below them; `actionsPosition = "start"` puts them at the content's left edge; a fill among them splits
+// a start group from an end group; actions wider than the content widen the dialog. They are the dialog's children.
+TEST_F(WindowsTest, ADialogsActionsAreARowAtItsBottom) {
+    run(R"(
+        a = RectProbe { w = 60 }
+        b = RectProbe { w = 80 }
+        root = Column { Dialog { id = "dlg", open = true, title = "T", RectProbe { id = "body", w = 300 },
+                                 actions = { a, b } } })");
+    m_h.renderFrames("root", 6);
+    const RectProbe& body = rect("body");
+    const float left = body.min().x, right = left + 300.0f;
+    EXPECT_FLOAT_EQ(body.windowSize().x, 300.0f + 48.0f); // wider than the minimum: the content's
+    EXPECT_FLOAT_EQ(rect("b").max().x, right);
+    EXPECT_FLOAT_EQ(rect("b").min().x - rect("a").max().x, 8.0f);
+    EXPECT_FLOAT_EQ(rect("a").min().y, body.max().y + 24.0f);
+    EXPECT_FLOAT_EQ(rect("b").min().y, rect("a").min().y);
+    EXPECT_FLOAT_EQ(body.windowMin().y + body.windowSize().y, rect("a").max().y + 24.0f); // the padding below
+    run("assert(a.parent == dlg and b.parent == dlg, 'the actions: children of the dialog')");
+
+    run(R"(dlg.actionsPosition = "start")");
+    m_h.renderFrames("root", 2);
+    EXPECT_FLOAT_EQ(rect("a").min().x, left);
+    EXPECT_FLOAT_EQ(rect("b").min().x, left + 68.0f);
+
+    // A fill takes what the others leave: a start group and an end group, whatever the position.
+    run(R"(dlg.actions = { a, Spacer { fill = true }, b })");
+    m_h.renderFrames("root", 3);
+    EXPECT_FLOAT_EQ(rect("a").min().x, left);
+    EXPECT_FLOAT_EQ(rect("b").max().x, right);
+
+    // Actions wider than the content widen the dialog, from the content's left edge.
+    run(R"(dlg.actionsPosition = "end"; dlg.actions = { a, b }; a.w = 200; b.w = 250; body.w = 100)");
+    m_h.renderFrames("root", 6);
+    const float wideLeft = body.min().x; // the dialog is centered: wider, it starts further left
+    EXPECT_LT(wideLeft, left);
+    EXPECT_FLOAT_EQ(rect("a").min().x, wideLeft);
+    EXPECT_FLOAT_EQ(rect("b").max().x, wideLeft + 458.0f);
+    EXPECT_FLOAT_EQ(body.windowSize().x, 458.0f + 48.0f);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// The actions are a list: an element given alone is reported, not taken for the list of its children.
+TEST_F(WindowsTest, ADialogsActionsAreAList) {
+    run(R"(root = Column { Dialog { open = true, title = "T", actions = RectProbe { } } })");
+    m_h.renderFrames("root", 2);
+    ASSERT_FALSE(luaui::errors().empty());
+    EXPECT_NE(luaui::errors().front().find("Dialog.actions: a list of elements expected"), std::string::npos)
+        << luaui::errors().front();
+    luaui::clearErrors();
 }
 
 // ------------------------------------------------------------------ distinct ImGui windows

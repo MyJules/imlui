@@ -637,13 +637,18 @@ A Material basic dialog: modal, centered over a scrim, `extraLarge` corners, a `
 closes it. It stacks its children. Non-visual. A dialog may open another one from its content: the nested dialog
 shows above it, and Escape closes the top-most dialog (or a menu opened from it) first. Sibling dialogs (not
 nested in one another) show one at a time: one whose `open` turns true while another is shown waits, still
-`open`, and shows the frame after the other closes.
+`open`, and shows the frame after the other closes. Under `design = "fluent"` a dialog that closes (Escape, or
+`open` set to `false`) fades and shrinks out over 250ms, with its backdrop, as Fluent UI React v9's does: `open` is
+`false` and `onClosed` has run from the start of it, its content still renders meanwhile but takes no input, and a
+dialog opened again on the way out comes back from where it was. Under Material it closes at once.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `open` | bool | `false` | **two-way.** Shows the dialog. Closing it (Escape) writes `false`. |
 | `title` | string | `""` | Headline. |
 | `icon` | icon | `""` | Hero icon above the title, which is then centered. |
+| `actions` | list | — | *Raw.* The action buttons, a list of elements (`actions = { Button { ... }, Button { ... } }`; a `Repeater` or `If` among them is spliced in): a row at the bottom, below the content, laid out per the design: Material 3's 24dp below the content and 8dp apart, Fluent 2's (v9's DialogActions) 8dp and 8dp. The row ends at the content's right edge (the dialog is at least as wide as its actions), or starts at its left edge (`actionsPosition`). Actions that fill (`Spacer { fill = true }`, `fillWidth = true`) share the width the others leave, as in a [Row](#row): `{ Button { "Help" }, Spacer { fill = true }, Button { "OK" } }` is a start group and an end group. The elements are the dialog's children (`self.parent`). An element given alone instead of a list is reported. |
+| `actionsPosition` | `"end"` \| `"start"` | `"end"` | Where the `actions` sit when none of them fills (v9's DialogActions `position`). |
 | `width` | size | — | *Raw.* A fixed width. Unset: 280–560dp, fitting the content: the dialog grows with its widest child and shrinks back with it, and wrapping text wraps at 560dp. A fill inside (`width = -1`, a `TextField`, a `Divider`, ...) is as wide as the minimum (232dp, inside the 24dp padding) or the title, whichever is wider, never the dialog's current width; `align` places the children in the widest of them. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
@@ -655,11 +660,17 @@ local s = state { confirm = false }
 Button { "Delete", onClicked = function() s.confirm = true end }
 Dialog { title = "Delete file?", icon = "delete", open = bind(s, "confirm"),
     Text { "This can't be undone.", wrap = true },
-    Row { Spacer { fill = true },
-          Button { "Cancel", variant = "text", onClicked = function() s.confirm = false end },
-          Button { "Delete", variant = "text", onClicked = function() remove(); s.confirm = false end } },
+    actions = {
+        Button { "Cancel", variant = "text", onClicked = function() s.confirm = false end },
+        Button { "Delete", variant = "text", onClicked = function() remove(); s.confirm = false end },
+    },
 }
 ```
+
+v9's `fluid` (an action group that spans the whole body instead of its grid column) has no counterpart: the row
+always has the dialog's whole width to itself, and a fill among the actions makes it span that width. v9's narrow
+layout (actions stacked and stretched below 480px of viewport) isn't followed either: a `Button` sizes itself, so
+the dialog can't stretch it.
 
 ### Snackbar
 

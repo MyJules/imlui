@@ -371,6 +371,8 @@ end
 -- Element-valued props that are children too (the element renders them). The UI tests' queries walk the same
 -- fields (eachChild in src/testing/resources/uitest/init.lua): keep them in step.
 local CHILD_KEYS = { "otherwise", "menuBar", "header", "menu" }
+--- Props that hold a list of elements, children too (a Dialog's `actions`).
+local LIST_CHILD_KEYS = { "actions" }
 local SIZE_CLASS_KEYS = { "compact", "medium", "expanded", "large", "extraLarge" }
 
 -- Calls f(child, arg) for the children `el` holds now: positional, CHILD_KEYS, a Responsive's classes, the delegates a
@@ -384,6 +386,15 @@ local function forEachChild(el, f, arg)
     for _, k in ipairs(CHILD_KEYS) do
         local c = rawget(el, k)
         if isElement(c) then f(c, arg) end
+    end
+    for _, k in ipairs(LIST_CHILD_KEYS) do
+        local list = rawget(el, k)
+        if type(list) == "table" and not isElement(list) then
+            for i = 1, lastIndex(list) do
+                local c = rawget(list, i)
+                if isElement(c) then f(c, arg) end
+            end
+        end
     end
     if rawget(el, "__type") == "Responsive" then
         for _, k in ipairs(SIZE_CLASS_KEYS) do
@@ -418,13 +429,14 @@ setParent = function(child, parent)
 end
 
 -- The keys that make finishElement do more than link positional children, the scope and the id: a `parent` prop to
--- drop, element-valued children (CHILD_KEYS), the children a container built (`__list`, `__box`), an inline
+-- drop, element-valued children (CHILD_KEYS, LIST_CHILD_KEYS), the children a container built (`__list`, `__box`), an inline
 -- container's holder (`__inline`). ui.element's constructors take their shortcut (types.build) only without any of them:
 -- types.build checks them in C++ (notPlainKeys in src/imlui/types/registry.cppm), so the two lists must be the same
 -- keys, which ui.__checkPlainPathKeys checks right here, when the DSL loads: a key added to CHILD_KEYS (or taken out)
 -- but not to the C++ list fails the load (every test), instead of children that silently miss their parent.
 local PLAIN_PATH_KEYS = { "parent", "__list", "__box", "__inline" }
 for _, k in ipairs(CHILD_KEYS) do PLAIN_PATH_KEYS[#PLAIN_PATH_KEYS + 1] = k end
+for _, k in ipairs(LIST_CHILD_KEYS) do PLAIN_PATH_KEYS[#PLAIN_PATH_KEYS + 1] = k end
 ui.__plainPathKeys = PLAIN_PATH_KEYS
 
 --- Raises unless the list `keys` (types.plainPathKeys()) holds the same keys as PLAIN_PATH_KEYS, in any order.
@@ -439,7 +451,7 @@ function ui.__checkPlainPathKeys(keys)
         table.sort(missing)
         table.sort(extra)
         error(("imlui: types.build's plain-path keys (notPlainKeys in src/imlui/types/registry.cppm) differ from the " ..
-            "DSL's (PLAIN_PATH_KEYS: `parent`, `__list`, `__box`, `__inline` and CHILD_KEYS): missing {%s}, extra {%s}")
+            "DSL's (PLAIN_PATH_KEYS: `parent`, `__list`, `__box`, `__inline`, CHILD_KEYS and LIST_CHILD_KEYS): missing {%s}, extra {%s}")
             :format(table.concat(missing, ", "), table.concat(extra, ", ")), 2)
     end
 end
