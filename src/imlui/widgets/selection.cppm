@@ -14,8 +14,9 @@ import imlui.widgets.common;
 
 export namespace imlui::md {
 
-/// Checkbox with optional label; toggles `*v`. Returns true when clicked.
-bool checkbox(const char* label, bool* v);
+/// Checkbox with optional label; toggles `*v`. Returns true when clicked. `mixed` draws the indeterminate state (a
+/// dash in the filled box) whatever `*v` is; the caller passes `*v` false with it, so a click checks the box.
+bool checkbox(const char* label, bool* v, bool mixed = false);
 /// The size of checkbox(label).
 [[nodiscard]] ImVec2 checkboxSize(const char* label);
 /// Radio button with optional label. Returns true when clicked.
@@ -27,11 +28,16 @@ bool switchToggle(const char* label, bool* v, bool withIcons = true);
 /// The size of switchToggle(label).
 [[nodiscard]] ImVec2 switchSize(const char* label);
 
-/// Chip. Returns true when clicked.
-bool chip(const char* label, bool selected, ChipVariant v = ChipVariant::Filter, std::string_view leadingIcon = {});
+/// Chip. `dismissible` adds a trailing remove icon (Material's input chip's), a button of its own: its click, or
+/// Delete / Backspace on the focused chip, is reported as `dismissed`.
+ChipResult chip(const char* label, bool selected, ChipVariant v = ChipVariant::Filter,
+                std::string_view leadingIcon = {}, bool dismissible = false);
 /// The size of chip() with the same arguments.
 [[nodiscard]] ImVec2 chipSize(const char* label, bool selected, ChipVariant v = ChipVariant::Filter,
-                              std::string_view leadingIcon = {});
+                              std::string_view leadingIcon = {}, bool dismissible = false);
+/// Whether Delete or Backspace was pressed on the last item while it has the keyboard focus: a dismissible chip's
+/// keys (every skin's).
+[[nodiscard]] bool dismissKeyPressed();
 
 /// Segmented button: one of `items` selected. Returns true when changed. Draws nothing without items.
 bool segmented(const char* id, const std::vector<std::string>& items, int* current, float width = 0.0f,
@@ -60,18 +66,22 @@ struct ChipLayout {
     bool lead = false; ///< a leading icon (or the check of a selected filter chip)
     float iconW = 0.0f;
     float padL = 0.0f;
+    float dismissW = 0.0f; ///< the trailing remove button: 8dp, the icon, 8dp (0 when not dismissible)
     float w = 0.0f;
     float h = 0.0f;
 };
 
-ChipLayout chipLayout(std::string_view text, bool selected, ChipVariant v, std::string_view leadingIcon) {
+ChipLayout chipLayout(std::string_view text, bool selected, ChipVariant v, std::string_view leadingIcon,
+                      bool dismissible) {
     ChipLayout l;
     const bool check = v == ChipVariant::Filter && selected;
     l.lead = check || hasIcon(leadingIcon);
     l.h = compactHeight();
     l.iconW = l.lead ? dp(controlIconSize()) + controlGap() : 0.0f;
     l.padL = controlPadding(l.lead ? 8 : 16);
-    l.w = l.padL + l.iconW + measure(TextStyle::LabelLarge, text).x + controlPadding(16);
+    // Material's input chip: the label, 8dp, the 18dp remove icon, 8dp (instead of the 16dp trailing padding).
+    l.dismissW = dismissible ? controlPadding(8) + dp(controlIconSize()) + controlPadding(8) : 0.0f;
+    l.w = l.padL + l.iconW + measure(TextStyle::LabelLarge, text).x + (dismissible ? l.dismissW : controlPadding(16));
     return l;
 }
 
@@ -79,7 +89,8 @@ ChipLayout chipLayout(std::string_view text, bool selected, ChipVariant v, std::
 ImVec2 segmentedLayout(const std::vector<std::string>& items, float width) {
     float natural = 0;
     const float room = controlPadding(24) * 2 + dp(controlIconSize()) + controlGap(); // the paddings, an icon
-    for (auto& it : items) natural = std::max(natural, measure(TextStyle::LabelLarge, it).x + room);
+    for (auto& it : items)
+        natural = std::max(natural, measure(TextStyle::LabelLarge, it).x + room);
     return {itemWidth(width, natural * static_cast<float>(items.size())), controlHeight()};
 }
 } // namespace
@@ -100,8 +111,8 @@ ImVec2 switchSize(const char* label) {
     return {dp(52) + labelW, controlRowHeight()};
 }
 
-ImVec2 chipSize(const char* label, bool selected, ChipVariant v, std::string_view leadingIcon) {
-    const ChipLayout l = chipLayout(visibleLabel(label), selected, v, leadingIcon);
+ImVec2 chipSize(const char* label, bool selected, ChipVariant v, std::string_view leadingIcon, bool dismissible) {
+    const ChipLayout l = chipLayout(visibleLabel(label), selected, v, leadingIcon, dismissible);
     return {l.w, l.h};
 }
 
@@ -110,13 +121,16 @@ ImVec2 segmentedSize(const std::vector<std::string>& items, float width) {
     return segmentedLayout(items, width);
 }
 
-bool checkbox(const char* label, bool* v) {
+bool checkbox(const char* label, bool* v, bool mixed) {
     const Scheme& s = scheme();
     const float box = dp(18), h = controlRowHeight();
     const std::string_view text = visibleLabel(label);
     ImVec2 p = ImGui::GetCursorScreenPos();
     bool clicked = navButton(label, checkboxSize(label));
-    if (clicked) *v = !*v;
+    if (clicked) {
+        *v = !*v;
+        mixed = false; // drawn checked from this frame on
+    }
     const bool dis = itemDisabled();
     ImGuiID id = ImGui::GetItemID();
     bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
@@ -125,17 +139,20 @@ bool checkbox(const char* label, bool* v) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 c = pixelCenter(p, h);
     float layer = dis ? 0.0f : stateLayer(id, hov, act);
-    if (layer > 0) fillCircle(dl, c, h * 0.5f, (*v ? s.primary : s.onSurface).withAlpha(layer));
+    const bool on = *v || mixed; // the indeterminate box is filled like a checked one (Material 3)
+    if (layer > 0) fillCircle(dl, c, h * 0.5f, (on ? s.primary : s.onSurface).withAlpha(layer));
     ImVec2 a{c.x - box * 0.5f, c.y - box * 0.5f}, b{c.x + box * 0.5f, c.y + box * 0.5f};
-    float t = animate(id + 1, *v ? 1.0f : 0.0f, 20.0f);
+    float t = animate(id + 1, on ? 1.0f : 0.0f, 20.0f);
     Color fill = dis ? disabledContent() : s.primary;
     Color outline = dis ? disabledContent() : s.onSurfaceVariant;
     if (t > 0.01f) {
         fillRoundRect(dl, a, b, dp(2), fill.withAlpha(fill.a * t));
-        drawIcon(dl, "check", c, 18.0f * (0.6f + 0.4f * t), (dis ? s.surface : s.onPrimary).withAlpha(t));
+        drawIcon(dl, mixed ? "remove" : "check", c, 18.0f * (0.6f + 0.4f * t),
+                 (dis ? s.surface : s.onPrimary).withAlpha(t));
     }
     if (t < 0.99f) strokeRoundRect(dl, a, b, dp(2), outline.withAlpha(outline.a * (1 - t)), dp(2));
-    if (!text.empty()) drawTextV(dl, TextStyle::BodyLarge, p.x + h + dp(4), c.y, dis ? disabledContent() : s.onSurface, text);
+    if (!text.empty())
+        drawTextV(dl, TextStyle::BodyLarge, p.x + h + dp(4), c.y, dis ? disabledContent() : s.onSurface, text);
     if (focused) focusRing(dl, a, b, dp(2));
     return clicked;
 }
@@ -160,7 +177,8 @@ bool radio(const char* label, bool selected) {
     strokeCircle(dl, c, dp(10), ring, dp(2));
     float t = animate(id + 1, selected ? 1.0f : 0.0f, 18.0f);
     if (t > 0.01f) fillCircle(dl, c, dp(5) * t, ring);
-    if (!text.empty()) drawTextV(dl, TextStyle::BodyLarge, p.x + h + dp(4), c.y, dis ? disabledContent() : s.onSurface, text);
+    if (!text.empty())
+        drawTextV(dl, TextStyle::BodyLarge, p.x + h + dp(4), c.y, dis ? disabledContent() : s.onSurface, text);
     if (focused) focusRing(dl, {c.x - dp(10), c.y - dp(10)}, {c.x + dp(10), c.y + dp(10)}, dp(10));
     return clicked;
 }
@@ -211,19 +229,38 @@ bool switchToggle(const char* label, bool* v, bool withIcons) {
     return clicked;
 }
 
-bool chip(const char* label, bool selected, ChipVariant v, std::string_view leadingIcon) {
+bool dismissKeyPressed() {
+    return ImGui::IsItemFocused() && !itemDisabled() &&
+           (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false));
+}
+
+ChipResult chip(const char* label, bool selected, ChipVariant v, std::string_view leadingIcon, bool dismissible) {
     const Scheme& s = scheme();
     const std::string_view text = visibleLabel(label);
     const bool check = v == ChipVariant::Filter && selected;
-    const ChipLayout l = chipLayout(text, selected, v, leadingIcon);
+    const ChipLayout l = chipLayout(text, selected, v, leadingIcon, dismissible);
     const bool lead = l.lead;
     const float h = l.h, iconW = l.iconW, padL = l.padL, w = l.w;
     ImVec2 p = ImGui::GetCursorScreenPos();
-    bool clicked = navButton(label, {w, h});
+    ChipResult res;
+    if (dismissible) ImGui::BeginGroup();
+    res.clicked = navButton(label, {w - l.dismissW, h});
     const bool dis = itemDisabled();
     ImGuiID id = ImGui::GetItemID();
     bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
     const bool focused = focusVisible();
+    if (dismissible && dismissKeyPressed()) res.dismissed = true;
+    bool dismissHov = false, dismissFocused = false;
+    if (dismissible) {
+        // The remove icon's own button, the rest of the chip: a click there dismisses instead of clicking.
+        ImGui::SetCursorScreenPos({p.x + w - l.dismissW, p.y});
+        if (navButton("##dismiss", {l.dismissW, h})) res.dismissed = true;
+        dismissHov = ImGui::IsItemHovered();
+        hov = hov || dismissHov;
+        act = act || ImGui::IsItemActive();
+        dismissFocused = focusVisible();
+        ImGui::EndGroup();
+    }
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 q{p.x + w, p.y + h};
@@ -231,9 +268,14 @@ bool chip(const char* label, bool selected, ChipVariant v, std::string_view lead
     const bool filled = selected && v != ChipVariant::Assist;
     Color fg = filled ? s.onSecondaryContainer : (v == ChipVariant::Assist ? s.onSurface : s.onSurfaceVariant);
     Color iconCol = filled ? s.onSecondaryContainer : s.primary;
-    if (dis) { fg = disabledContent(); iconCol = fg; }
-    if (filled) fillRoundRect(dl, p, q, rnd, dis ? disabledContainer() : s.secondaryContainer);
-    else if (strokeWidth() > 0) strokeRoundRect(dl, p, q, rnd, dis ? disabledContainer() : s.outline, strokeWidth());
+    if (dis) {
+        fg = disabledContent();
+        iconCol = fg;
+    }
+    if (filled)
+        fillRoundRect(dl, p, q, rnd, dis ? disabledContainer() : s.secondaryContainer);
+    else if (strokeWidth() > 0)
+        strokeRoundRect(dl, p, q, rnd, dis ? disabledContainer() : s.outline, strokeWidth());
     float layer = dis ? 0.0f : stateLayer(id, hov, act);
     if (layer > 0) fillRoundRect(dl, p, q, rnd, fg.withAlpha(layer));
     float x = p.x + padL;
@@ -243,8 +285,19 @@ bool chip(const char* label, bool selected, ChipVariant v, std::string_view lead
         x += iconW;
     }
     drawText(dl, TextStyle::LabelLarge, {x, textTop(TextStyle::LabelLarge, p.y + h * 0.5f)}, fg, text);
+    if (dismissible) {
+        const float icon = dp(controlIconSize());
+        const ImVec2 ic{std::round(q.x - controlPadding(8) - icon * 0.5f), std::round(p.y + h * 0.5f)};
+        // The hovered remove icon gets a circle of the state layer's color behind it, to show what a click does.
+        if (dismissHov && !dis) fillCircle(dl, ic, icon * 0.5f + dp(3), fg.withAlpha(0.08f));
+        drawIcon(dl, "close", ic, controlIconSize(), filled || dis ? fg : s.onSurfaceVariant);
+        if (dismissFocused) {
+            const float r = icon * 0.5f + dp(3);
+            focusRing(dl, {ic.x - r, ic.y - r}, {ic.x + r, ic.y + r}, r);
+        }
+    }
     if (focused) focusRing(dl, p, q, rnd);
-    return clicked;
+    return res;
 }
 
 bool segmented(const char* id, const std::vector<std::string>& items, int* current, float width,
@@ -271,16 +324,20 @@ bool segmented(const char* id, const std::vector<std::string>& items, int* curre
         ImVec2 a{p.x + segW * static_cast<float>(i), p.y}, b{a.x + segW, p.y + h};
         ImGui::SetCursorScreenPos(a);
         ImGui::PushID(i);
-        if (navButton("##seg", {segW, h}) && *current != i) { *current = i; changed = true; }
+        if (navButton("##seg", {segW, h}) && *current != i) {
+            *current = i;
+            changed = true;
+        }
         const bool dis = itemDisabled();
         anyDisabled = anyDisabled || dis;
         bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
         ImGuiID sid = ImGui::GetItemID();
         const bool focused = focusVisible();
         ImGui::PopID();
-        ImDrawFlags corners = n == 1 ? ImDrawFlags_RoundAll
-                            : i == 0 ? ImDrawFlags_RoundLeft
-                            : i == n - 1 ? ImDrawFlags_RoundRight : ImDrawFlags_RoundNone;
+        ImDrawFlags corners = n == 1       ? ImDrawFlags_RoundAll
+                              : i == 0     ? ImDrawFlags_RoundLeft
+                              : i == n - 1 ? ImDrawFlags_RoundRight
+                                           : ImDrawFlags_RoundNone;
         bool sel = *current == i;
         Color fg = dis ? disabledContent() : (sel ? s.onSecondaryContainer : s.onSurface);
         float selT = animate(sid + 7, sel ? 1.0f : 0.0f, 18.0f);
@@ -290,8 +347,8 @@ bool segmented(const char* id, const std::vector<std::string>& items, int* curre
         if (layer > 0) fillRoundRect(dl, a, b, rnd, fg.withAlpha(layer), corners);
         const auto idx = static_cast<std::size_t>(i);
         ImVec2 ts = measure(TextStyle::LabelLarge, items[idx]);
-        const std::string_view ic = sel ? std::string_view{"check"}
-                                        : (idx < icons.size() ? std::string_view{icons[idx]} : std::string_view{});
+        const std::string_view ic =
+            sel ? std::string_view{"check"} : (idx < icons.size() ? std::string_view{icons[idx]} : std::string_view{});
         const bool showIcon = hasIcon(ic);
         float iconW = showIcon ? dp(iconSz) + controlGap() : 0.0f;
         float x = a.x + (segW - ts.x - iconW) * 0.5f;

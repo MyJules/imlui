@@ -17,7 +17,7 @@ export namespace imlui {
 /// A Material exposed dropdown menu.
 ///
 /// Props:   model = {}, icons = {}, currentIndex = 1 (1-based), label = "", leadingIcon = "", supportingText = "",
-///          variant = "filled" ("outlined"), error = false
+///          variant = "filled" ("outlined"), error = false, required = false, horizontal = false
 /// Raw:     width
 /// Signals: onActivated(self, index, text)
 /// Two-way: currentIndex
@@ -46,6 +46,10 @@ public:
     void setVariant(FieldVariant variant);
     [[nodiscard]] bool error() const;
     void setError(bool error);
+    [[nodiscard]] bool required() const;
+    void setRequired(bool required);
+    [[nodiscard]] bool horizontal() const;
+    void setHorizontal(bool horizontal);
 
 private:
     std::vector<std::string> m_model;
@@ -56,6 +60,7 @@ private:
     std::string m_supportingText;
     FieldVariant m_variant = FieldVariant::Filled;
     bool m_error = false;
+    FieldOptions m_field;
 };
 
 } // namespace imlui
@@ -84,6 +89,12 @@ void ComboBox::declare(TypeBuilder<ComboBox>& type) {
         .doc("`\"filled\"` (default) or `\"outlined\"`.")
         .property("error", &ComboBox::error, &ComboBox::setError)
         .doc("The error colors.")
+        .property("required", &ComboBox::required, &ComboBox::setRequired)
+        .doc("Marks the field as required: an asterisk after the `label` (Fluent: v9's red one). Only the look: "
+             "imlui doesn't check the value.")
+        .property("horizontal", &ComboBox::horizontal, &ComboBox::setHorizontal)
+        .doc("Fluent: the `label` at the left, in a column a third of the field's width, the control and its text "
+             "in the rest (v9's horizontal Field). Material keeps its label in the field and ignores it.")
         .signal<int, std::string>("onActivated", {"index", "text"})
         .doc("Called when an option is picked, with its 1-based index and text (after `currentIndex` was written "
              "back).");
@@ -96,6 +107,7 @@ void ComboBox::render(Frame& frame) {
     o.supporting = m_supportingText;
     o.outlined = m_variant == FieldVariant::Outlined;
     o.error = m_error;
+    o.field = m_field;
     o.width = frame.size("width");
     int cur = indexValue(m_currentIndex) - 1; // no overflow on INT_MIN
     if (skin().dropdown("##dd", m_model, &cur, o, m_icons)) {
@@ -123,6 +135,10 @@ FieldVariant ComboBox::variant() const { return m_variant; }
 void ComboBox::setVariant(FieldVariant variant) { m_variant = variant; }
 bool ComboBox::error() const { return m_error; }
 void ComboBox::setError(bool error) { m_error = error; }
+bool ComboBox::required() const { return m_field.required; }
+void ComboBox::setRequired(bool required) { m_field.required = required; }
+bool ComboBox::horizontal() const { return m_field.horizontal; }
+void ComboBox::setHorizontal(bool horizontal) { m_field.horizontal = horizontal; }
 
 std::optional<ImVec2> ComboBox::intrinsicSize(const Frame& frame, float maxWidth) {
     // The options render() draws with: the label too (a Fluent field's header is above the box).
@@ -132,6 +148,7 @@ std::optional<ImVec2> ComboBox::intrinsicSize(const Frame& frame, float maxWidth
     o.supporting = m_supportingText;
     o.outlined = m_variant == FieldVariant::Outlined;
     o.error = m_error;
+    o.field = m_field;
     o.width = frame.widthIn(maxWidth);
     return skin().dropdownSize(o);
 }

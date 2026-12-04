@@ -19,7 +19,7 @@ export namespace imlui {
 ///
 /// Props:   text = "", label = "", placeholderText = "", leadingIcon = "", trailingIcon = "", supportingText = "",
 ///          variant = "filled" ("outlined"), password = false, echoMode = "normal" ("password"; "" is normal),
-///          readOnly = false, error = false
+///          readOnly = false, error = false, required = false, horizontal = false
 /// Raw:     width, height (TextArea only)
 /// Signals: onTextChanged(self, text), onAccepted(self, text), onTrailingClicked(self)
 /// Two-way: text
@@ -58,6 +58,10 @@ public:
     void setReadOnly(bool readOnly);
     [[nodiscard]] bool error() const;
     void setError(bool error);
+    [[nodiscard]] bool required() const;
+    void setRequired(bool required);
+    [[nodiscard]] bool horizontal() const;
+    void setHorizontal(bool horizontal);
     [[nodiscard]] bool multiline() const;
 
 protected:
@@ -75,6 +79,7 @@ private:
     EchoMode m_echoMode = EchoMode::Normal;
     bool m_readOnly = false;
     bool m_error = false;
+    FieldOptions m_field;
 };
 
 } // namespace imlui
@@ -121,6 +126,12 @@ void TextField::declare(TypeBuilder<TextField>& type) {
         .doc("The text can't be edited (it can still be selected).")
         .property("error", &TextField::error, &TextField::setError)
         .doc("The error colors.")
+        .property("required", &TextField::required, &TextField::setRequired)
+        .doc("Marks the field as required: an asterisk after the `label` (Fluent: v9's red one). Only the look: "
+             "imlui doesn't check the value.")
+        .property("horizontal", &TextField::horizontal, &TextField::setHorizontal)
+        .doc("Fluent: the `label` at the left, in a column a third of the field's width, the control and its text "
+             "in the rest (v9's horizontal Field). Material keeps its label in the field and ignores it.")
         .signal<std::string>("onTextChanged", {"text"})
         .doc("Called on every edit, with the new `text` (after it was written back).")
         .signal<std::string>("onAccepted", {"text"})
@@ -141,6 +152,7 @@ void TextField::render(Frame& frame) {
     o.multiline = m_multiline;
     o.readOnly = m_readOnly;
     o.error = m_error;
+    o.field = m_field;
     o.width = frame.size("width");
     o.height = frame.resolvedHeight(0.0f);
     // The field edits m_text in place, not a copy of it made every frame (a long text, many fields): ImGui writes the
@@ -175,6 +187,10 @@ bool TextField::readOnly() const { return m_readOnly; }
 void TextField::setReadOnly(bool readOnly) { m_readOnly = readOnly; }
 bool TextField::error() const { return m_error; }
 void TextField::setError(bool error) { m_error = error; }
+bool TextField::required() const { return m_field.required; }
+void TextField::setRequired(bool required) { m_field.required = required; }
+bool TextField::horizontal() const { return m_field.horizontal; }
+void TextField::setHorizontal(bool horizontal) { m_field.horizontal = horizontal; }
 bool TextField::multiline() const { return m_multiline; }
 
 std::optional<ImVec2> TextField::intrinsicSize(const Frame& frame, float maxWidth) {
@@ -187,6 +203,7 @@ std::optional<ImVec2> TextField::intrinsicSize(const Frame& frame, float maxWidt
     o.outlined = m_variant == FieldVariant::Outlined;
     o.password = m_password || m_echoMode == EchoMode::Password;
     o.multiline = m_multiline;
+    o.field = m_field;
     o.width = frame.widthIn(maxWidth);
     o.height = height;
     return skin().textFieldSize(o);

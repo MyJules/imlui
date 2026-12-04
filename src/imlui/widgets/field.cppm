@@ -16,10 +16,10 @@ export namespace imlui::md::field {
 
 /// Geometry of a field container.
 struct FieldFrame {
-    ImVec2 p;          ///< top-left of the container
+    ImVec2 p; ///< top-left of the container
     float w = 0, h = 0;
-    float inputX = 0;  ///< where content starts
-    float inputW = 0;  ///< content width
+    float inputX = 0; ///< where content starts
+    float inputW = 0; ///< content width
     bool outlined = false;
 };
 
@@ -58,6 +58,10 @@ void drawSupporting(ImVec2 at, float w, std::string_view text, bool error, bool 
 /// True when the mouse is over the field's container in its window or a child of it (a multiline input), and not
 /// under a popup or another window, nor while another item is held: the field's hover before its input is submitted.
 [[nodiscard]] bool containerHovered(const FieldFrame& f);
+
+/// A Material field's label with its required marker: `label` followed by an asterisk (Material 3's "Label*") when
+/// `required`; `label` as it is otherwise, or when it is empty (no label, no marker).
+[[nodiscard]] std::string requiredLabel(std::string_view label, bool required);
 
 /// ImGui InputText resize callback for a `std::string*` passed as user data.
 int inputResizeCallback(ImGuiInputTextCallbackData* data);
@@ -170,8 +174,7 @@ void drawFieldBackground(const FieldFrame& f, bool focused, bool hovered, bool d
     const float rnd = dp(shape().extraSmall);
     fillRoundRect(dl, f.p, q, rnd, dis ? s.onSurface.withAlpha(0.04f) : s.surfaceContainerHighest,
                   ImDrawFlags_RoundTop);
-    if (hovered && !focused && !dis)
-        fillRoundRect(dl, f.p, q, rnd, s.onSurface.withAlpha(0.08f), ImDrawFlags_RoundTop);
+    if (hovered && !focused && !dis) fillRoundRect(dl, f.p, q, rnd, s.onSurface.withAlpha(0.08f), ImDrawFlags_RoundTop);
 }
 
 void drawSupporting(ImVec2 at, float w, std::string_view text, bool error, bool dis) {
@@ -186,6 +189,12 @@ void drawSupporting(ImVec2 at, float w, std::string_view text, bool error, bool 
 
 bool scopeDisabled() {
     return (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0 && !inertOnly();
+}
+
+std::string requiredLabel(std::string_view label, bool required) {
+    std::string out{label};
+    if (required && !label.empty()) out += '*';
+    return out;
 }
 
 bool containerHovered(const FieldFrame& f) {

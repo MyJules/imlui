@@ -4,6 +4,7 @@ export module imlui.ui.elements.spin_box;
 import std;
 
 import imgui;
+import imlui.controls;
 import imlui.skin;
 import imlui.types.element;
 import imlui.types.frame;
@@ -16,7 +17,7 @@ export namespace imlui {
 /// A numeric field with decrement and increment buttons.
 ///
 /// Props:   value = 0, from = -1e9, to = 1e9, stepSize = 1, decimals = 0 (0..15), label = "",
-///          variant = "filled" ("outlined")
+///          variant = "filled" ("outlined"), required = false, horizontal = false
 /// Raw:     width
 /// Signals: onValueModified(self, value)
 /// Two-way: value
@@ -42,6 +43,10 @@ public:
     void setLabel(std::string label);
     [[nodiscard]] FieldVariant variant() const;
     void setVariant(FieldVariant variant);
+    [[nodiscard]] bool required() const;
+    void setRequired(bool required);
+    [[nodiscard]] bool horizontal() const;
+    void setHorizontal(bool horizontal);
 
 private:
     double m_value = 0.0;
@@ -51,6 +56,7 @@ private:
     int m_decimals = 0;
     std::string m_label;
     FieldVariant m_variant = FieldVariant::Filled;
+    FieldOptions m_field;
 };
 
 } // namespace imlui
@@ -88,6 +94,12 @@ void SpinBox::declare(TypeBuilder<SpinBox>& type) {
         .doc("The floating label.")
         .property("variant", &SpinBox::variant, &SpinBox::setVariant)
         .doc("`\"filled\"` (default) or `\"outlined\"`.")
+        .property("required", &SpinBox::required, &SpinBox::setRequired)
+        .doc("Marks the field as required: an asterisk after the `label` (Fluent: v9's red one). Only the look: "
+             "imlui doesn't check the value.")
+        .property("horizontal", &SpinBox::horizontal, &SpinBox::setHorizontal)
+        .doc("Fluent: the `label` at the left, in a column a third of the field's width, the control and its text "
+             "in the rest (v9's horizontal Field). Material keeps its label in the field and ignores it.")
         .signal<double>("onValueModified", {"value"})
         .doc("Called when the user changes the value (typing or the buttons), with the new `value`.");
 }
@@ -98,7 +110,7 @@ void SpinBox::render(Frame& frame) {
     // decimal digits anyway.
     const int decimals = std::clamp(m_decimals, 0, maxDecimals);
     if (skin().spinBox("##spin", &v, m_from, m_to, m_stepSize, decimals, m_label, frame.size("width"),
-                       m_variant == FieldVariant::Outlined)) {
+                       m_variant == FieldVariant::Outlined, m_field)) {
         m_value = v;
         notify("value");
         emit("onValueModified", m_value);
@@ -119,9 +131,13 @@ const std::string& SpinBox::label() const { return m_label; }
 void SpinBox::setLabel(std::string label) { m_label = std::move(label); }
 FieldVariant SpinBox::variant() const { return m_variant; }
 void SpinBox::setVariant(FieldVariant variant) { m_variant = variant; }
+bool SpinBox::required() const { return m_field.required; }
+void SpinBox::setRequired(bool required) { m_field.required = required; }
+bool SpinBox::horizontal() const { return m_field.horizontal; }
+void SpinBox::setHorizontal(bool horizontal) { m_field.horizontal = horizontal; }
 
 std::optional<ImVec2> SpinBox::intrinsicSize(const Frame& frame, float maxWidth) {
-    return skin().spinBoxSize(m_label, frame.widthIn(maxWidth), m_variant == FieldVariant::Outlined);
+    return skin().spinBoxSize(m_label, frame.widthIn(maxWidth), m_variant == FieldVariant::Outlined, m_field);
 }
 
 } // namespace imlui

@@ -12,15 +12,19 @@ import imlui.theme.scheme;
 import imlui.theme.typography;
 import imlui.widgets.common;
 import imlui.widgets.anchored_popup;
+import imlui.widgets.field;
 import imlui.widgets.text_field;
 import imlui.runtime.layout_box;
 
 export namespace imlui::md {
 
 /// Color swatch + hex, opening a picker popup. `c` is edited in place. Returns true when it changed.
-bool colorField(const char* id, Color* c, std::string_view label, bool alpha, float width = 0.0f);
-/// The size of colorField() with the same color, label and `width` (resolved like itemWidth()).
-[[nodiscard]] ImVec2 colorFieldSize(Color c, std::string_view label, float width = 0.0f);
+/// `fieldOptions.required` adds the asterisk to the label; `horizontal` doesn't apply (the label is in the field).
+bool colorField(const char* id, Color* c, std::string_view label, bool alpha, float width = 0.0f,
+                const FieldOptions& fieldOptions = {});
+/// The size of colorField() with the same color, label, `width` (resolved like itemWidth()) and field options.
+[[nodiscard]] ImVec2 colorFieldSize(Color c, std::string_view label, float width = 0.0f,
+                                    const FieldOptions& fieldOptions = {});
 
 /// Applies the text of a color field's hex box to `*c`. While the user types (`final` false) only a complete
 /// "#RRGGBB" or "#RRGGBBAA" counts, so "#123" on the way to "#123456" isn't taken for #112233 (nor "#1234" for an
@@ -61,7 +65,9 @@ HexEdit hexEdit;
 
 } // namespace
 
-ImVec2 colorFieldSize(Color c, std::string_view label, float width) { return colorFieldSizeOf(toHex(c), label, width); }
+ImVec2 colorFieldSize(Color c, std::string_view label, float width, const FieldOptions& fieldOptions) {
+    return colorFieldSizeOf(toHex(c), field::requiredLabel(label, fieldOptions.required), width);
+}
 
 bool applyHexInput(Color* c, std::string_view text, bool final, bool alpha) {
     const bool hash = text.starts_with('#');
@@ -84,8 +90,10 @@ bool colorPickerBody(Color* c, std::string& hex, bool alpha, float width, const 
     ImGuiColorEditFlags fl = ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoSmallPreview |
                              ImGuiColorEditFlags_NoLabel | ImGuiColorEditFlags_PickerHueBar |
                              ImGuiColorEditFlags_NoInputs;
-    if (alpha) fl |= ImGuiColorEditFlags_AlphaBar;
-    else fl |= ImGuiColorEditFlags_NoAlpha;
+    if (alpha)
+        fl |= ImGuiColorEditFlags_AlphaBar;
+    else
+        fl |= ImGuiColorEditFlags_NoAlpha;
     if (ImGui::ColorPicker4("##pick", v, fl)) {
         *c = {v[0], v[1], v[2], alpha ? v[3] : 1.0f};
         hex = toHex(*c);
@@ -113,8 +121,10 @@ bool colorPickerBody(Color* c, std::string& hex, bool alpha, float width, const 
     return *c != before;
 }
 
-bool colorField(const char* id, Color* c, std::string_view label, bool alpha, float width) {
+bool colorField(const char* id, Color* c, std::string_view rawLabel, bool alpha, float width,
+                const FieldOptions& fieldOptions) {
     const Scheme& s = scheme();
+    const std::string label = field::requiredLabel(rawLabel, fieldOptions.required);
     std::string hex = toHex(*c);
     const ImVec2 size = colorFieldSizeOf(hex, label, width);
     const float w = size.x, h = size.y;

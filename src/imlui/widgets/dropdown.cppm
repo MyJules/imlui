@@ -60,8 +60,8 @@ bool dropdown(const char* id, const std::vector<std::string>& items, int* curren
     const bool open = ImGui::IsPopupOpen("##menu");
     field::drawFieldBackground(f, open, hov, dis);
     const bool has = *current >= 0 && *current < static_cast<int>(items.size());
-    field::drawFieldDecor(f, o.label, open, hov, has, o.error, dis, o.leadingIcon,
-                          open ? "arrow_drop_up" : "arrow_drop_down", ImGui::GetID("##lbl"), false);
+    field::drawFieldDecor(f, field::requiredLabel(o.label, o.field.required), open, hov, has, o.error, dis,
+                          o.leadingIcon, open ? "arrow_drop_up" : "arrow_drop_down", ImGui::GetID("##lbl"), false);
     if (has) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const Scheme& s = scheme();
@@ -69,7 +69,8 @@ bool dropdown(const char* id, const std::vector<std::string>& items, int* curren
         // field (field::filledLayout).
         float y = (o.label.empty() || o.outlined) ? f.p.y + h * 0.5f : f.p.y + field::filledLayout(h).lineCenter;
         dl->PushClipRect({f.inputX, f.p.y}, {f.inputX + f.inputW, f.p.y + h}, true);
-        drawTextV(dl, TextStyle::BodyLarge, f.inputX, y, dis ? disabledContent() : s.onSurface, items[static_cast<std::size_t>(*current)]);
+        drawTextV(dl, TextStyle::BodyLarge, f.inputX, y, dis ? disabledContent() : s.onSurface,
+                  items[static_cast<std::size_t>(*current)]);
         dl->PopClipRect();
     }
     if (focused) focusRing(ImGui::GetWindowDrawList(), f.p, {f.p.x + w, f.p.y + h}, dp(shape().extraSmall));
@@ -79,7 +80,10 @@ bool dropdown(const char* id, const std::vector<std::string>& items, int* curren
             ImGui::PushID(i);
             const auto idx = static_cast<std::size_t>(i);
             std::string_view ic = idx < icons.size() ? std::string_view{icons[idx]} : std::string_view{};
-            if (menuItem("##it", items[idx], ic, {}, i == *current) && i != *current) { *current = i; changed = true; }
+            if (menuItem("##it", items[idx], ic, {}, i == *current) && i != *current) {
+                *current = i;
+                changed = true;
+            }
             if (i == *current && ImGui::IsWindowAppearing()) ImGui::SetScrollHereY();
             ImGui::PopID();
         }

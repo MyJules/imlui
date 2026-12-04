@@ -70,15 +70,18 @@ public:
     [[nodiscard]] virtual ImVec2 iconButtonSize() const;
 
     // Selection controls
-    virtual bool checkbox(const char* label, bool* v) const;
+    /// `mixed`: the indeterminate state, drawn whatever `*v` is (the caller passes `*v` false, so a click checks it).
+    virtual bool checkbox(const char* label, bool* v, bool mixed) const;
     [[nodiscard]] virtual ImVec2 checkboxSize(const char* label) const;
     virtual bool radio(const char* label, bool selected) const;
     [[nodiscard]] virtual ImVec2 radioSize(const char* label) const;
     virtual bool switchToggle(const char* label, bool* v, bool withIcons) const;
     [[nodiscard]] virtual ImVec2 switchSize(const char* label) const;
-    virtual bool chip(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon) const;
+    /// `dismissible`: a trailing dismiss button of its own (ChipResult::dismissed).
+    virtual ChipResult chip(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon,
+                            bool dismissible) const;
     [[nodiscard]] virtual ImVec2 chipSize(const char* label, bool selected, ChipVariant variant,
-                                          std::string_view leadingIcon) const;
+                                          std::string_view leadingIcon, bool dismissible) const;
     virtual bool segmented(const char* id, const std::vector<std::string>& items, int* current, float width,
                            const std::vector<std::string>& icons) const;
     [[nodiscard]] virtual ImVec2 segmentedSize(const std::vector<std::string>& items, float width) const;
@@ -97,13 +100,16 @@ public:
     virtual TextFieldResult textField(const char* id, std::string& value, const TextFieldOptions& o) const;
     [[nodiscard]] virtual ImVec2 textFieldSize(const TextFieldOptions& o) const;
     virtual bool spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals,
-                         std::string_view label, float width, bool outlined) const;
-    [[nodiscard]] virtual ImVec2 spinBoxSize(std::string_view label, float width, bool outlined) const;
+                         std::string_view label, float width, bool outlined, const FieldOptions& field) const;
+    [[nodiscard]] virtual ImVec2 spinBoxSize(std::string_view label, float width, bool outlined,
+                                             const FieldOptions& field) const;
     virtual bool dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,
                           const std::vector<std::string>& icons) const;
     [[nodiscard]] virtual ImVec2 dropdownSize(const DropdownOptions& o) const;
-    virtual bool colorField(const char* id, Color* c, std::string_view label, bool alpha, float width) const;
-    [[nodiscard]] virtual ImVec2 colorFieldSize(Color c, std::string_view label, float width) const;
+    virtual bool colorField(const char* id, Color* c, std::string_view label, bool alpha, float width,
+                            const FieldOptions& field) const;
+    [[nodiscard]] virtual ImVec2 colorFieldSize(Color c, std::string_view label, float width,
+                                                const FieldOptions& field) const;
 
     // Lists and menus
     virtual bool listItem(const char* id, const ListItemOptions& o) const;
@@ -352,9 +358,9 @@ ImVec2 Skin::iconButtonSize() const {
     return md::iconButtonSize();
 }
 
-bool Skin::checkbox(const char* label, bool* v) const {
+bool Skin::checkbox(const char* label, bool* v, bool mixed) const {
     const TokenScope scope{tokens()};
-    return md::checkbox(label, v);
+    return md::checkbox(label, v, mixed);
 }
 ImVec2 Skin::checkboxSize(const char* label) const {
     const TokenScope scope{tokens()};
@@ -376,13 +382,15 @@ ImVec2 Skin::switchSize(const char* label) const {
     const TokenScope scope{tokens()};
     return md::switchSize(label);
 }
-bool Skin::chip(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon) const {
+ChipResult Skin::chip(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon,
+                      bool dismissible) const {
     const TokenScope scope{tokens()};
-    return md::chip(label, selected, variant, leadingIcon);
+    return md::chip(label, selected, variant, leadingIcon, dismissible);
 }
-ImVec2 Skin::chipSize(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon) const {
+ImVec2 Skin::chipSize(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon,
+                      bool dismissible) const {
     const TokenScope scope{tokens()};
-    return md::chipSize(label, selected, variant, leadingIcon);
+    return md::chipSize(label, selected, variant, leadingIcon, dismissible);
 }
 bool Skin::segmented(const char* id, const std::vector<std::string>& items, int* current, float width,
                      const std::vector<std::string>& icons) const {
@@ -429,11 +437,12 @@ ImVec2 Skin::textFieldSize(const TextFieldOptions& o) const {
     return md::textFieldSize(o);
 }
 bool Skin::spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals,
-                   std::string_view label, float width, bool outlined) const {
+                   std::string_view label, float width, bool outlined, const FieldOptions& field) const {
     const TokenScope scope{tokens()};
-    return md::spinBox(id, v, vmin, vmax, step, decimals, label, width, outlined);
+    return md::spinBox(id, v, vmin, vmax, step, decimals, label, width, outlined, field);
 }
-ImVec2 Skin::spinBoxSize(std::string_view label, float width, bool outlined) const {
+// Material's label is inside the field: the field options don't change its size (the asterisk is in the label).
+ImVec2 Skin::spinBoxSize(std::string_view label, float width, bool outlined, const FieldOptions&) const {
     const TokenScope scope{tokens()};
     return md::spinBoxSize(label, width, outlined);
 }
@@ -446,13 +455,14 @@ ImVec2 Skin::dropdownSize(const DropdownOptions& o) const {
     const TokenScope scope{tokens()};
     return md::dropdownSize(o);
 }
-bool Skin::colorField(const char* id, Color* c, std::string_view label, bool alpha, float width) const {
+bool Skin::colorField(const char* id, Color* c, std::string_view label, bool alpha, float width,
+                      const FieldOptions& field) const {
     const TokenScope scope{tokens()};
-    return md::colorField(id, c, label, alpha, width);
+    return md::colorField(id, c, label, alpha, width, field);
 }
-ImVec2 Skin::colorFieldSize(Color c, std::string_view label, float width) const {
+ImVec2 Skin::colorFieldSize(Color c, std::string_view label, float width, const FieldOptions& field) const {
     const TokenScope scope{tokens()};
-    return md::colorFieldSize(c, label, width);
+    return md::colorFieldSize(c, label, width, field);
 }
 
 bool Skin::listItem(const char* id, const ListItemOptions& o) const {

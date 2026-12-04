@@ -59,8 +59,7 @@ large presets checked in light and dark). Left for later, each small:
 - **Controls**: v9 swaps a subtle button's, a checked toggle's and an outline tag's Regular icon for the Filled one on
   hover (imlui bundles Regular icons only); the validation message's icon is the Regular `error_circle`, not v9's
   DiamondDismiss12Filled (the icon subset has Regular 16 / 20 / 24 only); v9's small size also sets caption1 text and
-  Regular button labels, which the size tokens don't; v9's Checkbox `mixed` state, the Field's horizontal orientation
-  and required marker, the tag's dismiss button.
+  Regular button labels, which the size tokens don't.
 - **Containers**: a `Dialog { actions = ... }` slot for v9's DialogActions; the tooltip's `inverted` appearance and the
   Toast's intents and title / body; card sizes (small, large) and v9's 12dp medium padding; `Section`'s 12dp panel
   indent; `ListItem` keeps WinUI's row look and v9's selectable List isn't drawn; the drawer's items take the stack's

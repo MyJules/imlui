@@ -79,7 +79,7 @@ protected:
             z.button = sk.buttonSize("OK", ButtonVariant::Filled, {0, 0}, {});
             z.iconButton = sk.iconButtonSize();
             z.checkbox = sk.checkboxSize("Check");
-            z.chip = sk.chipSize("Chip", false, ChipVariant::Filter, {});
+            z.chip = sk.chipSize("Chip", false, ChipVariant::Filter, {}, false);
             z.segmented = sk.segmentedSize(items, 0.0f);
             TextFieldOptions field;
             field.label = "Label";
@@ -88,14 +88,14 @@ protected:
             item2.supporting = "More";
             z.textField = sk.textFieldSize(field);
             z.dropdown = sk.dropdownSize(DropdownOptions{});
-            z.spinBox = sk.spinBoxSize("Count", 0.0f, false);
+            z.spinBox = sk.spinBoxSize("Count", 0.0f, false, {});
             z.listItem = sk.listItemSize(item);
             z.listItem2 = sk.listItemSize(item2);
             z.expander = sk.expanderSize({}, -1.0f);
             z.tabs = sk.tabsSize(tabs, false, -1.0f);
             z.stackedTabs = sk.tabsSize(iconTabs, false, -1.0f);
             z.navigationItem = sk.navigationItemSize(-1.0f);
-            z.colorField = sk.colorFieldSize(Color{0, 0, 0, 1}, "Color", 0.0f);
+            z.colorField = sk.colorFieldSize(Color{0, 0, 0, 1}, "Color", 0.0f, {});
         });
         return z;
     }

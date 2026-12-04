@@ -16,9 +16,13 @@ export namespace imlui {
 /// A 32dp Material chip. A checkable filter chip toggles `checked` when clicked.
 ///
 /// Props:   text = "" (positional), checked = false, checkable = true,
-///          variant = "filter" ("assist", "suggestion", "input"), icon = ""
-/// Signals: onClicked(self, checked) (`checked` is the negated state before the click)
+///          variant = "filter" ("assist", "suggestion", "input"), icon = "", dismissible = false
+/// Signals: onClicked(self, checked) (`checked` is the negated state before the click), onDismissed(self)
 /// Two-way: checked (checkable filter chips)
+///
+/// `dismissible` adds a dismiss button at the end (Material's input chip's remove icon, Fluent's
+/// InteractionTagSecondary): a click on it, or Delete / Backspace on the focused chip, emits `onDismissed`. The chip
+/// doesn't hide itself: the handler removes it (from the model it was made from, say).
 class Chip final : public Element {
 public:
     static void declare(TypeBuilder<Chip>& type);
@@ -37,6 +41,8 @@ public:
     void setVariant(ChipVariant variant);
     [[nodiscard]] const std::string& icon() const; ///< optional leading Material icon
     void setIcon(std::string icon);
+    [[nodiscard]] bool dismissible() const;
+    void setDismissible(bool dismissible);
 
 private:
     std::string m_text;
@@ -44,6 +50,7 @@ private:
     bool m_checkable = true;
     ChipVariant m_variant = ChipVariant::Filter;
     std::string m_icon;
+    bool m_dismissible = false;
 };
 
 } // namespace imlui
@@ -66,22 +73,30 @@ void Chip::declare(TypeBuilder<Chip>& type) {
         .doc("`\"filter\"` (default), `\"assist\"`, `\"suggestion\"` or `\"input\"`.")
         .property("icon", &Chip::icon, &Chip::setIcon)
         .doc("A leading Material icon name; `\"\"` for none.")
+        .property("dismissible", &Chip::dismissible, &Chip::setDismissible)
+        .doc(
+            "Adds a dismiss button at the end (a remove icon). Clicking it, or Delete / Backspace on the focused chip, "
+            "emits `onDismissed`; the chip stays until the handler removes it. Default `false`.")
         .defaultProperty("text")
         .signal<bool>("onClicked", {"checked"})
         .doc("Called when the chip is clicked, with `not` the state before the click (for every variant, also when it "
-             "doesn't toggle).");
+             "doesn't toggle).")
+        .signal<>("onDismissed")
+        .doc("Called when a `dismissible` chip's dismiss button is clicked, or Delete / Backspace is pressed on it.");
 }
 
 void Chip::render(Frame&) {
     const std::string label = Frame::labelId(m_text, "chip");
     const bool v = m_checked;
-    if (skin().chip(label.c_str(), v, m_variant, m_icon)) {
+    const ChipResult res = skin().chip(label.c_str(), v, m_variant, m_icon, m_dismissible);
+    if (res.clicked) {
         if (m_variant == ChipVariant::Filter && m_checkable) {
             m_checked = !v;
             notify("checked");
         }
         emit("onClicked", !v);
     }
+    if (res.dismissed) emit("onDismissed");
 }
 
 const std::string& Chip::text() const { return m_text; }
@@ -94,9 +109,11 @@ ChipVariant Chip::variant() const { return m_variant; }
 void Chip::setVariant(ChipVariant variant) { m_variant = variant; }
 const std::string& Chip::icon() const { return m_icon; }
 void Chip::setIcon(std::string icon) { m_icon = std::move(icon); }
+bool Chip::dismissible() const { return m_dismissible; }
+void Chip::setDismissible(bool dismissible) { m_dismissible = dismissible; }
 
 std::optional<ImVec2> Chip::intrinsicSize(const Frame&, float) {
-    return skin().chipSize(Frame::labelId(m_text, "chip").c_str(), m_checked, m_variant, m_icon);
+    return skin().chipSize(Frame::labelId(m_text, "chip").c_str(), m_checked, m_variant, m_icon, m_dismissible);
 }
 
 } // namespace imlui

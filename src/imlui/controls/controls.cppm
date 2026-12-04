@@ -44,9 +44,25 @@ struct TabInfo {
     std::string label, icon;
 };
 
+/// What a chip did this frame.
+struct ChipResult {
+    bool clicked = false;   ///< the chip itself (not its dismiss button) was clicked or activated
+    bool dismissed = false; ///< a dismissible chip's dismiss button was clicked, or Delete / Backspace pressed on it
+};
+
+/// A labeled field's label options, the same for every field (text field, spin box, dropdown, color field).
+struct FieldOptions {
+    /// Marks the label as required: an asterisk after it (Fluent: v9's red one, Material: in the label's color).
+    bool required = false;
+    /// The label at the left of the control, in a column a third of the field's width (v9's Field
+    /// `orientation="horizontal"`). Material's label sits in the field, so the Material skin ignores it.
+    bool horizontal = false;
+};
+
 /// A text field's content and decoration.
 struct TextFieldOptions {
     std::string_view label, placeholder, leadingIcon, trailingIcon, supporting;
+    FieldOptions field;
     bool outlined = false, password = false, multiline = false, readOnly = false, error = false;
     /// resolveSize values (itemWidth): a width of 0 is the natural 280dp, -1 fills (the TextField element passes -1
     /// when its width is unset).
@@ -64,6 +80,7 @@ struct TextFieldResult {
 /// A dropdown's (combo box's) anchor: a text-field look.
 struct DropdownOptions {
     std::string_view label, leadingIcon, supporting;
+    FieldOptions field;
     bool outlined = false, error = false;
     float width = 0;
 };

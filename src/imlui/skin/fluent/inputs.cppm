@@ -5,6 +5,12 @@
 //   the field  -> v9's Field (vertical): the label (body1, neutralForeground1) above the control, 2dp above and 4dp
 //                 below its 20dp line; the hint below it (caption1, neutralForeground3, 2dp above its 16dp line); with
 //                 `error` the hint is the validation message: statusDanger.foreground1 after a 12dp error icon.
+//                 `required` (v9's Label): an asterisk 4dp after the label, colorPaletteRedForeground3
+//                 (neutralForegroundDisabled when disabled). `horizontal` (v9's orientation="horizontal"): the label
+//                 in a column a third of the field's width (33%, 12dp kept free at its right), its line centered on
+//                 the control's first controlHeight; the control and the hint in the rest. Without a label the column
+//                 stays empty, so horizontal fields line up. The natural width keeps the control's (280dp...) and
+//                 adds the column.
 //   the box    -> v9's Input (outline): neutralBackground1 inside a neutralStroke1 border whose bottom edge is
 //                 neutralStrokeAccessible (Hover; Pressed while focused), controlRadius corners; focused, a 2dp
 //                 compoundBrandStroke underline grows from the middle in 200ms (durationNormal) and shrinks in 50ms
@@ -72,9 +78,10 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
 
 /// md::spinBox's parameters: a Fluent number box with inline spin buttons. Returns whether the value changed.
 bool spinBox(const Look& look, const char* id, double* v, double vmin, double vmax, double step, int decimals,
-             std::string_view label, float width, bool outlined);
-/// The size spinBox() takes with the same label and width.
-[[nodiscard]] ImVec2 spinBoxSize(const Look& look, std::string_view label, float width, bool outlined);
+             std::string_view label, float width, bool outlined, const FieldOptions& field);
+/// The size spinBox() takes with the same label, width and field options.
+[[nodiscard]] ImVec2 spinBoxSize(const Look& look, std::string_view label, float width, bool outlined,
+                                 const FieldOptions& field);
 
 /// md::dropdown's parameters: a Fluent combo box. Returns whether `*current` changed.
 bool dropdown(const Look& look, const char* id, const std::vector<std::string>& items, int* current,
@@ -83,14 +90,30 @@ bool dropdown(const Look& look, const char* id, const std::vector<std::string>& 
 [[nodiscard]] ImVec2 dropdownSize(const Look& look, const DropdownOptions& o);
 
 /// md::colorField's parameters: a Fluent color drop-down. Returns whether `*c` changed.
-bool colorField(const Look& look, const char* id, Color* c, std::string_view label, bool alpha, float width);
-/// The size colorField() takes with the same color, label and width.
-[[nodiscard]] ImVec2 colorFieldSize(const Look& look, Color c, std::string_view label, float width);
+bool colorField(const Look& look, const char* id, Color* c, std::string_view label, bool alpha, float width,
+                const FieldOptions& field);
+/// The size colorField() takes with the same color, label, width and field options.
+[[nodiscard]] ImVec2 colorFieldSize(const Look& look, Color c, std::string_view label, float width,
+                                    const FieldOptions& field);
 
 /// The height of a listbox row (controlHeight: v9's Option, 6dp + a 20dp line + 6dp at medium).
 [[nodiscard]] float flyoutRowHeight(const Look& look);
 /// The height of a field's label above its control: 2dp, a body line (at least 20dp), 4dp; 0 without a label.
 [[nodiscard]] float headerHeight(const Look& look, std::string_view label);
+/// The fraction of a horizontal field's width its label column takes (v9's 33%).
+inline constexpr float horizontalLabelFraction = 0.33f;
+/// Where a field's parts go, in pixels from its top-left.
+struct FieldBox {
+    float w = 0;        ///< the whole field
+    float labelW = 0;   ///< horizontal: the label column (the control starts there); 0 when vertical
+    float headerH = 0;  ///< vertical: the label above the control (headerHeight); 0 when horizontal
+    float controlW = 0; ///< the control's (and the hint's) width
+};
+/// The field box of a field `w` pixels wide with `label` and `field`'s orientation.
+[[nodiscard]] FieldBox fieldBox(const Look& look, float w, std::string_view label, const FieldOptions& field);
+/// A field's width for `width` (resolved by md::itemWidth) whose control's natural width is `natural`: horizontal, the
+/// label column comes on top of the natural width.
+[[nodiscard]] float fieldWidth(float width, float natural, const FieldOptions& field);
 /// The height of a hint or validation message below a control: 2dp and a caption line (at least 16dp); 0 without one.
 [[nodiscard]] float descriptionHeight(std::string_view text);
 /// A spin box's button column width in pixels: three quarters of controlHeight (v9's 24dp).
@@ -182,14 +205,29 @@ void drawInputState(ImDrawList* dl, const Look& look, ImVec2 a, ImVec2 b, const 
     dl->PopClipRect();
 }
 
-/// Draws a field's label above its control at `p`.
-void drawHeader(ImDrawList* dl, const Look& look, ImVec2 p, float w, std::string_view label, bool dis) {
+constexpr float horizontalLabelGapDp = 12.0f; ///< v9's horizontal label's marginRight (spacingHorizontalM)
+constexpr float requiredGapDp = 4.0f;         ///< v9's Label: the asterisk's paddingLeft (spacingHorizontalXS)
+
+/// Draws a field's label for the field at `p` laid out as `box`: above the control, or in the horizontal label column
+/// centered on the control's first line. With `field.required`, v9's asterisk after it.
+void drawFieldLabel(ImDrawList* dl, const Look& look, ImVec2 p, const FieldBox& box, std::string_view label,
+                    const FieldOptions& field, bool dis) {
     if (label.empty()) return;
-    const float top = p.y + dp(fieldSpacingDp * look.tokens.density) +
-                      (lineBox(bodyStyle, bodyLineDp) - linePixels(bodyStyle)) * 0.5f;
-    dl->PushClipRect({p.x, top}, {p.x + w, top + linePixels(bodyStyle)}, true);
-    md::drawText(dl, bodyStyle, {p.x, top},
-                 dis ? look.colors.neutralForegroundDisabled : look.colors.neutralForeground1, label);
+    const float line = linePixels(bodyStyle);
+    float top = 0, w = box.w;
+    if (box.labelW > 0) {
+        top = p.y + (controlHeight(look) - line) * 0.5f;
+        w = std::max(0.0f, box.labelW - dp(horizontalLabelGapDp));
+    } else {
+        top = p.y + dp(fieldSpacingDp * look.tokens.density) + (lineBox(bodyStyle, bodyLineDp) - line) * 0.5f;
+    }
+    if (w <= 0) return;
+    dl->PushClipRect({p.x, top}, {p.x + w, top + line}, true);
+    const Colors& c = look.colors;
+    md::drawText(dl, bodyStyle, {p.x, top}, dis ? c.neutralForegroundDisabled : c.neutralForeground1, label);
+    if (field.required)
+        md::drawText(dl, bodyStyle, {p.x + md::measure(bodyStyle, label).x + dp(requiredGapDp), top},
+                     dis ? c.neutralForegroundDisabled : c.paletteRedForeground3, "*");
     dl->PopClipRect();
 }
 
@@ -319,7 +357,8 @@ bool spinButton(const Look& look, const char* id, ImVec2 a, ImVec2 b, std::strin
 // ---- Text field
 
 struct TextFieldLayout {
-    float w = 0;
+    FieldBox box;
+    float w = 0; ///< the control's width
     float headerH = 0;
     float boxH = 0;
     float lineH = 0;
@@ -335,8 +374,9 @@ struct TextFieldLayout {
 
 TextFieldLayout textFieldLayout(const Look& look, const TextFieldOptions& o) {
     TextFieldLayout l;
-    l.w = md::itemWidth(o.width, dp(280));
-    l.headerH = headerHeight(look, o.label);
+    l.box = fieldBox(look, fieldWidth(o.width, dp(280), o.field), o.label, o.field);
+    l.w = l.box.controlW;
+    l.headerH = l.box.headerH;
     l.lineH = linePixels(bodyStyle);
     const float ch = controlHeight(look);
     if (o.multiline) {
@@ -359,7 +399,7 @@ TextFieldLayout textFieldLayout(const Look& look, const TextFieldOptions& o) {
     l.inputLeft = l.lead ? inset + icon + contentGap(look) : paddingX(look);
     l.inputRight = l.trail ? inset + icon + contentGap(look) : paddingX(look);
     const float input = l.inputDy + (o.multiline ? l.inputH : l.lineH);
-    l.size = {l.w, l.headerH + std::max(l.boxH, input) + descriptionHeight(o.supporting)};
+    l.size = {l.box.w, l.headerH + std::max(l.boxH, input) + descriptionHeight(o.supporting)};
     return l;
 }
 
@@ -373,6 +413,25 @@ float headerHeight(const Look& look, std::string_view label) {
 
 float descriptionHeight(std::string_view text) {
     return text.empty() ? 0.0f : dp(fieldSpacingDp) + lineBox(captionStyle, captionLineDp);
+}
+
+FieldBox fieldBox(const Look& look, float w, std::string_view label, const FieldOptions& field) {
+    FieldBox b;
+    b.w = w;
+    if (field.horizontal) {
+        // v9's grid: the label's column 33%, the control and the hint in the rest (with or without a label).
+        b.labelW = std::round(w * horizontalLabelFraction);
+        b.controlW = std::max(0.0f, w - b.labelW);
+    } else {
+        b.headerH = headerHeight(look, label);
+        b.controlW = w;
+    }
+    return b;
+}
+
+float fieldWidth(float width, float natural, const FieldOptions& field) {
+    // A horizontal field's control keeps its natural width: the whole is that over the control's share.
+    return md::itemWidth(width, field.horizontal ? std::round(natural / (1.0f - horizontalLabelFraction)) : natural);
 }
 
 float spinButtonWidth(const Look& look) { return controlHeight(look) * 0.75f; }
@@ -399,7 +458,7 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
     const std::string_view trailing = md::textFieldTrailingIcon(o, st.reveal);
 
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const ImVec2 a{p.x, p.y + l.headerH}, b{p.x + l.w, a.y + l.boxH};
+    const ImVec2 a{p.x + l.box.labelW, p.y + l.headerH}, b{a.x + l.w, a.y + l.boxH};
     md::field::FieldFrame f;
     f.p = a;
     f.w = l.w;
@@ -447,7 +506,7 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
                     .pressed = focused && hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left),
                     .disabled = dis,
                     .error = o.error});
-    drawHeader(dl, look, p, l.w, o.label, dis);
+    drawFieldLabel(dl, look, p, l.box, o.label, o.field, dis);
     drawDescription(dl, look, {a.x, a.y + l.size.y - l.headerH - descriptionHeight(o.supporting)}, l.w, o.supporting,
                     o.error, dis);
     md::textFieldClaimHover(claimContainer);
@@ -464,37 +523,39 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
 namespace {
 
 struct SpinBoxLayout {
-    float w = 0, headerH = 0, boxH = 0, lineH = 0, inputDy = 0;
+    FieldBox box;
+    float w = 0, headerH = 0, boxH = 0, lineH = 0, inputDy = 0; ///< `w`: the box's
     float buttonW = 0;
     ImVec2 size;
 };
 
-SpinBoxLayout spinBoxLayout(const Look& look, std::string_view label, float width) {
+SpinBoxLayout spinBoxLayout(const Look& look, std::string_view label, float width, const FieldOptions& field) {
     SpinBoxLayout l;
-    l.w = md::itemWidth(width == 0.0f ? dp(200) : width, dp(200));
-    l.headerH = headerHeight(look, label);
+    l.box = fieldBox(look, fieldWidth(width, dp(200), field), label, field);
+    l.w = l.box.controlW;
+    l.headerH = l.box.headerH;
     l.boxH = controlHeight(look);
     l.lineH = linePixels(bodyStyle);
     l.inputDy = (l.boxH - l.lineH) * 0.5f;
     l.buttonW = spinButtonWidth(look);
     // The box, and the input on its line (taller only with a large font).
-    l.size = {l.w, l.headerH + std::max(l.boxH, l.inputDy + l.lineH)};
+    l.size = {l.box.w, l.headerH + std::max(l.boxH, l.inputDy + l.lineH)};
     return l;
 }
 
 } // namespace
 
-ImVec2 spinBoxSize(const Look& look, std::string_view label, float width, bool) {
-    return spinBoxLayout(look, label, width).size;
+ImVec2 spinBoxSize(const Look& look, std::string_view label, float width, bool, const FieldOptions& field) {
+    return spinBoxLayout(look, label, width, field).size;
 }
 
 bool spinBox(const Look& look, const char* id, double* v, double vmin, double vmax, double step, int decimals,
-             std::string_view label, float width, bool) {
-    const SpinBoxLayout l = spinBoxLayout(look, label, width);
+             std::string_view label, float width, bool, const FieldOptions& field) {
+    const SpinBoxLayout l = spinBoxLayout(look, label, width, field);
     ImGui::PushID(id);
     ImGui::BeginGroup();
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const ImVec2 a{p.x, p.y + l.headerH}, b{p.x + l.w, a.y + l.boxH};
+    const ImVec2 a{p.x + l.box.labelW, p.y + l.headerH}, b{a.x + l.w, a.y + l.boxH};
     md::field::FieldFrame f;
     f.p = a;
     f.w = l.w;
@@ -546,7 +607,7 @@ bool spinBox(const Look& look, const char* id, double* v, double vmin, double vm
                    {.focused = active || keyboardFocus,
                     .pressed = active && hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left),
                     .disabled = dis});
-    drawHeader(dl, look, p, l.w, label, dis);
+    drawFieldLabel(dl, look, p, l.box, label, field, dis);
 
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy(l.size);
@@ -560,16 +621,18 @@ bool spinBox(const Look& look, const char* id, double* v, double vmin, double vm
 namespace {
 
 struct DropdownLayout {
-    float w = 0, headerH = 0, boxH = 0;
+    FieldBox box;
+    float w = 0, headerH = 0, boxH = 0; ///< `w`: the box's
     ImVec2 size;
 };
 
 DropdownLayout dropdownLayout(const Look& look, const DropdownOptions& o) {
     DropdownLayout l;
-    l.w = md::itemWidth(o.width == 0.0f ? dp(240) : o.width, dp(240));
-    l.headerH = headerHeight(look, o.label);
+    l.box = fieldBox(look, fieldWidth(o.width, dp(240), o.field), o.label, o.field);
+    l.w = l.box.controlW;
+    l.headerH = l.box.headerH;
     l.boxH = controlHeight(look);
-    l.size = {l.w, l.headerH + l.boxH + descriptionHeight(o.supporting)};
+    l.size = {l.box.w, l.headerH + l.boxH + descriptionHeight(o.supporting)};
     return l;
 }
 
@@ -603,7 +666,7 @@ bool dropdown(const Look& look, const char* id, const std::vector<std::string>& 
     ImGui::PushID(id);
     ImGui::BeginGroup();
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const ImVec2 a{p.x, p.y + l.headerH}, b{p.x + l.w, a.y + l.boxH};
+    const ImVec2 a{p.x + l.box.labelW, p.y + l.headerH}, b{a.x + l.w, a.y + l.boxH};
     ImGui::SetCursorScreenPos(a);
     const bool clicked = invisibleButton("##field", {l.w, l.boxH});
     const ItemState item = itemState();
@@ -634,7 +697,7 @@ bool dropdown(const Look& look, const char* id, const std::vector<std::string>& 
     }
     drawChevron(dl, look, a, b, item.disabled);
     drawInputState(dl, look, a, b, box);
-    drawHeader(dl, look, p, l.w, o.label, item.disabled);
+    drawFieldLabel(dl, look, p, l.box, o.label, o.field, item.disabled);
     drawDescription(dl, look, {a.x, b.y}, l.w, o.supporting, o.error, item.disabled);
 
     bool changed = false;
@@ -673,37 +736,46 @@ bool dropdown(const Look& look, const char* id, const std::vector<std::string>& 
 namespace {
 
 struct ColorFieldLayout {
-    float w = 0, headerH = 0, boxH = 0, swatch = 0;
+    FieldBox box;
+    float w = 0, headerH = 0, boxH = 0, swatch = 0; ///< `w`: the box's
     ImVec2 size;
 };
 
 /// The layout of a color field whose color's toHex() is `hex`.
-ColorFieldLayout colorFieldLayout(const Look& look, std::string_view hex, std::string_view label, float width) {
+ColorFieldLayout colorFieldLayout(const Look& look, std::string_view hex, std::string_view label, float width,
+                                  const FieldOptions& field) {
     ColorFieldLayout l;
-    l.headerH = headerHeight(look, label);
     l.boxH = controlHeight(look);
     l.swatch = std::max(1.0f, l.boxH - 2.0f * dp(swatchInset));
     const float px = paddingX(look), g = gap(look);
     const float box = px + l.swatch + g + md::measure(bodyStyle, hex).x + g + dp(iconSize(look)) + contentInset(look);
-    const float header = label.empty() ? 0.0f : md::measure(bodyStyle, label).x;
-    l.w = md::itemWidth(width, std::max(box, header));
-    l.size = {l.w, l.headerH + l.boxH};
+    // Above the box, the label (and its asterisk) widens a field with a short value; in the column, it doesn't.
+    float header = 0;
+    if (!label.empty() && !field.horizontal) {
+        header = md::measure(bodyStyle, label).x;
+        if (field.required) header += dp(requiredGapDp) + md::measure(bodyStyle, "*").x;
+    }
+    l.box = fieldBox(look, fieldWidth(width, std::max(box, header), field), label, field);
+    l.w = l.box.controlW;
+    l.headerH = l.box.headerH;
+    l.size = {l.box.w, l.headerH + l.boxH};
     return l;
 }
 
 } // namespace
 
-ImVec2 colorFieldSize(const Look& look, Color c, std::string_view label, float width) {
-    return colorFieldLayout(look, toHex(c), label, width).size;
+ImVec2 colorFieldSize(const Look& look, Color c, std::string_view label, float width, const FieldOptions& field) {
+    return colorFieldLayout(look, toHex(c), label, width, field).size;
 }
 
-bool colorField(const Look& look, const char* id, Color* c, std::string_view label, bool alpha, float width) {
+bool colorField(const Look& look, const char* id, Color* c, std::string_view label, bool alpha, float width,
+                const FieldOptions& field) {
     std::string hex = toHex(*c);
-    const ColorFieldLayout l = colorFieldLayout(look, hex, label, width);
+    const ColorFieldLayout l = colorFieldLayout(look, hex, label, width, field);
     ImGui::PushID(id);
     ImGui::BeginGroup();
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const ImVec2 a{p.x, p.y + l.headerH}, b{p.x + l.w, a.y + l.boxH};
+    const ImVec2 a{p.x + l.box.labelW, p.y + l.headerH}, b{a.x + l.w, a.y + l.boxH};
     ImGui::SetCursorScreenPos(a);
     const bool clicked = invisibleButton("##swatch", {l.w, l.boxH});
     const ItemState item = itemState();
@@ -725,7 +797,7 @@ bool colorField(const Look& look, const char* id, Color* c, std::string_view lab
                  item.disabled ? fc.neutralForegroundDisabled : fc.neutralForeground1, hex);
     drawChevron(dl, look, a, b, item.disabled);
     drawInputState(dl, look, a, b, box);
-    drawHeader(dl, look, p, l.w, label, item.disabled);
+    drawFieldLabel(dl, look, p, l.box, label, field, item.disabled);
 
     bool changed = false;
     // The picker and the padding on each side: the width assumed before the first open.
