@@ -523,7 +523,8 @@ What else is in place:
   built: the app brings them.
 
 The app side lives in a separate repository: SDL's Java sources, the activity, and packaging `libmain.so` per ABI
-into the APK. On the emulator (Android 16, x86_64, SwiftShader's software GPU, which has no Vulkan for SDL_GPU) an app
-starts on OpenGL ES 3.0, draws at the display's density, and its touch input, touch scrolling and fling, the
-on-screen keyboard, rotation and pausing and resuming (Home, then back to the app) work. Not done: SDL_GPU on Vulkan
-and a real device, safe areas (the window covers the status and navigation bars), resources from the APK's assets.
+into the APK. On the emulator (Android 16, x86_64) an app starts on SDL_GPU with Vulkan when the emulator passes the
+host's GPU through (`-gpu host`), and on OpenGL ES 3.0 with SwiftShader's software GPU (no Vulkan for SDL_GPU there);
+it draws at the display's density, and its touch input, touch scrolling and fling, the on-screen keyboard, rotation
+and pausing and resuming (Home, then back to the app) work with both. Not done: a real device, safe areas (the window
+covers the status and navigation bars), resources from the APK's assets.

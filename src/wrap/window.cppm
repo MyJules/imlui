@@ -220,6 +220,8 @@ private:
     std::unique_ptr<RenderBackend> m_backend; ///< attached to m_window
     bool m_sdlInitialized = false;
     bool m_watching = false;
+    /// The thread the window was opened on, which runs the frame loop: the only one watchEvent() acts on.
+    SDL_ThreadID m_thread = 0;
     bool m_imguiReady = false; ///< the ImGui context exists
     bool m_visible = true;     ///< Config::visible, for open()
     /// The window's size in screen coordinates, set before open() (Config's, setSize, setScaledSize).
@@ -518,6 +520,7 @@ bool Window::open(GraphicsApi requested) {
     // While the user drags a window edge, Windows runs a modal loop inside the event poll and the app loop is stalled.
     // SDL still sends the window's events (a new size, and an expose for each step of the drag and on a timer) through
     // its event watches as they happen, so frames are rendered from there to keep the UI live (watchEvent).
+    m_thread = SDL_GetCurrentThreadID();
     m_watching = SDL_AddEventWatch(watchEvent, this);
     int w = 0, h = 0;
     SDL_GetWindowSize(m_window, &w, &h);
@@ -576,9 +579,12 @@ void Window::setRefreshCallback(std::function<void()> fn) { m_refresh = std::mov
 void Window::setContentScaleCallback(std::function<void(float)> fn) { m_onContentScale = std::move(fn); }
 
 bool Window::watchEvent(void* userdata, SDL_Event* event) {
-    // Any thread may push an event (postEmptyEvent): only the window's and the displays' own, which SDL sends on the
-    // main thread, are looked at here.
+    // Any thread may push an event (postEmptyEvent), and on Android SDL sends the window's own events (a resize, the
+    // surface coming back after a pause) from the Java UI thread, while the frame loop runs on SDL's thread: rendering
+    // from there would race it (two threads presenting to one Vulkan swapchain). Only events sent on the window's
+    // thread are looked at here; the others reach handleEvent() through the queue.
     auto* self = static_cast<Window*>(userdata);
+    if (SDL_GetCurrentThreadID() != self->m_thread) return true;
     // A secondary viewport's window (an ImGui window dragged out): the backend moves and sizes it itself, and its
     // size, repaint and monitor aren't the app window's.
     if (event->type >= SDL_EVENT_WINDOW_FIRST && event->type <= SDL_EVENT_WINDOW_LAST && !self->isMainWindowEvent(*event))
@@ -626,6 +632,22 @@ void Window::handleEvent(const SDL_Event& event) {
     }
     const int queued = imguiQueuedEvents();
     ImGui_ImplSDL3_ProcessEvent(&event);
+    // What watchMainEvent() keeps up to date, again from the queue, for the events it didn't see (sent on another
+    // thread: Android's). Seeing one twice changes nothing.
+    switch (event.type) {
+    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+        if (m_window && isMainWindowEvent(event)) onContentScale(contentScaleOf(m_window));
+        break;
+    case SDL_EVENT_WINDOW_MOVED:
+    case SDL_EVENT_WINDOW_RESIZED:
+    case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+    case SDL_EVENT_DISPLAY_ADDED:
+    case SDL_EVENT_DISPLAY_REMOVED:
+    case SDL_EVENT_DISPLAY_MOVED:
+    case SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED:
+    case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED: m_refreshRate.reset(); break;
+    default: break;
+    }
     // Pen, finger and pinch events (imlui.input.pointer_input), and the pen's mouse events marked as the pen's.
     if (forwardPointerEvent(event, m_window, queued)) m_hadEvents = true;
     switch (event.type) {
