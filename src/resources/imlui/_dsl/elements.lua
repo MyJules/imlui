@@ -589,7 +589,7 @@ local BUILTIN = {
     -- layout
     "Column", "Item", "Row", "Box", "Grid", "ScrollView", "Card", "TabBar", "Tab", "Section", "Expander", "TreeNode",
     -- app bars, navigation & menus
-    "TopAppBar", "NavigationItem", "NavigationBar", "NavigationRail", "ModalNavigationDrawer",
+    "TopAppBar", "NavigationItem", "NavigationBar", "NavigationRail", "NavigationSuite", "ModalNavigationDrawer",
     "MenuBar", "Menu", "MenuItem",
     -- text & decoration
     "Text", "Label", "Icon", "Image", "Link", "Separator", "Divider", "Spacer",

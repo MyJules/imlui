@@ -19,7 +19,9 @@ export namespace imlui {
 
 /// The Material 3 navigation rail: 80dp wide, full height by default. The optional header sits fixed at the top;
 /// the destinations stack below it, aligned in the rest of the height. When they don't fit they scroll
-/// vertically (mouse wheel, and a thin themed scrollbar shown only then).
+/// vertically (mouse wheel, and a thin themed scrollbar shown only then). Along the safe area's left edge it owns the
+/// left inset: its background reaches under a display cutout or a system bar on that side (and through the top and
+/// bottom insets it touches), while its destinations stay inside.
 ///
 /// Props:   color = unset (surface), spacing = 12, align = "top" ("center", "bottom")
 /// Raw:     header (an element), height
@@ -39,6 +41,10 @@ public:
     void setSpacing(float spacing);
     [[nodiscard]] Align align() const;
     void setAlign(Align align);
+
+    /// Renders `frame`'s children as the destinations of a rail `height` high at the cursor, below `frame`'s `header`
+    /// prop, on `color`, `spacing` pixels apart: the rail's own render, and a NavigationSuite's in its rail layout.
+    static void renderRail(Frame& frame, float height, Color color, float spacing, Align align);
 
 private:
     std::optional<Color> m_color;
@@ -107,11 +113,24 @@ void NavigationRail::declare(TypeBuilder<NavigationRail>& type) {
 }
 
 void NavigationRail::render(Frame& frame) {
+    renderRail(frame, std::max(frame.resolvedHeight(frame.available().y), frame.dp(80)),
+               m_color.value_or(skin().navigationRailColor()), frame.dp(m_spacing), m_align);
+}
+
+void NavigationRail::renderRail(Frame& frame, float height, Color color, float spacing, Align align) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const float w = frame.dp(80);
-    const float h = std::max(frame.resolvedHeight(frame.available().y), frame.dp(80));
-    const Color bg = m_color.value_or(skin().navigationRailColor());
-    md::fillRoundRect(frame.drawList(), p, {p.x + w, p.y + h}, 0.0f, bg);
+    const float h = height;
+    const Color bg = color;
+    // Along the safe area's left edge (a cutout or a system bar there, in landscape), the rail owns that inset: its
+    // background goes on under it, and under the top and bottom insets it touches; its destinations stay inside.
+    const auto [bgMin, bgMax] =
+        md::bleedIntoSafeArea(p, {p.x + w, p.y + h}, {.top = true, .bottom = true, .left = true});
+    ImDrawList* dl = frame.drawList();
+    const bool bleeds = bgMin.x != p.x || bgMin.y != p.y || bgMax.y != p.y + h;
+    if (bleeds) dl->PushClipRect(bgMin, bgMax, false);
+    md::fillRoundRect(dl, bgMin, bgMax, 0.0f, bg);
+    if (bleeds) dl->PopClipRect();
     md::pushSurface(bg);
 
     float y = p.y + frame.dp(12);
@@ -137,21 +156,20 @@ void NavigationRail::render(Frame& frame) {
     // what they were, instead of the near-zero sizes items get under SkipItems (like a ScrollView's content).
     if (visible) {
         const ImVec2 q = ImGui::GetCursorScreenPos();
-        const float spacing = frame.dp(m_spacing);
         // The children's IDs are in the region's ID scope: read their sizes in it too.
-        const float align = m_align == Align::Center ? 0.5f : m_align == Align::Bottom ? 1.0f : 0.0f;
+        const float factor = align == Align::Center ? 0.5f : align == Align::Bottom ? 1.0f : 0.0f;
         // The destinations' scope, also while they are measured: a NavigationItem's size depends on it.
         const NavigationScope scope{{NavigationScope::Style::Rail, w}};
         float total = 0.0f;
         bool first = true;
-        if (align > 0.0f) {
+        if (factor > 0.0f) {
             frame.forEachChild([&](Frame::Child& child) {
                 if (!child.isVisual()) return;
                 total += child.expectedHeight(w) + (first ? 0.0f : spacing);
                 first = false;
             });
         }
-        float iy = q.y + std::max(0.0f, std::floor((regionH - bottomMargin - total) * align));
+        float iy = q.y + std::max(0.0f, std::floor((regionH - bottomMargin - total) * factor));
         first = true;
         frame.forEachChild([&](Frame::Child& child) {
             if (!child.isVisual()) {

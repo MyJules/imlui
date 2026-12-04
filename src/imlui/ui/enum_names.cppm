@@ -26,6 +26,7 @@ import imlui.theme.typography;
 import imlui.theme.theme;
 import imlui.types.props;
 import imlui.runtime.animation;
+import imlui.ui.size_class;
 // ---- end (C)
 
 // -- Button
@@ -211,5 +212,18 @@ struct imlui::EnumNames<imlui::md::Easing> {
     static constexpr std::string_view name = "Easing";
     static constexpr std::string_view doc = "An animation's curve: the progress drawn over its duration.";
     static constexpr const auto& values = imlui::md::easingNames;
+};
+
+// -- a Material 3 window size class (NavigationSuite's drawerFrom): the names sizeClass() returns
+template <>
+struct imlui::EnumNames<imlui::SizeClass> {
+    static constexpr std::string_view name = "SizeClass";
+    static constexpr std::string_view doc = "A Material 3 window size class, by width: compact < 600dp, medium < 840, "
+                                            "expanded < 1200, large < 1600, extraLarge.";
+    static constexpr std::pair<imlui::SizeClass, std::string_view> values[] = {
+        {imlui::SizeClass::Compact, "compact"},       {imlui::SizeClass::Medium, "medium"},
+        {imlui::SizeClass::Expanded, "expanded"},     {imlui::SizeClass::Large, "large"},
+        {imlui::SizeClass::ExtraLarge, "extraLarge"},
+    };
 };
 // ---- end (C)

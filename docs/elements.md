@@ -21,7 +21,7 @@ built-in and your own.
 - [Inline containers](#inline-containers): Repeater, If, Loader, Responsive
 - [App bars, navigation and menus](#app-bars-navigation-and-menus): [TopAppBar](#topappbar),
   [NavigationItem](#navigationitem), [NavigationBar](#navigationbar), [NavigationRail](#navigationrail),
-  [ModalNavigationDrawer](#modalnavigationdrawer), [MenuBar, Menu, MenuItem](#menubar-menu-menuitem)
+  [NavigationSuite](#navigationsuite), [ModalNavigationDrawer](#modalnavigationdrawer), [MenuBar, Menu, MenuItem](#menubar-menu-menuitem)
 - [Text and decoration](#text-and-decoration): [Text / Label](#text--label), [Icon](#icon), [Image](#image),
   [Link](#link), [Divider / Separator](#divider--separator), [Spacer](#spacer)
 - [Buttons and selection controls](#buttons-and-selection-controls): [Button](#button),
@@ -487,8 +487,10 @@ buttons or gestures, a rotation). On a desktop it is the whole window, and nothi
   (`safeArea = false`: the content goes under them too).
 - A [`NavigationBar`](#navigationbar) along the safe area's bottom edge owns the bottom inset, as on Android and iOS:
   its background goes on under the gesture or navigation bar (and the side insets it touches, in landscape), while its
-  destinations stay above it. A [`TopAppBar`](#topappbar) along the top edge does the same under the status bar. A bar
-  that isn't along that edge (padding between) keeps its background to itself.
+  destinations stay above it. A [`TopAppBar`](#topappbar) along the top edge does the same under the status bar, and a
+  [`NavigationRail`](#navigationrail) along the left edge under a cutout or a system bar there (in landscape), and under
+  the top and bottom insets it touches. A bar that isn't along that edge (padding between) keeps its background to
+  itself. A [`NavigationSuite`](#navigationsuite) gets all of it right in each of its layouts.
 - The overlays keep to the safe area: [dialogs](#dialog) center in it, menus, flyouts, pickers and tooltips stay inside
   it, a [`ModalNavigationDrawer`](#modalnavigationdrawer)'s sheet reaches under the bars but its items stay inside, and
   the [snackbar](#snackbar) sits above its bottom edge, and above a bottom `NavigationBar`, never over it.
@@ -1259,13 +1261,13 @@ return ApplicationWindow {
 
 A navigation destination. It takes the look of the navigation container it's rendered in:
 
-- **by default** (a `ScrollView` used as a standard drawer, a `ModalNavigationDrawer`, a rail's `header`,
-  anywhere else): a drawer item, a 56dp pill with a leading icon, a `labelLarge` label and an optional trailing
+- **by default** (a `ScrollView` used as a standard drawer, a `ModalNavigationDrawer`, a rail's `header`, a
+  `NavigationSuite`'s drawer layout, anywhere else): a drawer item, a 56dp pill with a leading icon, a `labelLarge` label and an optional trailing
   badge text (the badge keeps its width; the label ends 12dp before it, Fluent's the `gap` token, cut with an
   ellipsis when longer);
-- **in a `NavigationBar`**: a bar destination, an 80dp tall cell with a 24dp icon in a 64x32dp pill indicator and a
+- **in a `NavigationBar`** (and a `NavigationSuite`'s bar layout): a bar destination, an 80dp tall cell with a 24dp icon in a 64x32dp pill indicator and a
   `labelMedium` label below;
-- **in a `NavigationRail`**: a rail destination, 56dp tall, with a 56x32dp indicator and the label below.
+- **in a `NavigationRail`** (and a `NavigationSuite`'s rail layout): a rail destination, 56dp tall, with a 56x32dp indicator and the label below.
 
 In a bar or rail the indicator is `secondaryContainer` when selected, the icon `onSecondaryContainer` (selected) or
 `onSurfaceVariant`, the label `onSurface` (selected) or `onSurfaceVariant`, and the hover and press layer sits on
@@ -1284,7 +1286,9 @@ the indicator.
 How it works: while a `NavigationBar` or `NavigationRail` renders its destinations it opens a `NavigationScope`
 (`src/imlui/ui/navigation_scope.cppm`: the style and the destination width), and `NavigationItem` reads the
 innermost one. The scope covers everything the container renders, including `Repeater` delegates, and the outer
-scope comes back afterwards. A rail's `header` and a `ModalNavigationDrawer`'s sheet open a default (drawer) scope.
+scope comes back afterwards. A rail's `header`, a `ModalNavigationDrawer`'s sheet and a `NavigationSuite`'s drawer
+open a default (drawer) scope; the suite's bar and rail layouts are the `NavigationBar`'s and `NavigationRail`'s own
+rendering (`NavigationBar::renderBar`, `NavigationRail::renderRail`).
 
 ### NavigationBar
 
@@ -1317,6 +1321,10 @@ The Material 3 navigation rail, for medium windows: 80dp wide and as tall as the
 80dp). An optional `header` element sits **fixed at the top**, centered, and the destinations stack below it
 (28dp under the header, or 12dp from the top without one).
 
+Along the left edge of the [safe area](#the-safe-area) (a phone in landscape: a camera cutout or the three-button
+navigation bar on that side) the rail owns that inset: its background goes on to the window's left edge, and under the
+top and bottom insets it touches (the status bar), while its header and destinations stay inside the safe area.
+
 When the destinations don't fit, they **scroll** vertically (mouse wheel) and a thin themed scrollbar appears in
 the rail's right gutter, **only then**; the destinations keep their place and width, and a 12dp bottom margin
 scrolls with them. While they fit there's no scrollbar, and `align` places the group in the height left below the
@@ -1334,6 +1342,71 @@ header.
 NavigationRail {
     header = IconButton { "menu", onClicked = function() nav.drawer = true end },
     Repeater { model = pages, delegate = destination },
+}
+```
+
+### NavigationSuite
+
+Navigation that adapts to the window, from one declaration (Material 3's navigation suite): its children are the
+destinations (`NavigationItem`s, directly or from a `Repeater`), `content` is the page, and the suite picks the
+navigation by the [size class](lua-api.md#window-size-and-adaptive-layouts) of its own width:
+
+| Width | Layout | |
+|---|---|---|
+| compact (< 600dp: a phone in portrait) | `"bar"` | A bottom [`NavigationBar`](#navigationbar) below the content. |
+| medium and wider (a phone in landscape, a tablet, a desktop) | `"rail"` | A [`NavigationRail`](#navigationrail) left of the content. |
+| from `drawerFrom` up (unset by default: never) | `"drawer"` | A permanent (standard) navigation drawer left of the content: the `header`, then the destinations as drawer items, 12dp in from its edges (they scroll when they don't fit), on the rail's color. |
+
+It fills the available width and height (`width`, `height` set it), so make it the `ApplicationWindow`'s only child,
+with `padding = 0` and `scrollable = false`. The content is laid out in what the navigation leaves (a fill height fills
+it: a `ScrollView { height = -1 }`, a `Column { height = -1, TopAppBar {...}, ... }`) and clipped to it, so what
+overflows neither shows over the navigation nor takes its clicks. The destinations take the look of the layout shown
+(see [NavigationItem](#navigationitem)), so the same `selected` bindings and `onClicked` handlers serve all three; the
+selection is the app's state and stays.
+
+A rotation (or a resize) switches the layout on the next frame, with no animation. The content is rendered in the same
+ImGui ID scope in every layout, so its state stays: scroll positions, a field being typed in, a `Loader`'s page.
+
+**The safe area.** Each layout does what its element does along the [safe area](#the-safe-area)'s edges: the bar owns
+the bottom inset (its background under the gesture or navigation bar, snackbars above the bar); the rail and the drawer
+own the left one (their background under a cutout or a system bar on that side and under the status bar, their items
+inside). In the rail and drawer layouts the snackbar sits above the safe area's bottom as usual. Dialogs aren't
+affected.
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `content` | element | — | *Raw.* The page, above the bar or right of the rail or drawer. |
+| `layout` | `"auto"` \| `"bar"` \| `"rail"` \| `"drawer"` | `"auto"` | `"auto"` picks by the width as above; any other value forces that layout. Other breakpoints are a function binding: `layout = function() return windowSize() < 700 and "bar" or "rail" end`. |
+| `drawerFrom` | `"medium"` \| `"expanded"` \| `"large"` \| `"extraLarge"` | — | The smallest size class at which `"auto"` shows the permanent drawer instead of the rail (Material 3 suggests expanded and up). Unset: never. A compact width always gets the bar. |
+| `header` | element | — | *Raw.* At the top of the rail (centered, like `NavigationRail`'s `header`) or the drawer (a title, a FAB, a menu `IconButton`). The bar doesn't show it. |
+| `drawerWidth` | number | `360` | The drawer's width (dp), at most half the suite's. |
+| `color` | color | — | The navigation's container color. Unset: the bar's (`surfaceContainer`; Fluent `neutralBackground1`) in the bar layout, the rail's (`surface`; Fluent the window background) in the rail and drawer layouts. |
+| `current` | `"bar"` \| `"rail"` \| `"drawer"` | — | *Read only.* The layout shown, written back to the element table when it changes (and on the first frame), with `onCurrentChanged(self, layout)`. |
+| `width`, `height` | size | the available width and height | *Raw.* |
+
+**Signals:** `onCurrentChanged(self, layout)` when `current` changes (a rotation, a resize).
+
+`sizeClass()` is the window's; the suite goes by its own width, which for a suite that fills the window is the
+window's less the safe area's side insets (a phone 914dp wide in landscape with two 48dp insets: 818dp, medium either
+way).
+
+```lua
+local s = state { page = 1 }
+local pages = { { name = "Inbox", icon = "inbox", view = inbox }, { name = "Sent", icon = "send", view = sent } }
+
+return ApplicationWindow { padding = 0, spacing = 0, scrollable = false,
+    NavigationSuite {
+        drawerFrom = "large",                                  -- a permanent drawer from 1200dp up
+        header = Button { "Compose", icon = "edit", variant = "fab" },
+        content = Column { height = -1, spacing = 0,
+            TopAppBar { title = function() return pages[s.page].name end },
+            Loader { item = function() return pages[s.page].view end },
+        },
+        Repeater { model = pages, delegate = function(p, i)
+            return NavigationItem { p.name, icon = p.icon,
+                selected = function() return s.page == i end, onClicked = function() s.page = i end }
+        end },
+    },
 }
 ```
 

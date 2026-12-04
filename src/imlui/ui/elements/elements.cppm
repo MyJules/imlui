@@ -32,6 +32,7 @@ export import imlui.ui.elements.modal_navigation_drawer;
 export import imlui.ui.elements.navigation_bar;
 export import imlui.ui.elements.navigation_item;
 export import imlui.ui.elements.navigation_rail;
+export import imlui.ui.elements.navigation_suite;
 export import imlui.ui.elements.plot;
 export import imlui.ui.elements.progress_bar;
 export import imlui.ui.elements.radio_button;
