@@ -1,5 +1,5 @@
 // Fluent motion: Fluent 2's duration and curve tokens (Fluent UI React v9's packages/tokens/src/global/durations.ts
-// and curves.ts), the state fade of its controls, and the enter motion of its surfaces.
+// and curves.ts), the state fade of its controls, and the enter and exit motion of its surfaces.
 //
 // What moves, as v9 moves it (microsoft/fluentui at 8382188946052f341180ac87c0ad8884322b00c8):
 //   buttons, toggle buttons, icon buttons, tags, segments, the drop-down's box: background, border and color over
@@ -11,15 +11,18 @@
 //   TabList:      the indicator slides over durationSlow (300ms) along curveDecelerateMax
 //   menus, flyouts, a combo box's list: enter only, a fade and a 10px slide from the anchor's side over
 //                 durationSlower (400ms) along curveDecelerateMid (MenuSurfaceMotion, PopoverSurfaceMotion); no exit
-//   dialog:       enter a fade and a scale from 0.85 over durationGentle (250ms) along curveDecelerateMid
-//                 (DialogSurfaceMotion)
+//   dialog:       enter a fade and a scale from 0.85 over durationGentle (250ms) along curveDecelerateMid, exit
+//                 back to them over durationGentle along curveAccelerateMin (DialogSurfaceMotion, a Scale variant);
+//                 its backdrop fades in and out over durationGentle along curveEasyEase (DialogBackdropMotion,
+//                 FadeRelaxed)
 //   drawer:       slides and fades in over durationGentle along curveDecelerateMid, out along curveAccelerateMin
 //                 (OverlayDrawerMotion, size small)
 //   toast:        CollapseDelayed's fade, 400ms in and out along curveEasyEase (its room opening and closing in the
 //                 stack, 200ms each, is left out: a lone floating toast pushes nothing)
 //
 // The surfaces move after they are drawn: their window's vertices are faded, moved and scaled (imlui.runtime.draw_transform)
-// when they end; their layout and hit testing stay where they are.
+// when they end; their layout and hit testing stay where they are. An exiting surface (beginSurfaceExit) is still
+// drawn, and takes no input, until its exit ends.
 export module imlui.skin.fluent.motion;
 
 import std;
@@ -31,6 +34,7 @@ import imlui.skin.fluent.state;
 import imlui.runtime.draw_transform;
 import imlui.runtime.animation;
 import imlui.diag.cache_registry;
+import imlui.widgets.theme_access;
 
 export namespace imlui::fluent {
 
@@ -58,7 +62,7 @@ inline constexpr md::CubicBezier curveLinear{0.0f, 0.0f, 1.0f, 1.0f};
 
 /// How far a menu or flyout slides in from its anchor's side, dp (v9's `distance`, 10px).
 inline constexpr float flyoutSlide = 10.0f;
-/// The scale a dialog grows from (DialogSurfaceMotion's outScale).
+/// The scale a dialog grows from and shrinks back to (DialogSurfaceMotion's outScale).
 inline constexpr float dialogOutScale = 0.85f;
 /// The toast's fade, in and out (CollapseDelayed's opacity), seconds.
 inline constexpr float toastFade = durationSlower;
@@ -94,12 +98,24 @@ struct EnterMotion {
     ImVec2 offset{};    ///< where it starts, from its place, pixels
     float scale = 1.0f; ///< the scale it starts at, about its center
 };
+/// A surface's exit motion: back to where its enter starts (EnterMotion's opacity 0, offset and scale), over
+/// `seconds` along `curve`.
+struct ExitMotion {
+    float seconds = motion::durationGentle;
+    md::CubicBezier curve = motion::curveAccelerateMin;
+};
 /// Starts the enter motion of the current window (call right after the popup or window began, before it draws): from
 /// the frame it appears, its progress runs to 1 (requesting frames). endSurfaceMotion() applies it to what the window
 /// drew; call it before the window ends. Pairs nest (a submenu in a menu).
 void beginSurfaceMotion(const EnterMotion& m);
+/// beginSurfaceMotion() for a window that is leaving: its progress runs from where it is (1, or where its enter got
+/// to) back to 0 along `exit`, and its items take no input meanwhile (md::beginInert, ended by endSurfaceMotion()).
+/// Once surfaceProgress() is 0 the exit has ended: the caller closes the window instead of drawing it. A surface that
+/// enters again (beginSurfaceMotion) moves back from where its exit got to.
+void beginSurfaceExit(const EnterMotion& m, const ExitMotion& exit);
 void endSurfaceMotion();
-/// The progress of the current window's enter motion, 0..1 (1 once it has settled): its fade.
+/// The progress of the current window's enter (or exit) motion, 0..1 (1 once it has entered, 0 once it has left):
+/// its fade.
 [[nodiscard]] float surfaceProgress();
 /// Where a flyout placed next to the anchor [a, b] slides in from (v9: from the anchor's side, `distance` px): a list
 /// below its anchor starts above its place, one above it below, a submenu right of its row starts left of its place.
@@ -119,6 +135,7 @@ struct PendingMotion {
     float progress = 1.0f;
     draw::DrawMark mark;
     EnterMotion motion;
+    bool inert = false; ///< an exit: md::beginInert() until endSurfaceMotion()
 };
 std::vector<PendingMotion> pending; // main thread only, like all ImGui code
 
@@ -149,15 +166,19 @@ ControlColors blend(const ControlColors& rest, const ControlColors& hover, const
             blend(rest.text, hover.text, pressed.text, f)};
 }
 
-void beginSurfaceMotion(const EnterMotion& m) {
+namespace {
+
+/// beginSurfaceMotion() and beginSurfaceExit(): `exit` set for a surface that leaves.
+void beginMotion(const EnterMotion& m, const ExitMotion* exit) {
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     const int frame = ImGui::GetFrameCount();
     // Entries left by a render an error cut short (no end call) belong to earlier frames.
     std::erase_if(pending, [frame](const PendingMotion& p) { return p.frame != frame; });
     const ImGuiID key = motionKey(window);
-    if (ImGui::IsWindowAppearing()) md::jumpTo(key, 0.0f);
-    const float t = md::tween(key, 1.0f, m.seconds, m.curve);
-    PendingMotion p{.window = window, .frame = frame, .progress = t, .mark = {}, .motion = m};
+    if (ImGui::IsWindowAppearing()) md::jumpTo(key, exit ? 1.0f : 0.0f); // (an exit with nothing shown yet: from 1)
+    const float t = exit ? md::tween(key, 0.0f, exit->seconds, exit->curve) : md::tween(key, 1.0f, m.seconds, m.curve);
+    PendingMotion p{.window = window, .frame = frame, .progress = t, .mark = {}, .motion = m, .inert = exit != nullptr};
+    if (p.inert) md::beginInert();
     if (t < 1.0f) {
         // The whole window: its background (drawn as it began) and its child windows, cut to the viewport (a shadow
         // lies outside the window).
@@ -174,11 +195,17 @@ void beginSurfaceMotion(const EnterMotion& m) {
     pending.push_back(p);
 }
 
+} // namespace
+
+void beginSurfaceMotion(const EnterMotion& m) { beginMotion(m, nullptr); }
+void beginSurfaceExit(const EnterMotion& m, const ExitMotion& exit) { beginMotion(m, &exit); }
+
 void endSurfaceMotion() {
     if (pending.empty()) return;
     const PendingMotion p = pending.back();
     if (p.window != ImGui::GetCurrentWindow() || p.frame != ImGui::GetFrameCount()) return;
     pending.pop_back();
+    if (p.inert) md::endInert();
     if (!p.mark.window) return;
     const float t = std::clamp(p.progress, 0.0f, 1.0f);
     const ImGuiWindow& w = *p.window;

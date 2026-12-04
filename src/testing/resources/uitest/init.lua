@@ -337,6 +337,10 @@ local function eachChild(el, f)
     for i = 1, native.lastIndex(el) do one(rawget(el, i)) end -- a nil among them skipped, as the renderer does
     one(rawget(el, "otherwise"))
     one(rawget(el, "menu"))
+    local actions = rawget(el, "actions") -- a list of elements (a Dialog's)
+    if type(actions) == "table" and not isElement(actions) then
+        for i = 1, native.lastIndex(actions) do one(rawget(actions, i)) end
+    end
 end
 
 local function childrenOf(el)

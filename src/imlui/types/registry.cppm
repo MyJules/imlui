@@ -342,11 +342,11 @@ int libAttach(lua::State* state) {
 }
 
 // The keys that make ui.element's constructors take their general path (`parent`, `__list`, `__box`, `__inline` and
-// the DSL's CHILD_KEYS in src/resources/imlui/_dsl/elements.lua). The DSL checks when it loads that this list is
+// the DSL's CHILD_KEYS and LIST_CHILD_KEYS in src/resources/imlui/_dsl/elements.lua). The DSL checks when it loads that this list is
 // exactly those (plainPathKeys(), ui.__checkPlainPathKeys), and fails to load otherwise.
-const std::array<lua::Key, 8> notPlainKeys{lua::Key{"parent"},    lua::Key{"__list"},  lua::Key{"__box"},
+const std::array<lua::Key, 9> notPlainKeys{lua::Key{"parent"},    lua::Key{"__list"},    lua::Key{"__box"},
                                            lua::Key{"__inline"},  lua::Key{"otherwise"}, lua::Key{"menuBar"},
-                                           lua::Key{"header"},    lua::Key{"menu"}};
+                                           lua::Key{"header"},    lua::Key{"menu"},      lua::Key{"actions"}};
 const lua::Key idKey{"id"};
 const lua::Key inlineKey{"__inline"};
 

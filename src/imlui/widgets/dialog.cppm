@@ -33,8 +33,13 @@ bool beginModal(const char* title, bool* open, float minW, float maxW);
 /// After beginModal() returned true: closes and ends the modal when `*open` turned false, or on Escape unless a popup
 /// over it takes the key (a nested dialog, a menu opened from it, or one that the press closed: ImGui's nav did, in
 /// NewFrame) or it is inert (beginInert: an exiting element). Returns true when it closed (`*open` false): the caller
-/// draws nothing then.
+/// draws nothing then. modalCloseRequested() then closeModal(), for a skin whose dialog closes at once.
 bool closeModalOnRequest(bool* open);
+/// closeModalOnRequest()'s test alone, for a skin whose dialog plays an exit before it goes: sets `*open` to false on
+/// Escape (as above) and returns whether `*open` is false, the modal still begun.
+bool modalCloseRequested(bool* open);
+/// Closes and ends the current modal (begun by beginModal()): the end of a dialog's exit.
+void closeModal();
 
 /// How a skin's dialog draws its header, for beginDialogContent().
 struct DialogHeader {
@@ -72,15 +77,25 @@ bool beginModal(const char* title, bool* open, float minW, float maxW) {
 }
 
 bool closeModalOnRequest(bool* open) {
-    // Not inside an inert scope (an exiting element): it takes no input, and ImGui's keys don't read the item flag.
+    if (!modalCloseRequested(open)) return false;
+    closeModal();
+    return true;
+}
+
+bool modalCloseRequested(bool* open) {
+    // Not inside an inert scope (an exiting element, an exiting dialog): it takes no input, and ImGui's keys don't
+    // read the item flag.
     const bool escape =
         inertDepth() == 0 && ImGui::IsKeyPressed(ImGuiKey_Escape) && !popupOver(ImGuiPopupFlags_AnyPopupId);
     if (*open && !escape) return false;
     *open = false;
+    return true;
+}
+
+void closeModal() {
     ImGui::CloseCurrentPopup();
     notePopupOver(ImGuiPopupFlags_AnyPopupId); // nothing is over it now: no stale record when it opens again
     ImGui::EndPopup();
-    return true;
 }
 
 bool beginDialog(const char* title, bool* open, float width, std::string_view heroIcon) {

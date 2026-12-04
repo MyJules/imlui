@@ -1,6 +1,7 @@
 // Fluent motion (imlui.skin.fluent.motion): Fluent 2's duration and curve tokens as v9 has them, the cubic-bezier
 // tween they drive (start and end values at the v9 durations), the controls' state fade, and the surfaces' enter
-// motion: a flyout's fade and slide, a dialog's fade and scale, the drawer's slide, the toast's fade.
+// and exit motion: a flyout's fade and slide, a dialog's fade and scale in and out, the drawer's slide, the toast's
+// fade.
 #include <gtest/gtest.h>
 
 import std;
@@ -13,6 +14,7 @@ import imlui.skin.fluent.motion;
 import imlui.theme.dpi;
 import imlui.theme.theme;
 import imlui.runtime.animation;
+import imlui.widgets.theme_access;
 import imlui.test.headless_frame;
 
 using namespace imlui;
@@ -263,4 +265,100 @@ TEST_F(FluentMotionTest, ContainersEnterAtV9sDurations) {
     const Skin::SnackbarTiming toast = skin().snackbarTiming();
     EXPECT_DOUBLE_EQ(toast.enterSeconds, static_cast<double>(motion::durationSlower));
     EXPECT_DOUBLE_EQ(toast.exitSeconds, static_cast<double>(motion::durationSlower));
+}
+
+// A surface's exit runs its progress back from where it is to 0 along the exit curve, inert meanwhile; one that enters
+// again moves back from where its exit got to.
+TEST_F(FluentMotionTest, SurfaceExitMotion) {
+    const auto drawn = [](bool exiting) {
+        return frame([exiting] {
+            ImGui::SetNextWindowPos({100, 100});
+            ImGui::SetNextWindowSize({200, 100});
+            ImGui::Begin("leaving", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground);
+            const fluent::EnterMotion in{.seconds = motion::durationGentle,
+                                         .curve = motion::curveDecelerateMid,
+                                         .offset = {},
+                                         .scale = motion::dialogOutScale};
+            if (exiting) fluent::beginSurfaceExit(in, {});
+            else fluent::beginSurfaceMotion(in);
+            const auto r = std::pair{fluent::surfaceProgress(), md::inertDepth()};
+            fluent::endSurfaceMotion();
+            const std::size_t after = md::inertDepth();
+            ImGui::End();
+            EXPECT_EQ(after, 0u);
+            return r;
+        });
+    };
+    for (int i = 0; i < 30; ++i)
+        drawn(false);
+    EXPECT_FLOAT_EQ(drawn(false).first, 1.0f);
+    const auto [t0, inert0] = drawn(true);
+    EXPECT_LT(t0, 1.0f);
+    EXPECT_GT(t0, 0.9f); // accelerating: slow at first
+    EXPECT_EQ(inert0, 1u);
+    float t = t0;
+    for (int i = 0; i < 10; ++i) {
+        const float next = drawn(true).first;
+        EXPECT_LT(next, t);
+        t = next;
+    }
+    const float back = drawn(false).first; // in again, from where it is
+    EXPECT_GT(back, t);
+    EXPECT_LT(back, 1.0f);
+    for (int i = 0; i < 30; ++i)
+        drawn(true);
+    EXPECT_FLOAT_EQ(drawn(true).first, 0.0f);
+}
+
+// A Dialog leaves as v9's DialogSurfaceMotion: `open = false` is written back and onClosed runs at once, then it fades
+// and shrinks out over durationGentle, drawn but inert (its actions take no click), its backdrop fading with it; then
+// it is gone. Opened again while it leaves, it comes back from where it was.
+TEST_F(FluentMotionTest, DialogExitsAtV9sDuration) {
+    run(R"(
+        s = state { open = true }
+        closed, clicks = 0, 0
+        root = Column { Dialog { title = "Leaving", open = bind(s, "open"),
+                                 onClosed = function() closed = closed + 1 end, Text { "Body" },
+                                 actions = { Button { "OK", onClicked = function() clicks = clicks + 1 end } } } })");
+    m_h.renderFrames("root", 30);
+    const ImGuiWindow* dlg = activeWindow("Leaving");
+    ASSERT_NE(dlg, nullptr);
+    EXPECT_EQ(maxAlpha(*dlg), 255u);
+    const ImU32 backdrop = dlg->DC.ModalDimBgColor;
+    // The OK button: the last item, at the bottom right inside the 24dp padding.
+    const ImVec2 ok{dlg->Pos.x + dlg->Size.x - dp(24) - dp(10), dlg->Pos.y + dlg->Size.y - dp(24) - dp(10)};
+    m_h.click("root", ok.x, ok.y, 2);
+    run("assert(clicks == 1, 'clicks ' .. clicks)");
+
+    run(R"(ui.native.injectKey("Escape", true); ui.native.injectKey("Escape", false))");
+    m_h.renderFrames("root", 3);
+    run("assert(s.open == false and closed == 1, 'open ' .. tostring(s.open) .. ', closed ' .. closed)");
+    dlg = activeWindow("Leaving");
+    ASSERT_NE(dlg, nullptr); // still drawn
+    const unsigned early = maxAlpha(*dlg);
+    EXPECT_LT(early, 255u);
+    EXPECT_GT(early, 0u);
+    EXPECT_LT(dlg->DC.ModalDimBgColor >> 24, backdrop >> 24); // the backdrop fades too
+    m_h.click("root", ok.x, ok.y, 2);                         // inert
+    run("assert(clicks == 1, 'clicks ' .. clicks)");
+    m_h.renderFrames("root", 2);
+    dlg = activeWindow("Leaving");
+    ASSERT_NE(dlg, nullptr);
+    EXPECT_LT(maxAlpha(*dlg), early);
+
+    // Opened again on the way out: back in from where it was, and it stays.
+    run("s.open = true");
+    m_h.renderFrames("root", 30);
+    dlg = activeWindow("Leaving");
+    ASSERT_NE(dlg, nullptr);
+    EXPECT_EQ(maxAlpha(*dlg), 255u);
+    EXPECT_EQ(dlg->DC.ModalDimBgColor >> 24, backdrop >> 24);
+
+    // Closed from Lua: the same exit, gone after 250ms.
+    run("s.open = false");
+    m_h.renderFrames("root", 20);
+    ASSERT_NE(activeWindow("Leaving"), nullptr);
+    m_h.renderFrames("root", 8);
+    EXPECT_EQ(activeWindow("Leaving"), nullptr);
+    run("assert(closed == 1, 'closed ' .. closed)"); // a close from Lua is no close by the dialog
 }

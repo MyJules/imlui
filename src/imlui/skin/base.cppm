@@ -231,6 +231,13 @@ public:
         double exitSeconds = 0.15;
     };
     [[nodiscard]] virtual SnackbarTiming snackbarTiming() const;
+    /// A Dialog's actions row (its `actions`), pixels: `gap` from the content above to the row, `spacing` between two
+    /// actions. Here (Material 3's basic dialog): 24dp and 8dp.
+    struct DialogActionsChrome {
+        float gap = 0;
+        float spacing = 0;
+    };
+    [[nodiscard]] virtual DialogActionsChrome dialogActionsChrome() const;
 
     /// A TitleBar's look, pixels: the bar's height when it sets none, the padding before its content, and its caption
     /// buttons (minimize, maximize or restore, close) at its right end: each `button` big (a height of 0: the bar's
@@ -633,6 +640,7 @@ Skin::WindowChrome Skin::windowChrome() const {
 void Skin::windowShadow() const {}
 
 Skin::SnackbarTiming Skin::snackbarTiming() const { return {}; }
+Skin::DialogActionsChrome Skin::dialogActionsChrome() const { return {.gap = dp(24), .spacing = dp(8)}; }
 float Skin::scrollViewRounding() const { return dp(md::shape().medium); }
 Overscroll Skin::overscroll() const { return Overscroll::Stretch; }
 Color Skin::navigationBarColor() const { return md::scheme().surfaceContainer; }

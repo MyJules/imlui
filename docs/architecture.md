@@ -980,7 +980,7 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
     4096 slots holding 4). A table below a quarter full is resized to what it holds (`lua::compactHash`,
     `imlui_lua_compacthash`).
   - The constructor (`finishElement`) links its children (positional, `menu` / `menuBar` / `header` / `otherwise`,
-    a `Responsive`'s classes) to its *holder*: itself, or for an inline container its own parent, so inline
+    the elements of a list-valued `actions` (`LIST_CHILD_KEYS`, a `Dialog`'s), a `Responsive`'s classes) to its *holder*: itself, or for an inline container its own parent, so inline
     containers are skipped. When an inline container gets a parent, its children are re-linked.
   - Most elements skip `finishElement`: a constructor of a registered type called with a fresh table (no
     metatable, none of `parent`, `__list`, `__box`, `__inline` or the element-valued keys above: `PLAIN_PATH_KEYS`)
@@ -991,7 +991,8 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
     unregistered type, a metatable of its own, another parent already: `==` could call an `__eq`) goes to the DSL's
     `linkChild`. The DSL then records the scope and registers the id. For any other table `build` returns false
     having changed nothing, and the constructor takes the general path.
-  - `types.build` checks those keys in C++ (`notPlainKeys`), the general path's walk reads the DSL's `CHILD_KEYS`:
+  - `types.build` checks those keys in C++ (`notPlainKeys`), the general path's walk reads the DSL's `CHILD_KEYS` and
+    `LIST_CHILD_KEYS`:
     the DSL loads only when the two lists are the same keys (`ui.__checkPlainPathKeys(types.plainPathKeys())` at the
     load of `src/resources/imlui/_dsl/elements.lua`, which raises naming the keys missing and extra), so a child key
     added on one side only fails every test instead of leaving children without their parent.
@@ -1485,7 +1486,7 @@ draws a `Button`, `skin().buttonSize(...)` is its intrinsic size.
 | Containers, messages | `beginCard`/`endCard`/`cardSize`, `beginDialog`/`endDialog`, `snackbar`, `tooltip` (the renderer's `tooltip` prop) |
 | Others | `divider`/`dividerSize`, `tableHeaderCell`, `tableCell`, `chart`/`chartSize`, `brokenImage` (an `Image`'s placeholder for a missing or undecodable file) |
 | Tokens | `tokens()`: the skin's metrics (`SkinTokens`); the base class's forwards make them the `md::` widgets' tokens for the call |
-| Element chrome | `applicationBackground`, `windowChrome`, `windowShadow`, `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `titleBarChrome` and `captionButton` (a TitleBar's), `tableChrome`, `separatorTextColor`, `linkColor`, `snackbarTiming` ([Element chrome](extending.md#element-chrome)) |
+| Element chrome | `applicationBackground`, `windowChrome`, `windowShadow`, `scrollViewRounding`, `navigationBarColor`, `navigationRailColor`, `topAppBarChrome`, `titleBarChrome` and `captionButton` (a TitleBar's), `tableChrome`, `separatorTextColor`, `linkColor`, `snackbarTiming`, `dialogActionsChrome` ([Element chrome](extending.md#element-chrome)) |
 | Docking | `dockChrome`, `dockTab`, `dockFloatingFrame`: the dock areas' panes, tabs and splitter handles ([Docking](#docking)) |
 
 The engine's error overlay draws its buttons through the skin too.
@@ -1914,7 +1915,7 @@ bottom layer with the wrappers and imports only them and `imlui.diag.cache_regis
 | `imlui.widgets.navigation_drawer` | `beginModalDrawer`/`endModalDrawer`: scrim and sliding sheet in a window above the app; shared with the Fluent pane: `beginModalDrawerWindow` (+ `ModalDrawerFrame`) and `beginModalDrawerSheet` |
 | `imlui.widgets.list` | `listItem`, `expander` |
 | `imlui.widgets.card` | `beginCard`/`endCard` |
-| `imlui.widgets.dialog` | `beginDialog`/`endDialog`; shared with the Fluent dialog: `beginModal` (open, center, size limits), `closeModalOnRequest` (`*open` turned false, or Escape when no popup over it takes the key) and `beginDialogContent` (+ `DialogHeader`: the surface, the layout box, the hero icon and the title in the skin's styles) |
+| `imlui.widgets.dialog` | `beginDialog`/`endDialog`; shared with the Fluent dialog: `beginModal` (open, center, size limits), `closeModalOnRequest` (`*open` turned false, or Escape when no popup over it takes the key; its two halves `modalCloseRequested` and `closeModal`, for a dialog that exits first) and `beginDialogContent` (+ `DialogHeader`: the surface, the layout box, the hero icon and the title in the skin's styles) |
 | `imlui.widgets.snackbar` | `snackbar` |
 | `imlui.widgets.chart` | `chart`, `chartSize`, `chartAxis` (+ `ChartAxis`: the y axis); `drawChart` with a `ChartPalette` (a skin's colors, bar radius and readout) draws every skin's chart |
 | `imlui.widgets.table` | `tableHeaderCell`, `tableCell` |
@@ -1936,7 +1937,7 @@ bottom layer with the wrappers and imports only them and `imlui.diag.cache_regis
 | `imlui.skin.fluent.draw` | `drawControl`, `drawUnderline`, `drawFocusRect`, content layout (`Content`, `content`, `drawContent`) |
 | `imlui.skin.fluent.rows` | The row selection: `plateInsetX/Y`, the indicator sizes, `selectedColors`, `rowColors`, `drawIndicator` |
 | `imlui.skin.fluent.flyout` | The flyouts: `drawFlyout`, `flyoutPaddingY`, `pushFlyoutStyle`/`popFlyoutStyle`, `placeFlyout`, `beginFlyoutSurface`/`endFlyoutSurface`, `beginFlyout`/`endFlyout` |
-| `imlui.skin.fluent.motion` | Fluent 2's motion: the tokens (`fluent::motion::duration*`, `curve*`, `flyoutSlide`, `dialogOutScale`, `toastFade`), the state fade (`StateFade`, `fadeState`, `blend`, `fadedColors`), a surface's enter motion (`EnterMotion`, `beginSurfaceMotion`/`endSurfaceMotion`, `surfaceProgress`: its window's vertices faded, moved and scaled through `imlui.runtime.draw_transform`), `flyoutSlideOffset` |
+| `imlui.skin.fluent.motion` | Fluent 2's motion: the tokens (`fluent::motion::duration*`, `curve*`, `flyoutSlide`, `dialogOutScale`, `toastFade`), the state fade (`StateFade`, `fadeState`, `blend`, `fadedColors`), a surface's enter and exit motion (`EnterMotion`, `ExitMotion`, `beginSurfaceMotion`/`beginSurfaceExit`/`endSurfaceMotion`, `surfaceProgress`: its window's vertices faded, moved and scaled through `imlui.runtime.draw_transform`; an exiting one is inert), `flyoutSlideOffset` |
 | `imlui.skin.fluent.button` | `fluent::button`, `buttonSize`, `variantFill` (v9's Button); `buttonMinWidth`, `buttonIconSpacing`, `buttonContent`, `drawButtonContent`, `subtleIconColor`, `drawButtonFocus`, shared with the icon buttons, tags, segments and inputs |
 | `imlui.skin.fluent.icon_button` | `fluent::iconButton`, `iconButtonSize`, `iconButtonFill` (v9's icon-only Button and ToggleButton) |
 | `imlui.skin.fluent.toggles` | `fluent::checkbox`, `radio`, `switchToggle` and their sizes (v9's Checkbox, Radio, Switch); `markDp`, `switchTrackDp`, `switchThumbDp`, `radioDotDp`, `markLabelSpacing` |
@@ -1954,7 +1955,7 @@ bottom layer with the wrappers and imports only them and `imlui.diag.cache_regis
 | `imlui.skin.fluent.navigation` | `fluent::navigationItem`, `navigationRailItem`, `navigationBarItem` and their sizes (Fluent 2's NavItem), `navColors` (+ `NavColors`), the indicator's and the drawer item's metrics |
 | `imlui.skin.fluent.navigation_drawer` | `fluent::beginModalDrawer`/`endModalDrawer` (Fluent 2's NavDrawer as an OverlayDrawer) |
 | `imlui.skin.fluent.card` | `fluent::beginCard`, `endCard`, `cardSize`, `cardColors` (+ `CardColors`): md's card child window and card stack, Fluent 2's Card colors, stroke and `shadow4` |
-| `imlui.skin.fluent.dialog` | `fluent::beginDialog`, `endDialog` (Fluent 2's Dialog), its metrics |
+| `imlui.skin.fluent.dialog` | `fluent::beginDialog`, `endDialog` (Fluent 2's Dialog, its exit motion and backdrop fade), its metrics |
 | `imlui.skin.fluent.snackbar` | `fluent::snackbar`, `snackbarLayout` (+ `SnackbarLayout`), `snackbarActionLabel`, `toastIntentIcon`, `toastIntentColor` (Fluent 2's Toast: v9's ToastTitle / ToastBody and intents) |
 | `imlui.skin.fluent.tooltip` | `fluent::tooltip`, `tooltipColors` (+ `TooltipColors`) (Fluent 2's Tooltip, `normal` and `inverted`) |
 | `imlui.skin.fluent.divider` | `fluent::divider`, `dividerSize` (in a menu, Fluent 2's MenuDivider: `menuDividerHeight`, `menuDividerLine`) |
