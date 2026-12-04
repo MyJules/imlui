@@ -591,26 +591,29 @@ local BUILTIN = {
 }
 for _, name in ipairs(BUILTIN) do ui[name] = ui.element(name) end
 
---- RadioButtons sharing a `group` value act as one group: the C++ handler
---- unchecks the other members (through their bindings) when one is clicked.
+--- RadioButtons and MenuItems sharing a `group` value act as one group (one group, whichever of the two its members
+--- are): the C++ side (imlui.ui.radio_peers) unchecks the other members (through their bindings) when one is chosen.
 --- ui.__radioGroups[group] is a weak-keyed set of the group's elements. Each member holds its set (props.__radioGroup)
 --- and the table is weak-valued, so a group goes once its last member is collected.
 ui.__radioGroups = setmetatable({}, { __mode = "v" })
-local radioButton = ui.RadioButton
-function ui.RadioButton(props)
-    props = radioButton(props)
-    local group = props.group
-    if group ~= nil then
-        local members = ui.__radioGroups[group]
-        if not members then
-            members = setmetatable({}, { __mode = "k" })
-            ui.__radioGroups[group] = members
+local function grouped(constructor)
+    return function(props)
+        props = constructor(props)
+        local group = props.group
+        if group ~= nil then
+            local members = ui.__radioGroups[group]
+            if not members then
+                members = setmetatable({}, { __mode = "k" })
+                ui.__radioGroups[group] = members
+            end
+            members[props] = true
+            props.__radioGroup = members
         end
-        members[props] = true
-        props.__radioGroup = members
+        return props
     end
-    return props
 end
+ui.RadioButton = grouped(ui.RadioButton)
+ui.MenuItem = grouped(ui.MenuItem)
 
 
 --- Reusable component: `fn(props, ids)` builds one instance's element tree. Locals created inside are per instance

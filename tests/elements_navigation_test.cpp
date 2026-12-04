@@ -30,6 +30,7 @@ import imlui.types.type_builder;
 import imlui.test.headless_frame;
 import imlui.controls;
 import imlui.types.props;
+import imlui.widgets;
 
 using namespace imlui;
 
@@ -616,6 +617,58 @@ TEST_F(NavigationElementsTest, MenuItemTriggersAndTogglesCheckedTwoWay) {
 
     click(rects["plain"].center());
     check("triggered == 12");
+    expectNoErrors();
+}
+
+// A MenuItem with a `group` is a radio item: choosing it sets `checked` (never back to false) and unchecks the rest of
+// its group, MenuItems and RadioButtons alike; the menu stays open. `subText` reaches the instance and grows the row
+// by Material's supporting line (48dp to 64dp).
+TEST_F(NavigationElementsTest, MenuItemRadioGroupAndSubText) {
+    m_h.registerType<PopupProbe>("PopupProbe");
+    run(R"(
+        s = state { small = true, large = false, radio = false }
+        root = PopupProbe {
+            MenuItem { id = "small", "Small", group = "size", checked = bind(s, "small") },
+            MenuItem { id = "large", "Large", group = "size", checked = bind(s, "large"), subText = "Fits more" },
+            RadioButton { id = "radio", "Other", group = "size", checked = bind(s, "radio") },
+        })");
+    frames(2);
+    EXPECT_EQ(m_h.instance<MenuItem>("large")->subText(), "Fits more");
+    EXPECT_FLOAT_EQ(rects["large"].height() - rects["small"].height(), md::controlHeight(24) - md::controlHeight(8));
+
+    click(rects["large"].center());
+    check("s.large == true and s.small == false and s.radio == false");
+    click(rects["large"].center()); // a radio item stays checked, and keeps the menu open
+    check("s.large == true and s.small == false");
+    click(rects["radio"].center());
+    check("s.radio == true and s.large == false and s.small == false");
+    click(rects["small"].center());
+    check("s.small == true and s.radio == false");
+    expectNoErrors();
+}
+
+// A Menu with `split` inside a menu: its row's chevron part (after the divider) opens the submenu, its label part runs
+// onTriggered.
+TEST_F(NavigationElementsTest, SplitMenuTriggersOrOpensItsSubmenu) {
+    m_h.registerType<PopupProbe>("PopupProbe");
+    run(R"(
+        s = state { opened = 0 }
+        root = PopupProbe {
+            Menu { id = "split", title = "Open", split = true, onTriggered = function() s.opened = s.opened + 1 end,
+                   Box { id = "inner" } },
+        })");
+    frames(2);
+    EXPECT_TRUE(m_h.instance<Menu>("split")->split());
+    const Rect row = rects["split"];
+    EXPECT_FLOAT_EQ(row.height(), md::controlHeight(8));
+
+    click({row.max.x - 10.0f, row.center().y}); // the chevron part, at the right
+    frames(3);
+    EXPECT_TRUE(rects.contains("inner"));
+    check("s.opened == 0");
+
+    click({row.min.x + 20.0f, row.center().y});
+    check("s.opened == 1");
     expectNoErrors();
 }
 

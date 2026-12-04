@@ -1,12 +1,11 @@
 // RadioButton: the Material 3 radio button with an optional label, as a typed element.
-// Buttons sharing a `group` value act as one group: src/resources/imlui/_dsl/elements.lua wraps the constructor and
-// puts the group's member set in `__radioGroup`; a click unchecks the other members through their bindings.
+// Buttons sharing a `group` value act as one group (imlui.ui.radio_peers): a click unchecks the other members through
+// their bindings.
 export module imlui.ui.elements.radio_button;
 
 import std;
 
 import imgui;
-import lua;
 import imlui.widgets;
 import imlui.skin;
 import imlui.lua.node;
@@ -14,6 +13,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.types.type_info;
+import imlui.ui.radio_peers;
 
 export namespace imlui {
 
@@ -47,31 +47,6 @@ private:
 module :private;
 
 namespace imlui {
-
-namespace {
-
-// Unchecks the other members of the button's `group`. src/resources/imlui/_dsl/elements.lua puts the
-// group's member set (a weak-keyed table) in `__radioGroup`.
-void uncheckRadioPeers(const luaui::Node& n) {
-    lua::State* state = n.state();
-    const int base = lua::gettop(state);
-    if (n.pushRaw("__radioGroup") == lua::Type::Table) {
-        // Collect first: Node::set may run Lua (bindings) that changes the group.
-        const int group = lua::gettop(state);
-        lua::pushnil(state);
-        while (lua::next(state, group) != 0) {
-            lua::pop(state); // value; the key stays for lua::next
-            // A copy of the key becomes next()'s cursor, leaving the original collected below it.
-            if (lua::istable(state, -1) && lua::topointer(state, -1) != n.ptr() && lua::checkstack(state, 2))
-                lua::pushvalue(state, -1);
-        }
-        for (int i = group + 1; i <= lua::gettop(state); ++i)
-            luaui::Node{state, i}.set("checked", false);
-    }
-    lua::settop(state, base);
-}
-
-} // namespace
 
 void RadioButton::declare(TypeBuilder<RadioButton>& type) {
     type.doc("A Material 3 radio button with an optional label. A click sets `checked` to `true` (two-way); "

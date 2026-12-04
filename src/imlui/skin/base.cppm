@@ -111,10 +111,11 @@ public:
     virtual bool expander(const char* id, std::string_view title, std::string_view supporting, bool* open,
                           float width) const;
     [[nodiscard]] virtual ImVec2 expanderSize(std::string_view supporting, float width) const;
-    virtual bool menuItem(const char* id, std::string_view label, std::string_view leadingIcon,
-                          std::string_view trailing, bool selected, bool closeOnClick, bool reserveIcon) const;
+    virtual bool menuItem(const char* id, const MenuItemOptions& o) const;
     /// A menu-bar menu or a submenu (md::beginMenu); endMenu() after it returned true.
     virtual bool beginMenu(const char* label, float minWidth) const;
+    /// A submenu's split row (md::beginSplitMenu); endMenu() after it returned `open`.
+    virtual SplitMenuResult beginSplitMenu(const char* label, float minWidth) const;
     virtual void endMenu() const;
     /// A dropdown-style menu under [a, b] (md::beginAnchoredMenu); endAnchoredMenu() after it returned true.
     virtual bool beginAnchoredMenu(const char* popupId, ImVec2 a, ImVec2 b, float minWidth) const;
@@ -471,10 +472,13 @@ ImVec2 Skin::expanderSize(std::string_view supporting, float width) const {
     const TokenScope scope{tokens()};
     return md::expanderSize(supporting, width);
 }
-bool Skin::menuItem(const char* id, std::string_view label, std::string_view leadingIcon, std::string_view trailing,
-                    bool selected, bool closeOnClick, bool reserveIcon) const {
+bool Skin::menuItem(const char* id, const MenuItemOptions& o) const {
     const TokenScope scope{tokens()};
-    return md::menuItem(id, label, leadingIcon, trailing, selected, closeOnClick, reserveIcon);
+    return md::menuItem(id, o);
+}
+SplitMenuResult Skin::beginSplitMenu(const char* label, float minWidth) const {
+    const TokenScope scope{tokens()};
+    return md::beginSplitMenu(label, minWidth);
 }
 bool Skin::beginMenu(const char* label, float minWidth) const {
     const TokenScope scope{tokens()};
