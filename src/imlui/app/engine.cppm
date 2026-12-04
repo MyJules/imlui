@@ -56,6 +56,7 @@ import imlui.runtime.layout_box;
 import imlui.runtime.layout_cache;
 import imlui.runtime.main_thread;
 import imlui.runtime.main_timers;
+import imlui.runtime.safe_area;
 import imlui.runtime.owned_windows;
 import imlui.ui.renderer;
 import imlui.ui.stack_layout;
@@ -665,7 +666,11 @@ void Engine::renderPass() {
                     .normalHeight = m_normalSize.second,
                     .focused = m_window.focused(),
                     .titleBar = m_window.titleBar()});
+    // The system bars' and cutout's insets (all 0 on a desktop): the main viewport's work rect keeps out of them.
+    const platform::Window::Insets safe = m_window.safeArea();
+    setPlatformSafeArea({safe.top, safe.right, safe.bottom, safe.left});
     m_window.beginFrame();
+    applySafeArea();
     renderTree();
     // The error overlay and the fresh-reload hotkey: the reload runs between frames.
     switch (m_reloadControls.frame()) {

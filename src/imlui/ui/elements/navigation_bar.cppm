@@ -15,7 +15,8 @@ import imlui.types.type_builder;
 export namespace imlui {
 
 /// The Material 3 bottom navigation bar: the skin's height (Skin::navigationBarSize: 80dp); the visible destinations
-/// share the width equally.
+/// share the width equally. Along the safe area's bottom edge it owns the bottom inset: its background reaches under a
+/// phone's gesture or navigation bar (md::bleedIntoSafeArea) and snackbars sit above it (md::reserveBottomEdge).
 ///
 /// Props:   color = unset (surfaceContainer)
 /// Raw:     width
@@ -45,7 +46,10 @@ namespace imlui {
 void NavigationBar::declare(TypeBuilder<NavigationBar>& type) {
     type.doc("The Material 3 bottom navigation bar, for compact windows. Its visible children are "
              "`NavigationItem`s (directly or from a `Repeater`), which share the width equally.\n"
-             "Natural size: the available width (unless `width` is set), 80dp high (the skin's).")
+             "Natural size: the available width (unless `width` is set), 80dp high (the skin's).\n"
+             "Along the bottom edge of the safe area (a phone's gesture or navigation bar below it), its background "
+             "goes on under the system bar, edge to edge, while its destinations stay above it, and snackbars sit "
+             "above the bar instead of over it.")
         .fillsWidth(); // an unset width fills
     type.property("color", &NavigationBar::color, &NavigationBar::setColor)
         .doc("The container color; unset: `surfaceContainer`.");
@@ -56,7 +60,19 @@ void NavigationBar::render(Frame& frame) {
     const float w = frame.resolvedWidth();
     const float h = skin().navigationBarSize(w).y;
     const Color bg = m_color.value_or(skin().navigationBarColor());
-    md::fillRoundRect(frame.drawList(), p, {p.x + w, p.y + h}, 0.0f, bg);
+    // Along the safe area's bottom edge (a phone's gesture or navigation bar below), the bar owns that inset: its
+    // background goes on under the system bar (and the side insets it touches), its destinations stay above it, and
+    // snackbars sit above it (md::overlayBottom).
+    const auto [bgMin, bgMax] =
+        md::bleedIntoSafeArea(p, {p.x + w, p.y + h}, {.right = true, .bottom = true, .left = true});
+    ImDrawList* dl = frame.drawList();
+    const bool bleeds = bgMin.x != p.x || bgMax.x != p.x + w || bgMax.y != p.y + h;
+    if (bleeds) dl->PushClipRect(bgMin, bgMax, false);
+    md::fillRoundRect(dl, bgMin, bgMax, 0.0f, bg);
+    if (bleeds) dl->PopClipRect();
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    if (ImGui::GetWindowViewport() == vp && p.y + h >= vp->WorkPos.y + vp->WorkSize.y - 1.0f)
+        md::reserveBottomEdge(p.y);
     md::pushSurface(bg);
     int count = 0;
     frame.forEachChild([&](Frame::Child& child) { count += child.isVisual() ? 1 : 0; });

@@ -12,6 +12,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
+import imlui.widgets.placement;
 
 export namespace imlui {
 
@@ -58,7 +59,9 @@ namespace imlui {
 void TopAppBar::declare(TypeBuilder<TopAppBar>& type) {
     type.doc("The Material 3 top app bar: an optional navigation icon, a title and, as children, **actions** "
              "(`IconButton`s, ...) right-aligned in the 64dp top row, each centered vertically.\n"
-             "Natural size: the available width (unless `width` is set), the `variant`'s height.")
+             "Natural size: the available width (unless `width` is set), the `variant`'s height.\n"
+             "Along the top edge of the safe area (a phone's status bar above it), its background goes on under the "
+             "status bar, edge to edge, while its contents stay below it.")
         .fillsWidth(); // an unset width fills
     type.property("title", &TopAppBar::title, &TopAppBar::setTitle)
         .doc("The title: `titleLarge` for `\"small\"` and `\"center\"`, `headlineSmall` for `\"medium\"`, "
@@ -83,9 +86,14 @@ void TopAppBar::render(Frame& frame) {
     const float w = frame.resolvedWidth();
     ImDrawList* dl = frame.drawList();
     const Color bg = m_color.value_or(chrome.background);
-    // On whole pixels: ImGui anti-aliases a filled rect's fractional edges.
-    dl->AddRectFilled({std::round(p.x), std::round(p.y)}, {std::round(p.x + w), std::round(p.y + h)},
-                      ImGui::ColorConvertFloat4ToU32(bg.vec4()));
+    // On whole pixels: ImGui anti-aliases a filled rect's fractional edges. Along the safe area's top edge (a phone's
+    // status bar above), the background goes on under the status bar, edge to edge; the bar's contents stay below it.
+    const ImVec2 barMin{std::round(p.x), std::round(p.y)}, barMax{std::round(p.x + w), std::round(p.y + h)};
+    const auto [bgMin, bgMax] = md::bleedIntoSafeArea(barMin, barMax, {.top = true, .right = true, .left = true});
+    const bool bleeds = bgMin.x != barMin.x || bgMin.y != barMin.y || bgMax.x != barMax.x;
+    if (bleeds) dl->PushClipRect(bgMin, bgMax, false);
+    dl->AddRectFilled(bgMin, bgMax, ImGui::ColorConvertFloat4ToU32(bg.vec4()));
+    if (bleeds) dl->PopClipRect();
 
     float titleX = p.x + frame.dp(16);
     if (!m_navigationIcon.empty()) {

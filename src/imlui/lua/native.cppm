@@ -29,6 +29,7 @@ import imlui.ui.culling;
 import imlui.ui.enum_names;
 import imlui.runtime.frame_request;
 import imlui.runtime.layout_cache;
+import imlui.runtime.safe_area;
 import imlui.input.key_chord;
 import imlui.input.pointer_input;
 import imlui.platform.pointer_events;
@@ -354,6 +355,36 @@ constexpr NativeFn nativeFns[] = {
          lua::pushnumber(state, static_cast<double>(sz.y));
          return 2;
      }},
+    // safeArea() -> {top, right, bottom, left}: the safe area's insets in dp (the system bars and the display cutout;
+    // all 0 on a desktop), this frame's (imlui.runtime.safe_area).
+    {"safeArea",
+     [](lua::State* state) -> int {
+         const SafeInsets in = safeAreaInsets();
+         const double scale = static_cast<double>(dpiScale());
+         lua::createtable(state, 0, 4);
+         setNumber(state, "top", static_cast<double>(in.top) / scale);
+         setNumber(state, "right", static_cast<double>(in.right) / scale);
+         setNumber(state, "bottom", static_cast<double>(in.bottom) / scale);
+         setNumber(state, "left", static_cast<double>(in.left) / scale);
+         return 1;
+     }},
+    // injectSafeArea(top, right, bottom, left) — the safe area's insets in dp from the next frame on, in place of the
+    // platform's (UI tests; a phone's layout previewed on a desktop); injectSafeArea(nil): the platform's again.
+    {"injectSafeArea",
+     [](lua::State* state) -> int {
+         if (lua::isnoneornil(state, 1)) {
+             injectSafeArea(std::nullopt);
+         } else {
+             const auto arg = [&](int i) {
+                 if (!lua::isnumber(state, i))
+                     lua::error(state, "injectSafeArea expects four insets in dp (top, right, bottom, left) or nil");
+                 return std::max(0.0f, toFloat(lua::tonumber(state, i)));
+             };
+             injectSafeArea(SafeInsets{arg(1), arg(2), arg(3), arg(4)});
+         }
+         requestFrame();
+         return 0;
+     }},
     // sizeClass() -> "compact" | "medium" | "expanded" | "large" | "extraLarge", from windowSize()'s width.
     {"sizeClass",
      [](lua::State* state) -> int {
@@ -603,7 +634,8 @@ constexpr NativeFn nativeFns[] = {
      }},
     // injectTouch(id, phase, x, y [, pressure]) — feeds a finger event in window pixels (for UI tests), as SDL sends
     // one: `phase` is "down", "move", "up" or "cancel". The first finger down (while no other is) also moves ImGui's
-    // mouse as a touch screen (ImGuiMouseSource_TouchScreen), like SDL's touch mouse.
+    // mouse as a touch screen (ImGuiMouseSource_TouchScreen), like SDL's touch mouse; when it lifts, the mouse goes
+    // away (no position: nothing stays hovered), as for a real finger.
     {"injectTouch",
      [](lua::State* state) -> int {
          if (!lua::isinteger(state, 1)) lua::error(state, "injectTouch expects a finger id (an integer)");
@@ -633,6 +665,7 @@ constexpr NativeFn nativeFns[] = {
              mouseAt(ImGuiMouseSource_TouchScreen, x, y);
              if (phase == pointer::TouchPhase::Up || phase == pointer::TouchPhase::Cancel) {
                  mouseButton(ImGuiMouseSource_TouchScreen, false);
+                 platform::touchMouseLifted(); // as SDL's touch mouse: nothing stays hovered
                  touchMouseFinger.reset();
              }
          }
@@ -794,6 +827,7 @@ void registerNative(lua::State* state, NativeHooks* hooks) {
     }
     touchMouseFinger.reset();
     injectedPen = {};
+    injectSafeArea(std::nullopt); // nor its injected safe area
     lua::pushlightuserdata(state, hooks);
     lua::setfield(state, lua::registryIndex, hooksKey);
     lua::getglobal(state, "package");

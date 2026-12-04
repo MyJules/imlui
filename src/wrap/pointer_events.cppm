@@ -21,9 +21,17 @@
 //     hovered viewport from the injected position itself (its fallback for backends that can't report it).
 // Real input is unchanged: none of this happens until something is injected, and the first real mouse, pen or finger
 // event of the app's windows ends it.
+//
+// A finger lifted from a touch screen leaves nothing hovered: after the touch mouse's button-up (SDL_TOUCH_MOUSEID),
+// ImGui's mouse goes away (touchMouseLifted(): no position), as a finger that left the screen points at nothing.
+// ImGui takes one change of each kind per frame (its input queue trickles), so the release is still handled where the
+// finger was (the click lands, a drag flings) and the mouse leaves on the next frame. A mouse or a pen keeps its
+// position, where it still is.
 module;
 
 #include <SDL3/SDL.h>
+
+#include <float.h> // FLT_MAX: ImGui's "no mouse position"
 
 #include "imgui.h"
 #include "imgui_internal.h" // ImGuiContext::InputEventsQueue: the events the backend just queued
@@ -43,6 +51,10 @@ export namespace imlui::platform {
 /// queued for a pen as the pen's, and hands the pen, finger and pinch events of `window` (the app's main window) to
 /// imlui.input.pointer_input. Returns true for those: input the frame loop wakes up for.
 bool forwardPointerEvent(const SDL_Event& event, SDL_Window* window, int queuedBefore);
+
+/// A touch screen's finger lifted (the touch mouse's button went up): queues ImGui's mouse away (no position), after
+/// the release, so nothing stays hovered. Native.injectTouch calls it too.
+void touchMouseLifted();
 
 /// Injected input moved ImGui's mouse (native.injectMouse, injectTouch, injectPen): it owns the mouse until the next
 /// real pointer event (see the top of this file).
@@ -197,8 +209,17 @@ bool forwardPenOrTouch(const SDL_Event& event, SDL_Window* window) {
 
 } // namespace
 
+void touchMouseLifted() {
+    if (!ImGui::GetCurrentContext()) return;
+    ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+}
+
 bool forwardPointerEvent(const SDL_Event& event, SDL_Window* window, int queuedBefore) {
     if (isPenMouse(event)) markPen(queuedBefore);
+    // The backend queued the touch mouse's release (it is one of the app's windows): the finger is gone.
+    if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.which == SDL_TOUCH_MOUSEID &&
+        imguiQueuedEvents() > queuedBefore)
+        touchMouseLifted();
     const bool forwarded = forwardPenOrTouch(event, window);
     if (forwarded || isRealPointer(event, imguiQueuedEvents() > queuedBefore)) injected = false; // real input again
     return forwarded;
