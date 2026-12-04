@@ -71,9 +71,8 @@ bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool 
         ImGui::PopID();
         const bool sel = i == *current;
         Color fg = dis ? disabledContent() : (sel ? (secondary ? s.onSurface : s.primary) : s.onSurfaceVariant);
-        float layer = dis ? 0.0f : stateLayer(tid, hov, act);
-        if (layer > 0)
-            fillRoundRect(dl, a, {a.x + tw, a.y + h}, 0.0f, (sel ? s.primary : s.onSurface).withAlpha(layer));
+        if (!dis)
+            drawStateLayer(dl, {a, {a.x + tw, a.y + h}, 0.0f}, sel ? s.primary : s.onSurface, {tid, hov, act, focused});
         const auto& t = items[static_cast<std::size_t>(i)];
         ImVec2 ts = measure(TextStyle::TitleSmall, t.label);
         const bool ic = hasIcon(t.icon);

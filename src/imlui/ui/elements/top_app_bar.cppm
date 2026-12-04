@@ -12,6 +12,8 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
+import imlui.ui.scroll_link;
+import imlui.runtime.animation;
 import imlui.widgets.placement;
 
 export namespace imlui {
@@ -20,7 +22,10 @@ export namespace imlui {
 /// centered vertically by its height (intrinsic sizes, else last frame's: Frame::Child::expectedWidth / Height).
 ///
 /// Props:   title = "", navigationIcon = "", variant = "small" ("center", "medium", "large"),
-///          color = unset (the current surface)
+///          color = unset (the current surface), scrolledColor = unset (the skin's), liftOnScroll = true
+///
+/// While the content below it is scrolled (the first ScrollView or ListView its parent renders after it, see
+/// imlui.ui.scroll_link) it takes its scrolled color, Material 3's on-scroll container.
 /// Raw:     width
 /// Signals: onNavigation(self) (the navigation icon was clicked)
 class TopAppBar final : public Element {
@@ -42,12 +47,21 @@ public:
     /// The container color; unset: the current surface.
     [[nodiscard]] const std::optional<Color>& color() const;
     void setColor(std::optional<Color> color);
+    /// The container color while content scrolls under the bar; unset: the skin's (Material: surfaceContainer).
+    [[nodiscard]] const std::optional<Color>& scrolledColor() const;
+    void setScrolledColor(std::optional<Color> color);
+    /// Whether the bar takes its scrolled color while content scrolls under it.
+    [[nodiscard]] bool liftOnScroll() const;
+    void setLiftOnScroll(bool lift);
 
 private:
     std::string m_title;
     std::string m_navigationIcon;
     TopAppBarVariant m_variant = TopAppBarVariant::Small;
     std::optional<Color> m_color;
+    std::optional<Color> m_scrolledColor;
+    bool m_liftOnScroll = true;
+    bool m_scrolledUnder = false; ///< the content below is scrolled (scroll_link, last frame's report)
 };
 
 } // namespace imlui
@@ -56,12 +70,21 @@ module :private;
 
 namespace imlui {
 
+namespace {
+
+/// The color change's spring: Compose's TopAppBar (Spring.StiffnessMediumLow, critically damped).
+constexpr float liftStiffness = 400.0f;
+
+} // namespace
+
 void TopAppBar::declare(TypeBuilder<TopAppBar>& type) {
     type.doc("The Material 3 top app bar: an optional navigation icon, a title and, as children, **actions** "
              "(`IconButton`s, ...) right-aligned in the 64dp top row, each centered vertically.\n"
              "Natural size: the available width (unless `width` is set), the `variant`'s height.\n"
              "Along the top edge of the safe area (a phone's status bar above it), its background goes on under the "
-             "status bar, edge to edge, while its contents stay below it.")
+             "status bar, edge to edge, while its contents stay below it.\n"
+             "While the content below it is scrolled away from its top, it takes its scrolled color (Material 3's "
+             "on-scroll container), eased.")
         .fillsWidth(); // an unset width fills
     type.property("title", &TopAppBar::title, &TopAppBar::setTitle)
         .doc("The title: `titleLarge` for `\"small\"` and `\"center\"`, `headlineSmall` for `\"medium\"`, "
@@ -73,6 +96,12 @@ void TopAppBar::declare(TypeBuilder<TopAppBar>& type) {
              "(152dp); `medium` and `large` put the title below the top row.")
         .property("color", &TopAppBar::color, &TopAppBar::setColor)
         .doc("The container color; unset: the current surface.")
+        .property("scrolledColor", &TopAppBar::scrolledColor, &TopAppBar::setScrolledColor)
+        .doc("The container color while content scrolls under the bar; unset: the design's (Material: "
+             "`surfaceContainer`; Fluent: the same as at rest).")
+        .property("liftOnScroll", &TopAppBar::liftOnScroll, &TopAppBar::setLiftOnScroll)
+        .doc("Whether the bar takes its scrolled color while the content below it is scrolled: the first "
+             "`ScrollView` or `ListView` its parent renders after it (a sibling, or inside one: a `Loader`'s page).")
         .signal<>("onNavigation")
         .doc("Called when the navigation icon is clicked.");
 }
@@ -85,7 +114,12 @@ void TopAppBar::render(Frame& frame) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const float w = frame.resolvedWidth();
     ImDrawList* dl = frame.drawList();
-    const Color bg = m_color.value_or(chrome.background);
+    // Material 3's on-scroll color: the content below scrolled (last frame's report) eases the container to it.
+    scroll_link::openBar(&m_scrolledUnder);
+    const float liftTarget = m_liftOnScroll && m_scrolledUnder ? 1.0f : 0.0f;
+    const float lift = md::spring(ImGui::GetID("##lift"), liftTarget, liftStiffness, 1.0f);
+    const Color rest = m_color.value_or(chrome.background);
+    const Color bg = lift > 0.0f ? mix(rest, m_scrolledColor.value_or(chrome.scrolledBackground), lift) : rest;
     // On whole pixels: ImGui anti-aliases a filled rect's fractional edges. Along the safe area's top edge (a phone's
     // status bar above), the background goes on under the status bar, edge to edge; the bar's contents stay below it.
     const ImVec2 barMin{std::round(p.x), std::round(p.y)}, barMax{std::round(p.x + w), std::round(p.y + h)};
@@ -166,5 +200,9 @@ TopAppBarVariant TopAppBar::variant() const { return m_variant; }
 void TopAppBar::setVariant(TopAppBarVariant variant) { m_variant = variant; }
 const std::optional<Color>& TopAppBar::color() const { return m_color; }
 void TopAppBar::setColor(std::optional<Color> color) { m_color = color; }
+const std::optional<Color>& TopAppBar::scrolledColor() const { return m_scrolledColor; }
+void TopAppBar::setScrolledColor(std::optional<Color> color) { m_scrolledColor = color; }
+bool TopAppBar::liftOnScroll() const { return m_liftOnScroll; }
+void TopAppBar::setLiftOnScroll(bool lift) { m_liftOnScroll = lift; }
 
 } // namespace imlui

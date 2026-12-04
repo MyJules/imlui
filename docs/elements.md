@@ -1199,9 +1199,18 @@ the status bar, while its title and actions stay below it.
 | `variant` | `"small"` \| `"center"` \| `"medium"` \| `"large"` | `"small"` | Height 64, 64, 112 or 152dp. `center` centers the title; `medium` and `large` put it below the top row. |
 | `navigationIcon` | icon | `""` | A leading icon button; empty for none. |
 | `color` | color | — | Container color. Unset: the current surface. |
+| `scrolledColor` | color | — | Container color while content scrolls under the bar. Unset: the design's (Material: `surfaceContainer`; Fluent: the same as at rest). |
+| `liftOnScroll` | bool | `true` | Whether the bar takes `scrolledColor` while the content below it is scrolled (below). |
 | `width` | size | `0` (available width) | *Raw.* |
 
 **Signals:** `onNavigation(self)` when the navigation icon is clicked.
+
+**On scroll.** Material 3's top app bar rests in the surface color and takes the on-scroll container color while
+content scrolls under it. The content is the first `ScrollView` or `ListView` the bar's parent renders after it: a
+later sibling, or one inside a sibling (a `Loader`'s page, a `Column` with a header above its list). It tells the bar
+whether it is scrolled away from its top; the bar eases to its color (a frame later: it renders first), its
+background under the status bar too. A view inside that one, or after it, doesn't count, nor one that scrolls only
+sideways or has `scrollable = false`; a bar with no such view after it rests.
 
 ```lua
 TopAppBar { title = "Inbox", navigationIcon = "menu", onNavigation = function() nav.drawer = true end,
@@ -1675,7 +1684,8 @@ Row { spacing = 8,
 
 ### ListItem
 
-A one-line (56dp) or two-line (72dp) list item.
+A one-line (56dp) or two-line (72dp) list item, Material 3's: 16dp at the sides, a 24dp leading icon with 16dp
+after it, the headline on a 24dp line and the supporting text on a 20dp line, centered in the row.
 
 The headline and the supporting text get the room the leading icon, the trailing icon and the trailing text leave,
 16dp from the trailing text (Fluent: the `gap` token), and are cut with an ellipsis when longer. When the room is

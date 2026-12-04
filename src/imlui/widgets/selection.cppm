@@ -52,6 +52,8 @@ module :private;
 namespace imlui::md {
 
 namespace {
+/// The circle of radius `r` around `c`, as a state layer's shape.
+LayerShape circleShape(ImVec2 c, float r) { return {{c.x - r, c.y - r}, {c.x + r, c.y + r}, r}; }
 /// A checkbox's, radio button's or switch's row: controlHeight (40dp), its state layer's diameter.
 float controlRowHeight() { return controlHeight(); }
 /// Center of the `h` x `h` box at `p`, on whole pixels: even-sized circles and boxes around it stay symmetric.
@@ -138,9 +140,8 @@ bool checkbox(const char* label, bool* v, bool mixed) {
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 c = pixelCenter(p, h);
-    float layer = dis ? 0.0f : stateLayer(id, hov, act);
     const bool on = *v || mixed; // the indeterminate box is filled like a checked one (Material 3)
-    if (layer > 0) fillCircle(dl, c, h * 0.5f, (on ? s.primary : s.onSurface).withAlpha(layer));
+    if (!dis) drawStateLayer(dl, circleShape(c, h * 0.5f), on ? s.primary : s.onSurface, {id, hov, act, focused});
     ImVec2 a{c.x - box * 0.5f, c.y - box * 0.5f}, b{c.x + box * 0.5f, c.y + box * 0.5f};
     float t = animate(id + 1, on ? 1.0f : 0.0f, 20.0f);
     Color fill = dis ? disabledContent() : s.primary;
@@ -170,8 +171,7 @@ bool radio(const char* label, bool selected) {
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 c = pixelCenter(p, h);
-    float layer = dis ? 0.0f : stateLayer(id, hov, act);
-    if (layer > 0) fillCircle(dl, c, h * 0.5f, (selected ? s.primary : s.onSurface).withAlpha(layer));
+    if (!dis) drawStateLayer(dl, circleShape(c, h * 0.5f), selected ? s.primary : s.onSurface, {id, hov, act, focused});
     Color ring = dis ? disabledContent() : (selected ? s.primary : s.onSurfaceVariant);
     // 20dp ring with a 2dp stroke inside it.
     strokeCircle(dl, c, dp(10), ring, dp(2));
@@ -218,8 +218,7 @@ bool switchToggle(const char* label, bool* v, bool withIcons) {
     const bool showIcon = withIcons && t > 0.5f;
     float r = act ? dp(14) : (showIcon ? dp(12) : dp(8) + dp(4) * t);
     ImVec2 c{a.x + th * 0.5f + (tw - th) * t, a.y + th * 0.5f};
-    float layer = dis ? 0.0f : stateLayer(id, hov, act);
-    if (layer > 0) fillCircle(dl, c, dp(20), (*v ? s.primary : s.onSurface).withAlpha(layer));
+    if (!dis) drawStateLayer(dl, circleShape(c, dp(20)), *v ? s.primary : s.onSurface, {id, hov, act, focused});
     fillCircle(dl, c, r, mix(thumbOff, thumbOn, t));
     if (showIcon) drawIcon(dl, "check", c, 16.0f, dis ? s.onSurface.withAlpha(0.38f) : s.onPrimaryContainer);
     if (!text.empty())
@@ -276,8 +275,7 @@ ChipResult chip(const char* label, bool selected, ChipVariant v, std::string_vie
         fillRoundRect(dl, p, q, rnd, dis ? disabledContainer() : s.secondaryContainer);
     else if (strokeWidth() > 0)
         strokeRoundRect(dl, p, q, rnd, dis ? disabledContainer() : s.outline, strokeWidth());
-    float layer = dis ? 0.0f : stateLayer(id, hov, act);
-    if (layer > 0) fillRoundRect(dl, p, q, rnd, fg.withAlpha(layer));
+    if (!dis) drawStateLayer(dl, {p, q, rnd}, fg, {id, hov, act, focused});
     float x = p.x + padL;
     if (lead) {
         drawIcon(dl, check ? std::string_view{"check"} : leadingIcon,
@@ -343,8 +341,7 @@ bool segmented(const char* id, const std::vector<std::string>& items, int* curre
         float selT = animate(sid + 7, sel ? 1.0f : 0.0f, 18.0f);
         if (selT > 0.01f)
             fillRoundRect(dl, a, b, rnd, (dis ? disabledContainer() : s.secondaryContainer).withAlpha(selT), corners);
-        float layer = dis ? 0.0f : stateLayer(sid, hov, act);
-        if (layer > 0) fillRoundRect(dl, a, b, rnd, fg.withAlpha(layer), corners);
+        if (!dis) drawStateLayer(dl, {a, b, rnd, corners}, fg, {sid, hov, act, focused});
         const auto idx = static_cast<std::size_t>(i);
         ImVec2 ts = measure(TextStyle::LabelLarge, items[idx]);
         const std::string_view ic =

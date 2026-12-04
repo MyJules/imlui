@@ -168,7 +168,7 @@ bool menuItem(const char* id, const MenuItemOptions& o) {
     ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::PushStyleColor(ImGuiCol_Header, s.secondaryContainer.vec4());
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, s.onSurface.withAlpha(0.08f).vec4());
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, s.onSurface.withAlpha(0.12f).vec4());
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, s.onSurface.withAlpha(0.10f).vec4()); // Material 3: pressed 10%
     // The row draws its own focus ring (focusRing()), like every md control: ImGui's nav rectangle is hidden.
     ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4{0, 0, 0, 0});
     bool clicked = ImGui::Selectable(
@@ -227,7 +227,7 @@ SplitMenuResult beginSplitMenu(const char* label, float minWidth) {
     ImGui::PushID(label);
     ImGui::PushStyleColor(ImGuiCol_Header, s.secondaryContainer.vec4());
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, s.onSurface.withAlpha(0.08f).vec4());
-    ImGui::PushStyleColor(ImGuiCol_HeaderActive, s.onSurface.withAlpha(0.12f).vec4());
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, s.onSurface.withAlpha(0.10f).vec4()); // Material 3: pressed 10%
     ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4{0, 0, 0, 0});
     const bool triggered = ImGui::Selectable("##main", false, ImGuiSelectableFlags_None, {mainW, h});
     ImGui::PopStyleColor(4);

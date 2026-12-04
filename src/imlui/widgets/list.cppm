@@ -30,6 +30,27 @@ module :private;
 
 namespace imlui::md {
 
+namespace {
+
+/// Material 3's line heights of a list row's text: a headline (bodyLarge, or titleMedium for an expander) on a 24dp
+/// line, the supporting text (bodyMedium) on a 20dp line. ImGui's own lines are the font size (16 and 14dp), which
+/// packed two lines into 30dp of a 72dp row instead of 44dp.
+constexpr float headlineLine = 24.0f, supportingLine = 20.0f;
+
+/// Where the text of a row centered on `cy` goes: the headline's and the supporting text's tops, each line's text
+/// centered (its cap height) in its line, the lines stacked and centered on `cy`.
+struct RowLines {
+    float headline;
+    float supporting;
+};
+RowLines rowLines(float cy, TextStyle headline, bool two) {
+    const float head = dp(headlineLine), sub = two ? dp(supportingLine) : 0.0f;
+    const float top = cy - (head + sub) * 0.5f;
+    return {textTop(headline, top + head * 0.5f), textTop(TextStyle::BodyMedium, top + head + sub * 0.5f)};
+}
+
+} // namespace
+
 ImVec2 listItemSize(const ListItemOptions& o) {
     return {itemWidth(o.width, dp(320)), controlHeight(o.supporting.empty() ? 16 : 32)};
 }
@@ -57,8 +78,7 @@ bool listItem(const char* id, const ListItemOptions& o) {
         const Color sel = dis ? disabledContainer() : s.secondaryContainer;
         fillRoundRect(dl, p, {p.x + w, p.y + h}, rnd, sel.withAlpha(sel.a * st));
     }
-    float layer = dis ? 0.0f : stateLayer(iid, hov, act);
-    if (layer > 0) fillRoundRect(dl, p, {p.x + w, p.y + h}, rnd, s.onSurface.withAlpha(layer));
+    if (!dis) drawStateLayer(dl, {p, {p.x + w, p.y + h}, rnd}, s.onSurface, {iid, hov, act, focused});
 
     const float cy = p.y + h * 0.5f;
     const float pad = controlPadding(16);
@@ -84,11 +104,9 @@ bool listItem(const char* id, const ListItemOptions& o) {
         const std::string trailing = fitText(TextStyle::LabelSmall, o.trailingText, fit.trailing);
         drawTextV(dl, TextStyle::LabelSmall, right - measure(TextStyle::LabelSmall, trailing).x, cy, sub, trailing);
     }
-    const float hh = measure(TextStyle::BodyLarge, "Ag").y, sh = measure(TextStyle::BodyMedium, "Ag").y;
-    const float total = hh + (two ? sh : 0.0f);
-    const float y = cy - total * 0.5f;
-    drawTextFit(dl, TextStyle::BodyLarge, {x, y}, fit.text, fg, o.headline);
-    if (two) drawTextFit(dl, TextStyle::BodyMedium, {x, y + hh}, fit.text, sub, o.supporting);
+    const RowLines lines = rowLines(cy, TextStyle::BodyLarge, two);
+    drawTextFit(dl, TextStyle::BodyLarge, {x, lines.headline}, fit.text, fg, o.headline);
+    if (two) drawTextFit(dl, TextStyle::BodyMedium, {x, lines.supporting}, fit.text, sub, o.supporting);
     if (focused) focusRing(dl, p, {p.x + w, p.y + h}, rnd);
     return clicked;
 }
@@ -107,22 +125,17 @@ bool expander(const char* id, std::string_view title, std::string_view supportin
     const bool focused = focusVisible();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float rnd = dp(shape().medium);
-    float layer = dis ? 0.0f : stateLayer(iid, hov, act);
-    if (layer > 0) fillRoundRect(dl, p, {p.x + w, p.y + h}, rnd, s.onSurface.withAlpha(layer));
+    if (!dis) drawStateLayer(dl, {p, {p.x + w, p.y + h}, rnd}, s.onSurface, {iid, hov, act, focused});
     const float cy = p.y + h * 0.5f;
     const Color fg = dis ? disabledContent() : s.onSurface;
     const float pad = controlPadding(16);
     // The title and supporting text end 16dp before the expand icon, cut with an ellipsis.
     const float room = w - 2.0f * pad - dp(24) - dp(16);
-    if (two) {
-        float th = measure(TextStyle::TitleMedium, title).y, sh = measure(TextStyle::BodyMedium, supporting).y;
-        float y = cy - (th + sh) * 0.5f;
-        drawTextFit(dl, TextStyle::TitleMedium, {p.x + pad, y}, room, fg, title);
-        drawTextFit(dl, TextStyle::BodyMedium, {p.x + pad, y + th}, room, dis ? disabledContent() : s.onSurfaceVariant,
-                    supporting);
-    } else {
-        drawTextFit(dl, TextStyle::TitleMedium, {p.x + pad, textTop(TextStyle::TitleMedium, cy)}, room, fg, title);
-    }
+    const RowLines lines = rowLines(cy, TextStyle::TitleMedium, two);
+    drawTextFit(dl, TextStyle::TitleMedium, {p.x + pad, lines.headline}, room, fg, title);
+    if (two)
+        drawTextFit(dl, TextStyle::BodyMedium, {p.x + pad, lines.supporting}, room,
+                    dis ? disabledContent() : s.onSurfaceVariant, supporting);
     drawIcon(dl, *open ? "expand_less" : "expand_more", {p.x + w - pad - dp(12), cy}, 24.0f,
              dis ? disabledContent() : s.onSurfaceVariant);
     if (focused) focusRing(dl, p, {p.x + w, p.y + h}, rnd);
