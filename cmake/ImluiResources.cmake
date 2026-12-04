@@ -41,7 +41,8 @@
 #     10 % (text, fonts), as is otherwise (PNG, JPEG, small files), unless the manifest's `compress` says otherwise,
 #     and decompressed on first read.
 #     On Windows, an executable <target> also gets its file icon (Explorer, a pinned task bar button): imlui's own,
-#     unless imlui_set_app_icon says otherwise. The window's icon is the root's `icon` prop, at run time.
+#     unless imlui_add_app's ICON or imlui_set_app_icon says otherwise. The window's icon is the root's `icon` prop, at
+#     run time.
 #
 #   imlui_set_app_icon(<target> <file.ico>|NONE)
 #

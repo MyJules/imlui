@@ -16,12 +16,17 @@
 #     external/SDL/android-project), ImluiActivity and JAVA_SOURCES through javac and d8, a manifest and resources
 #     through aapt2, libmain.so stripped, stored uncompressed and 16 KB-aligned (zipalign -P 16), signed with
 #     apksigner. Not built by `all`: `cmake --build <dir> --target <target>_apk`. Everything else (warnings,
-#     imlui_add_resources) the app adds as for any target. The options only matter on Android, and are checked
-#     everywhere:
+#     imlui_add_resources) the app adds as for any target. The options other than ICON only matter on Android, and
+#     all are checked everywhere:
 #       PACKAGE       the application id, e.g. org.example.app (required on Android)
 #       LABEL         the name under the launcher icon (default: <target>); a string resource, imlui_app_label,
 #                     which RES_DIR may translate (values-fr/strings.xml)
-#       ICON          the launcher icon, a PNG (default: imlui's), as mipmap-xxxhdpi/ic_launcher.png
+#       ICON          the app's icon, a PNG (default: imlui's): on Android the launcher icon
+#                     (mipmap-xxxhdpi/ic_launcher.png), on Windows the executable's icon (Explorer, a pinned task bar
+#                     button), the PNG wrapped into an .ico as it is (imlui_rc --png-ico; 256 x 256 is the largest size
+#                     an .ico states; imlui_set_app_icon after this call replaces it, e.g. by a multi-size .ico). The
+#                     window's own icon is the root's `icon` prop, at run time, as for any app; macOS and Linux keep
+#                     an app's icon outside the executable
 #       VERSION_CODE  default 1; VERSION_NAME default 1.0
 #       MIN_SDK       default: the toolchain's ANDROID_PLATFORM (29), which libmain.so is built for; not lower
 #       TARGET_SDK    default: the newest platform installed in the SDK, whose android.jar the Java is compiled with
@@ -96,6 +101,22 @@ function(imlui_add_app target)
     if(NOT ANDROID)
         add_executable(${target} ${sources})
         target_link_libraries(${target} PRIVATE imlui::imlui)
+        if(WIN32)
+            # The executable's icon (ImluiResources.cmake): ICON wrapped into an .ico as it is (imlui_rc --png-ico, no
+            # pixel converted), else imlui's; an imlui_set_app_icon after this call replaces it.
+            if(DEFINED opt_ICON)
+                set(ico ${CMAKE_CURRENT_BINARY_DIR}/imlui_resources/${target}/app_icon.ico)
+                add_custom_command(OUTPUT ${ico}
+                    COMMAND imlui::imlui_rc --png-ico ${opt_ICON} ${ico}
+                    DEPENDS imlui::imlui_rc ${opt_ICON}
+                    COMMENT "Making ${target}'s icon from ${opt_ICON}"
+                    VERBATIM)
+                # A source of the target, so the icon is made before the .rc that includes it is compiled.
+                target_sources(${target} PRIVATE ${ico})
+                set_target_properties(${target} PROPERTIES IMLUI_APP_ICON ${ico})
+            endif()
+            _imlui_app_icon(${target})
+        endif()
         return()
     endif()
 

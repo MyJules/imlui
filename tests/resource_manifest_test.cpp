@@ -1021,3 +1021,47 @@ TEST(ResourceManifest, NotEmbeddedNamesTheSourceFolders) {
     EXPECT_TRUE(res.origin("app:/main.lua").starts_with("directory '"));
 }
 #endif
+
+// imlui_rc --png-ico: the PNG stored whole after a 22-byte icon header (imlui_add_app's ICON on Windows).
+TEST(PngIco, WrapsThePngAsItIs) {
+    const auto png = imlui::tools::readFile(std::filesystem::path{IMLUI_RESOURCES_DIR} / "icon/icon.png");
+    ASSERT_TRUE(png);
+    std::string error;
+    const auto ico = imlui::tools::pngIco(*png, error);
+    ASSERT_TRUE(ico) << error;
+    ASSERT_EQ(ico->size(), 22 + png->size());
+    const auto at = [&](std::size_t i) { return std::to_integer<unsigned>((*ico)[i]); };
+    const auto le16 = [&](std::size_t i) { return at(i) | at(i + 1) << 8; };
+    const auto le32 = [&](std::size_t i) { return le16(i) | le16(i + 2) << 16; };
+    EXPECT_EQ(le16(0), 0u); // reserved
+    EXPECT_EQ(le16(2), 1u); // an icon
+    EXPECT_EQ(le16(4), 1u); // one image
+    EXPECT_EQ(at(6), 0u);   // 256 wide (icon.png is 256 x 256), written as 0
+    EXPECT_EQ(at(7), 0u);
+    EXPECT_EQ(le16(10), 1u);  // planes
+    EXPECT_EQ(le16(12), 32u); // bits per pixel
+    EXPECT_EQ(le32(14), png->size());
+    EXPECT_EQ(le32(18), 22u);
+    EXPECT_TRUE(std::ranges::equal(std::span{*ico}.subspan(22), *png));
+}
+
+TEST(PngIco, StatesASmallImagesSize) {
+    // A PNG's signature and IHDR chunk (48 x 32), enough for the header.
+    std::vector<std::byte> png;
+    for (const unsigned b : {0x89u, 0x50u, 0x4eu, 0x47u, 0x0du, 0x0au, 0x1au, 0x0au, 0u, 0u, 0u, 13u, 0x49u, 0x48u,
+                             0x44u, 0x52u, 0u, 0u, 0u, 48u, 0u, 0u, 0u, 32u, 8u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, 0u})
+        png.push_back(static_cast<std::byte>(b));
+    std::string error;
+    const auto ico = imlui::tools::pngIco(png, error);
+    ASSERT_TRUE(ico) << error;
+    EXPECT_EQ(std::to_integer<unsigned>((*ico)[6]), 48u);
+    EXPECT_EQ(std::to_integer<unsigned>((*ico)[7]), 32u);
+}
+
+TEST(PngIco, RefusesWhatIsntAPng) {
+    std::string error;
+    const std::string jpeg = "ÿØÿà not a PNG at all, but long enough for the header";
+    EXPECT_FALSE(imlui::tools::pngIco(std::as_bytes(std::span{jpeg}), error));
+    EXPECT_EQ(error, "not a PNG file");
+    EXPECT_FALSE(imlui::tools::pngIco({}, error));
+}

@@ -13,6 +13,9 @@
 //         `mount()` mounts that archive
 //     imlui_rc --list <manifest> <listing file>
 //         writes the manifest's file list (manifestListing()), only when it changed
+//     imlui_rc --png-ico <png> <ico>
+//         writes a Windows icon holding the PNG as it is (pngIco()), only when it changed: imlui_add_app's ICON, the
+//         same image the Android launcher icon is made from, becomes the executable's icon
 //
 // The dependency file lists the scanned folders, so adding or removing a file reruns imlui_rc, but on Windows Ninja
 // reads folder times from the parent folder's listing, which NTFS updates lazily. So the build also runs
@@ -43,6 +46,12 @@ export namespace imlui::tools {
 
 /// The tool: `args` are the arguments after the program name, UTF-8 (toolMain()); returns the process exit code.
 [[nodiscard]] int runRc(std::vector<std::string> args);
+
+/// A Windows icon (.ico) holding `png` as its one image, unchanged: an icon entry may be a whole PNG file (Windows Vista
+/// and later decode it), so no pixel is converted. The entry's size is the PNG's, from its IHDR chunk; 256 or more is
+/// written as 0, which the format reads as 256 (a larger image is scaled down by Windows). nullopt, with the reason in
+/// `error`, when `png` isn't a PNG.
+[[nodiscard]] std::optional<std::vector<std::byte>> pngIco(std::span<const std::byte> png, std::string& error);
 
 /// True when `name` can name a generated module and namespace: lowercase ASCII letters, digits and `_`, starting
 /// with a letter.
@@ -336,7 +345,65 @@ bool isResourceIdentifier(std::string_view name) {
     return true;
 }
 
+std::optional<std::vector<std::byte>> pngIco(std::span<const std::byte> png, std::string& error) {
+    // The signature, then the IHDR chunk first (length 13, type, width, height: big-endian).
+    constexpr std::array<std::uint8_t, 8> signature{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+    const auto byte = [&](std::size_t i) { return std::to_integer<std::uint32_t>(png[i]); };
+    const auto big32 = [&](std::size_t i) { return byte(i) << 24 | byte(i + 1) << 16 | byte(i + 2) << 8 | byte(i + 3); };
+    if (png.size() < 33 || !std::ranges::equal(png.first(8), signature, {}, [](std::byte b) {
+            return std::to_integer<std::uint8_t>(b);
+        })) {
+        error = "not a PNG file";
+        return std::nullopt;
+    }
+    if (big32(8) != 13 || !std::ranges::equal(png.subspan(12, 4), std::string_view{"IHDR"}, {},
+                                              [](std::byte b) { return std::to_integer<char>(b); })) {
+        error = "a PNG without an IHDR chunk first";
+        return std::nullopt;
+    }
+    const std::uint32_t width = big32(16);
+    const std::uint32_t height = big32(20);
+    if (width == 0 || height == 0) {
+        error = "a PNG of no size";
+        return std::nullopt;
+    }
+    if (png.size() > std::numeric_limits<std::uint32_t>::max() - 22) {
+        error = "a PNG too large for an icon";
+        return std::nullopt;
+    }
+    // ICONDIR (reserved, type 1 = icon, one image), one ICONDIRENTRY (width, height, colors, reserved, planes, bits
+    // per pixel, size, offset), then the image: little-endian.
+    std::vector<std::byte> ico;
+    ico.reserve(22 + png.size());
+    const auto put = [&](std::uint32_t value, int bytes) {
+        for (int i = 0; i < bytes; ++i)
+            ico.push_back(static_cast<std::byte>((value >> (8 * i)) & 0xffu));
+    };
+    put(0, 2);
+    put(1, 2);
+    put(1, 2);
+    put(width >= 256 ? 0 : width, 1);
+    put(height >= 256 ? 0 : height, 1);
+    put(0, 1);
+    put(0, 1);
+    put(1, 2);
+    put(32, 2);
+    put(static_cast<std::uint32_t>(png.size()), 4);
+    put(22, 4);
+    ico.insert(ico.end(), png.begin(), png.end());
+    return ico;
+}
+
 int runRc(std::vector<std::string> args) {
+    if (args.size() == 3 && args[0] == "--png-ico") {
+        const auto png = readFile(pathFromUtf8(args[1]));
+        if (!png) return fail("can't read '" + args[1] + "'");
+        std::string error;
+        const auto ico = pngIco(*png, error);
+        if (!ico) return fail("'" + args[1] + "': " + error);
+        if (!writeIfChanged(pathFromUtf8(args[2]), *ico)) return fail("can't write '" + args[2] + "'");
+        return 0;
+    }
     if (args.size() == 3 && args[0] == "--list") {
         std::string error;
         const auto manifest = loadManifest(pathFromUtf8(args[1]), error);
@@ -352,7 +419,8 @@ int runRc(std::vector<std::string> args) {
     if (devPaths || sourceDirs || packed) args.erase(args.begin());
     if (args.size() != 3)
         return fail("usage: imlui_rc [--dev-paths | --source-dirs | --packed] <manifest> <name> <output folder>\n"
-                    "       imlui_rc --list <manifest> <listing file>");
+                    "       imlui_rc --list <manifest> <listing file>\n"
+                    "       imlui_rc --png-ico <png> <ico>");
     const std::string name{args[1]};
     if (!isResourceIdentifier(name)) return fail("invalid name '" + name + "'");
     std::string error;
