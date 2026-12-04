@@ -40,8 +40,8 @@ export namespace imlui {
 /// Signals: onClosed(self)
 /// Two-way: open
 ///
-/// Escape (or anything else that closes the popup) writes open = false, then emits onClosed. A skin may play an exit
-/// after that (Fluent's fade and scale): the dialog is still drawn, inert, until it ends.
+/// Escape or Back (or anything else that closes the popup) writes open = false, then emits onClosed. A skin may play
+/// an exit after that (Fluent's fade and scale): the dialog is still drawn, inert, until it ends.
 ///
 /// ImGui shows one popup per level, so of sibling dialogs (at the same popup level) open at the same time, one is
 /// shown: a dialog whose `open` turns true while another is up waits, and opens the frame after that one closes.
@@ -112,11 +112,11 @@ namespace imlui {
 
 void Dialog::declare(TypeBuilder<Dialog>& type) {
     type.doc("A Material basic dialog: modal, centered over a scrim, with `extraLarge` corners and a `headlineSmall` "
-             "title; Escape closes it. It stacks its children. Non-visual.\n"
+             "title; Escape or Back closes it. It stacks its children. Non-visual.\n"
              "Raw `width`: a fixed width; unset, 280-560dp fitting the content. A dialog opened from another's content "
              "shows above it; of sibling dialogs one shows at a time (the others wait, still `open`).")
         .property("open", &Dialog::open, &Dialog::setOpen)
-        .doc("Two-way. Shows the dialog (`false` by default). Closing it (Escape) writes `false`.")
+        .doc("Two-way. Shows the dialog (`false` by default). Closing it (Escape, Back) writes `false`.")
         .property("title", &Dialog::title, &Dialog::setTitle)
         .doc("The headline; `\"\"` for none.")
         .property("icon", &Dialog::icon, &Dialog::setIcon)

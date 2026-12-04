@@ -232,6 +232,38 @@ with the theme's window background, sends `SDL_SendAndroidMessage(Window::androi
 background turns light or dark, and the activity applies it on its UI thread
 ([Getting started](getting-started.md#android-in-progress)).
 
+### Back
+
+**Back** is Android's Back button or back gesture, or a keyboard's Browser Back key on a desktop: SDL delivers both as
+the key `SDL_SCANCODE_AC_BACK`, which ImGui's backend turns into `ImGuiKey_AppBack`. On Android SDL's views pass the
+Back key to the app as it is (`SDLActivity.handleKeyEvent` consumes it), whatever `SDL_HINT_ANDROID_TRAP_BACK_BUTTON`
+says: the hint only changes `SDLActivity.onBackPressed`, which a Back the views didn't consume reaches. imlui leaves it
+alone. One press does the first
+of these that applies, innermost first (`imlui.runtime.back_press`, the press taken once per frame by `back::take()`):
+
+1. A `shortcut("AppBack", fn)` of the app takes it, at the start of the frame (`native.shortcutPressed`), before
+   anything else.
+2. While the tree renders, the top-most `Dialog` or `ModalNavigationDrawer` closes, on the same conditions as for
+   Escape (no popup over it, `popupOver`; not inert; the drawer focused) and not while a text field is being typed
+   in: `back::dismissPressed()` where they read Escape (`md::modalCloseRequested`, `md::beginModalDrawerWindow`, so
+   both skins).
+3. After the tree and the overlays, `back::finishFrame()`: an active text field stops being edited (its text kept;
+   `ImGui::ClearActiveID`), else the top popup closes unless it is modal (a menu, a `ComboBox`'s list, a flyout:
+   `ClosePopupToLevel`, what ImGui's Escape does in `NavUpdateCancelRequest`); a modal one left open (a dialog that
+   couldn't close on this press: a popup closed over it a frame ago, or inert while it leaves) keeps the press, so
+   Back never reaches the app under a modal dialog.
+4. Else the Engine runs `ui.__back` (`Engine::runBackHandlers`): the `onBack` handlers, the newest first, until one
+   returns `true`; else the platform's default: on Android `minimizeWindow()`, which moves the task to the
+   background with the process kept, as Android does for a root activity (not `SDL_SendAndroidBackButton`, which
+   would finish the activity and end the app); on a desktop nothing.
+
+Steps 2 to 4 happen at the press's frame, so one press closes one surface; a menu closed over a dialog leaves the
+dialog to the next press (its `popupOver` record is a frame old). Escape is not Back: it keeps its own handling and
+never reaches `onBack`. On Android the soft keyboard takes the Back that hides it before the app sees a key; the field
+stays active (step 3 stops it on the next press). The test harness (`imlui::testing::HeadlessFrame`) runs steps 3 and
+4 after its tree and overlays like the Engine, so tests inject `AppBack` (`native.injectKey`) and see the default as a
+`WindowAction::Minimize` (`setWindowActionHandler`).
+
 ### Rendering a frame
 
 `renderFrame()` renders one complete frame:
@@ -251,7 +283,8 @@ background turns light or dark, and the activity applies it on its UI thread
    the whole heap (about 20 ms a frame on the bench's `loader` at 5000 rows, a `Loader` whose item changes every frame).
 4. Renders the root element, inside `luaui::renderProtected` (see the error overlay below).
 5. Renders **overlays**: the children of `ui.__overlays`, protected the same way. Today that's the app-wide
-   `Snackbar` driven by `snackbar()`. Overlays draw above everything else.
+   `Snackbar` driven by `snackbar()`. Overlays draw above everything else. Then a **Back** press that nothing took
+   ends here (`back::finishFrame()`, and `ui.__back` for what is left: see [Back](#back)).
 6. Draws the **error overlay** if any script errors were recorded, and checks the fresh-reload hotkey
    (`ReloadControls`, `imlui.app.reload_controls`; the reload runs before the next frame). Then the zoom shortcuts
    are handled, after the
@@ -2037,6 +2070,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | `imlui.runtime.owned_windows` | What dead elements made in ImGui (namespace `imlui::windows`): `Owner` (every element's, `Element::ownedState()`: releases its windows, tables and state storage entries when destroyed), `Scope` (makes one current while its element renders), `note()` / `noteTable()` / `noteStorage(key)` / `noteChildWindowsSince(n)` (into the current Owner), `collect()` (the Engine, after each frame), `pendingCount`, `clear` |
 | `imlui.runtime.animation` | Per-id animated values in one store, each requesting frames while it moves and stepping once a frame: `animate` (exponential smoothing to a target; `fractionEpsilon`, `pixelEpsilon`, `animateKeepFrames`), `tween` (a fixed duration along an `Easing`, or a CSS `CubicBezier`, a design system's curve; `ease`, `easingNames`, `easingByName`), `spring` (stiffness and damping ratio, keeping its velocity), `animateColor` (per channel), `jumpTo`, `forget`, `hasValue`, `valueOf`, `channelId` (namespace `imlui::md`). The animation core: the common props that ease and the widgets and skins all step their motion here |
 | `imlui.runtime.touch_scroll` | Touch-driven scrolling (namespace `imlui::touch`): a touch press held until it moves past the slop (`pressHeld`, `heldTap` for widgets that wait), the innermost scroll view that `offer`s itself along the drag's axis taking it with the offered views around it along that axis (the chain: each frame's move, the finger's or the fling's, goes to the innermost view as far as its range goes and the rest outwards, from what each view reported last frame through `scrolled`; `scrollDelta`, `holdActive`: ImGui's active item moves to the view), the fling after a fast release, the overscroll of what no view of the chain takes (`overscroll`: rubber-banded while held, bounded by `overscrollLimit`, a critically damped spring back, a fling's bounce), the press's `zoomView` (the innermost zoomable view under it) and `takePress` (a second finger: the view zooms instead of scrolling), `claimPinch` / `pinchClaimed` (the innermost element under the mouse takes a trackpad's pinch), `wheelZoom` / `claimWheelZoom` / `wheelZoomClaimed` (Ctrl + mouse wheel: the innermost zoomable view under the mouse takes it, and the app's own Ctrl + wheel zoom leaves it), `claimPress` (a `Canvas` keeping its fingers) |
+| `imlui.runtime.back_press` | Back (namespace `imlui::back`, see [Back](#back)): `pending` (`ImGuiKey_AppBack` went down this frame, not taken), `take` (once per press), `dismissPressed` (Escape, or Back taken unless a text field is being typed in: what a `Dialog` and a modal drawer close on), `finishFrame` (after the tree: an active text field stops, the top non-modal popup closes; true when the app's `onBack` handlers get it) |
 | `imlui.runtime.safe_area` | The safe area (see [Safe area](#safe-area)): `SafeInsets`, `setPlatformSafeArea` (the Engine, from the window), `injectSafeArea` / `injectedSafeArea` (dp; `native.injectSafeArea`), `applySafeArea` (after `ImGui::NewFrame()`: the main viewport's work rect inset by it), `safeAreaInsets` (this frame's, from the work rect) |
 | `imlui.runtime.draw_transform` | The visual props on the draw lists (namespace `imlui::draw`): `DrawMark` and `mark` (where an element's drawing begins), `DrawTransform` and `transform` (its vertices' alpha and positions, its clip rects, its child windows' draw lists, the foreground draw list's vertices), `setLayerBound` (a `Box` layer's bound) |
 

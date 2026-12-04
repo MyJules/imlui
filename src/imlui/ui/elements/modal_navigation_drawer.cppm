@@ -17,7 +17,7 @@ import imlui.ui.enum_names;
 export namespace imlui {
 
 /// A sheet over a scrim, above everything, with its children stacked in a scrolling region. Clicking the scrim
-/// or pressing Escape closes it: `open` becomes false, then `onClosed` fires. Non-visual.
+/// or pressing Escape or Back closes it: `open` becomes false, then `onClosed` fires. Non-visual.
 ///
 /// Props:   open = false, width = 360 (dp), align = "start" ("center", "end"; the children's, StackAlign)
 /// Raw:     spacing, cull
@@ -59,7 +59,7 @@ namespace imlui {
 void ModalNavigationDrawer::declare(TypeBuilder<ModalNavigationDrawer>& type) {
     type.doc("A modal navigation drawer: a sheet sliding in from the left over a scrim, above the app content. Its "
              "children (`NavigationItem`s as drawer items, ...) stack in a scrolling region; `spacing` and `align` "
-             "work as on a `Column`. Clicking the scrim or pressing Escape closes it.\n"
+             "work as on a `Column`. Clicking the scrim, Escape or Back closes it.\n"
              "Non-visual: put it anywhere, e.g. in the `ApplicationWindow`.")
         .property("open", &ModalNavigationDrawer::open, &ModalNavigationDrawer::setOpen)
         .doc("Shown while true. **Two-way**: closing writes `false` back to a plain value or a `bind(...)`. A "
@@ -68,7 +68,7 @@ void ModalNavigationDrawer::declare(TypeBuilder<ModalNavigationDrawer>& type) {
         .property("width", &ModalNavigationDrawer::width, &ModalNavigationDrawer::setWidth)
         .doc("The sheet's width (dp), at most 80% of the window.")
         .signal<>("onClosed")
-        .doc("Called when the scrim or Escape closes the drawer, after `open` was updated.")
+        .doc("Called when the scrim, Escape or Back closes the drawer, after `open` was updated.")
         .nonVisual();
     stackProps(type);
 }

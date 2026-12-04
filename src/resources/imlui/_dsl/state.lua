@@ -565,6 +565,39 @@ function ui.__quit()
     for i = 1, liveFns(quitCallbacks, fns) do callReporting(fns[i]) end
 end
 
+local backCallbacks = {} -- records (see newRecord)
+--- Calls fn() when Back is pressed (Android's Back button or gesture, a keyboard's Browser Back key) and nothing in the
+--- UI took it: no dialog, drawer, menu or popup closed on it, no text field stopped. fn returns true when it handled
+--- it (went back a page); anything else passes it on. The newest runs first; when none handles it, the platform's
+--- default applies (Android: minimizeWindow(); a desktop: nothing). Scoped like onFrame: inside a component instance
+--- or delegate, dropped with it. Returns a function that removes it.
+function ui.onBack(fn)
+    if type(fn) ~= "function" then error("onBack: a function expected, got " .. type(fn), 2) end
+    local rec = newRecord(fn)
+    addRecord(backCallbacks, rec)
+    return function()
+        dropRecord(rec)
+        removeFrom(backCallbacks, rec)
+    end
+end
+
+--- Called by the engine at the end of a frame on which Back was pressed and nothing in the UI took it: runs the
+--- onBack callbacks, the newest first, until one returns true; else the platform's default. One that raises an error
+--- is reported and counts as not handled.
+function ui.__back()
+    local fns = {}
+    for i = liveFns(backCallbacks, fns), 1, -1 do
+        local ok, handled = xpcall(fns[i], debug.traceback)
+        if not ok then
+            ui.reportError(dsl.display(handled))
+        elseif handled == true then
+            return
+        end
+    end
+    -- Android leaves the app as it does a root activity: to the home screen, the app kept in memory.
+    if ui.isPlatform("android") then ui.minimizeWindow() end
+end
+
 --- Calls fn() when the key chord `keys` ("F11", "Ctrl+S", "Ctrl+Shift+P") is pressed: once per press, not on key
 --- repeat, wherever the focus is, unless a focused window or an active item claims the chord (a text field keeps its
 --- Ctrl+A, and any plain key while typing). Raises an error at the call for a chord it can't read. Scoped like

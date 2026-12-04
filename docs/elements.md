@@ -658,8 +658,9 @@ numbers, booleans, `nil`, and comments); an area name alone is not text (`loadLa
 ### Dialog
 
 A Material basic dialog: modal, centered over a scrim, `extraLarge` corners, a `headlineSmall` title. Escape
-closes it. It stacks its children. Non-visual. A dialog may open another one from its content: the nested dialog
-shows above it, and Escape closes the top-most dialog (or a menu opened from it) first. Sibling dialogs (not
+closes it, and so does [Back](lua-api.md#onbackfn---stop) (Android's Back button or gesture; first it stops a text
+field in the dialog being typed in). It stacks its children. Non-visual. A dialog may open another one from its content: the nested dialog
+shows above it, and Escape or Back closes the top-most dialog (or a menu opened from it) first. Sibling dialogs (not
 nested in one another) show one at a time: one whose `open` turns true while another is shown waits, still
 `open`, and shows the frame after the other closes. Under `design = "fluent"` a dialog that closes (Escape, or
 `open` set to `false`) fades and shrinks out over 250ms, with its backdrop, as Fluent UI React v9's does: `open` is
@@ -668,7 +669,7 @@ dialog opened again on the way out comes back from where it was. Under Material 
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `open` | bool | `false` | **two-way.** Shows the dialog. Closing it (Escape) writes `false`. |
+| `open` | bool | `false` | **two-way.** Shows the dialog. Closing it (Escape, Back) writes `false`. |
 | `title` | string | `""` | Headline. |
 | `icon` | icon | `""` | Hero icon above the title, which is then centered. |
 | `actions` | list | — | *Raw.* The action buttons, a list of elements (`actions = { Button { ... }, Button { ... } }`; a `Repeater` or `If` among them is spliced in): a row at the bottom, below the content, laid out per the design: Material 3's 24dp below the content and 8dp apart, Fluent 2's (v9's DialogActions) 8dp and 8dp. The row ends at the content's right edge (the dialog is at least as wide as its actions), or starts at its left edge (`actionsPosition`). Actions that fill (`Spacer { fill = true }`, `fillWidth = true`) share the width the others leave, as in a [Row](#row): `{ Button { "Help" }, Spacer { fill = true }, Button { "OK" } }` is a start group and an end group. The elements are the dialog's children (`self.parent`). An element given alone instead of a list is reported. |
@@ -1338,8 +1339,8 @@ NavigationRail {
 A modal navigation drawer: a scrim (`scrim` at 32%) over the whole window and a `surfaceContainerLow` sheet that
 slides in from the left, with `large` rounded corners on its right edge. It draws above the app content. Its
 children are stacked in a scrolling region with 12dp padding, in drawer style, so `NavigationItem`s render as
-drawer items. Clicking the scrim or pressing Escape closes it (Escape is left to a menu or popup opened from the
-drawer first). Non-visual: put it anywhere, for example as a child of the `ApplicationWindow`.
+drawer items. Clicking the scrim or pressing Escape or [Back](lua-api.md#onbackfn---stop) closes it (the key is left
+to a menu or popup opened from the drawer first). Non-visual: put it anywhere, for example as a child of the `ApplicationWindow`.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -1347,7 +1348,7 @@ drawer first). Non-visual: put it anywhere, for example as a child of the `Appli
 | `width` | number | `360` | Sheet width in dp, at most 80% of the window. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
 
-**Signals:** `onClosed(self)` when the scrim or Escape closes it, after `open` was updated.
+**Signals:** `onClosed(self)` when the scrim, Escape or Back closes it, after `open` was updated.
 **Two-way:** `open`, in three forms:
 
 - **A plain value** (`open = false`, opened with `drawer.open = true` through its `id`): closing writes `false`

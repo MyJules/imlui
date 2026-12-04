@@ -4,6 +4,7 @@ export module imlui.widgets.dialog;
 import std;
 
 import imgui;
+import imlui.runtime.back_press;
 import imlui.runtime.owned_windows;
 import imlui.color;
 import imlui.theme.dpi;
@@ -30,13 +31,14 @@ void endDialog();
 /// (centered in the main viewport, `minW`..`maxW` wide, at most 90% of its height, fitting its content) and begins it.
 /// The caller pushes its style before and pops it after. Returns whether it is shown; when it isn't, `*open` is false.
 bool beginModal(const char* title, bool* open, float minW, float maxW);
-/// After beginModal() returned true: closes and ends the modal when `*open` turned false, or on Escape unless a popup
-/// over it takes the key (a nested dialog, a menu opened from it, or one that the press closed: ImGui's nav did, in
-/// NewFrame) or it is inert (beginInert: an exiting element). Returns true when it closed (`*open` false): the caller
-/// draws nothing then. modalCloseRequested() then closeModal(), for a skin whose dialog closes at once.
+/// After beginModal() returned true: closes and ends the modal when `*open` turned false, or on Escape or Back
+/// (back::dismissPressed: not while a text field is being typed in) unless a popup over it takes the key (a nested
+/// dialog, a menu opened from it, or one that the press closed: ImGui's nav did, in NewFrame) or it is inert
+/// (beginInert: an exiting element). Returns true when it closed (`*open` false): the caller draws nothing then.
+/// modalCloseRequested() then closeModal(), for a skin whose dialog closes at once.
 bool closeModalOnRequest(bool* open);
 /// closeModalOnRequest()'s test alone, for a skin whose dialog plays an exit before it goes: sets `*open` to false on
-/// Escape (as above) and returns whether `*open` is false, the modal still begun.
+/// Escape or Back (as above) and returns whether `*open` is false, the modal still begun.
 bool modalCloseRequested(bool* open);
 /// Closes and ends the current modal (begun by beginModal()): the end of a dialog's exit.
 void closeModal();
@@ -86,9 +88,10 @@ bool closeModalOnRequest(bool* open) {
 bool modalCloseRequested(bool* open) {
     // Not inside an inert scope (an exiting element, an exiting dialog): it takes no input, and ImGui's keys don't
     // read the item flag.
-    const bool escape =
-        inertDepth() == 0 && ImGui::IsKeyPressed(ImGuiKey_Escape) && !popupOver(ImGuiPopupFlags_AnyPopupId);
-    if (*open && !escape) return false;
+    // Back is taken last: only by the dialog that closes on it.
+    const bool dismiss =
+        *open && inertDepth() == 0 && !popupOver(ImGuiPopupFlags_AnyPopupId) && back::dismissPressed();
+    if (*open && !dismiss) return false;
     *open = false;
     return true;
 }
