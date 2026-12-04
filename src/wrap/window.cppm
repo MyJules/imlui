@@ -144,6 +144,12 @@ public:
     /// the title bar to dark mode; Windows 11 also takes both colors exactly. Calls with unchanged colors do
     /// nothing; other platforms ignore it.
     void setTitleBarColors(std::array<float, 3> background, std::array<float, 3> text);
+    /// On Android, setTitleBarColors() asks the activity for the system bars' icons that suit `background`: SDL's
+    /// SDL_SendAndroidMessage(androidSystemBarsCommand, light), where `light` is 1 for a light background (dark icons)
+    /// and 0 for a dark one, sent when it changes. The app's activity (a subclass of SDL's SDLActivity) applies it in
+    /// onUnhandledMessage (WindowInsetsController.setSystemBarsAppearance); one that doesn't know it logs it and goes
+    /// on.
+    static constexpr std::uint32_t androidSystemBarsCommand = 0x8100;
     /// Sets the size in screen coordinates.
     void setSize(int w, int h);
     /// Sets the size in unscaled units (dp at 100 %): multiplied by the content scale, which is in screen coordinates
@@ -174,6 +180,18 @@ public:
     /// dp() needs. SDL's window display scale without the pixel density (which ImGui applies itself, as its
     /// framebuffer scale, and rasterizes fonts at): 1.5 at 150 % Windows scaling, 1 on a Retina Mac (density 2).
     [[nodiscard]] float contentScale() const;
+    /// Insets from the window's edges.
+    struct Insets {
+        float top = 0.0f, right = 0.0f, bottom = 0.0f, left = 0.0f;
+    };
+    /// The safe area's insets in window coordinates (ImGui's units): how far the system bars (a phone's status bar,
+    /// navigation or gesture bar) and the display cutout reach into the window, from SDL_GetWindowSafeArea. All 0 on
+    /// a desktop and before open(). Kept up to date from SDL_EVENT_WINDOW_SAFE_AREA_CHANGED and every resize
+    /// (rotation); a change wakes the frame loop.
+    [[nodiscard]] Insets safeArea() const;
+    /// safeArea() in dp at 100 % (divided by the content scale, as scaledSize()).
+    [[nodiscard]] Insets scaledSafeArea() const;
+
     /// The refresh rate in Hz of the monitor the window overlaps most (the primary one when it overlaps none); 0 when
     /// it isn't known. Looked up again only after the window moved or was resized, or the monitors changed.
     [[nodiscard]] int refreshRate();
@@ -192,6 +210,8 @@ private:
     /// endPoll(), then rethrows what a callback threw inside the event watch (m_eventError), if anything.
     void finishPoll();
     void onContentScale(float scale);
+    /// Reads the safe area again (SDL_GetWindowSafeArea) into m_safeArea; true when it changed.
+    bool updateSafeArea();
     /// The event is about the app's own window (not a secondary viewport's, and not about no window at all).
     [[nodiscard]] bool isMainWindowEvent(const SDL_Event& event) const;
     /// Creates the OS window for `backend` and attaches it. False (the window gone again) when it can't.
@@ -228,6 +248,7 @@ private:
     std::pair<int, int> m_size{1, 1};
     std::optional<std::tuple<std::vector<std::uint8_t>, int, int>> m_icon; ///< set before open(): RGBA, width, height
     float m_scale = 1.0f;
+    Insets m_safeArea;                ///< safeArea(), window coordinates
     std::optional<int> m_refreshRate; ///< refreshRate(), until the window moves or the monitors change
     std::string m_title;
     std::optional<std::pair<std::array<float, 3>, std::array<float, 3>>> m_titleBarColors;
@@ -530,6 +551,7 @@ bool Window::open(GraphicsApi requested) {
               m_backend->description());
     // The script was loaded at the primary monitor's scale; the window's may be another (it opened elsewhere).
     onContentScale(contentScaleOf(m_window));
+    updateSafeArea();
     m_hadEvents = false;
     return true;
 }
@@ -552,6 +574,7 @@ void Window::destroy() {
     if (m_window) {
         SDL_DestroyWindow(m_window);
         m_window = nullptr;
+        m_safeArea = {};
     }
     if (m_sdlInitialized) {
         {
@@ -604,6 +627,7 @@ void Window::watchMainEvent(const SDL_Event& event) {
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         // A resize step sends both: the new size, then an expose at that size, rendered only once.
         m_hadEvents = true;
+        updateSafeArea(); // the frame rendered here lays out in the new size's safe area
         refreshDuringEvents(true);
         break;
     case SDL_EVENT_WINDOW_EXPOSED: refreshDuringEvents(false); break;
@@ -648,6 +672,12 @@ void Window::handleEvent(const SDL_Event& event) {
     case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED: m_refreshRate.reset(); break;
     default: break;
     }
+    // The system bars moved (shown, hidden, three buttons for gestures, a rotation) or the window changed size: a
+    // frame with the new safe area.
+    if ((event.type == SDL_EVENT_WINDOW_SAFE_AREA_CHANGED || event.type == SDL_EVENT_WINDOW_RESIZED ||
+         event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) &&
+        isMainWindowEvent(event) && updateSafeArea())
+        m_hadEvents = true;
     // Pen, finger and pinch events (imlui.input.pointer_input), and the pen's mouse events marked as the pen's.
     if (forwardPointerEvent(event, m_window, queued)) m_hadEvents = true;
     switch (event.type) {
@@ -687,6 +717,35 @@ void Window::handleEvent(const SDL_Event& event) {
     case SDL_EVENT_DROP_COMPLETE: m_hadEvents = true; break;
     default: break;
     }
+}
+
+bool Window::updateSafeArea() {
+    Insets in;
+    if (m_window) {
+        SDL_Rect safe{};
+        int w = 0, h = 0;
+        SDL_GetWindowSize(m_window, &w, &h);
+        if (SDL_GetWindowSafeArea(m_window, &safe) && safe.w > 0 && safe.h > 0) {
+            in.top = static_cast<float>(std::max(0, safe.y));
+            in.left = static_cast<float>(std::max(0, safe.x));
+            in.bottom = static_cast<float>(std::max(0, h - (safe.y + safe.h)));
+            in.right = static_cast<float>(std::max(0, w - (safe.x + safe.w)));
+        }
+    }
+    const bool changed = in.top != m_safeArea.top || in.right != m_safeArea.right || in.bottom != m_safeArea.bottom ||
+                         in.left != m_safeArea.left;
+    if (changed)
+        log::info("safe area insets: top {:.0f}, right {:.0f}, bottom {:.0f}, left {:.0f}", in.top, in.right, in.bottom,
+                  in.left);
+    m_safeArea = in;
+    return changed;
+}
+
+Window::Insets Window::safeArea() const { return m_safeArea; }
+
+Window::Insets Window::scaledSafeArea() const {
+    const float s = m_scale > 0.0f ? m_scale : 1.0f;
+    return {m_safeArea.top / s, m_safeArea.right / s, m_safeArea.bottom / s, m_safeArea.left / s};
 }
 
 void Window::onContentScale(float scale) {
@@ -913,6 +972,16 @@ void Window::setTitleBarColors(std::array<float, 3> background, std::array<float
     const COLORREF caption = colorRef(background), captionText = colorRef(text);
     DwmSetWindowAttribute(hwnd, captionColor, &caption, sizeof caption);
     DwmSetWindowAttribute(hwnd, textColor, &captionText, sizeof captionText);
+#elif defined(__ANDROID__)
+    // The system bars' icons follow the app: dark icons over a light background, light ones over a dark one. Android
+    // sets that from the activity's UI thread only, so it is asked of the activity (SDL_SendAndroidMessage: SDL's
+    // SDLActivity.onUnhandledMessage, on that thread), which applies it if it knows androidSystemBarsCommand.
+    (void)text;
+    const float luma = 0.2126f * background[0] + 0.7152f * background[1] + 0.0722f * background[2];
+    const bool isDark = luma < 0.5f;
+    if (m_titleBarDark == isDark) return;
+    m_titleBarDark = isDark;
+    SDL_SendAndroidMessage(androidSystemBarsCommand, isDark ? 0 : 1);
 #endif
 }
 

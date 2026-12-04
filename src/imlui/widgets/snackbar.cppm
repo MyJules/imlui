@@ -73,9 +73,8 @@ SnackbarResult snackbar(const SnackbarContent& content, float t) {
     const Scheme& s = scheme();
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const float ease = 1.0f - (1.0f - t) * (1.0f - t);
-    ImGui::SetNextWindowPos(
-        {vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y - dp(16) + dp(24) * (1 - ease)},
-        ImGuiCond_Always, {0.5f, 1.0f});
+    ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x * 0.5f, overlayBottom() - dp(16) + dp(24) * (1 - ease)},
+                            ImGuiCond_Always, {0.5f, 1.0f});
     // The width comes from the content, not from the window: the message, then the gaps and the actions (`right`;
     // the gaps are explicit, not the theme's ItemSpacing), plus the padding, within 344-672dp (less on a narrow
     // viewport, which wins). A spacer pushes the actions to the right edge.

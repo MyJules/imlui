@@ -799,6 +799,7 @@ The UI can adapt to the window with the Material 3 **window size classes**, pick
 |---|---|
 | `windowSize() -> w, h` | The window's size in dp: pixels / `dpiScale()`, so zooming in makes it smaller. It's the last rendered frame's size (the display size before the first frame). |
 | `sizeClass() -> name` | The size class of `windowSize()`'s width. |
+| `safeArea() -> { top, right, bottom, left }` | The [safe area](elements.md#the-safe-area)'s insets in dp, this frame's: how far a phone's status bar, navigation or gesture bar and display cutout reach into the window. All `0` on a desktop. The `ApplicationWindow` already keeps its content inside (unless `safeArea = false`), so an app reads it only to draw under the bars itself. |
 | `sizeClassFor(w) -> name` | The size class of any width in dp. |
 | `setWindowSize(w, h)` | Resizes the native window to `w` x `h` dp, scaled by the monitor content scale (not by the zoom), like the root `ApplicationWindow`'s `width`/`height`. Applied after the current frame. |
 | `pickSizeClass(t, class) -> value` | `t[class]`, else the value for the nearest smaller class that `t` has, else the smallest one it has. `false` counts as a value. `Responsive` uses it. |
@@ -1240,12 +1241,19 @@ Canvas { height = 400,
 Outside a canvas, `native.pen()` and `native.touches()` read the pen and the fingers as this frame's events left
 them ([below](#native)).
 
+**Nothing stays hovered after a tap.** When the finger that drives ImGui's mouse lifts, the mouse goes away (it has no
+position) on the next frame: the release itself is handled where the finger was, so the tap clicks, a drag flings and
+a long press ends as before, and then nothing keeps its hover look or its tooltip, as on any touch UI. A mouse and a
+pen stay where they are.
+
 ## Snackbar
 
 ### `snackbar(text, opts?)`
 
 Shows a brief message at the bottom of the window. There is one app-wide snackbar, and a new call replaces the
-current message. It's rendered as an overlay above everything else.
+current message. It's rendered as an overlay above everything else, inside the [safe area](elements.md#the-safe-area)
+(above a phone's gesture or navigation bar) and above a bottom [`NavigationBar`](elements.md#navigationbar), never over
+it.
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -1326,6 +1334,8 @@ it. The ones not wrapped are marked **native only**.
 | `native.setCulling(on)` | Backs `setCulling()`. |
 | `native.culling() -> bool` | Backs `culling()`. |
 | `native.windowSize() -> w, h` | Backs `windowSize()`. |
+| `native.safeArea() -> { top, right, bottom, left }` | Backs `safeArea()`. |
+| `native.injectSafeArea(top, right, bottom, left)` | **Native only.** Sets the safe area's insets in dp from the next frame on, in place of the platform's, to lay an app out as a phone would (UI tests, a preview on a desktop); `native.injectSafeArea(nil)` gives the platform's back. A new Lua state (each UI test, a reload) starts without. |
 | `native.sizeClass() -> name` | Backs `sizeClass()`. |
 | `native.sizeClassFor(w) -> name` | Backs `sizeClassFor()`. |
 | `native.platform() -> name` | The OS the build targets, known at compile time. `ui.platform` is read from it once, when the library loads. |
@@ -1353,7 +1363,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.injectMouse(x, y, down?, wheel?)` | **Native only.** Feeds ImGui a mouse event for scripted UI tests: position in window coordinates, an optional left-button state, and an optional vertical wheel delta. See [Development](development.md#scripted-ui-tests). |
 | `native.injectKey(key, down, ctrl?, shift?, alt?)` | **Native only.** Feeds ImGui a key event for scripted UI tests, with the modifier states (sent first, so the key sees them). `key` is an ImGui key name, case-insensitive: `"Escape"`, `"Enter"`, `"Tab"`, `"Space"`, `"A"`..`"Z"`, `"0"`..`"9"`, `"F1"`..`"F12"`, `"Equal"`, `"Minus"`, `"LeftArrow"`, `"Keypad1"`, ..., or an alias (`"Esc"`, `"Return"`, `"Left"`/`"Right"`/`"Up"`/`"Down"`, `"Ctrl"`, `"Shift"`, `"Alt"`, `"="`, `"-"`). An unknown name raises an error. Starts the same settle period as real input. A press and a release sent together are seen in consecutive frames. |
 | `native.injectText(text)` | **Native only.** Feeds ImGui typed characters (a UTF-8 string) for scripted UI tests, as a backend's text input event: the focused text field inserts them on the next frame. Keys that edit or move (`"Backspace"`, `"Enter"`, arrows) go through `injectKey`. A non-string raises an error. Starts the settle period. |
-| `native.injectTouch(id, phase, x, y, pressure?)` | **Native only.** Feeds a finger event for scripted UI tests, as SDL sends one: `id` an integer finger, `phase` `"down"`, `"move"`, `"up"` or `"cancel"`, a position in window coordinates, `pressure` 0..1 (default 1). The first finger down while no other is also moves ImGui's mouse as a touch screen, like SDL's touch mouse, so widgets and touch scrolling see it. A bad argument raises an error. Starts the settle period. See [Development](development.md#scripted-ui-tests). |
+| `native.injectTouch(id, phase, x, y, pressure?)` | **Native only.** Feeds a finger event for scripted UI tests, as SDL sends one: `id` an integer finger, `phase` `"down"`, `"move"`, `"up"` or `"cancel"`, a position in window coordinates, `pressure` 0..1 (default 1). The first finger down while no other is also moves ImGui's mouse as a touch screen, like SDL's touch mouse, so widgets and touch scrolling see it; when it lifts (`"up"`, `"cancel"`) the mouse goes away after the release, as for a real finger, so nothing stays hovered. A bad argument raises an error. Starts the settle period. See [Development](development.md#scripted-ui-tests). |
 | `native.injectPen(x, y, opts?)` | **Native only.** Feeds one pen update for scripted UI tests, as SDL sends it, with the pen's mouse (the tip is the left button). `opts`: `down`, `pressure` (default 1 while down, 0 up), `tiltX`, `tiltY`, `rotation`, `distance`, `slider`, `tangentialPressure`, `eraser`, `barrel`; a field left out keeps its last value. `{ proximity = false }` takes the pen away (lifting it first). Starts the settle period. |
 | `native.pen() -> table?` | **Native only.** The pen as this frame's events left it: `{ x, y, down, pressure, tiltX, tiltY, rotation, distance, slider, tangentialPressure, eraser, barrel }` with `x`, `y` in dp from the window's top-left, pressure 0..1, tilts -90..90 degrees; `nil` when no pen is near the tablet. |
 | `native.touches() -> list` | **Native only.** The fingers on the screen after this frame's events, in the order they went down: `{ { id, x, y, pressure }, ... }`, in dp from the window's top-left. |

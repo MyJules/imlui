@@ -64,10 +64,11 @@ namespace imlui::md {
 
 bool beginModal(const char* title, bool* open, float minW, float maxW) {
     if (*open && !ImGui::IsPopupOpen(title)) ImGui::OpenPopup(title);
+    // Centered in the work area: the safe area, clear of a phone's system bars (the whole window on a desktop).
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos({vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.5f}, ImGuiCond_Always,
-                            {0.5f, 0.5f});
-    ImGui::SetNextWindowSizeConstraints({minW, 0}, {maxW, vp->Size.y * 0.9f});
+    ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f},
+                            ImGuiCond_Always, {0.5f, 0.5f});
+    ImGui::SetNextWindowSizeConstraints({minW, 0}, {maxW, vp->WorkSize.y * 0.9f});
     const bool shown = ImGui::BeginPopupModal(title, nullptr,
                                               ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize |
                                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove);

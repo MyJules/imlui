@@ -21,6 +21,8 @@ export namespace imlui {
 /// Props:   title = unset (the native window title, applied every frame while the prop exists), align = "start"
 ///          ("center", "end"; the children's, StackAlign),
 ///          color = unset (surface), padding = 24, scrollable = true,
+///          safeArea = true (the content keeps inside the safe area, clear of a phone's system bars and display
+///          cutout, while the background goes edge to edge; false: the content covers the whole window too),
 ///          imageCacheBudget = unset (bytes of decoded image pixels the image cache keeps, ImageCache::setBudget;
 ///          0: no limit; applied every frame while the prop exists, else the cache's 64 MiB default stands),
 ///          imageCacheIdleSeconds = unset (an image not drawn for this long is released, ImageCache::setIdleSeconds;
@@ -49,6 +51,9 @@ public:
     void setPadding(float padding);
     [[nodiscard]] bool scrollable() const;
     void setScrollable(bool scrollable);
+    /// Whether the content keeps inside the safe area (the main viewport's work rect).
+    [[nodiscard]] bool safeArea() const;
+    void setSafeArea(bool safeArea);
     /// Bytes; 0: no limit. A negative value reads as 0.
     [[nodiscard]] std::int64_t imageCacheBudget() const;
     void setImageCacheBudget(std::int64_t bytes);
@@ -61,6 +66,7 @@ private:
     std::optional<Color> m_color;
     float m_padding = 24.0f;
     bool m_scrollable = true;
+    bool m_safeArea = true;
     std::int64_t m_imageCacheBudget = static_cast<std::int64_t>(ImageCache::defaultBudget);
     double m_imageCacheIdleSeconds = ImageCache::defaultIdleSeconds;
 };
@@ -83,6 +89,13 @@ void ApplicationWindow::declare(TypeBuilder<ApplicationWindow>& type) {
         .doc("The content padding (dp), 24 by default.")
         .property("scrollable", &ApplicationWindow::scrollable, &ApplicationWindow::setScrollable)
         .doc("`false` hides the scrollbar.")
+        .property("safeArea", &ApplicationWindow::safeArea, &ApplicationWindow::setSafeArea)
+        .doc("`true` (the default): the content is laid out inside the safe area, the part of the window no system "
+             "bar (a phone's status bar, its navigation or gesture bar) or display cutout covers, while the "
+             "background still fills the whole window, under the bars. `false`: the content covers the whole window "
+             "too, for an app that draws under the bars itself (`safeArea()` gives the insets). On a desktop the safe "
+             "area is the whole window: no difference. Overlays (dialogs, menus, snackbars, drawers) keep to the safe "
+             "area either way.")
         .property("imageCacheBudget", &ApplicationWindow::imageCacheBudget, &ApplicationWindow::setImageCacheBudget)
         .doc("Bytes of decoded image pixels (4 per pixel) the image cache keeps; `0`: no limit (a negative value reads "
              "as 0). Applied every frame while the prop exists; without it the cache keeps its default, 64 MiB. Over "
@@ -150,9 +163,10 @@ void ApplicationWindow::render(Frame& frame) {
         images->setBudget(static_cast<std::size_t>(m_imageCacheBudget));
     if (ImageCache* images = frame.images(); images && frame.node().has("imageCacheIdleSeconds"))
         images->setIdleSeconds(m_imageCacheIdleSeconds);
+    // The work rect is the safe area (imlui.runtime.safe_area): the whole window on a desktop.
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(vp->WorkPos);
-    ImGui::SetNextWindowSize(vp->WorkSize);
+    ImGui::SetNextWindowPos(m_safeArea ? vp->WorkPos : vp->Pos);
+    ImGui::SetNextWindowSize(m_safeArea ? vp->WorkSize : vp->Size);
     ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                              ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus |
                              ImGuiWindowFlags_NoDocking;
@@ -164,6 +178,14 @@ void ApplicationWindow::render(Frame& frame) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {pad, pad});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     const std::optional<Color> background = m_color ? m_color : skin().applicationBackground();
+    // The background goes edge to edge, under the system bars, behind every window (the bars' bands are outside this
+    // window, which keeps to the safe area).
+    const bool inset = vp->WorkPos.x != vp->Pos.x || vp->WorkPos.y != vp->Pos.y || vp->WorkSize.x != vp->Size.x ||
+                       vp->WorkSize.y != vp->Size.y;
+    if (m_safeArea && inset)
+        ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())
+            ->AddRectFilled(vp->Pos, {vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y},
+                            background ? background->u32() : ImGui::GetColorU32(ImGuiCol_WindowBg));
     if (background) ImGui::PushStyleColor(ImGuiCol_WindowBg, background->vec4());
     ImGui::Begin("##ApplicationWindow", nullptr, flags);
     if (background) ImGui::PopStyleColor();
@@ -184,6 +206,8 @@ float ApplicationWindow::padding() const { return m_padding; }
 void ApplicationWindow::setPadding(float padding) { m_padding = padding; }
 bool ApplicationWindow::scrollable() const { return m_scrollable; }
 void ApplicationWindow::setScrollable(bool scrollable) { m_scrollable = scrollable; }
+bool ApplicationWindow::safeArea() const { return m_safeArea; }
+void ApplicationWindow::setSafeArea(bool safeArea) { m_safeArea = safeArea; }
 std::int64_t ApplicationWindow::imageCacheBudget() const { return m_imageCacheBudget; }
 void ApplicationWindow::setImageCacheBudget(std::int64_t bytes) { m_imageCacheBudget = std::max<std::int64_t>(bytes, 0); }
 double ApplicationWindow::imageCacheIdleSeconds() const { return m_imageCacheIdleSeconds; }

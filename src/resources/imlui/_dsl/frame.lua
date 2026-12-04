@@ -177,6 +177,7 @@ ui.culling = native.culling                 -- culling() -> whether it's on
 
 -- Window size (dp) and Material 3 window size classes.
 ui.windowSize = native.windowSize           -- windowSize() -> w, h of the window in dp (pixels / dpiScale())
+ui.safeArea = native.safeArea               -- safeArea() -> {top, right, bottom, left}: the system bars' insets in dp
 ui.sizeClass = native.sizeClass             -- sizeClass() -> "compact" | "medium" | "expanded" | "large" | "extraLarge"
 ui.sizeClassFor = native.sizeClassFor       -- sizeClassFor(widthDp) -> name
 ui.setWindowSize = native.setWindowSize     -- setWindowSize(w, h) in dp (times the content scale), after this frame

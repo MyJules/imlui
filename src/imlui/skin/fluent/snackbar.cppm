@@ -160,8 +160,9 @@ SnackbarResult snackbar(const Look& look, const SnackbarContent& content, float 
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const float ease = md::ease(motion::curveEasyEase, t);
     const SnackbarLayout l = snackbarLayout(look, content, vp->WorkSize.x);
-    ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y - dp(16)},
-                            ImGuiCond_Always, {0.5f, 1.0f});
+    // Above the safe area's bottom, and above a bottom navigation bar (md::overlayBottom).
+    ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x * 0.5f, md::overlayBottom() - dp(16)}, ImGuiCond_Always,
+                            {0.5f, 1.0f});
     ImGui::SetNextWindowSize({l.width, l.height});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);

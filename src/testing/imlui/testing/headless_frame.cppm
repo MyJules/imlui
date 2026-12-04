@@ -57,6 +57,7 @@ import imlui.runtime.clock;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_timers;
 import imlui.runtime.owned_windows;
+import imlui.runtime.safe_area;
 import imlui.ui.renderer;
 import imlui.ui.stack_layout;
 import imlui.ui.window_drag;
@@ -477,6 +478,8 @@ void HeadlessFrame::renderFrame(std::string_view root) {
     if (m_options.applyThemes) applyPendingTheme(); // as the Engine's loop does between frames (Engine::syncScale)
     beginFrameRequests();
     ImGui::NewFrame();
+    // native.injectSafeArea's insets, as the Engine applies the window's.
+    applySafeArea();
     const int top = lua::gettop(m_state);
     if (m_tickRef != lua::noRef) {
         lua::rawgeti(m_state, lua::registryIndex, m_tickRef);

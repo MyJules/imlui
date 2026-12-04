@@ -35,6 +35,9 @@ struct ModalDrawerFrame {
     float t = 0.0f;                   ///< how far it is open, 0..1 (animated)
     ImVec2 viewportMin, viewportMax;  ///< the main viewport, which the window covers
     ImVec2 sheetMin, sheetMax;        ///< the sheet, slid in from the left by `t` (eased)
+    /// The sheet's contents: the sheet less the safe area's insets it covers (a phone's status bar above, its
+    /// navigation bar below, a cutout on the left), which its background reaches under. The sheet itself on a desktop.
+    ImVec2 contentMin, contentMax;
 };
 /// beginModalDrawer()'s behaviour, shared with the other skins' drawers: slides the sheet (`width` dp, at most 80% of
 /// the viewport) by `*open`, and begins the window over the viewport, focused when it appears. A click on the scrim
@@ -66,7 +69,10 @@ std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* ope
         return std::nullopt;
     }
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    const float sheetW = std::min(dp(width), vp->Size.x * 0.8f);
+    // The sheet covers the window's height and its left inset (a cutout in landscape), edge to edge; its contents
+    // keep to the safe area (contentMin, contentMax).
+    const float insetLeft = vp->WorkPos.x - vp->Pos.x;
+    const float sheetW = std::min(dp(width), vp->Size.x * 0.8f) + insetLeft;
     // Ease out: fast at first, settling into place (a skin's motion is eased by its curves).
     const float e = motion ? t : 1.0f - (1.0f - t) * (1.0f - t);
     const float x0 = vp->Pos.x - sheetW * (1.0f - e);
@@ -93,6 +99,8 @@ std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* ope
     f.viewportMax = {vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y};
     f.sheetMin = {x0, vp->Pos.y};
     f.sheetMax = {x0 + sheetW, f.viewportMax.y};
+    f.contentMin = {f.sheetMin.x + insetLeft, vp->WorkPos.y};
+    f.contentMax = {f.sheetMax.x, vp->WorkPos.y + vp->WorkSize.y};
 
     // The scrim right of the sheet closes the drawer when clicked.
     ImGui::SetCursorScreenPos({f.sheetMax.x, vp->Pos.y});
@@ -107,10 +115,10 @@ std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* ope
 }
 
 void beginModalDrawerSheet(const ModalDrawerFrame& f, float padding, Color surface) {
-    ImGui::SetCursorScreenPos(f.sheetMin);
+    ImGui::SetCursorScreenPos(f.contentMin);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0, 0, 0, 0});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {padding, padding});
-    ImGui::BeginChild("##sheet", {f.sheetMax.x - f.sheetMin.x, f.viewportMax.y - f.viewportMin.y},
+    ImGui::BeginChild("##sheet", {f.contentMax.x - f.contentMin.x, f.contentMax.y - f.contentMin.y},
                       ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();

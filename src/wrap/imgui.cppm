@@ -37,6 +37,8 @@ export using ::ImGuiIO;
 export using ::ImGuiStyle;
 export using ::ImGuiStorage;
 export using ::ImGuiViewport;
+// internals: the safe area insets the main viewport's work rect (imlui.runtime.safe_area)
+export using ::ImGuiViewportP;
 export using ::ImGuiContext;
 export using ::ImGuiErrorRecoveryState;
 export using ::ImGuiListClipper;

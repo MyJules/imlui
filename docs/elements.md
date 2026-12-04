@@ -461,6 +461,7 @@ The root element. It fills the native window, with no decoration, and stacks its
 | `padding` | number | `24` | Content padding. |
 | `color` | color | — | Background. Unset: the theme's window background (`surface`). |
 | `scrollable` | bool | `true` | `false`: the window doesn't scroll, neither by a scrollbar nor by the wheel (content taller than it is cut off at its bottom). The scroll views inside it still scroll. |
+| `safeArea` | bool | `true` | `true`: the content is laid out inside the [safe area](#the-safe-area), clear of a phone's status bar, navigation or gesture bar and display cutout, while the background (`color`) still fills the whole window, under the bars. `false`: the content covers the whole window too, for an app that draws under the bars itself ([`safeArea()`](lua-api.md#window-size-and-adaptive-layouts) gives the insets). On a desktop the safe area is the whole window: no difference. |
 | `imageCacheBudget` | integer | — | Bytes of decoded image pixels (4 per pixel) the image cache keeps; `0`: no limit, a negative value reads as `0`. Applied every frame while the prop exists (so it can be a binding); without it the cache keeps its default, 64 MiB (the process pays about twice the pixels with Direct3D 12: [Architecture](architecture.md#images)). Over the budget, the images drawn least recently are evicted after a frame (never one drawn in that frame or the one before) and decoded again when next drawn. |
 | `imageCacheIdleSeconds` | number | — | Seconds an image may go undrawn before the image cache releases it (its texture and its memory), within the budget too; `0`: never, a negative value reads as `0`. Applied every frame while the prop exists; without it the cache keeps its default, 30 s. Also while the app is idle (rendering no frames): the engine wakes once per batch of images to release (a quarter of the idle time apart at the closest). An image drawn in the last two frames (on screen) is never released; a released one is decoded again when next drawn. |
 | `menuBar` | element | — | *Raw.* A [`MenuBar`](#menubar-menu-menuitem) at the top. |
@@ -474,6 +475,28 @@ The root element. It fills the native window, with no decoration, and stacks its
 | `app` | string | — | *Raw, read when the window is made* (by the constructor). A shorthand for [`ui.app { org, app }`](lua-api.md#storage), which names the app from the script's first line; given both, they must agree (a mismatch is an error here). The app's name, which names its [storage](lua-api.md#storage) folder: the per-user folder the OS gives the app, `%APPDATA%\org\app` on Windows, `~/Library/Application Support/org/app` on macOS, `~/.local/share/org/app` elsewhere (created on first use). A plain folder name (no `/`, `\`, `:`, `..`, ...); a bad one is an error at the constructor. `ui.storage` works from the moment the window is made: in handlers, components, bindings, not in code that runs before (a script's top level above `return ApplicationWindow { ... }`, its children's tables): use `ui.app` for that. Without either, `ui.storage` and `DockSpace { persist }` report that it's missing. |
 | `org` | string | — | *Raw, read when the window is made.* The organisation the storage folder is under (optional, needs `app`): `org\app`. Without it, the folder is `app` alone. |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
+
+#### The safe area
+
+On a phone the app window is edge to edge: it covers the whole screen, under the status bar, the navigation or gesture
+bar and a camera cutout. The **safe area** is the part of the window none of them covers; the platform reports it (SDL's
+`SDL_GetWindowSafeArea`: on Android the system bars' and the cutout's insets) and it changes as the bars do (three
+buttons or gestures, a rotation). On a desktop it is the whole window, and nothing below changes anything there.
+
+- The `ApplicationWindow` lays its content out inside the safe area and paints its background under the bars
+  (`safeArea = false`: the content goes under them too).
+- A [`NavigationBar`](#navigationbar) along the safe area's bottom edge owns the bottom inset, as on Android and iOS:
+  its background goes on under the gesture or navigation bar (and the side insets it touches, in landscape), while its
+  destinations stay above it. A [`TopAppBar`](#topappbar) along the top edge does the same under the status bar. A bar
+  that isn't along that edge (padding between) keeps its background to itself.
+- The overlays keep to the safe area: [dialogs](#dialog) center in it, menus, flyouts, pickers and tooltips stay inside
+  it, a [`ModalNavigationDrawer`](#modalnavigationdrawer)'s sheet reaches under the bars but its items stay inside, and
+  the [snackbar](#snackbar) sits above its bottom edge, and above a bottom `NavigationBar`, never over it.
+- [`safeArea()`](lua-api.md#window-size-and-adaptive-layouts) returns the insets in dp (`{ top, right, bottom, left }`),
+  and UI tests set them with [`native.injectSafeArea`](lua-api.md#native) to lay an app out as a phone would.
+
+The app's activity decides whether the window is edge to edge on Android (see
+[Getting started](getting-started.md#android-in-progress)): one that isn't gets no insets, and nothing changes.
 
 ### Window
 
@@ -694,6 +717,9 @@ and at most the viewport less 16dp on each side; the action and the close icon s
 long for the widest bar wraps in what the bar leaves it (word by word, and at `\n`); the bar grows from 48dp by 20dp a
 line (68dp for two, as Material 3 specifies) and keeps the action and the close icon on the right, vertically
 centered. Its width doesn't change with the wrapping.
+
+It sits 16dp above the bottom of the [safe area](#the-safe-area) (a phone's gesture or navigation bar), and above a
+[`NavigationBar`](#navigationbar) along that edge (the bar records its top edge each frame), never over it.
 
 **Signals:** `onAction(self)` when the action is clicked (the snackbar then fades out; the fade is written to `shownAt` before the handler runs, so a handler that shows a new snackbar keeps it).
 **Two-way:** `shownAt`.
@@ -1160,6 +1186,8 @@ root. `visible = false` hides all of their children. Their `enter`, `exit` and `
 
 The Material top app bar. Its children are **actions**, right-aligned in the 64dp top row and each vertically
 centered by its height (its intrinsic size, else last frame's; see [Stacking containers](#stacking-containers)).
+Along the top edge of the [safe area](#the-safe-area) (a phone's status bar above it), its background goes on under
+the status bar, while its title and actions stay below it.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -1259,6 +1287,11 @@ scope comes back afterwards. A rail's `header` and a `ModalNavigationDrawer`'s s
 The Material 3 bottom navigation bar, for compact windows: 80dp tall (the skin's height, `Skin::navigationBarSize`;
 taller only for a taller destination), as wide as the available width. Its visible
 children are `NavigationItem`s (directly or from a `Repeater`) and share the width equally.
+
+Along the bottom edge of the [safe area](#the-safe-area) (a phone's gesture or navigation bar below it) the bar owns
+that inset: its background goes on to the window's bottom edge (and through the side insets it touches), its
+destinations stay above the system bar, and the [snackbar](#snackbar) shows above the bar instead of over it. That
+holds on a desktop too (with no insets): a snackbar of a window with a bottom navigation bar sits above the bar.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|

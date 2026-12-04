@@ -526,5 +526,31 @@ The app side lives in a separate repository: SDL's Java sources, the activity, a
 into the APK. On the emulator (Android 16, x86_64) an app starts on SDL_GPU with Vulkan when the emulator passes the
 host's GPU through (`-gpu host`), and on OpenGL ES 3.0 with SwiftShader's software GPU (no Vulkan for SDL_GPU there);
 it draws at the display's density, and its touch input, touch scrolling and fling, the on-screen keyboard, rotation
-and pausing and resuming (Home, then back to the app) work with both. Not done: a real device, safe areas (the window
-covers the status and navigation bars), resources from the APK's assets.
+and pausing and resuming (Home, then back to the app) work with both. Not done: a real device, resources from the
+APK's assets.
+
+**Edge to edge and the system bars.** imlui lays the content out inside the [safe area](elements.md#the-safe-area)
+SDL reports, and paints the background (and a bottom `NavigationBar`'s) under the bars. For that the window must be
+edge to edge, which is the activity's choice, not SDL's: SDL's activity sets no transparent bars, and every change of
+the window's style it makes (`COMMAND_CHANGE_WINDOW_STYLE`: fullscreen or not, at start-up too) resets the system UI
+flags. The activity (a subclass of `SDLActivity`) therefore, on Android 11 and later (SDL reports insets only there):
+
+- in its theme: transparent `statusBarColor` and `navigationBarColor`, `enforceStatusBarContrast` and
+  `enforceNavigationBarContrast` off, `windowLayoutInDisplayCutoutMode` `always`, and not a `Fullscreen` theme;
+- in `onCreate` and after each `COMMAND_CHANGE_WINDOW_STYLE` (override `sendCommand` and post to the main looper,
+  which runs after SDL's handler): `getWindow().setDecorFitsSystemWindows(false)`, the transparent bars and
+  `layoutInDisplayCutoutMode = LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`;
+- the bars' icons: imlui sends `SDL_SendAndroidMessage(0x8100, light)` (`platform::Window::androidSystemBarsCommand`)
+  whenever the app's background turns light (`light` 1: dark icons wanted) or dark (0), so the activity's
+  `onUnhandledMessage(0x8100, Integer)` calls `getWindowInsetsController().setSystemBarsAppearance` with
+  `APPEARANCE_LIGHT_STATUS_BARS | APPEARANCE_LIGHT_NAVIGATION_BARS` set or cleared. An activity that doesn't handle
+  it logs SDL's "error handling message" once per change, harmless.
+
+- the gesture insets: SDL's surface (`SDLSurface.onApplyWindowInsets`) reports the system gestures' insets in the
+  safe area too, which with gesture navigation are a band on the left and right edges (the back gesture's) and a
+  taller one at the bottom: the whole UI would move inwards. They aren't for content (Android keeps only draggable
+  things out of them), so the activity returns a subclass of `SDLSurface` from `createSDLSurface` whose
+  `onApplyWindowInsets` sets `WindowInsets.Type.systemGestures()` and `mandatorySystemGestures()` to `Insets.NONE`
+  before calling SDL's: the safe area is then the bars and the cutout.
+
+The Android demo app (a repository of its own) has a `DemoActivity` that does all four.
