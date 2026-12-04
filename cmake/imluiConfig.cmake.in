@@ -7,7 +7,9 @@
 # the app's own C++20 targets), the resource tools imlui::imlui_rc and imlui::imlui_pack, the helpers
 # imlui_add_resources, imlui_add_pak, imlui_set_warnings and imlui_set_hardening (none applied unless called), and
 # the options IMLUI_DEV_PATHS and IMLUI_EMBED_RESOURCES for the app's own imlui_add_resources calls. The library
-# carries its own files (embedded in imlui::imlui), whatever the app's options say.
+# carries its own files (embedded in imlui::imlui), whatever the app's options say. A cross-compiled install (Android)
+# has no tools: the app sets IMLUI_HOST_TOOLS_DIR to build-machine copies, which ImluiResources.cmake imports under the
+# same names.
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)

@@ -55,7 +55,10 @@ constexpr std::string_view materialDesign = material::designName;
 /// Last resort when a factory gives no skin: the base class is Material.
 const Skin materialFallback{};
 
-/// A registered skin: its factory, and the Registry::version it was registered at.
+/// A registered skin: its factory, and the Registry::version it was registered at. Not `Entry`: imported
+/// imlui.theme.font_library has a std::map<std::string, Entry, std::less<>> of its own `imlui::(anonymous)::Entry`,
+/// with the Itanium ABI (Linux, Android) clang 22 emits both maps' hidden-friend iterator operator!= under one mangled name and
+/// fails ("definition with same mangled name"): anonymous-namespace types of different modules clash there.
 struct SkinEntry {
     SkinFactory make;
     std::uint64_t version = 0;

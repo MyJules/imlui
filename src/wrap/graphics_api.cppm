@@ -10,7 +10,7 @@ export namespace imlui::platform {
 /// A renderer: asked for (any value) or in use (OpenGL, Direct3D12, Vulkan, Metal).
 enum class GraphicsApi {
     Auto,       ///< the platform's default (defaultGraphicsApi())
-    OpenGL,     ///< OpenGL 3.3 core (imgui_impl_opengl3)
+    OpenGL,     ///< OpenGL 3.3 core, OpenGL ES 3.0 on Android (imgui_impl_opengl3)
     Gpu,        ///< SDL_GPU with the driver SDL picks for the platform (imgui_impl_sdlgpu3)
     Direct3D12, ///< SDL_GPU on Direct3D 12 (Windows)
     Vulkan,     ///< SDL_GPU on Vulkan
@@ -59,11 +59,19 @@ std::optional<GraphicsApi> parseGraphicsApi(std::string_view name) {
 }
 
 GraphicsApi defaultGraphicsApi() {
+#if defined(__ANDROID__)
+    // Android (in progress, not run yet): SDL_GPU on Vulkan, which Google has made Android's primary graphics API,
+    // and whose surface SDL_GPU recreates when the app comes back from the background. A device without the Vulkan
+    // features SDL_GPU needs (some older Mali and PowerVR GPUs, Android before 7) falls back to OpenGL ES 3.0, which
+    // every device has. See docs/architecture.md (Renderers, the default).
+    return GraphicsApi::Vulkan;
+#else
     // OpenGL 3.3 everywhere: the smallest start (about 15 MB less working set than Direct3D 12 on a small app) and the
     // fastest to open. On Windows its driver keeps a framebuffer pool per window size and creeps by a few MB an hour
     // (the soak tests), where SDL_GPU on Direct3D 12 stays flat: an app that runs for days can ask for "direct3d12".
     // See docs/architecture.md (Renderers, the default).
     return GraphicsApi::OpenGL;
+#endif
 }
 
 bool isGpuApi(GraphicsApi api) {

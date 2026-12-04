@@ -1,7 +1,8 @@
 # Packing resource files into an executable (imlui_add_resources) or a .pak archive (imlui_add_pak), as a resource
 # manifest lists them. The tools that do the work are imlui::imlui_rc and imlui::imlui_pack: built from tools/ when
 # imlui is a subproject (add_subdirectory, FetchContent; aliases of imlui_rc and imlui_pack), imported executables of
-# an installed package (find_package). See docs/architecture.md, "Resource manifests" and "Embedding and archives".
+# an installed package (find_package), or imported executables from IMLUI_HOST_TOOLS_DIR (below), which a
+# cross-compiling build needs. See docs/architecture.md, "Resource manifests" and "Embedding and archives".
 # imlui's CMakeLists.txt includes this file, and so does the installed package's imluiConfig.cmake, so an app calls
 # these functions after add_subdirectory / FetchContent_MakeAvailable / find_package, on its own targets and manifests
 # (relative paths are relative to the calling CMakeLists.txt). The options below are defined here for the same reason:
@@ -74,6 +75,36 @@ endif()
 # function (enable_language wants file scope): enabled here, at the include, which is file scope.
 if(WIN32)
     enable_language(RC)
+endif()
+
+# The tools run on the build machine. A cross-compiling build (Android) makes binaries for another one, so it can't
+# build them: it runs copies built for the build machine instead, from the folder IMLUI_HOST_TOOLS_DIR names (the bin/
+# of a native build of imlui, or of an install), as imported executables under the usual names, and imlui's tools/
+# then builds none. Usable without cross-compiling too, to share one set of tools between build trees. An installed
+# package that has the tools defines them first (imluiTargets.cmake), and they win: an install only carries them when
+# it was built natively. GLOBAL: the helpers run in the app's directories, which may be siblings of this one.
+set(IMLUI_HOST_TOOLS_DIR "" CACHE PATH
+    "Folder with imlui_rc and imlui_pack built for the build machine (required when cross-compiling)")
+if(NOT TARGET imlui::imlui_rc AND (IMLUI_HOST_TOOLS_DIR OR CMAKE_CROSSCOMPILING))
+    if(NOT IMLUI_HOST_TOOLS_DIR)
+        message(FATAL_ERROR "imlui: cross-compiling needs imlui_rc and imlui_pack built for this machine (they run "
+                            "during the build). Build them natively (e.g. `cmake --preset clang-release` and "
+                            "`cmake --build build/clang-release --target imlui_rc imlui_pack` in imlui's checkout, "
+                            "or install imlui natively) and set -DIMLUI_HOST_TOOLS_DIR=<that build's bin folder>.")
+    endif()
+    foreach(_imlui_tool imlui_rc imlui_pack)
+        set(_imlui_tool_path ${IMLUI_HOST_TOOLS_DIR}/${_imlui_tool}${CMAKE_HOST_EXECUTABLE_SUFFIX})
+        if(NOT EXISTS ${_imlui_tool_path})
+            message(FATAL_ERROR "imlui: IMLUI_HOST_TOOLS_DIR has no ${_imlui_tool}${CMAKE_HOST_EXECUTABLE_SUFFIX} "
+                                "(${_imlui_tool_path}): build it natively first")
+        endif()
+        add_executable(imlui::${_imlui_tool} IMPORTED GLOBAL)
+        # No emulator: these are build-machine executables, even where the app's own would need one.
+        set_target_properties(imlui::${_imlui_tool} PROPERTIES IMPORTED_LOCATION ${_imlui_tool_path}
+                                                               CROSSCOMPILING_EMULATOR "")
+    endforeach()
+    unset(_imlui_tool)
+    unset(_imlui_tool_path)
 endif()
 
 # Dev builds bake each embedded block's source folder into it (imlui_add_resources), and defaultConfig() mounts those

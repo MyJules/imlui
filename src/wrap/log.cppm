@@ -11,7 +11,11 @@ module;
 
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/base_sink.h>
+#if defined(__ANDROID__)
+#include <spdlog/sinks/android_sink.h> // logcat (liblog, linked by external/CMakeLists.txt)
+#else
 #include <spdlog/sinks/stdout_color_sinks.h>
+#endif
 
 export module imlui.log;
 
@@ -77,9 +81,17 @@ std::vector<std::shared_ptr<spdlog::logger>>& loggers() {
     // debug build leaves them out.
     static auto* const all = [] {
         const platform::LeakIgnoreScope ignore;
+#if defined(__ANDROID__)
+        // An Android app's stderr goes nowhere: its log is logcat's (`adb logcat -s imlui`), which stamps every line
+        // with the time, the level and the tag itself.
+        auto sink = std::make_shared<spdlog::sinks::android_sink_mt>("imlui");
+        auto lg = std::make_shared<spdlog::logger>("imlui", sink);
+        lg->set_pattern("%v");
+#else
         auto sink = std::make_shared<spdlog::sinks::stderr_color_sink_mt>();
         auto lg = std::make_shared<spdlog::logger>("imlui", sink);
         lg->set_pattern("%^[%H:%M:%S.%e] [%n] [%l]%$ %v");
+#endif
         lg->set_level(spdlog::level::debug);
         auto* list = new std::vector<std::shared_ptr<spdlog::logger>>; // never deleted
         list->push_back(std::move(lg));

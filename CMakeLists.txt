@@ -11,8 +11,10 @@ project(imlui VERSION 0.1.0 LANGUAGES C CXX)
 # an installed copy (cmake --install). Each gives the targets imlui::imlui, imlui::imlui_rc and imlui::imlui_pack and
 # the CMake helpers imlui_add_resources, imlui_add_pak, imlui_set_warnings, imlui_set_hardening,
 # imlui_add_lua_definitions and imlui_add_ui_tests (whose imlui::testing isn't installed yet). Built on its own,
-# it builds the library, the tools and the tests. Paths below are relative to this project (PROJECT_SOURCE_DIR,
-# CMAKE_CURRENT_*), never to the top-level project, and nothing here sets global flags.
+# it builds the library, the tools and the tests. Cross-compiling (Android, in progress: docs/getting-started.md), it
+# builds the library only and runs build-machine copies of the tools (IMLUI_HOST_TOOLS_DIR, ImluiResources.cmake).
+# Paths below are relative to this project (PROJECT_SOURCE_DIR, CMAKE_CURRENT_*), never to the top-level project, and
+# nothing here sets global flags.
 
 # project() sets imlui_VERSION in this folder only. A parent that added imlui (add_subdirectory, or FetchContent, which
 # adds it from inside a function) sees it through the cache, as it would see find_package's.
@@ -43,7 +45,14 @@ include(ImluiResources)
 include(ImluiLuaDefinitions) # imlui_add_lua_definitions: an app's editor definitions as a build step
 include(ImluiUiTests) # imlui_add_ui_tests: an app's scripted UI tests as CTests (links imlui::testing)
 
-option(IMLUI_BUILD_TESTS "Build the imlui unit and smoke tests" ${PROJECT_IS_TOP_LEVEL})
+# Not by default when cross-compiling (Android): ctest runs the tests on the build machine, which can't run them.
+if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_CROSSCOMPILING)
+    set(_imlui_tests_default ON)
+else()
+    set(_imlui_tests_default OFF)
+endif()
+option(IMLUI_BUILD_TESTS "Build the imlui unit and smoke tests" ${_imlui_tests_default})
+unset(_imlui_tests_default)
 # Install rules and the CMake package (find_package(imlui CONFIG), cmake/ImluiInstall.cmake). An installed library
 # can't read its source folders, so with IMLUI_INSTALL=ON an embedded copy of the library's own files is built for the
 # install (imlui_files_install, src/CMakeLists.txt), whatever IMLUI_EMBED_RESOURCES says; the build itself (the tests,

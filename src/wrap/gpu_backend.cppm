@@ -80,6 +80,14 @@ std::unique_ptr<GpuBackend> GpuBackend::create(GraphicsApi requested) {
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, false);
     // A software Vulkan (lavapipe) is slower than OpenGL on the same machine, which the window falls back to.
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_REQUIRE_HARDWARE_ACCELERATION_BOOLEAN, true);
+#if defined(__ANDROID__)
+    // Vulkan features SDL_GPU asks for by default and imgui_impl_sdlgpu3 never uses (no clip distances, no indirect
+    // draws, no anisotropic sampler), which mobile GPUs often lack: without them more devices get a device instead of
+    // the OpenGL ES fallback. Depth clamping stays: the backend's pipeline turns depth clipping off, which needs it.
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN, false);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN, false);
+#endif
     if (driver) SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, driver);
     SDL_GPUDevice* device = SDL_CreateGPUDeviceWithProperties(props);
     SDL_DestroyProperties(props);
