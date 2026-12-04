@@ -122,9 +122,10 @@ target_include_directories(imlui_ext_imgui PUBLIC
 target_compile_definitions(imlui_ext_imgui PUBLIC
     IMGUI_DISABLE_OBSOLETE_FUNCTIONS
     IMGUI_USER_CONFIG="imlui_imconfig.h")
-target_link_libraries(imlui_ext_imgui PUBLIC ext::sdl3)
-find_package(OpenGL REQUIRED)
-target_link_libraries(imlui_ext_imgui PUBLIC OpenGL::GL)
+# Nothing links the system's GL library: imgui_impl_opengl3 loads it at run time (its own loader: opengl32.dll,
+# libGL.so.1, ...) and imlui.platform.opengl_backend asks SDL for the few entry points it calls, so a system without
+# GL dev files (no libGL.so to link, as on a Linux system without libgl-dev) builds too.
+target_link_libraries(imlui_ext_imgui PUBLIC ext::sdl3 ${CMAKE_DL_LIBS})
 # Third-party code is not ours to scan for modules.
 set_target_properties(imlui_ext_imgui PROPERTIES CXX_SCAN_FOR_MODULES OFF SYSTEM ON EXPORT_NAME ext_imgui)
 add_library(ext::imgui ALIAS imlui_ext_imgui)
