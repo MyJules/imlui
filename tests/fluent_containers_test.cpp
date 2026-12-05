@@ -553,6 +553,24 @@ TEST_F(FluentContainersTest, DividerTableAndChartKeepTheirSizes) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// The navigation icon is centered in the 48dp row by Fluent's icon button height, as the title and the actions (it
+// sat at the row's top, placed as Material's 48dp button): its lower edge takes the click.
+TEST_F(FluentContainersTest, TopAppBarCentersTheNavigationIcon) {
+    run(R"(
+        navigations = 0
+        a = Spot {}
+        root = Column { spacing = 0, a, TopAppBar { title = "T", navigationIcon = "menu", width = 300,
+                                                    onNavigation = function() navigations = navigations + 1 end } })");
+    m_h.renderFrames("root", 2);
+    ImVec2 size;
+    inFrame([&] { size = fluentSkin().iconButtonSize(); });
+    ASSERT_LT(size.y, dp(48) - 4.0f);
+    const ImVec2 bar{spot("a")->pos().x, spot("a")->pos().y + 1.0f};
+    m_h.click("root", bar.x + dp(4) + size.x * 0.5f, bar.y + (dp(48) + size.y) * 0.5f - 2.0f, 2);
+    run("assert(navigations == 1, 'navigations ' .. navigations)");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 TEST_F(FluentContainersTest, ChromeHooksGiveFluentValues) {
     const FluentSkin& f = fluentSkin();
     const fluent::Look look = f.look();
