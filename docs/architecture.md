@@ -229,7 +229,9 @@ main viewport, which everything that places itself already used:
 
 `safeArea()` reads the insets back from the work rect, in dp. On Android the window is edge to edge only if the app's
 activity makes it so (`setDecorFitsSystemWindows(false)`, transparent bars, the cutout mode), as imlui's
-`ImluiActivity` does; otherwise SDL reports no insets. The system bars' icon color follows the app: `Window::setTitleBarColors`, which the Engine calls every frame
+`ImluiActivity` does; otherwise SDL reports no insets. On Android 10, where SDL's surface reports none,
+`ImluiActivity` lays the window out with the system UI flags and reports the bars' and the cutout's insets to SDL
+itself. The system bars' icon color follows the app: `Window::setTitleBarColors`, which the Engine calls every frame
 with the theme's window background, sends `SDL_SendAndroidMessage(Window::androidSystemBarsCommand, light)` when the
 background turns light or dark, and the activity (`ImluiActivity.COMMAND_SYSTEM_BARS`) applies it on its UI thread
 ([Getting started](getting-started.md#android-in-progress)).

@@ -638,8 +638,8 @@ and resuming (Home, then back to the app) work with both. Not done: a real devic
 SDL reports, and paints the background (and a bottom `NavigationBar`'s) under the bars. For that the window must be
 edge to edge, which is the activity's choice, not SDL's: SDL's activity sets no transparent bars, and every change of
 the window's style it makes (`COMMAND_CHANGE_WINDOW_STYLE`: fullscreen or not, at start-up too) resets the system UI
-flags. `ImluiActivity` does the four things below on Android 11 and later (SDL reports insets only there; on Android
-10 the window stays inside the bars); an activity of an app's own that doesn't subclass it must do the same:
+flags. `ImluiActivity` does the four things below; an activity of an app's own that doesn't subclass it must do the
+same (Android 10 is the fifth point):
 
 - in its theme (`ImluiTheme`, `android/res`): transparent `statusBarColor` and `navigationBarColor`,
   `enforceStatusBarContrast` and `enforceNavigationBarContrast` off, `windowLayoutInDisplayCutoutMode` `always`, and
@@ -658,7 +658,23 @@ flags. `ImluiActivity` does the four things below on Android 11 and later (SDL r
   taller one at the bottom: the whole UI would move inwards. They aren't for content (Android keeps only draggable
   things out of them), so `createSDLSurface` returns `ImluiActivity.Surface`, whose `onApplyWindowInsets` sets
   `WindowInsets.Type.systemGestures()` and `mandatorySystemGestures()` to `Insets.NONE` before calling SDL's: the safe
-  area is then the bars and the cutout.
+  area is then the bars and the cutout;
+- Android 10 (API 29): SDL's surface reports no insets there (it reads them with API 30's `WindowInsets.Type`), and
+  `setDecorFitsSystemWindows`, `WindowInsetsController` and the cutout mode `always` don't exist yet. `ImluiActivity`
+  lays the window out behind the bars with the system UI flags `SYSTEM_UI_FLAG_LAYOUT_STABLE |
+  LAYOUT_HIDE_NAVIGATION | LAYOUT_FULLSCREEN`, plus `SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | LIGHT_NAVIGATION_BAR` for dark
+  icons (`applySystemUiFlags`), with the cutout mode `shortEdges` (a phone's cutout is on a short edge, which in
+  landscape is the left or right one: covered too). The flags go on SDL's surface view, not the decor view: a
+  window's flags are all its views' together, and SDL sets the decor view's at each window style change, dropping the
+  layout flags and waiting for the window to shrink inside the bars; setting them again afterwards (as on 11) makes
+  the window shrink and grow back at once, and the frames stayed drawn at the shrunk size, stretched. SDL never
+  touches its surface's flags. `ImluiActivity.Surface` reports the safe area to SDL itself
+  (`SDLActivity.onNativeInsetsChanged`, what SDL's surface calls on 11 and later): the bars' stable insets (the bars'
+  sizes, which the keyboard doesn't change; read from `getRootWindowInsets()`, since the decor view consumes them
+  before its children see them; none in SDL's fullscreen mode) and the cutout's safe insets (`getDisplayCutout`).
+  Android 10 puts no system gesture insets in the window's insets, so there is nothing to drop. A cutout on a long
+  edge (rare) isn't covered by `shortEdges`: the window keeps out of it there, and a black band shows instead of the
+  app's background.
 
 **The on-screen keyboard.** imlui lays the content out above the keyboard and scrolls the field being typed in into
 view ([Elements](elements.md#the-on-screen-keyboard), [Architecture](architecture.md#on-screen-keyboard)); the window
@@ -666,11 +682,17 @@ itself must neither pan nor resize for it, and imlui must know how high it is. `
 that (an activity of an app's own does the same, or does without: the keyboard then pans the window as SDL's does):
 
 - the soft input mode `adjustResize` (`applySoftInputMode()`, and `android:windowSoftInputMode` in the manifest
-  `imlui_add_app` writes): edge to edge (Android 11 and later) the window then neither pans nor resizes, and gets
-  the keyboard's insets instead (on Android 10, outside edge to edge, it is resized, which imlui lays out the same);
+  `imlui_add_app` writes): edge to edge the window then neither pans nor resizes, and gets the keyboard's insets
+  instead;
 - the keyboard's height: `ImluiActivity.Surface` reports the IME's window inset (`WindowInsets.Type.ime()`, pixels
   over the window's bottom edge) through the native method `nativeKeyboardInset`, from `onApplyWindowInsets` and,
-  while the keyboard slides, from a `WindowInsetsAnimation` callback's `onProgress` (so the content follows it);
+  while the keyboard slides, from a `WindowInsetsAnimation` callback's `onProgress` (so the content follows it). On
+  Android 10, which has neither, the keyboard is the bottom system window inset when that is more than the stable one
+  (the navigation bar's), counted from the window's bottom edge like the IME's inset (the navigation bar it covers
+  included), reported once the keyboard is up or down: the content moves at once instead of following the slide. There
+  `Surface` also tells SDL when the keyboard goes down (`SDLActivity.onNativeScreenKeyboardHidden`, as SDL's surface
+  does on 11 and later; SDL itself only knows of the hides it makes), so the keyboard's own hide key ends the editing
+  there too;
 - the keyboard's action key and type: SDL sets no IME options, so imlui sends them (`SDL_SendAndroidMessage(0x8101,
   imeOptions)`, `COMMAND_IME_OPTIONS`) before each text input starts, and `textEdit()` puts
   `org.libsdl.app.ImluiTextEdit` in place of SDL's invisible editor view (SDL only makes its own when there is none):

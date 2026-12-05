@@ -8,6 +8,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.DisplayCutout;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -39,12 +40,16 @@ import org.libsdl.app.SDLSurface;
  * the window's safe area, inside which imlui lays out the content, while the app's background (and a bottom
  * navigation bar's) shows under the bars. SDL resets the window's system UI flags whenever it changes the window's
  * style (fullscreen or not, at start-up too), so the edge-to-edge settings are applied again after each of those.
- * Android 11 (API 30) and later only: before that SDL reports no insets, and the window stays inside the bars.
+ * On Android 10 (API 29), where SDL reports no insets (its surface reads them with API 30's
+ * {@code WindowInsets.Type}), the window is laid out behind the bars with the system UI flags
+ * ({@code SYSTEM_UI_FLAG_LAYOUT_*}) and {@link Surface} reports the safe area itself, from the pre-30 insets
+ * ({@link #reportLegacyInsets}).
  *
  * <p><b>The safe area.</b> SDL's surface reports the system bars', the cutout's and the system gestures' insets as
  * the safe area. The gesture insets aren't for content (Android keeps only draggable things out of them): with
  * gesture navigation they are bands on the left and right edges (the back gesture's) and a taller band at the bottom,
  * which would push the whole UI inwards. {@link Surface} drops them, so the safe area is the bars and the cutout.
+ * On Android 10 it is the bars' stable insets and the cutout's safe insets (no gestures there).
  *
  * <p><b>System bar icons.</b> imlui sends {@link #COMMAND_SYSTEM_BARS} (SDL_SendAndroidMessage) when the app's
  * background turns light or dark: dark icons over a light background, light icons over a dark one.
@@ -55,11 +60,14 @@ import org.libsdl.app.SDLSurface;
  * <p><b>The on-screen keyboard.</b> The window neither pans nor (edge to edge) resizes for the keyboard
  * ({@code adjustResize}): {@link Surface} reports the keyboard's height over the window's bottom edge (the IME's window
  * inset, frame by frame while it slides) to the C++ side ({@link #nativeKeyboardInset}), which lays the content out
- * above it and scrolls the field being edited into view. Before each text input starts, imlui sends
- * {@link #COMMAND_IME_OPTIONS} with the IME options (the action key: Done, Next, Search...), which SDL doesn't set;
- * {@link #textEdit()} puts imlui's {@link ImluiTextEdit} in place of SDL's editor view to apply them. A field asking
- * for another keyboard while it is up sends {@link #COMMAND_RESTART_INPUT} with its input type: the input restarts
- * without the keyboard going down (src/wrap/text_input.cppm).
+ * above it and scrolls the field being edited into view. On Android 10 the IME has no inset type and no animation of
+ * its own: the keyboard is the bottom system window inset when it is more than the bars' (the stable one), reported
+ * at once, and its going down is told to SDL ({@code onNativeScreenKeyboardHidden}), as SDL's surface does on 11 and
+ * later. Before each text input starts, imlui sends {@link #COMMAND_IME_OPTIONS} with the IME options (the action
+ * key: Done, Next, Search...), which SDL doesn't set; {@link #textEdit()} puts imlui's {@link ImluiTextEdit} in place
+ * of SDL's editor view to apply them. A field asking for another keyboard while it is up sends
+ * {@link #COMMAND_RESTART_INPUT} with its input type: the input restarts without the keyboard going down
+ * (src/wrap/text_input.cppm).
  */
 public class ImluiActivity extends SDLActivity {
     /**
@@ -172,7 +180,55 @@ public class ImluiActivity extends SDLActivity {
                 }
                 return insets;
             }
+            reportLegacyInsets(insets);
             return super.onApplyWindowInsets(v, insets);
+        }
+
+        /**
+         * Android 10 (API 29), where SDL's surface reports nothing: the safe area (to SDL, as its surface does on 11
+         * and later) and the keyboard's height, from the pre-30 insets. The window is laid out behind the bars with
+         * {@code SYSTEM_UI_FLAG_LAYOUT_STABLE} ({@link ImluiActivity#applySystemUiFlags}), so the system window
+         * insets are the bars' as if shown, or the keyboard's at the bottom while it is up (the soft input mode
+         * {@code adjustResize} puts it there instead of resizing the window); the stable insets are the bars' alone.
+         * In SDL's fullscreen mode the bars are hidden: only the cutout is left.
+         */
+        @SuppressWarnings("deprecation")
+        protected void reportLegacyInsets(WindowInsets insets) {
+            // The decor view consumes the stable insets before its children see them: the root's are whole.
+            WindowInsets root = getRootWindowInsets();
+            WindowInsets stable = root != null ? root : insets;
+            int left = 0;
+            int right = 0;
+            int top = 0;
+            int bottom = 0;
+            if (!mFullscreenModeActive) {
+                left = stable.getStableInsetLeft();
+                right = stable.getStableInsetRight();
+                top = stable.getStableInsetTop();
+                bottom = stable.getStableInsetBottom();
+            }
+            DisplayCutout cutout = insets.getDisplayCutout();
+            if (cutout != null) {
+                left = Math.max(left, cutout.getSafeInsetLeft());
+                right = Math.max(right, cutout.getSafeInsetRight());
+                top = Math.max(top, cutout.getSafeInsetTop());
+                bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+            }
+            onNativeInsetsChanged(left, right, top, bottom);
+
+            // Over the window's bottom edge, as the IME's inset on 11 and later: the navigation bar (which the keyboard
+            // covers) included. Up when the bottom inset is more than the bars'.
+            int system = insets.getSystemWindowInsetBottom();
+            int keyboard = system > stable.getStableInsetBottom() ? system : 0;
+            int previous = sKeyboardInset;
+            reportKeyboardHeight(keyboard);
+            // SDL says the keyboard is shown when it asks for it, and hidden only when it hides it itself: the
+            // keyboard's own hide key would leave the field edited. SDL's surface tells it both on 11 and later.
+            if (keyboard > 0 && previous <= 0) {
+                onNativeScreenKeyboardShown();
+            } else if (keyboard == 0 && previous > 0) {
+                onNativeScreenKeyboardHidden();
+            }
         }
     }
 
@@ -262,12 +318,17 @@ public class ImluiActivity extends SDLActivity {
         return edit;
     }
 
-    /** Tells the C++ side the keyboard's height over the window's bottom edge, when it changed. */
+    /** Tells the C++ side the IME's inset over the window's bottom edge, when it changed (Android 11 and later). */
     protected static void reportKeyboardInset(WindowInsets insets) {
         if (Build.VERSION.SDK_INT < 30 /* Android 11 (R) */) {
             return;
         }
-        int inset = Math.max(0, insets.getInsets(WindowInsets.Type.ime()).bottom);
+        reportKeyboardHeight(insets.getInsets(WindowInsets.Type.ime()).bottom);
+    }
+
+    /** Tells the C++ side the keyboard's height over the window's bottom edge, in pixels, when it changed. */
+    protected static void reportKeyboardHeight(int height) {
+        int inset = Math.max(0, height);
         if (inset == sKeyboardInset) {
             return;
         }
@@ -279,33 +340,39 @@ public class ImluiActivity extends SDLActivity {
         }
     }
 
-    /** Lays the window out behind the system bars and the cutout, with transparent bars (Android 11 and later). */
+    /**
+     * Lays the window out behind the system bars and the cutout, with transparent bars. Android 10 has no
+     * {@code setDecorFitsSystemWindows} and no {@code LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS}: the system UI flags
+     * ({@link #applySystemUiFlags}) and {@code SHORT_EDGES} (a phone's cutouts are on a short edge) instead.
+     */
     protected void applyEdgeToEdge() {
-        if (Build.VERSION.SDK_INT < 30 /* Android 11 (R) */) {
-            return;
-        }
         Window window = getWindow();
         if (window == null) {
             return;
         }
-        window.setDecorFitsSystemWindows(false);
+        if (Build.VERSION.SDK_INT >= 30 /* Android 11 (R) */) {
+            window.setDecorFitsSystemWindows(false);
+        }
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
         window.setStatusBarContrastEnforced(false);
         window.setNavigationBarContrastEnforced(false);
         WindowManager.LayoutParams attributes = window.getAttributes();
-        attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        attributes.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30 /* Android 11 (R) */
+            ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         window.setAttributes(attributes);
         applySystemBarsAppearance();
     }
 
-    /** Dark bar icons over a light background, light ones over a dark one (Android 11 and later). */
+    /** Dark bar icons over a light background, light ones over a dark one. */
     protected void applySystemBarsAppearance() {
-        if (Build.VERSION.SDK_INT < 30 /* Android 11 (R) */) {
-            return;
-        }
         Window window = getWindow();
         View decor = window != null ? window.peekDecorView() : null;
+        if (Build.VERSION.SDK_INT < 30 /* Android 11 (R) */) {
+            applySystemUiFlags(mSurface);
+            return;
+        }
         WindowInsetsController controller = decor != null ? decor.getWindowInsetsController() : null;
         if (controller == null) {
             return;
@@ -313,6 +380,30 @@ public class ImluiActivity extends SDLActivity {
         int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                   | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         controller.setSystemBarsAppearance(mLightBackground ? light : 0, light);
+    }
+
+    /**
+     * Android 10: the window laid out behind the bars ({@code SYSTEM_UI_FLAG_LAYOUT_*}: stable, so the insets keep
+     * the bars' sizes) and the bars' icons ({@code SYSTEM_UI_FLAG_LIGHT_STATUS_BAR}, {@code LIGHT_NAVIGATION_BAR}).
+     *
+     * <p>Set on SDL's surface view, not on the decor view: the window's flags are those of all its views together,
+     * and SDL sets the decor view's at each change of the window's style (dropping the layout flags), then waits for
+     * the window to be resized before {@link #sendCommand} returns. Flags set again after that make the window shrink
+     * inside the bars and grow back at once, and the frames stayed drawn at the shrunk size, stretched. SDL never sets
+     * its surface's, so these hold through its changes; in its fullscreen mode, its flags hide the bars.
+     */
+    @SuppressWarnings("deprecation")
+    protected void applySystemUiFlags(View view) {
+        if (view == null) {
+            return;
+        }
+        int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                  | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                  | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+        if (mLightBackground) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        view.setSystemUiVisibility(flags);
     }
 
     /** Whether imlui last asked for dark bar icons (a light background). */
