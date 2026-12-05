@@ -975,23 +975,28 @@ local stop = onNotification(function(payload) ... end)
 
 | Function | Description |
 |---|---|
-| `notify { title, text?, payload?, id? } -> id` | Shows a notification: `title` (required, not empty) and `text`, plain text. `id`: showing another with the same id replaces it (an export's "Exporting..." then "Export finished"); without one imlui makes a new id (`"imlui:1"`, ...). `payload`: a string `onNotification`'s handlers get when the user taps it. Returns the id, or `nil` when it can't show: the `notifications` [permission](#permissions) isn't granted (Android 13 and later: ask with `requestPermission("notifications")` first), the user turned the app's notifications off, the platform has none (macOS and iOS for now, a Linux desktop without a notification server), or the OS refused it. A bad argument (an unknown field too), the permission not declared in `imlui_add_app`'s `PERMISSIONS`, or an app without a name (`ui.app { app = ... }`, `ApplicationWindow { app }`: the [storage](#storage)'s name, which is the notifications' too) raises an error at the caller's line. |
+| `notify { title, text?, payload?, id? } -> id` | Shows a notification: `title` (required, not empty) and `text`, plain text. `id`: showing another with the same id replaces it (an export's "Exporting..." then "Export finished"); without one imlui makes a new id, `"imlui:<run>-1"`, `"imlui:<run>-2"`, ..., where `<run>` is a token random per run of the app (8 hex digits), so a new run's ids don't replace the notifications an earlier run left in the notification center. `payload`: a string `onNotification`'s handlers get when the user taps it. Returns the id, or `nil` when it can't show: the `notifications` [permission](#permissions) isn't granted (Android 13 and later: ask with `requestPermission("notifications")` first), the user turned the app's notifications off, the platform has none (macOS and iOS for now, a Linux desktop without a notification server), or the OS refused it. A bad argument (an unknown field too), the permission not declared in `imlui_add_app`'s `PERMISSIONS`, or an app without a name (`ui.app { app = ... }`, `ApplicationWindow { app }`: the [storage](#storage)'s name, which is the notifications' too) raises an error at the caller's line. |
 | `cancelNotification(id)` | Removes the notification `id`, if it is still shown, and forgets its payload. |
 | `onNotification(fn) -> stop` | Calls `fn(payload)` when the user taps a notification this run showed: `notify`'s `payload`, `nil` without one. On the main thread, at the start of the next frame (a tap renders one). All the handlers run, in the order they were added; one that raises an error is reported and the others still run. Scoped like [`onFrame`](#timers-and-frames): at app level until `stop()` or the next reload, inside a component instance or delegate dropped with it. |
 
 **A payload reaches only the run that showed it.** imlui keeps the payloads in memory, by id, for this run of the app
 (the 256 newest; a tapped or cancelled notification's goes). A notification left in the notification center when the app
-quits is still there, but a tap on it then opens nothing in the app: launching an app with a notification's payload is
-left for later ([Roadmap](roadmap.md#next)). The notification's id goes to the OS, so a new run's `notify` with the
-same id still replaces it where the OS can.
+quits is still there, but a tap on it then reaches no handler: on Android it just opens the app, on Windows it does
+nothing. Launching an app with a notification's payload is left for later ([Roadmap](roadmap.md#next)). The
+notification's id goes to the OS, so a new run's `notify` with the same id (an id of the app's own) still replaces it
+where the OS can. Android bundles an app's notifications once it shows two or more (four before Android 16): a tap on
+one of them in the expanded bundle is reported, but a tap on the collapsed bundle opens the app with no tap reported
+and clears them all ([Getting started](getting-started.md#notifications)).
 
 The app's identity: `org` and `app` (as for `ui.storage`) make the OS's id for it (`"org.app"`, characters other than
-letters, digits, `-` and `_` made `_`), `app` is the name shown, the window's `icon` (a PNG) the icon, and the storage
-folder holds the files a platform needs. imlui sets the platform up on the first `notify`, and again when one of these
-changes.
+letters, digits, `-` and `_` made `_`), `app` is the name shown, the window's `icon` (a PNG) the icon on Windows and
+Linux (Android's is a build setting, below), and the storage folder holds the files a platform needs. imlui sets the
+platform up on the first `notify`, and again when one of these changes.
 
-Per platform: Windows (toasts under an AppUserModelID registered for the app) and Android (a channel named after the
-app; the `notifications` permission from Android 13) are described in [Getting started](getting-started.md). On
+Per platform: **Windows** shows toasts under an AppUserModelID registered for the app (see
+[Toasts on Windows](architecture.md#toasts-on-windows)); **Android** posts them in a channel named after the app, with
+the small icon `imlui_add_app`'s `NOTIFICATION_ICON` gives, and asks for the `notifications` permission from Android 13
+(see [Notifications](getting-started.md#notifications) in Getting started). On
 **Linux** imlui talks to the desktop's notification server (`org.freedesktop.Notifications` on the session D-Bus,
 through `libdbus-1.so.3` loaded at run time: no build dependency): the app's name and icon go with each notification,
 the tap is the notification's default action (most servers: a click on it), and a desktop without a session bus or a
