@@ -193,6 +193,9 @@ void ApplicationWindow::render(Frame& frame) {
     const float pad = frame.dp(m_padding);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {pad, pad});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    // No border: the app's root fills the OS window (or the screen), which frames it. A design's WindowBorderSize
+    // (Fluent's 1px stroke) is for windows inside the app.
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     const std::optional<Color> background = m_color ? m_color : skin().applicationBackground();
     // The background goes edge to edge, under the system bars, behind every window (the bars' bands are outside this
     // window, which keeps to the safe area).
@@ -205,7 +208,7 @@ void ApplicationWindow::render(Frame& frame) {
     if (background) ImGui::PushStyleColor(ImGuiCol_WindowBg, background->vec4());
     ImGui::Begin("##ApplicationWindow", nullptr, flags);
     if (background) ImGui::PopStyleColor();
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleVar(3);
     if (menu) frame.renderElementProp("menuBar");
     {
         const layout::BoxScope box{layout::regionBox(), layout::Mirror::None};
