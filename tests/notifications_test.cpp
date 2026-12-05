@@ -102,6 +102,9 @@ protected:
     AppIdentity m_app = identity("Example Org", "My App", "data");
 };
 
+/// The id notify() makes for the n-th notification without one: "imlui:<run>-<n>".
+std::string newId(int n) { return newIdPrefix() + std::to_string(n); }
+
 std::vector<std::string> ids(const std::vector<Shown>& list) {
     std::vector<std::string> out;
     for (const Shown& s : list)
@@ -124,19 +127,31 @@ TEST(NotificationIdentity, AppIds) {
     EXPECT_EQ(app.dataDir, std::filesystem::path{"dir"});
 }
 
+// The ids notify() makes carry a token of this run: a new run's ids don't replace the notifications an earlier one left
+// in the notification center, which the OS still knows by their tags.
+TEST(NotificationIdentity, NewIdsCarryTheRunsToken) {
+    const std::string& prefix = newIdPrefix();
+    ASSERT_EQ(prefix.size(), std::string_view{"imlui:12345678-"}.size());
+    EXPECT_TRUE(prefix.starts_with("imlui:"));
+    EXPECT_TRUE(prefix.ends_with('-'));
+    EXPECT_TRUE(std::ranges::all_of(prefix.substr(6, 8),
+                                    [](char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }));
+    EXPECT_EQ(&newIdPrefix(), &prefix); // the same for the whole run
+}
+
 TEST_F(NotificationsTest, ShowsUnderTheAppsIdentityOnce) {
     const auto first = show(options("Export finished", "export:42"));
-    ASSERT_EQ(first, "imlui:1");
+    ASSERT_EQ(first, newId(1));
     ASSERT_EQ(m_platform.shownList.size(), 1u);
-    EXPECT_EQ(m_platform.shownList[0].tag, "imlui:1");
+    EXPECT_EQ(m_platform.shownList[0].tag, newId(1));
     EXPECT_EQ(m_platform.shownList[0].title, "Export finished");
     EXPECT_EQ(m_platform.shownList[0].text, "text");
-    EXPECT_EQ(show(options("Second")), "imlui:2");
+    EXPECT_EQ(show(options("Second")), newId(2));
     ASSERT_EQ(m_platform.initialized.size(), 1u); // initialized on the first notify, once
     EXPECT_EQ(m_platform.initialized[0].id, "Example_Org.My_App");
     EXPECT_EQ(m_platform.initialized[0].displayName, "My App");
     const std::vector<Shown> list = shown();
-    ASSERT_EQ(ids(list), (std::vector<std::string>{"imlui:1", "imlui:2"}));
+    ASSERT_EQ(ids(list), (std::vector<std::string>{newId(1), newId(2)}));
     EXPECT_EQ(list[0].payload, "export:42");
     EXPECT_EQ(list[1].payload, std::nullopt);
 }
@@ -184,7 +199,7 @@ TEST_F(NotificationsTest, ATapFromThePlatformsThreadQueuesThePayload) {
     show(options("a", "export:42", "export"));
     show(options("b"));
     m_platform.tap("export");
-    m_platform.tap("imlui:1");
+    m_platform.tap(newId(1));
     m_platform.tap("nobody's"); // this run didn't show it
     ASSERT_TRUE(hasTaps());
     const auto taps = takeTaps();
@@ -243,10 +258,10 @@ TEST_F(NotificationsTest, ThePayloadsAndTapsAreBounded) {
         show(options("n", std::format("p{}", i)));
     const std::vector<Shown> list = shown();
     ASSERT_EQ(list.size(), maxShown);
-    EXPECT_EQ(list.front().id, "imlui:11"); // the oldest ten forgotten
-    EXPECT_FALSE(tapped("imlui:1"));
+    EXPECT_EQ(list.front().id, newId(11)); // the oldest ten forgotten
+    EXPECT_FALSE(tapped(newId(1)));
     for (std::size_t i = 11; i <= maxShown + 10; ++i)
-        EXPECT_TRUE(tapped(std::format("imlui:{}", i)));
+        EXPECT_TRUE(tapped(newId(static_cast<int>(i))));
     const auto taps = takeTaps();
     ASSERT_EQ(taps.size(), maxTaps);
     EXPECT_EQ(taps.back(), std::format("p{}", maxShown + 9));
@@ -255,9 +270,9 @@ TEST_F(NotificationsTest, ThePayloadsAndTapsAreBounded) {
 
 TEST_F(NotificationsTest, TheInjectedPlatformStandsInFront) {
     setInjected(true);
-    EXPECT_EQ(show(options("a", "p")), "imlui:1");
+    EXPECT_EQ(show(options("a", "p")), newId(1));
     EXPECT_TRUE(m_platform.shownList.empty());
-    EXPECT_EQ(ids(shown()), std::vector<std::string>{"imlui:1"});
+    EXPECT_EQ(ids(shown()), std::vector<std::string>{newId(1)});
     clearInjected(); // what the injected one showed is forgotten
     EXPECT_TRUE(shown().empty());
     EXPECT_TRUE(show(options("b")));
@@ -313,7 +328,7 @@ TEST_F(LuaNotificationsTest, HandlersGetThePayloadOfATap) {
     luaui::clearErrors();
 
     run("stopA(); id2 = ui.notify { title = 'No payload' }");
-    check("id2 == 'imlui:1'");
+    check(std::format("id2 == '{}'", newId(1)));
     check("native.injectNotificationTap(id2) == true");
     check("native.injectNotificationTap('unknown') == false");
     m_h.renderFrame("root");
@@ -321,7 +336,7 @@ TEST_F(LuaNotificationsTest, HandlersGetThePayloadOfATap) {
     luaui::clearErrors();
 
     run("id3 = notify { title = 'x' }; cancelNotification(id3)");
-    EXPECT_EQ(m_platform.cancelled, std::vector<std::string>{"imlui:2"});
+    EXPECT_EQ(m_platform.cancelled, std::vector<std::string>{newId(2)});
     check("#native.shownNotifications() == 0");
 }
 
@@ -360,7 +375,7 @@ TEST_F(LuaNotificationsTest, NilWhenItCantShow) {
 TEST_F(LuaNotificationsTest, TheInjectedPlatformShowsNothingAndGoesWithTheState) {
     run("ui.app { app = 'NotifyTest' }; root = Column {}");
     run("native.injectNotifications(true); id = notify { title = 'a', payload = 'p' }");
-    check("id == 'imlui:1' and native.shownNotifications()[1].title == 'a'");
+    check(std::format("id == '{}' and native.shownNotifications()[1].title == 'a'", newId(1)));
     EXPECT_TRUE(m_platform.shownList.empty());
     EXPECT_EQ(m_h.reload("ui.app { app = 'NotifyTest' }; root = Column {}"), "");
     check("#native.shownNotifications() == 0");

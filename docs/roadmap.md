@@ -93,7 +93,8 @@ Follow-ups not scheduled yet:
   notifications (a time, repeating), actions (buttons, a reply field), launching a closed app by a tap with its payload
   (Windows' COM activator or protocol launch, Android's `PendingIntent` extras read at start, Linux's activation
   through the desktop entry), images and progress, and macOS and iOS (`UNUserNotificationCenter`, once there is a
-  macOS and iOS port).
+  macOS and iOS port). On Android, a group of imlui's own with a summary, so a tap on the collapsed bundle (now
+  Android's summary: no tap reported, all cleared) at least keeps the notifications.
 - **Accessibility.** imlui exposes nothing to screen readers: Dear ImGui keeps no accessibility tree, so a screen
   reader sees an empty window. The plan, when it's scheduled: each element type declares a role, a name and its states (`TypeBuilder` gains them, the built-in elements fill them in,
   Lua can override them per element: `accessibleName`, `accessibleRole`), the renderer builds a tree of the rendered

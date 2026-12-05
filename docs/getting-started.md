@@ -550,7 +550,7 @@ imlui_add_app(<target> <source>...
 | `PACKAGE` | The application id, e.g. `org.example.my_app`. Required on Android; checked everywhere. |
 | `LABEL` | The name under the launcher icon (default: `<target>`): the string resource `imlui_app_label`, which `RES_DIR` may translate (`values-fr/strings.xml`). |
 | `ICON` | The app's icon, a PNG (default: imlui's), 256 x 256 at best. On Android the launcher icon (`mipmap-xxxhdpi/ic_launcher.png`); on Windows the executable's icon (Explorer, a pinned task bar button): the PNG wrapped into an `.ico` as it is (`imlui_rc --png-ico`; Windows scales it for small sizes, a hand-drawn multi-size `.ico` given to `imlui_set_app_icon` after `imlui_add_app` replaces it). The window's own icon is the root's [`icon`](elements.md#applicationwindow) prop, at run time. macOS and Linux keep an app's icon outside the executable. |
-| `NOTIFICATION_ICON` | Android: the notifications' small icon (the status bar's, and the one in a notification's header), white on transparent, since Android draws it from its alpha alone: a vector drawable (`.xml`, every density) or a PNG (`.png`, put at xxxhdpi: 96 x 96). Default: imlui's, a disc with an "i" (`android/res/drawable/imlui_notification.xml`). It becomes the drawable `imlui_notification`, which a `RES_DIR` file of that name replaces too. See Notifications, below. |
+| `NOTIFICATION_ICON` | Android: the notifications' small icon (the status bar's, and the one in a notification's header), white on transparent, since Android draws it from its alpha alone: a vector drawable (`.xml`, every density) or a PNG (`.png`, put at xxxhdpi: 96 x 96). Default: imlui's, a disc with an "i" (`android/res/drawable/imlui_notification.xml`). It becomes the drawable `imlui_notification`, which a `RES_DIR` file of that name replaces too. See [Notifications](#notifications), below. |
 | `VERSION_CODE`, `VERSION_NAME` | Default `1` and `1.0`. |
 | `MIN_SDK` | Default: the toolchain's `ANDROID_PLATFORM` (29), which `libmain.so` is built for; not lower. |
 | `TARGET_SDK` | Default: the newest platform in the SDK, whose `android.jar` the Java is compiled against. |
@@ -558,7 +558,7 @@ imlui_add_app(<target> <source>...
 | `JAVA_SOURCES` | The app's own `.java` files. |
 | `RES_DIR` | The app's own Android resources (a `res/` folder), over imlui's: a file of the same name and configuration replaces imlui's (the theme `ImluiTheme`, the icon, the label). |
 | `MANIFEST` | The app's own `AndroidManifest.xml` template instead of imlui's (`android/AndroidManifest.xml.in`), configured the same way (`@IMLUI_APK_PACKAGE@`, `@IMLUI_APK_ACTIVITY@`, `@IMLUI_APK_PERMISSIONS@`): for intent filters, other activities, manifest entries `PERMISSIONS` doesn't write. With `PERMISSIONS`, the template must have `@IMLUI_APK_PERMISSIONS@` on a line of its own inside `<manifest>` (the configure stops otherwise). |
-| `PERMISSIONS` | The permissions the app may ask for at run time (see Permissions, below): `camera`, `microphone`, `location`, `notifications`, `photos`, `contacts`, `bluetooth`, `internet`, or a permission's full name (`android.permission.VIBRATE`), passed through. Any other name stops the configure. Unlike the other Android options it matters on every platform. |
+| `PERMISSIONS` | The permissions the app may ask for at run time (see [Permissions](#permissions), below): `camera`, `microphone`, `location`, `notifications`, `photos`, `contacts`, `bluetooth`, `internet`, or a permission's full name (`android.permission.VIBRATE`), passed through. Any other name stops the configure. Unlike the other Android options it matters on every platform. |
 | `KEYSTORE`, `KEY_ALIAS`, `KEYSTORE_PASS`, `KEY_PASS` | Sign with this keystore instead of the debug one. The passwords in apksigner's forms (`pass:<text>`, `env:<variable>`, `file:<file>`; prefer `env:`: the command line is in the build files); without them apksigner asks. |
 
 The tools are found at configure time and cached: the SDK from `ANDROID_HOME` (`-D`, or the environment's
@@ -632,7 +632,9 @@ name order, where the desktop mounts those next to the executable), and a packed
 uncompressed is mapped from the APK, not read into memory). Only the archives `imlui_add_resources` packs for the
 app's target and the library go in: there is no option yet for other assets.
 
-**Permissions.** An app names the permissions it may ask for in `imlui_add_app`'s `PERMISSIONS`, and checks and asks
+#### Permissions
+
+An app names the permissions it may ask for in `imlui_add_app`'s `PERMISSIONS`, and checks and asks
 for them at run time from Lua ([Lua API](lua-api.md): `permission`, `requestPermission`, `openAppSettings`):
 
 ```cmake
@@ -677,7 +679,9 @@ blocked. A first dialog dismissed by tapping outside it (or with Back) leaves no
 prompt. SDL's own permission requests (other request codes) still go
 to `SDLActivity`.
 
-**Notifications.** The C++ side (`src/wrap/notifications_android.cpp`, the platform's part of
+#### Notifications
+
+The C++ side (`src/wrap/notifications_android.cpp`, the platform's part of
 `imlui.platform.notifications`) calls `ImluiActivity` through JNI from SDL's thread:
 
 - **The channel.** Android 8 and later put every notification in a channel, which the user can mute or switch off in
@@ -707,8 +711,13 @@ to `SDLActivity`.
   left from an earlier run (the app was closed or killed since) has another token: tapping it just opens the app, and
   no tap is reported. A tap that comes while the C++ side has no handler (the activity created again in the same
   process, before the app's `main` set notifications up) is kept, the last one, and reported once it does.
+- **Bundles.** Android groups an app's notifications that have no group of their own under a summary it makes (on
+  Android 16 from the second one, earlier from the fourth). Expanded, each one in the bundle is tapped as above. A tap
+  on the collapsed bundle is a tap on Android's summary: it starts the app's launcher intent (no tag, so no tap is
+  reported) and, the summary being auto-cancelled, removes every notification in it. imlui doesn't group its
+  notifications itself (yet).
 
-What else is in place:
+#### What else is in place
 
 - **Cross-compiling.** The resource tools come from a native build that the build makes itself (an `ExternalProject`,
   target `imlui_host_tools`, with `IMLUI_HOST_C_COMPILER` and `IMLUI_HOST_CXX_COMPILER`: `clang` and `clang++` on

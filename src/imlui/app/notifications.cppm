@@ -2,10 +2,12 @@
 //
 //  * notify(app, options): shows a notification (title, text) under the app's identity, and keeps its payload here,
 //    by its id: the platform knows a notification by its tag (the id) alone. The id is the options' own (showing
-//    another with it replaces the one shown) or a new one ("imlui:1", "imlui:2", ...). Nothing shown, nullopt, when
-//    the `notifications` permission (imlui.app.permissions) isn't granted, the platform has none or blocks them, or
-//    the OS refuses it; the permission's error (unknown, undeclared) as the error. The platform is initialized on the
-//    first notify(), and again when the app's identity changes (another `org`/`app`, another icon).
+//    another with it replaces the one shown) or a new one (newIdPrefix() and 1, 2, ...: "imlui:<run>-1", the run a
+//    token random per process, so a new run's ids don't replace what an earlier run left in the notification center,
+//    which the OS still knows by its tag). Nothing shown, nullopt, when the `notifications` permission
+//    (imlui.app.permissions) isn't granted, the platform has none or blocks them, or the OS refuses it; the
+//    permission's error (unknown, undeclared) as the error. The platform is initialized on the first notify(), and
+//    again when the app's identity changes (another `org`/`app`, another icon).
 //  * cancel(id): removes it, and forgets its payload.
 //  * A tap on a notification this run showed comes from the platform on any thread (postTapped), is posted to the
 //    main thread (tapped) and queued with its payload, and a frame is requested: the DSL's ui.__tick takes the queue
@@ -74,6 +76,9 @@ struct Shown {
 inline constexpr std::size_t maxShown = 256;
 /// The most taps kept until the DSL takes them: past it, the oldest is dropped.
 inline constexpr std::size_t maxTaps = 64;
+
+/// What the ids notify() makes start with: "imlui:", a token random per process (8 hex digits) and '-'; then 1, 2, ...
+[[nodiscard]] const std::string& newIdPrefix();
 
 /// The platform's id of the app named `app` of `org` ("" for none): "org.app", every character but ASCII letters,
 /// digits, '-' and '_' a '_' (a run of them one '_'), the parts joined by '.'; "imlui.app" when nothing is left.
@@ -195,6 +200,14 @@ void makeRoom() {
     }
 }
 
+/// The process's run token for newIdPrefix(): 32 random bits, as 8 hex digits.
+std::string runToken() {
+    std::random_device device;
+    const std::uint32_t bits = device() ^ static_cast<std::uint32_t>(
+        std::chrono::steady_clock::now().time_since_epoch().count()); // in case the device is deterministic
+    return std::format("{:08x}", bits);
+}
+
 bool allowedIdChar(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
 }
@@ -250,6 +263,11 @@ void setInjected(bool injected) {
 
 void clearInjected() { setInjected(false); }
 
+const std::string& newIdPrefix() {
+    static const std::string prefix = "imlui:" + runToken() + "-";
+    return prefix;
+}
+
 std::string appId(std::string_view org, std::string_view app) {
     const std::string o = sanitized(org);
     const std::string a = sanitized(app);
@@ -280,7 +298,7 @@ std::expected<std::optional<std::string>, std::string> notify(const AppIdentity&
         return std::optional<std::string>{};
 
     Service& s = service();
-    std::string id = options.id ? std::move(*options.id) : std::format("imlui:{}", s.nextId++);
+    std::string id = options.id ? std::move(*options.id) : newIdPrefix() + std::to_string(s.nextId++);
     if (!backend().show(pn::Notification{.tag = id, .title = options.title, .text = options.text})) {
         // The one it would have replaced may still be up, or not: forgotten either way, a tap on it is ignored.
         s.shown.erase(id);
