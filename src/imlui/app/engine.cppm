@@ -80,6 +80,7 @@ import imlui.types.lua_definitions;
 import imlui.app.config;
 import imlui.app.host_settings;
 import imlui.app.lifecycle;
+import imlui.app.notifications;
 import imlui.app.file_snapshot;
 import imlui.app.reload_controls;
 import imlui.platform.leak_report;
@@ -670,6 +671,9 @@ void Engine::runQuitCallbacks() {
 
 void Engine::shutdown() {
     setPostWakeHandler({}); // before the window goes: waits for a worker inside the handler
+    // The platform's notifications: its connection (and Linux's listening thread) closed, shown ones stay. A tap from now
+    // on isn't heard; a second run() initializes it again on its first notify().
+    notifications::shutdown();
     // Still waiting: dropped, like the posts (a capture may post). Before the state closes: a dropped delay cancels
     // itself, which may resume a coroutine in it.
     clearMainTimers();
@@ -1174,6 +1178,8 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
         } else {
             luaui::reportError(std::format("ApplicationWindow: icon \"{}\" is not a valid resource name", *icon));
         }
+    } else {
+        notifications::setIconPng({});
     }
 }
 
@@ -1189,6 +1195,13 @@ void Engine::applyWindowIcon(const std::string& name) {
         return;
     }
     m_window.setIcon(image.rgba, image.width, image.height);
+    // The notifications' icon (imlui.app.notifications): the same image, as the PNG the platforms take; a JPEG none.
+    const std::span<const std::byte> data = bytes->bytes();
+    constexpr std::array<unsigned char, 8> pngSignature{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+    const bool png = data.size() >= pngSignature.size() &&
+                     std::ranges::equal(data.first(pngSignature.size()), pngSignature, {},
+                                        [](std::byte b) { return std::to_integer<unsigned char>(b); });
+    notifications::setIconPng(png ? std::vector<std::byte>(data.begin(), data.end()) : std::vector<std::byte>{});
 }
 
 } // namespace imlui

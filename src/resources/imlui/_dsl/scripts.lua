@@ -13,7 +13,7 @@ local scopeStack, pinnedIds, scopeOf, ownedFns = dsl.scopeStack, dsl.pinnedIds, 
 local stores, watchedKeys, connections = dsl.stores, dsl.watchedKeys, dsl.connections
 local modelConnections, appModelHolds, scopeModelHolds = dsl.modelConnections, dsl.appModelHolds, dsl.scopeModelHolds
 local timers, frameCallbacks, inherited = dsl.timers, dsl.frameCallbacks, dsl.inherited
-local lifecycleCallbacks = dsl.lifecycleCallbacks
+local lifecycleCallbacks, notificationCallbacks = dsl.lifecycleCallbacks, dsl.notificationCallbacks
 local unhandledList, tasks, coScopes = dsl.unhandledList, dsl.tasks, dsl.coScopes
 local loadStateCount, uiStateOwners = dsl.loadStateCount, dsl.uiStateOwners
 
@@ -466,7 +466,7 @@ function ui.__memory()
     return {
         timers = count(timers), frameCallbacks = #frameCallbacks, watchers = count(watchers),
         lifecycleCallbacks = #lifecycleCallbacks.background + #lifecycleCallbacks.foreground
-            + #lifecycleCallbacks.lowMemory,
+            + #lifecycleCallbacks.lowMemory + #notificationCallbacks,
         watchKeys = keys, stores = count(stores), connections = count(connections),
         modelConnections = count(modelConnections), appModelHolds = count(appModelHolds),
         scopeModelHolds = count(scopeModelHolds), inherited = count(inherited), scopeOf = count(scopeOf),

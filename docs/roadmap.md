@@ -88,6 +88,12 @@ Follow-ups not scheduled yet:
   Info.plist from `imlui_add_app`'s PERMISSIONS, the settings' `x-apple.systempreferences:` pages), iOS (the same
   frameworks, once there is an iOS port), and Linux (the XDG desktop portals for the camera and location in a
   Flatpak or Snap sandbox).
+- **Notifications beyond the subset.** [`notify`, `cancelNotification` and `onNotification`](lua-api.md#notifications)
+  show, replace, cancel and hear taps on Windows, Android and Linux, for the run that showed them. Left: scheduled
+  notifications (a time, repeating), actions (buttons, a reply field), launching a closed app by a tap with its payload
+  (Windows' COM activator or protocol launch, Android's `PendingIntent` extras read at start, Linux's activation
+  through the desktop entry), images and progress, and macOS and iOS (`UNUserNotificationCenter`, once there is a
+  macOS and iOS port).
 - **Accessibility.** imlui exposes nothing to screen readers: Dear ImGui keeps no accessibility tree, so a screen
   reader sees an empty window. The plan, when it's scheduled: each element type declares a role, a name and its states (`TypeBuilder` gains them, the built-in elements fill them in,
   Lua can override them per element: `accessibleName`, `accessibleRole`), the renderer builds a tree of the rendered

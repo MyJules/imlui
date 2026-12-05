@@ -460,6 +460,23 @@ function requestPermission(name) end
 ---@return boolean
 function openAppSettings(name) end
 
+---What `notify` shows.
+---@class NotificationOptions
+---@field title string The notification's title (plain text, not empty).
+---@field text? string Its text (plain text).
+---@field payload? string What `onNotification`'s handlers get when the user taps it (in this run only).
+---@field id? string Replaces the notification shown with this id; without one, a new id.
+
+---Shows a notification (the `notifications` permission must be declared). Its id, or nil when it can't be shown: the
+---permission isn't granted, the platform has none or the user turned them off. Raises for a bad argument.
+---@param options NotificationOptions
+---@return string? id
+function notify(options) end
+
+---Removes the notification `id` (notify's).
+---@param id string
+function cancelNotification(id) end
+
 ---Resizes the native window to `w` x `h` dp, after the current frame.
 ---@param w number
 ---@param h number
@@ -671,6 +688,12 @@ function onForeground(fn) end
 ---@param fn fun()
 ---@return fun() stop
 function onLowMemory(fn) end
+
+---Calls `fn(payload)` when the user taps a notification this run showed (`notify`'s payload, nil without one), at the
+---start of the next frame. Scoped like onFrame. Returns a function that removes it.
+---@param fn fun(payload: string?)
+---@return fun() stop
+function onNotification(fn) end
 
 ---Asks for a frame now, or after `ms` milliseconds.
 ---@param ms? number
@@ -940,6 +963,12 @@ function culling() end
 ---@field requestPermission fun(name: PermissionName): Future<PermissionStatus>?, string? Backs `requestPermission()`.
 ---@field openAppSettings fun(name?: PermissionName): boolean?, string? Backs `openAppSettings()`.
 ---@field injectPermission fun(name: PermissionName, status?: PermissionStatus, answer?: PermissionStatus) The permission's status from now on, in place of the OS's (UI tests): a request settles at once with `answer` (default: the status), which becomes the status; no status: the OS's again.
+---@field notify fun(options: NotificationOptions): string?, string? Backs `notify()`: nil alone when it can't show; nil and the message for a bad argument or permission.
+---@field cancelNotification fun(id: string): nil, string? Backs `cancelNotification()`.
+---@field notificationTaps fun(): (string|false)[]? The payloads of the notifications tapped since the last call (false: none), nil when none. Internal: ui.__tick takes them.
+---@field injectNotifications fun(on: boolean) An in-memory platform for the notifications (UI tests): always available, shows nothing on the desktop; false or a new Lua state: the OS's again.
+---@field injectNotificationTap fun(id: string): boolean The user taps the notification `id`, as the platform reports it; false when this run doesn't show it.
+---@field shownNotifications fun(): { id: string, title: string, text: string, payload: string? }[] The notifications this run shows, oldest first.
 ---@field sizeClassFor fun(width: number): SizeClass
 ---@field platform fun(): Platform The OS this build targets (backs `ui.platform`).
 ---@field setWindowSize fun(w: number, h: number)
@@ -1017,6 +1046,8 @@ ui.byPlatform = byPlatform
 ui.permission = permission
 ui.requestPermission = requestPermission
 ui.openAppSettings = openAppSettings
+ui.notify = notify
+ui.cancelNotification = cancelNotification
 ui.setWindowSize = setWindowSize
 ui.minimizeWindow = minimizeWindow
 ui.maximizeWindow = maximizeWindow
@@ -1046,6 +1077,7 @@ ui.onBack = onBack
 ui.onBackground = onBackground
 ui.onForeground = onForeground
 ui.onLowMemory = onLowMemory
+ui.onNotification = onNotification
 ui.requestFrame = requestFrame
 ui.rectOf = rectOf
 ui.async = async

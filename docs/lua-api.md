@@ -937,7 +937,7 @@ What each name is on each OS:
 |---|---|---|---|
 | `camera`, `microphone`, `contacts` | `CAMERA`, `RECORD_AUDIO`, `READ_CONTACTS` | camera and microphone: `"blocked"` when the privacy settings deny it (for the machine, the user or desktop apps), else `"granted"`; contacts: `"granted"` | `"granted"` |
 | `location` | `ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION`: `"limited"` with only the coarse one | as the camera | `"granted"` |
-| `notifications` | `POST_NOTIFICATIONS` from Android 13; before, `"granted"` | `"granted"` | `"granted"` |
+| `notifications` | `POST_NOTIFICATIONS` from Android 13; before, `"granted"` | `"blocked"` when the app's notifications (or all) are off in the settings, else `"granted"`; known once the first [`notify`](#notifications) set the platform up | `"granted"` |
 | `photos` | Android 14 and later: `READ_MEDIA_IMAGES`, or `"limited"` with only `READ_MEDIA_VISUAL_USER_SELECTED` (the user picked some); 13: `READ_MEDIA_IMAGES`; before: `READ_EXTERNAL_STORAGE` | `"granted"` | `"granted"` |
 | `bluetooth` | `BLUETOOTH_CONNECT` and `BLUETOOTH_SCAN` from Android 12; before, `"granted"` | `"granted"` | `"granted"` |
 | `internet` | `"granted"` (granted at install) | `"granted"` | `"granted"` |
@@ -960,6 +960,45 @@ Column {
 ```
 
 UI tests set a status with [`native.injectPermission`](#native).
+
+## Notifications
+
+The OS's notifications: one shows with the app's name and icon, the user taps it, the app hears it. Only what every
+platform does alike: no scheduled notifications, no buttons (actions), no images or progress, no launching a closed app
+by a tap.
+
+```lua
+local id = notify { title = "Export finished", text = "report.pdf is ready", payload = "export:42", id = "export" }
+cancelNotification(id)
+local stop = onNotification(function(payload) ... end)
+```
+
+| Function | Description |
+|---|---|
+| `notify { title, text?, payload?, id? } -> id` | Shows a notification: `title` (required, not empty) and `text`, plain text. `id`: showing another with the same id replaces it (an export's "Exporting..." then "Export finished"); without one imlui makes a new id (`"imlui:1"`, ...). `payload`: a string `onNotification`'s handlers get when the user taps it. Returns the id, or `nil` when it can't show: the `notifications` [permission](#permissions) isn't granted (Android 13 and later: ask with `requestPermission("notifications")` first), the user turned the app's notifications off, the platform has none (macOS and iOS for now, a Linux desktop without a notification server), or the OS refused it. A bad argument (an unknown field too), the permission not declared in `imlui_add_app`'s `PERMISSIONS`, or an app without a name (`ui.app { app = ... }`, `ApplicationWindow { app }`: the [storage](#storage)'s name, which is the notifications' too) raises an error at the caller's line. |
+| `cancelNotification(id)` | Removes the notification `id`, if it is still shown, and forgets its payload. |
+| `onNotification(fn) -> stop` | Calls `fn(payload)` when the user taps a notification this run showed: `notify`'s `payload`, `nil` without one. On the main thread, at the start of the next frame (a tap renders one). All the handlers run, in the order they were added; one that raises an error is reported and the others still run. Scoped like [`onFrame`](#timers-and-frames): at app level until `stop()` or the next reload, inside a component instance or delegate dropped with it. |
+
+**A payload reaches only the run that showed it.** imlui keeps the payloads in memory, by id, for this run of the app
+(the 256 newest; a tapped or cancelled notification's goes). A notification left in the notification center when the app
+quits is still there, but a tap on it then opens nothing in the app: launching an app with a notification's payload is
+left for later ([Roadmap](roadmap.md#next)). The notification's id goes to the OS, so a new run's `notify` with the
+same id still replaces it where the OS can.
+
+The app's identity: `org` and `app` (as for `ui.storage`) make the OS's id for it (`"org.app"`, characters other than
+letters, digits, `-` and `_` made `_`), `app` is the name shown, the window's `icon` (a PNG) the icon, and the storage
+folder holds the files a platform needs. imlui sets the platform up on the first `notify`, and again when one of these
+changes.
+
+Per platform: Windows (toasts under an AppUserModelID registered for the app) and Android (a channel named after the
+app; the `notifications` permission from Android 13) are described in [Getting started](getting-started.md). On
+**Linux** imlui talks to the desktop's notification server (`org.freedesktop.Notifications` on the session D-Bus,
+through `libdbus-1.so.3` loaded at run time: no build dependency): the app's name and icon go with each notification,
+the tap is the notification's default action (most servers: a click on it), and a desktop without a session bus or a
+notification server has none (`notify` returns `nil`).
+
+UI tests replace the platform with [`native.injectNotifications(true)`](#native) (nothing shows on the desktop), read
+what is shown with `native.shownNotifications()` and tap with `native.injectNotificationTap(id)`.
 
 ## Theme
 
@@ -1482,6 +1521,12 @@ it. The ones not wrapped are marked **native only**.
 | `native.requestPermission(name) -> future \| nil, message` | Backs `requestPermission()`, likewise. |
 | `native.openAppSettings(name?) -> bool \| nil, message` | Backs `openAppSettings()`, likewise. |
 | `native.injectPermission(name, status, answer?)` | **Native only.** Makes `permission(name)` return `status` in place of the OS's (UI tests, a preview of a phone's states on a desktop). A request then settles at once with `answer` (default: `status`), which becomes the status, as if the user had answered the dialog; one on `"granted"` or `"blocked"` leaves it as it is, as on a device. `native.injectPermission(name, nil)` gives the OS's back. A new Lua state starts without. |
+| `native.notify(options) -> id \| nil [, message]` | Backs `notify()`: `nil` alone when it can't show, `nil` and the message for a bad argument, an undeclared permission or an app without a name, which `notify()` raises at its caller's line. |
+| `native.cancelNotification(id) [-> nil, message]` | Backs `cancelNotification()`, likewise. |
+| `native.notificationTaps() -> list?` | **Internal.** The payloads of the notifications tapped since the last call (`false` for none), `nil` when there was no tap: `ui.__tick` runs the `onNotification` handlers with them. |
+| `native.injectNotifications(on)` | **Native only.** Replaces the platform's notifications with an in-memory one (UI tests, tools): always available, shows nothing on the desktop; `native.injectNotifications(false)` gives the platform's back, and what the in-memory one showed is forgotten. A new Lua state starts without. |
+| `native.injectNotificationTap(id) -> bool` | **Native only.** The user taps the notification `id`, as the platform reports it: its handlers run at the next frame. `false` when this run doesn't show a notification with that id. |
+| `native.shownNotifications() -> list` | **Native only.** The notifications this run shows (shown, not cancelled, tapped or forgotten), oldest first: `{ { id, title, text, payload? }, ... }`. |
 | `native.setWindowSize(w, h)` | Backs `setWindowSize()`. |
 | `native.minimizeWindow()` | Backs `minimizeWindow()`. |
 | `native.maximizeWindow()` | Backs `maximizeWindow()`. |
