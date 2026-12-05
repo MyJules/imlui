@@ -661,6 +661,31 @@ button, which Windows knows by `WM_NCHITTEST` answering `HTMAXBUTTON`; SDL's res
 TitleBar's maximize button is the app's own and shows no flyout (Win+Z still opens it; see the
 [roadmap](roadmap.md)).
 
+### Toasts on Windows
+
+`imlui.platform.notifications` shows a notification on Windows as a WinRT toast (`src/wrap/notifications_windows.cpp`:
+the SDK's ABI headers through raw COM, no C++/WinRT; links `runtimeobject`). An app that isn't packaged has no
+AppUserModelID of its own, so `initialize` registers one, the app's `id`, under
+`HKCU\Software\Classes\AppUserModelId\<id>`: `DisplayName` (the name the toast and Settings > Notifications show) and
+`IconUri`, the app's icon written as `notification-icon.png` into its storage folder (without an icon the value is
+removed and Windows shows a generic one). Both are rewritten only when they changed. The process's own AUMID
+(`SetCurrentProcessExplicitAppUserModelID`) is not set: the notifier made with `CreateToastNotifierWithId` shows under
+the registered id without it, and setting it would move the app's taskbar button into a group of that id, apart from a
+pinned shortcut that doesn't carry it. COM: by the time the window is open SDL has made the main thread a
+single-threaded apartment; `RoInitialize` then returns `S_FALSE`, a reference `shutdown` gives back, and
+`RPC_E_CHANGED_MODE` (a multithreaded thread) is used as it is, without one.
+
+Every toast is ToastGeneric XML (the title and the text, escaped) with the tag as its `Tag` (a hash when longer than
+Windows' 64 characters) and `imlui` as its `Group`, so the same tag replaces it and `cancel` removes it from the
+notification center (`RemoveGroupedTagWithId`). `availability()` is the notifier's `Setting`: `Blocked` when the user,
+a group policy or the app's entry in Settings turned toasts off, and then `show` returns false (an id that has never
+shown a toast has no setting yet, `ERROR_NOT_FOUND`, and counts as `Available`). A shown toast stays in
+the notification center after its popup times out and after `shutdown`. A tap comes from the toast's `Activated`
+event, through an agile handler called on a thread of Windows' pool (the handlers of the last 32 toasts are kept,
+`notifications.toasts`; a tapped, cancelled or replaced toast drops its own). A new process has no handler on the
+toasts an earlier run showed, so their taps are never reported, and as no COM activator is registered, clicking one
+in the notification center does nothing (it doesn't start the app either).
+
 ### Docking
 
 ImGui's docking (the docking branch's `ImGuiConfigFlags_DockingEnable`) is off unless the root asks for it:
