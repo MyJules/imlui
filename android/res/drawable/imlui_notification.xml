@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- imlui's small icon for an app's notifications (ImluiActivity.NOTIFICATION_ICON), which imlui_add_app's
+     NOTIFICATION_ICON replaces: Android draws the status bar's icons from the alpha alone, so it is white on
+     transparent. A disc with an "i" cut out of it, 24 x 24 dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,2 A10,10 0 1,0 12,22 A10,10 0 1,0 12,2 Z M10.75,10 H13.25 V17.5 H10.75 Z M10.75,6 H13.25 V8.5 H10.75 Z" />
+</vector>

@@ -538,7 +538,7 @@ repository, an app laid out like this) is the complete example.
 
 ```cmake
 imlui_add_app(<target> <source>...
-              [PACKAGE <id>] [LABEL <text>] [ICON <png>]
+              [PACKAGE <id>] [LABEL <text>] [ICON <png>] [NOTIFICATION_ICON <png or xml>]
               [VERSION_CODE <n>] [VERSION_NAME <text>] [MIN_SDK <api>] [TARGET_SDK <api>]
               [ACTIVITY <class>] [JAVA_SOURCES <file>...] [RES_DIR <dir>] [MANIFEST <file>]
               [PERMISSIONS <name>...]
@@ -550,6 +550,7 @@ imlui_add_app(<target> <source>...
 | `PACKAGE` | The application id, e.g. `org.example.my_app`. Required on Android; checked everywhere. |
 | `LABEL` | The name under the launcher icon (default: `<target>`): the string resource `imlui_app_label`, which `RES_DIR` may translate (`values-fr/strings.xml`). |
 | `ICON` | The app's icon, a PNG (default: imlui's), 256 x 256 at best. On Android the launcher icon (`mipmap-xxxhdpi/ic_launcher.png`); on Windows the executable's icon (Explorer, a pinned task bar button): the PNG wrapped into an `.ico` as it is (`imlui_rc --png-ico`; Windows scales it for small sizes, a hand-drawn multi-size `.ico` given to `imlui_set_app_icon` after `imlui_add_app` replaces it). The window's own icon is the root's [`icon`](elements.md#applicationwindow) prop, at run time. macOS and Linux keep an app's icon outside the executable. |
+| `NOTIFICATION_ICON` | Android: the notifications' small icon (the status bar's, and the one in a notification's header), white on transparent, since Android draws it from its alpha alone: a vector drawable (`.xml`, every density) or a PNG (`.png`, put at xxxhdpi: 96 x 96). Default: imlui's, a disc with an "i" (`android/res/drawable/imlui_notification.xml`). It becomes the drawable `imlui_notification`, which a `RES_DIR` file of that name replaces too. See Notifications, below. |
 | `VERSION_CODE`, `VERSION_NAME` | Default `1` and `1.0`. |
 | `MIN_SDK` | Default: the toolchain's `ANDROID_PLATFORM` (29), which `libmain.so` is built for; not lower. |
 | `TARGET_SDK` | Default: the newest platform in the SDK, whose `android.jar` the Java is compiled against. |
@@ -599,11 +600,13 @@ a library changed (the build keeps their MD5s in `abis.txt`).
 with the safe area that imlui expects, applies imlui's requests for the system bars' icons, sets up the on-screen
 keyboard (both below) and hands imlui the system's dynamic color palettes (`getSystemPalettes()`, Android 12 and
 later: see [System colors and dynamic color](theming.md#system-colors-and-dynamic-color)) and answers imlui's
-permission calls (below). It is used as is (the manifest names it); an app that needs Java of its own (an intent)
+permission and notification calls (below). It is used as is (the manifest names it); an app that needs Java of its own (an intent)
 subclasses it, passes the file in `JAVA_SOURCES` and names the class in `ACTIVITY`. Its methods are all overridable
 (`getLibraries`, `getMainFunction`, `createSDLSurface`, `applyEdgeToEdge`, `applySystemBarsAppearance`,
 `getSystemPalettes`, `applySoftInputMode`, `handleTextInputMessage`, `textEdit`, `permissionStates`,
-`requestPermissions`, `permissionRequestInFlight`, `openAppSettings`, `declaredPermissions`). SDL's Java side
+`requestPermissions`, `permissionRequestInFlight`, `openAppSettings`, `declaredPermissions`,
+`initializeNotifications`, `notificationsEnabled`, `showNotification`, `cancelNotification`, `notificationIcon`,
+`handleNotificationIntent`). SDL's Java side
 (`org.libsdl.app`) is vendored unmodified with SDL, from the same release
 (`external/SDL/android-project/app/src/main/java`); imlui adds one class to its package,
 `android/java/org/libsdl/app/ImluiTextEdit.java` (below).
@@ -612,7 +615,7 @@ subclasses it, passes the file in `JAVA_SOURCES` and names the class in `ACTIVIT
 `SDLActivity` loads), with the version script `android/libmain.map`: it exports only `main` (the activity's
 `getMainFunction()`), SDL's `JNI_OnLoad`, which registers SDL's Java methods when the library loads and must stay
 in its dynamic symbols, and `ImluiActivity`'s own native methods (`Java_org_imlui_ImluiActivity_*`, which Java looks
-up by name: the keyboard's height, a permission request's result). Everything else is local, so `--gc-sections` drops what nothing calls. The library links the
+up by name: the keyboard's height, a permission request's result, a tap on a notification). Everything else is local, so `--gc-sections` drops what nothing calls. The library links the
 C++ runtime statically and hides it (`--exclude-libs` on the runtime's archives, in the toolchain file), so an app is
 one `libmain.so`, which needs only system libraries: `libc`, `libm`, `libdl`, `liblog`, `libandroid` and `libGLESv3`
 (and `libGLESv1_CM` and `libGLESv2`, which SDL links and which provide some of the same GL functions; every device has
@@ -673,6 +676,37 @@ rationale, so a grant "only this time" that expired, or one the system took back
 blocked. A first dialog dismissed by tapping outside it (or with Back) leaves no rationale, so the permission stays
 prompt. SDL's own permission requests (other request codes) still go
 to `SDLActivity`.
+
+**Notifications.** The C++ side (`src/wrap/notifications_android.cpp`, the platform's part of
+`imlui.platform.notifications`) calls `ImluiActivity` through JNI from SDL's thread:
+
+- **The channel.** Android 8 and later put every notification in a channel, which the user can mute or switch off in
+  the settings. `initializeNotifications(name)` makes one, id `imlui`, named after the app (its display name; the
+  label when empty), with the default importance (a sound, no pop-up over other apps). Calling it again renames it.
+- **The permission.** On Android 13 (API 33) and later an app shows notifications only once the user granted
+  `POST_NOTIFICATIONS`: name `notifications` in `imlui_add_app`'s `PERMISSIONS` (without it the manifest doesn't
+  declare it, the app can't ask, and nothing shows) and ask for it at run time (`requestPermission("notifications")`,
+  above). Before 13 there is no such permission: notifications are on unless the user switched them off.
+  `notificationsEnabled()` is true when the permission is granted (13 and later), the app's notifications are on
+  (`NotificationManager.areNotificationsEnabled()`) and the channel isn't switched off: imlui reads that as available,
+  otherwise as blocked. An activity that isn't an `ImluiActivity` has none of these methods: notifications are
+  unavailable then.
+- **Showing, replacing, cancelling.** `showNotification(tag, title, text)` posts it under its tag
+  (`NotificationManager.notify(tag, 0, ...)`), so a second one with the same tag replaces the first, and
+  `cancelNotification(tag)` removes it. It has the title, the text (shown whole when expanded), the small icon and no
+  large one (Android shows the app's name and the small icon in its header), and it goes away once tapped.
+- **The small icon** is the drawable `imlui_notification`: imlui's (a white disc with an "i" cut out), or the app's
+  through `imlui_add_app`'s `NOTIFICATION_ICON` (above) or a file of that name in `RES_DIR`. Android draws it from
+  its alpha alone, tinted, so a colored icon shows as a white blob: draw it white on transparent, without fine detail
+  (24 x 24 dp).
+- **A tap** opens the activity (it is `singleInstance`: the running one gets `onNewIntent`, a finished one is created
+  again) with the tag and a run token in the intent's extras. The token is random per process: when it is this
+  process's, `handleNotificationIntent` calls the native `nativeNotificationTapped(tag)` (on the UI thread; the C++ side
+  posts it to the main thread) and drops the extras, so the same intent isn't reported again; a recreated activity
+  (`savedInstanceState`) or one reopened from the recent apps doesn't report its old intent either. A notification
+  left from an earlier run (the app was closed or killed since) has another token: tapping it just opens the app, and
+  no tap is reported. A tap that comes while the C++ side has no handler (the activity created again in the same
+  process, before the app's `main` set notifications up) is kept, the last one, and reported once it does.
 
 What else is in place:
 

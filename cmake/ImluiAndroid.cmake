@@ -3,7 +3,7 @@
 # docs/getting-started.md, "Your first Android app".
 #
 #   imlui_add_app(<target> <source>...
-#                 [PACKAGE <id>] [LABEL <text>] [ICON <png>]
+#                 [PACKAGE <id>] [LABEL <text>] [ICON <png>] [NOTIFICATION_ICON <png or xml>]
 #                 [VERSION_CODE <n>] [VERSION_NAME <text>] [MIN_SDK <api>] [TARGET_SDK <api>]
 #                 [ACTIVITY <class>] [JAVA_SOURCES <file>...] [RES_DIR <dir>] [MANIFEST <file>]
 #                 [PERMISSIONS <name>...]
@@ -31,6 +31,10 @@
 #                     an .ico states; imlui_set_app_icon after this call replaces it, e.g. by a multi-size .ico). The
 #                     window's own icon is the root's `icon` prop, at run time, as for any app; macOS and Linux keep
 #                     an app's icon outside the executable
+#       NOTIFICATION_ICON  the notifications' small icon (the status bar's), white on transparent (Android draws it
+#                     from the alpha alone): a vector drawable (.xml, any density) or a PNG (.png, xxxhdpi: 96 x 96).
+#                     Default: imlui's, android/res/drawable/imlui_notification.xml. The drawable imlui_notification
+#                     (ImluiActivity.NOTIFICATION_ICON)
 #       VERSION_CODE  default 1; VERSION_NAME default 1.0
 #       MIN_SDK       default: the toolchain's ANDROID_PLATFORM (29), which libmain.so is built for; not lower
 #       TARGET_SDK    default: the newest platform installed in the SDK, whose android.jar the Java is compiled with
@@ -85,8 +89,8 @@ endif()
 set_property(GLOBAL PROPERTY IMLUI_ANDROID_APK_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/ImluiAndroidApk.cmake)
 
 function(imlui_add_app target)
-    set(one_value PACKAGE LABEL ICON VERSION_CODE VERSION_NAME MIN_SDK TARGET_SDK ACTIVITY RES_DIR MANIFEST KEYSTORE
-                  KEY_ALIAS KEYSTORE_PASS KEY_PASS)
+    set(one_value PACKAGE LABEL ICON NOTIFICATION_ICON VERSION_CODE VERSION_NAME MIN_SDK TARGET_SDK ACTIVITY RES_DIR
+                  MANIFEST KEYSTORE KEY_ALIAS KEYSTORE_PASS KEY_PASS)
     cmake_parse_arguments(PARSE_ARGV 1 opt "" "${one_value}" "JAVA_SOURCES;PERMISSIONS")
     set(caller "imlui_add_app(${target})")
     set(sources ${opt_UNPARSED_ARGUMENTS})
@@ -101,7 +105,7 @@ function(imlui_add_app target)
             message(FATAL_ERROR "${caller}: ${number} '${opt_${number}}' isn't a positive number")
         endif()
     endforeach()
-    foreach(path ICON RES_DIR MANIFEST KEYSTORE)
+    foreach(path ICON NOTIFICATION_ICON RES_DIR MANIFEST KEYSTORE)
         if(DEFINED opt_${path})
             cmake_path(ABSOLUTE_PATH opt_${path} BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} NORMALIZE)
             if(NOT EXISTS ${opt_${path}} AND NOT path STREQUAL "KEYSTORE")
@@ -109,6 +113,10 @@ function(imlui_add_app target)
             endif()
         endif()
     endforeach()
+    if(DEFINED opt_NOTIFICATION_ICON AND NOT opt_NOTIFICATION_ICON MATCHES "\\.(png|xml)$")
+        message(FATAL_ERROR "${caller}: NOTIFICATION_ICON '${opt_NOTIFICATION_ICON}' isn't a .png or a .xml (a vector "
+                            "drawable)")
+    endif()
     set(java_sources "")
     foreach(file IN LISTS opt_JAVA_SOURCES)
         cmake_path(ABSOLUTE_PATH file BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} NORMALIZE)
@@ -284,8 +292,24 @@ function(imlui_add_app target)
         set(icon ${opt_ICON})
     endif()
     configure_file(${icon} ${work}/res/mipmap-xxxhdpi/ic_launcher.png COPYONLY)
+    # The notifications' small icon, the drawable imlui_notification: one file of that name, a vector drawable for every
+    # density or a PNG at xxxhdpi (as the launcher icon), the other kind's left from an earlier configure removed.
+    set(notification_icon ${android_dir}/res/drawable/imlui_notification.xml)
+    if(opt_NOTIFICATION_ICON)
+        set(notification_icon ${opt_NOTIFICATION_ICON})
+    endif()
+    set(notification_xml ${work}/res/drawable/imlui_notification.xml)
+    set(notification_png ${work}/res/drawable-xxxhdpi/imlui_notification.png)
+    if(notification_icon MATCHES "\\.png$")
+        set(notification_res ${notification_png})
+        file(REMOVE ${notification_xml})
+    else()
+        set(notification_res ${notification_xml})
+        file(REMOVE ${notification_png})
+    endif()
+    configure_file(${notification_icon} ${notification_res} COPYONLY)
     set(res_files ${work}/res/values/imlui_app.xml ${work}/res/values/styles.xml ${work}/res/values-v30/styles.xml
-                  ${work}/res/mipmap-xxxhdpi/ic_launcher.png)
+                  ${work}/res/mipmap-xxxhdpi/ic_launcher.png ${notification_res})
     if(opt_RES_DIR)
         file(GLOB_RECURSE app_res CONFIGURE_DEPENDS ${opt_RES_DIR}/*)
         list(APPEND res_files ${app_res})
