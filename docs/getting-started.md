@@ -603,7 +603,7 @@ permission calls (below). It is used as is (the manifest names it); an app that 
 subclasses it, passes the file in `JAVA_SOURCES` and names the class in `ACTIVITY`. Its methods are all overridable
 (`getLibraries`, `getMainFunction`, `createSDLSurface`, `applyEdgeToEdge`, `applySystemBarsAppearance`,
 `getSystemPalettes`, `applySoftInputMode`, `handleTextInputMessage`, `textEdit`, `permissionStates`,
-`requestPermissions`, `openAppSettings`, `declaredPermissions`). SDL's Java side
+`requestPermissions`, `permissionRequestInFlight`, `openAppSettings`, `declaredPermissions`). SDL's Java side
 (`org.libsdl.app`) is vendored unmodified with SDL, from the same release
 (`external/SDL/android-project/app/src/main/java`); imlui adds one class to its package,
 `android/java/org/libsdl/app/ImluiTextEdit.java` (below).
@@ -659,12 +659,19 @@ names, as written, to `imlui::declarePermissions` before `main`. A target withou
 permission's state (0 granted, 1 prompt, 2 denied, 3 blocked, 4 not in the manifest),
 `requestPermissions(String[])` shows the system's dialog on the UI thread with the request code
 `REQUEST_PERMISSIONS` (`0x494D`; false while one of imlui's requests is in flight), whose result calls the native
-`nativePermissionsResult()`, and `openAppSettings()` opens the app's page in the system settings. Android doesn't
+`nativePermissionsResult()`, `permissionRequestInFlight()` says whether a request still waits for its result (false
+only once `nativePermissionsResult()` was called), and `openAppSettings()` opens the app's page in the system
+settings. A request whose result never comes doesn't wait forever: the activity ends it when it is resumed after the
+dialog (Android delivers the result before `onResume`, so a subclass that overrides `onRequestPermissionsResult`
+without calling the base one still ends it), and the C++ side settles a request the activity says is no longer in
+flight when the app comes back to the foreground or the next request comes. Android doesn't
 tell a permission never asked for from one the user said "don't ask again" to (neither is granted, neither has a
 rationale to show), so the activity remembers each permission whose rationale Android asked to show (it does after a
 first denial) in the shared preferences `imlui.permissions`: not granted with a rationale is denied, without one but
-with one before is blocked (only the settings grant it then), else prompt. A first dialog dismissed by tapping outside
-it leaves no rationale, so the permission stays prompt. SDL's own permission requests (other request codes) still go
+with one before is blocked (only the settings grant it then), else prompt. A permission seen granted forgets its
+rationale, so a grant "only this time" that expired, or one the system took back, asks again instead of reading
+blocked. A first dialog dismissed by tapping outside it (or with Back) leaves no rationale, so the permission stays
+prompt. SDL's own permission requests (other request codes) still go
 to `SDLActivity`.
 
 What else is in place:

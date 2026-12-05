@@ -7,9 +7,9 @@
 #    C++ side reads them (accent1, accent2, accent3, neutral1, neutral2; stops 0, 10, 50, 100, ..., 1000);
 #  * the text input's two messages: platform::androidImeOptionsCommand and androidRestartInputCommand
 #    (src/wrap/text_input.cppm), ImluiActivity.COMMAND_IME_OPTIONS and COMMAND_RESTART_INPUT;
-#  * the permissions: platform::androidPermissionsRequestCode and the three methods' names (src/wrap/permissions.cppm),
-#    ImluiActivity.REQUEST_PERMISSIONS and its public permissionStates(String[]), requestPermissions(String[]) and
-#    openAppSettings().
+#  * the permissions: platform::androidPermissionsRequestCode and the four methods' names (src/wrap/permissions.cppm),
+#    ImluiActivity.REQUEST_PERMISSIONS and its public permissionStates(String[]), requestPermissions(String[]),
+#    openAppSettings() and permissionRequestInFlight().
 #
 #   cmake -DSOURCE=<imlui source> -P android_constants.cmake
 file(READ ${SOURCE}/src/wrap/window.cppm cpp)
@@ -78,7 +78,8 @@ check_number("${cpp_permissions}" src/wrap/permissions.cppm androidPermissionsRe
              "request code")
 foreach(entry "androidPermissionStatesMethod;int\\[\\];[^)]*String\\[\\][^)]*"
               "androidRequestPermissionsMethod;boolean;[^)]*String\\[\\][^)]*"
-              "androidOpenAppSettingsMethod;void;")
+              "androidOpenAppSettingsMethod;void;"
+              "androidPermissionRequestInFlightMethod;boolean;")
     list(GET entry 0 cpp_name)
     list(GET entry 1 result)
     list(GET entry 2 parameters)
