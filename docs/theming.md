@@ -504,7 +504,7 @@ hue and chroma interpolated between the two stops around it (in OKLab), as Mater
 `lStar` over a system color).
 
 Where: the platform side and the events in [System colors](architecture.md#system-colors); on Android the palettes
-come from `ImluiActivity` ([Getting started](getting-started.md#android-in-progress)). Windows' accent color isn't
+come from `ImluiActivity` ([Getting started](getting-started.md#android)). Windows' accent color isn't
 read.
 
 ## Color roles
