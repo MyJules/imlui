@@ -541,6 +541,7 @@ imlui_add_app(<target> <source>...
               [PACKAGE <id>] [LABEL <text>] [ICON <png>]
               [VERSION_CODE <n>] [VERSION_NAME <text>] [MIN_SDK <api>] [TARGET_SDK <api>]
               [ACTIVITY <class>] [JAVA_SOURCES <file>...] [RES_DIR <dir>] [MANIFEST <file>]
+              [PERMISSIONS <name>...]
               [KEYSTORE <file>] [KEY_ALIAS <alias>] [KEYSTORE_PASS <spec>] [KEY_PASS <spec>])
 ```
 
@@ -555,7 +556,8 @@ imlui_add_app(<target> <source>...
 | `ACTIVITY` | The activity class (default `org.imlui.ImluiActivity`): a subclass of `ImluiActivity` from `JAVA_SOURCES`. `.Name` means `<PACKAGE>.Name`. |
 | `JAVA_SOURCES` | The app's own `.java` files. |
 | `RES_DIR` | The app's own Android resources (a `res/` folder), over imlui's: a file of the same name and configuration replaces imlui's (the theme `ImluiTheme`, the icon, the label). |
-| `MANIFEST` | The app's own `AndroidManifest.xml` template instead of imlui's (`android/AndroidManifest.xml.in`), configured the same way (`@IMLUI_APK_PACKAGE@`, `@IMLUI_APK_ACTIVITY@`): for permissions, intent filters, other activities. |
+| `MANIFEST` | The app's own `AndroidManifest.xml` template instead of imlui's (`android/AndroidManifest.xml.in`), configured the same way (`@IMLUI_APK_PACKAGE@`, `@IMLUI_APK_ACTIVITY@`, `@IMLUI_APK_PERMISSIONS@`): for intent filters, other activities, manifest entries `PERMISSIONS` doesn't write. With `PERMISSIONS`, the template must have `@IMLUI_APK_PERMISSIONS@` on a line of its own inside `<manifest>` (the configure stops otherwise). |
+| `PERMISSIONS` | The permissions the app may ask for at run time (see Permissions, below): `camera`, `microphone`, `location`, `notifications`, `photos`, `contacts`, `bluetooth`, `internet`, or a permission's full name (`android.permission.VIBRATE`), passed through. Any other name stops the configure. Unlike the other Android options it matters on every platform. |
 | `KEYSTORE`, `KEY_ALIAS`, `KEYSTORE_PASS`, `KEY_PASS` | Sign with this keystore instead of the debug one. The passwords in apksigner's forms (`pass:<text>`, `env:<variable>`, `file:<file>`; prefer `env:`: the command line is in the build files); without them apksigner asks. |
 
 The tools are found at configure time and cached: the SDK from `ANDROID_HOME` (`-D`, or the environment's
@@ -596,11 +598,12 @@ a library changed (the build keeps their MD5s in `abis.txt`).
 `libmain.so` (SDL is linked into it: there is no `libSDL3.so`) and calls its `main`, keeps the window edge to edge
 with the safe area that imlui expects, applies imlui's requests for the system bars' icons, sets up the on-screen
 keyboard (both below) and hands imlui the system's dynamic color palettes (`getSystemPalettes()`, Android 12 and
-later: see [System colors and dynamic color](theming.md#system-colors-and-dynamic-color)). It is used as is (the
-manifest names it); an app that needs Java of its own (an intent, a permission request) subclasses it, passes the file
-in `JAVA_SOURCES` and names the class in `ACTIVITY`. Its methods are all overridable (`getLibraries`,
-`getMainFunction`, `createSDLSurface`, `applyEdgeToEdge`, `applySystemBarsAppearance`, `getSystemPalettes`,
-`applySoftInputMode`, `handleTextInputMessage`, `textEdit`). SDL's Java side
+later: see [System colors and dynamic color](theming.md#system-colors-and-dynamic-color)) and answers imlui's
+permission calls (below). It is used as is (the manifest names it); an app that needs Java of its own (an intent)
+subclasses it, passes the file in `JAVA_SOURCES` and names the class in `ACTIVITY`. Its methods are all overridable
+(`getLibraries`, `getMainFunction`, `createSDLSurface`, `applyEdgeToEdge`, `applySystemBarsAppearance`,
+`getSystemPalettes`, `applySoftInputMode`, `handleTextInputMessage`, `textEdit`, `permissionStates`,
+`requestPermissions`, `openAppSettings`, `declaredPermissions`). SDL's Java side
 (`org.libsdl.app`) is vendored unmodified with SDL, from the same release
 (`external/SDL/android-project/app/src/main/java`); imlui adds one class to its package,
 `android/java/org/libsdl/app/ImluiTextEdit.java` (below).
@@ -609,7 +612,7 @@ in `JAVA_SOURCES` and names the class in `ACTIVITY`. Its methods are all overrid
 `SDLActivity` loads), with the version script `android/libmain.map`: it exports only `main` (the activity's
 `getMainFunction()`), SDL's `JNI_OnLoad`, which registers SDL's Java methods when the library loads and must stay
 in its dynamic symbols, and `ImluiActivity`'s own native methods (`Java_org_imlui_ImluiActivity_*`, which Java looks
-up by name: the keyboard's height). Everything else is local, so `--gc-sections` drops what nothing calls. The library links the
+up by name: the keyboard's height, a permission request's result). Everything else is local, so `--gc-sections` drops what nothing calls. The library links the
 C++ runtime statically and hides it (`--exclude-libs` on the runtime's archives, in the toolchain file), so an app is
 one `libmain.so`, which needs only system libraries: `libc`, `libm`, `libdl`, `liblog`, `libandroid` and `libGLESv3`
 (and `libGLESv1_CM` and `libGLESv2`, which SDL links and which provide some of the same GL functions; every device has
@@ -625,6 +628,44 @@ name order, where the desktop mounts those next to the executable), and a packed
 `<name>.pak` there. The archives are used in place (`AAssetManager`, `AAsset_getBuffer`: an asset stored
 uncompressed is mapped from the APK, not read into memory). Only the archives `imlui_add_resources` packs for the
 app's target and the library go in: there is no option yet for other assets.
+
+**Permissions.** An app names the permissions it may ask for in `imlui_add_app`'s `PERMISSIONS`, and checks and asks
+for them at run time from Lua ([Lua API](lua-api.md): `permission`, `requestPermission`, `openAppSettings`):
+
+```cmake
+imlui_add_app(my_app main.cpp PACKAGE org.example.my_app PERMISSIONS camera photos android.permission.VIBRATE)
+```
+
+On Android each name becomes the manifest's `<uses-permission>` lines (each once), and for hardware a
+`<uses-feature android:required="false">`, so the store still offers the app to devices without it:
+
+| Name | Manifest |
+|---|---|
+| `camera` | `CAMERA`; feature `android.hardware.camera` |
+| `microphone` | `RECORD_AUDIO`; feature `android.hardware.microphone` |
+| `location` | `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`; feature `android.hardware.location` |
+| `notifications` | `POST_NOTIFICATIONS` |
+| `photos` | `READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, `READ_EXTERNAL_STORAGE` up to API 32 (`maxSdkVersion`) |
+| `contacts` | `READ_CONTACTS` |
+| `bluetooth` | `BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN` (`usesPermissionFlags="neverForLocation"`), `BLUETOOTH` and `BLUETOOTH_ADMIN` up to API 30; feature `android.hardware.bluetooth` |
+| `internet` | `INTERNET` |
+| `android.permission.X` (any name with a dot) | that permission, as it is |
+
+The short names' permissions are `android.permission.*`. On every platform `imlui_add_app` also adds a generated source to the
+target (`<build dir>/imlui_app/<target>/imlui_permissions.cpp`, rewritten only when the list changes), which hands the
+names, as written, to `imlui::declarePermissions` before `main`. A target without `PERMISSIONS` gets neither.
+
+`ImluiActivity` answers the C++ side through JNI, from SDL's thread: `permissionStates(String[])` gives each
+permission's state (0 granted, 1 prompt, 2 denied, 3 blocked, 4 not in the manifest),
+`requestPermissions(String[])` shows the system's dialog on the UI thread with the request code
+`REQUEST_PERMISSIONS` (`0x494D`; false while one of imlui's requests is in flight), whose result calls the native
+`nativePermissionsResult()`, and `openAppSettings()` opens the app's page in the system settings. Android doesn't
+tell a permission never asked for from one the user said "don't ask again" to (neither is granted, neither has a
+rationale to show), so the activity remembers each permission whose rationale Android asked to show (it does after a
+first denial) in the shared preferences `imlui.permissions`: not granted with a rationale is denied, without one but
+with one before is blocked (only the settings grant it then), else prompt. A first dialog dismissed by tapping outside
+it leaves no rationale, so the permission stays prompt. SDL's own permission requests (other request codes) still go
+to `SDLActivity`.
 
 What else is in place:
 
