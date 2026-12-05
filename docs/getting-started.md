@@ -151,7 +151,7 @@ the install either way.
 | option `IMLUI_DEV_PATHS_RELEASE_OK` (default `OFF`) | Silences the configure warning about `IMLUI_DEV_PATHS=ON` in a `Release` or `MinSizeRel` build ([Dev and ship builds](#dev-and-ship-builds)). |
 | option `IMLUI_EMBED_RESOURCES` (default: `OFF` with `IMLUI_DEV_PATHS` or `IMLUI_PACK_RESOURCES`, else `ON`) | Whether `imlui_add_resources` embeds the files: `OFF` in dev builds, so editing a resource needs no build; `ON` for a build you ship. `OFF` needs `IMLUI_DEV_PATHS=ON` or `IMLUI_PACK_RESOURCES=ON`. |
 | option `IMLUI_PACK_RESOURCES` (default `OFF`) | Ship the files as `.pak` archives next to the executables instead of embedding them ([Dev and ship builds](#dev-and-ship-builds)). As a subproject, the library's own files too (`imlui.pak`). |
-| cache variables `IMLUI_HOST_TOOLS_DIR`, `IMLUI_HOST_TOOLS_BUILD_DIR`, `IMLUI_HOST_C_COMPILER`, `IMLUI_HOST_CXX_COMPILER` | Cross-compiling: where the build-machine copies of the resource tools come from ([Android](#android-in-progress)). |
+| cache variables `IMLUI_HOST_TOOLS_DIR`, `IMLUI_HOST_TOOLS_BUILD_DIR`, `IMLUI_HOST_C_COMPILER`, `IMLUI_HOST_CXX_COMPILER` | Cross-compiling: where the build-machine copies of the resource tools come from ([Android](#android)). |
 | variable `imlui_VERSION` | `0.1.0`: the `project()` version, or the found package's. |
 | options `IMLUI_BUILD_TESTS`, `IMLUI_INSTALL` | As a subproject (a, b): default `OFF` (`ON` when imlui is the top-level project). |
 | cache variable `IMLUI_SANITIZERS` | As a subproject: e.g. `address,undefined` (see `cmake/ImluiSanitizers.cmake`). The flags reach imlui, its vendored libraries and every target that links `imlui::imlui`. On Windows ASan also needs `CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL` (as in the `clang-asan` preset). |
@@ -415,7 +415,7 @@ ctest --preset clang-debug
 | `clang-release` | `build/clang-release` | Release |
 | `clang-ship` | `build/clang-ship` | Release with `IMLUI_DEV_PATHS=OFF`: everything embedded, no source paths (a build you ship or install) |
 | `clang-asan` | `build/clang-asan` | Debug + AddressSanitizer + UBSan |
-| `android-arm64`, `android-x86_64` | `build/android-arm64`, `build/android-x86_64` | Release cross build for Android, everything embedded ([Android](#android-in-progress)) |
+| `android-arm64`, `android-x86_64` | `build/android-arm64`, `build/android-x86_64` | Release cross build for Android, everything embedded ([Android](#android)) |
 
 Every `src/**/*.cppm` file is picked up by a `CONFIGURE_DEPENDS` glob (in `src/CMakeLists.txt`), so adding or removing a
 module needs no CMake edits. `compile_commands.json` is exported, which clangd, clice and clang-tidy use. To try a
@@ -430,48 +430,67 @@ and rebuilds nothing the tests use. The package tests
 (`ctest --preset clang-debug -L package`, see [Development](development.md#package-tests)) build a small app against
 imlui in each of the three ways.
 
-## Android (in progress)
+## Android
 
 imlui builds for Android (arm64-v8a for devices, x86_64 for the emulator), and an app runs on the emulator (x86_64,
-Android 16), not yet checked on a device. The NDK's own clang and libc++ can't build it (no `import std`), so the build
-uses the host clang (the one the [prerequisites](#prerequisites) ask for) with the NDK's sysroot and a libc++ built
-from the same LLVM release, with its module sources. No Gradle: CMake builds the APK.
+Android 16 and 10), not yet checked on a device. The NDK's own clang and libc++ can't build it (no `import std`), so
+the build uses the host clang (the one the [prerequisites](#prerequisites) ask for) with the NDK's sysroot and a
+libc++ built from the same LLVM release, with its module sources. No Gradle: CMake builds the APK.
 
-**1. The toolchain, once.** `tools/android/build-toolchain.sh` (Git Bash on Windows, or Linux) downloads the NDK
-(r30) and the LLVM sources of the host clang's version, and builds a static libc++ per ABI. About 2.5 GB under `ROOT`:
-
-```sh
-ROOT=E:/Android bash tools/android/build-toolchain.sh
-```
-
-It prints the two folders the toolchain file `cmake/toolchains/android-clang.cmake` takes, as CMake variables or
-environment variables: `ANDROID_NDK` (`$ROOT/ndk/r30`) and `IMLUI_ANDROID_LIBCXX`
-(`$ROOT/toolchain/llvm-<version>-android`). The toolchain file also takes `ANDROID_ABI` (`arm64-v8a`, the default, or
-`x86_64`) and `ANDROID_PLATFORM` (the minimum API level, 29 by default). After a clang upgrade, run the script
-again: the libc++ must match the compiler.
-
-**2. The Android SDK and a JDK**, to package an app (not needed to build imlui alone): a JDK 17 or later
-(`JAVA_HOME`), and the SDK (`ANDROID_HOME`) with a build-tools and a platform. With Google's
-[command-line tools](https://developer.android.com/studio#command-line-tools-only) unpacked to
-`<sdk>/cmdline-tools/latest`:
+**1. Set up, once.** `tools/android/build-toolchain.sh` (Git Bash on Windows, or Linux) puts everything under one
+folder, `ROOT`: it downloads the NDK (r30) and the LLVM sources of the host clang's version and builds a static libc++
+per ABI; with `SDK=1` it also installs the Android SDK and a JDK, which packaging an app needs (building imlui alone
+doesn't):
 
 ```sh
-sdkmanager --sdk_root=<sdk> --licenses
-sdkmanager --sdk_root=<sdk> platform-tools "build-tools;37.0.0" "platforms;android-36"
-sdkmanager --sdk_root=<sdk> emulator "system-images;android-36;google_apis;x86_64"   # for the emulator
+ROOT=E:/Android SDK=1 bash tools/android/build-toolchain.sh
 ```
+
+With `SDK=1` it downloads Google's command-line tools to `$ROOT/sdk/cmdline-tools/latest` and a JDK (Eclipse
+Temurin 21) to `$ROOT/jdk`, each checked against the checksum its vendor publishes, and installs `platform-tools`, the
+newest stable build-tools and `platforms;android-36`. It shows each SDK licence not yet accepted and asks you to
+accept it before installing anything, so run it in a terminal. `EMULATOR=1` adds the emulator and the system image
+`system-images;android-36;google_apis;x86_64`; `CLEAN=1` deletes the downloads, the LLVM sources and the build
+folders afterwards (about 2 GB). About 2.5 GB under `ROOT` without them, 1 GB more for the SDK and the JDK.
+
+It ends by printing the one variable to set, as an environment variable or with `-D` on the first configure:
+
+```sh
+export IMLUI_ANDROID_ROOT=E:/Android
+```
+
+The toolchain file `cmake/toolchains/android-clang.cmake` finds the libc++ for the host clang in it
+(`$ROOT/toolchain/llvm-<version>-android`) and the NDK that libc++ was built with (`$ROOT/ndk/r30`), and
+`imlui_add_app` finds `$ROOT/sdk` and `$ROOT/jdk`. All of it is cached, so a re-configure needs no environment.
+
+**After a clang upgrade**, run the script again: the libc++ must come from the compiler's own LLVM release, and the
+configure stops with both versions when it doesn't. The script builds only what is missing (a libc++ already
+installed for this clang is kept; `SKIP_LIBCXX=1` skips the NDK and libc++ altogether, to add the SDK to an existing
+setup).
+
+**Overrides**, each `-D` or an environment variable of the same name, taking precedence over the root:
+
+| Variable | Default |
+|---|---|
+| `IMLUI_ANDROID_LIBCXX` | `$ROOT/toolchain/llvm-<host clang version>-android` |
+| `ANDROID_NDK` (or `ANDROID_NDK_ROOT`, `ANDROID_NDK_HOME`) | The NDK named in the libc++'s `imlui-toolchain.txt`; for an older install without it, the newest `$ROOT/ndk/*` with a sysroot |
+| `ANDROID_HOME` (or `ANDROID_SDK_ROOT`) | `$ROOT/sdk`, else Android Studio's SDK: `%LOCALAPPDATA%/Android/Sdk` (Windows), `~/Library/Android/sdk` (macOS), `~/Android/Sdk` (Linux) |
+| `JAVA_HOME` | `$ROOT/jdk`, else `javac` on `PATH`, else Android Studio's bundled JBR (`%ProgramFiles%/Android/Android Studio/jbr`, `/Applications/Android Studio.app/Contents/jbr/Contents/Home`, `/opt/android-studio/jbr`) |
+| `ANDROID_ABI` | `arm64-v8a`, or `x86_64` (the presets set it) |
+| `ANDROID_PLATFORM` | The minimum API level, 29 |
+
+So an SDK and a JDK from Android Studio need no setting at all, and a JDK of your own is `JAVA_HOME` (17 or later).
 
 **Building imlui alone** for Android: the presets `android-arm64` and `android-x86_64` (Release, everything embedded):
 
 ```sh
-export ANDROID_NDK=E:/Android/ndk/r30 IMLUI_ANDROID_LIBCXX=E:/Android/toolchain/llvm-22.1.7-android
 cmake --preset android-arm64
 cmake --build --preset android-arm64    # build/android-arm64; android-x86_64 the same
 ```
 
-The environment is needed for the first configure only (the toolchain file caches the two folders). The resource
-tools `imlui_rc` and `imlui_pack` run during the build, so they must be built for the build machine: the first build
-does that itself (`build/host-tools`, which both presets share; see [Resource tools](development.md#resource-tools)).
+The resource tools `imlui_rc` and `imlui_pack` run during the build, so they must be built for the build machine:
+the first build does that itself (`build/host-tools`, which both presets share; see
+[Resource tools](development.md#resource-tools)).
 
 ### Your first Android app
 
@@ -522,7 +541,7 @@ int main(int argc, char** argv) {
 **3. Build, install, run:**
 
 ```sh
-export ANDROID_NDK=... IMLUI_ANDROID_LIBCXX=... ANDROID_HOME=... JAVA_HOME=...   # the first configure only
+export IMLUI_ANDROID_ROOT=E:/Android                     # the first configure only
 cmake --preset android-arm64
 cmake --build build/android-arm64 --target my_app_apk     # build/android-arm64/bin/my_app-arm64-v8a.apk
 adb install -r build/android-arm64/bin/my_app-arm64-v8a.apk

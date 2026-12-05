@@ -58,11 +58,16 @@
 #                     apksigner's forms: pass:<text>, env:<variable>, file:<file> (default: apksigner asks)
 #
 # The tools come from the Android SDK and a JDK (17 or later), found at configure time:
-#   ANDROID_HOME               the SDK (-D, or the environment's ANDROID_HOME or ANDROID_SDK_ROOT): build-tools and
-#                              platforms/android-<TARGET_SDK>/android.jar
+#   ANDROID_HOME               the SDK: build-tools and platforms/android-<TARGET_SDK>/android.jar. -D, else the
+#                              environment's ANDROID_HOME or ANDROID_SDK_ROOT, else <IMLUI_ANDROID_ROOT>/sdk (the
+#                              toolchain file caches IMLUI_ANDROID_ROOT; build-toolchain.sh SDK=1 installs it), else
+#                              Android Studio's: %LOCALAPPDATA%/Android/Sdk, ~/Library/Android/sdk, ~/Android/Sdk
 #   IMLUI_ANDROID_BUILD_TOOLS  the build-tools version (default: the newest installed)
-#   JAVA_HOME                  the JDK (-D or the environment; else javac on PATH): javac, jar, keytool, and the java
-#                              that d8 and apksigner run
+#   JAVA_HOME                  the JDK: javac, jar, keytool, and the java that d8 and apksigner run. -D, else the
+#                              environment's, else <IMLUI_ANDROID_ROOT>/jdk, else javac on PATH, else Android Studio's
+#                              bundled JBR (Windows %ProgramFiles%/Android/Android Studio/jbr, macOS
+#                              /Applications/Android Studio.app/Contents/jbr/Contents/Home, Linux
+#                              /opt/android-studio/jbr or ~/android-studio/jbr)
 # Both cached, so a re-configure needs no environment. When one is missing, <target>_apk fails and says what is
 # missing; libmain.so still builds.
 #
@@ -171,8 +176,7 @@ function(imlui_add_app target)
 
     # ------------------------------------------------------------------ the tools
     set(errors "")
-    _imlui_android_cache_path(ANDROID_HOME "the Android SDK (build-tools, platforms)" ANDROID_HOME ANDROID_SDK_ROOT)
-    _imlui_android_cache_path(JAVA_HOME "a JDK 17 or later (javac, jar, keytool)" JAVA_HOME)
+    _imlui_android_find_tools()
     set(sdk ${ANDROID_HOME})
     set(exe ${CMAKE_HOST_EXECUTABLE_SUFFIX})
     if(CMAKE_HOST_WIN32)
@@ -489,13 +493,58 @@ namespace {
     target_sources(${target} PRIVATE ${source})
 endfunction()
 
-# <var> from -D<var>, else the first of the environment variables <env>... that is set, cached as a PATH.
+# ANDROID_HOME and JAVA_HOME in the caller's scope (and cached), in the order the header lists. JAVA_HOME stays empty
+# when javac is on PATH and neither -D, the environment nor the root names a JDK: the tools are then found on PATH.
+macro(_imlui_android_find_tools)
+    set(_imlui_root "${IMLUI_ANDROID_ROOT}")
+    if(NOT _imlui_root AND DEFINED ENV{IMLUI_ANDROID_ROOT})
+        file(TO_CMAKE_PATH "$ENV{IMLUI_ANDROID_ROOT}" _imlui_root)
+    endif()
+    set(_imlui_root_sdk "")
+    set(_imlui_root_jdk "")
+    if(_imlui_root)
+        set(_imlui_root_sdk "${_imlui_root}/sdk")
+        set(_imlui_root_jdk "${_imlui_root}/jdk")
+    endif()
+    if(CMAKE_HOST_WIN32)
+        file(TO_CMAKE_PATH "$ENV{LOCALAPPDATA}/Android/Sdk" _imlui_sdk_usual)
+        file(TO_CMAKE_PATH "$ENV{ProgramFiles}/Android/Android Studio/jbr" _imlui_jbr_usual)
+    elseif(CMAKE_HOST_APPLE)
+        set(_imlui_sdk_usual "$ENV{HOME}/Library/Android/sdk")
+        set(_imlui_jbr_usual "/Applications/Android Studio.app/Contents/jbr/Contents/Home")
+    else()
+        set(_imlui_sdk_usual "$ENV{HOME}/Android/Sdk")
+        set(_imlui_jbr_usual /opt/android-studio/jbr "$ENV{HOME}/android-studio/jbr")
+    endif()
+    _imlui_android_cache_path(ANDROID_HOME "the Android SDK (build-tools, platforms)"
+                              ENV ANDROID_HOME ANDROID_SDK_ROOT DIRS ${_imlui_root_sdk} ${_imlui_sdk_usual})
+    _imlui_android_cache_path(JAVA_HOME "a JDK 17 or later (javac, jar, keytool)" ENV JAVA_HOME DIRS ${_imlui_root_jdk})
+    if(NOT JAVA_HOME)
+        find_program(IMLUI_ANDROID_javac javac NO_CMAKE_FIND_ROOT_PATH)
+        if(NOT IMLUI_ANDROID_javac)
+            unset(IMLUI_ANDROID_javac CACHE)
+            _imlui_android_cache_path(JAVA_HOME "a JDK 17 or later (javac, jar, keytool)" DIRS ${_imlui_jbr_usual})
+        endif()
+    endif()
+endmacro()
+
+# <var> from -D<var>, else the first of the environment variables ENV <env>... that is set, else the first of the
+# folders DIRS <dir>... that exists; cached as a PATH.
 function(_imlui_android_cache_path var doc)
+    cmake_parse_arguments(PARSE_ARGV 2 opt "" "" "ENV;DIRS")
     if(NOT ${var})
-        foreach(env IN LISTS ARGN)
+        foreach(env IN LISTS opt_ENV)
             if(DEFINED ENV{${env}} AND NOT "$ENV{${env}}" STREQUAL "")
                 file(TO_CMAKE_PATH "$ENV{${env}}" value)
                 set(${var} "${value}" CACHE PATH "${doc}" FORCE)
+                break()
+            endif()
+        endforeach()
+    endif()
+    if(NOT ${var})
+        foreach(dir IN LISTS opt_DIRS)
+            if(IS_DIRECTORY "${dir}")
+                set(${var} "${dir}" CACHE PATH "${doc}" FORCE)
                 break()
             endif()
         endforeach()

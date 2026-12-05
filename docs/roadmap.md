@@ -200,7 +200,7 @@ Follow-ups not scheduled yet:
 - What SDL3 opens up, left after the SDL_GPU renderer landed ([Renderers](architecture.md#renderers)): run SDL_GPU
   on macOS (Metal) and Linux (Vulkan; Wayland and X11), and make it the default on macOS, where OpenGL is deprecated,
   once it holds there (it's been run on Windows only, Direct3D 12 and Vulkan); mobile targets. Android is in
-  progress ([Getting started](getting-started.md#android-in-progress)): the cross-compiling build (build-machine
+  progress ([Getting started](getting-started.md#android)): the cross-compiling build (build-machine
   tools built by the build itself, or from `IMLUI_HOST_TOOLS_DIR`; the host clang with a libc++ built for Android,
   `cmake/toolchains/android-clang.cmake` and `tools/android/build-toolchain.sh`), OpenGL ES 3.0, SDL_GPU on Vulkan as
   the default and logcat compile, and an app's `libmain.so` links (arm64-v8a, x86_64) and runs on the emulator (SDL_GPU on Vulkan and OpenGL ES 3.0: start-up, touch,

@@ -499,7 +499,7 @@ buttons or gestures, a rotation). On a desktop it is the whole window, and nothi
   and UI tests set them with [`native.injectSafeArea`](lua-api.md#native) to lay an app out as a phone would.
 
 The app's activity decides whether the window is edge to edge on Android (imlui's `ImluiActivity` makes it so, see
-[Getting started](getting-started.md#android-in-progress)): one that isn't gets no insets, and nothing changes.
+[Getting started](getting-started.md#android)): one that isn't gets no insets, and nothing changes.
 
 #### The on-screen keyboard
 
