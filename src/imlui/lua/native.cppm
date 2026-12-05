@@ -34,6 +34,9 @@ import imlui.runtime.layout_cache;
 import imlui.runtime.safe_area;
 import imlui.runtime.permissions;
 import imlui.app.permissions;
+import imlui.app.notifications;
+import imlui.lua.storage;
+import imlui.storage;
 import imlui.types.future;
 import imlui.input.keyboard;
 import imlui.input.key_chord;
@@ -604,6 +607,133 @@ constexpr NativeFn nativeFns[] = {
              lua::error(state, "injectPermission: " + r.error());
          return 0;
      }},
+    // notify{ title, text?, payload?, id? } -> id | nil [, message]: shows a notification (imlui.app.notifications).
+    // nil alone when it can't be shown (the permission not granted, none on this platform, blocked, refused); nil and
+    // the message for a bad argument, an unknown or undeclared permission, an app not named yet: the prelude's
+    // notify() raises it at the caller's line.
+    {"notify",
+     [](lua::State* state) -> int {
+         if (!lua::istable(state, 1))
+             return pushFailure(state, "notify: a table expected ({ title = ..., text = ... }), got " +
+                                           std::string{lua::typeName(state, 1)});
+         notifications::Options options;
+         std::string problem;
+         lua::pushnil(state);
+         while (lua::next(state, 1) != 0) {
+             const bool known = lua::type(state, -2) == lua::Type::String &&
+                                [&] {
+                                    const std::string_view k = lua::tostring(state, -2);
+                                    return k == "title" || k == "text" || k == "payload" || k == "id";
+                                }();
+             if (problem.empty() && !known)
+                 problem = lua::type(state, -2) == lua::Type::String
+                               ? std::format("notify: unknown field '{}' (title, text, payload, id)",
+                                             lua::tostring(state, -2))
+                               : std::format("notify: unknown field of type {} (title, text, payload, id)",
+                                             lua::typeName(state, -2));
+             lua::pop(state);
+         }
+         if (!problem.empty()) return pushFailure(state, problem);
+         // Field `key` as a string: nullopt when nil (and not required), else the problem.
+         const auto field = [&](const char* key, bool required) -> std::expected<std::optional<std::string>, std::string> {
+             const lua::Type t = lua::getfield(state, 1, key);
+             std::expected<std::optional<std::string>, std::string> r{std::nullopt};
+             if (t == lua::Type::String)
+                 r = std::optional<std::string>{std::string{lua::tostring(state, -1)}};
+             else if (t != lua::Type::Nil || required)
+                 r = std::unexpected{std::format("notify: `{}` must be a string, got {}", key, lua::typeName(state, -1))};
+             lua::pop(state);
+             return r;
+         };
+         const auto title = field("title", true);
+         if (!title) return pushFailure(state, title.error());
+         if ((*title)->empty()) return pushFailure(state, "notify: `title` must not be empty");
+         const auto text = field("text", false);
+         if (!text) return pushFailure(state, text.error());
+         const auto payload = field("payload", false);
+         if (!payload) return pushFailure(state, payload.error());
+         const auto id = field("id", false);
+         if (!id) return pushFailure(state, id.error());
+         if (*id && (*id)->empty()) return pushFailure(state, "notify: `id` must not be empty");
+         options.title = std::move(**title);
+         options.text = text->value_or("");
+         options.payload = *payload;
+         options.id = *id;
+
+         Storage* storage = storageOf(state);
+         if (!storage || !storage->hasApp())
+             return pushFailure(state, "notify: the app has no name yet: name it first, with ui.app { app = \"MyApp\" } "
+                                       "(or ApplicationWindow { app = \"MyApp\" })");
+         std::string folderError;
+         std::filesystem::path folder = storage->folder(&folderError).value_or(std::filesystem::path{});
+         if (folder.empty()) log::warn("notify: the app's storage folder: {}", folderError);
+         const auto shown = notifications::notify(
+             notifications::identity(storage->org(), storage->app(), std::move(folder)), std::move(options));
+         if (!shown) return pushFailure(state, "notify: " + shown.error());
+         if (!*shown) {
+             lua::pushnil(state);
+             return 1;
+         }
+         lua::pushstring(state, **shown);
+         return 1;
+     }},
+    // cancelNotification(id) [-> nil, message]: removes the notification `id` (notify's).
+    {"cancelNotification",
+     [](lua::State* state) -> int {
+         if (lua::type(state, 1) != lua::Type::String)
+             return pushFailure(state, "cancelNotification: an id (a string) expected, got " +
+                                           std::string{lua::typeName(state, 1)});
+         notifications::cancel(lua::tostring(state, 1));
+         return 0;
+     }},
+    // notificationTaps() -> nil | { payload or false, ... }: the taps since the last call (ui.__tick runs the
+    // onNotification handlers with them). nil when there are none: no table each frame.
+    {"notificationTaps",
+     [](lua::State* state) -> int {
+         if (!notifications::hasTaps()) return 0;
+         const std::vector<std::optional<std::string>> taps = notifications::takeTaps();
+         lua::createtable(state, static_cast<int>(taps.size()), 0);
+         lua::Integer i = 0;
+         for (const std::optional<std::string>& p : taps) {
+             if (p)
+                 lua::pushstring(state, *p);
+             else
+                 lua::pushboolean(state, false);
+             lua::rawseti(state, -2, ++i);
+         }
+         return 1;
+     }},
+    // injectNotifications(on): an in-memory platform for the notifications (UI tests), true until
+    // injectNotifications(false) or a new Lua state.
+    {"injectNotifications",
+     [](lua::State* state) -> int {
+         notifications::setInjected(lua::toboolean(state, 1));
+         return 0;
+     }},
+    // injectNotificationTap(id) -> bool: the user taps the notification `id`, as the platform reports it; false when
+    // this run doesn't show one with that id.
+    {"injectNotificationTap",
+     [](lua::State* state) -> int {
+         if (lua::type(state, 1) != lua::Type::String) lua::error(state, "injectNotificationTap expects an id");
+         lua::pushboolean(state, notifications::tapped(lua::tostring(state, 1)));
+         return 1;
+     }},
+    // shownNotifications() -> { { id, title, text, payload? }, ... }: the notifications this run shows, oldest first.
+    {"shownNotifications",
+     [](lua::State* state) -> int {
+         const std::vector<notifications::Shown> list = notifications::shown();
+         lua::createtable(state, static_cast<int>(list.size()), 0);
+         lua::Integer i = 0;
+         for (const notifications::Shown& n : list) {
+             lua::createtable(state, 0, 4);
+             setString(state, "id", n.id);
+             setString(state, "title", n.title);
+             setString(state, "text", n.text);
+             if (n.payload) setString(state, "payload", *n.payload);
+             lua::rawseti(state, -2, ++i);
+         }
+         return 1;
+     }},
     // sizeClass() -> "compact" | "medium" | "expanded" | "large" | "extraLarge", from windowSize()'s width.
     {"sizeClass",
      [](lua::State* state) -> int {
@@ -1078,6 +1208,7 @@ void registerNative(lua::State* state, NativeHooks* hooks) {
     injectedPen = {};
     injectSafeArea(std::nullopt);   // nor its injected safe area
     permissions::clearInjected();   // nor its injected permissions
+    notifications::clearInjected(); // nor its injected notifications
     keyboard::inject(std::nullopt); // nor its injected keyboard
     lua::pushlightuserdata(state, hooks);
     lua::setfield(state, lua::registryIndex, hooksKey);
