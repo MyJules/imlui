@@ -390,6 +390,18 @@ Presets (`CMakePresets.json`), all clang + Ninja, build into `build/<preset>/`:
 | `clang-fuzz` | RelWithDebInfo with ASan + UBSan + libFuzzer coverage on every target, and the libFuzzer executables. See [Fuzzing](#fuzzing). |
 | `clang-linux-debug` | Linux only: Debug with libc++ (`-stdlib=libc++`), whose `libc++.modules.json` CMake builds `std` from. Test presets `clang-linux-debug` and `clang-linux-debug-headless`. See [Building on Linux](#building-on-linux). |
 
+**Configure time: SDL's checks are shared.** SDL's CMake runs about 170 configure checks (each a `try_compile`, about
+1.3 s on Windows with clang, so about 4 minutes for a new build folder or `--fresh`; a re-configure keeps them in the
+cache and takes a second). `cmake/ImluiCheckCache.cmake` records their results once per toolchain, after the first
+configure, in `%LOCALAPPDATA%/imlui/check-cache` (elsewhere `$XDG_CACHE_HOME` or `~/.cache`, then `imlui/check-cache`),
+and every later configure, in any build folder of any app, sets them before `add_subdirectory(SDL)`, so SDL skips
+them: about 15 s instead of 4 minutes. It is SDL's own `SDL_PRESEED` (hand-written values for MSVC and Emscripten),
+with values recorded from a real configure. A file is named by a hash of what the results depend on: the compilers
+and their versions, target, sysroot, API level and flags, the headers the compiler searches (`clang -E -v`: the Visual
+Studio, Windows SDK or NDK versions), the SDL options, and SDL's CMake files (an SDL update starts a new file). A
+cached build's `SDL_build_config.h` is the same, byte for byte, as an uncached one's. `-DIMLUI_CHECK_CACHE=OFF` turns
+it off, `-DIMLUI_CHECK_CACHE_DIR=<dir>` moves it; after a system change the hash can't see, delete the folder.
+
 ```sh
 cmake --preset clang-debug
 cmake --build --preset clang-debug

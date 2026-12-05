@@ -72,12 +72,13 @@ add_library(ext::lua ALIAS imlui_ext_lua)
 # (Direct3D 12, Vulkan and Metal, as the platform has them). The other subsystems (audio, the 2D renderer, camera,
 # joystick and gamepad, haptic, HIDAPI, power, sensor, dialogs) are off; their functions still exist and fail
 # (imgui_impl_sdl3 asks for gamepads and gets none).
-# Android (in progress, not built yet): the same options. SDL's Android core (src/core/android) is always built, and
-# guards the JNI callbacks of the subsystems that are off (joystick, haptic) or sends them to SDL's own layer (audio);
-# OpenGL ES (SDL_OPENGLES, on by default) gives the EGL context the OpenGL renderer asks for, and Vulkan the SDL_GPU
-# one. SDL's Java side (SDLActivity and friends, the android-project/ sources) isn't vendored: the app's Gradle
-# project brings it, so SDL_ANDROID_JAR (building SDL3.jar from those sources) is off. HIDAPI's Android file
-# (src/hidapi/android/hid.cpp, C++) is compiled whatever SDL_HIDAPI says.
+# Android: the same options. SDL's Android core (src/core/android) is always built, and guards the JNI callbacks of
+# the subsystems that are off (joystick, haptic) or sends them to SDL's own layer (audio); OpenGL ES (SDL_OPENGLES, on
+# by default) gives the EGL context the OpenGL renderer asks for, and Vulkan the SDL_GPU one. SDL's Java side
+# (android-project/) is compiled into an app's APK by imlui_add_app (cmake/ImluiAndroid.cmake), so SDL_ANDROID_JAR
+# (SDL3.jar) is off. HIDAPI's Android file (src/hidapi/android/hid.cpp, C++) is compiled whatever SDL_HIDAPI says.
+# SDL's configure checks (about 170 try_compiles, minutes on Windows) are shared between build folders
+# (cmake/ImluiCheckCache.cmake: recorded once per toolchain, as SDL_PRESEED does for MSVC with fixed values).
 if(TARGET SDL3::SDL3)
     _imlui_use_app_library(sdl3 SDL3::SDL3)
 else()
@@ -96,7 +97,9 @@ else()
     endif()
     # A GitHub archive has no REVISION.txt: without a revision SDL would ask git, which would describe imlui's checkout.
     set(SDL_REVISION "SDL-release-3.4.20" CACHE STRING "" FORCE)
+    imlui_check_cache_begin(sdl3 ${CMAKE_CURRENT_SOURCE_DIR}/SDL)
     add_subdirectory(SDL EXCLUDE_FROM_ALL)
+    imlui_check_cache_end(sdl3)
     # Its own install rules are off; ours install the library and its headers under the private folder instead.
     # No module scanning, as for the other vendored libraries: CMake would also build the module `std` for its C++
     # sources (with SDL's flags), which import nothing.

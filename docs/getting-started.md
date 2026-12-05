@@ -154,6 +154,7 @@ the install either way.
 | cache variables `IMLUI_HOST_TOOLS_DIR`, `IMLUI_HOST_TOOLS_BUILD_DIR`, `IMLUI_HOST_C_COMPILER`, `IMLUI_HOST_CXX_COMPILER` | Cross-compiling: where the build-machine copies of the resource tools come from ([Android](#android)). |
 | variable `imlui_VERSION` | `0.1.0`: the `project()` version, or the found package's. |
 | options `IMLUI_BUILD_TESTS`, `IMLUI_INSTALL` | As a subproject (a, b): default `OFF` (`ON` when imlui is the top-level project). |
+| options `IMLUI_CHECK_CACHE`, `IMLUI_CHECK_CACHE_DIR` | SDL's configure-check results shared between build folders: `ON`, in `%LOCALAPPDATA%/imlui/check-cache` (`~/.cache/imlui/check-cache` elsewhere). A new build folder configures in seconds instead of minutes once one has run with the same toolchain ([Configure time](development.md#building-and-testing)). |
 | cache variable `IMLUI_SANITIZERS` | As a subproject: e.g. `address,undefined` (see `cmake/ImluiSanitizers.cmake`). The flags reach imlui, its vendored libraries and every target that links `imlui::imlui`. On Windows ASan also needs `CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL` (as in the `clang-asan` preset). |
 
 As a subproject imlui sets no global flags, doesn't set `CMAKE_RUNTIME_OUTPUT_DIRECTORY` or

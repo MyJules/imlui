@@ -41,6 +41,7 @@ endif()
 list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
 include(ImluiWarnings)
 include(ImluiSanitizers)
+include(ImluiCheckCache) # SDL's configure-check results, shared between build folders
 include(ImluiResources)
 include(ImluiLuaDefinitions) # imlui_add_lua_definitions: an app's editor definitions as a build step
 include(ImluiUiTests) # imlui_add_ui_tests: an app's scripted UI tests as CTests (links imlui::testing)
