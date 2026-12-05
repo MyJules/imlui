@@ -1,0 +1,37 @@
+{
+  "version": 4,
+  "configurePresets": [
+    {
+      "name": "imlui-android-base",
+      "hidden": true,
+      "displayName": "imlui for Android, base",
+      "description": "Ninja, clang, imlui's toolchain file ($env{IMLUI_CMAKE_DIR}/toolchains/android-clang.cmake), Release, the build in build/<preset>, the resource tools for the build machine in build/host-tools (shared by the ABIs). IMLUI_CMAKE_DIR is imlui's cmake folder: by default vendor/imlui/cmake in the app's source tree; an app's preset sets it in its environment when imlui is elsewhere. (${fileDir} can't be used: CMake expands an inherited field in the inheriting preset's file.) Include this file from an app's CMakePresets.json and inherit imlui-android-arm64 or imlui-android-x86_64; see docs/getting-started.md, \"Your first Android app\".",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "toolchainFile": "$env{IMLUI_CMAKE_DIR}/toolchains/android-clang.cmake",
+      "environment": {
+        "IMLUI_CMAKE_DIR": "${sourceDir}/vendor/imlui/cmake"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "Release",
+        "IMLUI_HOST_TOOLS_BUILD_DIR": "${sourceDir}/build/host-tools"
+      }
+    },
+    {
+      "name": "imlui-android-arm64",
+      "hidden": true,
+      "inherits": "imlui-android-base",
+      "displayName": "Android arm64-v8a (devices), Release",
+      "cacheVariables": { "ANDROID_ABI": "arm64-v8a" }
+    },
+    {
+      "name": "imlui-android-x86_64",
+      "hidden": true,
+      "inherits": "imlui-android-base",
+      "displayName": "Android x86_64 (the emulator), Release",
+      "cacheVariables": { "ANDROID_ABI": "x86_64" }
+    }
+  ]
+}

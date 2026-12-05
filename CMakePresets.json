@@ -1,5 +1,6 @@
 {
   "version": 6,
+  "include": ["cmake/presets/android.json"],
   "configurePresets": [
     {
       "name": "clang-base",
@@ -63,30 +64,20 @@
       }
     },
     {
-      "name": "android-base",
-      "hidden": true,
-      "displayName": "Android cross-compiling base",
-      "description": "The toolchain file cmake/toolchains/android-clang.cmake (ANDROID_NDK and IMLUI_ANDROID_LIBCXX from the environment on the first configure, see docs/getting-started.md#android). The resource tools are built for the build machine by the build itself, in build/host-tools, which both ABIs share. Release, everything embedded.",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/${presetName}",
-      "toolchainFile": "${sourceDir}/cmake/toolchains/android-clang.cmake",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "IMLUI_HOST_TOOLS_BUILD_DIR": "${sourceDir}/build/host-tools",
-        "IMLUI_DEV_PATHS": "OFF"
-      }
-    },
-    {
       "name": "android-arm64",
-      "inherits": "android-base",
+      "inherits": "imlui-android-arm64",
       "displayName": "Android arm64-v8a (devices), Release",
-      "cacheVariables": { "ANDROID_ABI": "arm64-v8a" }
+      "description": "imlui-android-arm64 from cmake/presets/android.json, the presets apps include (IMLUI_CMAKE_DIR: this tree's cmake/): the toolchain file cmake/toolchains/android-clang.cmake (ANDROID_NDK and IMLUI_ANDROID_LIBCXX from the environment on the first configure, see docs/getting-started.md#android), the resource tools built for the build machine in build/host-tools, which both ABIs share. Release, everything embedded.",
+      "environment": { "IMLUI_CMAKE_DIR": "${sourceDir}/cmake" },
+      "cacheVariables": { "IMLUI_DEV_PATHS": "OFF" }
     },
     {
       "name": "android-x86_64",
-      "inherits": "android-base",
+      "inherits": "imlui-android-x86_64",
       "displayName": "Android x86_64 (emulator), Release",
-      "cacheVariables": { "ANDROID_ABI": "x86_64" }
+      "description": "As android-arm64, for x86_64 (the emulator).",
+      "environment": { "IMLUI_CMAKE_DIR": "${sourceDir}/cmake" },
+      "cacheVariables": { "IMLUI_DEV_PATHS": "OFF" }
     },
     {
       "name": "clang-fuzz",

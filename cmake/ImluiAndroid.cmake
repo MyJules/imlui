@@ -16,11 +16,12 @@
 #     dir: CMAKE_RUNTIME_OUTPUT_DIRECTORY, else the current binary dir): SDL's Java side (vendored with SDL,
 #     external/SDL/android-project), ImluiActivity (android/java) and JAVA_SOURCES through javac and d8, a manifest and resources
 #     through aapt2, libmain.so stripped, stored uncompressed and 16 KB-aligned (zipalign -P 16), signed with
-#     apksigner. Not built by `all`: `cmake --build <dir> --target <target>_apk`. With IMLUI_ANDROID_ABI_BUILDS (below)
-#     also <target>_multi_apk, the same APK with several ABIs: <runtime output dir>/<target>.apk. Everything else
-#     (warnings, imlui_add_resources) the app adds as for any target. In a packed build (IMLUI_PACK_RESOURCES=ON) the
-#     .pak archives of <target> and of the library (their IMLUI_PAKS, ImluiResources.cmake) go into the APK's assets/,
-#     stored uncompressed, where defaultConfig() mounts them in place (imlui_add_resources may come after this call).
+#     apksigner. Not built by `all`: `cmake --build <dir> --target <target>_apk` (<target>_run also installs and
+#     starts it, below). With IMLUI_ANDROID_ABI_BUILDS (below) also <target>_multi_apk, the same APK with several
+#     ABIs: <runtime output dir>/<target>.apk. Everything else (warnings, imlui_add_resources) the app adds as for any
+#     target. In a packed build (IMLUI_PACK_RESOURCES=ON) the .pak archives of <target> and of the library (their
+#     IMLUI_PAKS, ImluiResources.cmake) go into the APK's assets/, stored uncompressed, where defaultConfig() mounts
+#     them in place (imlui_add_resources may come after this call).
 #     The options other than ICON and PERMISSIONS only matter on Android, and all are checked everywhere:
 #       PACKAGE       the application id, e.g. org.example.app (required on Android)
 #       LABEL         the name under the launcher icon (default: <target>); a string resource, imlui_app_label,
@@ -71,6 +72,18 @@
 # It adds <target>_multi_apk, which builds <target> in each of them (cmake --build, after this build's library) and
 # packages every libmain.so, one lib/<ABI>/libmain.so each, into <runtime output dir>/<target>.apk, as Gradle's APKs
 # hold several ABIs. <target>_apk is unchanged.
+#
+# On a device or the emulator, with adb (ANDROID_HOME's platform-tools/adb, else adb on PATH, found at configure time;
+# without it these targets fail and say so):
+#   <target>_run          builds <target>_apk, installs it (adb install -r), stops the app (am force-stop) and starts
+#                         ACTIVITY (am start -W), so every run starts the new build afresh; fails when there is no
+#                         device or the app doesn't run after the start. With <target>_multi_apk also
+#                         <target>_multi_run, the same with that APK
+#   <target>_logcat       streams the app's log: its process's lines (logcat --pid, from its start) while it runs, else
+#                         the lines tagged imlui, SDL, AndroidRuntime and DEBUG (a native crash's backtrace); Ctrl+C
+#                         stops it
+#   IMLUI_ANDROID_SERIAL  the device both use (adb -s), for when there are several; empty: the environment's
+#                         ANDROID_SERIAL at build time (adb reads it), else the only one
 include_guard(GLOBAL)
 
 # imlui's Android files: next to this file in an installed package (ImluiInstall.cmake), else imlui's source tree.
@@ -336,6 +349,7 @@ function(imlui_add_app target)
                 COMMAND ${CMAKE_COMMAND} -E false
                 VERBATIM)
         endforeach()
+        _imlui_android_device_targets(${target} ${opt_PACKAGE} ${IMLUI_APK_ACTIVITY} ${apk} ${out_dir}/${target}.apk)
         return()
     endif()
 
@@ -420,6 +434,64 @@ function(imlui_add_app target)
             VERBATIM)
         add_custom_target(${target}_multi_apk DEPENDS ${multi_apk})
     endif()
+    _imlui_android_device_targets(${target} ${opt_PACKAGE} ${IMLUI_APK_ACTIVITY} ${apk} ${out_dir}/${target}.apk)
+endfunction()
+
+# <target>_run (after <target>_apk), <target>_multi_run (after <target>_multi_apk, when there is one) and
+# <target>_logcat: the cmake -P steps run and logcat (ImluiAndroidApk.cmake) with adb, the SDK's
+# (platform-tools/adb), else adb on PATH. Without adb they fail and say so.
+function(_imlui_android_device_targets target package activity apk multi_apk)
+    set(caller "imlui_add_app(${target})")
+    set(adb "")
+    if(ANDROID_HOME AND EXISTS ${ANDROID_HOME}/platform-tools/adb${CMAKE_HOST_EXECUTABLE_SUFFIX})
+        set(adb ${ANDROID_HOME}/platform-tools/adb${CMAKE_HOST_EXECUTABLE_SUFFIX})
+    else()
+        find_program(IMLUI_ANDROID_ADB adb NO_CMAKE_FIND_ROOT_PATH)
+        if(IMLUI_ANDROID_ADB)
+            set(adb ${IMLUI_ANDROID_ADB})
+        endif()
+    endif()
+    set(IMLUI_ANDROID_SERIAL "" CACHE STRING
+        "The device of the _run and _logcat targets (adb -s); empty: ANDROID_SERIAL (environment), else the only one")
+    # `.Name`: in PACKAGE, as the manifest reads it.
+    if(activity MATCHES "^\\.")
+        set(activity ${package}${activity})
+    endif()
+
+    set(runs ${target}_run ${apk} ${target}_apk)
+    if(TARGET ${target}_multi_apk)
+        list(APPEND runs ${target}_multi_run ${multi_apk} ${target}_multi_apk)
+    endif()
+    if(NOT adb)
+        foreach(device_target ${target}_run ${target}_multi_run ${target}_logcat)
+            if(device_target STREQUAL "${target}_multi_run" AND NOT TARGET ${target}_multi_apk)
+                continue()
+            endif()
+            add_custom_target(${device_target}
+                COMMAND ${CMAKE_COMMAND} -E echo "${caller}: no adb: install the SDK's platform-tools (sdkmanager "
+                        "platform-tools) in ANDROID_HOME, or put adb on PATH, and configure again"
+                COMMAND ${CMAKE_COMMAND} -E false
+                VERBATIM)
+        endforeach()
+        return()
+    endif()
+
+    get_property(script GLOBAL PROPERTY IMLUI_ANDROID_APK_SCRIPT)
+    set(common -DADB=${adb} -DSERIAL=${IMLUI_ANDROID_SERIAL} -DPACKAGE=${package} -P ${script})
+    while(runs)
+        list(POP_FRONT runs run_target run_apk apk_target)
+        add_custom_target(${run_target}
+            COMMAND ${CMAKE_COMMAND} -DSTEP=run -DAPK=${run_apk} -DACTIVITY=${activity} ${common}
+            COMMENT "Installing ${run_apk} and starting ${package}/${activity} (adb)"
+            USES_TERMINAL
+            VERBATIM)
+        add_dependencies(${run_target} ${apk_target})
+    endwhile()
+    add_custom_target(${target}_logcat
+        COMMAND ${CMAKE_COMMAND} -DSTEP=logcat ${common}
+        COMMENT "The log of ${package} (adb logcat; Ctrl+C stops)"
+        USES_TERMINAL
+        VERBATIM)
 endfunction()
 
 # The manifest lines (a list) of PERMISSIONS' <name> in <out>: a short name's permissions and, for hardware, a feature
