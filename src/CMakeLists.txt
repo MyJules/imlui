@@ -86,7 +86,7 @@ target_link_libraries(imlui_core PUBLIC Threads::Threads)
 # command line as UTF-16 (CommandLineToArgvW, shell32); imlui.platform.system_fonts asks for the font folder
 # (SHGetKnownFolderPath, shell32; CoTaskMemFree, ole32).
 if(WIN32)
-    target_link_libraries(imlui_core PRIVATE dwmapi shell32 ole32 comctl32) # comctl32: SetWindowSubclass (window.cppm)
+    target_link_libraries(imlui_core PRIVATE dwmapi shell32 ole32 comctl32 advapi32) # comctl32: SetWindowSubclass (window.cppm); advapi32: RegGetValueW (permissions.cppm)
 endif()
 # imlui.platform.app_assets reads the APK's assets (AAssetManager: libandroid).
 if(ANDROID)

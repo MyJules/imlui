@@ -35,6 +35,7 @@ export import imlui.runtime.frame_request;
 export import imlui.runtime.main_thread;
 export import imlui.runtime.main_timers;
 export import imlui.runtime.background;
+export import imlui.runtime.permissions; // declarePermissions: imlui_add_app's PERMISSIONS
 export import imlui.ui.window_controls;
 export import imlui.ui.window_drag;
 export import imlui.types.lua_convert;

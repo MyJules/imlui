@@ -32,6 +32,9 @@ import imlui.ui.enum_names;
 import imlui.runtime.frame_request;
 import imlui.runtime.layout_cache;
 import imlui.runtime.safe_area;
+import imlui.runtime.permissions;
+import imlui.app.permissions;
+import imlui.types.future;
 import imlui.input.keyboard;
 import imlui.input.key_chord;
 import imlui.input.pointer_input;
@@ -149,6 +152,13 @@ log::Level levelArg(lua::State* state, int idx) {
            : lv == "warn"  ? log::Level::Warn
            : lv == "error" ? log::Level::Error
                            : log::Level::Info;
+}
+
+/// Pushes nil and `message`, a failure the prelude raises at its caller's line. Returns 2.
+int pushFailure(lua::State* state, std::string_view message) {
+    lua::pushnil(state);
+    lua::pushstring(state, message);
+    return 2;
 }
 
 /// injectTouch's finger that moves the mouse, as SDL's first finger does (SDL_TOUCH_MOUSEID).
@@ -529,6 +539,69 @@ constexpr NativeFn nativeFns[] = {
              keyboard::inject(std::max(0.0f, toFloat(lua::tonumber(state, 1))));
          }
          requestFrame();
+         return 0;
+     }},
+    // permission(name) -> status | nil, message: the runtime permission's status (imlui.app.permissions): "granted",
+    // "prompt", "denied", "blocked" or "limited". nil and the message for a name it doesn't know or the app didn't
+    // declare: the prelude's permission() raises it at the caller's line.
+    {"permission",
+     [](lua::State* state) -> int {
+         if (lua::type(state, 1) != lua::Type::String)
+             return pushFailure(state,
+                                "permission: a permission name expected, got " + std::string{lua::typeName(state, 1)});
+         const auto s = permissions::status(lua::tostring(state, 1));
+         if (!s) return pushFailure(state, s.error());
+         lua::pushstring(state, permissions::statusName(*s));
+         return 1;
+     }},
+    // requestPermission(name) -> future | nil, message: asks the user (the system's dialog, one at a time); the future
+    // settles with the new status.
+    {"requestPermission",
+     [](lua::State* state) -> int {
+         if (lua::type(state, 1) != lua::Type::String)
+             return pushFailure(state, "requestPermission: a permission name expected, got " +
+                                           std::string{lua::typeName(state, 1)});
+         const auto f = permissions::request(lua::tostring(state, 1));
+         if (!f) return pushFailure(state, f.error());
+         LuaConvert<Future<std::string>>::push(state, *f);
+         return 1;
+     }},
+    // openAppSettings([name]) -> bool | nil, message: the system settings page where the user grants a permission.
+    {"openAppSettings",
+     [](lua::State* state) -> int {
+         std::optional<std::string_view> name;
+         if (!lua::isnoneornil(state, 1)) {
+             if (lua::type(state, 1) != lua::Type::String)
+                 return pushFailure(state, "openAppSettings: a permission name or nothing expected, got " +
+                                               std::string{lua::typeName(state, 1)});
+             name = lua::tostring(state, 1);
+         }
+         const auto opened = permissions::openSettings(name);
+         if (!opened) return pushFailure(state, opened.error());
+         lua::pushboolean(state, *opened);
+         return 1;
+     }},
+    // injectPermission(name, status [, answer]) — permission(name) is `status` until injectPermission(name, nil); a
+    // request settles at once with `answer` (default: the status), which becomes the status (UI tests).
+    {"injectPermission",
+     [](lua::State* state) -> int {
+         if (lua::type(state, 1) != lua::Type::String) lua::error(state, "injectPermission expects a permission name");
+         const auto statusArg = [&](int i) -> std::optional<permissions::Status> {
+             if (lua::isnoneornil(state, i)) return std::nullopt;
+             const auto s = lua::type(state, i) == lua::Type::String ? permissions::statusNamed(lua::tostring(state, i))
+                                                                     : std::nullopt;
+             if (!s)
+                 lua::error(state, "injectPermission: a status expected (granted, prompt, denied, blocked or limited), "
+                                   "got " +
+                                       std::string{lua::type(state, i) == lua::Type::String
+                                                       ? lua::tostring(state, i)
+                                                       : std::string{lua::typeName(state, i)}});
+             return s;
+         };
+         const auto st = statusArg(2);
+         const auto answer = statusArg(3);
+         if (const auto r = permissions::inject(lua::tostring(state, 1), st, answer); !r)
+             lua::error(state, "injectPermission: " + r.error());
          return 0;
      }},
     // sizeClass() -> "compact" | "medium" | "expanded" | "large" | "extraLarge", from windowSize()'s width.
@@ -1004,6 +1077,7 @@ void registerNative(lua::State* state, NativeHooks* hooks) {
     touchMouseFinger.reset();
     injectedPen = {};
     injectSafeArea(std::nullopt);   // nor its injected safe area
+    permissions::clearInjected();   // nor its injected permissions
     keyboard::inject(std::nullopt); // nor its injected keyboard
     lua::pushlightuserdata(state, hooks);
     lua::setfield(state, lua::registryIndex, hooksKey);
