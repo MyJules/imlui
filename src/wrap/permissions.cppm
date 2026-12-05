@@ -1,10 +1,10 @@
 // Module wrapper around what the OS says and does about the app's runtime permissions: on Android, imlui's activity
-// (ImluiActivity: permissionStates(), requestPermissions(), openAppSettings(), and the native method
-// nativePermissionsResult it calls when its dialog closes), with SDL's SDL_RequestAndroidPermission as the fallback for
-// an activity of the app's own; on Windows, the privacy settings that block the camera, the microphone or the location
-// (the CapabilityAccessManager's consent store in the registry) and the settings pages (SDL_OpenURL). SDL, JNI and
-// Win32 only here. The names, the statuses and their rules are imlui.runtime.permissions'; imlui.app.permissions
-// drives this module.
+// (ImluiActivity: permissionStates(), requestPermissions(), openAppSettings(), permissionRequestInFlight(), and the
+// native method nativePermissionsResult it calls when its dialog closes), with SDL's SDL_RequestAndroidPermission as
+// the fallback for an activity of the app's own; on Windows, the privacy settings that block the camera, the
+// microphone or the location (the CapabilityAccessManager's consent store in the registry) and the settings pages
+// (SDL_OpenURL). SDL, JNI and Win32 only here. The names, the statuses and their rules are
+// imlui.runtime.permissions'; imlui.app.permissions drives this module.
 //
 // Main thread (on Android SDL's thread: JNI calls the activity from it), but the result handler: it is called on
 // Android's UI thread (nativePermissionsResult) or, in the fallback, on whatever thread SDL's callback comes.
@@ -32,10 +32,11 @@ export namespace imlui::platform {
 /// android.constants checks the Java side agrees.
 inline constexpr std::uint32_t androidPermissionsRequestCode = 0x494D;
 /// ImluiActivity's methods this module calls: `int[] permissionStates(String[])`, `boolean
-/// requestPermissions(String[])`, `void openAppSettings()`.
+/// requestPermissions(String[])`, `void openAppSettings()`, `boolean permissionRequestInFlight()`.
 inline constexpr std::string_view androidPermissionStatesMethod = "permissionStates";
 inline constexpr std::string_view androidRequestPermissionsMethod = "requestPermissions";
 inline constexpr std::string_view androidOpenAppSettingsMethod = "openAppSettings";
+inline constexpr std::string_view androidPermissionRequestInFlightMethod = "permissionRequestInFlight";
 
 /// The Android SDK level the app runs on (SDL_GetAndroidSDKVersion()); 0 elsewhere.
 [[nodiscard]] int androidSdkVersion();
@@ -49,6 +50,10 @@ inline constexpr std::string_view androidOpenAppSettingsMethod = "openAppSetting
 bool androidRequestPermissions(std::span<const std::string> permissions);
 /// Opens the app's page of the system settings (ImluiActivity.openAppSettings()). False when it can't.
 bool androidOpenAppSettings();
+/// Whether a request of androidRequestPermissions() is still in flight: its dialog up, or its result still to come
+/// (ImluiActivity.permissionRequestInFlight(), which turns false only after the result handler was called; in the
+/// fallback, SDL's callbacks still to come). nullopt when it can't tell (no activity), and elsewhere than on Android.
+[[nodiscard]] std::optional<bool> androidPermissionRequestInFlight();
 
 /// Whether a Windows privacy setting denies the capability `store` (a key under
 /// CapabilityAccessManager\ConsentStore: "webcam", "microphone", "location"): for the whole machine (HKLM), for the
@@ -95,20 +100,17 @@ Fallback& fallback() {
     return f;
 }
 
+/// Reports under the lock: once androidPermissionRequestInFlight() says false, the result was reported.
 void fallbackResult(void*, const char* permission, bool granted) {
-    bool done = false;
-    {
-        Fallback& f = fallback();
-        const std::scoped_lock lock{f.mutex};
-        if (permission) {
-            if (granted)
-                f.refused.erase(std::string{permission});
-            else
-                f.refused.emplace(permission);
-        }
-        done = f.outstanding > 0 && --f.outstanding == 0;
+    Fallback& f = fallback();
+    const std::scoped_lock lock{f.mutex};
+    if (permission) {
+        if (granted)
+            f.refused.erase(std::string{permission});
+        else
+            f.refused.emplace(permission);
     }
-    if (done) reportResult();
+    if (f.outstanding > 0 && --f.outstanding == 0) reportResult();
 }
 
 /// An activity's method on the frame loop's thread: the JNI environment, the activity (a local reference) and the
@@ -263,12 +265,8 @@ bool androidRequestPermissions([[maybe_unused]] std::span<const std::string> per
             }
             // Not submitted: no callback for this one.
             log::warn("permissions: SDL_RequestAndroidPermission({}) failed: {}", p, SDL_GetError());
-            bool done = false;
-            {
-                const std::scoped_lock lock{f.mutex};
-                done = f.outstanding > 0 && --f.outstanding == 0;
-            }
-            if (done && any) reportResult();
+            const std::scoped_lock lock{f.mutex};
+            if (f.outstanding > 0 && --f.outstanding == 0 && any) reportResult();
         }
         return any;
     }
@@ -297,6 +295,23 @@ bool androidOpenAppSettings() {
     return !call.threw(androidOpenAppSettingsMethod);
 #else
     return false;
+#endif
+}
+
+std::optional<bool> androidPermissionRequestInFlight() {
+#if defined(__ANDROID__)
+    const ActivityCall call{androidPermissionRequestInFlightMethod, "()Z"};
+    if (!call.env() || !call.activity()) return std::nullopt;
+    if (!call.method()) {
+        Fallback& f = fallback();
+        const std::scoped_lock lock{f.mutex};
+        return f.outstanding > 0;
+    }
+    const jboolean inFlight = call.env()->CallBooleanMethod(call.activity(), call.method());
+    if (call.threw(androidPermissionRequestInFlightMethod)) return std::nullopt;
+    return inFlight == JNI_TRUE;
+#else
+    return std::nullopt;
 #endif
 }
 

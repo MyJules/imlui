@@ -8,6 +8,15 @@ assert(greeting:find("consumer", 1, true), "app:/pak/greeting.lua has the wrong 
 local full = os.getenv("IMLUI_CONSUMER_FULL_DEBUG") == "1"
 assert(ui.native.fullDebug == full, "ui.native.fullDebug is " .. tostring(ui.native.fullDebug))
 assert((debug.getinfo ~= nil) == full, full and "debug.getinfo is missing" or "scripts got the whole debug library")
+-- imlui_add_app's PERMISSIONS (camera notifications) reached the library: those two answer (the camera is blocked
+-- when Windows' privacy settings deny it), a name not declared raises, and a request settles at once on a desktop.
+local camera = permission("camera")
+assert(camera == "granted" or camera == "blocked", "permission('camera') is " .. tostring(camera))
+assert(permission("notifications") == "granted", "permission('notifications') isn't granted")
+local ok, err = pcall(permission, "contacts")
+assert(not ok and tostring(err):find("isn't declared", 1, true), "permission('contacts'): " .. tostring(err))
+local request = requestPermission("notifications")
+assert(request.state == "done", "requestPermission('notifications') is " .. tostring(request.state))
 
 return ApplicationWindow {
     title = "imlui consumer", width = 320, height = 200,

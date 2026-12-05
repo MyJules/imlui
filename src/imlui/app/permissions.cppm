@@ -6,7 +6,10 @@
 //    user may have changed a setting meanwhile), when a dialog closes and when a status is injected.
 //  * request(name): a future that settles with the status after the system's dialog. One dialog at a time: requests
 //    queue, and wait while the app is in the background. A name granted or blocked already settles at once without a
-//    dialog, and so does every name where the OS shows none (a desktop): with its status.
+//    dialog, and so does every name where the OS shows none (a desktop): with its status. A dialog whose result never
+//    comes (the OS lost it: the activity that asked is gone) doesn't hold the queue: when the app comes back to the
+//    foreground, or the next request comes, and the OS says no dialog is up any more, the request settles with the
+//    status as it is then. A result that comes after that is told from the next request's by a count of results.
 //  * openSettings(name): the system settings page where the user grants what is blocked.
 //
 // The backend is the OS (imlui.platform.permissions, with the rules of imlui.runtime.permissions): ImluiActivity on
@@ -14,12 +17,14 @@
 // device's dialogs. Every status change (a dialog closed, an injection, the foreground) requests a frame, so bindings
 // that read a status follow it.
 //
-// Main thread only. The dialog's result comes on another thread and is posted here (imlui::post).
+// Main thread only, but postDialogClosed(): the dialog's result comes on another thread and is posted here
+// (imlui::post).
 export module imlui.app.permissions;
 
 import std;
 
 import imlui.diag.cache_registry;
+import imlui.log;
 import imlui.platform.permissions;
 import imlui.runtime.frame_request;
 import imlui.runtime.main_thread;
@@ -37,6 +42,9 @@ struct Backend {
     std::function<bool(std::string_view name)> request;
     /// Opens the settings page for the name (nullopt: the app's, or the privacy overview). False when it can't.
     std::function<bool(std::optional<std::string_view> name)> openSettings;
+    /// Whether the dialog request() showed is still up, or its result still to come. False: it is gone without a
+    /// result, and the request in flight settles with the status (see the module comment). Unset: always true.
+    std::function<bool()> dialogPending;
 };
 
 /// The OS's backend (see the module comment).
@@ -66,6 +74,9 @@ void invalidate();
 void setForeground(bool foreground);
 /// The system's dialog closed: the request it was for settles with its new status, and the next one starts.
 void dialogClosed();
+/// The same from any thread (the OS's callback): the result is counted at once and handled on the main thread
+/// (imlui::post). A result counted before the request in flight started is an older request's: it settles nothing.
+void postDialogClosed();
 /// The requests waiting for a dialog, and the one whose dialog is up.
 [[nodiscard]] std::size_t pendingRequests();
 /// Back to the start: the OS's backend, nothing injected, cached or queued (queued requests are cancelled), in the
@@ -85,6 +96,7 @@ using StatePtr = std::shared_ptr<future_detail::State<std::string>>;
 struct Request {
     std::string name;
     StatePtr state;
+    std::uint64_t resultsBefore = 0; ///< the results counted when its dialog was asked for
 };
 
 struct Injected {
@@ -115,6 +127,10 @@ const Backend& backend() {
     const Service& s = service();
     return s.backend ? *s.backend : os;
 }
+
+/// The dialogs' results so far (dialogClosed, postDialogClosed): counted on the thread the result comes on, so a
+/// result is counted before the OS says its dialog is gone (ImluiActivity reports it, then clears its flag).
+std::atomic<std::uint64_t> resultsCounted{0};
 
 const bool cacheRegistered =
     diag::registerCache("permissions.statuses", diag::Bound::cap(2 * maxEntries), [](const diag::CacheContext&) {
@@ -171,6 +187,7 @@ void pump() {
         if (r.state->status() != FutureStatus::Pending) continue; // cancelled by the script meanwhile
         s.cache.erase(r.name);
         const auto now = queryNow(r.name);
+        r.resultsBefore = resultsCounted.load();
         if (!now || *now == Status::Granted || *now == Status::Blocked || !backend().request(r.name)) {
             settle(r, now);
             continue;
@@ -180,12 +197,36 @@ void pump() {
     s.pumping = false;
 }
 
-/// Android's (or SDL's) report that the dialog closed, on another thread.
-void resultArrived() {
-    post([] { dialogClosed(); });
+/// The dialog's result number `result` (resultsCounted): the request in flight settles with its status, unless the
+/// result is older than its dialog (that request settled already, see recoverLostDialog). The cache goes either way.
+void resultCounted(std::uint64_t result) {
+    Service& s = service();
+    s.cache.clear();
+    requestFrame();
+    if (!s.inFlight || result <= s.inFlight->resultsBefore) return;
+    const Request r = std::move(*s.inFlight);
+    s.inFlight.reset();
+    settle(r, queryNow(r.name));
+    pump();
 }
 
-const bool resultHandlerSet = (platform::setPermissionsResultHandler(&resultArrived), true);
+/// The request in flight, when the OS says its dialog is gone without a result (dialogPending()): settled with the
+/// status as it is, and the next one starts. A result that still comes is then an older one (resultCounted).
+void recoverLostDialog() {
+    Service& s = service();
+    if (!s.inFlight || !backend().dialogPending || backend().dialogPending()) return;
+    // Its result may be counted and posted, not handled yet (the foreground came first): no warning for that.
+    if (resultsCounted.load() <= s.inFlight->resultsBefore)
+        log::warn("permissions: the dialog for '{}' closed without a result: settled with its status",
+                  s.inFlight->name);
+    const Request r = std::move(*s.inFlight);
+    s.inFlight.reset();
+    s.cache.erase(r.name);
+    settle(r, queryNow(r.name));
+    pump();
+}
+
+const bool resultHandlerSet = (platform::setPermissionsResultHandler(&postDialogClosed), true);
 
 } // namespace
 
@@ -215,6 +256,10 @@ Backend platformBackend() {
 #else
         return false; // a desktop asks nothing: the privacy settings decide
 #endif
+    };
+    b.dialogPending = [] {
+        // Unknown (an activity that isn't ImluiActivity, no activity): pending, the result decides.
+        return platform::androidPermissionRequestInFlight().value_or(true);
     };
     b.openSettings = []([[maybe_unused]] std::optional<std::string_view> name) {
 #if defined(__ANDROID__)
@@ -255,8 +300,9 @@ std::expected<Future<std::string>, std::string> request(std::string_view name) {
     const auto now = status(name);
     if (!now) return std::unexpected{now.error()};
     if (*now == Status::Granted || *now == Status::Blocked) return settled(*now);
+    recoverLostDialog(); // a lost dialog mustn't keep this one waiting
     auto state = std::make_shared<future_detail::State<std::string>>();
-    s.queue.push_back({std::string{name}, state});
+    s.queue.push_back({std::string{name}, state, 0});
     pump();
     return future_detail::Access<std::string>::wrap(std::move(state));
 }
@@ -292,18 +338,16 @@ void invalidate() {
 void setForeground(bool foreground) {
     service().foreground = foreground;
     invalidate();
+    // A dialog's result comes before the foreground: a request still in flight then may have lost its dialog.
+    if (foreground) recoverLostDialog();
     pump();
 }
 
-void dialogClosed() {
-    Service& s = service();
-    s.cache.clear();
-    requestFrame();
-    if (!s.inFlight) return;
-    const Request r = std::move(*s.inFlight);
-    s.inFlight.reset();
-    settle(r, queryNow(r.name));
-    pump();
+void dialogClosed() { resultCounted(++resultsCounted); }
+
+void postDialogClosed() {
+    const std::uint64_t result = ++resultsCounted;
+    post([result] { resultCounted(result); });
 }
 
 std::size_t pendingRequests() {

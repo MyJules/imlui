@@ -29,7 +29,6 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.libsdl.app.ImluiTextEdit;
 import org.libsdl.app.SDLActivity;
@@ -87,9 +86,13 @@ import org.libsdl.app.SDLSurface;
  * each through JNI from SDL's thread. Android doesn't tell a permission never asked for from one the user said
  * "don't ask again" to: both are not granted, without a rationale to show. A permission whose rationale was shown once
  * (Android shows it after the first denial) is remembered in the shared preferences {@code imlui.permissions}; not
- * granted, without a rationale now but with one before, it is blocked (only the settings can grant it). A dialog
- * dismissed on the first request, which leaves no rationale, keeps the permission at "prompt". Other request codes
- * (SDL's own, {@code SDL_RequestAndroidPermission}) go to {@link SDLActivity}.
+ * granted, without a rationale now but with one before, it is blocked (only the settings can grant it). A permission
+ * seen granted is forgotten there: a grant "only this time" that expired, or one the system took back, asks again. A
+ * dialog dismissed on the first request, which leaves no rationale, keeps the permission at "prompt". Other request
+ * codes (SDL's own, {@code SDL_RequestAndroidPermission}) go to {@link SDLActivity}. A request whose result never
+ * comes (a subclass's {@code onRequestPermissionsResult} that doesn't call this one's) ends when the activity is
+ * resumed after its dialog: the result always comes before {@code onResume}. {@link #permissionRequestInFlight()}
+ * tells the C++ side whether one is in flight, so it doesn't wait for a result no activity will deliver.
  */
 public class ImluiActivity extends SDLActivity {
     /**
@@ -141,8 +144,17 @@ public class ImluiActivity extends SDLActivity {
     /** The keyboard's height over the window's bottom edge, in pixels (src/wrap/text_input.cppm). */
     private static native void nativeKeyboardInset(int inset);
 
+    /** Guards the request's state below and its end ({@link #finishPermissionsRequest()}). */
+    private final Object mPermissionsLock = new Object();
+
     /** One of imlui's permission requests is in flight (from the request until its result). */
-    private final AtomicBoolean mPermissionsRequesting = new AtomicBoolean(false);
+    private boolean mPermissionsRequesting = false;
+
+    /** The request in flight has asked Android for its dialog (on the UI thread). */
+    private boolean mPermissionsDialogAsked = false;
+
+    /** The activity was paused since the dialog was asked for: its next onResume comes after the dialog closed. */
+    private boolean mPermissionsDialogPaused = false;
 
     /** The permissions of the app's manifest, read once. */
     private Set<String> mDeclaredPermissions = null;
@@ -477,6 +489,7 @@ public class ImluiActivity extends SDLActivity {
             if (!declared.contains(permission)) {
                 states[i] = PERMISSION_UNDECLARED;
             } else if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+                forgetRationale(permission);
                 states[i] = PERMISSION_GRANTED;
             } else if (shouldShowRequestPermissionRationale(permission)) {
                 rememberRationale(permission);
@@ -496,8 +509,13 @@ public class ImluiActivity extends SDLActivity {
      * Called through JNI from SDL's thread.
      */
     public boolean requestPermissions(String[] permissions) {
-        if (!mPermissionsRequesting.compareAndSet(false, true)) {
-            return false;
+        synchronized (mPermissionsLock) {
+            if (mPermissionsRequesting) {
+                return false;
+            }
+            mPermissionsRequesting = true;
+            mPermissionsDialogAsked = false;
+            mPermissionsDialogPaused = false;
         }
         String[] copy = permissions.clone();
         runOnUiThread(() -> {
@@ -506,9 +524,51 @@ public class ImluiActivity extends SDLActivity {
                 finishPermissionsRequest();
                 return;
             }
-            requestPermissions(copy, REQUEST_PERMISSIONS);
+            try {
+                requestPermissions(copy, REQUEST_PERMISSIONS);
+            } catch (RuntimeException e) {
+                // No dialog, so no result: end the request now.
+                finishPermissionsRequest();
+                return;
+            }
+            synchronized (mPermissionsLock) {
+                mPermissionsDialogAsked = mPermissionsRequesting;
+            }
         });
         return true;
+    }
+
+    /**
+     * Whether one of imlui's permission requests is in flight: its dialog up, or its result still to come. False only
+     * once {@link #nativePermissionsResult} was called for it. Called through JNI from SDL's thread.
+     */
+    public boolean permissionRequestInFlight() {
+        synchronized (mPermissionsLock) {
+            return mPermissionsRequesting;
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        synchronized (mPermissionsLock) {
+            if (mPermissionsDialogAsked) {
+                mPermissionsDialogPaused = true;
+            }
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        boolean lost;
+        synchronized (mPermissionsLock) {
+            // The dialog's result comes before onResume: a request still in flight here lost it.
+            lost = mPermissionsRequesting && mPermissionsDialogPaused;
+        }
+        if (lost) {
+            finishPermissionsRequest();
+        }
+        super.onResume();
     }
 
     /** Opens the app's page in the system settings, where the user grants a blocked permission. */
@@ -531,21 +591,32 @@ public class ImluiActivity extends SDLActivity {
             super.onRequestPermissionsResult(requestCode, permissions, grantResults);
             return;
         }
-        for (String permission : permissions) {
-            if (shouldShowRequestPermissionRationale(permission)) {
+        for (int i = 0; i < permissions.length; ++i) {
+            String permission = permissions[i];
+            if (i < grantResults.length && grantResults[i] == PackageManager.PERMISSION_GRANTED) {
+                forgetRationale(permission);
+            } else if (shouldShowRequestPermissionRationale(permission)) {
                 rememberRationale(permission);
             }
         }
         finishPermissionsRequest();
     }
 
-    /** Ends imlui's request in flight and tells the C++ side. */
+    /**
+     * Ends imlui's request in flight and tells the C++ side: told first, then ended, under one lock, so that the C++
+     * side has the result once {@link #permissionRequestInFlight()} says false, and a next request waits for the end.
+     */
     protected void finishPermissionsRequest() {
-        mPermissionsRequesting.set(false);
-        try {
-            nativePermissionsResult();
-        } catch (UnsatisfiedLinkError e) {
-            // A libmain.so without imlui's permissions: nothing to tell.
+        synchronized (mPermissionsLock) {
+            try {
+                nativePermissionsResult();
+            } catch (UnsatisfiedLinkError e) {
+                // A libmain.so without imlui's permissions: nothing to tell.
+            } finally {
+                mPermissionsRequesting = false;
+                mPermissionsDialogAsked = false;
+                mPermissionsDialogPaused = false;
+            }
         }
     }
 
@@ -568,6 +639,14 @@ public class ImluiActivity extends SDLActivity {
 
     private SharedPreferences permissionPreferences() {
         return getSharedPreferences(PERMISSION_PREFERENCES, Context.MODE_PRIVATE);
+    }
+
+    /** The permission is granted: a rationale shown before no longer means blocked once it is taken back. */
+    private void forgetRationale(String permission) {
+        SharedPreferences preferences = permissionPreferences();
+        if (preferences.contains(permission)) {
+            preferences.edit().remove(permission).apply();
+        }
     }
 
     /** Android asked to show the permission's rationale: denied once, so without one later it is blocked. */

@@ -9,6 +9,7 @@ import std;
 
 import imlui.app.permissions;
 import imlui.lua.errors;
+import imlui.runtime.main_thread;
 import imlui.runtime.permissions;
 import imlui.types.future;
 import imlui.test.headless_frame;
@@ -57,6 +58,7 @@ struct FakeDevice {
                     settingsOpened.emplace_back(name ? std::optional<std::string>{std::string{*name}} : std::nullopt);
                     return true;
                 },
+            .dialogPending = [this] { return open.has_value(); },
         };
     }
     /// The user answers the dialog that is up with `status`.
@@ -65,6 +67,12 @@ struct FakeDevice {
         statuses.insert_or_assign(*open, status);
         open.reset();
         dialogClosed();
+    }
+    /// The dialog that is up goes with `status` and no result (the activity that asked is gone).
+    void lose(Status status) {
+        ASSERT_TRUE(open.has_value());
+        statuses.insert_or_assign(*open, status);
+        open.reset();
     }
 };
 
@@ -289,6 +297,58 @@ TEST_F(PermissionsTest, RequestsWaitForTheForeground) {
     EXPECT_EQ(m_device.dialogs.size(), 1u); // the next waits
     setForeground(true);
     EXPECT_EQ(m_device.dialogs, (std::vector<std::string>{"camera", "microphone"}));
+}
+
+TEST_F(PermissionsTest, ALostDialogSettlesInTheForeground) {
+    const auto camera = request("camera");
+    const auto microphone = request("microphone");
+    ASSERT_TRUE(camera && microphone);
+    setForeground(false);
+    setForeground(true); // the dialog is still up: nothing settles
+    EXPECT_EQ(valueOf(*camera), "<pending>");
+    setForeground(false);
+    m_device.lose(Status::Denied);
+    EXPECT_EQ(valueOf(*camera), "<pending>");
+    setForeground(true);
+    EXPECT_EQ(valueOf(*camera), "denied");
+    EXPECT_EQ(m_device.dialogs, (std::vector<std::string>{"camera", "microphone"})); // the queue moves on
+    m_device.answer(Status::Granted);
+    EXPECT_EQ(valueOf(*microphone), "granted");
+    EXPECT_EQ(pendingRequests(), 0u);
+}
+
+TEST_F(PermissionsTest, ALostDialogDoesntHoldTheNextRequest) {
+    const auto camera = request("camera");
+    ASSERT_TRUE(camera);
+    m_device.lose(Status::Prompt);
+    const auto location = request("location");
+    ASSERT_TRUE(location);
+    EXPECT_EQ(valueOf(*camera), "prompt");
+    EXPECT_EQ(m_device.dialogs, (std::vector<std::string>{"camera", "location"}));
+    m_device.answer(Status::Limited);
+    EXPECT_EQ(valueOf(*location), "limited");
+}
+
+TEST_F(PermissionsTest, ALateResultDoesntSettleTheNextRequest) {
+    clearPosted();
+    const auto camera = request("camera");
+    const auto microphone = request("microphone");
+    ASSERT_TRUE(camera && microphone);
+    // The camera's dialog closes; its result is counted (the OS's thread) but not handled yet when the foreground
+    // finds no dialog up: the camera settles from there, and the microphone's dialog shows.
+    m_device.lose(Status::Granted);
+    postDialogClosed();
+    setForeground(true);
+    EXPECT_EQ(valueOf(*camera), "granted");
+    EXPECT_EQ(m_device.dialogs, (std::vector<std::string>{"camera", "microphone"}));
+    EXPECT_EQ(runPosted(), 1u); // the camera's result, late: not the microphone's
+    EXPECT_EQ(valueOf(*microphone), "<pending>");
+    m_device.open.reset();
+    m_device.statuses["microphone"] = Status::Denied;
+    postDialogClosed();
+    EXPECT_EQ(runPosted(), 1u);
+    EXPECT_EQ(valueOf(*microphone), "denied");
+    EXPECT_EQ(pendingRequests(), 0u);
 }
 
 TEST_F(PermissionsTest, InjectedStatusesOverrideTheDevice) {
