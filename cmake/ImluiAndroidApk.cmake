@@ -12,8 +12,13 @@
 #   STEP=abis     for each build folder of BUILDS (`|`-separated), cmake --build it --target TARGET, then find its
 #                 library where LIB is relative to BINARY_DIR and read its ABI from the ELF header; OUT gets a line
 #                 per ABI, `<abi>|<library>|<md5>`, rewritten only when it changes
+#   STEP=run      adb (ADB, with -s SERIAL when set) installs APK (install -r), stops PACKAGE (am force-stop) and starts
+#                 ACTIVITY (am start -W), so every run starts the app afresh; then reports its process id
+#   STEP=logcat   adb logcat: the lines of PACKAGE's process when it runs (--pid), else the tags imlui, SDL,
+#                 AndroidRuntime and DEBUG (a native crash's backtrace)
 #
-# Common: JAVA_HOME (d8 and apksigner run its java), WORK, ANDROID_JAR, BUILD_TOOLS, JAR.
+# Common: JAVA_HOME (d8 and apksigner run its java), WORK, ANDROID_JAR, BUILD_TOOLS, JAR. run and logcat take only
+# ADB, SERIAL and PACKAGE.
 cmake_minimum_required(VERSION 4.0)
 
 if(CMAKE_HOST_WIN32)
@@ -201,6 +206,76 @@ elseif(STEP STREQUAL "abis")
     endif()
     if(NOT old STREQUAL lines)
         file(WRITE ${OUT} "${lines}")
+    endif()
+
+elseif(STEP STREQUAL "run" OR STEP STREQUAL "logcat")
+    set(adb ${ADB})
+    if(SERIAL)
+        list(APPEND adb -s ${SERIAL})
+    endif()
+    # The server first, its output not captured: a server started by a command whose output is captured would keep
+    # the pipe open, and the step would wait for it. Started in adb's folder: the server lives on in the folder it was
+    # started in, which Windows then can't delete (the build folder otherwise).
+    cmake_path(GET ADB PARENT_PATH adb_dir)
+    execute_process(COMMAND ${ADB} start-server WORKING_DIRECTORY ${adb_dir} RESULT_VARIABLE result)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "imlui_add_app: failed (${result}): ${ADB} start-server")
+    endif()
+    # One device, ready: get-state fails without one, with several (and no serial), or when it isn't authorized.
+    execute_process(COMMAND ${adb} get-state RESULT_VARIABLE result OUTPUT_VARIABLE state ERROR_VARIABLE error
+                    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_STRIP_TRAILING_WHITESPACE)
+    if(NOT result EQUAL 0 OR NOT state STREQUAL "device")
+        message(FATAL_ERROR "imlui_add_app: no device to use (adb: ${error}${state}): start the emulator or connect a "
+                            "device (`adb devices` lists them); with several, pick one with IMLUI_ANDROID_SERIAL "
+                            "(cmake -D) or the environment's ANDROID_SERIAL")
+    endif()
+    # <out>: the process id of PACKAGE, "" when it doesn't run.
+    function(_imlui_app_pid out)
+        execute_process(COMMAND ${adb} shell pidof ${PACKAGE} OUTPUT_VARIABLE pid ERROR_QUIET
+                        OUTPUT_STRIP_TRAILING_WHITESPACE)
+        string(REGEX MATCH "^[0-9]+" pid "${pid}")
+        set(${out} "${pid}" PARENT_SCOPE)
+    endfunction()
+
+    if(STEP STREQUAL "run")
+        execute_process(COMMAND ${adb} install -r ${APK} RESULT_VARIABLE result OUTPUT_VARIABLE output
+                        ERROR_VARIABLE output ECHO_OUTPUT_VARIABLE ECHO_ERROR_VARIABLE)
+        if(NOT result EQUAL 0)
+            set(hint "")
+            if(output MATCHES "INSTALL_FAILED_UPDATE_INCOMPATIBLE")
+                set(hint ": the installed ${PACKAGE} is signed with another key; `adb uninstall ${PACKAGE}` removes "
+                         "it, and its data")
+            elseif(output MATCHES "INSTALL_FAILED_NO_MATCHING_ABIS")
+                set(hint ": the APK has no library for this device's ABI (the emulator on a PC is x86_64, a phone "
+                         "arm64-v8a)")
+            endif()
+            message(FATAL_ERROR "imlui_add_app: adb install failed (${result}): ${APK}${hint}")
+        endif()
+        # Stopped first: the activity is singleInstance, so a start would only bring a running one to the front.
+        run(${adb} shell am force-stop ${PACKAGE})
+        execute_process(COMMAND ${adb} shell am start -W -n ${PACKAGE}/${ACTIVITY} RESULT_VARIABLE result
+                        OUTPUT_VARIABLE output ERROR_VARIABLE output ECHO_OUTPUT_VARIABLE ECHO_ERROR_VARIABLE)
+        # am reports some failures (no such activity) on its output with a status of 0.
+        if(NOT result EQUAL 0 OR output MATCHES "Error|Exception")
+            message(FATAL_ERROR "imlui_add_app: adb shell am start -n ${PACKAGE}/${ACTIVITY} failed")
+        endif()
+        _imlui_app_pid(pid)
+        if(pid)
+            message(STATUS "imlui_add_app: ${PACKAGE} runs (pid ${pid})")
+        else()
+            message(FATAL_ERROR "imlui_add_app: ${PACKAGE} started but no longer runs: see its log (the target "
+                                "<target>_logcat, or adb logcat -s imlui SDL AndroidRuntime DEBUG)")
+        endif()
+    else()
+        _imlui_app_pid(pid)
+        if(pid)
+            message(STATUS "imlui_add_app: the log of ${PACKAGE} (pid ${pid}), from its start; Ctrl+C stops")
+            execute_process(COMMAND ${adb} logcat --pid=${pid})
+        else()
+            message(STATUS "imlui_add_app: ${PACKAGE} doesn't run: the log's lines tagged imlui, SDL, AndroidRuntime "
+                           "and DEBUG (a native crash's backtrace); Ctrl+C stops")
+            execute_process(COMMAND ${adb} logcat -s imlui SDL AndroidRuntime DEBUG)
+        endif()
     endif()
 
 else()

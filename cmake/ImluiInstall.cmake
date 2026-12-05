@@ -16,7 +16,8 @@
 #                                imlui::testing isn't installed yet, ImluiAndroid.cmake and ImluiAndroidApk.cmake),
 #                                imlui_icon.ico (the executable icon ImluiResources.cmake compiles in) and android/
 #                                (what imlui_add_app packages: ImluiActivity, SDL's Java side, the manifest template,
-#                                the theme, the version script, the launcher icon)
+#                                the theme, the version script, the launcher icon), toolchains/android-clang.cmake
+#                                and presets/android.json (the Android presets; IMLUI_CMAKE_DIR is this folder)
 #     include/imlui/modules/     the module interface units, as laid out in src/ (imlui/..., wrap/...); not
 #                                imlui.embedded.imlui, private to imlui_files, whose archive holds the blob
 #     include/imlui/ext/<name>/  the vendored headers the modules include: lua, imgui, SDL, spdlog, stb, zstd
@@ -107,6 +108,11 @@ install(FILES ${PROJECT_SOURCE_DIR}/android/libmain.map ${PROJECT_SOURCE_DIR}/an
 install(FILES ${PROJECT_SOURCE_DIR}/src/resources/icon/icon.png DESTINATION ${android} RENAME ic_launcher.png)
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/android/res ${PROJECT_SOURCE_DIR}/android/java DESTINATION ${android})
 install(DIRECTORY ${ext}/SDL/android-project/app/src/main/java/ DESTINATION ${android}/sdl-java)
+# The Android toolchain file and the presets an app's CMakePresets.json includes, laid out as in the source tree's
+# cmake/ folder: the presets name the toolchain file $env{IMLUI_CMAKE_DIR}/toolchains/android-clang.cmake.
+install(FILES ${PROJECT_SOURCE_DIR}/cmake/toolchains/android-clang.cmake
+        DESTINATION ${IMLUI_INSTALL_CMAKEDIR}/toolchains)
+install(FILES ${PROJECT_SOURCE_DIR}/cmake/presets/android.json DESTINATION ${IMLUI_INSTALL_CMAKEDIR}/presets)
 # The executable icon imlui_add_resources compiles into an app on Windows, found next to ImluiResources.cmake.
 install(FILES ${PROJECT_SOURCE_DIR}/src/resources/icon/icon.ico DESTINATION ${IMLUI_INSTALL_CMAKEDIR}
         RENAME imlui_icon.ico)

@@ -520,33 +520,66 @@ int main(int argc, char** argv) {
 }
 ```
 
-**2. `CMakePresets.json`: a preset per ABI**, with imlui's toolchain file (here imlui is the submodule
-`vendor/imlui`), next to the desktop ones:
+**2. `CMakePresets.json`: a preset per ABI**, inheriting imlui's (here imlui is the submodule `vendor/imlui`), next
+to the desktop ones:
 
 ```json
 {
-  "name": "android-base", "hidden": true, "inherits": "clang-base",
-  "toolchainFile": "${sourceDir}/vendor/imlui/cmake/toolchains/android-clang.cmake",
-  "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "IMLUI_HOST_TOOLS_BUILD_DIR": "${sourceDir}/build/host-tools" }
-},
-{ "name": "android-arm64", "inherits": "android-base", "cacheVariables": { "ANDROID_ABI": "arm64-v8a" } },
-{ "name": "android-x86_64", "inherits": "android-base", "cacheVariables": { "ANDROID_ABI": "x86_64" } }
+  "version": 6,
+  "include": ["vendor/imlui/cmake/presets/android.json"],
+  "configurePresets": [
+    { "name": "android-arm64", "inherits": "imlui-android-arm64" },
+    { "name": "android-x86_64", "inherits": "imlui-android-x86_64" }
+  ]
+}
 ```
 
-`IMLUI_HOST_TOOLS_BUILD_DIR` lets both ABIs share one build of the resource tools (optional). `IMLUI_DEV_PATHS` is
-`OFF` by default when cross-compiling, so the app's resources are embedded: a device has no source tree. With
-`IMLUI_PACK_RESOURCES=ON` and `IMLUI_EMBED_RESOURCES=OFF` they go into the APK's assets as `.pak` archives instead
-(see Resources, below).
+`cmake/presets/android.json` (presets version 4, so the app's file must be version 4 or later; the include is
+relative to it) holds three hidden presets. `imlui-android-base` has the Ninja generator, clang, imlui's toolchain
+file `$env{IMLUI_CMAKE_DIR}/toolchains/android-clang.cmake`, Release, the build folder `build/<preset>` and
+`IMLUI_HOST_TOOLS_BUILD_DIR` set to `build/host-tools`, so both ABIs share one build of the resource tools.
+`imlui-android-arm64` and `imlui-android-x86_64` add `ANDROID_ABI`. An app's preset can add or override cache
+variables, as below for several ABIs. `IMLUI_CMAKE_DIR` is imlui's `cmake` folder, set in the presets' `environment`:
+`${sourceDir}/vendor/imlui/cmake` unless the app's preset sets it, for imlui elsewhere
+(`"environment": { "IMLUI_CMAKE_DIR": "${sourceDir}/external/imlui/cmake" }`). The presets file can't find the
+toolchain file next to itself: CMake expands `${fileDir}` in an inherited field as the inheriting preset's file.
+
+`IMLUI_DEV_PATHS` is `OFF` by default when cross-compiling, so the app's resources are embedded: a device has no
+source tree. With `IMLUI_PACK_RESOURCES=ON` and `IMLUI_EMBED_RESOURCES=OFF` they go into the APK's assets as `.pak`
+archives instead (see Resources, below).
+
+An installed imlui (`find_package`) has the presets file in `<prefix>/lib/cmake/imlui/presets/android.json` and the
+toolchain file in `<prefix>/lib/cmake/imlui/toolchains/`: the include names the presets file by its full path, or, in
+presets version 7 and later, through an environment variable
+(`"$penv{IMLUI_PREFIX}/lib/cmake/imlui/presets/android.json"`), and `IMLUI_CMAKE_DIR` is `<prefix>/lib/cmake/imlui`
+(`"$penv{IMLUI_PREFIX}/lib/cmake/imlui"`). `IMLUI_HOST_TOOLS_BUILD_DIR` is unused there: such a build takes the
+resource tools from `IMLUI_HOST_TOOLS_DIR` (see What else is in place, below).
 
 **3. Build, install, run:**
 
 ```sh
-export IMLUI_ANDROID_ROOT=E:/Android                     # the first configure only
-cmake --preset android-arm64
-cmake --build build/android-arm64 --target my_app_apk     # build/android-arm64/bin/my_app-arm64-v8a.apk
-adb install -r build/android-arm64/bin/my_app-arm64-v8a.apk
-adb shell am start -n org.example.my_app/org.imlui.ImluiActivity
-adb logcat -s imlui SDL AndroidRuntime DEBUG                # imlui logs to logcat with the tag imlui
+export IMLUI_ANDROID_ROOT=E:/Android                         # the first configure only
+cmake --preset android-x86_64
+cmake --build build/android-x86_64 --target my_app_run      # builds the APK, installs it on the emulator, starts it
+cmake --build build/android-x86_64 --target my_app_logcat   # the app's log (imlui's tag is imlui); Ctrl+C stops
+```
+
+`my_app_run` builds `my_app_apk` (`build/android-x86_64/bin/my_app-x86_64.apk`), installs it (`adb install -r`),
+stops the app if it runs (`am force-stop`: the activity is single-instance, so a start alone would only bring the old
+build back to the front) and starts it (`am start -W`), so every run starts the new build afresh. It fails, and says
+why, when there is no device, when the install fails (for example over an app of the same package signed with another
+key: `adb uninstall` it) or when the app no longer runs once started. `my_app_logcat` streams the app's log until
+Ctrl+C: while the app runs, every line its process logged since it started (`logcat --pid`); when it doesn't (it
+crashed), the lines tagged `imlui`, `SDL`, `AndroidRuntime` and `DEBUG`, where a native crash's backtrace is. Both use
+the SDK's adb (`$ANDROID_HOME/platform-tools`, else `adb` on `PATH`) and the only device or emulator; with several,
+`-DIMLUI_ANDROID_SERIAL=<serial>` (a serial from `adb devices`) or the environment's `ANDROID_SERIAL` picks one. With
+adb alone, the same is:
+
+```sh
+adb install -r build/android-x86_64/bin/my_app-x86_64.apk
+adb shell am force-stop org.example.my_app
+adb shell am start -W -n org.example.my_app/org.imlui.ImluiActivity
+adb logcat --pid=$(adb shell pidof org.example.my_app)        # or: adb logcat -s imlui SDL AndroidRuntime DEBUG
 ```
 
 The APK is signed with the debug key `~/.android/debug.keystore` (created on first use, password `android`), as
@@ -583,7 +616,8 @@ imlui_add_app(<target> <source>...
 The tools are found at configure time and cached: the SDK from `ANDROID_HOME` (`-D`, or the environment's
 `ANDROID_HOME` or `ANDROID_SDK_ROOT`), its newest build-tools (`IMLUI_ANDROID_BUILD_TOOLS` picks a version), the JDK
 from `JAVA_HOME` (else `javac` on `PATH`). When one is missing the configure warns, `<target>_apk` fails saying what
-is missing, and `libmain.so` still builds. `<target>_apk` isn't part of `all` (a build preset can name it in
+is missing, and `libmain.so` still builds. adb is found the same way (`ANDROID_HOME`'s `platform-tools`, else `PATH`):
+without it `<target>_run` and `<target>_logcat` fail and say so. `<target>_apk` isn't part of `all` (a build preset can name it in
 `targets`). It runs javac (Java 11 bytecode) and d8 on SDL's Java side and imlui's activity (plus `JAVA_SOURCES`),
 aapt2 on the manifest and resources, adds `libmain.so` stripped and stored uncompressed (`extractNativeLibs="false"`:
 Android maps it from the APK), aligns it to 16 KB pages (`zipalign -P 16`) and signs it (`apksigner`). In a packed build the `.pak` archives go
@@ -596,18 +630,22 @@ build that names the others: the cache variable `IMLUI_ANDROID_ABI_BUILDS` lists
 for other ABIs (relative paths: to this build's folder). It adds the target `<target>_multi_apk`, which builds
 `<target>` in each of them (`cmake --build`, after this build's own library), reads each library's ABI from its ELF
 header, and packages them all with this build's into `bin/<target>.apk`, every library stripped, stored and 16
-KB-aligned as in `<target>_apk` (which is unchanged). In the presets above:
+KB-aligned as in `<target>_apk` (which is unchanged), and `<target>_multi_run`, which installs and starts that APK
+as `<target>_run` does its own. In the presets above:
 
 ```json
-{ "name": "android-arm64", "inherits": "android-base",
-  "cacheVariables": { "ANDROID_ABI": "arm64-v8a", "IMLUI_ANDROID_ABI_BUILDS": "${sourceDir}/build/android-x86_64" } }
+{ "name": "android-arm64", "inherits": "imlui-android-arm64",
+  "cacheVariables": { "IMLUI_ANDROID_ABI_BUILDS": "${sourceDir}/build/android-x86_64" } }
 ```
 
 ```sh
 cmake --preset android-x86_64                       # once: the other builds must be configured
 cmake --preset android-arm64
 cmake --build build/android-arm64 --target my_app_multi_apk   # build/android-arm64/bin/my_app.apk: arm64-v8a, x86_64
+cmake --build build/android-arm64 --target my_app_multi_run   # that APK, on a phone or the emulator
 ```
+
+imlui's presets file has no preset for this: the folder it names is the app's own x86_64 preset's.
 
 The other builds must be of the same app with the same output folders (the library is looked for at the same path
 relative to the build folder) and the same `ANDROID_PLATFORM`; a build that isn't configured, a library that isn't
