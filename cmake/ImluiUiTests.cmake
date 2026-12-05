@@ -13,8 +13,8 @@
 #     included (the script reads --list line by line, never as a CMake list).
 #
 #     SNAPSHOTS <dir> (relative: to the current source dir): the folder of t:snapshot's golden images, passed to every
-#     CTest as `--snapshots <dir>`. Without it the runner finds them in `__snapshots__` in the test files' source folder,
-#     which a build without IMLUI_DEV_PATHS doesn't know.
+#     CTest as `--snapshots <dir>`. Without it the runner finds them in `__snapshots__` in the test files' source
+#     folder, which a build without IMLUI_DEV_PATHS doesn't know.
 #
 #     Editor support: copies uitest.lua, the LuaLS definitions of what a test file sees (`test`, `expect`, `t`), into
 #     the folder of the app's Lua definitions, at configure time: LUA_DEFINITIONS <dir> (relative: to the current
@@ -55,11 +55,11 @@ function(imlui_add_ui_tests target)
     set(definitions_dir ${arg_LUA_DEFINITIONS})
     if(NOT definitions_dir)
         get_property(definitions_dir GLOBAL PROPERTY IMLUI_LUA_DEFINITIONS_DIR)
-    elseif(NOT definitions_dir STREQUAL "NONE" AND NOT IS_ABSOLUTE ${definitions_dir})
+    elseif(NOT definitions_dir STREQUAL "NONE" AND NOT IS_ABSOLUTE "${definitions_dir}")
         set(definitions_dir ${CMAKE_CURRENT_SOURCE_DIR}/${definitions_dir})
     endif()
     get_property(definitions GLOBAL PROPERTY IMLUI_UI_TESTS_DEFINITIONS)
-    if(definitions_dir AND NOT definitions_dir STREQUAL "NONE" AND EXISTS ${definitions})
+    if(definitions_dir AND NOT definitions_dir STREQUAL "NONE" AND EXISTS "${definitions}")
         file(MAKE_DIRECTORY ${definitions_dir})
         file(COPY_FILE ${definitions} ${definitions_dir}/uitest.lua ONLY_IF_DIFFERENT)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${definitions})

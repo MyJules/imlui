@@ -50,4 +50,5 @@ How imlui works inside, and how to work on it.
 | [Status / changelog](changelog.md) | What exists today and what is in progress |
 | [Roadmap](roadmap.md) | What's next |
 
-The C++ code style lives in [`../CODE_STYLE.md`](../CODE_STYLE.md).
+The C++ code style lives in [`../CODE_STYLE.md`](../CODE_STYLE.md), the CMake code style in
+[`../CMAKE_STYLE.md`](../CMAKE_STYLE.md).

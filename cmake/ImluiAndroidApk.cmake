@@ -19,7 +19,7 @@
 #
 # Common: JAVA_HOME (d8 and apksigner run its java), WORK, ANDROID_JAR, BUILD_TOOLS, JAR. run and logcat take only
 # ADB, SERIAL and PACKAGE.
-cmake_minimum_required(VERSION 4.0)
+cmake_minimum_required(VERSION 4.5)
 
 if(CMAKE_HOST_WIN32)
     set(exe .exe)
@@ -65,6 +65,15 @@ function(run)
         list(JOIN ARGN " " command)
         message(FATAL_ERROR "imlui_add_app: failed (${result}): ${command}")
     endif()
+endfunction()
+
+# <out>: the process id of PACKAGE on the device `adb` (the caller's: ADB and its -s SERIAL) names, "" when it doesn't
+# run. A probe: pidof fails when there is no such process.
+function(_imlui_app_pid out)
+    execute_process(COMMAND ${adb} shell pidof ${PACKAGE} OUTPUT_VARIABLE pid ERROR_QUIET
+                    OUTPUT_STRIP_TRAILING_WHITESPACE)
+    string(REGEX MATCH "^[0-9]+" pid "${pid}")
+    set(${out} "${pid}" PARENT_SCOPE)
 endfunction()
 
 if(STEP STREQUAL "dex")
@@ -147,14 +156,14 @@ elseif(STEP STREQUAL "package")
         set(KEY_ALIAS androiddebugkey)
         set(KEYSTORE_PASS pass:android)
         set(KEY_PASS pass:android)
-        if(NOT EXISTS ${KEYSTORE})
+        if(NOT EXISTS "${KEYSTORE}")
             message(STATUS "imlui_add_app: creating the debug keystore ${KEYSTORE}")
             file(MAKE_DIRECTORY ${home}/.android)
             run(${KEYTOOL} -genkeypair -keystore ${KEYSTORE} -storepass android -keypass android
                 -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000
                 -dname "CN=Android Debug,O=Android,C=US")
         endif()
-    elseif(NOT EXISTS ${KEYSTORE})
+    elseif(NOT EXISTS "${KEYSTORE}")
         message(FATAL_ERROR "imlui_add_app: KEYSTORE ${KEYSTORE} doesn't exist")
     endif()
     set(sign --ks ${KEYSTORE})
@@ -181,14 +190,14 @@ elseif(STEP STREQUAL "abis")
     set(lines "")
     string(REPLACE "|" ";" builds "${BUILDS}")
     foreach(build IN LISTS builds)
-        if(NOT EXISTS ${build}/CMakeCache.txt)
+        if(NOT EXISTS "${build}/CMakeCache.txt")
             message(FATAL_ERROR "imlui_add_app: IMLUI_ANDROID_ABI_BUILDS: ${build} isn't a configured build: "
                                 "configure it first (cmake --preset <its preset>)")
         endif()
         message(STATUS "imlui_add_app: building ${TARGET} in ${build}")
         run(${CMAKE_COMMAND} --build ${build} --target ${TARGET})
         set(lib ${build}/${relative})
-        if(NOT EXISTS ${lib})
+        if(NOT EXISTS "${lib}")
             message(FATAL_ERROR "imlui_add_app: IMLUI_ANDROID_ABI_BUILDS: no ${lib} after building ${TARGET} in "
                                 "${build}: it must be a build of the same app, with the same output folders")
         endif()
@@ -201,7 +210,7 @@ elseif(STEP STREQUAL "abis")
         string(APPEND lines "${abi}|${lib}|${md5}\n")
     endforeach()
     set(old "")
-    if(EXISTS ${OUT})
+    if(EXISTS "${OUT}")
         file(READ ${OUT} old)
     endif()
     if(NOT old STREQUAL lines)
@@ -229,14 +238,6 @@ elseif(STEP STREQUAL "run" OR STEP STREQUAL "logcat")
                             "device (`adb devices` lists them); with several, pick one with IMLUI_ANDROID_SERIAL "
                             "(cmake -D) or the environment's ANDROID_SERIAL")
     endif()
-    # <out>: the process id of PACKAGE, "" when it doesn't run.
-    function(_imlui_app_pid out)
-        execute_process(COMMAND ${adb} shell pidof ${PACKAGE} OUTPUT_VARIABLE pid ERROR_QUIET
-                        OUTPUT_STRIP_TRAILING_WHITESPACE)
-        string(REGEX MATCH "^[0-9]+" pid "${pid}")
-        set(${out} "${pid}" PARENT_SCOPE)
-    endfunction()
-
     if(STEP STREQUAL "run")
         execute_process(COMMAND ${adb} install -r ${APK} RESULT_VARIABLE result OUTPUT_VARIABLE output
                         ERROR_VARIABLE output ECHO_OUTPUT_VARIABLE ECHO_ERROR_VARIABLE)

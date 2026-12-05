@@ -1,7 +1,7 @@
-// Keeps the markdown docs' links working: in README.md, CODE_STYLE.md and docs/*.md (read from the source tree through
-// IMLUI_DOCS_DIR), every relative link `[text](target)` names a file that exists, and its `#anchor`, when the target is
-// a markdown file, names one of its headings by GitHub's rules (lowercase, punctuation dropped, spaces become hyphens,
-// a repeated heading gets `-1`, `-2`, ...). External links (`scheme:`) aren't checked. Also, a table row (`| ... |`)
+// Keeps the markdown docs' links working: in README.md, CODE_STYLE.md, CMAKE_STYLE.md and docs/*.md (read from the
+// source tree through IMLUI_DOCS_DIR), every relative link `[text](target)` names a file that exists, and its
+// `#anchor`, when the target is a markdown file, names one of its headings by GitHub's rules (lowercase, punctuation
+// dropped, spaces become hyphens, a repeated heading gets `-1`, `-2`, ...). External links (`scheme:`) aren't checked. Also, a table row (`| ... |`)
 // must not follow a paragraph line directly: such a row isn't part of the table above it, and renders as text.
 // Fenced code blocks are skipped, and inline code spans hold no links.
 #include <gtest/gtest.h>
@@ -116,7 +116,7 @@ protected:
     void SetUp() override {
         const fs::path docs = fs::path{IMLUI_DOCS_DIR};
         const fs::path root = docs.parent_path();
-        for (const fs::path& file : {root / "README.md", root / "CODE_STYLE.md"})
+        for (const fs::path& file : {root / "README.md", root / "CODE_STYLE.md", root / "CMAKE_STYLE.md"})
             m_docs.push_back({file.lexically_normal(), readFile(file)});
         for (const fs::directory_entry& entry : fs::directory_iterator{docs})
             if (entry.path().extension() == ".md")

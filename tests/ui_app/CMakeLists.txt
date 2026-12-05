@@ -36,9 +36,21 @@ add_test(NAME ui_tests.watch
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests> "-DARGS=--watch;--slow;0;--no-pause"
                  -DEXPECT=0 "-DLINES=[==========] Running 40 UI tests.;[  PASSED  ] 40 tests." "-DNOT_LINES=FAILED"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
+set(failing_lines
+    "expected 42, got 0"
+    "[  FAILED  ] expect_test.lua::wrong value"
+    "element 'no_such_element' is not on screen"
+    "the Fail button failed"
+    "the test rendered more than 200 frames"
+    "[  FAILED  ] broken_test.lua"
+    "[       OK ] expect_test.lua::passes"
+    "[  FAILED  ] expect_test.lua::breaks the app on its way out (script errors after it ended)"
+    "6 elements match { type = \"Button\" }"
+    "no element matches { text = \"Nope\", type = \"Button\" }"
+    "[  FAILED  ] 10 tests, listed below:")
 add_test(NAME ui_tests.watch_failing
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_failing> "-DARGS=--watch;--slow;0;--no-pause"
-                 -DEXPECT=1 "-DLINES=expected 42, got 0;[  FAILED  ] expect_test.lua::wrong value;element 'no_such_element' is not on screen;the Fail button failed;the test rendered more than 200 frames;[  FAILED  ] broken_test.lua;[       OK ] expect_test.lua::passes;[  FAILED  ] expect_test.lua::breaks the app on its way out (script errors after it ended);6 elements match { type = \"Button\" };no element matches { text = \"Nope\", type = \"Button\" };[  FAILED  ] 10 tests, listed below:"
+                 -DEXPECT=1 "-DLINES=${failing_lines}"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 # Injected input with multi-viewports on (IMLUI_UI_APP_VIEWPORTS=1, read by main.lua), in a window too small for
 # ImGui's implicit Debug window to fit in (it then has a viewport of its own, which the ImGui backend reported as the
@@ -48,13 +60,15 @@ add_test(NAME ui_tests.watch_failing
 add_test(NAME ui_tests.watch_viewports
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests>
                  "-DARGS=--watch;--slow;0;--no-pause;--size;400x300;--filter;counter_test.lua"
-                 -DEXPECT=0 "-DLINES=[       OK ] counter_test.lua::counts clicks;[  PASSED  ] 2 tests." "-DNOT_LINES=FAILED"
+                 -DEXPECT=0 "-DLINES=[       OK ] counter_test.lua::counts clicks;[  PASSED  ] 2 tests."
+                 "-DNOT_LINES=FAILED"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 set_tests_properties(ui_tests.watch_viewports PROPERTIES ENVIRONMENT IMLUI_UI_APP_VIEWPORTS=1)
 # --platform: the app loaded as another platform than the build's (macos), headless and in watch mode;
 # tests/platform_test.lua reads the platform asked for from IMLUI_UI_APP_PLATFORM. watch_run.cmake checks the output.
 add_test(NAME ui_tests.platform
-         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests> "-DARGS=--platform;macos;--filter;platform_test.lua"
+         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests>
+                 "-DARGS=--platform;macos;--filter;platform_test.lua"
                  -DEXPECT=0 "-DLINES=[  PASSED  ] 2 tests." "-DNOT_LINES=FAILED"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 set_tests_properties(ui_tests.platform PROPERTIES LABELS uitest TIMEOUT 300 ENVIRONMENT IMLUI_UI_APP_PLATFORM=macos)

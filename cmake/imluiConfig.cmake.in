@@ -5,8 +5,9 @@
 # gets what add_subdirectory gives it: the target imlui::imlui (C++20 modules: the app's CMake rebuilds their BMIs,
 # which needs CMake 4.5+ and Ninja; they `import std;`, and the app's CMake builds the module `std` for them as for
 # the app's own C++20 targets), the resource tools imlui::imlui_rc and imlui::imlui_pack, the helpers
-# imlui_add_app, imlui_add_resources, imlui_add_pak, imlui_set_warnings and imlui_set_hardening (none applied unless called), and
-# the options IMLUI_DEV_PATHS and IMLUI_EMBED_RESOURCES for the app's own imlui_add_resources calls. The library
+# imlui_add_app, imlui_add_resources, imlui_add_pak, imlui_set_app_icon, imlui_set_warnings, imlui_set_hardening,
+# imlui_add_lua_definitions and imlui_add_ui_tests (none applied unless called), and the options IMLUI_DEV_PATHS,
+# IMLUI_EMBED_RESOURCES and IMLUI_PACK_RESOURCES for the app's own imlui_add_resources calls. The library
 # carries its own files (embedded in imlui::imlui), whatever the app's options say. A cross-compiled install (Android)
 # has no tools, nor the source to build them: the app sets IMLUI_HOST_TOOLS_DIR to build-machine copies (a native
 # install's bin/), which ImluiResources.cmake imports under the same names.

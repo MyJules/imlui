@@ -59,16 +59,16 @@ imlui_set_hardening(imlui_glob)
 
 # ------------------------------------------------------------------ library (modules)
 add_library(imlui_core STATIC)
-file(GLOB_RECURSE IMLUI_MODULES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cppm)
-list(REMOVE_ITEM IMLUI_MODULES ${CMAKE_CURRENT_SOURCE_DIR}/wrap/lua.cppm
-                               ${CMAKE_CURRENT_SOURCE_DIR}/imlui/resources/glob.cppm)
+file(GLOB_RECURSE modules CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cppm)
+list(REMOVE_ITEM modules ${CMAKE_CURRENT_SOURCE_DIR}/wrap/lua.cppm
+                         ${CMAKE_CURRENT_SOURCE_DIR}/imlui/resources/glob.cppm)
 # testing/: the UI test support, a library of its own (imlui_testing, below), never part of the library.
-list(FILTER IMLUI_MODULES EXCLUDE REGEX "^${CMAKE_CURRENT_SOURCE_DIR}/testing/")
+list(FILTER modules EXCLUDE REGEX "^${CMAKE_CURRENT_SOURCE_DIR}/testing/")
 target_sources(imlui_core
     PUBLIC
         FILE_SET CXX_MODULES
         BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}
-        FILES ${IMLUI_MODULES}
+        FILES ${modules}
 )
 # Implementation units (`module x;`, no interface): imlui.app.config's definitions. Its other one, default_config.cpp,
 # is compiled into the target that holds the library's files (below).
@@ -92,11 +92,13 @@ target_link_libraries(imlui_core PUBLIC imlui_lua imlui_glob
 # file").
 find_package(Threads REQUIRED)
 target_link_libraries(imlui_core PUBLIC Threads::Threads)
-# imlui.platform.window colors the title bar through DWM (DwmSetWindowAttribute); imlui.platform.process reads the
-# command line as UTF-16 (CommandLineToArgvW, shell32); imlui.platform.system_fonts asks for the font folder
-# (SHGetKnownFolderPath, shell32; CoTaskMemFree, ole32).
+# imlui.platform.window colors the title bar through DWM (DwmSetWindowAttribute) and subclasses the window
+# (SetWindowSubclass, comctl32); imlui.platform.process reads the command line as UTF-16 (CommandLineToArgvW, shell32);
+# imlui.platform.system_fonts asks for the font folder (SHGetKnownFolderPath, shell32; CoTaskMemFree, ole32);
+# imlui.platform.permissions reads the privacy settings (RegGetValueW, advapi32); the notifications are WinRT toasts
+# (notifications_windows.cpp, runtimeobject).
 if(WIN32)
-    target_link_libraries(imlui_core PRIVATE dwmapi shell32 ole32 comctl32 advapi32 runtimeobject) # comctl32: SetWindowSubclass (window.cppm); advapi32: RegGetValueW (permissions.cppm); runtimeobject: WinRT toasts (notifications_windows.cpp)
+    target_link_libraries(imlui_core PRIVATE dwmapi shell32 ole32 comctl32 advapi32 runtimeobject)
 endif()
 # imlui.platform.app_assets reads the APK's assets (AAssetManager: libandroid).
 if(ANDROID)

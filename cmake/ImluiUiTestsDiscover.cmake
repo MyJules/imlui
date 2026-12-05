@@ -1,7 +1,7 @@
 # Run by ctest (a TEST_INCLUDE_FILES script imlui_add_ui_tests writes, cmake/ImluiUiTests.cmake) each time it starts:
 # lists the UI tests of IMLUI_UI_TESTS_EXE (`--list`) and adds a test per id, `<target>/<id>`, which runs
-# `<exe> --filter <id>` (and IMLUI_UI_TESTS_ARGS), labelled IMLUI_UI_TESTS_LABELS. When the executable is missing or --list fails, adds one
-# failing test, `<target>/discovery`, that says why.
+# `<exe> --filter <id>` (and IMLUI_UI_TESTS_ARGS), labelled IMLUI_UI_TESTS_LABELS. When the executable is missing or
+# --list fails, adds one failing test, `<target>/discovery`, that says why.
 set(_exe "${IMLUI_UI_TESTS_EXE}")
 set(_target "${IMLUI_UI_TESTS_TARGET}")
 set(_labels "${IMLUI_UI_TESTS_LABELS}")

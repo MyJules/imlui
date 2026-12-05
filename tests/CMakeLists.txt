@@ -8,13 +8,13 @@ endfunction()
 # (imlui.test.headless_frame, over imlui_testing's imlui.testing.headless_frame), the randomized churn's generator
 # (imlui.test.churn), temporary folders, locked files, ... Built once, for the tests, the benchmark (bench/) and the
 # `churn` fuzz target (fuzz/).
-file(GLOB IMLUI_TEST_MODULES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/support/*.cppm)
+file(GLOB test_modules CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/support/*.cppm)
 add_library(imlui_test_support STATIC)
 target_sources(imlui_test_support
     PUBLIC
         FILE_SET CXX_MODULES
         BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/support
-        FILES ${IMLUI_TEST_MODULES}
+        FILES ${test_modules}
 )
 target_link_libraries(imlui_test_support PUBLIC imlui imlui_testing ext::lua ext::imgui)
 # The harness loads src/resources/imlui.lua (and its parts) from the source tree, and the Roboto fonts from
@@ -25,8 +25,8 @@ imlui_set_warnings(imlui_test_support)
 imlui_set_hardening(imlui_test_support)
 
 # Unit tests (GoogleTest). Test files include <gtest/gtest.h> and import the modules they test.
-file(GLOB IMLUI_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
-add_executable(imlui_tests ${IMLUI_TEST_SOURCES})
+file(GLOB test_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
+add_executable(imlui_tests ${test_sources})
 # imlui_pack_lib: the .pak writer and the resource encoding, for the round-trip tests (resources_packed_test).
 target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui imlui_testing imlui_pack_lib ext::lua ext::imgui
                                           ext::spdlog ext::gtest_main)
@@ -69,19 +69,20 @@ include(GoogleTest)
 # per seed, Seeds/LeakRandomChurnSeed) gets the label `leak`: `ctest -L leak` runs it alone (with IMLUI_LEAK_CYCLES=<n>
 # for the long mode, IMLUI_CHURN_SEED / IMLUI_CHURN_STEPS for the churn's, see docs/development.md). It also runs with
 # the rest by default.
-gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "-LeakChurnTest.*:LeakRandomChurnTest.*:Seeds/LeakRandomChurnSeed.*")
-gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "LeakChurnTest.*:LeakRandomChurnTest.*:Seeds/LeakRandomChurnSeed.*" PROPERTIES LABELS leak)
+set(leak_suite "LeakChurnTest.*:LeakRandomChurnTest.*:Seeds/LeakRandomChurnSeed.*")
+gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "-${leak_suite}")
+gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "${leak_suite}" PROPERTIES LABELS leak)
 # The exit-time leak report end to end (leak_report_run.cmake): a test that leaks on purpose makes the test executable
 # print the report and exit with 3 (each test above runs in its own process, so one that leaks fails the same way).
-# Only a debug build on Windows has the report (the debug CRT); elsewhere the script checks it stays quiet.
-if(WIN32 AND CMAKE_BUILD_TYPE STREQUAL "Debug"
-   AND (NOT CMAKE_MSVC_RUNTIME_LIBRARY OR CMAKE_MSVC_RUNTIME_LIBRARY MATCHES "Debug"))
-    set(IMLUI_LEAK_REPORT_SUPPORTED ON)
+# Only a debug build on Windows has the report (the debug CRT: Debug, with the default runtime library or a debug one
+# named); elsewhere the script checks it stays quiet. $<CONFIG>, so a multi-config build decides per configuration.
+if(WIN32 AND (NOT CMAKE_MSVC_RUNTIME_LIBRARY OR CMAKE_MSVC_RUNTIME_LIBRARY MATCHES "Debug"))
+    set(leak_report_supported "$<CONFIG:Debug>")
 else()
-    set(IMLUI_LEAK_REPORT_SUPPORTED OFF)
+    set(leak_report_supported 0)
 endif()
 add_test(NAME leak_report.exit
-         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_tests> -DSUPPORTED=${IMLUI_LEAK_REPORT_SUPPORTED}
+         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_tests> -DSUPPORTED=${leak_report_supported}
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/leak_report_run.cmake)
 set_tests_properties(leak_report.exit PROPERTIES LABELS leak TIMEOUT 120)
 
@@ -102,59 +103,66 @@ imlui_tidy_depends(imlui_test_support imlui_tests imlui_smoke_host)
 # imlui:/ files from its source folders when the build doesn't embed them, IMLUI_EMBED_RESOURCES=OFF).
 # Label `gl`: they open a window with an OpenGL context or an SDL_GPU device, which a CI runner doesn't have
 # (`ctest -LE gl` skips them, like the `-headless` test presets, clang-debug-headless and clang-asan-headless).
-# RENDERER (optional): run with IMLUI_RENDERER set to it, and fail unless the window logged EXPECT_RENDERER.
-# RUNS (optional): IMLUI_SMOKE_RUNS, how many times the test host calls Engine::run() on one Engine.
-# TITLE_BAR (optional): 0 runs the smoke app without the system title bar (IMLUI_SMOKE_TITLE_BAR=0, its own TitleBar).
-# NO_TICK (optional): 1 has the smoke app clear ui.__tick (IMLUI_SMOKE_NO_TICK=1).
-# MAXIMIZED (optional): 1 opens the smoke app maximized (IMLUI_SMOKE_MAXIMIZED=1, the root's `maximized`).
-# LIFECYCLE (optional): 1 sends the smoke app to the background and back (IMLUI_SMOKE_LIFECYCLE=1).
-function(imlui_add_smoke_test name target expect)
-    cmake_parse_arguments(PARSE_ARGV 3 arg "" "RENDERER;EXPECT_RENDERER;RUNS;TITLE_BAR;NO_TICK;MAXIMIZED;LIFECYCLE" "")
+#
+#   imlui_add_smoke_test(<name> [TARGET <target>] [EXPECT <text>] [RENDERER <renderer> EXPECT_RENDERER <text>]
+#                        [RUNS <n>] [TITLE_BAR 0] [NO_TICK 1] [MAXIMIZED 1] [LIFECYCLE 1])
+#
+# TARGET: the executable (default: the test host, imlui_smoke_host).
+# EXPECT: a line it must log (default: that its main.lua was the embedded smoke app's).
+# RENDERER: run with IMLUI_RENDERER set to it, and fail unless the window logged EXPECT_RENDERER.
+# RUNS: IMLUI_SMOKE_RUNS, how many times the test host calls Engine::run() on one Engine.
+# TITLE_BAR: 0 runs the smoke app without the system title bar (IMLUI_SMOKE_TITLE_BAR=0, its own TitleBar).
+# NO_TICK: 1 has the smoke app clear ui.__tick (IMLUI_SMOKE_NO_TICK=1).
+# MAXIMIZED: 1 opens the smoke app maximized (IMLUI_SMOKE_MAXIMIZED=1, the root's `maximized`).
+# LIFECYCLE: 1 sends the smoke app to the background and back (IMLUI_SMOKE_LIFECYCLE=1).
+function(imlui_add_smoke_test name)
+    cmake_parse_arguments(PARSE_ARGV 1 arg ""
+                          "TARGET;EXPECT;RENDERER;EXPECT_RENDERER;RUNS;TITLE_BAR;NO_TICK;MAXIMIZED;LIFECYCLE" "")
+    if(arg_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "imlui_add_smoke_test(${name}): unknown arguments ${arg_UNPARSED_ARGUMENTS}")
+    endif()
+    if(NOT arg_TARGET)
+        set(arg_TARGET imlui_smoke_host)
+    endif()
+    if(NOT arg_EXPECT)
+        set(arg_EXPECT "embedded 'smoke_app (app:/)' main.lua")
+    endif()
     add_test(NAME ${name}
-             COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:${target}> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/${name}
-                     -DEXPECT=${expect} -DRENDERER=${arg_RENDERER} -DEXPECT_RENDERER=${arg_EXPECT_RENDERER}
-                     -DRUNS=${arg_RUNS} -DTITLE_BAR=${arg_TITLE_BAR} -DNO_TICK=${arg_NO_TICK} -DMAXIMIZED=${arg_MAXIMIZED}
+             COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:${arg_TARGET}>
+                     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/${name} -DEXPECT=${arg_EXPECT}
+                     -DRENDERER=${arg_RENDERER} -DEXPECT_RENDERER=${arg_EXPECT_RENDERER} -DRUNS=${arg_RUNS}
+                     -DTITLE_BAR=${arg_TITLE_BAR} -DNO_TICK=${arg_NO_TICK} -DMAXIMIZED=${arg_MAXIMIZED}
                      -DLIFECYCLE=${arg_LIFECYCLE}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/smoke_run.cmake)
     set_tests_properties(${name} PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 endfunction()
-# The renderer the smoke app's root asks for (none: `auto`, which is OpenGL 3.3 on every platform, defaultGraphicsApi()),
-# then each renderer by IMLUI_RENDERER. The SDL_GPU ones fail on a machine whose GPU SDL_GPU can't drive with that
-# driver (the window would fall back to OpenGL and log another renderer); Direct3D 12 is Windows only.
-imlui_add_smoke_test(smoke.imlui_smoke_host imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
-                     EXPECT_RENDERER "renderer: OpenGL 3.3")
-imlui_add_smoke_test(smoke.opengl imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
-                     RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3")
-imlui_add_smoke_test(smoke.gpu imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
-                     RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU ")
+# The renderer the smoke app's root asks for (none: `auto`, which is OpenGL 3.3 on every platform,
+# defaultGraphicsApi()), then each renderer by IMLUI_RENDERER. The SDL_GPU ones fail on a machine whose GPU SDL_GPU
+# can't drive with that driver (the window would fall back to OpenGL and log another renderer); Direct3D 12 is Windows
+# only.
+imlui_add_smoke_test(smoke.imlui_smoke_host EXPECT_RENDERER "renderer: OpenGL 3.3")
+imlui_add_smoke_test(smoke.opengl RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3")
+imlui_add_smoke_test(smoke.gpu RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU ")
 if(WIN32)
-    imlui_add_smoke_test(smoke.direct3d12 imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
-                         RENDERER direct3d12 EXPECT_RENDERER "renderer: SDL_GPU direct3d12")
+    imlui_add_smoke_test(smoke.direct3d12 RENDERER direct3d12 EXPECT_RENDERER "renderer: SDL_GPU direct3d12")
 endif()
 # SDL loads the Vulkan loader (vulkan-1) at run time: a machine without a Vulkan driver fails this one.
 if(NOT APPLE)
-    imlui_add_smoke_test(smoke.vulkan imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
-                         RENDERER vulkan EXPECT_RENDERER "renderer: SDL_GPU vulkan")
+    imlui_add_smoke_test(smoke.vulkan RENDERER vulkan EXPECT_RENDERER "renderer: SDL_GPU vulkan")
 endif()
 # Without the system title bar (ApplicationWindow { titleBar = false } and a TitleBar), on each renderer.
-imlui_add_smoke_test(smoke.no_title_bar.opengl imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
-                     RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" TITLE_BAR 0)
-imlui_add_smoke_test(smoke.no_title_bar.gpu imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
-                     RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU " TITLE_BAR 0)
+imlui_add_smoke_test(smoke.no_title_bar.opengl RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" TITLE_BAR 0)
+imlui_add_smoke_test(smoke.no_title_bar.gpu RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU " TITLE_BAR 0)
 # A script that clears ui.__tick: the engine calls no tick (no error on every frame).
-imlui_add_smoke_test(smoke.no_tick.opengl imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
-                     RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" NO_TICK 1)
+imlui_add_smoke_test(smoke.no_tick.opengl RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" NO_TICK 1)
 # Opened maximized (the root's `maximized`): windowNormalSize() in onQuit is still the root's size, not the monitor's.
-imlui_add_smoke_test(smoke.maximized imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
-                     RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" MAXIMIZED 1)
+imlui_add_smoke_test(smoke.maximized RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" MAXIMIZED 1)
 # A phone's lifecycle simulated through SDL's event watch: no frame in the background, a frame when back, a
 # low-memory trim (on both renderers: neither may draw or present in the background).
-imlui_add_smoke_test(smoke.lifecycle.opengl imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
-                     RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" LIFECYCLE 1)
-imlui_add_smoke_test(smoke.lifecycle.gpu imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua"
-                     RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU " LIFECYCLE 1)
+imlui_add_smoke_test(smoke.lifecycle.opengl RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" LIFECYCLE 1)
+imlui_add_smoke_test(smoke.lifecycle.gpu RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU " LIFECYCLE 1)
 # Engine::run() twice on one Engine: the second run opens the window and renders the app again.
-imlui_add_smoke_test(smoke.rerun imlui_smoke_host "embedded 'smoke_app (app:/)' main.lua" RUNS 2)
+imlui_add_smoke_test(smoke.rerun RUNS 2)
 
 # smoke.modes (smoke_modes.cmake): the smoke app run three ways, from the source folders over the embedded copy (the
 # build's defaults: dev builds only), from the embedded copy alone (IMLUI_DEV_PATHS=0) and from an archive of the same

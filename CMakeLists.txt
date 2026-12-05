@@ -87,7 +87,8 @@ if(IMLUI_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 
-# ------------------------------------------------------------------ `tidy` (clang-tidy), `lua_check` (LuaLS): top level only
+# ------------------------------------------------------------------ `tidy`, `lua_check`: top level only
+# clang-tidy and lua-language-server (LuaLS) on imlui's own sources.
 if(PROJECT_IS_TOP_LEVEL)
     include(ImluiTidy)
     include(ImluiLuaCheck)

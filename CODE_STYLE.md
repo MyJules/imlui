@@ -2,7 +2,8 @@
 
 These rules apply to all C++ in `src/`, `tools/` and `tests/`, and to apps built on imlui (they use
 `imlui_set_warnings` too). Vendored code in `external/` keeps its own style.
-`.clang-format` and `.clang-tidy` (naming checks) at the repo root enforce most of them.
+`.clang-format` and `.clang-tidy` (naming checks) at the repo root enforce most of them. The CMake rules are in
+[`CMAKE_STYLE.md`](CMAKE_STYLE.md).
 
 ## Language and modules
 

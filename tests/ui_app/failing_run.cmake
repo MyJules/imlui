@@ -49,7 +49,9 @@ if(NOT out STREQUAL "expect_test.lua::wrong value\n")
     message(FATAL_ERROR "--filter wrong listed\n${out}")
 endif()
 run_exe(out 0 --list --filter "expect_test.lua::*s")
-if(NOT out STREQUAL "expect_test.lua::passes\nexpect_test.lua::never ends\nexpect_test.lua::expects an error that never comes\n")
+string(CONCAT listed "expect_test.lua::passes\nexpect_test.lua::never ends\n"
+                     "expect_test.lua::expects an error that never comes\n")
+if(NOT out STREQUAL "${listed}")
     message(FATAL_ERROR "--filter expect_test.lua::*s listed\n${out}")
 endif()
 
@@ -104,8 +106,8 @@ run_exe(out 2 --platform widows) # not a platform: a usage error
 run_exe(out 2 --platform) # no name: a usage error
 
 # t:snapshot: the image taken and the difference are written next to the executable, and named.
-get_filename_component(exe_dir "${EXE}" DIRECTORY)
-get_filename_component(exe_name "${EXE}" NAME_WE)
+cmake_path(GET EXE PARENT_PATH exe_dir)
+cmake_path(GET EXE STEM exe_name)
 set(taken "${exe_dir}/${exe_name}-snapshots/snapshot_test")
 file(REMOVE_RECURSE "${taken}")
 run_exe(out 1 --filter "differs from its golden image" --snapshots "${SNAPSHOTS}")
@@ -130,7 +132,8 @@ file(REMOVE_RECURSE "${update_dir}")
 run_exe(out 0 --filter "has no golden image" --snapshots "${update_dir}" --update-snapshots)
 expect_line("${out}" "[ SNAPSHOT ] wrote")
 if(NOT EXISTS "${update_dir}/snapshot_test/has_no_golden_image-missing.png")
-    message(FATAL_ERROR "--update-snapshots didn't write ${update_dir}/snapshot_test/has_no_golden_image-missing.png:\n${out}")
+    message(FATAL_ERROR "--update-snapshots didn't write "
+                        "${update_dir}/snapshot_test/has_no_golden_image-missing.png:\n${out}")
 endif()
 run_exe(out 0 --filter "has no golden image" --snapshots "${update_dir}")
 file(REMOVE_RECURSE "${update_dir}")

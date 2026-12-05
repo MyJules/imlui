@@ -4,8 +4,8 @@
 # the top-level project). See docs/architecture.md, "Install layout".
 #
 #   <prefix>/
-#     bin/                       imlui_rc, imlui_pack            (imported executables imlui::imlui_rc, imlui::imlui_pack)
-#                                when built natively: a cross-compiled install has no tools (see below)
+#     bin/                       imlui_rc, imlui_pack (imported executables imlui::imlui_rc, imlui::imlui_pack), when
+#                                built natively: a cross-compiled install has no tools (see below)
 #     lib/                       imlui_core (the modules, exported as imlui::imlui), imlui_files (the library's own
 #                                files, embedded, and defaultConfig(): imlui::imlui_files), imlui_lua, imlui_glob; all
 #                                static. The build tree's target `imlui` isn't installed.
@@ -33,7 +33,7 @@ include_guard(GLOBAL)
 include(CMakePackageConfigHelpers)
 
 set(IMLUI_INSTALL_CMAKEDIR ${CMAKE_INSTALL_LIBDIR}/cmake/imlui)
-set(ext ${PROJECT_SOURCE_DIR}/external)
+set(_imlui_ext ${PROJECT_SOURCE_DIR}/external)
 
 # The library (imlui, imlui_lua, imlui_glob) and its modules are installed by src/CMakeLists.txt: CMake records where
 # a module file set is installed (for the exported module list) only from install rules in the target's own directory.
@@ -51,35 +51,38 @@ install(TARGETS imlui_ext_lua imlui_ext_imgui SDL3-static SDL3_Headers imlui_ext
         EXPORT imluiTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}/imlui
 )
-install(FILES ${ext}/lua/lua.h ${ext}/lua/lualib.h ${ext}/lua/lauxlib.h ${ext}/lua/luaconf.h
-              ${ext}/lua_cxx/imlui_lua_error.h ${ext}/lua_cxx/imlui_lua_state.h
+install(FILES ${_imlui_ext}/lua/lua.h ${_imlui_ext}/lua/lualib.h ${_imlui_ext}/lua/lauxlib.h ${_imlui_ext}/lua/luaconf.h
+              ${_imlui_ext}/lua_cxx/imlui_lua_error.h ${_imlui_ext}/lua_cxx/imlui_lua_state.h
         DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/lua)
-install(FILES ${ext}/imgui/imgui.h ${ext}/imgui/imconfig.h ${ext}/imgui/imgui_internal.h
-              ${ext}/imgui/imstb_rectpack.h ${ext}/imgui/imstb_textedit.h ${ext}/imgui/imstb_truetype.h
-              ${ext}/imgui/backends/imgui_impl_sdl3.h ${ext}/imgui/backends/imgui_impl_opengl3.h
-              ${ext}/imgui/backends/imgui_impl_sdlgpu3.h
-              ${ext}/imlui_imconfig.h
+install(FILES ${_imlui_ext}/imgui/imgui.h ${_imlui_ext}/imgui/imconfig.h ${_imlui_ext}/imgui/imgui_internal.h
+              ${_imlui_ext}/imgui/imstb_rectpack.h ${_imlui_ext}/imgui/imstb_textedit.h
+              ${_imlui_ext}/imgui/imstb_truetype.h
+              ${_imlui_ext}/imgui/backends/imgui_impl_sdl3.h ${_imlui_ext}/imgui/backends/imgui_impl_opengl3.h
+              ${_imlui_ext}/imgui/backends/imgui_impl_sdlgpu3.h
+              ${_imlui_ext}/imlui_imconfig.h
         DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/imgui)
 # SDL's public headers, and the SDL_revision.h its build generated in place of the source tree's placeholder.
-install(DIRECTORY ${ext}/SDL/include/SDL3 DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/SDL)
+install(DIRECTORY ${_imlui_ext}/SDL/include/SDL3 DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/SDL)
 install(FILES $<TARGET_PROPERTY:SDL3-static,BINARY_DIR>/include-revision/SDL3/SDL_revision.h
         DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/SDL/SDL3)
-install(DIRECTORY ${ext}/spdlog/include/spdlog DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/spdlog)
-install(FILES ${ext}/stb/stb_image.h DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/stb)
-install(FILES ${ext}/zstd/lib/zstd.h ${ext}/zstd/lib/zstd_errors.h DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/zstd)
+install(DIRECTORY ${_imlui_ext}/spdlog/include/spdlog DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/spdlog)
+install(FILES ${_imlui_ext}/stb/stb_image.h DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/stb)
+install(FILES ${_imlui_ext}/zstd/lib/zstd.h ${_imlui_ext}/zstd/lib/zstd_errors.h
+        DESTINATION ${IMLUI_INSTALL_EXT_INCLUDEDIR}/zstd)
 
-set(licenses ${CMAKE_INSTALL_DATADIR}/imlui/licenses)
-install(FILES ${PROJECT_SOURCE_DIR}/LICENSE DESTINATION ${licenses} RENAME imlui.txt)
+set(_imlui_licenses ${CMAKE_INSTALL_DATADIR}/imlui/licenses)
+install(FILES ${PROJECT_SOURCE_DIR}/LICENSE DESTINATION ${_imlui_licenses} RENAME imlui.txt)
 # Lua's license is the notice at the end of lua.h, which external/lua_cxx/LICENSE.txt copies (the vendored sources
 # stay as released; tests/package/licenses.cmake checks the copy against lua.h).
-install(FILES ${ext}/lua_cxx/LICENSE.txt DESTINATION ${licenses} RENAME lua.txt)
-install(FILES ${ext}/imgui/LICENSE.txt DESTINATION ${licenses} RENAME imgui.txt)
-install(FILES ${ext}/SDL/LICENSE.txt DESTINATION ${licenses} RENAME SDL.txt)
-install(FILES ${ext}/spdlog/LICENSE DESTINATION ${licenses} RENAME spdlog.txt)
-install(FILES ${ext}/stb/LICENSE DESTINATION ${licenses} RENAME stb.txt)
-install(FILES ${ext}/zstd/LICENSE DESTINATION ${licenses} RENAME zstd.txt)
-install(FILES ${ext}/fonts/LICENSE-Roboto.txt ${ext}/fonts/LICENSE-MaterialIcons.txt ${ext}/fonts/LICENSE-Selawik.txt
-              ${ext}/fonts/LICENSE-FluentSystemIcons.txt DESTINATION ${licenses})
+install(FILES ${_imlui_ext}/lua_cxx/LICENSE.txt DESTINATION ${_imlui_licenses} RENAME lua.txt)
+install(FILES ${_imlui_ext}/imgui/LICENSE.txt DESTINATION ${_imlui_licenses} RENAME imgui.txt)
+install(FILES ${_imlui_ext}/SDL/LICENSE.txt DESTINATION ${_imlui_licenses} RENAME SDL.txt)
+install(FILES ${_imlui_ext}/spdlog/LICENSE DESTINATION ${_imlui_licenses} RENAME spdlog.txt)
+install(FILES ${_imlui_ext}/stb/LICENSE DESTINATION ${_imlui_licenses} RENAME stb.txt)
+install(FILES ${_imlui_ext}/zstd/LICENSE DESTINATION ${_imlui_licenses} RENAME zstd.txt)
+install(FILES ${_imlui_ext}/fonts/LICENSE-Roboto.txt ${_imlui_ext}/fonts/LICENSE-MaterialIcons.txt
+              ${_imlui_ext}/fonts/LICENSE-Selawik.txt ${_imlui_ext}/fonts/LICENSE-FluentSystemIcons.txt
+        DESTINATION ${_imlui_licenses})
 
 # ------------------------------------------------------------------ the package
 install(EXPORT imluiTargets
@@ -102,12 +105,12 @@ install(FILES ${PROJECT_BINARY_DIR}/imluiConfig.cmake ${PROJECT_BINARY_DIR}/imlu
 # What imlui_add_app packages into an APK (ImluiAndroid.cmake finds it next to itself), installed by every build, as
 # a native install can't tell which builds will use it: the version script, the manifest template, the theme, the
 # default launcher icon (imlui's), ImluiActivity and SDL's Java side (SDL's license is SDL.txt, below).
-set(android ${IMLUI_INSTALL_CMAKEDIR}/android)
+set(_imlui_android ${IMLUI_INSTALL_CMAKEDIR}/android)
 install(FILES ${PROJECT_SOURCE_DIR}/android/libmain.map ${PROJECT_SOURCE_DIR}/android/AndroidManifest.xml.in
-        DESTINATION ${android})
-install(FILES ${PROJECT_SOURCE_DIR}/src/resources/icon/icon.png DESTINATION ${android} RENAME ic_launcher.png)
-install(DIRECTORY ${PROJECT_SOURCE_DIR}/android/res ${PROJECT_SOURCE_DIR}/android/java DESTINATION ${android})
-install(DIRECTORY ${ext}/SDL/android-project/app/src/main/java/ DESTINATION ${android}/sdl-java)
+        DESTINATION ${_imlui_android})
+install(FILES ${PROJECT_SOURCE_DIR}/src/resources/icon/icon.png DESTINATION ${_imlui_android} RENAME ic_launcher.png)
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/android/res ${PROJECT_SOURCE_DIR}/android/java DESTINATION ${_imlui_android})
+install(DIRECTORY ${_imlui_ext}/SDL/android-project/app/src/main/java/ DESTINATION ${_imlui_android}/sdl-java)
 # The Android toolchain file and the presets an app's CMakePresets.json includes, laid out as in the source tree's
 # cmake/ folder: the presets name the toolchain file $env{IMLUI_CMAKE_DIR}/toolchains/android-clang.cmake.
 install(FILES ${PROJECT_SOURCE_DIR}/cmake/toolchains/android-clang.cmake
@@ -116,3 +119,7 @@ install(FILES ${PROJECT_SOURCE_DIR}/cmake/presets/android.json DESTINATION ${IML
 # The executable icon imlui_add_resources compiles into an app on Windows, found next to ImluiResources.cmake.
 install(FILES ${PROJECT_SOURCE_DIR}/src/resources/icon/icon.ico DESTINATION ${IMLUI_INSTALL_CMAKEDIR}
         RENAME imlui_icon.ico)
+
+unset(_imlui_ext)
+unset(_imlui_licenses)
+unset(_imlui_android)

@@ -13,8 +13,8 @@
 #   - SDL3 is the exception: its CMakeLists.txt does a lot of platform work (the per-platform drivers, Wayland protocol
 #     generation, Cocoa), so it's added with add_subdirectory and keeps its upstream target names (`SDL3-static`,
 #     `SDL3_Headers`, the aliases `SDL3::SDL3`, `SDL3::SDL3-static`, `SDL3::Headers`). When the app already has the
-#     target `SDL3::SDL3` (its own copy, or find_package(SDL3)), imlui uses it; an app that adds its own SDL3 after imlui
-#     must check `if(NOT TARGET SDL3::SDL3)` first. An executable can only hold one SDL anyway (its C symbols).
+#     target `SDL3::SDL3` (its own copy, or find_package(SDL3)), imlui uses it; an app that adds its own SDL3 after
+#     imlui must check `if(NOT TARGET SDL3::SDL3)` first. An executable can only hold one SDL anyway (its C symbols).
 # A library taken from the app can't be part of an installed imlui package: IMLUI_INSTALL=ON then stops the configure.
 #
 # The libraries the modules need (their headers are in the wrappers' global module fragments) are part of an installed
@@ -116,20 +116,20 @@ else()
 endif()
 
 # ---------------------------------------------------------------- Dear ImGui
-set(IMGUI_DIR ${CMAKE_CURRENT_SOURCE_DIR}/imgui)
+set(imgui_dir ${CMAKE_CURRENT_SOURCE_DIR}/imgui)
 add_library(imlui_ext_imgui STATIC
-    ${IMGUI_DIR}/imgui.cpp
-    ${IMGUI_DIR}/imgui_draw.cpp
-    ${IMGUI_DIR}/imgui_tables.cpp
-    ${IMGUI_DIR}/imgui_widgets.cpp
-    ${IMGUI_DIR}/imgui_demo.cpp
-    ${IMGUI_DIR}/backends/imgui_impl_sdl3.cpp
-    ${IMGUI_DIR}/backends/imgui_impl_opengl3.cpp
-    ${IMGUI_DIR}/backends/imgui_impl_sdlgpu3.cpp
+    ${imgui_dir}/imgui.cpp
+    ${imgui_dir}/imgui_draw.cpp
+    ${imgui_dir}/imgui_tables.cpp
+    ${imgui_dir}/imgui_widgets.cpp
+    ${imgui_dir}/imgui_demo.cpp
+    ${imgui_dir}/backends/imgui_impl_sdl3.cpp
+    ${imgui_dir}/backends/imgui_impl_opengl3.cpp
+    ${imgui_dir}/backends/imgui_impl_sdlgpu3.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/imlui_imgui_assert.cpp
 )
 target_include_directories(imlui_ext_imgui PUBLIC
-    "$<BUILD_INTERFACE:${IMGUI_DIR};${IMGUI_DIR}/backends;${CMAKE_CURRENT_SOURCE_DIR}>"
+    "$<BUILD_INTERFACE:${imgui_dir};${imgui_dir}/backends;${CMAKE_CURRENT_SOURCE_DIR}>"
     $<INSTALL_INTERFACE:${ext_include}/imgui>)
 target_compile_definitions(imlui_ext_imgui PUBLIC
     IMGUI_DISABLE_OBSOLETE_FUNCTIONS
@@ -156,13 +156,13 @@ add_library(ext::imgui ALIAS imlui_ext_imgui)
 if(TARGET spdlog::spdlog)
     _imlui_use_app_library(spdlog spdlog::spdlog)
 else()
-    set(SPDLOG_DIR ${CMAKE_CURRENT_SOURCE_DIR}/spdlog)
+    set(spdlog_dir ${CMAKE_CURRENT_SOURCE_DIR}/spdlog)
     add_library(imlui_ext_spdlog STATIC
-        ${SPDLOG_DIR}/src/spdlog.cpp ${SPDLOG_DIR}/src/stdout_sinks.cpp ${SPDLOG_DIR}/src/color_sinks.cpp
-        ${SPDLOG_DIR}/src/file_sinks.cpp ${SPDLOG_DIR}/src/async.cpp ${SPDLOG_DIR}/src/cfg.cpp
-        ${SPDLOG_DIR}/src/bundled_fmtlib_format.cpp
+        ${spdlog_dir}/src/spdlog.cpp ${spdlog_dir}/src/stdout_sinks.cpp ${spdlog_dir}/src/color_sinks.cpp
+        ${spdlog_dir}/src/file_sinks.cpp ${spdlog_dir}/src/async.cpp ${spdlog_dir}/src/cfg.cpp
+        ${spdlog_dir}/src/bundled_fmtlib_format.cpp
     )
-    target_include_directories(imlui_ext_spdlog PUBLIC $<BUILD_INTERFACE:${SPDLOG_DIR}/include>
+    target_include_directories(imlui_ext_spdlog PUBLIC $<BUILD_INTERFACE:${spdlog_dir}/include>
                                                        $<INSTALL_INTERFACE:${ext_include}/spdlog>)
     target_compile_definitions(imlui_ext_spdlog PUBLIC SPDLOG_COMPILED_LIB)
     target_link_libraries(imlui_ext_spdlog PUBLIC Threads::Threads)
@@ -182,25 +182,24 @@ if(IMLUI_BUILD_TESTS)
     if(TARGET GTest::gtest_main)
         _imlui_use_app_library(gtest_main GTest::gtest_main)
     else()
-        set(GTEST_DIR ${CMAKE_CURRENT_SOURCE_DIR}/googletest/googletest)
-        add_library(imlui_ext_gtest STATIC ${GTEST_DIR}/src/gtest-all.cc)
-        add_library(imlui_ext_gtest_main STATIC ${GTEST_DIR}/src/gtest_main.cc)
-        foreach(target imlui_ext_gtest imlui_ext_gtest_main)
-            # gtest-all.cc includes src/*.cc relative to googletest/.
-            target_include_directories(${target} PRIVATE ${GTEST_DIR})
-            # SYSTEM only helps consumers; gtest's own sources include its headers as user headers.
-            set_target_properties(${target} PROPERTIES CXX_SCAN_FOR_MODULES OFF SYSTEM ON)
-        endforeach()
-        target_include_directories(imlui_ext_gtest PUBLIC ${GTEST_DIR}/include)
-        target_link_libraries(imlui_ext_gtest PUBLIC Threads::Threads)
-        target_link_libraries(imlui_ext_gtest_main PUBLIC imlui_ext_gtest)
+        set(gtest_dir ${CMAKE_CURRENT_SOURCE_DIR}/googletest/googletest)
+        add_library(imlui_ext_gtest STATIC ${gtest_dir}/src/gtest-all.cc)
+        add_library(imlui_ext_gtest_main STATIC ${gtest_dir}/src/gtest_main.cc)
         # clang 21+ warns about a char8_t -> char32_t cast in gtest-printers.h.
         include(CheckCXXCompilerFlag)
         check_cxx_compiler_flag(-Wno-character-conversion IMLUI_HAS_WNO_CHARACTER_CONVERSION)
-        if(IMLUI_HAS_WNO_CHARACTER_CONVERSION)
-            target_compile_options(imlui_ext_gtest PRIVATE -Wno-character-conversion)
-            target_compile_options(imlui_ext_gtest_main PRIVATE -Wno-character-conversion)
-        endif()
+        foreach(target IN ITEMS imlui_ext_gtest imlui_ext_gtest_main)
+            # gtest-all.cc includes src/*.cc relative to googletest/.
+            target_include_directories(${target} PRIVATE ${gtest_dir})
+            # SYSTEM only helps consumers; gtest's own sources include its headers as user headers.
+            set_target_properties(${target} PROPERTIES CXX_SCAN_FOR_MODULES OFF SYSTEM ON)
+            if(IMLUI_HAS_WNO_CHARACTER_CONVERSION)
+                target_compile_options(${target} PRIVATE -Wno-character-conversion)
+            endif()
+        endforeach()
+        target_include_directories(imlui_ext_gtest PUBLIC ${gtest_dir}/include)
+        target_link_libraries(imlui_ext_gtest PUBLIC Threads::Threads)
+        target_link_libraries(imlui_ext_gtest_main PUBLIC imlui_ext_gtest)
         add_library(ext::gtest_main ALIAS imlui_ext_gtest_main)
     endif()
 endif()
@@ -228,17 +227,17 @@ add_library(ext::stb_image_write ALIAS imlui_ext_stb_image_write)
 # or tests). The runtime (imlui) links only the decompressor; the build-time resource tools (tools/) also link the
 # compressor. Single-threaded, no hand-written assembly (portable across the MSVC and GNU targets clang builds), no
 # tracing hooks (ZSTD_TRACE=0: on ELF targets they're weak undefined symbols a shared library would look up at load).
-set(ZSTD_DIR ${CMAKE_CURRENT_SOURCE_DIR}/zstd/lib)
-file(GLOB ZSTD_COMMON_SOURCES CONFIGURE_DEPENDS ${ZSTD_DIR}/common/*.c)
-file(GLOB ZSTD_DECOMPRESS_SOURCES CONFIGURE_DEPENDS ${ZSTD_DIR}/decompress/*.c)
-file(GLOB ZSTD_COMPRESS_SOURCES CONFIGURE_DEPENDS ${ZSTD_DIR}/compress/*.c)
-add_library(imlui_ext_zstd STATIC ${ZSTD_COMMON_SOURCES} ${ZSTD_DECOMPRESS_SOURCES})
-add_library(imlui_ext_zstd_compress STATIC ${ZSTD_COMPRESS_SOURCES})
-foreach(target imlui_ext_zstd imlui_ext_zstd_compress)
-    target_include_directories(${target} PUBLIC $<BUILD_INTERFACE:${ZSTD_DIR}>
+set(zstd_dir ${CMAKE_CURRENT_SOURCE_DIR}/zstd/lib)
+file(GLOB zstd_common_sources CONFIGURE_DEPENDS ${zstd_dir}/common/*.c)
+file(GLOB zstd_decompress_sources CONFIGURE_DEPENDS ${zstd_dir}/decompress/*.c)
+file(GLOB zstd_compress_sources CONFIGURE_DEPENDS ${zstd_dir}/compress/*.c)
+add_library(imlui_ext_zstd STATIC ${zstd_common_sources} ${zstd_decompress_sources})
+add_library(imlui_ext_zstd_compress STATIC ${zstd_compress_sources})
+foreach(target IN ITEMS imlui_ext_zstd imlui_ext_zstd_compress)
+    target_include_directories(${target} PUBLIC $<BUILD_INTERFACE:${zstd_dir}>
                                                 $<INSTALL_INTERFACE:${ext_include}/zstd>)
-    target_compile_definitions(${target} PRIVATE ZSTD_DISABLE_ASM ZSTD_LEGACY_SUPPORT=0 ZSTD_MULTITHREAD_SUPPORT_DEFAULT=0
-                                                 ZSTD_TRACE=0)
+    target_compile_definitions(${target} PRIVATE ZSTD_DISABLE_ASM ZSTD_LEGACY_SUPPORT=0
+                                                 ZSTD_MULTITHREAD_SUPPORT_DEFAULT=0 ZSTD_TRACE=0)
     set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C SYSTEM ON)
 endforeach()
 target_link_libraries(imlui_ext_zstd_compress PUBLIC imlui_ext_zstd) # lib/common lives in the decompressor

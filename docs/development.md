@@ -19,6 +19,9 @@ them. In short:
   `camelCase` for private data members (the only prefix), `lower_case` namespaces, dotted lowercase module names,
   `snake_case.cppm` files named after the module's last segment. Name `lua::State*` parameters `state`, not `L`.
 - **Formatting**: 4-space indent, 120 columns, braces on the same line, `T* p`. Comments explain *why*.
+- **CMake** has its own rules, in [`CMAKE_STYLE.md`](../CMAKE_STYLE.md): per-target settings only, functions (not
+  macros) that check their arguments, `imlui_`/`_imlui_`/`IMLUI_` names by scope, nothing left in an includer's
+  scope, generator expressions for per-configuration choices, `VERBATIM` custom commands.
 
 ## Module conventions
 

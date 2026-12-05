@@ -3,7 +3,7 @@
 # IMLUI_LEAK_REPORT=0 (exit 0, no report) and on a clean test (exit 0, no report). In a build without the debug CRT the
 # report is off, and only the last two hold.
 #
-#   cmake -DEXE=<imlui_tests> -DSUPPORTED=<ON|OFF> -P leak_report_run.cmake
+#   cmake -DEXE=<imlui_tests> -DSUPPORTED=<1|0> -P leak_report_run.cmake
 function(run_case filter expect_code expect_report)
     execute_process(COMMAND ${EXE} --gtest_also_run_disabled_tests --gtest_filter=${filter}
                     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out TIMEOUT 60)
