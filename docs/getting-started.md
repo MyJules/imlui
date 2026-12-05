@@ -564,8 +564,30 @@ is missing, and `libmain.so` still builds. `<target>_apk` isn't part of `all` (a
 aapt2 on the manifest and resources, adds `libmain.so` stripped and stored uncompressed (`extractNativeLibs="false"`:
 Android maps it from the APK), aligns it to 16 KB pages (`zipalign -P 16`) and signs it (`apksigner`).
 
-One APK holds one ABI: the ABI of its build. Phones are arm64-v8a, the emulator on a PC x86_64. An APK with several
-ABIs (one `lib/<abi>/libmain.so` each, as Gradle's are) isn't written yet.
+`<target>_apk` holds one ABI: the ABI of its build. Phones are arm64-v8a, the emulator on a PC x86_64.
+
+**One APK, several ABIs.** An APK that runs on both, one `lib/<abi>/libmain.so` each as Gradle's are, comes from one
+build that names the others: the cache variable `IMLUI_ANDROID_ABI_BUILDS` lists the build folders of the same app
+for other ABIs (relative paths: to this build's folder). It adds the target `<target>_multi_apk`, which builds
+`<target>` in each of them (`cmake --build`, after this build's own library), reads each library's ABI from its ELF
+header, and packages them all with this build's into `bin/<target>.apk`, every library stripped, stored and 16
+KB-aligned as in `<target>_apk` (which is unchanged). In the presets above:
+
+```json
+{ "name": "android-arm64", "inherits": "android-base",
+  "cacheVariables": { "ANDROID_ABI": "arm64-v8a", "IMLUI_ANDROID_ABI_BUILDS": "${sourceDir}/build/android-x86_64" } }
+```
+
+```sh
+cmake --preset android-x86_64                       # once: the other builds must be configured
+cmake --preset android-arm64
+cmake --build build/android-arm64 --target my_app_multi_apk   # build/android-arm64/bin/my_app.apk: arm64-v8a, x86_64
+```
+
+The other builds must be of the same app with the same output folders (the library is looked for at the same path
+relative to the build folder) and the same `ANDROID_PLATFORM`; a build that isn't configured, a library that isn't
+there after its build, or two builds of one ABI stop the build with a message. The APK is packaged again only when
+a library changed (the build keeps their MD5s in `abis.txt`).
 
 **`ImluiActivity`** (`android/java/org/imlui/ImluiActivity.java`) is SDL's `SDLActivity` set up for imlui: it loads
 `libmain.so` (SDL is linked into it: there is no `libSDL3.so`) and calls its `main`, keeps the window edge to edge
