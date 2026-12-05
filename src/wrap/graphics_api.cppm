@@ -17,6 +17,26 @@ enum class GraphicsApi {
     Metal,      ///< SDL_GPU on Metal (macOS, iOS)
 };
 
+/// The renderer a window runs on, as it started: what an app shows on an "about" screen or in diagnostics
+/// (platform::Window::rendererInfo(), Lua `renderer()`).
+struct RendererInfo {
+    /// The API in use: OpenGL, Direct3D12, Vulkan or Metal; Gpu for an SDL_GPU driver imlui doesn't know by name.
+    GraphicsApi api = GraphicsApi::OpenGL;
+    /// The renderer asked for (ApplicationWindow's `renderer`, or IMLUI_RENDERER): Auto when the platform chose.
+    GraphicsApi requested = GraphicsApi::Auto;
+    /// The one asked for (Auto: the platform's default) didn't start and this is the other one (OpenGL for SDL_GPU,
+    /// SDL_GPU for OpenGL).
+    bool fallback = false;
+    /// OpenGL ES (Android) rather than desktop OpenGL; false for SDL_GPU.
+    bool gles = false;
+    /// The SDL_GPU driver's name as SDL calls it ("direct3d12", "vulkan", "metal"); empty for OpenGL.
+    std::string driver;
+    /// The driver's version as the API reports it (GL_VERSION; SDL_GPU's driver version where SDL can tell), or empty.
+    std::string version;
+    /// The GPU (GL_RENDERER; SDL_GPU's device name where SDL can tell), or empty.
+    std::string device;
+};
+
 /// The prop's value for `api`: "auto", "opengl", "gpu", "direct3d12", "vulkan", "metal".
 [[nodiscard]] std::string_view graphicsApiName(GraphicsApi api);
 /// The API a prop value names (graphicsApiName's names, any case); nullopt for anything else.

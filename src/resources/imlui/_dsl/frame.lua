@@ -151,6 +151,7 @@ ui.deltaTime = native.deltaTime
 ui.fps = native.fps
 ui.isDark = native.isDark
 ui.imguiVersion = native.imguiVersion
+ui.renderer = native.renderer -- renderer() -> { api, backend, version?, device?, requested, fallback } | nil
 ui.quit = native.quit
 --- Reloads the script before the next frame. ui.reload{ fresh = true }: its states start from their initial values
 --- instead of carrying the current ones over.

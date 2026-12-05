@@ -68,6 +68,9 @@ public:
     void destroy();
     /// The renderer in use and its device, as logged (`SDL_GPU direct3d12 (NVIDIA ...)`); empty before open().
     [[nodiscard]] std::string rendererDescription() const;
+    /// The renderer in use (its API, the device and driver version, what was asked for and whether it fell back);
+    /// nullopt before open() and after destroy().
+    [[nodiscard]] std::optional<RendererInfo> rendererInfo() const;
 
     [[nodiscard]] bool shouldClose() const;
     void requestClose();
@@ -276,6 +279,8 @@ private:
     bool m_shouldClose = false;
     SDL_Window* m_window = nullptr;
     std::unique_ptr<RenderBackend> m_backend; ///< attached to m_window
+    GraphicsApi m_requested = GraphicsApi::Auto; ///< what open() was asked for, for rendererInfo()
+    bool m_fellBack = false;                     ///< open() took the fallback renderer, for rendererInfo()
     bool m_sdlInitialized = false;
     bool m_watching = false;
     /// The thread the window was opened on, which runs the frame loop: the only one watchEvent() acts on.
@@ -579,6 +584,8 @@ bool Window::open(GraphicsApi requested) {
         }
         if (api != first) log::warn("renderer {} instead of {}", graphicsApiName(api), graphicsApiName(first));
         m_backend = std::move(backend);
+        m_requested = requested;
+        m_fellBack = api != first;
         break;
     }
     if (!m_backend) {
@@ -611,6 +618,14 @@ bool Window::open(GraphicsApi requested) {
 }
 
 std::string Window::rendererDescription() const { return m_backend ? m_backend->description() : std::string{}; }
+
+std::optional<RendererInfo> Window::rendererInfo() const {
+    if (!m_backend) return std::nullopt;
+    RendererInfo info = m_backend->info();
+    info.requested = m_requested;
+    info.fallback = m_fellBack;
+    return info;
+}
 
 void Window::destroy() {
     if (m_watching) {

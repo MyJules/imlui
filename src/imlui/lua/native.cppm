@@ -1,5 +1,5 @@
 // The `imlui.native` Lua library: theme, colors, time, text metrics, window size classes, logging, memory stats
-// (tooling) and app control (quit / reload / title / window size, through NativeHooks; the window's caption actions and
+// (tooling), the renderer in use and app control (quit / reload / title / window size, through NativeHooks; the window's caption actions and
 // state, through imlui.ui.window_controls).
 export module imlui.lua.native;
 
@@ -35,6 +35,7 @@ import imlui.runtime.safe_area;
 import imlui.input.keyboard;
 import imlui.input.key_chord;
 import imlui.input.pointer_input;
+import imlui.platform.graphics_api;
 import imlui.platform.pointer_events;
 import imlui.types.presence;
 import imlui.ui.size_class;
@@ -57,6 +58,9 @@ struct NativeHooks {
     /// "foreground", "lowMemory", "terminating") after `seconds` (0: as soon as the current Lua call is over), for UI
     /// tests and tools. `state` is the calling thread. False for a name it doesn't know.
     std::function<bool(lua::State* state, std::string_view event, double seconds)> lifecycle;
+    /// The renderer the window runs on (native.renderer()); empty, or nullopt, before the window opens and without
+    /// one (the test harness): renderer() is nil then.
+    std::function<std::optional<platform::RendererInfo>()> renderer;
     /// Whether scripts get the whole Lua `debug` library (EngineConfig::fullDebugLibrary); otherwise `debug.traceback`
     /// alone (the DSL keeps the whole library to itself). `imlui.native` passes it on to the DSL as `fullDebug`.
     bool fullDebug = false;
@@ -200,6 +204,30 @@ void mouseButton(ImGuiMouseSource source, bool down) {
     ImGuiIO& io = ImGui::GetIO();
     io.AddMouseSourceEvent(source);
     io.AddMouseButtonEvent(0, down);
+}
+
+void setString(lua::State* state, const char* key, std::string_view v) {
+    lua::pushstring(state, v);
+    lua::setfield(state, -2, key);
+}
+
+/// Pushes native.renderer()'s table for `info`: { api = "opengl" | "gpu", backend = "opengl" | "opengles" |
+/// "direct3d12" | "vulkan" | "metal" | <another SDL_GPU driver>, version = string?, device = string?, requested =
+/// <the `renderer` prop's value>, fallback = bool }.
+void pushRendererInfo(lua::State* state, const platform::RendererInfo& info) {
+    lua::createtable(state, 0, 6);
+    const bool gpu = platform::isGpuApi(info.api);
+    setString(state, "api", gpu ? "gpu" : "opengl");
+    // An SDL_GPU driver by its SDL name (the `renderer` prop's value for it); OpenGL ES apart from desktop OpenGL.
+    const std::string_view backend = gpu ? (info.driver.empty() ? platform::graphicsApiName(info.api)
+                                                                : std::string_view{info.driver})
+                                     : info.gles ? "opengles"
+                                                 : "opengl";
+    setString(state, "backend", backend);
+    if (!info.version.empty()) setString(state, "version", info.version);
+    if (!info.device.empty()) setString(state, "device", info.device);
+    setString(state, "requested", platform::graphicsApiName(info.requested));
+    setBool(state, "fallback", info.fallback);
 }
 
 /// SystemPalettes' members with their Lua names (Android's: system_accent1_*, ...).
@@ -695,6 +723,19 @@ constexpr NativeFn nativeFns[] = {
     {"imguiVersion",
      [](lua::State* state) -> int {
          lua::pushstring(state, ImGui::GetVersion());
+         return 1;
+     }},
+    // renderer() -> { api, backend, version?, device?, requested, fallback } | nil: the renderer the window runs on
+    // (pushRendererInfo), nil before the window opens and without one.
+    {"renderer",
+     [](lua::State* state) -> int {
+         const auto& fn = hostHooks(state).renderer;
+         const std::optional<platform::RendererInfo> info = fn ? fn() : std::nullopt;
+         if (!info) {
+             lua::pushnil(state);
+             return 1;
+         }
+         pushRendererInfo(state, *info);
          return 1;
      }},
     // log(level, message) — level: "trace" | "debug" | "info" | "warn" | "error". At a level that's off, `message`

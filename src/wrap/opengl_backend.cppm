@@ -37,6 +37,7 @@ public:
 
     [[nodiscard]] GraphicsApi api() const override { return GraphicsApi::OpenGL; }
     [[nodiscard]] std::string description() const override;
+    [[nodiscard]] RendererInfo info() const override;
     SDL_WindowFlags prepareWindow() override;
 
     bool attach(SDL_Window* window, bool vsync) override;
@@ -64,7 +65,8 @@ private:
     Gl m_gl;
     bool m_platformReady = false;
     bool m_rendererReady = false;
-    std::string m_device; ///< GL_RENDERER, for description()
+    std::string m_device;  ///< GL_RENDERER, for description() and info()
+    std::string m_version; ///< GL_VERSION, for info()
 };
 
 } // namespace imlui::platform
@@ -89,6 +91,17 @@ constexpr const char* glslVersion = "#version 330";
 
 std::string OpenGLBackend::description() const {
     return m_device.empty() ? std::string{apiName} : std::format("{} ({})", apiName, m_device);
+}
+
+RendererInfo OpenGLBackend::info() const {
+    RendererInfo info;
+    info.api = GraphicsApi::OpenGL;
+#if defined(__ANDROID__)
+    info.gles = true;
+#endif
+    info.version = m_version;
+    info.device = m_device;
+    return info;
 }
 
 SDL_WindowFlags OpenGLBackend::prepareWindow() {
@@ -133,6 +146,7 @@ bool OpenGLBackend::attach(SDL_Window* window, bool vsync) {
         return false;
     }
     if (const auto* renderer = reinterpret_cast<const char*>(m_gl.getString(GL_RENDERER))) m_device = renderer;
+    if (const auto* version = reinterpret_cast<const char*>(m_gl.getString(GL_VERSION))) m_version = version;
 
     // Clipboard and the IME are the platform backend's (ImGui's platform IO): it starts SDL's text input on the window
     // while ImGui wants text (a focused text field) and stops it after, and places the IME's candidate window at the

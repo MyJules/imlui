@@ -4,7 +4,8 @@
 # source folders), quitting after a few frames (IMLUI_EXIT_AFTER_FRAMES; the exit code is 1 when a script error was
 # reported). Fails unless it exits with 0, logged EXPECT (where the entry script came from), logged no error and
 # printed no leak report (debug builds on Windows). With RENDERER, it runs with IMLUI_RENDERER=<RENDERER> and must also
-# log EXPECT_RENDERER. With RUNS, it runs with IMLUI_SMOKE_RUNS=<RUNS> (the test host runs its Engine that many times).
+# log EXPECT_RENDERER. Its onQuit must log the renderer that renderer() names: the one asked for (none: OpenGL), no
+# fallback. With RUNS, it runs with IMLUI_SMOKE_RUNS=<RUNS> (the test host runs its Engine that many times).
 #
 # With TITLE_BAR=0, it runs with IMLUI_SMOKE_TITLE_BAR=0 (the smoke app opens without the system title bar and draws a
 # TitleBar) and must log that the window has none. With NO_TICK=1, it runs with IMLUI_SMOKE_NO_TICK=1 (the smoke app
@@ -66,6 +67,20 @@ if(EXPECT_RENDERER)
     if(found EQUAL -1)
         message(FATAL_ERROR "${exeName} didn't log '${EXPECT_RENDERER}'")
     endif()
+endif()
+# The smoke app's onQuit again: renderer() names the renderer asked for (none: "auto", the desktop's OpenGL), without a
+# fallback. "gpu" is whichever driver SDL picked.
+if(NOT RENDERER)
+    set(rendererLine "smoke: renderer opengl opengl, requested auto [(]")
+elseif(RENDERER STREQUAL "opengl")
+    set(rendererLine "smoke: renderer opengl opengl, requested opengl [(]")
+elseif(RENDERER STREQUAL "gpu")
+    set(rendererLine "smoke: renderer gpu [a-z0-9]+, requested gpu [(]")
+else()
+    set(rendererLine "smoke: renderer gpu ${RENDERER}, requested ${RENDERER} [(]")
+endif()
+if(NOT out MATCHES "${rendererLine}")
+    message(FATAL_ERROR "${exeName} didn't log a line matching '${rendererLine}' (renderer() in onQuit)")
 endif()
 if(TITLE_BAR STREQUAL "0")
     string(FIND "${out}" ", no title bar)" found)

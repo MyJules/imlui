@@ -46,9 +46,14 @@ local ownTitleBar = os.getenv("IMLUI_SMOKE_TITLE_BAR") == "0"
 -- the engine then calls no tick, instead of calling nil and reporting an error on every frame.
 if os.getenv("IMLUI_SMOKE_NO_TICK") == "1" then ui.__tick = nil end
 
--- When the loop ends (IMLUI_EXIT_AFTER_FRAMES): the size a restore returns to, the root's 480 x 360 (smoke_run.cmake
--- checks this line).
-onQuit(function() log.info("smoke: quit at %dx%d", windowNormalSize()) end)
+-- When the loop ends (IMLUI_EXIT_AFTER_FRAMES): the size a restore returns to, the root's 480 x 360, and the renderer
+-- the window runs on (smoke_run.cmake checks these lines).
+onQuit(function()
+    log.info("smoke: quit at %dx%d", windowNormalSize())
+    local r = renderer()
+    log.info("smoke: renderer %s %s, requested %s%s (%s, %s)", r.api, r.backend, r.requested,
+             r.fallback and ", fallback" or "", r.device or "no device", r.version or "no version")
+end)
 
 -- IMLUI_SMOKE_LIFECYCLE=1 (smoke.lifecycle): a phone's lifecycle, simulated through SDL's event watch as the OS would
 -- send it (native.injectLifecycle). The app goes to the background on its second frame while it asks for a frame on
