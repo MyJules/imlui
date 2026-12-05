@@ -73,6 +73,16 @@ target_sources(imlui_core
 # Implementation units (`module x;`, no interface): imlui.app.config's definitions. Its other one, default_config.cpp,
 # is compiled into the target that holds the library's files (below).
 target_sources(imlui_core PRIVATE imlui/app/config.cpp)
+# imlui.platform.notifications' implementation for the platform (wrap/notifications.cppm).
+if(ANDROID)
+    target_sources(imlui_core PRIVATE wrap/notifications_android.cpp)
+elseif(WIN32)
+    target_sources(imlui_core PRIVATE wrap/notifications_windows.cpp)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(imlui_core PRIVATE wrap/notifications_linux.cpp)
+else()
+    target_sources(imlui_core PRIVATE wrap/notifications_other.cpp)
+endif()
 target_link_libraries(imlui_core PUBLIC imlui_lua imlui_glob
                                  PRIVATE ext::lua ext::imgui ext::spdlog ext::stb_image ext::zstd)
 # Threads PUBLIC, though only spdlog needs it to link: where it is a compile flag (-pthread: Linux, Android), every
