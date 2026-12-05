@@ -15,9 +15,10 @@
 #     dir: CMAKE_RUNTIME_OUTPUT_DIRECTORY, else the current binary dir): SDL's Java side (vendored with SDL,
 #     external/SDL/android-project), ImluiActivity (android/java) and JAVA_SOURCES through javac and d8, a manifest and resources
 #     through aapt2, libmain.so stripped, stored uncompressed and 16 KB-aligned (zipalign -P 16), signed with
-#     apksigner. Not built by `all`: `cmake --build <dir> --target <target>_apk`. Everything else (warnings,
-#     imlui_add_resources) the app adds as for any target. The options other than ICON only matter on Android, and
-#     all are checked everywhere:
+#     apksigner. Not built by `all`: `cmake --build <dir> --target <target>_apk`. With IMLUI_ANDROID_ABI_BUILDS (below)
+#     also <target>_multi_apk, the same APK with several ABIs: <runtime output dir>/<target>.apk. Everything else
+#     (warnings, imlui_add_resources) the app adds as for any target. The options other than ICON only matter on
+#     Android, and all are checked everywhere:
 #       PACKAGE       the application id, e.g. org.example.app (required on Android)
 #       LABEL         the name under the launcher icon (default: <target>); a string resource, imlui_app_label,
 #                     which RES_DIR may translate (values-fr/strings.xml)
@@ -50,6 +51,12 @@
 #                              that d8 and apksigner run
 # Both cached, so a re-configure needs no environment. When one is missing, <target>_apk fails and says what is
 # missing; libmain.so still builds.
+#
+# One APK, several ABIs: IMLUI_ANDROID_ABI_BUILDS (-D or a preset's cacheVariables) lists the build folders of the same
+# app for other ABIs (relative: to this build's folder), each configured (cmake --preset) for the same ANDROID_PLATFORM.
+# It adds <target>_multi_apk, which builds <target> in each of them (cmake --build, after this build's library) and
+# packages every libmain.so, one lib/<ABI>/libmain.so each, into <runtime output dir>/<target>.apk, as Gradle's APKs
+# hold several ABIs. <target>_apk is unchanged.
 include_guard(GLOBAL)
 
 # imlui's Android files: next to this file in an installed package (ImluiInstall.cmake), else imlui's source tree.
@@ -260,10 +267,16 @@ function(imlui_add_app target)
         list(JOIN errors "\n  " text)
         message(WARNING "${caller}: ${target}_apk can't build an APK:\n  ${text}")
         list(JOIN errors "; " text)
-        add_custom_target(${target}_apk
-            COMMAND ${CMAKE_COMMAND} -E echo "${caller}: can't build the APK: ${text}"
-            COMMAND ${CMAKE_COMMAND} -E false
-            VERBATIM)
+        set(apk_targets ${target}_apk)
+        if(IMLUI_ANDROID_ABI_BUILDS)
+            list(APPEND apk_targets ${target}_multi_apk)
+        endif()
+        foreach(apk_target IN LISTS apk_targets)
+            add_custom_target(${apk_target}
+                COMMAND ${CMAKE_COMMAND} -E echo "${caller}: can't build the APK: ${text}"
+                COMMAND ${CMAKE_COMMAND} -E false
+                VERBATIM)
+        endforeach()
         return()
     endif()
 
@@ -282,17 +295,57 @@ function(imlui_add_app target)
         DEPENDS ${all_java} ${work}/java_sources.txt ${script}
         COMMENT "Compiling ${target}'s Java to classes.dex (javac, d8)"
         VERBATIM)
-    add_custom_command(OUTPUT ${apk}
-        COMMAND ${CMAKE_COMMAND} -DSTEP=package -DLIB=$<TARGET_FILE:${target}> -DABI=${ANDROID_ABI}
+    set(package -DSTEP=package -DLIB=$<TARGET_FILE:${target}> -DABI=${ANDROID_ABI}
                 -DSTRIP=${strip} -DMANIFEST=${work}/AndroidManifest.xml -DAPP_RES=${opt_RES_DIR}
                 -DMIN_SDK=${min_sdk} -DTARGET_SDK=${target_sdk} -DVERSION_CODE=${opt_VERSION_CODE}
                 -DVERSION_NAME=${opt_VERSION_NAME} -DKEYTOOL=${keytool} -DKEYSTORE=${opt_KEYSTORE}
-                -DKEY_ALIAS=${opt_KEY_ALIAS} -DKEYSTORE_PASS=${opt_KEYSTORE_PASS} -DKEY_PASS=${opt_KEY_PASS}
-                -DAPK=${apk} ${common}
-        DEPENDS ${target} ${work}/dex/classes.dex ${work}/AndroidManifest.xml ${res_files} ${script}
+                -DKEY_ALIAS=${opt_KEY_ALIAS} -DKEYSTORE_PASS=${opt_KEYSTORE_PASS} -DKEY_PASS=${opt_KEY_PASS})
+    set(package_depends ${target} ${work}/dex/classes.dex ${work}/AndroidManifest.xml ${res_files} ${script})
+    add_custom_command(OUTPUT ${apk}
+        COMMAND ${CMAKE_COMMAND} ${package} -DAPK=${apk} ${common}
+        DEPENDS ${package_depends}
         COMMENT "Packaging ${apk} (aapt2, zipalign, apksigner)"
         VERBATIM)
     add_custom_target(${target}_apk DEPENDS ${apk})
+
+    # ------------------------------------------------------------------ one APK, several ABIs
+    # IMLUI_ANDROID_ABI_BUILDS: the build folders of the same app for other ABIs. <target>_multi_apk builds <target>
+    # in each (cmake --build), then packages their libmain.so with this build's into <target>.apk. The abis step
+    # rewrites abis.txt (each ABI, library and MD5) only when one changed, so the APK is packaged again only then.
+    if(IMLUI_ANDROID_ABI_BUILDS)
+        set(builds "")
+        foreach(dir IN LISTS IMLUI_ANDROID_ABI_BUILDS)
+            cmake_path(ABSOLUTE_PATH dir BASE_DIRECTORY ${CMAKE_BINARY_DIR} NORMALIZE)
+            string(REGEX REPLACE "(.)/$" "\\1" dir "${dir}")
+            cmake_path(COMPARE "${dir}" EQUAL "${CMAKE_BINARY_DIR}" self)
+            if(self)
+                message(FATAL_ERROR "${caller}: IMLUI_ANDROID_ABI_BUILDS names this build (${dir}): list the other "
+                                    "ABIs' build folders")
+            endif()
+            list(APPEND builds ${dir})
+        endforeach()
+        # A list can't go through a custom command's arguments as one: `|` separates the folders.
+        list(JOIN builds "|" builds)
+        set(abis ${work}/abis.txt)
+        set(multi_apk ${out_dir}/${target}.apk)
+        add_custom_target(${target}_abis
+            COMMAND ${CMAKE_COMMAND} -DSTEP=abis -DTARGET=${target} -DLIB=$<TARGET_FILE:${target}>
+                    -DBINARY_DIR=${CMAKE_BINARY_DIR} -DBUILDS=${builds} -DOUT=${abis} -P ${script}
+            BYPRODUCTS ${abis}
+            COMMENT "Building ${target} for the other ABIs (IMLUI_ANDROID_ABI_BUILDS)"
+            USES_TERMINAL
+            VERBATIM)
+        # After this build's own library: the first build of each also builds the resource tools, which builds
+        # sharing IMLUI_HOST_TOOLS_BUILD_DIR mustn't do at once.
+        add_dependencies(${target}_abis ${target})
+        add_custom_command(OUTPUT ${multi_apk}
+            COMMAND ${CMAKE_COMMAND} ${package} -DSTAGE=${work}/multi_apk -DABI_LIBS=${abis} -DAPK=${multi_apk}
+                    ${common}
+            DEPENDS ${package_depends} ${abis}
+            COMMENT "Packaging ${multi_apk} (several ABIs)"
+            VERBATIM)
+        add_custom_target(${target}_multi_apk DEPENDS ${multi_apk})
+    endif()
 endfunction()
 
 # <var> from -D<var>, else the first of the environment variables <env>... that is set, cached as a PATH.
