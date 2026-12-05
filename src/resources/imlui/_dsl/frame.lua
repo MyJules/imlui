@@ -184,6 +184,28 @@ ui.sizeClass = native.sizeClass             -- sizeClass() -> "compact" | "mediu
 ui.sizeClassFor = native.sizeClassFor       -- sizeClassFor(widthDp) -> name
 ui.setWindowSize = native.setWindowSize     -- setWindowSize(w, h) in dp (times the content scale), after this frame
 
+-- Runtime permissions (camera, microphone, location, notifications, photos, contacts, bluetooth, internet, or a full
+-- "android.permission.X"): a name native doesn't know, or one the app didn't declare (imlui_add_app's PERMISSIONS),
+-- raises at the caller's line.
+--- permission(name) -> "granted" | "prompt" | "denied" | "blocked" | "limited". Cached: a binding may read it.
+function ui.permission(name)
+    local status, err = native.permission(name)
+    if status == nil then error(err, 2) end
+    return status
+end
+--- requestPermission(name) -> future of the new status, after the system's dialog (one at a time).
+function ui.requestPermission(name)
+    local f, err = native.requestPermission(name)
+    if f == nil then error(err, 2) end
+    return f
+end
+--- openAppSettings(name?) -> bool: the system settings page where the user grants a permission.
+function ui.openAppSettings(name)
+    local opened, err = native.openAppSettings(name)
+    if opened == nil then error(err, 2) end
+    return opened
+end
+
 -- The platform: the OS this build runs on, fixed for the life of the process, so a script reads it while it builds
 -- its UI (a plain `if`, nothing re-checked each frame). A plain field: a test sets it to build another platform's UI.
 -- isPlatform and byPlatform read it when called.

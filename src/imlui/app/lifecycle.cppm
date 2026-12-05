@@ -5,7 +5,9 @@
 //    (imlui.runtime.save_hooks: what imlui itself holds unsaved, a DockSpace's arrangement, and what the hooks left
 //    pending), and the log is flushed. Android may kill a backgrounded app without any quit event, so this is the last
 //    sure chance to save.
-//  * Foreground: the script's onForeground hooks, and a frame.
+//  * Foreground: the script's onForeground hooks, the permissions asked again (imlui.app.permissions: the user may have
+//    changed one in the settings) and a queued permission request started, and a frame. In the background a request
+//    waits.
 //  * LowMemory: the script's onLowMemory hooks (the app drops its own caches), then releaseMemory(): every cache that
 //    can rebuild what it drops is trimmed (diag::trimCaches), the font atlas compacted, a full Lua collection and the
 //    Lua pool's free chunks given back. Logged with what it freed.
@@ -19,6 +21,7 @@ import std;
 import imgui;
 import lua;
 import lua.stack_guard;
+import imlui.app.permissions;
 import imlui.diag.cache_registry;
 import imlui.diag.memory_stats;
 import imlui.log;
@@ -132,6 +135,7 @@ void runLifecycleHooks(lua::State* state, Lifecycle event) {
 void handleLifecycle(lua::State* state, Lifecycle event) {
     switch (event) {
     case Lifecycle::Background: {
+        permissions::setForeground(false); // a permission request now waits for the foreground
         runLifecycleHooks(state, event);
         const std::size_t saved = saveNow();
         log::info("app: background: {} pending save{} flushed", saved, saved == 1 ? "" : "s");
@@ -140,6 +144,8 @@ void handleLifecycle(lua::State* state, Lifecycle event) {
     }
     case Lifecycle::Foreground:
         runLifecycleHooks(state, event);
+        // The user may have changed a permission in the settings meanwhile: asked again; a queued request starts.
+        permissions::setForeground(true);
         requestFrame();
         break;
     case Lifecycle::LowMemory:

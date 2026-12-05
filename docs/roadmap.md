@@ -82,6 +82,12 @@ Follow-ups not scheduled yet:
   report it upstream with a reduced repro, and re-check with the next LLVM release.
 - CI on more platforms: [CI](development.md#continuous-integration) runs `tools/check.ps1` on Windows only. Linux
   (clang with libc++ or libstdc++'s `std` module) and macOS jobs come with the leak suite's step 6 above.
+- **Permissions on the other platforms.** [`permission()`, `requestPermission()` and `openAppSettings()`](lua-api.md#permissions)
+  ask the OS on Android and read the privacy settings on Windows; elsewhere every name is granted. Left: macOS (TCC:
+  `AVCaptureDevice` and the like for the status and the dialog, the `NS...UsageDescription` reasons in the app's
+  Info.plist from `imlui_add_app`'s PERMISSIONS, the settings' `x-apple.systempreferences:` pages), iOS (the same
+  frameworks, once there is an iOS port), and Linux (the XDG desktop portals for the camera and location in a
+  Flatpak or Snap sandbox).
 - **Accessibility.** imlui exposes nothing to screen readers: Dear ImGui keeps no accessibility tree, so a screen
   reader sees an empty window. The plan, when it's scheduled: each element type declares a role, a name and its states (`TypeBuilder` gains them, the built-in elements fill them in,
   Lua can override them per element: `accessibleName`, `accessibleRole`), the renderer builds a tree of the rendered

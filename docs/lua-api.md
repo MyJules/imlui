@@ -913,6 +913,54 @@ other side isn't built:
 isPlatform("windows", "linux") and BigMenuBar { ... } or nil
 ```
 
+## Permissions
+
+What the app may use that the user grants: the camera, the microphone and the like. The app declares them when it is
+built, in its `src/CMakeLists.txt` (`imlui_add_app(<target> ... PERMISSIONS camera photos)`: on Android they go into
+the manifest), and checks and asks for them while it runs, with the same Lua on a desktop and on a phone.
+
+| Function | Description |
+|---|---|
+| `permission(name) -> status` | Where the permission is: `"granted"`; `"prompt"` (not granted, `requestPermission` shows the system's dialog); `"denied"` (refused, the app may ask again); `"blocked"` (refused for good, or by a system setting: only the settings grant it); `"limited"` (partly: approximate location only, or only the photos the user picked). Cached per name, so a binding may read it every frame; the cache goes when the app comes back to the foreground (the user may have changed it in the settings) and when a dialog closes. |
+| `requestPermission(name) -> future` | Asks the user with the system's dialog and returns a [future](#async) of the new status. One dialog at a time: requests queue, and wait while the app is in the background. A permission granted or blocked already settles at once, without a dialog. On a desktop it settles at once with `permission(name)`. |
+| `openAppSettings(name?) -> bool` | Opens the system settings where the user grants what is blocked: on Android the app's page; on Windows the privacy page for `name` (camera, microphone, location, contacts; notifications' page; the privacy overview for the others and without a name). `false` where there is none (macOS, Linux, for now). |
+
+The names: `camera`, `microphone`, `location`, `notifications`, `photos`, `contacts`, `bluetooth`, `internet`, or a
+full Android name (`"android.permission.READ_CALENDAR"`) for any other, which is granted on a desktop. An unknown name
+raises an error at the caller's line that lists the known ones. So does a name the app didn't declare
+(`permission 'camera' isn't declared: add it to imlui_add_app's PERMISSIONS`), when the app was built with
+`imlui_add_app` (which registers the list); on Android the manifest decides too.
+
+What each name is on each OS:
+
+| Name | Android | Windows | macOS, Linux |
+|---|---|---|---|
+| `camera`, `microphone`, `contacts` | `CAMERA`, `RECORD_AUDIO`, `READ_CONTACTS` | camera and microphone: `"blocked"` when the privacy settings deny it (for the machine, the user or desktop apps), else `"granted"`; contacts: `"granted"` | `"granted"` |
+| `location` | `ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION`: `"limited"` with only the coarse one | as the camera | `"granted"` |
+| `notifications` | `POST_NOTIFICATIONS` from Android 13; before, `"granted"` | `"granted"` | `"granted"` |
+| `photos` | Android 14 and later: `READ_MEDIA_IMAGES`, or `"limited"` with only `READ_MEDIA_VISUAL_USER_SELECTED` (the user picked some); 13: `READ_MEDIA_IMAGES`; before: `READ_EXTERNAL_STORAGE` | `"granted"` | `"granted"` |
+| `bluetooth` | `BLUETOOTH_CONNECT` and `BLUETOOTH_SCAN` from Android 12; before, `"granted"` | `"granted"` | `"granted"` |
+| `internet` | `"granted"` (granted at install) | `"granted"` | `"granted"` |
+
+A name that stands for several Android permissions is `"granted"` when all are, else (but for the `"limited"` cases)
+`"blocked"` when one is, else `"denied"` when one is, else `"prompt"`. Status changes (a dialog closing, the
+foreground, an injection) render a frame, so bindings follow:
+
+```lua
+local camera = async(function()
+    if await(requestPermission("camera")) == "granted" then openCamera() end
+end)
+
+Column {
+    Button { text = "Take a photo", onClicked = function() camera() end,
+             visible = function() return permission("camera") ~= "blocked" end },
+    Button { text = "Allow the camera in the settings", onClicked = function() openAppSettings("camera") end,
+             visible = function() return permission("camera") == "blocked" end },
+}
+```
+
+UI tests set a status with [`native.injectPermission`](#native).
+
 ## Theme
 
 See [Theming](theming.md) for the table fields and the color roles.
@@ -1430,6 +1478,10 @@ it. The ones not wrapped are marked **native only**.
 | `native.sizeClass() -> name` | Backs `sizeClass()`. |
 | `native.sizeClassFor(w) -> name` | Backs `sizeClassFor()`. |
 | `native.platform() -> name` | The OS the build targets, known at compile time. `ui.platform` is read from it once, when the library loads. |
+| `native.permission(name) -> status \| nil, message` | Backs `permission()`: `nil` and the message for a name it doesn't know or the app didn't declare, which `permission()` raises at its caller's line. |
+| `native.requestPermission(name) -> future \| nil, message` | Backs `requestPermission()`, likewise. |
+| `native.openAppSettings(name?) -> bool \| nil, message` | Backs `openAppSettings()`, likewise. |
+| `native.injectPermission(name, status, answer?)` | **Native only.** Makes `permission(name)` return `status` in place of the OS's (UI tests, a preview of a phone's states on a desktop). A request then settles at once with `answer` (default: `status`), which becomes the status, as if the user had answered the dialog; one on `"granted"` or `"blocked"` leaves it as it is, as on a device. `native.injectPermission(name, nil)` gives the OS's back. A new Lua state starts without. |
 | `native.setWindowSize(w, h)` | Backs `setWindowSize()`. |
 | `native.minimizeWindow()` | Backs `minimizeWindow()`. |
 | `native.maximizeWindow()` | Backs `maximizeWindow()`. |

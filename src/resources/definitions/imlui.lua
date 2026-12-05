@@ -29,6 +29,13 @@ ui = {}
 ---A platform name, or a group of them, as `isPlatform` and `byPlatform` take.
 ---@alias PlatformName "windows"|"macos"|"linux"|"android"|"ios"|"desktop"|"mobile"
 
+---A runtime permission's short name, or a full `"android.permission.X"` name.
+---@alias PermissionName "camera"|"microphone"|"location"|"notifications"|"photos"|"contacts"|"bluetooth"|"internet"|string
+
+---Where a runtime permission is: `granted`; `prompt` (requestPermission() asks); `denied` (refused, may ask again);
+---`blocked` (only the system settings grant it); `limited` (approximate location, or only the photos the user picked).
+---@alias PermissionStatus "granted"|"prompt"|"denied"|"blocked"|"limited"
+
 ---A color scheme: `{ role = "#RRGGBB" }`.
 ---@alias Scheme table<string, string>
 
@@ -434,6 +441,24 @@ function isPlatform(...) end
 ---@param t { windows?: V, macos?: V, linux?: V, android?: V, ios?: V, desktop?: V, mobile?: V, default?: V }
 ---@return V?
 function byPlatform(t) end
+
+---The runtime permission's status. Cached: a binding may read it. Raises for a name it doesn't know, or one the app
+---didn't declare (imlui_add_app's PERMISSIONS).
+---@param name PermissionName
+---@return PermissionStatus
+function permission(name) end
+
+---Asks the user for the permission with the system's dialog (one at a time: requests queue). A future of the new
+---status; at once, without a dialog, when it is granted or blocked already, and on a desktop.
+---@param name PermissionName
+---@return Future<PermissionStatus>
+function requestPermission(name) end
+
+---Opens the system settings where the user grants a permission: the app's page (Android), the privacy page for
+---`name` (Windows). False where there is none.
+---@param name? PermissionName
+---@return boolean
+function openAppSettings(name) end
 
 ---Resizes the native window to `w` x `h` dp, after the current frame.
 ---@param w number
@@ -911,6 +936,10 @@ function culling() end
 ---@field safeArea fun(): { top: number, right: number, bottom: number, left: number }
 ---@field keyboardInset fun(): number
 ---@field sizeClass fun(): SizeClass
+---@field permission fun(name: PermissionName): PermissionStatus?, string? Backs `permission()`: nil and the message for a bad name.
+---@field requestPermission fun(name: PermissionName): Future<PermissionStatus>?, string? Backs `requestPermission()`.
+---@field openAppSettings fun(name?: PermissionName): boolean?, string? Backs `openAppSettings()`.
+---@field injectPermission fun(name: PermissionName, status?: PermissionStatus, answer?: PermissionStatus) The permission's status from now on, in place of the OS's (UI tests): a request settles at once with `answer` (default: the status), which becomes the status; no status: the OS's again.
 ---@field sizeClassFor fun(width: number): SizeClass
 ---@field platform fun(): Platform The OS this build targets (backs `ui.platform`).
 ---@field setWindowSize fun(w: number, h: number)
@@ -985,6 +1014,9 @@ ui.PLATFORMS = PLATFORMS
 ui.platform = platform
 ui.isPlatform = isPlatform
 ui.byPlatform = byPlatform
+ui.permission = permission
+ui.requestPermission = requestPermission
+ui.openAppSettings = openAppSettings
 ui.setWindowSize = setWindowSize
 ui.minimizeWindow = minimizeWindow
 ui.maximizeWindow = maximizeWindow
