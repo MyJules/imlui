@@ -9,13 +9,18 @@
 #    (src/wrap/text_input.cppm), ImluiActivity.COMMAND_IME_OPTIONS and COMMAND_RESTART_INPUT;
 #  * the permissions: platform::androidPermissionsRequestCode and the four methods' names (src/wrap/permissions.cppm),
 #    ImluiActivity.REQUEST_PERMISSIONS and its public permissionStates(String[]), requestPermissions(String[]),
-#    openAppSettings() and permissionRequestInFlight().
+#    openAppSettings() and permissionRequestInFlight();
+#  * the notifications: the four methods' names and JNI signatures (src/wrap/notifications_android.cpp) and
+#    ImluiActivity's public initializeNotifications(String), notificationsEnabled(), showNotification(String, String,
+#    String) and cancelNotification(String), and its native nativeNotificationTapped(String), which the C++ file
+#    exports.
 #
 #   cmake -DSOURCE=<imlui source> -P android_constants.cmake
 file(READ ${SOURCE}/src/wrap/window.cppm cpp)
 file(READ ${SOURCE}/src/wrap/system_appearance.cppm cpp_colors)
 file(READ ${SOURCE}/src/wrap/text_input.cppm text_input)
 file(READ ${SOURCE}/src/wrap/permissions.cppm cpp_permissions)
+file(READ ${SOURCE}/src/wrap/notifications_android.cpp cpp_notifications)
 file(READ ${SOURCE}/android/java/org/imlui/ImluiActivity.java java)
 
 # A number both sides name: `cpp_name = <n>;` in `cpp_text` (from `cpp_file`), `java_name = <n>;` in the activity.
@@ -93,3 +98,39 @@ foreach(entry "androidPermissionStatesMethod;int\\[\\];[^)]*String\\[\\][^)]*"
     endif()
     message("permissions: ${method}() in both")
 endforeach()
+
+# The notifications: each method the C++ side calls, its name and JNI signature there (`<cpp_name>Method = "<name>";`,
+# `<cpp_name>Signature = "<signature>";`) and the Java method with the result and parameters the signature says.
+function(check_notification_method cpp_name result parameters signature)
+    if(NOT cpp_notifications MATCHES "${cpp_name}Method = \"([A-Za-z_0-9]+)\";")
+        message(FATAL_ERROR "no ${cpp_name}Method in src/wrap/notifications_android.cpp")
+    endif()
+    set(method ${CMAKE_MATCH_1})
+    string(FIND "${cpp_notifications}" "${cpp_name}Signature = \"${signature}\";" at)
+    if(at EQUAL -1)
+        message(FATAL_ERROR "${cpp_name}Signature in src/wrap/notifications_android.cpp isn't \"${signature}\", the "
+                            "JNI signature of ImluiActivity.${method}()")
+    endif()
+    if(NOT java MATCHES "public ${result} ${method}\\(${parameters}\\)")
+        message(FATAL_ERROR "ImluiActivity has no public ${method}() returning ${result} with the parameters the C++ "
+                            "side passes")
+    endif()
+    message("notifications: ${method}() in both")
+endfunction()
+set(string_parameter "String [A-Za-z_0-9]+")
+check_notification_method(androidInitializeNotifications boolean "${string_parameter}" "(Ljava/lang/String;)Z")
+check_notification_method(androidNotificationsEnabled boolean "" "()Z")
+check_notification_method(androidShowNotification boolean
+                          "${string_parameter}, ${string_parameter}, ${string_parameter}"
+                          "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z")
+check_notification_method(androidCancelNotification void "${string_parameter}" "(Ljava/lang/String;)V")
+# The tap: Java's native method and the C++ file's export, which takes the tag (jstring).
+if(NOT java MATCHES "static native void nativeNotificationTapped\\(String [A-Za-z_0-9]+\\)")
+    message(FATAL_ERROR "ImluiActivity has no `static native void nativeNotificationTapped(String)`")
+endif()
+if(NOT cpp_notifications MATCHES
+   "void JNICALL Java_org_imlui_ImluiActivity_nativeNotificationTapped\\(JNIEnv\\* [a-z]*, *jclass,[ \t\r\n]*jstring")
+    message(FATAL_ERROR "src/wrap/notifications_android.cpp doesn't export "
+                        "Java_org_imlui_ImluiActivity_nativeNotificationTapped(JNIEnv*, jclass, jstring)")
+endif()
+message("notifications: nativeNotificationTapped(String) in both")

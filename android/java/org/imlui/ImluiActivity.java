@@ -1,5 +1,9 @@
 package org.imlui;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -29,6 +33,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 import org.libsdl.app.ImluiTextEdit;
 import org.libsdl.app.SDLActivity;
@@ -93,6 +98,16 @@ import org.libsdl.app.SDLSurface;
  * comes (a subclass's {@code onRequestPermissionsResult} that doesn't call this one's) ends when the activity is
  * resumed after its dialog: the result always comes before {@code onResume}. {@link #permissionRequestInFlight()}
  * tells the C++ side whether one is in flight, so it doesn't wait for a result no activity will deliver.
+ *
+ * <p><b>Notifications.</b> imlui's C++ side (src/wrap/notifications_android.cpp) makes the app's channel with
+ * {@link #initializeNotifications(String)}, posts and removes a notification by its tag with
+ * {@link #showNotification(String, String, String)} and {@link #cancelNotification(String)}, and asks
+ * {@link #notificationsEnabled()}, each through JNI from SDL's thread. The small icon is the drawable
+ * {@code imlui_notification} (imlui's, or imlui_add_app's {@code NOTIFICATION_ICON}). A tap opens this activity
+ * (singleInstance: the running one gets {@link #onNewIntent}) with the tag and the process's {@link #RUN_TOKEN} in the
+ * intent's extras; {@link #handleNotificationIntent} calls {@link #nativeNotificationTapped} when the token is this
+ * process's, and drops the extras so the tap isn't reported twice. A notification from an earlier run just opens the
+ * app.
  */
 public class ImluiActivity extends SDLActivity {
     /**
@@ -161,6 +176,25 @@ public class ImluiActivity extends SDLActivity {
 
     /** imlui's permission request has its result: the C++ side asks for the states again. */
     private static native void nativePermissionsResult();
+
+    /** The one notification channel of imlui's notifications, named after the app. */
+    public static final String NOTIFICATION_CHANNEL = "imlui";
+
+    /** The drawable that is the notifications' small icon: imlui's, or imlui_add_app's NOTIFICATION_ICON. */
+    public static final String NOTIFICATION_ICON = "imlui_notification";
+
+    /** The notifications' id: each is told apart by its tag, so one with the same tag replaces it. */
+    private static final int NOTIFICATION_ID = 0;
+
+    /** A notification's intent extras: its tag, and the run token of the process that showed it. */
+    public static final String EXTRA_NOTIFICATION_TAG = "org.imlui.notification.tag";
+    public static final String EXTRA_NOTIFICATION_RUN = "org.imlui.notification.run";
+
+    /** This process's token: a tap on a notification with another (an earlier run's) isn't reported. */
+    private static final String RUN_TOKEN = UUID.randomUUID().toString();
+
+    /** The user tapped the notification with this tag, which this process showed. */
+    private static native void nativeNotificationTapped(String tag);
 
     /** {@code libmain.so}, with SDL linked in. */
     @Override
@@ -300,6 +334,16 @@ public class ImluiActivity extends SDLActivity {
         super.onCreate(savedInstanceState);
         applyEdgeToEdge();
         applySoftInputMode();
+        // A recreated activity (savedInstanceState) gets its first intent again: its tap was reported then.
+        if (savedInstanceState == null) {
+            handleNotificationIntent(getIntent());
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleNotificationIntent(intent);
     }
 
     @Override
@@ -654,6 +698,117 @@ public class ImluiActivity extends SDLActivity {
         SharedPreferences preferences = permissionPreferences();
         if (!preferences.getBoolean(permission, false)) {
             preferences.edit().putBoolean(permission, true).apply();
+        }
+    }
+
+    // ---------------------------------------------------------------- notifications
+
+    /**
+     * Makes (or renames) the app's notification channel, {@link #NOTIFICATION_CHANNEL}, named {@code name} (the app's
+     * label when empty). Called through JNI from SDL's thread.
+     */
+    public boolean initializeNotifications(String name) {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager == null) {
+            return false;
+        }
+        CharSequence label = name;
+        if (name == null || name.isEmpty()) {
+            label = getApplicationInfo().loadLabel(getPackageManager());
+        }
+        manager.createNotificationChannel(
+            new NotificationChannel(NOTIFICATION_CHANNEL, label, NotificationManager.IMPORTANCE_DEFAULT));
+        return true;
+    }
+
+    /**
+     * Whether a notification would show: the app's notifications on (on Android 13 and later that is the permission
+     * POST_NOTIFICATIONS granted too) and its channel not switched off. Called through JNI from SDL's thread.
+     */
+    public boolean notificationsEnabled() {
+        if (Build.VERSION.SDK_INT >= 33 /* Android 13 (T) */
+            && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager == null || !manager.areNotificationsEnabled()) {
+            return false;
+        }
+        NotificationChannel channel = manager.getNotificationChannel(NOTIFICATION_CHANNEL);
+        return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
+    /**
+     * Posts a notification (replacing the one with the same tag): its title, its text (none when empty), the small
+     * icon {@link #notificationIcon()}, gone once tapped, and a tap opening this activity with the tag and
+     * {@link #RUN_TOKEN}. False when notifications are off ({@link #notificationsEnabled()}) or Android refused. Called
+     * through JNI from SDL's thread, after {@link #initializeNotifications(String)}.
+     */
+    public boolean showNotification(String tag, String title, String text) {
+        if (!notificationsEnabled()) {
+            return false;
+        }
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        Intent intent = new Intent(this, getClass());
+        // An identifier of its own: a PendingIntent per tag, which another tag's can't update.
+        intent.setIdentifier("org.imlui.notification:" + tag);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        intent.putExtra(EXTRA_NOTIFICATION_TAG, tag);
+        intent.putExtra(EXTRA_NOTIFICATION_RUN, RUN_TOKEN);
+        PendingIntent tap = PendingIntent.getActivity(this, tag.hashCode(), intent,
+            PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder builder = new Notification.Builder(this, NOTIFICATION_CHANNEL)
+            .setSmallIcon(notificationIcon())
+            .setContentTitle(title)
+            .setAutoCancel(true)
+            .setContentIntent(tap);
+        if (text != null && !text.isEmpty()) {
+            builder.setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text));
+        }
+        try {
+            manager.notify(tag, NOTIFICATION_ID, builder.build());
+        } catch (RuntimeException e) {
+            // A SecurityException (the permission taken back meanwhile), a bad icon: not shown.
+            return false;
+        }
+        return true;
+    }
+
+    /** Removes the notification with the tag, if it is still shown. Called through JNI from SDL's thread. */
+    public void cancelNotification(String tag) {
+        NotificationManager manager = getSystemService(NotificationManager.class);
+        if (manager != null) {
+            manager.cancel(tag, NOTIFICATION_ID);
+        }
+    }
+
+    /** The small icon: the drawable {@link #NOTIFICATION_ICON}, else the app's icon. */
+    protected int notificationIcon() {
+        int icon = getResources().getIdentifier(NOTIFICATION_ICON, "drawable", getPackageName());
+        return icon != 0 ? icon : getApplicationInfo().icon;
+    }
+
+    /**
+     * An intent that opened (or came to) the activity: when it is a tap on a notification this process showed, tells
+     * the C++ side its tag. Its extras are dropped, so it is told once; an intent from the recent apps (an old one
+     * again) isn't one.
+     */
+    protected void handleNotificationIntent(Intent intent) {
+        if (intent == null || !intent.hasExtra(EXTRA_NOTIFICATION_TAG)) {
+            return;
+        }
+        String tag = intent.getStringExtra(EXTRA_NOTIFICATION_TAG);
+        String run = intent.getStringExtra(EXTRA_NOTIFICATION_RUN);
+        intent.removeExtra(EXTRA_NOTIFICATION_TAG);
+        intent.removeExtra(EXTRA_NOTIFICATION_RUN);
+        if (tag == null || !RUN_TOKEN.equals(run)
+            || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+            return;
+        }
+        try {
+            nativeNotificationTapped(tag);
+        } catch (UnsatisfiedLinkError e) {
+            // A libmain.so without imlui's notifications, or not loaded: nothing to tell.
         }
     }
 
