@@ -505,8 +505,19 @@ The app's activity decides whether the window is edge to edge on Android (imlui'
 
 While a phone's on-screen keyboard is up, the content lays out in what it leaves: the bottom of the safe area is the
 keyboard's top edge (or the bars', where they reach higher), so the `ApplicationWindow`'s content, a `ScrollView` that
-fills it, a bottom bar, the dialogs and the snackbars all end above the keyboard, as Android's `adjustResize` would
-have them; the window itself doesn't pan. The field being typed in is then scrolled into view above the keyboard, the
+fills it, the dialogs and the snackbars all end above the keyboard, as Android's `adjustResize` would have them; the
+window itself doesn't pan.
+
+A bottom navigation bar doesn't ride up on the keyboard: the keyboard slides **over** it, as over a Compose
+`Scaffold`'s bottom bar or an iOS tab bar. A [`NavigationBar`](#navigationbar) along the safe area's bottom (and a
+[`NavigationSuite`](#navigationsuite)'s bar) stays where it is and shows only what the keyboard leaves of it, from its
+top (`max(0, 80dp - overlap)`, the overlap being how far the keyboard reaches above the safe area's bottom); it is laid
+out at that height, its destinations keep their place and its background doesn't go on under the keyboard. So while
+the keyboard slides up it covers the bar first, and only then does the content above move; once it is up the bar is
+gone and the content ends at the keyboard's top. A snackbar sits above what shows of the bar, and above the keyboard
+once the bar is covered. When the keyboard goes down the bar comes back. A bar that isn't along the safe area's bottom
+(one inside a page, say) keeps its height, and anything else at the bottom of the content (a `Row` of buttons below a
+`ScrollView` that fills) still ends above the keyboard. The field being typed in is then scrolled into view above the keyboard, the
 whole field with a 16dp margin (just the caret's line when the field is taller than the room): its `ScrollView`, and
 the views around it, scroll when the field is tapped, when the keyboard comes up, slides or changes height, and as
 the text is typed, not otherwise (a user may scroll it away meanwhile). The keyboard sliding in moves the content
@@ -1339,6 +1350,10 @@ that inset: its background goes on to the window's bottom edge (and through the 
 destinations stay above the system bar, and the [snackbar](#snackbar) shows above the bar instead of over it. That
 holds on a desktop too (with no insets): a snackbar of a window with a bottom navigation bar sits above the bar.
 
+There, a phone's [on-screen keyboard](#the-on-screen-keyboard) slides over the bar rather than pushing it up: the bar
+shows, and takes in the layout, only the height the keyboard leaves of it (its top part, the destinations in place),
+none once the keyboard is up; the content above it shrinks only after that. When the keyboard goes down it is back.
+
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `color` | color | — | Container color. Unset: `surfaceContainer`. |
@@ -1410,7 +1425,8 @@ ImGui ID scope in every layout, so its state stays: scroll positions, a field be
 the bottom inset (its background under the gesture or navigation bar, snackbars above the bar); the rail and the drawer
 own the left one (their background under a cutout or a system bar on that side and under the status bar, their items
 inside). In the rail and drawer layouts the snackbar sits above the safe area's bottom as usual. Dialogs aren't
-affected.
+affected. The [on-screen keyboard](#the-on-screen-keyboard) slides over the bar (the content gets the room only once
+the bar is covered); next to the rail or the drawer the content ends at the keyboard's top.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|

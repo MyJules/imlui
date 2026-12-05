@@ -173,9 +173,15 @@ void NavigationSuite::render(Frame& frame) {
     // drawer left of it.
     ImVec2 contentMin = p;
     ImVec2 contentMax{p.x + w, p.y + h};
+    float barH = 0.0f; // the height the bar shows
     switch (shown) {
     case Layout::Auto: // resolved above
-    case Layout::Bar: contentMax.y = std::max(p.y, contentMax.y - skin().navigationBarSize(w).y); break;
+    case Layout::Bar:
+        // Along the safe area's bottom, the on-screen keyboard slides over the bar: the content gets the room only
+        // once the bar is covered.
+        barH = NavigationBar::shownHeight(skin().navigationBarSize(w).y, contentMax.y);
+        contentMax.y = std::max(p.y, contentMax.y - barH);
+        break;
     case Layout::Rail:
         NavigationRail::renderRail(frame, h, m_color.value_or(skin().navigationRailColor()), frame.dp(12),
                                    NavigationRail::Align::Top);
@@ -204,7 +210,7 @@ void NavigationSuite::render(Frame& frame) {
 
     if (shown == Layout::Bar) {
         ImGui::SetCursorScreenPos({p.x, contentMax.y});
-        NavigationBar::renderBar(frame, w, m_color.value_or(skin().navigationBarColor()));
+        NavigationBar::renderBar(frame, w, barH, m_color.value_or(skin().navigationBarColor()));
     }
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy({w, h});

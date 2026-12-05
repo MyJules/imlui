@@ -11,8 +11,10 @@
 // The on-screen keyboard (imlui.input.keyboard) takes the bottom of the work rect too while it is up: the bottom inset
 // is the larger of the safe area's and the keyboard's height (which reaches from the window's bottom edge, over the
 // navigation bar), so the content lays out above the keyboard, as Android's adjustResize would have it.
-// safeAreaInsets() leaves the keyboard's part out: it is the system bars' and the cutout's. Main thread only, like
-// ImGui.
+// safeAreaInsets() leaves the keyboard's part out: it is the system bars' and the cutout's; keyboardOverlap() is that
+// part, how far the keyboard reaches above the safe area's bottom. A bottom bar (NavigationBar, a NavigationSuite's
+// bar) shows only what the keyboard leaves of it by that, so the keyboard slides over it, as over a Compose Scaffold's
+// bottom bar, rather than pushing it up. Main thread only, like ImGui.
 export module imlui.runtime.safe_area;
 
 import std;
@@ -50,6 +52,10 @@ void applySafeArea();
 /// The current frame's safe-area insets of the main viewport, in screen coordinates: how far its work rect is inside
 /// its main rect on each side, without the on-screen keyboard's part. 0 without an ImGui context.
 [[nodiscard]] SafeInsets safeAreaInsets();
+/// How far the on-screen keyboard reaches above the safe area's bottom edge this frame, in screen coordinates: the
+/// part of the work rect's bottom inset that is the keyboard's (0 while it is down, floats, or stays below the system
+/// bars' inset; 0 without an ImGui context). A bottom bar is covered by that much.
+[[nodiscard]] float keyboardOverlap();
 
 } // namespace imlui
 
@@ -117,12 +123,16 @@ void applySafeArea() {
     vp->UpdateWorkRect();
 }
 
+float keyboardOverlap() {
+    if (!ImGui::GetCurrentContext()) return 0.0f;
+    return keyboardPartIn == ImGui::GetCurrentContext() && keyboardPartFrame == ImGui::GetFrameCount() ? keyboardPart
+                                                                                                         : 0.0f;
+}
+
 SafeInsets safeAreaInsets() {
     if (!ImGui::GetCurrentContext()) return {};
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    const float keyboard = keyboardPartIn == ImGui::GetCurrentContext() && keyboardPartFrame == ImGui::GetFrameCount()
-                               ? keyboardPart
-                               : 0.0f;
+    const float keyboard = keyboardOverlap();
     return {vp->WorkPos.y - vp->Pos.y, (vp->Pos.x + vp->Size.x) - (vp->WorkPos.x + vp->WorkSize.x),
             (vp->Pos.y + vp->Size.y) - (vp->WorkPos.y + vp->WorkSize.y) - keyboard, vp->WorkPos.x - vp->Pos.x};
 }
