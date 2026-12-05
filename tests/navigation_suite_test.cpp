@@ -2,13 +2,16 @@
 // compact, a rail from medium up, a permanent drawer from `drawerFrom` up, `layout` forcing one), where it puts the
 // content and the navigation on a phone in portrait and in landscape (with the safe area's insets: the bar owns the
 // bottom one, the rail and the drawer the left one) and on a desktop, the `current` write-back, clicks on the
-// destinations in every layout, the snackbar above the bar only, and both designs.
+// destinations in every layout, the snackbar above the bar only, and both designs. The on-screen keyboard slides over
+// a bottom bar (the suite's and a NavigationBar at the bottom of a Column): the bar shows what the keyboard leaves of
+// it, and the content shrinks only once the bar is covered.
 #include <gtest/gtest.h>
 
 import std;
 
 import imgui;
 import lua;
+import imlui.input.keyboard;
 import imlui.lua.errors;
 import imlui.runtime.safe_area;
 import imlui.ui.size_class;
@@ -43,8 +46,12 @@ constexpr std::string_view suiteApp = R"(
 
 class NavigationSuiteTest : public ::testing::Test {
 protected:
-    void SetUp() override { luaui::clearErrors(); }
+    void SetUp() override {
+        luaui::clearErrors();
+        keyboard::reset();
+    }
     void TearDown() override {
+        keyboard::reset();
         injectSafeArea(std::nullopt);
         EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
     }
@@ -300,4 +307,157 @@ TEST_F(NavigationSuiteTest, SnackbarSitsAboveTheBarOnlyInBothDesigns) {
             frames(20);
         }
     }
+}
+
+// ---- the on-screen keyboard over a bottom bar
+
+namespace {
+
+/// Fields `f1` to `f12` (56dp each, 8dp apart) in a ScrollView `view` that fills what it is given.
+constexpr std::string_view formPage = R"(
+    local fields = {}
+    for i = 1, 12 do
+        fields[i] = TextField { label = "Field " .. i }
+        _G["f" .. i] = fields[i]
+    end
+    view = ScrollView { width = -1, height = -1, spacing = 8, table.unpack(fields) })";
+
+/// A phone in portrait: 411 x 914dp, the status bar 48dp, the gesture bar 24dp. The bar is 80dp high.
+constexpr float phoneH = 914.0f, gestureBar = 24.0f, barH = 80.0f;
+constexpr float safeBottom = phoneH - gestureBar;
+
+/// A text input is being edited.
+[[nodiscard]] bool editing() { return ImGui::GetInputTextState(ImGui::GetActiveID()) != nullptr; }
+
+} // namespace
+
+// The suite's bar: the keyboard covers it from its bottom up before the content moves; once it is up the bar is gone
+// and the content ends at the keyboard's top; the field being edited stays in view above it; down again, all is back.
+TEST_F(NavigationSuiteTest, TheKeyboardSlidesOverTheBar) {
+    run(std::string{formPage});
+    run(R"(
+        s = state { page = 1 }
+        suite = NavigationSuite { color = "#123456", content = view,
+            NavigationItem { "One", id = "d1", icon = "home", onClicked = function() s.page = 1 end },
+            NavigationItem { "Two", id = "d2", icon = "list", onClicked = function() s.page = 2 end } }
+        root = ApplicationWindow { padding = 0, spacing = 0, scrollable = false, suite })");
+    phone(411, phoneH, 48, 0, gestureBar, 0);
+    const auto viewBottom = [&] { return rect("view", "y") + rect("view", "height"); };
+    ASSERT_EQ(string("suite.current"), "bar");
+    EXPECT_EQ(viewBottom(), safeBottom - barH);
+    EXPECT_EQ(rect("d1", "y") + rect("d1", "height"), safeBottom);
+    Extent bar = extentOf(rgb(0x123456));
+    ASSERT_TRUE(bar.found());
+    EXPECT_NEAR(bar.minY, safeBottom - barH, 1.0f);
+    EXPECT_NEAR(bar.maxY, phoneH, 1.0f); // under the gesture bar
+
+    // The keyboard 40dp above the safe area's bottom: the bar's bottom 40dp are under it, the content doesn't move.
+    run(std::format("native.injectKeyboard({})", gestureBar + 40.0f));
+    frames();
+    EXPECT_EQ(viewBottom(), safeBottom - barH);
+    EXPECT_EQ(rect("d1", "y"), safeBottom - barH); // the destinations keep their place
+    bar = extentOf(rgb(0x123456));
+    ASSERT_TRUE(bar.found());
+    EXPECT_NEAR(bar.minY, safeBottom - barH, 1.0f);
+    EXPECT_NEAR(bar.maxY, safeBottom - 40.0f, 1.0f); // not down into the keyboard
+
+    // Up: the bar is covered, the content ends at the keyboard's top.
+    constexpr float keyboardH = 320.0f;
+    run(std::format("native.injectKeyboard({})", keyboardH));
+    frames();
+    EXPECT_EQ(viewBottom(), phoneH - keyboardH);
+    EXPECT_FALSE(extentOf(rgb(0x123456)).found());
+
+    // A field near the bottom, tapped: it is scrolled into view above the keyboard.
+    run("native.injectKeyboard(nil)");
+    frames();
+    click("f11");
+    ASSERT_TRUE(editing());
+    run(std::format("native.injectKeyboard({})", keyboardH));
+    frames(4);
+    ASSERT_TRUE(editing());
+    EXPECT_LE(rect("f11", "y") + rect("f11", "height"), phoneH - keyboardH + 0.5f);
+    EXPECT_GE(rect("f11", "y"), 48.0f);
+
+    // Down: the bar is back.
+    run("native.injectKeyboard(nil)");
+    frames();
+    EXPECT_EQ(viewBottom(), safeBottom - barH);
+    EXPECT_EQ(rect("d1", "y") + rect("d1", "height"), safeBottom);
+    bar = extentOf(rgb(0x123456));
+    ASSERT_TRUE(bar.found());
+    EXPECT_NEAR(bar.maxY, phoneH, 1.0f);
+}
+
+// A NavigationBar at the bottom of a Column that fills the window: the same, the bar laid out at the height it shows.
+// A snackbar sits above what shows of the bar, and above the keyboard once the bar is covered.
+TEST_F(NavigationSuiteTest, TheKeyboardSlidesOverANavigationBarInAColumn) {
+    run(std::string{formPage});
+    run(R"(
+        root = ApplicationWindow { padding = 0, spacing = 0, scrollable = false,
+            Column { width = -1, height = -1, spacing = 0, view,
+                NavigationBar { id = "bar", color = "#123456",
+                    NavigationItem { "One", id = "d1", icon = "home" },
+                    NavigationItem { "Two", id = "d2", icon = "list" } } } })");
+    phone(411, phoneH, 48, 0, gestureBar, 0);
+    const auto viewBottom = [&] { return rect("view", "y") + rect("view", "height"); };
+    EXPECT_EQ(viewBottom(), safeBottom - barH);
+    EXPECT_EQ(rect("bar", "y"), safeBottom - barH);
+    EXPECT_EQ(rect("bar", "height"), barH);
+
+    run(std::format("native.injectKeyboard({})", gestureBar + 30.0f));
+    frames();
+    EXPECT_EQ(viewBottom(), safeBottom - barH);
+    EXPECT_EQ(rect("bar", "y"), safeBottom - barH);
+    EXPECT_EQ(rect("bar", "height"), barH - 30.0f);
+    EXPECT_EQ(rect("d1", "y"), safeBottom - barH);
+    Extent bar = extentOf(rgb(0x123456));
+    ASSERT_TRUE(bar.found());
+    EXPECT_NEAR(bar.maxY, safeBottom - 30.0f, 1.0f);
+    run("ui.snackbar('Hello')");
+    frames(30);
+    auto snack = snackbarWindow();
+    ASSERT_TRUE(snack.has_value());
+    EXPECT_LE(snack->second.y, safeBottom - barH);
+    EXPECT_GT(snack->second.y, safeBottom - barH - 40.0f);
+
+    constexpr float keyboardH = 320.0f;
+    run(std::format("native.injectKeyboard({})", keyboardH));
+    frames();
+    EXPECT_EQ(viewBottom(), phoneH - keyboardH);
+    EXPECT_EQ(rect("bar", "height"), 0.0f);
+    EXPECT_FALSE(extentOf(rgb(0x123456)).found());
+    snack = snackbarWindow();
+    ASSERT_TRUE(snack.has_value());
+    EXPECT_LE(snack->second.y, phoneH - keyboardH);
+    EXPECT_GT(snack->second.y, phoneH - keyboardH - 40.0f);
+    run("ui.__overlays[1].shownAt = -1");
+    frames(20);
+
+    run("native.injectKeyboard(nil)");
+    frames();
+    EXPECT_EQ(viewBottom(), safeBottom - barH);
+    EXPECT_EQ(rect("bar", "height"), barH);
+    click("f11");
+    ASSERT_TRUE(editing());
+    run(std::format("native.injectKeyboard({})", keyboardH));
+    frames(4);
+    ASSERT_TRUE(editing());
+    EXPECT_LE(rect("f11", "y") + rect("f11", "height"), phoneH - keyboardH + 0.5f);
+}
+
+// A desktop has no keyboard: a bar at the bottom of a Column is as it was; and a NavigationBar that isn't along the
+// safe area's bottom (here at the top of the page) keeps its height while the keyboard is up.
+TEST_F(NavigationSuiteTest, ABarAwayFromTheBottomIsLeftAlone) {
+    run(R"(
+        root = ApplicationWindow { padding = 0, spacing = 0, scrollable = false,
+            Column { width = -1, height = -1, spacing = 0,
+                NavigationBar { id = "bar", NavigationItem { "One", icon = "home" } },
+                Column { id = "page", width = -1, height = -1, Text { "Page" } } } })");
+    phone(411, phoneH, 48, 0, gestureBar, 0);
+    EXPECT_EQ(rect("bar", "height"), barH);
+    run("native.injectKeyboard(320)");
+    frames();
+    EXPECT_EQ(rect("bar", "height"), barH);
+    EXPECT_EQ(rect("page", "y") + rect("page", "height"), phoneH - 320.0f);
 }

@@ -253,8 +253,12 @@ for what an app sees):
 2. **The layout** (`imlui.runtime.safe_area`): `applySafeArea()` takes the inset off the bottom of the main viewport's
    work rect, where it reaches higher than the safe area's bottom (it counts from the window's edge, over the
    navigation bar). Everything placed in the work rect ends above the keyboard, as Android's `adjustResize` resizes
-   a window: the content, a `ScrollView` filling it (shorter, so it scrolls further), bottom bars, dialogs and
-   snackbars. `safeAreaInsets()` (`safeArea()`) leaves the keyboard's part out; `keyboardInset()` reads it in dp.
+   a window: the content, a `ScrollView` filling it (shorter, so it scrolls further), dialogs and snackbars.
+   `safeAreaInsets()` (`safeArea()`) leaves the keyboard's part out; `keyboardInset()` reads it in dp, and
+   `keyboardOverlap()` is that part (how far the keyboard reaches above the safe area's bottom). A bottom navigation
+   bar is the exception, as in a Compose `Scaffold`: a `NavigationBar` along the safe area's bottom (and a
+   `NavigationSuite`'s bar, through `NavigationBar::shownHeight`) is laid out and drawn at its height less that
+   overlap, its top part in place, so the keyboard covers it before the content above moves.
 3. **The field in view** (`imlui.runtime.keyboard_reveal`): after the tree, `keepActiveInputInView()` scrolls the
    windows the active text input is in, innermost first and then each parent (as ImGui's `ScrollToRect` does), until
    the field is inside each one's visible part (its inner clip rect, cut at the keyboard's top) with a 16dp margin:
