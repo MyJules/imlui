@@ -402,6 +402,8 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
             post(std::move(send));
         return true;
     };
+    // native.renderer(): nil while the first load runs, the window opening after it with the renderer it asks for.
+    m_hooks.renderer = [this] { return m_window.rendererInfo(); };
     m_hooks.fullDebug = m_config.fullDebugLibrary;
     m_settings.install(m_hooks); // title, zoom, zoom shortcuts, window size
     if (m_config.memoryDiagnostics)

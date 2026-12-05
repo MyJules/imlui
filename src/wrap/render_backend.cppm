@@ -26,6 +26,9 @@ public:
     [[nodiscard]] virtual GraphicsApi api() const = 0;
     /// What the log says about it: the API and the device (`OpenGL 3.3 (NVIDIA GeForce ...)`).
     [[nodiscard]] virtual std::string description() const = 0;
+    /// What it is, for the app (RendererInfo; Window::rendererInfo() fills in `requested` and `fallback`). After
+    /// attach(): the device and version come from the context or the device.
+    [[nodiscard]] virtual RendererInfo info() const = 0;
     /// Sets what SDL_CreateWindow reads for this renderer (OpenGL's pixel format attributes) and returns the window
     /// flags it needs (SDL_WINDOW_OPENGL for OpenGL). Called before each window attach() is given.
     virtual SDL_WindowFlags prepareWindow() = 0;

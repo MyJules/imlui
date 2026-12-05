@@ -1367,12 +1367,27 @@ Script errors are logged at error level automatically.
 | `fps() -> number` | Current frame rate (ImGui's moving average). |
 | `isDark() -> bool` | Whether the current theme is dark. |
 | `imguiVersion() -> string` | Dear ImGui version, for example `"1.93.1"`. |
+| `renderer() -> table?` | The [renderer](architecture.md#renderers) the window runs on, as it started (`renderer = "auto"` picks one per platform, and one that doesn't start falls back to the other): for an "about" screen, diagnostics, or to adapt. `{ api, backend, version, device, requested, fallback }`: `api` is `"opengl"` (OpenGL, or OpenGL ES on Android) or `"gpu"` (SDL_GPU); `backend` what it draws with: `"opengl"`, `"opengles"`, or the SDL_GPU driver, `"direct3d12"`, `"vulkan"`, `"metal"` (the `renderer` prop's value for it; SDL's name for a driver added later); `version` the driver's version as the API reports it (`GL_VERSION`; SDL_GPU's driver version where SDL can tell) and `device` the GPU's name, each absent when unknown; `requested` the `renderer` asked for (the prop, or `IMLUI_RENDERER`), `"auto"` included; `fallback` whether that one didn't start and this is the other. `nil` before the window opens, so while the script first loads (the window opens after it, with the renderer it asks for: read it in a binding, a handler or `onFrame`), and without a window ([UI tests](ui-tests.md), the test harness). It doesn't change while the app runs. |
 | `quit()` | Ends the frame loop and exits. |
 | `reload(opts?)` | Reloads the script before the next frame (like saving a file). The states keep their values ([State across a hot reload](#state-across-a-hot-reload)); `reload { fresh = true }` starts them from their initial values. A reload that fails keeps the old UI and undoes what the failed script set while loading: the theme, the title, the zoom, the window size, the zoom shortcuts and culling stay as they were. |
 | `setTitle(title)` | Sets the native window title, unless the `ApplicationWindow` has a `title` prop. See the note below. |
 | `setCulling(on)` | Turns [culling](architecture.md#culling) on or off for every container (on by default, and again after a reload). Off, every child renders every frame, also those scrolled out of view: for debugging and comparison. A single container takes `cull = false`. |
 | `culling() -> bool` | Whether culling is on. |
 | `textSize(text, style?, font?) -> w, h` | Size of `text` (a string or number; anything else raises an error) in dp, for a [text style](theming.md#typography) (default `"bodyLarge"`; any other value raises an error naming the styles), in a [named font](theming.md#fonts) when `font` is given. Uses the fonts in effect: right after `theme{}` the old ones until the next frame. |
+
+An "about" line, with what `renderer()` gave on a Windows desktop with `renderer = "auto"`, then `"vulkan"`:
+
+```lua
+Text { text = function()
+    local r = renderer()
+    if not r then return "" end
+    return ("%s %s (%s, %s)"):format(r.api, r.backend, r.device or "?", r.version or "?")
+end }
+-- { api = "opengl", backend = "opengl", device = "NVIDIA GeForce RTX 5070 Ti/PCIe/SSE2",
+--   version = "3.3.0 NVIDIA 617.42", requested = "auto", fallback = false }
+-- { api = "gpu", backend = "vulkan", device = "NVIDIA GeForce RTX 5070 Ti", version = "617.42.0.0",
+--   requested = "vulkan", fallback = false }
+```
 
 > **Note.** The native title comes from, in order: the root `ApplicationWindow`'s `title` prop (re-read every
 > frame, so it can be a binding), the last `setTitle()` call, and then the default `"imlui"` (the host's configured
@@ -1433,6 +1448,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.quit()` | Backs `quit()`. |
 | `native.reload()` | Backs `reload()`. |
 | `native.imguiVersion() -> string` | Backs `imguiVersion()`. |
+| `native.renderer() -> table?` | Backs `renderer()` (the host's `NativeHooks::renderer`). |
 | `native.log(level, message)` | Backs `log.*`. `level` is `"trace"`, `"debug"`, `"info"`, `"warn"` or `"error"` (anything else logs at info). At a level that's off, `message` isn't converted (its `__tostring` doesn't run). |
 | `native.logEnabled(level) -> bool` | Backs `log.enabled()`: whether `native.log(level, ...)` logs. |
 | `native.elementRect(element) -> x, y, width, height` | Backs `rectOf()`: the element's rect on the last frame rendered, in dp, or `nil`. |

@@ -626,6 +626,11 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   through (the Engine itself needs a window and has no unit tests): a script's top-level `setZoomShortcuts(false)`
   holds after the load and a reload, and a load that fails puts back the title, zoom, window size, zoom shortcuts,
   culling and theme it set.
+- `renderer_info_test.cpp` covers `native.renderer()` / `renderer()` over a `NativeHooks::renderer` that stands in
+  for the window: desktop OpenGL, OpenGL ES after Vulkan fell back, SDL_GPU by its driver's name (also one imlui has no
+  name for), the absent `version`/`device`, and `nil` without a hook, before the window opens and in the harness. The
+  backends' `info()` need a window: the smoke app logs `renderer()` in its `onQuit`, and each `smoke.*` test
+  (`smoke_run.cmake`, label `gl`) checks that it names the renderer asked for, without a fallback.
 - `drawing_snapshot_test.cpp` compares screenshots of drawing that ImGui's `ImDrawList` placement decides (the Fluent
   caption buttons at rest, the close button hovered, the restore glyph with its button hovered, and the Fluent check
   mark, each at DPI scale 1 and 2) with golden PNGs in `tests/data/snapshots/drawing_snapshot_test/`, through the UI

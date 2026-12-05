@@ -30,6 +30,7 @@ public:
 
     [[nodiscard]] GraphicsApi api() const override;
     [[nodiscard]] std::string description() const override;
+    [[nodiscard]] RendererInfo info() const override;
     SDL_WindowFlags prepareWindow() override;
 
     bool attach(SDL_Window* window, bool vsync) override;
@@ -120,6 +121,17 @@ std::string GpuBackend::description() const {
         SDL_GetStringProperty(SDL_GetGPUDeviceProperties(m_device), SDL_PROP_GPU_DEVICE_NAME_STRING, nullptr);
     return name ? std::format("SDL_GPU {} ({})", driver ? driver : "?", name)
                 : std::format("SDL_GPU {}", driver ? driver : "?");
+}
+
+RendererInfo GpuBackend::info() const {
+    RendererInfo info;
+    info.api = api();
+    if (const char* driver = SDL_GetGPUDeviceDriver(m_device)) info.driver = driver;
+    const SDL_PropertiesID props = SDL_GetGPUDeviceProperties(m_device);
+    if (const char* version = SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING, nullptr))
+        info.version = version;
+    if (const char* name = SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_NAME_STRING, nullptr)) info.device = name;
+    return info;
 }
 
 SDL_WindowFlags GpuBackend::prepareWindow() {

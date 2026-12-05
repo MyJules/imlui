@@ -808,6 +808,20 @@ function fps() end
 ---@return string
 function imguiVersion() end
 
+---The renderer the window runs on, as it started (`ApplicationWindow`'s `renderer = "auto"` picks one and falls back).
+---@class RendererInfo
+---@field api "opengl"|"gpu" OpenGL (OpenGL ES on Android) or SDL_GPU.
+---@field backend "opengl"|"opengles"|"direct3d12"|"vulkan"|"metal"|string What it draws with: the OpenGL flavour, or the SDL_GPU driver (the `renderer` prop's value for it).
+---@field version? string The driver's version as the API reports it (GL_VERSION; SDL_GPU's driver version where SDL tells it).
+---@field device? string The GPU's name, where the API tells it.
+---@field requested "auto"|"opengl"|"gpu"|"direct3d12"|"vulkan"|"metal" The renderer asked for (`renderer` prop or IMLUI_RENDERER).
+---@field fallback boolean The renderer asked for didn't start and this is the other one.
+
+---The renderer the window runs on: for an "about" screen or diagnostics. nil before the window opens (while the
+---script first loads) and without a window (the UI test harness).
+---@return RendererInfo?
+function renderer() end
+
 ---Ends the frame loop and exits.
 function quit() end
 
@@ -919,6 +933,7 @@ function culling() end
 ---@field quit fun()
 ---@field reload fun()
 ---@field imguiVersion fun(): string
+---@field renderer fun(): RendererInfo?
 ---@field log fun(level: "trace"|"debug"|"info"|"warn"|"error", message: any)
 ---@field logEnabled fun(level: "trace"|"debug"|"info"|"warn"|"error"): boolean
 ---@field elementRect fun(element: table): number?, number?, number?, number? Where the element was laid out on the last frame rendered (x, y, width, height in dp from the window's top-left), or nil when it wasn't rendered on it.
@@ -1016,6 +1031,7 @@ ui.time = time
 ui.deltaTime = deltaTime
 ui.fps = fps
 ui.imguiVersion = imguiVersion
+ui.renderer = renderer
 ui.quit = quit
 ui.reload = reload
 ui.setTitle = setTitle

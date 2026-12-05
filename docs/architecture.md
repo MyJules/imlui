@@ -566,6 +566,13 @@ memory, battery) is to be measured on devices, as the table above was on Windows
 **Same pixels on both.** The SDL_GPU swapchain is `SDL_GPU_SWAPCHAINCOMPOSITION_SDR` (8-bit UNORM, not sRGB): colors
 are written as they are, as into OpenGL's default framebuffer, so neither renderer converts gamma.
 
+**Which one runs.** Since `"auto"` and the fallback decide at start-up, the app can ask: `Window::rendererInfo()`
+returns a `platform::RendererInfo` (`imlui.platform.graphics_api`: the API in use, OpenGL ES or not, the SDL_GPU
+driver's name, the driver's version and the GPU's name as the API reports them, what was asked for and whether it fell
+back), filled by each backend's `info()` (`GL_VERSION`/`GL_RENDERER`; SDL_GPU's device properties) after `attach`.
+Scripts read it as [`renderer()`](lua-api.md#misc) through `NativeHooks::renderer`; it is `nil` while the first load
+runs, before the window opens, and in the test harness, which has no window.
+
 **Frames.** OpenGL draws in `draw()` and swaps in `present()`. SDL_GPU can't take back a frame once it's submitted,
 so its `draw()` only keeps the draw data and creates and updates the textures the frame asked for (each upload is a
 command buffer of its own), and `present()` records the frame (copy pass, render pass) into a command buffer and
