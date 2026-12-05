@@ -1,13 +1,20 @@
 package org.imlui;
 
+import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.DisplayCutout;
 import android.view.View;
 import android.view.Window;
@@ -18,7 +25,11 @@ import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.RelativeLayout;
 
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.libsdl.app.ImluiTextEdit;
 import org.libsdl.app.SDLActivity;
@@ -68,6 +79,17 @@ import org.libsdl.app.SDLSurface;
  * of SDL's editor view to apply them. A field asking for another keyboard while it is up sends
  * {@link #COMMAND_RESTART_INPUT} with its input type: the input restarts without the keyboard going down
  * (src/wrap/text_input.cppm).
+ *
+ * <p><b>Permissions.</b> The app declares its permissions with imlui_add_app's {@code PERMISSIONS} (the manifest's
+ * {@code <uses-permission>} lines); imlui's C++ side asks for their states with {@link #permissionStates}, asks the
+ * user with {@link #requestPermissions(String[])} (request code {@link #REQUEST_PERMISSIONS}, whose result calls
+ * {@link #nativePermissionsResult}) and opens the app's page in the system settings with {@link #openAppSettings()},
+ * each through JNI from SDL's thread. Android doesn't tell a permission never asked for from one the user said
+ * "don't ask again" to: both are not granted, without a rationale to show. A permission whose rationale was shown once
+ * (Android shows it after the first denial) is remembered in the shared preferences {@code imlui.permissions}; not
+ * granted, without a rationale now but with one before, it is blocked (only the settings can grant it). A dialog
+ * dismissed on the first request, which leaves no rationale, keeps the permission at "prompt". Other request codes
+ * (SDL's own, {@code SDL_RequestAndroidPermission}) go to {@link SDLActivity}.
  */
 public class ImluiActivity extends SDLActivity {
     /**
@@ -90,6 +112,26 @@ public class ImluiActivity extends SDLActivity {
      */
     public static final int COMMAND_RESTART_INPUT = 0x8102;
 
+    /**
+     * The request code of imlui's permission requests ({@link #requestPermissions(String[])}): the C++ side's, the
+     * same number (the test android.constants checks). SDL numbers its own requests from 0 up.
+     */
+    public static final int REQUEST_PERMISSIONS = 0x494D;
+
+    /** {@link #permissionStates}: granted. */
+    public static final int PERMISSION_GRANTED = 0;
+    /** {@link #permissionStates}: not granted, and a request would show the system's dialog. */
+    public static final int PERMISSION_PROMPT = 1;
+    /** {@link #permissionStates}: denied once; a request shows the dialog again. */
+    public static final int PERMISSION_DENIED = 2;
+    /** {@link #permissionStates}: denied for good ("don't ask again", or twice): only the settings can grant it. */
+    public static final int PERMISSION_BLOCKED = 3;
+    /** {@link #permissionStates}: not in the app's manifest: a request can't grant it. */
+    public static final int PERMISSION_UNDECLARED = 4;
+
+    /** The shared preferences with each permission whose rationale Android asked to show (true). */
+    private static final String PERMISSION_PREFERENCES = "imlui.permissions";
+
     /** The app's background is light: the bars' icons are dark. */
     private boolean mLightBackground = false;
 
@@ -98,6 +140,15 @@ public class ImluiActivity extends SDLActivity {
 
     /** The keyboard's height over the window's bottom edge, in pixels (src/wrap/text_input.cppm). */
     private static native void nativeKeyboardInset(int inset);
+
+    /** One of imlui's permission requests is in flight (from the request until its result). */
+    private final AtomicBoolean mPermissionsRequesting = new AtomicBoolean(false);
+
+    /** The permissions of the app's manifest, read once. */
+    private Set<String> mDeclaredPermissions = null;
+
+    /** imlui's permission request has its result: the C++ side asks for the states again. */
+    private static native void nativePermissionsResult();
 
     /** {@code libmain.so}, with SDL linked in. */
     @Override
@@ -409,6 +460,122 @@ public class ImluiActivity extends SDLActivity {
     /** Whether imlui last asked for dark bar icons (a light background). */
     protected boolean isLightBackground() {
         return mLightBackground;
+    }
+
+    // ---------------------------------------------------------------- permissions
+
+    /**
+     * The state of each permission (full names, android.permission.CAMERA): {@link #PERMISSION_GRANTED},
+     * {@link #PERMISSION_PROMPT}, {@link #PERMISSION_DENIED}, {@link #PERMISSION_BLOCKED} or
+     * {@link #PERMISSION_UNDECLARED}. Called through JNI from SDL's thread.
+     */
+    public int[] permissionStates(String[] permissions) {
+        Set<String> declared = declaredPermissions();
+        int[] states = new int[permissions.length];
+        for (int i = 0; i < permissions.length; ++i) {
+            String permission = permissions[i];
+            if (!declared.contains(permission)) {
+                states[i] = PERMISSION_UNDECLARED;
+            } else if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+                states[i] = PERMISSION_GRANTED;
+            } else if (shouldShowRequestPermissionRationale(permission)) {
+                rememberRationale(permission);
+                states[i] = PERMISSION_DENIED;
+            } else if (permissionPreferences().getBoolean(permission, false)) {
+                states[i] = PERMISSION_BLOCKED;
+            } else {
+                states[i] = PERMISSION_PROMPT;
+            }
+        }
+        return states;
+    }
+
+    /**
+     * Asks the user for the permissions (the system's dialog, on the UI thread), with {@link #REQUEST_PERMISSIONS};
+     * the result calls {@link #nativePermissionsResult}. False when one of imlui's requests is still in flight.
+     * Called through JNI from SDL's thread.
+     */
+    public boolean requestPermissions(String[] permissions) {
+        if (!mPermissionsRequesting.compareAndSet(false, true)) {
+            return false;
+        }
+        String[] copy = permissions.clone();
+        runOnUiThread(() -> {
+            if (copy.length == 0) {
+                // Android rejects an empty request: the result at once.
+                finishPermissionsRequest();
+                return;
+            }
+            requestPermissions(copy, REQUEST_PERMISSIONS);
+        });
+        return true;
+    }
+
+    /** Opens the app's page in the system settings, where the user grants a blocked permission. */
+    public void openAppSettings() {
+        runOnUiThread(() -> {
+            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                       Uri.fromParts("package", getPackageName(), null));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                startActivity(intent);
+            } catch (ActivityNotFoundException e) {
+                // A system without the settings page: nothing to open.
+            }
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode != REQUEST_PERMISSIONS) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+            return;
+        }
+        for (String permission : permissions) {
+            if (shouldShowRequestPermissionRationale(permission)) {
+                rememberRationale(permission);
+            }
+        }
+        finishPermissionsRequest();
+    }
+
+    /** Ends imlui's request in flight and tells the C++ side. */
+    protected void finishPermissionsRequest() {
+        mPermissionsRequesting.set(false);
+        try {
+            nativePermissionsResult();
+        } catch (UnsatisfiedLinkError e) {
+            // A libmain.so without imlui's permissions: nothing to tell.
+        }
+    }
+
+    /** The permissions the app's manifest asks for ({@code PackageInfo.requestedPermissions}). */
+    protected synchronized Set<String> declaredPermissions() {
+        if (mDeclaredPermissions == null) {
+            Set<String> declared = new HashSet<>();
+            try {
+                PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), PackageManager.GET_PERMISSIONS);
+                if (info.requestedPermissions != null) {
+                    declared.addAll(Arrays.asList(info.requestedPermissions));
+                }
+            } catch (PackageManager.NameNotFoundException e) {
+                // The app's own package is always there.
+            }
+            mDeclaredPermissions = declared;
+        }
+        return mDeclaredPermissions;
+    }
+
+    private SharedPreferences permissionPreferences() {
+        return getSharedPreferences(PERMISSION_PREFERENCES, Context.MODE_PRIVATE);
+    }
+
+    /** Android asked to show the permission's rationale: denied once, so without one later it is blocked. */
+    private void rememberRationale(String permission) {
+        SharedPreferences preferences = permissionPreferences();
+        if (!preferences.getBoolean(permission, false)) {
+            preferences.edit().putBoolean(permission, true).apply();
+        }
     }
 
     // ---- Dynamic color (Material You) ----

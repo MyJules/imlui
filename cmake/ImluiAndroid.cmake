@@ -6,6 +6,7 @@
 #                 [PACKAGE <id>] [LABEL <text>] [ICON <png>]
 #                 [VERSION_CODE <n>] [VERSION_NAME <text>] [MIN_SDK <api>] [TARGET_SDK <api>]
 #                 [ACTIVITY <class>] [JAVA_SOURCES <file>...] [RES_DIR <dir>] [MANIFEST <file>]
+#                 [PERMISSIONS <name>...]
 #                 [KEYSTORE <file>] [KEY_ALIAS <alias>] [KEYSTORE_PASS <spec>] [KEY_PASS <spec>])
 #
 #     Creates <target> from <source>... and links imlui::imlui: an executable on the desktop; on Android (the
@@ -20,7 +21,7 @@
 #     (warnings, imlui_add_resources) the app adds as for any target. In a packed build (IMLUI_PACK_RESOURCES=ON) the
 #     .pak archives of <target> and of the library (their IMLUI_PAKS, ImluiResources.cmake) go into the APK's assets/,
 #     stored uncompressed, where defaultConfig() mounts them in place (imlui_add_resources may come after this call).
-#     The options other than ICON only matter on Android, and all are checked everywhere:
+#     The options other than ICON and PERMISSIONS only matter on Android, and all are checked everywhere:
 #       PACKAGE       the application id, e.g. org.example.app (required on Android)
 #       LABEL         the name under the launcher icon (default: <target>); a string resource, imlui_app_label,
 #                     which RES_DIR may translate (values-fr/strings.xml)
@@ -39,7 +40,14 @@
 #       RES_DIR       the app's own Android resources (res/ layout), over imlui's: a file of the same name and
 #                     configuration replaces imlui's (the theme ImluiTheme, the icon, the label)
 #       MANIFEST      the app's AndroidManifest.xml instead of imlui's (android/AndroidManifest.xml.in), configured
-#                     the same way (@IMLUI_APK_PACKAGE@, @IMLUI_APK_ACTIVITY@)
+#                     the same way (@IMLUI_APK_PACKAGE@, @IMLUI_APK_ACTIVITY@, @IMLUI_APK_PERMISSIONS@)
+#       PERMISSIONS   the permissions the app may ask for at run time (the Lua side's permission(),
+#                     requestPermission()): camera microphone location notifications photos contacts bluetooth
+#                     internet, or a permission's full name (android.permission.VIBRATE), passed through. On Android
+#                     their <uses-permission> and <uses-feature android:required="false"> lines, each once, at
+#                     @IMLUI_APK_PERMISSIONS@ in the manifest (a MANIFEST without it is an error). On every platform a
+#                     generated source of <target> (imlui_app/<target>/imlui_permissions.cpp in the current binary dir)
+#                     calls imlui::declarePermissions with the names as written (each once), before main
 #       KEYSTORE      the keystore to sign with (default: the debug keystore ~/.android/debug.keystore, created with
 #                     keytool on first use, password `android`, alias androiddebugkey: for sideloading, not a store)
 #       KEY_ALIAS, KEYSTORE_PASS, KEY_PASS  for KEYSTORE: the key's alias (default: its only key), and the passwords in
@@ -79,7 +87,7 @@ set_property(GLOBAL PROPERTY IMLUI_ANDROID_APK_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/
 function(imlui_add_app target)
     set(one_value PACKAGE LABEL ICON VERSION_CODE VERSION_NAME MIN_SDK TARGET_SDK ACTIVITY RES_DIR MANIFEST KEYSTORE
                   KEY_ALIAS KEYSTORE_PASS KEY_PASS)
-    cmake_parse_arguments(PARSE_ARGV 1 opt "" "${one_value}" "JAVA_SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 1 opt "" "${one_value}" "JAVA_SOURCES;PERMISSIONS")
     set(caller "imlui_add_app(${target})")
     set(sources ${opt_UNPARSED_ARGUMENTS})
     if(NOT sources)
@@ -106,10 +114,20 @@ function(imlui_add_app target)
         cmake_path(ABSOLUTE_PATH file BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} NORMALIZE)
         list(APPEND java_sources ${file})
     endforeach()
+    # PERMISSIONS: the names as written, each once, and their manifest lines, each once.
+    set(permissions ${opt_PERMISSIONS})
+    list(REMOVE_DUPLICATES permissions)
+    set(permission_lines "")
+    foreach(name IN LISTS permissions)
+        _imlui_app_permission_lines(lines "${caller}" "${name}")
+        list(APPEND permission_lines ${lines})
+    endforeach()
+    list(REMOVE_DUPLICATES permission_lines)
 
     if(NOT ANDROID)
         add_executable(${target} ${sources})
         target_link_libraries(${target} PRIVATE imlui::imlui)
+        _imlui_app_declare_permissions(${target} "${permissions}")
         if(WIN32)
             # The executable's icon (ImluiResources.cmake): ICON wrapped into an .ico as it is (imlui_rc --png-ico, no
             # pixel converted), else imlui's; an imlui_set_app_icon after this call replaces it.
@@ -141,6 +159,7 @@ function(imlui_add_app target)
     target_link_libraries(${target} PRIVATE imlui::imlui)
     set_target_properties(${target} PROPERTIES OUTPUT_NAME main LINK_DEPENDS ${android_dir}/libmain.map)
     target_link_options(${target} PRIVATE "LINKER:--version-script=${android_dir}/libmain.map")
+    _imlui_app_declare_permissions(${target} "${permissions}")
 
     # ------------------------------------------------------------------ the tools
     set(errors "")
@@ -229,7 +248,21 @@ function(imlui_add_app target)
     set(manifest_in ${android_dir}/AndroidManifest.xml.in)
     if(opt_MANIFEST)
         set(manifest_in ${opt_MANIFEST})
+        if(permissions)
+            file(READ ${manifest_in} text)
+            string(FIND "${text}" "@IMLUI_APK_PERMISSIONS@" at)
+            if(at EQUAL -1)
+                message(FATAL_ERROR "${caller}: MANIFEST '${manifest_in}' has no @IMLUI_APK_PERMISSIONS@, where "
+                                    "PERMISSIONS puts its <uses-permission> lines: add it on a line of its own "
+                                    "inside <manifest>, before <application>")
+            endif()
+        endif()
     endif()
+    # A line each, indented as in imlui's template, whose placeholder is on a line of its own (empty without any).
+    set(IMLUI_APK_PERMISSIONS "")
+    foreach(line IN LISTS permission_lines)
+        string(APPEND IMLUI_APK_PERMISSIONS "    ${line}\n")
+    endforeach()
     configure_file(${manifest_in} ${work}/AndroidManifest.xml @ONLY)
     set(label ${target})
     if(DEFINED opt_LABEL)
@@ -363,6 +396,73 @@ function(imlui_add_app target)
             VERBATIM)
         add_custom_target(${target}_multi_apk DEPENDS ${multi_apk})
     endif()
+endfunction()
+
+# The manifest lines (a list) of PERMISSIONS' <name> in <out>: a short name's permissions and, for hardware, a feature
+# that isn't required (so the store still shows the app to devices without it); a full name (with a dot) as it is.
+# Permissions with a maxSdkVersion are the older ones a newer permission replaced (photos: READ_EXTERNAL_STORAGE before
+# Android 13; bluetooth: BLUETOOTH and BLUETOOTH_ADMIN before Android 12).
+function(_imlui_app_permission_lines out caller name)
+    set(lines "")
+    if(name STREQUAL "camera")
+        list(APPEND lines [[<uses-permission android:name="android.permission.CAMERA" />]]
+                          [[<uses-feature android:name="android.hardware.camera" android:required="false" />]])
+    elseif(name STREQUAL "microphone")
+        list(APPEND lines [[<uses-permission android:name="android.permission.RECORD_AUDIO" />]]
+                          [[<uses-feature android:name="android.hardware.microphone" android:required="false" />]])
+    elseif(name STREQUAL "location")
+        list(APPEND lines [[<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />]]
+                          [[<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />]]
+                          [[<uses-feature android:name="android.hardware.location" android:required="false" />]])
+    elseif(name STREQUAL "notifications")
+        list(APPEND lines [[<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />]])
+    elseif(name STREQUAL "photos")
+        list(APPEND lines
+            [[<uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />]]
+            [[<uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />]]
+            [[<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />]])
+    elseif(name STREQUAL "contacts")
+        list(APPEND lines [[<uses-permission android:name="android.permission.READ_CONTACTS" />]])
+    elseif(name STREQUAL "bluetooth")
+        # Scanning isn't used to find where the device is: no location permission for it (Android 12 and later).
+        set(scan [[<uses-permission android:name="android.permission.BLUETOOTH_SCAN"]])
+        string(APPEND scan [[ android:usesPermissionFlags="neverForLocation" />]])
+        list(APPEND lines
+            [[<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />]]
+            "${scan}"
+            [[<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />]]
+            [[<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />]]
+            [[<uses-feature android:name="android.hardware.bluetooth" android:required="false" />]])
+    elseif(name STREQUAL "internet")
+        list(APPEND lines [[<uses-permission android:name="android.permission.INTERNET" />]])
+    elseif(name MATCHES "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
+        list(APPEND lines "<uses-permission android:name=\"${name}\" />")
+    else()
+        message(FATAL_ERROR "${caller}: PERMISSIONS '${name}' isn't a known permission: camera, microphone, "
+                            "location, notifications, photos, contacts, bluetooth, internet, or a permission's full "
+                            "name (android.permission.VIBRATE)")
+    endif()
+    set(${out} "${lines}" PARENT_SCOPE)
+endfunction()
+
+# PERMISSIONS on every platform: a source of <target>, generated in the build tree, that hands the names to the
+# library before main (imlui::declarePermissions). Written only when it changed (file(CONFIGURE)); none without names.
+function(_imlui_app_declare_permissions target permissions)
+    if(NOT permissions)
+        return()
+    endif()
+    list(TRANSFORM permissions REPLACE "^(.*)$" "\"\\1\"" OUTPUT_VARIABLE quoted)
+    list(JOIN quoted ", " quoted)
+    set(source ${CMAKE_CURRENT_BINARY_DIR}/imlui_app/${target}/imlui_permissions.cpp)
+    file(CONFIGURE OUTPUT ${source} CONTENT [=[
+// Generated by imlui_add_app(@target@) (cmake/ImluiAndroid.cmake): the permissions its PERMISSIONS names.
+import imlui;
+
+namespace {
+[[maybe_unused]] const bool imluiPermissionsDeclared = (imlui::declarePermissions({@quoted@}), true);
+}
+]=] @ONLY)
+    target_sources(${target} PRIVATE ${source})
 endfunction()
 
 # <var> from -D<var>, else the first of the environment variables <env>... that is set, cached as a PATH.
