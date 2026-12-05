@@ -84,6 +84,12 @@ void applyMemoryOverlayEnvironment(EngineConfig& config);
 int mountPaks(Resources& resources, const std::filesystem::path& folder, std::string_view skipPrefix = {},
               std::vector<std::string>* mountPoints = nullptr);
 
+/// mountPaks() for the app's assets (platform::listAppAssets(): on Android every `*.pak` at the root of the APK's
+/// assets/, where imlui_add_app puts them), in file name order, each used in place (PakMount::openAppAsset()). Does
+/// nothing on a platform without app assets.
+int mountAssetPaks(Resources& resources, std::string_view skipPrefix = {},
+                   std::vector<std::string>* mountPoints = nullptr);
+
 /// defaultConfig() with the library's own packages given: `library` and then `app`. defaultConfig() passes
 /// `imlui::embedded::imlui::packages()`. It's defined (default_config.cpp, an implementation unit of this module) by
 /// the target that holds that generated module, `imlui`, not by imlui_core with the rest of this module: the library's
@@ -98,7 +104,8 @@ int mountPaks(Resources& resources, const std::filesystem::path& folder, std::st
 /// always come first. Mounts, from the bottom of the stack (overridden) to the top (wins):
 ///
 ///  1. the embedded files of every package (none for a package built with IMLUI_EMBED_RESOURCES=OFF);
-///  2. every `*.pak` next to the executable (mountPaks()). The executable's folder is where the OS says it runs from
+///  2. every `*.pak` next to the executable (mountPaks()), then on Android every `*.pak` in the APK's assets
+///     (mountAssetPaks()). The executable's folder is where the OS says it runs from
 ///     when argv is the process's own command line (not argv[0], which may be a bare name found through PATH), or
 ///     the folder of argv[0] when the host passes a list of its own. A package built with IMLUI_PACK_RESOURCES=ON
 ///     (no files, no source folder) has its files in one of them; when none provides its mount point, an error

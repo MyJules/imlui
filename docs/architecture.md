@@ -1374,7 +1374,7 @@ the latest version.
 |---|---|
 | `DirectoryMount` | A folder on disk. Reports modification times. Caches reads per file while time and size are unchanged, keeping only the most recently read buffers alive (details: `imlui.resources.directory_mount`). A changed file that is briefly unreadable (an editor saving it) is served from its previous buffer, never from a lower mount. Never throws: what can't be read is missing. Names are case-sensitive on every OS: a name spelled differently on disk isn't found, with a warning, so a misspelling fails in development, not once shipped. Links to folders are walked, with protection against loops. An optional `ResourceSelection` (a dev source folder's manifest group, below) limits it to the files the manifest selects, so it serves exactly what the build embeds. |
 | `EmbeddedMount` | Files compiled into the executable by `imlui_add_resources` (see [Embedding and archives](#embedding-and-archives)). Immutable (`mayChange()` is false). |
-| `PakMount` | A `.pak` archive, read into memory once when opened (no memory mapping: archives are small, and a plain read is portable). Immutable. The archive names its own mount point. |
+| `PakMount` | A `.pak` archive, read into memory once when opened from a file (no memory mapping: archives are small, and a plain read is portable), or used in place from an Android app's assets (`openAppAsset`: the asset manager maps an asset stored uncompressed from the APK). Immutable. The archive names its own mount point. |
 
 `EmbeddedMount` and `PakMount` share `PackedMount`: a sorted table of files, each stored as is or as one zstd frame.
 Stored files are served zero-copy. Compressed ones are decompressed on read into a buffer the handles share, and
@@ -1389,7 +1389,10 @@ allocate reads as missing and is logged, without an exception.
    `imlui::embedded::my_app::packages()`. A package built with `IMLUI_EMBED_RESOURCES=OFF` has no files here.
 2. **Archives:** every `*.pak` next to the executable (extension in any case), in file name order (`mountPaks`), each
    at the mount point stored in it. An archive whose prefix is skipped isn't read whole. One that can't be read is
-   logged and skipped, so junk named `*.pak` can't stop the app (details: `imlui.resources.pak_mount`).
+   logged and skipped, so junk named `*.pak` can't stop the app (details: `imlui.resources.pak_mount`). Then, on
+   Android, every `*.pak` at the root of the APK's assets, the same way (`mountAssetPaks`, through
+   `imlui.platform.app_assets`): there the executable is the system's app process, with nothing of the app next to
+   it.
 3. **Override folders** next to the executable, named after a prefix, where they exist: `<exe folder>/app/` at
    `app:/`, `<exe folder>/imlui/` at `imlui:/` (so `imlui/fonts/` overrides fonts), and the same for any other
    package's prefix.
@@ -1628,8 +1631,12 @@ no files, and its archives can be replaced without relinking it.
 - `defaultConfig()` mounts the archives with every other `*.pak` next to the executable (`mountPaks`, which reports
   the mount points it mounted). A package without files and without a source folder must be under one of them;
   otherwise an error names it, as for a missing source folder.
-- The module's `mount()` opens `<name>.pak` in the executable's folder (`platform::executablePath()`) and mounts it at
-  the mount point it stores, logging an error when it can't.
+- The module's `mount()` opens `<name>.pak` in the executable's folder (`platform::executablePath()`), on Android in
+  the APK's assets (`PakMount::openAppAsset`), and mounts it at the mount point it stores, logging an error when it
+  can't.
+- On Android `imlui_add_app` puts the archives into the APK's `assets/`, stored uncompressed: each
+  `imlui_add_resources` call that packs adds its archive to the target's `IMLUI_PAKS` property, and the APK takes the
+  app target's and the library's (read at generate time, so the order of the calls doesn't matter).
 - Several targets may pack one manifest under one name (one archive serves them all); another manifest under a name
   already packed is a configure error. An explicit `EMBED ON` (`imlui_files_install`, the test host) still embeds.
 - With `IMLUI_DEV_PATHS=ON` too, the module names the source folders (`--source-dirs`) and the archive is written as
@@ -2056,6 +2063,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.system_fonts` | `systemFontFolder()`: the OS's font folder (`SHGetKnownFolderPath(FOLDERID_Fonts)` on Windows; nullopt elsewhere). See [System fonts](#system-fonts) |
 | `imlui.platform.leak_report` | The debug CRT's heap tracking (the library's only file with `crtdbg.h`): `heapCheckpoint()` / `leaksSince()` (the blocks allocated after a checkpoint and still live), the exit-time leak report (`enableExitLeakReport`: the Engine, the test executable), `LeakIgnoreScope` and `newUntilExit<T>()` (a never-deleted singleton left out of the report, emptied right before it). No-ops outside debug builds on Windows. See [Development](development.md#the-exit-time-leak-report) |
 | `imlui.platform.memory` | `privateBytes()` (the process's private bytes: `GetProcessMemoryInfo` on Windows; on Linux `RssAnon + VmSwap` of `/proc/self/status`, as Linux commits lazily; nullopt elsewhere), for the Engine's log line after a Lua memory trim and `imlui_bench drop`; `privateWorkingSet()` (its part in physical memory, Task Manager's number: `PROCESS_MEMORY_COUNTERS_EX2`; Linux: `RssAnon`) and `heapBytes()` (the bytes allocated in every heap of the process: `HeapSummary` over `GetProcessHeaps`; with glibc, malloc's own count, `mallinfo2`), for the memory stats |
+| `imlui.platform.app_assets` | `listAppAssets(folder)`, `openAppAsset(name)` (`AppAsset`: the bytes in place and their owner), `hasAppAssets`: the files an app's package carries, on Android the APK's assets (`AAssetManager`, from the application's `getAssets()` through JNI, kept for the process; `AAsset_getBuffer`, which maps an asset stored uncompressed); nothing elsewhere. For `PakMount::openAppAsset` and `mountAssetPaks` |
 | `imlui.platform.process` | `executablePath()` (from the OS: `GetModuleFileNameW`, `/proc/self/exe`), `processArguments(argc, argv)` (`ProcessArguments`: the arguments as paths, from the UTF-16 command line on Windows when `argv` is the process's own, and whether it is) |
 | `imlui.platform.pref_path` | `prefPath(org, app, error)`: the per-user folder the OS gives an app, created when missing (`SDL_GetPrefPath`: `%APPDATA%\org\app` on Windows, `~/Library/Application Support/org/app` on macOS, `$XDG_DATA_HOME/org/app` elsewhere), for `imlui.storage` |
 | `imlui.platform.atomic_file` | `replaceFileAtomically(target, temp, bytes)`: writes a temporary file in the target's folder, flushes it to the disk (`FlushFileBuffers`; `fsync`, `F_FULLFSYNC` on Apple) and renames it over the target (`MoveFileExW` with `MOVEFILE_REPLACE_EXISTING \| MOVEFILE_WRITE_THROUGH`; `rename`, then the folder flushed), so a crash or a power cut leaves the old file or the new one; on failure the temporary file is removed and the old file stays |
@@ -2309,7 +2317,7 @@ See [Registering C++ types](extending.md).
 | `imlui.resources.embedded_mount` | `EmbeddedMount` + `EmbeddedMount::Record`: files compiled into the executable (the generated `imlui.embedded.<name>` modules build it) |
 | `imlui.resources.pak_format` | The `.pak` layout: `writePak(mountPoint, files)`, `parsePak(bytes, error)`, `parsePakMountPoint(head, error)` (the header alone, `pakHeaderFixedSize`), `PakFile`, `PakIndex`, `PakIndexEntry`, `pakMaxFileSize`, `pakMaxTotalSize`, `pakMaxArchiveSize`, `pakMaxFileCount` (2^20; an index declaring more files than the archive has room for, `pakMinIndexEntrySize` each, is rejected before it is read) |
 | `imlui.resources.package` | `ResourcePackage`: an embedded group's mount point, files, dev source folder and its `ResourceSelection`; `imlui::embedded::<name>::packages()` returns one per manifest group |
-| `imlui.resources.pak_mount` | `PakMount`: a `.pak` archive in memory; `open(file, error)`, `fromBytes(bytes, name, error)`, `mountPoint()`, `readMountPoint(file, error)` (the header alone, `parsePakMountPoint`) |
+| `imlui.resources.pak_mount` | `PakMount`: a `.pak` archive in memory; `open(file, error)`, `fromBytes(bytes, name, error)`, `fromMemory(bytes, owner, name, error)` (no copy: `owner` keeps the bytes), `openAppAsset(name, error)` (an Android app's asset, in place: `imlui.platform.app_assets`), `mountPoint()`, `readMountPoint(file, error)` (the header alone, `parsePakMountPoint`) |
 | `imlui.resources` | `Resources`: mount points with stacked mounts; `read`, `readText`, `exists`, `list`, `listRecursive` (a folder name with or without its trailing `/`, like `list`), `modified`, `origin`, `mayChange` (whether any mount's files can change), `prefixes`, `describe` |
 
 ### Storage (`src/imlui/storage/`)
@@ -2339,7 +2347,7 @@ See [Registering C++ types](extending.md).
 
 | Module | Purpose |
 |---|---|
-| `imlui.app.config` | `EngineConfig` (resources, entry name, window config, hot reload, `exitAfterFrames`, `luaDefinitions`: `--lua-defs <dir>` / `IMLUI_LUA_DEFS`, `storageDir`: `IMLUI_STORAGE_DIR`, `memoryDiagnostics`, `memoryOverlayHotkey`, `memoryOverlayOpen`: `IMLUI_MEMORY_OVERLAY`, `freshReloadHotkey`: Ctrl+Shift+R in a dev build), `applyMemoryOverlayEnvironment(config)`, `defaultConfig(argc, argv, std::vector<ResourcePackage>)` and `defaultConfig(argc, argv, {a::packages(), b::packages()})`, `mountPaks(resources, folder, skipPrefix)`. Declarations only: the definitions are in the implementation units `config.cpp` (in `imlui_core`) and `default_config.cpp` (in the target that holds the library's files), so the module has no private module fragment, which would forbid other units |
+| `imlui.app.config` | `EngineConfig` (resources, entry name, window config, hot reload, `exitAfterFrames`, `luaDefinitions`: `--lua-defs <dir>` / `IMLUI_LUA_DEFS`, `storageDir`: `IMLUI_STORAGE_DIR`, `memoryDiagnostics`, `memoryOverlayHotkey`, `memoryOverlayOpen`: `IMLUI_MEMORY_OVERLAY`, `freshReloadHotkey`: Ctrl+Shift+R in a dev build), `applyMemoryOverlayEnvironment(config)`, `defaultConfig(argc, argv, std::vector<ResourcePackage>)` and `defaultConfig(argc, argv, {a::packages(), b::packages()})`, `mountPaks(resources, folder, skipPrefix)`, `mountAssetPaks(resources, skipPrefix)` (Android: the APK's assets). Declarations only: the definitions are in the implementation units `config.cpp` (in `imlui_core`) and `default_config.cpp` (in the target that holds the library's files), so the module has no private module fragment, which would forbid other units |
 | `imlui.app.host_settings` | `HostSettings`: what a script sets on its host through `imlui.native` (`install(hooks)`: title, zoom, zoom shortcuts, window size; the zoom and size are taken between frames with `takePendingZoom`/`takePendingWindowSize`), and `reload(attempt)`: a load as a transaction that starts from the default theme and zoom shortcuts and, when it fails, puts the theme, culling, title, zoom shortcuts and pending zoom and size back |
 | `imlui.app.file_snapshot` | `FileSnapshot` (watched resource names and their modification times), `resourcesChanged(before, after, loaded, beforeTakenAt)`: the rule the hot reload compares two scans by, and `scanResources(resources, watched, unscanned)`: one scan (see [Hot reload](#hot-reload)) |
 | `imlui.app.reload_controls` | `ReloadControls`: the error overlay (Dismiss, Reload, Reload fresh) and the fresh-reload hotkey, drawn after the tree; `frame()` returns the `ReloadRequest` (`None`, `Reload`, `Fresh`) of the frame, `buttonRect` (tests) |

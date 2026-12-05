@@ -826,7 +826,7 @@ TEST(ResourceCompiler, TheModuleNamesItsManifestRelativeToTheOutput) {
 }
 
 // --packed (IMLUI_PACK_RESOURCES=ON): the module has the mount points only, no files and no folders (so no absolute
-// path), and its mount() opens <name>.pak next to the executable.
+// path), and its mount() opens <name>.pak next to the executable (on Android among the APK's assets).
 TEST(ResourceCompiler, PackedModuleHasTheMountPointsAndNamesItsArchive) {
     test::TempDir dir;
     dir.write("src/main.lua", "return 1");
@@ -841,6 +841,7 @@ TEST(ResourceCompiler, PackedModuleHasTheMountPointsAndNamesItsArchive) {
     EXPECT_NE(text.find("export module imlui.embedded.res;"), std::string::npos);
     EXPECT_NE(text.find(R"({"app:/", nullptr, "", std::nullopt},)"), std::string::npos) << text;
     EXPECT_NE(text.find(R"("res.pak")"), std::string::npos) << text;
+    EXPECT_NE(text.find(R"(PakMount::openAppAsset("res.pak")"), std::string::npos) << "Android: from the assets";
     EXPECT_EQ(text.find(tools::utf8(dir.path())), std::string::npos) << "an absolute path";
 }
 

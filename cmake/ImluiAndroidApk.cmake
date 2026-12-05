@@ -6,6 +6,8 @@
 #                 links them with MANIFEST; classes.dex and LIB (stripped, as lib/ABI/libmain.so) are added uncompressed
 #                 (jar), so Android maps the library from the APK (extractNativeLibs="false"); zipalign -P 16 puts it
 #                 on a 16 KB boundary; apksigner signs with KEYSTORE (default: the debug keystore, created if missing)
+#                 The files the file ASSETS lists (one per line: the .pak archives) go in as assets/<file name>,
+#                 uncompressed too, so they're read in place.
 #
 # Common: JAVA_HOME (d8 and apksigner run its java), WORK, ANDROID_JAR, BUILD_TOOLS, JAR.
 cmake_minimum_required(VERSION 4.0)
@@ -48,6 +50,16 @@ elseif(STEP STREQUAL "package")
         file(COPY_FILE ${LIB} ${stage}/lib/${ABI}/libmain.so)
     endif()
     file(COPY_FILE ${WORK}/dex/classes.dex ${stage}/classes.dex)
+    set(assets "")
+    if(ASSETS)
+        file(STRINGS ${ASSETS} asset_files)
+        foreach(file IN LISTS asset_files)
+            cmake_path(GET file FILENAME name)
+            file(MAKE_DIRECTORY ${stage}/assets)
+            file(COPY_FILE ${file} ${stage}/assets/${name})
+            set(assets -C ${stage} assets)
+        endforeach()
+    endif()
 
     set(aapt2 ${BUILD_TOOLS}/aapt2${exe})
     run(${aapt2} compile --dir ${WORK}/res -o ${stage}/res.zip)
@@ -65,9 +77,10 @@ elseif(STEP STREQUAL "package")
     run(${aapt2} link -o ${stage}/unaligned.apk -I ${ANDROID_JAR} --manifest ${MANIFEST}
         --min-sdk-version ${MIN_SDK} --target-sdk-version ${TARGET_SDK} --version-code ${VERSION_CODE}
         --version-name ${VERSION_NAME} ${stage}/res.zip ${overlay})
-    # Stored, not compressed: the library is mapped from the APK, and classes.dex too may be read in place.
+    # Stored, not compressed: the library is mapped from the APK, classes.dex too may be read in place, and so are
+    # the assets (the .pak archives).
     run(${JAR} --update --file ${stage}/unaligned.apk --no-manifest --no-compress -C ${stage} classes.dex
-        -C ${stage} lib)
+        -C ${stage} lib ${assets})
 
     run(${BUILD_TOOLS}/zipalign${exe} -f -P 16 4 ${stage}/unaligned.apk ${stage}/aligned.apk)
     run(${BUILD_TOOLS}/zipalign${exe} -c -P 16 4 ${stage}/aligned.apk)

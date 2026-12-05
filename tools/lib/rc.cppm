@@ -291,8 +291,9 @@ std::string sourceDirsModuleSource(std::string_view name, std::string_view manif
 }
 
 /// The module for --packed: the same API, packages without files or source folders. The files are in the archive
-/// `<name>.pak` that imlui_add_resources writes next to the executables (IMLUI_PACK_RESOURCES=ON); defaultConfig()
-/// mounts it with every other archive there, and `mount()` mounts it alone.
+/// `<name>.pak` that imlui_add_resources writes next to the executables (IMLUI_PACK_RESOURCES=ON), and that
+/// imlui_add_app puts into an Android app's assets; defaultConfig() mounts it with every other archive there, and
+/// `mount()` mounts it alone.
 std::string packedModuleSource(std::string_view name, std::string_view manifest,
                                const std::vector<EmbeddedGroup>& groups) {
     const std::string n{name};
@@ -301,15 +302,16 @@ std::string packedModuleSource(std::string_view name, std::string_view manifest,
          ". Do not edit.\n";
     s += "export module imlui.embedded." + n + ";\n\n";
     s += "import std;\n\n";
-    s += "import imlui.log;\nimport imlui.platform.process;\nimport imlui.resources;\n"
-         "import imlui.resources.package;\nimport imlui.resources.pak_mount;\n\n";
+    s += "import imlui.log;\nimport imlui.platform.app_assets;\nimport imlui.platform.process;\n"
+         "import imlui.resources;\nimport imlui.resources.package;\nimport imlui.resources.pak_mount;\n\n";
     s += "export namespace imlui::embedded::" + n + " {\n\n";
     s += "/// The manifest's groups, for defaultConfig(). Packed (IMLUI_PACK_RESOURCES=ON): each one has only its mount\n";
-    s += "/// point; the files are in `" + n + ".pak` next to the executable.\n";
+    s += "/// point; the files are in `" + n + ".pak` next to the executable (on Android in the APK's assets).\n";
     for (const auto& g : groups)
         s += "///  - `" + escaped(g.mountPoint) + "`\n";
     s += "[[nodiscard]] std::vector<ResourcePackage> packages();\n";
-    s += "/// Mounts `" + n + ".pak`, next to the executable, at the mount point stored in it.\n";
+    s += "/// Mounts `" + n + ".pak`, next to the executable (on Android in the APK's assets), at the mount\n"
+         "/// point stored in it.\n";
     s += "void mount(Resources& resources);\n\n";
     s += "} // namespace imlui::embedded::" + n + "\n\nmodule :private;\n\n";
     s += "namespace imlui::embedded::" + n + " {\n\n";
@@ -318,12 +320,15 @@ std::string packedModuleSource(std::string_view name, std::string_view manifest,
         s += "        {\"" + escaped(g.mountPoint) + "\", nullptr, \"\", std::nullopt},\n";
     s += "    };\n}\n\n";
     s += "void mount(Resources& resources) {\n";
-    s += "    const std::optional<std::filesystem::path> exe = platform::executablePath();\n";
-    s += "    if (!exe) {\n";
-    s += "        log::error(\"can't mount " + n + ".pak: the executable's folder is unknown\");\n";
-    s += "        return;\n    }\n";
     s += "    std::string error;\n";
-    s += "    auto pak = PakMount::open(exe->parent_path() / \"" + n + ".pak\", &error);\n";
+    s += "    std::shared_ptr<PakMount> pak;\n";
+    s += "    if constexpr (platform::hasAppAssets) {\n";
+    s += "        pak = PakMount::openAppAsset(\"" + n + ".pak\", &error);\n";
+    s += "    } else if (const std::optional<std::filesystem::path> exe = platform::executablePath()) {\n";
+    s += "        pak = PakMount::open(exe->parent_path() / \"" + n + ".pak\", &error);\n";
+    s += "    } else {\n";
+    s += "        error = \"the executable's folder is unknown\";\n";
+    s += "    }\n";
     s += "    if (!pak) {\n        log::error(\"can't mount " + n + ".pak: {}\", error);\n        return;\n    }\n";
     s += "    const std::string at = pak->mountPoint();\n";
     s += "    resources.mount(at, std::move(pak));\n}\n\n";

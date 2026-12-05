@@ -1,10 +1,12 @@
 // PakMount: a .pak archive (see imlui.resources.pak_format) as a resource mount, e.g. `data.pak` next to the
-// executable. The archive is read into memory once, when it's opened; stored files are served from that buffer,
-// compressed ones are decompressed when read (see PackedMount).
+// executable, or among an Android app's assets. A file is read into memory once, when it's opened; an asset is used
+// where the asset manager has it (mapped from the APK when stored uncompressed). Stored files are served from those
+// bytes, compressed ones are decompressed when read (see PackedMount).
 export module imlui.resources.pak_mount;
 
 import std;
 
+import imlui.platform.app_assets;
 import imlui.resources.packed_mount;
 import imlui.resources.pak_format;
 
@@ -26,15 +28,24 @@ public:
     /// The archive in `bytes`; `name` is for origin(). Never throws.
     [[nodiscard]] static std::shared_ptr<PakMount> fromBytes(std::vector<std::byte> bytes, std::string name,
                                                              std::string* error = nullptr);
+    /// The archive in `bytes`, memory that `owner` keeps alive (the mount holds it); `name` is for origin(). No copy.
+    /// Never throws.
+    [[nodiscard]] static std::shared_ptr<PakMount> fromMemory(std::span<const std::byte> bytes,
+                                                              std::shared_ptr<const void> owner, std::string name,
+                                                              std::string* error = nullptr);
+    /// The archive `name` among the app's assets (platform::openAppAsset(): on Android the APK's assets/), used in
+    /// place. nullptr, with the reason in `error` when given, where there are no app assets, when there is no such
+    /// asset or it isn't a valid archive. Never throws.
+    [[nodiscard]] static std::shared_ptr<PakMount> openAppAsset(std::string_view name, std::string* error = nullptr);
 
     /// The full folder name the archive asks to be mounted at (`app:/`, `imlui:/fonts/`).
     [[nodiscard]] const std::string& mountPoint() const;
     [[nodiscard]] std::string origin() const override;
 
 private:
-    PakMount(std::vector<std::byte> bytes, std::vector<Entry> entries, std::string mountPoint, std::string name);
+    PakMount(std::shared_ptr<const void> owner, std::vector<Entry> entries, std::string mountPoint, std::string name);
 
-    std::vector<std::byte> m_bytes; ///< the whole archive; the entries point into it
+    std::shared_ptr<const void> m_owner; ///< keeps the whole archive alive; the entries point into it
     std::string m_mountPoint;
     std::string m_name;
 };
@@ -47,16 +58,28 @@ namespace imlui {
 
 namespace fs = std::filesystem;
 
-PakMount::PakMount(std::vector<std::byte> bytes, std::vector<Entry> entries, std::string mountPoint, std::string name)
-    : PackedMount{std::move(entries)}, m_bytes{std::move(bytes)}, m_mountPoint{std::move(mountPoint)},
+PakMount::PakMount(std::shared_ptr<const void> owner, std::vector<Entry> entries, std::string mountPoint,
+                   std::string name)
+    : PackedMount{std::move(entries)}, m_owner{std::move(owner)}, m_mountPoint{std::move(mountPoint)},
       m_name{std::move(name)} {}
 
 std::shared_ptr<PakMount> PakMount::fromBytes(std::vector<std::byte> bytes, std::string name, std::string* error) {
     try {
-        auto index = parsePak(bytes, error);
-        if (!index) return nullptr;
-        // The entries point into the vector's heap buffer, which moving the vector into the mount doesn't move.
+        // The vector's heap buffer stays where it is when the vector moves into the owner.
         const std::span<const std::byte> archive{bytes};
+        auto owner = std::make_shared<const std::vector<std::byte>>(std::move(bytes));
+        return fromMemory(archive, std::move(owner), std::move(name), error);
+    } catch (const std::exception& e) { // out of memory for the owner
+        if (error) *error = e.what();
+        return nullptr;
+    }
+}
+
+std::shared_ptr<PakMount> PakMount::fromMemory(std::span<const std::byte> archive, std::shared_ptr<const void> owner,
+                                               std::string name, std::string* error) {
+    try {
+        auto index = parsePak(archive, error);
+        if (!index) return nullptr;
         std::vector<Entry> entries;
         entries.reserve(index->entries.size());
         for (auto& e : index->entries)
@@ -65,7 +88,7 @@ std::shared_ptr<PakMount> PakMount::fromBytes(std::vector<std::byte> bytes, std:
                  archive.subspan(static_cast<std::size_t>(e.offset), static_cast<std::size_t>(e.storedSize)), e.size,
                  e.compressed});
         return std::shared_ptr<PakMount>{
-            new PakMount{std::move(bytes), std::move(entries), std::move(index->mountPoint), std::move(name)}};
+            new PakMount{std::move(owner), std::move(entries), std::move(index->mountPoint), std::move(name)}};
     } catch (const std::exception& e) { // out of memory for the index of a huge archive
         if (error) *error = e.what();
         return nullptr;
@@ -107,6 +130,21 @@ std::shared_ptr<PakMount> PakMount::open(const fs::path& file, std::string* erro
         return pak;
     } catch (const std::exception& e) {
         return failed(e.what());
+    }
+}
+
+std::shared_ptr<PakMount> PakMount::openAppAsset(std::string_view name, std::string* error) {
+    try {
+        std::optional<platform::AppAsset> asset = platform::openAppAsset(name, error);
+        if (!asset) return nullptr;
+        const std::string label = "assets/" + std::string{name};
+        std::string reason;
+        auto pak = fromMemory(asset->bytes, std::move(asset->owner), label, &reason);
+        if (!pak && error) *error = "'" + label + "': " + reason;
+        return pak;
+    } catch (const std::exception& e) {
+        if (error) *error = e.what();
+        return nullptr;
     }
 }
 
