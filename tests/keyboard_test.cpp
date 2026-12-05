@@ -387,6 +387,39 @@ TEST_F(KeyboardTest, ARotationKeepsTheFieldEdited) {
     EXPECT_LE(bottomOf("f12"), static_cast<double>(displayW) - 200.0);
 }
 
+TEST_F(KeyboardTest, ARotationThatPutsTheKeyboardDownKeepsTheFieldEditedAndInView) {
+    // The field is in a Card (a child window): out of view, ImGui skips the whole Card, the field with it.
+    run(R"(
+        filler = {}
+        for i = 1, 8 do filler[i] = TextField { label = "Filler " .. i } end
+        email = TextField { label = "Email", inputType = "email", imeAction = "next" }
+        view = ScrollView { height = -1, spacing = 8,
+            Card { spacing = 8, table.unpack(filler) },
+            Card { spacing = 8, Text { "Keyboard" }, email },
+        }
+        root = ApplicationWindow { padding = 0, scrollable = false, view })");
+    frames(3);
+    tap("email");
+    ASSERT_TRUE(editing());
+    run("native.injectKeyboard(320)");
+    frames(4);
+    ASSERT_TRUE(editing());
+    // The window turns, lower than the field's place, and Android puts the keyboard down as it does: nothing reveals
+    // the field, whose Card is now below the view.
+    constexpr float turnedH = 300.0f;
+    m_h.setSize(displayH, turnedH);
+    run("native.injectKeyboard(nil)");
+    frames(6);
+    ASSERT_TRUE(editing());
+    // Still the field's own keyboard (not a plain text one), and the field in view.
+    const auto asked = keyboard::requested();
+    ASSERT_TRUE(asked.has_value());
+    EXPECT_EQ(asked->type, InputType::Email);
+    EXPECT_EQ(asked->action, ImeAction::Next);
+    EXPECT_GE(number("ui.rectOf(email).y"), 0.0);
+    EXPECT_LE(bottomOf("email"), static_cast<double>(turnedH));
+}
+
 TEST_F(KeyboardTest, TheSystemHidingTheKeyboardEndsTheEditing) {
     run(std::string{form});
     frames(2);

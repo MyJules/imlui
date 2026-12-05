@@ -314,11 +314,13 @@ function(imlui_add_app target)
                 -DVERSION_NAME=${opt_VERSION_NAME} -DKEYTOOL=${keytool} -DKEYSTORE=${opt_KEYSTORE}
                 -DKEY_ALIAS=${opt_KEY_ALIAS} -DKEYSTORE_PASS=${opt_KEYSTORE_PASS} -DKEY_PASS=${opt_KEY_PASS}
                 -DASSETS=${work}/assets.txt)
+    # paks stays out of the list, quoted where it's used: the generator expression holds a `;` an unquoted
+    # expansion would split.
     set(package_depends ${target} ${work}/dex/classes.dex ${work}/AndroidManifest.xml ${res_files} ${script}
-                        ${work}/assets.txt "${paks}")
+                        ${work}/assets.txt)
     add_custom_command(OUTPUT ${apk}
         COMMAND ${CMAKE_COMMAND} ${package} -DAPK=${apk} ${common}
-        DEPENDS ${package_depends}
+        DEPENDS ${package_depends} "${paks}"
         COMMENT "Packaging ${apk} (aapt2, zipalign, apksigner)"
         VERBATIM)
     add_custom_target(${target}_apk DEPENDS ${apk})
@@ -356,7 +358,7 @@ function(imlui_add_app target)
         add_custom_command(OUTPUT ${multi_apk}
             COMMAND ${CMAKE_COMMAND} ${package} -DSTAGE=${work}/multi_apk -DABI_LIBS=${abis} -DAPK=${multi_apk}
                     ${common}
-            DEPENDS ${package_depends} ${abis}
+            DEPENDS ${package_depends} "${paks}" ${abis}
             COMMENT "Packaging ${multi_apk} (several ABIs)"
             VERBATIM)
         add_custom_target(${target}_multi_apk DEPENDS ${multi_apk})

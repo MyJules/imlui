@@ -261,7 +261,13 @@ for what an app sees):
    the whole field that `TextField` and `SpinBox` report (`fieldBounds`: the container and its supporting text), or
    the caret's line (ImGui's IME position) for another input or a field taller than the room. It does so when the
    input becomes active, when the room changes (the keyboard came, slid, changed height) and when the text is edited,
-   not on other frames, so the user may scroll it away meanwhile; never while no keyboard is up (a desktop).
+   not on other frames, so the user may scroll it away meanwhile; never while no keyboard is up (a desktop). Right
+   after the work rect changed (a rotation, a resize, the keyboard coming up at once), an input the frame left out is
+   held for 4 frames: kept alive, the IME data and the keyboard it asked for (`keyboard::request`) as they were, and
+   its windows scrolled to where the field was in its own window (or its caret's line), whatever the keyboard does.
+   Android puts the keyboard down as the window turns, so without this a field the new layout put out of view inside
+   a `Card` (a child window, which ImGui skips whole when it is clipped away) was never drawn again: its editing
+   ended, and the text input first switched to a plain one.
 
 **Why the work rect and not a pan or padding.** With a pan (Android's `adjustPan`, or moving the whole UI up) the top
 of the app goes off screen with the field, and a field at the bottom of a `ScrollView` that already shows its end
@@ -2249,7 +2255,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | `imlui.runtime.back_press` | Back (namespace `imlui::back`, see [Back](#back)): `pending` (`ImGuiKey_AppBack` went down this frame, not taken), `take` (once per press), `dismissPressed` (Escape, or Back taken unless a text field is being typed in: what a `Dialog` and a modal drawer close on), `finishFrame` (after the tree: an active text field stops, the top non-modal popup closes; true when the app's `onBack` handlers get it) |
 | `imlui.runtime.save_hooks` | `SaveHook` (a function registered for as long as the object lives; movable), `saveNow()` (calls them all, in order: what an owner held back for a later frame is saved now, before a phone's OS may kill the app; see [App lifecycle](#app-lifecycle)), `saveHookCount`; the cache registry's `saveHooks` |
 | `imlui.runtime.safe_area` | The safe area (see [Safe area](#safe-area)): `SafeInsets`, `setPlatformSafeArea` (the Engine, from the window), `injectSafeArea` / `injectedSafeArea` (dp; `native.injectSafeArea`), `applySafeArea` (after `ImGui::NewFrame()` and `keyboard::beginFrame()`: the main viewport's work rect inset by it, and at the bottom by the on-screen keyboard where it reaches higher), `safeAreaInsets` (this frame's, from the work rect, without the keyboard's part) |
-| `imlui.runtime.keyboard_reveal` | The field being typed in kept in view above the on-screen keyboard (namespace `imlui::keyboard`, see [On-screen keyboard](#on-screen-keyboard)): `fieldBounds` (a `TextField`'s or `SpinBox`'s whole field, this frame), `keepActiveInputInView` (after the tree: the active input's windows scrolled), `revealMargin` |
+| `imlui.runtime.keyboard_reveal` | The field being typed in kept in view above the on-screen keyboard (namespace `imlui::keyboard`, see [On-screen keyboard](#on-screen-keyboard)): `fieldBounds` (a `TextField`'s or `SpinBox`'s whole field, this frame), `keepActiveInputInView` (after the tree: the active input's windows scrolled; right after the work rect changed, an input the frame left out held, with its keyboard request, and scrolled back to), `revealMargin` |
 | `imlui.runtime.draw_transform` | The visual props on the draw lists (namespace `imlui::draw`): `DrawMark` and `mark` (where an element's drawing begins), `DrawTransform` and `transform` (its vertices' alpha and positions, its clip rects, its child windows' draw lists, the foreground draw list's vertices), `setLayerBound` (a `Box` layer's bound) |
 
 ### UI (`src/imlui/ui/`)

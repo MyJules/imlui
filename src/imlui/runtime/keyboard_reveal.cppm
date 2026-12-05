@@ -10,7 +10,9 @@
 // the keyboard's top. It does so when the input becomes active, when the room above the keyboard changes (the keyboard
 // came up, slid, changed height, the window turned) and when the text is edited (the caret moved down a line), not on
 // other frames: the user may scroll the field out of view while typing. Nothing while the keyboard is down (a desktop):
-// ImGui's own scrolling applies there. Main thread only, like ImGui.
+// ImGui's own scrolling applies there; but right after a rotation or a resize, a field the new layout left out of view
+// (in a child window ImGui then skips, a Card) is scrolled back to, so its editing doesn't end. Main thread only, like
+// ImGui.
 export module imlui.runtime.keyboard_reveal;
 
 import std;
@@ -26,8 +28,9 @@ export namespace imlui::keyboard {
 void fieldBounds(ImVec2 min, ImVec2 max);
 /// After the tree (the host): scrolls the active text input's windows to keep it in view above the keyboard (see the
 /// top of this file). Right after the work rect changed (a rotation) it also holds an input being edited that the new
-/// layout's first frames left out, so its editing doesn't end. Returns true when it asked a window to scroll or
-/// held the input (the host renders another frame).
+/// layout's first frames left out, with the keyboard it asked for, and scrolls back to it (the keyboard down too: a
+/// rotation puts it down), so its editing doesn't end. Returns true when it asked a window to scroll or held the input
+/// (the host renders another frame).
 bool keepActiveInputInView();
 /// The margin kept above and below the field, in dp.
 inline constexpr float revealMargin = 16.0f;
@@ -43,6 +46,10 @@ namespace {
 ImRect field;
 int fieldFrame = -1;
 const ImGuiContext* fieldIn = nullptr;
+/// The window the field was drawn in, and its origin then (its position less its scroll): where the field is now when
+/// a frame leaves it out.
+const ImGuiWindow* fieldWindow = nullptr;
+ImVec2 fieldOrigin{};
 
 /// What the last reveal was for: the input, and the bottom of the room it had.
 ImGuiID revealedId = 0;
@@ -57,10 +64,56 @@ const ImGuiContext* workIn = nullptr;
 /// Frames after a change of the work rect the input being edited is held through.
 constexpr int resizeHoldFrames = 4;
 
+/// The room the field has: the bottom of the main viewport's work rect, or the keyboard's top when it is higher.
+float roomBottom() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const float keyboardTop = vp->Pos.y + vp->Size.y - inset();
+    return std::min(keyboardTop, vp->WorkPos.y + vp->WorkSize.y);
+}
+
+/// The scroll that brings [top, bottom] into [visTop, visBottom]: the top wins when it doesn't fit.
+float scrollDelta(float top, float bottom, float visTop, float visBottom) {
+    if (bottom - top > visBottom - visTop) return top - visTop;
+    if (bottom > visBottom) return bottom - visBottom;
+    if (top < visTop) return top - visTop;
+    return 0.0f;
+}
+
+/// Scrolls `from` and each window it is a child of so that `target` (screen coordinates) is in view above `bottom`,
+/// with the margin; `line` (the caret's) instead when the target doesn't fit, if there is one. True when it asked a
+/// window to scroll.
+bool scrollIntoView(ImGuiWindow* from, ImRect target, std::optional<ImRect> line, float bottom) {
+    const float margin = dp(revealMargin);
+    bool asked = false;
+    for (ImGuiWindow* w = from; w != nullptr;) {
+        ImRect visible = w->InnerClipRect;
+        visible.Max.y = std::min(visible.Max.y, bottom);
+        const float visTop = visible.Min.y + margin, visBottom = visible.Max.y - margin;
+        // A field taller than the room: its caret's line instead.
+        if (line && target.GetHeight() > visBottom - visTop) target = *line;
+        const float delta = scrollDelta(target.Min.y, target.Max.y, visTop, visBottom);
+        if (delta != 0.0f && w->ScrollMax.y > 0.0f) {
+            const float scroll = std::clamp(w->Scroll.y + delta, 0.0f, w->ScrollMax.y);
+            const float moved = scroll - w->Scroll.y;
+            if (moved != 0.0f) {
+                ImGui::SetScrollY(w, scroll);
+                target.Translate({0.0f, -moved});
+                if (line) line->Translate({0.0f, -moved});
+                asked = true;
+            }
+        }
+        w = (w->Flags & ImGuiWindowFlags_ChildWindow) ? w->ParentWindow : nullptr;
+    }
+    return asked;
+}
+
 /// A rotation can leave the input being edited out of a frame or two while the new layout settles (on Android the
-/// frames as the bars, the keyboard and the window's size change): ImGui would end its editing (an active item not
-/// submitted is dropped), and the backend's IME callback would stop the text input and put the keyboard down. Right
-/// after the work rect changed, such an input is kept alive and the IME data held as it was. True when it held one
+/// frames as the bars, the keyboard and the window's size change), or for good: Android puts the keyboard down as the
+/// window turns, so nothing reveals the field, and in the new layout it may be out of view inside a child window
+/// (a Card) ImGui then skips whole. ImGui would end its editing (an active item not submitted is dropped), and the
+/// backend's IME callback would stop the text input and put the keyboard down. Right after the work rect changed,
+/// such an input is kept alive, the IME data and the keyboard it asked for held as they were, and the windows it is in
+/// scrolled to where the field was (relative to its window) so the next frames draw it. True when it held one
 /// (another frame is wanted).
 bool holdThroughResize(ImGuiContext& g, ImGuiID id) {
     const int frame = ImGui::GetFrameCount();
@@ -80,15 +133,27 @@ bool holdThroughResize(ImGuiContext& g, ImGuiID id) {
         return false;
     ImGui::KeepAliveID(id);
     g.PlatformImeData = g.PlatformImeDataPrev;
+    // The field's keyboard, for the frames it isn't drawn: else the text input would switch to a plain one.
+    if (const std::optional<Options> asked = requested()) request(*asked);
+    // Only from a window placed on this frame (one culled keeps its old place, which a scroll already asked for
+    // doesn't move).
+    if (fieldIn == &g && g.ActiveIdWindow != nullptr && fieldWindow == g.ActiveIdWindow &&
+        g.ActiveIdWindow->LastFrameActive == frame) {
+        // Where the field is now: where it was in its window, which has moved with the layout. The caret's line (the
+        // held IME data's, drawn with the field) moves with it.
+        const ImGuiWindow* w = g.ActiveIdWindow;
+        const ImVec2 moved{w->Pos.x - w->Scroll.x - fieldOrigin.x, w->Pos.y - w->Scroll.y - fieldOrigin.y};
+        ImRect target = field;
+        target.Translate(moved);
+        std::optional<ImRect> line;
+        if (g.PlatformImeData.WantVisible) {
+            const ImVec2 caret = g.PlatformImeData.InputPos;
+            line = ImRect{caret, {caret.x + 1.0f, caret.y + g.PlatformImeData.InputLineHeight}};
+            line->Translate(moved);
+        }
+        scrollIntoView(g.ActiveIdWindow, target, line, roomBottom());
+    }
     return true;
-}
-
-/// The scroll that brings [top, bottom] into [visTop, visBottom]: the top wins when it doesn't fit.
-float scrollDelta(float top, float bottom, float visTop, float visBottom) {
-    if (bottom - top > visBottom - visTop) return top - visTop;
-    if (bottom > visBottom) return bottom - visBottom;
-    if (top < visTop) return top - visTop;
-    return 0.0f;
 }
 
 } // namespace
@@ -97,6 +162,9 @@ void fieldBounds(ImVec2 min, ImVec2 max) {
     field = {min, max};
     fieldFrame = ImGui::GetFrameCount();
     fieldIn = ImGui::GetCurrentContext();
+    const ImGuiWindow* w = ImGui::GetCurrentContext()->CurrentWindow;
+    fieldWindow = w;
+    fieldOrigin = w ? ImVec2{w->Pos.x - w->Scroll.x, w->Pos.y - w->Scroll.y} : ImVec2{};
 }
 
 bool keepActiveInputInView() {
@@ -109,43 +177,20 @@ bool keepActiveInputInView() {
         revealedId = 0;
         return false;
     }
-    const ImGuiViewport* vp = ImGui::GetMainViewport();
-    // The keyboard's top, and the work rect's bottom (the same while the keyboard is higher than the bars).
-    const float keyboardTop = vp->Pos.y + vp->Size.y - inset();
-    const float roomBottom = std::min(keyboardTop, vp->WorkPos.y + vp->WorkSize.y);
+    // The keyboard's top, or the work rect's bottom (the same while the keyboard is higher than the bars).
+    const float bottom = roomBottom();
     const bool fresh = revealedIn != g || revealedId != id;
-    if (!fresh && revealedBottom == roomBottom && !g->ActiveIdHasBeenEditedThisFrame) return false;
+    if (!fresh && revealedBottom == bottom && !g->ActiveIdHasBeenEditedThisFrame) return false;
     revealedId = id;
-    revealedBottom = roomBottom;
+    revealedBottom = bottom;
     revealedIn = g;
 
-    const float margin = dp(revealMargin);
     // The caret's line, where ImGui places the IME (this frame's, the input set it as it was drawn).
     const ImVec2 caret = g->PlatformImeData.InputPos;
-    ImRect line{caret, {caret.x + 1.0f, caret.y + g->PlatformImeData.InputLineHeight}};
+    const ImRect line{caret, {caret.x + 1.0f, caret.y + g->PlatformImeData.InputLineHeight}};
     const bool haveField = fieldIn == g && fieldFrame == ImGui::GetFrameCount();
-    ImRect target = haveField ? field : line;
-    bool asked = false;
-    for (ImGuiWindow* w = g->ActiveIdWindow; w != nullptr;) {
-        ImRect visible = w->InnerClipRect;
-        visible.Max.y = std::min(visible.Max.y, roomBottom);
-        const float visTop = visible.Min.y + margin, visBottom = visible.Max.y - margin;
-        // A field taller than the room: its caret's line instead.
-        if (haveField && target.GetHeight() > visBottom - visTop) target = line;
-        const float delta = scrollDelta(target.Min.y, target.Max.y, visTop, visBottom);
-        if (delta != 0.0f && w->ScrollMax.y > 0.0f) {
-            const float scroll = std::clamp(w->Scroll.y + delta, 0.0f, w->ScrollMax.y);
-            const float moved = scroll - w->Scroll.y;
-            if (moved != 0.0f) {
-                ImGui::SetScrollY(w, scroll);
-                target.Translate({0.0f, -moved});
-                line.Translate({0.0f, -moved});
-                asked = true;
-            }
-        }
-        w = (w->Flags & ImGuiWindowFlags_ChildWindow) ? w->ParentWindow : nullptr;
-    }
-    return asked;
+    return scrollIntoView(g->ActiveIdWindow, haveField ? field : line, haveField ? std::optional{line} : std::nullopt,
+                          bottom);
 }
 
 } // namespace imlui::keyboard
