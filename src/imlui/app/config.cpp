@@ -13,6 +13,7 @@ module imlui.app.config;
 import std;
 
 import imlui.log;
+import imlui.platform.app_assets;
 import imlui.platform.graphics_api;
 import imlui.platform.process;
 import imlui.resources;
@@ -126,6 +127,19 @@ bool isPakName(const fs::path& file) {
 /// The prefix of mount point `point` (`app` for `app:/x/`).
 std::string_view prefixOf(std::string_view point) { return point.substr(0, point.find(':')); }
 
+/// Mounts `pak` (nullptr: failed, `error` says why: logged) at its mount point. True when it was mounted.
+bool mountPak(Resources& resources, std::shared_ptr<PakMount> pak, const std::string& error,
+              std::vector<std::string>* mountPoints) {
+    if (!pak) {
+        log::warn("skipping {}", error);
+        return false;
+    }
+    const std::string at = pak->mountPoint(); // before the move below: argument order is unspecified
+    if (!resources.mount(at, std::move(pak))) return false;
+    if (mountPoints) mountPoints->push_back(at);
+    return true;
+}
+
 } // namespace
 
 int mountPaks(Resources& resources, const fs::path& folder, std::string_view skipPrefix,
@@ -144,16 +158,22 @@ int mountPaks(Resources& resources, const fs::path& folder, std::string_view ski
         // read whole. Neither call throws: a junk or huge file is an error like any other.
         const auto point = PakMount::readMountPoint(file, &error);
         if (point && !skipPrefix.empty() && prefixOf(*point) == skipPrefix) continue;
-        auto pak = point ? PakMount::open(file, &error) : nullptr;
-        if (!pak) {
-            log::warn("skipping {}", error);
-            continue;
-        }
-        const std::string at = pak->mountPoint(); // before the move below: argument order is unspecified
-        if (resources.mount(at, std::move(pak))) {
-            ++mounted;
-            if (mountPoints) mountPoints->push_back(at);
-        }
+        if (mountPak(resources, point ? PakMount::open(file, &error) : nullptr, error, mountPoints)) ++mounted;
+    }
+    return mounted;
+}
+
+int mountAssetPaks(Resources& resources, std::string_view skipPrefix, std::vector<std::string>* mountPoints) {
+    std::vector<std::string> paks = platform::listAppAssets(""); // none without app assets
+    std::erase_if(paks, [](const std::string& name) { return !isPakName(pathFromUtf8(name)); });
+    std::ranges::sort(paks);
+    int mounted = 0;
+    for (const std::string& name : paks) {
+        std::string error;
+        // Used in place (mapped from the APK when stored), so the header is no cheaper to read alone.
+        auto pak = PakMount::openAppAsset(name, &error);
+        if (pak && !skipPrefix.empty() && prefixOf(pak->mountPoint()) == skipPrefix) continue;
+        if (mountPak(resources, std::move(pak), error, mountPoints)) ++mounted;
     }
     return mounted;
 }
@@ -192,16 +212,24 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
     // Bottom of the stack: what the executable carries (nothing for a package that isn't embedded).
     for (const ResourcePackage& p : packages)
         if (p.files) res.mount(p.mountPoint, p.files);
-    // Archives next to the executable override embedded files. A packed package (IMLUI_PACK_RESOURCES=ON: no files,
-    // no source folder) has nothing else: one of them must hold its mount point.
+    // Archives next to the executable override embedded files, and so do those in an Android app's assets (where the
+    // executable is the system's app process, with nothing of the app next to it). A packed package
+    // (IMLUI_PACK_RESOURCES=ON: no files, no source folder) has nothing else: one of them must hold its mount point.
     std::vector<std::string> pakPoints;
     mountPaks(res, exeDir, replaced, &pakPoints);
+    mountAssetPaks(res, replaced, &pakPoints);
     for (const ResourcePackage& p : packages) {
         if (p.files || !p.sourceDir.empty()) continue;
-        if (std::ranges::none_of(pakPoints, [&](const std::string& at) { return p.mountPoint.starts_with(at); }))
-            log::error("the files of {} are packed (IMLUI_PACK_RESOURCES=ON), but no .pak archive next to the "
-                       "executable in '{}' provides them",
-                       p.mountPoint, utf8Lossy(exeDir));
+        if (std::ranges::none_of(pakPoints, [&](const std::string& at) { return p.mountPoint.starts_with(at); })) {
+            if constexpr (platform::hasAppAssets)
+                log::error("the files of {} are packed (IMLUI_PACK_RESOURCES=ON), but no .pak archive in the app's "
+                           "assets provides them",
+                           p.mountPoint);
+            else
+                log::error("the files of {} are packed (IMLUI_PACK_RESOURCES=ON), but no .pak archive next to the "
+                           "executable in '{}' provides them",
+                           p.mountPoint, utf8Lossy(exeDir));
+        }
     }
     // Loose files next to the executable override both: <exe folder>/<prefix>/ at <prefix>:/.
     for (const std::string& prefix : prefixes)

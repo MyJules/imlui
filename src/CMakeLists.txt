@@ -88,6 +88,10 @@ target_link_libraries(imlui_core PUBLIC Threads::Threads)
 if(WIN32)
     target_link_libraries(imlui_core PRIVATE dwmapi shell32 ole32 comctl32) # comctl32: SetWindowSubclass (window.cppm)
 endif()
+# imlui.platform.app_assets reads the APK's assets (AAssetManager: libandroid).
+if(ANDROID)
+    target_link_libraries(imlui_core PRIVATE android)
+endif()
 target_compile_features(imlui_core PUBLIC cxx_std_23)
 imlui_set_warnings(imlui_core)
 imlui_set_hardening(imlui_core) # -ftrapv in Debug, which imlui_lua already makes a usage requirement

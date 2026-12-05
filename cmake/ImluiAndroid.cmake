@@ -17,8 +17,10 @@
 #     through aapt2, libmain.so stripped, stored uncompressed and 16 KB-aligned (zipalign -P 16), signed with
 #     apksigner. Not built by `all`: `cmake --build <dir> --target <target>_apk`. With IMLUI_ANDROID_ABI_BUILDS (below)
 #     also <target>_multi_apk, the same APK with several ABIs: <runtime output dir>/<target>.apk. Everything else
-#     (warnings, imlui_add_resources) the app adds as for any target. The options other than ICON only matter on
-#     Android, and all are checked everywhere:
+#     (warnings, imlui_add_resources) the app adds as for any target. In a packed build (IMLUI_PACK_RESOURCES=ON) the
+#     .pak archives of <target> and of the library (their IMLUI_PAKS, ImluiResources.cmake) go into the APK's assets/,
+#     stored uncompressed, where defaultConfig() mounts them in place (imlui_add_resources may come after this call).
+#     The options other than ICON only matter on Android, and all are checked everywhere:
 #       PACKAGE       the application id, e.g. org.example.app (required on Android)
 #       LABEL         the name under the launcher icon (default: <target>); a string resource, imlui_app_label,
 #                     which RES_DIR may translate (values-fr/strings.xml)
@@ -288,6 +290,17 @@ function(imlui_add_app target)
     list(TRANSFORM all_java REPLACE "^(.*)$" "\"\\1\"" OUTPUT_VARIABLE quoted)
     list(JOIN quoted "\n" quoted)
     file(CONFIGURE OUTPUT ${work}/java_sources.txt CONTENT "${quoted}\n" @ONLY)
+    # The .pak archives for assets/ (packed builds): the app's and the library's, read at generate time, so
+    # imlui_add_resources may come after this call.
+    set(paks "$<TARGET_PROPERTY:${target},IMLUI_PAKS>")
+    if(TARGET imlui::imlui)
+        get_target_property(library imlui::imlui ALIASED_TARGET) # imlui's own build; an install embeds its files
+        if(library)
+            list(APPEND paks "$<TARGET_PROPERTY:${library},IMLUI_PAKS>")
+        endif()
+    endif()
+    set(paks "$<REMOVE_DUPLICATES:${paks}>")
+    file(GENERATE OUTPUT ${work}/assets.txt CONTENT "$<JOIN:${paks},\n>")
     set(common -DJAVA_HOME=${JAVA_HOME} -DWORK=${work} -DANDROID_JAR=${android_jar} -DBUILD_TOOLS=${build_tools}
                -DJAR=${jar} -P ${script})
     add_custom_command(OUTPUT ${work}/dex/classes.dex
@@ -299,8 +312,10 @@ function(imlui_add_app target)
                 -DSTRIP=${strip} -DMANIFEST=${work}/AndroidManifest.xml -DAPP_RES=${opt_RES_DIR}
                 -DMIN_SDK=${min_sdk} -DTARGET_SDK=${target_sdk} -DVERSION_CODE=${opt_VERSION_CODE}
                 -DVERSION_NAME=${opt_VERSION_NAME} -DKEYTOOL=${keytool} -DKEYSTORE=${opt_KEYSTORE}
-                -DKEY_ALIAS=${opt_KEY_ALIAS} -DKEYSTORE_PASS=${opt_KEYSTORE_PASS} -DKEY_PASS=${opt_KEY_PASS})
-    set(package_depends ${target} ${work}/dex/classes.dex ${work}/AndroidManifest.xml ${res_files} ${script})
+                -DKEY_ALIAS=${opt_KEY_ALIAS} -DKEYSTORE_PASS=${opt_KEYSTORE_PASS} -DKEY_PASS=${opt_KEY_PASS}
+                -DASSETS=${work}/assets.txt)
+    set(package_depends ${target} ${work}/dex/classes.dex ${work}/AndroidManifest.xml ${res_files} ${script}
+                        ${work}/assets.txt "${paks}")
     add_custom_command(OUTPUT ${apk}
         COMMAND ${CMAKE_COMMAND} ${package} -DAPK=${apk} ${common}
         DEPENDS ${package_depends}

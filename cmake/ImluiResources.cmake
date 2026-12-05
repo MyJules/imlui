@@ -29,7 +29,9 @@
 #              imlui_add_pak does (default: the option IMLUI_PACK_RESOURCES). With DEV_PATHS OFF the module then has
 #              only the mount points (`files` null, no source folder): defaultConfig() mounts the archive with the
 #              other *.pak there, and reports a package no archive provides; `mount()` mounts the archive. Several
-#              targets may pack one manifest under one name.
+#              targets may pack one manifest under one name. The archive is added to <target>'s property IMLUI_PAKS:
+#              an Android app's (imlui_add_app) go into its APK's assets/, with the library's, where defaultConfig()
+#              and `mount()` look for them there.
 #       PRIVATE    for a library <target>: the module is private to it (a PRIVATE file set: not importable by what
 #              links <target>, not installed). An executable's always is.
 #     The generated files go to <current binary dir>/imlui_resources/<target>/, so two targets may each generate a
@@ -387,7 +389,8 @@ endfunction()
 # The archive imlui_add_resources writes for <target> in a packed build (IMLUI_PACK_RESOURCES=ON): <name>.pak next to
 # the executables, where defaultConfig() and the generated module's mount() look for it. Several targets may pack the
 # same manifest under the same name (one archive serves them all); another manifest under a name already packed
-# would overwrite it, which is an error.
+# would overwrite it, which is an error. The archive's path is added to <target>'s IMLUI_PAKS, the archives an Android
+# app's APK carries in its assets (imlui_add_app: the app's own, and the library's).
 function(_imlui_add_packed_resources target manifest name)
     set(pak imlui_resources_pak_${name})
     get_property(packed GLOBAL PROPERTY _IMLUI_PACKED_${name})
@@ -395,11 +398,14 @@ function(_imlui_add_packed_resources target manifest name)
         _imlui_executables_folder(folder)
         imlui_add_pak(${pak} ${manifest} OUTPUT ${folder}/${name}.pak)
         set_property(GLOBAL PROPERTY _IMLUI_PACKED_${name} ${manifest})
+        set_property(GLOBAL PROPERTY _IMLUI_PACK_FILE_${name} ${folder}/${name}.pak)
     elseif(NOT packed STREQUAL manifest)
         message(FATAL_ERROR "imlui_add_resources(${target}): ${name}.pak already holds ${packed}; give ${manifest} "
                             "another NAME")
     endif()
     add_dependencies(${target} ${pak})
+    get_property(file GLOBAL PROPERTY _IMLUI_PACK_FILE_${name})
+    set_property(TARGET ${target} APPEND PROPERTY IMLUI_PAKS ${file})
 endfunction()
 
 function(imlui_add_pak name manifest)

@@ -193,8 +193,8 @@ Follow-ups not scheduled yet:
   the default and logcat compile, and an app's `libmain.so` links (arm64-v8a, x86_64) and runs on the emulator (SDL_GPU on Vulkan and OpenGL ES 3.0: start-up, touch,
   the on-screen keyboard, rotation, pause and resume), with the content inside the safe area of an edge-to-edge
   window ([The safe area](elements.md#the-safe-area)), from Android 10 (API 29) up, and an app is packaged by `imlui_add_app` with imlui's
-  `ImluiActivity`, no Gradle; left: real devices and resources from the APK's assets (an APK holds one ABI, or several
-  with `IMLUI_ANDROID_ABI_BUILDS`). SDL's surface counts the system gestures' insets in the safe area; `ImluiActivity`
+  `ImluiActivity`, no Gradle, with a packed build's `.pak` archives in its assets, one ABI per APK or several with
+  `IMLUI_ANDROID_ABI_BUILDS`; left: real devices. SDL's surface counts the system gestures' insets in the safe area; `ImluiActivity`
   filters them out (see Getting started), which SDL could do itself one day. iOS isn't started.
   Pen and touch input landed (touch scrolling with fling, nested scrolling and overscroll, `Canvas` pointer, hover and
   gesture events with every pen axis, a zoomable `ScrollView`; see [changelog](changelog.md)); left: checking it all on

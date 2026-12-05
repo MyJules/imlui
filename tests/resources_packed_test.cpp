@@ -19,6 +19,7 @@ import imlui.resources.package;
 import imlui.app.config;
 import imlui.embedded.imlui;
 import imlui.lua.errors;
+import imlui.platform.app_assets;
 import imlui.platform.process;
 import imlui.tools.resource_encoding;
 import imlui.tools.source_files;
@@ -657,6 +658,45 @@ TEST(PakMount, MountPointIsAFolderName) {
     const auto pak = PakMount::fromBytes(makePak(dir, "app:/ui", {{"a.txt", "a"}}), "pack", &error);
     ASSERT_TRUE(pak) << error;
     EXPECT_EQ(pak->mountPoint(), "app:/ui/");
+}
+
+// fromMemory() (an Android asset in place) serves the stored files from the bytes it was given, no copy, and keeps
+// their owner alive as long as the mount: the bytes outlive the caller's reference.
+TEST(PakMount, FromMemoryServesTheGivenBytesAndKeepsTheirOwner) {
+    const std::string payload = "stored as is";
+    const PakFile files[] = {{"a.txt", bytesOf(payload), payload.size(), false}};
+    auto owner = std::make_shared<const std::vector<std::byte>>(*writePak("app:/", files));
+    const std::span<const std::byte> archive{*owner};
+    std::weak_ptr<const std::vector<std::byte>> watch = owner;
+    std::string error;
+    auto pak = PakMount::fromMemory(archive, std::move(owner), "memory", &error);
+    ASSERT_TRUE(pak) << error;
+    EXPECT_EQ(pak->mountPoint(), "app:/");
+    const auto a = pak->read("a.txt");
+    ASSERT_TRUE(a);
+    EXPECT_EQ(a->text(), payload);
+    EXPECT_TRUE(a->bytes().data() >= archive.data() && a->bytes().data() < archive.data() + archive.size())
+        << "served from the given bytes";
+    EXPECT_FALSE(watch.expired()) << "the mount keeps the owner";
+    pak.reset();
+    EXPECT_TRUE(watch.expired()) << "and lets it go with it";
+
+    EXPECT_FALSE(PakMount::fromMemory(bytesOf("not an archive"), nullptr, "junk", &error));
+    EXPECT_NE(error.find("magic"), std::string::npos) << error;
+}
+
+// Off Android there are no app assets: openAppAsset() fails with a reason, mountAssetPaks() mounts nothing, and
+// defaultConfig() looks for archives next to the executable only.
+TEST(PakMount, NoAppAssetsOnTheDesktop) {
+    if constexpr (platform::hasAppAssets) GTEST_SKIP() << "a platform with app assets";
+    std::string error;
+    EXPECT_FALSE(PakMount::openAppAsset("imlui.pak", &error));
+    EXPECT_NE(error.find("imlui.pak"), std::string::npos) << error;
+    EXPECT_TRUE(platform::listAppAssets("").empty());
+    Resources res;
+    std::vector<std::string> points;
+    EXPECT_EQ(mountAssetPaks(res, {}, &points), 0);
+    EXPECT_TRUE(points.empty());
 }
 
 // Whatever lies next to the executable named *.pak, mountPaks() and PakMount::open() never throw and never read a

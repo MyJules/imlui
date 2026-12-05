@@ -7,7 +7,8 @@
 #                 (jar), so Android maps the library from the APK (extractNativeLibs="false"); zipalign -P 16 puts it
 #                 on a 16 KB boundary; apksigner signs with KEYSTORE (default: the debug keystore, created if missing).
 #                 With ABI_LIBS (the abis step's OUT), each other ABI's library too, as lib/<its ABI>/libmain.so; STAGE
-#                 is the folder it is put together in (default: WORK/apk)
+#                 is the folder it is put together in (default: WORK/apk). The files the file ASSETS lists (one per
+#                 line: the .pak archives) go in as assets/<file name>, uncompressed too, so they're read in place.
 #   STEP=abis     for each build folder of BUILDS (`|`-separated), cmake --build it --target TARGET, then find its
 #                 library where LIB is relative to BINARY_DIR and read its ABI from the ELF header; OUT gets a line
 #                 per ABI, `<abi>|<library>|<md5>`, rewritten only when it changes
@@ -95,6 +96,16 @@ elseif(STEP STREQUAL "package")
         endif()
     endforeach()
     file(COPY_FILE ${WORK}/dex/classes.dex ${stage}/classes.dex)
+    set(assets "")
+    if(ASSETS)
+        file(STRINGS ${ASSETS} asset_files)
+        foreach(file IN LISTS asset_files)
+            cmake_path(GET file FILENAME name)
+            file(MAKE_DIRECTORY ${stage}/assets)
+            file(COPY_FILE ${file} ${stage}/assets/${name})
+            set(assets -C ${stage} assets)
+        endforeach()
+    endif()
 
     set(aapt2 ${BUILD_TOOLS}/aapt2${exe})
     run(${aapt2} compile --dir ${WORK}/res -o ${stage}/res.zip)
@@ -112,9 +123,10 @@ elseif(STEP STREQUAL "package")
     run(${aapt2} link -o ${stage}/unaligned.apk -I ${ANDROID_JAR} --manifest ${MANIFEST}
         --min-sdk-version ${MIN_SDK} --target-sdk-version ${TARGET_SDK} --version-code ${VERSION_CODE}
         --version-name ${VERSION_NAME} ${stage}/res.zip ${overlay})
-    # Stored, not compressed: the library is mapped from the APK, and classes.dex too may be read in place.
+    # Stored, not compressed: the library is mapped from the APK, classes.dex too may be read in place, and so are
+    # the assets (the .pak archives).
     run(${JAR} --update --file ${stage}/unaligned.apk --no-manifest --no-compress -C ${stage} classes.dex
-        -C ${stage} lib)
+        -C ${stage} lib ${assets})
 
     run(${BUILD_TOOLS}/zipalign${exe} -f -P 16 4 ${stage}/unaligned.apk ${stage}/aligned.apk)
     run(${BUILD_TOOLS}/zipalign${exe} -c -P 16 4 ${stage}/aligned.apk)

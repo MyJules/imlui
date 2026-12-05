@@ -142,7 +142,7 @@ the install either way.
 |---|---|
 | target `imlui::imlui` | The library, with its C++20 modules (`import imlui;`, also `imgui` and the other wrappers) and its own embedded files (the Lua DSL, `src/resources/imlui.lua` and its parts in `src/resources/imlui/_dsl/`, the fonts). Linking it is enough, also for modules that `import imgui;`. In Debug it adds `-ftrapv` to the targets that link it: a BMI records that setting, and clang refuses to import a module built with a different one. As a subproject the target is also called `imlui`. |
 | `imlui_add_app(<target> <source>... [PACKAGE <id>] [LABEL <text>] ...)` | Creates `<target>` and links `imlui::imlui`: an executable, or on Android `libmain.so` and the target `<target>_apk` that packages the APK ([Your first Android app](#your-first-android-app)). The same `CMakeLists.txt` builds both. |
-| `imlui_add_resources(<target> <manifest> [NAME <name>] [EMBED ON\|OFF] [DEV_PATHS ON\|OFF] [PACK ON\|OFF])` | Embeds the files a manifest lists into `<target>` as module `imlui.embedded.<name>` ([Shipping an app](#shipping-an-app)); in dev builds it only records their folders ([Dev and ship builds](#dev-and-ship-builds)); in a packed build it writes them to `<name>.pak` next to the executables instead. `EMBED`, `DEV_PATHS` and `PACK` override `IMLUI_EMBED_RESOURCES`, `IMLUI_DEV_PATHS` and `IMLUI_PACK_RESOURCES` for this call. On Windows it also compiles the file icon (Explorer, a pinned task bar button) into an executable `<target>`: imlui's own unless `imlui_add_app`'s `ICON` or `imlui_set_app_icon` says otherwise. |
+| `imlui_add_resources(<target> <manifest> [NAME <name>] [EMBED ON\|OFF] [DEV_PATHS ON\|OFF] [PACK ON\|OFF])` | Embeds the files a manifest lists into `<target>` as module `imlui.embedded.<name>` ([Shipping an app](#shipping-an-app)); in dev builds it only records their folders ([Dev and ship builds](#dev-and-ship-builds)); in a packed build it writes them to `<name>.pak` next to the executables instead (in an Android app's APK, `imlui_add_app` puts it into `assets/`). `EMBED`, `DEV_PATHS` and `PACK` override `IMLUI_EMBED_RESOURCES`, `IMLUI_DEV_PATHS` and `IMLUI_PACK_RESOURCES` for this call. On Windows it also compiles the file icon (Explorer, a pinned task bar button) into an executable `<target>`: imlui's own unless `imlui_add_app`'s `ICON` or `imlui_set_app_icon` says otherwise. |
 | `imlui_set_app_icon(<target> <file.ico>\|NONE)` | The `.ico` compiled into executable `<target>` on Windows instead of imlui's own or `imlui_add_app`'s `ICON` (before or after `imlui_add_resources`, after `imlui_add_app`; e.g. a multi-size `.ico` drawn for small sizes); `NONE` compiles none in, for an app whose own `.rc` has an icon (id 1 would clash). Does nothing elsewhere. The window's own icon is the root's [`icon`](elements.md#applicationwindow) prop. |
 | `imlui_add_pak(<name> <manifest> [OUTPUT <file>])` | A target that builds a `.pak` archive (default: `<name>.pak` in `CMAKE_RUNTIME_OUTPUT_DIRECTORY`). |
 | `imlui_set_warnings(<target>)`, `imlui_set_hardening(<target>)` | imlui's warning policy (strict flags, `-Werror`) and Debug hardening ([CODE_STYLE.md](../CODE_STYLE.md#warnings-and-compiler-checks)), only on the targets you call them on. |
@@ -515,7 +515,9 @@ int main(int argc, char** argv) {
 ```
 
 `IMLUI_HOST_TOOLS_BUILD_DIR` lets both ABIs share one build of the resource tools (optional). `IMLUI_DEV_PATHS` is
-`OFF` by default when cross-compiling, so the app's resources are embedded: a device has no source tree.
+`OFF` by default when cross-compiling, so the app's resources are embedded: a device has no source tree. With
+`IMLUI_PACK_RESOURCES=ON` and `IMLUI_EMBED_RESOURCES=OFF` they go into the APK's assets as `.pak` archives instead
+(see Resources, below).
 
 **3. Build, install, run:**
 
@@ -562,7 +564,8 @@ from `JAVA_HOME` (else `javac` on `PATH`). When one is missing the configure war
 is missing, and `libmain.so` still builds. `<target>_apk` isn't part of `all` (a build preset can name it in
 `targets`). It runs javac (Java 11 bytecode) and d8 on SDL's Java side and imlui's activity (plus `JAVA_SOURCES`),
 aapt2 on the manifest and resources, adds `libmain.so` stripped and stored uncompressed (`extractNativeLibs="false"`:
-Android maps it from the APK), aligns it to 16 KB pages (`zipalign -P 16`) and signs it (`apksigner`).
+Android maps it from the APK), aligns it to 16 KB pages (`zipalign -P 16`) and signs it (`apksigner`). In a packed build the `.pak` archives go
+into `assets/`, stored uncompressed too (see Resources, below).
 
 `<target>_apk` holds one ABI: the ABI of its build. Phones are arm64-v8a, the emulator on a PC x86_64.
 
@@ -610,8 +613,18 @@ up by name: the keyboard's height). Everything else is local, so `--gc-sections`
 C++ runtime statically and hides it (`--exclude-libs` on the runtime's archives, in the toolchain file), so an app is
 one `libmain.so`, which needs only system libraries: `libc`, `libm`, `libdl`, `liblog`, `libandroid` and `libGLESv3`
 (and `libGLESv1_CM` and `libGLESv2`, which SDL links and which provide some of the same GL functions; every device has
-all three). Resources are embedded: `.pak` archives are looked for next to the executable, which on Android is the
-system's app process, and reading them from the APK's assets isn't written.
+all three).
+
+**Resources.** Embedded by default (`IMLUI_DEV_PATHS` is `OFF` when cross-compiling), so `libmain.so` carries them.
+A packed build (`-DIMLUI_PACK_RESOURCES=ON -DIMLUI_EMBED_RESOURCES=OFF`, as the desktop's `clang-pak` preset) keeps
+them out of the library: `imlui_add_app` puts the `.pak` archives of the app's target (its `imlui_add_resources`
+calls, which may come before or after `imlui_add_app`) and the library's `imlui.pak` into the APK's `assets/`,
+stored uncompressed like `libmain.so`. On Android the executable is the system's app process, so there is nothing
+next to it: `defaultConfig()` mounts every `*.pak` at the root of the APK's assets instead (`mountAssetPaks`, in file
+name order, where the desktop mounts those next to the executable), and a packed module's `mount()` opens its
+`<name>.pak` there. The archives are used in place (`AAssetManager`, `AAsset_getBuffer`: an asset stored
+uncompressed is mapped from the APK, not read into memory). Only the archives `imlui_add_resources` packs for the
+app's target and the library go in: there is no option yet for other assets.
 
 What else is in place:
 
@@ -632,7 +645,8 @@ What else is in place:
 On the emulator (Android 16, x86_64) an app starts on SDL_GPU with Vulkan when the emulator passes the host's GPU
 through (`-gpu host`), and on OpenGL ES 3.0 with SwiftShader's software GPU (no Vulkan for SDL_GPU there); it draws at
 the display's density, and its touch input, touch scrolling and fling, the on-screen keyboard, rotation and pausing
-and resuming (Home, then back to the app) work with both. Not done: a real device, resources from the APK's assets.
+and resuming (Home, then back to the app) work with both, and so does a packed build, its resources read from the
+APK's assets. Not done: a real device.
 
 **Edge to edge and the system bars.** imlui lays the content out inside the [safe area](elements.md#the-safe-area)
 SDL reports, and paints the background (and a bottom `NavigationBar`'s) under the bars. For that the window must be
