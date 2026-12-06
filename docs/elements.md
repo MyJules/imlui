@@ -1668,6 +1668,7 @@ ApplicationWindow { menuBar = MenuBar {
 | `wrap` | bool | `false` | Wraps at the available width (a fixed `Column`'s, a `Grid` cell's, ...). In a `Row`, wrapping text takes a share of the free width and wraps at it. |
 | `align` | `"start"` \| `"center"` \| `"end"` | `"start"` | Position of the line in the available width. Ignored while `wrap` is on. Aligned text fills: it is as wide as the available width (its offset and its line), and takes a share of a `Row`. |
 | `font` | string | `""` | A [font the theme declares](theming.md#fonts) (`"mono"`, or `"regular"` / `"medium"`), drawn at the style's size. `""` or an undeclared name: the style's own face. |
+| `size` | number | `0` (the style's) | The text's size in dp, in place of the style's: the style's face and weight at any size, larger than `displayLarge` too (`Text { "21°", style = "displayLarge", size = 96 }`, a hero number). Measured, laid out and rasterized at that size, so it is crisp at any zoom; at most 512 pixels (see [Typography](theming.md#typography)). A ramp's line height follows in proportion. Animatable. `0`, a negative or a non-finite size: the style's. |
 | `width` | size | `0` (the text's) | *Raw.* A box of the text's own: the text is that wide whatever it says, so a value that changes (a counter, a clock, digits in a proportional font) doesn't move what follows it. A line is placed in it by `align` and cut with an ellipsis when longer (several lines are clipped); wrapping text wraps at it. A fill or fill-minus width takes a share of a `Row` like any fill. |
 
 ### Icon
@@ -2221,6 +2222,9 @@ painter adds it.
 | `p:bezier(x1, y1, cx1, cy1, cx2, cy2, x2, y2, color, thickness)` | A stroked cubic Bézier curve from `(x1, y1)` to `(x2, y2)` with control points `(cx1, cy1)` and `(cx2, cy2)`; `color = "primary"`, `thickness = 1`. |
 | `p:quadBezier(x1, y1, cx, cy, x2, y2, color, thickness)` | A stroked quadratic Bézier curve with control point `(cx, cy)`; `color = "primary"`, `thickness = 1`. |
 | `p:path()` | A new empty [path](#canvas-paths). |
+| `p:save()`, `p:restore()` | Keep the [transform](#canvas-transforms) and go back to it; they nest. |
+| `p:translate(x, y)`, `p:rotate(angle, cx, cy)`, `p:scale(sx, sy)` | Move, turn (degrees clockwise, around `(cx, cy)` when given) or scale what is drawn after them: see [transforms](#canvas-transforms). |
+| `p:toLocal(x, y)`, `p:toCanvas(x, y)` | A canvas point (as `p.mouseX`, `p.mouseY`, a pointer event's `e.x`, `e.y`) in the transform's coordinates, and back. |
 
 Calling the painter outside `onPaint` raises an error. The methods from `p:polygon` on check their arguments: a
 coordinate, a radius or an angle that isn't a number, a `thickness` that is neither a number nor `nil`, stops or a
@@ -2295,7 +2299,8 @@ starts the subpath at its own first point (`lineTo`: the point; the curves: thei
 that starts with `arcTo` starts at the arc's start. A path keeps its commands in dp and flattens its curves when it is
 filled or stroked, in pixels, with as many points as keep the curve within 0.15 pixels: smooth at any size, DPI scale
 or zoom a script applies, and cheap when small. So a path can be built once (outside `onPaint` too) and drawn on every
-frame; only `fill` and `stroke` must run in `onPaint`. A path holds at most 65536 commands.
+frame, under the [transform](#canvas-transforms) of the moment (one shape drawn moved, turned or scaled); only
+`fill` and `stroke` must run in `onPaint`. A path holds at most 65536 commands.
 
 Strokes (`p:arc`, `p:bezier`, `p:quadBezier`, `path:stroke`) are ImGui's anti-aliased polylines, centered on the curve,
 with anti-aliased ends; they aren't pixel-snapped. Shapes out of the canvas's clip rect build no vertices.
@@ -2303,6 +2308,57 @@ with anti-aliased ends; they aren't pixel-snapped. Shapes out of the canvas's cl
 Limitations: a polygon or a subpath must not cross itself (ImGui's ear-clipping triangulation fills a self-intersecting
 one wrongly), and subpaths are filled one by one, so a path has no holes (no even-odd or nonzero rule) and overlapping
 translucent subpaths blend twice. Sharp corners of thick strokes are beveled, as ImGui draws them; the ends are butt.
+
+#### Canvas transforms
+
+`p:translate(x, y)`, `p:rotate(angle, cx, cy)` and `p:scale(sx, sy)` change the coordinates of everything drawn
+after them, as an HTML canvas's do: each applies inside the ones before it (`p:translate(100, 50); p:rotate(30)`
+turns about `(100, 50)`), to every method's points, sizes, radii, stroke widths, gradients and text. `rotate` turns
+clockwise by `angle` degrees ([angles](#canvas-angles)) about `(cx, cy)` when given (both or neither), else about the
+current origin; `scale`'s `sy` defaults to `sx`, and a negative scale mirrors. `p:save()` keeps the transform and
+`p:restore()` goes back to the last one kept; they nest (at most 1024 kept at once). Every `onPaint` starts with no
+transform, and the transform doesn't outlive it.
+
+```lua
+local ray, cloud -- built once: one wedge of a sun's rays (pointing right from the sun's center), a cloud
+Canvas { height = 200, animated = true, onPaint = function(_, p)
+    ray = ray or p:path():moveTo(14, -2):lineTo(30, 0):lineTo(14, 2):close()
+    cloud = cloud or p:path():arcTo(10, 0, 10, 90, 270):arcTo(26, -6, 14, 180, 360):arcTo(42, 0, 10, 270, 450):close()
+    p:save()
+    p:translate(80, 80)
+    p:rotate(p.time * 10) -- the rays turn slowly
+    for i = 0, 11 do
+        p:save(); p:rotate(i * 30); ray:fill("#ffe08a"); p:restore()
+    end
+    p:restore()
+    p:circle(80, 80, 11, "#ffd24a")
+    -- A cloud path kept in its own units, drawn moved and scaled.
+    p:save(); p:translate(150, 60); p:scale(1.6); cloud:fill("#ffffff"); p:restore()
+end }
+```
+
+What follows the transform, and how:
+
+- **Shapes** stay exact: points are mapped, curves and arcs are flattened at the size they show at (an arc under an
+  uneven scale is an elliptical one), and a circle under an uneven scale is an ellipse. While the transform only moves
+  and scales evenly (or keeps the axes, for a rect without rounding), `p:rect`, `p:circle` and `p:gradientRect` are
+  drawn as without one (pixel-snapped); turned or stretched, they are anti-aliased polygons.
+- **Stroke widths** scale by the transform's mean scale (the square root of its area factor); `p:line`'s by how much
+  the transform stretches across the line (a horizontal line under `scale(2, 1)` stays as thin). An uneven scale
+  doesn't make a stroke thicker on one side of a curve than the other, as an HTML canvas does.
+- **Gradients** turn and stretch with their shape: a linear one's stop lines go through the same local points, and a
+  radial one under an uneven scale or a skew is elliptical (`p:radialGradient` an elliptical glow).
+- **Text and icons** are rasterized at the size they show at (ImGui bakes glyphs at any size), so `p:scale(3)` draws
+  crisp text three times as large, at whole-pixel sizes, at most 512 pixels (past it, the glyphs are stretched);
+  turned, mirrored or stretched text is drawn upright at that size and its glyphs' quads are turned (the bitmaps are
+  sampled, not re-rasterized turned).
+- **A scale of 0** draws nothing (no error); `p:toLocal` then returns nothing.
+- `p.mouseX`, `p.mouseY` and pointer events stay in canvas coordinates: `local x, y = p:toLocal(p.mouseX, p.mouseY)`
+  gives the mouse in the transform's, for a hit test of a shape drawn under it.
+
+Misuse raises an error at the calling line: `p:restore()` without a `p:save()`, more than 1024 saved transforms, an
+argument that isn't a finite number. A `p:save()` left without its `p:restore()` when `onPaint` ends is reported
+(`Canvas.onPaint: 1 painter:save() without its restore()`); the next `onPaint` starts afresh anyway.
 
 #### A Canvas scene
 

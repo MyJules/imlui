@@ -720,3 +720,346 @@ TEST_F(DataTest, PainterChecksTheArgumentsOfTheNewMethods) {
         assert(errs.badStop:find("unknown role 'pirmary'", 1, true), errs.badStop))");
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
+
+// ------------------------------------------------------------------ painter: transforms
+
+namespace {
+
+/// The bounds of `vertices`' positions, relative to `origin`.
+std::pair<ImVec2, ImVec2> boundsOf(const std::vector<ImDrawVert>& vertices, ImVec2 origin) {
+    ImVec2 lo{std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
+    ImVec2 hi{std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
+    for (const ImDrawVert& v : vertices) {
+        lo = {std::min(lo.x, v.pos.x - origin.x), std::min(lo.y, v.pos.y - origin.y)};
+        hi = {std::max(hi.x, v.pos.x - origin.x), std::max(hi.y, v.pos.y - origin.y)};
+    }
+    return {lo, hi};
+}
+
+/// The opaque vertex of `vertices` nearest to `at` (relative to `origin`).
+ImDrawVert nearestOpaque(const std::vector<ImDrawVert>& vertices, ImVec2 origin, ImVec2 at) {
+    ImDrawVert best{};
+    float bestD = std::numeric_limits<float>::max();
+    for (const ImDrawVert& v : vertices) {
+        if (channels(v.col)[3] < 255) continue;
+        const float d = std::hypot(v.pos.x - origin.x - at.x, v.pos.y - origin.y - at.y);
+        if (d < bestD) {
+            bestD = d;
+            best = v;
+        }
+    }
+    return best;
+}
+
+} // namespace
+
+// translate, rotate and scale compose as a canvas 2D context's (each applies inside the ones before it), save() and
+// restore() nest, and toLocal() is toCanvas()'s inverse.
+TEST_F(DataTest, PainterTransformsComposeAndRestore) {
+    run(R"(
+        got = nil
+        root = Probe { Canvas { width = 100, height = 100,
+            onPaint = function(_, p)
+                local r = {}
+                local function at(name, x, y) local cx, cy = p:toCanvas(x, y); r[name] = { cx, cy } end
+                at("none", 1, 1)
+                p:save()
+                p:translate(10, 20)
+                p:rotate(90)
+                p:scale(2, 3)
+                at("composed", 1, 1) -- (2, 3), turned a quarter clockwise: (-3, 2), moved: (7, 22)
+                local lx, ly = p:toLocal(7, 22)
+                r.back = { lx, ly }
+                p:save()
+                p:scale(0.5)
+                at("nested", 2, 2)
+                p:restore()
+                at("restored", 1, 1)
+                p:restore()
+                at("outer", 1, 1)
+                p:rotate(180, 50, 50)
+                at("around", 40, 50)
+                p:rotate(30)
+                p:rotate(-30)
+                at("undone", 40, 50)
+                got = r
+            end } })");
+    frames();
+    run(R"(
+        local function near(name, x, y)
+            local v = got[name]
+            assert(math.abs(v[1] - x) < 1e-3 and math.abs(v[2] - y) < 1e-3,
+                   string.format("%s: %g, %g instead of %g, %g", name, v[1], v[2], x, y))
+        end
+        near("none", 1, 1)
+        near("composed", 7, 22)
+        near("back", 1, 1)
+        near("nested", 7, 22)
+        near("restored", 7, 22)
+        near("outer", 1, 1)
+        near("around", 60, 50)
+        near("undone", 60, 50))");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// Shapes follow the transform: a moved rect is a rect where it was moved to, a turned one a polygon whose corners
+// stick out, a moved path is drawn where each frame moves it, and an uneven scale makes a circle an ellipse.
+TEST_F(DataTest, PainterShapesFollowTheTransform) {
+    run(R"(
+        mode = "translate"
+        kept = nil
+        root = Probe { Canvas { width = 200, height = 200,
+            onPaint = function(_, p)
+                p:save()
+                if mode == "translate" then
+                    p:translate(30, 40)
+                    p:rect(0, 0, 20, 10, "#123456")
+                elseif mode == "rotate" then
+                    p:rotate(45, 100, 100)
+                    p:rect(80, 80, 40, 40, "#123456")
+                elseif mode == "path" then
+                    kept = kept or p:path():moveTo(0, 0):lineTo(10, 0):lineTo(10, 10):close()
+                    p:translate(50, 60)
+                    kept:fill("#123456")
+                    p:translate(100, 0)
+                    kept:fill("#123456")
+                elseif mode == "ellipse" then
+                    p:translate(100, 100)
+                    p:scale(2, 1)
+                    p:circle(0, 0, 40, "#123456")
+                end
+                p:restore()
+            end } })");
+    const ImVec2 o = [&] {
+        frames();
+        return probe().min();
+    }();
+    auto [lo, hi] = boundsOf(drawnVertices(0x563412u), o);
+    EXPECT_NEAR(lo.x, 30.0f, 1.0f);
+    EXPECT_NEAR(lo.y, 40.0f, 1.0f);
+    EXPECT_NEAR(hi.x, 50.0f, 1.0f);
+    EXPECT_NEAR(hi.y, 50.0f, 1.0f);
+
+    run(R"(mode = "rotate")");
+    frames();
+    std::tie(lo, hi) = boundsOf(drawnVertices(0x563412u), o);
+    const float half = 20.0f * std::numbers::sqrt2_v<float>; // the diagonal's half
+    EXPECT_NEAR(lo.x, 100.0f - half, 1.5f);
+    EXPECT_NEAR(hi.x, 100.0f + half, 1.5f);
+    EXPECT_NEAR(lo.y, 100.0f - half, 1.5f);
+    EXPECT_NEAR(hi.y, 100.0f + half, 1.5f);
+
+    run(R"(mode = "path")");
+    frames();
+    const std::vector<ImDrawVert> path = drawnVertices(0x563412u);
+    std::tie(lo, hi) = boundsOf(path, o);
+    EXPECT_NEAR(lo.x, 50.0f, 1.5f); // the anti-aliased fringe reaches past the corners
+    EXPECT_NEAR(hi.x, 160.0f, 1.5f);
+    EXPECT_NEAR(lo.y, 60.0f, 1.5f);
+    EXPECT_NEAR(hi.y, 70.0f, 1.5f);
+    EXPECT_FALSE(std::ranges::any_of(path, [&](const ImDrawVert& v) {
+        return v.pos.x - o.x > 62.0f && v.pos.x - o.x < 148.0f; // nothing between the two
+    }));
+
+    run(R"(mode = "ellipse")");
+    frames();
+    std::tie(lo, hi) = boundsOf(drawnVertices(0x563412u), o);
+    EXPECT_NEAR(hi.x - lo.x, 160.0f, 2.0f);
+    EXPECT_NEAR(hi.y - lo.y, 80.0f, 2.0f);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// A stroke scales with the transform: a line's width by how far the transform stretches across it (a horizontal
+// line under scale(2, 1) stays 1px, a vertical one gets 2px), a circle's outline by the uniform scale.
+TEST_F(DataTest, PainterStrokesScaleWithTheTransform) {
+    run(R"(
+        mode = "h"
+        root = Probe { Canvas { width = 100, height = 100,
+            onPaint = function(_, p)
+                if mode == "h" then p:scale(2, 1); p:line(5, 10, 40, 10, "#123456", 1)
+                elseif mode == "v" then p:scale(2, 1); p:line(10, 5, 10, 40, "#123456", 1)
+                elseif mode == "big" then p:scale(3); p:line(5, 10, 20, 10, "#123456", 1)
+                elseif mode == "ring" then p:scale(2); p:circle(20, 20, 10, "#123456", true, 2)
+                else p:circle(40, 40, 20, "#123456", true, 4) end
+            end } })");
+    const auto bounds = [&] {
+        frames();
+        return boundsOf(drawnVertices(0x563412u), probe().min());
+    };
+    auto [lo, hi] = bounds();
+    EXPECT_NEAR(hi.y - lo.y, 1.0f, 0.01f);
+    EXPECT_NEAR(hi.x - lo.x, 70.0f, 0.01f);
+    run(R"(mode = "v")");
+    std::tie(lo, hi) = bounds();
+    EXPECT_NEAR(hi.x - lo.x, 2.0f, 0.01f);
+    run(R"(mode = "big")");
+    std::tie(lo, hi) = bounds();
+    EXPECT_NEAR(hi.y - lo.y, 3.0f, 0.01f);
+    // A ring under scale(2) is the ring of twice the radius and width.
+    const auto ring = [&](std::string_view m) {
+        run(std::format(R"(mode = "{}")", m));
+        frames();
+        std::vector<ImVec2> out;
+        for (const ImDrawVert& v : drawnVertices(0x563412u))
+            out.push_back({v.pos.x - probe().min().x, v.pos.y - probe().min().y});
+        return out;
+    };
+    const std::vector<ImVec2> scaledRing = ring("ring"), plainRing = ring("plainRing");
+    ASSERT_EQ(scaledRing.size(), plainRing.size());
+    for (std::size_t i = 0; i < scaledRing.size(); ++i) {
+        EXPECT_NEAR(scaledRing[i].x, plainRing[i].x, 0.01f) << i;
+        EXPECT_NEAR(scaledRing[i].y, plainRing[i].y, 0.01f) << i;
+    }
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// Gradients turn and stretch with their shape: a vertical gradientRect turned a quarter runs right to left; a linear
+// fill under an uneven scale keeps its stop lines through the same local points (the points halfway along it have
+// the same color); a radial gradient under scale(2, 1) is an ellipse twice as wide as high.
+TEST_F(DataTest, PainterGradientsFollowTheTransform) {
+    run(R"(
+        mode = "turned"
+        root = Probe { Canvas { width = 200, height = 200,
+            onPaint = function(_, p)
+                if mode == "turned" then
+                    p:translate(100, 0)
+                    p:rotate(90)
+                    p:gradientRect(0, 0, 100, 100, { "#ff0000", "#0000ff" })
+                elseif mode == "stretched" then
+                    p:scale(2, 1)
+                    p:polygon({ 0, 0, 50, 0, 50, 50, 0, 50 },
+                        { linear = { "#ff0000", "#0000ff" }, from = { 0, 0 }, to = { 50, 50 } })
+                else
+                    p:scale(2, 1)
+                    p:radialGradient(50, 50, 40, { "#ff0000", "#0000ff" })
+                end
+            end } })");
+    frames();
+    const ImVec2 o = probe().min();
+    const std::vector<ImDrawVert> all = drawnVertices();
+    // Local top (red) is on the right after a quarter turn clockwise, local bottom (blue) on the left.
+    auto [r, g, b, a] = channels(nearestOpaque(all, o, {99, 50}).col);
+    EXPECT_GE(r, 245);
+    EXPECT_LE(b, 10);
+    std::tie(r, g, b, a) = channels(nearestOpaque(all, o, {1, 50}).col);
+    EXPECT_LE(r, 10);
+    EXPECT_GE(b, 245);
+
+    run(R"(mode = "stretched")");
+    frames();
+    const std::vector<ImDrawVert> stretched = drawnVertices();
+    const auto right = channels(nearestOpaque(stretched, o, {99, 1}).col); // local (50, 0): halfway
+    const auto low = channels(nearestOpaque(stretched, o, {1, 49}).col);   // local (0, 50): halfway
+    EXPECT_NEAR(right[0], low[0], 6);
+    EXPECT_NEAR(right[2], low[2], 6);
+    EXPECT_NEAR(right[0], 128, 12);
+    std::tie(r, g, b, a) = channels(nearestOpaque(stretched, o, {1, 1}).col);
+    EXPECT_GE(r, 245);
+    std::tie(r, g, b, a) = channels(nearestOpaque(stretched, o, {99, 49}).col);
+    EXPECT_GE(b, 245);
+
+    run(R"(mode = "radial")");
+    frames();
+    // The disc's vertices: mixes of red and blue (the window's own have other colors).
+    std::vector<ImDrawVert> disc;
+    for (const ImDrawVert& v : drawnVertices()) {
+        const auto [vr, vg, vb, va] = channels(v.col);
+        if (vg == 0 && vr + vb >= 250 && va > 0) disc.push_back(v);
+    }
+    const auto [lo, hi] = boundsOf(disc, o);
+    EXPECT_NEAR(hi.x - lo.x, 160.0f, 2.0f);
+    EXPECT_NEAR(hi.y - lo.y, 80.0f, 2.0f);
+    EXPECT_NEAR((lo.x + hi.x) * 0.5f, 100.0f, 1.0f);
+    std::tie(r, g, b, a) = channels(nearestOpaque(disc, o, {100, 50}).col);
+    EXPECT_GE(r, 245); // the center is the first stop
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// Text and icons follow the transform: scale(2) draws text twice as large (rasterized at that size), a quarter turn
+// swaps its width and height, and a turned icon is still drawn.
+TEST_F(DataTest, PainterTextFollowsTheTransform) {
+    run(R"(
+        mode = "plain"
+        root = Probe { Canvas { width = 300, height = 300,
+            onPaint = function(_, p)
+                p:translate(100, 100)
+                if mode == "scaled" then p:scale(2)
+                elseif mode == "turned" then p:rotate(90)
+                elseif mode == "icon" then p:rotate(30); p:icon(0, 0, "home", 24, "#123456"); return end
+                p:text(0, 0, "Hello", "#123456", "titleLarge")
+            end } })");
+    const auto size = [&] {
+        frames();
+        const auto [lo, hi] = boundsOf(drawnVertices(0x563412u), probe().min());
+        return ImVec2{hi.x - lo.x, hi.y - lo.y};
+    };
+    const ImVec2 plain = size();
+    ASSERT_GT(plain.x, 10.0f);
+    run(R"(mode = "scaled")");
+    const ImVec2 scaled = size();
+    EXPECT_NEAR(scaled.x / plain.x, 2.0f, 0.15f);
+    EXPECT_NEAR(scaled.y / plain.y, 2.0f, 0.15f);
+    run(R"(mode = "turned")");
+    const ImVec2 turned = size();
+    EXPECT_NEAR(turned.x, plain.y, 1.0f);
+    EXPECT_NEAR(turned.y, plain.x, 1.0f);
+    run(R"(mode = "icon")");
+    EXPECT_GT(size().x, 5.0f);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// restore() without save() and bad arguments raise; a save() left without its restore() is reported once onPaint
+// ends, and the transform doesn't leak into the next frame; a scale of 0 draws nothing.
+TEST_F(DataTest, PainterTransformMisuse) {
+    run(R"(
+        errs = {}
+        frame = 0
+        local function try(name, f) errs[name] = select(2, pcall(f)) or "no error" end
+        root = Probe { Canvas { width = 100, height = 100,
+            onPaint = function(_, p)
+                frame = frame + 1
+                if frame == 1 then
+                    try("restore", function() p:restore() end)
+                    try("translate", function() p:translate(0 / 0, 1) end)
+                    try("rotate", function() p:rotate("x") end)
+                    try("around", function() p:rotate(10, 5) end)
+                    try("scale", function() p:scale(1, 1 / 0) end)
+                    try("deep", function() for _ = 1, 2000 do p:save() end end)
+                    for _ = 1, 1024 do p:restore() end
+                    p:save()
+                    p:translate(50, 50) -- left saved: reported, and gone next frame
+                elseif frame == 2 then
+                    p:rect(0, 0, 10, 10, "#123456")
+                    p:save(); p:scale(0); p:rect(0, 0, 10, 10, "#654321"); p:text(0, 0, "x", "#654321")
+                    errs.collapsed = select("#", p:toLocal(1, 1))
+                    p:restore()
+                end
+            end } })");
+    frames();
+    bool reported = false;
+    for (const std::string& e : luaui::errors())
+        reported = reported || e.find("1 painter:save() without its restore()") != std::string::npos;
+    EXPECT_TRUE(reported);
+    luaui::clearErrors();
+    frames();
+    const auto [lo, hi] = boundsOf(drawnVertices(0x563412u), probe().min());
+    EXPECT_NEAR(lo.x, 0.0f, 1.0f);
+    EXPECT_NEAR(hi.x, 10.0f, 1.0f);
+    EXPECT_TRUE(drawnVertices(0x214365u).empty());
+    run(R"(
+        local expected = {
+            restore = "painter:restore: no save() to restore",
+            translate = "painter:translate: x must be a finite number",
+            rotate = "painter:rotate: angle must be a number, got string",
+            around = "painter:rotate: cy must be a number, got no value",
+            scale = "painter:scale: sy must be a finite number",
+            deep = "painter:save: at most 1024 saved transforms",
+        }
+        for name, text in pairs(expected) do
+            local e = tostring(errs[name])
+            assert(e:find(text, 1, true), name .. ": " .. e)
+            assert(e:match("^test:%d+: "), name .. " names the caller's line: " .. e)
+        end
+        assert(errs.collapsed == 0, tostring(errs.collapsed)))");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}

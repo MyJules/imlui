@@ -30,6 +30,10 @@ struct Gradient {
     ImVec2 from{}, to{};
     ImVec2 center{};
     float radius = 0.0f;
+    /// A radial gradient's warp: the linear map (row-major 2x2) applied to a point's offset from `center` before its
+    /// distance is measured, so its circles show as ellipses (the inverse of a Canvas painter transform that isn't a
+    /// rotation and uniform scale). The identity: circles. fillRadialGradient() draws circles whatever it is.
+    std::array<float, 4> warp{1.0f, 0.0f, 0.0f, 1.0f};
     std::vector<GradientStop> stops; ///< ascending positions; empty draws nothing
 
     /// The position along the gradient of the point `p`.
@@ -218,7 +222,12 @@ bool preparePolygon(ImDrawList* dl, std::span<const ImVec2> points) {
 } // namespace
 
 float Gradient::position(ImVec2 p) const {
-    if (kind == Kind::Radial) return radius > 0.0f ? std::sqrt(distance2(p, center)) / radius : 1.0f;
+    if (kind == Kind::Radial) {
+        if (!(radius > 0.0f)) return 1.0f;
+        const ImVec2 d{p.x - center.x, p.y - center.y};
+        const ImVec2 w{warp[0] * d.x + warp[1] * d.y, warp[2] * d.x + warp[3] * d.y};
+        return std::sqrt(w.x * w.x + w.y * w.y) / radius;
+    }
     const ImVec2 d{to.x - from.x, to.y - from.y};
     const float len2 = d.x * d.x + d.y * d.y;
     return len2 > 0.0f ? ((p.x - from.x) * d.x + (p.y - from.y) * d.y) / len2 : 0.0f;

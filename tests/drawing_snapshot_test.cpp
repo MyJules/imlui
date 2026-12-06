@@ -180,3 +180,59 @@ TEST(DrawingSnapshotTest, CanvasPainterScene) {
         scene.expectSnapshot(s == 1.0f ? "1x" : "2x", 0, 0, 240, 160);
     }
 }
+
+// The painter's transforms: a sun's rays as one wedge turned around the sun, a cloud path built once and drawn moved
+// and scaled, a rounded rect and a gradient rect turned, a glow squeezed into an ellipse, an outlined ellipse, turned
+// and mirrored text, a turned icon and a large scaled number (rasterized at its size, crisp).
+TEST(DrawingSnapshotTest, CanvasPainterTransforms) {
+    for (const float s : scales) {
+        Scene scene{"canvas painter transforms", s, 240, 160};
+        scene.run(R"(root = ApplicationWindow { titleBar = false, padding = 0, scrollable = false,
+            Canvas { width = 240, height = 160, onPaint = function(_, p)
+                p:rect(0, 0, 240, 160, "#20324f")
+                p:save()
+                p:translate(40, 40)
+                for i = 0, 11 do
+                    p:save()
+                    p:rotate(i * 30)
+                    p:polygon({ 14, -2, 30, 0, 14, 2 }, { linear = { "#ffe08a", "#ffe08a00" }, from = { 14, 0 }, to = { 30, 0 } })
+                    p:restore()
+                end
+                p:circle(0, 0, 11, "#ffd24a")
+                p:restore()
+
+                local cloud = p:path():arcTo(10, 0, 10, 90, 270):arcTo(26, -6, 14, 180, 360):arcTo(42, 0, 10, 270, 450):close()
+                for i, k in ipairs({ { 80, 40, 1 }, { 108, 30, 1.6 }, { 180, 60, 0.7 } }) do
+                    p:save()
+                    p:translate(k[1], k[2])
+                    p:scale(k[3])
+                    cloud:fill({ linear = { "#ffffff", "#c9d6e8" } })
+                    p:restore()
+                end
+
+                p:save(); p:rotate(20, 40, 110); p:rect(15, 95, 50, 30, "#5ec27a", 8); p:restore()
+                p:save(); p:rotate(-15, 110, 110); p:gradientRect(85, 95, 50, 30, { "#ff6b6b", "#6b8bff" }, { direction = "horizontal" }); p:restore()
+                p:save(); p:translate(185, 110); p:scale(1.8, 0.7)
+                p:radialGradient(0, 0, 20, { "#fff3b0", "#fff3b000" })
+                p:circle(0, 0, 18, "#ffffff", true, 1.5)
+                p:restore()
+
+                p:save(); p:rotate(-30, 20, 150); p:text(20, 140, "turned", "#ffffff", "labelLarge"); p:restore()
+                p:save(); p:translate(150, 140); p:scale(-1, 1); p:text(0, 0, "mirror", "#ffffff", "labelLarge"); p:restore()
+                p:save(); p:rotate(45, 225, 146); p:icon(225, 146, "home", 20, "#ffffff"); p:restore()
+                p:save(); p:translate(196, 0); p:scale(1.5); p:text(0, 0, "21", "#ffffff", "headlineSmall"); p:restore()
+            end } })");
+        scene.expectSnapshot(s == 1.0f ? "1x" : "2x", 0, 0, 240, 160);
+    }
+}
+
+// A Text larger than the type scale (`size`, a weather app's hero temperature): rasterized at its size at each scale,
+// so it is as crisp at 2x as at 1x (a bitmap scaled up would blur).
+TEST(DrawingSnapshotTest, TextLargerThanTheTypeScale) {
+    for (const float s : scales) {
+        Scene scene{"text larger than the type scale", s, 160, 110};
+        scene.run(R"(root = ApplicationWindow { titleBar = false, padding = 0, scrollable = false,
+            Text { "21" .. utf8.char(176), style = "displayLarge", size = 96 } })");
+        scene.expectSnapshot(s == 1.0f ? "1x" : "2x", 0, 0, 160, 110);
+    }
+}

@@ -253,8 +253,9 @@ struct LuaConvert<CanvasPainter> {
                 name,
                 "---The painter `p` of `Canvas.onPaint`: draws into the canvas, clipped to it, only while `onPaint` "
                 "runs (else it raises).\n"
-                "---Coordinates and sizes are in dp from the canvas's top-left corner; a color is a color spec or an "
-                "`{r, g, b, a}` table (anything else: the default).\n"
+                "---Coordinates and sizes are in dp from the canvas's top-left corner, under the transform "
+                "(`translate`, `rotate`, `scale`); a color is a color spec or an `{r, g, b, a}` table (anything else: "
+                "the default).\n"
                 "---@class CanvasPainter\n"
                 "---@field width number The canvas's width (dp).\n"
                 "---@field height number The canvas's height (dp).\n"
@@ -305,7 +306,20 @@ struct LuaConvert<CanvasPainter> {
                 "---@field quadBezier (fun(self: CanvasPainter, x1: number, y1: number, cx: number, cy: number, "
                 "x2: number, y2: number, color?: Color, thickness?: number)) A stroked quadratic Bezier curve "
                 "(`primary`, 1dp).\n"
-                "---@field path (fun(self: CanvasPainter): CanvasPath) A new empty path, to fill or stroke.\n");
+                "---@field path (fun(self: CanvasPainter): CanvasPath) A new empty path, to fill or stroke.\n"
+                "---@field save (fun(self: CanvasPainter)) Keeps the transform for `restore` (they nest).\n"
+                "---@field restore (fun(self: CanvasPainter)) Back to the transform of the last `save` not restored "
+                "yet; raises without one.\n"
+                "---@field translate (fun(self: CanvasPainter, x: number, y: number)) Moves what is drawn after it by "
+                "(x, y) dp.\n"
+                "---@field rotate (fun(self: CanvasPainter, angle: number, cx?: number, cy?: number)) Turns what is "
+                "drawn after it by `angle` degrees clockwise, around (cx, cy) (unset: the current origin).\n"
+                "---@field scale (fun(self: CanvasPainter, sx: number, sy?: number)) Scales what is drawn after it "
+                "(`sy` unset: `sx`); strokes and text scale too.\n"
+                "---@field toLocal (fun(self: CanvasPainter, x: number, y: number): number?, number?) The canvas point "
+                "(x, y) (as `mouseX`, `mouseY`) in the current transform's coordinates, for hit tests.\n"
+                "---@field toCanvas (fun(self: CanvasPainter, x: number, y: number): number, number) The point (x, y) "
+                "of the current transform's coordinates on the canvas (dp).\n");
             types.define(
                 "GradientStops",
                 "---A gradient's colors: `{c1, c2, ...}` evenly spaced, or `{{pos, c}, ...}` at positions 0..1 (stop 0 "
@@ -339,7 +353,7 @@ struct LuaConvert<CanvasPainter> {
                 "CanvasPath",
                 "---A path from `p:path()`: subpaths of lines, curves and arcs (dp from the canvas's top-left corner, "
                 "angles in degrees, 0: +x, clockwise), filled or stroked while `onPaint` runs (it can be kept and "
-                "drawn again). The building methods return the path.\n"
+                "drawn again, under the transform of the moment). The building methods return the path.\n"
                 "---@class CanvasPath\n"
                 "---@field moveTo (fun(self: CanvasPath, x: number, y: number): CanvasPath) Starts a subpath at "
                 "(x, y).\n"
@@ -452,11 +466,12 @@ void Canvas::render(Frame& frame) {
     ImDrawList* dl = frame.drawList();
     dl->PushClipRect(p, {p.x + w, p.y + h}, true);
     luaui::beginPaint(dl, p);
+    bool painted = false;
     {
         const luaui::ElementScope scope{state, n.index(), 2};
-        luaui::safeCall(state, scope.nargs(), 0);
+        painted = luaui::safeCall(state, scope.nargs(), 0);
     }
-    luaui::endPaint();
+    luaui::endPaint(painted);
     dl->PopClipRect();
 }
 

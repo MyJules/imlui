@@ -12,6 +12,7 @@ import imlui.resources;
 import imlui.resources.directory_mount;
 import imlui.theme.font_check;
 import imlui.theme.font_library;
+import imlui.theme.dpi;
 import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.test.headless_frame;
@@ -427,6 +428,97 @@ TEST_F(FontsTest, PainterTextTakesANamedFont) {
     EXPECT_NEAR(paintedWidth("mono") - plain, widthIn(mono, sample) - widthIn(m_builtinRegular, sample), 1.0f);
     EXPECT_NEAR(paintedWidth("unknown"), plain, 0.5f);       // undeclared: the style's face
     EXPECT_EQ(font(TextStyle::BodyLarge), m_builtinRegular); // the override ends with the call
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// ------------------------------------------------------------------ Text's size
+
+namespace {
+
+/// The glyph quads of the last frame in color `rgb`: each quad's height on screen over its height in the font atlas
+/// (1: the glyph's bitmap drawn pixel for pixel, rasterized at the size it shows at; 2: stretched twice as large).
+std::vector<float> glyphStretch(ImU32 rgb) {
+    std::vector<float> out;
+    const ImVec2 white = ImGui::GetIO().Fonts->TexUvWhitePixel;
+    const float texHeight = static_cast<float>(ImGui::GetIO().Fonts->TexData->Height);
+    for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+        for (int i = 0; i + 3 < list->VtxBuffer.Size; i += 4) {
+            const ImDrawVert& a = list->VtxBuffer[i];
+            const ImDrawVert& c = list->VtxBuffer[i + 2]; // AddText's quads: top-left, top-right, bottom-right, ...
+            if ((a.col & 0x00FFFFFFu) != (rgb & 0x00FFFFFFu) || (a.uv.x == white.x && a.uv.y == white.y)) continue;
+            const float uvHeight = (c.uv.y - a.uv.y) * texHeight;
+            if (uvHeight > 4.0f) out.push_back((c.pos.y - a.pos.y) / uvHeight);
+        }
+    return out;
+}
+
+} // namespace
+
+// `size` draws a style's face at any size, larger than displayLarge too: measured and drawn at that size, rasterized
+// at it (each glyph's bitmap drawn pixel for pixel, also at zoom 2), the override ending with the element.
+TEST_F(FontsTest, TextSizeDrawsAStyleAtAnySize) {
+    constexpr std::string_view hero = "21\xC2\xB0"; // 21°
+    ASSERT_EQ(m_h.run(std::format(
+                  R"(big = Probe {{ Text {{ "{0}", style = "displayLarge", size = 120, color = "#123456" }} }}
+                                     plain = Probe {{ Text {{ "{0}", style = "displayLarge", size = 0 }} }}
+                                     huge = Probe {{ Text {{ "{0}", size = 2000 }} }})",
+                  hero)),
+              "");
+    ImFont* face = font(TextStyle::DisplayLarge);
+    const auto widthAt = [&](float px) {
+        return face->CalcTextSizeA(px, 3.4e38f, 0.0f, hero.data(), hero.data() + hero.size()).x;
+    };
+    m_h.renderFrame("big");
+    const ImVec2 big = m_h.instance<test::LastItemProbe>("big")->size();
+    EXPECT_NEAR(big.y, 120.0f, 1.0f);
+    EXPECT_NEAR(big.x, widthAt(120.0f), 1.0f);
+    for (const float k : glyphStretch(0x563412u))
+        EXPECT_NEAR(k, 1.0f, 0.02f);
+    EXPECT_FALSE(glyphStretch(0x563412u).empty());
+    EXPECT_EQ(fontSize(TextStyle::DisplayLarge), textStyleInfo(TextStyle::DisplayLarge).size); // the scope ended
+
+    m_h.renderFrame("plain");
+    EXPECT_NEAR(m_h.instance<test::LastItemProbe>("plain")->size().y, linePixels(TextStyle::DisplayLarge), 1.0f);
+
+    // Past ImGui's largest font size, the size stops growing: no glyph larger than the atlas.
+    m_h.renderFrame("huge");
+    EXPECT_NEAR(m_h.instance<test::LastItemProbe>("huge")->size().y, maxTextPixels, 1.0f);
+
+    // At zoom 2: twice the pixels, rasterized at them.
+    setZoom(2.0f);
+    reapplyTheme();
+    m_h.renderFrame("big");
+    m_h.renderFrame("big");
+    EXPECT_NEAR(m_h.instance<test::LastItemProbe>("big")->size().y, 240.0f, 1.0f);
+    const std::vector<float> zoomed = glyphStretch(0x563412u);
+    EXPECT_FALSE(zoomed.empty());
+    for (const float k : zoomed)
+        EXPECT_NEAR(k, 1.0f, 0.02f);
+    setZoom(1.0f);
+    reapplyTheme();
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A size is the style's in every other way: its weight's face, and a design ramp's line height in proportion.
+TEST_F(FontsTest, TextSizeKeepsTheStylesFaceAndLineHeight) {
+    ASSERT_EQ(m_h.run(std::format(R"(medium = Probe {{ Text {{ "{0}", style = "labelLarge", size = 40 }} }}
+                                     regular = Probe {{ Text {{ "{0}", style = "bodyLarge", size = 40 }} }})",
+                                  sample)),
+              "");
+    EXPECT_NEAR(probedWidth("medium"), m_builtinMedium->CalcTextSizeA(40.0f, 3.4e38f, 0.0f, sample).x, 1.0f);
+    EXPECT_NEAR(probedWidth("regular"), m_builtinRegular->CalcTextSizeA(40.0f, 3.4e38f, 0.0f, sample).x, 1.0f);
+
+    // Fluent 2's body1: 14dp text on 20dp lines; at size 28, two lines are 40dp apart.
+    apply(R"(ui.theme { design = "fluent" })");
+    ASSERT_EQ(m_h.run(R"(two = Probe { Text { "one\ntwo", style = "bodyMedium", size = 28 } }
+                         one = Probe { Text { "one", style = "bodyMedium", size = 28 } })"),
+              "");
+    const float info = textStyleInfo(TextStyle::BodyMedium).lineHeight / textStyleInfo(TextStyle::BodyMedium).size;
+    ASSERT_GT(info, 1.0f);
+    m_h.renderFrame("one");
+    const float line = m_h.instance<test::LastItemProbe>("one")->size().y;
+    m_h.renderFrame("two");
+    EXPECT_NEAR(m_h.instance<test::LastItemProbe>("two")->size().y - line, std::round(line * info), 1.0f);
     EXPECT_TRUE(luaui::errors().empty());
 }
 
