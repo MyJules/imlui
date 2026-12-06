@@ -43,6 +43,9 @@ export namespace imlui::layout {
 /// Culling (imlui.ui.culling) lays out a child out of view by it, so a size still converging (a first frame, a Card
 /// whose window fits its content a frame later) is rendered until it stops changing instead of being kept stale.
 [[nodiscard]] std::optional<ImVec2> settledSize(ImGuiID id);
+/// `id`'s size isn't settled any more, if it is kept: what it was laid out in changed (its container's width) while it
+/// was out of view, so culling measures it again (lastSize() still returns it meanwhile).
+void unsettle(ImGuiID id);
 /// Notes that a layout placed `id` this frame by a width / height of `size` (its last size, an intrinsic size or a
 /// fallback): recordSize() later this frame compares it with the size `id` really had.
 void assumeWidth(ImGuiID id, float size);
@@ -230,6 +233,10 @@ std::optional<ImVec2> settledSize(ImGuiID id) {
     markUsed(*e);
     if (!e->settled || e->scale != dpiScale()) return std::nullopt;
     return e->size;
+}
+
+void unsettle(ImGuiID id) {
+    if (Entry* e = entries().find(id)) e->settled = false;
 }
 
 void assumeWidth(ImGuiID id, float size) { assume(id, 0, size); }

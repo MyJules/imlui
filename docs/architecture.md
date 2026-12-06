@@ -650,8 +650,10 @@ window over the area (a popup, a menu, a later window: the hovered window isn't 
 The renderer doesn't know where the controls inside an area are, and needn't: the OS asks about the point the pointer
 is at, and that point's frame is rendered by the time the press comes. A pointer move to a new point gets `Normal`
 first, so it reaches the app as a pointer move, the frame it starts probes that point, and the next question there (the
-press) gets the drag. A press in the same frame as the move (faster than a frame) is the app's: one click that
-doesn't drag. A frame that doesn't know the pointer keeps the last probe: once the OS takes the pointer into a caption
+press) gets the drag. A press in the same frame as the move (faster than a frame) reaches the app instead. The frame
+that gets it knows whether something took it: when nothing did, `publish` keeps the press (`window_drag::takePress`) and
+the Engine hands it to the OS after the frame (`Window::dragFromPress`: a posted `WM_NCLBUTTONDOWN` on `HTCAPTION` at the
+pressed point, while the button is still down; Windows only), so the window moves all the same. A frame that doesn't know the pointer keeps the last probe: once the OS takes the pointer into a caption
 drag, or the pointer leaves the client area for the caption (`WM_MOUSELEAVE`, which ImGui sees as the mouse leaving),
 the question is still about the point it stopped at. A frame drawn again before it is shown (a resize's extra passes)
 publishes again, the same areas. Each publish replaces the last: an element that stops rendering is no drag area on the
@@ -1131,7 +1133,9 @@ renders.
 A container walks its children through `Renderer::Culling`, which remembers them by position from the last frame, so
 a long list's culled children cost a few table reads and a cache lookup each (details: `imlui.ui.renderer`,
 `Renderer::Culling`). A culled child's cached size is kept but not re-recorded. Sizes depend on width and DPI scale:
-on a frame where the stack's width or `dpiScale()` changed, nothing is culled until sizes settle again. Turn culling
+on a frame where the stack's width or `dpiScale()` changed, nothing in or above the view is culled until sizes settle
+again, and what is below the view is laid out by its last size but has to settle again too (`layout::unsettle`), a few
+children a frame: a page made narrower doesn't keep the old width of what is out of view. Turn culling
 off with `ui.setCulling(false)` (every container; on again in a new Lua state) or `cull = false` on one container
 (its own children), for debugging and comparison.
 

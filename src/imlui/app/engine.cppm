@@ -769,6 +769,8 @@ void Engine::renderFrame() {
     windows::collect(); // the child windows of elements that died (imlui.runtime.owned_windows)
     if (!m_renderer.windowTitle().empty()) m_window.setTitle(m_renderer.windowTitle());
     applyPendingWindowSize();
+    // A press on a drag area that came before the hit test knew the point.
+    if (const std::optional<ImVec2> press = window_drag::takePress()) m_window.dragFromPress(press->x, press->y);
     applyPendingWindowAction();
 }
 
