@@ -24,12 +24,26 @@ target_compile_definitions(imlui_test_support PRIVATE IMLUI_RESOURCES_DIR="${PRO
 imlui_set_warnings(imlui_test_support)
 imlui_set_hardening(imlui_test_support)
 
+# The "flat" example skin (example_skin/, module example.flat_skin): a design added from outside the library, for the
+# tests only (imlui ships "material" and "fluent"). It links `imlui` alone, as an app's own module would, so it can
+# use nothing an app can't.
+add_library(imlui_example_skin STATIC)
+target_sources(imlui_example_skin
+    PUBLIC
+        FILE_SET CXX_MODULES
+        BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/example_skin
+        FILES ${CMAKE_CURRENT_SOURCE_DIR}/example_skin/flat_skin.cppm
+)
+target_link_libraries(imlui_example_skin PUBLIC imlui)
+imlui_set_warnings(imlui_example_skin)
+imlui_set_hardening(imlui_example_skin)
+
 # Unit tests (GoogleTest). Test files include <gtest/gtest.h> and import the modules they test.
 file(GLOB test_sources CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp)
 add_executable(imlui_tests ${test_sources})
 # imlui_pack_lib: the .pak writer and the resource encoding, for the round-trip tests (resources_packed_test).
-target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui imlui_testing imlui_pack_lib ext::lua ext::imgui
-                                          ext::spdlog ext::gtest_main)
+target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_example_skin imlui imlui_testing imlui_pack_lib
+                                          ext::lua ext::imgui ext::spdlog ext::gtest_main)
 imlui_set_warnings(imlui_tests)
 imlui_set_hardening(imlui_tests)
 # lua_library_test loads src/resources/imlui.lua (and its parts) from the source tree, other tests the Roboto fonts
@@ -97,7 +111,7 @@ target_link_libraries(imlui_smoke_host PRIVATE imlui)
 imlui_set_warnings(imlui_smoke_host)
 imlui_set_hardening(imlui_smoke_host)
 imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
-imlui_tidy_depends(imlui_test_support imlui_tests imlui_smoke_host)
+imlui_tidy_depends(imlui_test_support imlui_example_skin imlui_tests imlui_smoke_host)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
 # empty folder and started with IMLUI_DEV_PATHS=0 (no source tree) and IMLUI_EXIT_AFTER_FRAMES (quit after a few
