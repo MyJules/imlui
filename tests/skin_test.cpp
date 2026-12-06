@@ -340,7 +340,7 @@ TEST_F(SkinTest, ADesignRegisteredWithItsSkin) {
         k.controlHeight = 36.0f;
         return k;
     };
-    d.typeScale = materialTypeScale();
+    d.typeScale = material::typeScale();
     d.typeScale[static_cast<std::size_t>(TextStyle::BodyMedium)].size = 15.0f;
     d.regularFont = "imlui:/fonts/Selawik-Regular.ttf";
     auto icons = std::make_shared<IconSet>();
@@ -350,7 +350,7 @@ TEST_F(SkinTest, ADesignRegisteredWithItsSkin) {
     icons->sizes = {20};
     d.icons = icons;
     d.imguiStyle = [](const Theme& t, ImGuiStyle& st) {
-        materialImGuiStyle(t, st);
+        material::applyImGuiStyle(t, st);
         st.Colors[ImGuiCol_TextLink] = ImVec4{1, 0, 0, 1};
     };
     registerSkin("designed", d, [] { return std::make_unique<TestSkin>(); });
@@ -383,7 +383,7 @@ TEST_F(SkinTest, ADesignRegisteredWithItsSkin) {
 
     // Back to Material: its type scale, no icon set.
     applyTheme("theme {}");
-    EXPECT_EQ(typeScale(), materialTypeScale());
+    EXPECT_EQ(typeScale(), material::typeScale());
     EXPECT_EQ(iconSet(), nullptr);
 }
 
@@ -393,8 +393,41 @@ TEST_F(SkinTest, ASkinWithoutADesignTakesMaterials) {
     applyTheme(R"(theme { design = "test" })");
     EXPECT_EQ(&designFor("test"), &designFor("material"));
     EXPECT_EQ(skin().tokens(), designTokens(theme()));
-    EXPECT_EQ(skin().tokens().controlHeight, materialTokens().controlHeight);
-    EXPECT_EQ(typeScale(), materialTypeScale());
+    EXPECT_EQ(skin().tokens().controlHeight, material::tokens().controlHeight);
+    EXPECT_EQ(typeScale(), material::typeScale());
     EXPECT_EQ(iconSet(), nullptr);
     EXPECT_EQ(toHex(theme().seed), "#6750A4");
+}
+
+// Material is a design like Fluent: the registry registers material::design() under the theme layer's fallback name,
+// and every part of it is set. A default Design is neutral, no design's data: what the theme layer applies before any
+// design is registered.
+TEST_F(SkinTest, MaterialIsARegisteredDesign) {
+    EXPECT_EQ(fallbackDesign, material::designName);
+    ASSERT_TRUE(hasDesign(material::designName));
+    const Design& d = designFor(material::designName);
+    EXPECT_EQ(d.seed, material::seed);
+    EXPECT_EQ(toHex(material::seed), "#6750A4");
+    ASSERT_TRUE(d.tokens);
+    Theme t;
+    t.shape.extraLarge = 20.0f;
+    SkinTokens expected = material::tokens();
+    expected.overlayRadius = 20.0f;
+    EXPECT_EQ(d.tokens(t), expected);
+    EXPECT_EQ(material::tokensFor(t), expected);
+    EXPECT_EQ(d.typeScale, material::typeScale());
+    EXPECT_TRUE(d.regularFont.empty()); // the built-in Roboto faces
+    EXPECT_TRUE(d.mediumFont.empty());
+    EXPECT_EQ(d.icons, nullptr); // Material Icons, the base icon font
+    EXPECT_TRUE(d.imguiStyle);
+
+    const Design neutral;
+    EXPECT_FALSE(neutral.seed);
+    EXPECT_FALSE(neutral.tokens);
+    EXPECT_EQ(neutral.typeScale, baseTypeScale());
+    EXPECT_FALSE(neutral.imguiStyle);
+    for (const TextStyleInfo& style : baseTypeScale()) {
+        EXPECT_EQ(style.size, 16.0f) << style.name;
+        EXPECT_EQ(textStyleFromName(style.name).has_value(), true) << style.name;
+    }
 }

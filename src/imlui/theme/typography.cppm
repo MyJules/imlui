@@ -1,5 +1,5 @@
-// Typography: the type scale in use (Material 3's by default; a design brings its own as data, imlui.theme.theme's
-// Design) and the Roboto text fonts.
+// Typography: the type scale in use (each design brings its own as data, imlui.theme.theme's Design; the theme sets its
+// design's) and the text fonts (the font library's built-in Roboto faces until a theme names others).
 export module imlui.theme.typography;
 
 import std;
@@ -44,12 +44,13 @@ struct TextStyleInfo {
 
 /// A type scale: the size, weight and line height of every text style, indexed by TextStyle. A design maps its own
 /// type ramp onto these styles (imlui.theme.theme's Design::typeScale); each entry's `name` is the style's Lua name,
-/// as materialTypeScale() has it.
+/// as baseTypeScale() has it.
 using TypeScale = std::array<TextStyleInfo, static_cast<std::size_t>(TextStyle::Count)>;
 
-/// Material 3's type scale (Roboto: Regular for display, headline and body, Medium for titles and labels): the
-/// default, and the one textStyleFromName() reads the names from.
-[[nodiscard]] const TypeScale& materialTypeScale();
+/// The design-neutral type scale: every style named, at the 16dp base size, Regular. A Design's default, and the type
+/// scale in use until a design's replaces it (imlui.theme.theme's registerDesign() of the default theme's design, at
+/// static initialization, does so before any theme applies).
+[[nodiscard]] const TypeScale& baseTypeScale();
 
 /// Makes `scale` the type scale in use (a copy). The theme sets its design's, between frames.
 void useTypeScale(const TypeScale& scale);
@@ -104,30 +105,30 @@ namespace imlui {
 
 namespace {
 
-/// Material 3 type scale (Roboto: Regular for display/headline/body, Medium for titles/labels).
+/// The design-neutral scale (baseTypeScale()): each style's Lua name, at ImGui's 16dp base size, Regular.
 constexpr TypeScale textStyles = {{
-    {"displayLarge", 57, Weight::Regular},
-    {"displayMedium", 45, Weight::Regular},
-    {"displaySmall", 36, Weight::Regular},
-    {"headlineLarge", 32, Weight::Regular},
-    {"headlineMedium", 28, Weight::Regular},
-    {"headlineSmall", 24, Weight::Regular},
-    {"titleLarge", 22, Weight::Regular},
-    {"titleMedium", 16, Weight::Medium},
-    {"titleSmall", 14, Weight::Medium},
+    {"displayLarge", 16, Weight::Regular},
+    {"displayMedium", 16, Weight::Regular},
+    {"displaySmall", 16, Weight::Regular},
+    {"headlineLarge", 16, Weight::Regular},
+    {"headlineMedium", 16, Weight::Regular},
+    {"headlineSmall", 16, Weight::Regular},
+    {"titleLarge", 16, Weight::Regular},
+    {"titleMedium", 16, Weight::Regular},
+    {"titleSmall", 16, Weight::Regular},
     {"bodyLarge", 16, Weight::Regular},
-    {"bodyMedium", 14, Weight::Regular},
-    {"bodySmall", 12, Weight::Regular},
-    {"labelLarge", 14, Weight::Medium},
-    {"labelMedium", 12, Weight::Medium},
-    {"labelSmall", 11, Weight::Medium},
+    {"bodyMedium", 16, Weight::Regular},
+    {"bodySmall", 16, Weight::Regular},
+    {"labelLarge", 16, Weight::Regular},
+    {"labelMedium", 16, Weight::Regular},
+    {"labelSmall", 16, Weight::Regular},
 }};
 
 TypeScale currentScale = textStyles;
 
 } // namespace
 
-const TypeScale& materialTypeScale() { return textStyles; }
+const TypeScale& baseTypeScale() { return textStyles; }
 
 void useTypeScale(const TypeScale& scale) { currentScale = scale; }
 const TypeScale& typeScale() { return currentScale; }

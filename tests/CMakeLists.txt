@@ -54,7 +54,8 @@ target_compile_definitions(imlui_tests PRIVATE IMLUI_RESOURCES_DIR="${PROJECT_SO
 # element_reference_test checks docs/elements.md and the element classes' doc comments against the registered types.
 target_compile_definitions(imlui_tests PRIVATE IMLUI_DOCS_DIR="${PROJECT_SOURCE_DIR}/docs"
                                                IMLUI_ELEMENTS_DIR="${PROJECT_SOURCE_DIR}/src/imlui/ui/elements")
-# design_isolation_test reads every source file: only src/imlui/skin/fluent/ may know the Fluent design.
+# design_isolation_test reads every source file: only src/imlui/skin/fluent/ may know the Fluent design, and only
+# src/imlui/skin/material/ the Material design (each with the exceptions the test lists).
 target_compile_definitions(imlui_tests PRIVATE IMLUI_SOURCE_DIR="${PROJECT_SOURCE_DIR}/src")
 # An archive built through imlui_add_pak (the smoke app's scripts at app:/smoke/, manifest data/smoke_pak.lua), read
 # back by resources_packed_test.

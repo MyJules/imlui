@@ -2119,7 +2119,10 @@ measures every control the elements show, and gives the chrome some elements dra
 Material skin (`"material"` is made from `MaterialSkin`, a final subclass that only names itself): each of its
 virtual functions calls the `md::` widget the elements used to call. A skin
 of your own subclasses it (or `FluentSkin`, the built-in `"fluent"`) and overrides only the controls it draws
-differently; everything else stays what the base class draws. Register it by name, and a script selects it with
+differently; everything else stays what the base class draws. So **a skin's controls fall back to Material's** (the
+`Skin` base class's bodies are Material's `md::` widgets), while **a design's data has no fallback** and lives in its
+folder: Material's in `src/imlui/skin/material/`, Fluent's in `src/imlui/skin/fluent/`
+([Registering a design](#registering-a-design)). Register it by name, and a script selects it with
 the theme ([Designs](theming.md#designs)). [Adding a design](#adding-a-design) walks through a complete one:
 
 ```cpp
@@ -2230,11 +2233,11 @@ const bool squareInSuite = imlui::test::addConformanceSkin(
 heights, the control and overlay radii, the stroke, focus and underline widths, `buttonFill`, `paddingX`, `gap`,
 `iconSize`, `density` ([Tokens](theming.md#tokens)). Both skins draw from it. The Material skin (the `Skin` base
 class) returns `designTokens(theme())`: its design's tokens (Material's for `"material"` and for a skin registered
-without a design: `materialTokens()`, its overlay radius the theme's `shape.extraLarge`) with the theme's `tokens`
+without a design: `material::tokens()`, its overlay radius the theme's `shape.extraLarge`) with the theme's `tokens`
 overrides applied (`applyTokenOverrides`), made again whenever the theme changes. Each of its
 forwards makes `tokens()` the `md::` widgets' tokens for the call (`md::pushTokens`/`md::popTokens`, module
 `imlui.widgets.tokens`), so a `Skin` subclass that overrides `tokens()` restyles every Material control it keeps; an
-`md::` call outside a skin draws with `materialTokens()`. `FluentSkin` returns `fluent::tokensFor(theme())` the same way,
+`md::` call outside a skin draws with `material::tokens()`. `FluentSkin` returns `fluent::tokensFor(theme())` the same way,
 and its controls draw from it. A skin of your own can change the defaults:
 
 ```cpp
@@ -2268,9 +2271,11 @@ skin. Give the design the tokens ([Registering a design](#registering-a-design))
 A skin draws the controls; the rest of a look (the default seed, the tokens, the type ramp, the text faces, the icons,
 and ImGui's own style for scrollbars, popups, trees and menu bars) is its **design**, an `imlui::Design` (module
 `imlui.theme.theme`). Register both under one name with `registerSkin(name, design, factory)`, and
-`theme { design = name }` takes all of it; no core code needs to know the name. A default `Design` is Material's:
-start from it and set what differs. `registerSkin(name, factory)` alone keeps Material's design for the name (or the one
-`registerDesign(name, design)` gave it).
+`theme { design = name }` takes all of it; no core code needs to know the name. Set every part: a default `Design`
+is neutral, not Material's (its parts are the theme layer's own defaults, the table below). To start from Material's,
+copy `imlui::material::design()` (module `imlui.skin.material.design`, in `import imlui;`) or take its parts
+(`material::tokens()`, `material::typeScale()`, `material::applyImGuiStyle`). `registerSkin(name, factory)` alone draws
+with the fallback design's data (`"material"`'s) for the name (or the one `registerDesign(name, design)` gave it).
 
 ```cpp
 import std;
@@ -2283,15 +2288,15 @@ imlui::Design squareDesign() {
     d.seed = imlui::parseHex("#00696D");
     // Tokens under a theme, before its `tokens` overrides: what the skin's tokens() and the ImGui style read.
     d.tokens = [](const imlui::Theme&) {
-        imlui::SkinTokens k = imlui::materialTokens();
+        imlui::SkinTokens k = imlui::material::tokens();
         k.controlRadius = 0.0f;
         k.overlayRadius = 0.0f;
         return k;
     };
     // Type ramp: size, weight and line height of each TextStyle (here: Material's, a little tighter).
-    d.typeScale = imlui::materialTypeScale();
+    d.typeScale = imlui::material::typeScale();
     d.typeScale[static_cast<std::size_t>(imlui::TextStyle::BodyMedium)].lineHeight = 18.0f;
-    // Fonts: the Regular and Medium faces a theme's `fonts` leaves unset (empty: Roboto).
+    // Fonts: the Regular and Medium faces a theme's `fonts` leaves unset (empty: the built-in faces, Roboto).
     d.regularFont = "app:/fonts/Inter-Regular.ttf";
     d.mediumFont = "app:/fonts/Inter-Medium.ttf";
     // Icons: an icon font for the Material names it maps; the others stay Material Icons.
@@ -2302,7 +2307,7 @@ imlui::Design squareDesign() {
     d.icons = icons;
     // ImGui's own style under the "material" preset: start from Material's, then change it.
     d.imguiStyle = [](const imlui::Theme& t, ImGuiStyle& st) {
-        imlui::materialImGuiStyle(t, st);
+        imlui::material::applyImGuiStyle(t, st);
         st.ScrollbarRounding = 0.0f;
     };
     return d;
@@ -2315,14 +2320,14 @@ int main(int argc, char** argv) {
 }
 ```
 
-| `Design` member | What it does | Empty / default |
-|---|---|---|
-| `seed` | the seed of a Lua theme with the design and no `seed` | the `Theme`'s, `#6750A4` |
-| `tokens(theme)` | the design's `SkinTokens`; `designTokens(theme)` applies the theme's overrides over them | Material's |
-| `typeScale` | a `TypeScale`: one `TextStyleInfo` (size, `Weight`, line height) per `TextStyle` | `materialTypeScale()` |
-| `regularFont`, `mediumFont` | resource names of the text faces (`designFonts(theme)`) | Roboto |
-| `icons` | an `IconSet`: `font`, `codepoints`, `names` (Material name -> its name), `sizes` (design sizes as `_<size>` name suffixes, the nearest drawn) | Material Icons only |
-| `imguiStyle(theme, style)` | maps the theme onto `ImGuiStyle`; `applySchemeStyle` (the scheme, spacing and shape) and `materialImGuiStyle` (that plus the tokens) are there to start from | `materialImGuiStyle` |
+| `Design` member | What it does | Empty / default (neutral) | Material's (`material::design()`) |
+|---|---|---|---|
+| `seed` | the seed of a Lua theme with the design and no `seed` | the `Theme`'s own | `material::seed`, `#6750A4` |
+| `tokens(theme)` | the design's `SkinTokens`; `designTokens(theme)` applies the theme's overrides over them | `SkinTokens{}` | `material::tokens()`, overlay radius `shape.extraLarge` |
+| `typeScale` | a `TypeScale`: one `TextStyleInfo` (size, `Weight`, line height) per `TextStyle` | `baseTypeScale()`: 16dp Regular | `material::typeScale()` |
+| `regularFont`, `mediumFont` | resource names of the text faces (`designFonts(theme)`) | the built-in faces, Roboto | the built-in faces |
+| `icons` | an `IconSet`: `font`, `codepoints`, `names` (Material name -> its name), `sizes` (design sizes as `_<size>` name suffixes, the nearest drawn) | Material Icons only (the base icon font) | Material Icons only |
+| `imguiStyle(theme, style)` | maps the theme onto `ImGuiStyle`; `applySchemeStyle` (the scheme, spacing and shape) and `material::applyImGuiStyle` (that plus the tokens) are there to start from | `applySchemeStyle` | `material::applyImGuiStyle` |
 
 - **Your skin's own colors** come from the theme: the scheme's roles (`md::scheme()`), or a palette of your own made
   from `keyColor(theme())` (the seed, or a `primary` override), as Fluent's brand ramp is. Keep it in the skin's
@@ -2331,9 +2336,12 @@ int main(int argc, char** argv) {
   font is loaded the first time the design is applied.
 - **A design takes effect with the next theme applied**, between frames; registering the design of the theme in effect
   applies that theme again. Main thread only.
-- **The built-in `"fluent"`** is registered the same way, `registerSkin("fluent", fluent::design(), ...)`: its data is
-  all under `src/imlui/skin/fluent/` (`fluent::design()` in `imlui.skin.fluent.design`), and
-  `design_isolation_test` keeps it there. Read it as the full example.
+- **The built-in `"material"` and `"fluent"`** are registered the same way, `registerSkin("material",
+  material::design(), ...)` and `registerSkin("fluent", fluent::design(), ...)`, at static initialization: their data
+  is all under `src/imlui/skin/material/` (`material::design()` in `imlui.skin.material.design`) and
+  `src/imlui/skin/fluent/` (`fluent::design()` in `imlui.skin.fluent.design`), and `design_isolation_test` keeps it
+  there. Read Fluent's as the full example. Material's controls are the exception that stays outside its folder: they
+  are the `md::` widgets (`src/imlui/widgets/`), the `Skin` base class's bodies, which every skin falls back to.
 
 ### Element chrome
 
@@ -2390,17 +2398,17 @@ A design with only a `Design` and no overrides already looks different: every Ma
 - `seed`: `#E8590C`. A Lua theme with `design = "flat"` and no `seed` starts from it; the Material scheme the
   fallback controls draw with is generated from it, and the skin's one accent is `keyColor(theme())` (the seed, or the
   theme's `primary` override), so `theme { design = "flat", seed = "#006A6A" }` recolors the accent.
-- `tokens(theme)`: `materialTokens()` with `controlRadius` and `overlayRadius` 0 (square), `strokeWidth` 1,
+- `tokens(theme)`: `material::tokens()` with `controlRadius` and `overlayRadius` 0 (square), `strokeWidth` 1,
   `iconSize` 16 and `density` 0.875 (compact). The base `Skin::tokens()` returns them with the theme's `tokens`
   overrides applied, so a radio button or a text field, which "flat" doesn't draw, is square and compact too.
-- `typeScale`: `materialTypeScale()` with Body Medium and Label Large at 13dp and Label Large in Regular. Index it by
+- `typeScale`: `material::typeScale()` with Body Medium and Label Large at 13dp and Label Large in Regular. Index it by
   `TextStyle` (`d.typeScale[static_cast<std::size_t>(TextStyle::BodyMedium)]`).
 - `regularFont`, `mediumFont`: resource names of the faces; the example uses the bundled Selawik
   (`imlui:/fonts/...`), an app names its own (`app:/fonts/...`).
 - `icons`: an `IconSet` mapping six Material names (`close` -> `dismiss`, `check` -> `checkmark`, ...) to the bundled
   Fluent icon font at its 20px design size (`sizes = {20}`: the font's names end in `_20`). Every name it leaves out
   stays Material Icons. Keep one `shared_ptr` (a function-local static) so each theme applied reuses it.
-- `imguiStyle(theme, style)`: `materialImGuiStyle(t, st)`, then every rounding 0 and 1px window, popup and frame
+- `imguiStyle(theme, style)`: `material::applyImGuiStyle(t, st)`, then every rounding 0 and 1px window, popup and frame
   borders, so scrollbars, popups and trees match.
 
 **2. The `Skin` subclass** (`FlatSkin`). Override first what the eye meets most: `button`, `checkbox`,
@@ -2416,7 +2424,7 @@ A design with only a `Design` and no overrides already looks different: every Ma
   `endCard()` are kept, so `endCard` and `cardSize` need no override.
 - **Token scopes.** The base class pushes `tokens()` around its own forwards (`md::pushTokens`), so a Material
   control reads your tokens. An override that draws itself has nothing pushed: read `tokens()` (the skin's), not
-  `md::controlHeight()` and the like, which would read `materialTokens()` there. The example converts them once per
+  `md::controlHeight()` and the like, which would read `material::tokens()` there. The example converts them once per
   call (`metrics()`: `dp(controlHeight * density)`, whole-pixel strokes).
 - **Nested controls.** The Material composites (snackbar, spin box, dropdown, color field) draw their inner controls
   through the skin. Overriding `iconButton`, `menuItem`, `beginAnchoredMenu`/`endAnchoredMenu` or `textField`
@@ -2559,7 +2567,7 @@ skeleton.
 | `imlui.types.overload` | `overload<Args...>(&T::fn)`, `constOverload<Args...>(&T::fn)`: pick one of overloaded members |
 | `imlui.types.registry` | `TypeRegistry`: `registerType<T>`, `registerSingleton<T>` (reference or `shared_ptr`; a type with a `LuaConvert`, such as a list model, is that value as a global), `install`, `activate`, `sync`, `typeNames`, `singletonTypes`; it is the `RenderHost::Types` the renderer dispatches every element to |
 | `imlui.ui.elements.builtin` | `registerBuiltinTypes(TypeRegistry&)`: every built-in element |
-| `imlui.skin` | `Skin` (the Material skin; subclass it for another look), `MaterialSkin` and `FluentSkin` (the built-in `"material"` and `"fluent"`), `skin()` (the active one), `registerSkin(name, factory)` (`SkinFactory`), `registerSkin(name, design, factory)`, `hasSkin`, `skinNames` ([Skins](#skins)); `Design`, `registerDesign`, `designFor`, `designTokens` (`imlui.theme`) ([Registering a design](#registering-a-design)) |
+| `imlui.skin` | `Skin` (the Material skin; subclass it for another look), `MaterialSkin` and `FluentSkin` (the built-in `"material"` and `"fluent"`), `skin()` (the active one), `registerSkin(name, factory)` (`SkinFactory`), `registerSkin(name, design, factory)`, `hasSkin`, `skinNames` ([Skins](#skins)); the built-in designs' data, `material::design()` and `fluent::design()` with their parts; `Design`, `registerDesign`, `designFor`, `designTokens` (`imlui.theme`) ([Registering a design](#registering-a-design)) |
 
 `Engine` forwards `registerType<T>(name)` and both `registerSingleton(name, obj)` overloads to its registry, which
 `types()` returns. All of these come with `import imlui;`.

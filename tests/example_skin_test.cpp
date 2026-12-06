@@ -141,7 +141,7 @@ TEST_F(ExampleSkinTest, ItsDesignTakesEffect) {
     EXPECT_FLOAT_EQ(fontSize(TextStyle::BodyMedium), 13.0f);
     EXPECT_FLOAT_EQ(fontSize(TextStyle::LabelLarge), 13.0f);
     EXPECT_EQ(textStyleInfo(TextStyle::LabelLarge).weight, Weight::Regular);
-    EXPECT_FLOAT_EQ(fontSize(TextStyle::TitleLarge), textStyleInfo(TextStyle::TitleLarge, materialTypeScale()).size);
+    EXPECT_FLOAT_EQ(fontSize(TextStyle::TitleLarge), textStyleInfo(TextStyle::TitleLarge, material::typeScale()).size);
     // Fonts.
     EXPECT_EQ(designFonts(theme()).regular, "imlui:/fonts/Selawik-Regular.ttf");
     EXPECT_EQ(designFonts(theme()).medium, "imlui:/fonts/Selawik-Semibold.ttf");
@@ -166,7 +166,7 @@ TEST_F(ExampleSkinTest, ItsDesignTakesEffect) {
 
     // Back to Material: its type scale, no icon set, its tokens.
     applyTheme("theme {}");
-    EXPECT_EQ(typeScale(), materialTypeScale());
+    EXPECT_EQ(typeScale(), material::typeScale());
     EXPECT_EQ(iconSet(), nullptr);
     EXPECT_GT(skin().tokens().controlRadius, 0.0f);
 }
