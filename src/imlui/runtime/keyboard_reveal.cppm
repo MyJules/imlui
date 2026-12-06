@@ -47,13 +47,15 @@ namespace {
 ImRect field;
 int fieldFrame = -1;
 std::uint64_t fieldIn = 0; ///< its context's key (contextKey())
-/// The window the field was drawn in, and its origin then (its position less its scroll): where the field is now when
-/// a frame leaves it out.
-const ImGuiWindow* fieldWindow = nullptr;
+/// The window the field was drawn in (its ImGuiWindow::ID: a window an element made goes with it), and its origin then
+/// (its position less its scroll): where the field is now when a frame leaves it out. It may be a child window of the
+/// one the input was activated in (g.ActiveIdWindow): a Dialog's content that began to scroll in a region of its own.
+ImGuiID fieldWindow = 0;
 ImVec2 fieldOrigin{};
 
-/// What the last reveal was for: the input, and the bottom of the room it had.
+/// What the last reveal was for: the input, the window its field was in, and the bottom of the room it had.
 ImGuiID revealedId = 0;
+ImGuiID revealedWindow = 0;
 float revealedBottom = 0.0f;
 std::uint64_t revealedIn = 0;
 
@@ -138,11 +140,11 @@ bool holdThroughResize(ImGuiContext& g, ImGuiID id) {
     if (const std::optional<Options> asked = requested()) request(*asked);
     // Only from a window placed on this frame (one culled keeps its old place, which a scroll already asked for
     // doesn't move).
-    if (fieldIn == contextKey() && g.ActiveIdWindow != nullptr && fieldWindow == g.ActiveIdWindow &&
-        g.ActiveIdWindow->LastFrameActive == frame) {
+    if (ImGuiWindow* w = fieldIn == contextKey() ? ImGui::FindWindowByID(fieldWindow) : nullptr;
+        w != nullptr && g.ActiveIdWindow != nullptr && w->RootWindow == g.ActiveIdWindow->RootWindow &&
+        w->LastFrameActive == frame) {
         // Where the field is now: where it was in its window, which has moved with the layout. The caret's line (the
         // held IME data's, drawn with the field) moves with it.
-        const ImGuiWindow* w = g.ActiveIdWindow;
         const ImVec2 moved{w->Pos.x - w->Scroll.x - fieldOrigin.x, w->Pos.y - w->Scroll.y - fieldOrigin.y};
         ImRect target = field;
         target.Translate(moved);
@@ -152,7 +154,7 @@ bool holdThroughResize(ImGuiContext& g, ImGuiID id) {
             line = ImRect{caret, {caret.x + 1.0f, caret.y + g.PlatformImeData.InputLineHeight}};
             line->Translate(moved);
         }
-        scrollIntoView(g.ActiveIdWindow, target, line, roomBottom());
+        scrollIntoView(w, target, line, roomBottom());
     }
     return true;
 }
@@ -164,7 +166,7 @@ void fieldBounds(ImVec2 min, ImVec2 max) {
     fieldFrame = ImGui::GetFrameCount();
     fieldIn = contextKey();
     const ImGuiWindow* w = ImGui::GetCurrentContext()->CurrentWindow;
-    fieldWindow = w;
+    fieldWindow = w ? w->ID : 0;
     fieldOrigin = w ? ImVec2{w->Pos.x - w->Scroll.x, w->Pos.y - w->Scroll.y} : ImVec2{};
 }
 
@@ -180,18 +182,23 @@ bool keepActiveInputInView() {
     }
     // The keyboard's top, or the work rect's bottom (the same while the keyboard is higher than the bars).
     const float bottom = roomBottom();
-    const bool fresh = revealedIn != contextKey() || revealedId != id;
+    // The field drawn on this frame: from the window it is in (a child window of the one it was activated in, which
+    // it may have moved to: a Dialog's content that began to scroll), revealed again when that changed.
+    const bool haveField = fieldIn == contextKey() && fieldFrame == ImGui::GetFrameCount();
+    ImGuiWindow* window = haveField ? ImGui::FindWindowByID(fieldWindow) : nullptr;
+    if (!window || window->RootWindow != g->ActiveIdWindow->RootWindow) window = g->ActiveIdWindow;
+    const bool fresh = revealedIn != contextKey() || revealedId != id || revealedWindow != window->ID;
     if (!fresh && revealedBottom == bottom && !g->ActiveIdHasBeenEditedThisFrame) return false;
     revealedId = id;
+    // A window on its first frame doesn't know how far it scrolls yet: revealed again on the next.
+    revealedWindow = window->Appearing ? 0 : window->ID;
     revealedBottom = bottom;
     revealedIn = contextKey();
 
     // The caret's line, where ImGui places the IME (this frame's, the input set it as it was drawn).
     const ImVec2 caret = g->PlatformImeData.InputPos;
     const ImRect line{caret, {caret.x + 1.0f, caret.y + g->PlatformImeData.InputLineHeight}};
-    const bool haveField = fieldIn == contextKey() && fieldFrame == ImGui::GetFrameCount();
-    return scrollIntoView(g->ActiveIdWindow, haveField ? field : line, haveField ? std::optional{line} : std::nullopt,
-                          bottom);
+    return scrollIntoView(window, haveField ? field : line, haveField ? std::optional{line} : std::nullopt, bottom);
 }
 
 } // namespace imlui::keyboard

@@ -28,9 +28,15 @@ bool beginDialog(const char* title, bool* open, float width = 0.0f, std::string_
 void endDialog();
 
 /// beginDialog()'s behaviour, shared with the other skins' dialogs: opens the modal popup `title` while `*open`
-/// (centered in the main viewport, `minW`..`maxW` wide, at most 90% of its height, fitting its content) and begins it.
-/// The caller pushes its style before and pops it after. Returns whether it is shown; when it isn't, `*open` is false.
+/// (centered in the main viewport's work area, `minW`..`maxW` wide, at most modalMaxHeight() tall, fitting its
+/// content) and begins it. The modal itself never scrolls (no scrollbar, no wheel): content taller than that is
+/// clipped, unless the caller scrolls it in a region of its own (the Dialog element does, between its title and its
+/// actions). The caller pushes its style before and pops it after. Returns whether it is shown; when it isn't,
+/// `*open` is false.
 bool beginModal(const char* title, bool* open, float minW, float maxW);
+/// The tallest a modal begun by beginModal() is, pixels: 90% of the main viewport's work area (the safe area, above
+/// the on-screen keyboard while it is up), padding included.
+[[nodiscard]] float modalMaxHeight();
 /// After beginModal() returned true: closes and ends the modal when `*open` turned false, or on Escape or Back
 /// (back::dismissPressed: not while a text field is being typed in) unless a popup over it takes the key (a nested
 /// dialog, a menu opened from it, or one that the press closed: ImGui's nav did, in NewFrame) or it is inert
@@ -70,14 +76,20 @@ bool beginModal(const char* title, bool* open, float minW, float maxW) {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x * 0.5f, vp->WorkPos.y + vp->WorkSize.y * 0.5f},
                             ImGuiCond_Always, {0.5f, 0.5f});
-    ImGui::SetNextWindowSizeConstraints({minW, 0}, {maxW, vp->WorkSize.y * 0.9f});
+    ImGui::SetNextWindowSizeConstraints({minW, 0}, {maxW, modalMaxHeight()});
+    // It doesn't scroll itself: content that doesn't fit scrolls in a region of the caller's (see above), and a frame
+    // on which it doesn't yet (the content just grew past the limit) shows no ImGui scrollbar.
+    ImGui::SetNextWindowScroll({0.0f, 0.0f}); // nor by a scroll asked for it (the keyboard's reveal, keyboard nav)
     const bool shown = ImGui::BeginPopupModal(title, nullptr,
                                               ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize |
-                                                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove);
+                                                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove |
+                                                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     if (!shown) *open = false;
     else windows::note(); // the dialog's window, the element's
     return shown;
 }
+
+float modalMaxHeight() { return ImGui::GetMainViewport()->WorkSize.y * 0.9f; }
 
 bool closeModalOnRequest(bool* open) {
     if (!modalCloseRequested(open)) return false;

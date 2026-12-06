@@ -61,6 +61,8 @@ struct Box {
 
 /// Right edge of the current box (screen x): where a fill ends.
 [[nodiscard]] float boxRight();
+/// How far content may reach in the current box (screen x), where text wraps: its wrapRight, else its right edge.
+[[nodiscard]] float boxWrapRight();
 /// Width / height available at the cursor in the current box (>= 0): what a fill takes.
 [[nodiscard]] float availableWidth();
 [[nodiscard]] float availableHeight();
@@ -205,6 +207,11 @@ Box placedBySizeBox() {
 }
 
 float boxRight() { return current().right; }
+
+float boxWrapRight() {
+    const Box b = current();
+    return b.wrapRight.value_or(b.right);
+}
 
 float availableWidth() { return std::max(0.0f, current().right - ImGui::GetCursorScreenPos().x); }
 

@@ -55,6 +55,7 @@ import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.scroll_indicator;
 import imlui.ui.scroll_link;
+import imlui.ui.scroll_region;
 import imlui.ui.elements.stack_props;
 import imlui.runtime.layout_box;
 import imlui.ui.enum_names;
@@ -264,55 +265,6 @@ float requestedPixels(double dpValue, bool* clamped = nullptr) {
     return static_cast<float>(in);
 }
 
-/// One axis of the scroll a window takes as it begins on this frame: where a SetScrollY (or X) the content made last
-/// frame asked for (a ListView's anchor correction, positionViewAtIndex, keyboard navigation scrolling to an item),
-/// else where it is. As ImGui's Begin computes it from the pending target (CalcNextScrollFromScrollTargetAndClamp).
-float pendingScroll(float scroll, float target, float ratio, float snapDist, float scrollMax, float size, float deco) {
-    if (target >= std::numeric_limits<float>::max()) return scroll; // no target (FLT_MAX)
-    if (snapDist > 0.0f) {
-        // CalcScrollEdgeSnap: a target near an end goes to the end.
-        const float snapMax = scrollMax + size - deco;
-        if (target <= snapDist)
-            target = target * ratio;
-        else if (target >= snapMax - snapDist)
-            target = target + (snapMax - target) * ratio;
-    }
-    return std::clamp(std::round(target - ratio * (size - deco)), 0.0f, std::max(0.0f, scrollMax));
-}
-
-/// The scroll the child window (`id`, its ImGuiWindow::ID; 0: none yet) takes as it begins, without a touch delta;
-/// `last` when there is no such window.
-ImVec2 pendingScroll(ImGuiID id, ImVec2 last) {
-    const auto* w =
-        id != 0 ? static_cast<const ImGuiWindow*>(ImGui::GetCurrentContext()->WindowsById.GetVoidPtr(id)) : nullptr;
-    if (!w) return last;
-    return {pendingScroll(w->Scroll.x, w->ScrollTarget.x, w->ScrollTargetCenterRatio.x, w->ScrollTargetEdgeSnapDist.x,
-                          w->ScrollMax.x, w->SizeFull.x, w->DecoOuterSizeX1 + w->DecoInnerSizeX1 + w->DecoOuterSizeX2),
-            pendingScroll(w->Scroll.y, w->ScrollTarget.y, w->ScrollTargetCenterRatio.y, w->ScrollTargetEdgeSnapDist.y,
-                          w->ScrollMax.y, w->SizeFull.y, w->DecoOuterSizeY1 + w->DecoInnerSizeY1 + w->DecoOuterSizeY2)};
-}
-
-/// What a view whose inner rect is `inner` draws its content with while pulled `pulled` past its ends (pixels, per
-/// axis: negative past the start): stretched from the end it is pulled at by the pull (the content's edge there stays,
-/// the rest grows away from it), or shifted by it.
-draw::DrawTransform overscrollTransform(Overscroll effect, ImVec2 pulled, ImRect inner) {
-    draw::DrawTransform t;
-    if (effect == Overscroll::Bounce) {
-        t.offset = {-pulled.x, -pulled.y};
-        return t;
-    }
-    const ImVec2 size = inner.GetSize();
-    if (pulled.x != 0.0f && size.x > 0.0f) {
-        t.scale.x = 1.0f + std::abs(pulled.x) / size.x;
-        t.center.x = pulled.x < 0.0f ? inner.Min.x : inner.Max.x;
-    }
-    if (pulled.y != 0.0f && size.y > 0.0f) {
-        t.scale.y = 1.0f + std::abs(pulled.y) / size.y;
-        t.center.y = pulled.y < 0.0f ? inner.Min.y : inner.Max.y;
-    }
-    return t;
-}
-
 } // namespace
 
 void ScrollView::declare(TypeBuilder<ScrollView>& type) {
@@ -410,7 +362,7 @@ void ScrollView::render(Frame& frame) {
         if (m_requestX || m_requestY) {
             // A position a script set: through the restore (the content may change size on this frame: a zoom set
             // with it), and the fling it interrupts stops.
-            const ImVec2 base = pendingScroll(m_childWindow, m_scroll);
+            const ImVec2 base = scroll_region::pendingScroll(m_childWindow, m_scroll);
             m_scroll = {m_requestX.value_or(base.x), m_requestY.value_or(base.y)};
             m_requestX.reset();
             m_requestY.reset();
@@ -420,20 +372,8 @@ void ScrollView::render(Frame& frame) {
         if (m_restoreFrames > 0) ImGui::SetNextWindowScroll(m_scroll);
     }
     // A touch drag or fling that this view owns: the new scroll, applied as the window begins (ImGui clamps it to the
-    // range). Not while the scroll is being put back into a new window. The finger's delta adds to the scroll the
-    // window would take anyway (`base`), not to last frame's: the content may have moved it since (a ListView keeping
-    // its anchor row in place as rows above it are measured), and SetNextWindowScroll replaces that target.
-    ImVec2 touchWanted{0.0f, 0.0f};
-    ImVec2 base = m_scroll;
-    if (track && m_restoreFrames == 0) {
-        touchWanted = touch::scrollDelta(m_windowId);
-        if (touchWanted.x != 0.0f || touchWanted.y != 0.0f) {
-            base = pendingScroll(m_childWindow, m_scroll);
-            // SetNextWindowScroll leaves an axis given as negative alone.
-            ImGui::SetNextWindowScroll({touchWanted.x != 0.0f ? std::max(0.0f, base.x + touchWanted.x) : -1.0f,
-                                        touchWanted.y != 0.0f ? std::max(0.0f, base.y + touchWanted.y) : -1.0f});
-        }
-    }
+    // range; scroll_region::applyTouch). Not while the scroll is being put back into a new window.
+    if (track && m_restoreFrames == 0) scroll_region::applyTouch(m_windowId, m_childWindow, m_scroll);
 
     // Unset: the available width (the layout box), and ImGui's default height (0: the remaining space). Content wider
     // than the view shows a horizontal scrollbar, as content taller shows a vertical one.
@@ -470,21 +410,16 @@ void ScrollView::render(Frame& frame) {
         m_visible = window->InnerClipRect;
         m_hovered =
             ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
-        touch::scrolled(m_windowId, now, {ImGui::GetScrollMaxX(), ImGui::GetScrollMaxY()}, window->InnerRect.GetSize());
         // The content below a TopAppBar tells it whether it is scrolled (its on-scroll color, imlui.ui.scroll_link).
         // A view that only scrolls sideways (a row of chips) isn't that content, nor is one that doesn't scroll.
         if (m_scrollable && !(ImGui::GetScrollMaxY() <= 0.0f && ImGui::GetScrollMaxX() > 0.0f))
             scroll_link::report(now.y >= 1.0f);
-        // Not scrollable: touch drags aren't this view's (an enclosing one takes them). With onRefresh (and not
-        // refreshing already) it is pullable: it takes a vertical drag even when its content fits.
+        // Not scrollable: touch drags aren't this view's (an enclosing one takes them), nor is the wheel. With
+        // onRefresh (and not refreshing already) it is pullable: it takes a vertical drag even when its content fits.
         const bool refreshable = m_scrollable && hasRefreshHandler(frame);
-        touch::offer(m_windowId, m_hovered, m_scrollable && ImGui::GetScrollMaxX() > 0.0f,
-                     m_scrollable && ImGui::GetScrollMaxY() > 0.0f, m_zoomable, refreshable && !m_refreshing);
-        touch::holdActive(m_windowId);
-        // The wheel over a row that scrolls only sideways scrolls it sideways (touch::routeWheel).
-        if (m_scrollable)
-            touch::wheelOver(window->ID, m_hovered, now, {ImGui::GetScrollMaxX(), ImGui::GetScrollMaxY()});
-        pulled = touch::overscroll(m_windowId);
+        pulled = scroll_region::track(m_windowId, m_hovered, m_scrollable && ImGui::GetScrollMaxX() > 0.0f,
+                                      m_scrollable && ImGui::GetScrollMaxY() > 0.0f, m_zoomable,
+                                      refreshable && !m_refreshing, m_scrollable);
         if (refreshable || m_refreshing || m_refreshPull > 0.0f) updateRefresh(touch::pull(m_windowId));
         if (m_restoreFrames > 0) {
             // Restoring: keep m_scroll until the window took it (or the content got too short for it).
@@ -520,7 +455,7 @@ void ScrollView::render(Frame& frame) {
         }
         if (m_color) md::popSurface();
         if (overscrolled)
-            draw::transform(mark, overscrollTransform(effect, pulled, ImGui::GetCurrentWindow()->InnerRect));
+            draw::transform(mark, scroll_region::overscrollTransform(effect, pulled, ImGui::GetCurrentWindow()->InnerRect));
     }
     if (track && m_scrollable) drawScrollIndicator(m_scrollbars);
     if (track && visible) drawRefreshIndicator();

@@ -707,6 +707,17 @@ nested in one another) show one at a time: one whose `open` turns true while ano
 `false` and `onClosed` has run from the start of it, its content still renders meanwhile but takes no input, and a
 dialog opened again on the way out comes back from where it was. Under Material it closes at once.
 
+The dialog is at most 90% of the work area tall (the safe area, above the on-screen keyboard while it is up). Content
+taller than that scrolls between the title (and hero icon), which stay at the top, and the `actions`, which stay at the
+bottom, as Material 3's and Fluent 2's dialogs do: by a touch drag, with a fling and the design's overscroll (Material
+stretches, Fluent bounces) as in a [ScrollView](#scrollview), and by the mouse wheel. It shows the app's scrollbars
+(the [ApplicationWindow](#applicationwindow)'s `scrollbars`: ImGui's scrollbar at the dialog's right edge, or the
+overlay thumb on a phone). Under Material a 1dp `outlineVariant` divider runs across the dialog under the title while
+the content is scrolled down, and over the actions while there is more below; Fluent (v9's DialogBody) draws none.
+Content that fits renders as before, and the dialog fits it exactly; it scrolls from the frame after it no longer fits
+(a row added, the keyboard came up) and stops once it fits again. A text field being edited stays edited when the
+content starts to scroll, and is scrolled into view above the keyboard.
+
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `open` | bool | `false` | **two-way.** Shows the dialog. Closing it (Escape, Back) writes `false`. |
