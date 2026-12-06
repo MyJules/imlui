@@ -647,8 +647,9 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   backends' `info()` need a window: the smoke app logs `renderer()` in its `onQuit`, and each `smoke.*` test
   (`smoke_run.cmake`, label `gl`) checks that it names the renderer asked for, without a fallback.
 - `drawing_snapshot_test.cpp` compares screenshots of drawing that ImGui's `ImDrawList` placement decides (the Fluent
-  caption buttons at rest, the close button hovered, the restore glyph with its button hovered, and the Fluent check
-  mark, each at DPI scale 1 and 2) with golden PNGs in `tests/data/snapshots/drawing_snapshot_test/`, through the UI
+  caption buttons at rest, the close button hovered, the restore glyph with its button hovered, the Fluent check
+  mark, and a Canvas scene of the painter's gradients, glow, paths, concave polygon and curves, each at DPI scale 1
+  and 2) with golden PNGs in `tests/data/snapshots/drawing_snapshot_test/`, through the UI
   tests' CPU rasterizer and `imlui.testing.snapshots` ([Screenshots](ui-tests.md#screenshots)). No pixel may differ by
   more than 8/255, so a glyph's end moving by half a pixel after an ImGui update fails it. A mismatch writes the image
   taken and a diff under `imlui_tests-snapshots/` in the working folder; `IMLUI_UPDATE_SNAPSHOTS=1` writes the golden

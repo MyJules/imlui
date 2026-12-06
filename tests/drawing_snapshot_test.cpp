@@ -1,8 +1,9 @@
 // Screenshots of drawing that ImGui's ImDrawList semantics decide (imlui.testing.rasterizer, compared with golden PNGs
 // in tests/data/snapshots/drawing_snapshot_test/ through imlui.testing.snapshots, as t:snapshot does): the Fluent
-// caption buttons' glyphs and fills, and the Fluent check mark, at DPI scales 1 and 2. They draw with AddLine, AddRect
-// and AddPolyline directly, whose placement an ImGui update may change (1.93 made coordinates describe outlines), so
-// an update that moves them by a pixel or blurs them fails here.
+// caption buttons' glyphs and fills, the Fluent check mark, and a Canvas scene of the painter's gradients, polygons,
+// curves and paths, at DPI scales 1 and 2. They draw with AddLine, AddRect, AddPolyline and AddConcavePolyFilled
+// directly, whose placement an ImGui update may change (1.93 made coordinates describe outlines), so an update that
+// moves them by a pixel or blurs them fails here; the scene also shows a gradient's bands or a glow's ring.
 //
 // To accept new images (look at them first): IMLUI_UPDATE_SNAPSHOTS=1 imlui_tests --gtest_filter=DrawingSnapshotTest.*
 // A mismatch writes <name>.actual.png and <name>.diff.png under imlui_tests-snapshots/ in the working folder.
@@ -125,5 +126,57 @@ TEST(DrawingSnapshotTest, FluentCheckMark) {
         scene.run(R"(root = ApplicationWindow { titleBar = false, padding = 4, scrollable = false,
             Checkbox { checked = true } })");
         scene.expectSnapshot(s == 1.0f ? "checked-1x" : "checked-2x", 0, 0, 28, 28);
+    }
+}
+
+// A Canvas scene with the painter's polygons, gradients, curves and paths (a weather app's sky): a three-stop sky,
+// a sun's glow fading to transparent (no ring may show), a cloud and hills filled with gradients, a crescent moon of
+// two arcs, a lightning bolt (a concave polygon), waves of quadratic curves, an arc and a cubic curve.
+TEST(DrawingSnapshotTest, CanvasPainterScene) {
+    for (const float s : scales) {
+        Scene scene{"canvas painter scene", s, 240, 160};
+        scene.run(R"(root = ApplicationWindow { titleBar = false, padding = 0, scrollable = false,
+            Canvas { width = 240, height = 160, onPaint = function(_, p)
+                p:gradientRect(0, 0, 240, 160, { "#1b3a6b", { 0.55, "#4f86c6" }, { 1, "#f3c27a" } })
+                p:radialGradient(60, 70, 50, { "#fff3b0", { 0.25, "#ffe08080" }, "#ffd06000" })
+                p:circle(60, 70, 12, "#fff6d0")
+
+                -- The moon: the part of a circle outside another one, its two arcs meeting where the circles cross.
+                local x1, y1, r1, x2, y2, r2 = 212, 30, 14, 218, 25, 12
+                local dx, dy = x2 - x1, y2 - y1
+                local d = math.sqrt(dx * dx + dy * dy)
+                local toward = math.deg(math.atan(dy, dx))
+                local spread = math.deg(math.acos((r1 * r1 - r2 * r2 + d * d) / (2 * d * r1)))
+                local function angleFrom(x, y, a) -- the angle from (x, y) of the point at angle `a` on the first circle
+                    local px, py = x1 + r1 * math.cos(math.rad(a)), y1 + r1 * math.sin(math.rad(a))
+                    return math.deg(math.atan(py - y, px - x))
+                end
+                local a0, a1 = toward + spread, toward - spread + 360
+                local b1 = angleFrom(x2, y2, a1)
+                local b0 = angleFrom(x2, y2, a0)
+                if b1 < b0 then b1 = b1 + 360 end
+                p:radialGradient(x1, y1, 26, { "#ffffff40", "#ffffff00" })
+                p:path():arcTo(x1, y1, r1, a0, a1):arcTo(x2, y2, r2, b1, b0):close():fill("#f4f1de")
+
+                p:path():moveTo(0, 120):cubicTo(40, 95, 80, 100, 120, 115):cubicTo(160, 128, 200, 100, 240, 108)
+                    :lineTo(240, 160):lineTo(0, 160):close()
+                    :fill({ linear = { "#3f7d4a", "#1d3f26" }, from = { 0, 100 }, to = { 0, 160 } })
+
+                local cloud = p:path():arcTo(116, 54, 10, 135, 270):arcTo(134, 48, 14, 200, 340)
+                    :arcTo(152, 55, 10, 270, 405):close()
+                cloud:fill({ radial = { "#ffffff", "#c9d6e8" }, center = { 130, 44 }, radius = 30 })
+                cloud:stroke("#ffffff80", 1)
+
+                p:polygon({ 190, 70, 202, 70, 196, 88, 206, 88, 188, 118, 193, 95, 184, 95 }, "#ffe35a")
+
+                local waves = p:path():moveTo(0, 145)
+                for i = 0, 5 do
+                    waves:quadTo(i * 40 + 10, 139, i * 40 + 20, 145):quadTo(i * 40 + 30, 151, i * 40 + 40, 145)
+                end
+                waves:stroke("#9fd3ff", 2)
+                p:arc(120, 160, 70, 180, 360, "#ff6b6b80", 3)
+                p:bezier(10, 20, 40, 0, 70, 40, 100, 20, "#ffffff60", 1.5)
+            end } })");
+        scene.expectSnapshot(s == 1.0f ? "1x" : "2x", 0, 0, 240, 160);
     }
 }
