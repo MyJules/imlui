@@ -103,6 +103,12 @@ public:
     /// `thickness` in dp; 0 or less: the design's default (Material's 4dp).
     virtual void circularProgress(float fraction, float diameter, float thickness) const;
     [[nodiscard]] virtual ImVec2 circularProgressSize(float diameter) const;
+    /// A ScrollView's pull-to-refresh indicator (its `onRefresh`), drawn on `dl` centered at `center` (pixels):
+    /// `progress` is how far the pull went toward the threshold (1 there, more past it), `spinning` while it refreshes
+    /// (asks for frames). Material 3: a 40dp surfaceContainerHigh disc with a primary arc (md::refreshIndicator).
+    virtual void refreshIndicator(ImDrawList* dl, ImVec2 center, float progress, bool spinning) const;
+    /// The refresh indicator's diameter, pixels.
+    [[nodiscard]] virtual float refreshIndicatorSize() const;
 
     // Inputs
     virtual TextFieldResult textField(const char* id, std::string& value, const TextFieldOptions& o) const;
@@ -476,6 +482,14 @@ void Skin::circularProgress(float fraction, float diameter, float thickness) con
 ImVec2 Skin::circularProgressSize(float diameter) const {
     const TokenScope scope{tokens()};
     return md::circularProgressSize(diameter);
+}
+void Skin::refreshIndicator(ImDrawList* dl, ImVec2 center, float progress, bool spinning) const {
+    const TokenScope scope{tokens()};
+    md::refreshIndicator(dl, center, progress, spinning);
+}
+float Skin::refreshIndicatorSize() const {
+    const TokenScope scope{tokens()};
+    return md::refreshIndicatorSize();
 }
 
 TextFieldResult Skin::textField(const char* id, std::string& value, const TextFieldOptions& o) const {

@@ -110,6 +110,8 @@ public:
     [[nodiscard]] ImVec2 progressSize(float width) const override;
     void circularProgress(float fraction, float diameter, float thickness) const override;
     [[nodiscard]] ImVec2 circularProgressSize(float diameter) const override;
+    void refreshIndicator(ImDrawList* dl, ImVec2 center, float progress, bool spinning) const override;
+    [[nodiscard]] float refreshIndicatorSize() const override;
     // ======== end (A) ========
 
     // ======== (B) inputs ========
@@ -261,6 +263,10 @@ void FluentSkin::circularProgress(float fraction, float diameter, float thicknes
     fluent::circularProgress(look(), fraction, diameter, thickness);
 }
 ImVec2 FluentSkin::circularProgressSize(float diameter) const { return fluent::circularProgressSize(look(), diameter); }
+void FluentSkin::refreshIndicator(ImDrawList* dl, ImVec2 center, float progress, bool spinning) const {
+    fluent::refreshIndicator(look(), dl, center, progress, spinning);
+}
+float FluentSkin::refreshIndicatorSize() const { return fluent::refreshIndicatorSize(look()); }
 // ======== end (A) ========
 
 // ======== (B) inputs ========
