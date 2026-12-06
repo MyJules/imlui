@@ -27,6 +27,7 @@
 ---@field where? fun(el: table): boolean only elements for which this returns true
 ---@field index? integer the `index`th match (1-based) in tree order, instead of the only one
 ---@field hidden? boolean also elements not on screen (an If's other branch, a hidden page, a ListView's cached rows)
+---@field part? string a named piece of the element, its rect instead of the element's: the snackbar's `"action"`, `"close"`
 
 ---Where an element is: dp from the window's top-left.
 ---@class uitest.Rect
@@ -177,6 +178,18 @@ function T:resize(width, height) end
 ---@param name string letters, digits, `.`, `-`, `_`
 ---@param opts? uitest.SnapshotOptions
 function T:snapshot(name, opts) end
+
+---Options of `t:setDate`.
+---@class uitest.DateOptions
+---@field utcOffset? integer the time zone from now on, seconds east of UTC (`3600`: UTC+1); os.date's local time is UTC plus it
+---@field zone? string the zone's name os.date's `%Z` shows (default `"UTC"`, `"UTC+01:00"`, ...)
+
+---Sets the wall clock that `os.time()` and `os.date()` read (pinned in every test, moving with the app's clock): `when`
+---is the Unix time, or a date `"YYYY-MM-DD[THH:MM[:SS]]"` in the zone's local time (or with `"Z"` / `"+HH:MM"` after
+---it), nil to keep the instant. Each test starts at 2026-01-15 12:00:00 UTC, in UTC.
+---@param when? integer|string
+---@param opts? uitest.DateOptions
+function T:setDate(when, opts) end
 
 ---Logs its arguments at info level, prefixed with the test's name.
 ---@param ... any

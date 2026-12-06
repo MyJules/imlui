@@ -24,6 +24,9 @@ export namespace imlui {
 /// Signals: onAction(self)
 /// Two-way: shownAt
 ///
+/// While it shows, rectOf finds the bar, and its buttons as the parts "action" and "close" (rectOf(snackbar,
+/// "action")): UI tests click them.
+///
 /// It slides in at `shownAt`, fades out after `duration` and then writes shownAt = -1. The action or the close
 /// icon start the fade-out (they move `shownAt` back). A duration that isn't a finite number >= 0 is reported, and the
 /// default (4000) is used.
@@ -128,6 +131,13 @@ void Snackbar::render(Frame& frame) {
         frame.requestFrameAfter(dur - age);
     const SnackbarResult r = skin().snackbar(
         {.message = m_text, .body = m_body, .action = m_actionText, .intent = m_intent, .closeIcon = m_closable}, t);
+    // Where it showed, for rectOf: the bar, and its buttons as the parts "action" and "close".
+    const auto shown = [&](const DrawnRect& rect, std::string_view part) {
+        if (!rect.empty()) frame.recordRect({rect.x, rect.y}, {rect.width, rect.height}, part);
+    };
+    shown(r.bar, {});
+    shown(r.action, "action");
+    shown(r.close, "close");
     const bool acted = r.acted;
     if (r.closed || acted) {
         // fade out now

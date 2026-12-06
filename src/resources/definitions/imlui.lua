@@ -701,10 +701,13 @@ function requestFrame(ms) end
 
 ---Where an element was laid out on the last frame rendered, in dp from the window's top-left (the layout's rect, not
 ---moved by `offsetX` / `scale`), or nil when it wasn't rendered on that frame (culled, hidden, not in the tree) or isn't
----visual. `target`: an element, or the id of one in the app scope. For UI tests and tools, not per frame.
+---visual. An open Dialog or ModalNavigationDrawer and a shown snackbar have the rect where they show. `target`: an
+---element, or the id of one in the app scope; `part`: a piece of it the element records (the snackbar's `"action"`,
+---`"close"`). For UI tests and tools, not per frame.
 ---@param target table|string
+---@param part? string
 ---@return { x: number, y: number, width: number, height: number }?
-function rectOf(target) end
+function rectOf(target, part) end
 
 -------------------------------------------------------------------------------
 -- Async
@@ -963,6 +966,8 @@ function culling() end
 ---@field requestPermission fun(name: PermissionName): Future<PermissionStatus>?, string? Backs `requestPermission()`.
 ---@field openAppSettings fun(name?: PermissionName): boolean?, string? Backs `openAppSettings()`.
 ---@field injectPermission fun(name: PermissionName, status?: PermissionStatus, answer?: PermissionStatus) The permission's status from now on, in place of the OS's (UI tests): a request settles at once with `answer` (default: the status), which becomes the status; no status: the OS's again.
+---@field injectOpenAppSettings fun(on: boolean) `openAppSettings()` records what it is asked for and returns true, opening nothing (UI tests); false or a new Lua state: the OS's settings again. Either way the record starts empty.
+---@field openedAppSettings fun(): (PermissionName|false)[] What `openAppSettings()` was asked for while injected, oldest first (false: no name).
 ---@field notify fun(options: NotificationOptions): string?, string? Backs `notify()`: nil alone when it can't show; nil and the message for a bad argument or permission.
 ---@field cancelNotification fun(id: string): nil, string? Backs `cancelNotification()`.
 ---@field notificationTaps fun(): (string|false)[]? The payloads of the notifications tapped since the last call (false: none), nil when none. Internal: ui.__tick takes them.
@@ -994,7 +999,7 @@ function culling() end
 ---@field renderer fun(): RendererInfo?
 ---@field log fun(level: "trace"|"debug"|"info"|"warn"|"error", message: any)
 ---@field logEnabled fun(level: "trace"|"debug"|"info"|"warn"|"error"): boolean
----@field elementRect fun(element: table): number?, number?, number?, number? Where the element was laid out on the last frame rendered (x, y, width, height in dp from the window's top-left), or nil when it wasn't rendered on it.
+---@field elementRect fun(element: table, part?: string): number?, number?, number?, number? Where the element (or its named `part`) was laid out or shown on the last frame rendered (x, y, width, height in dp from the window's top-left), or nil when it wasn't on it.
 ---@field injectMouse fun(x: number, y: number, down?: boolean, wheel?: number)
 ---@field injectKey fun(key: string, down: boolean, ctrl?: boolean, shift?: boolean, alt?: boolean)
 ---@field injectLifecycle fun(event: "background"|"foreground"|"lowMemory"|"terminating", ms?: number) The OS's lifecycle event after `ms` milliseconds (0: once the current call is over), as a phone sends it (UI tests, tools).

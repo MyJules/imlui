@@ -12,10 +12,16 @@ namespace {
 class Backend final : public imlui::ScriptObject {
 public:
     static void declare(imlui::TypeBuilder<Backend>& type) {
-        type.property("value", &Backend::value, &Backend::setValue).method("work", &Backend::work, {"ms"});
+        type.property("value", &Backend::value, &Backend::setValue)
+            .property("readInSetUp", &Backend::readInSetUp, &Backend::setReadInSetUp)
+            .method("work", &Backend::work, {"ms"});
     }
     ~Backend() override { m_work.cancel(); } // its `then` must not run on a destroyed backend
     [[nodiscard]] double value() const { return m_value; }
+    /// The files the setUp could read through its host's resources (the app's, a test file, its own mount), in the
+    /// order it read them: every test's setUp reads them, the watch mode's too.
+    [[nodiscard]] const std::string& readInSetUp() const { return m_readInSetUp; }
+    void setReadInSetUp(std::string files) { m_readInSetUp = std::move(files); }
     void setValue(double v) {
         m_value = v;
         notify("value");
@@ -37,6 +43,7 @@ public:
 
 private:
     double m_value = 0.0;
+    std::string m_readInSetUp;
     imlui::Future<int> m_work;
 };
 
@@ -45,6 +52,11 @@ template <class Host> std::shared_ptr<Backend> install(Host& host) {
     auto backend = std::make_shared<Backend>();
     host.registerSingleton("backend", backend);
     host.resources().mount("extra:/", std::make_shared<imlui::DirectoryMount>(IMLUI_UI_APP_EXTRA_DIR));
+    // What a host reads while it sets up (an app's fake backend reading its fixtures).
+    std::string read;
+    for (const char* name : {"app:/main.lua", "test:/setup_test.lua", "extra:/hello.txt"})
+        if (host.resources().readText(name)) read += (read.empty() ? "" : " ") + std::string{name};
+    backend->setReadInSetUp(std::move(read));
     return backend;
 }
 
@@ -57,6 +69,10 @@ int main(int argc, char** argv) {
         auto backend = install(host);
         // A test prepared differently by its id (as an app points the tests of one file at other data).
         if (host.test().ends_with("::a test can be prepared on its own")) backend->setValue(7);
+        // A mount only one test's setUp makes: headless it is there; in watch mode, where the tests share the first
+        // test's mounts, it isn't applied, and the runner says so (ui_tests.watch checks the warning).
+        if (host.test().ends_with("::a mount only this test makes"))
+            host.resources().mount("late:/", std::make_shared<imlui::DirectoryMount>(IMLUI_UI_APP_EXTRA_DIR));
     });
     return tests.run();
 }

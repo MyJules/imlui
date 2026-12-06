@@ -130,7 +130,10 @@ Ids in a component or delegate scope aren't free names, so they aren't checked.
 frame rendered, in dp from the window's top-left. `target` is an element, or the id of one in the app scope
 (`rectOf("save")`; an element in a component or delegate scope is passed itself, `rectOf(ids.save)`). It returns `nil`
 when the element wasn't rendered on that frame (culled out of view, on a hidden page, not in the tree), isn't visual
-(`Timer`, `Repeater`), or isn't an element. The rect is the layout's: `offsetX`, `scale` and the other
+(`Timer`, `Repeater`), or isn't an element. An open `Dialog`, an open `ModalNavigationDrawer` and the snackbar aren't laid
+out but record where they show: their rect is the popup window, the sheet and the bar while shown, `nil` when closed.
+`rectOf(target, part)` is the rect of a named part instead: the snackbar's `"action"` and `"close"` buttons
+(`rectOf(snackbar, "action")`), `nil` while it isn't shown. The rect is the layout's: `offsetX`, `scale` and the other
 [visual props](elements.md#common-props) move what is drawn, not it. Called inside a frame (a timer, `onFrame`, a handler),
 it is the frame before. It's meant for UI tests and tools, not for every frame; keeping it
 available costs the app nothing measurable ([how](architecture.md#layout)). See [Development](development.md#scripted-ui-tests).
@@ -959,7 +962,8 @@ Column {
 }
 ```
 
-UI tests set a status with [`native.injectPermission`](#native).
+UI tests set a status with [`native.injectPermission`](#native), and record `openAppSettings()` instead of opening
+the settings with [`native.injectOpenAppSettings`](#native) (the UI test runner does it for every test).
 
 ## Notifications
 
@@ -1526,6 +1530,8 @@ it. The ones not wrapped are marked **native only**.
 | `native.requestPermission(name) -> future \| nil, message` | Backs `requestPermission()`, likewise. |
 | `native.openAppSettings(name?) -> bool \| nil, message` | Backs `openAppSettings()`, likewise. |
 | `native.injectPermission(name, status, answer?)` | **Native only.** Makes `permission(name)` return `status` in place of the OS's (UI tests, a preview of a phone's states on a desktop). A request then settles at once with `answer` (default: `status`), which becomes the status, as if the user had answered the dialog; one on `"granted"` or `"blocked"` leaves it as it is, as on a device. `native.injectPermission(name, nil)` gives the OS's back. A new Lua state starts without. |
+| `native.injectOpenAppSettings(on)` | **Native only.** With `true`, `openAppSettings(name?)` records `name` and returns `true` instead of opening the OS's settings (UI tests: nothing leaves the test); the record starts empty (each call with `true` empties it). `false` opens the real page again. A name it doesn't know still raises. A new Lua state starts without; the [UI test runner](ui-tests.md) turns it on for every test. |
+| `native.openedAppSettings() -> {string \| false}` | **Native only.** What `openAppSettings` recorded while `injectOpenAppSettings(true)`, oldest first: the name, or `false` for a call without one. It keeps the last 64. |
 | `native.notify(options) -> id \| nil [, message]` | Backs `notify()`: `nil` alone when it can't show, `nil` and the message for a bad argument, an undeclared permission or an app without a name, which `notify()` raises at its caller's line. |
 | `native.cancelNotification(id) [-> nil, message]` | Backs `cancelNotification()`, likewise. |
 | `native.notificationTaps() -> list?` | **Internal.** The payloads of the notifications tapped since the last call (`false` for none), `nil` when there was no tap: `ui.__tick` runs the `onNotification` handlers with them. |
@@ -1553,7 +1559,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.renderer() -> table?` | Backs `renderer()` (the host's `NativeHooks::renderer`). |
 | `native.log(level, message)` | Backs `log.*`. `level` is `"trace"`, `"debug"`, `"info"`, `"warn"` or `"error"` (anything else logs at info). At a level that's off, `message` isn't converted (its `__tostring` doesn't run). |
 | `native.logEnabled(level) -> bool` | Backs `log.enabled()`: whether `native.log(level, ...)` logs. |
-| `native.elementRect(element) -> x, y, width, height` | Backs `rectOf()`: the element's rect on the last frame rendered, in dp, or `nil`. |
+| `native.elementRect(element, part?) -> x, y, width, height` | Backs `rectOf()`: the element's rect on the last frame rendered, in dp, or `nil`; with `part` (a string: `"action"`), the rect the element recorded for that part. |
 | `native.injectMouse(x, y, down?, wheel?)` | **Native only.** Feeds ImGui a mouse event for scripted UI tests: position in window coordinates, an optional left-button state, and an optional vertical wheel delta. See [Development](development.md#scripted-ui-tests). |
 | `native.injectKey(key, down, ctrl?, shift?, alt?)` | **Native only.** Feeds ImGui a key event for scripted UI tests, with the modifier states (sent first, so the key sees them). `key` is an ImGui key name, case-insensitive: `"Escape"`, `"Enter"`, `"Tab"`, `"Space"`, `"A"`..`"Z"`, `"0"`..`"9"`, `"F1"`..`"F12"`, `"Equal"`, `"Minus"`, `"LeftArrow"`, `"Keypad1"`, ..., or an alias (`"Esc"`, `"Return"`, `"Left"`/`"Right"`/`"Up"`/`"Down"`, `"Ctrl"`, `"Shift"`, `"Alt"`, `"="`, `"-"`). An unknown name raises an error. Starts the same settle period as real input. A press and a release sent together are seen in consecutive frames. |
 | `native.injectLifecycle(event, ms?)` | **Native only.** Simulates the OS's lifecycle event `event`, `"background"`, `"foreground"`, `"lowMemory"` or `"terminating"`, after `ms` milliseconds (a C++ timer: it fires in the background too), else once the current call is over (between frames). In an app it goes through SDL as a phone's would (its event watch: no frame in the background, a frame when back); in the [UI tests](ui-tests.md)' harness the hooks and saves run before the next frame, and the frames go on as the test renders them. An unknown name or a negative delay raises an error. |

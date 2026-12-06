@@ -439,6 +439,37 @@ TEST_F(LuaPermissionsTest, StatusesAndInjection) {
     check("type(openAppSettings) == 'function'");
 }
 
+// native.injectOpenAppSettings: openAppSettings() records what it is asked for and opens nothing (the UI test runner
+// turns it on for every test), until it is turned off or a new Lua state starts.
+TEST_F(LuaPermissionsTest, OpenAppSettingsCanBeRecordedInstead) {
+    FakeDevice device;
+    setBackend(device.backend());
+    run("root = Column {}");
+    check("#native.openedAppSettings() == 0");
+    run("native.injectOpenAppSettings(true)");
+    check("openAppSettings('location') == true and openAppSettings() == true");
+    check("(function() local o = native.openedAppSettings(); return #o == 2 and o[1] == 'location' and o[2] == false "
+          "end)()");
+    EXPECT_TRUE(device.settingsOpened.empty()); // nothing reached the backend
+    EXPECT_NE(m_h.run("openAppSettings('camra')").find("unknown permission 'camra'"), std::string::npos);
+    check("#native.openedAppSettings() == 2"); // a bad name records nothing
+    // Bounded: the last maxOpenedSettings calls.
+    run("for i = 1, 100 do openAppSettings('camera') end");
+    check(std::format("#native.openedAppSettings() == {}", maxOpenedSettings));
+    // Off: the backend again, and the record is empty.
+    run("native.injectOpenAppSettings(false)");
+    check("#native.openedAppSettings() == 0");
+    run("openAppSettings('camera')");
+    ASSERT_EQ(device.settingsOpened.size(), 1u);
+    EXPECT_EQ(device.settingsOpened[0], "camera");
+    // A new Lua state starts without it.
+    run("native.injectOpenAppSettings(true)");
+    ASSERT_EQ(m_h.reload("root = Column {}"), "");
+    m_h.run("openAppSettings('microphone')");
+    EXPECT_EQ(device.settingsOpened.size(), 2u);
+    check("#native.openedAppSettings() == 0");
+}
+
 TEST_F(LuaPermissionsTest, ErrorsAreRaisedAtTheCallersLine) {
     run("root = Column {}");
     const std::string unknown = m_h.run("local a = 1\nlocal s = permission('camra')");

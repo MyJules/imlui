@@ -1,6 +1,8 @@
 // ui.rectOf(target): where an element was laid out on the last frame rendered, in dp from the window's top-left, or
 // nil when it wasn't rendered on it. The renderer keeps each visual element's corner next to its size in the layout
-// cache (layout::recordElement), and native.elementRect finds it there. Renders headless ImGui frames
+// cache (layout::recordElement), and native.elementRect finds it there. A non-visual element that shows a window of its
+// own (a Dialog, a ModalNavigationDrawer, the snackbar) records where it showed (Frame::recordRect), and the snackbar
+// its buttons as named parts (rectOf(snackbar, "action")), under both designs. Renders headless ImGui frames
 // (tests/support/headless_frame.cppm).
 #include <gtest/gtest.h>
 
@@ -9,6 +11,7 @@ import std;
 import imgui;
 import imlui.lua.errors;
 import imlui.theme.dpi;
+import imlui.theme.theme;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
@@ -141,3 +144,98 @@ TEST_F(RectOfTest, InsideAFrameIsTheLastFrame) {
 }
 
 } // namespace
+
+// The overlays: not laid out, so they had no rect (UI tests found them only with `hidden = true` and couldn't click a
+// snackbar's action); they record where they show, while they show.
+class OverlayRectTest : public RectOfTest, public ::testing::WithParamInterface<const char*> {
+protected:
+    void SetUp() override {
+        RectOfTest::SetUp();
+        run(std::format(R"(theme {{ design = "{}" }})", GetParam()));
+        ASSERT_TRUE(applyPendingTheme());
+    }
+    ~OverlayRectTest() override {
+        setTheme(Theme{});
+        applyPendingTheme();
+    }
+    /// `inner` (a Lua expression for a rect) lies inside `outer`.
+    void expectInside(std::string_view inner, std::string_view outer) {
+        check(std::format("(function() local a, b = {}, {}; return a and b and a.x >= b.x - 0.01 and a.y >= b.y - 0.01 "
+                          "and a.x + a.width <= b.x + b.width + 0.01 and a.y + a.height <= b.y + b.height + 0.01 "
+                          "and a.width > 0 and a.height > 0 end)()",
+                          inner, outer));
+    }
+};
+
+TEST_P(OverlayRectTest, ASnackbarAndItsButtons) {
+    run(R"(
+        acted = 0
+        snack = Snackbar { text = "Deleted", actionText = "Undo", closable = true, shownAt = -1,
+                           onAction = function() acted = acted + 1 end }
+        root = Column { Box { id = "box" }, snack }
+    )");
+    frames(2);
+    check("ui.rectOf(snack) == nil and ui.rectOf(snack, 'action') == nil"); // not shown
+    run("snack.shownAt = ui.time()");
+    frames(30); // slid in
+    check("ui.rectOf(snack) ~= nil");
+    // At the bottom of the 800 x 600 display, centered.
+    check("(function() local r = ui.rectOf(snack); local w, h = native.windowSize(); "
+          "return r.y + r.height <= h and r.y > h / 2 and math.abs(r.x + r.width / 2 - w / 2) < 1 end)()");
+    expectInside("ui.rectOf(snack, 'action')", "ui.rectOf(snack)");
+    expectInside("ui.rectOf(snack, 'close')", "ui.rectOf(snack)");
+    check("ui.rectOf(snack, 'nothing') == nil");
+    check("ui.rectOf(snack, 'action').x + ui.rectOf(snack, 'action').width <= ui.rectOf(snack, 'close').x + 0.01");
+    // The action's rect is where a click acts (hit testing, not a call of onAction).
+    run(R"(
+        local r, s = ui.rectOf(snack, "action"), native.dpiScale()
+        cx, cy = (r.x + r.width / 2) * s, (r.y + r.height / 2) * s
+    )");
+    run("native.injectMouse(cx, cy)");
+    frames();
+    run("native.injectMouse(cx, cy, true)");
+    frames();
+    run("native.injectMouse(cx, cy, false)");
+    frames();
+    check("acted == 1");
+    EXPECT_NE(m_h.run("native.elementRect(snack, 42)").find("the part must be a string"), std::string::npos);
+}
+
+TEST_P(OverlayRectTest, ADialogWhileOpen) {
+    run(R"(
+        s = state { open = false }
+        root = Column {
+            Box { id = "box" },
+            Dialog { id = "dlg", title = "Delete?", open = bind(s, "open"), Box { id = "content", w = 200, h = 30 },
+                     actions = { Button { id = "ok", "OK" } } },
+        }
+    )");
+    frames(2);
+    check("ui.rectOf('dlg') == nil");
+    run("s.open = true");
+    frames(3);
+    expectInside("ui.rectOf('content')", "ui.rectOf('dlg')");
+    expectInside("ui.rectOf('ok')", "ui.rectOf('dlg')");
+    run("s.open = false");
+    frames(30); // closed (and any exit played)
+    check("ui.rectOf('dlg') == nil");
+}
+
+TEST_P(OverlayRectTest, AModalDrawerWhileOpen) {
+    run(R"(
+        s = state { open = false }
+        root = Column {
+            Box { id = "box" },
+            ModalNavigationDrawer { id = "drawer", open = bind(s, "open"), Box { id = "item", w = 100, h = 30 } },
+        }
+    )");
+    frames(2);
+    check("ui.rectOf('drawer') == nil");
+    run("s.open = true");
+    frames(40); // slid in
+    expectInside("ui.rectOf('item')", "ui.rectOf('drawer')");
+    check("ui.rectOf('drawer').x < 1");
+}
+
+INSTANTIATE_TEST_SUITE_P(Designs, OverlayRectTest, ::testing::Values("material", "fluent"),
+                         [](const ::testing::TestParamInfo<const char*>& info) { return std::string{info.param}; });

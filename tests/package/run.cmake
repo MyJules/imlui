@@ -3,7 +3,8 @@
 # kept between runs (only the first run builds everything). The executable is then run like a shipped one: copied
 # with the files next to it (its .pak, DLLs) into an empty folder, with IMLUI_DEV_PATHS=0 (only packages that aren't
 # embedded read their source folders) and IMLUI_EXIT_AFTER_FRAMES (exit code 1 on a script error). Fails unless it
-# exits with 0 and logged no error.
+# exits with 0 and logged no error. With imlui added from source (subdirectory, fetchcontent), the consumer's own
+# GoogleTest executable (consumer_gtest, linking imlui::gtest_main) must run and pass too.
 #
 #   cmake -DMODE=<subdirectory|fetchcontent|find_package|fetchcontent_find> -DSOURCE=<imlui source> -DWORK=<folder>
 #         -DGENERATOR=<...> -DMAKE_PROGRAM=<...> -DC_COMPILER=<...> -DCXX_COMPILER=<...> -DBUILD_TYPE=<...>
@@ -87,3 +88,14 @@ foreach(level error critical)
         message(FATAL_ERROR "the consumer logged an error")
     endif()
 endforeach()
+
+# imlui added from source: the app's own GoogleTest executable (imlui::gtest_main) runs and passes.
+if(MODE STREQUAL "subdirectory" OR MODE STREQUAL "fetchcontent")
+    execute_process(COMMAND ${build}/out/consumer_gtest WORKING_DIRECTORY ${build}/out RESULT_VARIABLE result
+                    OUTPUT_VARIABLE out ERROR_VARIABLE out TIMEOUT 90)
+    message("${out}")
+    string(FIND "${out}" "[  PASSED  ] 1 test." passed)
+    if(NOT result EQUAL 0 OR passed EQUAL -1)
+        message(FATAL_ERROR "the consumer's GoogleTest executable exited with '${result}'")
+    endif()
+endif()

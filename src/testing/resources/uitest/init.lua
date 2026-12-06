@@ -185,9 +185,9 @@ end
 -- The keys a query takes, and what each takes.
 local QUERY_KEYS = {
     type = "string", id = "string", text = "string", textContains = "string", within = "target", has = "query",
-    where = "function", index = "index", hidden = "boolean",
+    where = "function", index = "index", hidden = "boolean", part = "string",
 }
-local QUERY_KEY_LIST = "type, id, text, textContains, within, has, where, index, hidden"
+local QUERY_KEY_LIST = "type, id, text, textContains, within, has, where, index, hidden, part"
 
 local function isElement(v) return type(v) == "table" and type(rawget(v, "__type")) == "string" end
 
@@ -217,7 +217,7 @@ checkQuery = function(what, q, inHas)
         elseif type(v) ~= kind then
             fail(what .. ": " .. k .. " must be a " .. kind .. ", got " .. show(v))
         end
-        if k ~= "index" and k ~= "hidden" then criteria = true end
+        if k ~= "index" and k ~= "hidden" and k ~= "part" then criteria = true end
     end
     if not criteria then
         fail(what .. ": a query needs one of type, id, text, textContains, within, has or where, got " .. show(q))
@@ -376,7 +376,10 @@ local function eachDescendant(tops, visit, seen)
     return false
 end
 
-local function isShown(el) return ui.rectOf(el) ~= nil end
+-- The rect of element `el` as query `q` looks at it: its `part` (the snackbar's "action"), else the element's.
+local function queryRect(el, q) return ui.rectOf(el, q and q.part) end
+
+local function isShown(el, q) return queryRect(el, q) ~= nil end
 
 -- Whether element `el` matches query `q`'s own criteria (not `within`, `index`, `hidden`): the cheap ones first.
 local function matches(el, q)
@@ -391,7 +394,7 @@ local function matches(el, q)
     if q.has ~= nil then
         local sub = q.has
         local found = eachDescendant(childrenOf(el), function(d)
-            return matches(d, sub) and (sub.hidden or isShown(d))
+            return matches(d, sub) and (sub.hidden or isShown(d, sub))
         end, { [el] = true })
         if not found then return false end
     end
@@ -438,7 +441,7 @@ local function collect(q)
     local shown, off = {}, {}
     eachDescendant(tops, function(el)
         if matches(el, q) then
-            if q.hidden or isShown(el) then shown[#shown + 1] = el else off[#off + 1] = el end
+            if q.hidden or isShown(el, q) then shown[#shown + 1] = el else off[#off + 1] = el end
         end
     end, seen)
     return shown, off
@@ -653,7 +656,7 @@ local function rectOf(self, what, target, timeoutMs)
                 why = err
                 return nil
             end
-            local rect = ui.rectOf(el)
+            local rect = queryRect(el, target)
             if rect == nil then why = summary(el) .. ", which " .. show(target) .. " picks, is not on screen" end
             return rect
         end)
@@ -1059,13 +1062,28 @@ function T:snapshot(name, opts)
     frames("t:snapshot", 1)
     local x, y, w, h = 0, 0, -1, -1
     if opts.target ~= nil then
-        local r = ui.rectOf(opts.target) -- in the frame taken
+        local r -- in the frame taken
+        if isQuery(opts.target) then
+            local el = pick(opts.target)
+            r = el and queryRect(el, opts.target)
+        else
+            r = ui.rectOf(opts.target)
+        end
         if r == nil then fail("t:snapshot: " .. describe(opts.target) .. " is no longer on screen") end
         local s = native.dpiScale()
         x, y, w, h = r.x * s, r.y * s, r.width * s, r.height * s
     end
     local message = snapshots:check(name, x, y, w, h, tolerance, ratio)
     if message ~= "" then fail(message) end
+end
+
+--- Sets the wall clock (os.time, os.date: imlui:/uitest/clock.lua): `when` is the Unix time, or a date
+--- "YYYY-MM-DD[THH:MM[:SS]]" in the zone's local time (or with "Z" / "+HH:MM" after it), nil to keep the instant;
+--- `opts.utcOffset` (seconds east of UTC) is the time zone from then on, `opts.zone` the name os.date's %Z shows. It
+--- goes on moving with the app's clock. Each test starts at 2026-01-15 12:00:00 UTC, in UTC.
+function T:setDate(when, opts)
+    local ok, err = pcall(require("uitest.clock").set, when, opts)
+    if not ok then fail("t:setDate: " .. tostring(err)) end
 end
 
 --- Logs its arguments (tostring'd, tab-separated) at info level, prefixed with the test's name.
@@ -1201,7 +1219,7 @@ local function onScreen(self, what, timeoutMs, want)
                     why = err
                     return false
                 end
-                if ui.rectOf(el) == nil then
+                if queryRect(el, target) == nil then
                     why = summary(el) .. ", which " .. show(target) .. " picks, is not on screen"
                     return false
                 end
@@ -1215,7 +1233,7 @@ local function onScreen(self, what, timeoutMs, want)
             end
             local on = {}
             for _, el in ipairs(shown) do
-                if ui.rectOf(el) ~= nil then on[#on + 1] = el end
+                if queryRect(el, target) ~= nil then on[#on + 1] = el end
             end
             if #on < (target.index or 1) then return true end
             if target.index ~= nil or #on == 1 then
