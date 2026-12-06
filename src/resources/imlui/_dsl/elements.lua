@@ -585,7 +585,7 @@ end
 
 local BUILTIN = {
     -- windows
-    "ApplicationWindow", "Window", "Dialog",
+    "ApplicationWindow", "Window", "Dialog", "BottomSheet",
     -- layout
     "Column", "Item", "Row", "Box", "Grid", "ScrollView", "Card", "TabBar", "Tab", "Section", "Expander", "TreeNode",
     -- app bars, navigation & menus

@@ -28,8 +28,8 @@
 // overscroll() is how far the view is pulled; the view draws it (a stretch or a shift: ScrollView's `overscroll`).
 // Only touch overscrolls: the wheel and the scrollbars stop at the ends, as they do everywhere on a desktop.
 //
-// Pulls: a view may offer itself as pullable (offer()'s `pullable`: a ScrollView with onRefresh). It
-// then takes a vertical drag even when it doesn't scroll, and a finger pulling the chain down past its top
+// Pulls: a view may offer itself as pullable (offer()'s `pullable`: a ScrollView with onRefresh, a BottomSheet's
+// content). It then takes a vertical drag even when it doesn't scroll, and a finger pulling the chain down past its top
 // pulls the outermost pullable view of the chain instead of overscrolling the owner: pull() is how far the finger has
 // travelled past the top (pixels, not rubber-banded: the view damps or bounds it as it likes), whether the finger still
 // holds it, and on the frame it lifts, that it was released and how fast it moved. Dragged back up, the pull gives

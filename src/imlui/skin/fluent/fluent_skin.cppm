@@ -23,6 +23,7 @@ import imlui.skin.fluent.common;
 import imlui.skin.fluent.design;
 import imlui.theme.dpi;
 import imlui.theme.skin_tokens;
+import imlui.widgets.bottom_sheet;
 import imlui.widgets.button;
 import imlui.widgets.card;
 import imlui.widgets.chart;
@@ -56,6 +57,7 @@ import imlui.skin.fluent.tabs;
 // -- (C2) containers, messages, tables, charts, chrome
 import imlui.skin.fluent.card;
 import imlui.skin.fluent.chart;
+import imlui.skin.fluent.bottom_sheet;
 import imlui.skin.fluent.dialog;
 import imlui.skin.fluent.divider;
 import imlui.skin.fluent.snackbar;
@@ -180,6 +182,8 @@ public:
     [[nodiscard]] ImVec2 cardSize(float width, float padding, float height, float contentHeight) const override;
     bool beginDialog(const char* title, bool* open, float width, std::string_view heroIcon) const override;
     void endDialog() const override;
+    bool beginBottomSheet(const char* id, bool* open, const md::BottomSheetOptions& o) const override;
+    void endBottomSheet() const override;
     SnackbarResult snackbar(const SnackbarContent& content, float t) const override;
     void tooltip(std::string_view s, TooltipAppearance appearance) const override;
     void divider(float insetStart, float insetEnd, float width) const override;
@@ -374,6 +378,10 @@ bool FluentSkin::beginDialog(const char* title, bool* open, float width, std::st
     return fluent::beginDialog(look(), title, open, width, heroIcon);
 }
 void FluentSkin::endDialog() const { fluent::endDialog(look()); }
+bool FluentSkin::beginBottomSheet(const char* id, bool* open, const md::BottomSheetOptions& o) const {
+    return fluent::beginBottomSheet(look(), id, open, o);
+}
+void FluentSkin::endBottomSheet() const { fluent::endBottomSheet(); }
 SnackbarResult FluentSkin::snackbar(const SnackbarContent& content, float t) const {
     return fluent::snackbar(look(), content, t);
 }

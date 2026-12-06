@@ -29,6 +29,7 @@ export import imlui.ui.elements.menu;
 export import imlui.ui.elements.menu_bar;
 export import imlui.ui.elements.menu_item;
 export import imlui.ui.elements.modal_navigation_drawer;
+export import imlui.ui.elements.bottom_sheet;
 export import imlui.ui.elements.navigation_bar;
 export import imlui.ui.elements.navigation_item;
 export import imlui.ui.elements.navigation_rail;

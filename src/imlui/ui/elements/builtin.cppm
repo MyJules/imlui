@@ -31,6 +31,7 @@ import imlui.ui.elements.menu;
 import imlui.ui.elements.menu_bar;
 import imlui.ui.elements.menu_item;
 import imlui.ui.elements.modal_navigation_drawer;
+import imlui.ui.elements.bottom_sheet;
 import imlui.ui.elements.navigation_bar;
 import imlui.ui.elements.navigation_item;
 import imlui.ui.elements.navigation_rail;
@@ -111,6 +112,7 @@ void registerBuiltinTypes(TypeRegistry& types) {
     types.registerType<NavigationRail>("NavigationRail");
     types.registerType<NavigationSuite>("NavigationSuite");
     types.registerType<ModalNavigationDrawer>("ModalNavigationDrawer");
+    types.registerType<BottomSheet>("BottomSheet");
     types.registerType<MenuBar>("MenuBar");
     types.registerType<Menu>("Menu");
     types.registerType<MenuItem>("MenuItem");

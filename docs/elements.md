@@ -14,7 +14,7 @@ built-in and your own.
 - [Values that come back from C++](#values-that-come-back-from-c)
 - [Positional strings](#positional-strings)
 - [Windows and overlays](#windows-and-overlays): [ApplicationWindow](#applicationwindow), [Window](#window),
-  [DockSpace](#dockspace), [Dialog](#dialog), [Snackbar](#snackbar), [ImGuiDemo](#imguidemo)
+  [DockSpace](#dockspace), [Dialog](#dialog), [BottomSheet](#bottomsheet), [Snackbar](#snackbar), [ImGuiDemo](#imguidemo)
 - [Layout](#layout): [Column / Item](#column--item), [Row](#row), [Box](#box), [Grid](#grid), [ScrollView](#scrollview),
   [ListView](#listview), [Card](#card), [TabBar / Tab](#tabbar--tab), [Section / Expander](#section--expander),
   [TreeNode](#treenode)
@@ -357,7 +357,8 @@ opening (and closes it while open); its `enabled = false` disables every item in
 ### Stacking containers
 
 Elements that stack their children top to bottom (`ApplicationWindow`, `Window`, `Dialog`, `Column` (`Item`),
-`ScrollView`, `ListView`, `Card`, `Section` (`Expander`, while expanded), `Tab`, `ModalNavigationDrawer`) also take:
+`ScrollView`, `ListView`, `Card`, `Section` (`Expander`, while expanded), `Tab`, `ModalNavigationDrawer`,
+`BottomSheet`) also take:
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -735,6 +736,62 @@ v9's `fluid` (an action group that spans the whole body instead of its grid colu
 always has the dialog's whole width to itself, and a fill among the actions makes it span that width. v9's narrow
 layout (actions stacked and stretched below 480px of viewport) isn't followed either: a `Button` sizes itself, so
 the dialog can't stretch it.
+
+### BottomSheet
+
+A Material 3 modal bottom sheet: a scrim (`scrim` at 32%) over the whole window and a `surfaceContainerLow` sheet
+with `extraLarge` (28dp) top corners at elevation 1 that slides up from the bottom edge, a drag handle (32 x 4dp,
+`onSurfaceVariant` at 40%) centered in a 48dp strip at its top. It draws above the app content. Its children stack in
+a scrolling region with `padding` around them. Non-visual: put it anywhere, for example as a child of the
+`ApplicationWindow`.
+
+- **Size.** As tall as its content (measured on the frame before, so a sheet whose content changes height follows a
+  frame later), up to 72dp below the top of the [safe area](#the-safe-area); taller content
+  scrolls inside it (the wheel, a finger, the scrollbar). At most `maxWidth` wide (Material's 640dp): a narrower
+  window (a phone) has it edge to edge, a wider one centered.
+- **Safe area and keyboard.** The sheet's background reaches the window's bottom edge, under a phone's navigation
+  bar; its content stays above it. While the [on-screen keyboard](#the-on-screen-keyboard) is up the content stays
+  above it too: the sheet grows by the keyboard's height (up to its top limit, then the content shrinks and
+  scrolls), and the field being typed in scrolls into view.
+- **Closing.** A click on the scrim (above or beside the sheet), Escape or [Back](lua-api.md#onbackfn---stop)
+  (a menu or popup opened from the sheet takes the key first) closes it, and so does **dragging it down**: a finger
+  anywhere on the sheet drags it once its content is scrolled to the top (a drag down first scrolls the content back),
+  the mouse (or a pen) by the handle's strip. Let go past half the sheet's height, or moving down faster than
+  1000dp/s, it closes, sliding on from where it was let go; else it goes back up. The scrim lightens as it is dragged.
+  A sheet opened from another's content shows above it.
+- **Fluent** (`design = "fluent"`): Fluent 2 web has no bottom sheet, so it is v9's OverlayDrawer at the bottom with
+  the grabber of Fluent 2's mobile BottomSheet: the `backgroundOverlay` backdrop, a `neutralBackground1` pane with
+  `shadow64` and the overlay radius (`borderRadiusXLarge`, 8dp) on its top corners, a `neutralStroke1` handle; it
+  slides as v9's OverlayDrawerMotion (in over 250ms along `curveDecelerateMid`, out along `curveAccelerateMin`).
+  The behaviour is the same.
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `open` | bool | `false` | **two-way**, in the same three forms as a [ModalNavigationDrawer](#modalnavigationdrawer)'s `open` (a plain value, `bind(...)`, or a function binding the sheet hides under until it has returned `false` and then `true` again). Shown while true. |
+| `maxWidth` | number | `640` | The sheet's widest (dp). |
+| `padding` | number | `16` | Padding around the content (dp). With the handle, the content starts 48dp below the sheet's top or `padding` below the handle, whichever is lower. |
+| `dragHandle` | bool | `true` | Shows the drag handle and its strip; the mouse drags the sheet by the strip. A finger drags the sheet with or without it. |
+| `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
+
+**Signals:** `onClosed(self)` when a drag, the scrim, Escape or Back closes it, after `open` was updated (not when the
+script sets `open = false`).
+**Two-way:** `open`.
+
+While it shows, [`rectOf`](lua-api.md#element-ids) finds it: the rect of its content region.
+
+```lua
+local s = state { details = false }
+IconButton { icon = "info_outline", onClicked = function() s.details = true end }
+BottomSheet { open = bind(s, "details"), spacing = 8,
+    Text { "Details", style = "titleLarge" },
+    Text { "Humidity 40%" },
+    Button { "Done", onClicked = function() s.details = false end },
+}
+```
+
+A sheet is meant for phones; on a wide window a [Dialog](#dialog) may suit better. Pick one by size class:
+`If { condition = function() return sizeClass() == "compact" end, BottomSheet { ... }, otherwise = Dialog { ... } }`
+(both bound to the same state), or a `Responsive`.
 
 ### Snackbar
 
@@ -2272,8 +2329,8 @@ end }
 
 ## Non-visual
 
-`ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ImGuiDemo` and `ModalNavigationDrawer` are non-visual too;
-they're described with their families above.
+`ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ImGuiDemo`, `ModalNavigationDrawer` and `BottomSheet` are
+non-visual too; they're described with their families above.
 
 ### Timer
 
@@ -2318,7 +2375,7 @@ For timers without an element, see [`setInterval` / `setTimeout`](lua-api.md#tim
 
 | Element | Two-way props |
 |---|---|
-| `Window`, `Dialog`, `ImGuiDemo`, `ModalNavigationDrawer` | `open` |
+| `Window`, `Dialog`, `ImGuiDemo`, `ModalNavigationDrawer`, `BottomSheet` | `open` |
 | `TabBar`, `RadioGroup`, `SegmentedButton`, `ComboBox` | `currentIndex` |
 | `Section` / `Expander` | `expanded` |
 | `Checkbox`, `Switch`, `RadioButton`, `Chip` (checkable filter), `IconButton` (toggle), `MenuItem` (checkable) | `checked` |
@@ -2336,7 +2393,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 
 | Element | Signals |
 |---|---|
-| `Window`, `Dialog`, `ModalNavigationDrawer` | `onClosed(self)` |
+| `Window`, `Dialog`, `ModalNavigationDrawer`, `BottomSheet` | `onClosed(self)` |
 | `Snackbar` | `onAction(self)` |
 | `ScrollView`, `ListView` | `onRefresh(self)` |
 | `TabBar` | `onCurrentChanged(self, index)` |
@@ -2359,7 +2416,8 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 
 ### Non-visual elements
 
-`ApplicationWindow`, `Window`, `Dialog`, `Snackbar`, `ImGuiDemo`, `ModalNavigationDrawer`, `MenuBar`, `Timer`.
+`ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`, `Snackbar`, `ImGuiDemo`, `ModalNavigationDrawer`, `MenuBar`,
+`Timer`.
 
 ## Custom elements
 

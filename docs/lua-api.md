@@ -130,8 +130,9 @@ Ids in a component or delegate scope aren't free names, so they aren't checked.
 frame rendered, in dp from the window's top-left. `target` is an element, or the id of one in the app scope
 (`rectOf("save")`; an element in a component or delegate scope is passed itself, `rectOf(ids.save)`). It returns `nil`
 when the element wasn't rendered on that frame (culled out of view, on a hidden page, not in the tree), isn't visual
-(`Timer`, `Repeater`), or isn't an element. An open `Dialog`, an open `ModalNavigationDrawer` and the snackbar aren't laid
-out but record where they show: their rect is the popup window, the sheet and the bar while shown, `nil` when closed.
+(`Timer`, `Repeater`), or isn't an element. An open `Dialog`, an open `ModalNavigationDrawer` or `BottomSheet` and the snackbar aren't
+laid out but record where they show: their rect is the popup window, the sheet's content region and the bar while
+shown, `nil` when closed.
 `rectOf(target, part)` is the rect of a named part instead: the snackbar's `"action"` and `"close"` buttons
 (`rectOf(snackbar, "action")`), `nil` while it isn't shown. The rect is the layout's: `offsetX`, `scale` and the other
 [visual props](elements.md#common-props) move what is drawn, not it. Called inside a frame (a timer, `onFrame`, a handler),
@@ -193,7 +194,7 @@ instance at their first render.) See [Registering C++ types](extending.md).
 The registered element type names, sorted: every built-in (`Button`, `Column`, ..., aliases such as `Item` and
 `Label` included, and `Repeater`, `If`, `Loader`, `Responsive`) and the app's own types.
 
-Built-in constructors (the `BUILTIN` list): `ApplicationWindow`, `Window`, `Dialog`, `Column`, `Item`, `Row`, `Box`,
+Built-in constructors (the `BUILTIN` list): `ApplicationWindow`, `Window`, `Dialog`, `BottomSheet`, `Column`, `Item`, `Row`, `Box`,
 `Grid`, `ScrollView`, `Card`, `TabBar`, `Tab`, `Section`, `Expander`, `TreeNode`, `TopAppBar`, `NavigationItem`,
 `NavigationBar`, `NavigationRail`, `NavigationSuite`, `ModalNavigationDrawer`, `MenuBar`, `Menu`, `MenuItem`, `Text`, `Label`, `Icon`, `Image`, `Link`, `Separator`, `Divider`, `Spacer`, `Button`,
 `IconButton`, `Checkbox`, `Switch`, `RadioButton`, `RadioGroup`, `Chip`, `SegmentedButton`, `ListItem`, `Slider`,
@@ -1138,8 +1139,9 @@ applies (innermost first):
 
 1. a text field being typed in stops (its text is kept);
 2. else the top menu, `ComboBox` list or other popup closes;
-3. else the top-most open [`Dialog`](elements.md#dialog) or
-   [`ModalNavigationDrawer`](elements.md#modalnavigationdrawer) closes, as on Escape;
+3. else the top-most open [`Dialog`](elements.md#dialog),
+   [`ModalNavigationDrawer`](elements.md#modalnavigationdrawer) or [`BottomSheet`](elements.md#bottomsheet) closes, as
+   on Escape;
 4. the `onBack` handlers run, the newest first, until one returns `true`;
 5. none did: the platform's default. On **Android** the app goes to the background, as Android's own apps do from
    their first screen: [`minimizeWindow()`](#window-controls), the app kept in memory, and back as it was when the
