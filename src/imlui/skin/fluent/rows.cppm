@@ -6,11 +6,11 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.skin.fluent.colors;
 import imlui.skin.fluent.control_colors;
 import imlui.skin.fluent.look;
 import imlui.skin.fluent.state;
 import imlui.theme.dpi;
-import imlui.theme.fluent_colors;
 import imlui.widgets.draw;
 
 export namespace imlui::fluent {

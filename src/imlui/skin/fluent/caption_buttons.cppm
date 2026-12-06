@@ -13,9 +13,9 @@ import imgui;
 import imlui.color;
 import imlui.controls;
 import imlui.skin.base;
+import imlui.skin.fluent.colors;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
-import imlui.theme.fluent_colors;
 
 export namespace imlui::fluent {
 

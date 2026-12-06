@@ -1,8 +1,11 @@
 // Skins: what the controls look like (see imlui.skin.base). Umbrella: the Skin class, the registry (skin(),
-// registerSkin()) and the built-in Material and Fluent skins.
+// registerSkin()) and the built-in Material and Fluent skins, with the Fluent design's data (its colors, its Design).
 export module imlui.skin;
 
 export import imlui.skin.base;
 export import imlui.skin.registry;
 export import imlui.skin.material.material_skin;
 export import imlui.skin.fluent.fluent_skin;
+export import imlui.skin.fluent.colors;
+export import imlui.skin.fluent.design;
+export import imlui.skin.fluent.icon_names;

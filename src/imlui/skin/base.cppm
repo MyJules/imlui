@@ -169,10 +169,10 @@ public:
     virtual void brokenImage(ImVec2 a, ImVec2 b, float radius) const;
     // Tokens and element chrome
 
-    /// The skin's metrics, what its controls draw with. Here (Material): materialTokensFor(theme()), Material 3's
-    /// metrics with the theme's `tokens` overrides; every forward to an md:: widget makes them the widgets' tokens
-    /// (md::pushTokens()), so a subclass overriding tokens() restyles the Material controls too. FluentSkin:
-    /// fluentTokensFor(theme()).
+    /// The skin's metrics, what its controls draw with. Here: designTokens(theme()), the tokens of the theme's design
+    /// (Material 3's metrics for "material" and for a skin registered without a design of its own) with the theme's
+    /// `tokens` overrides; every forward to an md:: widget makes them the widgets' tokens (md::pushTokens()), so a
+    /// subclass overriding tokens() restyles the Material controls too. FluentSkin: fluent::tokensFor(theme()).
     [[nodiscard]] virtual const SkinTokens& tokens() const;
 
     // Element chrome: what elements draw themselves around the controls (bars, window backgrounds, table rules). The
@@ -369,13 +369,13 @@ private:
 NestedScope::NestedScope(const Skin& skin) : m_skin{skin} { md::NestedControls::push(*this); }
 NestedScope::~NestedScope() { md::NestedControls::pop(); }
 
-/// materialTokensFor(theme()), made again when the theme changed (themeGeneration()): Skin::tokens()'s default.
-const SkinTokens& materialThemeTokens() {
+/// designTokens(theme()), made again when the theme changed (themeGeneration()): Skin::tokens()'s default.
+const SkinTokens& designThemeTokens() {
     static SkinTokens tokens;
     static std::uint64_t generation = std::numeric_limits<std::uint64_t>::max();
     if (generation != themeGeneration()) {
         generation = themeGeneration();
-        tokens = materialTokensFor(theme());
+        tokens = designTokens(theme());
     }
     return tokens;
 }
@@ -666,7 +666,7 @@ void Skin::brokenImage(ImVec2 a, ImVec2 b, float radius) const {
     md::drawIcon(dl, "broken_image", {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}, icon, s.onSurfaceVariant);
 }
 
-const SkinTokens& Skin::tokens() const { return materialThemeTokens(); }
+const SkinTokens& Skin::tokens() const { return designThemeTokens(); }
 
 std::optional<Color> Skin::applicationBackground() const { return std::nullopt; }
 

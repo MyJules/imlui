@@ -1,5 +1,7 @@
-// The skin registry: skin() is the active skin, the one registered under theme().design; registerSkin() adds one.
-// "material" (MaterialSkin) and "fluent" (FluentSkin) are built in.
+// The skin registry: skin() is the active skin, the one registered under theme().design; registerSkin() adds one,
+// with its design (imlui.theme.theme's Design: tokens, seed, type ramp, fonts, icons, ImGui style) when it has one.
+// "material" (MaterialSkin, the theme layer's default design) and "fluent" (FluentSkin with fluent::design()) are built
+// in, "fluent" registered through registerSkin(name, design, factory) like an app's own.
 //
 // The active skin: skin() is resolved from theme().design when the theme generation moved, so a design switches
 // with the theme, between frames (themeGeneration() moves only in applyPendingTheme()), never mid-frame. The theme
@@ -15,9 +17,9 @@ import std;
 import imgui;
 import imlui.log;
 import imlui.skin.base;
+import imlui.skin.fluent.design;
 import imlui.skin.fluent.fluent_skin;
 import imlui.skin.material.material_skin;
-import imlui.theme.fluent_colors;
 import imlui.theme.theme;
 
 export namespace imlui {
@@ -33,7 +35,13 @@ using SkinFactory = std::function<std::unique_ptr<Skin>()>;
 /// Registers `factory` under `name`, replacing a skin of that name ("material" included). It takes effect from the next
 /// ImGui frame (or the next skin() call, when no ImGui context exists), never in the middle of a frame: replacing the
 /// active design's skin makes it again from the new factory. A factory that is empty or returns null draws Material.
+/// The design registered under `name` stays (registerDesign()); a name with none draws with Material's.
 void registerSkin(std::string name, SkinFactory factory);
+
+/// Registers `design` under `name` (registerDesign(): from the next theme applied; the theme in effect, when it has
+/// that design, is applied again), then `factory` as registerSkin(name, factory) does: a whole new design in one
+/// call, `theme { design = name }` drawing its controls with the skin and the rest with the design.
+void registerSkin(std::string name, Design design, SkinFactory factory);
 
 /// Whether a skin is registered under `name` (what `theme { design = ... }` accepts).
 [[nodiscard]] bool hasSkin(std::string_view name);
@@ -57,8 +65,8 @@ const Skin materialFallback{};
 
 /// A registered skin: its factory, and the Registry::version it was registered at. Not `Entry`: imported
 /// imlui.theme.font_library has a std::map<std::string, Entry, std::less<>> of its own `imlui::(anonymous)::Entry`,
-/// with the Itanium ABI (Linux, Android) clang 22 emits both maps' hidden-friend iterator operator!= under one mangled name and
-/// fails ("definition with same mangled name"): anonymous-namespace types of different modules clash there.
+/// with the Itanium ABI (Linux, Android) clang 22 emits both maps' hidden-friend iterator operator!= under one mangled
+/// name and fails ("definition with same mangled name"): anonymous-namespace types of different modules clash there.
 struct SkinEntry {
     SkinFactory make;
     std::uint64_t version = 0;
@@ -77,12 +85,24 @@ Registry& registry() {
     static Registry r = [] {
         Registry init;
         init.factories.emplace(std::string{materialDesign}, SkinEntry{[] { return std::make_unique<MaterialSkin>(); }});
-        init.factories.emplace(std::string{fluent::designName},
-                               SkinEntry{[] { return std::make_unique<FluentSkin>(); }});
         return init;
     }();
     return r;
 }
+
+/// Registers the built-in designs but Material (the registry's and the theme's default) once, through the public
+/// registerSkin(), as an app registers its own.
+void registerBuiltIns() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    registerSkin(std::string{fluent::designName}, fluent::design(), [] { return std::make_unique<FluentSkin>(); });
+}
+
+/// At static initialization, before main(): a theme applied before the first skin() call (a test's setTheme(), the
+/// engine's first theme) finds the Fluent design registered. A module's initializer runs those of the modules it
+/// imports first, so the theme's design table is there; every importer of imlui.skin runs this one.
+[[maybe_unused]] const bool builtInsRegistered = (registerBuiltIns(), true);
 
 /// The skin in effect and what it was resolved from.
 struct Active {
@@ -120,6 +140,7 @@ void resolve() {
 } // namespace
 
 const Skin& skin() {
+    registerBuiltIns();
     const std::uint64_t generation = themeGeneration();
     if (active.generation != generation) {
         active.generation = generation;
@@ -132,15 +153,25 @@ const Skin& skin() {
 }
 
 void registerSkin(std::string name, SkinFactory factory) {
+    registerBuiltIns(); // first: a built-in registered later would replace this one
     Registry& reg = registry();
     ++reg.version;
     reg.factories.insert_or_assign(std::move(name), SkinEntry{std::move(factory), reg.version});
     reg.frame = ImGui::GetCurrentContext() ? std::optional{ImGui::GetFrameCount()} : std::nullopt;
 }
 
-bool hasSkin(std::string_view name) { return registry().factories.contains(name); }
+void registerSkin(std::string name, Design design, SkinFactory factory) {
+    registerDesign(name, std::move(design));
+    registerSkin(std::move(name), std::move(factory));
+}
+
+bool hasSkin(std::string_view name) {
+    registerBuiltIns();
+    return registry().factories.contains(name);
+}
 
 std::vector<std::string> skinNames() {
+    registerBuiltIns();
     std::vector<std::string> names;
     for (const auto& entry : registry().factories)
         names.push_back(entry.first);

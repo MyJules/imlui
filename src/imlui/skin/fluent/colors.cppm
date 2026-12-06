@@ -10,9 +10,8 @@
 // (`brandWeb`, key #0F6CBD at slot 80) over to the key's hue and chroma, in OKLCH, so the key #0F6CBD gives brandWeb
 // back and webLightTheme / webDarkTheme's brand tokens with it.
 //
-// In the theme layer, not with the Fluent skin: the theme maps these onto ImGuiStyle under design "fluent", and
-// imlui.theme can't import imlui.skin.
-export module imlui.theme.fluent_colors;
+// With the Fluent skin, which draws with them; the Fluent design (imlui.skin.fluent.design) maps them onto ImGuiStyle.
+export module imlui.skin.fluent.colors;
 
 import std;
 
@@ -21,10 +20,8 @@ import imlui.color.oklch;
 
 export namespace imlui::fluent {
 
-/// The design name the Fluent skin is registered under (`theme { design = "fluent" }`).
-inline constexpr std::string_view designName = "fluent";
-
-/// Fluent 2's web brand color (`brandWeb[80]`, #0F6CBD): the seed of a Lua theme with design "fluent" and no `seed`.
+/// Fluent 2's web brand color (`brandWeb[80]`, #0F6CBD): the seed of a Lua theme with design "fluent" and no `seed`
+/// (the Fluent design's Design::seed).
 inline constexpr Color webBrandKey{0x0F / 255.0f, 0x6C / 255.0f, 0xBD / 255.0f, 1.0f};
 
 /// A brand ramp: Fluent's BrandVariants, slots 10, 20, ..., 160 (dark to light) at indices 0..15.

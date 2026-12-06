@@ -1759,7 +1759,8 @@ draws a `Button`, `skin().buttonSize(...)` is its intrinsic size.
   to Material.
 - The registry makes `"material"` from `MaterialSkin` (`imlui.skin.material.material_skin`), a final subclass that
   adds only its name. It is the peer of `FluentSkin`, so each built-in design has its own module and class.
-- Apps add skins with `registerSkin(name, factory)` ([Skins](extending.md#skins)).
+- Apps add skins with `registerSkin(name, factory)`, or a whole design with `registerSkin(name, design, factory)`
+  ([Skins](extending.md#skins)).
 
 **What goes through the skin** is every call that decides a look (shape, colors, metrics, natural size):
 
@@ -1803,16 +1804,36 @@ tokens. So a skin that overrides `iconButton` restyles the spin box's steppers t
 skin's forward nests Material's controls. A skin can still override a composite whole: `FluentSkin` draws its own
 `snackbar`, `spinBox`, `dropdown` and `colorField`, which call its controls directly.
 
-**Modules.** `imlui.skin.base` holds the class, `imlui.skin.registry` the active skin and the registry (it knows
-`"material"` and `"fluent"`), `imlui.skin.material.material_skin` the Material skin, `imlui.skin.fluent.*` the Fluent
-skin. `imlui.skin` exports them all. The split exists because the registry imports `FluentSkin`, which derives from
-`Skin`. The tokens (`imlui.theme.skin_tokens`) and the Fluent colors (`imlui.theme.fluent_colors`) live in the theme
-layer, because the theme maps them onto `ImGuiStyle` (`applyFluent` in `imlui.theme.theme`) and `imlui.theme` can't
-import a skin. `Theme` keeps the token overrides (`Theme::tokens`) like the `style` ones.
+**Modules.** `imlui.skin.base` holds the class, `imlui.skin.registry` the active skin and the registry (it registers
+`"fluent"` built in), `imlui.skin.material.material_skin` the Material skin, `imlui.skin.fluent.*` the Fluent skin and
+its design. `imlui.skin` exports them all. The split exists because the registry imports `FluentSkin`, which derives
+from `Skin`. The tokens (`imlui.theme.skin_tokens`) live in the theme layer, which maps them onto `ImGuiStyle`. `Theme`
+keeps the token overrides (`Theme::tokens`) like the `style` ones.
+
+**Designs.** What the theme layer draws with besides the skin is a `Design` (`imlui.theme.theme`), registered by name
+(`registerDesign`, or with its skin through `registerSkin(name, design, factory)`):
+
+| `Design` member | Used by | Default (Material's) |
+|---|---|---|
+| `seed` | `theme_table`: the seed of a Lua theme with this design and no `seed` | none: `Theme`'s `#6750A4` |
+| `tokens(theme)` | `designTokens(theme)` (with `Theme::tokens` over it): `Skin::tokens()`'s default, the Material ImGui style | `materialTokens()`, `overlayRadius` = `shape.extraLarge` |
+| `typeScale` | `applyPendingTheme()` → `useTypeScale` (`imlui.theme.typography`; `TypeScale` is the array of `TextStyleInfo`) | `materialTypeScale()` |
+| `regularFont`, `mediumFont` | `designFonts(theme)`: the faces the theme's `fonts` leaves unset | empty: Roboto |
+| `icons` (`IconSet`) | `applyPendingTheme()` → `useIconSet` (`imlui.theme.icons`) | null: Material Icons only |
+| `imguiStyle(theme, style)` | `applyNow()` under the `"material"` preset | `materialImGuiStyle`: `applySchemeStyle` + the tokens |
+
+`designFor(name)` gives Material's for a name with no design, so a skin registered with `registerSkin(name, factory)`
+alone draws everything else as Material. The theme layer knows no design by name but `"material"`: each design's data
+lives with its skin, Fluent's in `imlui.skin.fluent.design` (and `.colors`, `.icon_names`), which the registry
+registers with `FluentSkin` at static initialization, through the same `registerSkin(name, design, factory)` an app
+calls, so a theme applied before the first `skin()` call finds it. `design_isolation_test` checks that no source file
+outside `src/imlui/skin/fluent/` (but the registry and the `imlui.skin` umbrella) imports a `imlui.skin.fluent.*`
+module, names `fluent::` or compares a design with `"fluent"`. Registering the design of the theme in effect applies
+the theme again at the next `applyPendingTheme()`.
 
 **Tokens under Material.** The `md::` widgets read their metrics from `md::tokens()` (`imlui.widgets.tokens`): the
 tokens of the innermost `md::pushTokens()`, else `materialTokens()`. They can't ask `skin()` (the skins import the
-widgets), so the `Skin` base class pushes its `tokens()` (`materialTokensFor(theme())`, cached per theme generation)
+widgets), so the `Skin` base class pushes its `tokens()` (`designTokens(theme())`, cached per theme generation)
 around every forward, with a scope object in its private part. A Material subclass overriding `tokens()` thus
 restyles the Material controls, and another skin calling an `md::` helper (Fluent's card, field frame, menu box) gets
 Material's defaults, untouched by the theme's overrides, which are its own. The pixel metrics (`controlHeight(extra)`,
@@ -1828,7 +1849,7 @@ a theme has to tell the skin. `theme_table` checks a Lua `design` against `hasSk
 keeping `"material"`. Main thread only, like the theme.
 
 **The Fluent skin.** `FluentSkin` (`imlui.skin.fluent.fluent_skin`, registered as `"fluent"`) draws from `look()`: a
-`fluent::Look` of its `tokens()` (`fluentTokensFor(theme())`) and `colors()` (`fluentColorsFor(theme())`: Fluent 2's
+`fluent::Look` of its `tokens()` (`fluent::tokensFor(theme())`) and `colors()` (`fluent::colorsFor(theme())`: Fluent 2's
 alias tokens over the brand ramp of the theme's seed or `primary`), both cached per `themeGeneration()`. Its overrides are one-line forwards to free functions, one module per control
 family under `src/imlui/skin/fluent/` (`fluent::button(look, ...)`), drawn with the shared primitives of
 `imlui.skin.fluent.common`. Under design `"fluent"` the theme draws text with the bundled Selawik and Fluent 2's
@@ -1862,10 +1883,10 @@ describe.
   radius and token and then copied: about a microsecond a shadow (200 elevated cards in view, 0.75ms a frame before and
   0.77ms after; 1000, about 740 in view, about 0.8ms more; Material's elevation shadow has about three times the
   vertices).
-- **Colors.** The alias tokens are `imlui::fluent::Colors` (module `imlui.theme.fluent_colors`):
-  `fluentColorsFor(theme)` is `fluent::colorsFor(fluentBrandKey(theme), theme.dark)`. The brand ramp is a
-  `fluent::BrandRamp`, made by `fluent::brandRamp(key)` from the key `fluentBrandKey` picks (the `seed`, or a `primary`
-  override).
+- **Colors.** The alias tokens are `imlui::fluent::Colors` (module `imlui.skin.fluent.colors`):
+  `fluent::colorsFor(theme)` (`imlui.skin.fluent.design`) is `fluent::colorsFor(keyColor(theme), theme.dark)`. The
+  brand ramp is a `fluent::BrandRamp`, made by `fluent::brandRamp(key)` from the key `keyColor` (`imlui.theme`) picks
+  (the `seed`, or a `primary` override).
 - **Per-control colors.** Some colors the controls need are picked by `imlui.skin.fluent.control_colors`: the three
   button appearances (`controlColors`: accent = Fluent 2's primary button, standard = secondary, subtle = subtle; Fluent
   UI React v9's Button styles) and their checked ToggleButton fills (`toggleColors`: `brandBackgroundSelected`,
@@ -1880,15 +1901,21 @@ describe.
 The Fluent design looks the same on every OS: its fonts are bundled with the library, at `imlui:/fonts/` with Roboto
 and Material Icons (`external/fonts`, listed in `src/resources/resources.lua`).
 
-- `designFonts(theme)` (`imlui.theme`) is the font set `applyPendingTheme()` uses: the theme's `fonts`, and under
-  design `"fluent"` `imlui:/fonts/Selawik-Regular.ttf` and `Selawik-Semibold.ttf` (`imlui.theme.fluent_fonts`) for
-  the faces the theme leaves unset. Selawik is Microsoft's open-source (SIL OFL 1.1) font with Segoe UI's metrics.
-- `applyPendingTheme()` also switches the type scale (`useTypeScale`, `imlui.theme.typography`): Fluent 2's ramp on
-  the same `TextStyle`s under Fluent, Material 3's otherwise.
-- `loadIcons()` loads Fluent UI System Icons (`imlui:/fonts/FluentSystemIcons-Regular.ttf` and its `.codepoints`)
-  next to Material Icons. While `useFluentIcons` is on (set with the design), a Material name in the Fluent table
-  (`fluentNames`, Material name -> Fluent name) draws the Fluent glyph of the design size (16, 20 or 24px) nearest the
-  pixels drawn (`iconGlyph(name, pixels)`, centered on its ink box); every other name stays Material Icons.
+All three are parts of the Fluent `Design` (`fluent::design()`, `imlui.skin.fluent.design`); the theme layer applies
+them as it does any design's ([Designs](#skins)).
+
+- `designFonts(theme)` (`imlui.theme`) is the font set `applyPendingTheme()` uses: the theme's `fonts`, and the
+  design's faces for those it leaves unset, under `"fluent"` `imlui:/fonts/Selawik-Regular.ttf` and
+  `Selawik-Semibold.ttf` (`fluent::regularFont`, `fluent::mediumFont`). Selawik is Microsoft's open-source (SIL OFL
+  1.1) font with Segoe UI's metrics.
+- `applyPendingTheme()` also switches the type scale (`useTypeScale`, `imlui.theme.typography`): Fluent 2's ramp
+  (`fluent::typeScale()`) on the same `TextStyle`s under Fluent, Material 3's otherwise.
+- The Fluent icon set (`fluent::iconSet()`) is Fluent UI System Icons (`imlui:/fonts/FluentSystemIcons-Regular.ttf`
+  and its `.codepoints`) with the Material name -> Fluent name table (`fluent::iconNames()`,
+  `imlui.skin.fluent.icon_names`) and the design sizes 16, 20 and 24px. `useIconSet` loads it the first time it is the
+  one in use (`loadIcons()` again after the atlas is cleared); then a Material name in the table draws the glyph of the
+  design size nearest the pixels drawn (`iconGlyph(name, pixels)`, `centered` on its ink box); every other name stays
+  Material Icons.
 - The bundled icon font is a subset (the mapped icons at 16, 20 and 24px, re-encoded from U+E000 so ImGui's 16-bit
   characters reach them) that `tools/fonts/subset_fluent_icons.py` makes from Microsoft's font and the table.
 
@@ -2156,14 +2183,12 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.theme.font_library` | The text fonts in the atlas, one per resource name + fallback list, reused while the bytes are unchanged: `FontSet` (a theme's `regular`, `medium`, `fallback`, `named`), `resetFontLibrary(resources)`, `clearFontLibrary`, `loadFontSet` (adds fonts, returns errors; safe in a frame), `useFontSet` (makes a set current and removes fonts no longer needed; between frames), `regularFace`, `mediumFace`, `namedFont`, `declaresFont`, `faceOverride`/`setFaceOverride`, `libraryFontCount`, `fontCheckCount` |
 | `imlui.theme.font_check` | `checkFont(bytes)`: why font data can't go to ImGui (`notAFont`, or what is damaged), nullopt when it can; a structural check of what stb_truetype reads, then the glyphs ImGui can draw: TrueType outlines decoded like `stbtt_GetGlyphShape`, CFF charstrings run through stb_truetype |
 | `imlui.theme.font_face_scope` | `FontFaceScope`: RAII override of the type scale's faces with a named font (the `font` prop) |
-| `imlui.theme.icons` | `loadIcons(resources)`, `iconFont`, `iconText(name)`, `hasIcon(name)`; Fluent UI System Icons: `useFluentIcons(on)`, `fluentIconFont`, `fluentIconName(name)` (the Material name -> Fluent name table), `fluentIconCode(name, pixels)`, `fluentIconCount`, `iconGlyph(name, pixels)` (+ `IconGlyph`: the font and text an icon draws with). See [Fluent fonts and icons](#fluent-fonts-and-icons) |
+| `imlui.theme.icons` | `loadIcons(resources)`, `iconFont`, `iconText(name)`, `hasIcon(name)`; a design's icon set: `IconSet` (font, codepoints, Material name table, design sizes), `useIconSet(set)`, `iconSet`, `iconSetFont`, `iconSetName(name)`, `iconSetCode(name, pixels)`, `iconGlyph(name, pixels)` (+ `IconGlyph`: the font and text an icon draws with). See [Fluent fonts and icons](#fluent-fonts-and-icons) |
 | `imlui.theme.system_fonts` | The OS's fonts as `system:/fonts/<file>`, for a theme that names one: `systemFont(file)`, `readSystemFont(name)`, `isSystemFont(name)`, `setSystemFontsEnabled(on)` (off in tests). See [System fonts](#system-fonts) |
-| `imlui.theme.theme` | `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `minFontScale`/`maxFontScale`, `theme()`, `setTheme`, `applyPendingTheme` (also `useTypeScale`, `useFontSet(designFonts(theme))` and `useFluentIcons`), `designFonts`, `reapplyTheme`, `themeGeneration` (moves when the theme changes), `fluentTokensFor`, `fluentBrandKey`, `fluentColorsFor`, `materialTokensFor`; the ImGui style mapping per preset and design (`applyMaterial`, `applyFluent`) |
+| `imlui.theme.theme` | `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `minFontScale`/`maxFontScale`, `theme()`, `setTheme`, `applyPendingTheme` (also `useTypeScale`, `useFontSet(designFonts(theme))` and `useIconSet` with the design's), `designFonts`, `reapplyTheme`, `themeGeneration` (moves when the theme changes); `Design`, `registerDesign`, `hasDesign`, `designFor`, `designTokens`, `keyColor`; the ImGui style mapping per preset (`applySchemeStyle`, `materialImGuiStyle`, or the design's `imguiStyle`). See [Skins](#skins) |
 | `imlui.theme.color_spec` | Color specs: `resolveColor` (a role, `#hex` (hex needs its `#`; a word is a role) or `role/alpha`, against the theme's or a given scheme), `colorSpecProblem` (why a spec isn't a color: an unknown role, bad hex, a bad alpha) |
 | `imlui.theme.style_fields` | The raw ImGui names a theme overrides: `isStyleField`, `styleFieldNames`, `styleValueProblem`, `setStyleField`, `styleField`, `maxStyleValue`, `imguiColorIndex` (an `ImGuiCol` by name) |
-| `imlui.theme.fluent_fonts` | `fluentRegularFont`, `fluentMediumFont`: the bundled Selawik faces design `"fluent"` draws text with |
-| `imlui.theme.skin_tokens` | `SkinTokens` (a flat design's metrics), `ButtonFill`, `fluentTokens()`, `materialTokens()`, the token table (`TokenInfo`, `TokenKind`, `tokenInfos`, `findToken`), `TokenValue`, `TokenOverride`, `tokenProblem`, `applyTokenOverrides`, `buttonFillFromName` |
-| `imlui.theme.fluent_colors` | Namespace `imlui::fluent`: `Colors` (Fluent 2's alias color tokens, with `StatusColors` and `Shadow`), `colorsFor(brand, dark)`, `BrandRamp`, `brandRamp(key)`, `webBrandRamp()`, `webBrandKey`, `brandSlot`, `grey(n)`, `designName` (`"fluent"`). See [Fluent colors](theming.md#fluent-colors) |
+| `imlui.theme.skin_tokens` | `SkinTokens` (a flat design's metrics), `ButtonFill`, `materialTokens()`, the token table (`TokenInfo`, `TokenKind`, `tokenInfos`, `findToken`), `TokenValue`, `TokenOverride`, `tokenProblem`, `applyTokenOverrides`, `buttonFillFromName` |
 | `imlui.theme.font_scope` | `FontScope`: RAII push/pop of a text style's font |
 
 ### Lua bridge (`src/imlui/lua/`, namespace `imlui::luaui`)
@@ -2234,10 +2259,13 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | Module | Purpose |
 |---|---|
 | `imlui.skin.base` | `Skin`: one virtual draw and size function per control, `tokens()`, the element chrome hooks (`WindowChrome`, `TopAppBarChrome`, `TitleBarChrome` with `captionButton`, `TableChrome`); the base class is Material, calling the `md::` widgets. See [Skins](#skins) |
-| `imlui.skin.registry` | `skin()` (the active skin: the one registered under `theme().design`, resolved again after a theme change, and from the next frame after a registration), `registerSkin(name, factory)` (`SkinFactory`), `hasSkin`, `skinNames`; `"material"` and `"fluent"` built in |
+| `imlui.skin.registry` | `skin()` (the active skin: the one registered under `theme().design`, resolved again after a theme change, and from the next frame after a registration), `registerSkin(name, factory)` (`SkinFactory`), `registerSkin(name, design, factory)`, `hasSkin`, `skinNames`; `"material"` and `"fluent"` built in, `"fluent"` registered through `registerSkin(name, design, factory)` |
 | `imlui.skin` | Umbrella: `export import` of `base`, `registry`, `material.material_skin` and `fluent.fluent_skin` |
 | `imlui.skin.material.material_skin` | `MaterialSkin` (`"material"`, `material::designName`): a final `Skin` that only names itself; the Material draws are the base class's |
 | `imlui.skin.fluent.fluent_skin` | `FluentSkin` (`"fluent"`): `tokens()`, `colors()`, `look()`, and the overrides, one-line forwards in groups (A), (B), (C) (see [Adding a Fluent control](#adding-a-fluent-control)) |
+| `imlui.skin.fluent.design` | The Fluent `Design` (`design()`): `designName` (`"fluent"`), `tokens()`, `tokensFor(theme)`, `colorsFor(theme)`, `typeScale()` (Fluent 2's ramp), `regularFont`/`mediumFont` (Selawik), `iconSet()`, `applyImGuiStyle(theme, style)` |
+| `imlui.skin.fluent.colors` | `Colors` (Fluent 2's alias color tokens, with `StatusColors` and `Shadow`), `colorsFor(brand, dark)`, `BrandRamp`, `brandRamp(key)`, `webBrandRamp()`, `webBrandKey`, `brandSlot`, `grey(n)`. See [Fluent colors](theming.md#fluent-colors) |
+| `imlui.skin.fluent.icon_names` | `IconName`, `iconNames()` (the Material name -> Fluent UI System Icons name table), `iconName(name)` |
 | `imlui.skin.fluent.common` | Umbrella of the Fluent primitives below (namespace `imlui::fluent`), what every family imports |
 | `imlui.skin.fluent.look` | `Look` (tokens + colors), `themeTokens`, `themeColors` (cached per theme generation), the metrics in pixels, `bodyStyle`, `captionStyle`, `strongStyle` |
 | `imlui.skin.fluent.state` | `State`, `ItemState`, `itemState`, `stateOf`, `focusVisible`, `invisibleButton` |

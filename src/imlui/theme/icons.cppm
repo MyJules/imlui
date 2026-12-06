@@ -1,5 +1,5 @@
-// Icons: the Material Icons font and its name -> codepoint table, and the Fluent design's Fluent UI System Icons
-// (bundled, a subset of Microsoft's MIT-licensed icon font) for the Material names it maps.
+// Icons: the Material Icons font and its name -> codepoint table, and the icon set of the design in use (an IconSet: a
+// font of its own for the Material names it maps, as the Fluent design draws Fluent UI System Icons).
 export module imlui.theme.icons;
 
 import std;
@@ -11,10 +11,23 @@ import imlui.theme.font_check;
 
 export namespace imlui {
 
+/// A design's icons: its own icon font for the Material icon names it maps, each name it leaves unmapped drawn with
+/// Material Icons. The theme makes its design's set the one in use (useIconSet()).
+struct IconSet {
+    std::string font;       ///< the icon font's resource name ("imlui:/fonts/FluentSystemIcons-Regular.ttf")
+    std::string codepoints; ///< its name -> codepoint table: one "name hex" pair per line, as Material Icons ships it
+    /// Material icon name -> this font's name ("close" -> "dismiss"), in any order.
+    std::vector<std::pair<std::string, std::string>> names;
+    /// The design sizes (px) the font has each icon at, as a `_<size>` suffix of the codepoints' names ("dismiss_20");
+    /// empty: the names have no suffix. The size nearest the pixels drawn is used, a tie going to the one listed
+    /// first; a name missing at that size takes the next nearest.
+    std::vector<int> sizes;
+};
+
 /// Loads Material Icons Round and its name -> codepoint table (`imlui:/fonts/MaterialIconsRound-Regular.otf`,
-/// `.codepoints`), and Fluent UI System Icons with its own (`imlui:/fonts/FluentSystemIcons-Regular.ttf`,
-/// `.codepoints`), from `resources`, which must outlive the font atlas (see loadFonts()). Call after loadFonts()
-/// (which clears the font atlas).
+/// `.codepoints`) from `resources`, which must outlive the font atlas (see loadFonts()), and the icon set in use, if
+/// any (useIconSet()); a set made the one in use later is loaded then, from the same resources. Call after
+/// loadFonts() (which clears the font atlas).
 void loadIcons(const Resources& resources);
 
 /// The icon font, or nullptr if it could not be loaded.
@@ -25,30 +38,31 @@ void loadIcons(const Resources& resources);
 
 [[nodiscard]] bool hasIcon(std::string_view name);
 
-/// Draws the Material icon names with Fluent UI System Icons where the table maps them (`on`: design "fluent", set by
-/// the theme between frames). Names it doesn't map stay Material's.
-void useFluentIcons(bool on);
-/// Fluent UI System Icons while useFluentIcons is on and the font loaded; nullptr otherwise.
-[[nodiscard]] ImFont* fluentIconFont();
+/// Draws the Material icon names `set` maps with its font, from the next icon drawn (the theme sets its design's
+/// between frames); null: Material Icons only. Loads its font and codepoints the first time (after loadIcons(); a
+/// font that can't be loaded is logged, and the names stay Material's). The set is kept alive while in use.
+void useIconSet(std::shared_ptr<const IconSet> set);
+/// The icon set in use, null when none.
+[[nodiscard]] const IconSet* iconSet();
+/// The font of the icon set in use, nullptr when none is in use or its font couldn't be loaded.
+[[nodiscard]] ImFont* iconSetFont();
+/// The name the icon set in use gives Material icon `name`, empty when it maps none (or no set is in use).
+[[nodiscard]] std::string_view iconSetName(std::string_view name);
+/// The code point the icon set in use draws Material name `name` with, at the design size nearest `pixels` that its
+/// font has; 0 when the name isn't mapped, the set has no font, or none is in use.
+[[nodiscard]] unsigned iconSetCode(std::string_view name, float pixels = 20.0f);
 
-/// The glyph an icon name draws with: its font, its UTF-8 text, and whether it is a Fluent UI System Icons glyph
-/// (centered on its ink box, as its glyphs don't share Material's baseline). Empty text for an unknown name.
+/// The glyph an icon name draws with: its font, its UTF-8 text, and whether it is a glyph of the icon set in use
+/// (`centered` on its ink box, as an icon set's glyphs needn't share Material's baseline). Empty text for an unknown
+/// name.
 struct IconGlyph {
     ImFont* font = nullptr;
     std::string text;
     unsigned code = 0;
-    bool fluent = false;
+    bool centered = false;
 };
-/// `pixels` picks the Fluent icon's design size (16, 20 or 24px: each is drawn for its size), the nearest it has.
+/// `pixels` picks an icon set's design size (see IconSet::sizes), the nearest it has.
 [[nodiscard]] IconGlyph iconGlyph(std::string_view name, float pixels = 20.0f);
-/// The Fluent UI System Icons name Material icon `name` maps to ("settings" -> "settings", "close" -> "dismiss"),
-/// empty when it has none.
-[[nodiscard]] std::string_view fluentIconName(std::string_view name);
-/// The code point of the Fluent icon Material name `name` maps to, at the design size nearest `pixels` that the
-/// loaded font has; 0 when the name isn't mapped or the font isn't loaded.
-[[nodiscard]] unsigned fluentIconCode(std::string_view name, float pixels = 20.0f);
-/// How many Material names the Fluent table maps.
-[[nodiscard]] std::size_t fluentIconCount();
 
 } // namespace imlui
 
@@ -67,216 +81,29 @@ struct NameHash {
 using CodeTable = std::unordered_map<std::string, unsigned, NameHash, std::equal_to<>>;
 CodeTable iconCodes;
 
-bool fluentOn = false;
-ImFont* fluentFont = nullptr;
-ResourceData fluentBytes; ///< the font's data, as iconBytes
-CodeTable fluentCodes;    ///< "<fluent name>_<size>" -> code point, from the subset's codepoints file
+/// The resources loadIcons() read from: an icon set made the one in use later loads from them.
+const Resources* iconResources = nullptr;
 
-/// Material icon names -> Fluent UI System Icons names (https://github.com/microsoft/fluentui-system-icons): the
-/// common ones. tools/fonts/subset_fluent_icons.py reads the Fluent names from here to make the bundled subset; run it
-/// after changing the table. Sorted by Material name, for the binary search.
-constexpr std::pair<std::string_view, std::string_view> fluentNames[] = {
-    {"account_circle", "person_circle"},
-    {"add", "add"},
-    {"add_box", "add_square"},
-    {"add_circle", "add_circle"},
-    {"alarm", "clock_alarm"},
-    {"announcement", "megaphone"},
-    {"apps", "apps"},
-    {"archive", "archive"},
-    {"arrow_back", "arrow_left"},
-    {"arrow_downward", "arrow_down"},
-    {"arrow_drop_down", "caret_down"},
-    {"arrow_drop_up", "caret_up"},
-    {"arrow_forward", "arrow_right"},
-    {"arrow_left", "caret_left"},
-    {"arrow_right", "caret_right"},
-    {"arrow_upward", "arrow_up"},
-    {"attach_file", "attach"},
-    {"attach_money", "money"},
-    {"autorenew", "arrow_sync"},
-    {"backspace", "backspace"},
-    {"badge", "contact_card"},
-    {"bar_chart", "data_bar_vertical"},
-    {"block", "prohibited"},
-    {"book", "book"},
-    {"bookmark", "bookmark"},
-    {"bookmark_border", "bookmark"},
-    {"broken_image", "image_off"},
-    {"brush", "paint_brush"},
-    {"bug_report", "bug"},
-    {"build", "wrench"},
-    {"cached", "arrow_sync"},
-    {"calendar_today", "calendar_ltr"},
-    {"call", "call"},
-    {"camera_alt", "camera"},
-    {"campaign", "megaphone"},
-    {"cancel", "dismiss_circle"},
-    {"chat", "chat"},
-    {"check", "checkmark"},
-    {"check_box", "checkbox_checked"},
-    {"check_box_outline_blank", "checkbox_unchecked"},
-    {"check_circle", "checkmark_circle"},
-    {"chevron_left", "chevron_left"},
-    {"chevron_right", "chevron_right"},
-    {"clear", "dismiss"},
-    {"close", "dismiss"},
-    {"close_fullscreen", "arrow_minimize"},
-    {"cloud", "cloud"},
-    {"cloud_download", "cloud_arrow_down"},
-    {"cloud_upload", "cloud_arrow_up"},
-    {"code", "code"},
-    {"colorize", "eyedropper"},
-    {"computer", "laptop"},
-    {"content_copy", "copy"},
-    {"content_cut", "cut"},
-    {"content_paste", "clipboard_paste"},
-    {"contrast", "dark_theme"},
-    {"dark_mode", "weather_moon"},
-    {"dashboard", "board"},
-    {"date_range", "calendar_month"},
-    {"delete", "delete"},
-    {"description", "document_text"},
-    {"desktop_windows", "desktop"},
-    {"dns", "server"},
-    {"done", "checkmark"},
-    {"download", "arrow_download"},
-    {"drafts", "drafts"},
-    {"drag_handle", "re_order_dots_horizontal"},
-    {"edit", "edit"},
-    {"email", "mail"},
-    {"emoji_emotions", "emoji"},
-    {"error", "error_circle"},
-    {"error_outline", "error_circle"},
-    {"event", "calendar"},
-    {"exit_to_app", "sign_out"},
-    {"expand_less", "chevron_up"},
-    {"expand_more", "chevron_down"},
-    {"explore", "compass_northwest"},
-    {"fast_forward", "fast_forward"},
-    {"fast_rewind", "rewind"},
-    {"favorite", "heart"},
-    {"favorite_border", "heart"},
-    {"file_copy", "document_copy"},
-    {"filter_alt", "filter"},
-    {"filter_list", "filter"},
-    {"first_page", "arrow_previous"},
-    {"flag", "flag"},
-    {"flash_on", "flash"},
-    {"folder", "folder"},
-    {"folder_open", "folder_open"},
-    {"format_bold", "text_bold"},
-    {"format_italic", "text_italic"},
-    {"format_list_bulleted", "text_bullet_list_ltr"},
-    {"format_paint", "paint_bucket"},
-    {"format_underlined", "text_underline"},
-    {"fullscreen", "full_screen_maximize"},
-    {"fullscreen_exit", "full_screen_minimize"},
-    {"grid_view", "grid"},
-    {"group", "people"},
-    {"help", "question_circle"},
-    {"help_outline", "question_circle"},
-    {"history", "history"},
-    {"home", "home"},
-    {"image", "image"},
-    {"inbox", "mail_inbox"},
-    {"info", "info"},
-    {"key", "key"},
-    {"keyboard", "keyboard"},
-    {"keyboard_arrow_down", "chevron_down"},
-    {"keyboard_arrow_left", "chevron_left"},
-    {"keyboard_arrow_right", "chevron_right"},
-    {"keyboard_arrow_up", "chevron_up"},
-    {"label", "tag"},
-    {"language", "globe"},
-    {"last_page", "arrow_next"},
-    {"layers", "layer"},
-    {"light_mode", "weather_sunny"},
-    {"lightbulb", "lightbulb"},
-    {"link", "link"},
-    {"list", "list"},
-    {"location_on", "location"},
-    {"lock", "lock_closed"},
-    {"lock_open", "lock_open"},
-    {"logout", "sign_out"},
-    {"loop", "arrow_repeat_all"},
-    {"mail", "mail"},
-    {"map", "map"},
-    {"menu", "navigation"},
-    {"mic", "mic"},
-    {"more_horiz", "more_horizontal"},
-    {"more_vert", "more_vertical"},
-    {"music_note", "music_note_2"},
-    {"note", "note"},
-    {"notifications", "alert"},
-    {"notifications_off", "alert_off"},
-    {"open_in_full", "arrow_maximize"},
-    {"open_in_new", "open"},
-    {"palette", "color"},
-    {"pause", "pause"},
-    {"pending", "more_circle"},
-    {"people", "people"},
-    {"person", "person"},
-    {"person_add", "person_add"},
-    {"person_outline", "person"},
-    {"phone", "call"},
-    {"photo", "image"},
-    {"picture_as_pdf", "document_pdf"},
-    {"pie_chart", "data_pie"},
-    {"place", "location"},
-    {"play_arrow", "play"},
-    {"power_settings_new", "power"},
-    {"print", "print"},
-    {"push_pin", "pin"},
-    {"redo", "arrow_redo"},
-    {"refresh", "arrow_clockwise"},
-    {"remove", "subtract"},
-    {"reply", "arrow_reply"},
-    {"save", "save"},
-    {"schedule", "clock"},
-    {"search", "search"},
-    {"security", "shield"},
-    {"send", "send"},
-    {"settings", "settings"},
-    {"share", "share"},
-    {"shopping_cart", "cart"},
-    {"show_chart", "data_line"},
-    {"skip_next", "next"},
-    {"skip_previous", "previous"},
-    {"smartphone", "phone"},
-    {"sort", "arrow_sort"},
-    {"star", "star"},
-    {"star_border", "star"},
-    {"star_outline", "star"},
-    {"stop", "stop"},
-    {"storage", "database"},
-    {"supervisor_account", "people_team"},
-    {"sync", "arrow_sync"},
-    {"table_chart", "table"},
-    {"terminal", "window_console"},
-    {"thumb_down", "thumb_dislike"},
-    {"thumb_up", "thumb_like"},
-    {"timer", "timer"},
-    {"today", "calendar_today"},
-    {"translate", "translate"},
-    {"tune", "options"},
-    {"undo", "arrow_undo"},
-    {"unfold_more", "chevron_up_down"},
-    {"upload", "arrow_upload"},
-    {"verified", "checkmark_starburst"},
-    {"visibility", "eye"},
-    {"visibility_off", "eye_off"},
-    {"volume_down", "speaker_1"},
-    {"volume_off", "speaker_mute"},
-    {"volume_up", "speaker_2"},
-    {"warning", "warning"},
-    {"widgets", "apps"},
-    {"wifi", "wifi_1"},
-    {"zoom_in", "zoom_in"},
-    {"zoom_out", "zoom_out"},
+/// An icon set's font in the atlas, by resource name, with its data (as iconBytes). Not `LoadedFont` or `Entry`: an
+/// anonymous-namespace type of the same name in another module's map clashes under the Itanium ABI (see
+/// imlui.skin.registry's SkinEntry).
+struct IconSetFont {
+    ImFont* font = nullptr;
+    ResourceData bytes;
 };
+/// The icon set fonts and codepoint tables loaded since the atlas was last cleared (loadIcons()), by resource name: a
+/// design switched back to finds its set's font here instead of adding it to the atlas again.
+std::map<std::string, IconSetFont, std::less<>> setFonts;
+std::map<std::string, CodeTable, std::less<>> setCodes;
 
-static_assert(std::ranges::is_sorted(fluentNames, {}, &std::pair<std::string_view, std::string_view>::first));
+/// The icon set in use: the set, its Material name table, and its font and codepoints once loaded.
+struct ActiveIconSet {
+    std::shared_ptr<const IconSet> set;
+    CodeTable names;                  ///< Material name -> index into set->names
+    ImFont* font = nullptr;           ///< null before loadIcons(), or when the font couldn't be loaded
+    const CodeTable* codes = nullptr; ///< "<name>[_<size>]" -> code point
+};
+ActiveIconSet active;
 
 std::string utf8(unsigned c) {
     std::string out;
@@ -346,14 +173,35 @@ void readCodepoints(const Resources& resources, std::string_view name, CodeTable
     }
 }
 
+/// Finds or loads the font and codepoints of the set in use, from iconResources.
+void loadSet() {
+    active.font = nullptr;
+    active.codes = nullptr;
+    if (!active.set || !iconResources) return;
+    auto font = setFonts.find(active.set->font);
+    if (font == setFonts.end()) {
+        font = setFonts.try_emplace(active.set->font).first;
+        font->second.font = addIconFont(*iconResources, active.set->font, font->second.bytes);
+    }
+    auto codes = setCodes.find(active.set->codepoints);
+    if (codes == setCodes.end()) {
+        codes = setCodes.try_emplace(active.set->codepoints).first;
+        readCodepoints(*iconResources, active.set->codepoints, codes->second);
+    }
+    active.font = font->second.font;
+    active.codes = &codes->second;
+}
+
 } // namespace
 
 void loadIcons(const Resources& resources) {
     // The atlas was cleared (loadFonts()): the icon fonts went with it.
+    iconResources = &resources;
     icons = addIconFont(resources, "imlui:/fonts/MaterialIconsRound-Regular.otf", iconBytes);
     readCodepoints(resources, "imlui:/fonts/MaterialIconsRound-Regular.codepoints", iconCodes);
-    fluentFont = addIconFont(resources, "imlui:/fonts/FluentSystemIcons-Regular.ttf", fluentBytes);
-    readCodepoints(resources, "imlui:/fonts/FluentSystemIcons-Regular.codepoints", fluentCodes);
+    setFonts.clear();
+    setCodes.clear();
+    loadSet();
 }
 
 ImFont* iconFont() { return icons; }
@@ -366,38 +214,50 @@ std::string iconText(std::string_view name) {
 
 bool hasIcon(std::string_view name) { return !name.empty() && iconCodes.contains(name); }
 
-void useFluentIcons(bool on) { fluentOn = on; }
-
-ImFont* fluentIconFont() { return fluentOn ? fluentFont : nullptr; }
-
-std::string_view fluentIconName(std::string_view name) {
-    const auto it =
-        std::ranges::lower_bound(fluentNames, name, {}, &std::pair<std::string_view, std::string_view>::first);
-    return it != std::ranges::end(fluentNames) && it->first == name ? it->second : std::string_view{};
+void useIconSet(std::shared_ptr<const IconSet> set) {
+    if (set == active.set) return;
+    active = ActiveIconSet{};
+    active.set = std::move(set);
+    if (!active.set) return;
+    for (std::size_t i = 0; i < active.set->names.size(); ++i)
+        active.names.try_emplace(active.set->names[i].first, static_cast<unsigned>(i));
+    loadSet();
 }
 
-unsigned fluentIconCode(std::string_view name, float pixels) {
-    const std::string_view fluent = fluentIconName(name);
-    if (fluent.empty()) return 0;
-    // The design sizes the subset has, nearest first: 20 at 18..22px, 16 below, 24 above.
-    static constexpr std::array<std::array<int, 3>, 3> orders{{{16, 20, 24}, {20, 16, 24}, {24, 20, 16}}};
-    const auto& order = orders[pixels < 18.0f ? 0 : pixels <= 22.0f ? 1 : 2];
-    std::string key{fluent};
+const IconSet* iconSet() { return active.set.get(); }
+
+ImFont* iconSetFont() { return active.font; }
+
+std::string_view iconSetName(std::string_view name) {
+    const auto it = active.names.find(name);
+    return it != active.names.end() ? std::string_view{active.set->names[it->second].second} : std::string_view{};
+}
+
+unsigned iconSetCode(std::string_view name, float pixels) {
+    const std::string_view mapped = iconSetName(name);
+    if (mapped.empty() || !active.font || !active.codes) return 0;
+    std::string key{mapped};
+    const std::vector<int>& sizes = active.set->sizes;
+    if (sizes.empty()) {
+        const auto it = active.codes->find(key);
+        return it != active.codes->end() ? it->second : 0;
+    }
+    // The design sizes nearest first, a tie keeping the listed order.
+    std::vector<int> order = sizes;
+    std::ranges::stable_sort(order, {}, [pixels](int size) { return std::abs(static_cast<float>(size) - pixels); });
     key += '_';
     const std::size_t base = key.size();
     for (const int size : order) {
         key.resize(base);
         key += std::to_string(size);
-        if (const auto it = fluentCodes.find(key); it != fluentCodes.end()) return it->second;
+        if (const auto it = active.codes->find(key); it != active.codes->end()) return it->second;
     }
     return 0;
 }
 
-std::size_t fluentIconCount() { return std::size(fluentNames); }
-
 IconGlyph iconGlyph(std::string_view name, float pixels) {
-    if (ImFont* f = fluentIconFont()) {
-        const unsigned code = fluentIconCode(name, pixels);
+    if (ImFont* f = iconSetFont()) {
+        const unsigned code = iconSetCode(name, pixels);
         if (code != 0 && f->IsGlyphInFont(static_cast<ImWchar>(code))) return {f, utf8(code), code, true};
     }
     const auto it = iconCodes.find(name);

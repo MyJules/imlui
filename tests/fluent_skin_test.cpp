@@ -9,11 +9,11 @@ import std;
 import imgui;
 import imlui.color;
 import imlui.lua.errors;
+import imlui.skin.fluent.colors;
 import imlui.skin;
 import imlui.skin.fluent.button;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
-import imlui.theme.fluent_colors;
 import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
 import imlui.theme.theme;
@@ -189,7 +189,7 @@ TEST_F(FluentSkinTest, DesignFluentResolvesTheFluentSkin) {
     EXPECT_EQ(theme().design, "fluent");
     EXPECT_EQ(skin().name(), "fluent");
     EXPECT_NE(dynamic_cast<const FluentSkin*>(&skin()), nullptr);
-    EXPECT_EQ(skin().tokens(), fluentTokens());
+    EXPECT_EQ(skin().tokens(), fluent::tokens());
 }
 
 TEST_F(FluentSkinTest, ButtonSizesFollowTheTokens) {
@@ -446,7 +446,7 @@ TEST_F(FluentSkinTest, SeedRestylesTheBrandRamp) {
     // A `primary` override is the key instead of the seed.
     applyTheme(R"(theme { design = "fluent", dark = false, colors = { primary = "#FF0000" } })");
     EXPECT_TRUE(luaui::errors().empty());
-    EXPECT_EQ(fluentBrandKey(theme()), (Color{1, 0, 0, 1}));
+    EXPECT_EQ(keyColor(theme()), (Color{1, 0, 0, 1}));
     const fluent::Colors& red = fluentSkin().colors();
     EXPECT_EQ(red, fluent::colorsFor(Color{1, 0, 0, 1}, false)); // and the cache followed the theme
     EXPECT_GT(red.brandBackground.r, red.brandBackground.b);

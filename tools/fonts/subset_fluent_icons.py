@@ -2,11 +2,11 @@
 
 The upstream font (https://github.com/microsoft/fluentui-system-icons, MIT, fonts/FluentSystemIcons-Regular.ttf and
 .json) holds every icon at every size, 2.9 MB, with code points past U+FFFF that ImGui's 16-bit ImWchar can't reach.
-imlui ships only the 16, 20 and 24 px variants of the icons its Material -> Fluent table names (`fluentNames` in
-src/imlui/theme/icons.cppm), re-encoded from U+E000 on, with a codepoints file (`<fluent name>_<size> <hex>` per line)
-that imlui.theme.icons reads.
+imlui ships only the 16, 20 and 24 px variants of the icons its Material -> Fluent table names
+(src/imlui/skin/fluent/icon_names.cppm), re-encoded from U+E000 on, with a codepoints file (`<fluent name>_<size> <hex>`
+per line) that the Fluent design's icon set (imlui.skin.fluent.design) points imlui.theme.icons at.
 
-    python -I tools/fonts/subset_fluent_icons.py <upstream .ttf> <upstream .json> src/imlui/theme/icons.cppm external/fonts
+    python -I tools/fonts/subset_fluent_icons.py <upstream .ttf> <upstream .json> src/imlui/skin/fluent/icon_names.cppm external/fonts
 
 Needs fontTools (pip install fonttools). Run it after changing the table; it rewrites
 external/fonts/FluentSystemIcons-Regular.ttf and FluentSystemIcons-Regular.codepoints.

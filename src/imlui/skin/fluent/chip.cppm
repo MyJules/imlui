@@ -27,9 +27,9 @@ import imgui;
 import imlui.color;
 import imlui.controls;
 import imlui.skin.fluent.button;
+import imlui.skin.fluent.colors;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
-import imlui.theme.fluent_colors;
 import imlui.widgets.common;
 import imlui.widgets.selection;
 

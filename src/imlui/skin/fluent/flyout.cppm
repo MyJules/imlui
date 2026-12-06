@@ -13,11 +13,11 @@ import std;
 
 import imgui;
 import imlui.runtime.owned_windows;
+import imlui.skin.fluent.colors;
 import imlui.skin.fluent.look;
 import imlui.skin.fluent.motion;
 import imlui.skin.fluent.shadow;
 import imlui.theme.dpi;
-import imlui.theme.fluent_colors;
 import imlui.widgets.anchored_popup;
 import imlui.widgets.draw;
 

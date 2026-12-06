@@ -9,7 +9,7 @@ import imlui.color;
 import imlui.lua.errors;
 import imlui.test.headless_frame;
 import imlui.theme.dpi;
-import imlui.theme.fluent_colors;
+import imlui.skin.fluent.design;
 import imlui.theme.scheme;
 import imlui.theme.theme;
 import imlui.theme.color_spec;

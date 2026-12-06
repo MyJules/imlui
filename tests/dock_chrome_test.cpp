@@ -10,9 +10,9 @@ import std;
 import imgui;
 import imlui.color;
 import imlui.lua.errors;
+import imlui.skin.fluent.colors;
 import imlui.skin;
 import imlui.theme.dpi;
-import imlui.theme.fluent_colors;
 import imlui.theme.scheme;
 import imlui.theme.theme;
 import imlui.ui.dock_chrome;
@@ -89,7 +89,7 @@ TEST_F(DockChromeTest, MaterialIsThePaneLayout) {
 TEST_F(DockChromeTest, FluentIsATabListOnPanes) {
     useDesign("fluent", false);
     const Skin::DockChrome c = skin().dockChrome();
-    const fluent::Colors f = fluentColorsFor(theme());
+    const fluent::Colors f = fluent::colorsFor(theme());
     EXPECT_TRUE(sameColor(c.pane, f.neutralBackground1));
     EXPECT_TRUE(sameColor(c.pane, skin().windowChrome().background));
     EXPECT_FLOAT_EQ(c.paneRounding, dp(8)); // borderRadiusXLarge, a Window's
@@ -235,7 +235,7 @@ TEST_F(DockChromeTest, AFluentDockSpaceLiesOnNeutralBackground3) {
         // The root node (the DockSpace's rect) is filled with it, corner to corner.
         const ImGuiDockNode* root = side->ParentNode;
         ASSERT_TRUE(root->IsDockSpace());
-        const ImU32 under = fluentColorsFor(theme()).neutralBackground3.u32();
+        const ImU32 under = fluent::colorsFor(theme()).neutralBackground3.u32();
         const ImVec2 a = root->Pos, b{root->Pos.x + root->Size.x, root->Pos.y + root->Size.y};
         bool topLeft = false, bottomRight = false;
         for (const ImDrawVert& v : root->HostWindow->DrawList->VtxBuffer) {

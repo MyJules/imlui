@@ -227,12 +227,13 @@ void drawIcon(ImDrawList* dl, std::string_view name, ImVec2 c, float size, Color
     if (!(px >= 1.0f)) return; // also NaN
     // The glyph lies within its size around `c`; out of view, skip the name lookup and the measuring.
     if (!rectVisible(dl, {c.x - px, c.y - px}, {c.x + px, c.y + px})) return;
-    const IconGlyph g = iconGlyph(name, px); // a Fluent icon: the design size nearest px
+    const IconGlyph g = iconGlyph(name, px); // an icon set's: the design size nearest px
     if (!g.font || g.text.empty()) return;
     ImVec2 sz = g.font->CalcTextSizeA(px, hugeExtent, 0.0f, g.text.c_str());
     ImVec2 at{std::floor(c.x - sz.x * 0.5f), std::floor(c.y - sz.y * 0.5f)};
-    if (g.fluent) {
-        // Fluent UI System Icons' glyphs don't share Material's line box: center the ink instead, on whole pixels.
+    if (g.centered) {
+        // An icon set's glyphs (Fluent UI System Icons) don't share Material's line box: center the ink instead, on
+        // whole pixels.
         ImFontBaked* baked = g.font->GetFontBaked(px);
         if (const ImFontGlyph* glyph = baked ? baked->FindGlyphNoFallback(static_cast<ImWchar>(g.code)) : nullptr) {
             const float scale = baked->Size > 0.0f ? px / baked->Size : 1.0f;
