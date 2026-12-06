@@ -2,10 +2,10 @@
 // paddings, density), so the skins (Material, Fluent, any registered one) and the ImGui style under each read one set
 // of numbers, and a script restyles them with `theme { tokens = { ... } }` (Theme::tokens).
 //
-// Each design has its defaults (materialTokens(); another design's are its Design::tokens, imlui.theme.theme); a
-// theme's overrides are applied over them by name (applyTokenOverrides). The token table below (tokenInfos()) is the
-// one list of names, kinds and ranges: the Lua theme table checks against it, setTheme() drops what it rejects, the
-// docs and the Lua definitions list it.
+// Each design has its defaults (its Design::tokens, imlui.theme.theme: Material's and Fluent's are in their design
+// modules under src/imlui/skin/); a theme's overrides are applied over them by name (applyTokenOverrides). The token
+// table below (tokenInfos()) is the one list of names, kinds and ranges: the Lua theme table checks against it,
+// setTheme() drops what it rejects, the docs and the Lua definitions list it.
 //
 // It lives in the theme layer, not with the skins: the theme maps the tokens onto ImGuiStyle, and imlui.theme can't
 // import imlui.skin (the widgets import the theme, the skins import the widgets).
@@ -23,7 +23,7 @@ enum class ButtonFill {
 
 /// A flat design's metrics. Lengths are dp (scaled by the DPI factor and zoom when drawn). `density` multiplies the
 /// heights, paddings and gaps, not the radii and strokes. The member defaults are Fluent 2's medium metrics (the
-/// Fluent design's tokens, imlui.skin.fluent.design); Material's are materialTokens().
+/// Fluent design's tokens, imlui.skin.fluent.design); Material's are imlui.skin.material.design's.
 struct SkinTokens {
     float controlHeight = 32.0f;      ///< a standard control's height: buttons, text fields, combo boxes
     float compactHeight = 24.0f;      ///< a compact control's height: list rows in menus, small buttons
@@ -42,10 +42,6 @@ struct SkinTokens {
 
     friend bool operator==(const SkinTokens&, const SkinTokens&) = default;
 };
-
-/// Material 3's metrics, the Material skin's defaults: 40dp buttons with full pill corners (radius 20), 28dp dialog
-/// corners, 24dp button padding, 18dp icons, a 3dp focus ring 2dp out (md::tokens() explains how the widgets map them).
-[[nodiscard]] SkinTokens materialTokens();
 
 /// The kind of a token's value.
 enum class TokenKind { Number, Bool, ButtonFill };
@@ -121,25 +117,6 @@ const TokenInfo infos[] = {
 };
 
 } // namespace
-
-SkinTokens materialTokens() {
-    SkinTokens t;
-    t.controlHeight = 40.0f;
-    t.compactHeight = 32.0f;
-    t.controlRadius = 20.0f;
-    t.overlayRadius = 28.0f;
-    t.strokeWidth = 1.0f;
-    t.focusStrokeWidth = 3.0f;
-    t.focusOffset = 2.0f;
-    t.inputUnderline = true;
-    t.inputUnderlineWidth = 2.0f;
-    t.buttonFill = ButtonFill::Filled;
-    t.paddingX = 24.0f;
-    t.gap = 8.0f;
-    t.iconSize = 18.0f;
-    t.density = 1.0f;
-    return t;
-}
 
 std::span<const TokenInfo> tokenInfos() { return infos; }
 

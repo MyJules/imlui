@@ -8,6 +8,12 @@
 // MaterialSkin, imlui.skin.material.material_skin, a final subclass that only names itself). Elements call
 // `skin().button(...)` and `skin().buttonSize(...)` instead of md::, so a size always comes from the skin that draws.
 //
+// A skin's controls fall back to Material's: the Skin base class's bodies are Material's md:: widgets (which stay in
+// src/imlui/widgets/), on purpose the explicit fallback a new skin inherits. A design's data has no fallback and lives
+// in its folder: Material's tokens, type scale, seed, faces, icons and ImGui style in src/imlui/skin/material/
+// (imlui.skin.material.design), Fluent's in src/imlui/skin/fluent/; what the base class draws with comes from the
+// theme's design (designTokens(theme())), never from Material's data directly.
+//
 // What goes through the skin: a call that decides a look (a control's shape, colors, metrics or its natural size:
 // buttons, toggles, fields, menus, cards, dialogs, tooltips, dividers, ...; an element's chrome). What stays a direct
 // md:: call: drawing helpers that decide nothing (fillRoundRect, strokeRoundRect, fillCircle, strokeCircle, hLine,
@@ -170,7 +176,7 @@ public:
     // Tokens and element chrome
 
     /// The skin's metrics, what its controls draw with. Here: designTokens(theme()), the tokens of the theme's design
-    /// (Material 3's metrics for "material" and for a skin registered without a design of its own) with the theme's
+    /// (material::tokens() for "material" and for a skin registered without a design of its own) with the theme's
     /// `tokens` overrides; every forward to an md:: widget makes them the widgets' tokens (md::pushTokens()), so a
     /// subclass overriding tokens() restyles the Material controls too. FluentSkin: fluent::tokensFor(theme()).
     [[nodiscard]] virtual const SkinTokens& tokens() const;

@@ -101,9 +101,16 @@ the color scheme and its roles (a skin draws with them), `shape`, `spacing`, `fo
 `preset`. The design switches with the theme, at the start of the next frame, and layouts follow the new sizes on
 that frame. `themeState` works too (`themeState { design = "material" }`).
 
-Besides its skin, a design brings defaults for the parts of the theme it changes: a seed (Fluent's brand blue), its
-tokens, its type ramp, its text faces, its icons and its mapping of ImGui's own style. A theme's own values still win
-over them (`seed`, `tokens`, `fonts`, `style`, `imgui`). A design registered with a skin alone takes Material's.
+Besides its skin, a design brings defaults for the parts of the theme it changes: a seed (Material's `#6750A4`,
+Fluent's brand blue), its tokens, its type ramp, its text faces, its icons and its mapping of ImGui's own style. A
+theme's own values still win over them (`seed`, `tokens`, `fonts`, `style`, `imgui`). A design registered with a skin
+alone takes Material's.
+
+Material and Fluent are peers: each design's data lives in its own folder, `src/imlui/skin/material/`
+(`material::design()`, module `imlui.skin.material.design`: Material 3's tokens and type scale, the seed, the built-in
+Roboto faces, Material Icons and its ImGui style) and `src/imlui/skin/fluent/` (`fluent::design()`). The theme layer
+knows only the name `"material"`, the default and the design an unknown name falls back to. A skin's *controls* fall
+back to Material's too (the `Skin` base class draws Material's controls), but a design's *data* has no fallback.
 
 ### The Fluent design
 
@@ -338,8 +345,8 @@ sits on the outline, and multi-line ones are unaffected.
 
 What the tokens don't cover keeps Material 3's metrics: the checkbox, radio and switch marks, the slider, the progress
 indicators, the navigation bar and rail, the snackbar, cards' and dialogs' padding, the FAB's own padding and icon.
-ImGui's own style (the `"material"` preset, under design `"material"` or any design that keeps Material's mapping)
-follows the same
+ImGui's own style (the `"material"` preset, under design `"material"` or any design that keeps Material's mapping,
+`material::applyImGuiStyle`) follows the same
 tokens, Material's values being the defaults, so without overrides it is the scheme, `spacing` and `shape` mapping it
 always was. `spacing` and `shape` still set it; each token moves a field relative to Material's value:
 
@@ -560,7 +567,8 @@ The Material 3 type scale, with Roboto **Regular** and **Medium**; under design 
 the same style names, with Selawik **Regular** and **Semibold** (the Medium weight). Use these names for
 `Text { style = ... }`, `textSize(text, style)` and `p:text(..., style)`. The weights' faces can be replaced, and other
 fonts added, from the theme (see [Fonts](#fonts)). The design switches the scale with the theme (its
-`Design::typeScale`, a `TypeScale`: `useTypeScale(fluent::typeScale())`; `textStyleInfo(style, scale)` reads any).
+`Design::typeScale`, a `TypeScale`: `useTypeScale(material::typeScale())` or `useTypeScale(fluent::typeScale())`;
+`textStyleInfo(style, scale)` reads any).
 
 | Style | Material (dp) | Weight | Fluent (dp) | Fluent 2 style | Weight |
 |---|---|---|---|---|---|

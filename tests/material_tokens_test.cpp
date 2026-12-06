@@ -32,7 +32,7 @@ public:
 
 private:
     SkinTokens m_tokens = [] {
-        SkinTokens t = materialTokens();
+        SkinTokens t = material::tokens();
         t.controlHeight = 56.0f;
         return t;
     }();
@@ -108,7 +108,7 @@ protected:
 // Without overrides the Material skin's tokens are Material 3's metrics; its overlay radius is the shape scale's
 // extraLarge (a dialog's corners), which a theme's `shape` sets as before.
 TEST_F(MaterialTokensTest, DefaultsAreMaterial3sMetrics) {
-    EXPECT_EQ(skin().tokens(), materialTokens());
+    EXPECT_EQ(skin().tokens(), material::tokens());
     const SkinTokens& t = skin().tokens();
     EXPECT_FLOAT_EQ(t.controlHeight, 40.0f);
     EXPECT_FLOAT_EQ(t.compactHeight, 32.0f);
@@ -190,7 +190,7 @@ TEST_F(MaterialTokensTest, ThemeOverridesRestyleTheMaterialControls) {
 
 // The radius, stroke, focus and indicator tokens, as the widgets read them inside the skin's scope.
 TEST_F(MaterialTokensTest, ShapeAndStrokeTokensReachTheWidgets) {
-    SkinTokens t = materialTokens();
+    SkinTokens t = material::tokens();
     t.controlRadius = 4.0f;
     t.strokeWidth = 0.0f;
     t.focusStrokeWidth = 0.0f;
@@ -203,7 +203,7 @@ TEST_F(MaterialTokensTest, ShapeAndStrokeTokensReachTheWidgets) {
     EXPECT_FLOAT_EQ(md::focusRingOffset(), std::round(dp(5)));
     EXPECT_FLOAT_EQ(md::focusedIndicatorWidth(dp(1)), dp(1)); // inputUnderline off: the rest width
     md::popTokens();
-    EXPECT_EQ(md::tokens(), materialTokens());
+    EXPECT_EQ(md::tokens(), material::tokens());
 
     // A focus ring of width 0 draws nothing.
     md::pushTokens(t);
@@ -219,7 +219,7 @@ TEST_F(MaterialTokensTest, ShapeAndStrokeTokensReachTheWidgets) {
 // buttonFill "outline": Material's filled and tonal buttons are an accent outline, no fill.
 TEST_F(MaterialTokensTest, OutlineButtonFillHasNoContainer) {
     const auto drawn = [&](ButtonFill fill) {
-        SkinTokens t = materialTokens();
+        SkinTokens t = material::tokens();
         t.buttonFill = fill;
         md::pushTokens(t);
         bool fillColor = false;
@@ -251,7 +251,7 @@ TEST_F(MaterialTokensTest, ASubclassesTokensRestyleMaterial) {
 // overrides: they are the skin's.
 TEST_F(MaterialTokensTest, DirectWidgetCallsKeepTheDefaults) {
     applyTheme(R"(theme { tokens = { controlHeight = 50 } })");
-    EXPECT_EQ(md::tokens(), materialTokens());
+    EXPECT_EQ(md::tokens(), material::tokens());
     ImVec2 direct, skinned;
     frame([&] {
         direct = md::buttonSize("OK");

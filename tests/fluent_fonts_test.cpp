@@ -15,6 +15,7 @@ import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.skin.fluent.design;
 import imlui.skin.fluent.icon_names;
+import imlui.skin.material.design;
 import imlui.test.headless_frame;
 
 using namespace imlui;
@@ -57,7 +58,7 @@ TEST_F(FluentFontsTest, MaterialKeepsTheThemesFonts) {
     applyTheme("theme {}");
     EXPECT_EQ(iconSetFont(), nullptr);
     EXPECT_FALSE(iconGlyph("home").centered);
-    EXPECT_EQ(typeScale(), materialTypeScale());
+    EXPECT_EQ(typeScale(), material::typeScale());
 }
 
 TEST_F(FluentFontsTest, FluentDrawsWithSelawik) {
@@ -92,7 +93,7 @@ TEST_F(FluentFontsTest, FluentDrawsWithSelawik) {
     EXPECT_FLOAT_EQ(fontSize(TextStyle::BodySmall), 12.0f);
     EXPECT_FLOAT_EQ(fontSize(TextStyle::LabelSmall), 10.0f);
     EXPECT_EQ(textStyleInfo(TextStyle::HeadlineSmall).weight, Weight::Medium);
-    EXPECT_FLOAT_EQ(textStyleInfo(TextStyle::TitleLarge, materialTypeScale()).size, 22.0f);
+    EXPECT_FLOAT_EQ(textStyleInfo(TextStyle::TitleLarge, material::typeScale()).size, 22.0f);
     // A frame draws with them without errors.
     run(R"(root = Column { Button { "OK", icon = "home" }, Text { "Text" }, Icon { "settings" } })");
     m_h.renderFrames("root", 2);
@@ -107,7 +108,7 @@ TEST_F(FluentFontsTest, FluentDrawsWithSelawik) {
     applyTheme("theme {}");
     EXPECT_EQ(regularFace(), roboto);
     EXPECT_EQ(mediumFace(), robotoMedium);
-    EXPECT_EQ(typeScale(), materialTypeScale());
+    EXPECT_EQ(typeScale(), material::typeScale());
     EXPECT_FLOAT_EQ(fontSize(TextStyle::TitleLarge), 22.0f);
     EXPECT_EQ(iconSetFont(), nullptr);
 }

@@ -86,21 +86,28 @@ the design changes is data the theme layer reads.
 2. **Material and Fluent on it.** *Done*: no `design == "fluent"` left in the theme, icon or Lua code; Fluent's colors,
    tokens, type ramp, fonts, icon table, seed and ImGui style live under `src/imlui/skin/fluent/` (`fluent::design()`),
    registered through the public API. `design_isolation_test` keeps every other source file from knowing it.
-3. **Inner controls through the skin.** *Done* ([changelog](changelog.md)): the snackbar's close button, the spin
+3. **Material a design like Fluent.** *Done* ([changelog](changelog.md)): Material's tokens, type scale, seed, faces,
+   icons and ImGui style moved from the theme layer to `src/imlui/skin/material/` (`material::design()`, module
+   `imlui.skin.material.design`), registered by the registry through `registerSkin(name, design, factory)` like
+   Fluent's. The theme layer keeps only the fallback design's name, `"material"`, and a neutral `Design{}` it applies
+   before any design is registered; no `Design` field means "Material" when empty any more. `design_isolation_test`
+   checks Material's folder the same way, with its listed exceptions. A skin's controls still fall back to Material's:
+   the `Skin` base class's bodies are the `md::` widgets.
+4. **Inner controls through the skin.** *Done* ([changelog](changelog.md)): the snackbar's close button, the spin
    box's steppers, the dropdown's rows and the color field's hex box are drawn through `skin()`
    (`md::NestedControls`), not `md::` directly, so a skin restyles them without overriding the composite.
-4. **A conformance test every registered skin runs.** *Done* ([changelog](changelog.md)):
+5. **A conformance test every registered skin runs.** *Done* ([changelog](changelog.md)):
    `skin_conformance_test.cpp` checks, for `"material"`, `"fluent"` and any skin a test adds with
    `test::addConformanceSkin`, that each control's footprint is its size function's, the ImGui and imlui stacks
    balance, every state draws (hover, press, click, keyboard focus, disabled, checked), in light and dark, at the
    small, medium and large token presets, DPI scale 1.5 and zoom 0.8, the chrome queries are sane and the icon names
    resolve; the leak suite's theme switches and churn go through every registered design
    ([The skin conformance suite](development.md#the-skin-conformance-suite)).
-5. **A minimal example skin** (a few controls and a design) and an "Adding a design" guide built around it. *Done*
+6. **A minimal example skin** (a few controls and a design) and an "Adding a design" guide built around it. *Done*
    ([changelog](changelog.md)): the test skin `"flat"` (`tests/example_skin/flat_skin.cppm`, registered only by
    the tests, not a design imlui ships) checks that a design can be added through the public API alone, and
    [Adding a design](extending.md#adding-a-design) walks through it.
-6. *(later)* **Designs defined from Lua as data** (`ui.registerDesign{ ... }`): the seed, tokens, type ramp, fonts and
+7. *(later)* **Designs defined from Lua as data** (`ui.registerDesign{ ... }`): the seed, tokens, type ramp, fonts and
    icon table without C++, the skin staying Material's or a registered one.
 
 ## Next

@@ -354,7 +354,7 @@ Design flatDesign() {
     // Tokens: Material's, squared and compact. The base Skin's tokens() returns these (with the theme's `tokens`
     // overrides applied), so the Material controls FlatSkin doesn't draw are square and compact too.
     d.tokens = [](const Theme&) {
-        SkinTokens k = materialTokens();
+        SkinTokens k = material::tokens();
         k.controlHeight = 32.0f;
         k.compactHeight = 24.0f;
         k.controlRadius = 0.0f;
@@ -370,7 +370,7 @@ Design flatDesign() {
     };
 
     // Type ramp: Material's, with smaller body and label text and regular-weight labels.
-    d.typeScale = materialTypeScale();
+    d.typeScale = material::typeScale();
     const auto style = [&](TextStyle t) -> TextStyleInfo& { return d.typeScale[static_cast<std::size_t>(t)]; };
     style(TextStyle::BodyLarge).size = 15.0f;
     style(TextStyle::BodyMedium).size = 13.0f;
@@ -396,7 +396,7 @@ Design flatDesign() {
 
     // ImGui's own style (scrollbars, popups, trees, menu bars): Material's mapping, then square with 1px borders.
     d.imguiStyle = [](const Theme& t, ImGuiStyle& st) {
-        materialImGuiStyle(t, st);
+        material::applyImGuiStyle(t, st);
         st.WindowRounding = st.ChildRounding = st.FrameRounding = st.PopupRounding = 0.0f;
         st.ScrollbarRounding = st.GrabRounding = st.TabRounding = 0.0f;
         st.WindowBorderSize = st.PopupBorderSize = st.FrameBorderSize = 1.0f;

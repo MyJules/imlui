@@ -2,10 +2,11 @@
 //
 // The md:: widgets read their metrics (control heights, paddings, the gap, icon size, stroke widths, the focus ring,
 // the focused input indicator, the accent button fill, the control and overlay radii) from tokens(): the tokens of
-// the innermost pushTokens() scope, else materialTokens(). The Skin base class (the Material skin) pushes its
-// tokens() around every md:: call it forwards, so a theme's `tokens` overrides (and a Skin subclass overriding
-// tokens()) restyle the Material controls; a direct md:: call outside a skin (another skin reusing an md:: helper)
-// draws with Material's defaults.
+// the innermost pushTokens() scope, else Material's (material::tokens(), imlui.skin.material.design: the widgets and
+// the skins are one layer, and the md:: widgets are Material's controls). The Skin base class (the Material skin)
+// pushes its tokens() around every md:: call it forwards, so a theme's `tokens` overrides (and a Skin subclass
+// overriding tokens()) restyle the Material controls; a direct md:: call outside a skin (another skin reusing an md::
+// helper) draws with Material's defaults.
 //
 // Material's metrics are the defaults, expressed relative to the token they follow: a height is the token's plus an
 // offset (a text field is controlHeight + 16dp, 56dp), a padding scales with paddingX (Material's 24dp is 1), so with
@@ -14,12 +15,13 @@ export module imlui.widgets.tokens;
 
 import std;
 
+import imlui.skin.material.design;
 import imlui.theme.dpi;
 import imlui.theme.skin_tokens;
 
 export namespace imlui::md {
 
-/// The tokens the Material widgets draw with now: the innermost pushTokens()'s, else materialTokens().
+/// The tokens the Material widgets draw with now: the innermost pushTokens()'s, else material::tokens().
 [[nodiscard]] const SkinTokens& tokens();
 /// Makes `t` the tokens the Material widgets draw with until popTokens(). `t` must outlive the scope.
 void pushTokens(const SkinTokens& t);
@@ -69,8 +71,8 @@ constexpr float materialPaddingX = 24.0f;
 } // namespace
 
 const SkinTokens& tokens() {
-    static const SkinTokens material = materialTokens();
-    return stack.empty() ? material : *stack.back();
+    static const SkinTokens defaults = material::tokens();
+    return stack.empty() ? defaults : *stack.back();
 }
 
 void pushTokens(const SkinTokens& t) { stack.push_back(&t); }

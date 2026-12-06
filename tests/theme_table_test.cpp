@@ -6,6 +6,7 @@ import lua;
 import imgui;
 import imlui.color;
 import imlui.skin.fluent.design;
+import imlui.skin.material.design;
 import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
 import imlui.theme.style_fields;
@@ -524,7 +525,7 @@ TEST(SkinTokens, TheTableNamesEveryTokenOnce) {
         EXPECT_FALSE(info.doc.empty()) << info.name;
         // Each design's default is in the token's range.
         if (info.kind == TokenKind::Number) {
-            for (const SkinTokens& d : {fluent::tokens(), materialTokens()}) {
+            for (const SkinTokens& d : {fluent::tokens(), material::tokens()}) {
                 const float v = d.*std::get<float SkinTokens::*>(info.member);
                 EXPECT_GE(v, info.min) << info.name;
                 EXPECT_LE(v, info.max) << info.name;
