@@ -34,7 +34,7 @@ set_tests_properties(ui_tests.failing PROPERTIES LABELS uitest TIMEOUT 300)
 # the focus, so the pointer of whoever works meanwhile isn't moved).
 add_test(NAME ui_tests.watch
          COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests> "-DARGS=--watch;--slow;0;--no-pause"
-                 -DEXPECT=0 "-DLINES=[==========] Running 57 UI tests.;[  PASSED  ] 57 tests." "-DNOT_LINES=FAILED"
+                 -DEXPECT=0 "-DLINES=[==========] Running 61 UI tests.;[  PASSED  ] 61 tests." "-DNOT_LINES=FAILED"
                  "-DERR_LINES=watch mode: setUp mounted late:/ <- directory"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 set(failing_lines
@@ -79,5 +79,14 @@ add_test(NAME ui_tests.watch_platform
                  -DEXPECT=0 "-DLINES=[  PASSED  ] 2 tests." "-DNOT_LINES=FAILED"
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 set_tests_properties(ui_tests.watch_platform PROPERTIES ENVIRONMENT IMLUI_UI_APP_PLATFORM=macos)
+# A long t:wait in watch mode skips the clock ahead instead of sleeping (--max-wait; 0: every wait skips at once):
+# tests/long_wait_test.lua waits 16 minutes of the app's clock, which took 16 minutes to watch. The TIMEOUT keeps it
+# to seconds.
+add_test(NAME ui_tests.watch_long_wait
+         COMMAND ${CMAKE_COMMAND} -DEXE=$<TARGET_FILE:imlui_ui_app_tests>
+                 "-DARGS=--watch;--slow;0;--no-pause;--max-wait;0;--filter;long_wait_test.lua"
+                 -DEXPECT=0 "-DLINES=[  PASSED  ] 2 tests." "-DNOT_LINES=FAILED"
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/watch_run.cmake)
 set_tests_properties(ui_tests.watch ui_tests.watch_failing ui_tests.watch_viewports ui_tests.watch_platform
                      PROPERTIES LABELS gl TIMEOUT 300 RUN_SERIAL ON)
+set_tests_properties(ui_tests.watch_long_wait PROPERTIES LABELS gl TIMEOUT 60 RUN_SERIAL ON)

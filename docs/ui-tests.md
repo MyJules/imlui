@@ -169,11 +169,12 @@ at run time.
 | `--update-snapshots` | Writes the golden images instead of comparing: the missing ones and those that don't match. Not with `--watch`. |
 | `--watch` | Runs the tests in a window, to watch them: see [Watching tests](#watching-tests). |
 | `--slow <ms>` | With `--watch`: how long each action is held before it runs (default 300; `0` full speed). |
+| `--max-wait <ms>` | With `--watch`: the longest a `t:wait` sleeps (default 2000). A longer wait sleeps that long, then skips the app's clock ahead by the rest: see **The clock** in [Watching tests](#watching-tests). `0` skips every wait at once; a large value sleeps every wait in full. |
 | `--step` | With `--watch`: each action waits for Space or Enter. |
 | `--no-pause` | With `--watch`: a failure doesn't stop the run (unattended runs). |
 
 Exit code 0 when every test passed (or there are none), 1 when one failed, a filter matched nothing or a watched run
-was stopped, 2 for a bad option (`--slow`, `--step` and `--no-pause` without `--watch` are). The output reads like GoogleTest's:
+was stopped, 2 for a bad option (`--slow`, `--max-wait`, `--step` and `--no-pause` without `--watch` are). The output reads like GoogleTest's:
 
 ```
 [==========] Running 3 UI tests.
@@ -222,7 +223,7 @@ hidden page.
 | Method | |
 |---|---|
 | `t:frames(n?)` | Renders `n` frames (1). |
-| `t:wait(ms)` | Lets `ms` milliseconds pass without rendering (timers due by then fire), then renders a frame. |
+| `t:wait(ms)` | Lets `ms` milliseconds pass without rendering (timers due by then fire), then renders a frame. In watch mode a wait longer than `--max-wait` (2 s) sleeps that long and skips the rest ([Watching tests](#watching-tests)). |
 | `t:waitUntil(fn, timeoutMs?, message?)` | Renders frames until `fn()` is truthy, and returns its value; fails after `timeoutMs` (2000). |
 | `t:rect(target, timeoutMs?)` | The target's rect, `{ x, y, width, height }` in dp from the window's top-left. |
 | `t:find(target, timeoutMs?)` | The element a [query](#finding-elements) (or an id) names, waiting for it like an action. |
@@ -240,7 +241,7 @@ hidden page.
 | `t:text(target)` | `t:prop(target, "text")`, or without a `text` the first positional string (`Text { "Hi" }`). |
 | `t:resize(width, height)` | Resizes the window to `width` x `height` dp and renders until the app is laid out at that size (the headless display; in watch mode the real window, which fails when it can't be that large). The app's own `setWindowSize` resizes the headless display too. Every test starts at the runner's size (`--size`). |
 | `t:setDate(when, opts?)` | Sets the wall clock (`os.time`, `os.date`; see **Time** in [How it runs](#how-it-runs)): `when` is the Unix time, or a date `"YYYY-MM-DD"`, `"YYYY-MM-DDTHH:MM"` or `"YYYY-MM-DDTHH:MM:SS"` (a space for the `T` too) in the zone's local time, or with a zone of its own after it (`"Z"`, `"+01:00"`, `"-0530"`); `nil` keeps the instant. `opts.utcOffset` (seconds east of UTC) is the time zone from then on, `opts.zone` the name `%Z` shows (default `"UTC"`, `"UTC+01:00"`, ...). It goes on moving with the app's clock. Each test starts at 2026-01-15 12:00:00 UTC, in UTC. The app's entry script ran before the test, at the default date. |
-| *(a phone's lifecycle)* | No `t:` action: `native.injectLifecycle("background")` (or `"foreground"`, `"lowMemory"`, `"terminating"`; a second argument delays it, in ms of the simulated clock) runs the app's [`onBackground`](lua-api.md#onbackgroundfn-onforegroundfn-onlowmemoryfn---stop) hooks and imlui's pending saves before the next frame (`t:frames(1)`), as the app does on a phone; then check what it saved with `ui.storage.read`. Frames go on as the test renders them: the harness has no background state. |
+| *(a phone's lifecycle)* | No `t:` action: `native.injectLifecycle("background")` (or `"foreground"`, `"lowMemory"`, `"terminating"`; a second argument delays it, in ms of the simulated clock) runs the app's [`onBackground`](lua-api.md#onbackgroundfn-onforegroundfn-onlowmemoryfn---stop) hooks and imlui's pending saves before the next frame (`t:frames(1)`), as the app does on a phone; then check what it saved with `ui.storage.read`. Frames go on as the test renders them: the harness has no background state. In watch mode too: the injected event runs the app's part alone (`EngineConfig::injectedLifecycleKeepsFrames`), so the window keeps rendering between a background and a foreground. |
 | *(a phone's bars)* | No `t:` action: `native.injectSafeArea(top, right, bottom, left)` (dp) gives the app the [safe area](elements.md#the-safe-area) of a phone from the next frame on, and `t:frames(1)` lays it out there; `t:resize(411, 914)` with `native.injectSafeArea(48, 0, 24, 0)` is a portrait phone with gesture navigation. `t:resize(914, 411)` with `native.injectSafeArea(24, 48, 0, 48)` is the same phone in landscape, its camera cutout on the left and three-button navigation on the right (a [`NavigationSuite`](elements.md#navigationsuite) shows its rail there). Each test starts without. |
 | *(a phone's keyboard)* | No `t:` action: `native.injectKeyboard(300)` brings up an [on-screen keyboard](elements.md#the-on-screen-keyboard) 300dp high from the next frame on: the content lays out above it, and the field being typed in (`t:click` it first) scrolls into view, as on a phone; `native.injectKeyboard(nil)` takes it down. Each test starts without. |
 | *(a phone's settings)* | No `t:` action: the runner records [`openAppSettings(name)`](lua-api.md#permissions) instead of opening the OS's settings page (`native.injectOpenAppSettings(true)`, on for every test, headless and in watch mode), and it returns `true`. `native.openedAppSettings()` is what it was asked for, oldest first (`{ "location", false }`: `false` for no name); each test starts with an empty list, and `native.injectOpenAppSettings(true)` empties it. `native.injectOpenAppSettings(false)` would open the real page again. A name it doesn't know still raises. |
@@ -432,14 +433,20 @@ cleared, since the ImGui context, unlike headless, stays from test to test). The
 (1280x800 dp by default, kept inside the screen's work area). The console output and the exit code are the headless
 ones; the frame counts differ (real frames at the monitor's rate).
 
+**How a test starts.** As headless, the test function starts before the app's first frame: its code up to its first
+wait (`t:frames`, `t:wait`, `t:waitUntil`, an action or an `expect` that waits for its target) runs right after the
+app's entry script, so what it sets there (`native.injectPermission(...)`, a fake service's knob) is in place when the
+app's first frame runs its zero-delay timers and starts its first load. The steps after that come from the frames.
+
 **What is drawn**, above everything (ImGui's foreground draw list):
 
 - the test's **pointer**, a ring at the injected position, filled while the button is down, with a ripple on each
   press (where the OS can't move the real pointer, it is the only one that shows where the test points);
 - the action's **target** outlined, while the action is held and briefly after it;
 - a **caption strip** along the bottom: `[2/9]`, the test's id, the current action (`click "increment"`,
-  `type "Ann" into "name"`, `press Ctrl+S`, `drag "a" to (+40, +0)`), `passed` / `failed` at its end, and the keys
-  you can press;
+  `type "Ann" into "name"`, `press Ctrl+S`, `drag "a" to (+40, +0)`), a long wait (`wait 14 min (skipping ahead)`,
+  then `wait 14 min (skipped ahead)` for a second and a half, or until the next action), `passed` / `failed` at its
+  end, and the keys you can press;
 - after a **failure**, a panel with the message and a Continue button.
 
 **Keys** (the app gets none of the keyboard while the run lasts):
@@ -452,7 +459,8 @@ ones; the frame counts differ (real frames at the monitor's rate).
 **Pacing.** `--slow <ms>` holds each action that long before it runs, its target outlined and the pointer gliding
 there, and leaves a passed test on screen as long. `--slow 0` runs at full speed (a frame per step, as fast as the
 monitor refreshes). `--step` holds each action until you press Space or Enter. The waits a test makes (`t:frames`,
-`t:waitUntil`, an action waiting for its target) are never slowed down.
+`t:waitUntil`, an action waiting for its target) are never slowed down, and a `t:wait` longer than `--max-wait` is cut
+short (below).
 
 **Failures.** A failed test stays on screen as it failed: its message in the panel, the last target outlined, the
 mouse given back to you so you can look around (hover, scroll; the keyboard still goes to the hotkeys). Enter or the
@@ -473,11 +481,36 @@ the focus it is left alone.
 (`ui_tests.watch_viewports` checks clicks so). Headless runs have no OS windows, so the flag changes nothing there:
 queries, `t:hover`, screenshots and the rest see the app window alone either way.
 
-**The clock is real.** Timers, animations and `ui.time()` run on wall time: `t:wait(2000)` takes two seconds, and
-`t.timeout` and `t:waitUntil`'s timeout are wall time too. The pinned wall clock (`os.time`, `os.date`) starts at the
-same date as headless and moves with it, so the date is the same while the seconds run as they do. The time an action is held (`--slow`, `--step`) isn't
-part of them: an action is held after its target was found and before its input. A test that depends on how many
-frames fit in a time (rather than on waiting for a condition) can behave differently than headless.
+**The clock is real, except in long waits.** Timers, animations and `ui.time()` run on wall time: `t:wait(2000)` takes
+two seconds, and `t.timeout` and `t:waitUntil`'s timeout are wall time too. The pinned wall clock (`os.time`,
+`os.date`) starts at the same date as headless and moves with it, so the date is the same while the seconds run as
+they do. The time an action is held (`--slow`, `--step`) isn't part of them: an action is held after its target was
+found and before its input. A test that depends on how many frames fit in a time (rather than on waiting for a
+condition) can behave differently than headless.
+
+A `t:wait(ms)` longer than `--max-wait` (default 2000 ms) **skips ahead**: it sleeps `--max-wait` for real, so you see
+time pass and read the caption (`wait 14 min (skipping ahead)`), then the app's clock jumps by the rest of the wait at
+once, and the frame at the wait's end renders, as headless. The jump moves everything on the app's clock:
+`ui.time()`, the pinned `os.time`/`os.date`, the timers (`setTimeout`, `setInterval`, `sleep`, `Timer`, C++ main
+timers), frame requests, a snackbar's time on screen, an element's exit. The timers due by then fire as they do after
+headless `t:wait`: once each, in the order they came due, at that frame (an interval due many periods ago fires once
+and skips the missed ones, as for any late frame). ImGui's `DeltaTime` (`ui.deltaTime()`) of that frame stays the real
+time between frames, so animations that step by it don't leap; those timed on the app's clock end. So a test that
+waits 15 minutes for a refresh timer (imlui-weather's "every 15 minutes") takes a few seconds to watch instead of half
+an hour. 2 seconds is longer than what a test waits for an animation, a debounce or a transition to settle (those
+stay real and look natural) and short enough that a skipped wait doesn't look like a hang. `--max-wait 0` skips every
+wait at once; a large value (`--max-wait 3600000`) sleeps every wait in full. The clock never goes back: it stays
+ahead for the rest of the run (each test's wall clock starts at the default date again).
+
+`t:waitUntil`, `t.timeout` and the actions' wait for their target never skip: they wait for a condition, usually
+background work (a download, a thread) that takes real time, and skipping the clock would only make their timeouts run
+out sooner. A `t:waitUntil` whose condition comes true only after a long timer therefore takes that long to watch (and
+needs a timeout that long): let the time pass with `t:wait` first, then `t:waitUntil` the outcome.
+
+**Lifecycle events.** `native.injectLifecycle` runs the app's part (the hooks, the pending saves) before the next
+frame and the frames go on, as headless: the window doesn't go to the background, so a test that renders frames
+between `"background"` and `"foreground"` runs as it does headless. In an app, the same call goes through the window
+as a phone's event (no frames until the foreground).
 
 **Platforms.** Only SDL and ImGui are used. Where SDL can't move the OS pointer (Wayland), the drawn pointer shows
 where the test points; the backend doesn't read the global pointer there either, so nothing else is needed. Where

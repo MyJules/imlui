@@ -12,6 +12,7 @@ import std;
 
 import imgui;
 import imlui.lua.errors;
+import imlui.runtime.clock;
 import imlui.testing.expected_errors;
 import imlui.testing.watch_input;
 import imlui.types.script_object;
@@ -30,6 +31,7 @@ public:
     struct Options {
         std::string entry;                 ///< the app's entry script
         double slowMs = 300.0;             ///< how long each action is held before it runs
+        double maxWaitMs = 2000.0;         ///< the longest a t:wait sleeps: the rest of a longer one is skipped
         bool step = false;                 ///< each action waits for the Next hotkey
         bool pause = true;                 ///< a failure is shown until the user continues
         int maxFrames = 100000;            ///< a test that renders more frames fails
@@ -66,6 +68,7 @@ public:
     [[nodiscard]] int count() const;
     [[nodiscard]] std::string entry() const { return m_options.entry; }
     [[nodiscard]] double slow() const { return m_options.slowMs; }
+    [[nodiscard]] double maxWait() const { return m_options.maxWaitMs; }
     [[nodiscard]] bool step() const { return m_options.step; }
     [[nodiscard]] bool pause() const { return m_options.pause; }
     [[nodiscard]] int maxFrames() const { return m_options.maxFrames; }
@@ -98,6 +101,9 @@ public:
     void releaseCursor();
     /// The user stopped the run (Escape).
     void stop();
+    /// Moves the app clock `seconds` forward at once (imlui::advanceClock): the rest of a t:wait longer than
+    /// maxWait, skipped. ui.time(), the pinned wall clock, the timers and frame requests see the time passed.
+    void skipAhead(double seconds);
 
     // What the runner reads when the Engine is done.
     /// Whether a test is current (false when every test was reported before any could run).
@@ -149,6 +155,7 @@ void WatchSession::declare(TypeBuilder<WatchSession>& type) {
         .property("count", &WatchSession::count)
         .property("entry", &WatchSession::entry)
         .property("slow", &WatchSession::slow)
+        .property("maxWait", &WatchSession::maxWait)
         .property("step", &WatchSession::step)
         .property("pause", &WatchSession::pause)
         .property("maxFrames", &WatchSession::maxFrames)
@@ -164,7 +171,8 @@ void WatchSession::declare(TypeBuilder<WatchSession>& type) {
         .method("setInputMode", &WatchSession::setInputMode, {"mode"})
         .method("placeCursor", &WatchSession::placeCursor, {"x", "y"})
         .method("releaseCursor", &WatchSession::releaseCursor)
-        .method("stop", &WatchSession::stop);
+        .method("stop", &WatchSession::stop)
+        .method("skipAhead", &WatchSession::skipAhead, {"seconds"});
 }
 
 std::string WatchSession::testId() const { return hasTest() ? m_tests[m_current].id : std::string{}; }
@@ -278,6 +286,8 @@ void WatchSession::releaseCursor() {
 }
 
 void WatchSession::stop() { releaseCursor(); }
+
+void WatchSession::skipAhead(double seconds) { advanceClock(seconds); }
 
 int WatchSession::notRun() const { return static_cast<int>(m_tests.size()) - m_ran; }
 

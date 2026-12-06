@@ -9,9 +9,15 @@
     1. tells the session it begins (the [ RUN ] line, a cleared storage folder, the real input held off);
     2. loads the app's entry script as the Engine would (ui.__load) and returns its root, so the app renders as
        itself; the overlay goes into ui.__overlays, drawn above it;
-    3. loads the test file, starts the test and steps it (uitest.step) from ui.onFrame, on the real clock:
+    3. loads the test file, starts the test and takes its first step at once, before the app's first frame, as the
+     headless runner does: what the test's first lines set (an injected permission, a fake service's knob) is in
+     place when the app's first frame (its zero-delay timers, its first load) reads it. Then it steps the test
+     (uitest.step) from ui.onFrame, on the real clock:
          "frames", n   n frames rendered after the step's input, then the next step
-         "idle", s     s seconds of the real clock, a frame, then the next step
+         "idle", s     s seconds of the real clock, a frame, then the next step; a wait longer than --max-wait
+                       sleeps that long, then skips the app's clock ahead by the rest (session:skipAhead), so the
+                       timers due by then fire at the next frame, as headless; the caption says so
+         "sleep", s    s seconds of the real clock (a poll waiting for background work), a frame, the next step
          "action"      (uitest.holdActions) the pointer glides to the action's point with its target outlined, for
                        the --slow time or until the step key; then the action runs
          "pass"/"fail" reported to the session; a failure pauses (unless --no-pause) until the user continues;
@@ -81,6 +87,7 @@ end
 -------------------------------------------------------------------------------
 
 local slow = session.slow / 1000 -- seconds an action is held
+local maxWait = session.maxWait / 1000 -- the longest a t:wait sleeps: the rest of a longer one is skipped
 local stepping = session.step
 if uitest then uitest.holdActions = slow > 0 or stepping end
 
@@ -98,6 +105,8 @@ local shownSeq, shownUntil = nil, 0 -- the action whose target is outlined, and 
 local frames = 0        -- frames rendered for the test (the console's count)
 local waitFrames = 0    -- frames to render before the next step
 local idleUntil = nil   -- the time of the clock the test idles until
+local skipAt = nil      -- a long wait's: the time of the clock it skips ahead at, to idleUntil
+local note = nil        -- a long wait's caption: { text, seq (uitest.lastAction's then), untilTime }
 local state = "running" -- running, paused (a failure shown), linger (a pass shown), leaving, done
 local lingerUntil = 0
 local continued = false -- the overlay's Continue button
@@ -139,6 +148,19 @@ end
 
 if failure ~= nil then finish(false, failure) end
 
+-- A wait's length as a caption shows it: "14 min", "1 min 0.5 s", "2.5 s", "1 h 30 min".
+local function duration(seconds)
+    local parts = {}
+    local h = math.floor(seconds / 3600)
+    local m = math.floor((seconds - h * 3600) / 60)
+    local s = seconds - h * 3600 - m * 60
+    s = math.floor(s * 1000 + 0.5) / 1000
+    if h > 0 then parts[#parts + 1] = h .. " h" end
+    if m > 0 then parts[#parts + 1] = m .. " min" end
+    if s > 0 or #parts == 0 then parts[#parts + 1] = ("%g s"):format(s) end
+    return table.concat(parts, " ")
+end
+
 -- Eases a glide: slow at both ends.
 local function ease(t) return t * t * (3 - 2 * t) end
 
@@ -148,6 +170,8 @@ local function show(now)
         shownSeq, shownUntil = action.seq, now + math.max(slow, 0.25)
     end
     if action then overlay.caption = action.label end
+    -- A long wait's caption, until the next action or its time is up.
+    if note and now < note.untilTime and (action and action.seq) == note.seq then overlay.caption = note.text end
     local p = uitest and uitest.pointer
     local x, y = p and p.x, p and p.y
     if held then
@@ -191,6 +215,13 @@ local function step(now)
                 tostring(arg) .. "'")
         end
         idleUntil = now + arg
+        -- A t:wait longer than --max-wait: that long for real, then a skip ahead by the rest (drive).
+        if what == "idle" and arg > maxWait then
+            skipAt = now + maxWait
+            local action = uitest.lastAction
+            note = { text = ("wait %s (skipping ahead)"):format(duration(arg)), seq = action and action.seq,
+                     label = ("wait %s (skipped ahead)"):format(duration(arg)), untilTime = math.huge }
+        end
     elseif what == "action" then
         local p = uitest.pointer
         held = { action = uitest.lastAction, start = now, fromX = pointerX or (p and p.x), fromY = pointerY or (p and p.y) }
@@ -239,8 +270,16 @@ local function drive(now)
         return show(now)
     end
     if idleUntil ~= nil then
+        if skipAt ~= nil and now >= skipAt then
+            -- The rest of the wait at once: the app's clock (ui.time(), the wall clock, timers, frame requests) jumps
+            -- to its end, and the next frame is the one at the due time. The caption says so for a moment.
+            skipAt = nil
+            if idleUntil > now then session:skipAhead(idleUntil - now) end
+            note.text, note.untilTime = note.label, idleUntil + 1.5
+            return show(now)
+        end
         if now < idleUntil then
-            ui.requestFrame((idleUntil - now) * 1000)
+            ui.requestFrame((math.min(idleUntil, skipAt or idleUntil) - now) * 1000)
             return show(now)
         end
         idleUntil = nil
@@ -265,6 +304,10 @@ local function drive(now)
     step(now)
     if state == "running" then show(now) end
 end
+
+-- The first step now, before the app's first frame (as headless: the test's code up to its first wait runs before
+-- any frame); the next ones from the frames.
+if failure == nil and state == "running" then step(ui.time()) end
 
 if state ~= "done" then ui.onFrame(function() drive(ui.time()) end) end
 
