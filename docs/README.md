@@ -31,7 +31,7 @@ Save the script while the app is running and it reloads immediately.
 | [Lua API](lua-api.md) | The script environment: `state`, `watch`, `bind`, `component`, `Repeater`/`ListView`/`If`/`Loader`, `ui.resource`, `ui.storage`, theme functions, timers, snackbar, logging, `native` |
 | [Elements](elements.md) | Every built-in element: props, defaults, signals, two-way props, common props, the Canvas painter |
 | [Theming](theming.md) | Material 3 scheme generation, color roles, the `theme{}` table, color specs, typography, icons, state layers |
-| [Registering C++ types](extending.md) | Extending imlui from C++, QML style: element types (`Element`, `TypeBuilder`, `Frame`), properties, signals, methods, singletons, `LuaConvert`, lifetime, threading, ticking elements, the built-ins as examples, a complete example (imlui-example, tag `full-gallery`) |
+| [Registering C++ types](extending.md) | Extending imlui from C++, QML style: element types (`Element`, `TypeBuilder`, `Frame`), properties, signals, methods, singletons, `LuaConvert`, lifetime, threading, ticking elements, skins and adding a design, the built-ins as examples, a complete example (imlui-example, tag `full-gallery`) |
 | [UI tests](ui-tests.md) | An app's scripted UI tests: `test`/`t:click`/`expect` in Lua, run headless by `imlui::testing` (`imlui_add_ui_tests`), one CTest per test, nothing added to the shipped app |
 
 ## Internals

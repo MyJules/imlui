@@ -92,7 +92,10 @@ the design changes is data the theme layer reads.
 4. **A conformance test every registered skin runs**: each control's footprint is its `size()`, balanced ImGui stacks,
    the states (hover, press, focus, disabled), light and dark, the tokens, DPI scales, the icon set's coverage of the
    Material names the controls use, and the leak and churn suite per skin.
-5. **A minimal example skin** (a few controls and a design) and an "Adding a design" guide built around it.
+5. **A minimal example skin** (a few controls and a design) and an "Adding a design" guide built around it. *Done*
+   ([changelog](changelog.md)): the test skin `"flat"` (`tests/example_skin/flat_skin.cppm`, registered only by
+   the tests, not a design imlui ships) checks that a design can be added through the public API alone, and
+   [Adding a design](extending.md#adding-a-design) walks through it.
 6. *(later)* **Designs defined from Lua as data** (`ui.registerDesign{ ... }`): the seed, tokens, type ramp, fonts and
    icon table without C++, the skin staying Material's or a registered one.
 
