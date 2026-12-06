@@ -367,8 +367,16 @@ that poll until the resume. A desktop sends none of them.
    `Terminating` go straight through. An app event sent on another thread (SDL 3 doesn't) is kept and handled at the
    end of the poll. While `background()`, `draw()` and `present()` leave the renderer alone and no live-resize refresh
    runs: no GL call nor swapchain use while the surface may be gone. SDL recreates the surface itself (SDL_GPU's Vulkan
-   backend makes a new `VkSurfaceKHR` and swapchain when the old one is lost; a GL context SDL had to make anew is
-   logged: `SDL_EVENT_RENDER_DEVICE_RESET`).
+   backend makes a new `VkSurfaceKHR` and swapchain when acquiring or presenting says the old one is lost; a GL context
+   SDL had to make anew is logged: `SDL_EVENT_RENDER_DEVICE_RESET`). Not when the window's size changed meanwhile (a
+   rotation in the background, or before it): SDL then rebuilds the swapchain first, on the old surface, whose
+   `ANativeWindow` Android abandoned, and that fails (`vkGetPhysicalDeviceSurfaceCapabilitiesKHR`:
+   `VK_ERROR_SURFACE_LOST_KHR`, or `vkCreateSwapchainKHR`: `VK_ERROR_NATIVE_WINDOW_IN_USE_KHR`) without SDL taking the
+   surface as lost, at every frame after. So on Android `GpuBackend::present()` releases the window and claims it again
+   when it gets no swapchain image (`reclaim()`: a new surface from the current `ANativeWindow`, the vsync present
+   mode again; tried again at the next frame while there is no `ANativeWindow`), and returns false: that frame is
+   lost, and `Window::present()` asks for another at once (`postEmptyEvent`), so a still UI shows too. After three
+   claims in a row without a frame shown it stops asking (no frame loop on a surface that keeps failing).
 2. The Engine's callback runs **`handleLifecycle`** (`imlui.app.lifecycle`, which the test harness runs too):
    - *Background*: `permissions::setForeground(false)`, the script's `onBackground` hooks (`ui.__lifecycle("background")`), then `saveNow()`
      (`imlui.runtime.save_hooks`): every `SaveHook` saves what its owner held back for a later frame (a `DockSpace`'s
@@ -573,7 +581,7 @@ SDL_GPU (Metal) should become the default, once checked there: Apple's OpenGL is
 SDL for an OpenGL ES 3.0 context (EGL), includes the NDK's `GLES3/gl3.h`, starts `imgui_impl_opengl3` with
 `#version 300 es` (`IMGUI_IMPL_OPENGL_ES3`, linked to `GLESv3` and `EGL`) and calls itself `OpenGL ES 3.0`. `"auto"`
 is `"vulkan"` (SDL_GPU): Vulkan is Android's primary graphics API, and SDL_GPU recreates its surface when the app
-returns from the background. On a device without the Vulkan features SDL_GPU needs, the window falls back to OpenGL
+returns from the background (with `GpuBackend`'s help after a rotation: see [Lifecycle](#app-lifecycle)). On a device without the Vulkan features SDL_GPU needs, the window falls back to OpenGL
 ES 3.0, which every device has; to reach more devices, `GpuBackend` doesn't ask for the features `imgui_impl_sdlgpu3`
 never uses there (clip distances, indirect draws' first instance, anisotropy). Which default is better (start time,
 memory, battery) is to be measured on devices, as the table above was on Windows.

@@ -1078,7 +1078,12 @@ void Window::present() {
         log::info("{} window{} outside the app window", windows, windows == 1 ? "" : "s");
         m_secondaryWindows = windows;
     }
-    m_backend->present();
+    if (!m_backend->present()) {
+        // Not shown, but the next frame can be (the surface was made again): one more, without waiting for input.
+        m_hadEvents = true;
+        postEmptyEvent();
+        return;
+    }
     if (m_inPoll) m_presentedInPoll = framebufferSize();
 }
 
