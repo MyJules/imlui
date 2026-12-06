@@ -24,6 +24,7 @@ export module imlui.input.keyboard;
 import std;
 
 import imgui;
+import imlui.runtime.context_key;
 import imlui.theme.dpi;
 
 export namespace imlui::keyboard {
@@ -110,7 +111,7 @@ namespace {
 
 std::optional<Options> requestedOptions;
 int requestedFrame = -1;
-const ImGuiContext* requestedIn = nullptr;
+std::uint64_t requestedIn = 0; ///< the context's key
 bool showRequested = false;
 
 /// focusNext()'s progress: armed by the accepted field, taken by the next one, landed when a text input is active.
@@ -142,13 +143,12 @@ ImGuiID activeTextInput() {
 void request(const Options& options) {
     requestedOptions = options;
     requestedFrame = frameCount();
-    requestedIn = ImGui::GetCurrentContext();
+    requestedIn = contextKey();
 }
 
 std::optional<Options> requested() {
     const int now = frameCount();
-    if (requestedIn != ImGui::GetCurrentContext() || (requestedFrame != now && requestedFrame != now - 1))
-        return std::nullopt;
+    if (requestedIn != contextKey() || (requestedFrame != now && requestedFrame != now - 1)) return std::nullopt;
     return requestedOptions;
 }
 
@@ -196,7 +196,7 @@ bool visible() { return frameVisible; }
 void reset() {
     requestedOptions.reset();
     requestedFrame = -1;
-    requestedIn = nullptr;
+    requestedIn = 0;
     showRequested = false;
     hop = Hop::None;
     hopFrames = 0;

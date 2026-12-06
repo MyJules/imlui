@@ -11,6 +11,7 @@ import std;
 
 import imgui;
 import imlui.lua.errors;
+import imlui.runtime.context_key;
 import imlui.ui.elements.dock_space;
 import imlui.ui.elements.window;
 import imlui.ui.docking;
@@ -273,7 +274,7 @@ namespace {
 /// The ImGui window of the Window element named `title` (its layoutName, else its title).
 ImGuiWindow* imguiWindow(std::string_view title) {
     for (const docking::NamedWindow& w : docking::namedWindows())
-        if (w.key == title && w.context == ImGui::GetCurrentContext()) return ImGui::FindWindowByID(w.window);
+        if (w.key == title && w.context == contextKey()) return ImGui::FindWindowByID(w.window);
     return nullptr;
 }
 

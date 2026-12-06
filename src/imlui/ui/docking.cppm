@@ -15,6 +15,7 @@ export module imlui.ui.docking;
 import std;
 
 import imgui;
+import imlui.runtime.context_key;
 import imlui.diag.cache_registry;
 import imlui.platform.leak_report;
 
@@ -70,7 +71,7 @@ bool place(std::string_view key, ImGuiID space, ImGuiID node, std::uint64_t gene
 /// A Window as layouts know it.
 struct NamedWindow {
     const void* owner = nullptr;           ///< the Window element
-    const ImGuiContext* context = nullptr; ///< the ImGui context it renders in
+    std::uint64_t context = 0;             ///< the key of the ImGui context it renders in (contextKey())
     std::string key;                       ///< its layoutName, else its title: what a saved layout names it by
     bool named = false;                    ///< `key` is a layoutName (unique: a second one is refused)
     ImGuiID window = 0;                    ///< its ImGui window's ID
@@ -100,7 +101,7 @@ struct Entry {
     ImGuiID node = 0;
     std::uint64_t generation = 0;
     const void* owner = nullptr;
-    const ImGuiContext* context = nullptr;
+    std::uint64_t context = 0; ///< the ImGui context's key (contextKey())
     int frame = -1;
 };
 
@@ -135,7 +136,7 @@ std::size_t placementsSweepAt = minNameSweep;
 /// anyway. Without it, a live DockSpace that loads layouts naming ever new windows kept every name for good.
 bool publishIn(Entries& map, std::size_t& sweepAt, std::string_view name, ImGuiID space, ImGuiID node,
                std::uint64_t generation, const void* owner) {
-    const ImGuiContext* context = ImGui::GetCurrentContext();
+    const std::uint64_t context = contextKey();
     const int frame = ImGui::GetFrameCount();
     auto it = map.find(name);
     if (it == map.end()) {
@@ -158,7 +159,7 @@ const Entry* findIn(const Entries& map, std::string_view name) {
     const auto it = map.find(name);
     if (it == map.end()) return nullptr;
     const Entry& e = it->second;
-    if (e.context != ImGui::GetCurrentContext() || e.frame < ImGui::GetFrameCount() - 1) return nullptr;
+    if (e.context != contextKey() || e.frame < ImGui::GetFrameCount() - 1) return nullptr;
     return &e;
 }
 
@@ -218,7 +219,7 @@ std::optional<Placement> placement(std::string_view key) {
 }
 
 bool nameWindow(const void* owner, std::string_view key, bool named, ImGuiID window, std::string_view dock) {
-    const ImGuiContext* context = ImGui::GetCurrentContext();
+    const std::uint64_t context = contextKey();
     auto& list = windows();
     if (named && std::ranges::any_of(list, [&](const NamedWindow& w) {
             return w.owner != owner && w.named && w.context == context && w.key == key;

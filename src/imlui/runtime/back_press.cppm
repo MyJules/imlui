@@ -19,6 +19,7 @@ export module imlui.runtime.back_press;
 import std;
 
 import imgui;
+import imlui.runtime.context_key;
 
 export namespace imlui::back {
 
@@ -43,22 +44,20 @@ namespace imlui::back {
 
 namespace {
 
-// The ImGui frame whose Back was taken, and its context: frame counts start again in each context (the tests make one
-// per harness).
-const ImGuiContext* takenIn = nullptr;
+// The ImGui frame whose Back was taken, and its context's key: frame counts start again in each context (the tests make
+// one per harness).
+std::uint64_t takenIn = 0;
 int takenFrame = -1;
 
 bool pressed() { return ImGui::IsKeyPressed(ImGuiKey_AppBack, false); }
 
 } // namespace
 
-bool pending() {
-    return pressed() && (takenIn != ImGui::GetCurrentContext() || takenFrame != ImGui::GetFrameCount());
-}
+bool pending() { return pressed() && (takenIn != contextKey() || takenFrame != ImGui::GetFrameCount()); }
 
 bool take() {
     if (!pending()) return false;
-    takenIn = ImGui::GetCurrentContext();
+    takenIn = contextKey();
     takenFrame = ImGui::GetFrameCount();
     return true;
 }

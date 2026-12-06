@@ -2,10 +2,11 @@
 // while content scrolls under it (Material 3's on-scroll container) and its resting color at the top.
 //
 // A bar opens a link while it renders (openBar()). The link stays open while the bar's parent renders the rest of its
-// children, and closes when the parent's render ends. The first scroll view that renders while it is open (a later
-// sibling of the bar, or anywhere inside one: a ScrollView or ListView in the page a Loader shows) claims it and
-// reports every frame whether it is scrolled away from its top (report()); a view inside the claiming one, or after
-// it, finds the link claimed and leaves it. A link nothing claimed on a frame reads "not scrolled".
+// children, and closes when the parent's render ends (a bar that is the root of a render: with its own render, as
+// nothing follows it). The first scroll view that renders while it is open (a later sibling of the bar, or anywhere
+// inside one: a ScrollView or ListView in the page a Loader shows) claims it and reports every frame whether it is
+// scrolled away from its top (report()); a view inside the claiming one, or after it, finds the link claimed and
+// leaves it. A link nothing claimed on a frame reads "not scrolled".
 //
 // The bar renders before the content, so it reads what the view reported on the frame before; a change asks for the
 // next frame, so the bar follows on frames rendered on demand. The renderer opens a Level around each element's render
@@ -63,8 +64,11 @@ std::vector<Link> links;
 Level::Level() { ++depth; }
 
 Level::~Level() {
-    // Close the links of this element's children (deeper than it): a link nothing claimed reads "not scrolled".
-    while (!links.empty() && links.back().level > depth) {
+    // Close the links of this element's children (deeper than it): a link nothing claimed reads "not scrolled". The
+    // outermost element (the root of a render) has no parent to close a link of its own (a TopAppBar rendered as the
+    // root, or as one of the app's overlays): its links close with it, so none outlives the render, its bar or the
+    // test that made it.
+    while (!links.empty() && (links.back().level > depth || depth == 1)) {
         const Link link = links.back();
         links.pop_back();
         if (!link.claimed && *link.scrolled) {
@@ -75,7 +79,14 @@ Level::~Level() {
     --depth;
 }
 
-void openBar(bool* scrolled) { links.push_back({.level = depth, .scrolled = scrolled, .claimed = false}); }
+void openBar(bool* scrolled) {
+    // Outside any element's render nothing would close the link: the bar reads "not scrolled".
+    if (depth == 0) {
+        *scrolled = false;
+        return;
+    }
+    links.push_back({.level = depth, .scrolled = scrolled, .claimed = false});
+}
 
 void report(bool scrolled) {
     if (links.empty() || links.back().claimed) return;

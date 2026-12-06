@@ -6,6 +6,7 @@ import std;
 import lua;
 
 import imgui;
+import imlui.runtime.context_key;
 import imlui.log;
 import imlui.lua.errors;
 import imlui.lua.node;
@@ -167,7 +168,7 @@ bool contains(const ImGuiDockNode* node, const ImGuiDockNode* target) {
 /// The layoutName (else the title) of the named Window whose ImGui window is `window`, in this context ("": none).
 std::string_view windowKey(const ImGuiWindow* window) {
     if (!window) return {};
-    const ImGuiContext* context = ImGui::GetCurrentContext();
+    const std::uint64_t context = contextKey();
     for (const docking::NamedWindow& w : docking::namedWindows())
         if (w.context == context && w.window == window->ID) return w.key;
     return {};
@@ -416,7 +417,7 @@ void DockSpace::writeNode(const ImGuiDockNode* node, const ImGuiDockNode* centra
         sep = ", ";
     } else {
         // The named Windows docked here (also closed ones: they keep their dock node), in tab order.
-        const ImGuiContext* context = ImGui::GetCurrentContext();
+        const std::uint64_t context = contextKey();
         m_scratch.clear();
         for (const docking::NamedWindow& w : docking::namedWindows()) {
             if (w.context != context) continue;
@@ -457,7 +458,7 @@ void DockSpace::writeNode(const ImGuiDockNode* node, const ImGuiDockNode* centra
     }
     if (root) {
         // The floating Windows that would dock here: left floating when the layout is loaded.
-        const ImGuiContext* context = ImGui::GetCurrentContext();
+        const std::uint64_t context = contextKey();
         bool any = false;
         for (const docking::NamedWindow& w : docking::namedWindows()) {
             if (w.context != context || w.dock.empty() || !names(w.dock)) continue;

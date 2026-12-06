@@ -5,6 +5,7 @@ export module imlui.widgets.draw;
 import std;
 
 import imgui;
+import imlui.runtime.context_key;
 import imlui.color;
 import imlui.theme.dpi;
 import imlui.theme.icons;
@@ -159,10 +160,10 @@ void drawTextV(ImDrawList* dl, TextStyle style, float x, float cy, Color c, std:
 
 namespace {
 
-/// A font at a size, for capCenter()'s cache. The font's FontId and the ImGui context tell a font apart from another
-/// one that later took its address.
+/// A font at a size, for capCenter()'s cache. The font's FontId and the ImGui context's key tell a font apart from
+/// another one that later took its address.
 struct CapKey {
-    const ImGuiContext* context = nullptr;
+    std::uint64_t context = 0;
     const ImFont* font = nullptr;
     ImGuiID fontId = 0;
     float size = 0;
@@ -171,7 +172,7 @@ struct CapKey {
 
 struct CapKeyHash {
     std::size_t operator()(const CapKey& k) const noexcept {
-        std::size_t h = std::hash<const void*>{}(k.context);
+        std::size_t h = std::hash<std::uint64_t>{}(k.context);
         const auto mix = [&h](std::size_t v) { h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); };
         mix(std::hash<const void*>{}(k.font));
         mix(std::hash<ImGuiID>{}(k.fontId));
@@ -186,7 +187,7 @@ std::unordered_map<CapKey, float, CapKeyHash> capCenters;
 /// The cap height's center below the line top ('H' spans cap top to baseline) of `f` at `size` pixels, or none when
 /// the font has no 'H'.
 std::optional<float> capCenter(ImFont* f, float size) {
-    const CapKey key{ImGui::GetCurrentContext(), f, f->FontId, size};
+    const CapKey key{contextKey(), f, f->FontId, size};
     if (const auto it = capCenters.find(key); it != capCenters.end()) return it->second;
     ImFontBaked* baked = f->GetFontBaked(size);
     const ImFontGlyph* g = baked ? baked->FindGlyphNoFallback('H') : nullptr;

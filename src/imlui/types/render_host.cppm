@@ -18,6 +18,7 @@ import std;
 
 import lua;
 import imgui;
+import imlui.runtime.context_key;
 import imlui.image.image_cache;
 import imlui.lua.errors;
 import imlui.lua.node;
@@ -273,7 +274,7 @@ private:
         std::vector<ChildRef::Fact> facts;
     };
     struct ChildMemos {
-        ImGuiContext* context = nullptr;
+        std::uint64_t context = 0; ///< the key of the ImGui context the memos are of (contextKey())
         int swept = 0;
         int walks = 0; ///< walks running: memos are dropped only while none runs (a ChildRef points into one)
         IdMap<std::unique_ptr<ChildMemo>> byTable; ///< (a ChildRef points into a memo: they stay put)
@@ -551,8 +552,8 @@ bool RenderHost::ChildRef::fillsWidth() const {
 
 RenderHost::ChildWalk::ChildWalk(RenderHost& renderer, const Node& node, Memo mode)
     : m_renderer{renderer}, m_state{node.state()}, m_record{mode == Memo::Record} {
-    ImGuiContext* context = ImGui::GetCurrentContext();
-    if (!context) return; // outside a frame: nothing is remembered
+    const std::uint64_t context = contextKey();
+    if (context == 0) return; // outside a frame: nothing is remembered
     ChildMemos& memos = renderer.m_childMemos;
     const int frame = ImGui::GetFrameCount();
     if (memos.walks == 0) {

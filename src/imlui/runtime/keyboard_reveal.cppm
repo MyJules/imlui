@@ -18,6 +18,7 @@ export module imlui.runtime.keyboard_reveal;
 import std;
 
 import imgui;
+import imlui.runtime.context_key;
 import imlui.input.keyboard;
 import imlui.theme.dpi;
 
@@ -45,7 +46,7 @@ namespace {
 
 ImRect field;
 int fieldFrame = -1;
-const ImGuiContext* fieldIn = nullptr;
+std::uint64_t fieldIn = 0; ///< its context's key (contextKey())
 /// The window the field was drawn in, and its origin then (its position less its scroll): where the field is now when
 /// a frame leaves it out.
 const ImGuiWindow* fieldWindow = nullptr;
@@ -54,13 +55,13 @@ ImVec2 fieldOrigin{};
 /// What the last reveal was for: the input, and the bottom of the room it had.
 ImGuiID revealedId = 0;
 float revealedBottom = 0.0f;
-const ImGuiContext* revealedIn = nullptr;
+std::uint64_t revealedIn = 0;
 
 /// The main viewport's work rect on the last frame (its size: the display's less the system bars and the keyboard),
 /// and the frame it last changed on (a rotation, a resize, the bars or the keyboard moving).
 ImRect lastWork{};
 int workChangedFrame = -1000;
-const ImGuiContext* workIn = nullptr;
+std::uint64_t workIn = 0;
 /// Frames after a change of the work rect the input being edited is held through.
 constexpr int resizeHoldFrames = 4;
 
@@ -119,8 +120,8 @@ bool holdThroughResize(ImGuiContext& g, ImGuiID id) {
     const int frame = ImGui::GetFrameCount();
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const ImRect work{vp->WorkPos, {vp->WorkPos.x + vp->WorkSize.x, vp->WorkPos.y + vp->WorkSize.y}};
-    if (workIn != &g) {
-        workIn = &g;
+    if (workIn != contextKey()) {
+        workIn = contextKey();
         lastWork = work;
         workChangedFrame = -1000;
     } else if (lastWork.Min.x != work.Min.x || lastWork.Min.y != work.Min.y || lastWork.Max.x != work.Max.x ||
@@ -137,7 +138,7 @@ bool holdThroughResize(ImGuiContext& g, ImGuiID id) {
     if (const std::optional<Options> asked = requested()) request(*asked);
     // Only from a window placed on this frame (one culled keeps its old place, which a scroll already asked for
     // doesn't move).
-    if (fieldIn == &g && g.ActiveIdWindow != nullptr && fieldWindow == g.ActiveIdWindow &&
+    if (fieldIn == contextKey() && g.ActiveIdWindow != nullptr && fieldWindow == g.ActiveIdWindow &&
         g.ActiveIdWindow->LastFrameActive == frame) {
         // Where the field is now: where it was in its window, which has moved with the layout. The caret's line (the
         // held IME data's, drawn with the field) moves with it.
@@ -161,7 +162,7 @@ bool holdThroughResize(ImGuiContext& g, ImGuiID id) {
 void fieldBounds(ImVec2 min, ImVec2 max) {
     field = {min, max};
     fieldFrame = ImGui::GetFrameCount();
-    fieldIn = ImGui::GetCurrentContext();
+    fieldIn = contextKey();
     const ImGuiWindow* w = ImGui::GetCurrentContext()->CurrentWindow;
     fieldWindow = w;
     fieldOrigin = w ? ImVec2{w->Pos.x - w->Scroll.x, w->Pos.y - w->Scroll.y} : ImVec2{};
@@ -179,16 +180,16 @@ bool keepActiveInputInView() {
     }
     // The keyboard's top, or the work rect's bottom (the same while the keyboard is higher than the bars).
     const float bottom = roomBottom();
-    const bool fresh = revealedIn != g || revealedId != id;
+    const bool fresh = revealedIn != contextKey() || revealedId != id;
     if (!fresh && revealedBottom == bottom && !g->ActiveIdHasBeenEditedThisFrame) return false;
     revealedId = id;
     revealedBottom = bottom;
-    revealedIn = g;
+    revealedIn = contextKey();
 
     // The caret's line, where ImGui places the IME (this frame's, the input set it as it was drawn).
     const ImVec2 caret = g->PlatformImeData.InputPos;
     const ImRect line{caret, {caret.x + 1.0f, caret.y + g->PlatformImeData.InputLineHeight}};
-    const bool haveField = fieldIn == g && fieldFrame == ImGui::GetFrameCount();
+    const bool haveField = fieldIn == contextKey() && fieldFrame == ImGui::GetFrameCount();
     return scrollIntoView(g->ActiveIdWindow, haveField ? field : line, haveField ? std::optional{line} : std::nullopt,
                           bottom);
 }
