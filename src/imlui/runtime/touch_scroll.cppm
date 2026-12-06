@@ -35,6 +35,13 @@
 // (claimWheelZoom()); the app's own Ctrl + wheel zoom (Engine) runs after the tree rendered and leaves a claimed wheel
 // alone. ImGui itself never scrolls with Ctrl held.
 //
+// The plain mouse wheel over a view that scrolls only sideways (a row of cards, chips, hours) scrolls it sideways
+// (routeWheel()): ImGui would hand the wheel to the view around it, and only Shift + the wheel or a touchpad's sideways
+// swipe would move the row, which a mouse user doesn't find. At the row's end in the wheel's direction the wheel is
+// left as it is, and goes on to the page once ImGui lets go of the row (it keeps the wheel on the window it scrolled
+// for a moment, or until the mouse moves); a wheel already scrolling another window (the page, the row sliding under
+// the mouse) stays that window's.
+//
 // A widget that wants the finger for itself (a Canvas with pointer handlers) claims the press (claimPress()): no view
 // takes it, scrolls with it or zooms with it. The pen and the mouse never scroll this way: they select and drag like a
 // mouse. Main thread only.
@@ -113,6 +120,17 @@ void claimPinch();
 void claimWheelZoom();
 /// Whether something took this frame's Ctrl + wheel zoom (claimWheelZoom()).
 [[nodiscard]] bool wheelZoomClaimed();
+/// How far one notch of the wheel turned sideways (routeWheel()) moves a row, against ImGui's own sideways notch: as
+/// far as a notch scrolls a page down.
+inline constexpr float sidewaysWheelFactor = 2.5f;
+/// Inside a scrollable view's window, after it began, on each frame: the window (its ImGuiWindow::ID), whether the
+/// mouse is over it, where it is scrolled and how far it scrolls (pixels). The innermost hovered one is the wheel's
+/// for routeWheel().
+void wheelOver(ImGuiID window, bool hovered, ImVec2 scroll, ImVec2 scrollMax);
+/// Call before ImGui::NewFrame(): the mouse wheel queued over a view that scrolls only sideways (last frame's
+/// wheelOver()) turns sideways, while the view can still move that way (see the top of this file). Not with Ctrl
+/// (zoom) or Shift (ImGui's own sideways wheel), nor a touch screen's or a pen's wheel.
+void routeWheel();
 /// The scroll view `view` was scrolled by the app (a script setting its position): a fling of a chain it is part of
 /// stops, and moves none of its views on this frame. A finger dragging it keeps dragging.
 void stopFling(ImGuiID view);
@@ -184,6 +202,16 @@ Gesture gesture;
 Overscroll over;
 int pinchClaimFrame = -1; ///< the frame whose system pinch was taken
 int wheelClaimFrame = -1; ///< the frame whose Ctrl + wheel zoom was taken
+
+/// The innermost scrollable view under the mouse (wheelOver()).
+struct WheelView {
+    ImGuiContext* context = nullptr; ///< the ImGui context it was seen in (a test makes a new one)
+    ImGuiID window = 0;
+    ImVec2 scroll{0.0f, 0.0f};
+    ImVec2 max{0.0f, 0.0f};
+    int frame = -1; ///< ImGui's frame it was seen in
+};
+WheelView wheelView;
 
 /// The finger's velocity over the last tenth of a second of `history` (pixels per second).
 ImVec2 releaseVelocity(const std::deque<Sample>& history) {
@@ -555,6 +583,35 @@ void claimWheelZoom() { wheelClaimFrame = update().frame; }
 
 bool wheelZoomClaimed() { return wheelClaimFrame == update().frame; }
 
+void wheelOver(ImGuiID window, bool hovered, ImVec2 scroll, ImVec2 scrollMax) {
+    if (!hovered) return;
+    // Render order: a view inside another reports after it, so the last one of a frame is the innermost.
+    wheelView = {ImGui::GetCurrentContext(), window, scroll, scrollMax, ImGui::GetFrameCount()};
+}
+
+void routeWheel() {
+    ImGuiContext* g = ImGui::GetCurrentContext();
+    if (!g) return;
+    const WheelView v = wheelView;
+    // Before NewFrame the frame count is still last frame's: the view was under the mouse then.
+    if (v.window == 0 || v.context != g || v.frame != g->FrameCount) return;
+    const ImGuiWindow* w = ImGui::FindWindowByID(v.window);
+    if (w == nullptr || w->LastFrameActive != g->FrameCount) return; // gone since
+    if (!(v.max.y <= 0.0f && v.max.x > 0.0f)) return; // it doesn't scroll only sideways
+    if (g->IO.KeyCtrl || g->IO.KeyShift) return;
+    if (g->WheelingWindow != nullptr && g->WheelingWindow->ID != v.window) return; // another window has the wheel
+    for (ImGuiInputEvent& e : g->InputEventsQueue) {
+        if (e.Type != ImGuiInputEventType_MouseWheel || e.MouseWheel.MouseSource != ImGuiMouseSource_Mouse) continue;
+        const float y = e.MouseWheel.WheelY;
+        if (y == 0.0f || !std::isfinite(y)) continue;
+        // ImGui's wheel is positive up, and its sideways wheel positive to the left: up scrolls towards the start.
+        const bool canMove = y > 0.0f ? v.scroll.x > 0.5f : v.scroll.x < v.max.x - 0.5f;
+        if (!canMove) continue;
+        e.MouseWheel.WheelX += y * sidewaysWheelFactor;
+        e.MouseWheel.WheelY = 0.0f;
+    }
+}
+
 void stopFling(ImGuiID view) {
     Gesture& g = update();
     if (g.phase != Phase::Fling || view == 0 || !link(g, view)) return;
@@ -575,6 +632,7 @@ void reset() {
     over = Overscroll{};
     pinchClaimFrame = -1;
     wheelClaimFrame = -1;
+    wheelView = WheelView{};
 }
 
 namespace {

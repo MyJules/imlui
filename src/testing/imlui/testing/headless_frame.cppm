@@ -60,6 +60,7 @@ import imlui.runtime.frame_request;
 import imlui.runtime.main_timers;
 import imlui.runtime.owned_windows;
 import imlui.runtime.safe_area;
+import imlui.runtime.touch_scroll;
 import imlui.input.keyboard;
 import imlui.runtime.keyboard_reveal;
 import imlui.ui.renderer;
@@ -489,6 +490,7 @@ void HeadlessFrame::renderFrame(std::string_view root) {
     runDueMainTimers(); // the loop iteration this frame belongs to
     if (m_options.applyThemes) applyPendingTheme(); // as the Engine's loop does between frames (Engine::syncScale)
     beginFrameRequests();
+    touch::routeWheel(); // as the Engine does before NewFrame
     ImGui::NewFrame();
     // native.injectKeyboard's keyboard and native.injectSafeArea's insets, as the Engine applies the window's.
     keyboard::beginFrame();

@@ -930,7 +930,12 @@ Children that fill the width (the default for most) never make it wider, and con
 less its `padding` (a 56dp list row with `padding = 12` round 32dp of content) shows no vertical scrollbar at any zoom:
 the padding is in whole pixels (truncated, like ImGui's own sizes). A zoom step, or a vertical scrollbar appearing, can
 show a horizontal scrollbar for the one frame before the content is laid out again. The mouse wheel scrolls vertically,
-Shift + wheel (or a horizontal wheel, a touchpad) horizontally.
+Shift + wheel (or a horizontal wheel, a touchpad) horizontally. A view that scrolls **only sideways** (a row of cards,
+chips or hours) takes the plain wheel too, while the mouse is over it: a notch down scrolls it to the right (as far as a
+notch scrolls a page down), up to the left. At its end in the wheel's direction the wheel goes on to the view around
+it, once ImGui lets go of the row (a moment after the last notch, or when the mouse moves); a wheel already scrolling
+the page keeps scrolling the page as the row slides under the mouse. Ctrl + wheel still zooms, and a touch screen
+still drags.
 
 A ScrollView **keeps its scroll position when it moves**. When the same element is rendered somewhere else (under
 another parent, for example after a [`Responsive`](lua-api.md#responsive--compact-medium-expanded-large-extralarge-)

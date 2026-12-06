@@ -44,6 +44,9 @@ export using ::ImGuiErrorRecoveryState;
 export using ::ImGuiListClipper;
 // internals: a Dialog reads the popup stacks (another modal open at its level)
 export using ::ImGuiWindow;
+export using ::ImGuiInputEvent;
+export using ::ImGuiInputEventType;
+export using ::ImGuiInputEventType_MouseWheel;
 export using ::ImGuiPopupData;
 export using ::ImGuiTable; // culling: a Grid row's top and height (imlui.ui.culling)
 export using ::ImGuiDockNode; // DockSpace: its layout, built with the DockBuilder functions (imlui.ui.docking)

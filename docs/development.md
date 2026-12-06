@@ -1355,7 +1355,9 @@ the mouse), the pen's distance, slider and tangential pressure, and the hover sa
 `contentY` following the wheel and setting the scroll (bound or not, clamped and written back, NaN ignored, no frames
 asked for once settled), `scrollTo` / `scrollToTop` / `scrollToBottom` (also before the first render), a position set
 with a `zoom` landing once the content grew, a position stopping a fling, a `ListView`'s `positionViewAtIndex` and
-`scrollTo` replacing each other, and the horizontal scrollbar shown only for content wider than the view.
+`scrollTo` replacing each other, the horizontal scrollbar shown only for content wider than the view, and the plain
+wheel over a row that scrolls only sideways scrolling the row (both ways, the page left alone) until its end, where the
+page takes it.
 
 `frame_test.cpp` (Frame, child handles, re-registration, unknown types), `element_test.cpp`
 (`componentComplete`/`render` lifecycle, lazy sync, built-in defaults, Escape closing a `Dialog` and a

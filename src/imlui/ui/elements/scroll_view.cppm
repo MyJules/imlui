@@ -431,6 +431,9 @@ void ScrollView::render(Frame& frame) {
         touch::offer(m_windowId, m_hovered, m_scrollable && ImGui::GetScrollMaxX() > 0.0f,
                      m_scrollable && ImGui::GetScrollMaxY() > 0.0f, m_zoomable);
         touch::holdActive(m_windowId);
+        // The wheel over a row that scrolls only sideways scrolls it sideways (touch::routeWheel).
+        if (m_scrollable)
+            touch::wheelOver(window->ID, m_hovered, now, {ImGui::GetScrollMaxX(), ImGui::GetScrollMaxY()});
         pulled = touch::overscroll(m_windowId);
         if (m_restoreFrames > 0) {
             // Restoring: keep m_scroll until the window took it (or the content got too short for it).
