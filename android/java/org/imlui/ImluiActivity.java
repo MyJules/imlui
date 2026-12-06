@@ -26,7 +26,6 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
-import android.view.inputmethod.InputMethodManager;
 import android.widget.RelativeLayout;
 
 import java.util.Arrays;
@@ -395,11 +394,7 @@ public class ImluiActivity extends SDLActivity {
         if (command == COMMAND_IME_OPTIONS) {
             edit.imeOptions = value;
         } else {
-            edit.setTextInputType(value);
-            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (imm != null) {
-                imm.restartInput(edit);
-            }
+            edit.setTextInputType(value); // restarts the input when the keyboard is connected with another type
         }
         return true;
     }

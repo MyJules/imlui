@@ -47,7 +47,7 @@ public:
     void newFrame() override;
     void draw(ImDrawData* data, std::array<float, 3> clear) override;
     void renderPlatformWindows() override;
-    void present() override;
+    bool present() override;
 
 private:
     /// The few GL entry points called here, from the context's driver (SDL_GL_GetProcAddress), so nothing links the
@@ -192,6 +192,9 @@ void OpenGLBackend::renderPlatformWindows() {
     SDL_GL_MakeCurrent(m_window, m_context);
 }
 
-void OpenGLBackend::present() { SDL_GL_SwapWindow(m_window); }
+bool OpenGLBackend::present() {
+    SDL_GL_SwapWindow(m_window);
+    return true;
+}
 
 } // namespace imlui::platform

@@ -866,4 +866,8 @@ that (an activity of an app's own does the same, or does without: the keyboard t
   `org.libsdl.app.ImluiTextEdit` in place of SDL's invisible editor view (SDL only makes its own when there is none):
   a subclass in SDL's package, whose `onCreateInputConnection` adds them. A field that asks for another keyboard while
   it is up sends `0x8102` (`COMMAND_RESTART_INPUT`) with its input type, and the input restarts with it
-  (`InputMethodManager.restartInput`). The test `android.constants` checks the numbers.
+  (`InputMethodManager.restartInput`). `ImluiTextEdit` restarts the input itself whenever it is given an input type
+  (SDL's, as it shows the keyboard, or imlui's) while it has the focus and the keyboard's connection was made with
+  another type or other IME options: after the keyboard's own hide key SDL's editor view keeps the focus (SDL moves it
+  away only when it hides the keyboard itself), and the keyboard would come back for the next field with the
+  previous field's type. The test `android.constants` checks the numbers.

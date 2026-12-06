@@ -50,8 +50,9 @@ public:
     virtual void draw(ImDrawData* data, std::array<float, 3> clear) = 0;
     /// Draws the secondary viewports (multi-viewports) for the frame draw() ended last.
     virtual void renderPlatformWindows() = 0;
-    /// Shows the frame draw() drew last.
-    virtual void present() = 0;
+    /// Shows the frame draw() drew last. False when it couldn't, but the next frame can (SDL_GPU on Android claimed
+    /// the window again after its surface was lost): the window then renders another one without waiting for input.
+    virtual bool present() = 0;
 };
 
 } // namespace imlui::platform

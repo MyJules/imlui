@@ -289,7 +289,9 @@ then only has to bring the field into its windows' visible part.
   `SDL_StartTextInput` finds it on. Single-line fields say so: SDL's default is multi-line, which gives no action key.
   A field asking for another keyboard while the text input is on (a tap from an e-mail field to a number field) gets
   it each frame (`syncTextInput()`, from `Window::beginFrame`): SDL's properties updated and, on Android, the
-  input restarted with the new type (`androidRestartInputCommand`), the keyboard staying up.
+  input restarted with the new type (`androidRestartInputCommand`), the keyboard staying up. A keyboard shown again
+  after the keyboard's own hide key comes with the new field's type: `ImluiTextEdit`, which keeps the focus then,
+  restarts the input when SDL gives it another type.
 - **Next**: a single-line field accepted with `ImeAction::Next` (Enter: Android's action key sends it) calls
   `keyboard::focusNext()`; the next text input submitted on that frame (not read-only, disabled or inert) calls
   `ImGui::SetKeyboardFocusHere()`, and while the focus is on its way (`hopping()`, a few frames at most) the stop the
@@ -365,8 +367,16 @@ that poll until the resume. A desktop sends none of them.
    `Terminating` go straight through. An app event sent on another thread (SDL 3 doesn't) is kept and handled at the
    end of the poll. While `background()`, `draw()` and `present()` leave the renderer alone and no live-resize refresh
    runs: no GL call nor swapchain use while the surface may be gone. SDL recreates the surface itself (SDL_GPU's Vulkan
-   backend makes a new `VkSurfaceKHR` and swapchain when the old one is lost; a GL context SDL had to make anew is
-   logged: `SDL_EVENT_RENDER_DEVICE_RESET`).
+   backend makes a new `VkSurfaceKHR` and swapchain when acquiring or presenting says the old one is lost; a GL context
+   SDL had to make anew is logged: `SDL_EVENT_RENDER_DEVICE_RESET`). Not when the window's size changed meanwhile (a
+   rotation in the background, or before it): SDL then rebuilds the swapchain first, on the old surface, whose
+   `ANativeWindow` Android abandoned, and that fails (`vkGetPhysicalDeviceSurfaceCapabilitiesKHR`:
+   `VK_ERROR_SURFACE_LOST_KHR`, or `vkCreateSwapchainKHR`: `VK_ERROR_NATIVE_WINDOW_IN_USE_KHR`) without SDL taking the
+   surface as lost, at every frame after. So on Android `GpuBackend::present()` releases the window and claims it again
+   when it gets no swapchain image (`reclaim()`: a new surface from the current `ANativeWindow`, the vsync present
+   mode again; tried again at the next frame while there is no `ANativeWindow`), and returns false: that frame is
+   lost, and `Window::present()` asks for another at once (`postEmptyEvent`), so a still UI shows too. After three
+   claims in a row without a frame shown it stops asking (no frame loop on a surface that keeps failing).
 2. The Engine's callback runs **`handleLifecycle`** (`imlui.app.lifecycle`, which the test harness runs too):
    - *Background*: `permissions::setForeground(false)`, the script's `onBackground` hooks (`ui.__lifecycle("background")`), then `saveNow()`
      (`imlui.runtime.save_hooks`): every `SaveHook` saves what its owner held back for a later frame (a `DockSpace`'s
@@ -571,7 +581,7 @@ SDL_GPU (Metal) should become the default, once checked there: Apple's OpenGL is
 SDL for an OpenGL ES 3.0 context (EGL), includes the NDK's `GLES3/gl3.h`, starts `imgui_impl_opengl3` with
 `#version 300 es` (`IMGUI_IMPL_OPENGL_ES3`, linked to `GLESv3` and `EGL`) and calls itself `OpenGL ES 3.0`. `"auto"`
 is `"vulkan"` (SDL_GPU): Vulkan is Android's primary graphics API, and SDL_GPU recreates its surface when the app
-returns from the background. On a device without the Vulkan features SDL_GPU needs, the window falls back to OpenGL
+returns from the background (with `GpuBackend`'s help after a rotation: see [Lifecycle](#app-lifecycle)). On a device without the Vulkan features SDL_GPU needs, the window falls back to OpenGL
 ES 3.0, which every device has; to reach more devices, `GpuBackend` doesn't ask for the features `imgui_impl_sdlgpu3`
 never uses there (clip distances, indirect draws' first instance, anisotropy). Which default is better (start time,
 memory, battery) is to be measured on devices, as the table above was on Windows.
@@ -2154,7 +2164,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `stb_image` | stb_image (PNG and JPEG only, from memory) in namespace `stbi`; the implementation is compiled in `external/imlui_stb_image.c` |
 | `stb_truetype` | A private, static copy of ImGui's stb_truetype (`imstb_truetype.h`) for `imlui.theme.font_check`, in namespace `stbtt`: `initFont`, `findGlyphIndex`, `getGlyphBox`, `getGlyphShape`, `freeShape`, and `AssertWatch`, which tells whether an `STBTT_assert` tripped (recorded in `errno` instead of aborting). ImGui's own copy is `STBTT_STATIC` inside `imgui_draw.cpp` and aborts on an assert, so this one is compiled separately |
 | `imlui.log` | spdlog behind a `std::format` API: `imlui::log::info(...)` (`trace` to `critical`), `write(level, msg, source)`, `addFileSink(path)` (any file name on Windows; false when it can't be opened; safe while other threads log), `setLevel`, `enabled(level)` (checked before formatting, also by Lua's `log.*` through `native.logEnabled`). The default sink is stderr; on Android, logcat (tag `imlui`) |
-| `imlui.platform.window` | `platform::Window` + `Window::Config`: SDL3 window, ImGui context, the ImGui platform backend and a `RenderBackend` (`create()` starts SDL and ImGui, `open(GraphicsApi)` makes the OS window with a renderer, falling back to the other one; `rendererDescription()`), refresh and content-scale callbacks, `waitEvents`, `postEmptyEvent`, `setScaledSize`, `refreshRate` (of the window's monitor, cached), `setTitleBarColors` (DWM on Windows: dark mode, caption and text colors), `setIcon` (RGBA pixels, `SDL_SetWindowIcon`), `setViewports` (ImGui's multi-viewports; turned on before the first `NewFrame` only), `setDocking` (ImGui's docking, applied at the next `beginFrame`), `setTitleBar` / `titleBar` (a borderless window for `titleBar = false`, its DWM shadow and rounded corners) and `setHitTest` (`SDL_SetWindowHitTest`), `minimize` / `maximize` / `restore` / `maximized` / `focused` / `size`, `safeArea` / `scaledSafeArea` (`SDL_GetWindowSafeArea`'s insets, see [Safe area](#safe-area)); on Android `setTitleBarColors` asks the activity for the system bars' icons (`androidSystemBarsCommand`) |
+| `imlui.platform.window` | `platform::Window` + `Window::Config`: SDL3 window, ImGui context, the ImGui platform backend and a `RenderBackend` (`create()` starts SDL and ImGui, `open(GraphicsApi)` makes the OS window with a renderer, falling back to the other one; `rendererDescription()`), refresh and content-scale callbacks, `waitEvents`, `postEmptyEvent`, `setScaledSize`, `refreshRate` (of the window's monitor, cached), `setTitleBarColors` (DWM on Windows: dark mode, caption and text colors), `setIcon` (RGBA pixels, `SDL_SetWindowIcon`; nothing on Android, which has no window icon), `setViewports` (ImGui's multi-viewports; turned on before the first `NewFrame` only), `setDocking` (ImGui's docking, applied at the next `beginFrame`), `setTitleBar` / `titleBar` (a borderless window for `titleBar = false`, its DWM shadow and rounded corners) and `setHitTest` (`SDL_SetWindowHitTest`), `minimize` / `maximize` / `restore` / `maximized` / `focused` / `size`, `safeArea` / `scaledSafeArea` (`SDL_GetWindowSafeArea`'s insets, see [Safe area](#safe-area)); on Android `setTitleBarColors` asks the activity for the system bars' icons (`androidSystemBarsCommand`) |
 | `imlui.platform.window_hit` | `windowHitTest(x, y, width, height, maximized, border, HitAreas)`: the hit test of a window without the title bar as a pure function (`WindowHit`: `Normal`, `Draggable`, the eight resize edges; `HitRect`, `HitAreas`: the last frame's drag areas and pointer probe, `probeTolerance`), `windowHitName`. No SDL; `imlui.platform.window` maps it to SDL's. See [Windows without a title bar](#windows-without-a-title-bar) |
 | `imlui.platform.graphics_api` | `GraphicsApi` (`Auto`, `OpenGL`, `Gpu`, `Direct3D12`, `Vulkan`, `Metal`): the renderer asked for or in use; `parseGraphicsApi`/`graphicsApiName` (the `renderer` prop's names), `defaultGraphicsApi()` (what `Auto` is), `isGpuApi` |
 | `imlui.platform.render_backend` | `RenderBackend`, what `Window` draws through: `prepareWindow()` (window flags), `attach(window, vsync)`/`detach()` (the context or device claim and the ImGui backends), `setVsync`, `newFrame`, `draw(drawData, clear)`, `renderPlatformWindows`, `present`. SDL and ImGui types in its interface, so only the wrappers use it |
