@@ -260,3 +260,34 @@ TEST_F(PullToRefreshTest, MaterialIndicatorSize) {
     ASSERT_EQ(skin().name(), "material");
     EXPECT_FLOAT_EQ(skin().refreshIndicatorSize(), dp(40.0f));
 }
+
+// A view that is pullable only (its content fits) doesn't stretch past its bottom when dragged up, nor bounce from a
+// fling up: it has nothing to scroll (as on Android). A pullable view that scrolls still stretches at its bottom.
+TEST_F(PullToRefreshTest, ContentThatFitsDoesNotStretchUp) {
+    run(R"(
+        root = Column { spacing = 0,
+            ScrollView { id = "short", height = 200, spacing = 0, onRefresh = function() end,
+                         Spacer { height = 50 } },
+            ScrollView { id = "long", height = 200, spacing = 0, onRefresh = function() end,
+                         Column { spacing = 0, Spacer { height = 1000 } } } })");
+    frames(3);
+    drag(100.0f, 150.0f, 0.0f, -10.0f, 10, false); // dragged up, held
+    EXPECT_NE(touch::owner(), 0u); // the view took the drag
+    EXPECT_EQ(touch::overscroll(touch::owner()).y, 0.0f);
+    EXPECT_EQ(view("short").scroll().y, 0.0f);
+    touchAt(1, "up", 100.0f, 50.0f);
+    frames(30);
+    // A fast flick up: no bounce either.
+    drag(100.0f, 190.0f, 0.0f, -40.0f, 4);
+    frames();
+    EXPECT_EQ(touch::overscroll(touch::owner()).y, 0.0f);
+    frames(60);
+
+    // The long one, at its end, still stretches when dragged up further.
+    view("long").setContentY(5000.0);
+    frames(4);
+    drag(100.0f, 390.0f, 0.0f, -10.0f, 10, false);
+    EXPECT_GT(touch::overscroll(touch::owner()).y, 0.0f);
+    touchAt(1, "up", 100.0f, 290.0f);
+    frames();
+}

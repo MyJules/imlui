@@ -322,7 +322,8 @@ void distribute(Gesture& g, ImVec2 move, bool fling) {
             if (want == 0.0f) continue;
         }
         // Pulled past an end and dragged back: the pull gives first.
-        if (!fling && over.view == g.chain.front().view && over.raw[a] * want < 0.0f) {
+        if (!fling && over.view != 0 && over.raw[a] * want < 0.0f &&
+            std::ranges::any_of(g.chain, [](const Link& l) { return l.view == over.view; })) {
             const float take = std::copysign(std::min(std::abs(want), std::abs(over.raw[a])), want);
             over.raw[a] += take;
             over.shown[a] = band(over.raw[a], over.limit[a]);
@@ -350,7 +351,16 @@ void distribute(Gesture& g, ImVec2 move, bool fling) {
                 continue;
             }
         }
-        const Link& owner = g.chain.front();
+        // What is left stretches (or bounces) the innermost view that scrolls along this axis. A view in the chain
+        // only because it is pullable (its content fits) has nothing to stretch: past its bottom nothing happens, as
+        // on Android, where content that doesn't scroll doesn't stretch.
+        const auto stretched =
+            std::ranges::find_if(g.chain, [a](const Link& l) { return l.axis[a] && l.max[a] > 0.0f; });
+        if (stretched == g.chain.end()) {
+            if (fling) at(g.velocity, a) = 0.0f;
+            continue;
+        }
+        const Link& owner = *stretched;
         if (fling) {
             // The fling reached the end of every view: its speed bounces the owner, as high as half the limit.
             overscrollFor(owner);
