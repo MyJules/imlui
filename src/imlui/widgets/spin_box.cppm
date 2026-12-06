@@ -11,7 +11,7 @@ import imlui.theme.dpi;
 import imlui.theme.typography;
 import imlui.widgets.common;
 import imlui.widgets.field;
-import imlui.widgets.button;
+import imlui.widgets.nested_controls;
 import imlui.input.keyboard;
 
 export namespace imlui::md {
@@ -126,7 +126,10 @@ bool spinBox(const char* id, double* v, double vmin, double vmax, double step, i
     f.h = h;
     f.outlined = outlined;
     f.inputX = f.p.x + controlPadding(16);
-    const float buttons = 2.0f * iconButtonSize().x; // decrement, increment
+    // The steppers are the skin's icon buttons (NestedControls): a skin overriding iconButton() restyles them.
+    const NestedControls& nested = NestedControls::current();
+    const ImVec2 stepper = nested.iconButtonSize();
+    const float buttons = 2.0f * stepper.x; // decrement, increment
     // At least a pixel, also in a box narrower than its insets: ImGui takes a width <= 0 as "the available width minus
     // that", which would stretch the input past the box, over its siblings.
     f.inputW = std::max(1.0f, w - controlPadding(16) - buttons);
@@ -151,16 +154,16 @@ bool spinBox(const char* id, double* v, double vmin, double vmax, double step, i
     field::drawFieldDecor(f, field::requiredLabel(label, fieldOptions.required), in.active, in.hovered, true, false,
                           in.disabled, {}, {}, ImGui::GetID("##lbl"), false);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
-    ImGui::SetCursorScreenPos({f.p.x + w - buttons - dp(2), f.p.y + (h - iconButtonSize().y) * 0.5f});
+    ImGui::SetCursorScreenPos({f.p.x + w - buttons - dp(2), f.p.y + (h - stepper.y) * 0.5f});
     // BeginDisabled() only when disabled: BeginDisabled(false) still counts on ImGui's disabled stack, which an
     // exiting element's inert scope reads (inertOnly) to keep its controls from looking disabled.
     const bool atMin = *v <= vmin, atMax = *v >= vmax;
     if (atMin) ImGui::BeginDisabled();
-    if (iconButton("##dec", "remove")) steps = -1;
+    if (nested.iconButton("##dec", "remove", IconButtonVariant::Standard, false, false, {})) steps = -1;
     if (atMin) ImGui::EndDisabled();
     ImGui::SameLine(0, 0);
     if (atMax) ImGui::BeginDisabled();
-    if (iconButton("##inc", "add")) steps = 1;
+    if (nested.iconButton("##inc", "add", IconButtonVariant::Standard, false, false, {})) steps = 1;
     if (atMax) ImGui::EndDisabled();
     ImGui::PopStyleVar();
     const bool changed = spinBoxApply(v, old, steps, step, vmin, vmax);

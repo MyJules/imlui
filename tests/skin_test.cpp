@@ -1,11 +1,13 @@
 // The skin seam (imlui.skin): a C++ skin registered by name and picked with `theme { design = ... }` draws and
 // measures the controls it overrides, the others stay Material; an unknown design is reported and keeps Material;
-// a design switch takes effect between frames, and layouts follow the new sizes.
+// a design switch takes effect between frames, and layouts follow the new sizes; the controls a Material composite
+// nests (a spin box's steppers, a dropdown's rows) are the skin's too.
 #include <gtest/gtest.h>
 
 import std;
 
 import imgui;
+import imlui.color;
 import imlui.controls;
 import imlui.lua.errors;
 import imlui.skin;
@@ -46,6 +48,51 @@ public:
     void brokenImage(ImVec2, ImVec2, float) const override { ++brokenImages; }
 };
 
+/// The nested controls the NestedSkin was asked for: "iconButton ##dec", "menuItem ##it", ...
+std::vector<std::string> nestedCalls;
+
+/// Overrides only the controls the Material composites nest, counting them, and draws them as Material does.
+class NestedSkin final : public Skin {
+public:
+    [[nodiscard]] std::string_view name() const override { return "nested"; }
+    bool iconButton(const char* id, std::string_view iconName, IconButtonVariant variant, bool toggle, bool selected,
+                    std::optional<Color> tint) const override {
+        nestedCalls.push_back(std::format("iconButton {}", id));
+        return Skin::iconButton(id, iconName, variant, toggle, selected, tint);
+    }
+    TextFieldResult textField(const char* id, std::string& value, const TextFieldOptions& o) const override {
+        nestedCalls.push_back(std::format("textField {}", id));
+        return Skin::textField(id, value, o);
+    }
+    bool menuItem(const char* id, const MenuItemOptions& o) const override {
+        nestedCalls.push_back(std::format("menuItem {} {}", id, o.label));
+        return Skin::menuItem(id, o);
+    }
+    bool beginAnchoredMenu(const char* popupId, ImVec2 a, ImVec2 b, float minWidth) const override {
+        nestedCalls.push_back(std::format("beginAnchoredMenu {}", popupId));
+        return Skin::beginAnchoredMenu(popupId, a, b, minWidth);
+    }
+};
+
+/// Draws what the test sets (`body`) through the active skin, in the element tree's window.
+class Composite final : public Element {
+public:
+    static void declare(TypeBuilder<Composite>&) {}
+    std::optional<ImVec2> intrinsicSize(const Frame&, float) override { return ImVec2{1.0f, 1.0f}; }
+    void render(Frame&) override {
+        if (body) body(skin());
+    }
+
+    static inline std::function<void(const Skin&)> body;
+};
+
+/// Opens the popup `popupId` of the control `id` (under its PushID(id)), unless it is open.
+void openPopup(const char* id, const char* popupId) {
+    ImGui::PushID(id);
+    if (!ImGui::IsPopupOpen(popupId)) ImGui::OpenPopup(popupId);
+    ImGui::PopID();
+}
+
 /// Records where it renders: a 1px item.
 class Spot final : public Element {
 public:
@@ -65,12 +112,16 @@ class SkinTest : public ::testing::Test {
 protected:
     SkinTest() {
         registerSkin("test", [] { return std::make_unique<TestSkin>(); });
+        registerSkin("nested", [] { return std::make_unique<NestedSkin>(); });
         m_h.registerType<Spot>("Spot");
+        m_h.registerType<Composite>("Composite");
+        nestedCalls.clear();
         buttonDraws = 0;
         buttonMeasures = 0;
         brokenImages = 0;
     }
     ~SkinTest() override {
+        Composite::body = nullptr;
         setTheme(Theme{});
         applyPendingTheme();
     }
@@ -222,4 +273,55 @@ TEST_F(SkinTest, ARegistrationTakesEffectFromTheNextFrame) {
     m_h.renderFrames("root", 1);
     EXPECT_NE(&skin(), before);
     EXPECT_EQ(skin().name(), "test");
+}
+
+// The controls inside a Material composite go through the skin: a skin that overrides iconButton, menuItem and
+// textField (and nothing else) is asked for the snackbar's close button, the spin box's steppers, the dropdown's menu
+// and rows and the color field's hex box, with the IDs the composites always gave them.
+TEST_F(SkinTest, TheControlsInsideAMaterialCompositeAreTheSkins) {
+    const auto drawn = [&](std::function<void(const Skin&)> body) {
+        Composite::body = std::move(body);
+        nestedCalls.clear();
+        m_h.renderFrames("root", 2);
+        std::vector<std::string> calls = nestedCalls;
+        std::ranges::sort(calls);
+        const auto [first, last] = std::ranges::unique(calls);
+        calls.erase(first, last);
+        return calls;
+    };
+    run(R"(root = Column { Composite {} })");
+
+    applyTheme(R"(theme { design = "nested" })");
+    ASSERT_EQ(skin().name(), "nested");
+    double value = 5.0;
+    EXPECT_EQ(drawn([&](const Skin& s) { s.spinBox("spin", &value, 0.0, 10.0, 1.0, 0, "Spin", 200.0f, false, {}); }),
+              (std::vector<std::string>{"iconButton ##dec", "iconButton ##inc"}));
+    const std::vector<std::string> items{"One", "Two"};
+    int current = 0;
+    DropdownOptions dropdown;
+    dropdown.label = "Pick";
+    EXPECT_EQ(drawn([&](const Skin& s) {
+                  openPopup("drop", "##menu");
+                  s.dropdown("drop", items, &current, dropdown, {});
+              }),
+              (std::vector<std::string>{"beginAnchoredMenu ##menu", "menuItem ##it One", "menuItem ##it Two"}));
+    Color color{0.2f, 0.4f, 0.6f, 1.0f};
+    EXPECT_EQ(drawn([&](const Skin& s) {
+                  openPopup("color", "##picker");
+                  s.colorField("color", &color, "Color", false, 200.0f, {});
+              }),
+              (std::vector<std::string>{"textField ##hex"}));
+    SnackbarContent snack;
+    snack.message = "Saved";
+    snack.closeIcon = true;
+    EXPECT_EQ(drawn([&](const Skin& s) { s.snackbar(snack, 1.0f); }),
+              (std::vector<std::string>{"iconButton ##snack_close"}));
+    EXPECT_TRUE(luaui::errors().empty());
+
+    // A composite another skin draws nests that skin's controls, not the active skin's.
+    EXPECT_EQ(drawn([&](const Skin&) {
+                  Skin material; // the base class: Material, its nested controls its own
+                  material.spinBox("spin", &value, 0.0, 10.0, 1.0, 0, "Spin", 200.0f, false, {});
+              }),
+              std::vector<std::string>{});
 }

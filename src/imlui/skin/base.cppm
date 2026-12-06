@@ -13,8 +13,9 @@
 // md:: call: drawing helpers that decide nothing (fillRoundRect, strokeRoundRect, fillCircle, strokeCircle, hLine,
 // vLine, drawIcon, text and icon items, itemWidth, scopedWindowName, the constants) and the widgets' own stacks
 // (pushSurface/popSurface/surfaceColor carry the color an element chose; cardDepth/surfaceDepth and their restores undo
-// a render pass an error cut short). The md:: widgets keep calling each other inside (a snackbar's action is
-// md::button): a skin overrides such a composite whole.
+// a render pass an error cut short). The controls the md:: composites nest (a snackbar's close button, a spin box's
+// steppers, a dropdown's menu and rows, a color field's hex box) are the skin's too: the forwards to those composites
+// make the skin their md::NestedControls, so a subclass overriding iconButton() restyles the steppers.
 export module imlui.skin.base;
 
 import std;
@@ -37,6 +38,7 @@ import imlui.widgets.list;
 import imlui.widgets.menu;
 import imlui.widgets.navigation;
 import imlui.widgets.navigation_drawer;
+import imlui.widgets.nested_controls;
 import imlui.widgets.progress;
 import imlui.widgets.selection;
 import imlui.widgets.slider;
@@ -335,6 +337,38 @@ public:
     TokenScope& operator=(const TokenScope&) = delete;
 };
 
+/// Makes `skin` the nested controls (md::NestedControls) of the md:: composite the forward calls, for its duration:
+/// the controls the composite draws inside (a spin box's steppers) are the skin's, through its virtual functions.
+class NestedScope final : public md::NestedControls {
+public:
+    explicit NestedScope(const Skin& skin);
+    ~NestedScope() override;
+    NestedScope(const NestedScope&) = delete;
+    NestedScope& operator=(const NestedScope&) = delete;
+    NestedScope(NestedScope&&) = delete;
+    NestedScope& operator=(NestedScope&&) = delete;
+
+    bool iconButton(const char* id, std::string_view iconName, IconButtonVariant variant, bool toggle, bool selected,
+                    std::optional<Color> tint) const override {
+        return m_skin.iconButton(id, iconName, variant, toggle, selected, tint);
+    }
+    [[nodiscard]] ImVec2 iconButtonSize() const override { return m_skin.iconButtonSize(); }
+    TextFieldResult textField(const char* id, std::string& value, const TextFieldOptions& o) const override {
+        return m_skin.textField(id, value, o);
+    }
+    bool menuItem(const char* id, const MenuItemOptions& o) const override { return m_skin.menuItem(id, o); }
+    bool beginAnchoredMenu(const char* popupId, ImVec2 a, ImVec2 b, float minWidth) const override {
+        return m_skin.beginAnchoredMenu(popupId, a, b, minWidth);
+    }
+    void endAnchoredMenu() const override { m_skin.endAnchoredMenu(); }
+
+private:
+    const Skin& m_skin;
+};
+
+NestedScope::NestedScope(const Skin& skin) : m_skin{skin} { md::NestedControls::push(*this); }
+NestedScope::~NestedScope() { md::NestedControls::pop(); }
+
 /// materialTokensFor(theme()), made again when the theme changed (themeGeneration()): Skin::tokens()'s default.
 const SkinTokens& materialThemeTokens() {
     static SkinTokens tokens;
@@ -448,6 +482,7 @@ ImVec2 Skin::textFieldSize(const TextFieldOptions& o) const {
 }
 bool Skin::spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals,
                    std::string_view label, float width, bool outlined, const FieldOptions& field) const {
+    const NestedScope nested{*this};
     const TokenScope scope{tokens()};
     return md::spinBox(id, v, vmin, vmax, step, decimals, label, width, outlined, field);
 }
@@ -458,6 +493,7 @@ ImVec2 Skin::spinBoxSize(std::string_view label, float width, bool outlined, con
 }
 bool Skin::dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,
                     const std::vector<std::string>& icons) const {
+    const NestedScope nested{*this};
     const TokenScope scope{tokens()};
     return md::dropdown(id, items, current, o, icons);
 }
@@ -467,6 +503,7 @@ ImVec2 Skin::dropdownSize(const DropdownOptions& o) const {
 }
 bool Skin::colorField(const char* id, Color* c, std::string_view label, bool alpha, float width,
                       const FieldOptions& field) const {
+    const NestedScope nested{*this};
     const TokenScope scope{tokens()};
     return md::colorField(id, c, label, alpha, width, field);
 }
@@ -587,6 +624,7 @@ void Skin::endDialog() const {
     md::endDialog();
 }
 SnackbarResult Skin::snackbar(const SnackbarContent& content, float t) const {
+    const NestedScope nested{*this};
     const TokenScope scope{tokens()};
     return md::snackbar(content, t);
 }

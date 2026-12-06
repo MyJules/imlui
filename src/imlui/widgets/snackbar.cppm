@@ -12,7 +12,7 @@ import imlui.theme.scheme;
 import imlui.theme.typography;
 import imlui.widgets.common;
 import imlui.widgets.surface;
-import imlui.widgets.button;
+import imlui.widgets.nested_controls;
 
 export namespace imlui::md {
 
@@ -142,8 +142,9 @@ SnackbarResult snackbar(const SnackbarContent& content, float t) {
     if (closeIcon) {
         ImGui::SameLine(0, closeGap);
         ImGui::SetCursorPosY(lineY + (h - dp(48)) * 0.5f);
-        result.closed =
-            iconButton("##snack_close", "close", IconButtonVariant::Standard, false, false, s.inverseOnSurface);
+        // The skin's icon button (NestedControls): a skin overriding iconButton() restyles it.
+        result.closed = NestedControls::current().iconButton("##snack_close", "close", IconButtonVariant::Standard,
+                                                             false, false, s.inverseOnSurface);
     }
     fadeVertices(dl, from, ease);
     popSurface();
