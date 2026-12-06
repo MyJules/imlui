@@ -787,6 +787,7 @@ void Engine::renderPass() {
     // The system bars' and cutout's insets (all 0 on a desktop): the main viewport's work rect keeps out of them.
     const platform::Window::Insets safe = m_window.safeArea();
     setPlatformSafeArea({safe.top, safe.right, safe.bottom, safe.left});
+    touch::routeWheel(); // the wheel over a row that scrolls only sideways: before ImGui hands it out in NewFrame
     m_window.beginFrame();
     // The on-screen keyboard's height for this frame (0 on a desktop): the work rect ends above it too. A new height
     // lays the content out again, and layouts placed by last frame's sizes settle over the next frames.

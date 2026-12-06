@@ -452,3 +452,40 @@ TEST_F(ScrollPositionTest, OverlayScrollbarsShowOnlyWhileScrolling) {
     setClockSource({});
     EXPECT_TRUE(luaui::errors().empty());
 }
+
+// The plain wheel over a row that scrolls only sideways scrolls the row (to the right for a notch down), not the page
+// around it; at the row's end the wheel goes on to the page. A view that scrolls down too keeps the wheel as it is.
+TEST_F(ScrollPositionTest, WheelScrollsASidewaysRow) {
+    run(R"(
+        root = ScrollView { id = "page", width = 300, height = 200, spacing = 0, scrollbars = "none",
+            ScrollView { id = "row", width = 300, height = 60, spacing = 0, scrollbars = "none",
+                Row { spacing = 0, Spacer { width = 1000, height = 40 } } },
+            Spacer { width = 100, height = 1000 } })");
+    frames(3);
+    run("native.injectMouse(100, 30)");
+    frames();
+    run("native.injectMouse(100, 30, nil, -1)"); // a notch down over the row
+    frames(3);
+    const float x = view("row").scroll().x;
+    EXPECT_GT(x, 0.0f);
+    EXPECT_EQ(view("page").scroll().y, 0.0f);
+    run("native.injectMouse(100, 30, nil, 1)"); // and back up
+    frames(3);
+    EXPECT_LT(view("row").scroll().x, x);
+    EXPECT_EQ(view("page").scroll().y, 0.0f);
+
+    // At the row's end (its position set: no wheel holds the row), a notch down scrolls the page.
+    run("native.injectMouse(100, 150)"); // away and back, so ImGui lets go of the row
+    frames();
+    view("row").setContentX(5000.0);
+    frames(3);
+    run("native.injectMouse(100, 30)");
+    frames();
+    const float end = view("row").scroll().x;
+    EXPECT_GT(end, 0.0f);
+    run("native.injectMouse(100, 30, nil, -1)");
+    frames(3);
+    EXPECT_EQ(view("row").scroll().x, end);
+    EXPECT_GT(view("page").scroll().y, 0.0f);
+    EXPECT_TRUE(luaui::errors().empty());
+}
