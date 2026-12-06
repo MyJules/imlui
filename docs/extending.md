@@ -2203,9 +2203,10 @@ theme { design = "square" }
   follow the design too.
 
 What goes through the skin and what stays a direct `md::` call is listed in
-[Architecture](architecture.md#skins). The Material widgets still call each other inside (a snackbar's action is
-`md::button`, a spin box's steppers are `md::iconButton`), so overriding `button` doesn't restyle those: a skin
-overrides such a composite (`snackbar`, `spinBox`, `dropdown`, `colorField`) whole.
+[Architecture](architecture.md#skins). The controls a Material composite draws inside go through your skin too:
+override `iconButton` and the spin box's steppers and the snackbar's close button follow it; `menuItem` and
+`beginAnchoredMenu`/`endAnchoredMenu` restyle the dropdown's menu, `textField` the color field's hex box. Override the
+composite itself (`snackbar`, `spinBox`, `dropdown`, `colorField`) when its own frame should change too.
 
 ### Tokens: `tokens()`
 

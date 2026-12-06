@@ -13,7 +13,7 @@ import imlui.theme.typography;
 import imlui.widgets.common;
 import imlui.widgets.anchored_popup;
 import imlui.widgets.field;
-import imlui.widgets.text_field;
+import imlui.widgets.nested_controls;
 import imlui.runtime.layout_box;
 
 export namespace imlui::md {
@@ -174,8 +174,9 @@ bool colorField(const char* id, Color* c, std::string_view rawLabel, bool alpha,
     ImGui::PopStyleColor();
     trackAnchoredPopup(anchored, popup);
     if (popup) {
+        // The hex box is the skin's text field (NestedControls): a skin overriding textField() restyles it.
         changed = colorPickerBody(c, hex, alpha, dp(240), [](std::string& value, const TextFieldOptions& o) {
-            return textField("##hex", value, o);
+            return NestedControls::current().textField("##hex", value, o);
         });
         ImGui::EndPopup();
     }

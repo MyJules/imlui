@@ -1792,9 +1792,16 @@ The vocabulary types (`ButtonVariant`, `TextFieldOptions`, ...) are the skin fun
 belong to no skin: `imlui.controls` declares them in namespace `imlui`, below the widgets and the skins, which both
 import it. Types that come with a shared `md::` behaviour (`md::SliderRange`, `md::ChartPalette`, `md::HexField`,
 `md::AnchoredPopup`, `md::ModalDrawerFrame`) stay with their functions in `md::`.
-Inside, the Material widgets keep calling each other (`md::snackbar` draws its action with `md::button`). Another
-skin overrides such a composite whole (`snackbar`, `spinBox`, `dropdown`, `colorField`) rather than threading the skin
-through `md::`.
+**Controls inside a composite are the skin's too.** A Material composite draws other controls inside: the
+snackbar's close button and the spin box's steppers (`iconButton`), the dropdown's menu and rows (`beginAnchoredMenu`/
+`endAnchoredMenu`, `menuItem`), the color field's hex box (`textField`). The widgets can't ask `skin()` (the skins
+import them), so they ask `md::NestedControls::current()` (`imlui.widgets.nested_controls`), an interface of those
+controls whose own bodies are the `md::` widgets. The `Skin` base class's forwards to the four composites push the
+skin behind it for the call (a `NestedScope` in its private part, calling its virtual functions), as they push its
+tokens. So a skin that overrides `iconButton` restyles the spin box's steppers too, with the same IDs (`##dec`,
+`##inc`, `##snack_close`, `##it`, `##hex`), and under Material nothing changes. An `md::` composite called outside a
+skin's forward nests Material's controls. A skin can still override a composite whole: `FluentSkin` draws its own
+`snackbar`, `spinBox`, `dropdown` and `colorField`, which call its controls directly.
 
 **Modules.** `imlui.skin.base` holds the class, `imlui.skin.registry` the active skin and the registry (it knows
 `"material"` and `"fluent"`), `imlui.skin.material.material_skin` the Material skin, `imlui.skin.fluent.*` the Fluent
@@ -2207,6 +2214,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.widgets.text_field` | `textField`, `textFieldSize`; the input logic, shared with the Fluent text box: `textFieldState` (+ `TextFieldState`: last frame's focus, the reveal toggle), `textFieldInput` (the input, single or multiline, password, click-to-focus), `textFieldContainerClick`, `textFieldTrailingButton`, `textFieldClaimHover`, `textFieldTrailingIcon` |
 | `imlui.widgets.anchored_popup` | `placeAnchoredPopup` (below the anchor, kept in the main viewport, the shadow at last frame's size; a shadow radius for other skins, `noPopupShadow` for one that draws its own) and `trackAnchoredPopup` (+ `AnchoredPopup`): the menus', dropdowns' and pickers' placement, the Fluent flyouts' too |
 | `imlui.widgets.menu` | Menu styling, `menuItem`, `menuDivider`, `beginMenu`/`endMenu` (menu-bar menus, submenus), `beginSplitMenu`, `beginAnchoredMenu`/`endAnchoredMenu`; the menu box (`pushMenuBox`/`popMenuBox`) and its checkmark column (`menuHasChecks`, `noteMenuCheck`: kept while a row of the menu is checkable, in the menu window's state storage) |
+| `imlui.widgets.nested_controls` | `NestedControls`: the controls an `md::` composite draws inside (`iconButton`/`iconButtonSize`, `textField`, `menuItem`, `beginAnchoredMenu`/`endAnchoredMenu`; the bodies are the `md::` widgets), `current()` (the innermost `push()`'s, else Material's), `push`/`pop`: the `Skin` base class pushes itself around its forwards to the composites ([Skins](#skins)) |
 | `imlui.widgets.dropdown` | `dropdown`, `dropdownSize` |
 | `imlui.widgets.spin_box` | `spinBox`; shared with the Fluent number box: its value rules `spinStepSize` and `spinBoxApply`, and its input `spinBoxInput` (+ `SpinBoxInput`) with `spinBoxFocused` |
 | `imlui.widgets.color_field` | `colorField` (swatch and picker popup); shared with the Fluent color field: `colorPickerBody` (the popup's picker and hex box, + `HexField`, the skin's box) and `applyHexInput` |

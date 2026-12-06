@@ -12,7 +12,7 @@ import imlui.theme.typography;
 import imlui.theme.icons;
 import imlui.widgets.common;
 import imlui.widgets.field;
-import imlui.widgets.menu;
+import imlui.widgets.nested_controls;
 
 export namespace imlui::md {
 
@@ -75,19 +75,24 @@ bool dropdown(const char* id, const std::vector<std::string>& items, int* curren
     }
     if (focused) focusRing(ImGui::GetWindowDrawList(), f.p, {f.p.x + w, f.p.y + h}, dp(shape().extraSmall));
     bool changed = false;
-    if (beginAnchoredMenu("##menu", f.p, {f.p.x + w, f.p.y + h}, w)) {
+    // The menu and its rows are the skin's (NestedControls): a skin overriding menuItem() restyles them.
+    const NestedControls& nested = NestedControls::current();
+    if (nested.beginAnchoredMenu("##menu", f.p, {f.p.x + w, f.p.y + h}, w)) {
         for (int i = 0; i < static_cast<int>(items.size()); ++i) {
             ImGui::PushID(i);
             const auto idx = static_cast<std::size_t>(i);
-            std::string_view ic = idx < icons.size() ? std::string_view{icons[idx]} : std::string_view{};
-            if (menuItem("##it", items[idx], ic, {}, i == *current) && i != *current) {
+            MenuItemOptions row;
+            row.label = items[idx];
+            if (idx < icons.size()) row.icon = icons[idx];
+            row.selected = i == *current;
+            if (nested.menuItem("##it", row) && i != *current) {
                 *current = i;
                 changed = true;
             }
             if (i == *current && ImGui::IsWindowAppearing()) ImGui::SetScrollHereY();
             ImGui::PopID();
         }
-        endAnchoredMenu();
+        nested.endAnchoredMenu();
     }
     if (!o.supporting.empty()) {
         field::drawSupporting({f.p.x, f.p.y + h}, w, o.supporting, o.error, dis);
