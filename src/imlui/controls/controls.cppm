@@ -109,15 +109,23 @@ struct TextFieldOptions {
     /// The on-screen keyboard it asks for while it is edited (its type, capitalization, autocorrection, action key).
     /// The input (md::textFieldInput) sets password, passwordVisible and multiline from the options above.
     keyboard::Options keyboard;
+    /// A single line: the plain arrow keys (no modifier, repeats too) are reported in TextFieldResult::arrow instead of
+    /// moving the caret or the keyboard focus.
+    bool arrowKeys = false;
 };
+
+/// An arrow key, by its direction.
+enum class ArrowKey { None, Left, Right, Up, Down };
 
 /// What a text field did this frame.
 struct TextFieldResult {
     bool changed = false;
     bool accepted = false;        ///< Enter pressed (single line)
+    bool canceled = false;        ///< Escape pressed while it was edited, which ended the editing
     bool committed = false;       ///< the input lost focus (Enter, Tab, a click elsewhere) after an edit
     bool trailingClicked = false; ///< trailing icon clicked
     bool active = false;          ///< being edited (the on-screen keyboard keeps the field in view)
+    ArrowKey arrow = ArrowKey::None; ///< pressed while it was edited (TextFieldOptions::arrowKeys)
 };
 
 /// A dropdown's (combo box's) anchor: a text-field look.

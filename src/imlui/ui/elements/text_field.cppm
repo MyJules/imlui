@@ -21,9 +21,10 @@ export namespace imlui {
 /// Props:   text = "", label = "", placeholderText = "", leadingIcon = "", trailingIcon = "", supportingText = "",
 ///          variant = "filled" ("outlined"), password = false, echoMode = "normal" ("password"; "" is normal),
 ///          readOnly = false, error = false, required = false, horizontal = false, inputType = "text",
-///          capitalize = unset, autocorrect = unset, imeAction = unset (the on-screen keyboard)
+///          capitalize = unset, autocorrect = unset, imeAction = unset (the on-screen keyboard), arrowKeys = false
 /// Raw:     width, height (TextArea only)
-/// Signals: onTextChanged(self, text), onAccepted(self, text), onTrailingClicked(self)
+/// Signals: onTextChanged(self, text), onAccepted(self, text), onTrailingClicked(self), onCanceled(self),
+///          onArrowPressed(self, direction)
 /// Two-way: text
 class TextField : public Element {
 public:
@@ -77,6 +78,9 @@ public:
     /// The keyboard's action key; unset: the keyboard's own.
     [[nodiscard]] std::optional<keyboard::ImeAction> imeAction() const;
     void setImeAction(std::optional<keyboard::ImeAction> action);
+    /// The plain arrow keys go to onArrowPressed instead of the caret (single-line only).
+    [[nodiscard]] bool arrowKeys() const;
+    void setArrowKeys(bool on);
 
 protected:
     bool m_multiline = false;
@@ -95,6 +99,7 @@ private:
     bool m_error = false;
     FieldOptions m_field;
     keyboard::Options m_keyboard;
+    bool m_arrowKeys = false;
 };
 
 } // namespace imlui
@@ -167,8 +172,18 @@ void TextField::declare(TypeBuilder<TextField>& type) {
         .doc("Called on every edit, with the new `text` (after it was written back).")
         .signal<std::string>("onAccepted", {"text"})
         .doc("Called when Enter (a phone keyboard's action key) is pressed, with the `text`.")
+        .signal<>("onCanceled")
+        .doc("Called when Escape is pressed while the field is edited, after the editing ended and the `text` went back "
+             "to what it was when it began. The field takes that Escape: a `shortcut(\"Escape\", fn)` doesn't see it.")
         .signal<>("onTrailingClicked")
-        .doc("Called when the trailing icon is clicked (the password visibility toggle too).");
+        .doc("Called when the trailing icon is clicked (the password visibility toggle too).")
+        .property("arrowKeys", &TextField::arrowKeys, &TextField::setArrowKeys)
+        .doc("The plain arrow keys (no modifier) call `onArrowPressed` while the field is edited, instead of moving "
+             "the caret or the keyboard focus: a search field that moves the selection in the results under it. "
+             "Home, End, and the arrows with Shift or Ctrl still move the caret. Single-line only.")
+        .signal<std::string>("onArrowPressed", {"direction"})
+        .doc("With `arrowKeys`: called when an arrow key is pressed, and again as it repeats, with `\"left\"`, "
+             "`\"right\"`, `\"up\"` or `\"down\"`.");
 }
 
 void TextField::render(Frame& frame) {
@@ -185,6 +200,7 @@ void TextField::render(Frame& frame) {
     o.error = m_error;
     o.field = m_field;
     o.keyboard = m_keyboard;
+    o.arrowKeys = m_arrowKeys;
     o.width = frame.size("width");
     o.height = frame.resolvedHeight(0.0f);
     // The field edits m_text in place, not a copy of it made every frame (a long text, many fields): ImGui writes the
@@ -195,7 +211,15 @@ void TextField::render(Frame& frame) {
     // Being typed in: the whole field stays in view above the on-screen keyboard (imlui.runtime.keyboard_reveal).
     if (res.active) keyboard::fieldBounds(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     if (res.changed) notify("text"); // writes the text back and emits onTextChanged(text)
+    switch (res.arrow) {
+    case ArrowKey::Left: emit("onArrowPressed", std::string{"left"}); break;
+    case ArrowKey::Right: emit("onArrowPressed", std::string{"right"}); break;
+    case ArrowKey::Up: emit("onArrowPressed", std::string{"up"}); break;
+    case ArrowKey::Down: emit("onArrowPressed", std::string{"down"}); break;
+    case ArrowKey::None: break;
+    }
     if (res.accepted) emit("onAccepted", m_text);
+    if (res.canceled) emit("onCanceled");
     if (res.trailingClicked) emit("onTrailingClicked");
 }
 
@@ -234,6 +258,8 @@ std::optional<bool> TextField::autocorrect() const { return m_keyboard.autocorre
 void TextField::setAutocorrect(std::optional<bool> autocorrect) { m_keyboard.autocorrect = autocorrect; }
 std::optional<keyboard::ImeAction> TextField::imeAction() const { return m_keyboard.action; }
 void TextField::setImeAction(std::optional<keyboard::ImeAction> action) { m_keyboard.action = action; }
+bool TextField::arrowKeys() const { return m_arrowKeys; }
+void TextField::setArrowKeys(bool on) { m_arrowKeys = on; }
 
 std::optional<ImVec2> TextField::intrinsicSize(const Frame& frame, float maxWidth) {
     const float height = frame.size("height");

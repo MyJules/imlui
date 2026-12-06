@@ -17,6 +17,7 @@ import imgui;
 import imlui.platform.leak_report;
 import imlui.types.frame;
 import imlui.types.script_object;
+import imlui.runtime.focus_request;
 import imlui.runtime.frame_request;
 import imlui.diag.cache_registry;
 import imlui.runtime.owned_windows;
@@ -85,6 +86,10 @@ public:
     /// `state` on its first render (or measure), unless it no longer fits (a TabBar's tabs changed). The default
     /// ignores it.
     virtual void restoreUiState(const UiState& state);
+
+    /// The first control it draws takes the keyboard focus on the next frame, or the first one it renders on
+    /// (imlui.runtime.focus_request). `element:focus()` in Lua, unless its type has a `focus` of its own.
+    void focus();
 
     /// What the element made in ImGui by IDs of its own (its windows, tables, state storage entries), deleted once it
     /// is gone (imlui.runtime.owned_windows). Current while it renders (the type registry's windows::Scope).
@@ -174,6 +179,7 @@ std::size_t Element::liveCount() { return liveElements; }
 Element::~Element() {
     --liveElements;
     setTicking(false);
+    focus::forget(objectId());
     presence::forget(objectId()); // its enter / exit state, if it had one
 }
 
@@ -184,6 +190,8 @@ void Element::destroyed() {}
 void Element::tick(double) {}
 std::optional<UiState> Element::saveUiState() const { return std::nullopt; }
 void Element::restoreUiState(const UiState&) {}
+
+void Element::focus() { focus::request(objectId()); }
 
 windows::Owner& Element::ownedState() { return m_owned; }
 

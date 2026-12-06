@@ -200,6 +200,15 @@ int methodTrampoline(lua::State* state) {
         info->name(), " method"); // (TypeBuilder methods report their own exceptions, with the method name)
 }
 
+/// element:focus(), which every element type has (Element::focus).
+int focusElement(lua::State* state) {
+    Box* b = selfBox(state, 1);
+    if (!b && lua::istable(state, 1)) b = restoreBox(state, 1);
+    if (!b || !b->element) lua::error(state, "focus called without its element (use element:focus())");
+    b->element->focus();
+    return 0;
+}
+
 } // namespace
 
 int singletonIndex(lua::State* state) {
@@ -296,6 +305,10 @@ void pushTypeMeta(lua::State* state, const TypeInfo& info) {
     if (!lua::isnil(state, -1)) return;
     lua::pop(state);
     pushMethodsTable(state, info);        // methods
+    if (!info.findMethod("focus")) {
+        lua::pushcfunction(state, &focusElement);
+        lua::setfield(state, -2, "focus");
+    }
     pushRegistryTable(state, methodsKey); // methods, M
     lua::pushvalue(state, -2);
     lua::rawsetp(state, -2, &info); // M[info] = methods

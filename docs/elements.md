@@ -127,6 +127,32 @@ and the renderer moves, scales and fades what the element drew after drawing it
   from a prototype) reads all of them every frame, a few lookups. See
   [How the common props work](architecture.md#how-the-common-props-work).
 
+### focus()
+
+Every element (but the inline containers) has the method `element:focus()`: it gives the keyboard focus to the
+element's control on the next frame, as if the user had reached it with Tab.
+
+```lua
+TextField { id = "search" }
+shortcut("Ctrl+F", function() search:focus() end)
+
+Dialog { open = bind(s, "asking"), title = "Delete it?",
+         actions = { Button { "Cancel", id = "cancel" }, Button { "Delete" } } }
+watch(s, "asking", function(open) if open then cancel:focus() end end) -- Enter cancels
+```
+
+- **A button, a switch, a slider, ...** shows its focus indicator, and Space or Enter activates it. It isn't clicked.
+- **A `TextField`** is edited, its text selected: what is typed replaces it. One already being edited shows the `text`
+  the script set meanwhile.
+- **An element with a common `onClicked`** (a clickable `Card`) is focused itself.
+- **Any other element** gives it to the first control inside it: `form:focus()` starts at the form's first field. One
+  without a control leaves the focus where it was. So does a disabled one, or one that plays its `exit`.
+- **Not on screen yet** (a hidden page, a closed `Dialog`, behind a modal dialog): it takes the focus once it shows, or
+  the dialog over it is closed, unless another `focus()` came after it. Out of view in a scrolling container, it is
+  scrolled to; a `ListView` item that isn't built has to be brought into view first (`positionViewAtIndex`).
+
+A type registered from C++ with a `focus` method of its own keeps it.
+
 ### Presses and clicks
 
 A press goes to the innermost element under the pointer that takes it, so `pressed` and a common `onClicked` nest:
@@ -159,7 +185,7 @@ nothing for them, and neither does a type with an `onClicked` of its own (a `But
 every visual element makes one quick test to find the innermost one. Details:
 [How the common props work](architecture.md#how-the-common-props-work).
 
-**Keyboard focus.** A click on an element with a common `onClicked` gives it the keyboard focus, as a click on a
+**Keyboard focus.** [`focus()`](#focus) focuses an element from a script. A click on an element with a common `onClicked` gives it the keyboard focus, as a click on a
 `Button` does. ImGui's first Tab after the mouse (while no focus ring shows) shows the ring on the focused element
 itself, the one just clicked, for a `Button` and a clickable `Card` alike; the next Tab goes on to the following stop.
 Focused, it shows its `tooltip`. A press of an element with `pressed` only (not a Tab stop) leaves the focus where it
@@ -2009,14 +2035,24 @@ multi-line. Clicking anywhere in the container (but the trailing icon) focuses t
 | `capitalize` | `"none"` \| `"sentences"` \| `"words"` \| `"characters"` | unset | `Capitalize`: which letters the keyboard capitalizes. Unset: `"sentences"` for `"text"`, `"none"` for the other types and passwords. |
 | `autocorrect` | bool | unset | Whether the keyboard corrects and suggests words. Unset: on for `"text"`, off for the other types and passwords. |
 | `imeAction` | `"done"` \| `"next"` \| `"search"` \| `"go"` \| `"send"` | unset | `ImeAction`: the keyboard's action key, which accepts the field as Enter does (`onAccepted`). `"next"` then moves the focus to the next text field (one that isn't read-only or disabled; none after it: the editing ends), the keyboard staying up; Enter does the same on a desktop. The others end the editing, and the keyboard goes down. Unset: the keyboard's own key. **Single-line only:** a `TextArea`'s Enter types a new line. |
+| `arrowKeys` | bool | `false` | The plain arrow keys (no modifier) call `onArrowPressed` while the field is edited, instead of moving the caret or the keyboard focus: for a search field that moves the selection in the results under it. Home, End, and the arrows with Shift or Ctrl still move the caret. **Single-line only.** |
 | `width` | size | `0` (fill) | *Raw.* |
 | `height` | size | `0` (`TextArea`: 120dp) | *Raw.* **`TextArea` only;** a single-line field is always 56dp. |
 
 **Signals:** `onTextChanged(self, text)` on every edit, `onAccepted(self, text)` on Enter or the keyboard's action key
-(single-line only), `onTrailingClicked(self)`.
+(single-line only), `onCanceled(self)` when Escape ends the editing (the `text` goes back to what it was when it
+began; the field takes that Escape, a [`shortcut`](lua-api.md#shortcutkeys-fn---stop) doesn't see it),
+`onTrailingClicked(self)`, `onArrowPressed(self, direction)` with `arrowKeys`: `"left"`, `"right"`,
+`"up"` or `"down"`, again as a held key repeats.
 **Two-way:** `text`.
+[`focus()`](#focus) starts the editing from a script.
 
 ```lua
+-- A search field that keeps the focus while the arrows and Enter work on the results.
+TextField { id = "search", leadingIcon = "search", text = bind(s, "query"), arrowKeys = true,
+            onArrowPressed = function(_, direction) moveSelection(direction) end,
+            onAccepted = function() open(s.selected) end }
+shortcut("Ctrl+F", function() search:focus() end)
 TextField { id = "nameField", label = "Name", leadingIcon = "person", text = bind(form, "name"),
             onAccepted = function(_, text) submit(text) end }
 TextArea { label = "Notes", height = 160, text = bind(form, "notes") }
@@ -2475,7 +2511,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `RadioGroup`, `SegmentedButton`, `ComboBox` | `onActivated(self, index, text)` |
 | `Slider` | `onMoved(self, value)`, `onReleased(self, value)` |
 | `SpinBox` | `onValueModified(self, value)` |
-| `TextField`, `TextArea` | `onTextChanged(self, text)`, `onAccepted(self, text)`, `onTrailingClicked(self)` |
+| `TextField`, `TextArea` | `onTextChanged(self, text)`, `onAccepted(self, text)`, `onCanceled(self)`, `onTrailingClicked(self)`, `onArrowPressed(self, direction)` (`arrowKeys`) |
 | `ColorPicker` | `onColorChanged(self, hex)` |
 | `Table` | `onRowClicked(self, row)` |
 | `Canvas` | `onPaint(self, p)`, `onClicked(self, x, y)`, `onPointerPressed(self, e)`, `onPointerMoved(self, e)`, `onPointerReleased(self, e)`, `onPointerHovered(self, e)`, `onPointerLeft(self, e)`, `onGesture(self, g)` |

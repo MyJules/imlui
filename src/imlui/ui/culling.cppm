@@ -7,7 +7,8 @@
 // box's list), or rendered a non-visual element (a Dialog, a Window, a Snackbar, a Timer: they have no rect in the
 // flow). watch() before a child renders and held() after tell; pin() / pinned() remember it per child ID for a
 // frame. While a keyboard or gamepad nav move is scoring items, the view is widened by its own height on each side,
-// so the item the move lands on (an arrow key, Page Up / Down, Tab) is submitted and ImGui scrolls to it.
+// so the item the move lands on (an arrow key, Page Up / Down, Tab) is submitted and ImGui scrolls to it. While an
+// element asked to be focused is looked for (focus::searching()), nothing is out of view.
 //
 // Off with ui.setCulling(false) (all of it) or `cull = false` on a container (its own children).
 export module imlui.ui.culling;
@@ -16,6 +17,7 @@ import std;
 
 import imgui;
 import imlui.runtime.context_key;
+import imlui.runtime.focus_request;
 import imlui.theme.dpi;
 import imlui.runtime.id_map;
 import imlui.diag.cache_registry;
@@ -118,7 +120,7 @@ void setEnabled(bool enable) { on = enable; }
 bool outOfView(ImVec2 min, ImVec2 max) {
     const ImGuiContext& g = *ImGui::GetCurrentContext();
     const ImGuiWindow* window = g.CurrentWindow;
-    if (!window) return false;
+    if (!window || focus::searching()) return false;
     const ImVec2 clipMin = window->ClipRect.Min, clipMax = window->ClipRect.Max;
     float m = dp(margin);
     // A nav move (arrows, Page Up / Down, Tab) picks among the items submitted this frame, and ImGui then scrolls to
@@ -130,7 +132,7 @@ bool outOfView(ImVec2 min, ImVec2 max) {
 bool belowView(float top) {
     const ImGuiContext& g = *ImGui::GetCurrentContext();
     const ImGuiWindow* window = g.CurrentWindow;
-    if (!window || (window->Flags & ImGuiWindowFlags_AlwaysAutoResize) != 0 ||
+    if (!window || focus::searching() || (window->Flags & ImGuiWindowFlags_AlwaysAutoResize) != 0 ||
         (window->ChildFlags & ImGuiChildFlags_AutoResizeY) != 0 || window->AutoFitFramesY > 0)
         return false;
     const float clipMin = window->ClipRect.Min.y, clipMax = window->ClipRect.Max.y;

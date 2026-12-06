@@ -62,6 +62,7 @@ ui = {}
 ---@field tooltipAppearance? "normal"|"inverted" The tooltip's look: `"inverted"` is dark in both themes under design "fluent" (Material's tooltip is already inverse).
 ---@field hovered? boolean True while the mouse is over the element (opt-in: give it `hovered = false` or `onHoverChanged`; visual elements only).
 ---@field onHoverChanged? fun(self: Self, hovered: boolean) Called when `hovered` changes (visual elements only).
+---@field focus fun(self: Self) Gives the keyboard focus to the element, or to the first control inside it, on the next frame it shows.
 ---@field pressed? boolean True while the primary pointer button, pressed on the element, is held (opt-in: give it `pressed = false` or `onPressedChanged`; visual elements only).
 ---@field onPressedChanged? fun(self: Self, pressed: boolean) Called when `pressed` changes (visual elements only).
 ---@field windowDrag? boolean Its rect drags the window (where nothing inside takes the pointer), for an app that draws its own title bar (visual elements only).

@@ -28,6 +28,7 @@ import imlui.ui.culling;
 import imlui.runtime.draw_transform;
 import imlui.runtime.layout_box;
 import imlui.runtime.layout_cache;
+import imlui.runtime.focus_request;
 import imlui.runtime.frame_request;
 import imlui.runtime.id_map;
 import imlui.types.presence;
@@ -251,6 +252,26 @@ private:
     int m_exceptions = std::uncaught_exceptions();
 };
 
+/// Gives the focus a script asked for to the element that renders (imlui.runtime.focus_request), also when an error
+/// unwinds its render.
+class FocusGuard {
+public:
+    FocusGuard() = default;
+    ~FocusGuard() { end(); }
+    FocusGuard(const FocusGuard&) = delete;
+    FocusGuard& operator=(const FocusGuard&) = delete;
+    FocusGuard(FocusGuard&&) = delete;
+    FocusGuard& operator=(FocusGuard&&) = delete;
+
+    void begin() { m_on = m_on || focus::begin(); }
+    void end() {
+        if (std::exchange(m_on, false)) focus::end();
+    }
+
+private:
+    bool m_on = false;
+};
+
 /// The draw transform of an element's visual props, its rect `min`..`max` (the scale keeps its center in place).
 draw::DrawTransform drawTransform(const VisualProps& look, ImVec2 min, ImVec2 max) {
     return {look.opacity,
@@ -436,7 +457,14 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     std::optional<presence::EnterScope> enterScope;
     if (look.enterScope) enterScope.emplace(look.entering);
     const UnwindTransform unwind{drawn, look, start, id};
+    // A common onClicked makes the element itself the control: it takes the focus, not a button inside it.
+    FocusGuard focused;
+    if (focus::aiming) focus::inner();
+    if (focus::pending == key &&
+        !(visual && (keys & pointerKeys) != 0 && n.has(luaui::keys::onClicked) && !m_types.declaresOnClicked(n)))
+        focused.begin();
     m_types.renderElement(*this, n, synced);
+    focused.end();
     if (visual) {
         // An element that submitted no item (a Table without columns, a RadioGroup without a model, a Column with no
         // visual child) leaves the cursor where its group began, and ImGui would measure the group by the last item's
@@ -460,7 +488,9 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
             if (n.has(luaui::keys::hovered) || n.has(luaui::keys::onHoverChanged)) m_pointer.trackHover(n, key);
             pressed = n.has(luaui::keys::pressed) || n.has(luaui::keys::onPressedChanged);
             const bool clicks = n.has(luaui::keys::onClicked) && !m_types.declaresOnClicked(n);
+            if (clicks && focus::pending == key) focused.begin();
             if (pressed || clicks) focusedPress = m_pointer.trackPress(n, key, pressed, clicks);
+            focused.end();
             // A drag area of a window without a title bar (imlui.ui.window_drag): its rect, where nothing inside takes
             // the pointer, moves the window. Not while it exits.
             if (md::inertDepth() == 0 && n.has(luaui::keys::windowDrag) && n.boolean(luaui::keys::windowDrag, false))

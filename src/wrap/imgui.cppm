@@ -249,6 +249,8 @@ export using ::ImGuiInputTextFlags_EnterReturnsTrue;
 export using ::ImGuiInputTextFlags_Password;
 export using ::ImGuiInputTextFlags_ReadOnly;
 export using ::ImGuiInputTextFlags_CallbackResize;
+export using ::ImGuiInputTextFlags_CallbackHistory;
+export using ::ImGuiInputTextFlags_CallbackAlways;
 export using ::ImGuiInputTextFlags_Multiline; // internal: a raw multi-line input's keyboard (imlui.platform.text_input)
 
 export using ::ImGuiSliderFlags_;
@@ -356,6 +358,7 @@ export using ::ImGuiTabBarFlags_FittingPolicyScroll;
 export using ::ImGuiTabItemFlags_Button;
 export using ::ImGuiWindowDockStyleCol_UnsavedMarker;
 // the dock look's per-frame pass and the colors it swaps in while ImGui updates floating dock nodes (NewFrame)
+export using ::ImGuiNavMoveFlags_NoSetNavCursorVisible;
 export using ::ImGuiContextHook;
 export using ::ImGuiContextHookType;
 export using ::ImGuiContextHookCallback;
@@ -648,6 +651,9 @@ using ImGui::IsAnyMouseDown;
 using ImGui::IsMouseClicked;
 using ImGui::GetMousePos;
 using ImGui::SetKeyboardFocusHere;
+using ImGui::SetNavWindow;              // internal: a focus request no control took is dropped
+using ImGui::GetTopMostPopupModal;      // internal
+using ImGui::IsWindowWithinBeginStackOf; // internal
 using ImGui::SetNextItemAllowOverlap;
 using ImGui::IsMouseHoveringRect;
 using ImGui::IsMouseReleased;
@@ -656,7 +662,6 @@ using ImGui::IsKeyChordPressed;
 using ImGui::Shortcut;
 using ImGui::IsKeyDown;
 using ImGui::SetKeyOwner;
-using ImGui::RenderTextEllipsis; // a fixed-width Text's line, cut with an ellipsis (md::textIn)
 using ImGui::RenderTextClipped;
 using ImGui::SetNavCursorVisible;
 using ImGui::GetKeyName;

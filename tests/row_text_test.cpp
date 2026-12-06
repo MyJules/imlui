@@ -16,6 +16,7 @@ import imlui.theme.typography;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
+import imlui.widgets.draw;
 import imlui.widgets.row_text;
 import imlui.test.headless_frame;
 
@@ -69,9 +70,10 @@ std::vector<Glyph> glyphsIn(TextStyle style, ImVec2 lo, ImVec2 hi) {
     return out;
 }
 
+/// The first code point of what cut text ends in.
 unsigned ellipsisOf(TextStyle style) {
-    const ImFont* f = font(style);
-    return f && f->EllipsisChar != 0 ? static_cast<unsigned>(f->EllipsisChar) : 0x2026u;
+    const std::string end = md::ellipsis(style);
+    return end.front() == '.' ? unsigned{'.'} : static_cast<unsigned>(font(style)->EllipsisChar);
 }
 
 std::string text(const std::vector<Glyph>& glyphs) {
@@ -192,6 +194,22 @@ TEST_P(RowTextTest, LongTrailingTextIsCut) {
     EXPECT_GE(head.back().x1 - head.front().x0, dp(40)) << text(head);
 }
 
+// Three dots show at the end of cut text, whatever the font's ellipsis glyph: Selawik's (Fluent) has a box as wide as
+// one dot, and ImGui draws no more than that. A Text with a width ends the same way.
+TEST_P(RowTextTest, CutTextEndsInThreeDots) {
+    const RowDesign d = design();
+    EXPECT_EQ(md::ellipsis(d.headline) == "...", GetParam() == "fluent");
+    const auto [lo, hi] = layOut(R"(Text { "A long name that has no room here", width = 100 })", 300);
+    const auto glyphs = glyphsIn(TextStyle::BodyLarge, lo, hi);
+    ASSERT_GT(glyphs.size(), 4u);
+    const std::string shown = text(glyphs);
+    if (GetParam() == "fluent")
+        EXPECT_TRUE(shown.ends_with("...") && !shown.ends_with("....")) << shown;
+    else
+        EXPECT_EQ(glyphs.back().codepoint, ellipsisOf(TextStyle::BodyLarge)) << shown;
+    EXPECT_LE(glyphs.back().x1, lo.x + 100.5f);
+}
+
 // A NavigationItem's label ends before its badge, cut with an ellipsis; a Section's title before its expand icon (or
 // its end padding).
 TEST_P(RowTextTest, NavigationLabelsAndSectionTitlesAreCut) {
@@ -202,8 +220,10 @@ TEST_P(RowTextTest, NavigationLabelsAndSectionTitlesAreCut) {
             dp(400));
         const TextStyle style = d.name == "fluent" ? fluent::bodyStyle : TextStyle::LabelLarge;
         std::vector<Glyph> label = glyphsIn(style, lo, hi);
-        const auto e = std::ranges::find(label, ellipsisOf(style), &Glyph::codepoint);
+        auto e = std::ranges::find(label, ellipsisOf(style), &Glyph::codepoint);
         ASSERT_NE(e, label.end()) << text(label);
+        while (e + 1 != label.end() && (e + 1)->codepoint == '.')
+            ++e; // three periods: the last one
         EXPECT_GE(e - label.begin(), 3) << text(label);
         // Material's badge is text in the label's style: it starts at least 12dp after the ellipsis.
         if (e + 1 != label.end()) EXPECT_GE((e + 1)->x0 - e->x1, dp(12) - 1.0f) << text(label);
