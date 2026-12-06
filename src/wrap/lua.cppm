@@ -271,6 +271,9 @@ void traceback(State* state, State* thread, const char* msg, int level);
 [[noreturn]] void error(State* state, std::string_view msg);
 /// Raises the value on top of the stack as a Lua error (throws lua::Raised). Never returns.
 [[noreturn]] void raise(State* state);
+/// luaL_where: "chunk:line: " of the function `level` calls up (1: the function that called the running C function),
+/// empty when that function has no line (a C function). Prefixed to a C function's error, it names the caller's line.
+std::string where(State* state, int level);
 
 // ---------------------------------------------------------------- refs
 int ref(State* state, int t = registryIndex);
@@ -824,6 +827,12 @@ void error(State* state, std::string_view msg) {
 void raise(State* state) {
     lua_error(state);
     for (;;) {}
+}
+std::string where(State* state, int level) {
+    luaL_where(state, level);
+    std::string s{tostring(state, -1)};
+    lua_pop(state, 1);
+    return s;
 }
 
 // ---------------------------------------------------------------- refs

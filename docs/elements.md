@@ -2113,8 +2113,19 @@ painter adds it.
 | `p:text(x, y, text, color, style, font)` | `text` is a string or number (anything else raises an error), top-left at `(x, y)`, `color = "onSurface"`, `style = "bodyMedium"` (a `TextStyle` name; any other value raises an error), `font` = a [named font](theming.md#fonts) (unset: the style's face) |
 | `p:icon(cx, cy, name, size, color)` | centered on `(cx, cy)`, `size = 24`, `color = "onSurfaceVariant"`; a size below a pixel draws nothing, the glyph is at most 1024 pixels |
 | `p:polyline({x1, y1, x2, y2, ...}, color, thickness, closed)` | `color = "primary"`, `thickness = 1`, `closed = false`. The points run to the list's largest index; a pair with a `nil` or a value that isn't a number is left out, and the points after it are drawn. |
+| `p:polygon({x1, y1, x2, y2, ...}, fill)` | A filled polygon, anti-aliased, concave allowed, in either winding. `fill` is a color (`"primary"`) or a [gradient fill](#canvas-gradients). The points are read as `p:polyline`'s; fewer than three, a point that isn't finite or a zero area draws nothing. `points` that isn't a table raises an error. |
+| `p:gradientRect(x, y, w, h, stops, opts)` | A rectangle filled with a linear gradient. [`stops`](#canvas-gradients) is required. `opts` (optional): `direction = "vertical"` (default: top to bottom) or `"horizontal"` (left to right); `angle`, degrees, instead of `direction` (it wins over it: `0` left to right, `90` top to bottom, `45` top-left to bottom-right); `rounding = 0`, the corner radius in dp. Snapped to whole pixels like `p:rect`. |
+| `p:radialGradient(cx, cy, r, stops)` | A disc filled with a radial gradient: stop 0 at the center, stop 1 at radius `r`. With a transparent last stop it is a glow (a sun's, a moon's); its edge is anti-aliased. |
+| `p:arc(cx, cy, r, a0, a1, color, thickness)` | A stroked arc around `(cx, cy)` from angle `a0` to `a1` (see [angles](#canvas-angles)); `color = "primary"`, `thickness = 1`. `a1 < a0` runs counterclockwise; at most one full turn. |
+| `p:bezier(x1, y1, cx1, cy1, cx2, cy2, x2, y2, color, thickness)` | A stroked cubic Bézier curve from `(x1, y1)` to `(x2, y2)` with control points `(cx1, cy1)` and `(cx2, cy2)`; `color = "primary"`, `thickness = 1`. |
+| `p:quadBezier(x1, y1, cx, cy, x2, y2, color, thickness)` | A stroked quadratic Bézier curve with control point `(cx, cy)`; `color = "primary"`, `thickness = 1`. |
+| `p:path()` | A new empty [path](#canvas-paths). |
 
-Calling the painter outside `onPaint` raises an error.
+Calling the painter outside `onPaint` raises an error. The methods from `p:polygon` on check their arguments: a
+coordinate, a radius or an angle that isn't a number, a `thickness` that is neither a number nor `nil`, stops or a
+gradient table that are malformed raise an error at the line that called them, naming the method and the problem
+(`main.lua:12: painter:arc: a1 must be a number, got nil`). Colors outside stops stay lenient, as above: a value
+that isn't a color uses the default.
 
 ```lua
 Canvas { height = 200, onPaint = function(_, p)
@@ -2122,6 +2133,94 @@ Canvas { height = 200, onPaint = function(_, p)
     p:polyline({ 0, p.height, p.width / 2, 20, p.width, p.height }, "primary", 3)
     if p.hovered then p:circle(p.mouseX, p.mouseY, 16, "primary/0.2") end
     p:text(16, 12, "Hello", "onSurface", "titleMedium")
+end }
+```
+
+#### Canvas angles
+
+Angles are in degrees: `0` points right (+x), and they grow clockwise on screen (y points down),
+so `90` points down. This is the direction of `onGesture`'s `g.rotation`.
+
+#### Canvas gradients
+
+**Stops.** A gradient's colors are a list: `{ c1, c2, ... }` spreads them evenly
+from position 0 to 1, `{ { 0, c1 }, { 0.6, c2 }, { 1, c3 } }` places each one, and both forms mix (a bare color sits
+where it would sit evenly). Each color is a color spec or an `{r, g, b, a}` table. Positions must be finite numbers; a
+position before the one ahead of it is moved up to it. Before the first stop the gradient has the first stop's color,
+after the last the last stop's. Between two stops, colors are mixed premultiplied by their alpha (as CSS does), so a
+stop that fades to transparent fades the color of its neighbor and never mixes in black: `{ "#ffd060", "#ffd06000" }`
+and `{ "#ffd060", "#00000000" }` are the same glow. A list without a color, with more than 256 stops, or with an entry
+that isn't a color raises an error.
+
+**Gradient fills.** Wherever `p:polygon` and `path:fill` take a fill color, they also take a
+gradient table (a table with a `linear` or a `radial` field; any other table is a color table):
+
+| Fill | Meaning |
+|---|---|
+| `{ linear = stops, from = {x, y}, to = {x, y} }` | Stop 0 at `from`, stop 1 at `to` (dp from the canvas's top-left corner), constant across that direction. Unset: from the shape's top to its bottom (the middle of its bounds). |
+| `{ radial = stops, center = {x, y}, radius = r }` | Stop 0 at `center`, stop 1 at distance `radius` (dp). Unset: the center of the shape's bounds, and half its larger side. |
+
+A table with both `linear` and `radial`, or a `from`, `to` or `center` that isn't `{x, y}`, raises an error. A path's
+gradient spans all of its subpaths' bounds.
+
+How a gradient is drawn: the GPU mixes the colors of a triangle's vertices linearly and unpremultiplied, so the painter
+gives the shape vertices where that would show. `p:radialGradient` draws rings at the stops and between them wherever
+two rings' mix would differ from the gradient by more than 1/255 per channel, so a glow shows no bands beyond the
+8 bits of the color. A gradient rectangle and a gradient fill are evaluated at each vertex of the shape's triangles.
+A linear gradient cuts the triangles along the lines of its stops, so each piece is linear; a triangle whose colors are
+still not linear enough across it (a radial gradient, a color that fades out while it changes) is split at the middle
+of its longest side until the mix is within 1/255, at most 16 levels deep and 16384 triangles per shape, parts out of
+view left out. The anti-aliased fringe keeps its fade. A two-stop linear gradient adds no vertices; a radial gradient
+fill over a large shape adds the most (thousands of triangles for a canvas-sized one with several stops), so a disc
+is cheaper drawn with `p:radialGradient`.
+
+#### Canvas paths
+
+`p:path()` returns a path, built with chained calls and then filled, stroked, or both:
+
+| Path method | Meaning |
+|---|---|
+| `path:moveTo(x, y)` | Starts a subpath at `(x, y)`. |
+| `path:lineTo(x, y)` | A line from the current point to `(x, y)`. |
+| `path:quadTo(cx, cy, x, y)` | A quadratic Bézier curve to `(x, y)` with control point `(cx, cy)`. |
+| `path:cubicTo(c1x, c1y, c2x, c2y, x, y)` | A cubic Bézier curve to `(x, y)` with control points `(c1x, c1y)` and `(c2x, c2y)`. |
+| `path:arcTo(cx, cy, r, a0, a1)` | An arc around `(cx, cy)` at radius `r` from angle `a0` to `a1` ([degrees](#canvas-angles), at most one full turn), joined to the current point by a line from it to the arc's start. |
+| `path:close()` | Closes the subpath: a stroke joins its end to its start. The next command continues from that start. |
+| `path:fill(fill)` | Fills each subpath of three points or more (closed or not) with a color (`"primary"`) or a [gradient fill](#canvas-gradients), as `p:polygon` does. |
+| `path:stroke(color, thickness)` | Strokes each subpath, a closed one around; `color = "primary"`, `thickness = 1`. |
+
+The building methods return the path. As in an HTML canvas, a `lineTo`, `quadTo` or `cubicTo` before any `moveTo`
+starts the subpath at its own first point (`lineTo`: the point; the curves: their first control point), and a path
+that starts with `arcTo` starts at the arc's start. A path keeps its commands in dp and flattens its curves when it is
+filled or stroked, in pixels, with as many points as keep the curve within 0.15 pixels: smooth at any size, DPI scale
+or zoom a script applies, and cheap when small. So a path can be built once (outside `onPaint` too) and drawn on every
+frame; only `fill` and `stroke` must run in `onPaint`. A path holds at most 65536 commands.
+
+Strokes (`p:arc`, `p:bezier`, `p:quadBezier`, `path:stroke`) are ImGui's anti-aliased polylines, centered on the curve,
+with anti-aliased ends; they aren't pixel-snapped. Shapes out of the canvas's clip rect build no vertices.
+
+Limitations: a polygon or a subpath must not cross itself (ImGui's ear-clipping triangulation fills a self-intersecting
+one wrongly), and subpaths are filled one by one, so a path has no holes (no even-odd or nonzero rule) and overlapping
+translucent subpaths blend twice. Sharp corners of thick strokes are beveled, as ImGui draws them; the ends are butt.
+
+#### A Canvas scene
+
+A sky with a sun's glow and a cloud:
+
+```lua
+local cloud -- built once, drawn on every frame
+Canvas { height = 200, animated = true, onPaint = function(_, p)
+    -- The sky: deep blue at the top, pale near the horizon, warm at the bottom.
+    p:gradientRect(0, 0, p.width, p.height, { "#1b3a6b", { 0.6, "#4f86c6" }, { 1, "#f3c27a" } })
+    -- The sun: a glow that fades out completely, then the disc.
+    local sx, sy = 80, 90 + 4 * math.sin(p.time)
+    p:radialGradient(sx, sy, 60, { "#fff3b0", { 0.3, "#ffe08080" }, "#ffd06000" })
+    p:circle(sx, sy, 14, "#fff6d0")
+    -- The cloud: three bumps along a flat bottom, white at the top, grey-blue below.
+    cloud = cloud or p:path()
+        :arcTo(156, 64, 10, 135, 270):arcTo(174, 58, 14, 200, 340):arcTo(192, 65, 10, 270, 405):close()
+    cloud:fill({ linear = { "#ffffff", "#c9d6e8" } })
+    cloud:stroke("#ffffff80", 1)
 end }
 ```
 

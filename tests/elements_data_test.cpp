@@ -472,3 +472,251 @@ TEST_F(DataTest, PainterOutsideOnPaintIsAnError) {
     frames();
     EXPECT_NE(m_h.run("saved:rect(0, 0, 1, 1)").find("painter used outside of Canvas.onPaint"), std::string::npos);
 }
+
+// ------------------------------------------------------------------ painter: polygons, gradients, curves, paths
+
+namespace {
+
+/// The vertices of the last frame whose color (alpha left out) is `rgb`, or all of them when `rgb` is none.
+std::vector<ImDrawVert> drawnVertices(std::optional<ImU32> rgb = std::nullopt) {
+    std::vector<ImDrawVert> out;
+    for (const ImDrawList* list : ImGui::GetDrawData()->CmdLists)
+        for (const ImDrawVert& v : list->VtxBuffer)
+            if (!rgb || (v.col & 0x00FFFFFFu) == (*rgb & 0x00FFFFFFu)) out.push_back(v);
+    return out;
+}
+
+/// The red, green, blue and alpha of a vertex color, 0..255.
+std::array<int, 4> channels(ImU32 c) {
+    return {static_cast<int>(c & 0xFF), static_cast<int>((c >> 8) & 0xFF), static_cast<int>((c >> 16) & 0xFF),
+            static_cast<int>(c >> 24)};
+}
+
+} // namespace
+
+// Every new method draws, chained path calls return the path, and nothing reports an error.
+TEST_F(DataTest, PainterDrawsPolygonsGradientsCurvesAndPaths) {
+    run(R"(
+        chained = nil
+        root = Probe { Canvas { width = 200, height = 120,
+            onPaint = function(_, p)
+                p:polygon({ 10, 10, 60, 10, 35, 30, 60, 50, 10, 50 }, "#102030")
+                p:gradientRect(0, 0, 200, 40, { "#ff0000", "#0000ff" })
+                p:gradientRect(0, 40, 200, 40, { { 0, "#ff0000" }, { 0.5, { 0, 1, 0 } }, { 1, "#0000ff" } },
+                               { direction = "horizontal", rounding = 8 })
+                p:gradientRect(0, 80, 200, 40, { "primary", "tertiary/0.5" }, { angle = 45 })
+                p:radialGradient(100, 60, 40, { "#ffcc00", "#ffcc0000" })
+                p:arc(100, 60, 30, 0, 270, "#405060", 2)
+                p:bezier(0, 0, 50, 100, 150, -50, 200, 100, "#506070", 3)
+                p:quadBezier(0, 100, 100, 0, 200, 100, "#607080")
+                local path = p:path()
+                chained = path:moveTo(20, 80):lineTo(60, 80):quadTo(80, 60, 100, 80):cubicTo(110, 70, 130, 70, 140, 80)
+                    :arcTo(160, 80, 20, 180, 360):close() == path
+                path:fill({ linear = { "#708090", "#8090a0" } })
+                path:stroke("#90a0b0", 2)
+                path:fill({ radial = { "#a0b0c0", "#b0c0d0" }, center = { 80, 80 }, radius = 60 })
+            end } })");
+    frames();
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    run("assert(chained, 'the building methods return the path')");
+    for (const ImU32 c : {0x302010u, 0x605040u, 0x706050u, 0x807060u, 0xb0a090u})
+        EXPECT_FALSE(drawnVertices(c).empty()) << std::hex << c;
+}
+
+// A vertical gradient is the first stop at the top and the last at the bottom; a middle stop gets vertices of its own
+// color (the triangles are split where the colors aren't linear), and premultiplied mixing keeps a stop that fades to
+// transparent from darkening the color before it.
+TEST_F(DataTest, PainterGradientsHaveTheirStopsColors) {
+    run(R"(
+        stops = { "#ff0000", "#0000ff" }
+        root = Probe { Canvas { width = 100, height = 100,
+            onPaint = function(_, p) p:gradientRect(0, 0, 100, 100, stops) end } })");
+    frames();
+    const ImVec2 top = probe().min();
+    bool sawTop = false, sawBottom = false;
+    for (const ImDrawVert& v : drawnVertices()) {
+        const auto [r, g, b, a] = channels(v.col);
+        if (a < 255 || v.pos.x < top.x || v.pos.x > top.x + 100) continue; // the fringe, the window
+        if (v.pos.y <= top.y + 1.0f && r >= 250 && b <= 5) sawTop = true;
+        if (v.pos.y >= top.y + 99.0f && b >= 250 && r <= 5) sawBottom = true;
+    }
+    EXPECT_TRUE(sawTop);
+    EXPECT_TRUE(sawBottom);
+
+    // Red, green, blue: without vertices at the middle, the green would be lost between red and blue.
+    run(R"(stops = { "#ff0000", "#00ff00", "#0000ff" })");
+    frames();
+    EXPECT_FALSE(drawnVertices(0x00FF00u).empty());
+
+    // Yellow to transparent black: each vertex that shows is yellow, none darker.
+    run(R"(
+        root = Probe { Canvas { width = 100, height = 100,
+            onPaint = function(_, p) p:radialGradient(50, 50, 50, { "#ffcc00", "#00000000" }) end } })");
+    frames();
+    int seen = 0;
+    for (const ImDrawVert& v : drawnVertices()) {
+        const auto [r, g, b, a] = channels(v.col);
+        if (a == 0 || b != 0) continue; // a fringe, the window's own colors
+        ++seen;
+        EXPECT_EQ(r, 255);
+        EXPECT_EQ(g, 0xcc);
+        EXPECT_EQ(b, 0);
+    }
+    EXPECT_GT(seen, 0);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// A radial gradient's center has its first stop's color, its rim fades out over the anti-aliased fringe, and the
+// colors between come in rings: no step between two rings larger than the tolerance shows as a band.
+TEST_F(DataTest, PainterRadialGradientIsSmooth) {
+    run(R"(
+        root = Probe { Canvas { width = 200, height = 200,
+            onPaint = function(_, p) p:radialGradient(100, 100, 90, { "#ff8000", { 0.3, "#ff800080" }, "#ff800000" })
+            end } })");
+    frames();
+    const ImVec2 c{probe().min().x + 100, probe().min().y + 100};
+    std::map<int, int> alphaByRadius; // the alpha of each ring, by its radius in whole pixels
+    for (const ImDrawVert& v : drawnVertices(0x0080FFu)) {
+        const float d = std::hypot(v.pos.x - c.x, v.pos.y - c.y);
+        if (d > 91.0f) continue;
+        alphaByRadius[static_cast<int>(std::lround(d))] = channels(v.col)[3];
+    }
+    ASSERT_GE(alphaByRadius.size(), 3u);
+    EXPECT_EQ(alphaByRadius.begin()->second, 255); // the center
+    EXPECT_LE(alphaByRadius.rbegin()->second, 1);  // the rim
+    for (auto it = alphaByRadius.begin(); std::next(it) != alphaByRadius.end(); ++it)
+        EXPECT_GE(it->second, std::next(it)->second) << "at " << it->first << "px"; // fading outwards only
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// A concave polygon fills the same in either winding (ImGui's fringe needs clockwise: the painter turns it), and a
+// polygon with fewer than three points, or a point that isn't finite, draws nothing.
+TEST_F(DataTest, PainterPolygonTakesEitherWinding) {
+    run(R"(
+        points = { 10, 10, 90, 10, 50, 40, 90, 90, 10, 90 }
+        root = Probe { Canvas { width = 100, height = 100,
+            onPaint = function(_, p) p:polygon(points, "#123456") end } })");
+    const auto count = [&] {
+        frames();
+        return drawnVertices(0x563412u).size();
+    };
+    const std::size_t clockwise = count();
+    ASSERT_GT(clockwise, 0u);
+    run("points = { 10, 90, 90, 90, 50, 40, 90, 10, 10, 10 }");
+    EXPECT_EQ(count(), clockwise);
+    run("points = { 10, 10, 90, 10 }");
+    EXPECT_EQ(count(), 0u);
+    run("points = { 10, 10, 90, 10, 0/0, 50 }; points[7], points[8] = 50, 1/0");
+    EXPECT_EQ(count(), 0u);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// Shapes outside the canvas's clip rect build no vertices.
+TEST_F(DataTest, PainterCullsShapesOutOfView) {
+    run(R"(
+        root = Probe { Canvas { width = 100, height = 100,
+            onPaint = function(_, p)
+                local x = 5000
+                p:polygon({ x, 0, x + 50, 0, x + 25, 50 }, "#123456")
+                p:gradientRect(x, 0, 50, 50, { "#123456", "#123456" })
+                p:radialGradient(x, 0, 50, { "#123456", "#123456" })
+                p:arc(x, 0, 40, 0, 360, "#123456", 2)
+                p:bezier(x, 0, x + 10, 10, x + 20, 0, x + 30, 10, "#123456")
+                p:quadBezier(x, 0, x + 10, 10, x + 20, 0, "#123456")
+                p:path():moveTo(x, 0):lineTo(x + 50, 0):lineTo(x, 50):fill("#123456")
+                p:path():moveTo(x, 0):lineTo(x + 50, 0):stroke("#123456")
+            end } })");
+    frames();
+    EXPECT_TRUE(drawnVertices(0x563412u).empty());
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// Curves are flattened in pixels: an arc twice as large gets more points, and so does one at a larger DPI scale.
+TEST_F(DataTest, PainterCurvesFlattenByTheirSizeInPixels) {
+    run(R"(
+        r = 10
+        root = Probe { Canvas { width = 300, height = 300,
+            onPaint = function(_, p) p:arc(150, 150, r, 0, 360, "#123456", 1) end } })");
+    const auto count = [&] {
+        frames();
+        return drawnVertices(0x563412u).size();
+    };
+    const std::size_t small = count();
+    run("r = 100");
+    const std::size_t large = count();
+    EXPECT_GT(small, 0u);
+    EXPECT_GT(large, small * 2);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// A path is data in dp: kept from one frame, it fills again on the next. moveTo starts subpaths, each filled.
+TEST_F(DataTest, PainterPathIsKeptAcrossFrames) {
+    run(R"(
+        kept = nil
+        root = Probe { Canvas { width = 100, height = 100,
+            onPaint = function(_, p)
+                kept = kept or p:path():moveTo(10, 10):lineTo(40, 10):lineTo(40, 40):close()
+                                       :moveTo(60, 60):lineTo(90, 60):lineTo(90, 90):close()
+                kept:fill("#123456")
+            end } })");
+    frames();
+    const std::size_t first = drawnVertices(0x563412u).size();
+    EXPECT_GT(first, 0u);
+    frames();
+    EXPECT_EQ(drawnVertices(0x563412u).size(), first);
+    run(R"(assert(tostring(kept):find("CanvasPath", 1, true), tostring(kept)))");
+    // Filling outside onPaint is an error, like any painter call.
+    EXPECT_NE(m_h.run("kept:fill('#123456')").find("painter used outside of Canvas.onPaint"), std::string::npos);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// Bad arguments raise at the caller's line ("test:<line>:"), naming the method and what is wrong.
+TEST_F(DataTest, PainterChecksTheArgumentsOfTheNewMethods) {
+    run(R"(
+        errs = {}
+        local function try(name, f) errs[name] = select(2, pcall(f)) or "no error" end
+        root = Probe { Canvas { width = 40, height = 40,
+            onPaint = function(_, p)
+                try("polygon", function() p:polygon(nil) end)
+                try("rectNumber", function() p:gradientRect(0, "x", 10, 10, { "red" }) end)
+                try("noStops", function() p:gradientRect(0, 0, 10, 10, {}) end)
+                try("badStop", function() p:gradientRect(0, 0, 10, 10, { "primary", "pirmary" }) end)
+                try("badPos", function() p:gradientRect(0, 0, 10, 10, { { "x", "primary" } }) end)
+                try("direction", function() p:gradientRect(0, 0, 10, 10, { "primary" }, { direction = "up" }) end)
+                try("opts", function() p:gradientRect(0, 0, 10, 10, { "primary" }, 5) end)
+                try("radial", function() p:radialGradient(0, 0, nil, { "primary" }) end)
+                try("arc", function() p:arc(0, 0, 10, 0, 90, "primary", "thick") end)
+                try("bezier", function() p:bezier(0, 0, 1, 1, 2, 2, 3) end)
+                try("both", function() p:polygon({ 0, 0, 10, 0, 0, 10 }, { linear = { "primary" }, radial = { "primary" } }) end)
+                try("from", function() p:polygon({ 0, 0, 10, 0, 0, 10 }, { linear = { "primary" }, from = 3 }) end)
+                try("moveTo", function() p:path():moveTo(1) end)
+                try("self", function() local path = p:path() path.lineTo(1, 2) end)
+                errs.done = true
+            end } })");
+    frames();
+    run(R"(
+        assert(errs.done)
+        local expected = {
+            polygon = "painter:polygon: points must be a list",
+            rectNumber = "painter:gradientRect: y must be a number, got string",
+            noStops = "painter:gradientRect: stops must hold at least one color",
+            badStop = "painter:gradientRect: stop 2 is not a color",
+            badPos = "painter:gradientRect: stop 1: the position must be a finite number",
+            direction = "painter:gradientRect: opts.direction must be",
+            opts = "painter:gradientRect: opts must be a table, got number",
+            radial = "painter:radialGradient: r must be a number, got nil",
+            arc = "painter:arc: thickness must be a number, got string",
+            bezier = "painter:bezier: y2 must be a number, got no value",
+            both = "painter:polygon: a gradient is either linear or radial",
+            from = "painter:polygon: the gradient's from must be {x, y}",
+            moveTo = "path:moveTo: y must be a number",
+            self = "path:lineTo: call it on a path",
+        }
+        for name, text in pairs(expected) do
+            local e = tostring(errs[name])
+            assert(e:find(text, 1, true), name .. ": " .. e)
+            assert(e:match("^test:%d+: "), name .. " names the caller's line: " .. e)
+        end
+        assert(errs.badStop:find("unknown role 'pirmary'", 1, true), errs.badStop))");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}

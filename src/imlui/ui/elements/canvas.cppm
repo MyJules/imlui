@@ -243,6 +243,10 @@ struct LuaConvert<CanvasPainter> {
     static std::string luaType(LuaTypes& types) {
         constexpr std::string_view name = "CanvasPainter";
         if (types.claim(name)) {
+            // The types its methods take (no other type declares them).
+            for (const std::string_view other : {"GradientStops", "CanvasGradientRectOptions", "CanvasLinearGradient",
+                                                 "CanvasRadialGradient", "CanvasFill", "CanvasPath"})
+                types.claim(other);
             luaTypeOf<TextStyle>(types);   // declares the TextStyle alias, the type of p:text's style
             luaTypeOf<PointerKind>(types); // and PointerKind, p.pointer's
             types.define(
@@ -283,7 +287,74 @@ struct LuaConvert<CanvasPainter> {
                 "---@field icon (fun(self: CanvasPainter, cx: number, cy: number, name: string, size?: number, "
                 "color?: Color)) A Material icon centered on (cx, cy): `size` 24, `onSurfaceVariant`.\n"
                 "---@field polyline (fun(self: CanvasPainter, points: number[], color?: Color, thickness?: number, "
-                "closed?: boolean)) An anti-aliased polyline through `{x1, y1, x2, y2, ...}` (`primary`, 1dp).\n");
+                "closed?: boolean)) An anti-aliased polyline through `{x1, y1, x2, y2, ...}` (`primary`, 1dp).\n"
+                "---@field polygon (fun(self: CanvasPainter, points: number[], fill?: CanvasFill)) A filled polygon "
+                "through `{x1, y1, x2, y2, ...}` (concave allowed, not self-intersecting), anti-aliased: a color "
+                "(`primary`) or a gradient.\n"
+                "---@field gradientRect (fun(self: CanvasPainter, x: number, y: number, w: number, h: number, "
+                "stops: GradientStops, opts?: CanvasGradientRectOptions)) A rectangle filled with a linear gradient, "
+                "top to bottom unless `opts` says otherwise.\n"
+                "---@field radialGradient (fun(self: CanvasPainter, cx: number, cy: number, r: number, "
+                "stops: GradientStops)) A disc filled with a radial gradient: stop 0 at the center, 1 at the edge.\n"
+                "---@field arc (fun(self: CanvasPainter, cx: number, cy: number, r: number, a0: number, a1: number, "
+                "color?: Color, thickness?: number)) A stroked arc from `a0` to `a1` degrees (0: +x, clockwise), "
+                "`primary`, 1dp.\n"
+                "---@field bezier (fun(self: CanvasPainter, x1: number, y1: number, cx1: number, cy1: number, "
+                "cx2: number, cy2: number, x2: number, y2: number, color?: Color, thickness?: number)) A stroked "
+                "cubic Bezier curve (`primary`, 1dp).\n"
+                "---@field quadBezier (fun(self: CanvasPainter, x1: number, y1: number, cx: number, cy: number, "
+                "x2: number, y2: number, color?: Color, thickness?: number)) A stroked quadratic Bezier curve "
+                "(`primary`, 1dp).\n"
+                "---@field path (fun(self: CanvasPainter): CanvasPath) A new empty path, to fill or stroke.\n");
+            types.define(
+                "GradientStops",
+                "---A gradient's colors: `{c1, c2, ...}` evenly spaced, or `{{pos, c}, ...}` at positions 0..1 (stop 0 "
+                "at the start, 1 at the end), or both mixed.\n"
+                "---@alias GradientStops (Color|[number, Color])[]\n");
+            types.define("CanvasGradientRectOptions",
+                         "---The options of `p:gradientRect`.\n"
+                         "---@class CanvasGradientRectOptions\n"
+                         "---@field direction? \"vertical\"|\"horizontal\" Top to bottom (the default) or left to "
+                         "right.\n"
+                         "---@field angle? number The gradient's direction in degrees (0: left to right, 90: top to "
+                         "bottom, clockwise); wins over `direction`.\n"
+                         "---@field rounding? number The corner radius (dp).\n");
+            types.define("CanvasLinearGradient",
+                         "---A linear gradient fill from `from` (stop 0) to `to` (stop 1), points in dp; unset: the "
+                         "shape's top to its bottom.\n"
+                         "---@class CanvasLinearGradient\n"
+                         "---@field linear GradientStops\n"
+                         "---@field from? number[] `{x, y}`\n"
+                         "---@field to? number[] `{x, y}`\n");
+            types.define("CanvasRadialGradient",
+                         "---A radial gradient fill from `center` (stop 0) out to `radius` (stop 1), in dp; unset: the "
+                         "shape's center and half its larger side.\n"
+                         "---@class CanvasRadialGradient\n"
+                         "---@field radial GradientStops\n"
+                         "---@field center? number[] `{x, y}`\n"
+                         "---@field radius? number\n");
+            types.define("CanvasFill", "---What a polygon or a path is filled with: a color or a gradient.\n"
+                                       "---@alias CanvasFill Color|CanvasLinearGradient|CanvasRadialGradient\n");
+            types.define(
+                "CanvasPath",
+                "---A path from `p:path()`: subpaths of lines, curves and arcs (dp from the canvas's top-left corner, "
+                "angles in degrees, 0: +x, clockwise), filled or stroked while `onPaint` runs (it can be kept and "
+                "drawn again). The building methods return the path.\n"
+                "---@class CanvasPath\n"
+                "---@field moveTo (fun(self: CanvasPath, x: number, y: number): CanvasPath) Starts a subpath at "
+                "(x, y).\n"
+                "---@field lineTo (fun(self: CanvasPath, x: number, y: number): CanvasPath) A line to (x, y).\n"
+                "---@field quadTo (fun(self: CanvasPath, cx: number, cy: number, x: number, y: number): CanvasPath) "
+                "A quadratic Bezier curve to (x, y).\n"
+                "---@field cubicTo (fun(self: CanvasPath, c1x: number, c1y: number, c2x: number, c2y: number, "
+                "x: number, y: number): CanvasPath) A cubic Bezier curve to (x, y).\n"
+                "---@field arcTo (fun(self: CanvasPath, cx: number, cy: number, r: number, a0: number, a1: number): "
+                "CanvasPath) An arc around (cx, cy) from `a0` to `a1` degrees, joined to the current point by a "
+                "line.\n"
+                "---@field close (fun(self: CanvasPath): CanvasPath) Closes the subpath back to its start.\n"
+                "---@field fill (fun(self: CanvasPath, fill?: CanvasFill)) Fills each subpath (`primary`).\n"
+                "---@field stroke (fun(self: CanvasPath, color?: Color, thickness?: number)) Strokes each subpath "
+                "(`primary`, 1dp).\n");
         }
         return std::string{name};
     }
