@@ -225,3 +225,14 @@ TEST(DrawingSnapshotTest, CanvasPainterTransforms) {
         scene.expectSnapshot(s == 1.0f ? "1x" : "2x", 0, 0, 240, 160);
     }
 }
+
+// A Text larger than the type scale (`size`, a weather app's hero temperature): rasterized at its size at each scale,
+// so it is as crisp at 2x as at 1x (a bitmap scaled up would blur).
+TEST(DrawingSnapshotTest, TextLargerThanTheTypeScale) {
+    for (const float s : scales) {
+        Scene scene{"text larger than the type scale", s, 160, 110};
+        scene.run(R"(root = ApplicationWindow { titleBar = false, padding = 0, scrollable = false,
+            Text { "21" .. utf8.char(176), style = "displayLarge", size = 96 } })");
+        scene.expectSnapshot(s == 1.0f ? "1x" : "2x", 0, 0, 160, 110);
+    }
+}

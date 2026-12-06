@@ -83,8 +83,24 @@ void loadFonts(const Resources& resources);
 /// trips ImGui's "Out of texture memory" assert.
 inline constexpr float maxTextPixels = 512.0f;
 
-/// Size to pass to ImGui::PushFont (dp, before global scale factors).
+/// Size to pass to ImGui::PushFont (dp, before global scale factors): the style's, or the TextSizeScope's.
 [[nodiscard]] float fontSize(TextStyle s);
+
+/// For the lifetime of the scope, every text style is `sizeDp` large (a `Text`'s `size`): fontSize(), fontPixels(),
+/// linePixels(), pushFont() and lineAdvance() (a ramp's line height in proportion) take it; the face and weight stay
+/// the style's. Fonts are rasterized at the size they are drawn at, so it is as crisp as a type-scale size, up to
+/// maxTextPixels. A size that isn't positive and finite changes nothing. Scopes nest.
+class TextSizeScope {
+public:
+    explicit TextSizeScope(float sizeDp);
+    ~TextSizeScope();
+    TextSizeScope(const TextSizeScope&) = delete;
+    TextSizeScope& operator=(const TextSizeScope&) = delete;
+
+private:
+    float m_previous = 0.0f;
+    bool m_active = false;
+};
 /// Final pixel size, for ImDrawList::AddText with an explicit font: at most maxTextPixels.
 [[nodiscard]] float fontPixels(float sizeDp);
 [[nodiscard]] float fontPixels(TextStyle s);
@@ -125,6 +141,7 @@ constexpr TypeScale textStyles = {{
 }};
 
 TypeScale currentScale = textStyles;
+float sizeOverride = 0.0f; ///< TextSizeScope's size (dp); 0: none (main thread only, like all ImGui code)
 
 } // namespace
 
@@ -153,7 +170,17 @@ ImFont* font(TextStyle s) {
     ImFont* f = textStyleInfo(s).weight == Weight::Medium ? mediumFace() : regularFace();
     return f ? f : ImGui::GetFont();
 }
-float fontSize(TextStyle s) { return textStyleInfo(s).size; }
+float fontSize(TextStyle s) { return sizeOverride > 0.0f ? sizeOverride : textStyleInfo(s).size; }
+
+TextSizeScope::TextSizeScope(float sizeDp) {
+    if (!(sizeDp > 0.0f) || !std::isfinite(sizeDp)) return;
+    m_previous = std::exchange(sizeOverride, sizeDp);
+    m_active = true;
+}
+
+TextSizeScope::~TextSizeScope() {
+    if (m_active) sizeOverride = m_previous;
+}
 float fontPixels(float sizeDp) {
     const ImGuiStyle& st = ImGui::GetStyle();
     // The same products in the same order as ImGui's (FontSizeBase * FontScaleMain * FontScaleDpi), so linePixels()
@@ -162,6 +189,7 @@ float fontPixels(float sizeDp) {
 }
 float fontPixels(TextStyle s) { return fontPixels(fontSize(s)); }
 float lineAdvance(TextStyle s) {
+    // The ramp's line height in proportion to the size: also to a TextSizeScope's, through linePixels().
     const TextStyleInfo& info = textStyleInfo(s);
     const float line = linePixels(s);
     if (!(info.lineHeight > info.size) || !(info.size > 0)) return line;

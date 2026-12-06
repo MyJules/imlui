@@ -594,12 +594,20 @@ Fluent 2's line heights (`lineAdvance(style)`, `TextStyleInfo::lineHeight`): `di
 `bodyLarge` 22, `titleSmall`, `bodyMedium` and `labelLarge` 20, `bodySmall` and `labelMedium` 16, `labelSmall` 14
 (dp, scaled with the font). Material's lines are ImGui's, a font size apart.
 
+**Larger than the scale.** `Text { "21°", style = "displayLarge", size = 96 }` draws a style's face and weight at any
+size in dp (a hero number above `displayLarge`; `0`, the default, is the style's size), measured and laid out at it,
+its line height (Fluent's) in proportion. It is rasterized at the size it shows at, like a type-scale style, so it
+stays crisp at any zoom and DPI scale, up to the 512-pixel limit below. In C++, a `TextSizeScope{sizeDp}`
+(`imlui.theme.typography`) gives every style that size while it lives. On a canvas, `p:scale` draws `p:text` larger,
+rasterized at its size too ([transforms](elements.md#canvas-transforms)).
+
 Final pixel size = size × `fontScale` × DPI scale, at most 512 pixels (`maxTextPixels`, ImGui's own limit for a
 pushed font: text measured or drawn with an explicit size keeps to it too). The limit keeps the largest glyph inside
 ImGui's 8192-pixel font atlas: a font's glyphs may be at most 8 font heights wide or tall (`checkFont` rejects a font
 with a larger one, see [Fonts](#fonts)), so one is at most 4096 pixels, where a glyph larger than the atlas would
 abort the program ("Out of texture memory"). Very large text with many distinct glyphs in one frame can still fill
-the atlas; ImGui frees sizes no longer drawn. ImGui (since 1.92) rasterizes glyphs on demand at each size, so one
+the atlas; ImGui frees sizes no longer drawn (two frames unused, when the atlas needs room). Each whole-pixel size
+drawn is baked once: a `size` that animates bakes the sizes it passes through, freed when it settles. ImGui (since 1.92) rasterizes glyphs on demand at each size, so one
 font file per weight covers everything. If a Roboto file is missing, a warning is logged and ImGui's default font
 is used. A theme can replace both faces with the app's own typeface (see [Fonts](#fonts)).
 
