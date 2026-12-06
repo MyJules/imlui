@@ -96,7 +96,10 @@ the design changes is data the theme layer reads.
    small, medium and large token presets, DPI scale 1.5 and zoom 0.8, the chrome queries are sane and the icon names
    resolve; the leak suite's theme switches and churn go through every registered design
    ([The skin conformance suite](development.md#the-skin-conformance-suite)).
-5. **A minimal example skin** (a few controls and a design) and an "Adding a design" guide built around it.
+5. **A minimal example skin** (a few controls and a design) and an "Adding a design" guide built around it. *Done*
+   ([changelog](changelog.md)): the test skin `"flat"` (`tests/example_skin/flat_skin.cppm`, registered only by
+   the tests, not a design imlui ships) checks that a design can be added through the public API alone, and
+   [Adding a design](extending.md#adding-a-design) walks through it.
 6. *(later)* **Designs defined from Lua as data** (`ui.registerDesign{ ... }`): the seed, tokens, type ramp, fonts and
    icon table without C++, the skin staying Material's or a registered one.
 

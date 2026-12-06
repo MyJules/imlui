@@ -99,9 +99,16 @@ TextFieldLayout textFieldLayout(const TextFieldOptions& o) {
     else
         l.inputY = (l.h - l.lineH) * 0.5f;
     // The items textField() submits: the input (at least a line), the trailing button, the container's dummy and
-    // the supporting text's below it.
-    const float input = o.multiline ? l.inputY + std::max(l.h - l.inputY - dp(8), l.lineH) : l.inputY + l.lineH;
-    const float button = l.trail ? (o.multiline ? dp(4) : (l.h - dp(48)) * 0.5f) + dp(48) : 0.0f;
+    // the supporting text's below it. The group takes an item placed inside it down to where ImGui's ItemSize puts
+    // the next line (whole pixels: the end plus the item spacing, truncated) less that spacing: the field's top is at
+    // a whole pixel (where layouts place it), so an end at a fraction of a pixel counts truncated. (The container's
+    // dummy is the group's last item, whose rect counts as it is.)
+    const auto inGroup = [](float end, float spacing) { return std::trunc(end + spacing) - spacing; };
+    const float spacing = ImGui::GetStyle().ItemSpacing.y;
+    const float input = inGroup(
+        o.multiline ? l.inputY + std::max(l.h - l.inputY - dp(8), l.lineH) : l.inputY + l.lineH, spacing);
+    // The button is submitted with no item spacing (textFieldTrailingButton()).
+    const float button = l.trail ? inGroup((o.multiline ? dp(4) : (l.h - dp(48)) * 0.5f) + dp(48), 0.0f) : 0.0f;
     l.size = {l.w, std::max({l.h, input, button})};
     if (!o.supporting.empty()) l.size.y = std::max(l.size.y, l.h + dp(20));
     return l;

@@ -87,7 +87,7 @@ A complete, runnable version is described in [A complete example](#a-complete-ex
 - [Testing elements](#testing-elements): the headless frame harness
 - [Skins](#skins): the look of the controls: subclass `Skin`, override what you draw, `registerSkin` (with a
   `Design` for the seed, tokens, type ramp, fonts, icons and ImGui style),
-  `theme { design = ... }`
+  `theme { design = ... }`; [adding a design](#adding-a-design), walked through with the test skin `"flat"`
 - [Threading and frame requests](#threading-and-frame-requests): `runAsync` (and its `Task`), [futures](#futures)
   (`Future<T>`, `Promise<T>`, `runAsyncThen`, guarantees, combinators: `delay`, `withTimeout`, `race`, `all`;
   progress, Lua futures as arguments), `Live<T>`, the background pool;
@@ -2120,7 +2120,7 @@ Material skin (`"material"` is made from `MaterialSkin`, a final subclass that o
 virtual functions calls the `md::` widget the elements used to call. A skin
 of your own subclasses it (or `FluentSkin`, the built-in `"fluent"`) and overrides only the controls it draws
 differently; everything else stays what the base class draws. Register it by name, and a script selects it with
-the theme ([Designs](theming.md#designs)):
+the theme ([Designs](theming.md#designs)). [Adding a design](#adding-a-design) walks through a complete one:
 
 ```cpp
 import std;
@@ -2362,6 +2362,119 @@ them too; the Material defaults are what those elements always drew:
 Sizes are pixels (dp-scaled), like the size functions'. An element's own `color` prop still wins. Elements drawn
 by ImGui itself (`TreeNode`, `MenuBar`, `ImGuiDemo`, scrollbars) take the ImGui style, which the theme maps per
 design.
+
+### Adding a design
+
+imlui ships two designs, `"material"` and `"fluent"`. A third is added from outside the library: a `Design` (data)
+and a `Skin` subclass (drawing), registered together under one name. The worked example is the **test skin
+`"flat"`**, `tests/example_skin/flat_skin.cppm` (module `example.flat_skin`, about 400 lines with its comments): it
+exists to check that a design can be added through the public API alone. It imports only `std`, `imgui` and
+`imlui`, its CMake target (`imlui_example_skin`) links only `imlui`, and only the tests register it
+(`tests/example_skin_test.cpp`); it is not a design imlui ships. The walk-through below follows it.
+
+**What you provide, and what falls back to Material.**
+
+| Part | You provide | Left out |
+|---|---|---|
+| The name | `registerSkin(name, design, factory)`, before `engine.run()` | none: a name is required |
+| `Design` fields | the ones that differ (start from a default `Design`) | Material's, per field ([table above](#registering-a-design)) |
+| Skin virtuals | the controls drawn differently, each draw function with its size function | the base class: Material's control, drawn with your design's tokens |
+| Element chrome | the hooks whose look differs ([Element chrome](#element-chrome)) | Material's chrome |
+| Colors | from the scheme's roles (`md::scheme()`) and `keyColor(theme())` | the Material scheme made from the seed |
+
+A design with only a `Design` and no overrides already looks different: every Material control reads its tokens
+(corners, heights, paddings, icon size, density), the type ramp, the fonts and the icons.
+
+**1. The `Design`, field by field** (`flatDesign()`):
+
+- `seed`: `#E8590C`. A Lua theme with `design = "flat"` and no `seed` starts from it; the Material scheme the
+  fallback controls draw with is generated from it, and the skin's one accent is `keyColor(theme())` (the seed, or the
+  theme's `primary` override), so `theme { design = "flat", seed = "#006A6A" }` recolors the accent.
+- `tokens(theme)`: `materialTokens()` with `controlRadius` and `overlayRadius` 0 (square), `strokeWidth` 1,
+  `iconSize` 16 and `density` 0.875 (compact). The base `Skin::tokens()` returns them with the theme's `tokens`
+  overrides applied, so a radio button or a text field, which "flat" doesn't draw, is square and compact too.
+- `typeScale`: `materialTypeScale()` with Body Medium and Label Large at 13dp and Label Large in Regular. Index it by
+  `TextStyle` (`d.typeScale[static_cast<std::size_t>(TextStyle::BodyMedium)]`).
+- `regularFont`, `mediumFont`: resource names of the faces; the example uses the bundled Selawik
+  (`imlui:/fonts/...`), an app names its own (`app:/fonts/...`).
+- `icons`: an `IconSet` mapping six Material names (`close` -> `dismiss`, `check` -> `checkmark`, ...) to the bundled
+  Fluent icon font at its 20px design size (`sizes = {20}`: the font's names end in `_20`). Every name it leaves out
+  stays Material Icons. Keep one `shared_ptr` (a function-local static) so each theme applied reuses it.
+- `imguiStyle(theme, style)`: `materialImGuiStyle(t, st)`, then every rounding 0 and 1px window, popup and frame
+  borders, so scrollbars, popups and trees match.
+
+**2. The `Skin` subclass** (`FlatSkin`). Override first what the eye meets most: `button`, `checkbox`,
+`switchToggle`, then the containers (`beginCard`) and overlays (`tooltip`), then `divider` and the chrome hooks
+(`scrollViewRounding`). The rest of the virtuals keep Material's control. Rules the example follows:
+
+- **Size and draw agree.** Each draw function calls its own size function and submits one item of exactly that size
+  (`md::navButton(label, size)`, which also takes part in keyboard navigation). `dividerSize` changes because
+  `divider` draws a taller band. A layout measures before it draws; when they disagree, the next control overlaps or
+  leaves a gap. `md::itemWidth(size.x, natural)` resolves a width (`> 0` fixed, 0 natural, -1 fill).
+- **Reuse the base class where only the paint differs.** `FlatSkin::beginCard` calls `Skin::beginCard` with the
+  outlined variant, its own fill and `tokens().overlayRadius`: Material's child window, size, card stack and
+  `endCard()` are kept, so `endCard` and `cardSize` need no override.
+- **Token scopes.** The base class pushes `tokens()` around its own forwards (`md::pushTokens`), so a Material
+  control reads your tokens. An override that draws itself has nothing pushed: read `tokens()` (the skin's), not
+  `md::controlHeight()` and the like, which would read `materialTokens()` there. The example converts them once per
+  call (`metrics()`: `dp(controlHeight * density)`, whole-pixel strokes).
+- **Nested controls.** The Material composites (snackbar, spin box, dropdown, color field) draw their inner controls
+  through the skin. Overriding `iconButton`, `menuItem`, `beginAnchoredMenu`/`endAnchoredMenu` or `textField`
+  restyles them inside those composites too; "flat" overrides none, so they are Material's with the flat tokens.
+- **Light and dark.** Take every color from the scheme's roles (`surface`, `onSurface`, `outline`,
+  `onSurfaceVariant`, `inverseSurface`, ...) and the disabled colors (`md::disabledContent()`,
+  `md::disabledContainer()`), never a literal: they follow `dark`, the seed and `colors` overrides. A color of your
+  own (the accent) is derived from the theme (`keyColor`), and its contrast color is chosen from it.
+- **DPI.** Tokens and constants are dp: convert with `dp()` when drawing and measuring, round strokes to whole pixels
+  (`std::max(1.0f, std::round(dp(w)))`), place marks on whole pixels. `md::drawIcon` takes its size in dp.
+- **State lives in ImGui, not in members.** One instance draws every control through `const` functions; "flat" has
+  no motion, a skin that animates keys `md::animate`/`md::tween` by the item's ID.
+
+**3. Register and select it.** One call before the engine runs (the example's `registerFlatSkin()`):
+
+```cpp
+imlui::registerSkin("flat", flatDesign(), [] { return std::make_unique<FlatSkin>(); });
+```
+
+```lua
+theme { design = "flat", dark = false }
+theme { design = "flat", tokens = { gap = 6 } } -- a theme's own values still win over the design's
+```
+
+`hasSkin("flat")` and `skinNames()` then list it; the design switches with the theme, between frames.
+
+**4. Test it.** `tests/example_skin_test.cpp` shows the checks a design needs: it is registered and selected from
+Lua; each `Design` field takes effect (seed, tokens with overrides, type ramp, fonts, icon names and code points, the
+ImGui style) and goes again under Material; each overridden control's drawn item is its measured size, in light and
+dark, with and without a label; a control it doesn't override has the base class's size; a click toggles; sizes
+scale with the zoom; and switching material -> flat -> fluent -> flat repeatedly keeps the same layouts and leaves
+the memory counts (`memoryCounters`) where the warm-up left them. Add your skin to the conformance suite as well, with
+one declaration in your test file: the suite then runs it through each control's footprint, balanced ImGui stacks, the
+states, light and dark, the token presets, DPI scales, the chrome queries and the icon set's coverage, and the leak
+suite churns it with the other designs ([Run your skin through the conformance suite](#skins)). "flat" joins it in
+`tests/example_skin_test.cpp`:
+
+```cpp
+import imlui.test.skin_conformance;
+
+const bool flatInConformanceSuite = imlui::test::addConformanceSkin(
+    {.name = "flat", .design = example::flatDesign(), .factory = example::makeFlatSkin});
+```
+
+**Pitfalls.**
+
+- A size function that ignores an argument the draw function uses (an icon, a fixed height, `##` hidden label
+  parts: measure `md::visibleLabel(label)`) makes the two disagree for some calls only.
+- A `begin...`/`end...` pair half overridden, or an early return between ImGui pushes and pops, unbalances ImGui's
+  stacks; ImGui asserts at the end of the frame.
+- The theme layer can't ask a skin: raw ImGui and the Material fallbacks follow the *design's* tokens, not an
+  override of `tokens()`. Put the metrics in `Design::tokens`, as "flat" does.
+- An icon name the set maps but its font lacks (or lacks at the listed size) draws nothing; check
+  `iconSetCode(name) != 0` for each mapped name.
+- A face the app's resources don't carry is logged (`theme.fonts.regular: ...`) and a built-in face is drawn
+  instead; an icon font that can't be loaded is logged and its names stay Material Icons. Run the design once and
+  read the log.
+- Registering under `"material"` or `"fluent"` replaces the built-in; pick a name of your own.
 
 ## The built-ins as examples
 
