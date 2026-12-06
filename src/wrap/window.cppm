@@ -168,7 +168,8 @@ public:
     void setTitle(const std::string& title);
     /// Sets the window's icon (title bar, task bar, Alt+Tab): `width` x `height` RGBA pixels, 8 bits per channel, rows
     /// top to bottom, straight alpha (DecodedImage's layout). The OS scales it to the sizes it shows. SDL can't clear
-    /// it once set. Returns false (and logs why) when SDL rejects it or the sizes don't match.
+    /// it once set. Returns false (and logs why) when SDL rejects it or the sizes don't match. Android has no window
+    /// icon: a no-op there (true for valid sizes).
     bool setIcon(std::span<const std::uint8_t> rgba, int width, int height);
     /// Colors the OS title bar (sRGB, 0..1) to match the app: on Windows 10 (20H1+) a dark `background` switches
     /// the title bar to dark mode; Windows 11 also takes both colors exactly. Calls with unchanged colors do
@@ -1097,6 +1098,9 @@ void Window::setTitle(const std::string& title) {
 bool Window::setIcon(std::span<const std::uint8_t> rgba, int width, int height) {
     if (width <= 0 || height <= 0 || rgba.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4)
         return false;
+#if defined(__ANDROID__)
+    return true; // no window icon on Android (the launcher shows the app's): SDL_SetWindowIcon would only fail
+#else
     if (!m_window) { // set when open() creates it
         if (!m_imguiReady) return false;
         m_icon.emplace(std::vector<std::uint8_t>{rgba.begin(), rgba.end()}, width, height);
@@ -1113,6 +1117,7 @@ bool Window::setIcon(std::span<const std::uint8_t> rgba, int width, int height) 
     if (!ok) logSdlError("SDL_SetWindowIcon");
     SDL_DestroySurface(surface);
     return ok;
+#endif
 }
 
 void Window::setTitleBarColors(std::array<float, 3> background, std::array<float, 3> text) {
