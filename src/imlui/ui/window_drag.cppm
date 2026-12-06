@@ -26,6 +26,10 @@ void note(ImVec2 min, ImVec2 max);
 /// next frame begins (the Engine: after its overlays). A frame that doesn't know the pointer (it left the window, or
 /// the OS took it into a title bar drag) keeps the last probe: the OS asks about the point the pointer stopped at.
 void publish();
+/// Where a left press on a drag area reached the app instead of the OS (window coordinates), once: the hit test didn't
+/// know the point yet (the pointer moved there and pressed within a frame), and the published frame that got the press
+/// found nothing there that took it. The Engine hands it to the OS as a title bar's (Window::dragFromPress).
+[[nodiscard]] std::optional<ImVec2> takePress();
 /// What the last publish() left: what the hit test reads.
 [[nodiscard]] const platform::HitAreas& areas();
 /// Forgets every area and the probe (a new window, the tests).
@@ -48,6 +52,7 @@ struct Store {
     int frame = -1; ///< the ImGui frame `noted` belongs to
     std::vector<Noted> noted;
     platform::HitAreas published;
+    std::optional<ImVec2> press; ///< takePress()
 };
 
 Store& store() {
@@ -111,10 +116,15 @@ void publish() {
         // areas. A text field that merely has the focus (active, the button up) doesn't keep the bar from dragging.
         const bool held = g.ActiveId != 0 && ImGui::IsAnyMouseDown();
         out.probeBlocked = g.HoveredId != 0 || held || !overAreaWindow(g.HoveredWindow, s.noted);
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !out.probeBlocked &&
+            std::ranges::any_of(out.drag, [&](const platform::HitRect& r) { return r.contains(out.probeX, out.probeY); }))
+            s.press = ImVec2{out.probeX, out.probeY};
     }
     s.noted.clear();
     s.frame = -1;
 }
+
+std::optional<ImVec2> takePress() { return std::exchange(store().press, std::nullopt); }
 
 const platform::HitAreas& areas() { return store().published; }
 
@@ -123,6 +133,7 @@ void clear() {
     s.noted.clear();
     s.frame = -1;
     s.published = {};
+    s.press.reset();
 }
 
 } // namespace imlui::window_drag

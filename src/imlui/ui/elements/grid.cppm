@@ -156,7 +156,10 @@ void Grid::render(Frame& frame) {
                         // the view, its last one once the frame's converging renders are taken: nothing in view is
                         // placed after it (Renderer::skipOutOfView).
                         std::optional<ImVec2> size;
-                        if (culling.culls()) size = layout::settledSize(rowKey);
+                        if (culling.culls())
+                            size = layout::settledSize(rowKey);
+                        else
+                            layout::unsettle(rowKey); // from another width: it settles again
                         if (!size && cull::belowView(rowTop)) {
                             size = layout::lastSize(rowKey);
                             if (size && r.takeConvergeRenders(cols))

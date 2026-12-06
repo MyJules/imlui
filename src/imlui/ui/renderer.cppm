@@ -90,7 +90,7 @@ public:
     /// while takeConvergeRenders() allows, so its size settles, and past that goes by its last size and asks for
     /// another frame: nothing in view is placed after it, and the scroll range converges over a few cheap frames
     /// instead of every child of a long page rendering on each of them. `belowOnly`: only a child below the view is
-    /// culled (Culling::cullsBelow()).
+    /// culled (Culling::cullsBelow()), and its size, from before the width changed, has to settle again.
     struct Skipped {
         ImVec2 at;   ///< where its size was laid out
         ImVec2 size; ///< the size from the layout cache
@@ -639,7 +639,13 @@ bool Renderer::holdsNonVisual(const Node& node) {
 std::optional<Renderer::Skipped> Renderer::skipOutOfView(ImGuiID key, ImVec2 at, float alignIn, float align,
                                                          bool belowOnly) {
     if (cull::pinned(key)) return std::nullopt;
-    if (belowOnly && !cull::belowView(at.y)) return std::nullopt;
+    if (belowOnly) {
+        if (!cull::belowView(at.y)) return std::nullopt;
+        // The container's width changed: a size settled at the old one would be kept for as long as the child is out
+        // of view (a page made narrower kept the width, and so a horizontal scrollbar). It settles again below, over
+        // the next frames.
+        layout::unsettle(key);
+    }
     std::optional<ImVec2> size = layout::settledSize(key); // also keeps the entry from being dropped
     // Not settled yet (its first frames, a Row placing children it measured on the frame before): below the view, its
     // last size will do. Nothing in view is placed after it, so a size still converging only moves what is out of

@@ -451,6 +451,25 @@ TEST_F(CullingTest, AZoomMeasuresCulledChildrenAgain) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// A page made narrower: what is below the view, settled at the old width, is measured again instead of keeping the
+// content as wide as it was (a horizontal scrollbar over nothing).
+TEST_F(CullingTest, ANarrowerPageMeasuresWhatIsBelowTheViewAgain) {
+    run(R"(
+        s = state { w = 700 }
+        root = Column { width = function() return s.w end,
+            ScrollView { id = "sv", height = 200, spacing = 0,
+                Repeater { model = 60, delegate = function(i)
+                    return Column { Slider {}, Text { "row " .. i } } end } } })");
+    m_h->renderFrames("root", 40); // every row settled at 700
+    run("s.w = 300");
+    m_h->renderFrames("root", 40);
+    run("sv:scrollTo(5000, nil)");
+    m_h->renderFrames("root", 4);
+    run("x = sv.contentX or 0");
+    EXPECT_EQ(readNumber("x"), 0);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // Pins are remembered for the frame they are made on and the next; the older ones are dropped in sweeps that come
 // when the pins have doubled since the last one, so many pins on every frame cost no walk over all of them each.
 TEST_F(CullingTest, OldPinsAreDropped) {

@@ -217,6 +217,34 @@ TEST_F(TitleBarTest, DragAreasFollowTheFramesAndKeepTheLastProbe) {
     EXPECT_FALSE(window_drag::areas().probeBlocked);
 }
 
+// A pointer that moves onto the bar and presses within one frame: the hit test didn't know the point, so the app gets
+// the press. It is handed on (once) when nothing in the bar took it, not over a control or outside the area.
+TEST_F(TitleBarTest, APressTheHitTestMissedIsTakenOnce) {
+    run(R"(
+        root = Column { spacing = 0,
+            Row { windowDrag = true, spacing = 0, Pad { id = "title", w = 200, h = 32 },
+                  Button { id = "button", text = "Go" } },
+            Pad { id = "below", w = 300, h = 100 } })");
+    frames(2);
+    const ImVec2 title = pad("title").min;
+    const auto press = [&](float x, float y) { // the move and the press in one frame, then the release
+        ImGui::GetIO().AddMousePosEvent(x, y);
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+        frames();
+        const std::optional<ImVec2> taken = window_drag::takePress();
+        ImGui::GetIO().AddMouseButtonEvent(0, false);
+        frames(2);
+        EXPECT_FALSE(window_drag::takePress()); // only the press, and only once
+        return taken;
+    };
+    const std::optional<ImVec2> onBar = press(title.x + 50.0f, title.y + 16.0f);
+    ASSERT_TRUE(onBar);
+    EXPECT_FLOAT_EQ(onBar->x, title.x + 50.0f);
+    EXPECT_FLOAT_EQ(onBar->y, title.y + 16.0f);
+    EXPECT_FALSE(press(title.x + 210.0f, title.y + 16.0f));              // the button's
+    EXPECT_FALSE(press(title.x + 50.0f, pad("below").min.y + 10.0f)); // not a drag area
+}
+
 // ------------------------------------------------------------------ TitleBar
 
 // Material: the content after the 16dp padding, centered vertically in the bar; the three 48dp icon buttons at the

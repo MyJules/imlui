@@ -151,6 +151,10 @@ public:
     /// only read what the last frame left; an exception it throws counts as WindowHit::Normal. Without one, the
     /// whole window is the app's: it can't be moved or resized by the user. Set before open() or after.
     void setHitTest(std::function<WindowHit(float x, float y)> fn);
+    /// Without the title bar: a left press at (`x`, `y`) (window coordinates) that the hit test left to the app goes on
+    /// as a press on a title bar there: the OS moves the window from that point, and snaps it, until the button is
+    /// released. Nothing when it is up already, with the system title bar, fullscreen, or outside Windows.
+    void dragFromPress(float x, float y);
 
     /// Starts a new ImGui frame.
     void beginFrame();
@@ -1012,6 +1016,21 @@ std::pair<int, int> Window::size() const {
 void Window::setTitleBar(bool on) { m_titleBar = on; }
 bool Window::titleBar() const { return m_window ? m_openedTitleBar : true; }
 void Window::setHitTest(std::function<WindowHit(float x, float y)> fn) { m_hitTest = std::move(fn); }
+void Window::dragFromPress([[maybe_unused]] float x, [[maybe_unused]] float y) {
+#if defined(_WIN32)
+    if (!m_window || titleBar() || fullscreen()) return;
+    // The mouse's real state: not an injected press, nor one released since.
+    if ((SDL_GetGlobalMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) == 0) return;
+    auto* hwnd = static_cast<HWND>(
+        SDL_GetPointerProperty(SDL_GetWindowProperties(m_window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    POINT at{static_cast<LONG>(x), static_cast<LONG>(y)};
+    if (!hwnd || !ClientToScreen(hwnd, &at)) return;
+    ReleaseCapture(); // SDL captured the mouse on the press: the OS's move loop takes it
+    // Posted, so it runs from the event pump like a real one. A release meanwhile is still queued behind it, and ends
+    // the move loop at once. SDL tells the app of the release when the loop gives up the capture.
+    PostMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(at.x, at.y));
+#endif
+}
 
 bool Window::isMainWindowEvent(const SDL_Event& event) const {
     return m_window && event.window.windowID == SDL_GetWindowID(m_window);
