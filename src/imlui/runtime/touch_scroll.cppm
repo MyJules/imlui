@@ -50,6 +50,7 @@ export module imlui.runtime.touch_scroll;
 import std;
 
 import imgui;
+import imlui.runtime.context_key;
 import imlui.theme.dpi;
 import imlui.runtime.frame_request;
 import imlui.diag.cache_registry;
@@ -205,7 +206,7 @@ int wheelClaimFrame = -1; ///< the frame whose Ctrl + wheel zoom was taken
 
 /// The innermost scrollable view under the mouse (wheelOver()).
 struct WheelView {
-    ImGuiContext* context = nullptr; ///< the ImGui context it was seen in (a test makes a new one)
+    std::uint64_t context = 0; ///< the key of the ImGui context it was seen in (contextKey(): a test makes a new one)
     ImGuiID window = 0;
     ImVec2 scroll{0.0f, 0.0f};
     ImVec2 max{0.0f, 0.0f};
@@ -586,7 +587,7 @@ bool wheelZoomClaimed() { return wheelClaimFrame == update().frame; }
 void wheelOver(ImGuiID window, bool hovered, ImVec2 scroll, ImVec2 scrollMax) {
     if (!hovered) return;
     // Render order: a view inside another reports after it, so the last one of a frame is the innermost.
-    wheelView = {ImGui::GetCurrentContext(), window, scroll, scrollMax, ImGui::GetFrameCount()};
+    wheelView = {contextKey(), window, scroll, scrollMax, ImGui::GetFrameCount()};
 }
 
 void routeWheel() {
@@ -594,7 +595,7 @@ void routeWheel() {
     if (!g) return;
     const WheelView v = wheelView;
     // Before NewFrame the frame count is still last frame's: the view was under the mouse then.
-    if (v.window == 0 || v.context != g || v.frame != g->FrameCount) return;
+    if (v.window == 0 || v.context != contextKey() || v.frame != g->FrameCount) return;
     const ImGuiWindow* w = ImGui::FindWindowByID(v.window);
     if (w == nullptr || w->LastFrameActive != g->FrameCount) return; // gone since
     if (!(v.max.y <= 0.0f && v.max.x > 0.0f)) return; // it doesn't scroll only sideways

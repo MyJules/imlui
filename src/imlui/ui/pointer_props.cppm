@@ -8,6 +8,7 @@ import std;
 
 import lua;
 import imgui;
+import imlui.runtime.context_key;
 import imlui.theme.dpi;
 import imlui.widgets.focus;
 import imlui.widgets.theme_access;
@@ -55,7 +56,7 @@ private:
         int frame = -1; ///< the last frame it was tracked on
     };
     struct TrackedStates {
-        ImGuiContext* context = nullptr;
+        std::uint64_t context = 0; ///< the key of the ImGui context they are of (contextKey())
         int swept = 0;
         IdMap<TrackedState> byId;
     };
@@ -67,7 +68,7 @@ private:
     /// The element the last press of the primary pointer button went to (notePress, trackPress), and the ImGui item
     /// that holds it: the element is pressed while that item is active from the pointer and the button is down.
     struct Press {
-        ImGuiContext* context = nullptr;
+        std::uint64_t context = 0; ///< the ImGui context's key (contextKey())
         int frame = -1;        ///< the frame the button went down on
         std::uint64_t key = 0; ///< the element (elementId()), 0: none
         ImGuiID item = 0;
@@ -137,7 +138,7 @@ void PointerProps::trackHover(const Node& n, std::uint64_t key) {
 
 bool PointerProps::writeTracked(TrackedStates& states, const Node& n, const lua::Key& field, const char* name,
                                 std::uint64_t key, bool now) {
-    ImGuiContext* context = ImGui::GetCurrentContext();
+    const std::uint64_t context = contextKey();
     const int frame = ImGui::GetFrameCount();
     if (states.context != context) {
         states.byId.clear();
@@ -171,7 +172,7 @@ bool PointerProps::writeTracked(TrackedStates& states, const Node& n, const lua:
 }
 
 void PointerProps::notePress(std::uint64_t key) {
-    ImGuiContext* context = ImGui::GetCurrentContext();
+    const std::uint64_t context = contextKey();
     const int frame = ImGui::GetFrameCount();
     if (m_press.context == context && m_press.frame == frame) return; // an element inside took it
     // The group of the element just ended holds the item the press activated (EndGroup forwards it).
@@ -231,7 +232,7 @@ ImGuiID PointerProps::trackPress(const Node& n, std::uint64_t key, bool pressed,
     g.HoveredWindow = hoveredWindow;
     g.LastItemData = lastItem;
     if (g.ActiveId == item && g.ActiveIdIsJustActivated && g.ActiveIdSource == ImGuiInputSource_Mouse)
-        m_press = {&g, ImGui::GetFrameCount(), key, item};
+        m_press = {contextKey(), ImGui::GetFrameCount(), key, item};
     // A key (Space, Enter on the focused element) clicks it at once, at its center.
     const bool byKey = clicked && g.ActiveId == item && g.ActiveIdSource != ImGuiInputSource_Mouse;
     const bool focused = clicks && g.NavId == item && g.NavCursorVisible && !md::itemDisabled();
@@ -241,7 +242,7 @@ ImGuiID PointerProps::trackPress(const Node& n, std::uint64_t key, bool pressed,
         // Held: the press went to this element (an item of its own, or its press item), that item still holds it
         // from the pointer (a touch drag a scroll view takes clears it), and the button is down.
         // Not while disabled or exiting, also outside its rect.
-        const bool now = !disabled && m_press.context == &g && m_press.key == key && m_press.item != 0 &&
+        const bool now = !disabled && m_press.context == contextKey() && m_press.key == key && m_press.item != 0 &&
                          g.ActiveId == m_press.item && g.ActiveIdSource == ImGuiInputSource_Mouse &&
                          ImGui::IsMouseDown(ImGuiMouseButton_Left);
         // Kept while it is pressed, so that it is released if it stops rendering first (releaseUnseenPress).

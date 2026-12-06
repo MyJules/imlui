@@ -21,10 +21,17 @@
 // Options::deltaTime at the start of every frame, and by advanceTime() between frames (the app idling: like a
 // backend, the next frame's ImGui DeltaTime then includes the idle time, so ImGui's time catches up at that frame).
 // ui.time(), the timers, the Timer element, the snackbar and the frame requests all run on it. The C++ main timers
-// (imlui.runtime.main_timers: delay()) run when the time advances: at the start of every frame (before ui.__tick) and in
-// advanceTime(), like the Engine's loop running them between frames; the harness drops those left when it goes.
+// (imlui.runtime.main_timers: delay()) run when the time advances: at the start of every frame (before ui.__tick) and
+// in advanceTime(), like the Engine's loop running them between frames; the harness drops those left when it goes.
 //
 // Errors the scripts report go to luaui::errors() (cleared when the harness is created and destroyed).
+//
+// Isolation: what one test does must not reach the next. A harness starts from the platform's input at rest (no pointer
+// samples, finger, touch gesture or keyboard: pointer::reset(), touch::reset(), keyboard::reset(), as the window's
+// input would be in a new process), and its new ImGui context gets a key of its own (imlui.runtime.context_key) however
+// the allocator places it, so no per-context store takes it for the one before. When it goes it restores the default
+// theme if one was applied or left pending while it ran (the theme is global: a test's `theme { design = "fluent" }`
+// would otherwise style every later test), and forgets its context's key.
 // Main thread only, one harness at a time (ImGui and the error list are global).
 export module imlui.testing.headless_frame;
 
@@ -62,6 +69,8 @@ import imlui.runtime.owned_windows;
 import imlui.runtime.safe_area;
 import imlui.runtime.touch_scroll;
 import imlui.input.keyboard;
+import imlui.input.pointer_input;
+import imlui.runtime.context_key;
 import imlui.runtime.keyboard_reveal;
 import imlui.ui.renderer;
 import imlui.ui.stack_layout;
@@ -242,6 +251,7 @@ private:
     int m_tickRef = lua::noRef;
     int m_overlayRef = lua::noRef;
     int m_frames = 0;
+    std::uint64_t m_themeGeneration = 0; ///< themeGeneration() when the harness was made
     double m_time = 0.0;             ///< the simulated app clock
     double m_idle = 0.0;             ///< advanceTime() since the last frame: added to the next frame's DeltaTime
     std::intptr_t m_nextTexture = 1; ///< the next texture id updateTextures() hands out
@@ -276,6 +286,12 @@ HeadlessFrame::HeadlessFrame(Options options) : m_options{std::move(options)} {
     clearFrameRequests();
     clearMainTimers();    // they were due on another clock
     window_drag::clear(); // a harness before this one left its areas
+    // The platform's input at rest, as in a new process: a test that left a finger down, a fling going, a pen sample
+    // queued or the keyboard up doesn't hand it to this one.
+    pointer::reset();
+    touch::reset();
+    keyboard::reset();
+    m_themeGeneration = themeGeneration();
     m_context = ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
@@ -298,9 +314,19 @@ HeadlessFrame::HeadlessFrame(Options options) : m_options{std::move(options)} {
 HeadlessFrame::~HeadlessFrame() {
     // The Lua state first: closing it destroys the element instances and detaches the singletons.
     if (m_state) lua::close(m_state);
+    // The default theme again when this harness's test changed it (applied, or left pending), in this context and with
+    // this harness's resources (the fonts), so the next test starts from it.
+    if (applyPendingTheme() || themeGeneration() != m_themeGeneration) {
+        setTheme(Theme{});
+        applyPendingTheme();
+    }
     clearFontLibrary(); // its fonts are this context's, its resources this harness's
     windows::clear();   // the windows the closed state's elements released go with the context
+    forgetContext(m_context); // a context made where this one was gets a key of its own
     ImGui::DestroyContext(m_context);
+    pointer::reset();
+    touch::reset();
+    keyboard::reset();
     luaui::clearErrors();
     clearFrameRequests();
     // As the Engine's shutdown: the background pool stopped (its workers joined, or detached when a task doesn't

@@ -20,6 +20,7 @@ import std;
 
 import lua;
 import imgui;
+import imlui.runtime.context_key;
 import imlui.theme.dpi;
 import imlui.lua.errors;
 import imlui.lua.node;
@@ -156,7 +157,7 @@ constexpr double maxVisualOffset = 1e6;
 constexpr float minEasedSize = 0.01f;
 
 struct Memos {
-    ImGuiContext* context = nullptr;
+    std::uint64_t context = 0; ///< the key of the ImGui context the memos are of (contextKey())
     std::unordered_map<const void*, Memo> byTable;
     std::size_t sweepAt = minSweep;
 };
@@ -177,9 +178,9 @@ template <class Convert>
 double read(const luaui::Node& node, const lua::Key& key, Slot slot, Convert convert) {
     lua::State* state = node.state();
     const lua::Type raw = node.pushRaw(key);
-    ImGuiContext* context = ImGui::GetCurrentContext();
+    const std::uint64_t context = contextKey();
     const bool binding = raw == lua::Type::Function || (raw == lua::Type::Table && luaui::isBind(state, -1));
-    if (!binding || !context) {
+    if (!binding || context == 0) {
         const double v = convert(node.resolveTop());
         lua::pop(state);
         return v;

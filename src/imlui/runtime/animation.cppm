@@ -18,6 +18,7 @@ export module imlui.runtime.animation;
 import std;
 
 import imgui;
+import imlui.runtime.context_key;
 import imlui.runtime.frame_request;
 import imlui.diag.cache_registry;
 
@@ -150,9 +151,8 @@ struct Animated {
 /// A value at rest at `value`, last asked for on frame `used`.
 Animated atRest(float value, int used, Kind kind) { return {.value = value, .used = used, .kind = kind}; }
 struct AnimatedValues {
-    ImGuiContext* context = nullptr;
+    std::uint64_t context = 0; ///< the key of the ImGui context the values are of (contextKey())
     int swept = 0;
-    int lastFrame = 0; ///< the frame of the last call
     std::unordered_map<ImGuiID, Animated> byId;
 };
 AnimatedValues animated; // main thread only, like all ImGui code
@@ -167,14 +167,11 @@ constexpr float idleStepCap = 1.0f / 30.0f;
 /// frames, looking for them every 64 frames.
 std::unordered_map<ImGuiID, Animated>& store() {
     const int frame = ImGui::GetFrameCount();
-    // A frame count that went back is a new context too: one created where a destroyed one was (the allocator reuses
-    // the address; the tests' harnesses do) would otherwise inherit its values.
-    if (animated.context != ImGui::GetCurrentContext() || frame < animated.lastFrame) {
+    if (animated.context != contextKey()) {
         animated.byId.clear();
-        animated.context = ImGui::GetCurrentContext();
+        animated.context = contextKey();
         animated.swept = frame;
     }
-    animated.lastFrame = frame;
     if (frame - animated.swept >= 64) {
         animated.swept = frame;
         std::erase_if(animated.byId, [&](const auto& e) { return frame - e.second.used >= animateKeepFrames; });

@@ -27,6 +27,7 @@ export module imlui.runtime.layout_cache;
 import std;
 
 import imgui;
+import imlui.runtime.context_key;
 import imlui.log;
 import imlui.theme.dpi;
 import imlui.runtime.frame_request;
@@ -141,7 +142,7 @@ struct Entry {
 };
 
 struct Cache {
-    ImGuiContext* context = nullptr;
+    std::uint64_t context = 0; ///< the key of the ImGui context the entries are of (contextKey())
     int sweptFrame = -1;
     int ageSweptFrame = -1;
     int capBlockedFrame = -1;      ///< frame of the last drop over the cap that left the cache above it (-1: none)
@@ -181,7 +182,7 @@ void sweep(IdMap<Entry>& map, int frame, double now) {
 
 /// The entries of the current ImGui context, swept once per frame.
 IdMap<Entry>& entries() {
-    ImGuiContext* context = ImGui::GetCurrentContext();
+    const std::uint64_t context = contextKey();
     if (cache.context != context) {
         cache.entries.clear();
         cache.context = context;
@@ -298,8 +299,7 @@ std::uint32_t partHash(std::string_view part) {
 }
 
 std::optional<ElementRect> elementRect(std::uint64_t element, std::uint32_t part) {
-    if (element == 0 || !ImGui::GetCurrentContext() || cache.context != ImGui::GetCurrentContext())
-        return std::nullopt;
+    if (element == 0 || !ImGui::GetCurrentContext() || cache.context != contextKey()) return std::nullopt;
     std::optional<ElementRect> found;
     cache.entries.forEach([&](std::uint64_t, const Entry& e) {
         if (e.element != element || e.part != part || !e.size || (found && found->frame >= e.recorded)) return;
@@ -324,13 +324,13 @@ const bool registeredCache = diag::registerCache(
     "layout.cache", diag::Bound::lru(maxEntries, keepFrames, keepSeconds),
     // Read as it is: cacheEntries() sweeps (and needs a frame), a size asked for must change nothing.
     [](const diag::CacheContext&) {
-        if (cache.context != ImGui::GetCurrentContext()) return diag::CacheSize{};
+        if (cache.context == 0 || cache.context != contextKey()) return diag::CacheSize{};
         return diag::CacheSize{.entries = cache.entries.size(), .bytes = cache.entries.bytes()};
     },
     // Low memory: every entry that isn't live goes. An element shown again lays out from scratch (a frame late at
     // worst, as after the age sweep).
     [] {
-        if (!cache.context || cache.context != ImGui::GetCurrentContext()) return;
+        if (cache.context == 0 || cache.context != contextKey()) return;
         const int frame = ImGui::GetFrameCount();
         cache.entries.eraseIf([&](std::uint64_t, const Entry& e) { return frame - e.touched >= liveFrames; });
         cache.capBlockedFrame = -1;

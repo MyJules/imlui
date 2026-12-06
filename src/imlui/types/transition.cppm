@@ -24,6 +24,7 @@ import std;
 
 import lua;
 import imgui;
+import imlui.runtime.context_key;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.lua.value;
@@ -123,10 +124,9 @@ struct Entry {
 constexpr std::size_t defaultMinSweep = 1024;
 
 struct Cache {
-    ImGuiContext* context = nullptr;
+    std::uint64_t context = 0; ///< the key of the ImGui context the tables are of (contextKey())
     std::unordered_map<const void*, Entry> byTable;
-    std::size_t sized = 0; ///< entries with `sized` set: none, and dropSize() has nothing to look for
-    int lastFrame = 0;     ///< the frame of the last lookup
+    std::size_t sized = 0;                  ///< entries with `sized` set: none, and dropSize() has nothing to look for
     std::size_t minSweep = defaultMinSweep; ///< setMinSweepForTesting()
     std::size_t sweepAt = defaultMinSweep;
 };
@@ -300,8 +300,8 @@ void setSized(Entry& e, bool sized) {
         --cache.sized;
 }
 
-/// Empties the cache (another context, or one whose frame count went back: a new one where a destroyed one was).
-void clearCache(ImGuiContext* context) {
+/// Empties the cache (another context).
+void clearCache(std::uint64_t context) {
     cache.byTable.clear();
     cache.sized = 0;
     cache.context = context;
@@ -333,12 +333,10 @@ bool Transitions::names(std::string_view name) const {
 }
 
 const Transitions* transitionsOf(const luaui::Node& node) {
-    ImGuiContext* context = ImGui::GetCurrentContext();
-    if (!context || !elementKeyOf) return nullptr; // outside a frame nothing animates
+    if (!ImGui::GetCurrentContext() || !elementKeyOf) return nullptr; // outside a frame nothing animates
     lua::State* state = node.state();
     const int frame = ImGui::GetFrameCount();
-    if (cache.context != context || frame < cache.lastFrame) clearCache(context);
-    cache.lastFrame = frame;
+    if (const std::uint64_t context = contextKey(); cache.context != context) clearCache(context);
     // The common case: no `transition`, one raw lookup, and no entry in the cache (a find costs more than the lookup).
     const lua::Type raw = node.pushRaw(luaui::keys::transition);
     if (raw == lua::Type::Nil) {
@@ -422,7 +420,7 @@ float transitionedSize(const luaui::Node& node, std::string_view name, float v) 
 }
 
 void dropSize(const luaui::Node& node, std::string_view name) {
-    if (cache.sized == 0 || cache.context != ImGui::GetCurrentContext()) return; // no element eased a size
+    if (cache.sized == 0 || cache.context != contextKey()) return; // no element eased a size
     const auto it = cache.byTable.find(node.ptr());
     if (it == cache.byTable.end() || !it->second.sized) return; // never eased a size: nothing stored to drop
     const std::uint64_t before = it->second.transitions.element;

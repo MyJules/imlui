@@ -20,6 +20,7 @@ export module imlui.runtime.safe_area;
 import std;
 
 import imgui;
+import imlui.runtime.context_key;
 import imlui.input.keyboard;
 import imlui.theme.dpi;
 
@@ -70,7 +71,7 @@ std::optional<SafeInsets> injected;
 /// How much of this frame's bottom work inset is the on-screen keyboard's (beyond the safe area's), and the frame.
 float keyboardPart = 0.0f;
 int keyboardPartFrame = -1;
-const ImGuiContext* keyboardPartIn = nullptr;
+std::uint64_t keyboardPartIn = 0; ///< its context's key
 
 /// `a` and `b`, opposite insets, scaled down together to fit in `extent` (a window smaller than its bars).
 void fit(float& a, float& b, float extent) {
@@ -100,7 +101,7 @@ void applySafeArea() {
     }
     keyboardPart = 0.0f;
     keyboardPartFrame = ImGui::GetFrameCount();
-    keyboardPartIn = ImGui::GetCurrentContext();
+    keyboardPartIn = contextKey();
     const float keyboardInset = keyboard::inset();
     if (in.empty() && keyboardInset <= 0.0f) return;
     auto* vp = static_cast<ImGuiViewportP*>(ImGui::GetMainViewport());
@@ -125,8 +126,7 @@ void applySafeArea() {
 
 float keyboardOverlap() {
     if (!ImGui::GetCurrentContext()) return 0.0f;
-    return keyboardPartIn == ImGui::GetCurrentContext() && keyboardPartFrame == ImGui::GetFrameCount() ? keyboardPart
-                                                                                                         : 0.0f;
+    return keyboardPartIn == contextKey() && keyboardPartFrame == ImGui::GetFrameCount() ? keyboardPart : 0.0f;
 }
 
 SafeInsets safeAreaInsets() {

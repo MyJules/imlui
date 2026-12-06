@@ -4,6 +4,7 @@ export module imlui.widgets.placement;
 import std;
 
 import imgui;
+import imlui.runtime.context_key;
 import imlui.runtime.item_size;
 import imlui.runtime.layout_box;
 
@@ -67,9 +68,9 @@ std::pair<ImVec2, ImVec2> windowWorkArea() {
 
 namespace {
 
-/// reserveBottomEdge()'s record: the highest top edge reserved on `frame` of `context`.
+/// reserveBottomEdge()'s record: the highest top edge reserved on `frame` of `context` (its contextKey()).
 struct BottomReserve {
-    const ImGuiContext* context = nullptr;
+    std::uint64_t context = 0;
     int frame = -1;
     float top = 0.0f;
 };
@@ -91,7 +92,7 @@ std::pair<ImVec2, ImVec2> bleedIntoSafeArea(ImVec2 min, ImVec2 max, SafeAreaEdge
 }
 
 void reserveBottomEdge(float top) {
-    const ImGuiContext* context = ImGui::GetCurrentContext();
+    const std::uint64_t context = contextKey();
     const int frame = ImGui::GetFrameCount();
     if (bottomReserve.context == context && bottomReserve.frame == frame) {
         bottomReserve.top = std::min(bottomReserve.top, top);
@@ -106,7 +107,7 @@ float overlayBottom() {
     // This frame's record, or the last frame's when the navigation renders after the overlay.
     const int frame = ImGui::GetFrameCount();
     const BottomReserve& r = bottomReserve;
-    if (r.context != ImGui::GetCurrentContext() || (r.frame != frame && r.frame != frame - 1)) return bottom;
+    if (r.context != contextKey() || (r.frame != frame && r.frame != frame - 1)) return bottom;
     return std::min(bottom, std::max(r.top, vp->WorkPos.y));
 }
 

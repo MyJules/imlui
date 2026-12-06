@@ -13,6 +13,7 @@ import std;
 
 import lua;
 import imgui;
+import imlui.runtime.context_key;
 import imlui.theme.dpi;
 import imlui.widgets;
 import imlui.skin;
@@ -196,7 +197,7 @@ private:
         std::vector<Culling::Child> children;
     };
     struct CullMemos {
-        ImGuiContext* context = nullptr;
+        std::uint64_t context = 0; ///< the key of the ImGui context the memos are of (contextKey())
         int swept = 0;
         IdMap<std::unique_ptr<CullMemo>> byId; ///< (a Culling points into its memo: they stay put)
     };
@@ -549,9 +550,9 @@ Renderer::Culling::Culling(Renderer& renderer, const Node& node, float width)
     if (!m_pins) return;
     CullMemos& memos = renderer.m_cullMemos;
     const int frame = ImGui::GetFrameCount();
-    if (memos.context != ImGui::GetCurrentContext()) {
+    if (memos.context != contextKey()) {
         memos.byId.clear();
-        memos.context = ImGui::GetCurrentContext();
+        memos.context = contextKey();
         memos.swept = frame;
     }
     // Containers that stopped rendering leave their memo: dropped once it is old, checked every keepFrames (and at

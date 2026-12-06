@@ -15,6 +15,7 @@ export module imlui.ui.culling;
 import std;
 
 import imgui;
+import imlui.runtime.context_key;
 import imlui.theme.dpi;
 import imlui.runtime.id_map;
 import imlui.diag.cache_registry;
@@ -85,14 +86,14 @@ std::uint64_t nonVisualCount = 0;
 constexpr std::size_t minPinSweep = 256;
 
 struct Pins {
-    ImGuiContext* context = nullptr;
+    std::uint64_t context = 0;               ///< the key of the ImGui context the pins are of (contextKey())
     IdMap<int> frames;                       ///< child ID -> last frame it was pinned (looked up for every child)
     std::size_t sweepAt = minPinSweep;       ///< frames.size() that makes pin() sweep
 };
 Pins pins; // main thread only, like all ImGui code
 
 IdMap<int>& pinFrames() {
-    ImGuiContext* context = ImGui::GetCurrentContext();
+    const std::uint64_t context = contextKey();
     if (pins.context != context) {
         pins.frames.clear();
         pins.context = context;
@@ -197,7 +198,7 @@ namespace {
 // The cache registry (imlui.diag.cache_registry): its size and bound.
 const bool registeredPins =
     diag::registerCache("cull.pins", diag::Bound::swept(minPinSweep), [](const diag::CacheContext&) {
-        if (pins.context != ImGui::GetCurrentContext()) return diag::CacheSize{};
+        if (pins.context == 0 || pins.context != contextKey()) return diag::CacheSize{};
         return diag::CacheSize{.entries = pins.frames.size(), .bytes = pins.frames.bytes()};
     });
 

@@ -31,6 +31,7 @@ import std;
 
 import lua;
 import imgui;
+import imlui.runtime.context_key;
 import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.lua.value;
@@ -143,8 +144,7 @@ struct State {
 };
 
 struct Store {
-    ImGuiContext* context = nullptr;
-    int lastFrame = 0;
+    std::uint64_t context = 0; ///< the key of the ImGui context the states are of (contextKey())
     /// Looked up for every element with an `enter` or `exit` rendered. Each State in a node of its own: a pointer to
     /// one is kept across Lua calls (parse() reads bindings), where a collected element's ~Element may forget() another
     /// one, and an IdMap erase moves its values.
@@ -164,16 +164,13 @@ char treeFrameKey = 0;
 /// The open EnterScopes, innermost last: whether each one's element is entering on this frame. Main thread only.
 std::vector<bool> enterScopes;
 
-/// The states of the current context: emptied when the context changed (or its frame count went back: a new one where
-/// a destroyed one was), as their frames are another context's.
+/// The states of the current context: emptied when the context changed, as their frames are another context's.
 IdMap<std::unique_ptr<State>>& states() {
-    const int frame = ImGui::GetFrameCount();
     Store& s = store();
-    if (s.context != ImGui::GetCurrentContext() || frame < s.lastFrame) {
+    if (s.context != contextKey()) {
         s.byId.clear();
-        s.context = ImGui::GetCurrentContext();
+        s.context = contextKey();
     }
-    s.lastFrame = frame;
     return s.byId;
 }
 

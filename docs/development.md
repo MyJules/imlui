@@ -1288,7 +1288,7 @@ pass, `embedded` among them: without it, the library's files come from the sourc
 
 | Member | What |
 |---|---|
-| `HeadlessFrame{}` / `HeadlessFrame{{.width = ..., .height = ..., .deltaTime = ..., .builtins = true}}` | Creates an ImGui context with no window, backend or GPU (`RendererHasTextures`, so fonts aren't prebuilt; `RendererHasVtxOffset`, so a window may hold more than 64k vertices, like the OpenGL 3 backend), a `TypeRegistry` and a `Renderer`. It mounts `imlui:/` on `IMLUI_RESOURCES_DIR` (`src/resources/`) and `imlui:/fonts/` on `IMLUI_FONT_DIR` (`external/fonts`), or the library's embedded files with `.embedded = true`, and loads the Roboto text fonts and the icon fonts (Material Icons, Fluent UI System Icons) through those resources into the context, like the engine, so the widgets measure and draw as in the app; tests don't load fonts themselves. `builtins` registers the built-in element types first, like the engine. `fullDebug` gives the test scripts the whole `debug` library (`NativeHooks::fullDebug`, as `EngineConfig::fullDebugLibrary` does in an app); without it they get `debug.traceback` alone, as shipped, in every build: for the tests that use it to reach what the DSL and C++ hide. Frames don't apply a pending theme: call `applyPendingTheme()` between frames to apply one (it also switches the theme's fonts; see `fonts_test.cpp`), and set the default theme back at the end. |
+| `HeadlessFrame{}` / `HeadlessFrame{{.width = ..., .height = ..., .deltaTime = ..., .builtins = true}}` | Creates an ImGui context with no window, backend or GPU (`RendererHasTextures`, so fonts aren't prebuilt; `RendererHasVtxOffset`, so a window may hold more than 64k vertices, like the OpenGL 3 backend), a `TypeRegistry` and a `Renderer`. It mounts `imlui:/` on `IMLUI_RESOURCES_DIR` (`src/resources/`) and `imlui:/fonts/` on `IMLUI_FONT_DIR` (`external/fonts`), or the library's embedded files with `.embedded = true`, and loads the Roboto text fonts and the icon fonts (Material Icons, Fluent UI System Icons) through those resources into the context, like the engine, so the widgets measure and draw as in the app; tests don't load fonts themselves. `builtins` registers the built-in element types first, like the engine. `fullDebug` gives the test scripts the whole `debug` library (`NativeHooks::fullDebug`, as `EngineConfig::fullDebugLibrary` does in an app); without it they get `debug.traceback` alone, as shipped, in every build: for the tests that use it to reach what the DSL and C++ hide. Frames don't apply a pending theme: call `applyPendingTheme()` between frames to apply one (it also switches the theme's fonts; see `fonts_test.cpp`); the harness sets the default theme back when it goes (see the isolation notes below). |
 | `registerType<T>(name)`, `renderer()`, `types()` | Register element types before the Lua state starts; the renderer (window title) and the registry. |
 | `resources()`, `loadedResources()` | The harness's `Resources`: mount more (`app:/` on a `test::TempDir`) before the state starts. The names the Lua state read or loaded. |
 | `images()` | The harness's `ImageCache`, which `Image` elements draw from (decoding from `resources()`). Its textures stay `WantCreate`: there is no backend. `renderFrame` ends with its `collect()`, like the Engine, so the byte budget applies. Without a backend the pixels stay in the texture (they're freed only once a texture's status is `OK`; a test that pretends an upload sets it). It decodes synchronously unless a test calls `setAsync(true)`; then `waitForPending()` waits for the background decodes and takes their results (they also post a frame request, one for the results the main thread takes together: `clearPosted()` afterwards). Test images live in `tests/data/` (`IMLUI_TEST_DATA_DIR`): mount `app:/` on it, or copy one into a `TempDir` with `write`. |
@@ -1304,6 +1304,26 @@ pass, `embedded` among them: without it, the library's files come from the sourc
 
 Script errors go to `luaui::errors()`, which the harness clears when it's created and destroyed. One harness at a
 time (ImGui's context, the font pointers and the error list are global; every harness loads its own fonts).
+
+What one test leaves must not reach the next (the suite runs ~2000 tests in one process, in any order with
+`--gtest_shuffle`). The harness isolates the global state that every test touches:
+
+- **The platform's input.** It starts and ends with `pointer::reset()`, `touch::reset()` and `keyboard::reset()`
+  (pen samples, fingers, a touch gesture or fling, the on-screen keyboard), as a new process would; a new Lua state
+  already drops the injected finger, pen, safe area, keyboard, permissions and notifications (`registerNative`).
+- **The theme.** It is global (`imlui.theme.theme`): a harness that applied a theme, or left one pending, sets the
+  default theme back when it goes (`setTheme(Theme{})` and `applyPendingTheme()` in its context). A test may still
+  restore it itself; the harness only does so when the theme changed.
+- **Per-context stores.** A store kept outside the ImGui context (the layout cache, the animated values, the Back
+  press taken on a frame, the keyboard's reveal, the docking names, ...) tells contexts apart by `contextKey()`
+  (`imlui.runtime.context_key`), never by the context's address: the allocator often places a harness's context
+  where the last one was, and a store that compared addresses took the new context, whose frames count from 0
+  again, for the old one. The harness calls `forgetContext()` before it destroys its context. A new store keyed by
+  context uses `contextKey()` too.
+
+Hunting a leak between tests: run the suite with `--gtest_shuffle --gtest_random_seed=<n>` (and `--gtest_repeat`), and
+bisect the tests that run before the failing one with `--gtest_filter` (whole suites first, then single tests) until
+one test alone before it makes it fail.
 
 Two test elements in `tests/support/` are shared by the element tests; register them under any name
 (`h.registerType<test::LastItemProbe>("Probe")`):
