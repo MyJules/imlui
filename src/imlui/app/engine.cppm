@@ -557,7 +557,7 @@ bool Engine::runWindow(const platform::Window::Config& wc) {
     // The script's theme now, so the title bar has its colors before the window first shows.
     if (applyPendingTheme()) watchThemeFonts();
     syncTitleBar();
-    m_window.show();
+    if (m_config.window.visible) m_window.show(); // else the host shows it
     // The root's maximized / fullscreen: from its normal size (centered above), which a restore then returns to. Noted
     // now: no frame sees the window at that size before it maximizes.
     m_normalSize = m_window.scaledSize();

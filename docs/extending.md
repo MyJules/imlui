@@ -1296,6 +1296,9 @@ config.resources.mount("plugin:/", std::make_shared<imlui::DirectoryMount>("plug
 imlui::Engine engine{std::move(config)};
 ```
 
+`config.window.visible = false` starts the app with its window hidden: the script and the frame loop run, and the host
+shows the window when it wants to (an app that starts with the computer and waits for a key).
+
 To carry files inside the executable, list them in a resource manifest (a Lua file, see
 [Architecture](architecture.md#resource-manifests)) and embed them with `imlui_add_resources`
 (`cmake/ImluiResources.cmake`). Each call generates a module `imlui.embedded.<name>` whose `packages()` (one per

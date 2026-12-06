@@ -17,6 +17,8 @@ struct EngineConfig {
     /// into the font files; the Engine keeps it for its whole lifetime.
     Resources resources;
     std::string entry = "app:/main.lua"; ///< the main UI script, a full resource name
+    /// `window.visible = false`: the window stays hidden until the host shows it (an app that starts in the background);
+    /// the script and the frame loop run as always.
     platform::Window::Config window;
     /// Reload when a Lua file in a mutable mount (a directory) changes: scanned on the background pool every 400 ms,
     /// and not at all when no mount can change (Resources::mayChange: only embedded files and .pak archives).
