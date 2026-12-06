@@ -4,6 +4,11 @@
 // A Theme is plain data. Lua builds one (see imlui.lua.theme_table and
 // src/resources/imlui/_dsl/scripts.lua `ui.theme{}`), can override any color role, any raw ImGui
 // color and any ImGuiStyle field, or pick a non-material preset entirely.
+//
+// A theme names its design (`theme { design = "fluent" }`); what the theme layer draws with under a design (its
+// default seed, tokens, type scale, fonts, icon set and ImGui style) is the Design registered under that name
+// (registerDesign(), or imlui.skin.registry's registerSkin(name, design, factory)), Material's when none is. The
+// theme layer knows no design by name but Material, the default: each design's data lives with its skin.
 export module imlui.theme.theme;
 
 import std;
@@ -11,8 +16,6 @@ import std;
 import imgui;
 import imlui.color;
 import imlui.theme.dpi;
-import imlui.theme.fluent_colors;
-import imlui.theme.fluent_fonts;
 import imlui.theme.font_library;
 import imlui.theme.icons;
 import imlui.theme.scheme;
@@ -22,8 +25,8 @@ import imlui.theme.typography;
 
 export namespace imlui {
 
-/// How ImGui's own style is set: from the scheme (Material, or the Fluent colors under design "fluent"), or one of
-/// ImGui's stock styles. Its Lua names ("material", "imgui-dark", ...) are in imlui.ui.enum_names.
+/// How ImGui's own style is set: by the design (Design::imguiStyle; Material's maps the scheme), or one of ImGui's
+/// stock styles. Its Lua names ("material", "imgui-dark", ...) are in imlui.ui.enum_names.
 enum class ThemePreset { Material, ImguiDark, ImguiLight, ImguiClassic };
 
 struct Theme {
@@ -42,11 +45,11 @@ struct Theme {
     /// Only the name is kept here: the widgets import the theme and the skins import the widgets, so imlui.skin
     /// resolves it (skin(), after the theme changed). An unknown name draws Material.
     std::string design = "material";
-    /// Overrides of the design's SkinTokens, by name, applied in order over its defaults (the skin's tokens():
-    /// materialTokensFor() or fluentTokensFor()). Each must pass tokenProblem(); setTheme() drops one that doesn't.
+    /// Overrides of the design's SkinTokens, by name, applied in order over its defaults (designTokens(), what the
+    /// skin's tokens() draws with). Each must pass tokenProblem(); setTheme() drops one that doesn't.
     std::vector<TokenOverride> tokens;
-    /// Under Material, ImGuiStyle maps the scheme and the Material tokens (materialTokensFor()); design "fluent" maps
-    /// the Fluent colors and its tokens instead.
+    /// Under Material, the design maps the theme onto ImGuiStyle (Design::imguiStyle: Material's maps the scheme and
+    /// the tokens, Fluent's its own colors and tokens).
     ThemePreset preset = ThemePreset::Material;
     Color seed = *parseHex("#6750A4");
     bool dark = true;
@@ -81,20 +84,55 @@ inline constexpr float maxFontScale = 4.0f;
 /// the frame it was computed on (a color role resolved by a property sync, the active skin) compares it.
 [[nodiscard]] std::uint64_t themeGeneration();
 
-/// The tokens design "fluent" draws with under `t`: fluentTokens() with `t.tokens` applied.
-[[nodiscard]] SkinTokens fluentTokensFor(const Theme& t);
-/// The key color of the Fluent brand ramp under `t`: the scheme's `primary` when the theme overrides it (`colors = {
-/// primary = ... }`), else the seed (with dynamic color on Android 12+, the system's primary).
-[[nodiscard]] Color fluentBrandKey(const Theme& t);
-/// The Fluent colors design "fluent" draws with under `t`: fluent::colorsFor(fluentBrandKey(t), t.dark).
-[[nodiscard]] fluent::Colors fluentColorsFor(const Theme& t);
-/// The tokens the Material skin draws with under `t`: materialTokens() with the overlay radius of `t.shape`
-/// (extraLarge, a dialog's corners), then `t.tokens` applied.
-[[nodiscard]] SkinTokens materialTokensFor(const Theme& t);
+/// A design, as the theme layer sees it: what a theme with `design = <name>` draws with besides the skin's own
+/// drawing. Registered by name (registerDesign(); a skin brings its own with imlui.skin.registry's
+/// registerSkin(name, design, factory)). A default Design is Material's: a new one starts from it and sets what
+/// differs. Each part applies from the next theme applied (applyPendingTheme()).
+struct Design {
+    /// The seed of a Lua theme with this design and no `seed` of its own (Fluent: its web brand, #0F6CBD); nothing:
+    /// the Theme's default (#6750A4). A theme's `seed` wins.
+    std::optional<Color> seed;
+    /// The design's tokens under a theme, before the theme's `tokens` overrides (designTokens() applies them); empty:
+    /// Material's, materialTokens() with the overlay radius of the theme's `shape.extraLarge`.
+    std::function<SkinTokens(const Theme&)> tokens;
+    /// Its type ramp on the text styles: each style's size, weight and line height.
+    TypeScale typeScale = materialTypeScale();
+    /// The Regular and Medium faces (resource names) for the type-scale faces a theme's `fonts` leaves unset; empty:
+    /// Roboto.
+    std::string regularFont;
+    std::string mediumFont;
+    /// Its icons, for the Material icon names it maps (the others stay Material Icons); null: Material Icons only.
+    std::shared_ptr<const IconSet> icons;
+    /// Maps a theme onto ImGuiStyle under the "material" preset, so raw ImGui (scrollbars, popups, InputText, trees,
+    /// menu bars) matches the design; empty: Material's, materialImGuiStyle(). Called on a fresh ImGuiStyle, before
+    /// the theme's `style` and `imguiColors` overrides and the DPI scale.
+    std::function<void(const Theme&, ImGuiStyle&)> imguiStyle;
+};
 
-/// The fonts `t` draws with (applyPendingTheme() uses them): its `fonts`, and under design "fluent" the bundled Selawik
-/// faces (fluentRegularFont, fluentMediumFont) for the type-scale faces it leaves unset. Under any other design
-/// `t.fonts` as they are (Roboto for the unset faces).
+/// Registers `design` under `name`, replacing a design of that name ("material", the fallback, included). When it is
+/// the design of the theme in effect, that theme is applied again at the next applyPendingTheme(). Main thread only.
+void registerDesign(std::string name, Design design);
+/// Whether a design is registered under `name` ("material" always is).
+[[nodiscard]] bool hasDesign(std::string_view name);
+/// The design registered under `name`, else Material's. The reference is valid until the next registerDesign().
+[[nodiscard]] const Design& designFor(std::string_view name);
+
+/// The tokens `t`'s design draws with: its Design::tokens under `t`, with `t.tokens` applied (Skin::tokens()'s
+/// default).
+[[nodiscard]] SkinTokens designTokens(const Theme& t);
+/// The key color of `t`, what a design that makes its own palette builds it from (Fluent's brand ramp): the scheme's
+/// `primary` when the theme overrides it (`colors = { primary = ... }`), else the seed (with dynamic color on
+/// Android 12+, the system's primary).
+[[nodiscard]] Color keyColor(const Theme& t);
+
+/// Material's mapping of `t` onto `st`: the scheme's colors and the spacing and shape scale (without the tokens), the
+/// start of Material's ImGui style and of a design's that builds on it (Fluent's).
+void applySchemeStyle(const Theme& t, ImGuiStyle& st);
+/// Material's ImGui style (Design::imguiStyle's default): applySchemeStyle(), then designTokens(t) over its geometry.
+void materialImGuiStyle(const Theme& t, ImGuiStyle& st);
+
+/// The fonts `t` draws with (applyPendingTheme() uses them): its `fonts`, and its design's faces (Design::regularFont,
+/// mediumFont) for the type-scale faces it leaves unset (Roboto when the design has none).
 [[nodiscard]] FontSet designFonts(const Theme& t);
 
 /// Schedules `t` to become the theme at the start of the next frame
@@ -144,7 +182,9 @@ constexpr std::array<FloatField, 13> lineWidthFields{
     &ImGuiStyle::InputTextCursorSize,
 };
 
-void applyMaterial(const Theme& t, ImGuiStyle& st) {
+} // namespace
+
+void applySchemeStyle(const Theme& t, ImGuiStyle& st) {
     const Scheme& s = t.scheme;
     const float sp = t.spacing;
     st.WindowPadding = {sp * 2, sp * 2};
@@ -247,13 +287,13 @@ void applyMaterial(const Theme& t, ImGuiStyle& st) {
     set(ImGuiCol_DockingEmptyBg, s.surface);
 }
 
-/// Any design but "fluent" under the "material" preset: the tokens the Material skin draws with (materialTokensFor(),
-/// Skin::tokens()'s default) over applyMaterial()'s geometry. Each value is Material's relative to its token, as the
-/// md:: widgets' metrics are (a padding scales with paddingX, Material's 24dp being 1; a height moves with
-/// controlHeight), so with no token overrides the style is applyMaterial()'s exactly. The theme's `spacing` and
-/// `shape` still set the rest.
-void applyMaterialTokens(const Theme& t, ImGuiStyle& st) {
-    const SkinTokens k = materialTokensFor(t);
+// The tokens the skin draws with (designTokens(), Skin::tokens()'s default) over applySchemeStyle()'s geometry. Each
+// value is Material's relative to its token, as the md:: widgets' metrics are (a padding scales with paddingX,
+// Material's 24dp being 1; a height moves with controlHeight), so with Material's tokens and no overrides the style is
+// applySchemeStyle()'s exactly. The theme's `spacing` and `shape` still set the rest.
+void materialImGuiStyle(const Theme& t, ImGuiStyle& st) {
+    applySchemeStyle(t, st);
+    const SkinTokens k = designTokens(t);
     const SkinTokens m = materialTokens();
     const float sp = t.spacing;
     const float d = k.density;
@@ -283,88 +323,14 @@ void applyMaterialTokens(const Theme& t, ImGuiStyle& st) {
     st.SeparatorTextBorderSize = k.strokeWidth;
 }
 
-/// Design "fluent" under the "material" preset: the Material mapping, then the Fluent colors and the tokens' geometry
-/// over it, so raw ImGui (scrollbars, popups, InputText, trees, menu bars) matches the Fluent controls.
-void applyFluent(const Theme& t, ImGuiStyle& st) {
-    applyMaterial(t, st);
-    const SkinTokens k = fluentTokensFor(t);
-    const fluent::Colors c = fluentColorsFor(t);
-    const float pad = k.paddingX * k.density;
-    // ImGui's frame height is the font size (16dp base, times fontScale) plus twice FramePadding.y.
-    const float frameY = std::max(0.0f, (k.controlHeight * k.density - 16.0f * t.fontScale) * 0.5f);
-    st.FramePadding = {pad, frameY};
-    st.ItemInnerSpacing = {k.gap * k.density, st.ItemInnerSpacing.y};
-    // Fluent 2 rounds dialogs with borderRadiusXLarge (overlayRadius) and menus, popovers and cards with
-    // borderRadiusMedium, a control's (controlRadius).
-    st.WindowRounding = k.overlayRadius;
-    st.ChildRounding = k.controlRadius;
-    st.PopupRounding = k.controlRadius;
-    st.FrameRounding = k.controlRadius;
-    st.TabRounding = k.controlRadius;
-    st.GrabRounding = k.controlRadius;
-    st.WindowBorderSize = k.strokeWidth;
-    st.PopupBorderSize = k.strokeWidth;
-    st.FrameBorderSize = k.strokeWidth;
-    st.ChildBorderSize = k.strokeWidth;
-    st.TabBarOverlineSize = 0;
+namespace {
 
-    ImVec4* col = st.Colors;
-    auto set = [&](ImGuiCol idx, Color v) { col[idx] = v.vec4(); };
-    const Color clear{0, 0, 0, 0};
-    set(ImGuiCol_Text, c.neutralForeground1);
-    set(ImGuiCol_TextDisabled, c.neutralForegroundDisabled);
-    set(ImGuiCol_WindowBg, c.neutralBackground2);
-    set(ImGuiCol_ChildBg, clear);
-    set(ImGuiCol_PopupBg, c.neutralBackground1);
-    set(ImGuiCol_InputTextCursor, c.neutralForeground1);
-    set(ImGuiCol_Border, c.neutralStroke2);
-    set(ImGuiCol_FrameBg, c.neutralBackground1);
-    set(ImGuiCol_FrameBgHovered, c.neutralBackground1Hover);
-    set(ImGuiCol_FrameBgActive, c.neutralBackground1);
-    set(ImGuiCol_TitleBg, c.neutralBackground2);
-    set(ImGuiCol_TitleBgActive, c.neutralBackground2);
-    set(ImGuiCol_TitleBgCollapsed, c.neutralBackground2);
-    set(ImGuiCol_MenuBarBg, c.neutralBackground2);
-    set(ImGuiCol_ScrollbarBg, clear);
-    set(ImGuiCol_ScrollbarGrab, c.neutralStrokeAccessible);
-    set(ImGuiCol_ScrollbarGrabHovered, c.neutralStrokeAccessibleHover);
-    set(ImGuiCol_ScrollbarGrabActive, c.neutralStrokeAccessiblePressed);
-    set(ImGuiCol_CheckMark, c.compoundBrandForeground1);
-    set(ImGuiCol_SliderGrab, c.compoundBrandBackground);
-    set(ImGuiCol_SliderGrabActive, c.compoundBrandBackgroundPressed);
-    set(ImGuiCol_Button, c.neutralBackground1);
-    set(ImGuiCol_ButtonHovered, c.neutralBackground1Hover);
-    set(ImGuiCol_ButtonActive, c.neutralBackground1Pressed);
-    set(ImGuiCol_Header, c.subtleBackgroundSelected);
-    set(ImGuiCol_HeaderHovered, c.subtleBackgroundHover);
-    set(ImGuiCol_HeaderActive, c.subtleBackgroundPressed);
-    set(ImGuiCol_Separator, c.neutralStroke2);
-    set(ImGuiCol_SeparatorHovered, c.neutralStrokeAccessible);
-    set(ImGuiCol_SeparatorActive, c.compoundBrandStroke);
-    set(ImGuiCol_ResizeGrip, clear);
-    set(ImGuiCol_ResizeGripHovered, c.neutralStrokeAccessible);
-    set(ImGuiCol_ResizeGripActive, c.compoundBrandStroke);
-    set(ImGuiCol_Tab, clear);
-    set(ImGuiCol_TabHovered, c.subtleBackgroundHover);
-    set(ImGuiCol_TabSelected, c.neutralBackground1);
-    set(ImGuiCol_TabSelectedOverline, c.compoundBrandStroke);
-    set(ImGuiCol_TabDimmed, clear);
-    set(ImGuiCol_TabDimmedSelected, c.neutralBackground1);
-    set(ImGuiCol_TabDimmedSelectedOverline, clear);
-    set(ImGuiCol_PlotLines, c.brandBackground);
-    set(ImGuiCol_PlotHistogram, c.brandBackground);
-    set(ImGuiCol_TableHeaderBg, c.neutralBackground1Hover);
-    set(ImGuiCol_TableBorderStrong, c.neutralStroke2);
-    set(ImGuiCol_TableBorderLight, c.neutralStroke2);
-    set(ImGuiCol_TableRowBg, clear);
-    set(ImGuiCol_TableRowBgAlt, c.neutralBackground1Hover);
-    set(ImGuiCol_TextLink, c.brandForegroundLink);
-    set(ImGuiCol_TextSelectedBg, c.brandBackground.withAlpha(0.4f));
-    set(ImGuiCol_NavCursor, c.strokeFocus2);
-    set(ImGuiCol_NavWindowingDimBg, c.backgroundOverlay);
-    set(ImGuiCol_ModalWindowDimBg, c.backgroundOverlay);
-    set(ImGuiCol_DockingPreview, c.brandBackground.withAlpha(0.3f));
-    set(ImGuiCol_DockingEmptyBg, c.neutralBackground2);
+/// The design every theme starts with, and the fallback of an unregistered name.
+constexpr std::string_view materialDesign = "material";
+
+std::map<std::string, Design, std::less<>>& designs() {
+    static std::map<std::string, Design, std::less<>> registered{{std::string{materialDesign}, Design{}}};
+    return registered;
 }
 
 void applyNow(const Theme& t) {
@@ -375,12 +341,10 @@ void applyNow(const Theme& t) {
     case ThemePreset::ImguiClassic: ImGui::StyleColorsClassic(&st); break;
     case ThemePreset::ImguiDark: ImGui::StyleColorsDark(&st); break;
     case ThemePreset::Material:
-        if (t.design == fluent::designName)
-            applyFluent(t, st);
-        else {
-            applyMaterial(t, st);
-            applyMaterialTokens(t, st);
-        }
+        if (const Design& design = designFor(t.design); design.imguiStyle)
+            design.imguiStyle(t, st);
+        else
+            materialImGuiStyle(t, st);
         break;
     }
 
@@ -421,22 +385,38 @@ void applyNow(const Theme& t) {
 } // namespace
 
 const Theme& theme() { return currentTheme; }
-SkinTokens fluentTokensFor(const Theme& t) { return applyTokenOverrides(fluentTokens(), t.tokens); }
 
-Color fluentBrandKey(const Theme& t) {
+void registerDesign(std::string name, Design design) {
+    const bool inEffect = generation > 0 && name == currentTheme.design;
+    designs().insert_or_assign(std::move(name), std::move(design));
+    // The theme in effect was applied with the design this one replaces: apply it again (unless another is pending).
+    if (inEffect && !pendingTheme) pendingTheme = currentTheme;
+}
+
+bool hasDesign(std::string_view name) { return designs().contains(name); }
+
+const Design& designFor(std::string_view name) {
+    auto& registered = designs();
+    auto it = registered.find(name);
+    if (it == registered.end()) it = registered.find(materialDesign); // always there: replaced, never removed
+    return it->second;
+}
+
+SkinTokens designTokens(const Theme& t) {
+    const Design& design = designFor(t.design);
+    if (design.tokens) return applyTokenOverrides(design.tokens(t), t.tokens);
+    SkinTokens base = materialTokens();
+    base.overlayRadius = t.shape.extraLarge;
+    return applyTokenOverrides(base, t.tokens);
+}
+
+Color keyColor(const Theme& t) {
     // generateScheme() caches its last few schemes: the theme's own was made from this seed already. A dynamic scheme
     // wasn't: its own primary is kept with it.
     const Color generated = t.dynamicPrimary ? *t.dynamicPrimary : generateScheme(t.seed, t.dark).primary;
     return t.scheme.primary != generated ? t.scheme.primary : t.seed;
 }
 
-fluent::Colors fluentColorsFor(const Theme& t) { return fluent::colorsFor(fluentBrandKey(t), t.dark); }
-
-SkinTokens materialTokensFor(const Theme& t) {
-    SkinTokens base = materialTokens();
-    base.overlayRadius = t.shape.extraLarge;
-    return applyTokenOverrides(base, t.tokens);
-}
 std::uint64_t themeGeneration() { return generation; }
 
 void setTheme(Theme t) {
@@ -464,9 +444,9 @@ void setTheme(Theme t) {
 
 FontSet designFonts(const Theme& t) {
     FontSet set = t.fonts;
-    if (t.design != fluent::designName) return set;
-    if (set.regular.empty()) set.regular = fluentRegularFont;
-    if (set.medium.empty()) set.medium = fluentMediumFont;
+    const Design& design = designFor(t.design);
+    if (set.regular.empty()) set.regular = design.regularFont;
+    if (set.medium.empty()) set.medium = design.mediumFont;
     return set;
 }
 
@@ -476,10 +456,10 @@ bool applyPendingTheme() {
     pendingTheme.reset();
     ++generation;
     applyNow(currentTheme);
-    const bool fluentDesign = currentTheme.design == fluent::designName;
-    useTypeScale(fluentDesign ? TypeScale::Fluent : TypeScale::Material);
+    const Design& design = designFor(currentTheme.design);
+    useTypeScale(design.typeScale);
     useFontSet(designFonts(currentTheme));
-    useFluentIcons(fluentDesign);
+    useIconSet(design.icons);
     return true;
 }
 

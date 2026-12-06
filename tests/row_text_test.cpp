@@ -82,7 +82,7 @@ std::string text(const std::vector<Glyph>& glyphs) {
 }
 
 /// A design's styles and gaps.
-struct Design {
+struct RowDesign {
     std::string_view name;
     TextStyle headline, trailing, title;
     float gap = 0; ///< between the headline and the trailing text, pixels
@@ -102,7 +102,7 @@ protected:
     }
     void run(std::string_view code) { ASSERT_EQ(m_h.run(code), ""); }
     [[nodiscard]] const Spot& spot(std::string_view name) { return *m_h.instance<Spot>(name); }
-    [[nodiscard]] Design design() const {
+    [[nodiscard]] RowDesign design() const {
         if (GetParam() == "fluent") {
             const fluent::Look l = dynamic_cast<const FluentSkin&>(skin()).look();
             return {"fluent", fluent::bodyStyle, fluent::captionStyle, fluent::bodyStyle, fluent::gap(l)};
@@ -154,7 +154,7 @@ TEST(FitRowText, TheTrailingTextYieldsFirst) {
 // The repro: a ListItem with an icon and trailingText beside an IconButton, at a few widths. The headline never
 // overlaps the trailing text, stays at least the gap from it, ends in an ellipsis when cut, and doesn't vanish.
 TEST_P(RowTextTest, ListItemHeadlineYieldsToNothingButEllipsizes) {
-    const Design d = design();
+    const RowDesign d = design();
     for (const float width : {160.0f, 200.0f, 240.0f, 320.0f, 480.0f}) {
         SCOPED_TRACE(std::format("{} at {}dp", d.name, width));
         const auto [lo, hi] =
@@ -180,7 +180,7 @@ TEST_P(RowTextTest, ListItemHeadlineYieldsToNothingButEllipsizes) {
 
 // A long trailing text is cut too, the headline keeping its share.
 TEST_P(RowTextTest, LongTrailingTextIsCut) {
-    const Design d = design();
+    const RowDesign d = design();
     const auto [lo, hi] =
         layOut(R"(ListItem { "Microphone", trailingText = "A rather long source name here" })", dp(260));
     const std::vector<Glyph> head = glyphsIn(d.headline, lo, hi);
@@ -195,7 +195,7 @@ TEST_P(RowTextTest, LongTrailingTextIsCut) {
 // A NavigationItem's label ends before its badge, cut with an ellipsis; a Section's title before its expand icon (or
 // its end padding).
 TEST_P(RowTextTest, NavigationLabelsAndSectionTitlesAreCut) {
-    const Design d = design();
+    const RowDesign d = design();
     {
         const auto [lo, hi] = layOut(
             R"(NavigationItem { "Notifications and alerts", icon = "notifications", badge = "12", width = 180 })",

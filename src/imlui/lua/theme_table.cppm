@@ -7,7 +7,6 @@ import imgui;
 import lua;
 import lua.stack_guard;
 import imlui.color;
-import imlui.theme.fluent_colors;
 import imlui.theme.font_library;
 import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
@@ -143,8 +142,8 @@ void readBase(lua::State* state, int idx, Theme& t) {
         }
     }
     lua::pop(state);
-    // Design "fluent" without a seed takes Fluent 2's web brand (#0F6CBD), so its brand ramp is Fluent's own.
-    if (t.design == fluent::designName) t.seed = fluent::webBrandKey;
+    // A design with a seed of its own starts from it (Fluent: its web brand, #0F6CBD, so its brand ramp is Fluent's).
+    if (const std::optional<Color>& seed = designFor(t.design).seed) t.seed = *seed;
     // The seed has no scheme of its own yet, so its roles come from the current theme.
     if (lua::getfield(state, idx, "seed") != lua::Type::Nil) {
         if (auto c = colorAt(state, lua::gettop(state), theme().scheme))

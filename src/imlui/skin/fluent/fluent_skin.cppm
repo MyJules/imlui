@@ -1,10 +1,11 @@
 // FluentSkin: the Fluent 2 look (Fluent UI React v9's web flavour, the same on every OS), registered as "fluent"
 // (`theme { design = "fluent" }`).
 //
-// Driven by its tokens (fluentTokens() with the theme's `tokens` overrides) and its colors (Fluent 2's alias tokens,
-// the brand ramp made from the theme's seed or primary, imlui.theme.fluent_colors). Each control it draws lives in a
-// module of free functions under src/imlui/skin/fluent/ taking a fluent::Look; the overrides here are one-line
-// forwards. A control it doesn't override yet stays Material.
+// Driven by its tokens (fluent::tokens() with the theme's `tokens` overrides) and its colors (Fluent 2's alias tokens,
+// the brand ramp made from the theme's seed or primary, imlui.skin.fluent.colors). The rest of the Fluent design (its
+// seed, type ramp, fonts, icons and ImGui style) is imlui.skin.fluent.design, registered with it. Each control it
+// draws lives in a module of free functions under src/imlui/skin/fluent/ taking a fluent::Look; the overrides here are
+// one-line forwards. A control it doesn't override yet stays Material.
 //
 // The overrides come in three groups, each in its own delimited section (imports, declarations, forwards), so the
 // groups are written in parallel without touching each other's lines: (A) buttons, toggles and ranges, (B) inputs,
@@ -17,9 +18,10 @@ import std;
 import imgui;
 import imlui.color;
 import imlui.skin.base;
+import imlui.skin.fluent.colors;
 import imlui.skin.fluent.common;
+import imlui.skin.fluent.design;
 import imlui.theme.dpi;
-import imlui.theme.fluent_colors;
 import imlui.theme.skin_tokens;
 import imlui.widgets.button;
 import imlui.widgets.card;
@@ -72,10 +74,10 @@ class FluentSkin : public Skin {
 public:
     [[nodiscard]] std::string_view name() const override;
 
-    /// fluentTokens() with the theme's `tokens` overrides (fluentTokensFor(theme())), made again when the theme
+    /// fluent::tokens() with the theme's `tokens` overrides (fluent::tokensFor(theme())), made again when the theme
     /// changes.
     [[nodiscard]] const SkinTokens& tokens() const override;
-    /// The colors the Fluent controls draw with: fluentColorsFor(theme()), made again when the theme changes.
+    /// The colors the Fluent controls draw with: fluent::colorsFor(theme()), made again when the theme changes.
     [[nodiscard]] virtual const fluent::Colors& colors() const;
     /// {tokens(), colors()}: what the forwards pass to the Fluent control functions.
     [[nodiscard]] fluent::Look look() const;

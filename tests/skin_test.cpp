@@ -11,7 +11,10 @@ import imlui.color;
 import imlui.controls;
 import imlui.lua.errors;
 import imlui.skin;
+import imlui.theme.icons;
+import imlui.theme.skin_tokens;
 import imlui.theme.theme;
+import imlui.theme.typography;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
@@ -324,4 +327,74 @@ TEST_F(SkinTest, TheControlsInsideAMaterialCompositeAreTheSkins) {
                   material.spinBox("spin", &value, 0.0, 10.0, 1.0, 0, "Spin", 200.0f, false, {});
               }),
               std::vector<std::string>{});
+}
+
+// A whole design in one call: registerSkin(name, design, factory). `theme { design = name }` takes its seed, its tokens
+// (the base Skin's tokens() included, under the theme's overrides), its type ramp, fonts, icon set and ImGui style; no
+// core code knows it by name.
+TEST_F(SkinTest, ADesignRegisteredWithItsSkin) {
+    Design d;
+    d.seed = *parseHex("#123456");
+    d.tokens = [](const Theme&) {
+        SkinTokens k;
+        k.controlHeight = 36.0f;
+        return k;
+    };
+    d.typeScale = materialTypeScale();
+    d.typeScale[static_cast<std::size_t>(TextStyle::BodyMedium)].size = 15.0f;
+    d.regularFont = "imlui:/fonts/Selawik-Regular.ttf";
+    auto icons = std::make_shared<IconSet>();
+    icons->font = "imlui:/fonts/FluentSystemIcons-Regular.ttf";
+    icons->codepoints = "imlui:/fonts/FluentSystemIcons-Regular.codepoints";
+    icons->names = {{"close", "dismiss"}};
+    icons->sizes = {20};
+    d.icons = icons;
+    d.imguiStyle = [](const Theme& t, ImGuiStyle& st) {
+        materialImGuiStyle(t, st);
+        st.Colors[ImGuiCol_TextLink] = ImVec4{1, 0, 0, 1};
+    };
+    registerSkin("designed", d, [] { return std::make_unique<TestSkin>(); });
+    EXPECT_TRUE(hasSkin("designed"));
+    EXPECT_TRUE(hasDesign("designed"));
+
+    applyTheme(R"(theme { design = "designed", tokens = { gap = 6 } })");
+    EXPECT_TRUE(luaui::errors().empty());
+    EXPECT_EQ(theme().seed, *parseHex("#123456"));
+    EXPECT_FLOAT_EQ(skin().tokens().controlHeight, 36.0f);
+    EXPECT_FLOAT_EQ(skin().tokens().gap, 6.0f);
+    EXPECT_FLOAT_EQ(fontSize(TextStyle::BodyMedium), 15.0f);
+    EXPECT_EQ(designFonts(theme()).regular, "imlui:/fonts/Selawik-Regular.ttf");
+    EXPECT_TRUE(designFonts(theme()).medium.empty()); // Roboto
+    EXPECT_EQ(iconSet(), icons.get());
+    EXPECT_EQ(iconSetName("close"), "dismiss");
+    EXPECT_NE(iconSetCode("close"), 0u);
+    EXPECT_TRUE(iconGlyph("close").centered);
+    EXPECT_FALSE(iconGlyph("home").centered); // unmapped: Material Icons
+    EXPECT_EQ(Color::from(ImGui::GetStyle().Colors[ImGuiCol_TextLink]), (Color{1, 0, 0, 1}));
+    // A theme's own seed wins over the design's.
+    applyTheme(R"(theme { design = "designed", seed = "#006A6A" })");
+    EXPECT_EQ(theme().seed, *parseHex("#006A6A"));
+
+    // Registering the design in effect again applies the theme again with it.
+    d.typeScale[static_cast<std::size_t>(TextStyle::BodyMedium)].size = 17.0f;
+    registerDesign("designed", d);
+    ASSERT_TRUE(applyPendingTheme());
+    EXPECT_FLOAT_EQ(fontSize(TextStyle::BodyMedium), 17.0f);
+
+    // Back to Material: its type scale, no icon set.
+    applyTheme("theme {}");
+    EXPECT_EQ(typeScale(), materialTypeScale());
+    EXPECT_EQ(iconSet(), nullptr);
+}
+
+// A skin registered without a design draws with Material's: tokens, type scale, icons and ImGui style.
+TEST_F(SkinTest, ASkinWithoutADesignTakesMaterials) {
+    EXPECT_FALSE(hasDesign("test"));
+    applyTheme(R"(theme { design = "test" })");
+    EXPECT_EQ(&designFor("test"), &designFor("material"));
+    EXPECT_EQ(skin().tokens(), designTokens(theme()));
+    EXPECT_EQ(skin().tokens().controlHeight, materialTokens().controlHeight);
+    EXPECT_EQ(typeScale(), materialTypeScale());
+    EXPECT_EQ(iconSet(), nullptr);
+    EXPECT_EQ(toHex(theme().seed), "#6750A4");
 }

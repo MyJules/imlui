@@ -13,7 +13,8 @@ import imlui.theme.icons;
 import imlui.theme.system_fonts;
 import imlui.theme.theme;
 import imlui.theme.typography;
-import imlui.theme.fluent_fonts;
+import imlui.skin.fluent.design;
+import imlui.skin.fluent.icon_names;
 import imlui.test.headless_frame;
 
 using namespace imlui;
@@ -54,9 +55,9 @@ TEST_F(FluentFontsTest, MaterialKeepsTheThemesFonts) {
     EXPECT_EQ(designFonts(t), t.fonts);
     EXPECT_EQ(designFonts(Theme{}), FontSet{});
     applyTheme("theme {}");
-    EXPECT_EQ(fluentIconFont(), nullptr);
-    EXPECT_FALSE(iconGlyph("home").fluent);
-    EXPECT_EQ(typeScale(), TypeScale::Material);
+    EXPECT_EQ(iconSetFont(), nullptr);
+    EXPECT_FALSE(iconGlyph("home").centered);
+    EXPECT_EQ(typeScale(), materialTypeScale());
 }
 
 TEST_F(FluentFontsTest, FluentDrawsWithSelawik) {
@@ -85,13 +86,13 @@ TEST_F(FluentFontsTest, FluentDrawsWithSelawik) {
     EXPECT_EQ(regularFace(), selawik);
     EXPECT_EQ(mediumFace(), selawikSemibold);
     // Fluent 2's type ramp: subtitle1 20 for titleLarge, body1 14, caption1 12, caption2Strong 10.
-    EXPECT_EQ(typeScale(), TypeScale::Fluent);
+    EXPECT_EQ(typeScale(), fluent::typeScale());
     EXPECT_FLOAT_EQ(fontSize(TextStyle::TitleLarge), 20.0f);
     EXPECT_FLOAT_EQ(fontSize(TextStyle::BodyMedium), 14.0f);
     EXPECT_FLOAT_EQ(fontSize(TextStyle::BodySmall), 12.0f);
     EXPECT_FLOAT_EQ(fontSize(TextStyle::LabelSmall), 10.0f);
     EXPECT_EQ(textStyleInfo(TextStyle::HeadlineSmall).weight, Weight::Medium);
-    EXPECT_FLOAT_EQ(textStyleInfo(TextStyle::TitleLarge, TypeScale::Material).size, 22.0f);
+    EXPECT_FLOAT_EQ(textStyleInfo(TextStyle::TitleLarge, materialTypeScale()).size, 22.0f);
     // A frame draws with them without errors.
     run(R"(root = Column { Button { "OK", icon = "home" }, Text { "Text" }, Icon { "settings" } })");
     m_h.renderFrames("root", 2);
@@ -106,34 +107,34 @@ TEST_F(FluentFontsTest, FluentDrawsWithSelawik) {
     applyTheme("theme {}");
     EXPECT_EQ(regularFace(), roboto);
     EXPECT_EQ(mediumFace(), robotoMedium);
-    EXPECT_EQ(typeScale(), TypeScale::Material);
+    EXPECT_EQ(typeScale(), materialTypeScale());
     EXPECT_FLOAT_EQ(fontSize(TextStyle::TitleLarge), 22.0f);
-    EXPECT_EQ(fluentIconFont(), nullptr);
+    EXPECT_EQ(iconSetFont(), nullptr);
 }
 
 TEST_F(FluentFontsTest, FluentDrawsFluentSystemIcons) {
     applyTheme(R"(theme { design = "fluent" })");
-    ASSERT_NE(fluentIconFont(), nullptr);
+    ASSERT_NE(iconSetFont(), nullptr);
     // A mapped name draws the Fluent glyph, at the design size nearest the pixels drawn.
     const IconGlyph home = iconGlyph("home");
-    EXPECT_TRUE(home.fluent);
-    EXPECT_EQ(home.font, fluentIconFont());
-    EXPECT_EQ(home.code, fluentIconCode("home"));
-    EXPECT_TRUE(fluentIconFont()->IsGlyphInFont(static_cast<ImWchar>(home.code)));
-    const unsigned small = fluentIconCode("home", 16.0f), medium = fluentIconCode("home", 20.0f),
-                   large = fluentIconCode("home", 24.0f);
+    EXPECT_TRUE(home.centered);
+    EXPECT_EQ(home.font, iconSetFont());
+    EXPECT_EQ(home.code, iconSetCode("home"));
+    EXPECT_TRUE(iconSetFont()->IsGlyphInFont(static_cast<ImWchar>(home.code)));
+    const unsigned small = iconSetCode("home", 16.0f), medium = iconSetCode("home", 20.0f),
+                   large = iconSetCode("home", 24.0f);
     EXPECT_NE(small, medium);
     EXPECT_NE(medium, large);
-    EXPECT_EQ(fluentIconCode("home", 12.0f), small);
-    EXPECT_EQ(fluentIconCode("home", 48.0f), large);
+    EXPECT_EQ(iconSetCode("home", 12.0f), small);
+    EXPECT_EQ(iconSetCode("home", 48.0f), large);
     EXPECT_EQ(iconGlyph("home", 24.0f).code, large);
     // Material names map to Fluent's own ("close" is Fluent's "dismiss").
-    EXPECT_EQ(fluentIconName("close"), "dismiss");
-    EXPECT_EQ(fluentIconName("settings"), "settings");
-    EXPECT_EQ(fluentIconName("expand_more"), "chevron_down");
+    EXPECT_EQ(fluent::iconName("close"), "dismiss");
+    EXPECT_EQ(fluent::iconName("settings"), "settings");
+    EXPECT_EQ(fluent::iconName("expand_more"), "chevron_down");
     // A name the table doesn't map stays Material's.
     const IconGlyph pets = iconGlyph("pets");
-    EXPECT_FALSE(pets.fluent);
+    EXPECT_FALSE(pets.centered);
     EXPECT_EQ(pets.font, iconFont());
     EXPECT_FALSE(pets.text.empty());
     EXPECT_TRUE(luaui::errors().empty());
@@ -143,8 +144,8 @@ TEST_F(FluentFontsTest, FluentDrawsFluentSystemIcons) {
 // lookup bisects it).
 TEST_F(FluentFontsTest, MapsTheCommonMaterialNames) {
     applyTheme(R"(theme { design = "fluent" })");
-    ASSERT_NE(fluentIconFont(), nullptr);
-    EXPECT_GE(fluentIconCount(), 120u);
+    ASSERT_NE(iconSetFont(), nullptr);
+    EXPECT_GE(fluent::iconNames().size(), 120u);
     for (const char* name :
          {"add",           "check",         "close",     "expand_more",    "expand_less", "chevron_left",
           "chevron_right", "home",          "search",    "settings",       "menu",        "delete",
@@ -153,13 +154,13 @@ TEST_F(FluentFontsTest, MapsTheCommonMaterialNames) {
           "arrow_back",    "arrow_forward", "more_vert", "more_horiz",     "refresh",     "download",
           "upload",        "share",         "lock",      "notifications",  "help",        "broken_image"})
         for (const float px : {16.0f, 20.0f, 24.0f}) {
-            const unsigned code = fluentIconCode(name, px);
+            const unsigned code = iconSetCode(name, px);
             EXPECT_NE(code, 0u) << name << " " << px;
-            EXPECT_TRUE(fluentIconFont()->IsGlyphInFont(static_cast<ImWchar>(code))) << name << " " << px;
+            EXPECT_TRUE(iconSetFont()->IsGlyphInFont(static_cast<ImWchar>(code))) << name << " " << px;
             EXPECT_TRUE(hasIcon(name)) << name; // a Material name too
         }
-    EXPECT_EQ(fluentIconCode("pets"), 0u);
-    EXPECT_EQ(fluentIconCode(""), 0u);
-    EXPECT_EQ(fluentIconCode("zzz"), 0u);
-    EXPECT_TRUE(fluentIconName("zzz").empty());
+    EXPECT_EQ(iconSetCode("pets"), 0u);
+    EXPECT_EQ(iconSetCode(""), 0u);
+    EXPECT_EQ(iconSetCode("zzz"), 0u);
+    EXPECT_TRUE(fluent::iconName("zzz").empty());
 }

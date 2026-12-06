@@ -73,6 +73,29 @@ large presets checked in light and dark). Left for later, each small:
   than 2000 bytes without wrapping too.
 - Screenshots against Fluent UI React's storybook, side by side.
 
+## Skins: easy to add
+
+A new design should be one registration, with no edit to the core: the skin draws the controls, and everything else
+the design changes is data the theme layer reads.
+
+1. **A design description.** *Done* ([changelog](changelog.md)): `Design` (`imlui.theme.theme`) holds a design's
+   default seed, its tokens, its type ramp (`TypeScale`, data instead of an enum), its text faces, its icon set
+   (`IconSet`: an icon font, its codepoints and a Material name table) and its ImGui style mapping, registered by name
+   (`registerDesign`, or with the skin: `registerSkin(name, design, factory)`); a skin without one takes Material's
+   ([Registering a design](extending.md#registering-a-design)).
+2. **Material and Fluent on it.** *Done*: no `design == "fluent"` left in the theme, icon or Lua code; Fluent's colors,
+   tokens, type ramp, fonts, icon table, seed and ImGui style live under `src/imlui/skin/fluent/` (`fluent::design()`),
+   registered through the public API. `design_isolation_test` keeps every other source file from knowing it.
+3. **Inner controls through the skin.** *Done* ([changelog](changelog.md)): the snackbar's close button, the spin
+   box's steppers, the dropdown's rows and the color field's hex box are drawn through `skin()`
+   (`md::NestedControls`), not `md::` directly, so a skin restyles them without overriding the composite.
+4. **A conformance test every registered skin runs**: each control's footprint is its `size()`, balanced ImGui stacks,
+   the states (hover, press, focus, disabled), light and dark, the tokens, DPI scales, the icon set's coverage of the
+   Material names the controls use, and the leak and churn suite per skin.
+5. **A minimal example skin** (a few controls and a design) and an "Adding a design" guide built around it.
+6. *(later)* **Designs defined from Lua as data** (`ui.registerDesign{ ... }`): the seed, tokens, type ramp, fonts and
+   icon table without C++, the skin staying Material's or a registered one.
+
 ## Next
 
 Follow-ups not scheduled yet:

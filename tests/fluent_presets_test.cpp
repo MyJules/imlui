@@ -9,11 +9,11 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.skin.fluent.colors;
 import imlui.skin;
 import imlui.skin.fluent.common;
 import imlui.skin.fluent.segmented;
 import imlui.theme.dpi;
-import imlui.theme.fluent_colors;
 import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.types.element;

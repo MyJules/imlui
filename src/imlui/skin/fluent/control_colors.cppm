@@ -1,14 +1,14 @@
 // The colors a Fluent control paints with per state: Fluent 2's three button appearances (primary, secondary,
 // subtle; imlui's accent, standard and subtle fills) and the fills and strokes of the toggles and ranges, from the
-// alias tokens (imlui.theme.fluent_colors) as Fluent UI React v9's component styles use them.
+// alias tokens (imlui.skin.fluent.colors) as Fluent UI React v9's component styles use them.
 export module imlui.skin.fluent.control_colors;
 
 import std;
 
 import imlui.color;
+import imlui.skin.fluent.colors;
 import imlui.skin.fluent.look;
 import imlui.skin.fluent.state;
-import imlui.theme.fluent_colors;
 import imlui.theme.skin_tokens;
 
 export namespace imlui::fluent {

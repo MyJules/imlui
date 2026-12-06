@@ -4,8 +4,9 @@ export module imlui.skin.fluent.look;
 
 import std;
 
+import imlui.skin.fluent.colors;
+import imlui.skin.fluent.design;
 import imlui.theme.dpi;
-import imlui.theme.fluent_colors;
 import imlui.theme.skin_tokens;
 import imlui.theme.theme;
 import imlui.theme.typography;
@@ -19,9 +20,9 @@ struct Look {
     const Colors& colors;
 };
 
-/// fluentTokensFor(theme()), made again when the theme changed (themeGeneration()): FluentSkin::tokens()'s default.
+/// tokensFor(theme()), made again when the theme changed (themeGeneration()): FluentSkin::tokens()'s default.
 [[nodiscard]] const SkinTokens& themeTokens();
-/// fluentColorsFor(theme()), made again when the theme changed: FluentSkin::colors()'s default.
+/// colorsFor(theme()), made again when the theme changed: FluentSkin::colors()'s default.
 [[nodiscard]] const Colors& themeColors();
 
 // Metrics, in pixels (the tokens are dp). Heights, paddings and gaps include the density.
@@ -61,7 +62,7 @@ const SkinTokens& themeTokens() {
     static std::uint64_t generation = never;
     if (generation != themeGeneration()) {
         generation = themeGeneration();
-        tokens = fluentTokensFor(theme());
+        tokens = tokensFor(theme());
     }
     return tokens;
 }
@@ -71,7 +72,7 @@ const Colors& themeColors() {
     static std::uint64_t generation = never;
     if (generation != themeGeneration()) {
         generation = themeGeneration();
-        colors = fluentColorsFor(theme());
+        colors = colorsFor(theme());
     }
     return colors;
 }

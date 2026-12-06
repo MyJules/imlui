@@ -1,10 +1,11 @@
 // Skin tokens: the metrics of a flat design (control height, corner radii, stroke widths, focus and underline styles,
-// paddings, density), so the skins (Material and Fluent) and the ImGui style under either read one set of numbers, and
-// a script restyles them with `theme { tokens = { ... } }` (Theme::tokens).
+// paddings, density), so the skins (Material, Fluent, any registered one) and the ImGui style under each read one set
+// of numbers, and a script restyles them with `theme { tokens = { ... } }` (Theme::tokens).
 //
-// Each design has its defaults (materialTokens(), fluentTokens()); a theme's overrides are applied over them by name
-// (applyTokenOverrides). The token table below (tokenInfos()) is the one list of names, kinds and ranges: the Lua
-// theme table checks against it, setTheme() drops what it rejects, the docs and the Lua definitions list it.
+// Each design has its defaults (materialTokens(); another design's are its Design::tokens, imlui.theme.theme); a
+// theme's overrides are applied over them by name (applyTokenOverrides). The token table below (tokenInfos()) is the
+// one list of names, kinds and ranges: the Lua theme table checks against it, setTheme() drops what it rejects, the
+// docs and the Lua definitions list it.
 //
 // It lives in the theme layer, not with the skins: the theme maps the tokens onto ImGuiStyle, and imlui.theme can't
 // import imlui.skin (the widgets import the theme, the skins import the widgets).
@@ -21,7 +22,8 @@ enum class ButtonFill {
 };
 
 /// A flat design's metrics. Lengths are dp (scaled by the DPI factor and zoom when drawn). `density` multiplies the
-/// heights, paddings and gaps, not the radii and strokes.
+/// heights, paddings and gaps, not the radii and strokes. The member defaults are Fluent 2's medium metrics (the
+/// Fluent design's tokens, imlui.skin.fluent.design); Material's are materialTokens().
 struct SkinTokens {
     float controlHeight = 32.0f;      ///< a standard control's height: buttons, text fields, combo boxes
     float compactHeight = 24.0f;      ///< a compact control's height: list rows in menus, small buttons
@@ -41,10 +43,6 @@ struct SkinTokens {
     friend bool operator==(const SkinTokens&, const SkinTokens&) = default;
 };
 
-/// Fluent 2's medium metrics (Fluent UI React v9): 32dp controls (24 small), borderRadiusMedium 4dp corners,
-/// borderRadiusXLarge 8dp overlays, strokeWidthThin 1dp strokes, a strokeWidthThick 2dp focus stroke at the control's
-/// edge, spacingHorizontalM 12dp padding, 20dp icons.
-[[nodiscard]] SkinTokens fluentTokens();
 /// Material 3's metrics, the Material skin's defaults: 40dp buttons with full pill corners (radius 20), 28dp dialog
 /// corners, 24dp button padding, 18dp icons, a 3dp focus ring 2dp out (md::tokens() explains how the widgets map them).
 [[nodiscard]] SkinTokens materialTokens();
@@ -123,8 +121,6 @@ const TokenInfo infos[] = {
 };
 
 } // namespace
-
-SkinTokens fluentTokens() { return SkinTokens{}; }
 
 SkinTokens materialTokens() {
     SkinTokens t;

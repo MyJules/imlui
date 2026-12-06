@@ -5,6 +5,7 @@ import std;
 import lua;
 import imgui;
 import imlui.color;
+import imlui.skin.fluent.design;
 import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
 import imlui.theme.style_fields;
@@ -467,12 +468,12 @@ TEST_F(ThemeTableTest, TokenOverrides) {
     Theme t = parse(R"(return { tokens = { controlHeight = 40, inputUnderline = false, buttonFill = "outline" } })");
     EXPECT_TRUE(luaui::errors().empty());
     ASSERT_EQ(t.tokens.size(), 3u);
-    const SkinTokens k = applyTokenOverrides(fluentTokens(), t.tokens);
+    const SkinTokens k = applyTokenOverrides(fluent::tokens(), t.tokens);
     EXPECT_FLOAT_EQ(k.controlHeight, 40.0f);
     EXPECT_FALSE(k.inputUnderline);
     EXPECT_EQ(k.buttonFill, ButtonFill::Outline);
-    EXPECT_FLOAT_EQ(k.controlRadius, fluentTokens().controlRadius); // not overridden
-    EXPECT_EQ(fluentTokensFor(t), k);
+    EXPECT_FLOAT_EQ(k.controlRadius, fluent::tokens().controlRadius); // not overridden
+    EXPECT_EQ(fluent::tokensFor(t), k);
 }
 
 TEST_F(ThemeTableTest, BadTokensAreReportedAndKeepTheirDefaults) {
@@ -491,8 +492,8 @@ TEST_F(ThemeTableTest, BadTokensAreReportedAndKeepTheirDefaults) {
                               "theme.tokens.gap: expected a number in 0..100", "theme.tokens: keys must be token names"})
         EXPECT_TRUE(hasError(error)) << error;
     EXPECT_EQ(luaui::errors().size(), 8u);
-    const SkinTokens k = fluentTokensFor(t);
-    EXPECT_FLOAT_EQ(k.controlHeight, fluentTokens().controlHeight);
+    const SkinTokens k = fluent::tokensFor(t);
+    EXPECT_FLOAT_EQ(k.controlHeight, fluent::tokens().controlHeight);
     EXPECT_FLOAT_EQ(k.strokeWidth, 2.0f);
 
     luaui::clearErrors();
@@ -523,7 +524,7 @@ TEST(SkinTokens, TheTableNamesEveryTokenOnce) {
         EXPECT_FALSE(info.doc.empty()) << info.name;
         // Each design's default is in the token's range.
         if (info.kind == TokenKind::Number) {
-            for (const SkinTokens& d : {fluentTokens(), materialTokens()}) {
+            for (const SkinTokens& d : {fluent::tokens(), materialTokens()}) {
                 const float v = d.*std::get<float SkinTokens::*>(info.member);
                 EXPECT_GE(v, info.min) << info.name;
                 EXPECT_LE(v, info.max) << info.name;

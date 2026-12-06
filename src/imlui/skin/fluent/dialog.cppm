@@ -19,9 +19,9 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.skin.fluent.colors;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
-import imlui.theme.fluent_colors;
 import imlui.theme.typography;
 import imlui.theme.icons;
 import imlui.runtime.animation;

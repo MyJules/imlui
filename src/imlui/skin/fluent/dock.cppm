@@ -19,10 +19,10 @@ import imgui;
 import imlui.color;
 import imlui.skin.base;
 import imlui.skin.fluent.chrome;
+import imlui.skin.fluent.colors;
 import imlui.skin.fluent.common;
 import imlui.skin.fluent.tabs;
 import imlui.theme.dpi;
-import imlui.theme.fluent_colors;
 import imlui.theme.typography;
 import imlui.widgets.common;
 

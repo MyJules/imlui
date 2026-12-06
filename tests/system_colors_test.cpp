@@ -263,9 +263,9 @@ TEST_F(SystemThemeTableTest, DynamicColorUsesThePalettesWhereTheOsHasThem) {
     EXPECT_EQ(t.scheme.error, *parseHex("#FF0000"));
     // Fluent's brand: the system's primary, or an overridden primary.
     t = parse(R"(return { design = "fluent", dynamicColor = true })");
-    EXPECT_EQ(fluentBrandKey(t), p.accent1.stops[at(600)]);
+    EXPECT_EQ(keyColor(t), p.accent1.stops[at(600)]);
     t = parse(R"(return { design = "fluent", dynamicColor = true, colors = { primary = "#123456" } })");
-    EXPECT_EQ(fluentBrandKey(t), *parseHex("#123456"));
+    EXPECT_EQ(keyColor(t), *parseHex("#123456"));
     // Off (the default): the seed, palettes or not.
     t = parse(R"(return { seed = "#006A6A" })");
     EXPECT_EQ(t.scheme.primary, generateScheme(*parseHex("#006A6A"), true).primary);
