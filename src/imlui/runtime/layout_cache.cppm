@@ -57,6 +57,12 @@ void recordSize(ImGuiID id, ImVec2 size, bool provisional = false);
 /// instance's id) and its rect's top-left corner, in screen pixels: what elementRect() finds it by. Three stores into
 /// the entry recordSize() looks up anyway.
 void recordElement(ImGuiID id, std::uint64_t element, ImVec2 min, ImVec2 size, bool provisional = false);
+/// Records where `element` showed something that isn't laid out (Frame::recordRect: a non-visual element's window, a
+/// dialog, the snackbar), or a part of it (`part`: partHash() of its name, 0 for the element itself), under `id`, an ID
+/// of its own: elementRect(element, part) finds it as it finds a laid-out element's.
+void recordShown(ImGuiID id, std::uint64_t element, std::uint32_t part, ImVec2 min, ImVec2 size);
+/// The hash of a part's name that recordShown() and elementRect() take; 0 (the element itself) for "".
+[[nodiscard]] std::uint32_t partHash(std::string_view part);
 
 /// Where an element rendered: its rect in screen pixels (ImGui's screen coordinates) and the frame it was recorded on.
 struct ElementRect {
@@ -67,7 +73,8 @@ struct ElementRect {
 /// The rect `element` (an instance id, Types::elementId) last rendered at (recordElement), if an entry still keeps it:
 /// the most recent one, when it rendered under more than one ImGui ID. A walk over the whole cache, so for UI tests
 /// and tools (ui.query), never per element or per frame.
-[[nodiscard]] std::optional<ElementRect> elementRect(std::uint64_t element);
+/// `part` (partHash()): a part of it that recordShown() recorded, 0 for the element itself.
+[[nodiscard]] std::optional<ElementRect> elementRect(std::uint64_t element, std::uint32_t part = 0);
 
 /// Counts the times a frame's layout was stale: a size differed from the one a layout assumed (recordSize), or an
 /// element rendered unseen to measure itself (noteStale). Compare the count taken before a frame with the one after:
@@ -130,6 +137,7 @@ struct Entry {
     std::uint64_t element = 0;
     ImVec2 min{};
     int recorded = -1;
+    std::uint32_t part = 0; ///< recordShown(): which part of the element (partHash), 0 the element itself
 };
 
 struct Cache {
@@ -270,15 +278,31 @@ void recordElement(ImGuiID id, std::uint64_t element, ImVec2 min, ImVec2 size, b
     e.element = element;
     e.min = min;
     e.recorded = e.touched;
+    e.part = 0;
     record(e, id, size, provisional);
 }
 
-std::optional<ElementRect> elementRect(std::uint64_t element) {
+void recordShown(ImGuiID id, std::uint64_t element, std::uint32_t part, ImVec2 min, ImVec2 size) {
+    Entry& e = touch(id);
+    e.element = element;
+    e.min = min;
+    e.recorded = e.touched;
+    e.part = part;
+    e.size = size; // not a layout's size: no layout places by it, so nothing is compared or settled
+}
+
+std::uint32_t partHash(std::string_view part) {
+    if (part.empty()) return 0;
+    const std::uint32_t h = ImHashStr(part.data(), part.size());
+    return h == 0 ? 1u : h;
+}
+
+std::optional<ElementRect> elementRect(std::uint64_t element, std::uint32_t part) {
     if (element == 0 || !ImGui::GetCurrentContext() || cache.context != ImGui::GetCurrentContext())
         return std::nullopt;
     std::optional<ElementRect> found;
     cache.entries.forEach([&](std::uint64_t, const Entry& e) {
-        if (e.element != element || !e.size || (found && found->frame >= e.recorded)) return;
+        if (e.element != element || e.part != part || !e.size || (found && found->frame >= e.recorded)) return;
         found = ElementRect{.min = e.min, .size = *e.size, .frame = e.recorded};
     });
     return found;

@@ -237,6 +237,11 @@ constexpr std::string_view expectedErrorsName = "__uitest_errors";
 /// The Lua global of the headless runner's RunnerHost (the real clock).
 constexpr std::string_view hostName = "__uitest_host";
 
+/// What every test's Lua state runs before the app loads, headless and in watch mode (imlui:/uitest/watch.lua does the
+/// same): openAppSettings() only records what it is asked for, so nothing in a test opens the OS's settings; os.time()
+/// and os.date() are pinned to a date that moves with the app's clock (docs/ui-tests.md, "How it runs").
+constexpr std::string_view testDefaults = "native.injectOpenAppSettings(true); require('uitest.clock').install()";
+
 /// The Lua global of t:snapshot's side (Snapshots), registered in every test's state (headless only).
 constexpr std::string_view snapshotsName = "__uitest_snapshots";
 /// The folder of the golden images in the test files' source folder.
@@ -637,6 +642,10 @@ UiTests::Outcome UiTests::runTest(const Test& test) {
         out.message = std::move(message);
         return out;
     };
+    // What every test gets before the app loads (as watch.lua does): openAppSettings() recorded, not opened
+    // (native.injectOpenAppSettings), and the wall clock pinned (imlui:/uitest/clock.lua).
+    if (std::string error = h.run(std::string{testDefaults}); !error.empty())
+        return fail("setting the test up: " + error);
     // The platform asked for, before the app builds its UI; then the app as the Engine loads it, the test file and
     // the test.
     if (!m_config.platform.empty())
@@ -790,6 +799,7 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
     for (const Test& t : tests)
         list.push_back({.file = t.file, .id = t.id, .name = t.name, .loadError = t.loadError});
     Engine* engine = nullptr; // set while the Engine below runs: the session's `next` sets the next test up on it
+    bool warnedLateMount = false; // a later setUp's mount that isn't applied, reported once
     WatchSession session{std::move(list),
                          {
                              .entry = m_config.entry,
@@ -808,16 +818,30 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                              .finished = [](const WatchSession::Test& t, bool passed, const std::string& message,
                                             int frames) { printFinished(t.id, passed, message, frames); },
                              // A new set of the host's singletons for every test, as headless, made as the test's Lua
-                             // state is (after the last frame of the test before). Their mounts go to a Resources
-                             // nobody reads: the first test's stay mounted (mounting more while the window's image
-                             // loads read the Engine's resources on the background pool would race them).
+                             // state is (after the last frame of the test before). The host's resources are a copy of
+                             // the Engine's (copies share the mounts): a setUp reads what the first test mounted (the
+                             // app's files, the tests', its own mounts), but what it mounts stays in the copy (mounting
+                             // into the Engine's while the window's image loads read them on the background pool would
+                             // race those reads). A mount the first test didn't make is reported once.
                              .next =
                                  [&] {
                                      if (!engine) return;
-                                     Resources unused;
-                                     TestHost host{unused, engine->types(), session.testId()};
+                                     Resources view = engine->resources();
+                                     TestHost host{view, engine->types(), session.testId()};
                                      for (const auto& setUp : m_setUps)
                                          setUp(host);
+                                     if (warnedLateMount) return;
+                                     const std::vector<std::string> kept = engine->resources().describe();
+                                     for (const std::string& mount : view.describe()) {
+                                         if (std::ranges::find(kept, mount) != kept.end()) continue;
+                                         log::warn(
+                                             "watch mode: setUp mounted {} for {}, which isn't applied: the tests "
+                                             "share one window, which keeps the mounts the first test's setUp "
+                                             "made (docs/ui-tests.md, \"Setting it up in an app\")",
+                                             mount, session.testId());
+                                         warnedLateMount = true;
+                                         break;
+                                     }
                                  },
                              .late =
                                  [](const WatchSession::Test& t, const std::string& message) {

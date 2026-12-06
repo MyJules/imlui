@@ -231,6 +231,13 @@ public:
     /// Sets the native window title (ApplicationWindow's `title`).
     void setWindowTitle(std::string title);
 
+    /// Where this element showed something this frame that isn't laid out: a non-visual element that draws a window of
+    /// its own (a Dialog's popup, a drawer's sheet, the snackbar's bar) calls it, so rectOf finds it (UI tests' queries
+    /// and actions) as it finds a laid-out element. `min` and `size` in screen pixels. `part` names a piece of it
+    /// (the snackbar's "action"), which rectOf(element, part) finds; "" is the element itself. Call it on each frame
+    /// it is shown: a rect not recorded on the last frame is none.
+    void recordRect(ImVec2 min, ImVec2 size, std::string_view part = {}) const;
+
     /// The element table, for anything the typed API doesn't cover (raw props, `__children`, painters).
     [[nodiscard]] const luaui::Node& node() const;
     /// The renderer, as the type layer knows it (imlui.types.render_host). Prefer the Frame members; they cover what
@@ -380,6 +387,15 @@ const Theme& Frame::theme() const { return imlui::theme(); }
 const Scheme& Frame::scheme() const { return imlui::theme().scheme; }
 
 void Frame::setWindowTitle(std::string title) { m_renderer.setWindowTitle(std::move(title)); }
+
+void Frame::recordRect(ImVec2 min, ImVec2 size, std::string_view part) const {
+    const std::uint64_t key = m_renderer.identity(m_node).id;
+    if (key == 0) return;
+    const std::uint32_t hash = layout::partHash(part);
+    // An ID of its own in the layout cache, made from the element's (never reused) and the part's.
+    const ImGuiID id = ImHashData(&hash, sizeof hash, ImHashStr("##shown", 0, RenderHost::imguiId(key)));
+    layout::recordShown(id, key, hash, min, size);
+}
 
 const luaui::Node& Frame::node() const { return m_node; }
 RenderHost& Frame::renderer() const { return m_renderer; }

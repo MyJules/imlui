@@ -13,7 +13,8 @@ project(imlui_consumer LANGUAGES C CXX)
 #
 # It sets its own output folder (out/), as an app may, and uses every helper: imlui_add_app,
 # imlui_set_warnings/_hardening, imlui_add_resources (src/resources/, module imlui.embedded.consumer) and imlui_add_pak
-# (src/pak/, consumer.pak).
+# (src/pak/, consumer.pak). Added from source, it also builds its own C++ tests with imlui's GoogleTest
+# (consumer_gtest: imlui::gtest_main).
 #
 #   IMLUI_CONSUMER_OWN_DEPS  ON: the app has its own SDL3 and spdlog (imlui's vendored sources stand in for the app's
 #                            copies), with their upstream target names: SDL3 added before imlui (imlui must use it,
@@ -92,3 +93,18 @@ imlui_set_hardening(consumer)
 imlui_add_resources(consumer src/resources/resources.lua NAME consumer)
 imlui_add_pak(consumer_data src/pak/resources.lua)
 add_dependencies(consumer consumer_data)
+
+# The app's own C++ tests with imlui's GoogleTest (imlui::gtest_main), when imlui is added from source: built because
+# consumer_gtest links it (imlui's targets are EXCLUDE_FROM_ALL in a subproject: an app that links none builds none).
+# run.cmake runs it. An installed imlui doesn't ship GoogleTest.
+if(TARGET imlui::gtest_main)
+    get_target_property(excluded imlui_ext_gtest EXCLUDE_FROM_ALL)
+    if(NOT excluded)
+        message(FATAL_ERROR "imlui's GoogleTest is built by `all` in a subproject (EXCLUDE_FROM_ALL is '${excluded}')")
+    endif()
+    add_executable(consumer_gtest gtest_test.cpp)
+    target_link_libraries(consumer_gtest PRIVATE imlui::imlui imlui::gtest_main)
+    imlui_set_warnings(consumer_gtest)
+elseif(IMLUI_CONSUMER_MODE STREQUAL "subdirectory" OR IMLUI_CONSUMER_MODE STREQUAL "fetchcontent")
+    message(FATAL_ERROR "imlui added from source has no imlui::gtest_main")
+endif()

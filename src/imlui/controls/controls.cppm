@@ -62,10 +62,20 @@ struct SnackbarContent {
     bool closeIcon = false;
 };
 
-/// What a snackbar did this frame.
+/// Where a control drew something, in ImGui's screen pixels. Empty (no width or height): not drawn.
+struct DrawnRect {
+    float x = 0.0f, y = 0.0f, width = 0.0f, height = 0.0f;
+    [[nodiscard]] constexpr bool empty() const { return width <= 0.0f || height <= 0.0f; }
+};
+
+/// What a snackbar did this frame, and where it drew its parts: the element records them, so UI tests find the bar
+/// and click its action (rectOf(snackbar, "action")). A skin that leaves them empty leaves the snackbar unfound.
 struct SnackbarResult {
     bool acted = false;  ///< the action was clicked
     bool closed = false; ///< the close icon was clicked
+    DrawnRect bar;       ///< the bar
+    DrawnRect action;    ///< the action button, empty without an action
+    DrawnRect close;     ///< the close icon button, empty without one
 };
 
 /// One tab of a tabs header.

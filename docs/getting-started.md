@@ -170,6 +170,11 @@ copies, with one exception and one shortcut:
 - **spdlog** and **GoogleTest**: if the app already has `spdlog::spdlog` (or `GTest::gtest_main`, for imlui's own
   tests) when it adds imlui, imlui uses the app's copy, so the executable links one spdlog. Added after imlui, the
   app's copy doesn't clash, but both get linked: keep them the same version, or add the app's first.
+- **GoogleTest for the app's own C++ tests**: added as source, imlui defines `imlui::gtest` and `imlui::gtest_main`
+  (its vendored copy, or the app's `GTest::gtest_main` when the app has one), without `IMLUI_BUILD_TESTS`. They're
+  built only when something links them, so an app without C++ tests pays nothing:
+  `target_link_libraries(myapp_tests PRIVATE imlui::imlui imlui::gtest_main)`. See
+  [UI tests](ui-tests.md#the-library-underneath). An installed imlui doesn't ship them.
 
 imlui can't install a library it took from the app, so `IMLUI_INSTALL=ON` with an app's SDL3 or `spdlog` stops the
 configure. An installed imlui exports its vendored libraries as `imlui::ext_*`.

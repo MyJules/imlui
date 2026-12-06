@@ -40,6 +40,8 @@ export namespace imlui {
 /// Signals: onClosed(self)
 /// Two-way: open
 ///
+/// While it shows, rectOf finds it: its popup window (not laid out, so it has no rect while closed).
+///
 /// Escape or Back (or anything else that closes the popup) writes open = false, then emits onClosed. A skin may play
 /// an exit after that (Fluent's fade and scale): the dialog is still drawn, inert, until it ends.
 ///
@@ -172,6 +174,9 @@ void Dialog::render(Frame& frame) {
         }
     }
     if (skin().beginDialog(title.c_str(), &open, frame.size("width"), m_icon)) {
+        // Where it shows (its popup window), for rectOf: not laid out, but on screen.
+        if (const ImGuiWindow* window = ImGui::GetCurrentWindow(); !window->Hidden)
+            frame.recordRect(window->Pos, window->Size);
         const float left = ImGui::GetCursorScreenPos().x;
         frame.renderStack(); // in the dialog's shrink-to-fit box (Skin::beginDialog)
         renderActions(frame, left);

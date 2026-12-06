@@ -8,6 +8,10 @@ counter = state { count = 0, name = "" }
 picks = state { picked = "", more = false }
 fruits = { "Apple", "Banana", "Cherry" }
 
+-- For the overlays' tests (tests/overlay_test.lua): a Dialog and a ModalNavigationDrawer, opened by the tests through
+-- this state (no button opens them: the window's snapshot and the queries' counts stay as they were).
+overlays = state { dialog = false, drawer = false, answer = "", went = "" }
+
 -- IMLUI_UI_APP_VIEWPORTS=1: multi-viewports on (ui_tests.watch_viewports: injected clicks with viewports on).
 local viewports = os.getenv("IMLUI_UI_APP_VIEWPORTS") == "1"
 
@@ -44,6 +48,18 @@ return ApplicationWindow {
         ListView {
             id = "numbers", height = 120, itemHeight = 24, model = 30,
             delegate = function(i) return Text { "Row " .. i } end,
+        },
+        Dialog {
+            id = "confirm", title = "Delete the list?", open = bind(overlays, "dialog"),
+            Text { "Every row goes." },
+            actions = {
+                Button { variant = "text", "Keep", onClicked = function() overlays.answer = "keep"; overlays.dialog = false end },
+                Button { "Delete", onClicked = function() overlays.answer = "delete"; overlays.dialog = false end },
+            },
+        },
+        ModalNavigationDrawer {
+            id = "drawer", open = bind(overlays, "drawer"),
+            NavigationItem { text = "Settings", icon = "settings", onClicked = function() overlays.went = "settings" end },
         },
     },
 }

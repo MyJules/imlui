@@ -10,7 +10,9 @@
 //    comes (the OS lost it: the activity that asked is gone) doesn't hold the queue: when the app comes back to the
 //    foreground, or the next request comes, and the OS says no dialog is up any more, the request settles with the
 //    status as it is then. A result that comes after that is told from the next request's by a count of results.
-//  * openSettings(name): the system settings page where the user grants what is blocked.
+//  * openSettings(name): the system settings page where the user grants what is blocked. UI tests replace it
+//    (injectSettings: native.injectOpenAppSettings) with a record of what was asked for (openedSettings), which a new
+//    Lua state turns off again, so nothing in a test opens the OS's settings.
 //
 // The backend is the OS (imlui.platform.permissions, with the rules of imlui.runtime.permissions): ImluiActivity on
 // Android, the privacy settings on Windows (for `notifications`, the app's switch in the notification settings, from
@@ -66,7 +68,15 @@ std::expected<bool, std::string> openSettings(std::optional<std::string_view> na
 /// request leaves as it is (as on a device). The error for an unknown name.
 std::expected<void, std::string> inject(std::string_view name, std::optional<Status> status,
                                         std::optional<Status> answer = std::nullopt);
-/// Clears every injected status (a new Lua state).
+/// openSettings() only records the name it is asked for (openedSettings()) and returns true, opening nothing, while
+/// `on` (UI tests); false: the OS's settings again. Either way the record starts empty.
+void injectSettings(bool on);
+/// What openSettings() was asked for while injectSettings(true), oldest first (nullopt: no name), up to the last
+/// maxOpenedSettings.
+[[nodiscard]] std::vector<std::optional<std::string>> openedSettings();
+/// The most calls openedSettings() keeps.
+inline constexpr std::size_t maxOpenedSettings = 64;
+/// Clears every injected status and the injected settings (a new Lua state).
 void clearInjected();
 
 /// Drops the cached statuses and requests a frame: the next status() asks the OS again.
@@ -115,6 +125,8 @@ struct Service {
     std::map<std::string, Injected, std::less<>> injected;
     std::deque<Request> queue;
     std::optional<Request> inFlight;
+    bool settingsInjected = false;
+    std::deque<std::optional<std::string>> settingsOpened; ///< while settingsInjected, at most maxOpenedSettings
     bool foreground = true;
     bool pumping = false;
 };
@@ -139,6 +151,9 @@ const bool cacheRegistered =
         const Service& s = service();
         return diag::CacheSize{.entries = s.cache.size() + s.injected.size()};
     });
+const bool openedRegistered = diag::registerCache(
+    "permissions.openedSettings", diag::Bound::cap(maxOpenedSettings),
+    [](const diag::CacheContext&) { return diag::CacheSize{.entries = service().settingsOpened.size()}; });
 const bool queueRegistered =
     diag::registerCache("permissions.requests", diag::Bound::drained(), [](const diag::CacheContext&) {
         const Service& s = service();
@@ -319,7 +334,24 @@ std::expected<Future<std::string>, std::string> request(std::string_view name) {
 
 std::expected<bool, std::string> openSettings(std::optional<std::string_view> name) {
     if (name && !isKnown(*name)) return std::unexpected{unknownMessage(*name)};
+    Service& s = service();
+    if (s.settingsInjected) {
+        if (s.settingsOpened.size() >= maxOpenedSettings) s.settingsOpened.pop_front();
+        s.settingsOpened.emplace_back(name ? std::optional<std::string>{std::string{*name}} : std::nullopt);
+        return true;
+    }
     return backend().openSettings(name);
+}
+
+void injectSettings(bool on) {
+    Service& s = service();
+    s.settingsInjected = on;
+    s.settingsOpened.clear();
+}
+
+std::vector<std::optional<std::string>> openedSettings() {
+    const Service& s = service();
+    return {s.settingsOpened.begin(), s.settingsOpened.end()};
 }
 
 std::expected<void, std::string> inject(std::string_view name, std::optional<Status> st, std::optional<Status> answer) {
@@ -337,6 +369,7 @@ std::expected<void, std::string> inject(std::string_view name, std::optional<Sta
 
 void clearInjected() {
     service().injected.clear();
+    injectSettings(false);
     requestFrame();
 }
 

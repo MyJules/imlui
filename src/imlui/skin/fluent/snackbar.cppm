@@ -177,6 +177,7 @@ SnackbarResult snackbar(const Look& look, const SnackbarContent& content, float 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const int from = dl->VtxBuffer.Size;
     const ImVec2 p = ImGui::GetWindowPos();
+    result.bar = {p.x, p.y, l.width, l.height};
     // The shadow lies outside the bar's window.
     dl->PushClipRectFullScreen();
     drawFlyout(dl, p, {p.x + l.width, p.y + l.height}, controlRadius(look), look);
@@ -193,6 +194,7 @@ SnackbarResult snackbar(const Look& look, const SnackbarContent& content, float 
     if (!action.empty()) {
         ImGui::SetCursorPos(l.actionPos);
         result.acted = invisibleButton(snackbarActionLabel(action), l.actionSize);
+        result.action = {p.x + l.actionPos.x, p.y + l.actionPos.y, l.actionSize.x, l.actionSize.y};
         const ItemState item = itemState();
         const Color link = item.pressed   ? c.brandForegroundLinkPressed
                            : item.hovered ? c.brandForegroundLinkHover
@@ -209,6 +211,8 @@ SnackbarResult snackbar(const Look& look, const SnackbarContent& content, float 
     if (content.closeIcon) {
         ImGui::SetCursorPos(l.closePos);
         result.closed = iconButton(look, "##snack_close", "close", IconButtonVariant::Standard, false, false, {});
+        const ImVec2 min = ImGui::GetItemRectMin(), size = ImGui::GetItemRectSize();
+        result.close = {min.x, min.y, size.x, size.y};
     }
     md::fadeVertices(dl, from, ease); // its parts draw with explicit colors, which ignore the style alpha
     md::popSurface();

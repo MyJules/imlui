@@ -80,10 +80,11 @@ test("a ListView's delegates, in view only", function(t)
 end)
 
 test("the overlays: a snackbar", function(t)
-    ui.snackbar("Saved")
-    -- Drawn above the app in a window of its own, not laid out: no rect, so only `hidden = true` finds it.
-    expect(t:find({ type = "Snackbar", text = "Saved", hidden = true }).__type):eq("Snackbar")
     expect(t:count({ type = "Snackbar" })):eq(0)
+    expect(t:count({ type = "Snackbar", hidden = true })):eq(1) -- the app-wide one, not shown
+    ui.snackbar("Saved")
+    -- Drawn above the app in a window of its own, not laid out, but on screen: found (tests/overlay_test.lua).
+    expect(t:find({ type = "Snackbar", text = "Saved" }).__type):eq("Snackbar")
 end)
 
 -- A name with the characters CMake gives a meaning in lists (; [ ]): still one CTest of its own

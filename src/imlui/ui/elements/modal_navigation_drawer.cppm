@@ -3,6 +3,7 @@ module;
 
 export module imlui.ui.elements.modal_navigation_drawer;
 
+import imgui;
 import lua;
 import imlui.lua.node;
 import imlui.widgets;
@@ -28,6 +29,8 @@ export namespace imlui {
 /// the element), a `bind(...)` (closing writes the bound state) or a function binding. A function owns the value,
 /// so the drawer can't set it: closing hides the sheet and fires `onClosed`, and the drawer stays hidden until
 /// the function has returned false (the handler updated the state it reads) and then true again.
+///
+/// While it shows, rectOf finds it: the sheet's content region.
 class ModalNavigationDrawer final : public Element, public StackAlign {
 public:
     static void declare(TypeBuilder<ModalNavigationDrawer>& type);
@@ -76,6 +79,9 @@ void ModalNavigationDrawer::declare(TypeBuilder<ModalNavigationDrawer>& type) {
 void ModalNavigationDrawer::render(Frame& frame) {
     bool open = shown();
     if (skin().beginModalDrawer("##drawer", &open, m_width)) {
+        // Where it shows (the sheet's content region, sliding in with it), for rectOf: not laid out, but on screen.
+        if (const ImGuiWindow* window = ImGui::GetCurrentWindow(); !window->Hidden)
+            frame.recordRect(window->Pos, window->Size);
         const NavigationScope scope{{}};
         frame.renderStack();
         skin().endModalDrawer();

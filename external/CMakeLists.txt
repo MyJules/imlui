@@ -176,33 +176,46 @@ else()
 endif()
 
 # ---------------------------------------------------------------- GoogleTest 1.17.0
-# Only googletest/ is vendored (no gmock, docs, samples or tests), and only the tests use it (IMLUI_BUILD_TESTS). Built
-# from its sources (gtest-all.cc, gtest_main.cc) as its CMakeLists.txt builds them, with the project's C runtime.
-if(IMLUI_BUILD_TESTS)
-    if(TARGET GTest::gtest_main)
-        _imlui_use_app_library(gtest_main GTest::gtest_main)
+# Only googletest/ is vendored (no gmock, docs, samples or tests). Built from its sources (gtest-all.cc, gtest_main.cc)
+# as its CMakeLists.txt builds them, with the project's C runtime. imlui's tests use it (IMLUI_BUILD_TESTS), and an app
+# that added imlui as a subproject may link it for its own C++ tests: imlui::gtest and imlui::gtest_main (not the names
+# GTest::gtest and GTest::gtest_main, which an app's find_package(GTest) defines). Always defined, built only when
+# something links them (EXCLUDE_FROM_ALL) unless imlui's own tests are built: an app that doesn't use them compiles
+# nothing for them, and configuring them runs no check. When the app has GoogleTest already (GTest::gtest_main exists
+# when imlui is added), they are the app's copy. Not installed: nothing installed needs it.
+if(TARGET GTest::gtest_main)
+    _imlui_use_app_library(gtest_main GTest::gtest_main)
+    if(TARGET GTest::gtest)
+        _imlui_use_app_library(gtest GTest::gtest)
     else()
-        set(gtest_dir ${CMAKE_CURRENT_SOURCE_DIR}/googletest/googletest)
-        add_library(imlui_ext_gtest STATIC ${gtest_dir}/src/gtest-all.cc)
-        add_library(imlui_ext_gtest_main STATIC ${gtest_dir}/src/gtest_main.cc)
-        # clang 21+ warns about a char8_t -> char32_t cast in gtest-printers.h.
-        include(CheckCXXCompilerFlag)
-        check_cxx_compiler_flag(-Wno-character-conversion IMLUI_HAS_WNO_CHARACTER_CONVERSION)
-        foreach(target IN ITEMS imlui_ext_gtest imlui_ext_gtest_main)
-            # gtest-all.cc includes src/*.cc relative to googletest/.
-            target_include_directories(${target} PRIVATE ${gtest_dir})
-            # SYSTEM only helps consumers; gtest's own sources include its headers as user headers.
-            set_target_properties(${target} PROPERTIES CXX_SCAN_FOR_MODULES OFF SYSTEM ON)
-            if(IMLUI_HAS_WNO_CHARACTER_CONVERSION)
-                target_compile_options(${target} PRIVATE -Wno-character-conversion)
-            endif()
-        endforeach()
-        target_include_directories(imlui_ext_gtest PUBLIC ${gtest_dir}/include)
-        target_link_libraries(imlui_ext_gtest PUBLIC Threads::Threads)
-        target_link_libraries(imlui_ext_gtest_main PUBLIC imlui_ext_gtest)
-        add_library(ext::gtest_main ALIAS imlui_ext_gtest_main)
+        add_library(imlui_ext_gtest INTERFACE) # the app's gtest_main links its gtest
+        target_link_libraries(imlui_ext_gtest INTERFACE imlui_ext_gtest_main)
     endif()
+else()
+    set(gtest_dir ${CMAKE_CURRENT_SOURCE_DIR}/googletest/googletest)
+    add_library(imlui_ext_gtest STATIC ${gtest_dir}/src/gtest-all.cc)
+    add_library(imlui_ext_gtest_main STATIC ${gtest_dir}/src/gtest_main.cc)
+    foreach(target IN ITEMS imlui_ext_gtest imlui_ext_gtest_main)
+        # gtest-all.cc includes src/*.cc relative to googletest/.
+        target_include_directories(${target} PRIVATE ${gtest_dir})
+        # SYSTEM only helps consumers; gtest's own sources include its headers as user headers.
+        set_target_properties(${target} PROPERTIES CXX_SCAN_FOR_MODULES OFF SYSTEM ON)
+        # clang 21+ warns about a char8_t -> char32_t cast in gtest-printers.h. A generator expression, not a
+        # check_cxx_compiler_flag: no configure-time compile for a library most builds never compile.
+        target_compile_options(${target} PRIVATE
+            $<$<AND:$<CXX_COMPILER_ID:Clang>,$<VERSION_GREATER_EQUAL:$<CXX_COMPILER_VERSION>,21>>:-Wno-character-conversion>)
+        if(NOT (PROJECT_IS_TOP_LEVEL AND IMLUI_BUILD_TESTS))
+            set_target_properties(${target} PROPERTIES EXCLUDE_FROM_ALL ON)
+        endif()
+    endforeach()
+    target_include_directories(imlui_ext_gtest PUBLIC ${gtest_dir}/include)
+    target_link_libraries(imlui_ext_gtest PUBLIC Threads::Threads)
+    target_link_libraries(imlui_ext_gtest_main PUBLIC imlui_ext_gtest)
+    add_library(ext::gtest ALIAS imlui_ext_gtest)
+    add_library(ext::gtest_main ALIAS imlui_ext_gtest_main)
 endif()
+add_library(imlui::gtest ALIAS imlui_ext_gtest)
+add_library(imlui::gtest_main ALIAS imlui_ext_gtest_main)
 
 # ---------------------------------------------------------------- stb_image 2.34 (C)
 # Only the PNG and JPEG decoders, decoding from memory (resources), with a size limit. The definitions are PUBLIC so

@@ -1226,6 +1226,11 @@ archive are mounted, and that scripts get the whole `debug` library only when im
 `IMLUI_DEV_PATHS`, ON there), never from the installed package (`IMLUI_CONSUMER_FULL_DEBUG`, set by `run.cmake`). It
 must exit with 0 and log no error.
 
+Added as source (`package.subdirectory`, `package.fetchcontent`), the consumer also builds `consumer_gtest`
+(`gtest_test.cpp`, one GoogleTest test of an imlui function) against `imlui::gtest_main`, without
+`IMLUI_BUILD_TESTS`; its `CMakeLists.txt` checks that imlui's GoogleTest targets are `EXCLUDE_FROM_ALL` there (built
+only because the test links them), and `run.cmake` runs it and expects `[  PASSED  ] 1 test.`.
+
 | Test (label `package`) | imlui added with |
 |---|---|
 | `package.subdirectory` | `add_subdirectory(<this checkout>)`, in an app that has its own SDL3 (added before imlui: imlui must use it) and spdlog (added after: imlui's copy must not be named `spdlog`), `IMLUI_CONSUMER_OWN_DEPS` |
@@ -1530,6 +1535,15 @@ the medians were within the runs' spread (0.31 / 0.31 ms `controls` 1000, 1.23 /
 executable grew by 512 bytes. `rectOf` walks the cache (`layout::elementRect`), so it's for tests and tools, not for
 every frame. `tests/rect_of_test.cpp` covers it.
 
+Overlays aren't laid out, so nothing records them there: an element that draws one calls
+`FrameContext::recordRect(min, size, part = {})` on each frame it shows (`layout::recordShown`: an entry of its own,
+keyed by the element and the part's hash, `layout::partHash`, with the size as drawn and no settling). `Dialog` records
+its popup window, `ModalNavigationDrawer` its sheet, `Snackbar` the bar and the parts `"action"` and `"close"` from the
+rects the skin's `snackbar()` returns in `SnackbarResult` (`bar`, `action`, `close`; empty where it drew none).
+`rectOf(el, part)` and the query key `part` read a part. Entries age out as every layout entry does, so a closed
+overlay's rect is gone the frame after. `OverlayRectTest` in `tests/rect_of_test.cpp` checks the three under Material
+and Fluent, a click on the snackbar's action through hit testing included.
+
 `native.injectTouch(id, phase, x, y, pressure?)` feeds a finger (`phase` `"down"`, `"move"`, `"up"` or `"cancel"`)
 and `native.injectPen(x, y, opts?)` one pen update (`{ down, pressure, tiltX, tiltY, rotation, distance, slider,
 tangentialPressure, eraser, barrel }`, a
@@ -1585,3 +1599,16 @@ root, puts the overlay in `ui.__overlays`, starts the test and steps it from `ui
 `uitest.holdActions` so each action stops at a step `"action"` before its input, and reloads (`ui.native.reload()`)
 for the next test or quits after the last. The step protocol is unchanged otherwise, and headless never sees
 `"action"`.
+
+**What every test starts with.** Before the app's entry script, both runners (headless: `testDefaults` in
+`ui_tests.cppm`; watch: `watch.lua`) turn on the `openAppSettings` stand-in (`native.injectOpenAppSettings(true)`,
+`imlui.app.permissions`) and install `imlui:/uitest/clock.lua`, which replaces `os.time` and `os.date` with a clock
+that starts at `clock.DEFAULT` and adds `ui.time()`'s progress (`t:setDate` calls its `set`). Both live in the test's
+Lua state, so the next test's new state starts from the defaults again; a new state outside the runner starts without
+the stand-in (`registerNative` clears it with the injected permissions).
+
+**`setUp` in watch mode.** The window's `Resources` is shared with its background loads, so a later test's `setUp`
+gets a copy (`Resources` copies share their mounts' contents, not the mount list): reads see what the window has, and
+mounts go into the copy. After the `setUp`s, the runner compares the copy's `describe()` with the window's and warns
+once for the first mount the window doesn't have. `ui_tests.watch` checks the warning on stderr
+(`watch_run.cmake`'s `ERR_LINES`).

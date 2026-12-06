@@ -607,6 +607,30 @@ constexpr NativeFn nativeFns[] = {
              lua::error(state, "injectPermission: " + r.error());
          return 0;
      }},
+    // injectOpenAppSettings(on): openAppSettings() records what it is asked for (openedAppSettings) and returns true,
+    // opening nothing (UI tests), until injectOpenAppSettings(false) or a new Lua state. Either way the record starts
+    // empty.
+    {"injectOpenAppSettings",
+     [](lua::State* state) -> int {
+         permissions::injectSettings(lua::toboolean(state, 1));
+         return 0;
+     }},
+    // openedAppSettings() -> { name or false, ... }: what openAppSettings() was asked for while injected, oldest first
+    // (false: no name).
+    {"openedAppSettings",
+     [](lua::State* state) -> int {
+         const std::vector<std::optional<std::string>> opened = permissions::openedSettings();
+         lua::createtable(state, static_cast<int>(opened.size()), 0);
+         lua::Integer i = 0;
+         for (const std::optional<std::string>& name : opened) {
+             if (name)
+                 lua::pushstring(state, *name);
+             else
+                 lua::pushboolean(state, false);
+             lua::rawseti(state, -2, ++i);
+         }
+         return 1;
+     }},
     // notify{ title, text?, payload?, id? } -> id | nil [, message]: shows a notification (imlui.app.notifications).
     // nil alone when it can't be shown (the permission not granted, none on this platform, blocked, refused); nil and
     // the message for a bad argument, an unknown or undeclared permission, an app not named yet: the prelude's
@@ -972,15 +996,20 @@ constexpr NativeFn nativeFns[] = {
          luaui::reportError(lua::toStringAny(state, 1));
          return 0;
      }},
-    // elementRect(element) -> x, y, width, height in dp from the window's top-left: where the element (a table) was laid
-    // out on the last frame rendered (layout::elementRect), or nil when it wasn't rendered on it (culled, hidden, not
-    // in the tree, a non-visual element, no instance). For UI tests and tools: it walks the layout cache.
+    // elementRect(element [, part]) -> x, y, width, height in dp from the window's top-left: where the element (a table)
+    // was laid out on the last frame rendered (layout::elementRect), or shown when it isn't laid out (a Dialog, the
+    // snackbar: Frame::recordRect), or nil when it wasn't on it (culled, hidden, not in the tree, a non-visual element
+    // that records nothing, no instance). `part`: a piece of it an element records by name (the snackbar's "action").
+    // For UI tests and tools: it walks the layout cache.
     {"elementRect",
      [](lua::State* state) -> int {
          if (!lua::istable(state, 1)) lua::error(state, "elementRect expects an element");
+         if (!lua::isnoneornil(state, 2) && lua::type(state, 2) != lua::Type::String)
+             lua::error(state, "elementRect: the part must be a string (\"action\") or nil");
+         const std::uint32_t part = lua::isnoneornil(state, 2) ? 0u : layout::partHash(lua::tostring(state, 2));
          ImGuiContext* context = ImGui::GetCurrentContext();
          const std::optional<layout::ElementRect> r =
-             context ? layout::elementRect(transition::elementKey(Node{state, 1})) : std::nullopt;
+             context ? layout::elementRect(transition::elementKey(Node{state, 1}), part) : std::nullopt;
          // The last frame done: inside a frame (a timer, onFrame, a handler) the one before; its own records count too.
          const int last = ImGui::GetFrameCount() - (context && context->WithinFrameScope ? 1 : 0);
          if (!r || r->frame < last) {

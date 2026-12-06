@@ -103,6 +103,11 @@ SnackbarResult snackbar(const SnackbarContent& content, float t) {
     ImGui::PopStyleColor();
     pushSurface(s.inverseSurface);
     ImDrawList* dl = ImGui::GetWindowDrawList();
+    {
+        const ImVec2 at = ImGui::GetWindowPos();
+        const ImVec2 size = ImGui::GetWindowSize();
+        result.bar = {at.x, at.y, size.x, size.y};
+    }
     // The window's background fades with the style alpha; its content (explicit colors, which ignore it) with the
     // vertices, below.
     const int from = dl->VtxBuffer.Size;
@@ -134,6 +139,7 @@ SnackbarResult snackbar(const SnackbarContent& content, float t) {
         ImVec2 bp = ImGui::GetCursorScreenPos();
         float bw = measure(TextStyle::LabelLarge, action).x + dp(24);
         result.acted = navButton("###snack_action", {bw, dp(40)});
+        result.action = {bp.x, bp.y, bw, dp(40)};
         const Interaction in = lastItemInteraction();
         if (in.focused) focusRing(dl, bp, {bp.x + bw, bp.y + dp(40)}, dp(20));
         drawStateLayer(dl, {bp, {bp.x + bw, bp.y + dp(40)}, dp(20)}, s.inversePrimary, in);
@@ -145,6 +151,8 @@ SnackbarResult snackbar(const SnackbarContent& content, float t) {
         // The skin's icon button (NestedControls): a skin overriding iconButton() restyles it.
         result.closed = NestedControls::current().iconButton("##snack_close", "close", IconButtonVariant::Standard,
                                                              false, false, s.inverseOnSurface);
+        const ImVec2 min = ImGui::GetItemRectMin(), size = ImGui::GetItemRectSize();
+        result.close = {min.x, min.y, size.x, size.y};
     }
     fadeVertices(dl, from, ease);
     popSurface();

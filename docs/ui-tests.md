@@ -38,9 +38,11 @@ For every test the runner:
 1. creates a fresh harness and Lua state (the built-in elements, then the app's types), with `ui.storage` in a new
    temporary folder, removed afterwards;
 2. mounts the app's files and the test files;
-3. loads the app's entry script (`app:/main.lua`), whose result is the root it renders, with the snackbars and other
+3. pins the wall clock (`os.time`, `os.date`: see **Time** below) and turns on the stand-in for `openAppSettings()`
+   (`native.injectOpenAppSettings(true)`: nothing in a test opens the OS's settings);
+4. loads the app's entry script (`app:/main.lua`), whose result is the root it renders, with the snackbars and other
    overlays, in a 1280 x 800 display at a DPI scale of 1;
-4. loads the test file (its top level runs again for every test, so it serves as a "before each") and runs the test.
+5. loads the test file (its top level runs again for every test, so it serves as a "before each") and runs the test.
 
 A test fails when an expectation fails, when it raises an error, when the **app** reports a script error during the
 test (a handler that raises, a binding that fails) or on the frame after it (a test that leaves the app broken), unless
@@ -54,6 +56,16 @@ actions' wait for their target, `:visible()`) gives up only when its time has pa
 simulated budget is spent (60 frames for a second, a few milliseconds headless), it goes on for the same time of real
 time, rendering a frame every 10ms (the app's clock barely moves meanwhile). So a slow or busy machine doesn't fail a
 test whose background work just took longer, and a wait that never succeeds costs its timeout in real time.
+
+**The wall clock** is pinned too, so an app that shows a date or a clock shows the same one on every run and machine
+(screenshots included): `os.time()` starts at **2026-01-15 12:00:00 UTC** (`1768478400`) in every test and moves with
+the app's clock (each frame, `t:wait`), and the time zone is UTC, so `os.date`'s local time is UTC. `t:setDate(when,
+opts)` sets it: `t:setDate("2026-12-06T13:07:30", { utcOffset = 3600 })` is 13:07:30 local time in UTC+1 (12:07:30
+UTC). `os.date` (formats, `"*t"` and `"!*t"`, `%z` and `%Z` of the pinned zone) and `os.time(table)` (local time in
+that zone, normalized and written back) behave as Lua's do in a zone of that fixed offset, without daylight saving
+time. `os.clock()` isn't pinned: it is CPU time, which code measures work with (a loop waiting for it to move would
+never end). Only the test executable pins it (`imlui:/uitest/clock.lua`, installed before the app's entry script
+runs); the app's own build is untouched. In watch mode it starts at the same date and moves with the real clock.
 
 ## Setting it up in an app
 
@@ -116,9 +128,14 @@ export template <class Host> void install(Host& host) {
 // tests/ui/main.cpp: tests.setUp([](imlui::testing::TestHost& host) { install(host); });
 ```
 
-In watch mode the tests share one window: `setUp` still runs before every test (a new backend each time), but only
-the first call's mounts are kept (the window's images load from its resources on the background pool, so nothing is
-mounted while it runs).
+In watch mode the tests share one window: `setUp` still runs before every test (a new backend each time), and its
+`host.resources()` reads what the window has mounted (the app's files, the tests', what the first test's `setUp`
+mounted), so a backend that reads its fixtures in `setUp` gets them in every test. Only the first call's mounts are
+kept: a later call's mounts go into a copy of the window's resources that only that `setUp` reads (the window's images
+load from its resources on the background pool, so nothing is mounted while it runs). A later `setUp` that mounts what
+the first didn't (another folder, another mount point) is logged once as a warning (`watch mode: setUp mounted
+data:/ <- directory '...' for <test>, which isn't applied: ...`); mounting the same folder at the same point in every
+`setUp`, as an app's install code does, is the normal case and silent.
 
 The library `imlui::testing` exists when imlui is added with `add_subdirectory` or `FetchContent` (as a subproject it
 is built only when a target links it). An installed imlui (`find_package`) doesn't ship it yet.
@@ -222,9 +239,11 @@ hidden page.
 | `t:prop(target, name)` | The value of a prop as the element shows it: a binding is called and a `bind(t, k)` read, as the renderer reads them (the prelude's own reading, `ui.__resolve`). For a prop whose value is itself a function (`onClicked`, a `model` function), read the field instead. Doesn't render; a query that doesn't pick one element yet is waited for. |
 | `t:text(target)` | `t:prop(target, "text")`, or without a `text` the first positional string (`Text { "Hi" }`). |
 | `t:resize(width, height)` | Resizes the window to `width` x `height` dp and renders until the app is laid out at that size (the headless display; in watch mode the real window, which fails when it can't be that large). The app's own `setWindowSize` resizes the headless display too. Every test starts at the runner's size (`--size`). |
+| `t:setDate(when, opts?)` | Sets the wall clock (`os.time`, `os.date`; see **Time** in [How it runs](#how-it-runs)): `when` is the Unix time, or a date `"YYYY-MM-DD"`, `"YYYY-MM-DDTHH:MM"` or `"YYYY-MM-DDTHH:MM:SS"` (a space for the `T` too) in the zone's local time, or with a zone of its own after it (`"Z"`, `"+01:00"`, `"-0530"`); `nil` keeps the instant. `opts.utcOffset` (seconds east of UTC) is the time zone from then on, `opts.zone` the name `%Z` shows (default `"UTC"`, `"UTC+01:00"`, ...). It goes on moving with the app's clock. Each test starts at 2026-01-15 12:00:00 UTC, in UTC. The app's entry script ran before the test, at the default date. |
 | *(a phone's lifecycle)* | No `t:` action: `native.injectLifecycle("background")` (or `"foreground"`, `"lowMemory"`, `"terminating"`; a second argument delays it, in ms of the simulated clock) runs the app's [`onBackground`](lua-api.md#onbackgroundfn-onforegroundfn-onlowmemoryfn---stop) hooks and imlui's pending saves before the next frame (`t:frames(1)`), as the app does on a phone; then check what it saved with `ui.storage.read`. Frames go on as the test renders them: the harness has no background state. |
 | *(a phone's bars)* | No `t:` action: `native.injectSafeArea(top, right, bottom, left)` (dp) gives the app the [safe area](elements.md#the-safe-area) of a phone from the next frame on, and `t:frames(1)` lays it out there; `t:resize(411, 914)` with `native.injectSafeArea(48, 0, 24, 0)` is a portrait phone with gesture navigation. `t:resize(914, 411)` with `native.injectSafeArea(24, 48, 0, 48)` is the same phone in landscape, its camera cutout on the left and three-button navigation on the right (a [`NavigationSuite`](elements.md#navigationsuite) shows its rail there). Each test starts without. |
 | *(a phone's keyboard)* | No `t:` action: `native.injectKeyboard(300)` brings up an [on-screen keyboard](elements.md#the-on-screen-keyboard) 300dp high from the next frame on: the content lays out above it, and the field being typed in (`t:click` it first) scrolls into view, as on a phone; `native.injectKeyboard(nil)` takes it down. Each test starts without. |
+| *(a phone's settings)* | No `t:` action: the runner records [`openAppSettings(name)`](lua-api.md#permissions) instead of opening the OS's settings page (`native.injectOpenAppSettings(true)`, on for every test, headless and in watch mode), and it returns `true`. `native.openedAppSettings()` is what it was asked for, oldest first (`{ "location", false }`: `false` for no name); each test starts with an empty list, and `native.injectOpenAppSettings(true)` empties it. `native.injectOpenAppSettings(false)` would open the real page again. A name it doesn't know still raises. |
 | `t:snapshot(name, opts?)` | Renders a frame and compares it, whole or `opts.target`'s rect, with its golden image: see [Screenshots](#screenshots). |
 | `t:expectError(text, fn)` | Runs `fn(t)` and a frame, expecting the app to report a script error containing `text` (a handler or binding that raises, `ui.reportError`): it doesn't fail the test, and its messages are returned. The test fails when none comes, or when another error does. |
 | `t:log(...)` | Logs at info level, prefixed with the test's name. |
@@ -263,7 +282,8 @@ local rows = t:findAll({ id = "name" })                            -- a delegate
 ```
 
 A query is a plain table (an element table has a `__type`; a query has no metatable). Every key is optional, with
-at least one of `type`, `id`, `text`, `textContains`, `within`, `has`, `where`; an unknown key fails the test.
+at least one of `type`, `id`, `text`, `textContains`, `within`, `has`, `where` (`index`, `hidden` and `part` pick
+among those); an unknown key fails the test.
 
 | Key | Matches an element |
 |---|---|
@@ -276,6 +296,7 @@ at least one of `type`, `id`, `text`, `textContains`, `within`, `has`, `where`; 
 | `where = fn` | for which `fn(element)` is truthy. |
 | `index = n` | Picks the `n`th match (1-based) in tree order, instead of the only one. |
 | `hidden = true` | Elements not on screen match too (see below). |
+| `part = "action"` | The rect of a named part of the element instead of its own: the snackbar's `"action"` and `"close"` buttons (`t:click({ type = "Snackbar", part = "action" })`). An element whose part isn't on screen counts as not on screen. |
 
 **Which element.** Where a target is taken (every action, `t:rect`, `t:prop`, `t:text`, `t:find`,
 `expect(...):visible()`) a query must pick one element: the action waits, as for an id, until exactly one element
@@ -294,9 +315,22 @@ the order they were laid out on the last frame (top to bottom, then left to righ
 **On screen.** Only elements rendered on the last frame match (`rectOf` has a rect for them), so an `If`'s other
 branch, a page that isn't shown, a `Responsive`'s other classes and the rows a `ListView` built but scrolled out of
 view don't, unless `hidden = true`. A `ListView` builds only the rows in view (and keeps a few more): a row never
-scrolled to doesn't exist, even with `hidden = true`; scroll it into view first (`t:scroll`). Elements that aren't
-laid out have no rect: inline containers (`Repeater`, `If`, `Loader`, `Responsive`) and the snackbar, which is drawn
-above the app on its own: find those with `hidden = true`.
+scrolled to doesn't exist, even with `hidden = true`; scroll it into view first (`t:scroll`).
+
+**Overlays** are drawn above the app in windows of their own, not laid out, but they record where they show, on every
+frame they are drawn, so they are on screen like any element: an open `Dialog` (its popup window; what is in it is
+laid out and found too), an open `ModalNavigationDrawer` (its sheet's content region) and the snackbar while it shows
+(the bar; its action and close buttons as the parts `"action"` and `"close"`). So `t:click({ type = "Snackbar", part
+= "action" })` clicks the action through hit testing as a user does, and `{ type = "Button", text = "Delete", within
+= { type = "Dialog" } }` finds a dialog's button, without `hidden = true`. A menu's items (`Menu`, `MenuItem`, a
+context `menu`) are laid out in their popup and found while it is open. A skin of an app's own records the snackbar's
+parts if its `snackbar()` fills `SnackbarResult`'s rects (the built-in Material and Fluent skins do); a dialog's and a
+drawer's are recorded whatever the skin draws. Animated overlays move while they slide in: a test that clicks into one
+on the frame it opens may click beside what moved, so let it settle first (`t:wait(300)`), as for any animation.
+
+Elements that show nothing of their own have no rect: inline containers (`Repeater`, `If`, `Loader`, `Responsive`), a
+closed dialog, drawer or snackbar, and the non-visual elements that aren't overlays (`ApplicationWindow`, `Window`,
+`MenuBar`, `Timer`, `ImGuiDemo`; what they hold is laid out and found): find those with `hidden = true`.
 
 **What is walked.** The walk starts at the app's root (what the entry script returned; the runner sets
 `uitest.root`) and the overlays (`ui.__overlays`: the snackbar, not the watch mode's own overlay), and goes through
@@ -440,7 +474,8 @@ the focus it is left alone.
 queries, `t:hover`, screenshots and the rest see the app window alone either way.
 
 **The clock is real.** Timers, animations and `ui.time()` run on wall time: `t:wait(2000)` takes two seconds, and
-`t.timeout` and `t:waitUntil`'s timeout are wall time too. The time an action is held (`--slow`, `--step`) isn't
+`t.timeout` and `t:waitUntil`'s timeout are wall time too. The pinned wall clock (`os.time`, `os.date`) starts at the
+same date as headless and moves with it, so the date is the same while the seconds run as they do. The time an action is held (`--slow`, `--step`) isn't
 part of them: an action is held after its target was found and before its input. A test that depends on how many
 frames fit in a time (rather than on waiting for a condition) can behave differently than headless.
 
@@ -464,7 +499,10 @@ state, backend and storage, the clock is simulated and the fonts are bundled, so
   headless one passes.
 - **`pairs` order.** Lua orders a table's keys differently in every state: code (the app's or the test's) that relies
   on the order of `pairs` can differ between runs. Use arrays, or sort.
-- **The app's own randomness** (`math.random` is seeded anew in every state).
+- **The app's own randomness** (`math.random` is seeded anew in every state, from the real time in seconds: tests run
+  in the same second often get the same numbers, so a test can't count on them differing either).
+
+The date isn't one of them: `os.time` and `os.date` are pinned (see **Time** in [How it runs](#how-it-runs)).
 
 Before committing a new test, run it a few times: `--repeat 20 --filter <id>`, or with CTest
 `ctest -L uitest --repeat until-fail:20`.
@@ -478,3 +516,18 @@ frames, `imlui::testing::rasterize(drawData, textures)` (`imlui.testing.rasteriz
 (`imlui.testing.png`), for C++ tests that check pixels. The test library is
 `imlui:/uitest/init.lua` (`require "uitest"`), served only in the test executable; its header comment describes the
 protocol the runner drives it by.
+
+**GoogleTest for an app's C++ tests.** An app that adds imlui as a subproject (`add_subdirectory`, `FetchContent`) gets
+the GoogleTest imlui vendors as `imlui::gtest` and `imlui::gtest_main`, without building imlui's own tests: the targets
+are always defined, and built only when something links them. A test file includes `<gtest/gtest.h>` (its macros
+can't cross a module boundary) and imports the modules it tests:
+
+```cmake
+add_executable(myapp_tests tests/backend_test.cpp)
+target_link_libraries(myapp_tests PRIVATE imlui::imlui imlui::gtest_main myapp_native)
+include(GoogleTest)
+gtest_discover_tests(myapp_tests)
+```
+
+When the app has GoogleTest of its own already (the target `GTest::gtest_main` exists when imlui is added), they are
+the app's copy. An installed imlui (`find_package`) doesn't ship it.
