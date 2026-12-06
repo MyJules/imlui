@@ -22,6 +22,19 @@ void circularProgress(float fraction, float diameter = 0.0f, float thickness = 4
 /// The size of circularProgress() with `diameter` (0 or less: 48dp).
 [[nodiscard]] ImVec2 circularProgressSize(float diameter = 0.0f);
 
+/// The indeterminate arc of circularProgress(), on `dl` around `c` (radius `r`, stroke `th`, pixels), in `color`;
+/// asks for the next frame.
+void spinnerArc(ImDrawList* dl, ImVec2 c, float r, float th, Color color);
+
+/// Material 3's pull-to-refresh indicator (Compose's PullToRefreshDefaults.Indicator), centered at `center`: a
+/// refreshIndicatorSize() surfaceContainerHigh disc at elevation 2 with a primary arc, 2.5dp wide on a 5.5dp radius
+/// (as Compose's, scaled to the disc). While pulled (`spinning` false) the arc grows with `progress` (the pull's
+/// fraction of the threshold) up to 80% of a turn, at 30% opacity until `progress` reaches 1; while refreshing it
+/// spins (indeterminate).
+void refreshIndicator(ImDrawList* dl, ImVec2 center, float progress, bool spinning);
+/// The disc's diameter, pixels: 40dp.
+[[nodiscard]] float refreshIndicatorSize();
+
 } // namespace imlui::md
 
 module :private;
@@ -87,15 +100,40 @@ void circularProgress(float fraction, float diameter, float thickness) {
         arc(top, end, s.primary);
         if (f < 1.0f) arc(end + gapA, top + 2 * pi - (f > 0 ? gapA : 0.0f), s.secondaryContainer);
     } else {
-        requestFrame();
-        // The periodic math in double: a float time loses the sub-frame precision after a few hours.
-        constexpr double turn = 2.0 * std::numbers::pi;
-        const double t = ImGui::GetTime();
-        const auto a0 = static_cast<float>(std::fmod(t * 5.0, turn));
-        const auto wave = static_cast<float>(std::sin(std::fmod(t * 2.6, turn)));
-        const float span = 0.35f + 0.5f * (1.0f + wave) * pi * 0.65f;
-        arc(a0, a0 + span, s.primary);
+        spinnerArc(dl, c, r, th, s.primary);
     }
+}
+
+void spinnerArc(ImDrawList* dl, ImVec2 c, float r, float th, Color color) {
+    requestFrame();
+    // The periodic math in double: a float time loses the sub-frame precision after a few hours.
+    constexpr double turn = 2.0 * std::numbers::pi;
+    const double t = ImGui::GetTime();
+    const auto a0 = static_cast<float>(std::fmod(t * 5.0, turn));
+    const auto wave = static_cast<float>(std::sin(std::fmod(t * 2.6, turn)));
+    const float span = 0.35f + 0.5f * (1.0f + wave) * pi * 0.65f;
+    strokeArc(dl, c, r, a0, a0 + span, color, th);
+}
+
+float refreshIndicatorSize() { return dp(40); }
+
+void refreshIndicator(ImDrawList* dl, ImVec2 center, float progress, bool spinning) {
+    const Scheme& s = scheme();
+    const float radius = refreshIndicatorSize() * 0.5f;
+    drawShadow(dl, {center.x - radius, center.y - radius}, {center.x + radius, center.y + radius}, radius, 2.0f);
+    fillCircle(dl, center, radius, s.surfaceContainerHigh);
+    // Compose's spinner: a 16dp box, the arc 2.5dp wide on a 5.5dp radius, centered (its 24dp drawn at 40dp).
+    const float th = dp(2.5f), r = dp(8.0f) - th * 0.5f;
+    if (spinning) {
+        spinnerArc(dl, center, r, th, s.primary);
+        return;
+    }
+    const float p = std::clamp(progress, 0.0f, 1.0f);
+    // Compose: the arc's end follows the pull (to 80% of a turn), and the whole turns a little past the threshold.
+    const float extra = std::max(0.0f, std::min(progress, 2.0f) - 1.0f);
+    const float start = -pi * 0.5f + (p * 0.4f + extra * 0.5f) * pi;
+    const float sweep = p * 0.8f * 2.0f * pi;
+    if (sweep > 0.01f) strokeArc(dl, center, r, start, start + sweep, s.primary.withAlpha(progress >= 1.0f ? 1.0f : 0.3f), th);
 }
 
 } // namespace imlui::md

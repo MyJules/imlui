@@ -28,6 +28,13 @@
 // overscroll() is how far the view is pulled; the view draws it (a stretch or a shift: ScrollView's `overscroll`).
 // Only touch overscrolls: the wheel and the scrollbars stop at the ends, as they do everywhere on a desktop.
 //
+// Pulls: a view may offer itself as pullable (offer()'s `pullable`: a ScrollView with onRefresh, a BottomSheet's
+// content). It then takes a vertical drag even when it doesn't scroll, and a finger pulling the chain down past its top
+// pulls the outermost pullable view of the chain instead of overscrolling the owner: pull() is how far the finger has
+// travelled past the top (pixels, not rubber-banded: the view damps or bounds it as it likes), whether the finger still
+// holds it, and on the frame it lifts, that it was released and how fast it moved. Dragged back up, the pull gives
+// first. A fling never pulls (it bounces as before). The view decides what a pull does (refresh, drag a sheet down).
+//
 // Zoom: the innermost offered view that zooms (offer()'s `zoomable`) is the press's zoomView(); while two fingers are
 // down it may take the press (takePress()), which stops a drag and holds the active item like one.
 //
@@ -80,9 +87,10 @@ inline constexpr float springOmega = 15.0f;
 /// flings.
 [[nodiscard]] ImVec2 scrollDelta(ImGuiID view);
 /// Inside the scroll view's window, after it began: offers the view to a touch press made this frame that is over it
-/// (`hovered`), along the axes it can scroll, and as the press's zoomView() when it is `zoomable`. A press on its
+/// (`hovered`), along the axes it can scroll, and as the press's zoomView() when it is `zoomable`. A `pullable` view is
+/// offered along y even when it doesn't scroll, and takes a pull down past the chain's top (pull()). A press on its
 /// scrollbar stays the scrollbar's.
-void offer(ImGuiID view, bool hovered, bool canScrollX, bool canScrollY, bool zoomable = false);
+void offer(ImGuiID view, bool hovered, bool canScrollX, bool canScrollY, bool zoomable = false, bool pullable = false);
 /// The view owning the touch (dragging or zooming), inside its window: keeps ImGui's active item on the view, so the
 /// items under the moving finger don't hover or take the press.
 void holdActive(ImGuiID view);
@@ -92,6 +100,16 @@ void scrolled(ImGuiID view, ImVec2 scroll, ImVec2 scrollMax, ImVec2 size);
 /// How far the view is pulled past its ends now (pixels, per axis: negative past the start, positive past the end),
 /// {0, 0} when it isn't. Asks for the next frame while it springs back.
 [[nodiscard]] ImVec2 overscroll(ImGuiID view);
+/// A pullable view's pull down past its top (see the top of this file).
+struct Pull {
+    float distance = 0.0f; ///< how far the finger travelled past the top, pixels (0: no pull)
+    bool held = false;     ///< the finger still holds it
+    bool released = false; ///< the finger let go of it on this frame (`distance` is where it was)
+    float velocity = 0.0f; ///< on release: the finger's speed down, pixels per second (negative: moving up)
+};
+/// The pull of `view` (offered as pullable) this frame; {} when it isn't pulled. A view of the gesture must ask on
+/// every frame it renders, as it does for overscroll(); the release is seen on its frame only.
+[[nodiscard]] Pull pull(ImGuiID view);
 /// The farthest a view of `size` (pixels) is pulled past its end along an axis of that size (pixels).
 [[nodiscard]] float overscrollLimit(float size);
 
@@ -156,12 +174,14 @@ enum class Phase { Idle, Pending, Declined, Dragging, Fling, Zooming };
 struct Candidate {
     ImGuiID view;
     bool x, y;
+    bool pull; ///< pullable (offer()'s `pullable`)
 };
 
 /// A view of the chain a drag scrolls, innermost first.
 struct Link {
     ImGuiID view = 0;
     bool axis[2] = {false, false}; ///< it scrolls along x, y
+    bool pull = false;             ///< pullable: a pull past the chain's top goes to the outermost such view
     float scroll[2] = {0.0f, 0.0f};
     float max[2] = {0.0f, 0.0f};
     float size[2] = {0.0f, 0.0f};
@@ -199,8 +219,19 @@ struct Overscroll {
     int seen = -1; ///< the last frame the view asked
 };
 
+/// A pullable view pulled down past its top (one at a time; see pull()).
+struct PullState {
+    ImGuiID view = 0;
+    float raw = 0.0f;       ///< the finger's travel past the top, pixels
+    bool held = false;      ///< the finger still holds it
+    int releaseFrame = -1;  ///< the frame the finger let go of it
+    float velocity = 0.0f;  ///< the finger's speed down at that release, pixels per second
+    int seen = -1;          ///< the last frame the view asked
+};
+
 Gesture gesture;
 Overscroll over;
+PullState pulling;
 int pinchClaimFrame = -1; ///< the frame whose system pinch was taken
 int wheelClaimFrame = -1; ///< the frame whose Ctrl + wheel zoom was taken
 
@@ -266,6 +297,10 @@ void stop() {
     if (gesture.phase == Phase::Dragging && over.view == gesture.owner) // let go: it springs back
         for (float& v : over.velocity)
             v = 0.0f;
+    if (pulling.held) { // let go of a pull: released on this frame
+        pulling.held = false;
+        pulling.releaseFrame = gesture.frame;
+    }
     gesture.phase = Phase::Idle;
     gesture.owner = 0; // the chain stays for this frame: its views still take the frame's deltas
     gesture.velocity = {0.0f, 0.0f};
@@ -279,6 +314,13 @@ void distribute(Gesture& g, ImVec2 move, bool fling) {
     for (int a = 0; a < 2; ++a) {
         float want = at(move, a);
         if (want == 0.0f) continue;
+        // Pulled down past the top and dragged back up: the pull gives first.
+        if (!fling && a == 1 && pulling.held && want > 0.0f) {
+            const float take = std::min(want, pulling.raw);
+            pulling.raw -= take;
+            want -= take;
+            if (want == 0.0f) continue;
+        }
         // Pulled past an end and dragged back: the pull gives first.
         if (!fling && over.view == g.chain.front().view && over.raw[a] * want < 0.0f) {
             const float take = std::copysign(std::min(std::abs(want), std::abs(over.raw[a])), want);
@@ -297,6 +339,17 @@ void distribute(Gesture& g, ImVec2 move, bool fling) {
             want -= share;
         }
         if (std::abs(want) < 1e-3f) continue;
+        if (!fling && a == 1 && want < 0.0f) {
+            // Pulled down past the top of every view: the outermost pullable one takes it, if any.
+            const auto puller = std::ranges::find_if(g.chain.rbegin(), g.chain.rend(), &Link::pull);
+            if (puller != g.chain.rend()) {
+                if (pulling.view != puller->view || !pulling.held) pulling = PullState{.view = puller->view};
+                pulling.held = true;
+                pulling.seen = g.frame;
+                pulling.raw -= want;
+                continue;
+            }
+        }
         const Link& owner = g.chain.front();
         if (fling) {
             // The fling reached the end of every view: its speed bounces the owner, as high as half the limit.
@@ -343,6 +396,7 @@ void beginDrag(Gesture& g, std::vector<Candidate>::const_reverse_iterator owner,
         link.view = it->view;
         link.axis[0] = it->x;
         link.axis[1] = it->y;
+        link.pull = it->pull;
         link.seen = g.frame - 1;
         g.chain.push_back(link);
     }
@@ -378,6 +432,9 @@ Gesture& update() {
     const bool touch = io.MouseSource == ImGuiMouseSource_TouchScreen;
 
     if (over.view != 0 && over.seen < frame - 1) over = Overscroll{}; // its view is gone
+    // A pull let go of (its view saw the release) or whose view is gone.
+    if (pulling.view != 0 && ((!pulling.held && pulling.releaseFrame < frame) || pulling.seen < frame - 1))
+        pulling = PullState{};
 
     if (io.MouseClicked[0]) {
         stop(); // a press stops a fling
@@ -442,8 +499,9 @@ Gesture& update() {
                 const ImVec2 v = releaseVelocity(g.history);
                 g.velocity = {axisX ? v.x : 0.0f, axisY ? v.y : 0.0f};
                 g.history.clear();
-                // Released while pulled past the end: it springs back, it doesn't fling.
-                const bool pulled = over.view == g.owner && overscrolled();
+                // Released while pulled past the end: it springs back (or the pull is released), it doesn't fling.
+                if (pulling.held) pulling.velocity = v.y;
+                const bool pulled = (over.view == g.owner && overscrolled()) || (pulling.held && pulling.raw > 0.0f);
                 if (!pulled && length(g.velocity) >= dp(minFlingDp)) {
                     g.phase = Phase::Fling;
                     for (float& v0 : over.velocity) // `held` ends: the spring takes over
@@ -488,7 +546,7 @@ ImVec2 scrollDelta(ImGuiID view) {
     return l->delta;
 }
 
-void offer(ImGuiID view, bool hovered, bool canScrollX, bool canScrollY, bool zoomable) {
+void offer(ImGuiID view, bool hovered, bool canScrollX, bool canScrollY, bool zoomable, bool pullable) {
     Gesture& g = update();
     if (g.phase != Phase::Pending || g.pressFrame != g.frame || !hovered) return;
     // A press on this view's scrollbar: the scrollbar drags, nothing else takes the touch.
@@ -501,7 +559,8 @@ void offer(ImGuiID view, bool hovered, bool canScrollX, bool canScrollY, bool zo
             return;
         }
     }
-    if (canScrollX || canScrollY) g.candidates.push_back({view, canScrollX, canScrollY});
+    if (canScrollX || canScrollY || pullable)
+        g.candidates.push_back({view, canScrollX, canScrollY || pullable, pullable});
     if (zoomable && !g.claimed) g.zoomView = view;
 }
 
@@ -536,6 +595,16 @@ ImVec2 overscroll(ImGuiID view) {
     return {over.shown[0], over.shown[1]};
 }
 
+Pull pull(ImGuiID view) {
+    const Gesture& g = update();
+    if (view == 0 || view != pulling.view) return {};
+    pulling.seen = g.frame;
+    return {.distance = std::max(0.0f, pulling.raw),
+            .held = pulling.held,
+            .released = !pulling.held && pulling.releaseFrame == g.frame,
+            .velocity = pulling.velocity};
+}
+
 float overscrollLimit(float size) { return std::max(0.0f, std::min(dp(overscrollDp), size * overscrollFraction)); }
 
 bool pressHeld() {
@@ -562,6 +631,7 @@ void takePress(ImGuiID view) {
     if (view == 0 || view != g.zoomView || g.claimed || g.phase == Phase::Zooming) return;
     if (!ImGui::GetIO().MouseDown[0]) return;
     const bool dragging = g.phase == Phase::Dragging;
+    pulling = PullState{}; // a second finger: not a pull's release
     stop();
     // The item under the finger lets go (a drag cleared it already; the view's own hold is replaced).
     if (!dragging || ImGui::GetActiveID() != 0) ImGui::ClearActiveID();
@@ -631,6 +701,7 @@ ImGuiID owner() { return update().owner; }
 void reset() {
     gesture = Gesture{};
     over = Overscroll{};
+    pulling = PullState{};
     pinchClaimFrame = -1;
     wheelClaimFrame = -1;
     wheelView = WheelView{};

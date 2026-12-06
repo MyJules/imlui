@@ -320,7 +320,7 @@ scrolled to doesn't exist, even with `hidden = true`; scroll it into view first 
 
 **Overlays** are drawn above the app in windows of their own, not laid out, but they record where they show, on every
 frame they are drawn, so they are on screen like any element: an open `Dialog` (its popup window; what is in it is
-laid out and found too), an open `ModalNavigationDrawer` (its sheet's content region) and the snackbar while it shows
+laid out and found too), an open `ModalNavigationDrawer` or `BottomSheet` (its sheet's content region) and the snackbar while it shows
 (the bar; its action and close buttons as the parts `"action"` and `"close"`). So `t:click({ type = "Snackbar", part
 = "action" })` clicks the action through hit testing as a user does, and `{ type = "Button", text = "Delete", within
 = { type = "Dialog" } }` finds a dialog's button, without `hidden = true`. A menu's items (`Menu`, `MenuItem`, a

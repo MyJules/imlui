@@ -33,6 +33,7 @@ import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
 import imlui.theme.theme;
 import imlui.theme.typography;
+import imlui.widgets.bottom_sheet;
 import imlui.widgets.button;
 import imlui.widgets.card;
 import imlui.widgets.chart;
@@ -103,6 +104,12 @@ public:
     /// `thickness` in dp; 0 or less: the design's default (Material's 4dp).
     virtual void circularProgress(float fraction, float diameter, float thickness) const;
     [[nodiscard]] virtual ImVec2 circularProgressSize(float diameter) const;
+    /// A ScrollView's pull-to-refresh indicator (its `onRefresh`), drawn on `dl` centered at `center` (pixels):
+    /// `progress` is how far the pull went toward the threshold (1 there, more past it), `spinning` while it refreshes
+    /// (asks for frames). Material 3: a 40dp surfaceContainerHigh disc with a primary arc (md::refreshIndicator).
+    virtual void refreshIndicator(ImDrawList* dl, ImVec2 center, float progress, bool spinning) const;
+    /// The refresh indicator's diameter, pixels.
+    [[nodiscard]] virtual float refreshIndicatorSize() const;
 
     // Inputs
     virtual TextFieldResult textField(const char* id, std::string& value, const TextFieldOptions& o) const;
@@ -160,6 +167,10 @@ public:
     [[nodiscard]] virtual ImVec2 cardSize(float width, float padding, float height, float contentHeight) const;
     virtual bool beginDialog(const char* title, bool* open, float width, std::string_view heroIcon) const;
     virtual void endDialog() const;
+    /// A modal bottom sheet (BottomSheet, md::beginBottomSheet): returns true while its content renders, then
+    /// endBottomSheet().
+    virtual bool beginBottomSheet(const char* id, bool* open, const md::BottomSheetOptions& o) const;
+    virtual void endBottomSheet() const;
     virtual SnackbarResult snackbar(const SnackbarContent& content, float t) const;
     virtual void tooltip(std::string_view s, TooltipAppearance appearance) const;
 
@@ -477,6 +488,14 @@ ImVec2 Skin::circularProgressSize(float diameter) const {
     const TokenScope scope{tokens()};
     return md::circularProgressSize(diameter);
 }
+void Skin::refreshIndicator(ImDrawList* dl, ImVec2 center, float progress, bool spinning) const {
+    const TokenScope scope{tokens()};
+    md::refreshIndicator(dl, center, progress, spinning);
+}
+float Skin::refreshIndicatorSize() const {
+    const TokenScope scope{tokens()};
+    return md::refreshIndicatorSize();
+}
 
 TextFieldResult Skin::textField(const char* id, std::string& value, const TextFieldOptions& o) const {
     const TokenScope scope{tokens()};
@@ -628,6 +647,14 @@ bool Skin::beginDialog(const char* title, bool* open, float width, std::string_v
 void Skin::endDialog() const {
     const TokenScope scope{tokens()};
     md::endDialog();
+}
+bool Skin::beginBottomSheet(const char* id, bool* open, const md::BottomSheetOptions& o) const {
+    const TokenScope scope{tokens()};
+    return md::beginBottomSheet(id, open, o);
+}
+void Skin::endBottomSheet() const {
+    const TokenScope scope{tokens()};
+    md::endBottomSheet();
 }
 SnackbarResult Skin::snackbar(const SnackbarContent& content, float t) const {
     const NestedScope nested{*this};

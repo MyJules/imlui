@@ -282,6 +282,7 @@ const std::set<std::string, std::less<>> specialTypes{
     "NavigationRail",
     "NavigationSuite",
     "ModalNavigationDrawer",
+    "BottomSheet",
     "MenuBar",
     "Menu",
     "MenuItem",
@@ -305,6 +306,7 @@ const std::map<std::string, std::vector<std::string>, std::less<>>& overrides() 
         {"Window.open", {}},
         {"Dialog.open", {}},
         {"ModalNavigationDrawer.open", {}},
+        {"BottomSheet.open", {}},
         {"ApplicationWindow.imageCacheBudget", {}},
         {"ApplicationWindow.imageCacheIdleSeconds", {}},
         {"ApplicationWindow.title", {}},
@@ -958,7 +960,8 @@ NodePtr Generator::navigation(const Ctx& ctx) {
 }
 
 NodePtr Generator::dialog(const Ctx& ctx, bool drawer) {
-    auto n = leaf(drawer ? "ModalNavigationDrawer" : "Dialog", ctx);
+    // Not a drawer: a Dialog, or now and then a BottomSheet (the same shape: `open` and children).
+    auto n = leaf(drawer ? "ModalNavigationDrawer" : (m_r.chance(30) ? "BottomSheet" : "Dialog"), ctx);
     const std::string k =
         stateKey("d", PropModel{.name = "", .kind = Kind::Bool, .choices = {}}, false, false, "false");
     put(*n, textField("open", "bind(s, " + quote(k) + ")"));

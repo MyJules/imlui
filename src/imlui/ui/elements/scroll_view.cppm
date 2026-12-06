@@ -24,6 +24,15 @@
 // pixels, as ImGui truncates the view's size and the content's, and ImGui's "stabilizer" for a horizontal scrollbar
 // that toggles is kept off (see render()).
 //
+// Pull to refresh (`onRefresh`): the view offers itself to touch as pullable (imlui.runtime.touch_scroll), so a finger
+// pulling it down past its top (the outermost such view of the drag's chain, once every view of it is at its top) pulls
+// the skin's refresh indicator down from its top edge, over the content (which doesn't move), half as far as the finger
+// went. Let go past refreshThresholdDp, the view writes `refreshing = true` and emits onRefresh; the indicator settles
+// at the threshold and spins until the script sets `refreshing` back to false, then goes back up. Let go short of it,
+// it goes back up. Only touch pulls: the mouse, the wheel and the pen never refresh (an app keeps a refresh button for
+// them). The indicator is drawn over the content on the foreground list, clipped to the view, as the overlay scroll
+// thumb is (imlui.ui.scroll_indicator).
+//
 // A script reads and sets the scroll position through the two-way `contentX` / `contentY` (dp) and the methods
 // scrollTo(x, y), scrollToTop(), scrollToBottom(). A position set is put through the same restore as a move (ImGui
 // clamps a scroll to last frame's content, which may grow on this frame: a zoom set together with it), stops a
@@ -34,6 +43,8 @@ export module imlui.ui.elements.scroll_view;
 import std;
 
 import imgui;
+import lua;
+import imlui.lua.node;
 import imlui.color;
 import imlui.controls;
 import imlui.skin;
@@ -63,10 +74,11 @@ export namespace imlui {
 /// Props:   padding = 0, color = unset (transparent), rounding = unset (theme shape.medium), border = false,
 ///          spacing = unset, align = "start", overscroll = unset (the skin's), scrollbars = unset (the
 ///          ApplicationWindow's), scrollable = true, zoomable = false, zoom = 1,
-///          minZoom = 0.5, maxZoom = 4, contentX = 0, contentY = 0
+///          minZoom = 0.5, maxZoom = 4, contentX = 0, contentY = 0, refreshing = false
 /// Raw:     width, height, cull (default true: children out of view are skipped, Renderer::skipOutOfView)
 /// Two-way: zoom (written by a pinch on a zoomable view; onZoomChanged), contentX, contentY (the scroll position in
-///          dp, written as it scrolls; onContentXChanged, onContentYChanged)
+///          dp, written as it scrolls; onContentXChanged, onContentYChanged), refreshing (written true by a pull)
+/// Signals: onRefresh(self) (a touch pull past the threshold; its presence makes the view pullable)
 /// Methods: scrollTo(x, y) (dp; nil keeps that axis), scrollToTop(), scrollToBottom()
 class ScrollView : public Element {
 public:
@@ -123,6 +135,12 @@ public:
     /// Scrolls to the bottom (the horizontal position stays).
     void scrollToBottom();
 
+    /// Two-way: the refresh indicator spins (a pull set it, or the script); the script sets it false when done.
+    [[nodiscard]] bool refreshing() const;
+    void setRefreshing(bool refreshing);
+    /// How far the refresh indicator is pulled down (pixels; 0: hidden), on the last frame.
+    [[nodiscard]] float refreshPull() const;
+
     /// The scroll offset in pixels when the element was last rendered.
     [[nodiscard]] ImVec2 scroll() const;
 
@@ -155,6 +173,11 @@ private:
     /// Zooms by `factor` (clamped to the range) about a point that moves from `from` to `to` (ImGui coordinates): the
     /// content point under `from` ends up under `to`.
     void zoomBy(double factor, ImVec2 from, ImVec2 to);
+    /// The pull to refresh of this frame (inside the window, once a frame): follows the pull, starts a refresh on a
+    /// release past the threshold, moves the indicator toward where it rests.
+    void updateRefresh(const touch::Pull& pull);
+    /// Draws the refresh indicator over the content, when it shows.
+    void drawRefreshIndicator() const;
     /// Asks for a scroll position (pixels per axis; nullopt leaves it), applied by the next render.
     void requestScroll(std::optional<float> x, std::optional<float> y);
     /// Tells Lua the position (contentX, contentY) where it changed since it was last told, once it isn't being
@@ -174,6 +197,8 @@ private:
     double m_zoom = 1.0;
     double m_minZoom = 0.5;
     double m_maxZoom = 4.0;
+    bool m_refreshing = false;
+    float m_refreshPull = 0.0f;  ///< the refresh indicator's travel down from the top, pixels (before the soft limit)
 
     ImVec2 m_scroll{0.0f, 0.0f};          ///< what the user scrolled to
     /// What contentX/Y read: the value last told Lua or set from it (dp), and the scroll it stands for (pixels; -1 when
@@ -213,6 +238,19 @@ namespace {
 constexpr int restoreAttempts = 4;
 
 bool near(float a, float b) { return a - b < 0.5f && b - a < 0.5f; }
+
+/// Pull to refresh: the indicator's travel (dp) at which a release refreshes, where it rests while refreshing, and how
+/// far it travels for a finger's (Compose's PositionalThreshold and DragMultiplier).
+constexpr float refreshThresholdDp = 80.0f;
+constexpr float refreshDragFactor = 0.5f;
+
+/// Whether the element's node has an onRefresh handler.
+bool hasRefreshHandler(const Frame& frame) {
+    const luaui::Node& node = frame.node();
+    const bool handler = node.pushRaw("onRefresh") == lua::Type::Function;
+    lua::pop(node.state());
+    return handler;
+}
 
 /// The farthest scroll a script can ask for (pixels): ImGui rounds a scroll target through an int.
 constexpr float maxScrollRequest = 1.0e9f;
@@ -324,6 +362,16 @@ void ScrollView::declare(TypeBuilder<ScrollView>& type) {
         .property("contentY", &ScrollView::contentY, &ScrollView::setContentY)
         .doc("**Two-way.** The vertical scroll position (dp from the content's top), written as the view scrolls. "
              "Setting it scrolls there on the next frame, clamped to the range, and stops a fling.")
+        .property("refreshing", &ScrollView::refreshing, &ScrollView::setRefreshing)
+        .doc("**Two-way.** The pull-to-refresh indicator shows at the top and spins while `true`. A touch pull past "
+             "the threshold writes `true` (then `onRefresh` runs); set it back to `false` when the refresh is done, "
+             "and the indicator goes. Setting it `true` from the script shows the indicator without a pull.")
+        .signal<>("onRefresh")
+        .doc("Pull to refresh. Giving the view this handler lets a finger pull it down past its top (also when its "
+             "content doesn't scroll): the skin's refresh indicator comes down from the top edge; let go past 80dp "
+             "of the indicator's travel (160dp of the finger's), the view writes `refreshing = true` and calls the "
+             "handler. Of nested views, the outermost one with a handler takes the pull. Touch only: keep a refresh "
+             "button or shortcut for the mouse.")
         .method("scrollTo", &ScrollView::scrollTo, {"x", "y"})
         .doc("Scrolls to `x`, `y` (dp, as `contentX`, `contentY`) on the next frame, clamped to the range; `nil` "
              "leaves that axis. Stops a fling.")
@@ -427,14 +475,17 @@ void ScrollView::render(Frame& frame) {
         // A view that only scrolls sideways (a row of chips) isn't that content, nor is one that doesn't scroll.
         if (m_scrollable && !(ImGui::GetScrollMaxY() <= 0.0f && ImGui::GetScrollMaxX() > 0.0f))
             scroll_link::report(now.y >= 1.0f);
-        // Not scrollable: touch drags aren't this view's (an enclosing one takes them).
+        // Not scrollable: touch drags aren't this view's (an enclosing one takes them). With onRefresh (and not
+        // refreshing already) it is pullable: it takes a vertical drag even when its content fits.
+        const bool refreshable = m_scrollable && hasRefreshHandler(frame);
         touch::offer(m_windowId, m_hovered, m_scrollable && ImGui::GetScrollMaxX() > 0.0f,
-                     m_scrollable && ImGui::GetScrollMaxY() > 0.0f, m_zoomable);
+                     m_scrollable && ImGui::GetScrollMaxY() > 0.0f, m_zoomable, refreshable && !m_refreshing);
         touch::holdActive(m_windowId);
         // The wheel over a row that scrolls only sideways scrolls it sideways (touch::routeWheel).
         if (m_scrollable)
             touch::wheelOver(window->ID, m_hovered, now, {ImGui::GetScrollMaxX(), ImGui::GetScrollMaxY()});
         pulled = touch::overscroll(m_windowId);
+        if (refreshable || m_refreshing || m_refreshPull > 0.0f) updateRefresh(touch::pull(m_windowId));
         if (m_restoreFrames > 0) {
             // Restoring: keep m_scroll until the window took it (or the content got too short for it).
             --m_restoreFrames;
@@ -472,6 +523,7 @@ void ScrollView::render(Frame& frame) {
             draw::transform(mark, overscrollTransform(effect, pulled, ImGui::GetCurrentWindow()->InnerRect));
     }
     if (track && m_scrollable) drawScrollIndicator(m_scrollbars);
+    if (track && visible) drawRefreshIndicator();
     if (track && m_zoomable) {
         systemPinch(frame);
         wheelZoom(frame);
@@ -564,6 +616,54 @@ void ScrollView::zoomBy(double factor, ImVec2 from, ImVec2 to) {
     m_scroll = target;
     m_restoreFrames = restoreAttempts;
 }
+
+void ScrollView::updateRefresh(const touch::Pull& pull) {
+    const float threshold = dp(refreshThresholdDp);
+    const ImGuiID key = ImGui::GetID("##refreshPull");
+    if (pull.held) {
+        m_refreshPull = pull.distance * refreshDragFactor;
+        md::jumpTo(key, m_refreshPull); // let go, it moves on from here
+        return;
+    }
+    if (pull.released && !m_refreshing && pull.distance * refreshDragFactor >= threshold) {
+        m_refreshing = true;
+        notify("refreshing");
+        emit("onRefresh");
+    }
+    // animate() asks for frames until it settles; it starts where the indicator is (a script's `refreshing = true`
+    // brings it down from the top).
+    if (!md::hasValue(key)) md::jumpTo(key, m_refreshPull);
+    m_refreshPull = md::animate(key, m_refreshing ? threshold : 0.0f, 12.0f, 0.25f);
+    if (!m_refreshing && m_refreshPull < 0.5f) {
+        m_refreshPull = 0.0f;
+        md::forget(key);
+    }
+}
+
+void ScrollView::drawRefreshIndicator() const {
+    if (m_refreshPull <= 0.0f) return;
+    const ImGuiWindow* window = ImGui::GetCurrentWindow();
+    ImRect clip = window->InnerClipRect;
+    clip.ClipWithFull(window->ClipRect);
+    if (clip.GetWidth() <= 0.0f || clip.GetHeight() <= 0.0f) return;
+    const float threshold = dp(refreshThresholdDp);
+    // Past the threshold the indicator follows at half the pace, up to half the threshold further.
+    const float travel = m_refreshPull <= threshold
+                             ? m_refreshPull
+                             : threshold + std::min((m_refreshPull - threshold) * 0.5f, threshold * 0.5f);
+    const float size = skin().refreshIndicatorSize();
+    const ImRect inner = window->InnerRect;
+    const ImVec2 center{std::floor((inner.Min.x + inner.Max.x) * 0.5f), inner.Min.y + travel - size * 0.5f};
+    // Over the content, child windows (cards, inner views) included: the foreground list, clipped to the view.
+    ImDrawList* dl = ImGui::GetForegroundDrawList(window->Viewport);
+    dl->PushClipRect(clip.Min, clip.Max, false);
+    skin().refreshIndicator(dl, center, m_refreshPull / threshold, m_refreshing);
+    dl->PopClipRect();
+}
+
+bool ScrollView::refreshing() const { return m_refreshing; }
+void ScrollView::setRefreshing(bool refreshing) { m_refreshing = refreshing; }
+float ScrollView::refreshPull() const { return m_refreshPull; }
 
 void ScrollView::requestScroll(std::optional<float> x, std::optional<float> y) {
     if (!x && !y) return;
