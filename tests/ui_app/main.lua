@@ -12,6 +12,12 @@ fruits = { "Apple", "Banana", "Cherry" }
 -- this state (no button opens them: the window's snapshot and the queries' counts stay as they were).
 overlays = state { dialog = false, drawer = false, answer = "", went = "" }
 
+-- The app's first work, started by a 0 ms timer once the window is up (as an app starts its first load): the location
+-- permission as it is then. tests/first_frame_test.lua sets it in the test's first line, which runs before the app's
+-- first frame, headless and watched.
+firstLoad = { permission = nil }
+ui.setTimeout(function() firstLoad.permission = ui.permission("location") end, 0)
+
 -- IMLUI_UI_APP_VIEWPORTS=1: multi-viewports on (ui_tests.watch_viewports: injected clicks with viewports on).
 local viewports = os.getenv("IMLUI_UI_APP_VIEWPORTS") == "1"
 

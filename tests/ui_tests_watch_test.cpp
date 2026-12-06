@@ -25,6 +25,7 @@ TEST(UiTestsWatch, DefaultsAreHeadless) {
     const auto c = parse({});
     EXPECT_FALSE(c.watch);
     EXPECT_EQ(c.slowMs, 300);
+    EXPECT_EQ(c.maxWaitMs, 2000);
     EXPECT_FALSE(c.step);
     EXPECT_TRUE(c.pauseOnFailure);
     EXPECT_EQ(c.usageError, "");
@@ -41,12 +42,21 @@ TEST(UiTestsWatch, Options) {
     EXPECT_EQ(c.usageError, "");
     EXPECT_TRUE(c.step);
     EXPECT_EQ(c.slowMs, 1200);
+    c = parse({"--watch", "--max-wait", "0"});
+    EXPECT_EQ(c.usageError, "");
+    EXPECT_EQ(c.maxWaitMs, 0);
+    c = parse({"--watch", "--max-wait=600000"});
+    EXPECT_EQ(c.usageError, "");
+    EXPECT_EQ(c.maxWaitMs, 600000);
 }
 
 TEST(UiTestsWatch, UsageErrors) {
     EXPECT_EQ(parse({"--slow", "100"}).usageError, "--slow needs --watch");
     EXPECT_EQ(parse({"--step"}).usageError, "--step needs --watch");
     EXPECT_EQ(parse({"--no-pause"}).usageError, "--no-pause needs --watch");
+    EXPECT_EQ(parse({"--max-wait", "0"}).usageError, "--max-wait needs --watch");
+    EXPECT_EQ(parse({"--watch", "--max-wait", "-5"}).usageError, "--max-wait needs a number of milliseconds >= 0");
+    EXPECT_EQ(parse({"--watch", "--max-wait"}).usageError, "--max-wait needs a number of milliseconds >= 0");
     EXPECT_EQ(parse({"--watch", "--slow", "-1"}).usageError, "--slow needs a number of milliseconds >= 0");
     EXPECT_EQ(parse({"--watch", "--slow", "fast"}).usageError, "--slow needs a number of milliseconds >= 0");
     EXPECT_EQ(parse({"--watch", "--slow"}).usageError, "--slow needs a number of milliseconds >= 0");

@@ -392,11 +392,19 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
     m_hooks.quit = [this] { requestQuit(); };
     m_hooks.reload = [this] { requestReload(); };
     // native.injectLifecycle: the event goes through SDL as a phone's would (Window::simulateLifecycle), between
-    // frames.
+    // frames; with EngineConfig::injectedLifecycleKeepsFrames (the UI tests' watch mode) the app's part alone, as the
+    // headless harness does, and the frames go on.
     m_hooks.lifecycle = [this](lua::State*, std::string_view name, double seconds) {
         const std::optional<Lifecycle> event = lifecycleNamed(name);
         if (!event) return false;
-        auto send = [this, e = *event] { m_window.simulateLifecycle(e); };
+        std::function<void()> send;
+        if (m_config.injectedLifecycleKeepsFrames)
+            send = [this, e = *event] {
+                handleLifecycle(m_state, e);
+                requestFrame();
+            };
+        else
+            send = [this, e = *event] { m_window.simulateLifecycle(e); };
         if (seconds > 0.0)
             addMainTimer(seconds, std::move(send)); // a C++ timer: it fires in the background too
         else

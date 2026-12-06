@@ -32,6 +32,12 @@ struct EngineConfig {
     /// any folder (a home folder, a repository with `.git` and `node_modules`): walking it every 400 ms would cost
     /// more than the app, and a `.lua` file anywhere under it would reload the script.
     std::vector<std::string> unscannedPrefixes;
+    /// What native.injectLifecycle does. Off (apps): the event goes through the window as a phone's would, so an
+    /// injected "background" renders nothing until a "foreground" comes. On (the UI tests' watch mode): only the app's
+    /// part runs (imlui.app.lifecycle's handleLifecycle: the hooks, the saves, the trims) and frames go on, as in the
+    /// headless test harness, so a test renders frames between a background and a foreground. The OS's own events are
+    /// handled as always.
+    bool injectedLifecycleKeepsFrames = false;
     /// When > 0, quit after this many rendered frames and exit with 1 if a script error was reported (smoke
     /// tests). defaultConfig() reads it from the environment variable IMLUI_EXIT_AFTER_FRAMES.
     int exitAfterFrames = 0;

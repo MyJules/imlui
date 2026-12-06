@@ -1595,10 +1595,18 @@ a GPU would hold it. The rasterizer is `imlui.testing.rasterizer`.
 **Watch mode.** The runner registers the singleton `__uitest_watch` (`imlui.testing.watch_session`: the current test,
 the options, the report, the input) and the element type `UiTestOverlay` (`imlui.testing.watch_overlay`) on an
 `Engine` whose entry script is `imlui:/uitest/watch.lua`. That driver loads the app (`ui.__load`) and returns its
-root, puts the overlay in `ui.__overlays`, starts the test and steps it from `ui.onFrame`, sets
+root, puts the overlay in `ui.__overlays`, starts the test and takes its first step right then (before the app's
+first frame, as the headless runner steps it before its first `renderFrame`), steps it from `ui.onFrame` after, sets
 `uitest.holdActions` so each action stops at a step `"action"` before its input, and reloads (`ui.native.reload()`)
 for the next test or quits after the last. The step protocol is unchanged otherwise, and headless never sees
-`"action"`.
+`"action"`. An `"idle"` step (`t:wait`) longer than `--max-wait` sleeps that long (`ui.requestFrame` at the skip
+time), then calls the session's `skipAhead(seconds)` with the rest, which moves the app clock forward for good
+(`imlui::advanceClock`, `imlui.runtime.clock`: an offset `clockTime()` adds, 0 and free unless a watched run skips),
+and requests a frame: the Engine's loop runs the C++ main timers now due, and that frame's `ui.__tick` the Lua timers,
+exactly as headless `advanceTime` and its frame do. ImGui's `DeltaTime` comes from the SDL backend's own counter, so
+it doesn't see the jump. The runner sets `EngineConfig::injectedLifecycleKeepsFrames`: `native.injectLifecycle`
+then posts `handleLifecycle` (`imlui.app.lifecycle`, the app's part, as `HeadlessFrame`'s hook) and a frame request
+instead of `Window::simulateLifecycle`, whose background would stop the frames the test waits for.
 
 **What every test starts with.** Before the app's entry script, both runners (headless: `testDefaults` in
 `ui_tests.cppm`; watch: `watch.lua`) turn on the `openAppSettings` stand-in (`native.injectOpenAppSettings(true)`,

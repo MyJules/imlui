@@ -84,6 +84,10 @@ struct UiTestsConfig {
     /// With `watch`: how long each action (a click, a key, typing, ...) is held, its target outlined and the pointer
     /// gliding there, before it runs; and how long a passed test stays on screen. 0: full speed.
     int slowMs = 300;
+    /// With `watch`: the longest a `t:wait(ms)` sleeps for real. A longer wait sleeps this long, then the app's clock
+    /// skips ahead by the rest (the timers due by then fire, as headless), so a test that waits 15 minutes for a timer
+    /// doesn't take 15 minutes to watch. 0: every wait skips at once; a large value: every wait sleeps in full.
+    int maxWaitMs = 2000;
     /// With `watch`: each action waits for the user (Space or Enter) before it runs.
     bool step = false;
     /// With `watch`: a failed test stays on screen with its message until the user continues (Enter, or the panel's
@@ -104,7 +108,7 @@ struct UiTestsConfig {
 
 /// A config for `tests` of `app` from the command line: `--list`, `--filter <pattern>` (or `--filter=<pattern>`),
 /// `--size <width>x<height>` (or `--size=...`), `--platform <name>` (or `--platform=<name>`), `--snapshots <dir>` (or `--snapshots=<dir>`), `--update-snapshots`,
-/// and the watch mode's `--watch`, `--slow <ms>` (or `--slow=<ms>`),
+/// and the watch mode's `--watch`, `--slow <ms>` (or `--slow=<ms>`), `--max-wait <ms>` (or `--max-wait=<ms>`),
 /// `--step` and `--no-pause`, which need `--watch`. Anything else is a usage error (UiTestsConfig::usageError).
 [[nodiscard]] UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> app,
                                           std::vector<ResourcePackage> tests);
@@ -252,7 +256,7 @@ constexpr std::array<std::string_view, 5> platformNames{"windows", "macos", "lin
 void printUsage(std::ostream& out) {
     out << "usage: <ui tests> [--list] [--filter <pattern>] [--size <width>x<height>] [--repeat <n>]\n"
            "                  [--platform <name>] [--snapshots <dir>] [--update-snapshots]\n"
-           "                  [--watch [--slow <ms>] [--step] [--no-pause]]\n"
+           "                  [--watch [--slow <ms>] [--max-wait <ms>] [--step] [--no-pause]]\n"
            "  --list               print the test ids (<file>::<name>), one per line\n"
            "  --filter <pattern>   run the test with that id, else those whose id contains it or matches it as a\n"
            "                       glob (* and ?)\n"
@@ -265,6 +269,8 @@ void printUsage(std::ostream& out) {
            "  --update-snapshots   write t:snapshot's golden images instead of comparing (new or changed ones)\n"
            "  --watch              run the tests in a window, to watch them (Esc stops the run)\n"
            "  --slow <ms>          with --watch: hold each action this long first (default 300; 0: full speed)\n"
+           "  --max-wait <ms>      with --watch: the longest a t:wait sleeps; a longer one skips the clock ahead\n"
+           "                       by the rest (default 2000; 0: every wait skips at once)\n"
            "  --step               with --watch: wait for Space or Enter before each action\n"
            "  --no-pause           with --watch: don't stop at a failure (for unattended runs)\n";
 }
@@ -459,6 +465,7 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
     for (int i = 1; i < argc; ++i)
         args.emplace_back(argv[i]);
     bool slowGiven = false;
+    bool maxWaitGiven = false;
     bool stepGiven = false;
     bool noPauseGiven = false;
     bool repeatGiven = false;
@@ -487,6 +494,15 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
             if (ms < 0) config.usageError = "--slow needs a number of milliseconds >= 0";
             config.slowMs = ms;
             slowGiven = true;
+        } else if (auto maxWait = optionValue(args, i, "--max-wait", missing)) {
+            int ms = -1;
+            const char* end = maxWait->data() + maxWait->size();
+            if (const auto r = std::from_chars(maxWait->data(), end, ms);
+                missing || r.ec != std::errc{} || r.ptr != end)
+                ms = -1;
+            if (ms < 0) config.usageError = "--max-wait needs a number of milliseconds >= 0";
+            config.maxWaitMs = ms;
+            maxWaitGiven = true;
         } else if (auto count = optionValue(args, i, "--repeat", missing)) {
             int n = 0;
             const char* end = count->data() + count->size();
@@ -523,8 +539,12 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
     if (config.usageError.empty() && config.watch && repeatGiven) config.usageError = "--repeat doesn't go with --watch";
     if (config.usageError.empty() && config.watch && config.updateSnapshots)
         config.usageError = "--update-snapshots doesn't go with --watch (it takes no screenshots)";
-    if (config.usageError.empty() && !config.watch && (slowGiven || stepGiven || noPauseGiven))
-        config.usageError = std::string{slowGiven ? "--slow" : stepGiven ? "--step" : "--no-pause"} + " needs --watch";
+    if (config.usageError.empty() && !config.watch && (slowGiven || maxWaitGiven || stepGiven || noPauseGiven))
+        config.usageError = std::string{slowGiven      ? "--slow"
+                                        : maxWaitGiven ? "--max-wait"
+                                        : stepGiven    ? "--step"
+                                                       : "--no-pause"} +
+                            " needs --watch";
     return config;
 }
 
@@ -804,6 +824,7 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
                          {
                              .entry = m_config.entry,
                              .slowMs = static_cast<double>(m_config.slowMs),
+                             .maxWaitMs = static_cast<double>(m_config.maxWaitMs),
                              .step = m_config.step,
                              .pause = m_config.pauseOnFailure,
                              .maxFrames = m_config.maxFrames,
@@ -863,6 +884,9 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
         engineConfig.window.title = "UI tests";
         engineConfig.hotReload = false;
         engineConfig.keepState = false; // each test starts from the app's initial state, not the last test's
+        // native.injectLifecycle runs the app's part and the frames go on, as headless: a test renders frames
+        // between an injected background and foreground (the window going to the background renders none).
+        engineConfig.injectedLifecycleKeepsFrames = true;
         engineConfig.storageDir = storage.path();
         // As an app's host: IMLUI_RENDERER picks the renderer (what the app's root asks for otherwise).
         if (const std::string renderer = environment("IMLUI_RENDERER"); !renderer.empty()) {
