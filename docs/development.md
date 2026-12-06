@@ -716,6 +716,56 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   the source folders while the other two use what the last build embedded or packed, so run it after building: an
   edited smoke app file fails it until the next build.
 
+### The skin conformance suite
+
+`tests/skin_conformance_test.cpp` (`Skins/SkinConformanceTest.<Test>/<skin>`) is one suite every skin runs: its
+parameter is a skin under test (`test::ConformanceSkin`, module `imlui.test.skin_conformance` in
+`tests/support/skin_conformance.cppm`: a name, an optional `Design` and a factory). It is instantiated for the designs
+the library registers, `"material"` and `"fluent"` (`test::builtInSkins`;
+`SkinConformanceSuite.CoversEveryDesignTheLibraryRegisters` fails when the library registers a design that list lacks:
+it compares with `skinNames()` as it was before any test registered a skin of its own), plus every skin a test file
+adds. Each test registers the skin, selects it with `theme { design = ... }` and calls the `Skin`'s virtuals directly in
+a headless frame (a `Composite` element whose `render` runs the test's body):
+
+- **Footprints** (`FootprintsMatchTheSizeFunctions`, `DisabledFootprintsMatchTheSizeFunctions`,
+  `CardsBalanceAndTakeTheirSize`): every control that has a size function (buttons of each variant, icon buttons,
+  checkbox, radio, switch, chips, segmented, slider, progress, circular progress, text fields, spin box, dropdown, color
+  field, list item, expander, tabs, the navigation items, divider, chart, caption buttons; cards around their content)
+  draws an ImGui item rect exactly the size function's for the same arguments, where the cursor was (placed at whole
+  pixels, as the layouts place). Each is drawn with three labels (a word, none, one longer than the window), three icons
+  (none, `add`, a name no font has), off and on (checked, selected, outlined, with supporting text) and three widths
+  (natural, fixed, fill), at each look: light and dark, at the small, medium and large token presets, at DPI scale 1.5
+  and zoom 0.8; and disabled. A deviation a skin keeps on purpose goes in `footprintExceptions` with its reason.
+- **Balanced stacks**, around every call and every begin/end pair (a begin that returns false too): ImGui's window, ID,
+  tree, color, style var, font, focus scope, group, item flag, popup, disabled and item width stacks, and imlui's
+  surfaces (`md::surfaceDepth()`), cards (`md::cardDepth()`), token scope (`md::tokens()`) and nested controls
+  (`md::NestedControls::current()`). An unbalanced call fails with what changed and is recovered from, so the run goes
+  on; ImGui's recoverable errors (an `End()` finding a `PushID` left open inside a popup) are recorded and fail the test
+  instead of asserting.
+- **States** (`ControlsDrawInEveryState`, `DialogsAndDrawersBalance`, `MenusBalance`, `OverlaysAndChromeDrawBalanced`):
+  each control hovered, pressed, clicked, focused by Tab and disabled under the mouse, checked and not, in light and
+  dark, through ImGui's input events; dialogs and drawers closed, opening, open and closed by Escape; a menu bar's menu
+  opened with its submenu and split submenu, an anchored menu; snackbars (every intent, `t` 0, 0.5, 1), tooltips, table
+  cells, a broken image, dock tabs in each state and a floating dock frame.
+- **Chrome and tokens** (`ChromeQueriesAreSane`): every chrome query and the tokens give finite, non-negative sizes and
+  colors in range, in light and dark, at each preset.
+- **Icons** (`IconsResolve`): each name the built-in elements and skins draw by name (`iconNamesInUse`; add a name there
+  when code starts drawing one) has a glyph its font holds, the design's icon set's or Material Icons', and every name
+  the design's icon set maps is in its font at each design size.
+
+It takes a few seconds in all. **Adding a skin** (a test skin, an example's) is one declaration at namespace scope in
+any test file; it then runs every test above, and the leak suite churns it too:
+
+```cpp
+import imlui.test.skin_conformance;
+
+const bool flatInSuite = imlui::test::addConformanceSkin(
+    {.name = "flat", .design = flatDesign(), .factory = [] { return std::make_unique<FlatSkin>(); }});
+```
+
+The suite registers it (`registerSkin`) when one of its tests starts, not at static initialization, so tests outside the
+suite don't see it in `skinNames()`.
+
 ### The leak suite
 
 `tests/leak_churn_test.cpp` (suite `LeakChurnTest`, ctest label `leak`) builds and drops the same kind of UI over
@@ -745,7 +795,9 @@ stays passes. What it samples:
   upvalue (timers, watchers, connections, tasks, ...) and the tables two levels below, and every object reachable
   (`lua.objects`; by root, printed to pinpoint what grows).
 
-The scenarios: every built-in element type built and dropped under both designs and modes, `Repeater`, `ListView`,
+The scenarios: every built-in element type built and dropped under every registered design (`skinNames()`: the
+built-ins and the skins added to the [conformance suite](#the-skin-conformance-suite), which the fixture registers)
+and both modes, `Repeater`, `ListView`,
 `TabBar` and `Loader` models rebuilt, dialogs, drawers, menus, tooltips and snackbars opened and closed, windows
 created, docked, reset and dropped, hover, press and focus on elements that then die, zoom, `fontScale` and theme
 switches, window resizes, wheel scrolling, touch flings and pinches, hot reloads (failed ones too) with a singleton,
@@ -784,8 +836,8 @@ error and on a crash (run it under `clang-asan` too).
   `pressed`, the handlers.
 - **The actions**: state writes (an `If`'s condition, a `Loader`'s page, a model edited with new and kept keys, a
   dialog or drawer opened, a bound prop), props set through ids (`nil` too), element methods without arguments,
-  snackbars, a dock layout reset or reloaded, a window docked elsewhere, theme switches (design, dark, seed,
-  `fontScale`, tokens), zoom, window sizes, time passing, timers and watchers, hot reloads (some failing, at the
+  snackbars, a dock layout reset or reloaded, a window docked elsewhere, theme switches (any registered design: the
+  model's `designs`, `skinNames()` when it was read; dark, seed, `fontScale`, tokens), zoom, window sizes, time passing, timers and watchers, hot reloads (some failing, at the
   script's start or end), and input through `ui.native` (moves, clicks, drags, the wheel, keys with modifiers, typed
   text, fingers, the pen), also a press, a change that may destroy what was pressed, then the release.
 - **The samples**: the script runs, a tour bakes the fonts of every zoom, font scale and design, a fifth of the actions

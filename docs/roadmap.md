@@ -89,9 +89,13 @@ the design changes is data the theme layer reads.
 3. **Inner controls through the skin.** *Done* ([changelog](changelog.md)): the snackbar's close button, the spin
    box's steppers, the dropdown's rows and the color field's hex box are drawn through `skin()`
    (`md::NestedControls`), not `md::` directly, so a skin restyles them without overriding the composite.
-4. **A conformance test every registered skin runs**: each control's footprint is its `size()`, balanced ImGui stacks,
-   the states (hover, press, focus, disabled), light and dark, the tokens, DPI scales, the icon set's coverage of the
-   Material names the controls use, and the leak and churn suite per skin.
+4. **A conformance test every registered skin runs.** *Done* ([changelog](changelog.md)):
+   `skin_conformance_test.cpp` checks, for `"material"`, `"fluent"` and any skin a test adds with
+   `test::addConformanceSkin`, that each control's footprint is its size function's, the ImGui and imlui stacks
+   balance, every state draws (hover, press, click, keyboard focus, disabled, checked), in light and dark, at the
+   small, medium and large token presets, DPI scale 1.5 and zoom 0.8, the chrome queries are sane and the icon names
+   resolve; the leak suite's theme switches and churn go through every registered design
+   ([The skin conformance suite](development.md#the-skin-conformance-suite)).
 5. **A minimal example skin** (a few controls and a design) and an "Adding a design" guide built around it.
 6. *(later)* **Designs defined from Lua as data** (`ui.registerDesign{ ... }`): the seed, tokens, type ramp, fonts and
    icon table without C++, the skin staying Material's or a registered one.

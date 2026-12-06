@@ -2209,6 +2209,21 @@ override `iconButton` and the spin box's steppers and the snackbar's close butto
 `beginAnchoredMenu`/`endAnchoredMenu` restyle the dropdown's menu, `textField` the color field's hex box. Override the
 composite itself (`snackbar`, `spinBox`, `dropdown`, `colorField`) when its own frame should change too.
 
+**Run your skin through the conformance suite.** imlui's tests have one suite every skin runs
+(`tests/skin_conformance_test.cpp`, see [The skin conformance suite](development.md#the-skin-conformance-suite)): each
+control's footprint is exactly its size function's, every call and begin/end pair leaves ImGui's and imlui's stacks as
+it found them, every state draws (hovered, pressed, focused, disabled, checked, empty and long labels, unknown icons),
+in light and dark, at the small, medium and large token presets and other DPI scales, the chrome queries are sane and
+the icon names resolve; the leak suite then churns it with the other designs. Adding a skin is one declaration in a
+test file (`.design` is optional; [Registering a design](#registering-a-design) makes `squareDesign()`):
+
+```cpp
+import imlui.test.skin_conformance;
+
+const bool squareInSuite = imlui::test::addConformanceSkin(
+    {.name = "square", .design = squareDesign(), .factory = [] { return std::make_unique<SquareSkin>(); }});
+```
+
 ### Tokens: `tokens()`
 
 `Skin::tokens()` returns the skin's metrics, a `SkinTokens` (module `imlui.theme.skin_tokens`): control and compact
