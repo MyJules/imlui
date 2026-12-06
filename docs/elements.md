@@ -1031,7 +1031,8 @@ back up first: the pull gives before the content scrolls), it goes back up and n
 `true` another pull doesn't refresh again (it overscrolls as usual).
 
 - **The pull starts at the top.** A drag down scrolls the content back to its top first; only what is left pulls. A
-  view whose content fits (it doesn't scroll) still pulls.
+  view whose content fits (it doesn't scroll) still pulls, but dragged up it doesn't stretch past its bottom (nor
+  bounce from a fling): only a view that scrolls along that axis stretches, as on Android.
 - **Nested views.** Of the views a drag goes through (the inner one first, then the ones around it), the
   **outermost** one with an `onRefresh` handler takes the pull, once every one of them is at its top. A view without
   a handler overscrolls as before.
