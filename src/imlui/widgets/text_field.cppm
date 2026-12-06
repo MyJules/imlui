@@ -13,6 +13,7 @@ import imlui.theme.typography;
 import imlui.theme.icons;
 import imlui.widgets.common;
 import imlui.widgets.field;
+import imlui.runtime.focus_request;
 import imlui.runtime.frame_request;
 import imlui.input.keyboard;
 
@@ -47,9 +48,9 @@ struct TextFieldState {
 /// the font's height). `hint` is a single line's placeholder. A password hides its text unless revealed, a click in
 /// the container last frame focuses the input, the value grows as typed. While it is edited it asks for the
 /// on-screen keyboard `o.keyboard` describes (keyboard::request); accepted with the Next action, it moves the focus to
-/// the next text field (keyboard::focusNext), which it takes in turn when it is that one. Takes the focus with `o.focus`,
-/// and reports the arrow keys with `o.arrowKeys`. Fills `res` (changed, accepted, canceled,
-/// committed, active, arrow) and `st` (active, disabled, hovered), and stores whether the input is active.
+/// the next text field (keyboard::focusNext), which it takes in turn when it is that one. Takes the focus a
+/// script asked for (focus::take), its text selected; one being edited shows `value` again (a text set meanwhile).
+/// Reports the arrow keys with `o.arrowKeys`. Fills `res` (changed, accepted, canceled, committed, active, arrow) and `st` (active, disabled, hovered), and stores whether the input is active.
 void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptions& o, ImVec2 size,
                     std::string_view hint, TextFieldResult& res);
 /// Whether the container claims the pointer: hovered (field::containerHovered) while the input isn't active and the
@@ -185,9 +186,10 @@ void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptio
     const bool inert = (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
     const bool nextFocus = !o.readOnly && !inert && keyboard::takeFocusNext();
     auto* edited = ImGui::GetInputTextState(ImGui::GetID("##input")); // null unless it is being edited
-    if (o.focus && edited && ImGui::GetActiveID() == edited->ID) {
+    const bool asked = focus::take();
+    if (asked && edited && ImGui::GetActiveID() == edited->ID) {
         edited->ReloadUserBufAndSelectAll(); // ImGui shows its own copy of the text while it is edited
-    } else if (clickFocus || nextFocus || (o.focus && !inert)) {
+    } else if (clickFocus || nextFocus || (asked && !inert)) {
         ImGui::SetKeyboardFocusHere();
         st.storage->SetBool(st.focusRequestKey, true);
     }

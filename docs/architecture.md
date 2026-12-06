@@ -1903,6 +1903,12 @@ type ramp, and icons with the bundled Fluent UI System Icons (see [Fluent fonts 
   `NavCursor` color.
 - A focused slider owns the keys that step it (`md::sliderKeys`, shared by both skins): Left/Right, Home/End,
   PageUp/PageDown. Up/Down and Tab still move the focus.
+- `element:focus()` (`imlui.runtime.focus_request`, `Element::focus`): the registry's element metatable has the method
+  for every type. The last element asked for is kept by its id. When it renders, the `Renderer` calls
+  `ImGui::SetKeyboardFocusHere()` before it, and again before an element inside it that renders in another window (a
+  `Card`'s), until an item took it; when none did, the request is dropped, so it doesn't go to the next sibling. A text
+  field takes it itself (`focus::take()`). Behind a modal it waits. For the frames around a request nothing is culled
+  (`focus::searching()`), as the element may be out of view.
 - A keyboard activation of a slider leaves its value alone. Only a mouse press drags.
 
 #### Fluent motion, shadows and colors
@@ -2354,6 +2360,7 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 |---|---|
 | `imlui.runtime.context_key` | The ImGui context's key: `contextKey()` (a number no other context of the process has, before or after it; 0 without a context), `forgetContext(ctx)` (before destroying a context that may not have run a frame; one that did forgets its key in its ImGui shutdown hook). What every store kept outside the context compares (the layout cache, the animated values, `enter`/`exit` states, transitions, memos, Back, the keyboard's reveal, the safe area's keyboard part, docking): a new context is often allocated where a destroyed one was, so its address doesn't tell them apart |
 | `imlui.runtime.clock` | The app clock: `clockTime()` (monotonic seconds, current between frames), `setClockSource` (tests) |
+| `imlui.runtime.focus_request` | The keyboard focus a script asked for (namespace `imlui::focus`, see *Keyboard navigation*): `request`, `forget`, `pending`; `begin`, `inner`, `end` around a render; `take` for a control that takes it itself; `searching` (no culling meanwhile) |
 | `imlui.runtime.frame_request` | On-demand rendering: `requestFrame`, `requestFrameAfter`, `requestFramesFor`, `secondsUntilFrame`, `frameRequested`, `beginFrameRequests`, `setMinFrameInterval`, `unsyncedFrameRate` (the cap with vsync off: the refresh rate, else `fallbackFrameRate`, 240), wake handler; the pending timed requests are the cache registry's `frame.requests` (a cap of 64) |
 | `imlui.runtime.main_timers` | C++ main-thread timers: `addMainTimer(seconds, fn)` / `removeMainTimer(id)` on the app clock, no Lua state needed; the engine's loop runs the due ones (`runDueMainTimers`, outside a frame) and sleeps at most until the next (`secondsUntilMainTimer`); `clearMainTimers` drops them at shutdown. What `delay()` uses |
 | `imlui.runtime.main_thread` | The main-thread queue: `post(fn)` (thread-safe, no `Engine&` needed; wakes the loop), `runPosted` (exceptions reported), `clearPosted` (also drops what the dropped functions' destructors post, such as a promise's cancel: a `thread_local` flag makes a `post` from inside the drop destroy its function at once), `postedCount`, `setPostWakeHandler` (the engine's `Window::postEmptyEvent` while it runs). Its state is never destroyed, so a post from a thread outliving `main()` is safe |

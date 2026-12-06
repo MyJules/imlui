@@ -127,6 +127,32 @@ and the renderer moves, scales and fades what the element drew after drawing it
   from a prototype) reads all of them every frame, a few lookups. See
   [How the common props work](architecture.md#how-the-common-props-work).
 
+### focus()
+
+Every element (but the inline containers) has the method `element:focus()`: it gives the keyboard focus to the
+element's control on the next frame, as if the user had reached it with Tab.
+
+```lua
+TextField { id = "search" }
+shortcut("Ctrl+F", function() search:focus() end)
+
+Dialog { open = bind(s, "asking"), title = "Delete it?",
+         actions = { Button { "Cancel", id = "cancel" }, Button { "Delete" } } }
+watch(s, "asking", function(open) if open then cancel:focus() end end) -- Enter cancels
+```
+
+- **A button, a switch, a slider, ...** shows its focus indicator, and Space or Enter activates it. It isn't clicked.
+- **A `TextField`** is edited, its text selected: what is typed replaces it. One already being edited shows the `text`
+  the script set meanwhile.
+- **An element with a common `onClicked`** (a clickable `Card`) is focused itself.
+- **Any other element** gives it to the first control inside it: `form:focus()` starts at the form's first field. One
+  without a control leaves the focus where it was. So does a disabled one, or one that plays its `exit`.
+- **Not on screen yet** (a hidden page, a closed `Dialog`, behind a modal dialog): it takes the focus once it shows, or
+  the dialog over it is closed, unless another `focus()` came after it. Out of view in a scrolling container, it is
+  scrolled to; a `ListView` item that isn't built has to be brought into view first (`positionViewAtIndex`).
+
+A type registered from C++ with a `focus` method of its own keeps it.
+
 ### Presses and clicks
 
 A press goes to the innermost element under the pointer that takes it, so `pressed` and a common `onClicked` nest:
@@ -159,7 +185,7 @@ nothing for them, and neither does a type with an `onClicked` of its own (a `But
 every visual element makes one quick test to find the innermost one. Details:
 [How the common props work](architecture.md#how-the-common-props-work).
 
-**Keyboard focus.** A click on an element with a common `onClicked` gives it the keyboard focus, as a click on a
+**Keyboard focus.** [`focus()`](#focus) focuses an element from a script. A click on an element with a common `onClicked` gives it the keyboard focus, as a click on a
 `Button` does. ImGui's first Tab after the mouse (while no focus ring shows) shows the ring on the focused element
 itself, the one just clicked, for a `Button` and a clickable `Card` alike; the next Tab goes on to the following stop.
 Focused, it shows its `tooltip`. A press of an element with `pressed` only (not a Tab stop) leaves the focus where it
@@ -2019,8 +2045,7 @@ began; the field takes that Escape, a [`shortcut`](lua-api.md#shortcutkeys-fn---
 `onTrailingClicked(self)`, `onArrowPressed(self, direction)` with `arrowKeys`: `"left"`, `"right"`,
 `"up"` or `"down"`, again as a held key repeats.
 **Two-way:** `text`.
-**Methods:** `focus()` takes the keyboard focus on the next frame, with the text selected, so what is typed replaces it
-(a field already being edited shows the `text` the script set meanwhile). Nothing while it is disabled.
+[`focus()`](#focus) starts the editing from a script.
 
 ```lua
 -- A search field that keeps the focus while the arrows and Enter work on the results.

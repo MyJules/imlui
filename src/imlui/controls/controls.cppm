@@ -109,8 +109,6 @@ struct TextFieldOptions {
     /// The on-screen keyboard it asks for while it is edited (its type, capitalization, autocorrection, action key).
     /// The input (md::textFieldInput) sets password, passwordVisible and multiline from the options above.
     keyboard::Options keyboard;
-    /// Takes the focus this frame, its text selected; one being edited shows `value` again (a text set meanwhile).
-    bool focus = false;
     /// A single line: the plain arrow keys (no modifier, repeats too) are reported in TextFieldResult::arrow instead of
     /// moving the caret or the keyboard focus.
     bool arrowKeys = false;

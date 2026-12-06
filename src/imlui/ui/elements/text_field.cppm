@@ -12,7 +12,6 @@ import imlui.types.frame;
 import imlui.types.lua_convert;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
-import imlui.runtime.frame_request;
 import imlui.runtime.keyboard_reveal;
 
 export namespace imlui {
@@ -26,7 +25,6 @@ export namespace imlui {
 /// Raw:     width, height (TextArea only)
 /// Signals: onTextChanged(self, text), onAccepted(self, text), onTrailingClicked(self), onCanceled(self),
 ///          onArrowPressed(self, direction)
-/// Methods: focus()
 /// Two-way: text
 class TextField : public Element {
 public:
@@ -83,8 +81,6 @@ public:
     /// The plain arrow keys go to onArrowPressed instead of the caret (single-line only).
     [[nodiscard]] bool arrowKeys() const;
     void setArrowKeys(bool on);
-    /// Takes the keyboard focus on the next frame it renders, with its text selected.
-    void focus();
 
 protected:
     bool m_multiline = false;
@@ -104,7 +100,6 @@ private:
     FieldOptions m_field;
     keyboard::Options m_keyboard;
     bool m_arrowKeys = false;
-    bool m_focus = false; ///< focus() was called: the next render takes it
 };
 
 } // namespace imlui
@@ -188,10 +183,7 @@ void TextField::declare(TypeBuilder<TextField>& type) {
              "Home, End, and the arrows with Shift or Ctrl still move the caret. Single-line only.")
         .signal<std::string>("onArrowPressed", {"direction"})
         .doc("With `arrowKeys`: called when an arrow key is pressed, and again as it repeats, with `\"left\"`, "
-             "`\"right\"`, `\"up\"` or `\"down\"`.")
-        .method("focus", &TextField::focus)
-        .doc("Takes the keyboard focus on the next frame, with the text selected: what is typed replaces it. A field "
-             "already being edited shows the `text` the script set meanwhile. Nothing while it is disabled.");
+             "`\"right\"`, `\"up\"` or `\"down\"`.");
 }
 
 void TextField::render(Frame& frame) {
@@ -208,7 +200,6 @@ void TextField::render(Frame& frame) {
     o.error = m_error;
     o.field = m_field;
     o.keyboard = m_keyboard;
-    o.focus = std::exchange(m_focus, false);
     o.arrowKeys = m_arrowKeys;
     o.width = frame.size("width");
     o.height = frame.resolvedHeight(0.0f);
@@ -269,10 +260,6 @@ std::optional<keyboard::ImeAction> TextField::imeAction() const { return m_keybo
 void TextField::setImeAction(std::optional<keyboard::ImeAction> action) { m_keyboard.action = action; }
 bool TextField::arrowKeys() const { return m_arrowKeys; }
 void TextField::setArrowKeys(bool on) { m_arrowKeys = on; }
-void TextField::focus() {
-    m_focus = true;
-    requestFrame();
-}
 
 std::optional<ImVec2> TextField::intrinsicSize(const Frame& frame, float maxWidth) {
     const float height = frame.size("height");
