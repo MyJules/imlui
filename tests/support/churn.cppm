@@ -13,10 +13,11 @@
 // The dynamic parts read a `state` (`s`): an `If`'s condition, a `Loader`'s page, a `Repeater`'s or `ListView`'s
 // model (lists of integer keys), a dialog's `open`, props bound to it (a binding function or a `bind()`). An action
 // (Action) is a few operations (Op): a Lua statement (a state write, a list edit, a prop set through an element's id,
-// a theme switch, a zoom, a snackbar, a dock layout reset, an element method, input injected through `ui.native`),
-// then frames; or a window resize, typed text, time passing, a hot reload (some made to fail). The script defines
-// `churn.reset()`, which puts the state, the props set through ids, the theme, the zoom and the input back where the
-// script left them: the leak suite samples after it, so two samples compare the same UI.
+// a theme switch to any registered design (skinNames()), a zoom, a snackbar, a dock layout reset, an element method,
+// input injected through `ui.native`), then frames; or a window resize, typed text, time passing, a hot reload (some
+// made to fail). The script defines `churn.reset()`, which puts the state, the props set through ids, the theme, the
+// zoom and the input back where the script left them: the leak suite samples after it, so two samples compare the
+// same UI.
 //
 // Everything is deterministic: the same seed (or bytes) gives the same script and actions. A Program can print a
 // repro (reproText(): a Lua chunk returning the script and a cycle of actions), which parseRepro() reads back.
@@ -27,6 +28,7 @@ import std;
 import lua;
 import imgui;
 import imlui.lua.errors;
+import imlui.skin.registry;
 import imlui.test.headless_frame;
 import imlui.types.lua_types;
 import imlui.types.registry;
@@ -109,9 +111,13 @@ struct Model {
     std::map<std::string, TypeModel, std::less<>> types;
     std::vector<std::string> leaves;     ///< types placed as leaves: every type not known as anything else
     std::vector<std::string> containers; ///< types whose children may be any element
+    /// The designs a theme switch picks from: skinNames() when the model was read (the built-in skins, and those a
+    /// test registered before it), sorted.
+    std::vector<std::string> designs;
 };
 
-/// The model of every type `registry` holds (registerBuiltinTypes(), plus whatever else was registered).
+/// The model of every type `registry` holds (registerBuiltinTypes(), plus whatever else was registered), and the
+/// designs registered by then (skinNames()).
 Model readModel(const TypeRegistry& registry);
 
 struct Node;
@@ -401,6 +407,7 @@ std::optional<PropModel> classify(std::string_view type, std::string_view prop, 
 
 Model readModel(const TypeRegistry& registry) {
     Model model;
+    model.designs = skinNames();
     LuaTypes types;
     // Twice, as the Lua definitions do: the aliases are declared by the first pass.
     for (int pass = 0; pass < 2; ++pass) {
@@ -1068,8 +1075,9 @@ NodePtr Generator::root() {
 std::string Generator::theme() {
     static constexpr std::array seeds{"\"#6750A4\"", "\"#336699\"", "\"#AA2200\"", "\"#00AA88\""};
     static constexpr std::array scales{"1", "0.85", "1.25"};
-    std::string t = std::string{"{ design = "} + (m_r.chance(50) ? "\"fluent\"" : "\"material\"") +
-                    ", dark = " + (m_r.chance(50) ? "true" : "false");
+    // Any registered design (a model read without one: Material).
+    const std::string design = m_model.designs.empty() ? std::string{"material"} : m_r.pick(m_model.designs);
+    std::string t = "{ design = " + quote(design) + ", dark = " + (m_r.chance(50) ? "true" : "false");
     if (m_r.chance(50)) t += std::string{", seed = "} + m_r.pick(seeds);
     if (m_r.chance(30)) t += std::string{", fontScale = "} + m_r.pick(scales);
     if (m_r.chance(30)) t += ", tokens = { controlRadius = " + std::to_string(m_r.below(9)) + " }";

@@ -14,10 +14,12 @@
 // (bytes per cycle) can't hide from.
 //
 // The scenarios: elements of every built-in type created and destroyed (If, Loader, Repeater, ListView, TabBar) under
-// both designs and both modes; popups, menus, tooltips, snackbars, dialogs and drawers opened and closed; hover, press
-// and focus on elements that then die; windows created, docked, reset and destroyed; zoom, fontScale and theme
-// switches; window resizes, scrolling, touch flings and pinches; hot reloads, failed ones too, with a singleton; and
-// futures, timers, watchers, connections and storage made and dropped in bulk.
+// every registered design (skinNames(): the built-ins, and the skins a test file added to the skin conformance suite,
+// tests/support/skin_conformance.cppm, which SetUp() registers) and both modes; popups, menus, tooltips, snackbars,
+// dialogs and drawers opened and closed; hover, press and focus on elements that then die; windows created, docked,
+// reset and destroyed; zoom, fontScale and theme switches; window resizes, scrolling, touch flings and pinches; hot
+// reloads, failed ones too, with a singleton; and futures, timers, watchers, connections and storage made and dropped
+// in bulk.
 //
 // At the end, the randomized churn (LeakRandomChurnTest, a test per seed): a random script of every element type and
 // random actions on it (tests/support/churn.cppm), under the same samples, with a minimizer that prints a repro.
@@ -51,6 +53,7 @@ import imlui.diag.cache_registry;
 import imlui.diag.memory_stats;
 import imlui.lua.errors;
 import imlui.platform.memory;
+import imlui.skin.registry;
 import imlui.theme.dpi;
 import imlui.theme.font_library;
 import imlui.theme.theme;
@@ -68,6 +71,7 @@ import imlui.types.transition;
 import imlui.test.churn;
 import imlui.test.headless_frame;
 import imlui.test.scoped_env;
+import imlui.test.skin_conformance;
 import imlui.test.temp_dir;
 
 using namespace imlui;
@@ -447,6 +451,9 @@ class LeakChurnTest : public ::testing::Test {
 protected:
     void SetUp() override {
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+        // Every skin of the conformance suite is churned too: the theme switches pick from skinNames().
+        for (const test::ConformanceSkin& s : test::conformanceSkins())
+            test::registerConformanceSkin(s);
         m_h.types().registerSingleton("service", m_service);
         m_h.start();
     }
@@ -683,17 +690,21 @@ protected:
     std::shared_ptr<Service> m_service = std::make_shared<Service>(); ///< `service`, outlives the reloads
 };
 
-/// The designs and modes the element scenarios run under.
+/// A design and mode the element scenarios run under.
 struct Look {
-    const char* name;
-    const char* theme;
+    std::string name;
+    std::string theme;
 };
-constexpr std::array<Look, 4> looks{{
-    {"material light", R"(theme { design = "material", dark = false })"},
-    {"material dark", R"(theme { design = "material", dark = true })"},
-    {"fluent light", R"(theme { design = "fluent", dark = false })"},
-    {"fluent dark", R"(theme { design = "fluent", dark = true })"},
-}};
+
+/// Every registered design (skinNames()) in light and dark.
+std::vector<Look> looks() {
+    std::vector<Look> out;
+    for (const std::string& design : skinNames())
+        for (const bool dark : {false, true})
+            out.push_back({std::format("{} {}", design, dark ? "dark" : "light"),
+                           std::format(R"(theme {{ design = "{}", dark = {} }})", design, dark)});
+    return out;
+}
 
 /// A page with an element of every built-in visual type (and Timer), its ids and data made from `s.gen`, so each
 /// generation is new elements with new IDs.
@@ -743,7 +754,7 @@ constexpr std::string_view everyElement = R"(
 TEST_F(LeakChurnTest, EveryElementTypeBuiltAndDroppedUnderEveryLook) {
     run(everyElement);
     run(R"(root = ApplicationWindow { If { condition = function() return s.on end, Loader { item = page } } })");
-    for (const Look& look : looks) {
+    for (const Look& look : looks()) {
         run(look.theme);
         churn(look.name, 6, 30, [&](int) {
             run("s.on = false");
@@ -905,12 +916,16 @@ TEST_F(LeakChurnTest, ZoomFontScaleAndThemeSwitches) {
     constexpr std::array zooms{0.5f, 0.67f, 0.8f, 1.0f, 1.25f, 1.5f, 2.0f, 1.1f};
     constexpr std::array scales{"0.8", "1.0", "1.3", "2.0"};
     constexpr std::array seeds{"#6750A4", "#336699", "#AA2200", "#00AA88", "#FFCC00"};
+    // Every registered design, in a period of a power of two (8 at most for the 40-cycle halves): each sample comes
+    // after the same design as the others (the designs keep different animated values).
+    const std::vector<std::string> designs = skinNames();
+    const std::size_t period = std::bit_ceil(designs.size());
     const auto step = [&](int i) {
         setZoom(zooms[std::size_t(i) % zooms.size()]);
         run(std::format(R"(theme {{ design = "{}", dark = {}, seed = "{}", fontScale = {},
                                     tokens = {{ controlRadius = {} }} }})",
-                        i % 2 ? "fluent" : "material", i % 3 ? "true" : "false", seeds[std::size_t(i) % seeds.size()],
-                        scales[std::size_t(i) % scales.size()], 2 + i % 5));
+                        designs[std::size_t(i) % period % designs.size()], i % 3 ? "true" : "false",
+                        seeds[std::size_t(i) % seeds.size()], scales[std::size_t(i) % scales.size()], 2 + i % 5));
         frame(2);
     };
     // Every zoom, font scale, design and mode was seen in the warm-up: what it baked stays (bounded by the set).
@@ -1456,7 +1471,7 @@ protected:
     /// is a cache that fills (a few hundred KiB a size), not a leak, and a size first seen late would look like one.
     std::string tour() {
         std::string error;
-        for (const char* design : {"material", "fluent"})
+        for (const std::string& design : m_model.designs)
             for (const char* fontScale : {"1", "0.85", "1.25"})
                 for (const char* zoom : {"0.5", "0.8", "1", "1.25", "2"}) {
                     const std::string e = m_h.run(std::format(

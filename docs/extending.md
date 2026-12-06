@@ -2209,6 +2209,21 @@ override `iconButton` and the spin box's steppers and the snackbar's close butto
 `beginAnchoredMenu`/`endAnchoredMenu` restyle the dropdown's menu, `textField` the color field's hex box. Override the
 composite itself (`snackbar`, `spinBox`, `dropdown`, `colorField`) when its own frame should change too.
 
+**Run your skin through the conformance suite.** imlui's tests have one suite every skin runs
+(`tests/skin_conformance_test.cpp`, see [The skin conformance suite](development.md#the-skin-conformance-suite)): each
+control's footprint is exactly its size function's, every call and begin/end pair leaves ImGui's and imlui's stacks as
+it found them, every state draws (hovered, pressed, focused, disabled, checked, empty and long labels, unknown icons),
+in light and dark, at the small, medium and large token presets and other DPI scales, the chrome queries are sane and
+the icon names resolve; the leak suite then churns it with the other designs. Adding a skin is one declaration in a
+test file (`.design` is optional; [Registering a design](#registering-a-design) makes `squareDesign()`):
+
+```cpp
+import imlui.test.skin_conformance;
+
+const bool squareInSuite = imlui::test::addConformanceSkin(
+    {.name = "square", .design = squareDesign(), .factory = [] { return std::make_unique<SquareSkin>(); }});
+```
+
 ### Tokens: `tokens()`
 
 `Skin::tokens()` returns the skin's metrics, a `SkinTokens` (module `imlui.theme.skin_tokens`): control and compact
@@ -2433,10 +2448,18 @@ Lua; each `Design` field takes effect (seed, tokens with overrides, type ramp, f
 ImGui style) and goes again under Material; each overridden control's drawn item is its measured size, in light and
 dark, with and without a label; a control it doesn't override has the base class's size; a click toggles; sizes
 scale with the zoom; and switching material -> flat -> fluent -> flat repeatedly keeps the same layouts and leaves
-the memory counts (`memoryCounters`) where the warm-up left them. Add your skin to
-`tests/skin_conformance_test.cpp`'s list as well: the conformance suite runs every listed skin through each control's
-footprint, balanced ImGui stacks, the states, light and dark, DPI scales, the icon set's coverage and the leak suite
-("flat" joins it with `example::registerFlatSkin()`).
+the memory counts (`memoryCounters`) where the warm-up left them. Add your skin to the conformance suite as well, with
+one declaration in your test file: the suite then runs it through each control's footprint, balanced ImGui stacks, the
+states, light and dark, the token presets, DPI scales, the chrome queries and the icon set's coverage, and the leak
+suite churns it with the other designs ([Run your skin through the conformance suite](#skins)). "flat" joins it in
+`tests/example_skin_test.cpp`:
+
+```cpp
+import imlui.test.skin_conformance;
+
+const bool flatInConformanceSuite = imlui::test::addConformanceSkin(
+    {.name = "flat", .design = example::flatDesign(), .factory = example::makeFlatSkin});
+```
 
 **Pitfalls.**
 

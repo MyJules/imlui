@@ -11,6 +11,7 @@ import imgui;
 import imlui;
 import example.flat_skin;
 import imlui.test.headless_frame;
+import imlui.test.skin_conformance;
 
 using namespace imlui;
 
@@ -101,6 +102,10 @@ protected:
 
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
 };
+
+// "flat" runs the skin conformance suite too (Skins/SkinConformanceTest.<Test>/flat) and the leak suite's design churn.
+const bool flatInConformanceSuite = test::addConformanceSkin(
+    {.name = std::string{example::flatDesignName}, .design = example::flatDesign(), .factory = example::makeFlatSkin});
 
 } // namespace
 
