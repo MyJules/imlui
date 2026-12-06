@@ -212,7 +212,12 @@ void textIn(std::string_view s, TextStyle style, std::optional<Color> color, flo
     if (s.empty() || !rectVisible(ImGui::GetWindowDrawList(), p, max)) return;
     if (color) ImGui::PushStyleColor(ImGuiCol_Text, color->vec4());
     if (!multiline) {
-        ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), min, max, max.x, begin, end, &text);
+        if (text.x <= box.x) {
+            ImGui::RenderTextClipped(min, max, begin, end, &text);
+        } else {
+            const std::string cut = fitText(style, s, box.x);
+            ImGui::RenderTextClipped(min, max, cut.data(), cut.data() + cut.size(), nullptr);
+        }
     } else if (leading > 0.0f) {
         // Fluent 2's line heights: the lines drawn apart, clipped to the box.
         ImGui::PushClipRect(p, max, true);
