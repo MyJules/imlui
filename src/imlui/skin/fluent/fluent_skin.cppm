@@ -141,7 +141,8 @@ public:
     [[nodiscard]] WindowChrome windowChrome() const override;
     void windowShadow() const override;
     [[nodiscard]] SnackbarTiming snackbarTiming() const override;
-    /// DIALOG_GAP above the actions and between them (v9's DialogBody and DialogActions).
+    /// DIALOG_GAP above the actions and between them (v9's DialogBody and DialogActions); no dividers by scrolling
+    /// content (v9's DialogContent scrolls between the title and the actions without any).
     [[nodiscard]] DialogActionsChrome dialogActionsChrome() const override;
     [[nodiscard]] float scrollViewRounding() const override;
     /// Fluent shifts the content (the Windows touch rubber band).
@@ -308,7 +309,7 @@ Skin::SnackbarTiming FluentSkin::snackbarTiming() const {
     return {.enterSeconds = fade, .exitSeconds = fade};
 }
 Skin::DialogActionsChrome FluentSkin::dialogActionsChrome() const {
-    return {.gap = dp(fluent::dialogGap), .spacing = dp(fluent::dialogGap)};
+    return {.gap = dp(fluent::dialogGap), .spacing = dp(fluent::dialogGap), .divider = {}, .dividerSize = 0.0f};
 }
 float FluentSkin::scrollViewRounding() const { return fluent::scrollViewRounding(look()); }
 Overscroll FluentSkin::overscroll() const { return Overscroll::Bounce; }

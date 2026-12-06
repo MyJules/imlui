@@ -420,6 +420,38 @@ TEST_F(KeyboardTest, ARotationThatPutsTheKeyboardDownKeepsTheFieldEditedAndInVie
     EXPECT_LE(bottomOf("email"), static_cast<double>(turnedH));
 }
 
+// A Dialog that fits until the keyboard comes up: the work rect above the keyboard is too short for it, so its content
+// scrolls between its title and its actions, the field goes on being edited (its ID is the same in the scrolling
+// region) and is scrolled into view above the keyboard.
+TEST_F(KeyboardTest, ADialogThatNoLongerFitsAboveTheKeyboardScrollsToTheField) {
+    run(R"(
+        field = TextField { label = "Name" }
+        ok = Button { text = "OK" }
+        dlg = Dialog { open = true, title = "Edit", Spacer { height = 450 }, field, actions = { ok } }
+        root = Column { dlg })");
+    frames(4);
+    tap("field");
+    ASSERT_TRUE(editing());
+    const double dialogBottom = number("ui.rectOf(dlg).y + ui.rectOf(dlg).height");
+    EXPECT_GT(dialogBottom, static_cast<double>(displayH) - 320.0); // it would be under the keyboard
+    run("native.injectKeyboard(320)");
+    frames(6);
+    ASSERT_TRUE(editing());
+    // The dialog is at most 90% of the room above the keyboard, and the field is in view in it, above the actions.
+    const double top = number("ui.rectOf(dlg).y");
+    const double height = number("ui.rectOf(dlg).height");
+    EXPECT_LE(height, (static_cast<double>(displayH) - 320.0) * 0.9 + 1.0);
+    EXPECT_GE(top, 0.0);
+    EXPECT_LE(bottomOf("field"), number("ui.rectOf(ok).y"));
+    EXPECT_GE(number("ui.rectOf(field).y"), top);
+    EXPECT_LE(bottomOf("ok"), top + height);
+    // The keyboard goes: the dialog fits again, the field still edited.
+    run("native.injectKeyboard(nil)");
+    frames(6);
+    ASSERT_TRUE(editing());
+    EXPECT_NEAR(number("ui.rectOf(dlg).y + ui.rectOf(dlg).height"), dialogBottom, 1.0);
+}
+
 TEST_F(KeyboardTest, TheSystemHidingTheKeyboardEndsTheEditing) {
     run(std::string{form});
     frames(2);

@@ -255,10 +255,14 @@ public:
     };
     [[nodiscard]] virtual SnackbarTiming snackbarTiming() const;
     /// A Dialog's actions row (its `actions`), pixels: `gap` from the content above to the row, `spacing` between two
-    /// actions. Here (Material 3's basic dialog): 24dp and 8dp.
+    /// actions. And the lines a Dialog whose content scrolls draws across its width between the content and the title
+    /// above it (while scrolled down) and the actions below it (while there is more below): `divider` `dividerSize`
+    /// thick (0: none). Here (Material 3's basic dialog): 24dp and 8dp, 1dp outlineVariant dividers.
     struct DialogActionsChrome {
         float gap = 0;
         float spacing = 0;
+        Color divider;
+        float dividerSize = 0;
     };
     [[nodiscard]] virtual DialogActionsChrome dialogActionsChrome() const;
 
@@ -715,7 +719,9 @@ Skin::WindowChrome Skin::windowChrome() const {
 void Skin::windowShadow() const {}
 
 Skin::SnackbarTiming Skin::snackbarTiming() const { return {}; }
-Skin::DialogActionsChrome Skin::dialogActionsChrome() const { return {.gap = dp(24), .spacing = dp(8)}; }
+Skin::DialogActionsChrome Skin::dialogActionsChrome() const {
+    return {.gap = dp(24), .spacing = dp(8), .divider = md::scheme().outlineVariant, .dividerSize = dp(1)};
+}
 float Skin::scrollViewRounding() const { return dp(md::shape().medium); }
 Overscroll Skin::overscroll() const { return Overscroll::Stretch; }
 Color Skin::navigationBarColor() const { return md::scheme().surfaceContainer; }

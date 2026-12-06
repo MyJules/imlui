@@ -9,6 +9,20 @@
 // a fill in the content is that wide from the next frame on. Children that fill (`Spacer { fill = true }`,
 // `fillWidth = true`) share what the others leave of that width, as in a Row: a fill splits a start group from an end
 // group.
+//
+// Content taller than the dialog may be (md::modalMaxHeight(): 90% of the work area, the safe area above the on-screen
+// keyboard) scrolls between the title and the actions, which stay where they are, as Material 3's and Fluent 2's
+// dialogs do. While it fits, it renders in the dialog's own window as before, and the dialog fits it exactly. Once it
+// doesn't (measured on a frame: the content, the title above it and the actions below it), it renders from the next
+// frame on in a child window between them, as tall as the room they leave; it goes back once its content fits again.
+// The child window spans the dialog's whole width (the content keeps its padding inside it), so the scrollbar or the
+// overlay thumb is at the dialog's edge, and the dialog is still as wide as the content. Its items keep the IDs they
+// had in the dialog's window (the child pushes the dialog window's ID scope), so a field being edited goes on when the
+// content starts to scroll (the keyboard came up and took the room). It scrolls as a ScrollView does
+// (imlui.ui.scroll_region: a touch drag, a fling, the overscroll the skin draws, the wheel), shows the app's
+// `scrollbars` (the ApplicationWindow's: bars, or an overlay thumb on a phone), and the skin's dividers
+// (Skin::DialogActionsChrome: Material's outlineVariant lines, none in Fluent) between the content and the title
+// while it is scrolled down, and the actions while there is more below.
 export module imlui.ui.elements.dialog;
 
 import std;
@@ -19,14 +33,19 @@ import imlui.lua.errors;
 import imlui.lua.node;
 import imlui.widgets;
 import imlui.skin;
+import imlui.controls;
+import imlui.runtime.draw_transform;
 import imlui.runtime.frame_request;
 import imlui.runtime.layout_box;
+import imlui.runtime.owned_windows;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.lua_convert;
 import imlui.types.type_builder;
 import imlui.ui.elements.stack_props;
 import imlui.ui.enum_names;
+import imlui.ui.scroll_indicator;
+import imlui.ui.scroll_region;
 
 export namespace imlui {
 
@@ -41,6 +60,9 @@ export namespace imlui {
 /// Two-way: open
 ///
 /// While it shows, rectOf finds it: its popup window (not laid out, so it has no rect while closed).
+///
+/// Content taller than the dialog may be (90% of the work area) scrolls between the title and the actions (see the
+/// top of this file).
 ///
 /// Escape or Back (or anything else that closes the popup) writes open = false, then emits onClosed. A skin may play
 /// an exit after that (Fluent's fade and scale): the dialog is still drawn, inert, until it ends.
@@ -77,6 +99,9 @@ public:
 private:
     /// The `actions` row under the content, which began at screen x `left`.
     void renderActions(Frame& frame, float left);
+    /// The content in its scrolling region, `height` tall, from the cursor (at screen x `left`). Returns how tall the
+    /// content is.
+    float renderScrolling(Frame& frame, float left, float height);
     void layoutActions(Frame& frame, const luaui::Node& actions, float left);
 
     bool m_open = false;
@@ -88,6 +113,18 @@ private:
     std::vector<ActionSlot> m_actionSlots;
     /// Open but waiting for a sibling dialog to close (see above).
     bool m_waiting = false;
+    /// The content didn't fit on the last frame: it scrolls between the title and the actions (renderScrolling()).
+    bool m_scrolls = false;
+    /// It began to scroll on the last frame: its region starts at the top.
+    bool m_scrollsFromTop = false;
+    /// The scrolling region's child window's ImGuiWindow::ID and scroll on the last frame.
+    ImGuiID m_contentWindow = 0;
+    ImVec2 m_contentScroll{0.0f, 0.0f};
+    int m_scrollFrame = -1; ///< the ImGui frame the region last tracked its scroll on
+    /// The content's width on the last frame, and the actions row's height under it (from the content's bottom, the
+    /// gap included), pixels.
+    float m_contentWidth = 0.0f;
+    float m_actionsHeight = 0.0f;
     /// The popup's window name (md::scopedWindowName: the title, and an ID from the element's scope), made again
     /// only when the title or the scope (m_nameScope, the ID it hashes) changed: a dialog renders, closed too, on
     /// every frame, and formatting the name allocates.
@@ -175,18 +212,122 @@ void Dialog::render(Frame& frame) {
     }
     if (skin().beginDialog(title.c_str(), &open, frame.size("width"), m_icon)) {
         // Where it shows (its popup window), for rectOf: not laid out, but on screen.
-        if (const ImGuiWindow* window = ImGui::GetCurrentWindow(); !window->Hidden)
-            frame.recordRect(window->Pos, window->Size);
-        const float left = ImGui::GetCursorScreenPos().x;
-        frame.renderStack(); // in the dialog's shrink-to-fit box (Skin::beginDialog)
+        ImGuiWindow* window = ImGui::GetCurrentWindow();
+        if (!window->Hidden) frame.recordRect(window->Pos, window->Size);
+        const ImVec2 start = ImGui::GetCursorScreenPos(); // below the title
+        const float left = start.x;
+        // The room for the content: the dialog's tallest, less its padding, the title above and the actions below.
+        const auto room = [&] {
+            return window->DC.CursorStartPos.y + md::modalMaxHeight() - 2.0f * window->WindowPadding.y - start.y -
+                   m_actionsHeight;
+        };
+        float contentHeight = 0.0f;
+        if (m_scrolls) {
+            contentHeight = renderScrolling(frame, left, std::max(std::floor(room()), frame.dp(48.0f)));
+        } else {
+            frame.renderStack(); // in the dialog's shrink-to-fit box (Skin::beginDialog)
+            contentHeight = window->DC.CursorMaxPos.y - start.y;
+            m_contentWidth = window->DC.CursorMaxPos.x - left;
+        }
+        const float contentBottom = window->DC.CursorMaxPos.y;
         renderActions(frame, left);
+        m_actionsHeight = std::max(0.0f, window->DC.CursorMaxPos.y - contentBottom);
+        // Scrolls from the next frame on while the content doesn't fit, renders in the dialog again once it does.
+        if (const bool scrolls = contentHeight > room() + 0.5f; scrolls != m_scrolls) {
+            m_scrolls = scrolls;
+            m_scrollsFromTop = scrolls;
+            frame.requestFrame();
+        }
         skin().endDialog();
+    } else {
+        m_scrolls = false; // closed: it opens fitting its content, and scrolls again if it still doesn't fit
     }
     if (open != m_open) {
         m_open = open;
         notify("open");
         if (!open) emit("onClosed");
     }
+}
+
+float Dialog::renderScrolling(Frame& frame, float left, float height) {
+    ImGuiWindow* dialog = ImGui::GetCurrentWindow();
+    const float pad = dialog->WindowPadding.x;
+    const ImVec2 top = ImGui::GetCursorScreenPos();
+    const ImVec2 reachedBefore = dialog->DC.CursorMaxPos;
+    // As wide as the content was (a gutter more for ImGui's scrollbar), at least the dialog's fill width (the minimum,
+    // the title, the widest claim), at most its maximum: the dialog stays as wide as in its own window.
+    const float fillRight = layout::boxRight(), wrapRight = layout::boxWrapRight();
+    const bool bars = scrollbarFlags(std::nullopt) == ImGuiWindowFlags_None;
+    const float gutter = bars ? ImGui::GetStyle().ScrollbarSize : 0.0f;
+    const float width = std::max(fillRight - left, std::min(m_contentWidth + gutter, wrapRight - left));
+    // Its items keep the IDs they had in the dialog's window.
+    const ImGuiID scope = dialog->IDStack.back();
+
+    const int frameNo = ImGui::GetFrameCount();
+    const bool track = frameNo != m_scrollFrame;
+    const ImGuiID view = ImGui::GetID("##content"); // its touch ID: what BeginChild names the window
+    if (m_scrollsFromTop) {
+        ImGui::SetNextWindowScroll({0.0f, 0.0f});
+        m_scrollsFromTop = false;
+    } else if (track) {
+        scroll_region::applyTouch(view, m_contentWindow, m_contentScroll);
+    }
+    // Across the dialog's whole width, its padding inside: the scrollbar (or the overlay thumb) is at its edge.
+    ImGui::SetCursorScreenPos({left - pad, top.y});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {pad, 0.0f});
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4{0.0f, 0.0f, 0.0f, 0.0f});
+    const bool visible = ImGui::BeginChild("##content", {width + 2.0f * pad, height},
+                                           ImGuiChildFlags_AlwaysUseWindowPadding, scrollbarFlags(std::nullopt));
+    windows::note();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    ImVec2 pulled{0.0f, 0.0f}; // how far a touch pulls it past its ends
+    if (track) {
+        m_scrollFrame = frameNo;
+        m_contentWindow = window->ID;
+        m_contentScroll = {ImGui::GetScrollX(), ImGui::GetScrollY()};
+        const bool hovered =
+            ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+        pulled = scroll_region::track(view, hovered, false, ImGui::GetScrollMaxY() > 0.0f);
+    }
+    float contentHeight = window->ContentSize.y; // last frame's, when it isn't rendered
+    if (visible) {
+        // Pulled past an end: what the content draws is stretched from that end, or shifted (the skin's overscroll).
+        const Overscroll effect = skin().overscroll();
+        const bool overscrolled = effect != Overscroll::None && (pulled.x != 0.0f || pulled.y != 0.0f);
+        const draw::DrawMark mark = overscrolled ? draw::mark(0, true, nullptr) : draw::DrawMark{};
+        ImGui::PushOverrideID(scope);
+        {
+            // The dialog's shrink-to-fit box, in the region (narrower by ImGui's scrollbar when it shows).
+            const float region = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+            layout::Box box;
+            box.right = std::min(fillRight, region);
+            box.wrapRight = region;
+            box.shrinkToFit = true;
+            const layout::BoxScope boxScope{box};
+            frame.renderStack();
+        }
+        ImGui::PopID();
+        contentHeight = window->DC.CursorMaxPos.y - window->DC.CursorStartPos.y;
+        m_contentWidth = window->DC.CursorMaxPos.x - window->DC.CursorStartPos.x;
+        if (overscrolled) draw::transform(mark, scroll_region::overscrollTransform(effect, pulled, window->InnerRect));
+    }
+    if (track) drawScrollIndicator(std::nullopt);
+    const float scrollY = ImGui::GetScrollY(), scrollMaxY = ImGui::GetScrollMaxY();
+    ImGui::EndChild();
+    // It reaches into the padding on both sides; the dialog is as wide as the content.
+    dialog->DC.CursorMaxPos.x = std::max(reachedBefore.x, left + width);
+
+    // The skin's dividers: under the title while scrolled down, over the actions while there is more below.
+    if (const Skin::DialogActionsChrome chrome = skin().dialogActionsChrome(); chrome.dividerSize > 0.0f) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const float x0 = left - pad, x1 = left + width + pad, t = chrome.dividerSize;
+        const ImU32 color = md::col(chrome.divider);
+        if (scrollY >= 1.0f) dl->AddRectFilled({x0, top.y}, {x1, top.y + t}, color);
+        if (scrollY <= scrollMaxY - 1.0f) dl->AddRectFilled({x0, top.y + height - t}, {x1, top.y + height}, color);
+    }
+    return contentHeight;
 }
 
 void Dialog::renderActions(Frame& frame, float left) {
