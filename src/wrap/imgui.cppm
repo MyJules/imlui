@@ -249,6 +249,8 @@ export using ::ImGuiInputTextFlags_EnterReturnsTrue;
 export using ::ImGuiInputTextFlags_Password;
 export using ::ImGuiInputTextFlags_ReadOnly;
 export using ::ImGuiInputTextFlags_CallbackResize;
+export using ::ImGuiInputTextFlags_CallbackHistory;
+export using ::ImGuiInputTextFlags_CallbackAlways;
 export using ::ImGuiInputTextFlags_Multiline; // internal: a raw multi-line input's keyboard (imlui.platform.text_input)
 
 export using ::ImGuiSliderFlags_;

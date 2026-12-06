@@ -355,6 +355,119 @@ TEST_F(InputsTest, TextAreaIsAMultilineTextField) {
     EXPECT_EQ(area->text(), "second");
 }
 
+TEST_F(InputsTest, TextFieldFocusTakesTypingAndSelectsTheText) {
+    run(R"(
+        s = state { t = "old" }
+        root = Probe { Button { "first" }, TextField { id = "f", text = bind(s, "t") } })");
+    frames(2);
+    ImGui::GetIO().AddInputCharacter('x');
+    frames();
+    run(R"(assert(s.t == "old"))"); // not focused: nothing typed
+    run("f:focus()");
+    frames(3);
+    EXPECT_TRUE(ImGui::IsAnyItemActive());
+    ImGui::GetIO().AddInputCharacter('n');
+    frames(2);
+    run(R"(assert(s.t == "n", s.t))"); // the text was selected: replaced
+}
+
+TEST_F(InputsTest, TextFieldFocusShowsATextSetWhileItIsEdited) {
+    run(R"(
+        s = state { t = "" }
+        root = Probe { TextField { id = "f", text = bind(s, "t") } }
+        )");
+    frames(2);
+    run("f:focus()");
+    frames(3);
+    ImGui::GetIO().AddInputCharactersUTF8("chrome");
+    frames(2);
+    run(R"(assert(s.t == "chrome", s.t); s.t = ""; f:focus())");
+    frames(2);
+    ImGui::GetIO().AddInputCharacter('e');
+    frames(2);
+    run(R"(assert(s.t == "e", s.t))"); // not "chromee"
+}
+
+TEST_F(InputsTest, TextFieldArrowKeysGoToTheHandlerAndLeaveTheCaretAndTheFocus) {
+    run(R"(
+        s = state { t = "" }
+        got = {}
+        root = Probe { Button { "above" },
+                       TextField { id = "f", text = bind(s, "t"), arrowKeys = true,
+                                   onArrowPressed = function(_, d) got[#got + 1] = d end },
+                       Button { "below" } })");
+    frames(2);
+    run("f:focus()");
+    frames(3);
+    ImGuiIO& io = ImGui::GetIO();
+    const auto press = [&](std::initializer_list<ImGuiKey> keys) {
+        for (const ImGuiKey k : keys)
+            io.AddKeyEvent(k, true);
+        frames();
+        for (const ImGuiKey k : keys)
+            io.AddKeyEvent(k, false);
+        frames();
+    };
+    io.AddInputCharactersUTF8("ab");
+    frames(2);
+    for (const ImGuiKey k : {ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_LeftArrow, ImGuiKey_DownArrow,
+                             ImGuiKey_UpArrow})
+        press({k});
+    run(R"(assert(table.concat(got, " ") == "left right left down up", table.concat(got, " ")))");
+    io.AddInputCharacter('c');
+    frames(2);
+    run(R"(assert(s.t == "abc", s.t))"); // still focused, the caret still at the end
+    press({ImGuiMod_Ctrl, ImGuiKey_LeftArrow}); // a word back: the caret's
+    io.AddInputCharacter('x');
+    frames(2);
+    run(R"(assert(s.t == "xabc", s.t); assert(#got == 5, #got))");
+}
+
+TEST_F(InputsTest, TextFieldEscapeEndsTheEditingAndTells) {
+    run(R"(
+        s = state { t = "before" }
+        canceled, shortcuts = 0, 0
+        shortcut("Escape", function() shortcuts = shortcuts + 1 end)
+        root = Probe { TextField { id = "f", text = bind(s, "t"), onCanceled = function() canceled = canceled + 1 end } })");
+    frames(2);
+    run("f:focus()");
+    frames(3);
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddInputCharactersUTF8("x");
+    frames(2);
+    run(R"(assert(s.t == "x", s.t))");
+    const auto escape = [&] {
+        io.AddKeyEvent(ImGuiKey_Escape, true);
+        frames();
+        io.AddKeyEvent(ImGuiKey_Escape, false);
+        frames(2);
+    };
+    escape();
+    run(R"(assert(s.t == "before", s.t); assert(canceled == 1 and shortcuts == 0, canceled .. " " .. shortcuts))");
+    escape(); // not edited any more: the app's
+    run(R"(assert(canceled == 1 and shortcuts == 1, canceled .. " " .. shortcuts))");
+}
+
+TEST_F(InputsTest, TextFieldArrowKeysStayTheCaretsByDefault) {
+    run(R"(
+        s = state { t = "" }
+        n = 0
+        root = Probe { TextField { id = "f", text = bind(s, "t"), onArrowPressed = function() n = n + 1 end } })");
+    frames(2);
+    run("f:focus()");
+    frames(3);
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddInputCharactersUTF8("ab");
+    frames(2);
+    io.AddKeyEvent(ImGuiKey_LeftArrow, true);
+    frames();
+    io.AddKeyEvent(ImGuiKey_LeftArrow, false);
+    frames();
+    io.AddInputCharacter('x');
+    frames(2);
+    run(R"(assert(s.t == "axb" and n == 0, s.t))");
+}
+
 // ------------------------------------------------------------------ ComboBox
 
 TEST_F(InputsTest, ComboBoxPropsAndDefaults) {

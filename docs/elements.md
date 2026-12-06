@@ -2009,14 +2009,25 @@ multi-line. Clicking anywhere in the container (but the trailing icon) focuses t
 | `capitalize` | `"none"` \| `"sentences"` \| `"words"` \| `"characters"` | unset | `Capitalize`: which letters the keyboard capitalizes. Unset: `"sentences"` for `"text"`, `"none"` for the other types and passwords. |
 | `autocorrect` | bool | unset | Whether the keyboard corrects and suggests words. Unset: on for `"text"`, off for the other types and passwords. |
 | `imeAction` | `"done"` \| `"next"` \| `"search"` \| `"go"` \| `"send"` | unset | `ImeAction`: the keyboard's action key, which accepts the field as Enter does (`onAccepted`). `"next"` then moves the focus to the next text field (one that isn't read-only or disabled; none after it: the editing ends), the keyboard staying up; Enter does the same on a desktop. The others end the editing, and the keyboard goes down. Unset: the keyboard's own key. **Single-line only:** a `TextArea`'s Enter types a new line. |
+| `arrowKeys` | bool | `false` | The plain arrow keys (no modifier) call `onArrowPressed` while the field is edited, instead of moving the caret or the keyboard focus: for a search field that moves the selection in the results under it. Home, End, and the arrows with Shift or Ctrl still move the caret. **Single-line only.** |
 | `width` | size | `0` (fill) | *Raw.* |
 | `height` | size | `0` (`TextArea`: 120dp) | *Raw.* **`TextArea` only;** a single-line field is always 56dp. |
 
 **Signals:** `onTextChanged(self, text)` on every edit, `onAccepted(self, text)` on Enter or the keyboard's action key
-(single-line only), `onTrailingClicked(self)`.
+(single-line only), `onCanceled(self)` when Escape ends the editing (the `text` goes back to what it was when it
+began; the field takes that Escape, a [`shortcut`](lua-api.md#shortcutkeys-fn---stop) doesn't see it),
+`onTrailingClicked(self)`, `onArrowPressed(self, direction)` with `arrowKeys`: `"left"`, `"right"`,
+`"up"` or `"down"`, again as a held key repeats.
 **Two-way:** `text`.
+**Methods:** `focus()` takes the keyboard focus on the next frame, with the text selected, so what is typed replaces it
+(a field already being edited shows the `text` the script set meanwhile). Nothing while it is disabled.
 
 ```lua
+-- A search field that keeps the focus while the arrows and Enter work on the results.
+TextField { id = "search", leadingIcon = "search", text = bind(s, "query"), arrowKeys = true,
+            onArrowPressed = function(_, direction) moveSelection(direction) end,
+            onAccepted = function() open(s.selected) end }
+shortcut("Ctrl+F", function() search:focus() end)
 TextField { id = "nameField", label = "Name", leadingIcon = "person", text = bind(form, "name"),
             onAccepted = function(_, text) submit(text) end }
 TextArea { label = "Notes", height = 160, text = bind(form, "notes") }
@@ -2475,7 +2486,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `RadioGroup`, `SegmentedButton`, `ComboBox` | `onActivated(self, index, text)` |
 | `Slider` | `onMoved(self, value)`, `onReleased(self, value)` |
 | `SpinBox` | `onValueModified(self, value)` |
-| `TextField`, `TextArea` | `onTextChanged(self, text)`, `onAccepted(self, text)`, `onTrailingClicked(self)` |
+| `TextField`, `TextArea` | `onTextChanged(self, text)`, `onAccepted(self, text)`, `onCanceled(self)`, `onTrailingClicked(self)`, `onArrowPressed(self, direction)` (`arrowKeys`) |
 | `ColorPicker` | `onColorChanged(self, hex)` |
 | `Table` | `onRowClicked(self, row)` |
 | `Canvas` | `onPaint(self, p)`, `onClicked(self, x, y)`, `onPointerPressed(self, e)`, `onPointerMoved(self, e)`, `onPointerReleased(self, e)`, `onPointerHovered(self, e)`, `onPointerLeft(self, e)`, `onGesture(self, g)` |

@@ -1102,7 +1102,8 @@ local stop = shortcut("Ctrl+Shift+P", openPalette) -- stop() removes it
 - **Who wins**: it is routed as an ImGui global shortcut (`ImGuiInputFlags_RouteGlobal`), so a focused window or an
   active item that claims the chord takes it first: a text field keeps its Ctrl+A, Ctrl+C and the like, and a chord
   without a modifier that types a character (`"F"`, `"Shift+F"`) doesn't fire while a text field is being typed in.
-  Function keys, Escape and chords with Ctrl or Alt still do.
+  Function keys and chords with Ctrl or Alt still do. Escape ends the editing first: the field's
+  [`onCanceled`](elements.md#textfield--textarea) tells, and the shortcut fires for the next one.
 - **Scope**: it is an [`onFrame`](#timers-and-frames) callback, so it is scoped like one: at app level it lasts until
   `stop()` or the next reload (the script sets it up again), inside a component instance or delegate it is dropped
   with it. An error in `fn` is reported like any frame callback's.

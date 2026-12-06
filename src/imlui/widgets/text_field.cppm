@@ -47,8 +47,9 @@ struct TextFieldState {
 /// the font's height). `hint` is a single line's placeholder. A password hides its text unless revealed, a click in
 /// the container last frame focuses the input, the value grows as typed. While it is edited it asks for the
 /// on-screen keyboard `o.keyboard` describes (keyboard::request); accepted with the Next action, it moves the focus to
-/// the next text field (keyboard::focusNext), which it takes in turn when it is that one. Fills `res` (changed,
-/// accepted, committed, active) and `st` (active, disabled, hovered), and stores whether the input is active.
+/// the next text field (keyboard::focusNext), which it takes in turn when it is that one. Takes the focus with `o.focus`,
+/// and reports the arrow keys with `o.arrowKeys`. Fills `res` (changed, accepted, canceled,
+/// committed, active, arrow) and `st` (active, disabled, hovered), and stores whether the input is active.
 void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptions& o, ImVec2 size,
                     std::string_view hint, TextFieldResult& res);
 /// Whether the container claims the pointer: hovered (field::containerHovered) while the input isn't active and the
@@ -114,6 +115,39 @@ TextFieldLayout textFieldLayout(const TextFieldOptions& o) {
     return l;
 }
 
+/// What the input's callback works on: the text, and for a field that hands its arrow keys on, the arrow pressed and
+/// where the caret was before ImGui moved it.
+struct InputCallback {
+    std::string* value = nullptr;
+    ArrowKey arrow = ArrowKey::None;
+    int cursor = 0, selectionStart = 0, selectionEnd = 0;
+};
+
+int inputCallback(ImGuiInputTextCallbackData* data) {
+    const auto* c = static_cast<const InputCallback*>(data->UserData);
+    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+        c->value->resize(static_cast<std::size_t>(data->BufTextLen));
+        data->Buf = c->value->data();
+    } else if (data->EventFlag == ImGuiInputTextFlags_CallbackAlways &&
+               (c->arrow == ArrowKey::Left || c->arrow == ArrowKey::Right)) {
+        // ImGui's input reads Left and Right itself, whoever owns them: the caret is put back before it is drawn.
+        data->CursorPos = c->cursor;
+        data->SelectionStart = c->selectionStart;
+        data->SelectionEnd = c->selectionEnd;
+    }
+    return 0;
+}
+
+/// The plain arrow key pressed this frame (repeats too), if any.
+ArrowKey pressedArrow() {
+    if (ImGui::GetIO().KeyMods != ImGuiMod_None) return ArrowKey::None;
+    if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) return ArrowKey::Left;
+    if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) return ArrowKey::Right;
+    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) return ArrowKey::Up;
+    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) return ArrowKey::Down;
+    return ArrowKey::None;
+}
+
 } // namespace
 
 ImVec2 textFieldSize(const TextFieldOptions& o) { return textFieldLayout(o).size; }
@@ -150,7 +184,10 @@ void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptio
     // inert one isn't typed in, so it lets the next one take it.
     const bool inert = (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
     const bool nextFocus = !o.readOnly && !inert && keyboard::takeFocusNext();
-    if (clickFocus || nextFocus) {
+    auto* edited = ImGui::GetInputTextState(ImGui::GetID("##input")); // null unless it is being edited
+    if (o.focus && edited && ImGui::GetActiveID() == edited->ID) {
+        edited->ReloadUserBufAndSelectAll(); // ImGui shows its own copy of the text while it is edited
+    } else if (clickFocus || nextFocus || (o.focus && !inert)) {
         ImGui::SetKeyboardFocusHere();
         st.storage->SetBool(st.focusRequestKey, true);
     }
@@ -166,11 +203,23 @@ void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptio
         // frame.
         static std::string hintBuffer;
         hintBuffer.assign(hint);
+        InputCallback callback{.value = &value};
+        if (o.arrowKeys) {
+            // History makes Up and Down the input's (they don't move the keyboard focus), Always sees Left and Right.
+            flags |= ImGuiInputTextFlags_CallbackHistory | ImGuiInputTextFlags_CallbackAlways;
+            if (edited && ImGui::GetActiveID() == edited->ID) {
+                callback.arrow = res.arrow = pressedArrow();
+                callback.cursor = edited->GetCursorPos();
+                callback.selectionStart = edited->GetSelectionStart();
+                callback.selectionEnd = edited->GetSelectionEnd();
+            }
+        }
         res.accepted = ImGui::InputTextWithHint("##input", hintBuffer.c_str(), value.data(), value.capacity() + 1,
-                                                flags, field::inputResizeCallback, &value);
+                                                flags, inputCallback, &callback);
         res.changed = ImGui::IsItemEdited();
     }
     res.committed = ImGui::IsItemDeactivatedAfterEdit();
+    res.canceled = ImGui::IsItemDeactivated() && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
     st.active = ImGui::IsItemActive();
     st.disabled = itemDisabled();
     st.hovered = ImGui::IsItemHovered();
