@@ -916,12 +916,15 @@ TEST_F(LeakChurnTest, ZoomFontScaleAndThemeSwitches) {
     constexpr std::array zooms{0.5f, 0.67f, 0.8f, 1.0f, 1.25f, 1.5f, 2.0f, 1.1f};
     constexpr std::array scales{"0.8", "1.0", "1.3", "2.0"};
     constexpr std::array seeds{"#6750A4", "#336699", "#AA2200", "#00AA88", "#FFCC00"};
-    const std::vector<std::string> designs = skinNames(); // every registered design
+    // Every registered design, in a period of a power of two (8 at most for the 40-cycle halves): each sample comes
+    // after the same design as the others (the designs keep different animated values).
+    const std::vector<std::string> designs = skinNames();
+    const std::size_t period = std::bit_ceil(designs.size());
     const auto step = [&](int i) {
         setZoom(zooms[std::size_t(i) % zooms.size()]);
         run(std::format(R"(theme {{ design = "{}", dark = {}, seed = "{}", fontScale = {},
                                     tokens = {{ controlRadius = {} }} }})",
-                        designs[std::size_t(i) % designs.size()], i % 3 ? "true" : "false",
+                        designs[std::size_t(i) % period % designs.size()], i % 3 ? "true" : "false",
                         seeds[std::size_t(i) % seeds.size()], scales[std::size_t(i) % scales.size()], 2 + i % 5));
         frame(2);
     };
