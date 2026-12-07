@@ -12,6 +12,7 @@ import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
 import imlui.ui.elements.stack_props;
+import imlui.runtime.context_key;
 import imlui.runtime.layout_box;
 import imlui.runtime.owned_windows;
 import imlui.ui.enum_names;
@@ -48,6 +49,19 @@ public:
     void setAlign(Align align);
 
 private:
+    /// Where and when it was last rendered: in the same window, ImGui has a height fitted for it on the next frame.
+    struct Shown {
+        std::uint64_t context = 0; ///< contextKey()
+        ImGuiID parent = 0;        ///< the window it was in: a child window's name starts with its parent's
+        int frame = -1;
+    };
+
+    /// The size its stack takes in a card `width` pixels wide, if its children can tell (Frame::stackSize).
+    [[nodiscard]] std::optional<ImVec2> contentSize(const Frame& frame, float width) const;
+    /// The height (pixels) to render at on this frame, 0: ImGui fits the one it measured on the last.
+    float heightToRender(const Frame& frame);
+
+    Shown m_shown;
     CardVariant m_variant = CardVariant::Elevated;
     float m_padding = 16.0f;
     std::optional<Color> m_color;
@@ -83,12 +97,31 @@ void Card::declare(TypeBuilder<Card>& type) {
     rawCullProp(type);
 }
 
+float Card::heightToRender(const Frame& frame) {
+    const float height = frame.resolvedHeight(0.0f);
+    const Shown last =
+        std::exchange(m_shown, {contextKey(), ImGui::GetCurrentContext()->CurrentWindow->ID, ImGui::GetFrameCount()});
+    const bool continues =
+        last.context == m_shown.context && last.parent == m_shown.parent && last.frame >= m_shown.frame - 1;
+    if (height > 0.0f || continues) return height;
+    // Its first frame here, or the first after some without it: ImGui would hide the new window for a frame and lay it
+    // out empty, or show the height of what it held then. So the card is told the height its content takes, when that
+    // can tell. Only now, not on every frame: measuring it costs as much as laying it out.
+    const float width = frame.resolvedWidth(frame.dp(320));
+    const std::optional<ImVec2> content = contentSize(frame, width);
+    if (!content) return 0.0f;
+    // What the next frame fits when this one doesn't lay the content out (the card is clipped away).
+    ImGui::SetNextWindowContentSize({0.0f, content->y});
+    return skin().cardSize(width, m_padding, 0.0f, content->y).y;
+}
+
 void Card::render(Frame& frame) {
     // Clipped away (scrolled out of view): the content isn't rendered, so its sizes in the layout cache stay what
     // they were, instead of the near-zero sizes items get under SkipItems (settle frames now, a misplaced frame
     // when it scrolls back).
-    const bool visible = skin().beginCard("##card", m_variant, frame.size("width"), m_padding,
-                                          frame.resolvedHeight(0.0f), m_color, m_rounding.value_or(-1.0f));
+    const float height = heightToRender(frame);
+    const bool visible = skin().beginCard("##card", m_variant, frame.size("width"), m_padding, height, m_color,
+                                          m_rounding.value_or(-1.0f));
     windows::note(); // the card's child window, current until endCard()
     if (visible) {
         const layout::BoxScope box{layout::regionBox(), layout::Mirror::None};
@@ -97,13 +130,18 @@ void Card::render(Frame& frame) {
     skin().endCard();
 }
 
+std::optional<ImVec2> Card::contentSize(const Frame& frame, float width) const {
+    // The stack renders in the card's content region: its width (whole pixels) less the padding on both sides.
+    const float w = skin().cardSize(width, m_padding, 0.0f, 0.0f).x;
+    return frame.stackSize(std::max(0.0f, w - 2.0f * frame.dp(m_padding)), m_spacing);
+}
+
 std::optional<ImVec2> Card::intrinsicSize(const Frame& frame, float maxWidth) {
     const float height = frame.size("height");
     if (height < 0) return std::nullopt; // fills a height known only where it renders
     const float width = frame.widthIn(maxWidth, frame.dp(320));
     if (height > 0) return skin().cardSize(width, m_padding, height, 0.0f);
-    // The stack renders in the card's content region: its width less the padding on both sides.
-    const std::optional<ImVec2> stack = frame.stackSize(std::max(0.0f, width - 2.0f * frame.dp(m_padding)), m_spacing);
+    const std::optional<ImVec2> stack = contentSize(frame, width);
     if (!stack) return std::nullopt;
     return skin().cardSize(width, m_padding, 0.0f, stack->y);
 }

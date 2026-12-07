@@ -117,7 +117,10 @@ The others are placed by the size they had **on the last frame**: a `ScrollView`
 - **On its first frame**, a child whose width the layout needs and doesn't know yet is drawn **unseen** (measured,
   not shown) and appears in place on the next frame. In a `Row` that only centers heights, it shows at the top for
   one frame instead.
-- **A `Card` grows a frame after its content.**
+- **A `Card` without a `height` grows a frame after its content**, and asks for that frame. On its first frame, and
+  when it comes back after being hidden, it is drawn at the right height at once if its content knows its size. With
+  content that doesn't (a `Grid` or `Table` in the card, say), it takes its space on the first frame but is only
+  **drawn on the next**: give it a `height` if it is rebuilt often and must not blink.
 - **A hidden page keeps its sizes** (another tab, an `If` branch, a collapsed `Section`, for at least a minute), so it
   is in place on the frame it comes back.
 - **`rectOf(el)` is last frame's rect.** Called in a handler or timer, it describes the frame before.

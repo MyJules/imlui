@@ -1109,12 +1109,21 @@ much width it gets, before the child draws. imlui's layout is built on that: **c
   - So the window's width follows its content, and it shrinks back when the content gets shorter.
   - Sizes: `Window` fills `width` (240dp when unset); `Dialog` 280–560dp (or its `width`); menus at least 112dp.
     The `Snackbar` doesn't auto-size: it computes its width (`md::snackbarWidth`) and a longer message wraps.
+- **A `Card` without a `height`** is an ImGui child window that fits its content (`ImGuiChildFlags_AutoResizeY`),
+  which ImGui does on the next frame: a new one is laid out empty, and hidden, on its first. So:
+  - On its first frame in a window, or after a frame without it, the `Card` element passes the height itself, composed
+    from its children's intrinsic sizes (`Frame::stackSize`). It does this only then, so a steady frame measures
+    nothing. `ImGui::SetNextWindowContentSize` tells ImGui the content's height too, for a card that is clipped away
+    and so doesn't lay its content out.
+  - When a child has no intrinsic size, the card stays hidden for that frame. `md::endCard` then takes the height the
+    content turned out to need, so its siblings and the cards around it are in place, and requests a frame.
+  - `md::endCard` records the height ImGui will give the card on the next frame, for that frame's shadow, and requests
+    the frame when it differs from this one's.
 - **What still lags a frame:** only children without an intrinsic size: a custom element that doesn't implement
   it, a container holding one, and containers whose size depends on state outside their props (`ScrollView`,
   `Grid`, `Table`, `TabBar`, `TreeNode`, `NavigationRail`, a titled `Separator`, wrapping `Text` directly in an
   auto-sized window, a fill height). Their placement is one frame behind when their size changes, and settles on the
-  requested frame. A `Card` grows on the frame after its content does, because ImGui fits its child window a frame
-  later.
+  requested frame. A `Card` already shown grows on the frame after its content does (above).
 
 ### Culling
 
@@ -2294,7 +2303,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.widgets.bottom_sheet` | `beginBottomSheet`/`endBottomSheet` (+ `BottomSheetOptions`): scrim and a sheet sliding up in a window above the app, as tall as its content (measured the frame before) up to 72dp below the safe area's top, `maxWidth` wide at most and centered, its content (a scrolling region offered to touch as a pullable view) above the work rect's bottom (the navigation bar, the keyboard); dragged down by a finger (`touch::pull`) or the mouse on its handle strip, closing past half its height or flung; shared with the Fluent pane: `beginBottomSheetWindow` (+ `BottomSheetFrame`) and `beginBottomSheetContent` |
 | `imlui.widgets.navigation_drawer` | `beginModalDrawer`/`endModalDrawer`: scrim and sliding sheet in a window above the app; shared with the Fluent pane: `beginModalDrawerWindow` (+ `ModalDrawerFrame`) and `beginModalDrawerSheet` |
 | `imlui.widgets.list` | `listItem`, `expander` |
-| `imlui.widgets.card` | `beginCard`/`endCard` |
+| `imlui.widgets.card` | `beginCard`/`endCard` (asks for the frame an auto-height card fits its content on), `cardSize`, `cardDepth`/`restoreCardDepth` |
 | `imlui.widgets.dialog` | `beginDialog`/`endDialog`; shared with the Fluent dialog: `beginModal` (open, center, size limits; the modal never scrolls itself: no scrollbar, no wheel, its scroll held at 0), `modalMaxHeight` (90% of the work area), `closeModalOnRequest` (`*open` turned false, or Escape when no popup over it takes the key; its two halves `modalCloseRequested` and `closeModal`, for a dialog that exits first) and `beginDialogContent` (+ `DialogHeader`: the surface, the layout box, the hero icon and the title in the skin's styles) |
 | `imlui.widgets.snackbar` | `snackbar` |
 | `imlui.widgets.chart` | `chart`, `chartSize`, `chartAxis` (+ `ChartAxis`: the y axis); `drawChart` with a `ChartPalette` (a skin's colors, bar radius and readout) draws every skin's chart |
