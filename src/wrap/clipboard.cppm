@@ -1,5 +1,5 @@
-// Module wrapper around the system's clipboard (SDL's), text only: the Lua functions clipboardText(), setClipboardText()
-// and hasClipboardText(), and ImGui's text fields (Ctrl+C, Ctrl+X, Ctrl+V), through useClipboard().
+// Module wrapper around the system's clipboard (SDL's), text only: the Lua functions clipboardText(),
+// setClipboardText() and hasClipboardText(), and ImGui's text fields (Ctrl+C, Ctrl+X, Ctrl+V), through useClipboard().
 //
 // A process without an SDL window (the test harness) has a clipboard of its own, in memory, and so has one with
 // injectClipboard(true) (UI tests watched in a window): the user's is neither read nor changed. Main thread only.
@@ -27,6 +27,9 @@ bool setClipboardText(const std::string& text);
 
 /// From now on an in-memory clipboard, empty, in place of the system's (true), or the system's again (false).
 void injectClipboard(bool injected);
+/// From now on this process never uses the system's clipboard, only the in-memory one, whatever injectClipboard() is
+/// told (a new Lua state turns the injection off until its script turns it on): a run of UI tests in a window.
+void neverUseSystemClipboard();
 
 /// Makes the current ImGui context's text fields use this clipboard. After its platform backend started (which installs
 /// its own), or without one (ImGui's default is the system's).
@@ -46,9 +49,10 @@ namespace {
 
 struct Clipboard {
     bool injected = false;
-    bool asked = false;     ///< clipboardText() or hasClipboardText() since the last handleClipboardEvent()
-    std::string memory;     ///< what the in-memory one holds
-    std::string forImGui;   ///< what ImGui got last: it keeps the pointer until the next call
+    bool memoryOnly = false; ///< neverUseSystemClipboard()
+    bool asked = false;      ///< clipboardText() or hasClipboardText() since the last handleClipboardEvent()
+    std::string memory;      ///< what the in-memory one holds
+    std::string forImGui;    ///< what ImGui got last: it keeps the pointer until the next call
 };
 
 Clipboard& clipboard() {
@@ -56,7 +60,7 @@ Clipboard& clipboard() {
     return c;
 }
 
-bool inMemory() { return clipboard().injected || !SDL_WasInit(SDL_INIT_VIDEO); }
+bool inMemory() { return clipboard().injected || clipboard().memoryOnly || !SDL_WasInit(SDL_INIT_VIDEO); }
 
 } // namespace
 
@@ -91,6 +95,8 @@ void injectClipboard(bool injected) {
     clipboard().injected = injected;
     clipboard().memory.clear();
 }
+
+void neverUseSystemClipboard() { clipboard().memoryOnly = true; }
 
 void useClipboard() {
     ImGuiPlatformIO& io = ImGui::GetPlatformIO();
