@@ -25,6 +25,9 @@
 // table's column channel, so a moved element in a cell keeps its column's clip rect: ImGui merges the channels of a
 // single command into one, under one clip rect for them all.
 //
+// Commands cost a draw call each, so once moved, the commands of an element nothing of which a clip rect cuts join the
+// one before them (joinCommands()): many small elements moving are drawn in one call, like ones that stay.
+//
 // ImGui's own clipping (an item outside the clip rect isn't drawn, a font skips the lines outside it) and imlui's
 // culling look at the layout, not at where the drawing goes: mark() widens the clip rect while a moved element renders
 // to what lands inside its bound once moved (by its size on the last frame), so a shrunk column shows its lower
@@ -148,6 +151,48 @@ void transformList(ImDrawList& list, int vertex, int command, const DrawTransfor
         list.CmdBuffer.Data[i].ClipRect = placeClip(list.CmdBuffer.Data[i].ClipRect, t, bound);
 }
 
+bool sameTexture(const ImTextureRef& a, const ImTextureRef& b) { return a._TexData == b._TexData && a._TexID == b._TexID; }
+
+bool sameRect(ImVec4 a, ImVec4 b) { return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w; }
+
+/// Appends the commands from `command` on, a moved element's, to the one before them, when that changes no pixel: it has
+/// the clip rect, the texture and the vertex offset that the next drawing has, they have its texture and vertex offset,
+/// and every vertex from `vertex` on is inside all their clip rects. Whether it did: the last command is then the one
+/// ImGui may append to.
+bool joinCommands(ImDrawList& list, int vertex, int command) {
+    constexpr int most = 8; // an element with more of them clips something
+    const int size = list.CmdBuffer.Size;
+    if (command < 1 || command >= size || size - command > most) return false;
+    ImDrawCmd& before = list.CmdBuffer.Data[command - 1];
+    const auto& next = list._CmdHeader;
+    if (before.UserCallback || !sameRect(before.ClipRect, next.ClipRect) || !sameTexture(before.TexRef, next.TexRef) ||
+        before.VtxOffset != next.VtxOffset)
+        return false;
+    ImVec4 inside = before.ClipRect;
+    unsigned int elements = before.ElemCount;
+    for (int i = command; i < size; ++i) {
+        const ImDrawCmd& c = list.CmdBuffer.Data[i];
+        if (c.UserCallback) return false;
+        if (c.ElemCount == 0) continue;
+        if (!sameTexture(c.TexRef, before.TexRef) || c.VtxOffset != before.VtxOffset ||
+            c.IdxOffset != before.IdxOffset + elements)
+            return false;
+        elements += c.ElemCount;
+        inside = {std::max(inside.x, c.ClipRect.x), std::max(inside.y, c.ClipRect.y), std::min(inside.z, c.ClipRect.z),
+                  std::min(inside.w, c.ClipRect.w)};
+    }
+    // The renderers cut a clip rect to whole pixels.
+    inside = {std::ceil(inside.x), std::ceil(inside.y), std::floor(inside.z), std::floor(inside.w)};
+    for (int i = vertex; i < list.VtxBuffer.Size; ++i) {
+        const ImDrawVert& v = list.VtxBuffer.Data[i];
+        if (v.col == 0 && v.uv.x == 0.0f && v.uv.y == 0.0f) continue; // mark()'s triangle, which draws nothing
+        if (!(v.pos.x >= inside.x && v.pos.x <= inside.z && v.pos.y >= inside.y && v.pos.y <= inside.w)) return false;
+    }
+    before.ElemCount = elements;
+    list.CmdBuffer.resize(command);
+    return true;
+}
+
 /// The child windows of `window` from `from` on, whole, with theirs. Popups and tooltips that are children of a window
 /// (a combo box's list, a menu) are left: they are placed as windows of their own.
 void transformChildren(const ImGuiWindow& window, int from, const DrawTransform& t, bool move, bool clips,
@@ -221,7 +266,7 @@ void transform(const DrawMark& m, const DrawTransform& t, bool unwinding) {
     transformChildren(*m.window, m.children, t, move, clips, m.bound);
     // The foreground draw list isn't cut by the windows: its clip rect is the viewport, and stays.
     if (m.foreground) transformList(*m.foreground, m.foregroundVertices, 0, t, move, false, m.bound);
-    if (!clips || list.CmdBuffer.Size == 0) return;
+    if (!clips || list.CmdBuffer.Size == 0 || joinCommands(list, m.vertices, m.commands)) return;
     // ImGui appends what is drawn next to the last command, taking its clip rect to be the current one: a moved one
     // must not take it.
     ImDrawCmd& last = list.CmdBuffer.back();

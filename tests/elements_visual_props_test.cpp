@@ -239,6 +239,47 @@ TEST_F(VisualPropsTest, OffsetAndScaleMoveTheDrawingButNotTheLayout) {
     EXPECT_FLOAT_EQ(b.min.y, before.min.y);
 }
 
+TEST_F(VisualPropsTest, MovedElementsShareADrawCommand) {
+    run(R"(
+        s = state { on = false }
+        local function moved(rgb)
+            return Swatch { rgb = rgb, w = 40, h = 20, offsetX = function() return s.on and 10 or 0 end }
+        end
+        root = Column { Swatch {}, moved(0x405060), moved(0x506070), moved(0x607080), Swatch { rgb = 0x708090 } })");
+    frames();
+    const int still = commands();
+    const float x = drawn(0x607080).min.x;
+    run("s.on = true");
+    frames();
+    EXPECT_EQ(commands(), still);
+    EXPECT_FLOAT_EQ(drawn(0x607080).min.x, x + dp(10.0f));
+    EXPECT_EQ(drawn(0x708090).count, 4); // what is drawn after them is still there
+}
+
+TEST_F(VisualPropsTest, AMovedElementThatIsCutKeepsItsDrawCommand) {
+    // The card cuts the wide swatch; moved left, its clip rect moves along and must still cut it.
+    run(R"(
+        s = state { on = false }
+        root = Column { Swatch {}, Card { width = 100, height = 60,
+            Column { offsetX = function() return s.on and -10 or 0 end,
+                     Swatch { rgb = 0x405060, w = 400, h = 20 } },
+            Swatch { rgb = 0x506070, w = 20, h = 10 } } })");
+    frames();
+    const std::vector<ImVec4> still = clipsOf(0x405060);
+    const std::vector<ImVec4> sibling = clipsOf(0x506070);
+    ASSERT_EQ(still.size(), 1u);
+    const int before = commands();
+    run("s.on = true");
+    frames();
+    EXPECT_GT(commands(), before);
+    const std::vector<ImVec4> clips = clipsOf(0x405060);
+    ASSERT_EQ(clips.size(), 1u);
+    EXPECT_LT(clips[0].z, drawn(0x405060).max.x); // it cuts
+    ASSERT_EQ(clipsOf(0x506070).size(), 1u);
+    EXPECT_FLOAT_EQ(clipsOf(0x506070)[0].x, sibling.at(0).x);
+    EXPECT_FLOAT_EQ(clipsOf(0x506070)[0].z, sibling.at(0).z);
+}
+
 TEST_F(VisualPropsTest, ScaleXAndScaleYMultiplyScale) {
     run(R"(root = Column { Swatch { id = "a", w = 40, h = 20, scale = 2, scaleX = 0.5 },
                            Swatch { id = "b", rgb = 0x405060, w = 40, h = 20, scaleY = 3 } })");
@@ -580,8 +621,9 @@ TEST_F(VisualPropsTest, TheFirstCommandIsntMergedAwayByATable) {
     // A moved Grid: its table merges its column channels back into the draw list, into the command before the grid's
     // first when their clip rects match. On its first frame, when its size isn't known yet and the clip rect isn't
     // widened (AShrunkElementShowsWhatIsBelowTheWindow), its clip rect is the window's, moved and cut to the window's.
+    // (Taller than the window: its commands would join the one before if nothing were cut.)
     run(R"(root = Column { Swatch { id = "p", rgb = 0x405060 },
-                           Grid { columns = 1, offsetY = 30, Swatch { id = "a" } } })");
+                           Grid { columns = 1, offsetY = 30, Swatch { id = "a", h = 5000 } } })");
     frames(1);
     const std::vector<ImVec4> p = clipsOf(0x405060);
     ASSERT_EQ(p.size(), 1u);

@@ -43,6 +43,7 @@ include(ImluiWarnings)
 include(ImluiSanitizers)
 include(ImluiCheckCache) # SDL's configure-check results, shared between build folders
 include(ImluiResources)
+include(ImluiLto) # IMLUI_LTO, whose default follows IMLUI_DEV_PATHS
 include(ImluiLuaDefinitions) # imlui_add_lua_definitions: an app's editor definitions as a build step
 include(ImluiUiTests) # imlui_add_ui_tests: an app's scripted UI tests as CTests (links imlui::testing)
 include(ImluiAndroid) # imlui_add_app: an app's target, an executable or on Android libmain.so and its APK

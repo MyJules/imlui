@@ -39,6 +39,11 @@ if(IMLUI_SANITIZER_COMPILE_OPTIONS)
     target_compile_options(imlui_lua INTERFACE ${IMLUI_SANITIZER_COMPILE_OPTIONS})
     target_link_options(imlui_lua INTERFACE ${IMLUI_SANITIZER_LINK_OPTIONS})
 endif()
+# And for link-time optimization (IMLUI_LTO, cmake/ImluiLto.cmake), so calls between an app and imlui are inlined too.
+if(IMLUI_LTO)
+    target_compile_options(imlui_lua INTERFACE ${IMLUI_LTO_COMPILE_OPTIONS})
+    target_link_options(imlui_lua INTERFACE ${IMLUI_LTO_LINK_OPTIONS})
+endif()
 
 # ------------------------------------------------------------------ glob patterns (module `imlui.resources.glob`)
 # Its own library, like imlui_lua: the resource tools select a manifest's files with it at build time, and the library
