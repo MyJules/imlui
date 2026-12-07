@@ -10,7 +10,16 @@ fruits = { "Apple", "Banana", "Cherry" }
 
 -- For the overlays' tests (tests/overlay_test.lua): a Dialog and a ModalNavigationDrawer, opened by the tests through
 -- this state (no button opens them: the window's snapshot and the queries' counts stay as they were).
-overlays = state { dialog = false, drawer = false, answer = "", went = "" }
+overlays = state { dialog = false, drawer = false, about = false, board = false, answer = "", went = "", link = "" }
+
+-- For the drag and drop tests (tests/drag_test.lua): a task dragged to a column, in a Dialog for the same reason.
+board = state { dropped = "", full = false }
+
+-- For the pickers' tests (tests/pickers_test.lua): shown instead of the rest of the window while `shown`. The props a
+-- test sets are read through functions from `props`.
+pickers = state { shown = false, date = "2026-12-18", time = "", day = "", rejected = "", changes = 0 }
+pickerProps = state { date = {}, time = {}, calendar = {} }
+local function prop(of, name) return function() return pickerProps[of][name] end end
 
 -- The app's first work, started by a 0 ms timer once the window is up (as an app starts its first load): the location
 -- permission as it is then. tests/first_frame_test.lua sets it in the test's first line, which runs before the app's
@@ -29,7 +38,27 @@ return ApplicationWindow {
     title = "UI test app", width = 640, height = 480, viewports = viewports,
     org = "imlui", app = "ui_test_app", -- ui.storage (in a temporary folder per test)
     Column {
-        padding = 16, spacing = 8,
+        padding = 16, spacing = 8, visible = function() return pickers.shown end,
+        DatePicker {
+            id = "due", label = "Due", date = bind(pickers, "date"), min = prop("date", "min"), max = prop("date", "max"),
+            clearable = prop("date", "clearable"), editable = prop("date", "editable"), enabled = prop("date", "enabled"),
+            locale = prop("date", "locale"), dateEnabled = function(d) return d ~= "2026-12-25" end,
+            onDateChanged = function(_, d) pickers.changes = pickers.changes + 1; pickers.last = d end,
+            onRejected = function(_, text) pickers.rejected = text end,
+        },
+        TimePicker {
+            id = "at", label = "At", time = bind(pickers, "time"), min = prop("time", "min"), max = prop("time", "max"),
+            seconds = prop("time", "seconds"), minuteStep = prop("time", "minuteStep"),
+            clearable = prop("time", "clearable"), locale = prop("time", "locale"),
+            onRejected = function(_, text) pickers.rejected = text end,
+        },
+        If { condition = function() return pickers.inline end,
+            Calendar { id = "month", date = bind(pickers, "day"), min = prop("calendar", "min"), max = prop("calendar", "max") },
+        },
+        Button { id = "after", "After" },
+    },
+    Column {
+        padding = 16, spacing = 8, visible = function() return not pickers.shown end,
         Text { id = "label", text = function() return ("Count: %d"):format(counter.count) end },
         Button { id = "increment", text = "Increment", onClicked = function() counter.count = counter.count + 1 end },
         TextField { id = "name", label = "Name", text = bind(counter, "name") },
@@ -61,6 +90,29 @@ return ApplicationWindow {
             actions = {
                 Button { variant = "text", "Keep", onClicked = function() overlays.answer = "keep"; overlays.dialog = false end },
                 Button { "Delete", onClicked = function() overlays.answer = "delete"; overlays.dialog = false end },
+            },
+        },
+        Dialog { -- tests/rich_text_test.lua
+            id = "about", title = "About", open = bind(overlays, "about"),
+            Text {
+                id = "notes", selectable = true, wrap = true,
+                spans = {
+                    { "Version 2", bold = true }, " is out. Read ",
+                    { "the notes", link = "https://example.com/notes" }, " first.",
+                },
+                onLinkClicked = function(_, link) overlays.link = link end,
+            },
+        },
+        Dialog {
+            id = "boardDialog", title = "Board", open = bind(overlays, "board"),
+            Rectangle { id = "task", width = 200, height = 40, color = "primary", dragging = false, dragValue = "Write tests" },
+            Rectangle {
+                id = "done", width = 200, height = 80, color = "surfaceVariant", dropHovered = false,
+                onDragOver = function() return not board.full end,
+                onDropped = function(self, drop)
+                    board.dropped = drop.files and "files " .. table.concat(drop.files, ", ") or
+                        drop.text and "text " .. drop.text or "value " .. drop.value
+                end,
             },
         },
         ModalNavigationDrawer {

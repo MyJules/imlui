@@ -82,6 +82,7 @@ struct Colors {
     Color neutralForegroundDisabled;       ///< g74 / g36
     Color neutralForegroundOnBrand;        ///< white: text on a brand fill
     Color neutralForegroundInverted;       ///< white / g14: text on neutralBackgroundInverted
+    Color neutralForeground1Static;        ///< g14 / g14: text on a brandBackgroundInverted fill
     Color neutralForegroundStaticInverted; ///< white / white: text on neutralBackgroundStatic (an inverted tooltip)
     // Brand foregrounds.
     Color brandForeground1;                ///< b80 / b100: brand text and icons, a checked radio's dot
@@ -89,6 +90,8 @@ struct Colors {
     Color brandForegroundLink;             ///< b70 / b100: links
     Color brandForegroundLinkHover;        ///< b60 / b110
     Color brandForegroundLinkPressed;      ///< b40 / b90
+    Color brandForegroundOnLightHover;     ///< b70 / b70: on a brandBackgroundInverted fill
+    Color brandForegroundOnLightPressed;   ///< b50 / b50
     Color compoundBrandForeground1;        ///< b80 / b100: a slider's thumb, a checked indicator's foreground
     Color compoundBrandForeground1Hover;   ///< b70 / b110
     Color compoundBrandForeground1Pressed; ///< b60 / b90
@@ -130,6 +133,9 @@ struct Colors {
     Color brandBackground2;               ///< b160 / b20: a tinted surface
     Color brandBackground2Hover;          ///< b150 / b40
     Color brandBackground2Pressed;        ///< b130 / b10
+    Color brandBackgroundInvertedHover;    ///< b160 / b160: light in both themes (a calendar's day)
+    Color brandBackgroundInvertedPressed;  ///< b140 / b140
+    Color brandBackgroundInvertedSelected; ///< b150 / b150
 
     // Strokes.
     Color neutralStrokeAccessible;         ///< g38 / g68: an input's bottom edge, an unchecked checkbox's outline
@@ -247,6 +253,12 @@ Colors lightColors(const BrandRamp& brand) {
     c.neutralForegroundDisabled = grey(74);
     c.neutralForegroundOnBrand = white;
     c.neutralForegroundInverted = white;
+    c.neutralForeground1Static = grey(14);
+    c.brandForegroundOnLightHover = b(70);
+    c.brandForegroundOnLightPressed = b(50);
+    c.brandBackgroundInvertedHover = b(160);
+    c.brandBackgroundInvertedPressed = b(140);
+    c.brandBackgroundInvertedSelected = b(150);
     c.neutralForegroundStaticInverted = white;
     c.brandForeground1 = b(80);
     c.brandForeground2 = b(70);
@@ -346,6 +358,12 @@ Colors darkColors(const BrandRamp& brand) {
     c.neutralForegroundDisabled = grey(36);
     c.neutralForegroundOnBrand = white;
     c.neutralForegroundInverted = grey(14);
+    c.neutralForeground1Static = grey(14);
+    c.brandForegroundOnLightHover = b(70);
+    c.brandForegroundOnLightPressed = b(50);
+    c.brandBackgroundInvertedHover = b(160);
+    c.brandBackgroundInvertedPressed = b(140);
+    c.brandBackgroundInvertedSelected = b(150);
     c.neutralForegroundStaticInverted = white;
     c.brandForeground1 = b(100);
     c.brandForeground2 = b(110);

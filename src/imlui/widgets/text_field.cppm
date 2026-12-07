@@ -39,6 +39,8 @@ struct TextFieldState {
     bool active = false;   ///< being edited
     bool disabled = false; ///< itemDisabled()
     bool hovered = false;
+    // Set by the skin before textFieldInput(): the box, which a FieldOpener::Button's button covers.
+    ImVec2 boxMin{}, boxMax{};
 };
 /// Reads the field's focus and reveal state.
 [[nodiscard]] TextFieldState textFieldState();
@@ -50,8 +52,10 @@ struct TextFieldState {
 /// on-screen keyboard `o.keyboard` describes (keyboard::request); accepted with the Next action, it moves the focus to
 /// the next text field (keyboard::focusNext), which it takes in turn when it is that one. Takes the focus a
 /// script asked for (focus::take), its text selected; one being edited shows `value` again (a text set meanwhile).
-/// Reports the arrow keys with `o.arrowKeys`. Fills `res` (changed, accepted, canceled, committed, active, arrow) and
-/// `st` (active, disabled, hovered), and stores whether the input is active.
+/// Reports the arrow keys with `o.arrowKeys`, and what asks an opener to open (the Down key, a FieldOpener::Button's
+/// press: it is a button, `st.active` while it shows the keyboard focus or is open). Fills `res` (changed, accepted,
+/// canceled, committed, active, arrow, opened) and `st` (active, disabled, hovered), and stores whether the input is
+/// active.
 void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptions& o, ImVec2 size,
                     std::string_view hint, TextFieldResult& res);
 /// Whether the container claims the pointer: hovered (field::containerHovered) while the input isn't active and the
@@ -142,6 +146,30 @@ int inputCallback(ImGuiInputTextCallbackData* data) {
     return 0;
 }
 
+/// A FieldOpener::Button's input: a button over the whole box, and the text (or `hint`) where the input would be, in
+/// the font, the colors and the frame padding the skin pushed.
+void openerButton(TextFieldState& st, std::string_view value, const TextFieldOptions& o, float width,
+                  std::string_view hint, TextFieldResult& res) {
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float pad = ImGui::GetStyle().FramePadding.y, line = ImGui::GetFontSize();
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+    ImGui::Dummy({width, line + 2.0f * pad}); // the input's room, which is more than the box in a small size
+    ImGui::SetCursorScreenPos(st.boxMin);
+    res.opened = navButton("##press", {std::max(1.0f, st.boxMax.x - st.boxMin.x), st.boxMax.y - st.boxMin.y});
+    ImGui::PopStyleVar();
+    st.disabled = itemDisabled();
+    st.hovered = ImGui::IsItemHovered();
+    st.active = focusVisible() || o.open;
+    const std::string_view text = value.empty() ? hint : value;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->PushClipRect({at.x, at.y}, {at.x + width, at.y + line + 2.0f * pad}, true);
+    dl->AddText(ImGui::GetFont(), line, {at.x, at.y + pad},
+                ImGui::GetColorU32(value.empty() ? ImGuiCol_TextDisabled : ImGuiCol_Text), text.data(),
+                text.data() + text.size());
+    dl->PopClipRect();
+    st.storage->SetBool(st.focusKey, st.active);
+}
+
 /// The plain arrow key pressed this frame (repeats too), if any.
 ArrowKey pressedArrow() {
     if (ImGui::GetIO().KeyMods != ImGuiMod_None) return ArrowKey::None;
@@ -179,6 +207,11 @@ TextFieldState textFieldState() {
 
 void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptions& o, ImVec2 size,
                     std::string_view hint, TextFieldResult& res) {
+    res.box = {st.boxMin.x, st.boxMin.y, st.boxMax.x - st.boxMin.x, st.boxMax.y - st.boxMin.y};
+    if (o.opener == FieldOpener::Button) {
+        openerButton(st, value, o, size.x, hint, res);
+        return;
+    }
     ImGuiInputTextFlags flags = ImGuiInputTextFlags_CallbackResize;
     if (o.password && !st.reveal) flags |= ImGuiInputTextFlags_Password;
     if (o.readOnly) flags |= ImGuiInputTextFlags_ReadOnly;
@@ -190,7 +223,7 @@ void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptio
     const bool nextFocus = !o.readOnly && !inert && keyboard::takeFocusNext();
     auto* edited = ImGui::GetInputTextState(ImGui::GetID("##input")); // null unless it is being edited
     const bool asked = focus::take();
-    if (asked && edited && ImGui::GetActiveID() == edited->ID) {
+    if ((asked || o.reload) && edited && ImGui::GetActiveID() == edited->ID) {
         edited->ReloadUserBufAndSelectAll(); // ImGui shows its own copy of the text while it is edited
     } else if (clickFocus || nextFocus || (asked && !inert)) {
         ImGui::SetKeyboardFocusHere();
@@ -229,6 +262,13 @@ void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptio
     st.disabled = itemDisabled();
     st.hovered = ImGui::IsItemHovered();
     res.active = st.active;
+    if (o.opener == FieldOpener::Typed) {
+        if (st.active) {
+            // Down opens, so it isn't keyboard navigation's: the key is the input's from the next frame on.
+            ImGui::SetKeyOwner(ImGuiKey_DownArrow, ImGui::GetItemID());
+            res.opened = ImGui::IsKeyPressed(ImGuiKey_DownArrow, false);
+        }
+    }
     // ImGui activates a focus request as a keyboard-navigation move and turns its navigation frame on; a tap (on the
     // container, or Next on the on-screen keyboard) moved the focus here, so the field shows it by its own look.
     if (st.active && st.storage->GetBool(st.focusRequestKey, false)) {
@@ -248,6 +288,7 @@ void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptio
     // The on-screen keyboard's action key arrives as an Enter, which turns ImGui's keyboard-navigation frame on: on a
     // phone nothing is navigated by keys, so it stays off (the field shows its focus by its own look).
     if (res.accepted && !o.multiline && keyboard::visible()) ImGui::SetNavCursorVisible(false);
+    if (o.open) st.active = true; // looks focused; the popup has the keyboard
     st.storage->SetBool(st.focusKey, st.active);
 }
 
@@ -265,8 +306,16 @@ bool textFieldContainerClick(const TextFieldState& st, const field::FieldFrame& 
 
 void textFieldTrailingButton(const TextFieldState& st, const TextFieldOptions& o, ImVec2 size, TextFieldResult& res) {
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    res.trailing = {at.x, at.y, size.x, size.y};
+    if (o.opener == FieldOpener::Button) { // part of the field's button
+        ImGui::Dummy(size);
+        ImGui::PopStyleVar();
+        return;
+    }
     if (ImGui::InvisibleButton("##trailing", size)) {
         res.trailingClicked = true;
+        if (o.opener != FieldOpener::None) res.opened = true;
         if (o.password && o.trailingIcon.empty()) st.storage->SetBool(st.revealKey, !st.reveal);
     }
     ImGui::PopStyleVar();
@@ -299,6 +348,8 @@ TextFieldResult textField(const char* id, std::string& value, const TextFieldOpt
     // minus that", which would stretch the input past the field, over its siblings.
     f.inputW = std::max(1.0f, w - (f.inputX - f.p.x) - (trail ? dp(52) : controlPadding(16)));
 
+    st.boxMin = f.p;
+    st.boxMax = {f.p.x + w, f.p.y + h};
     ImGui::BeginGroup();
     field::drawFieldBackground(f, st.focused, field::containerHovered(f), field::scopeDisabled());
     // Body text at bodyLarge, vertically placed per variant.
@@ -329,7 +380,8 @@ TextFieldResult textField(const char* id, std::string& value, const TextFieldOpt
     ImGui::PopFont();
 
     // Clicking anywhere in the container (but the trailing icon) focuses the input, on the next frame.
-    const bool claimContainer = textFieldContainerClick(st, f, trail, f.p.x + w - dp(50));
+    const bool claimContainer =
+        o.opener != FieldOpener::Button && textFieldContainerClick(st, f, trail, f.p.x + w - dp(50));
     if (claimContainer) hovered = true;
     if (trail) {
         ImGui::SetCursorScreenPos({f.p.x + w - dp(48) - dp(2), f.p.y + (o.multiline ? dp(4) : (h - dp(48)) * 0.5f)});

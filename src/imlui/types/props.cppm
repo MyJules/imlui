@@ -96,13 +96,15 @@ struct VisualProps {
 
 /// Which of the fields visualProps() reads an element table holds: a bit per VisualProp (`1 << prop`), and enterKey,
 /// exitKey; and pointerKeys, whether it holds one of the fields the renderer's pointer tracking reads after the
-/// element's group (`hovered`, `onHoverChanged`, `pressed`, `onPressedChanged`, `onClicked`, `windowDrag`).
+/// element's group (`hovered`, `onHoverChanged`, `pressed`, `onPressedChanged`, `onClicked`, `windowDrag`); and
+/// dragKeys, whether it holds one that makes it take part in drag and drop (`dragValue`, `onDropped`).
 /// allVisualKeys says "not known": every field is read.
 using VisualKeys = std::uint16_t;
 inline constexpr VisualKeys enterKey = 1u << 6;
 inline constexpr VisualKeys exitKey = 1u << 7;
 inline constexpr VisualKeys pointerKeys = 1u << 8;
-/// The keys visualProps() reads (all but pointerKeys).
+inline constexpr VisualKeys dragKeys = 1u << 9;
+/// The keys visualProps() reads (all but pointerKeys and dragKeys).
 inline constexpr VisualKeys lookKeys = 0xFF;
 inline constexpr VisualKeys allVisualKeys = 0xFFFF;
 
@@ -396,7 +398,14 @@ VisualKeys visualKeys(lua::State* state, int tbl, bool ownClick) {
         if (ownClick && field == &luaui::keys::onClicked) continue;
         const bool held = lua::rawget(state, tbl, *field) != lua::Type::Nil;
         lua::pop(state);
-        if (held) return static_cast<VisualKeys>(keys | pointerKeys);
+        if (!held) continue;
+        keys = static_cast<VisualKeys>(keys | pointerKeys);
+        break;
+    }
+    constexpr std::array<const lua::Key*, 2> drag{&luaui::keys::dragValue, &luaui::keys::onDropped};
+    for (const lua::Key* field : drag) {
+        if (lua::rawget(state, tbl, *field) != lua::Type::Nil) keys = static_cast<VisualKeys>(keys | dragKeys);
+        lua::pop(state);
     }
     return keys;
 }

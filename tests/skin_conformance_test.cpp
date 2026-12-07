@@ -39,6 +39,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.calendar;
 import imlui.controls;
 import imlui.lua.errors;
 import imlui.skin;
@@ -250,6 +251,20 @@ struct Control {
 /// The items of a segmented button or a dropdown with `label`.
 std::vector<std::string> itemsFor(const Args& a) { return {std::string{visible(a.label)}, "Two", "Three"}; }
 
+constexpr calendar::Date calendarDay{std::chrono::year{2026}, std::chrono::December, std::chrono::day{18}};
+CalendarOptions calendarOptions(const Args& a) {
+    static const calendar::Locale english;
+    CalendarOptions o;
+    o.selected = calendarDay;
+    o.today = calendar::addDays(calendarDay, -11);
+    o.limits.min = calendar::addDays(calendarDay, -20);
+    o.locale = &english;
+    o.width = a.width;
+    o.large = a.on;
+    o.clearable = a.on;
+    return o;
+}
+
 TextFieldOptions textFieldOptions(const Args& a, bool multiline, bool password) {
     TextFieldOptions o;
     o.label = visible(a.label);
@@ -424,6 +439,33 @@ std::vector<Control> controls() {
                        return s.colorFieldSize(a.v.color, visible(a.label), a.width,
                                                {.required = a.on, .horizontal = a.on});
                    }});
+    // A picker's field: the text typed in, or the whole field a button.
+    for (const auto& [opener, name] :
+         {std::pair{FieldOpener::Typed, "typed"}, std::pair{FieldOpener::Button, "button"}})
+        out.push_back({std::format("textField opener {}", name),
+                       [opener](const Skin& s, Args& a) {
+                           TextFieldOptions o = textFieldOptions(a, false, false);
+                           o.trailingIcon = s.pickerChrome().dateIcon;
+                           o.opener = opener;
+                           s.textField("##tf", a.v.text, o);
+                       },
+                       [](const Skin& s, const Args& a) {
+                           TextFieldOptions o = textFieldOptions(a, false, false);
+                           o.trailingIcon = s.pickerChrome().dateIcon;
+                           return s.textFieldSize(o);
+                       }});
+    for (const CalendarView view : {CalendarView::Days, CalendarView::Months, CalendarView::Years})
+        out.push_back({std::format("calendar {}", static_cast<int>(view)),
+                       [view](const Skin& s, Args& a) {
+                           CalendarState st;
+                           st.month = calendar::monthOf(calendarDay);
+                           st.focus = calendarDay;
+                           st.selected = calendarDay;
+                           st.view = view;
+                           st.firstYear = 2020;
+                           s.calendar("##calendar", st, calendarOptions(a));
+                       },
+                       [](const Skin& s, const Args& a) { return s.calendarSize(calendarOptions(a)); }});
     out.push_back({"listItem", [](const Skin& s, Args& a) { s.listItem("##li", listItemOptions(a)); },
                    [](const Skin& s, const Args& a) { return s.listItemSize(listItemOptions(a)); }});
     out.push_back(
@@ -492,12 +534,16 @@ const std::map<std::string, std::string, std::less<>> footprintExceptions{};
 /// the Fluent skin, the elements. Keep it in step when one starts drawing another.
 constexpr std::string_view iconNamesInUse[] = {
     "add",
+    "arrow_downward",
     "arrow_drop_down",
     "arrow_drop_up",
+    "arrow_upward",
     "broken_image",
+    "calendar_today",
     "cancel",
     "check",
     "check_circle",
+    "chevron_left",
     "chevron_right",
     "close",
     "crop_square",
@@ -510,6 +556,7 @@ constexpr std::string_view iconNamesInUse[] = {
     "keyboard_arrow_up",
     "palette",
     "remove",
+    "schedule",
     "visibility",
     "visibility_off",
     "warning",

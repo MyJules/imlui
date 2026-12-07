@@ -68,10 +68,10 @@ add_library(ext::lua ALIAS imlui_ext_lua)
 # ---------------------------------------------------------------- SDL 3.4.20 (`SDL3-static`, see the top of this file)
 # Windowing, input and events (src/wrap/window.cppm), and the GPU API of the SDL_GPU renderer
 # (src/wrap/gpu_backend.cppm). Trimmed to what its CMake build needs: no test/, examples/, docs/, build-scripts/ or IDE
-# projects. Only the static library, and only the parts imlui uses: video (with OpenGL and Vulkan), events and GPU
-# (Direct3D 12, Vulkan and Metal, as the platform has them). The other subsystems (audio, the 2D renderer, camera,
-# joystick and gamepad, haptic, HIDAPI, power, sensor, dialogs) are off; their functions still exist and fail
-# (imgui_impl_sdl3 asks for gamepads and gets none).
+# projects. Only the static library, and only the parts imlui uses: video (with OpenGL and Vulkan), events, GPU
+# (Direct3D 12, Vulkan and Metal, as the platform has them) and the file dialogs (src/wrap/file_dialogs.cppm). The other
+# subsystems (audio, the 2D renderer, camera, joystick and gamepad, haptic, HIDAPI, power, sensor) are off; their
+# functions still exist and fail (imgui_impl_sdl3 asks for gamepads and gets none).
 # Android: the same options. SDL's Android core (src/core/android) is always built, and guards the JNI callbacks of
 # the subsystems that are off (joystick, haptic) or sends them to SDL's own layer (audio); OpenGL ES (SDL_OPENGLES, on
 # by default) gives the EGL context the OpenGL renderer asks for, and Vulkan the SDL_GPU one. SDL's Java side
@@ -85,11 +85,12 @@ else()
     set(SDL_STATIC ON CACHE BOOL "" FORCE)
     foreach(option SDL_SHARED SDL_TEST_LIBRARY SDL_TESTS SDL_EXAMPLES SDL_INSTALL SDL_UNINSTALL SDL_INSTALL_DOCS
                    SDL_AUDIO SDL_RENDER SDL_CAMERA SDL_JOYSTICK SDL_HAPTIC SDL_HIDAPI SDL_POWER SDL_SENSOR
-                   SDL_DIALOG SDL_XINPUT)
+                   SDL_XINPUT)
         set(${option} OFF CACHE BOOL "" FORCE)
     endforeach()
-    # SDL_GPU and the Vulkan loader support its Vulkan driver needs (SDL loads vulkan-1 at run time: nothing to link).
-    foreach(option SDL_GPU SDL_VULKAN)
+    # SDL_GPU and the Vulkan loader support its Vulkan driver needs (SDL loads vulkan-1 at run time: nothing to link), and
+    # the file dialogs. Set, not left to SDL's defaults: a build folder may have them off from an earlier version.
+    foreach(option SDL_GPU SDL_VULKAN SDL_DIALOG)
         set(${option} ON CACHE BOOL "" FORCE)
     endforeach()
     if(ANDROID) # an option that exists only there: set elsewhere it would leave an unused cache entry

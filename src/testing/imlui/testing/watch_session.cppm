@@ -12,8 +12,10 @@ import std;
 
 import imgui;
 import imlui.lua.errors;
+import imlui.platform.clipboard;
 import imlui.runtime.clock;
 import imlui.testing.expected_errors;
+import imlui.testing.test_platform;
 import imlui.testing.watch_input;
 import imlui.types.script_object;
 import imlui.types.type_builder;
@@ -139,6 +141,7 @@ namespace imlui::testing {
 
 WatchSession::WatchSession(std::vector<Test> tests, Options options, Callbacks callbacks)
     : m_tests{std::move(tests)}, m_options{std::move(options)}, m_callbacks{std::move(callbacks)} {
+    platform::neverUseSystemClipboard(); // from before the window opens: what a test copies isn't the user's
     skipUnrunnable();
 }
 
@@ -210,6 +213,7 @@ void WatchSession::begin() {
         ImGuiIO& io = ImGui::GetIO();
         io.ClearInputKeys();
         io.ClearInputMouse();
+        useTestPlatform(); // each test: the window's own opens the browser
     }
     if (!m_inputInstalled) {
         installWatchInput(m_options.activate);

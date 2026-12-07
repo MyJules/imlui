@@ -176,6 +176,7 @@ export using ::ImGuiStyleVar_Alpha;
 export using ::ImGuiStyleVar_WindowPadding;
 export using ::ImGuiStyleVar_WindowRounding;
 export using ::ImGuiStyleVar_WindowBorderSize;
+export using ::ImGuiStyleVar_WindowMinSize;
 export using ::ImGuiStyleVar_ChildRounding;
 export using ::ImGuiStyleVar_ChildBorderSize;
 export using ::ImGuiStyleVar_PopupRounding;
@@ -212,6 +213,7 @@ export using ::ImGuiWindowFlags_NoBringToFrontOnFocus;
 export using ::ImGuiWindowFlags_NoDecoration;
 export using ::ImGuiWindowFlags_NoNav;
 export using ::ImGuiWindowFlags_NoFocusOnAppearing;
+export using ::ImGuiWindowFlags_NoMouseInputs;
 export using ::ImGuiWindowFlags_NoInputs;
 export using ::ImGuiWindowFlags_NoDocking;
 
@@ -251,6 +253,8 @@ export using ::ImGuiInputTextFlags_ReadOnly;
 export using ::ImGuiInputTextFlags_CallbackResize;
 export using ::ImGuiInputTextFlags_CallbackHistory;
 export using ::ImGuiInputTextFlags_CallbackAlways;
+export using ::ImGuiInputTextFlags_CallbackCharFilter;
+export using ::ImGuiInputTextFlags_AutoSelectAll;
 export using ::ImGuiInputTextFlags_Multiline; // internal: a raw multi-line input's keyboard (imlui.platform.text_input)
 
 export using ::ImGuiSliderFlags_;
@@ -307,6 +311,7 @@ export using ::ImGuiItemFlags_NoTabStop;
 export using ::ImGuiItemFlags_NoNav;
 // internals: the press item of an element that asks for `pressed` or a common `onClicked` (imlui.ui.renderer)
 export using ::ImRect;
+export using ::ImTextCharFromUtf8; // internal: the characters as ImGui reads them (rich text)
 export using ::ImGuiInputSource;
 export using ::ImGuiInputSource_Mouse;
 
@@ -326,6 +331,7 @@ export using ::ImGuiKey_KeypadSubtract;
 export using ::ImGuiKey_KeypadAdd;
 export using ::ImGuiKey_None;
 export using ::ImGuiKey_A;
+export using ::ImGuiKey_C;
 export using ::ImGuiKey_Tab;
 export using ::ImGuiKey_LeftArrow;
 export using ::ImGuiKey_RightArrow;
@@ -336,6 +342,11 @@ export using ::ImGuiKey_PageUp;
 export using ::ImGuiKey_PageDown;
 export using ::ImGuiKey_AppBack; // Android's Back, a keyboard's Browser Back key (imlui.runtime.back_press)
 export using ::ImGuiInputFlags_;
+export using ::ImGuiMouseCursor_TextInput; // selectable text
+export using ::ImGuiMouseCursor_Hand;      // a link in rich text
+export using ::ImGuiInputFlags_RouteFocused; // Shortcut(): of the focused window (selectable text's Ctrl+C)
+export using ::ImGuiInputFlags_None;
+export using ::ImGuiInputFlags_LockUntilRelease; // internal: only the owner reads the key (Escape during a drag)
 export using ::ImGuiInputFlags_Repeat; // a held key repeats (IsKeyPressed with an owner: a focused slider's steps)
 export using ::ImGuiInputFlags_RouteGlobal; // Shortcut(): unless a focused window or active item claims it
 export using ::ImGuiKey_NamedKey_BEGIN;
@@ -411,6 +422,7 @@ export using ::ImTextureStatus_WantDestroy;
 export using ::ImTextureFormat_RGBA32;
 
 export using ::ImGuiMouseButton_;
+export using ::ImGuiMouseCursor_NotAllowed;
 export using ::ImGuiMouseButton_Left;
 
 export using ::ImDrawFlags_;
@@ -428,6 +440,7 @@ export using ::ImDrawFlags_RoundNone;
 export using ::ImDrawFlags_RoundMask_;
 export using ::ImDrawFlags_Closed;
 export using ::ImDrawFlags_AALineEnds;
+export using ::ImDrawFlags_TextNoPixelSnap; // a part of a line starts at a fraction of a pixel (rich text)
 
 // --------------------------------------------------------------- functions
 export namespace ImGui {
@@ -650,10 +663,13 @@ using ImGui::IsMouseDown;
 using ImGui::IsAnyMouseDown;
 using ImGui::IsMouseClicked;
 using ImGui::GetMousePos;
+using ImGui::IsMousePosValid;
+using ImGui::SetMouseCursor;
 using ImGui::SetKeyboardFocusHere;
 using ImGui::SetNavWindow;              // internal: a focus request no control took is dropped
 using ImGui::GetTopMostPopupModal;      // internal
 using ImGui::IsWindowWithinBeginStackOf; // internal
+using ImGui::IsWindowChildOf;            // internal
 using ImGui::SetNextItemAllowOverlap;
 using ImGui::IsMouseHoveringRect;
 using ImGui::IsMouseReleased;
@@ -685,6 +701,13 @@ using ImGui::GetWindowScrollbarID;
 using ImGui::ItemAdd;
 using ImGui::ButtonBehavior;
 using ImGui::SetHoveredID;
+// internal: selectable text and its links (imlui.widgets.rich_text)
+using ImGui::ItemHoverable;
+using ImGui::SetFocusID;
+using ImGui::NavMoveRequestCancel;
+using ImGui::ScrollToRect;
+using ImGui::SetMouseCursor;
+using ImGui::SetClipboardText;
 // internal: the dock look's per-frame pass (imlui.ui.dock_chrome)
 using ImGui::AddContextHook;
 } // namespace ImGui

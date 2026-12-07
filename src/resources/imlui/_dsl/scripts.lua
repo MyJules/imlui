@@ -106,6 +106,11 @@ function ui.themeState(a, b)
     return themeStateFor(name, init, callingScript(1) or ui.__script or "app:/")
 end
 
+--- How the app writes dates and times (the DatePicker, the Calendar, the TimePicker): dateLocale { firstDayOfWeek =
+--- "monday", dateFormat = "dd.MM.yyyy", hour24 = true, months = { ... }, ... }. What the table leaves out is the OS's
+--- preference, else English. dateLocale() returns the locale in effect, every field set.
+ui.dateLocale = native.dateLocale
+
 ui.color = {
     mix = native.mix,        -- mix(a, b, t)
     tone = native.tone,      -- tone(color, 0..100)  (Material tone of the color's hue)

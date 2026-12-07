@@ -33,14 +33,21 @@ import imlui.runtime.frame_request;
 import imlui.runtime.layout_cache;
 import imlui.runtime.safe_area;
 import imlui.runtime.permissions;
+import imlui.app.file_dialogs;
 import imlui.app.permissions;
 import imlui.app.notifications;
+import imlui.lua.file_functions;
 import imlui.lua.storage;
 import imlui.storage;
 import imlui.types.future;
+import imlui.calendar;
+import imlui.calendar.locale;
+import imlui.types.calendar_convert;
+import imlui.input.drop_input;
 import imlui.input.keyboard;
 import imlui.input.key_chord;
 import imlui.input.pointer_input;
+import imlui.platform.clipboard;
 import imlui.platform.graphics_api;
 import imlui.platform.pointer_events;
 import imlui.types.presence;
@@ -312,6 +319,15 @@ SystemColors systemColorsArg(lua::State* state, int idx) {
     return colors;
 }
 
+/// The DateLocale table at `idx`, checked; raises an error for another value, naming `who` and the field.
+calendar::LocaleOptions localeArg(lua::State* state, int idx, std::string_view who) {
+    std::optional<calendar::LocaleOptions> o = luaTryGet<calendar::LocaleOptions>(state, idx);
+    if (!o) lua::error(state, luaMismatchAt(std::string{who}, luaMismatch<calendar::LocaleOptions>(state, idx)));
+    if (const auto problems = calendar::problemsOf(*o); !problems.empty())
+        lua::error(state, std::string{who} + "." + problems.front());
+    return std::move(*o);
+}
+
 struct NativeFn {
     const char* name;
     lua::CFunction fn;
@@ -367,6 +383,51 @@ constexpr NativeFn nativeFns[] = {
          }
          lua::pushboolean(state, changed);
          return 1;
+     }},
+    // dateLocale(t): how the app writes dates and times (a DateLocale table, all of it: what it leaves out is the OS's
+    // or English again). dateLocale() returns the locale in effect, every field set.
+    {"dateLocale",
+     [](lua::State* state) -> int {
+         if (!lua::isnoneornil(state, 1)) {
+             if (calendar::setAppLocale(localeArg(state, 1, "dateLocale"))) requestFrame();
+             return 0;
+         }
+         const calendar::Locale& l = calendar::appLocale();
+         const auto names = [](const auto& a) { return std::vector<std::string>(a.begin(), a.end()); };
+         LuaConvert<calendar::LocaleOptions>::push(
+             state, {.months = names(l.months),
+                     .monthsShort = names(l.monthsShort),
+                     .weekdays = names(l.weekdays),
+                     .weekdaysShort = names(l.weekdaysShort),
+                     .weekdaysNarrow = names(l.weekdaysNarrow),
+                     .firstDayOfWeek = static_cast<calendar::Weekday>(l.firstDayOfWeek),
+                     .dateFormat = l.dateFormat,
+                     .monthFormat = l.monthFormat,
+                     .hour24 = l.hour24,
+                     .timeSeparator = l.timeSeparator,
+                     .am = l.am,
+                     .pm = l.pm,
+                     .ok = l.ok,
+                     .cancel = l.cancel,
+                     .clear = l.clear,
+                     .goToToday = l.goToToday,
+                     .enterTime = l.enterTime,
+                     .hour = l.hour,
+                     .minute = l.minute,
+                     .second = l.second});
+         return 1;
+     }},
+    // injectDatePreferences(t): what the OS prefers, { firstDayOfWeek =, dateFormat =, hour24 = }, instead of the
+    // platform's (for UI tests and tools); nil: the platform's again.
+    {"injectDatePreferences",
+     [](lua::State* state) -> int {
+         std::optional<calendar::Preferences> p;
+         if (!lua::isnoneornil(state, 1)) {
+             calendar::LocaleOptions o = localeArg(state, 1, "injectDatePreferences");
+             p = calendar::Preferences{o.firstDayOfWeek, std::move(o.dateFormat), o.hour24};
+         }
+         if (calendar::injectPreferences(std::move(p))) requestFrame();
+         return 0;
      }},
     {"color",
      [](lua::State* state) -> int {
@@ -758,6 +819,49 @@ constexpr NativeFn nativeFns[] = {
          }
          return 1;
      }},
+    // clipboardText() -> string: the clipboard's text, "" when it has none (imlui.platform.clipboard).
+    {"clipboardText",
+     [](lua::State* state) -> int {
+         lua::pushstring(state, platform::clipboardText());
+         return 1;
+     }},
+    // setClipboardText(text) -> bool | nil, message: puts text on the clipboard, false when the system refuses. nil and
+    // the message for a bad argument, which the prelude raises at its caller's line.
+    {"setClipboardText",
+     [](lua::State* state) -> int {
+         if (lua::type(state, 1) != lua::Type::String)
+             return pushFailure(state, "setClipboardText: a string expected, got " +
+                                           std::string{lua::typeName(state, 1)});
+         const std::string text{lua::tostring(state, 1)};
+         if (text.contains('\0')) return pushFailure(state, "setClipboardText: the text has a zero byte");
+         lua::pushboolean(state, platform::setClipboardText(text));
+         requestFrame(); // for what shows hasClipboardText()
+         return 1;
+     }},
+    // hasClipboardText() -> bool: without reading it.
+    {"hasClipboardText",
+     [](lua::State* state) -> int {
+         lua::pushboolean(state, platform::hasClipboardText());
+         return 1;
+     }},
+    // injectClipboard(on): an in-memory clipboard, empty, in place of the system's (UI tests), for scripts and text
+    // fields, until injectClipboard(false) or a new Lua state.
+    {"injectClipboard",
+     [](lua::State* state) -> int {
+         platform::injectClipboard(lua::toboolean(state, 1));
+         return 0;
+     }},
+    // The file dialogs and the user's files, and what the UI tests answer the dialogs with (imlui.lua.file_functions
+    // says what each takes and returns).
+    {"pickFile", &pickFile},
+    {"pickFiles", &pickFiles},
+    {"pickSaveFile", &pickSaveFile},
+    {"pickFolder", &pickFolder},
+    {"readFile", &readFile},
+    {"writeFile", &writeFile},
+    {"injectFileDialogs", &injectFileDialogs},
+    {"openFileDialog", &openFileDialog},
+    {"answerFileDialog", &answerFileDialog},
     // sizeClass() -> "compact" | "medium" | "expanded" | "large" | "extraLarge", from windowSize()'s width.
     {"sizeClass",
      [](lua::State* state) -> int {
@@ -931,6 +1035,17 @@ constexpr NativeFn nativeFns[] = {
          lua::pushnumber(state, static_cast<double>(sz.y / dpiScale()));
          return 2;
      }},
+    // openUrl(url) -> whether the system took it: opened as Link opens its url, in the browser or the app for its scheme.
+    {"openUrl",
+     [](lua::State* state) -> int {
+         if (lua::type(state, 1) != lua::Type::String)
+             lua::error(state, std::format("openUrl expects a string, got {}", lua::typeName(state, 1)));
+         const std::string url{lua::tostring(state, 1)};
+         if (url.empty() || url.contains('\0')) lua::error(state, "openUrl: not a URL");
+         const auto open = ImGui::GetPlatformIO().Platform_OpenInShellFn;
+         lua::pushboolean(state, open && open(ImGui::GetCurrentContext(), url.c_str()));
+         return 1;
+     }},
     {"setTitle",
      [](lua::State* state) -> int {
          std::string title{lua::tostring(state, 1)};
@@ -1031,6 +1146,7 @@ constexpr NativeFn nativeFns[] = {
          // Window pixels: ImGui's are screen coordinates with multi-viewports on, where the app window is at the
          // main viewport's position (0, 0 without them).
          const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+         io.AddMouseSourceEvent(ImGuiMouseSource_Mouse); // also after a finger or a pen, as the backend tells it
          io.AddMousePosEvent(origin.x + toFloat(lua::tonumber(state, 1)), origin.y + toFloat(lua::tonumber(state, 2)));
          // The injected position stays ImGui's until real pointer input comes: the ImGui backend's own reading of
          // the OS pointer (where it is, which viewport it is over) is dropped meanwhile (imlui.platform.pointer_events).
@@ -1038,6 +1154,40 @@ constexpr NativeFn nativeFns[] = {
          if (!lua::isnoneornil(state, 3)) io.AddMouseButtonEvent(0, lua::toboolean(state, 3));
          if (lua::isnumber(state, 4)) io.AddMouseWheelEvent(0.0f, toFloat(lua::tonumber(state, 4)));
          requestFramesFor(0.3); // like real input: let the UI react and settle
+         return 0;
+     }},
+    // injectDrop(phase, x, y [, content]) — something another program drags over the window, at window pixels (for UI
+    // tests): `phase` is "over", "leave" (x and y aren't read) or "drop", with what was dropped, { files = { paths } }
+    // or { text = "..." }.
+    {"injectDrop",
+     [](lua::State* state) -> int {
+         const std::string_view phase = lua::type(state, 1) == lua::Type::String ? lua::tostring(state, 1) : "";
+         if (phase == "leave") {
+             drop::leave();
+             requestFramesFor(0.3);
+             return 0;
+         }
+         if (phase != "over" && phase != "drop")
+             lua::error(state, "injectDrop expects a phase: \"over\", \"drop\" or \"leave\"");
+         if (!lua::isnumber(state, 2) || !lua::isnumber(state, 3))
+             lua::error(state, "injectDrop expects a position (x, y in window pixels)");
+         const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+         const ImVec2 at{origin.x + toFloat(lua::tonumber(state, 2)), origin.y + toFloat(lua::tonumber(state, 3))};
+         if (phase == "over") {
+             drop::over(at);
+         } else {
+             drop::Content content;
+             if (!lua::istable(state, 4))
+                 lua::error(state, "injectDrop(\"drop\") expects { files = { paths } } or { text = \"...\" }");
+             if (lua::getfield(state, 4, "files") == lua::Type::Table)
+                 for (lua::Integer i = 1; lua::rawgeti(state, -1, i) == lua::Type::String; ++i, lua::pop(state))
+                     content.files.emplace_back(lua::tostring(state, -1));
+             if (lua::getfield(state, 4, "text") == lua::Type::String) content.text = lua::tostring(state, -1);
+             if (content.files.empty() && lua::type(state, -1) != lua::Type::String)
+                 lua::error(state, "injectDrop(\"drop\") expects { files = { paths } } or { text = \"...\" }");
+             drop::dropped(at, std::move(content));
+         }
+         requestFramesFor(0.3); // like real input
          return 0;
      }},
     // injectTouch(id, phase, x, y [, pressure]) — feeds a finger event in window pixels (for UI tests), as SDL sends
@@ -1235,10 +1385,15 @@ void registerNative(lua::State* state, NativeHooks* hooks) {
     }
     touchMouseFinger.reset();
     injectedPen = {};
+    calendar::setAppLocale({});     // nor its date locale
+    calendar::injectPreferences(std::nullopt);
     injectSafeArea(std::nullopt);   // nor its injected safe area
     permissions::clearInjected();   // nor its injected permissions
     notifications::clearInjected(); // nor its injected notifications
+    file_dialogs::clearInjected();  // nor its injected file dialogs
+    platform::injectClipboard(false); // nor its injected clipboard
     keyboard::inject(std::nullopt); // nor its injected keyboard
+    drop::unwantDrops(); // until an element that takes them renders
     lua::pushlightuserdata(state, hooks);
     lua::setfield(state, lua::registryIndex, hooksKey);
     lua::getglobal(state, "package");

@@ -80,11 +80,14 @@ import imlui.types.lua_definitions;
 import imlui.app.config;
 import imlui.app.host_settings;
 import imlui.app.lifecycle;
+import imlui.app.file_dialogs;
 import imlui.app.notifications;
 import imlui.app.file_snapshot;
 import imlui.app.reload_controls;
 import imlui.platform.leak_report;
 import imlui.platform.system_appearance;
+import imlui.platform.date_preferences;
+import imlui.calendar.locale;
 import imlui.theme.system_colors;
 
 export namespace imlui {
@@ -169,6 +172,10 @@ private:
     /// dark mode changed and when the app comes back to the foreground (Android's dynamic colors change while it is
     /// away, with the wallpaper). Between frames.
     void refreshSystemColors();
+    /// Reads how the OS writes dates and times (imlui.platform.date_preferences) into the app's date locale
+    /// (imlui.calendar.locale), and asks for frames when that changed. At the start, when the OS says so and when the
+    /// app comes back to the foreground (Android's 24-hour setting says nothing). Between frames.
+    static void refreshDatePreferences();
     /// One complete frame, presented. Also called from inside event processing while
     /// the window is being resized. After the window size or the scale changed, a frame whose layout was stale
     /// (layout::staleCount: placed by sizes of the last frame's width) is rendered again before it is presented, up to
@@ -509,6 +516,8 @@ bool Engine::runWindow(const platform::Window::Config& wc) {
     // them at once, and again when they change.
     m_window.setSystemThemeCallback([this] { refreshSystemColors(); });
     refreshSystemColors();
+    m_window.setLocaleCallback([] { refreshDatePreferences(); });
+    refreshDatePreferences();
     // Moved to a monitor with another DPI: the next frame re-applies the theme.
     m_window.setContentScaleCallback([](float scale) {
         setContentScale(scale);
@@ -630,6 +639,7 @@ void Engine::onLifecycle(Lifecycle event) {
     switch (event) {
     case Lifecycle::Foreground:
         refreshSystemColors(); // the wallpaper (Android's dynamic colors) may have changed meanwhile
+        refreshDatePreferences();
         // A full frame, laid out again: the surface may be a new one, its size another (rotated meanwhile).
         m_presentedSize = {-1, -1};
         requestFramesFor(settleSeconds);
@@ -667,6 +677,21 @@ void Engine::refreshSystemColors() {
     luaui::safeCall(m_state, 0, 0);
 }
 
+void Engine::refreshDatePreferences() {
+    const platform::DatePreferences read = platform::readDatePreferences();
+    calendar::Preferences p;
+    if (read.firstWeekday) p.firstDayOfWeek = static_cast<calendar::Weekday>(*read.firstWeekday);
+    p.hour24 = read.hour24;
+    if (read.order) {
+        switch (*read.order) {
+        case platform::DatePreferences::Order::YearMonthDay: p.dateFormat = "yyyy-MM-dd"; break;
+        case platform::DatePreferences::Order::DayMonthYear: p.dateFormat = "dd/MM/yyyy"; break;
+        case platform::DatePreferences::Order::MonthDayYear: p.dateFormat = "MM/dd/yyyy"; break;
+        }
+    }
+    if (calendar::setPlatformPreferences(std::move(p))) requestFramesFor(settleSeconds);
+}
+
 void Engine::runQuitCallbacks() {
     if (!m_state || std::exchange(m_quitCallbacksRan, true)) return;
     lua::StackGuard guard{m_state};
@@ -683,6 +708,8 @@ void Engine::shutdown() {
     // The platform's notifications: its connection (and Linux's listening thread) closed, shown ones stay. A tap from now
     // on isn't heard; a second run() initializes it again on its first notify().
     notifications::shutdown();
+    // A file dialog still open: its future is cancelled, while the state lives; its answer, if it still comes, is dropped.
+    file_dialogs::shutdown();
     // Still waiting: dropped, like the posts (a capture may post). Before the state closes: a dropped delay cancels
     // itself, which may resume a coroutine in it.
     clearMainTimers();
@@ -955,6 +982,8 @@ void Engine::renderTree() {
                                [this](lua::State* state) { m_renderer.renderChildren(luaui::Node{state, 1}); });
         lua::settop(m_state, 0);
     }
+    // A drag and drop's preview, over everything, and its end.
+    m_renderer.finishFrame(m_state);
     // A Back press nothing in the tree took: a text field, a menu, else the app's onBack handlers (ui.__back).
     if (back::finishFrame()) runBackHandlers();
 }

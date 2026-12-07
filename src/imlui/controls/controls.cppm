@@ -7,6 +7,7 @@ export module imlui.controls;
 
 import std;
 
+import imlui.calendar;
 import imlui.color;
 export import imlui.input.keyboard;
 
@@ -98,6 +99,13 @@ struct FieldOptions {
     bool horizontal = false;
 };
 
+/// A text field that opens something below it (a calendar, a list of times), by its trailing icon and the Down key.
+enum class FieldOpener {
+    None,   ///< a plain text field
+    Typed,  ///< the text is typed in
+    Button, ///< the text isn't typed in: the whole field is a button that opens (not editable, or touched)
+};
+
 /// A text field's content and decoration.
 struct TextFieldOptions {
     std::string_view label, placeholder, leadingIcon, trailingIcon, supporting;
@@ -112,6 +120,13 @@ struct TextFieldOptions {
     /// A single line: the plain arrow keys (no modifier, repeats too) are reported in TextFieldResult::arrow instead of
     /// moving the caret or the keyboard focus.
     bool arrowKeys = false;
+    /// A single line that opens something below: reported in TextFieldResult::opened. `open`: it is open now, and the
+    /// field looks focused.
+    FieldOpener opener = FieldOpener::None;
+    bool open = false;
+    /// The value was set from elsewhere: shown (and selected) even while the field is being edited, which otherwise
+    /// keeps its own text.
+    bool reload = false;
 };
 
 /// An arrow key, by its direction.
@@ -126,6 +141,98 @@ struct TextFieldResult {
     bool trailingClicked = false; ///< trailing icon clicked
     bool active = false;          ///< being edited (the on-screen keyboard keeps the field in view)
     ArrowKey arrow = ArrowKey::None; ///< pressed while it was edited (TextFieldOptions::arrowKeys)
+    bool opened = false;             ///< asked to open what is below it (TextFieldOptions::opener)
+    DrawnRect box;                   ///< the field without a label or supporting text around it: a popup's anchor
+    DrawnRect trailing;              ///< its trailing icon's button, empty without one
+};
+
+/// A part of a picker, for UI tests (rectOf(picker, "next")): the element records it. A day is named by its date
+/// ("2026-12-07"), a month and a year by theirs ("2026-12", "2026"), a time by its time ("14:30").
+struct PickerPart {
+    std::string name;
+    DrawnRect rect;
+};
+
+/// What a calendar shows: a month's days, a year's months, or years.
+enum class CalendarView { Days, Months, Years };
+
+/// A calendar's state between frames, kept by its element.
+struct CalendarState {
+    calendar::Month month{};               ///< shown; not ok(): not set yet (md::syncCalendar())
+    calendar::Date focus{};                ///< the day the arrow keys move
+    CalendarView view = CalendarView::Days;
+    int firstYear = 0;                     ///< the first of the years shown
+    std::optional<calendar::Date> selected; ///< CalendarOptions::selected, the last frame's: a new one is shown
+    bool grabFocus = false;                ///< the view takes the keyboard focus on the next frame
+};
+
+/// A calendar's content.
+struct CalendarOptions {
+    std::optional<calendar::Date> selected;
+    calendar::Date today{};
+    calendar::DateLimits limits;
+    /// Whether a day within the limits can be picked; empty: each one can.
+    std::function<bool(const calendar::Date&)> enabled;
+    const calendar::Locale* locale = nullptr; ///< never null where a skin draws with it
+    float width = 0.0f;                       ///< resolved like md::itemWidth(); 0: the design's
+    float maxHeight = 0.0f;                   ///< its rows get lower to fit in that many pixels; 0: no limit
+    bool large = false;                       ///< cells a finger hits (a phone, a tablet)
+    bool monthsBeside = false;                ///< room for the months next to the days (a design that has that)
+    bool inPopup = false;                     ///< the only content of a popup: it takes the keyboard focus
+    bool clearable = false;                   ///< in a popup: offer to clear the date
+};
+
+/// What a calendar did this frame.
+struct CalendarResult {
+    std::optional<calendar::Date> picked; ///< a day was picked
+    bool byKeyboard = false;              ///< with the keyboard
+    bool cleared = false;
+    std::vector<PickerPart> parts;
+};
+
+/// A date field's popup between frames.
+struct DatePopupState {
+    CalendarState calendar;
+    std::optional<calendar::Date> pending; ///< picked and not taken yet, in a design that asks for OK
+    bool shown = false;                    ///< it was open on the last frame
+};
+
+/// What a date field's popup did this frame.
+struct DatePopupResult {
+    bool open = false;
+    std::optional<calendar::Date> picked; ///< taken; the popup closes
+    bool cleared = false;                 ///< to be emptied; the popup closes
+    std::vector<PickerPart> parts;
+};
+
+/// A time field's popup.
+struct TimePopupOptions {
+    std::optional<calendar::Time> selected;
+    calendar::Time initial{}; ///< where it starts when nothing is selected
+    calendar::TimeLimits limits;
+    int minuteStep = 0;   ///< between the times a list offers, and what Up and Down add; 0: the design's
+    bool seconds = false; ///< seconds too
+    const calendar::Locale* locale = nullptr;
+    bool large = false;
+    bool clearable = false;
+};
+
+/// A time field's popup between frames.
+struct TimePopupState {
+    std::array<std::array<char, 3>, 3> text{}; ///< the hour's, the minute's and the second's digits, 0-terminated
+    bool pm = false;
+    int grabFocus = -1; ///< the box that takes the keyboard focus on the next frame
+    bool shown = false;  ///< the boxes were filled
+    bool listed = false; ///< a list was scrolled to the time it starts at
+    float scroll = 0.0f; ///< a list's
+};
+
+/// What a time field's popup did this frame.
+struct TimePopupResult {
+    bool open = false;
+    std::optional<calendar::Time> picked;
+    bool cleared = false;
+    std::vector<PickerPart> parts;
 };
 
 /// A dropdown's (combo box's) anchor: a text-field look.
