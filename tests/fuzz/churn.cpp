@@ -21,11 +21,6 @@ namespace {
 
 namespace churn = imlui::test::churn;
 
-std::string& clipboard() {
-    static std::string text;
-    return text;
-}
-
 [[noreturn]] void fail(std::string_view what) {
     std::cerr << "churn: " << what << std::endl;
     std::abort();
@@ -38,11 +33,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true}};
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-    // Clicks land anywhere: a Link opens nothing, the clipboard stays here.
-    ImGuiPlatformIO& platform = ImGui::GetPlatformIO();
-    platform.Platform_OpenInShellFn = [](ImGuiContext*, const char*) { return false; };
-    platform.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text) { clipboard() = text; };
-    platform.Platform_GetClipboardTextFn = [](ImGuiContext*) { return clipboard().c_str(); };
     h.start();
 
     static const churn::Model model = churn::readModel(h.types()); // the built-in types: the same for every input

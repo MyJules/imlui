@@ -41,8 +41,8 @@
   What the test does, for a runner that shows it (the watch mode's driver, imlui:/uitest/watch.lua):
 
       uitest.lastAction       the last action a test started, recorded by every action of `t` (headless too):
-                                { kind = "click" | "doubleClick" | "hover" | "drag" | "scroll" | "press" | "type" |
-                                         "fill",
+                                { kind = "click" | "doubleClick" | "hover" | "drag" | "drop" | "scroll" | "press" |
+                                         "type" | "fill",
                                   label = 'click "increment"' (how a caption shows it),
                                   target = '"increment"' (the target as the label names it; nil for press, and for
                                            type without a target),
@@ -227,7 +227,21 @@ end
 -- The text an element shows: its `text` (a binding called or a `bind` read, as the renderer reads it, through the
 -- prelude's own reading: ui.__resolve; one that raises shows none), else its first positional value
 -- (`Text { "Hi" }`, `Button { "Play" }`); a number as tostring makes it.
+-- A `Text` with `spans` shows their texts, one after the other.
 local function shownText(el)
+    local spans = rawget(el, "spans")
+    if type(spans) == "function" or (type(spans) == "table" and spans[1] == nil) then
+        local ok, r = pcall(ui.__resolve, el, spans)
+        spans = ok and r or nil
+    end
+    if type(spans) == "table" and spans[1] ~= nil then
+        local parts = {}
+        for i, s in ipairs(spans) do
+            if type(s) == "table" then s = s[1] or s.text end
+            parts[i] = tostring(s or "")
+        end
+        return table.concat(parts)
+    end
     local v = rawget(el, "text")
     if type(v) == "function" or type(v) == "table" then
         local ok, r = pcall(ui.__resolve, el, v)
@@ -703,6 +717,7 @@ local function actionLabel(a)
     if k == "fill" then return "fill " .. a.target .. " with " .. quote(a.text) end
     if k == "scroll" then return ("scroll %s over %s"):format(show(a.dy), a.target) end
     if k == "drag" then return "drag " .. a.target .. " to " .. a.to end
+    if k == "drop" then return "drop " .. a.what .. " on " .. a.target end
     return k .. " " .. a.target
 end
 
@@ -841,7 +856,9 @@ function T:click(target, opts) click(self, "t:click", "click", target, opts, 1) 
 function T:doubleClick(target, opts) click(self, "t:doubleClick", "doubleClick", target, opts, 2) end
 
 --- Presses on `from` (a target), moves to `to` (a target, or { dx =, dy = } dp from the press) in opts.steps moves
---- (default 5, a frame each) and releases. opts.x / opts.y: where on `from` to press, as for t:click.
+--- (default 5, a frame each) and releases. opts.x / opts.y: where on `from` to press, as for t:click. opts.hold: how
+--- many milliseconds it holds still before it moves (default 0; 500 with opts.touch). opts.touch: with a finger. After
+--- the moves, before the release, opts.during() is called: to look at what shows meanwhile, or to cancel it.
 function T:drag(from, to, opts)
     local x0, y0, r = pointOf(self, "t:drag", from, opts)
     local x1, y1, toLabel
@@ -856,18 +873,48 @@ function T:drag(from, to, opts)
     end
     local steps = opts and opts.steps or 5
     if math.type(steps) ~= "integer" or steps < 1 then fail("t:drag: steps must be an integer >= 1, got " .. show(steps)) end
+    local touch, during = opts and opts.touch, opts and opts.during
+    local hold = opts and opts.hold or (touch and 500 or 0)
+    if type(hold) ~= "number" or not (hold >= 0 and hold < math.huge) then
+        fail("t:drag: hold must be a finite number of milliseconds >= 0, got " .. show(hold))
+    end
+    if during ~= nil and type(during) ~= "function" then fail("t:drag: during must be a function, got " .. show(during)) end
     announce("t:drag", { kind = "drag", target = from, to = toLabel, rect = rectCopy(r), x = x0, y = y0, toX = x1,
                          toY = y1 })
-    mouse(self, x0, y0)
-    frames("t:drag", 1)
-    mouse(self, x0, y0, true)
-    frames("t:drag", 1)
-    for i = 1, steps do
-        mouse(self, x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps)
+    local function move(x, y, down)
+        if touch then
+            native.injectTouch(1, down == nil and "move" or down and "down" or "up", x, y)
+            uitest.pointer = { x = x, y = y, down = down ~= false }
+        else
+            mouse(self, x, y, down)
+        end
         frames("t:drag", 1)
     end
-    mouse(self, x1, y1, false)
-    frames("t:drag", 1)
+    if not touch then move(x0, y0) end
+    move(x0, y0, true)
+    if hold > 0 then self:wait(hold) end
+    for i = 1, steps do move(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps) end
+    if during then during() end
+    move(x1, y1, false)
+end
+
+--- Drops `content`, { files = { paths } } or { text = "..." }, from another program on `target` (its center, or opts.x /
+--- opts.y dp from its top-left): a frame with it over the target, then, after opts.during() when given, the drop and a
+--- frame. `content` nil: it leaves the window again without a drop. The files needn't exist.
+function T:drop(target, content, opts)
+    if content ~= nil and (type(content) ~= "table" or (type(content.files) ~= "table" and type(content.text) ~= "string")) then
+        fail("t:drop: { files = { paths } } or { text = \"...\" } expected, got " .. show(content))
+    end
+    local during = opts and opts.during
+    if during ~= nil and type(during) ~= "function" then fail("t:drop: during must be a function, got " .. show(during)) end
+    local x, y, r = pointOf(self, "t:drop", target, opts)
+    local what = content == nil and "nothing" or content.files and ("%d file(s)"):format(#content.files) or quote(content.text)
+    announce("t:drop", { kind = "drop", target = target, what = what, rect = rectCopy(r), x = x, y = y })
+    native.injectDrop("over", x, y)
+    frames("t:drop", 1)
+    if during then during() end
+    if content == nil then native.injectDrop("leave") else native.injectDrop("drop", x, y, content) end
+    frames("t:drop", 1)
 end
 
 --- Turns the mouse wheel over `target` by `dy` notches: positive scrolls down (the content moves up), negative up.
@@ -976,12 +1023,13 @@ function T:prop(target, name)
 end
 
 --- The text an element shows: t:prop(target, "text"), or without a `text` its first positional value when that is a
---- string or a number (`Text { "Hi" }`, `Button { "Play" }`).
+--- string or a number (`Text { "Hi" }`, `Button { "Play" }`). A `Text` with `spans`: their texts, one after the other.
 function T:text(target)
     local v = self:prop(target, "text")
-    if v ~= nil then return v end
     local el = target
     if type(target) == "string" then el = ui.ids[target] elseif isQuery(target) then el = pick(target) end
+    if type(el) == "table" and rawget(el, "spans") ~= nil then return shownText(el) end
+    if v ~= nil then return v end
     local first = type(el) == "table" and rawget(el, 1) or nil
     if type(first) == "string" or type(first) == "number" then return first end
     return nil

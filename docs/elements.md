@@ -70,8 +70,8 @@ Each element has a short description, a props table, then **Signals** and **Two-
 
 ## Common props
 
-Every element takes these: the renderer handles them, whatever the type (`hovered`, `pressed`, a common `onClicked`
-and their handlers for the visual ones only).
+Every element takes these: the renderer handles them, whatever the type (`hovered`, `pressed`, a common `onClicked`,
+drag and drop and their handlers for the visual ones only).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -86,6 +86,8 @@ and their handlers for the visual ones only).
 | `onPressedChanged` | function | — | `onPressedChanged(self, pressed)`, after `pressed` changed; asks for press tracking by itself. A Lua handler only. |
 | `onClicked` | function | — | *Visual elements whose type has no `onClicked` of its own* (a `Card`, a `Column`, `Text`, `Image`, ...): `onClicked(self, x, y)` on a click, a press and a release on the element's rect (out and back in before the release still clicks), with `x`, `y` in dp from its top-left corner, as on a `Canvas`. Presses that an item inside takes don't click it (see [Presses and clicks](#presses-and-clicks)); neither does a disabled or exiting element, nor a touch drag a scroll view took (past the touch slop). With one, the element is a keyboard stop: Tab reaches it (Material's focus ring around its rect) and Space or Enter clicks it, at its center. Types that declare their own (`Button`, `IconButton`, `ListItem`, `Chip`, `Canvas`, `NavigationItem`, `RadioButton`; the [signals table](#signals)) keep theirs, with their own arguments, and the renderer doesn't call it. A Lua handler only: `connect()` doesn't take it on such an element. |
 | `windowDrag` | bool | `false` | *Visual elements.* `true`: the element's rect is a **drag area** of a window without the system title bar ([`ApplicationWindow { titleBar = false }`](#applicationwindow)). A press there where nothing inside takes the pointer (a `Button`, a `TextField`, any control: an item ImGui reports hovered) moves the window, a double click maximizes or restores it, and a drag to a screen edge snaps it, as on a system title bar: the OS does all of it, through the window's hit test, which reads the drag areas the last frame rendered (see [Architecture](architecture.md#windows-without-a-title-bar)). Only the part in view counts (clipped by its window); none while the element exits; it stops being one on the frame it stops rendering or turns `false`. A [`TitleBar`](#titlebar) is one by itself. In a window with the system title bar it does nothing. |
+| `dragValue` | any | — | *Visual elements.* The element can be dragged to another one inside the app, as this value (a binding is read when the drag starts; `nil` or `false`: it can't be dragged). With `dragPreview`, `dragging` and `onDraggingChanged`: see [Drag and drop](#drag-and-drop). |
+| `onDropped` | function | — | *Visual elements.* `onDropped(self, drop)`: things can be dropped on the element, files and text from other programs and other elements' `dragValue`. With `onDragOver`, `dropHovered` and `onDropHoverChanged`: see [Drag and drop](#drag-and-drop). |
 | `tooltip` | string | — | A plain tooltip (inverse surface colors, `bodySmall`) on hover, also while disabled, placed at the element (centered on it, 4dp above it, below it when the window has no room above; it doesn't follow the mouse), and on an element with a common `onClicked` while Tab focuses it. None inside an exiting element. Read only while the element is hovered (or focused): a binding that formats the text costs nothing otherwise. |
 | `tooltipAppearance` | string | `"normal"` | The tooltip's look: `"normal"` or `"inverted"` (Fluent 2's inverted tooltip, dark in both themes; see [Theming](theming.md#the-fluent-design)). Material's plain tooltip is already the inverse surface, so it draws both alike. Another value is reported, and `"normal"` is used. Read with `tooltip`, only while it shows. |
 | `opacity` | number | `1` | *Visual elements.* 0 to 1 (clamped; a string Lua reads as a number, `"0.5"`, counts as that number, as for the sizes; anything else, or a value that isn't finite, counts as unset): fades everything the element draws, its child windows (`Card`, `ScrollView`, a `Box`'s layers) included. Nested opacities multiply. At `0` the element still lays out, renders and takes input: it is only invisible, so a transition can fade it in (use `visible = false` to remove it). |
@@ -161,7 +163,8 @@ A press goes to the innermost element under the pointer that takes it, so `press
 
 - A control inside takes its own presses: a `Button` in a clickable `Card` clicks the button, not the card, and the
   same goes for a `Slider`, a `TextField`, a `Switch`, a `ScrollView`'s scrollbar, or a disabled control (it takes the
-  press and does nothing with it). The card's padding and its plain content (`Text`, an `Image`) click the card.
+  press and does nothing with it). The card's padding and its plain content (`Text`, an `Image`) click the card. So does
+  [selectable text](#selectable-text), unless the press becomes a drag, which selects; a link in a text is a control.
 - A nested element with `pressed` or a common `onClicked` takes the presses on its rect before its ancestors.
 - An element with `pressed` and its own control (`Button { pressed = false }`) is pressed while its control is held.
 - An item hovered first keeps the pointer also when it allows overlap: a `Table` row in a clickable `Card` clicks
@@ -195,6 +198,66 @@ was.
 
 **Not supported:** `pressed` from keys (Space or Enter click a focused element but don't press it), presses of the
 other mouse buttons, and `connect(el, "onClicked", fn)` on a type that doesn't declare `onClicked`.
+
+### Drag and drop
+
+An element with `onDropped` is a **target**: files and text dragged from other programs, and elements of the app, can be
+dropped on it. An element with `dragValue` is a **source**: it can be dragged to a target.
+
+```lua
+Card { dropHovered = false,
+       color = function(self) return self.dropHovered and "primaryContainer" or nil end,
+       onDragOver = function(self, drop) return drop.external or drop.value.kind == "photo" end,
+       onDropped = function(self, drop)
+           if drop.files then for _, path in ipairs(drop.files) do import(path) end
+           elseif drop.value then album:add(drop.value) end
+       end,
+       Text { "Drop photos here" } }
+
+Card { dragValue = photo, dragging = false, opacity = function(self) return self.dragging and 0.4 or 1 end,
+       dragPreview = function() return Image { source = photo.source, width = 96 } end,
+       Text { photo.name } }
+```
+
+| Prop | Type | On | Notes |
+|---|---|---|---|
+| `onDropped` | function | target | `onDropped(self, drop)`, for what was dropped. It makes the element a target. |
+| `onDragOver` | function | target | `onDragOver(self, drop)`: return `false` to refuse. Called on each frame something is over the element, and once more as it is dropped. An error refuses too. Without it, everything is taken. |
+| `dropHovered` | bool | target | *Two-way, opt-in*, as `hovered`: `true` while something the element takes is over it. `onDropHoverChanged(self, hovered)` follows it. |
+| `dragValue` | any | source | What is dragged: any Lua value (a function is a binding, read as the drag starts). `nil` or `false`: not draggable. |
+| `dragPreview` | element or function | source | What shows beside the pointer (above a finger): an element that is nowhere else, or a function called once as the drag starts that returns one. An element that fills is as wide as the source. Unset: a label with the element's `text`, or with the value when it is a string or a number, else an empty box of the element's size. |
+| `dragging` | bool | source | *Two-way, opt-in*: `true` from the start of the drag to its end. `onDraggingChanged(self, dragging)` follows it; `false` comes after the target's `onDropped`, and also when there was no drop. |
+
+`drop` is a table:
+
+| Field | |
+|---|---|
+| `x`, `y` | Where it is, dp from the target's top-left corner. |
+| `value`, `source` | An element of the app was dragged: its `dragValue`, and the element. |
+| `external` | `true`: it comes from another program. |
+| `files` | Paths, when it was files (and folders). Only in `onDropped` and the last `onDragOver`: the system doesn't say earlier what is dragged. [`readFile`](lua-api.md#file-dialogs-and-the-users-files) reads them. |
+| `text` | The text, when it was text. As `files`, only once it is dropped. |
+
+- **Nested targets**: the innermost one under the pointer that takes it gets it. One that refuses leaves it to the
+  target around it. Disabled elements, elements playing their `exit`, and what is behind a modal dialog get nothing.
+- **A drag starts** from a press that [goes to](#presses-and-clicks) the source itself, so a `Slider` in a draggable row
+  still slides. On a [selectable `Text`](#text--label) inside, dragging drags the source; a double click still selects a
+  word. With a mouse or a pen it starts after 4dp, and the source isn't clicked then. A finger drags the source after
+  holding it for 0.4 s, or at once in a direction no [`ScrollView`](#scrollview) around it scrolls: scrolling a list of
+  draggable rows works as ever.
+- **Near the edge of a scrolling view** (40dp) the view scrolls, and the wheel scrolls too. The source may be scrolled
+  away, or removed: the drag goes on with its value.
+- **Escape cancels**, and nothing else sees that Escape (a `Dialog` stays open). So do Back, and the app losing the focus.
+- **No highlight of its own**: a target shows `dropHovered` as it likes. The mouse shows "not allowed" over what doesn't
+  take an app's element.
+- The system lets the user drop on the window only once a target was on screen.
+
+**Not supported**: dragging out to other programs (SDL has no way to), dropping anything but files and text, dragging with
+the keyboard (offer a menu or buttons as well), and `connect()` on these handlers. On Linux it depends on the desktop what
+can be dropped; on Android other apps rarely offer anything.
+
+**Cost.** An element with neither `dragValue` nor `onDropped` pays nothing
+([how](architecture.md#how-the-common-props-work)).
 
 ### Transitions
 
@@ -1709,7 +1772,97 @@ ApplicationWindow { menuBar = MenuBar {
 | `align` | `"start"` \| `"center"` \| `"end"` | `"start"` | Position of the line in the available width. Ignored while `wrap` is on. Aligned text fills: it is as wide as the available width (its offset and its line), and takes a share of a `Row`. |
 | `font` | string | `""` | A [font the theme declares](theming.md#fonts) (`"mono"`, or `"regular"` / `"medium"`), drawn at the style's size. `""` or an undeclared name: the style's own face. |
 | `size` | number | `0` (the style's) | The text's size in dp, in place of the style's: the style's face and weight at any size, larger than `displayLarge` too (`Text { "21°", style = "displayLarge", size = 96 }`, a hero number). Measured, laid out and rasterized at that size, so it is crisp at any zoom; at most 512 pixels (see [Typography](theming.md#typography)). A ramp's line height follows in proportion. Animatable. `0`, a negative or a non-finite size: the style's. |
+| `spans` | (string \| `TextSpan`)[] | `{}` | The content as parts with a look of their own, in place of `text`. See [Rich text](#rich-text). |
+| `format` | `"plain"` \| `"markdown"` | `"plain"` | `"markdown"`: `text` is inline Markdown, turned into spans. See [Markdown](#markdown). `spans` is used as it is either way. |
+| `selectable` | bool | `false` | The user can select the text and copy it. See [Selectable text](#selectable-text). |
+| `menu` | `Menu` \| `false` | — | *Raw.* A `Menu { ... }` in place of the context menu of `selectable` text (Copy, Select all); `false`: no menu. |
 | `width` | size | `0` (the text's) | *Raw.* A box of the text's own: the text is that wide whatever it says, so a value that changes (a counter, a clock, digits in a proportional font) doesn't move what follows it. A line is placed in it by `align` and cut with an ellipsis when longer (several lines are clipped); wrapping text wraps at it. A fill or fill-minus width takes a share of a `Row` like any fill. |
+
+**Signals:** `onLinkClicked(self, link)`: a link in the text was clicked, or chosen with Space or Enter.
+
+**Methods:** `selectAll()`, `clearSelection()`, `selectedText()` (`""` without a selection), `copy()` (false without
+one). They do nothing on a text that isn't `selectable`.
+
+#### Rich text
+
+`spans` is a list of parts that make one paragraph: they wrap together, also in the middle of a part, never between two
+parts of one word.
+
+```lua
+Text { wrap = true, spans = {
+    "Version ", { "2.1", bold = true }, " is out. Run ", { "update", code = true }, " or read ",
+    { "the notes", link = "https://example.com/notes" }, ".",
+}, onLinkClicked = function(self, link) ui.openUrl(link) end }
+```
+
+A part is a string (or a number), or a table with its text first (or as `text`) and any of these. What isn't set is the
+`Text`'s own.
+
+| Field | Type | Notes |
+|---|---|---|
+| `bold` | bool | In the theme's medium face, the heaviest there is: Roboto Medium, Selawik Semibold. Only where the text is in the regular face; a style that is medium already (`titleMedium`, `labelLarge`) and a part with a `font` don't get bolder. |
+| `code` | bool | Inline code: in the theme's font named [`mono`](theming.md#fonts) when it declares one (imlui brings no monospace font), on a tint of the text color. |
+| `font` | string | A font the theme declares, as the `Text`'s `font`: an italic face is a font like any other. |
+| `size` | number | dp, as the `Text`'s `size`. Parts of different sizes share the line's baseline, and the line is as high as its largest. |
+| `color`, `background` | color | The text's color, and a color behind it (with rounded corners and a little room on both sides). |
+| `underline`, `strikethrough` | bool | A link is underlined unless `underline = false`. |
+| `link` | string | Makes the part a link: what `onLinkClicked` gets. Parts next to each other with the same one are one link. |
+
+A `"\n"` in a part breaks the line. `spans` takes a binding like any prop: `spans = function() return { ... } end`. The
+fields in it don't: bind the list. While the list says the same, a frame only compares it.
+
+**Links.** Over a link the pointer is a hand. Tab reaches it, Space or Enter chooses it; a link on two lines is one stop.
+The target is any string. Nothing opens by itself, unlike a [`Link`](#link), whose URL is the app's own: text can come
+from anywhere, so the app decides, in `onLinkClicked`, with [`openUrl()`](lua-api.md#misc) or otherwise. Check a
+target that isn't yours: `if link:match("^https?://") then ui.openUrl(link) end`.
+
+#### Markdown
+
+`format = "markdown"` reads `text` as a small part of Markdown and shows it as the same spans:
+
+```lua
+Text { "**Saved.** See `~/notes.txt` or [undo](undo).", format = "markdown",
+       onLinkClicked = function(self, link) if link == "undo" then undo() end end }
+```
+
+| Markdown | Shows |
+|---|---|
+| `**bold**`, `__bold__` | `bold` |
+| `~~struck~~` | `strikethrough` |
+| `` `code` ``, ``` ``a ` b`` ``` | `code` |
+| `[text](target)`, `[text](<a target>)` | a link; the text may hold the others |
+| `\*` | the character itself, for any ASCII punctuation |
+
+Everything else is shown as typed: single `*` and `_` (there is no italic face), headings, lists, quotes, fenced code,
+HTML, images, link titles and bare URLs. A line break in the text is a line break. Any input is safe and takes time in
+proportion to its length; a link target longer than 2048 bytes leaves its link as typed.
+
+#### Selectable text
+
+With `selectable = true`, plain or rich:
+
+- A drag selects, a double click selects a word and a triple click the paragraph (up to the line breaks in the text); held,
+  a drag goes on by words or paragraphs. Shift + click moves the selection's end, and so do Shift + the arrow keys, Home
+  and End (with Ctrl: by words, to the text's ends). A drag out of a `ScrollView` scrolls it.
+- Ctrl+C copies, Ctrl+A selects all; a right click opens a menu with both. The menu's labels are English: give a `menu` of
+  your own for others. What is copied is the plain text: a wrapped line has no line break.
+- A click elsewhere takes the selection away, after the click's handler ran: a Copy button can call `text:copy()`.
+- A click on selectable text in a clickable `Card` clicks the card, a click on a link chooses the link; a drag from there
+  selects and clicks neither.
+- Under a finger a drag scrolls, as everywhere. A long press (half a second) selects the word, a drag that goes on from it
+  selects more, and the menu opens when the finger lifts. There are no handles to change a selection afterwards.
+- A text that changes keeps its selection while the text up to the selection's end stays the same (a log that grows).
+
+The selection is one `Text`'s: it doesn't go on into the next element, and selecting in one clears another's. For a long
+passage, use one `Text` (line breaks, `spans`). Only what is in view is drawn, so a hundred thousand characters in a
+`ScrollView` are fine; the text is laid out once for a width. There is no bidirectional or shaped text, as elsewhere.
+
+```lua
+local info
+info = Text { "Build 4711, commit 1a2b3c", selectable = true, menu = Menu {
+    MenuItem { "Kopieren", onTriggered = function() info:copy() end },
+    MenuItem { "Alles markieren", onTriggered = function() info:selectAll() end } } }
+```
 
 ### Icon
 
@@ -1757,7 +1910,8 @@ Image { source = "app:/banner.png", fillWidth = true, height = 160, fillMode = "
 
 ### Link
 
-A clickable text link (`bodyLarge`) that opens a URL in the browser.
+A clickable text link (`bodyLarge`) that opens a URL in the browser. For a link inside a sentence, see
+[Rich text](#rich-text).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -2648,6 +2802,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `TabBar` | `onCurrentChanged(self, index)` |
 | `Section` / `Expander` | `onToggled(self, expanded)` |
 | `TopAppBar` | `onNavigation(self)` |
+| `Text` / `Label` | `onLinkClicked(self, link)` |
 | `NavigationItem`, `Button`, `IconButton`, `RadioButton`, `ListItem` | `onClicked(self)` |
 | any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoverChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
 | `MenuItem`, `Menu` (`split`), `Timer` | `onTriggered(self)` |

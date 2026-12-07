@@ -69,6 +69,9 @@ imlui_add_fuzz_target(manifest LIBRARIES imlui_resource_tools
 # Resource names and glob patterns: normalizing, parsing, resolving, matching (against a backtracking reference).
 imlui_add_fuzz_target(names LIBRARIES imlui_core)
 
+# Inline Markdown (a Text's `format = "markdown"`).
+imlui_add_fuzz_target(markdown LIBRARIES imlui_core)
+
 # PNG and JPEG decoding (stb_image).
 imlui_add_fuzz_target(image LIBRARIES imlui_core)
 

@@ -177,6 +177,7 @@ function ui.reload(opts)
     native.reload()
 end
 ui.setTitle = native.setTitle
+ui.openUrl = native.openUrl                 -- openUrl(url) -> whether the system took it
 ui.textSize = native.textSize
 
 -- Scaling: sizes are in dp; dp -> pixels = monitor content scale * user zoom.
@@ -232,6 +233,46 @@ end
 function ui.cancelNotification(id)
     local _, err = native.cancelNotification(id)
     if err ~= nil then error(err, 2) end
+end
+
+-- The clipboard, text only.
+ui.clipboardText = native.clipboardText       -- clipboardText() -> its text, "" when it has none
+ui.hasClipboardText = native.hasClipboardText -- hasClipboardText() -> bool, without reading it: a binding may ask
+--- setClipboardText(text) -> bool: false when the system refuses. Raises for something else than a string.
+function ui.setClipboardText(text)
+    local ok, err = native.setClipboardText(text)
+    if ok == nil then error(err, 2) end
+    return ok
+end
+
+-- The system's file dialogs, over the window, and the files they name. A bad argument raises at the caller's line.
+local function picker(show)
+    return function(options)
+        local f, err = show(options)
+        if f == nil then error(err, 2) end
+        return f
+    end
+end
+--- pickFile{ filters?, folder?, title? } -> future of the path, nil when the user cancelled. It fails when the system
+--- can't show the dialog.
+ui.pickFile = picker(native.pickFile)
+--- pickFiles(options) -> the same for several files: future of a list of paths, or nil.
+ui.pickFiles = picker(native.pickFiles)
+--- pickSaveFile{ name?, filters?, folder?, title? } -> future of the path to write to, or nil.
+ui.pickSaveFile = picker(native.pickSaveFile)
+--- pickFolder{ folder?, title? } -> future of the folder's path, or nil.
+ui.pickFolder = picker(native.pickFolder)
+--- readFile(path) -> the file's bytes, or nil and a message. For the user's files (a dialog's, a dropped one).
+function ui.readFile(path)
+    local bytes, err, bad = native.readFile(path)
+    if bad then error(err, 2) end
+    return bytes, err
+end
+--- writeFile(path, bytes) -> true, or false and a message. Replaces the file whole.
+function ui.writeFile(path, bytes)
+    local ok, err, bad = native.writeFile(path, bytes)
+    if bad then error(err, 2) end
+    return ok or false, err
 end
 
 -- The platform: the OS this build runs on, fixed for the life of the process, so a script reads it while it builds

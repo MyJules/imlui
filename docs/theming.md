@@ -645,7 +645,7 @@ theme {
         regular  = "app:/fonts/Inter-Regular.ttf",  -- the Regular face of the type scale
         medium   = "app:/fonts/Inter-Medium.ttf",   -- the Medium face (titles, labels, buttons)
         fallback = { "app:/fonts/NotoSansJP-Regular.otf" }, -- or one name as a string
-        mono     = "app:/fonts/JetBrainsMono-Regular.ttf",  -- any other key: a named font
+        mono     = "app:/fonts/JetBrainsMono-Regular.ttf",  -- any other key: a named font (`mono`: inline code too)
     },
 }
 ```

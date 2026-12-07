@@ -681,7 +681,7 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   embeds), or, not embedded, name its groups' folders; `imlui.embedded.smoke_embedded` (forced `EMBED ON`) is
   checked the embedded way and `imlui.embedded.smoke_sources` (forced `EMBED OFF`, dev builds) the other way, with
   its `mount()` mounting the folders.
-- **Fuzz corpus replays** (`fuzz.pak`, `fuzz.font`, `fuzz.manifest`, `fuzz.names`, `fuzz.image`, `fuzz.churn`, label `fuzz`): every fuzz
+- **Fuzz corpus replays** (`fuzz.pak`, `fuzz.font`, `fuzz.manifest`, `fuzz.names`, `fuzz.markdown`, `fuzz.image`, `fuzz.churn`, label `fuzz`): every fuzz
   target's seed corpus, crash regressions included, run once through the target in every build. See
   [Fuzzing](#fuzzing).
 - **Smoke test** (`smoke.imlui_smoke_host`, `tests/smoke_run.cmake`) runs the test app host like a shipped release.
@@ -1482,6 +1482,7 @@ defining libFuzzer's `LLVMFuzzerTestOneInput`:
 | `font` | font data | A font `checkFont` accepts is read with stb_truetype the way ImGui reads it (`imlui.fuzz.truetype`, `tests/fuzz/support/`): `stbtt_GetFontOffsetForIndex`, `stbtt_InitFont`, the vertical metrics, `stbtt_FindGlyphIndex` for every code point an `ImWchar` holds (each must map to a glyph the font has), every glyph found but 0 (the glyphs `checkFont` checks, and all ImGui ever loads) with its box and horizontal metrics, the outline of each that ImGui rasterizes (`stbtt_GetGlyphShape`, up to 8192 glyphs), and a bitmap for up to 64 of the glyphs found, spread over the font, as ImGui's `FontBakedLoadGlyph` makes it (`stbtt_MakeGlyphBitmapSubpixelPrefilter` with 2x horizontal oversampling, at a size from 4 to 64px picked by the input's length; a bitmap size ImGui would `IM_ASSERT` on aborts), with `STBTT_assert` aborting (for CFF fonts the box runs the glyph's charstring). |
 | `manifest` | a resource manifest's Lua text | `evaluateManifest` (the sandbox, the instruction and memory limits) returns groups or an error; groups whose `base` stays inside the fixture `tests/fuzz/manifest_root/` are resolved against it (`resolveManifest`, `manifestListing`). |
 | `names` | two strings, split at the first newline | Resource names and glob patterns (`imlui.resources.name`, `imlui.resources.glob`): a normalized path or name is a fixed point, a parsed name round-trips through `full()` and has a folder, a resolved name is normalized, `globMatch` agrees with a backtracking reference matcher on inputs up to 12 characters and with plain comparison on patterns without wildcards, and `globRoot` is a prefix of a valid pattern. |
+| `markdown` | a `Text`'s Markdown | `markdownSpans`: no span is empty, two next to each other differ, the spans' text is made of the input's bytes in order, and a link's target is a piece of it. |
 | `image` | PNG or JPEG bytes | `decodeImage` (stb_image) decodes or fails with a reason; a decoded image has `width * height * 4` bytes. Images over 4096 x 4096 pixels are skipped. |
 | `churn` | the choices of the randomized churn | The leak suite's [randomized churn](#randomized-churn) (`tests/support/churn.cppm`) with its choices read from the input instead of a seed: a script of the built-in element types and up to 48 actions on it, run in a fresh headless harness (`tests/support/headless_frame.cppm`, from `imlui_test_support`). A Lua error (but a failing reload's own) aborts, with the script; no samples. Its corpus is random bytes. About 3 inputs a second; on Windows run it with `ASAN_OPTIONS=detect_container_overflow=0` (else ASan reports a `container-overflow` in `std::string` code on the first input: the STL's container annotations, which libFuzzer's runtime on Windows is built without; the replay under `clang-asan` checks them). |
 
@@ -1645,11 +1646,12 @@ then posts `handleLifecycle` (`imlui.app.lifecycle`, the app's part, as `Headles
 instead of `Window::simulateLifecycle`, whose background would stop the frames the test waits for.
 
 **What every test starts with.** Before the app's entry script, both runners (headless: `testDefaults` in
-`ui_tests.cppm`; watch: `watch.lua`) turn on the `openAppSettings` stand-in (`native.injectOpenAppSettings(true)`,
-`imlui.app.permissions`) and install `imlui:/uitest/clock.lua`, which replaces `os.time` and `os.date` with a clock
-that starts at `clock.DEFAULT` and adds `ui.time()`'s progress (`t:setDate` calls its `set`). Both live in the test's
+`ui_tests.cppm`; watch: `watch.lua`) turn on the stand-ins for `openAppSettings` (`native.injectOpenAppSettings(true)`,
+`imlui.app.permissions`) and the file dialogs (`native.injectFileDialogs(true)`, `imlui.app.file_dialogs`),
+give the test a clipboard of its own (`native.injectClipboard(true)`, `imlui.platform.clipboard`) and install `imlui:/uitest/clock.lua`, which replaces `os.time` and `os.date` with a clock
+that starts at `clock.DEFAULT` and adds `ui.time()`'s progress (`t:setDate` calls its `set`). They go with the test's
 Lua state, so the next test's new state starts from the defaults again; a new state outside the runner starts without
-the stand-in (`registerNative` clears it with the injected permissions).
+the stand-ins (`registerNative` clears them with the injected permissions).
 
 **`setUp` in watch mode.** The window's `Resources` is shared with its background loads, so a later test's `setUp`
 gets a copy (`Resources` copies share their mounts' contents, not the mount list): reads see what the window has, and

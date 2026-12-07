@@ -1,29 +1,55 @@
 // Text (alias Label): a line or paragraph in a Material type-scale style, as a typed element.
+//
+// Plain text is md::text(). With `spans`, `format = "markdown"` or `selectable` it is an md::RichText
+// (imlui.widgets.rich_text), made when one of them is set: a plain Text has none, and pays a null check for it.
 export module imlui.ui.elements.text;
 
 import std;
 
 import imgui;
+import lua;
 import imlui.color;
+import imlui.controls;
+import imlui.skin;
+import imlui.theme.dpi;
 import imlui.theme.font_face_scope;
 import imlui.theme.typography;
 import imlui.widgets;
 import imlui.types.element;
 import imlui.types.frame;
+import imlui.types.lua_convert;
+import imlui.types.type_info;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
+import imlui.ui.text_span;
 import imlui.runtime.layout_box;
 import imlui.types.props;
 
 export namespace imlui {
+
+/// How a Text reads its `text`.
+enum class TextFormat { Plain, Markdown };
+
+template <>
+struct EnumNames<TextFormat> {
+    static constexpr std::string_view name = "TextFormat";
+    static constexpr std::string_view doc = "How a Text reads its `text`.";
+    static constexpr std::pair<TextFormat, std::string_view> values[] = {{TextFormat::Plain, "plain"},
+                                                                         {TextFormat::Markdown, "markdown"}};
+};
 
 /// A line or paragraph of text (also registered as Label).
 ///
 /// Props:   text = "" (positional), style = "bodyLarge", color = unset (the theme's text color), wrap = false,
 ///          align = "start" ("center", "end"; ignored while wrapping; aligned text fills), font = "" (a font the
 ///          theme declares, drawn at the style's size; "" keeps the type scale's face), size = 0 (dp: the style's
-///          face and weight at this size, larger than displayLarge too; 0: the style's size)
-/// Raw:     width (a box of its own: unwrapped text aligns in it and is cut with an ellipsis when longer, wrapping
+///          face and weight at this size, larger than displayLarge too; 0: the style's size), spans = {} (parts with
+///          a look of their own, in place of `text`), format = "plain" ("markdown": inline Markdown in `text`),
+///          selectable = false
+/// Signals: onLinkClicked(self, link)
+/// Methods: selectAll(), clearSelection(), selectedText(), copy()
+/// Raw:     menu (a Menu in place of the context menu of selectable text; false: none),
+///          width (a box of its own: unwrapped text aligns in it and is cut with an ellipsis when longer, wrapping
 ///          text wraps at it; 0, the default: the text's own width)
 class Text final : public Element {
 public:
@@ -55,8 +81,47 @@ public:
     /// larger than the type scale. 0 (the default), negative or not finite: the style's size.
     [[nodiscard]] float size() const;
     void setSize(float size);
+    /// Parts in their own fonts, sizes and colors, links among them, in place of text(); empty: text().
+    [[nodiscard]] const std::vector<md::TextSpan>& spans() const;
+    void setSpans(std::vector<md::TextSpan> spans);
+    /// Markdown: text() is inline Markdown (md::markdownSpans()).
+    [[nodiscard]] TextFormat format() const;
+    void setFormat(TextFormat format);
+    /// The user can select the text and copy it.
+    [[nodiscard]] bool selectable() const;
+    void setSelectable(bool selectable);
+
+    /// The selection of selectable text; nothing without `selectable`.
+    void selectAll();
+    void clearSelection();
+    [[nodiscard]] std::string selectedText() const;
+    /// Copies the selection to the clipboard; false when there is none.
+    bool copy() const;
 
 private:
+    /// What only a Text with one of these has.
+    struct Rich {
+        std::vector<md::TextSpan> spans;
+        TextFormat format = TextFormat::Plain;
+        bool selectable = false;
+        bool stale = true; ///< `text` isn't made from them yet
+        bool menuOpen = false;
+        ImVec2 menuAt{};
+        md::RichText text;
+    };
+    /// The Rich, made when there is none.
+    Rich& rich();
+    /// After one of its properties changed: gone when they are all unset.
+    void richChanged();
+    /// The Rich's text, from the properties as they are.
+    md::RichText& richText();
+    [[nodiscard]] md::RichText::Options richOptions() const;
+    void renderRich(Frame& frame);
+    /// Draws it, calls onLinkClicked and shows the context menu.
+    void drawRich(Frame& frame, const md::RichText::Options& options);
+    void contextMenu(Frame& frame, std::optional<ImVec2> openAt);
+    [[nodiscard]] std::optional<ImVec2> richSize(const Frame& frame, float maxWidth);
+
     std::string m_text;
     TextStyle m_style = TextStyle::BodyLarge;
     std::optional<Color> m_color;
@@ -64,6 +129,7 @@ private:
     Align m_align = Align::Start;
     std::string m_font;
     float m_size = 0.0f;
+    std::unique_ptr<Rich> m_rich;
 };
 
 } // namespace imlui
@@ -95,8 +161,33 @@ void Text::declare(TypeBuilder<Text>& type) {
         .doc("The text's size in dp, in place of the style's: the style's face and weight at any size, larger than "
              "`displayLarge` too (a hero number), rasterized at that size (crisp at any zoom, up to 512 pixels). "
              "`0` (default): the style's size.")
+        .property("spans", &Text::spans, &Text::setSpans)
+        .doc(
+            "The content as parts with a look of their own, in place of `text`: strings and tables such as `{ \"now\", "
+            "bold = true }` or `{ \"docs\", link = \"https://example.com\" }` (a `TextSpan`). They wrap as one "
+            "paragraph. Empty (default): `text`.")
+        .property("format", &Text::format, &Text::setFormat)
+        .doc("`\"markdown\"`: `text` is inline Markdown (`**bold**`, `` `code` ``, `[link](target)`, "
+             "`~~struck~~`). `\"plain\"` (default): as it is. `spans` is used as it is either way.")
+        .property("selectable", &Text::selectable, &Text::setSelectable)
+        .doc("The user can select the text (a drag, a double or triple click, Shift and the arrow keys, a long press "
+             "under a finger) and copy it (Ctrl+C, the context menu).")
         .defaultProperty("text")
+        .signal<std::string>("onLinkClicked", {"link"})
+        .doc("Called when a link in the text is clicked, or chosen with Space or Enter, with its target. Nothing is "
+             "opened by itself: `ui.openUrl(link)` does.")
+        .method("selectAll", &Text::selectAll)
+        .doc("Selects the whole text (with `selectable`).")
+        .method("clearSelection", &Text::clearSelection)
+        .doc("Selects nothing.")
+        .method("selectedText", &Text::selectedText)
+        .doc("The selected text; `\"\"` when there is none.")
+        .method("copy", &Text::copy)
+        .doc("Copies the selected text to the clipboard. Returns false when there is none.")
         .fillsWidthWhen(&Text::followsWidth); // takes a share of a Row, and wraps or aligns in it
+    type.rawProperty("menu", "Element|false", RawRead::ValueOnly)
+        .doc(
+            "A `Menu { ... }` in place of the context menu of `selectable` text (Copy, Select all); `false`: no menu.");
 }
 
 namespace {
@@ -113,6 +204,7 @@ bool boxed(const Frame& frame, const Text& text) {
 void Text::render(Frame& frame) {
     FontFaceScope face{m_font};
     const TextSizeScope sized{m_size};
+    if (m_rich) return renderRich(frame);
     if (!boxed(frame, *this)) {
         md::text(m_text, m_style, m_color, m_wrap, Frame::alignFactor(m_align));
         return;
@@ -138,6 +230,7 @@ void Text::render(Frame& frame) {
 std::optional<ImVec2> Text::intrinsicSize(const Frame& frame, float maxWidth) {
     FontFaceScope face{m_font};
     const TextSizeScope sized{m_size};
+    if (m_rich) return richSize(frame, maxWidth);
     if (!boxed(frame, *this)) return md::textSize(m_text, m_style, m_wrap, Frame::alignFactor(m_align), maxWidth);
     const float width = frame.widthIn(maxWidth, 0.0f);
     if (!m_wrap) return md::textInSize(m_text, m_style, width);
@@ -146,8 +239,165 @@ std::optional<ImVec2> Text::intrinsicSize(const Frame& frame, float maxWidth) {
     return ImVec2{width, wrapped->y};
 }
 
+Text::Rich& Text::rich() {
+    if (!m_rich) m_rich = std::make_unique<Rich>();
+    return *m_rich;
+}
+
+void Text::richChanged() {
+    m_rich->stale = true;
+    if (m_rich->spans.empty() && m_rich->format == TextFormat::Plain && !m_rich->selectable) m_rich.reset();
+}
+
+md::RichText& Text::richText() {
+    Rich& r = *m_rich;
+    if (!std::exchange(r.stale, false)) return r.text;
+    if (!r.spans.empty()) {
+        r.text.set(r.spans);
+    } else if (r.format == TextFormat::Markdown) {
+        r.text.set(md::markdownSpans(m_text));
+    } else {
+        std::vector<md::TextSpan> whole(1);
+        whole[0].text = m_text;
+        r.text.set(std::move(whole));
+    }
+    return r.text;
+}
+
+md::RichText::Options Text::richOptions() const {
+    md::RichText::Options o;
+    o.style = m_style;
+    o.color = m_color;
+    o.link = skin().linkColor().value_or(Color::from(ImGui::GetStyleColorVec4(ImGuiCol_TextLink)));
+    o.align = m_wrap ? 0.0f : Frame::alignFactor(m_align);
+    o.selectable = m_rich->selectable;
+    o.menuOpen = m_rich->menuOpen;
+    return o;
+}
+
+void Text::renderRich(Frame& frame) {
+    md::RichText::Options o = richOptions();
+    const bool box = boxed(frame, *this);
+    const float width = box ? frame.resolvedWidth(0.0f) : 0.0f;
+    if (!m_wrap) {
+        if (box)
+            o.box = width;
+        else
+            o.available = layout::availableWidth();
+        return drawRich(frame, o);
+    }
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const auto wrapWidth = [&] {
+        const ImGuiWindow* window = ImGui::GetCurrentWindow();
+        return std::max(1.0f, layout::textWrapPos() + window->Pos.x - window->Scroll.x - p.x);
+    };
+    if (!box) {
+        o.wrapWidth = wrapWidth();
+        return drawRich(frame, o);
+    }
+    ImGui::BeginGroup(); // the box's width, as render() does it
+    ImGui::Dummy({width, 0.0f});
+    ImGui::SetCursorScreenPos(p);
+    {
+        const layout::BoxScope edge{layout::boxTo(p.x + width)};
+        o.wrapWidth = wrapWidth();
+        drawRich(frame, o);
+    }
+    ImGui::EndGroup();
+}
+
+void Text::drawRich(Frame& frame, const md::RichText::Options& options) {
+    const md::RichText::Events events = richText().draw(options);
+    if (events.menu || m_rich->menuOpen) contextMenu(frame, events.menu);
+    if (events.link) emit("onLinkClicked", *events.link);
+}
+
+void Text::contextMenu(Frame& frame, std::optional<ImVec2> openAt) {
+    Rich& r = *m_rich;
+    if (openAt) r.menuAt = *openAt;
+    const lua::Type menu = frame.node().pushRaw("menu");
+    const bool off = menu == lua::Type::Boolean && !lua::toboolean(frame.node().state(), -1);
+    lua::pop(frame.node().state());
+    r.menuOpen = false;
+    if (off) return;
+    if (menu == lua::Type::Table) {
+        // The app's, at the pointer. Its items may call selectAll() and copy().
+        ImGuiContext& g = *ImGui::GetCurrentContext();
+        const auto item = g.LastItemData;
+        g.LastItemData.Rect = {r.menuAt, r.menuAt};
+        frame.attachMenu(openAt.has_value());
+        g.LastItemData = item;
+        if (m_rich) m_rich->menuOpen = ImGui::IsPopupOpen("##menu");
+        return;
+    }
+    if (openAt) ImGui::OpenPopup("##menu");
+    if (skin().beginAnchoredMenu("##menu", r.menuAt, r.menuAt, dp(112))) {
+        const auto menuItem = [](const char* id, std::string_view label, std::string_view shortcut) {
+            MenuItemOptions item;
+            item.label = label;
+            item.shortcut = shortcut;
+            return skin().menuItem(id, item);
+        };
+        const bool nothing = !r.text.hasSelection();
+        if (nothing) ImGui::BeginDisabled();
+        if (menuItem("##copy", "Copy", "Ctrl+C")) r.text.copySelection();
+        if (nothing) ImGui::EndDisabled();
+        if (menuItem("##all", "Select all", "Ctrl+A")) r.text.selectAll();
+        skin().endAnchoredMenu();
+    }
+    r.menuOpen = ImGui::IsPopupOpen("##menu");
+}
+
+std::optional<ImVec2> Text::richSize(const Frame& frame, float maxWidth) {
+    md::RichText::Options o = richOptions();
+    const bool box = boxed(frame, *this);
+    const float width = box ? frame.widthIn(maxWidth, 0.0f) : maxWidth;
+    if (!m_wrap) {
+        if (box)
+            o.box = width;
+        else
+            o.available = width;
+        return richText().size(o);
+    }
+    if (layout::shrinkToFit()) return std::nullopt; // as md::textSize()
+    o.wrapWidth = std::max(1.0f, width);
+    const ImVec2 size = richText().size(o);
+    return box ? ImVec2{width, size.y} : size;
+}
+
+const std::vector<md::TextSpan>& Text::spans() const {
+    static const std::vector<md::TextSpan> none;
+    return m_rich ? m_rich->spans : none;
+}
+void Text::setSpans(std::vector<md::TextSpan> spans) {
+    rich().spans = std::move(spans);
+    richChanged();
+}
+TextFormat Text::format() const { return m_rich ? m_rich->format : TextFormat::Plain; }
+void Text::setFormat(TextFormat format) {
+    rich().format = format;
+    richChanged();
+}
+bool Text::selectable() const { return m_rich && m_rich->selectable; }
+void Text::setSelectable(bool selectable) {
+    rich().selectable = selectable;
+    richChanged();
+}
+
+void Text::selectAll() {
+    if (selectable()) richText().selectAll();
+}
+void Text::clearSelection() {
+    if (selectable()) richText().clearSelection();
+}
+std::string Text::selectedText() const { return m_rich ? m_rich->text.selectedText() : std::string{}; }
+bool Text::copy() const { return m_rich && m_rich->text.copySelection(); }
+
 const std::string& Text::text() const { return m_text; }
-void Text::setText(std::string text) { m_text = std::move(text); }
+void Text::setText(std::string text) {
+    m_text = std::move(text);
+    if (m_rich) m_rich->stale = true;
+}
 TextStyle Text::style() const { return m_style; }
 void Text::setStyle(TextStyle style) { m_style = style; }
 const std::optional<Color>& Text::color() const { return m_color; }

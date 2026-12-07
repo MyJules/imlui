@@ -10,7 +10,10 @@ fruits = { "Apple", "Banana", "Cherry" }
 
 -- For the overlays' tests (tests/overlay_test.lua): a Dialog and a ModalNavigationDrawer, opened by the tests through
 -- this state (no button opens them: the window's snapshot and the queries' counts stay as they were).
-overlays = state { dialog = false, drawer = false, answer = "", went = "" }
+overlays = state { dialog = false, drawer = false, about = false, board = false, answer = "", went = "", link = "" }
+
+-- For the drag and drop tests (tests/drag_test.lua): a task dragged to a column, in a Dialog for the same reason.
+board = state { dropped = "", full = false }
 
 -- For the pickers' tests (tests/pickers_test.lua): shown instead of the rest of the window while `shown`. The props a
 -- test sets are read through functions from `props`.
@@ -87,6 +90,29 @@ return ApplicationWindow {
             actions = {
                 Button { variant = "text", "Keep", onClicked = function() overlays.answer = "keep"; overlays.dialog = false end },
                 Button { "Delete", onClicked = function() overlays.answer = "delete"; overlays.dialog = false end },
+            },
+        },
+        Dialog { -- tests/rich_text_test.lua
+            id = "about", title = "About", open = bind(overlays, "about"),
+            Text {
+                id = "notes", selectable = true, wrap = true,
+                spans = {
+                    { "Version 2", bold = true }, " is out. Read ",
+                    { "the notes", link = "https://example.com/notes" }, " first.",
+                },
+                onLinkClicked = function(_, link) overlays.link = link end,
+            },
+        },
+        Dialog {
+            id = "boardDialog", title = "Board", open = bind(overlays, "board"),
+            Rectangle { id = "task", width = 200, height = 40, color = "primary", dragging = false, dragValue = "Write tests" },
+            Rectangle {
+                id = "done", width = 200, height = 80, color = "surfaceVariant", dropHovered = false,
+                onDragOver = function() return not board.full end,
+                onDropped = function(self, drop)
+                    board.dropped = drop.files and "files " .. table.concat(drop.files, ", ") or
+                        drop.text and "text " .. drop.text or "value " .. drop.value
+                end,
             },
         },
         ModalNavigationDrawer {

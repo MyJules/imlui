@@ -50,6 +50,17 @@ ui = {}
 ---Element tables reached by id (`ids.name`, a component's `ids`): any element type, so any field.
 ---@alias Ids table<string, any>
 
+---What a target's `onDropped` and `onDragOver` get: an element of the app (`value`, `source`) or something from another
+---program (`external`; `files` or `text` once it is dropped).
+---@class Drop
+---@field x number dp from the target's left edge
+---@field y number dp from the target's top edge
+---@field value any The dragged element's `dragValue`.
+---@field source? Element The dragged element.
+---@field external? boolean True: from another program.
+---@field files? string[] The dropped files' paths.
+---@field text? string The dropped text.
+
 ---Any element. `Self` is the element's own class (`Text: Element<Text>`, in types.lua), so the `self` of a common
 ---handler (`onHoverChanged`) is typed like the element.
 ---@class Element<Self>
@@ -66,6 +77,14 @@ ui = {}
 ---@field pressed? boolean True while the primary pointer button, pressed on the element, is held (opt-in: give it `pressed = false` or `onPressedChanged`; visual elements only).
 ---@field onPressedChanged? fun(self: Self, pressed: boolean) Called when `pressed` changes (visual elements only).
 ---@field windowDrag? boolean Its rect drags the window (where nothing inside takes the pointer), for an app that draws its own title bar (visual elements only).
+---@field dragValue? any What the element is dragged as inside the app: what the target's `onDropped` gets as `drop.value` (visual elements only; nil or false: not draggable).
+---@field dragPreview? Element What shows beside the pointer while it is dragged (a label or its outline without one).
+---@field dragging? boolean True while the element is dragged (opt-in: give it `dragging = false` or `onDraggingChanged`; with `dragValue`).
+---@field onDraggingChanged? fun(self: Self, dragging: boolean) Called when `dragging` changes: also when the drag ended without a drop.
+---@field onDropped? fun(self: Self, drop: Drop) Called when something is dropped on the element: files or text from another program, or an element's `dragValue` (visual elements only).
+---@field onDragOver? fun(self: Self, drop: Drop): boolean? Whether the element takes what is dragged over it: `false` refuses it.
+---@field dropHovered? boolean True while something the element takes is dragged over it (opt-in: give it `dropHovered = false` or `onDropHoverChanged`; with `onDropped`).
+---@field onDropHoverChanged? fun(self: Self, hovered: boolean) Called when `dropHovered` changes.
 ---@field opacity? number 0 to 1: fades what the element draws (its layout stays; 0 still renders).
 ---@field offsetX? number dp: moves what the element draws right (its layout and hit area stay).
 ---@field offsetY? number dp: moves what the element draws down (its layout and hit area stay).
@@ -136,6 +155,14 @@ ui = {}
 ---@field onPressedChanged? fun(self: Self, pressed: boolean) Called when `pressed` changes; turns press tracking on (visual elements only).
 ---@field onClicked? fun(self: Self, x: number, y: number) A click (press and release) on a visual element whose type has no `onClicked` of its own, at (x, y) dp from its top-left corner; Space or Enter on it when focused (at its center).
 ---@field windowDrag? boolean|(fun(self: Self): boolean?)|Binding `true`: the visual element's rect is a drag area of a window without the system title bar (`ApplicationWindow { titleBar = false }`): a press there where nothing inside takes it moves the window, a double click maximizes it.
+---@field dragValue? any Makes a visual element draggable inside the app: any value, or a binding or `bind()` read when the drag starts (nil or false: not then). The target's `onDropped` gets it as `drop.value`.
+---@field dragPreview? Element|(fun(self: Self): Element?) What shows beside the pointer while it is dragged: an element of its own, or a function that makes one as the drag starts. Without one: a label with the element's `text` or the dragged string, else its outline.
+---@field dragging? boolean|(fun(self: Self): boolean?)|Binding Opt-in, with `dragValue`: imlui keeps it true while the element is dragged.
+---@field onDraggingChanged? fun(self: Self, dragging: boolean) Called when `dragging` changes: after the target's `onDropped`, or when the drag was cancelled.
+---@field onDropped? fun(self: Self, drop: Drop) Makes a visual element a target of drops: files or text from another program, or an element's `dragValue`. The innermost target under the pointer that accepts gets it.
+---@field onDragOver? fun(self: Self, drop: Drop): boolean? With `onDropped`: called on each frame something is over the element, and before the drop; `false` refuses it (the target around it is asked then). Another program tells what it drags only when it is dropped.
+---@field dropHovered? boolean|(fun(self: Self): boolean?)|Binding Opt-in, with `onDropped`: imlui keeps it true while something the element takes is dragged over it.
+---@field onDropHoverChanged? fun(self: Self, hovered: boolean) Called when `dropHovered` changes.
 ---@field opacity? number|(fun(self: Self): number?)|Binding 0 to 1 (default 1): fades what a visual element draws; its layout stays, and at 0 it still lays out and renders.
 ---@field offsetX? number|(fun(self: Self): number?)|Binding dp: moves what a visual element draws right; its layout slot and hit area stay.
 ---@field offsetY? number|(fun(self: Self): number?)|Binding dp: moves what a visual element draws down; its layout slot and hit area stay.
@@ -477,6 +504,71 @@ function notify(options) end
 ---Removes the notification `id` (notify's).
 ---@param id string
 function cancelNotification(id) end
+
+---The text on the system's clipboard, "" when it holds none. Read it when the user pastes, not in a binding.
+---@return string
+function clipboardText() end
+
+---Puts `text` on the system's clipboard. False when the system refuses.
+---@param text string
+---@return boolean
+function setClipboardText(text) end
+
+---Whether the clipboard holds text, without reading it (a binding may ask).
+---@return boolean
+function hasClipboardText() end
+
+---A file type a dialog offers: `{ name = "Images", extensions = { "png", "jpg" } }` (`"*"`: every file).
+---@class FileFilter
+---@field name string
+---@field extensions string[]
+
+---What `pickFolder` takes.
+---@class FolderDialogOptions
+---@field folder? string Where it opens; by default the system decides.
+---@field title? string The dialog's title.
+
+---What `pickFile` and `pickFiles` take.
+---@class FileDialogOptions: FolderDialogOptions
+---@field filters? FileFilter[] The file types offered; by default every file.
+
+---What `pickSaveFile` takes.
+---@class SaveDialogOptions: FileDialogOptions
+---@field name? string The file name suggested, with its extension.
+
+---Asks the user for a file with the system's dialog. The future's value is the path (on Android a `content://` URI), nil
+---when they cancelled; it fails when the dialog can't be shown. One dialog at a time: nil at once while one is open.
+---@param options? FileDialogOptions
+---@return Future<string?>
+function pickFile(options) end
+
+---Asks for one or more files: a list of paths, nil when the user cancelled.
+---@param options? FileDialogOptions
+---@return Future<string[]?>
+function pickFiles(options) end
+
+---Asks where to save a file: the path to write to, nil when the user cancelled.
+---@param options? SaveDialogOptions
+---@return Future<string?>
+function pickSaveFile(options) end
+
+---Asks for a folder: its path, nil when the user cancelled.
+---@param options? FolderDialogOptions
+---@return Future<string?>
+function pickFolder(options) end
+
+---The contents of a user's file (a dialog's, a dropped one), by its absolute path: nil and a message when it can't be read.
+---@param path string
+---@return string? bytes
+---@return string? message
+function readFile(path) end
+
+---Replaces the contents of a user's file, or makes it: false and a message when it can't be written.
+---@param path string An absolute path.
+---@param bytes string
+---@return boolean ok
+---@return string? message
+function writeFile(path, bytes) end
 
 ---Resizes the native window to `w` x `h` dp, after the current frame.
 ---@param w number
@@ -893,6 +985,12 @@ function reload(opts) end
 ---@param title string
 function setTitle(title) end
 
+---Opens `url` with the system: a web page in the browser, another scheme or a file in the app for it. Returns whether
+---the system took it. Check a URL that isn't yours first: `if url:match("^https?://") then openUrl(url) end`.
+---@param url string
+---@return boolean
+function openUrl(url) end
+
 ---Size of `text` in dp for a text style (default "bodyLarge"), in a named font when given.
 ---@param text string|number
 ---@param style? TextStyle
@@ -984,6 +1082,19 @@ function culling() end
 ---@field injectNotifications fun(on: boolean) An in-memory platform for the notifications (UI tests): always available, shows nothing on the desktop; false or a new Lua state: the OS's again.
 ---@field injectNotificationTap fun(id: string): boolean The user taps the notification `id`, as the platform reports it; false when this run doesn't show it.
 ---@field shownNotifications fun(): { id: string, title: string, text: string, payload: string? }[] The notifications this run shows, oldest first.
+---@field clipboardText fun(): string
+---@field setClipboardText fun(text: string): boolean?, string? Backs `setClipboardText()`: nil and the message for a bad argument.
+---@field hasClipboardText fun(): boolean
+---@field injectClipboard fun(on: boolean) An in-memory clipboard, empty, in place of the system's, for scripts and text fields (UI tests); false or a new Lua state: the system's again.
+---@field pickFile fun(options?: FileDialogOptions): Future<string?>?, string? Backs `pickFile()`: nil and the message for a bad option.
+---@field pickFiles fun(options?: FileDialogOptions): Future<string[]?>?, string? Backs `pickFiles()`.
+---@field pickSaveFile fun(options?: SaveDialogOptions): Future<string?>?, string? Backs `pickSaveFile()`.
+---@field pickFolder fun(options?: FolderDialogOptions): Future<string?>?, string? Backs `pickFolder()`.
+---@field readFile fun(path: string): string?, string?, true? Backs `readFile()`; the third result marks a bad argument.
+---@field writeFile fun(path: string, bytes: string): true?, string?, true? Backs `writeFile()`, likewise.
+---@field injectFileDialogs fun(on: boolean) The file dialogs are shown nowhere and wait for `answerFileDialog` (UI tests); false or a new Lua state: the system's again.
+---@field openFileDialog fun(): { kind: "file"|"files"|"save"|"folder", filters: FileFilter[], folder: string?, name: string?, title: string? }? The injected dialog that is open.
+---@field answerFileDialog fun(answer: string|string[]|nil, error?: string): boolean Closes the injected dialog: the path(s), nil for a cancel, or nil and why it failed. False when none is open.
 ---@field sizeClassFor fun(width: number): SizeClass
 ---@field platform fun(): Platform The OS this build targets (backs `ui.platform`).
 ---@field setWindowSize fun(w: number, h: number)
@@ -1003,6 +1114,7 @@ function culling() end
 ---@field requestFrame fun(seconds?: number)
 ---@field textSize fun(text: string|number, style?: TextStyle, font?: string): number, number
 ---@field setTitle fun(title: string)
+---@field openUrl fun(url: string): boolean
 ---@field quit fun()
 ---@field reload fun()
 ---@field imguiVersion fun(): string
@@ -1017,6 +1129,7 @@ function culling() end
 ---@field injectSafeArea fun(top?: number, right?: number, bottom?: number, left?: number) The safe area's insets in dp from the next frame on, in place of the platform's (UI tests); no arguments: the platform's again.
 ---@field injectKeyboard fun(height?: number) An on-screen keyboard `height` dp high, shown, from the next frame on, in place of the platform's (UI tests); no argument: the platform's again.
 ---@field injectTouch fun(id: integer, phase: "down"|"move"|"up"|"cancel", x: number, y: number, pressure?: number) A finger event in window pixels (UI tests); the first finger also moves the mouse, as a touch screen.
+---@field injectDrop fun(phase: "over"|"drop"|"leave", x?: number, y?: number, content?: { files?: string[], text?: string }) Something another program drags over the window, in window pixels (UI tests); `content` with "drop".
 ---@field injectPen fun(x: number, y: number, opts?: { down?: boolean, pressure?: number, tiltX?: number, tiltY?: number, rotation?: number, distance?: number, slider?: number, tangentialPressure?: number, eraser?: boolean, barrel?: boolean, proximity?: boolean }) One pen update in window pixels (UI tests), with the pen's mouse; a field left out keeps its value.
 ---@field pen fun(): { x: number, y: number, down: boolean, pressure: number, tiltX: number, tiltY: number, rotation: number, distance: number, slider: number, tangentialPressure: number, eraser: boolean, barrel: boolean }? The pen in dp from the window's top-left, or nil when none is near the tablet.
 ---@field touches fun(): { id: integer, x: number, y: number, pressure: number }[] The fingers on the screen, in dp from the window's top-left, in the order they went down.
@@ -1063,6 +1176,15 @@ ui.requestPermission = requestPermission
 ui.openAppSettings = openAppSettings
 ui.notify = notify
 ui.cancelNotification = cancelNotification
+ui.clipboardText = clipboardText
+ui.setClipboardText = setClipboardText
+ui.hasClipboardText = hasClipboardText
+ui.pickFile = pickFile
+ui.pickFiles = pickFiles
+ui.pickSaveFile = pickSaveFile
+ui.pickFolder = pickFolder
+ui.readFile = readFile
+ui.writeFile = writeFile
 ui.setWindowSize = setWindowSize
 ui.minimizeWindow = minimizeWindow
 ui.maximizeWindow = maximizeWindow
@@ -1115,6 +1237,7 @@ ui.renderer = renderer
 ui.quit = quit
 ui.reload = reload
 ui.setTitle = setTitle
+ui.openUrl = openUrl
 ui.textSize = textSize
 ui.zoom = zoom
 ui.setZoom = setZoom

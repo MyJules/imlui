@@ -856,6 +856,42 @@ TEST_F(LeakChurnTest, PopupsOpenedAndClosed) {
     });
 }
 
+// Texts with parts, links and a selection that change, are selected, copied, asked for their menu, and die selected.
+TEST_F(LeakChurnTest, RichTextsSelectedAndDropped) {
+    run(R"(
+        s = state { gen = 0, width = 300 }
+        root = ApplicationWindow { padding = 0, Loader { item = function()
+            local gen = s.gen
+            return Column { width = function() return s.width end,
+                Text { selectable = true, wrap = true, spans = function() return {
+                    "part " .. gen, { " bold", bold = true }, { " code", code = true }, { " link", link = "x" .. gen } } end },
+                Text { "**markdown** " .. gen .. " [link][y]" .. " [z](z) ", format = "markdown", wrap = true, selectable = true },
+            }
+        end } })");
+    frame(2);
+    churn("rich text", 10, 60, [&](int i) {
+        run("s.gen = s.gen + 1; s.width = 60 + s.gen % 7 * 40");
+        frame(2);
+        run("ui.native.injectMouse(4, 10, true)");
+        frame();
+        run("ui.native.injectMouse(50, 30)");
+        frame();
+        run("ui.native.injectMouse(50, 30, false); ui.native.injectKey('C', true, true); ui.native.injectKey('C', "
+            "false)");
+        frame();
+        ImGui::GetIO().AddMouseButtonEvent(1, true);
+        frame();
+        ImGui::GetIO().AddMouseButtonEvent(1, false);
+        frame(3);
+        if (i % 2 == 0) { // else its text dies with the menu open
+            run("ui.native.injectKey('Escape', true)");
+            frame();
+            run("ui.native.injectKey('Escape', false)");
+            frame();
+        }
+    });
+}
+
 // Windows with new names each cycle, docked into a DockSpace, the layout reset and the windows dropped.
 TEST_F(LeakChurnTest, WindowsCreatedDockedAndDestroyed) {
     run(R"(
@@ -1252,11 +1288,6 @@ int churnInt(const char* name, int fallback) {
     return value > 0 ? value : fallback;
 }
 
-std::string& churnClipboard() {
-    static std::string text;
-    return text;
-}
-
 /// A metric that grew past its allowance.
 struct Growth {
     std::string metric{};
@@ -1367,11 +1398,6 @@ class LeakRandomChurnTest : public LeakChurnTest {
 protected:
     void SetUp() override {
         LeakChurnTest::SetUp();
-        // Clicks land anywhere: a Link opens nothing, the clipboard stays in the test.
-        ImGuiPlatformIO& platform = ImGui::GetPlatformIO();
-        platform.Platform_OpenInShellFn = [](ImGuiContext*, const char*) { return false; };
-        platform.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text) { churnClipboard() = text; };
-        platform.Platform_GetClipboardTextFn = [](ImGuiContext*) { return churnClipboard().c_str(); };
         m_model = churn::readModel(m_h.types());
         m_verbose = churnFlag("IMLUI_CHURN_VERBOSE");
         CrashStacks::install();

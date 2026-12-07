@@ -36,8 +36,10 @@ import imlui.types.transition;
 import imlui.ui.window_drag;
 import imlui.types.props;
 import imlui.types.render_host;
+import imlui.ui.drag_drop;
 import imlui.ui.pointer_props;
 import imlui.ui.scroll_link;
+import imlui.ui.tracked_states;
 
 export namespace imlui {
 
@@ -186,6 +188,10 @@ public:
 
     void attachMenu(const luaui::Node& node, bool clicked) override;
 
+    /// After the tree and the overlays rendered (the owner, once a frame): what a drag and drop has left to do, its
+    /// preview over everything and the end of a drop (imlui.ui.drag_drop). Nothing without one.
+    void finishFrame(lua::State* state);
+
 private:
     /// render() from the element's ID scope on, for a known type; `key` its elementId().
     bool renderElement(const luaui::Node& node, Types::Kind kind, std::uint64_t key);
@@ -209,6 +215,7 @@ private:
     StackLayout m_stack;
     CullMemos m_cullMemos;
     PointerProps m_pointer;   ///< `hovered`, `pressed`, a common `onClicked` (imlui.ui.pointer_props)
+    DragDrop m_dragDrop;      ///< `dragValue`, `onDropped` and theirs (imlui.ui.drag_drop)
     int m_convergeFrame = -1; ///< the frame m_convergeLeft is for
     int m_convergeLeft = 0;   ///< takeConvergeRenders() left on it
     /// The memos above in the cache registry (imlui.diag.cache_registry), for as long as this renderer lives.
@@ -366,7 +373,14 @@ Renderer::Renderer(Types& types, const StackLayout& stack) : RenderHost{types}, 
     add("renderer.cullMemos", diag::Bound::age(layout::keepFrames), [this] {
         return diag::CacheSize{.entries = m_cullMemos.byId.size(), .bytes = m_cullMemos.byId.bytes()};
     });
-    add("renderer.tracked", diag::Bound::age(layout::keepFrames), [this] { return m_pointer.trackedSize(); });
+    add("renderer.tracked", diag::Bound::age(layout::keepFrames), [this] {
+        const TrackedStates::Size size = m_pointer.trackedSize() + m_dragDrop.trackedSize();
+        return diag::CacheSize{.entries = size.entries, .bytes = size.bytes};
+    });
+}
+
+void Renderer::finishFrame(lua::State* state) {
+    if (m_dragDrop.active()) m_dragDrop.finishFrame(*this, state);
 }
 
 bool Renderer::render(lua::State* state, int idx) {
@@ -374,6 +388,7 @@ bool Renderer::render(lua::State* state, int idx) {
     if (depth() == 0) {
         presence::noteTreeFrame(state); // the root: its tree's first frame is where enterOnStart counts
         if (m_pointer.heldKey() != 0) m_pointer.releaseUnseenPress(state);
+        if (m_dragDrop.active()) m_dragDrop.beginFrame(state);
     }
     const Node n{state, idx};
     const Types::Kind kind = m_types.kind(n);
@@ -480,17 +495,19 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
             drawn = {}; // done: an error from here on leaves it (UnwindTransform)
         }
         // Pointer tracking. Which element a press goes to: a C++ test, on the frame the button goes down. Then, for
-        // the elements that ask (hovered, pressed, a common onClicked; a table that holds none of their fields, as its
-        // stamp tells, costs no lookup), the state they asked for.
+        // the elements that ask (hovered, pressed, a common onClicked, drag and drop; a table that holds none of their
+        // fields, as its stamp tells, costs no lookup), the state they asked for.
         if (ImGui::GetIO().MouseClicked[0]) m_pointer.notePress(key);
         bool pressed = false;
-        if ((keys & pointerKeys) != 0) {
+        if ((keys & (pointerKeys | dragKeys)) != 0) {
             if (n.has(luaui::keys::hovered) || n.has(luaui::keys::onHoverChanged)) m_pointer.trackHover(n, key);
             pressed = n.has(luaui::keys::pressed) || n.has(luaui::keys::onPressedChanged);
             const bool clicks = n.has(luaui::keys::onClicked) && !m_types.declaresOnClicked(n);
             if (clicks && focus::pending == key) focused.begin();
-            if (pressed || clicks) focusedPress = m_pointer.trackPress(n, key, pressed, clicks);
+            const bool drags = (keys & dragKeys) != 0 && n.has(luaui::keys::dragValue);
+            if (pressed || clicks || drags) focusedPress = m_pointer.trackPress(n, key, pressed, clicks);
             focused.end();
+            if ((keys & dragKeys) != 0) m_dragDrop.track(n, key, drags && m_pointer.holds(key));
             // A drag area of a window without a title bar (imlui.ui.window_drag): its rect, where nothing inside takes
             // the pointer, moves the window. Not while it exits.
             if (md::inertDepth() == 0 && n.has(luaui::keys::windowDrag) && n.boolean(luaui::keys::windowDrag, false))

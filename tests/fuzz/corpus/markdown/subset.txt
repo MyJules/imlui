@@ -1,0 +1,3 @@
+a **bold** __b__ ~~old~~ `code` ``a ` b`` [docs](https://example.com/a_(b)?c=d#e) \*not\* [x](<a b>)
+
+next
