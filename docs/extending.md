@@ -1308,8 +1308,8 @@ config.window.vsync = false;
 config.capFrameRate = false; // no effect with vsync on
 ```
 
-With the OpenGL renderer nothing else limits the rate. SDL_GPU's swapchain may: Direct3D 12 stayed at the refresh rate on
-the PC it was tried on.
+With the OpenGL renderer nothing else limits the rate. SDL_GPU's swapchain may: Direct3D 12 ran uncapped in most
+benchmark runs and stayed at the refresh rate in a few.
 
 To carry files inside the executable, list them in a resource manifest (a Lua file, see
 [Architecture](architecture.md#resource-manifests)) and embed them with `imlui_add_resources`
