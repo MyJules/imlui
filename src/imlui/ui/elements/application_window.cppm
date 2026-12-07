@@ -132,8 +132,8 @@ void ApplicationWindow::declare(TypeBuilder<ApplicationWindow>& type) {
         .rawProperty("renderer", "\"auto\"|\"opengl\"|\"gpu\"|\"direct3d12\"|\"vulkan\"|\"metal\"")
         .doc("What the window renders with: `\"opengl\"` (OpenGL 3.3), `\"gpu\"` (SDL_GPU with the platform's driver: "
              "Direct3D 12 on Windows, Metal on Apple, Vulkan elsewhere), or one SDL_GPU driver, `\"direct3d12\"`, "
-             "`\"vulkan\"` or `\"metal\"`. Unset or `\"auto\"`: OpenGL. When the one asked for can't start, the "
-             "window falls back to the other (OpenGL or SDL_GPU) and logs a warning. Read by the engine when the "
+             "`\"vulkan\"` or `\"metal\"`. Unset or `\"auto\"`: Direct3D 12 on Windows, Vulkan on Android, OpenGL "
+             "elsewhere. When the one asked for can't start, the window falls back to the other (OpenGL or SDL_GPU) and logs a warning. Read by the engine when the "
              "script first loads, before the window opens; a reload that changes it applies at the next start. The "
              "environment variable `IMLUI_RENDERER` overrides it.")
         .rawProperty<bool>("titleBar")

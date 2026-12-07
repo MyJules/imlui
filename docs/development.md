@@ -646,10 +646,6 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   name for), the absent `version`/`device`, and `nil` without a hook, before the window opens and in the harness. The
   backends' `info()` need a window: the smoke app logs `renderer()` in its `onQuit`, and each `smoke.*` test
   (`smoke_run.cmake`, label `gl`) checks that it names the renderer asked for, without a fallback.
-- `vertical_blank_test.cpp` covers `VerticalBlank::longestWait`, whether a frame waits for the display after its swap and
-  for how long at most: alone, and over simulated frames with a driver that swaps on its own thread and one that waits in
-  the swap (the waits cost no frames whatever a frame takes, and they replace the driver's spinning). The wait itself
-  needs a window: the `smoke.*` tests on OpenGL run it.
 - `drawing_snapshot_test.cpp` compares screenshots of drawing that ImGui's `ImDrawList` placement decides (the Fluent
   caption buttons at rest, the close button hovered, the restore glyph with its button hovered, the Fluent check
   mark, and a Canvas scene of the painter's gradients, glow, paths, concave polygon and curves, each at DPI scale 1
@@ -686,7 +682,8 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   `IMLUI_EXIT_AFTER_FRAMES=5`. It must exit with 0, log that its entry script came from its embedded data, and log
   no error. In a build that doesn't embed the library (`IMLUI_EMBED_RESOURCES=OFF`), `imlui:/` comes from the
   library's source folders, which `IMLUI_DEV_PATHS=0` doesn't skip as they're its only copy. It opens a window, so it needs a desktop session.
-  Without `IMLUI_RENDERER` the window opens with `auto`, so it must log `renderer: OpenGL 3.3`, the default.
+  Without `IMLUI_RENDERER` the window opens with `auto`, so it must log the platform's default: `renderer: SDL_GPU
+  direct3d12` on Windows, `renderer: OpenGL 3.3` elsewhere.
   `smoke.opengl`, `smoke.gpu`, `smoke.direct3d12` (Windows) and `smoke.vulkan` (not on Apple platforms) run it the
   same way with `IMLUI_RENDERER` set (the `RENDERER` option of `imlui_add_smoke_test`) and also fail unless the window
   logged that renderer (`renderer: OpenGL 3.3`, `renderer: SDL_GPU <driver>`, `renderer: SDL_GPU direct3d12`,
