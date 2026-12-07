@@ -18,6 +18,7 @@ import imlui.diag.cache_registry;
 import imlui.runtime.frame_request;
 import imlui.runtime.id_map;
 import imlui.runtime.layout_cache;
+import imlui.runtime.press_yield;
 
 export namespace imlui {
 
@@ -222,11 +223,26 @@ ImGuiID PointerProps::trackPress(const Node& n, std::uint64_t key, bool pressed,
     const bool disabled = (g.CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
     const auto lastItem = g.LastItemData; // the group stays the last item (its tooltip, its parent's layout)
     ImGuiWindow* hoveredWindow = g.HoveredWindow;
+    // The press on selectable text inside it is this element's (imlui.runtime.press_yield), unless it can't take it.
+    const ImGuiID yielded = press::yielded(g.ActiveId) && !disabled && ImGui::IsMouseHoveringRect(rect.Min, rect.Max) &&
+                                    pointerOverOwnWindows(window)
+                                ? g.ActiveId
+                                : 0;
+    ImGuiWindow* yieldedIn = g.ActiveIdWindow;
+    if (yielded != 0) {
+        ImGui::ClearActiveID();
+        g.HoveredId = 0;
+    }
     g.HoveredWindow = (g.HoveredId == 0 || g.HoveredId == item) && pointerOverOwnWindows(window) ? window : nullptr;
     bool clicked = false;
     if (ImGui::ItemAdd(rect, item, nullptr, clicks ? 0 : ImGuiItemFlags_NoNav)) {
         bool hovered = false, held = false;
         clicked = ImGui::ButtonBehavior(rect, item, &hovered, &held, clicks ? 0 : ImGuiButtonFlags_NoNavFocus);
+    }
+    if (yielded != 0 && g.ActiveId == 0) {
+        ImGui::SetActiveID(yielded, yieldedIn);
+        g.ActiveIdMouseButton = ImGuiMouseButton_Left;
+        ImGui::SetHoveredID(yielded);
     }
     if (disabled && g.ActiveId == item) ImGui::ClearActiveID();
     g.HoveredWindow = hoveredWindow;

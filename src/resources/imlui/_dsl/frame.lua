@@ -177,6 +177,7 @@ function ui.reload(opts)
     native.reload()
 end
 ui.setTitle = native.setTitle
+ui.openUrl = native.openUrl                 -- openUrl(url) -> whether the system took it
 ui.textSize = native.textSize
 
 -- Scaling: sizes are in dp; dp -> pixels = monitor content scale * user zoom.

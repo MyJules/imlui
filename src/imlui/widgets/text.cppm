@@ -11,6 +11,7 @@ import imlui.theme.font_scope;
 import imlui.runtime.frame_request;
 import imlui.runtime.layout_box;
 import imlui.widgets.common;
+import imlui.widgets.text_overhang;
 
 export namespace imlui::md {
 
@@ -75,31 +76,6 @@ float alignOffset(float w, float avail, float align) { return avail > w ? (avail
 /// The extra pixels between lines of `style` text (in its pushed font): the type scale's line advance over ImGui's.
 float extraLeading(TextStyle style) { return std::max(0.0f, lineAdvance(style) - ImGui::GetFontSize()); }
 
-/// Lets the letters of `style` text in a box from `top` to `bottom` end outside it (lineOverhang()) where the box
-/// touches the edge of the clip rect: the first or last line of a scroll area that has no padding, which would cut an
-/// accent or a descender off. Scrolled past the edge, the text is cut there as ever.
-class OverhangScope {
-public:
-    OverhangScope(TextStyle style, float top, float bottom) {
-        const ImRect clip = ImGui::GetCurrentWindow()->ClipRect;
-        const float over = lineOverhang(style);
-        const bool above = top >= clip.Min.y && top - over < clip.Min.y && top < clip.Max.y;
-        const bool below = bottom <= clip.Max.y && bottom + over > clip.Max.y && bottom > clip.Min.y;
-        m_pushed = above || below;
-        if (m_pushed)
-            ImGui::PushClipRect({clip.Min.x, above ? top - over : clip.Min.y},
-                                {clip.Max.x, below ? bottom + over : clip.Max.y}, false);
-    }
-    ~OverhangScope() {
-        if (m_pushed) ImGui::PopClipRect();
-    }
-    OverhangScope(const OverhangScope&) = delete;
-    OverhangScope& operator=(const OverhangScope&) = delete;
-
-private:
-    bool m_pushed = false;
-};
-
 /// The bytes of the UTF-8 character starting with `lead` (an invalid lead byte: 1, as ImGui skips it).
 int utf8Length(unsigned char lead) {
     if (lead < 0x80) return 1;
@@ -146,7 +122,7 @@ void text(std::string_view s, TextStyle style, std::optional<Color> color, bool 
             const float h = linesHeight(static_cast<int>(lines.size()), ImGui::GetFontSize() + leading);
             if (!window->SkipItems) {
                 const float y = p.y + window->DC.CurrLineTextBaseOffset;
-                const OverhangScope overhang{style, y, y + h};
+                const TextOverhangScope overhang{lineOverhang(style), y, y + h};
                 drawLines(lines, {p.x + off, y}, ImGui::GetFontSize() + leading);
             }
             ImGui::Dummy({off + size.x, h});
@@ -162,7 +138,7 @@ void text(std::string_view s, TextStyle style, std::optional<Color> color, bool 
     }
     {
         const float y = ImGui::GetCursorScreenPos().y + ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset;
-        const OverhangScope overhang{style, y, y + ImGui::GetFontSize()};
+        const TextOverhangScope overhang{lineOverhang(style), y, y + ImGui::GetFontSize()};
         ImGui::TextUnformatted(s.data(), s.data() + s.size());
     }
     ImGui::PopTextWrapPos();
@@ -249,7 +225,7 @@ void textIn(std::string_view s, TextStyle style, std::optional<Color> color, flo
     if (s.empty() || !rectVisible(ImGui::GetWindowDrawList(), p, max)) return;
     if (color) ImGui::PushStyleColor(ImGuiCol_Text, color->vec4());
     // Clipped to the box's width only: its height is the text's, whose letters reach outside it.
-    const OverhangScope overhang{style, p.y, max.y};
+    const TextOverhangScope overhang{lineOverhang(style), p.y, max.y};
     const float over = lineOverhang(style);
     ImGui::PushClipRect({p.x, p.y - over}, {max.x, max.y + over}, true);
     const bool tooLong = !multiline && text.x > box.x;

@@ -160,7 +160,8 @@ A press goes to the innermost element under the pointer that takes it, so `press
 
 - A control inside takes its own presses: a `Button` in a clickable `Card` clicks the button, not the card, and the
   same goes for a `Slider`, a `TextField`, a `Switch`, a `ScrollView`'s scrollbar, or a disabled control (it takes the
-  press and does nothing with it). The card's padding and its plain content (`Text`, an `Image`) click the card.
+  press and does nothing with it). The card's padding and its plain content (`Text`, an `Image`) click the card. So does
+  [selectable text](#selectable-text), unless the press becomes a drag, which selects; a link in a text is a control.
 - A nested element with `pressed` or a common `onClicked` takes the presses on its rect before its ancestors.
 - An element with `pressed` and its own control (`Button { pressed = false }`) is pressed while its control is held.
 - An item hovered first keeps the pointer also when it allows overlap: a `Table` row in a clickable `Card` clicks
@@ -1708,7 +1709,97 @@ ApplicationWindow { menuBar = MenuBar {
 | `align` | `"start"` \| `"center"` \| `"end"` | `"start"` | Position of the line in the available width. Ignored while `wrap` is on. Aligned text fills: it is as wide as the available width (its offset and its line), and takes a share of a `Row`. |
 | `font` | string | `""` | A [font the theme declares](theming.md#fonts) (`"mono"`, or `"regular"` / `"medium"`), drawn at the style's size. `""` or an undeclared name: the style's own face. |
 | `size` | number | `0` (the style's) | The text's size in dp, in place of the style's: the style's face and weight at any size, larger than `displayLarge` too (`Text { "21°", style = "displayLarge", size = 96 }`, a hero number). Measured, laid out and rasterized at that size, so it is crisp at any zoom; at most 512 pixels (see [Typography](theming.md#typography)). A ramp's line height follows in proportion. Animatable. `0`, a negative or a non-finite size: the style's. |
+| `spans` | (string \| `TextSpan`)[] | `{}` | The content as parts with a look of their own, in place of `text`. See [Rich text](#rich-text). |
+| `format` | `"plain"` \| `"markdown"` | `"plain"` | `"markdown"`: `text` is inline Markdown, turned into spans. See [Markdown](#markdown). `spans` is used as it is either way. |
+| `selectable` | bool | `false` | The user can select the text and copy it. See [Selectable text](#selectable-text). |
+| `menu` | `Menu` \| `false` | — | *Raw.* A `Menu { ... }` in place of the context menu of `selectable` text (Copy, Select all); `false`: no menu. |
 | `width` | size | `0` (the text's) | *Raw.* A box of the text's own: the text is that wide whatever it says, so a value that changes (a counter, a clock, digits in a proportional font) doesn't move what follows it. A line is placed in it by `align` and cut with an ellipsis when longer (several lines are clipped); wrapping text wraps at it. A fill or fill-minus width takes a share of a `Row` like any fill. |
+
+**Signals:** `onLinkClicked(self, link)`: a link in the text was clicked, or chosen with Space or Enter.
+
+**Methods:** `selectAll()`, `clearSelection()`, `selectedText()` (`""` without a selection), `copy()` (false without
+one). They do nothing on a text that isn't `selectable`.
+
+#### Rich text
+
+`spans` is a list of parts that make one paragraph: they wrap together, also in the middle of a part, never between two
+parts of one word.
+
+```lua
+Text { wrap = true, spans = {
+    "Version ", { "2.1", bold = true }, " is out. Run ", { "update", code = true }, " or read ",
+    { "the notes", link = "https://example.com/notes" }, ".",
+}, onLinkClicked = function(self, link) ui.openUrl(link) end }
+```
+
+A part is a string (or a number), or a table with its text first (or as `text`) and any of these. What isn't set is the
+`Text`'s own.
+
+| Field | Type | Notes |
+|---|---|---|
+| `bold` | bool | In the theme's medium face, the heaviest there is: Roboto Medium, Selawik Semibold. Only where the text is in the regular face; a style that is medium already (`titleMedium`, `labelLarge`) and a part with a `font` don't get bolder. |
+| `code` | bool | Inline code: in the theme's font named [`mono`](theming.md#fonts) when it declares one (imlui brings no monospace font), on a tint of the text color. |
+| `font` | string | A font the theme declares, as the `Text`'s `font`: an italic face is a font like any other. |
+| `size` | number | dp, as the `Text`'s `size`. Parts of different sizes share the line's baseline, and the line is as high as its largest. |
+| `color`, `background` | color | The text's color, and a color behind it (with rounded corners and a little room on both sides). |
+| `underline`, `strikethrough` | bool | A link is underlined unless `underline = false`. |
+| `link` | string | Makes the part a link: what `onLinkClicked` gets. Parts next to each other with the same one are one link. |
+
+A `"\n"` in a part breaks the line. `spans` takes a binding like any prop: `spans = function() return { ... } end`. The
+fields in it don't: bind the list. While the list says the same, a frame only compares it.
+
+**Links.** Over a link the pointer is a hand. Tab reaches it, Space or Enter chooses it; a link on two lines is one stop.
+The target is any string. Nothing opens by itself, unlike a [`Link`](#link), whose URL is the app's own: text can come
+from anywhere, so the app decides, in `onLinkClicked`, with [`openUrl()`](lua-api.md#misc) or otherwise. Check a
+target that isn't yours: `if link:match("^https?://") then ui.openUrl(link) end`.
+
+#### Markdown
+
+`format = "markdown"` reads `text` as a small part of Markdown and shows it as the same spans:
+
+```lua
+Text { "**Saved.** See `~/notes.txt` or [undo](undo).", format = "markdown",
+       onLinkClicked = function(self, link) if link == "undo" then undo() end end }
+```
+
+| Markdown | Shows |
+|---|---|
+| `**bold**`, `__bold__` | `bold` |
+| `~~struck~~` | `strikethrough` |
+| `` `code` ``, ``` ``a ` b`` ``` | `code` |
+| `[text](target)`, `[text](<a target>)` | a link; the text may hold the others |
+| `\*` | the character itself, for any ASCII punctuation |
+
+Everything else is shown as typed: single `*` and `_` (there is no italic face), headings, lists, quotes, fenced code,
+HTML, images, link titles and bare URLs. A line break in the text is a line break. Any input is safe and takes time in
+proportion to its length; a link target longer than 2048 bytes leaves its link as typed.
+
+#### Selectable text
+
+With `selectable = true`, plain or rich:
+
+- A drag selects, a double click selects a word and a triple click the paragraph (up to the line breaks in the text); held,
+  a drag goes on by words or paragraphs. Shift + click moves the selection's end, and so do Shift + the arrow keys, Home
+  and End (with Ctrl: by words, to the text's ends). A drag out of a `ScrollView` scrolls it.
+- Ctrl+C copies, Ctrl+A selects all; a right click opens a menu with both. The menu's labels are English: give a `menu` of
+  your own for others. What is copied is the plain text: a wrapped line has no line break.
+- A click elsewhere takes the selection away, after the click's handler ran: a Copy button can call `text:copy()`.
+- A click on selectable text in a clickable `Card` clicks the card, a click on a link chooses the link; a drag from there
+  selects and clicks neither.
+- Under a finger a drag scrolls, as everywhere. A long press (half a second) selects the word, a drag that goes on from it
+  selects more, and the menu opens when the finger lifts. There are no handles to change a selection afterwards.
+- A text that changes keeps its selection while the text up to the selection's end stays the same (a log that grows).
+
+The selection is one `Text`'s: it doesn't go on into the next element, and selecting in one clears another's. For a long
+passage, use one `Text` (line breaks, `spans`). Only what is in view is drawn, so a hundred thousand characters in a
+`ScrollView` are fine; the text is laid out once for a width. There is no bidirectional or shaped text, as elsewhere.
+
+```lua
+local info
+info = Text { "Build 4711, commit 1a2b3c", selectable = true, menu = Menu {
+    MenuItem { "Kopieren", onTriggered = function() info:copy() end },
+    MenuItem { "Alles markieren", onTriggered = function() info:selectAll() end } } }
+```
 
 ### Icon
 
@@ -1756,7 +1847,8 @@ Image { source = "app:/banner.png", fillWidth = true, height = 160, fillMode = "
 
 ### Link
 
-A clickable text link (`bodyLarge`) that opens a URL in the browser.
+A clickable text link (`bodyLarge`) that opens a URL in the browser. For a link inside a sentence, see
+[Rich text](#rich-text).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -2534,6 +2626,7 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `TabBar` | `onCurrentChanged(self, index)` |
 | `Section` / `Expander` | `onToggled(self, expanded)` |
 | `TopAppBar` | `onNavigation(self)` |
+| `Text` / `Label` | `onLinkClicked(self, link)` |
 | `NavigationItem`, `Button`, `IconButton`, `RadioButton`, `ListItem` | `onClicked(self)` |
 | any other visual element (`Card`, `Column`, `Text`, ...) | `onClicked(self, x, y)`, `onHoverChanged(self, hovered)`, `onPressedChanged(self, pressed)` ([common props](#common-props)) |
 | `MenuItem`, `Menu` (`split`), `Timer` | `onTriggered(self)` |

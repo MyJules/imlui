@@ -886,6 +886,12 @@ function reload(opts) end
 ---@param title string
 function setTitle(title) end
 
+---Opens `url` with the system: a web page in the browser, another scheme or a file in the app for it. Returns whether
+---the system took it. Check a URL that isn't yours first: `if url:match("^https?://") then openUrl(url) end`.
+---@param url string
+---@return boolean
+function openUrl(url) end
+
 ---Size of `text` in dp for a text style (default "bodyLarge"), in a named font when given.
 ---@param text string|number
 ---@param style? TextStyle
@@ -994,6 +1000,7 @@ function culling() end
 ---@field requestFrame fun(seconds?: number)
 ---@field textSize fun(text: string|number, style?: TextStyle, font?: string): number, number
 ---@field setTitle fun(title: string)
+---@field openUrl fun(url: string): boolean
 ---@field quit fun()
 ---@field reload fun()
 ---@field imguiVersion fun(): string
@@ -1105,6 +1112,7 @@ ui.renderer = renderer
 ui.quit = quit
 ui.reload = reload
 ui.setTitle = setTitle
+ui.openUrl = openUrl
 ui.textSize = textSize
 ui.zoom = zoom
 ui.setZoom = setZoom

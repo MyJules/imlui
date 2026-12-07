@@ -10,7 +10,7 @@ fruits = { "Apple", "Banana", "Cherry" }
 
 -- For the overlays' tests (tests/overlay_test.lua): a Dialog and a ModalNavigationDrawer, opened by the tests through
 -- this state (no button opens them: the window's snapshot and the queries' counts stay as they were).
-overlays = state { dialog = false, drawer = false, answer = "", went = "" }
+overlays = state { dialog = false, drawer = false, about = false, answer = "", went = "", link = "" }
 
 -- The app's first work, started by a 0 ms timer once the window is up (as an app starts its first load): the location
 -- permission as it is then. tests/first_frame_test.lua sets it in the test's first line, which runs before the app's
@@ -61,6 +61,17 @@ return ApplicationWindow {
             actions = {
                 Button { variant = "text", "Keep", onClicked = function() overlays.answer = "keep"; overlays.dialog = false end },
                 Button { "Delete", onClicked = function() overlays.answer = "delete"; overlays.dialog = false end },
+            },
+        },
+        Dialog { -- tests/rich_text_test.lua
+            id = "about", title = "About", open = bind(overlays, "about"),
+            Text {
+                id = "notes", selectable = true, wrap = true,
+                spans = {
+                    { "Version 2", bold = true }, " is out. Read ",
+                    { "the notes", link = "https://example.com/notes" }, " first.",
+                },
+                onLinkClicked = function(_, link) overlays.link = link end,
             },
         },
         ModalNavigationDrawer {

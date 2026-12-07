@@ -307,6 +307,7 @@ export using ::ImGuiItemFlags_NoTabStop;
 export using ::ImGuiItemFlags_NoNav;
 // internals: the press item of an element that asks for `pressed` or a common `onClicked` (imlui.ui.renderer)
 export using ::ImRect;
+export using ::ImTextCharFromUtf8; // internal: the characters as ImGui reads them (rich text)
 export using ::ImGuiInputSource;
 export using ::ImGuiInputSource_Mouse;
 
@@ -326,6 +327,7 @@ export using ::ImGuiKey_KeypadSubtract;
 export using ::ImGuiKey_KeypadAdd;
 export using ::ImGuiKey_None;
 export using ::ImGuiKey_A;
+export using ::ImGuiKey_C;
 export using ::ImGuiKey_Tab;
 export using ::ImGuiKey_LeftArrow;
 export using ::ImGuiKey_RightArrow;
@@ -336,6 +338,9 @@ export using ::ImGuiKey_PageUp;
 export using ::ImGuiKey_PageDown;
 export using ::ImGuiKey_AppBack; // Android's Back, a keyboard's Browser Back key (imlui.runtime.back_press)
 export using ::ImGuiInputFlags_;
+export using ::ImGuiMouseCursor_TextInput; // selectable text
+export using ::ImGuiMouseCursor_Hand;      // a link in rich text
+export using ::ImGuiInputFlags_RouteFocused; // Shortcut(): of the focused window (selectable text's Ctrl+C)
 export using ::ImGuiInputFlags_Repeat; // a held key repeats (IsKeyPressed with an owner: a focused slider's steps)
 export using ::ImGuiInputFlags_RouteGlobal; // Shortcut(): unless a focused window or active item claims it
 export using ::ImGuiKey_NamedKey_BEGIN;
@@ -428,6 +433,7 @@ export using ::ImDrawFlags_RoundNone;
 export using ::ImDrawFlags_RoundMask_;
 export using ::ImDrawFlags_Closed;
 export using ::ImDrawFlags_AALineEnds;
+export using ::ImDrawFlags_TextNoPixelSnap; // a part of a line starts at a fraction of a pixel (rich text)
 
 // --------------------------------------------------------------- functions
 export namespace ImGui {
@@ -685,6 +691,13 @@ using ImGui::GetWindowScrollbarID;
 using ImGui::ItemAdd;
 using ImGui::ButtonBehavior;
 using ImGui::SetHoveredID;
+// internal: selectable text and its links (imlui.widgets.rich_text)
+using ImGui::ItemHoverable;
+using ImGui::SetFocusID;
+using ImGui::NavMoveRequestCancel;
+using ImGui::ScrollToRect;
+using ImGui::SetMouseCursor;
+using ImGui::SetClipboardText;
 // internal: the dock look's per-frame pass (imlui.ui.dock_chrome)
 using ImGui::AddContextHook;
 } // namespace ImGui

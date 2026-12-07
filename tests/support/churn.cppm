@@ -326,6 +326,10 @@ const std::map<std::string, std::vector<std::string>, std::less<>>& overrides() 
         // Valid values only.
         {"source", {R"("imlui:/icon/icon.png")", R"("")"}},
         {"font", {R"("")", R"("regular")", R"("medium")"}},
+        {"Text.format", {R"("plain")", R"("markdown")"}},
+        {"Text.spans",
+         {"{}", R"({ "a ", { "b", bold = true }, { " c", link = "x" } })",
+          R"({ { "code", code = true }, { text = " big", size = 30, color = "primary", strikethrough = true } })"}},
         {"format", {R"("%.1f")", R"("%.0f")", R"("%.2f %%")"}},
         {"interval", {"50", "250", "1000"}},
         {"decimals", {"0", "1", "2"}},

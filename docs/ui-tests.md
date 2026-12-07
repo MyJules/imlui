@@ -39,7 +39,8 @@ For every test the runner:
    temporary folder, removed afterwards;
 2. mounts the app's files and the test files;
 3. pins the wall clock (`os.time`, `os.date`: see **Time** below) and turns on the stand-in for `openAppSettings()`
-   (`native.injectOpenAppSettings(true)`: nothing in a test opens the OS's settings);
+   (`native.injectOpenAppSettings(true)`: nothing in a test opens the OS's settings). The clipboard is the test's own,
+   empty at its start, and a URL (a `Link`, `openUrl()`) is not opened, in `--watch` too;
 4. loads the app's entry script (`app:/main.lua`), whose result is the root it renders, with the snackbars and other
    overlays, in a 1280 x 800 display at a DPI scale of 1;
 5. loads the test file (its top level runs again for every test, so it serves as a "before each") and runs the test.
@@ -238,7 +239,7 @@ hidden page.
 | `t:type(text)`, `t:type(target, text)` | Types `text` (into the focused item, or clicks `target` first). |
 | `t:fill(target, text)` | Clicks `target`, selects all and types `text`, replacing what was there. |
 | `t:prop(target, name)` | The value of a prop as the element shows it: a binding is called and a `bind(t, k)` read, as the renderer reads them (the prelude's own reading, `ui.__resolve`). For a prop whose value is itself a function (`onClicked`, a `model` function), read the field instead. Doesn't render; a query that doesn't pick one element yet is waited for. |
-| `t:text(target)` | `t:prop(target, "text")`, or without a `text` the first positional string (`Text { "Hi" }`). |
+| `t:text(target)` | `t:prop(target, "text")`, or without a `text` the first positional string (`Text { "Hi" }`). A `Text` with `spans`: their texts, one after the other (the `text` of a query too). |
 | `t:resize(width, height)` | Resizes the window to `width` x `height` dp and renders until the app is laid out at that size (the headless display; in watch mode the real window, which fails when it can't be that large). The app's own `setWindowSize` resizes the headless display too. Every test starts at the runner's size (`--size`). |
 | `t:setDate(when, opts?)` | Sets the wall clock (`os.time`, `os.date`; see **Time** in [How it runs](#how-it-runs)): `when` is the Unix time, or a date `"YYYY-MM-DD"`, `"YYYY-MM-DDTHH:MM"` or `"YYYY-MM-DDTHH:MM:SS"` (a space for the `T` too) in the zone's local time, or with a zone of its own after it (`"Z"`, `"+01:00"`, `"-0530"`); `nil` keeps the instant. `opts.utcOffset` (seconds east of UTC) is the time zone from then on, `opts.zone` the name `%Z` shows (default `"UTC"`, `"UTC+01:00"`, ...). It goes on moving with the app's clock. Each test starts at 2026-01-15 12:00:00 UTC, in UTC. The app's entry script ran before the test, at the default date. |
 | *(a phone's lifecycle)* | No `t:` action: `native.injectLifecycle("background")` (or `"foreground"`, `"lowMemory"`, `"terminating"`; a second argument delays it, in ms of the simulated clock) runs the app's [`onBackground`](lua-api.md#onbackgroundfn-onforegroundfn-onlowmemoryfn---stop) hooks and imlui's pending saves before the next frame (`t:frames(1)`), as the app does on a phone; then check what it saved with `ui.storage.read`. Frames go on as the test renders them: the harness has no background state. In watch mode too: the injected event runs the app's part alone (`EngineConfig::injectedLifecycleKeepsFrames`), so the window keeps rendering between a background and a foreground. |

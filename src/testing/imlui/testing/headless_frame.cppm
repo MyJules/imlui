@@ -39,6 +39,7 @@ import std;
 
 import lua;
 import imgui;
+import imlui.testing.test_platform;
 import imlui.app.lifecycle;
 import imlui.lua.carried_states;
 import imlui.types.carried_ui_states;
@@ -165,6 +166,12 @@ public:
     [[nodiscard]] Resources& resources();
     /// Resources the Lua state read or loaded, like the Engine watches for hot reload.
     [[nodiscard]] const std::set<std::string>& loadedResources() const;
+
+    /// What was copied (Ctrl+C in a field or a selectable Text): the harness has a clipboard of its own, empty at first,
+    /// and never touches the user's.
+    [[nodiscard]] static std::string& clipboardText();
+    /// The URLs opened (a Link, ui.openUrl()): nothing is opened for real.
+    [[nodiscard]] static std::vector<std::string>& openedUrls();
     /// The image cache the Image elements draw from (decoding from resources()), like the Engine's.
     [[nodiscard]] ImageCache& images();
 
@@ -295,6 +302,7 @@ HeadlessFrame::HeadlessFrame(Options options) : m_options{std::move(options)} {
     m_context = ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
+    useTestPlatform(); // a test never touches the user's clipboard, nor opens a browser
     io.DisplaySize = {m_options.width, m_options.height};
     io.DeltaTime = m_options.deltaTime;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;      // like the platform window
@@ -341,6 +349,9 @@ Renderer& HeadlessFrame::renderer() { return m_renderer; }
 TypeRegistry& HeadlessFrame::types() { return m_types; }
 Resources& HeadlessFrame::resources() { return m_resources; }
 const std::set<std::string>& HeadlessFrame::loadedResources() const { return m_loaded; }
+
+std::string& HeadlessFrame::clipboardText() { return testing::clipboardText(); }
+std::vector<std::string>& HeadlessFrame::openedUrls() { return testing::openedUrls(); }
 int HeadlessFrame::frames() const { return m_frames; }
 void HeadlessFrame::advanceTime(double seconds) {
     m_time += seconds;

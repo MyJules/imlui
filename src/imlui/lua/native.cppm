@@ -931,6 +931,17 @@ constexpr NativeFn nativeFns[] = {
          lua::pushnumber(state, static_cast<double>(sz.y / dpiScale()));
          return 2;
      }},
+    // openUrl(url) -> whether the system took it: opened as Link opens its url, in the browser or the app for its scheme.
+    {"openUrl",
+     [](lua::State* state) -> int {
+         if (lua::type(state, 1) != lua::Type::String)
+             lua::error(state, std::format("openUrl expects a string, got {}", lua::typeName(state, 1)));
+         const std::string url{lua::tostring(state, 1)};
+         if (url.empty() || url.contains('\0')) lua::error(state, "openUrl: not a URL");
+         const auto open = ImGui::GetPlatformIO().Platform_OpenInShellFn;
+         lua::pushboolean(state, open && open(ImGui::GetCurrentContext(), url.c_str()));
+         return 1;
+     }},
     {"setTitle",
      [](lua::State* state) -> int {
          std::string title{lua::tostring(state, 1)};

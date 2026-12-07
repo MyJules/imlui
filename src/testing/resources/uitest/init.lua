@@ -227,7 +227,21 @@ end
 -- The text an element shows: its `text` (a binding called or a `bind` read, as the renderer reads it, through the
 -- prelude's own reading: ui.__resolve; one that raises shows none), else its first positional value
 -- (`Text { "Hi" }`, `Button { "Play" }`); a number as tostring makes it.
+-- A `Text` with `spans` shows their texts, one after the other.
 local function shownText(el)
+    local spans = rawget(el, "spans")
+    if type(spans) == "function" or (type(spans) == "table" and spans[1] == nil) then
+        local ok, r = pcall(ui.__resolve, el, spans)
+        spans = ok and r or nil
+    end
+    if type(spans) == "table" and spans[1] ~= nil then
+        local parts = {}
+        for i, s in ipairs(spans) do
+            if type(s) == "table" then s = s[1] or s.text end
+            parts[i] = tostring(s or "")
+        end
+        return table.concat(parts)
+    end
     local v = rawget(el, "text")
     if type(v) == "function" or type(v) == "table" then
         local ok, r = pcall(ui.__resolve, el, v)
@@ -976,12 +990,13 @@ function T:prop(target, name)
 end
 
 --- The text an element shows: t:prop(target, "text"), or without a `text` its first positional value when that is a
---- string or a number (`Text { "Hi" }`, `Button { "Play" }`).
+--- string or a number (`Text { "Hi" }`, `Button { "Play" }`). A `Text` with `spans`: their texts, one after the other.
 function T:text(target)
     local v = self:prop(target, "text")
-    if v ~= nil then return v end
     local el = target
     if type(target) == "string" then el = ui.ids[target] elseif isQuery(target) then el = pick(target) end
+    if type(el) == "table" and rawget(el, "spans") ~= nil then return shownText(el) end
+    if v ~= nil then return v end
     local first = type(el) == "table" and rawget(el, 1) or nil
     if type(first) == "string" or type(first) == "number" then return first end
     return nil

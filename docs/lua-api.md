@@ -1472,6 +1472,7 @@ Script errors are logged at error level automatically.
 | `setTitle(title)` | Sets the native window title, unless the `ApplicationWindow` has a `title` prop. See the note below. |
 | `setCulling(on)` | Turns [culling](architecture.md#culling) on or off for every container (on by default, and again after a reload). Off, every child renders every frame, also those scrolled out of view: for debugging and comparison. A single container takes `cull = false`. |
 | `culling() -> bool` | Whether culling is on. |
+| `openUrl(url) -> boolean` | Opens `url` with the system: a web page in the browser, another scheme (`mailto:`) or a file in the app for it, as a `Link` does. Returns whether the system took it; anything but a string (or `""`) raises an error. It opens whatever it gets, so check a URL that isn't yours first: `if url:match("^https?://") then openUrl(url) end`. |
 | `textSize(text, style?, font?) -> w, h` | Size of `text` (a string or number; anything else raises an error) in dp, for a [text style](theming.md#typography) (default `"bodyLarge"`; any other value raises an error naming the styles), in a [named font](theming.md#fonts) when `font` is given. Uses the fonts in effect: right after `theme{}` the old ones until the next frame. A line is as high as the style's size, also in text with line breaks (a `Text` spaces them by the [line height](theming.md#typography)). |
 
 An "about" line, with what `renderer()` gave on a Windows desktop with `renderer = "auto"`, then `"vulkan"`:
@@ -1555,6 +1556,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.shortcutPressed(chord) -> bool` | Backs `shortcut()`: whether `chord` was pressed this frame, routed as an ImGui global shortcut (`ImGui::Shortcut`, `ImGuiInputFlags_RouteGlobal`). |
 | `native.requestFrame(seconds?)` | Backs `requestFrame()`. Note: **seconds**, where `requestFrame` takes ms. |
 | `native.textSize(text, style?, font?) -> w, h` | Backs `textSize()`. |
+| `native.openUrl(url) -> boolean` | Backs `openUrl()`. |
 | `native.setTitle(title)` | Backs `setTitle()`. |
 | `native.quit()` | Backs `quit()`. |
 | `native.reload()` | Backs `reload()`. |

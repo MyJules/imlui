@@ -14,6 +14,7 @@ import imgui;
 import imlui.lua.errors;
 import imlui.runtime.clock;
 import imlui.testing.expected_errors;
+import imlui.testing.test_platform;
 import imlui.testing.watch_input;
 import imlui.types.script_object;
 import imlui.types.type_builder;
@@ -210,6 +211,7 @@ void WatchSession::begin() {
         ImGuiIO& io = ImGui::GetIO();
         io.ClearInputKeys();
         io.ClearInputMouse();
+        useTestPlatform(); // each test: the window's own clipboard is the user's
     }
     if (!m_inputInstalled) {
         installWatchInput(m_options.activate);
