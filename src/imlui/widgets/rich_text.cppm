@@ -816,7 +816,7 @@ void RichText::trackPress(const Place& p, ImGuiID id, Events& events) {
         m_press = Press::None;
         return;
     }
-    if (g.DragDropActive || touch::owner() != 0) {
+    if (g.DragDropActive || touch::owner() != 0 || press::kept(id)) {
         m_press = Press::None;
         return;
     }

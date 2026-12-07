@@ -240,9 +240,10 @@ Card { dragValue = photo, dragging = false, opacity = function(self) return self
 - **Nested targets**: the innermost one under the pointer that takes it gets it. One that refuses leaves it to the
   target around it. Disabled elements, elements playing their `exit`, and what is behind a modal dialog get nothing.
 - **A drag starts** from a press that [goes to](#presses-and-clicks) the source itself, so a `Slider` in a draggable row
-  still slides. With a mouse or a pen it starts after 4dp, and the source isn't clicked then. A finger drags the source
-  after holding it for 0.4 s, or at once in a direction no [`ScrollView`](#scrollview) around it scrolls: scrolling a list
-  of draggable rows works as ever.
+  still slides. On a [selectable `Text`](#text--label) inside, dragging drags the source; a double click still selects a
+  word. With a mouse or a pen it starts after 4dp, and the source isn't clicked then. A finger drags the source after
+  holding it for 0.4 s, or at once in a direction no [`ScrollView`](#scrollview) around it scrolls: scrolling a list of
+  draggable rows works as ever.
 - **Near the edge of a scrolling view** (40dp) the view scrolls, and the wheel scrolls too. The source may be scrolled
   away, or removed: the drag goes on with its value.
 - **Escape cancels**, and nothing else sees that Escape (a `Dialog` stays open). So do Back, and the app losing the focus.

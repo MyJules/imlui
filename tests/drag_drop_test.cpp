@@ -562,3 +562,33 @@ TEST_F(DragDropTest, AFunctionBindingIsToldOnce) {
     mouse("'target'", 0);
     check("calls == 2");
 }
+
+TEST_F(DragDropTest, SelectableTextInsideASourceDragsIt) {
+    build(R"(
+        draggable = true
+        root = Column { spacing = 10,
+            Box { id = "source", width = 300, height = 40, dragging = false,
+                dragValue = function() return draggable and "x" end,
+                Text { "The quick brown fox", id = "text", selectable = true } },
+            Box { id = "target", width = 300, height = 100, onDropped = function(self, drop) got = drop.value end } }
+    )");
+    // Whether the pointer moves by little steps or at once past the distance the text selects from.
+    for (const std::string_view first : {"'text', 15, 8", "'text', 60, 8"}) {
+        SCOPED_TRACE(first);
+        run("got = nil");
+        press("'text', 10, 8");
+        mouse(first);
+        mouse("'text', 70, 8");
+        check("ids.source.dragging and ids.text:selectedText() == ''");
+        mouse("'target'");
+        mouse("'target'", 0);
+        check("got == 'x' and not ids.source.dragging and ids.text:selectedText() == ''");
+        m_h.renderFrames("root", 60); // not a double click
+    }
+    // Not draggable now: the text selects.
+    run("draggable = false");
+    press("'text', 1, 8");
+    mouse("'text', 70, 8");
+    mouse("'text', 70, 8", 0);
+    check("not ids.source.dragging and ids.text:selectedText() ~= ''");
+}

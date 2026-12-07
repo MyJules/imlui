@@ -33,6 +33,7 @@ import imlui.runtime.back_press;
 import imlui.runtime.context_key;
 import imlui.runtime.frame_request;
 import imlui.runtime.layout_box;
+import imlui.runtime.press_yield;
 import imlui.runtime.touch_scroll;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
@@ -258,6 +259,13 @@ void DragDrop::finishFrame(RenderHost& host, lua::State* state) {
 
 void DragDrop::tryStart(const Node& n, std::uint64_t key) {
     const ImGuiIO& io = ImGui::GetIO();
+    if (io.MouseClicked[0]) {
+        // On selectable text inside: it would take the press back to select, at about the distance a drag starts.
+        const lua::StackGuard guard{n.state()};
+        lua::checkstack(n.state(), 8);
+        n.push(luaui::keys::dragValue);
+        if (lua::toboolean(n.state(), -1)) press::keep();
+    }
     const bool finger = io.MouseSource == ImGuiMouseSource_TouchScreen;
     const float moved = std::sqrt(io.MouseDragMaxDistanceSqr[0]);
     if (finger) {
