@@ -151,7 +151,7 @@ the install either way.
 | option `IMLUI_DEV_PATHS_RELEASE_OK` (default `OFF`) | Silences the configure warning about `IMLUI_DEV_PATHS=ON` in a `Release` or `MinSizeRel` build ([Dev and ship builds](#dev-and-ship-builds)). |
 | option `IMLUI_EMBED_RESOURCES` (default: `OFF` with `IMLUI_DEV_PATHS` or `IMLUI_PACK_RESOURCES`, else `ON`) | Whether `imlui_add_resources` embeds the files: `OFF` in dev builds, so editing a resource needs no build; `ON` for a build you ship. `OFF` needs `IMLUI_DEV_PATHS=ON` or `IMLUI_PACK_RESOURCES=ON`. |
 | option `IMLUI_PACK_RESOURCES` (default `OFF`) | Ship the files as `.pak` archives next to the executables instead of embedding them ([Dev and ship builds](#dev-and-ship-builds)). As a subproject, the library's own files too (`imlui.pak`). |
-| option `IMLUI_LTO` (default: `ON` for an app's `Release` build with `IMLUI_DEV_PATHS=OFF` on Windows, else `OFF`) | Link-time optimization (clang's ThinLTO) of imlui, its vendored libraries and every target that links `imlui::imlui`: faster frames for a slower link. Needs lld. Untested on other systems. Leave it `OFF` for an imlui you install: its libraries would only link with the same clang. |
+| option `IMLUI_LTO` (default `OFF`) | Link-time optimization (clang's ThinLTO) of imlui, its vendored libraries and every target that links `imlui::imlui`: faster frames (about 17% in two of imlui-bench's scenes) for a slower build. For a `Release` build. Needs lld. Untested on other systems. Leave it `OFF` for an imlui you install: its libraries would only link with the same clang. |
 | cache variables `IMLUI_HOST_TOOLS_DIR`, `IMLUI_HOST_TOOLS_BUILD_DIR`, `IMLUI_HOST_C_COMPILER`, `IMLUI_HOST_CXX_COMPILER` | Cross-compiling: where the build-machine copies of the resource tools come from ([Android](#android)). |
 | variable `imlui_VERSION` | `0.1.0`: the `project()` version, or the found package's. |
 | options `IMLUI_BUILD_TESTS`, `IMLUI_INSTALL` | As a subproject (a, b): default `OFF` (`ON` when imlui is the top-level project). |
@@ -335,8 +335,7 @@ Scripts get the whole Lua `debug` library only in a dev build of imlui's own fil
 (`add_subdirectory`, FetchContent) and `IMLUI_DEV_PATHS=ON`; a build you ship, and every app built against an
 installed imlui (`find_package`), gives them `debug.traceback` alone. Set `EngineConfig::fullDebugLibrary` on the
 config `defaultConfig()` returns to choose yourself.
-An app's `Release` build with `IMLUI_DEV_PATHS=OFF` on Windows is also link-time optimized (`IMLUI_LTO`); a build folder
-configured before the option existed gets it on its next configure.
+For faster frames at the price of a slower build, add `-DIMLUI_LTO=ON` (link-time optimization) to a build you ship.
 `imlui_add_resources(... EMBED ON)` embeds one manifest whatever the option says (a test that runs an executable
 alone, say).
 
