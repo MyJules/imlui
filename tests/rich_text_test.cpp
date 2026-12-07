@@ -127,7 +127,7 @@ protected:
         run(std::format("native.injectTouch(1, '{}', {}, {})", phase, p.x, p.y));
         frames();
     }
-    [[nodiscard]] static std::string& clipboard() { return test::HeadlessFrame::clipboardText(); }
+    [[nodiscard]] static std::string clipboard() { return test::HeadlessFrame::clipboardText(); }
 
     std::unique_ptr<test::HeadlessFrame> m_h;
 };

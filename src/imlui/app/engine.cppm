@@ -80,6 +80,7 @@ import imlui.types.lua_definitions;
 import imlui.app.config;
 import imlui.app.host_settings;
 import imlui.app.lifecycle;
+import imlui.app.file_dialogs;
 import imlui.app.notifications;
 import imlui.app.file_snapshot;
 import imlui.app.reload_controls;
@@ -683,6 +684,8 @@ void Engine::shutdown() {
     // The platform's notifications: its connection (and Linux's listening thread) closed, shown ones stay. A tap from now
     // on isn't heard; a second run() initializes it again on its first notify().
     notifications::shutdown();
+    // A file dialog still open: its future is cancelled, while the state lives; its answer, if it still comes, is dropped.
+    file_dialogs::shutdown();
     // Still waiting: dropped, like the posts (a capture may post). Before the state closes: a dropped delay cancels
     // itself, which may resume a coroutine in it.
     clearMainTimers();
@@ -955,6 +958,8 @@ void Engine::renderTree() {
                                [this](lua::State* state) { m_renderer.renderChildren(luaui::Node{state, 1}); });
         lua::settop(m_state, 0);
     }
+    // A drag and drop's preview, over everything, and its end.
+    m_renderer.finishFrame(m_state);
     // A Back press nothing in the tree took: a text field, a menu, else the app's onBack handlers (ui.__back).
     if (back::finishFrame()) runBackHandlers();
 }

@@ -69,8 +69,8 @@ Each element has a short description, a props table, then **Signals** and **Two-
 
 ## Common props
 
-Every element takes these: the renderer handles them, whatever the type (`hovered`, `pressed`, a common `onClicked`
-and their handlers for the visual ones only).
+Every element takes these: the renderer handles them, whatever the type (`hovered`, `pressed`, a common `onClicked`,
+drag and drop and their handlers for the visual ones only).
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
@@ -85,6 +85,8 @@ and their handlers for the visual ones only).
 | `onPressedChanged` | function | — | `onPressedChanged(self, pressed)`, after `pressed` changed; asks for press tracking by itself. A Lua handler only. |
 | `onClicked` | function | — | *Visual elements whose type has no `onClicked` of its own* (a `Card`, a `Column`, `Text`, `Image`, ...): `onClicked(self, x, y)` on a click, a press and a release on the element's rect (out and back in before the release still clicks), with `x`, `y` in dp from its top-left corner, as on a `Canvas`. Presses that an item inside takes don't click it (see [Presses and clicks](#presses-and-clicks)); neither does a disabled or exiting element, nor a touch drag a scroll view took (past the touch slop). With one, the element is a keyboard stop: Tab reaches it (Material's focus ring around its rect) and Space or Enter clicks it, at its center. Types that declare their own (`Button`, `IconButton`, `ListItem`, `Chip`, `Canvas`, `NavigationItem`, `RadioButton`; the [signals table](#signals)) keep theirs, with their own arguments, and the renderer doesn't call it. A Lua handler only: `connect()` doesn't take it on such an element. |
 | `windowDrag` | bool | `false` | *Visual elements.* `true`: the element's rect is a **drag area** of a window without the system title bar ([`ApplicationWindow { titleBar = false }`](#applicationwindow)). A press there where nothing inside takes the pointer (a `Button`, a `TextField`, any control: an item ImGui reports hovered) moves the window, a double click maximizes or restores it, and a drag to a screen edge snaps it, as on a system title bar: the OS does all of it, through the window's hit test, which reads the drag areas the last frame rendered (see [Architecture](architecture.md#windows-without-a-title-bar)). Only the part in view counts (clipped by its window); none while the element exits; it stops being one on the frame it stops rendering or turns `false`. A [`TitleBar`](#titlebar) is one by itself. In a window with the system title bar it does nothing. |
+| `dragValue` | any | — | *Visual elements.* The element can be dragged to another one inside the app, as this value (a binding is read when the drag starts; `nil` or `false`: it can't be dragged). With `dragPreview`, `dragging` and `onDraggingChanged`: see [Drag and drop](#drag-and-drop). |
+| `onDropped` | function | — | *Visual elements.* `onDropped(self, drop)`: things can be dropped on the element, files and text from other programs and other elements' `dragValue`. With `onDragOver`, `dropHovered` and `onDropHoverChanged`: see [Drag and drop](#drag-and-drop). |
 | `tooltip` | string | — | A plain tooltip (inverse surface colors, `bodySmall`) on hover, also while disabled, placed at the element (centered on it, 4dp above it, below it when the window has no room above; it doesn't follow the mouse), and on an element with a common `onClicked` while Tab focuses it. None inside an exiting element. Read only while the element is hovered (or focused): a binding that formats the text costs nothing otherwise. |
 | `tooltipAppearance` | string | `"normal"` | The tooltip's look: `"normal"` or `"inverted"` (Fluent 2's inverted tooltip, dark in both themes; see [Theming](theming.md#the-fluent-design)). Material's plain tooltip is already the inverse surface, so it draws both alike. Another value is reported, and `"normal"` is used. Read with `tooltip`, only while it shows. |
 | `opacity` | number | `1` | *Visual elements.* 0 to 1 (clamped; a string Lua reads as a number, `"0.5"`, counts as that number, as for the sizes; anything else, or a value that isn't finite, counts as unset): fades everything the element draws, its child windows (`Card`, `ScrollView`, a `Box`'s layers) included. Nested opacities multiply. At `0` the element still lays out, renders and takes input: it is only invisible, so a transition can fade it in (use `visible = false` to remove it). |
@@ -195,6 +197,65 @@ was.
 
 **Not supported:** `pressed` from keys (Space or Enter click a focused element but don't press it), presses of the
 other mouse buttons, and `connect(el, "onClicked", fn)` on a type that doesn't declare `onClicked`.
+
+### Drag and drop
+
+An element with `onDropped` is a **target**: files and text dragged from other programs, and elements of the app, can be
+dropped on it. An element with `dragValue` is a **source**: it can be dragged to a target.
+
+```lua
+Card { dropHovered = false,
+       color = function(self) return self.dropHovered and "primaryContainer" or nil end,
+       onDragOver = function(self, drop) return drop.external or drop.value.kind == "photo" end,
+       onDropped = function(self, drop)
+           if drop.files then for _, path in ipairs(drop.files) do import(path) end
+           elseif drop.value then album:add(drop.value) end
+       end,
+       Text { "Drop photos here" } }
+
+Card { dragValue = photo, dragging = false, opacity = function(self) return self.dragging and 0.4 or 1 end,
+       dragPreview = function() return Image { source = photo.source, width = 96 } end,
+       Text { photo.name } }
+```
+
+| Prop | Type | On | Notes |
+|---|---|---|---|
+| `onDropped` | function | target | `onDropped(self, drop)`, for what was dropped. It makes the element a target. |
+| `onDragOver` | function | target | `onDragOver(self, drop)`: return `false` to refuse. Called on each frame something is over the element, and once more as it is dropped. An error refuses too. Without it, everything is taken. |
+| `dropHovered` | bool | target | *Two-way, opt-in*, as `hovered`: `true` while something the element takes is over it. `onDropHoverChanged(self, hovered)` follows it. |
+| `dragValue` | any | source | What is dragged: any Lua value (a function is a binding, read as the drag starts). `nil` or `false`: not draggable. |
+| `dragPreview` | element or function | source | What shows beside the pointer (above a finger): an element that is nowhere else, or a function called once as the drag starts that returns one. An element that fills is as wide as the source. Unset: a label with the element's `text`, or with the value when it is a string or a number, else an empty box of the element's size. |
+| `dragging` | bool | source | *Two-way, opt-in*: `true` from the start of the drag to its end. `onDraggingChanged(self, dragging)` follows it; `false` comes after the target's `onDropped`, and also when there was no drop. |
+
+`drop` is a table:
+
+| Field | |
+|---|---|
+| `x`, `y` | Where it is, dp from the target's top-left corner. |
+| `value`, `source` | An element of the app was dragged: its `dragValue`, and the element. |
+| `external` | `true`: it comes from another program. |
+| `files` | Paths, when it was files (and folders). Only in `onDropped` and the last `onDragOver`: the system doesn't say earlier what is dragged. [`readFile`](lua-api.md#file-dialogs-and-the-users-files) reads them. |
+| `text` | The text, when it was text. As `files`, only once it is dropped. |
+
+- **Nested targets**: the innermost one under the pointer that takes it gets it. One that refuses leaves it to the
+  target around it. Disabled elements, elements playing their `exit`, and what is behind a modal dialog get nothing.
+- **A drag starts** from a press that [goes to](#presses-and-clicks) the source itself, so a `Slider` in a draggable row
+  still slides. With a mouse or a pen it starts after 4dp, and the source isn't clicked then. A finger drags the source
+  after holding it for 0.4 s, or at once in a direction no [`ScrollView`](#scrollview) around it scrolls: scrolling a list
+  of draggable rows works as ever.
+- **Near the edge of a scrolling view** (40dp) the view scrolls, and the wheel scrolls too. The source may be scrolled
+  away, or removed: the drag goes on with its value.
+- **Escape cancels**, and nothing else sees that Escape (a `Dialog` stays open). So do Back, and the app losing the focus.
+- **No highlight of its own**: a target shows `dropHovered` as it likes. The mouse shows "not allowed" over what doesn't
+  take an app's element.
+- The system lets the user drop on the window only once a target was on screen.
+
+**Not supported**: dragging out to other programs (SDL has no way to), dropping anything but files and text, dragging with
+the keyboard (offer a menu or buttons as well), and `connect()` on these handlers. On Linux it depends on the desktop what
+can be dropped; on Android other apps rarely offer anything.
+
+**Cost.** An element with neither `dragValue` nor `onDropped` pays nothing
+([how](architecture.md#how-the-common-props-work)).
 
 ### Transitions
 

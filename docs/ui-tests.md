@@ -38,9 +38,10 @@ For every test the runner:
 1. creates a fresh harness and Lua state (the built-in elements, then the app's types), with `ui.storage` in a new
    temporary folder, removed afterwards;
 2. mounts the app's files and the test files;
-3. pins the wall clock (`os.time`, `os.date`: see **Time** below) and turns on the stand-in for `openAppSettings()`
-   (`native.injectOpenAppSettings(true)`: nothing in a test opens the OS's settings). The clipboard is the test's own,
-   empty at its start, and a URL (a `Link`, `openUrl()`) is not opened, in `--watch` too;
+3. pins the wall clock (`os.time`, `os.date`: see **Time** below) and turns on the stand-ins for `openAppSettings()`
+   and the file dialogs (`native.injectOpenAppSettings(true)`, `native.injectFileDialogs(true)`: nothing in a test opens
+   the OS's settings or a dialog), and gives the test an empty clipboard of its own (`native.injectClipboard(true)`:
+   the user's is neither read nor changed). A URL (a `Link`, `openUrl()`) is not opened, in `--watch` too;
 4. loads the app's entry script (`app:/main.lua`), whose result is the root it renders, with the snackbars and other
    overlays, in a 1280 x 800 display at a DPI scale of 1;
 5. loads the test file (its top level runs again for every test, so it serves as a "before each") and runs the test.
@@ -233,7 +234,8 @@ hidden page.
 | `t:click(target, opts?)` | A left click at the target's center, or `opts.x`, `opts.y` dp from its top-left: move, press, release, a frame each. |
 | `t:doubleClick(target, opts?)` | Two clicks. |
 | `t:hover(target, opts?)` | Moves the mouse over it. |
-| `t:drag(from, to, opts?)` | Presses on `from`, moves to `to` (a target, or `{ dx =, dy = }` in dp) in `opts.steps` (5) moves, releases. |
+| `t:drag(from, to, opts?)` | Presses on `from`, moves to `to` (a target, or `{ dx =, dy = }` in dp) in `opts.steps` (5) moves, releases. `opts.touch`: with a finger, which holds still for 500 ms first (so it drags a [`dragValue`](elements.md#drag-and-drop) in a scrolling list); `opts.hold` sets those ms, for the mouse too. `opts.during()` is called before the release: `{ during = function() t:press("Escape") end }` cancels the drag. |
+| `t:drop(target, content, opts?)` | Drops `{ files = { paths } }` or `{ text = "..." }` from another program on the target: over it for a frame, then `opts.during()`, then the drop. `nil`: it leaves again without a drop. The files needn't exist. |
 | `t:scroll(target, dy, opts?)` | Turns the wheel over it by `dy` notches (positive scrolls down). |
 | `t:press(combo, ...)` | Presses and releases each key combination in turn: `"Enter"`, `"Ctrl+S"`, `"Shift+Tab"`. Keys are ImGui key names, as for `native.injectKey`; modifiers `Ctrl`, `Shift`, `Alt`. |
 | `t:type(text)`, `t:type(target, text)` | Types `text` (into the focused item, or clicks `target` first). |
@@ -246,6 +248,8 @@ hidden page.
 | *(a phone's bars)* | No `t:` action: `native.injectSafeArea(top, right, bottom, left)` (dp) gives the app the [safe area](elements.md#the-safe-area) of a phone from the next frame on, and `t:frames(1)` lays it out there; `t:resize(411, 914)` with `native.injectSafeArea(48, 0, 24, 0)` is a portrait phone with gesture navigation. `t:resize(914, 411)` with `native.injectSafeArea(24, 48, 0, 48)` is the same phone in landscape, its camera cutout on the left and three-button navigation on the right (a [`NavigationSuite`](elements.md#navigationsuite) shows its rail there). Each test starts without. |
 | *(a phone's keyboard)* | No `t:` action: `native.injectKeyboard(300)` brings up an [on-screen keyboard](elements.md#the-on-screen-keyboard) 300dp high from the next frame on: the content lays out above it, and the field being typed in (`t:click` it first) scrolls into view, as on a phone; `native.injectKeyboard(nil)` takes it down. Each test starts without. |
 | *(a phone's settings)* | No `t:` action: the runner records [`openAppSettings(name)`](lua-api.md#permissions) instead of opening the OS's settings page (`native.injectOpenAppSettings(true)`, on for every test, headless and in watch mode), and it returns `true`. `native.openedAppSettings()` is what it was asked for, oldest first (`{ "location", false }`: `false` for no name); each test starts with an empty list, and `native.injectOpenAppSettings(true)` empties it. `native.injectOpenAppSettings(false)` would open the real page again. A name it doesn't know still raises. |
+| *(file dialogs)* | No `t:` action: [`pickFile()`](lua-api.md#file-dialogs-and-the-users-files) and the others show nothing and wait for the test (`native.injectFileDialogs(true)`, on for every test). `native.openFileDialog()` is what was asked for (`{ kind = "save", name = "notes.txt", filters = {...} }`, `nil` when none is open), `native.answerFileDialog(path)` picks a path, or a list of them; `native.answerFileDialog(nil)` cancels, `native.answerFileDialog(nil, "why")` fails. |
+| *(clipboard)* | No `t:` action: a test sets and reads [the clipboard](lua-api.md#clipboard) with the same functions as the app (`setClipboardText("x")`, then `t:press("Ctrl+V")` in a field). It is the test's own (`native.injectClipboard(true)`, on for every test), never the user's, and starts empty. |
 | `t:snapshot(name, opts?)` | Renders a frame and compares it, whole or `opts.target`'s rect, with its golden image: see [Screenshots](#screenshots). |
 | `t:expectError(text, fn)` | Runs `fn(t)` and a frame, expecting the app to report a script error containing `text` (a handler or binding that raises, `ui.reportError`): it doesn't fail the test, and its messages are returned. The test fails when none comes, or when another error does. |
 | `t:log(...)` | Logs at info level, prefixed with the test's name. |

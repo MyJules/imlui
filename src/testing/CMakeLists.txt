@@ -8,7 +8,7 @@
 #   imlui.testing.watch_overlay   the watch mode's overlay (UiTestOverlay): the pointer, the target, the caption
 #   imlui.testing.watch_input     the watch mode's hold on the real input (an SDL event filter, the pointer)
 #   imlui.testing.rasterizer      rasterize(): ImGui's draw data drawn on the CPU, deterministically (screenshots)
-#   imlui.testing.test_platform   a test's own clipboard, and URLs noted instead of opened
+#   imlui.testing.test_platform   URLs a test opens are noted instead of opened
 #   imlui.testing.png             PNG files of those images (stb_image_write, wrapped by wrap/stb_image_write.cppm)
 #   imlui.testing.snapshots       t:snapshot's side: the captured frame compared with a golden PNG
 #   imlui.testing                 the umbrella of the harness and the runner

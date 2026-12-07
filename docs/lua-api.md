@@ -230,7 +230,9 @@ Every visual element also takes the renderer's pointer props ([common props](ele
 (two-way, opt-in: `pressed = bind(s, "down")` gets the write), and, on a type without an `onClicked` of its own,
 `onClicked(self, x, y)` for a click on its rect (x, y in dp from its top-left corner). A press goes to the innermost
 element that takes it: a `Button` in a clickable `Card` clicks the button only
-([Presses and clicks](elements.md#presses-and-clicks)). These are Lua handlers only: `connect` doesn't take them.
+([Presses and clicks](elements.md#presses-and-clicks)). `onDropped(self, drop)` and `dragValue` are for
+[drag and drop](elements.md#drag-and-drop), of files and text from other programs too. These are Lua handlers only:
+`connect` doesn't take them.
 
 ```lua
 Card { onClicked = function(self, x, y) s.selected = self end, pressed = bind(s, "cardDown"),
@@ -1010,6 +1012,94 @@ notification server has none (`notify` returns `nil`).
 UI tests replace the platform with [`native.injectNotifications(true)`](#native) (nothing shows on the desktop), read
 what is shown with `native.shownNotifications()` and tap with `native.injectNotificationTap(id)`.
 
+## Clipboard
+
+Text on the system's clipboard. A [`TextField`](elements.md#textfield--textarea) copies and pastes by itself (Ctrl+C, Ctrl+X, Ctrl+V);
+these are for a button or a shortcut of the app's own.
+
+| Function | Description |
+|---|---|
+| `clipboardText() -> string` | The text on it (UTF-8, lines ending in `"\n"`), `""` when it holds none. Read it when the user pastes, not in a binding: Android tells the user when an app reads it. |
+| `setClipboardText(text) -> bool` | Puts `text` on it, in place of what it holds. `false` when the system refuses. |
+| `hasClipboardText() -> bool` | Whether there is text, without reading it. A binding may ask: a change by another program renders a frame. |
+
+```lua
+Button { text = "Copy link", onClicked = function() setClipboardText(link); snackbar("Copied") end }
+Button { text = "Paste", enabled = function() return hasClipboardText() end,
+         onClicked = function() note.text = clipboardText() end }
+```
+
+Text only: no images, files or other formats. Android and Wayland let only the focused app read it. UI tests have a
+clipboard of their own, empty at the start of each test ([`native.injectClipboard`](#native)): the user's isn't touched.
+
+## File dialogs and the user's files
+
+The system's own dialogs to open and save files, over the app's window and modal to it. Each returns a
+[future](#async) of what the user chose, and `nil` when they cancelled:
+
+```lua
+local images = { name = "Images", extensions = { "png", "jpg" } }
+
+local import = async(function()
+    local path = await(pickFile { title = "Import a picture", filters = { images, { name = "All files", extensions = { "*" } } } })
+    if path == nil then return end -- cancelled
+    local bytes, err = readFile(path)
+    if bytes == nil then snackbar(err) else addPicture(path, bytes) end
+end)
+
+local export = async(function()
+    local path = await(pickSaveFile { name = "notes.txt", filters = { { name = "Text", extensions = { "txt" } } } })
+    if path then
+        local ok, err = writeFile(path, notes.text)
+        snackbar(ok and "Saved" or err)
+    end
+end)
+
+Button { text = "Import...", onClicked = function() import() end }
+```
+
+| Function | Description |
+|---|---|
+| `pickFile(options?) -> future` | Asks for a file to open. The value is its path, or `nil`. |
+| `pickFiles(options?) -> future` | The same for several files: a list of paths, or `nil`. |
+| `pickSaveFile(options?) -> future` | Asks where to save: the path, or `nil`. The file isn't made. The dialog asks before an existing file is replaced. |
+| `pickFolder(options?) -> future` | Asks for a folder. |
+| `readFile(path) -> string \| nil, message` | A file's contents, whole (any bytes). |
+| `writeFile(path, bytes) -> true \| false, message` | Replaces a file's contents, or makes the file. Written to a temporary file next to it that then takes its place, so a crash or a full disk leaves the old contents; in place where the folder takes no new files. |
+
+The options, all optional:
+
+| Option | Description |
+|---|---|
+| `filters` | The file types offered, a list of `{ name = "Images", extensions = { "png", "jpg" } }`; `"*"` is every file. Not for `pickFolder`. They help the user, they don't promise anything: a user can still pick or type another name. |
+| `folder` | The folder it opens in. Without one, or when it isn't there, the system decides (mostly the last one used). |
+| `name` | `pickSaveFile` only: the name suggested. Give it its extension: no system but macOS is sure to add one to what the user types. |
+| `title` | The dialog's title. |
+
+**A cancel is not an error**: the future is done, with `nil`. It fails, with a message, only when the system can't show
+the dialog. A wrong or unknown option raises an error at the caller's line.
+
+**One dialog at a time.** A call while one is open settles at once with `nil` and shows nothing (a second press on the
+button). `f:cancel()`, a hot reload and the app's end drop the answer, but no system lets a program close the dialog: it
+stays until the user closes it (at the app's end, with the process), and counts as open until then.
+
+**Paths** are absolute and UTF-8, with the system's separators. `readFile` and `writeFile` take any absolute path, such
+as a dropped file's, and refuse a relative one. They are for the user's files: the app's own are its
+[resources](#resources) and its [storage](#storage). Use them rather than Lua's `io`, which on Windows opens no file whose name
+isn't in the old code page and on Android can't open what the picker gives. Both work at once, on the UI's thread: for very
+large files, write a C++ method that returns a [future](extending.md).
+
+| | Dialog | Notes |
+|---|---|---|
+| Windows | The Explorer dialog | |
+| macOS | A sheet on the window | All filters apply together, there is no list to choose from. *Untested.* |
+| Linux | The desktop portal's, else `zenity` | Fails when neither is there. *Untested.* |
+| Android | The system's file picker | The paths are `content://` URIs: `readFile` and `writeFile` take them, nothing else does, and the URI says nothing about the name. The app may use it for this run only. `folder`, `title` and `name` are ignored, and `pickFolder` fails. *Untested.* |
+| iOS | None: the futures fail | |
+
+UI tests never show a dialog: see [`native.injectFileDialogs`](#native), which the UI test runner turns on for every
+test.
+
 ## Theme
 
 See [Theming](theming.md) for the table fields and the color roles.
@@ -1542,6 +1632,14 @@ it. The ones not wrapped are marked **native only**.
 | `native.injectNotifications(on)` | **Native only.** Replaces the platform's notifications with an in-memory one (UI tests, tools): always available, shows nothing on the desktop; `native.injectNotifications(false)` gives the platform's back, and what the in-memory one showed is forgotten. A new Lua state starts without. |
 | `native.injectNotificationTap(id) -> bool` | **Native only.** The user taps the notification `id`, as the platform reports it: its handlers run at the next frame. `false` when this run doesn't show a notification with that id. |
 | `native.shownNotifications() -> list` | **Native only.** The notifications this run shows (shown, not cancelled, tapped or forgotten), oldest first: `{ { id, title, text, payload? }, ... }`. |
+| `native.clipboardText()`, `native.hasClipboardText()` | Same as `clipboardText()` and `hasClipboardText()`. |
+| `native.setClipboardText(text) -> bool \| nil, message` | Backs `setClipboardText()`: `nil` and the message for a bad argument, which the prelude raises at the caller's line. |
+| `native.injectClipboard(on)` | **Native only.** With `true`, an in-memory clipboard, empty, in place of the system's, for scripts and for text fields (UI tests; the runner does it for every test). `false` or a new Lua state: the system's again. Without a window there is only the in-memory one. |
+| `native.pickFile`, `native.pickFiles`, `native.pickSaveFile`, `native.pickFolder` | Back `pickFile()` and the others: the future, or `nil` and the message of a bad option, which the prelude raises at the caller's line. |
+| `native.readFile(path)`, `native.writeFile(path, bytes)` | Back `readFile()` and `writeFile()`: the result, or `nil`, a message, and `true` when an argument was bad. |
+| `native.injectFileDialogs(on)` | **Native only.** With `true`, the file dialogs are shown nowhere: one that the app asks for stays open until `answerFileDialog` (UI tests). `false` or a new Lua state: the system's again; an injected one still open is cancelled. |
+| `native.openFileDialog() -> table?` | **Native only.** The injected dialog that is open: `{ kind = "file" \| "files" \| "save" \| "folder", filters, folder?, name?, title? }`, else `nil`. |
+| `native.answerFileDialog(answer, error?) -> bool` | **Native only.** Closes the injected dialog: with a path, a list of paths, `nil` (the user cancelled), or `nil` and an error message (the system couldn't show it). `false` when none is open. |
 | `native.setWindowSize(w, h)` | Backs `setWindowSize()`. |
 | `native.minimizeWindow()` | Backs `minimizeWindow()`. |
 | `native.maximizeWindow()` | Backs `maximizeWindow()`. |
@@ -1570,6 +1668,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.injectLifecycle(event, ms?)` | **Native only.** Simulates the OS's lifecycle event `event`, `"background"`, `"foreground"`, `"lowMemory"` or `"terminating"`, after `ms` milliseconds (a C++ timer: it fires in the background too), else once the current call is over (between frames). In an app it goes through SDL as a phone's would (its event watch: no frame in the background, a frame when back); in the [UI tests](ui-tests.md)' harness the hooks and saves run before the next frame, and the frames go on as the test renders them. An unknown name or a negative delay raises an error. |
 | `native.injectText(text)` | **Native only.** Feeds ImGui typed characters (a UTF-8 string) for scripted UI tests, as a backend's text input event: the focused text field inserts them on the next frame. Keys that edit or move (`"Backspace"`, `"Enter"`, arrows) go through `injectKey`. A non-string raises an error. Starts the settle period. |
 | `native.injectTouch(id, phase, x, y, pressure?)` | **Native only.** Feeds a finger event for scripted UI tests, as SDL sends one: `id` an integer finger, `phase` `"down"`, `"move"`, `"up"` or `"cancel"`, a position in window coordinates, `pressure` 0..1 (default 1). The first finger down while no other is also moves ImGui's mouse as a touch screen, like SDL's touch mouse, so widgets and touch scrolling see it; when it lifts (`"up"`, `"cancel"`) the mouse goes away after the release, as for a real finger, so nothing stays hovered. A bad argument raises an error. Starts the settle period. See [Development](development.md#scripted-ui-tests). |
+| `native.injectDrop(phase, x, y, content?)` | **Native only.** Something another program drags over the window, for scripted UI tests (`t:drop`): `phase` `"over"`, `"drop"` or `"leave"` (no position), a position in window coordinates, and with `"drop"` what it is: `{ files = { paths } }` or `{ text = "..." }`. See [Drag and drop](elements.md#drag-and-drop). |
 | `native.injectPen(x, y, opts?)` | **Native only.** Feeds one pen update for scripted UI tests, as SDL sends it, with the pen's mouse (the tip is the left button). `opts`: `down`, `pressure` (default 1 while down, 0 up), `tiltX`, `tiltY`, `rotation`, `distance`, `slider`, `tangentialPressure`, `eraser`, `barrel`; a field left out keeps its last value. `{ proximity = false }` takes the pen away (lifting it first). Starts the settle period. |
 | `native.pen() -> table?` | **Native only.** The pen as this frame's events left it: `{ x, y, down, pressure, tiltX, tiltY, rotation, distance, slider, tangentialPressure, eraser, barrel }` with `x`, `y` in dp from the window's top-left, pressure 0..1, tilts -90..90 degrees; `nil` when no pen is near the tablet. |
 | `native.touches() -> list` | **Native only.** The fingers on the screen after this frame's events, in the order they went down: `{ { id, x, y, pressure }, ... }`, in dp from the window's top-left. |

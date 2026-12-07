@@ -28,7 +28,8 @@
 //
 // Isolation: what one test does must not reach the next. A harness starts from the platform's input at rest (no pointer
 // samples, finger, touch gesture or keyboard: pointer::reset(), touch::reset(), keyboard::reset(), as the window's
-// input would be in a new process), and its new ImGui context gets a key of its own (imlui.runtime.context_key) however
+// input would be in a new process) and an empty clipboard of its own (imlui.platform.clipboard; the user's is never
+// touched), and its new ImGui context gets a key of its own (imlui.runtime.context_key) however
 // the allocator places it, so no per-context store takes it for the one before. When it goes it restores the default
 // theme if one was applied or left pending while it ran (the theme is global: a test's `theme { design = "fluent" }`
 // would otherwise style every later test), and forgets its context's key.
@@ -68,8 +69,10 @@ import imlui.runtime.main_timers;
 import imlui.runtime.owned_windows;
 import imlui.runtime.safe_area;
 import imlui.runtime.touch_scroll;
+import imlui.input.drop_input;
 import imlui.input.keyboard;
 import imlui.input.pointer_input;
+import imlui.platform.clipboard;
 import imlui.runtime.context_key;
 import imlui.runtime.keyboard_reveal;
 import imlui.ui.renderer;
@@ -169,7 +172,7 @@ public:
 
     /// What was copied (Ctrl+C in a field or a selectable Text): the harness has a clipboard of its own, empty at
     /// first, and never touches the user's.
-    [[nodiscard]] static std::string& clipboardText();
+    [[nodiscard]] static std::string clipboardText();
     /// The URLs opened (a Link, ui.openUrl()): nothing is opened for real.
     [[nodiscard]] static std::vector<std::string>& openedUrls();
     /// The image cache the Image elements draw from (decoding from resources()), like the Engine's.
@@ -298,11 +301,14 @@ HeadlessFrame::HeadlessFrame(Options options) : m_options{std::move(options)} {
     pointer::reset();
     touch::reset();
     keyboard::reset();
+    drop::reset();
     m_themeGeneration = themeGeneration();
+    platform::injectClipboard(true); // an empty one of the test's own, never the user's
     m_context = ImGui::CreateContext();
+    platform::useClipboard();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
-    useTestPlatform(); // a test never touches the user's clipboard, nor opens a browser
+    useTestPlatform(); // a test never opens a browser
     io.DisplaySize = {m_options.width, m_options.height};
     io.DeltaTime = m_options.deltaTime;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;      // like the platform window
@@ -335,6 +341,7 @@ HeadlessFrame::~HeadlessFrame() {
     pointer::reset();
     touch::reset();
     keyboard::reset();
+    drop::reset();
     luaui::clearErrors();
     clearFrameRequests();
     // As the Engine's shutdown: the background pool stopped (its workers joined, or detached when a task doesn't
@@ -350,7 +357,7 @@ TypeRegistry& HeadlessFrame::types() { return m_types; }
 Resources& HeadlessFrame::resources() { return m_resources; }
 const std::set<std::string>& HeadlessFrame::loadedResources() const { return m_loaded; }
 
-std::string& HeadlessFrame::clipboardText() { return testing::clipboardText(); }
+std::string HeadlessFrame::clipboardText() { return platform::clipboardText(); }
 std::vector<std::string>& HeadlessFrame::openedUrls() { return testing::openedUrls(); }
 int HeadlessFrame::frames() const { return m_frames; }
 void HeadlessFrame::advanceTime(double seconds) {
@@ -556,6 +563,8 @@ void HeadlessFrame::renderFrame(std::string_view root) {
                                    [this](lua::State* state) { m_renderer.renderChildren(luaui::Node{state, 1}); });
         lua::settop(m_state, top);
     }
+    // A drag and drop's preview, over everything, and its end.
+    m_renderer.finishFrame(m_state);
     // A Back press nothing in the tree took: a text field, a menu, else the app's onBack handlers, like the Engine.
     if (back::finishFrame()) {
         constexpr std::string_view back = R"(local back = require("imlui").__back; if back then back() end)";

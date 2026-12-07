@@ -45,6 +45,13 @@
 ---Options of `t:drag`.
 ---@class uitest.DragOptions: uitest.PointOptions
 ---@field steps? integer moves between press and release, a frame each (default 5)
+---@field touch? boolean with a finger instead of the mouse
+---@field hold? number how long it holds still before it moves, in ms (default 0; 500 with `touch`, which picks up an element with `dragValue` in a scroll view)
+---@field during? fun() called after the moves, before the release: to look at what shows meanwhile, or to cancel the drag
+
+---Options of `t:drop`.
+---@class uitest.DropOptions: uitest.PointOptions
+---@field during? fun() called while it is over the target, before the drop
 
 ---Options of `t:snapshot`.
 ---@class uitest.SnapshotOptions
@@ -121,6 +128,13 @@ function T:hover(target, opts) end
 ---@param to uitest.Target|{ dx?: number, dy?: number }
 ---@param opts? uitest.DragOptions
 function T:drag(from, to, opts) end
+
+---Drops files or text from another program on the target: over it for a frame, then the drop. `content` nil: it leaves
+---the window again without a drop. The files needn't exist.
+---@param target uitest.Target
+---@param content? { files: string[] }|{ text: string }
+---@param opts? uitest.DropOptions
+function T:drop(target, content, opts) end
 
 ---Turns the mouse wheel over the target by `dy` notches (positive scrolls down).
 ---@param target uitest.Target
