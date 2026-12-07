@@ -40,6 +40,7 @@ import imlui.ui.elements.plot;
 import imlui.ui.elements.progress_bar;
 import imlui.ui.elements.radio_button;
 import imlui.ui.elements.radio_group;
+import imlui.ui.elements.rectangle;
 import imlui.ui.elements.row;
 import imlui.ui.elements.scroll_view;
 import imlui.ui.elements.section;
@@ -126,6 +127,7 @@ void registerBuiltinTypes(TypeRegistry& types) {
     types.registerType<Separator>("Separator");
     types.registerType<Divider>("Divider");
     types.registerType<Spacer>("Spacer");
+    types.registerType<Rectangle>("Rectangle");
 
     // Buttons and selection controls
     types.registerType<Button>("Button");

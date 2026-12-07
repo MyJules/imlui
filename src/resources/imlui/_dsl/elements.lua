@@ -592,7 +592,7 @@ local BUILTIN = {
     "TopAppBar", "NavigationItem", "NavigationBar", "NavigationRail", "NavigationSuite", "ModalNavigationDrawer",
     "MenuBar", "Menu", "MenuItem",
     -- text & decoration
-    "Text", "Label", "Icon", "Image", "Link", "Separator", "Divider", "Spacer",
+    "Text", "Label", "Icon", "Image", "Link", "Separator", "Divider", "Spacer", "Rectangle",
     -- controls
     "Button", "IconButton", "Checkbox", "Switch", "RadioButton", "RadioGroup", "Chip", "SegmentedButton", "ListItem",
     "Slider", "SpinBox", "TextField", "TextArea", "ComboBox", "ColorPicker",

@@ -1632,6 +1632,7 @@ TEST_F(LayoutTest, FillAndFillMinusWidthsAreTheSameForEveryElement) {
         "Canvas { width = W, height = 10 }",
         "Row { width = W, Spacer { fill = true } }",
         "Spacer { width = W }",
+        "Rectangle { width = W, height = 10 }",
         "TopAppBar { width = W }",
         "NavigationBar { width = W }",
     };
@@ -2066,6 +2067,7 @@ TEST_F(LayoutTest, IntrinsicSizesAreWhatTheElementsRender) {
             Button { "Wide", width = 200, height = 50 }, Button { "fill", fillWidth = true },
             Button { "minus", width = -40 }, IconButton { "menu" },
             Spacer {}, Spacer { width = 30, height = 12 }, Spacer { fill = true }, Spacer { width = -30, height = 4 },
+            Rectangle {}, Rectangle { width = 30, height = 12.5 }, Rectangle { width = -30, height = 4, borderWidth = 1 },
             Link { "imlui", url = "https://example.com" },
             Checkbox { "Check" }, Checkbox {}, Switch { "Wi-Fi" }, Switch {}, RadioButton { "One" },
             RadioGroup { model = { "a", "bb", "ccc" } }, RadioGroup { model = { "a", "bb" }, horizontal = true },

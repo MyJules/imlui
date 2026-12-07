@@ -152,6 +152,37 @@ local function cards(count)
     }
 end
 
+-- Small rounded squares, all laid out on top of each other in the middle (a column whose spacing takes back each one's
+-- height) and moved away from there by `offsetX` and `offsetY` while animating. `element(i, props)` builds one.
+local squareSize = 16
+local squareColors = { "primary", "secondary", "tertiary", "error" }
+local function squares(count, element)
+    return Box {
+        height = 660,
+        Column {
+            anchor = "center", spacing = -squareSize,
+            Repeater {
+                model = function() return count end,
+                delegate = function(i)
+                    return element {
+                        width = squareSize, height = squareSize, rounding = 4, color = squareColors[i % 4 + 1],
+                        offsetX = function() return math.cos(i * 0.1 + s.tick * 0.02) * (40 + i % 480) end,
+                        offsetY = function() return math.sin(i * 0.13 + s.tick * 0.02) * (40 + i % 280) end,
+                    }
+                end,
+            },
+        },
+    }
+end
+local function rectangles(count) return squares(count, Rectangle) end
+-- The same squares as Cards, each an ImGui child window.
+local function cardboxes(count)
+    return squares(count, function(props)
+        props.variant, props.padding = "filled", 0
+        return Card(props)
+    end)
+end
+
 -- `controls`, plus a Loader whose item function builds a new Text on every call: the old item is dropped every frame
 -- (the cost of a container that drops content while a Timer ticks, see ui.__tick).
 local function loader(count)
@@ -164,12 +195,13 @@ end
 
 local builders = {
     tiles = tiles, controls = controls, eager = eager, listview = list, table = tableView, nested = nested,
-    plots = plots, cards = cards, loader = loader,
+    plots = plots, cards = cards, rectangles = rectangles, cardboxes = cardboxes, loader = loader,
 }
 
 stress = {
     s = s,
-    scenarios = { "tiles", "controls", "eager", "listview", "table", "nested", "plots", "cards", "loader" },
+    scenarios = { "tiles", "controls", "eager", "listview", "table", "nested", "plots", "cards", "rectangles",
+                  "cardboxes", "loader" },
     -- `content`: the scenario's element, when page.lua builds it (scenarios whose code must run in a UI script's own
     -- environment); otherwise the builder of `name` builds it.
     build = function(name, count, content)

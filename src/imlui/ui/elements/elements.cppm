@@ -38,6 +38,7 @@ export import imlui.ui.elements.plot;
 export import imlui.ui.elements.progress_bar;
 export import imlui.ui.elements.radio_button;
 export import imlui.ui.elements.radio_group;
+export import imlui.ui.elements.rectangle;
 export import imlui.ui.elements.row;
 export import imlui.ui.elements.scroll_view;
 export import imlui.ui.elements.section;
