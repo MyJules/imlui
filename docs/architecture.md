@@ -580,8 +580,15 @@ measured on release builds 6 s after the start (December 2026, an NVIDIA RTX 507
 | imlui-steam, Direct3D 12 | 0.45 s | 124 MB | 55 MB |
 | imlui-steam, Vulkan | 0.51 s | 224 MB | 120 MB |
 
-So a higher start (about 15 MB of working set on a small app, 3 MB on imlui-steam) and 0.2 s more to open, for
-memory that doesn't grow. `"auto"` names Direct3D 12 rather than `"gpu"`: SDL may pick Vulkan, which costs about
+Most of Direct3D 12's extra time to open in this table is gone since on Windows 11. SDL created a device only to look at
+its features, threw it away and created the real one, each taking as long. `GpuBackend::create` now sets
+`SDL_PROP_GPU_DEVICE_CREATE_D3D12_ALLOW_FEWER_RESOURCE_SLOTS_BOOLEAN` (at most 8 storage resources across the shader
+stages; ImGui's shaders have none), with which SDL skips the first one there. From the process's start to the first
+frame shown, imlui-bench's `idle` scene, medians of 12 runs: 427 → 288 ms, and 236 ms with OpenGL. Windows 10 still
+creates both.
+
+So a higher start (about 15 MB of working set on a small app, 3 MB on imlui-steam) and 0.05 s more to open (0.2 s on
+Windows 10), for memory that doesn't grow. `"auto"` names Direct3D 12 rather than `"gpu"`: SDL may pick Vulkan, which costs about
 twice as much. An app that wants the smallest start asks for `renderer = "opengl"`. macOS is the next platform where
 SDL_GPU (Metal) should become the default, once checked there: Apple's OpenGL is deprecated.
 

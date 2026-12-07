@@ -88,8 +88,8 @@ GraphicsApi defaultGraphicsApi() {
 #elif defined(_WIN32)
     // SDL_GPU on Direct3D 12. Its swapchain waits for the display asleep, where NVIDIA's OpenGL driver spins a whole
     // core while something animates, and its memory stays flat, where OpenGL's driver keeps a framebuffer pool per
-    // window size and creeps by a few MB an hour (the soak tests). It costs about 0.2 s more to open and up to 15 MB of
-    // working set. Named rather than "gpu": SDL may pick Vulkan, about twice Direct3D 12's memory. See
+    // window size and creeps by a few MB an hour (the soak tests). It costs about 0.05 s more to open (0.2 s before
+    // Windows 11: GpuBackend::create()) and up to 15 MB of working set. Named rather than "gpu": SDL may pick Vulkan, about twice Direct3D 12's memory. See
     // docs/architecture.md (Renderers, the default).
     return GraphicsApi::Direct3D12;
 #else
