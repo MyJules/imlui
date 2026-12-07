@@ -153,11 +153,15 @@ function(imlui_add_smoke_test name)
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/smoke_run.cmake)
     set_tests_properties(${name} PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 endfunction()
-# The renderer the smoke app's root asks for (none: `auto`, which is OpenGL 3.3 on every platform,
-# defaultGraphicsApi()), then each renderer by IMLUI_RENDERER. The SDL_GPU ones fail on a machine whose GPU SDL_GPU
+# The renderer the smoke app's root asks for (none: `auto`, Direct3D 12 on Windows and OpenGL 3.3
+# elsewhere, defaultGraphicsApi()), then each renderer by IMLUI_RENDERER. The SDL_GPU ones fail on a machine whose GPU SDL_GPU
 # can't drive with that driver (the window would fall back to OpenGL and log another renderer); Direct3D 12 is Windows
 # only.
-imlui_add_smoke_test(smoke.imlui_smoke_host EXPECT_RENDERER "renderer: OpenGL 3.3")
+if(WIN32)
+    imlui_add_smoke_test(smoke.imlui_smoke_host EXPECT_RENDERER "renderer: SDL_GPU direct3d12")
+else()
+    imlui_add_smoke_test(smoke.imlui_smoke_host EXPECT_RENDERER "renderer: OpenGL 3.3")
+endif()
 imlui_add_smoke_test(smoke.opengl RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3")
 imlui_add_smoke_test(smoke.gpu RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU ")
 if(WIN32)

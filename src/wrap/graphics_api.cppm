@@ -85,11 +85,15 @@ GraphicsApi defaultGraphicsApi() {
     // features SDL_GPU needs (some older Mali and PowerVR GPUs, Android before 7) falls back to OpenGL ES 3.0, which
     // every device has. See docs/architecture.md (Renderers, the default).
     return GraphicsApi::Vulkan;
+#elif defined(_WIN32)
+    // SDL_GPU on Direct3D 12. Its swapchain waits for the display asleep, where NVIDIA's OpenGL driver spins a whole
+    // core while something animates, and its memory stays flat, where OpenGL's driver keeps a framebuffer pool per
+    // window size and creeps by a few MB an hour (the soak tests). It costs about 0.05 s more to open (0.2 s before
+    // Windows 11: GpuBackend::create()) and up to 15 MB of working set. Named rather than "gpu": SDL may pick Vulkan, about twice Direct3D 12's memory. See
+    // docs/architecture.md (Renderers, the default).
+    return GraphicsApi::Direct3D12;
 #else
-    // OpenGL 3.3 everywhere: the smallest start (about 15 MB less working set than Direct3D 12 on a small app) and the
-    // fastest to open. On Windows its driver keeps a framebuffer pool per window size and creeps by a few MB an hour
-    // (the soak tests), where SDL_GPU on Direct3D 12 stays flat: an app that runs for days can ask for "direct3d12".
-    // See docs/architecture.md (Renderers, the default).
+    // OpenGL 3.3 until SDL_GPU is checked there.
     return GraphicsApi::OpenGL;
 #endif
 }

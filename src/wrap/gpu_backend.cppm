@@ -85,6 +85,10 @@ std::unique_ptr<GpuBackend> GpuBackend::create(GraphicsApi requested) {
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_METALLIB_BOOLEAN, true);
     // The debug layers aren't installed on a user's machine (and SDL fails over them only for some drivers).
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, false);
+    // At most 8 storage resources across the shader stages (ImGui's shaders have none). On Windows 11, SDL then doesn't
+    // create a Direct3D 12 device only to look at its features and throw it away before the real one, which takes as
+    // long again; and Intel's Haswell and Broadwell GPUs get a device.
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_D3D12_ALLOW_FEWER_RESOURCE_SLOTS_BOOLEAN, true);
     // A software Vulkan (lavapipe) is slower than OpenGL on the same machine, which the window falls back to.
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_REQUIRE_HARDWARE_ACCELERATION_BOOLEAN, true);
 #if defined(__ANDROID__)

@@ -4,8 +4,8 @@
 # source folders), quitting after a few frames (IMLUI_EXIT_AFTER_FRAMES; the exit code is 1 when a script error was
 # reported). Fails unless it exits with 0, logged EXPECT (where the entry script came from), logged no error and
 # printed no leak report (debug builds on Windows). With RENDERER, it runs with IMLUI_RENDERER=<RENDERER> and must also
-# log EXPECT_RENDERER. Its onQuit must log the renderer that renderer() names: the one asked for (none: OpenGL), no
-# fallback. With RUNS, it runs with IMLUI_SMOKE_RUNS=<RUNS> (the test host runs its Engine that many times).
+# log EXPECT_RENDERER. Its onQuit must log the renderer that renderer() names: the one asked for (none: the
+# platform's default), no fallback. With RUNS, it runs with IMLUI_SMOKE_RUNS=<RUNS> (the test host runs its Engine that many times).
 #
 # With TITLE_BAR=0, it runs with IMLUI_SMOKE_TITLE_BAR=0 (the smoke app opens without the system title bar and draws a
 # TitleBar) and must log that the window has none. With NO_TICK=1, it runs with IMLUI_SMOKE_NO_TICK=1 (the smoke app
@@ -68,9 +68,11 @@ if(EXPECT_RENDERER)
         message(FATAL_ERROR "${exe_name} didn't log '${EXPECT_RENDERER}'")
     endif()
 endif()
-# The smoke app's onQuit again: renderer() names the renderer asked for (none: "auto", the desktop's OpenGL), without a
-# fallback. "gpu" is whichever driver SDL picked.
-if(NOT RENDERER)
+# The smoke app's onQuit again: renderer() names the renderer asked for (none: "auto", Direct3D 12 on Windows and OpenGL
+# elsewhere), without a fallback. "gpu" is whichever driver SDL picked.
+if(NOT RENDERER AND CMAKE_HOST_WIN32)
+    set(renderer_line "smoke: renderer gpu direct3d12, requested auto [(]")
+elseif(NOT RENDERER)
     set(renderer_line "smoke: renderer opengl opengl, requested auto [(]")
 elseif(RENDERER STREQUAL "opengl")
     set(renderer_line "smoke: renderer opengl opengl, requested opengl [(]")
