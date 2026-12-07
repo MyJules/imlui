@@ -50,7 +50,8 @@ struct TextFieldState {
 /// on-screen keyboard `o.keyboard` describes (keyboard::request); accepted with the Next action, it moves the focus to
 /// the next text field (keyboard::focusNext), which it takes in turn when it is that one. Takes the focus a
 /// script asked for (focus::take), its text selected; one being edited shows `value` again (a text set meanwhile).
-/// Reports the arrow keys with `o.arrowKeys`. Fills `res` (changed, accepted, canceled, committed, active, arrow) and `st` (active, disabled, hovered), and stores whether the input is active.
+/// Reports the arrow keys with `o.arrowKeys`. Fills `res` (changed, accepted, canceled, committed, active, arrow) and
+/// `st` (active, disabled, hovered), and stores whether the input is active.
 void textFieldInput(TextFieldState& st, std::string& value, const TextFieldOptions& o, ImVec2 size,
                     std::string_view hint, TextFieldResult& res);
 /// Whether the container claims the pointer: hovered (field::containerHovered) while the input isn't active and the
@@ -77,7 +78,7 @@ namespace {
 struct TextFieldLayout {
     float w = 0.0f;
     float h = 0.0f;
-    float lineH = 0.0f;  ///< the input's line (bodyLarge)
+    float lineH = 0.0f;  ///< the input's line (bodyLarge; a multiline input's is a line height)
     float inputY = 0.0f; ///< the input's top, from the container's
     bool trail = false;  ///< a trailing icon button (also a password's visibility toggle)
     ImVec2 size;         ///< the whole: the container, what overhangs it (a tall font, a short multiline field), the
@@ -89,7 +90,8 @@ TextFieldLayout textFieldLayout(const TextFieldOptions& o) {
     l.w = itemWidth(o.width, dp(280));
     l.h = o.multiline ? (o.height > 0 ? o.height : dp(120)) : controlHeight(16);
     l.trail = hasIcon(textFieldTrailingIcon(o, false));
-    l.lineH = linePixels(TextStyle::BodyLarge); // GetFontSize() inside pushFont(BodyLarge), without the push
+    // GetFontSize() inside the font pushed for the input, without the push.
+    l.lineH = o.multiline ? multilinePixels(TextStyle::BodyLarge) : linePixels(TextStyle::BodyLarge);
     const bool hasLabel = !o.label.empty();
     if (o.multiline) l.inputY = (hasLabel && !o.outlined) ? dp(24) : dp(16);
     // Under the floating label: a 24dp line 8dp above the bottom (at 24dp in Material's 56dp field), closer in a
@@ -107,8 +109,9 @@ TextFieldLayout textFieldLayout(const TextFieldOptions& o) {
     // dummy is the group's last item, whose rect counts as it is.)
     const auto inGroup = [](float end, float spacing) { return std::trunc(end + spacing) - spacing; };
     const float spacing = ImGui::GetStyle().ItemSpacing.y;
-    const float input = inGroup(
-        o.multiline ? l.inputY + std::max(l.h - l.inputY - dp(8), l.lineH) : l.inputY + l.lineH, spacing);
+    // (The margin around a single line, field::inputMargin(), stays inside the container.)
+    const float input =
+        inGroup(o.multiline ? l.inputY + std::max(l.h - l.inputY - dp(8), l.lineH) : l.inputY + l.lineH, spacing);
     // The button is submitted with no item spacing (textFieldTrailingButton()).
     const float button = l.trail ? inGroup((o.multiline ? dp(4) : (l.h - dp(48)) * 0.5f) + dp(48), 0.0f) : 0.0f;
     l.size = {l.w, std::max({l.h, input, button})};
@@ -299,15 +302,19 @@ TextFieldResult textField(const char* id, std::string& value, const TextFieldOpt
     ImGui::BeginGroup();
     field::drawFieldBackground(f, st.focused, field::containerHovered(f), field::scopeDisabled());
     // Body text at bodyLarge, vertically placed per variant.
-    pushFont(TextStyle::BodyLarge);
     const float lineH = l.lineH, inputY = l.inputY;
+    const float margin = o.multiline ? 0.0f : field::inputMargin(h, inputY, TextStyle::BodyLarge);
+    if (o.multiline)
+        pushMultilineFont(TextStyle::BodyLarge);
+    else
+        pushFont(TextStyle::BodyLarge);
 
-    ImGui::SetCursorScreenPos({f.inputX, f.p.y + inputY});
+    ImGui::SetCursorScreenPos({f.inputX, f.p.y + inputY - margin});
     ImGui::PushStyleColor(ImGuiCol_FrameBg, Color{0, 0, 0, 0}.vec4());
     ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, Color{0, 0, 0, 0}.vec4());
     ImGui::PushStyleColor(ImGuiCol_FrameBgActive, Color{0, 0, 0, 0}.vec4());
     ImGui::PushStyleColor(ImGuiCol_InputTextCursor, (o.error ? s.error : s.primary).vec4());
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {0, 0});
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {0, margin});
     // A multiline input is at least a line, also in a short field: ImGui takes a height <= 0 as "the available height
     // minus that", which would grow the input to the window's height. With a label, the placeholder shows only while
     // editing (the label sits where it would).

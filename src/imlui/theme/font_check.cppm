@@ -29,6 +29,20 @@ export namespace imlui {
 /// The message checkFont() returns for data that doesn't start like a font at all.
 constexpr std::string_view notAFont = "not a TrueType/OpenType font";
 
+/// How a font (font 0 of a collection) is scaled and placed by its vertical metrics.
+struct FontMetrics {
+    /// What to multiply ImGui's scale with (ImFontConfig::ExtraSizeScale) so that the font is drawn at its em size, as
+    /// CSS, Android and the design specs mean a font size: (ascender - descender) / unitsPerEm. ImGui makes the font's
+    /// height, ascender to descender, the size, which draws text smaller than asked (14px Roboto at an em of 10.6px).
+    float emScale = 1.0f;
+    /// The baseline in ImGui's line, as a fraction of it from the top: ascender / (ascender - descender).
+    float baseline = 1.0f;
+};
+/// The metrics of `bytes`. emScale is 1 (ImGui's scale) when the font doesn't give a usable em: unitsPerEm is outside
+/// the format's 16 to 16384, or the height isn't between a half and four of it (real fonts: 0.86 to 2.7). Both are 1
+/// when the font has no tables to read or no height (checkFont() rejects it).
+[[nodiscard]] FontMetrics fontMetrics(std::span<const std::byte> bytes);
+
 /// The highest code point ImGui asks a font for (an ImWchar is 16 bits). The glyphs checkFont() checks are those
 /// stbtt_FindGlyphIndex gives for code points 0 to this one, except glyph 0, and the parts of composite ones.
 constexpr int lastCodepoint = 0xFFFF;
@@ -85,6 +99,32 @@ struct Range {
 };
 
 using Problem = std::optional<std::string>;
+
+/// The font's height, ascender - descender, in the units of its 'hhea' table: what ImGui scales to the font size
+/// (stbtt_ScaleForPixelHeight).
+std::int64_t heightOf(const Reader& r, const Table& hhea) {
+    return std::int64_t{static_cast<std::int16_t>(r.u16(hhea.offset + 4))} -
+           static_cast<std::int16_t>(r.u16(hhea.offset + 6));
+}
+
+/// FontMetrics::emScale of a font `height` units high (ascender - descender).
+float emScaleOf(std::uint32_t unitsPerEm, std::int64_t height) {
+    if (unitsPerEm < 16 || unitsPerEm > 16384) return 1.0f;
+    const float scale = static_cast<float>(height) / static_cast<float>(unitsPerEm);
+    return scale >= 0.5f && scale <= 4.0f ? scale : 1.0f;
+}
+
+/// Whether a glyph with a box `w` by `h` units fits ImGui's font atlas at any text size; `size` is the units drawn as
+/// large as the font size (the em, or the font's height where that is what ImGui scales). ImGui gives a glyph a bitmap
+/// of its box's size, and one that finds no room in the atlas (8192 pixels a side) trips an IM_ASSERT ("Out of texture
+/// memory"). Text is at most typography's maxTextPixels (512) large, ImGui's own limit for a pushed font, so 8 sizes
+/// keep a glyph at 4096 pixels, half the atlas' side, which leaves room for the glyphs already in it. A long flat
+/// glyph, at most 4 sizes the other way, may be 14 sizes long (7168 pixels): no more of the atlas than a square one.
+/// Arabic fonts have one, the ligature U+FDFD, up to 12.1 em long in the Noto and Amiri fonts.
+bool fitsAtlas(std::int64_t w, std::int64_t h, std::int64_t size) {
+    const auto [shortSide, longSide] = std::minmax(w, h);
+    return longSide <= 8 * size || (longSide <= 14 * size && shortSide <= 4 * size);
+}
 
 /// The first table `tag` in the directory at `font` (the directory is checked already), like stb_truetype's lookup.
 std::optional<Table> findTable(const Reader& r, std::size_t font, std::string_view tag) {
@@ -424,10 +464,10 @@ struct Shape {
 class Outlines {
 public:
     /// `starts`: the glyphs' offsets in glyf from loca (checked: ascending and inside glyf), one more than there are
-    /// glyphs. `maxExtent`: the largest box width or height allowed (maxGlyphExtent()).
-    Outlines(const Reader& r, std::size_t glyf, std::vector<std::size_t> starts, std::int64_t maxExtent)
-        : m_r{r}, m_glyf{glyf}, m_starts{std::move(starts)}, m_maxExtent{maxExtent},
-          m_state(m_starts.size() - 1, State::Unseen), m_shapes(m_starts.size() - 1) {}
+    /// glyphs. `size`: the units drawn as large as the font size (fitsAtlas()).
+    Outlines(const Reader& r, std::size_t glyf, std::vector<std::size_t> starts, std::int64_t size)
+        : m_r{r}, m_glyf{glyf}, m_starts{std::move(starts)}, m_size{size}, m_state(m_starts.size() - 1, State::Unseen),
+          m_shapes(m_starts.size() - 1) {}
 
     /// `glyphs`: those ImGui can draw (drawableGlyphs()). Their parts are read with them.
     Problem check(std::span<const int> glyphs) {
@@ -490,8 +530,7 @@ private:
         // ImGui gives a glyph a bitmap of its box's size: an inverted box makes that size negative, and both trip an
         // IM_ASSERT.
         if (xMin > xMax || yMin > yMax) return problem(glyph, "has an inverted box");
-        if (xMax - xMin > m_maxExtent || yMax - yMin > m_maxExtent)
-            return problem(glyph, "is far larger than the font");
+        if (!fitsAtlas(xMax - xMin, yMax - yMin, m_size)) return problem(glyph, "is far larger than the font");
         // ImGui rasterizes a glyph whose box covers a pixel at some size: unless it is 0 wide or high at 0. Only then
         // is its outline decoded.
         const bool drawn = !(xMin == 0 && xMax == 0) && !(yMin == 0 && yMax == 0);
@@ -668,19 +707,11 @@ private:
     const Reader& m_r;
     std::size_t m_glyf;
     std::vector<std::size_t> m_starts;
-    std::int64_t m_maxExtent;
+    std::int64_t m_size;
     std::vector<State> m_state;
     std::vector<Shape> m_shapes;
     std::vector<std::uint8_t> m_flags; ///< a simple glyph's, while it is read
 };
-
-/// The largest glyph box width or height for a font `height` units high (ascender - descender). ImGui gives a glyph
-/// a bitmap of its box's size, scaled by the font size / its height, and a bitmap larger than its atlas (or 65535
-/// pixels) trips an IM_ASSERT ("Out of texture memory"). Text is at most typography's maxTextPixels (512) tall,
-/// ImGui's own limit for a pushed font, so 8 heights keep the largest glyph at 4096 pixels: half the side of ImGui's
-/// 8192-pixel atlas, which leaves room for the glyphs already in it. Real fonts stay below 8 heights (tall Arabic
-/// ligatures). It was 16, which let a 512px glyph fill the whole atlas and overflow it.
-std::int64_t maxGlyphExtent(std::int64_t height) { return 8 * height; }
 
 /// stb_truetype's view of the font (stbtt_InitFont); false when it fails or asserts. Only for a font whose structure
 /// checkSfnt() found sound.
@@ -705,9 +736,9 @@ std::vector<int> drawableGlyphs(const stbtt::stbtt_fontinfo& info) {
 }
 
 /// The CFF charstrings of `glyphs`, run by stb_truetype as stbtt_GetGlyphBox runs them, and the boxes they give (see
-/// maxGlyphExtent()). Only for a font whose structure checkSfnt() found sound: stb_truetype reads the CFF table
+/// fitsAtlas(), `size` too). Only for a font whose structure checkSfnt() found sound: stb_truetype reads the CFF table
 /// through a buffer it thinks is 512 MiB long, so only checkCff()'s checks keep it inside the data.
-Problem checkCharstrings(const stbtt::stbtt_fontinfo& info, std::span<const int> glyphs, std::int64_t maxExtent) {
+Problem checkCharstrings(const stbtt::stbtt_fontinfo& info, std::span<const int> glyphs, std::int64_t size) {
     bool asserted = false;
     std::size_t i = 0;
     bool tooLarge = false;
@@ -716,7 +747,7 @@ Problem checkCharstrings(const stbtt::stbtt_fontinfo& info, std::span<const int>
         for (; i < glyphs.size() && !watch.tripped() && !tooLarge; ++i) {
             int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
             stbtt::getGlyphBox(&info, glyphs[i], &x0, &y0, &x1, &y1);
-            tooLarge = std::int64_t{x1} - x0 > maxExtent || std::int64_t{y1} - y0 > maxExtent;
+            tooLarge = !fitsAtlas(std::int64_t{x1} - x0, std::int64_t{y1} - y0, size);
         }
         asserted = watch.tripped();
     }
@@ -798,10 +829,12 @@ Problem checkSfnt(const Reader& r, std::size_t font) {
     // ImGui scales the font by 1 / its height, ascender - descender: 0 would scale every glyph to infinity, and a
     // negative height flips the edges stb_truetype's rasterizer sorts top to bottom, which trips its STBTT_asserts
     // (found by the `font` fuzz target).
-    if (static_cast<std::int16_t>(r.u16(hhea->offset + 4)) <= static_cast<std::int16_t>(r.u16(hhea->offset + 6)))
-        return "table 'hhea' gives the font no height";
-    const std::int64_t maxExtent = maxGlyphExtent(std::int64_t{static_cast<std::int16_t>(r.u16(hhea->offset + 4))} -
-                                                  static_cast<std::int16_t>(r.u16(hhea->offset + 6)));
+    const std::int64_t height = heightOf(r, *hhea);
+    if (height <= 0) return "table 'hhea' gives the font no height";
+    // Text is drawn at the em size (FontMetrics::emScale), an icon font at its height: the larger glyphs of the two
+    // must fit.
+    const std::uint32_t unitsPerEm = r.u16(head->offset + 18);
+    const std::int64_t size = emScaleOf(unitsPerEm, height) > 1.0f ? std::int64_t{unitsPerEm} : height;
     const std::size_t longMetrics = r.u16(hhea->offset + 34);
     if (longMetrics == 0 && glyphs > 0) return "table 'hhea' is broken";
     const std::size_t shortMetrics = glyphs > longMetrics ? glyphs - longMetrics : 0;
@@ -828,7 +861,7 @@ Problem checkSfnt(const Reader& r, std::size_t font) {
         stbtt::stbtt_fontinfo info{};
         if (!initFont(r, font, info)) return "the font can't be read"; // checked: can't happen
         const std::vector<int> drawable = drawableGlyphs(info);
-        if (auto p = Outlines{r, glyf->offset, std::move(starts), maxExtent}.check(drawable)) return p;
+        if (auto p = Outlines{r, glyf->offset, std::move(starts), size}.check(drawable)) return p;
         return checkTops(info, drawable);
     }
     const auto cff = findTable(r, font, "CFF ");
@@ -836,10 +869,24 @@ Problem checkSfnt(const Reader& r, std::size_t font) {
     if (auto p = checkCff(r, *cff, glyphs)) return p;
     stbtt::stbtt_fontinfo info{};
     if (!initFont(r, font, info)) return "the CFF table is broken";
-    return checkCharstrings(info, drawableGlyphs(info), maxExtent);
+    return checkCharstrings(info, drawableGlyphs(info), size);
 }
 
 } // namespace
+
+FontMetrics fontMetrics(std::span<const std::byte> bytes) {
+    const Reader r{bytes};
+    if (r.size() < 16) return {};
+    const std::size_t font = r.tagIs(0, "ttcf") ? r.u32(12) : 0;
+    if (!r.has(font, 12) || !r.has(font + 12, 16 * std::size_t{r.u16(font + 4)})) return {};
+    const auto head = findTable(r, font, "head"), hhea = findTable(r, font, "hhea");
+    if (!head || !r.has(head->offset, 20) || !hhea || !r.has(hhea->offset, 8)) return {};
+    const std::int64_t height = heightOf(r, *hhea);
+    if (height <= 0) return {};
+    const auto ascender = static_cast<std::int16_t>(r.u16(hhea->offset + 4));
+    return {.emScale = emScaleOf(r.u16(head->offset + 18), height),
+            .baseline = static_cast<float>(ascender) / static_cast<float>(height)};
+}
 
 std::optional<std::string> checkFont(std::span<const std::byte> bytes) {
     const Reader r{bytes};

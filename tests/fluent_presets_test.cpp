@@ -167,9 +167,10 @@ TEST_F(FluentPresetsTest, TheSelectedSegmentStandsOut) {
     }
 }
 
-// Fluent 2's line heights: multi-line text (line breaks or wrapping) spaces its lines by the ramp's line height (body1
-// 20dp for 14dp text, caption1 16dp for 12dp), one line stays its font's height, and Material keeps ImGui's lines.
-TEST_F(FluentPresetsTest, MultiLineTextTakesFluentLineHeights) {
+// The type scales' line heights: multi-line text (line breaks or wrapping) spaces its lines by them (Fluent 2's body1
+// 20dp for 14dp text, caption1 16dp for 12dp; Material 3's bodyLarge 24dp for 16dp), and one line stays its font's
+// height.
+TEST_F(FluentPresetsTest, MultiLineTextTakesTheDesignsLineHeights) {
     applyTheme(presets[1], false);
     EXPECT_FLOAT_EQ(lineAdvance(TextStyle::BodyMedium), dp(20));
     EXPECT_FLOAT_EQ(lineAdvance(TextStyle::BodySmall), dp(16));
@@ -188,10 +189,13 @@ TEST_F(FluentPresetsTest, MultiLineTextTakesFluentLineHeights) {
     EXPECT_GE(lines, 3.0f);
     EXPECT_FLOAT_EQ(lines, std::round(lines));
 
-    // Material: ImGui's lines, one font size apart.
+    // Material 3's.
     run(R"(theme { design = "material" })");
     ASSERT_TRUE(applyPendingTheme());
-    EXPECT_FLOAT_EQ(lineAdvance(TextStyle::BodyMedium), linePixels(TextStyle::BodyMedium));
+    EXPECT_FLOAT_EQ(lineAdvance(TextStyle::BodyMedium), dp(20));
+    EXPECT_FLOAT_EQ(lineAdvance(TextStyle::BodyLarge), dp(24));
+    EXPECT_FLOAT_EQ(lineAdvance(TextStyle::DisplayLarge), dp(64));
+    EXPECT_FLOAT_EQ(laidOutHeight(R"(Text { "One line" })"), linePixels(TextStyle::BodyLarge));
     EXPECT_FLOAT_EQ(laidOutHeight(R"(Text { "One\nTwo\nThree", style = "bodyMedium" })"),
-                    3.0f * linePixels(TextStyle::BodyMedium));
+                    linePixels(TextStyle::BodyMedium) + 2.0f * dp(20));
 }

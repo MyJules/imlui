@@ -173,11 +173,9 @@ A surface's enter motion fades, moves and scales what its window drew; its layou
 moves. imlui has no
 reduced-motion setting yet, so the motion always runs.
 
-**Line heights.** Under Fluent, text of several lines (a `Text` with line breaks or `wrap`) spaces its lines by Fluent
-2's line heights (`lineHeightBase*` / `Hero*`: body1 20dp for its 14dp text, caption1 16dp, body2 and subtitle2 22dp,
-subtitle1 28dp, ...; see [Typography](#typography)), in proportion to the font, so they follow `fontScale` and the
-zoom. A single line is still as high as its font, so one-line text and the controls keep their sizes. Material keeps
-ImGui's lines (a font size apart). A `TextArea`'s editing lines are ImGui's.
+**Line heights.** Text of several lines spaces them by Fluent 2's line heights (`lineHeightBase*` / `Hero*`: body1 20dp
+for its 14dp text, caption1 16dp, body2 and subtitle2 22dp, subtitle1 28dp, ...), as Material's does by Material 3's:
+see [Typography](#typography).
 
 **Sizes and modes.** The small, medium and large [token presets](#tokens) were checked together in light and dark:
 the controls a form puts in a row (buttons, text fields, spin boxes, combo boxes, color fields, segmented buttons,
@@ -588,24 +586,42 @@ fonts added, from the theme (see [Fonts](#fonts)). The design switches the scale
 | `labelMedium` | 12 | Medium | 12 | caption1Strong | Semibold |
 | `labelSmall` | 11 | Medium | 10 | caption2Strong | Semibold |
 
-A line of text is as high as its font size under both designs. Under Fluent, text of several lines spaces them by
-Fluent 2's line heights (`lineAdvance(style)`, `TextStyleInfo::lineHeight`): `displayLarge` 92, `displayMedium` 52,
-`displaySmall` 40, `headlineLarge` 36, `headlineMedium` 32, `headlineSmall` and `titleLarge` 28, `titleMedium` and
-`bodyLarge` 22, `titleSmall`, `bodyMedium` and `labelLarge` 20, `bodySmall` and `labelMedium` 16, `labelSmall` 14
-(dp, scaled with the font). Material's lines are ImGui's, a font size apart.
+**A size is the em size**, as in the design specs, CSS, Android and Qt: 14dp text has a 14dp em in any font, the
+bundled ones, the app's, a system font and each fallback, whatever its ascender and descender (ImGui by itself makes
+the font's height, ascender to descender, the size, so 14dp Roboto had an em of 10.6dp). A font that doesn't give a
+usable em (`unitsPerEm` outside 16 to 16384, or a height that isn't between a half and four of it) is drawn at
+ImGui's size. Icon fonts aren't text: an icon's size is its own.
+
+**Lines.** One line of text is as high as its font size under both designs, so an accented capital's accent and a
+descender's end reach a little outside it (up to 0.2 of the size), as with CSS's `line-height: 1`. They are drawn there,
+also at the edge of a scroll area and in inputs. Text of several lines (a `Text` with line breaks or `wrap`, a tooltip,
+a `TextArea`) spaces them by the design's line heights (`lineAdvance(style)`, `TextStyleInfo::lineHeight`), in dp, in
+proportion to the font, so they follow `fontScale` and the zoom:
+
+| Style | Material | Fluent |
+|---|---|---|
+| `displayLarge`, `displayMedium`, `displaySmall` | 64, 52, 44 | 92, 52, 40 |
+| `headlineLarge`, `headlineMedium`, `headlineSmall` | 40, 36, 32 | 36, 32, 28 |
+| `titleLarge`, `titleMedium`, `titleSmall` | 28, 24, 20 | 28, 22, 20 |
+| `bodyLarge`, `bodyMedium`, `bodySmall` | 24, 20, 16 | 22, 20, 16 |
+| `labelLarge`, `labelMedium`, `labelSmall` | 20, 16, 16 | 20, 16, 14 |
+
+So `n` lines are the font size plus `n - 1` line heights high. Line breaks in a Canvas's `p:text`, in `textSize()` and
+in an unwrapped `Text` over 2000 bytes keep ImGui's lines, a font size apart: draw a line at a time where that is
+tight.
 
 **Larger than the scale.** `Text { "21°", style = "displayLarge", size = 96 }` draws a style's face and weight at any
 size in dp (a hero number above `displayLarge`; `0`, the default, is the style's size), measured and laid out at it,
-its line height (Fluent's) in proportion. It is rasterized at the size it shows at, like a type-scale style, so it
+its line height in proportion. It is rasterized at the size it shows at, like a type-scale style, so it
 stays crisp at any zoom and DPI scale, up to the 512-pixel limit below. In C++, a `TextSizeScope{sizeDp}`
 (`imlui.theme.typography`) gives every style that size while it lives. On a canvas, `p:scale` draws `p:text` larger,
 rasterized at its size too ([transforms](elements.md#canvas-transforms)).
 
 Final pixel size = size × `fontScale` × DPI scale, at most 512 pixels (`maxTextPixels`, ImGui's own limit for a
 pushed font: text measured or drawn with an explicit size keeps to it too). The limit keeps the largest glyph inside
-ImGui's 8192-pixel font atlas: a font's glyphs may be at most 8 font heights wide or tall (`checkFont` rejects a font
-with a larger one, see [Fonts](#fonts)), so one is at most 4096 pixels, where a glyph larger than the atlas would
-abort the program ("Out of texture memory"). Very large text with many distinct glyphs in one frame can still fill
+ImGui's 8192-pixel font atlas: a font's glyphs may be at most 8 em wide or tall, or 14 em by 4 (Arabic fonts have a
+ligature 12 em long), and `checkFont` rejects a font with a larger one (see [Fonts](#fonts)). So one is at most 4096
+pixels, or 7168 by 2048, where a glyph larger than the atlas would abort the program ("Out of texture memory"). Very large text with many distinct glyphs in one frame can still fill
 the atlas; ImGui frees sizes no longer drawn (two frames unused, when the atlas needs room). Each whole-pixel size
 drawn is baked once: a `size` that animates bakes the sizes it passes through, freed when it settles. ImGui (since 1.92) rasterizes glyphs on demand at each size, so one
 font file per weight covers everything. If a Roboto file is missing, a warning is logged and ImGui's default font

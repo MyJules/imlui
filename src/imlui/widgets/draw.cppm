@@ -208,8 +208,8 @@ std::optional<float> capCenter(ImFont* f, float size) {
 
 float textTop(TextStyle style, float cy) {
     const float size = fontPixels(style);
-    // Centering the line box (ascent + descent) puts Roboto's capitals a little low, and ImGui truncates the text
-    // position, which can add a pixel. Center the cap height and round instead.
+    // Centering the line box doesn't center the capitals (where the baseline is in it is up to the font), and ImGui
+    // truncates the text position, which can add a pixel. Center the cap height and round instead.
     float center = size * 0.5f;
     if (ImFont* f = font(style))
         if (const std::optional<float> c = capCenter(f, size)) center = *c;

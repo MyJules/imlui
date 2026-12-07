@@ -13,6 +13,7 @@ import imlui.skin.fluent.snackbar;
 import imlui.skin.fluent.tabs;
 import imlui.theme.dpi;
 import imlui.theme.scheme;
+import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.widgets;
 import imlui.test.headless_frame;
@@ -112,7 +113,7 @@ TEST_F(WidgetsTest, ClosableSnackbarKeepsItsWidthWhateverTheThemeSpacing) {
                 const std::string_view action = withAction ? "Undo" : "";
                 float content = md::measure(TextStyle::BodyMedium, message).x + dp(48) + 2.0f * dp(16);
                 if (withAction) content += dp(8) + md::measure(TextStyle::LabelLarge, action).x + dp(24);
-                const float expected = std::max(dp(344), content);
+                const float expected = std::trunc(std::max(dp(344), content)); // ImGui's windows are whole pixels
                 std::vector<float> widths;
                 for (int i = 0; i < 12; ++i) {
                     frame([&] {
@@ -421,10 +422,15 @@ TEST_F(WidgetsTest, TabIndicatorFollowsAZoomAtOnce) {
                 }
             return std::pair{minX, maxX};
         };
-        setZoom(1.0f);
+        // The text scales with the theme's, as in the engine: a label is twice as wide at zoom 2.
+        const auto zoomTo = [](float zoom) {
+            setZoom(zoom);
+            reapplyTheme();
+        };
+        zoomTo(1.0f);
         for (int i = 0; i < 60; ++i)
             indicatorSpan();
-        setZoom(2.0f);
+        zoomTo(2.0f);
         const auto [minX, maxX] = indicatorSpan();
         std::pair<float, float> settled;
         for (int i = 0; i < 60; ++i)
@@ -433,7 +439,7 @@ TEST_F(WidgetsTest, TabIndicatorFollowsAZoomAtOnce) {
         // Already where it settles, at the new scale.
         EXPECT_NEAR(minX, settled.first, 0.5f) << skin;
         EXPECT_NEAR(maxX, settled.second, 0.5f) << skin;
-        setZoom(1.0f);
+        zoomTo(1.0f);
     }
 }
 

@@ -328,7 +328,8 @@ TEST_F(FontsTest, FontsAreCheckedOncePerData) {
     const auto bytes = m_h.resources().read("app:/fonts/Roboto-Medium.ttf");
     ASSERT_TRUE(bytes);
     m_dir.write("Custom.ttf", std::string_view{reinterpret_cast<const char*>(bytes->data()), bytes->size()});
-    const std::string theme = R"(ui.theme { fonts = { custom = "app:/Custom.ttf", mono = "app:/fonts/Roboto-Medium.ttf",
+    const std::string theme =
+        R"(ui.theme { fonts = { custom = "app:/Custom.ttf", mono = "app:/fonts/Roboto-Medium.ttf",
         fallback = { "app:/Custom.ttf", "app:/fonts/MaterialIconsRound-Regular.otf" } } })";
     apply(theme);
     const std::size_t checks = fontCheckCount();
@@ -1035,13 +1036,20 @@ TEST(FontCheck, GlyphOutlinesAreReadLikeStbTruetype) {
     EXPECT_EQ(problem({"", far, compositeGlyph({1}, 0x08, {0x7FFF})}),
               "the outline of glyph 2 moves a part out of range");
 
-    // The box ImGui sizes a glyph's bitmap by: not inverted, nor more than 8 times the font's height (1000 here).
+    // The box ImGui sizes a glyph's bitmap by: not inverted, nor more than 8 times the font's size (1000 units here); a
+    // flat one, 4 times the other way, 14 times.
     EXPECT_EQ(problem({"", glyphHeader(1, {100, 0, 0, 100}).s + triangle.substr(10)}),
               "the outline of glyph 1 has an inverted box");
     EXPECT_EQ(problem({"", glyphHeader(1, {0, 0, 100, -100}).s + triangle.substr(10)}),
               "the outline of glyph 1 has an inverted box");
-    EXPECT_EQ(problem({"", glyphHeader(1, {-4000, 0, 4000, 100}).s + triangle.substr(10)}), accepted);
-    EXPECT_EQ(problem({"", glyphHeader(1, {-4000, 0, 4001, 100}).s + triangle.substr(10)}),
+    EXPECT_EQ(problem({"", glyphHeader(1, {-4000, 0, 4000, 8000}).s + triangle.substr(10)}), accepted);
+    EXPECT_EQ(problem({"", glyphHeader(1, {-4000, 0, 4001, 8000}).s + triangle.substr(10)}),
+              "the outline of glyph 1 is far larger than the font");
+    EXPECT_EQ(problem({"", glyphHeader(1, {-7000, 0, 7000, 4000}).s + triangle.substr(10)}), accepted);
+    EXPECT_EQ(problem({"", glyphHeader(1, {0, -7000, 4000, 7000}).s + triangle.substr(10)}), accepted);
+    EXPECT_EQ(problem({"", glyphHeader(1, {-7000, 0, 7001, 100}).s + triangle.substr(10)}),
+              "the outline of glyph 1 is far larger than the font");
+    EXPECT_EQ(problem({"", glyphHeader(1, {-7000, 0, 7000, 4001}).s + triangle.substr(10)}),
               "the outline of glyph 1 is far larger than the font");
 
     // A glyph whose box ends at or below the baseline (found by the `font` fuzz target): its bitmap can start at the

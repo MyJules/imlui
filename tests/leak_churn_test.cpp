@@ -2,10 +2,11 @@
 // every structure that could grow with it after a warm-up and again at the end, and fail when one kept growing. What
 // is sampled (sample()): the process's heap (the debug CRT's live bytes in a debug build, else the private bytes), the
 // ImGui context (windows, tables, tab bars, settings, window storage, dock nodes, textures, the font atlas and its
-// baked fonts), imlui through the memory stats (live elements and ScriptObjects, the image cache, and every store of the
-// cache registry: the layout, culling, presence and transition caches, the main timers and posts, the windows waiting
-// for deletion, the font library, ..., each also checked against its declared bound) and Lua (the heap after a full
-// collection, the registry, and every table the DSL keeps in an upvalue: timers, watchers, connections, tasks, ...).
+// baked fonts), imlui through the memory stats (live elements and ScriptObjects, the image cache, and every store of
+// the cache registry: the layout, culling, presence and transition caches, the main timers and posts, the windows
+// waiting for deletion, the font library, ..., each also checked against its declared bound) and Lua (the heap after a
+// full collection, the registry, and every table the DSL keeps in an upvalue: timers, watchers, connections, tasks,
+// ...).
 //
 // Each scenario runs `warm` cycles, samples, runs `cycles` more and samples again; a count may grow by its slack, a
 // byte count by its slack plus a few bytes per cycle (allocator noise, a vector that doubled once). The samples are
@@ -254,9 +255,9 @@ private:
 #endif
 };
 
-/// The heap's live bytes: the debug CRT's count of its blocks (exact) in a Windows debug build; outside Windows malloc's
-/// own count where it has one (glibc's mallinfo2), as the private bytes there (Linux: the resident anonymous memory)
-/// move with what malloc keeps or trims; else the private bytes.
+/// The heap's live bytes: the debug CRT's count of its blocks (exact) in a Windows debug build; outside Windows
+/// malloc's own count where it has one (glibc's mallinfo2), as the private bytes there (Linux: the resident anonymous
+/// memory) move with what malloc keeps or trims; else the private bytes.
 double heapBytes() {
 #if defined(_WIN32) && defined(_DEBUG)
     _CrtMemState state{};
@@ -512,6 +513,9 @@ protected:
     Sample sample() {
         settle();
         age();
+        // Only the sizes in use: what a zoom long gone baked stays until the atlas is full, when ImGui drops it all at
+        // once, so a sample would tell how long ago that was.
+        imgui::compactFontAtlas();
         settle();
         Sample s;
         const auto add = [&](std::string name, double value, double slack = 4.0, double perCycle = 0.0) {
@@ -519,9 +523,9 @@ protected:
         };
 #if !IMLUI_TEST_ASAN
         // The Lua pool's chunks that only held garbage go back first, as the Engine gives them back at the start of a
-        // frame (the harness doesn't): otherwise the private bytes keep the highest heap the collector let a cycle reach
-        // (with Lua 5.5's incremental collector, tens of MB of garbage over a live heap under 1 MB here), which moves
-        // up now and then over a run, so a long run reads it as growth.
+        // frame (the harness doesn't): otherwise the private bytes keep the highest heap the collector let a cycle
+        // reach (with Lua 5.5's incremental collector, tens of MB of garbage over a live heap under 1 MB here), which
+        // moves up now and then over a run, so a long run reads it as growth.
         lua::trimMemory(m_h.state(), {.force = true});
         add("heap.bytes", heapBytes(), 256.0 * 1024, 256.0);
         add("process.privateBytes", static_cast<double>(platform::privateBytes().value_or(0)), 4.0 * 1024 * 1024,
@@ -1430,8 +1434,6 @@ protected:
         }
         churnFrame(3);
         m_h.advanceTime(10.0); // the snackbar, the timers
-        churnFrame(3);
-        imgui::compactFontAtlas(); // only the sizes in use: what a zoom long gone baked stays until the atlas is full
         churnFrame(3);
         Sample s = sample();
         if (m_verbose) { // the live elements by type: what a growth of imlui.scriptObjects is

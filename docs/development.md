@@ -658,6 +658,10 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   more than 8/255, so a glyph's end moving by half a pixel after an ImGui update fails it. A mismatch writes the image
   taken and a diff under `imlui_tests-snapshots/` in the working folder; `IMLUI_UPDATE_SNAPSHOTS=1` writes the golden
   images instead (look at them before committing).
+- `text_size_test.cpp` covers the em size of text: advances and cap heights as ImGui bakes them against the font files'
+  units (both designs, several DPI scales, a merged fallback and its baseline), fonts without a usable em, a collection,
+  the longest glyph `checkFont` allows in the atlas at 512 pixels, accents and descenders drawn whole in inputs, in a
+  `Text` with a width and at a scroll area's edges, and a `TextArea`'s line height.
 - `log_test.cpp` covers `log::addFileSink`: a log file whose name is outside the ANSI code page, and a file that
   can't be opened reported as `false` without an exception.
 - `resource_manifest_test.cpp` covers resource manifests (`imlui.tools.resource_manifest`): glob patterns (their corners, and pathological ones

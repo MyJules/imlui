@@ -33,10 +33,10 @@ enum class Weight { Regular, Medium };
 
 struct TextStyleInfo {
     std::string_view name;
-    float size; ///< dp
+    float size; ///< dp, the em's, as in the design specs, CSS and Android (the font library scales every font to it)
     Weight weight;
-    /// dp from one line's top to the next one's in multi-line text; 0: the font's own line (its size). Material's
-    /// scale keeps ImGui's lines (0); a design's ramp may give its own line heights (Fluent 2's does).
+    /// dp from one line's top to the next one's in multi-line text (Material's and Fluent 2's scales give their
+    /// designs'); 0: the font size, ImGui's own line, which is tight: the letters of two lines can touch.
     float lineHeight = 0;
 
     friend bool operator==(const TextStyleInfo&, const TextStyleInfo&) = default;
@@ -77,7 +77,7 @@ void loadFonts(const Resources& resources);
 [[nodiscard]] ImFont* font(TextStyle s);
 /// The largest text size in pixels: ImGui's own limit for a pushed font (IMGUI_FONT_SIZE_MAX), which fontPixels()
 /// keeps to as well, so text measured or drawn with an explicit size never outgrows what PushFont() gives. Together
-/// with font_check's maxGlyphExtent() it bounds a glyph's bitmap to half the side of ImGui's 8192-pixel font atlas:
+/// with checkFont()'s limit on a glyph's size it keeps a glyph's bitmap well inside ImGui's 8192-pixel font atlas:
 /// the size is the theme's fontScale times the zoom times the monitor scale times the style's size, which reaches
 /// thousands of pixels at the extremes (57dp displayLarge x 4 x 3 x a 2x monitor), and a glyph larger than the atlas
 /// trips ImGui's "Out of texture memory" assert.
@@ -108,10 +108,22 @@ private:
 /// 1..maxTextPixels, as ImGui does (UpdateCurrentFontSize). The height of a line of `s` text in an ImGui item.
 [[nodiscard]] float linePixels(TextStyle s);
 void pushFont(TextStyle s);
-/// The pixels from one line's top to the next one's in multi-line `s` text: the type scale's lineHeight (a design
-/// ramp's, Fluent 2's for one, in proportion to linePixels(), so it follows fontScale, the zoom and the monitor), else
-/// linePixels(s) (ImGui's own line, Material). Whole pixels.
+/// The pixels from one line's top to the next one's in multi-line `s` text: the type scale's lineHeight, in proportion
+/// to linePixels() (so it follows fontScale, the zoom and the monitor), else linePixels(s). Whole pixels.
 [[nodiscard]] float lineAdvance(TextStyle s);
+
+/// How far a line's letters reach above and below it, at most: a line is as high as its font size, and an accented
+/// capital's accent and a descender's end lie outside it (up to 0.2 of the size in Latin, Greek and Cyrillic). What
+/// clips a line (an input, a cut text) leaves this much around it. Whole pixels.
+[[nodiscard]] float lineOverhang(TextStyle s);
+
+/// Like pushFont(s), but ImGui's lines are lineAdvance(s) high, for a multi-line input: ImGui spaces its lines by the
+/// font size and has no line height of its own. ImGui::PopFont() after. The same letters as pushFont(s)'s, each
+/// centered in its line.
+void pushMultilineFont(TextStyle s);
+/// ImGui::GetFontSize() inside pushMultilineFont(s), without pushing it: lineAdvance(s), at most maxTextPixels;
+/// linePixels(s) when the type scale gives no line height or the face isn't the font library's.
+[[nodiscard]] float multilinePixels(TextStyle s);
 
 } // namespace imlui
 
@@ -194,6 +206,29 @@ float lineAdvance(TextStyle s) {
     const float line = linePixels(s);
     if (!(info.lineHeight > info.size) || !(info.size > 0)) return line;
     return std::max(line, std::round(line * info.lineHeight / info.size));
+}
+
+namespace {
+
+/// The face of `s` on its type scale's lines; nullptr without a line height.
+ImFont* multilineFace(TextStyle s) {
+    const TextStyleInfo& info = textStyleInfo(s);
+    return info.size > 0 ? faceOnLines(font(s), info.lineHeight / info.size) : nullptr;
+}
+
+} // namespace
+
+float lineOverhang(TextStyle s) { return std::ceil(linePixels(s) * 0.2f); }
+
+float multilinePixels(TextStyle s) {
+    return multilineFace(s) ? std::min(lineAdvance(s), maxTextPixels) : linePixels(s);
+}
+
+void pushMultilineFont(TextStyle s) {
+    ImFont* face = multilineFace(s);
+    if (!face) return pushFont(s);
+    const ImGuiStyle& st = ImGui::GetStyle();
+    ImGui::PushFont(face, multilinePixels(s) / (st.FontScaleMain * st.FontScaleDpi));
 }
 
 float linePixels(TextStyle s) {

@@ -82,8 +82,8 @@ struct Theme {
     FontSet fonts;                                  ///< type-scale faces, named fonts and fallbacks
 };
 
-/// The range of Theme::fontScale. A larger scale would make glyphs that outgrow ImGui's font atlas (font_check's
-/// maxGlyphExtent() assumes sizes this side of it).
+/// The range of Theme::fontScale. A larger scale would make glyphs that outgrow ImGui's font atlas (checkFont()'s
+/// limit on a glyph's size assumes sizes this side of it).
 inline constexpr float minFontScale = 0.25f;
 inline constexpr float maxFontScale = 4.0f;
 

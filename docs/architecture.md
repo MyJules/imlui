@@ -1533,13 +1533,23 @@ the bytes `Resources::read` returned. The font library keeps each atlas font's `
 font leaves the atlas. So the `Resources` in `EngineConfig` must outlive the atlas. The Engine keeps it for its whole
 lifetime, and the atlas dies with the window in `run()`.
 
+**Font size.** ImGui scales a font so that its height (ascender to descender) is the size asked for; the specs, CSS and
+Android mean the em. `addFont` (`imlui.theme.font_library`) gives every text font, each merged fallback by its own
+ratio, `ImFontConfig::ExtraSizeScale = (ascender - descender) / unitsPerEm` (`fontMetrics(bytes).emScale`): the glyphs
+and advances grow, while ImGui's line and baseline stay (`baked->Ascent` is divided by it). ImGui's multi-line input
+has no line height but its font size, so `pushMultilineFont` pushes the face on higher lines (`faceOnLines`: another
+atlas font from the same bytes, scaled down by the line height over the size and moved to the line's middle), at the
+line height as its size. Letters reach outside a line that is as high as their em: what clips a line leaves
+`lineOverhang(style)` around it (`md::field::inputMargin`, `md::textIn`, and `md::text` at the edge of its window's clip
+rect).
+
 **Font validation.** ImGui parses fonts with stb_truetype, which trusts the data and aborts on what it doesn't expect.
 So before a font goes to the atlas, `checkFont` (module `imlui.theme.font_check`) checks it:
 
 - the tables stb_truetype reads (TrueType or CFF), whole;
 - the outlines and boxes of the glyphs ImGui can actually draw (code points up to 0xFFFF and their composite parts).
   Unreachable glyphs aren't checked, so a flaw there doesn't cost the app the font;
-- what ImGui does with the result: a positive font height, glyph boxes of a sane size, no outline above the baseline
+- what ImGui does with the result: a positive font height, glyph boxes that fit the atlas at the largest text size, no outline above the baseline
   when the box ends below it;
 - CFF charstrings, run through a private copy of stb_truetype (the `stb_truetype` wrapper) whose asserts are recorded
   instead of aborting.
@@ -2270,9 +2280,9 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.theme.dpi` | `contentScale`/`setContentScale`, `zoom`/`setZoom`, `zoomStep`, `dpiScale` (their product), `dp(v)` |
 | `imlui.theme.scheme` | `Scheme` (all M3 color roles), `roles()`, `findRole`, `generateScheme(seed, dark)`, `schemeFromPalettes(palettes, dark)` (Android's dynamic color) |
 | `imlui.theme.system_colors` | What the OS says about the app's colors: `SystemColors` (`dark`, `palettes`), `systemColors()`, `setSystemColors` (true when they changed), `systemColorsGeneration`; Android's palettes: `SystemPalette` (13 stops, `stopTones`, `stopNames`, `tone(t)`), `SystemPalettes`, `systemPalettesFrom(argb)`. See [System colors](#system-colors) |
-| `imlui.theme.typography` | `TextStyle`, `Weight`, `textStyleInfo`, `textStyleFromName`, `TypeScale` (+ `TextStyleInfo`), `baseTypeScale()` (the neutral one), `useTypeScale`/`typeScale`, `loadFonts(resources)`, `font` (the scope's face override, else the theme's face for the weight), `fontSize` (the style's, or a `TextSizeScope`'s: a `Text`'s `size`), `fontPixels` (at most `maxTextPixels`, 512), `linePixels` (`GetFontSize()` inside `pushFont`, without the push), `pushFont` |
-| `imlui.theme.font_library` | The text fonts in the atlas, one per resource name + fallback list, reused while the bytes are unchanged: `FontSet` (a theme's `regular`, `medium`, `fallback`, `named`), `resetFontLibrary(resources)`, `clearFontLibrary`, `loadFontSet` (adds fonts, returns errors; safe in a frame), `useFontSet` (makes a set current and removes fonts no longer needed; between frames), `regularFace`, `mediumFace`, `namedFont`, `declaresFont`, `faceOverride`/`setFaceOverride`, `libraryFontCount`, `fontCheckCount` |
-| `imlui.theme.font_check` | `checkFont(bytes)`: why font data can't go to ImGui (`notAFont`, or what is damaged), nullopt when it can; a structural check of what stb_truetype reads, then the glyphs ImGui can draw: TrueType outlines decoded like `stbtt_GetGlyphShape`, CFF charstrings run through stb_truetype |
+| `imlui.theme.typography` | `TextStyle`, `Weight`, `textStyleInfo`, `textStyleFromName`, `TypeScale` (+ `TextStyleInfo`), `baseTypeScale()` (the neutral one), `useTypeScale`/`typeScale`, `loadFonts(resources)`, `font` (the scope's face override, else the theme's face for the weight), `fontSize` (the style's, or a `TextSizeScope`'s: a `Text`'s `size`), `fontPixels` (at most `maxTextPixels`, 512), `linePixels` (`GetFontSize()` inside `pushFont`, without the push), `pushFont`, `lineAdvance` (a line height), `lineOverhang` (how far letters reach outside a line), `pushMultilineFont`/`multilinePixels` (the font of a multi-line input, on its line height) |
+| `imlui.theme.font_library` | The text fonts in the atlas, one per resource name + fallback list, reused while the bytes are unchanged: `FontSet` (a theme's `regular`, `medium`, `fallback`, `named`), `resetFontLibrary(resources)`, `clearFontLibrary`, `loadFontSet` (adds fonts, returns errors; safe in a frame), `useFontSet` (makes a set current and removes fonts no longer needed; between frames), `regularFace`, `mediumFace`, `namedFont`, `declaresFont`, `faceOverride`/`setFaceOverride`, `faceOnLines` (a face on higher lines, for a multi-line input), `libraryFontCount`, `fontCheckCount` |
+| `imlui.theme.font_check` | `fontMetrics(bytes)`: the scale that makes a font's em the font size, and its baseline. `checkFont(bytes)`: why font data can't go to ImGui (`notAFont`, or what is damaged), nullopt when it can; a structural check of what stb_truetype reads, then the glyphs ImGui can draw: TrueType outlines decoded like `stbtt_GetGlyphShape`, CFF charstrings run through stb_truetype |
 | `imlui.theme.font_face_scope` | `FontFaceScope`: RAII override of the type scale's faces with a named font (the `font` prop) |
 | `imlui.theme.icons` | `loadIcons(resources)`, `iconFont`, `iconText(name)`, `hasIcon(name)`; a design's icon set: `IconSet` (font, codepoints, Material name table, design sizes), `useIconSet(set)`, `iconSet`, `iconSetFont`, `iconSetName(name)`, `iconSetCode(name, pixels)`, `iconGlyph(name, pixels)` (+ `IconGlyph`: the font and text an icon draws with). See [Fluent fonts and icons](#fluent-fonts-and-icons) |
 | `imlui.theme.system_fonts` | The OS's fonts as `system:/fonts/<file>`, for a theme that names one: `systemFont(file)`, `readSystemFont(name)`, `isSystemFont(name)`, `setSystemFontsEnabled(on)` (off in tests). See [System fonts](#system-fonts) |
@@ -2323,7 +2333,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.widgets.curves` | `appendArc`, `appendQuadratic`, `appendCubic`: curves flattened in pixels within `curveTolerance` (Wang's formula for the Bézier curves) |
 | `imlui.widgets.row_text` | `fitRowText` (`RowTextFit`, `minRowTextWidth`, `minTrailingWidth`): how a row's text shares the row with its trailing text, the trailing text yielding first (a ListItem's `trailingText`, under both designs) |
 | `imlui.widgets.surface` | Surface stack (`pushSurface`, `popSurface`, `surfaceColor`) for cutouts on cards and dialogs |
-| `imlui.widgets.text` | `text`, `textSize`, `icon`, `iconSize`, `tooltip`, `divider` |
+| `imlui.widgets.text` | `text`, `textSize`, `textIn`, `textBlock`/`textBlockSize` (a tooltip's lines), `icon`, `iconSize`, `tooltip`, `divider` |
 | `imlui.widgets.button` | `button`, `buttonSize`, `iconButton`, `iconButtonSize` |
 | `imlui.widgets.selection` | `checkbox`, `radio`, `switchToggle`, `chip`, `segmented` |
 | `imlui.widgets.slider` | `slider`, `sliderSize`; shared with the Fluent slider: `checkedSliderFormat` (an invalid format reported once, as a script error), `formatSliderValue` (the value label's text), `snapToStep`, and the value logic `sliderRange` (+ `SliderRange`), `sliderDragTo`, `sliderFraction`, `sliderStops`, `sliderStopAt`, and `sliderKeys` (the keyboard of a focused slider) |

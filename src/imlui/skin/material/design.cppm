@@ -64,23 +64,23 @@ namespace imlui::material {
 
 namespace {
 
-/// Material 3 type scale (Roboto: Regular for display/headline/body, Medium for titles/labels).
+/// Material 3 type scale (Roboto: Regular for display/headline/body, Medium for titles/labels), with its line heights.
 constexpr TypeScale textStyles = {{
-    {"displayLarge", 57, Weight::Regular},
-    {"displayMedium", 45, Weight::Regular},
-    {"displaySmall", 36, Weight::Regular},
-    {"headlineLarge", 32, Weight::Regular},
-    {"headlineMedium", 28, Weight::Regular},
-    {"headlineSmall", 24, Weight::Regular},
-    {"titleLarge", 22, Weight::Regular},
-    {"titleMedium", 16, Weight::Medium},
-    {"titleSmall", 14, Weight::Medium},
-    {"bodyLarge", 16, Weight::Regular},
-    {"bodyMedium", 14, Weight::Regular},
-    {"bodySmall", 12, Weight::Regular},
-    {"labelLarge", 14, Weight::Medium},
-    {"labelMedium", 12, Weight::Medium},
-    {"labelSmall", 11, Weight::Medium},
+    {"displayLarge", 57, Weight::Regular, 64},
+    {"displayMedium", 45, Weight::Regular, 52},
+    {"displaySmall", 36, Weight::Regular, 44},
+    {"headlineLarge", 32, Weight::Regular, 40},
+    {"headlineMedium", 28, Weight::Regular, 36},
+    {"headlineSmall", 24, Weight::Regular, 32},
+    {"titleLarge", 22, Weight::Regular, 28},
+    {"titleMedium", 16, Weight::Medium, 24},
+    {"titleSmall", 14, Weight::Medium, 20},
+    {"bodyLarge", 16, Weight::Regular, 24},
+    {"bodyMedium", 14, Weight::Regular, 20},
+    {"bodySmall", 12, Weight::Regular, 16},
+    {"labelLarge", 14, Weight::Medium, 20},
+    {"labelMedium", 12, Weight::Medium, 16},
+    {"labelSmall", 11, Weight::Medium, 16},
 }};
 
 /// The design's tokens under `t`, before its `tokens` overrides: Material's, with the overlay radius of the theme's
