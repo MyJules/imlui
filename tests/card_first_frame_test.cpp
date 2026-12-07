@@ -84,7 +84,7 @@ protected:
     }
 
     // Tall enough for every tree: part of what is out of view is drawn on one frame and culled on another.
-    test::HeadlessFrame m_h{test::HeadlessFrame::Options{.height = 2000.0f, .builtins = true}};
+    test::HeadlessFrame m_h{test::HeadlessFrame::Options{.height = 4000.0f, .builtins = true}};
 };
 
 INSTANTIATE_TEST_SUITE_P(Designs, CardFirstFrameTest, ::testing::Values("material", "fluent"),

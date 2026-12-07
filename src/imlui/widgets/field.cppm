@@ -63,6 +63,11 @@ void drawSupporting(ImVec2 at, float w, std::string_view text, bool error, bool 
 /// `required`; `label` as it is otherwise, or when it is empty (no label, no marker).
 [[nodiscard]] std::string requiredLabel(std::string_view label, bool required);
 
+/// The margin a single-line input keeps above and below its line (as its FramePadding), its top that much higher: ImGui
+/// clips the text to the input, and letters reach outside their line (lineOverhang()). As much of it as a container `h`
+/// tall leaves around the line at `inputY`.
+[[nodiscard]] float inputMargin(float h, float inputY, TextStyle style);
+
 /// ImGui InputText resize callback for a `std::string*` passed as user data.
 int inputResizeCallback(ImGuiInputTextCallbackData* data);
 
@@ -122,7 +127,9 @@ void drawFieldDecor(const FieldFrame& f, std::string_view label, bool focused, b
         const bool floats = f.outlined || multiline || filledAt.floats;
         const float size = floats ? big + (small - big) * labelT : big;
         ImFont* fnt = font(TextStyle::BodyLarge);
-        const float restY = multiline ? p.y + dp(16) : p.y + (f.h - big) * 0.5f;
+        // At rest in a multiline field: in the middle of the input's first line.
+        const float firstLine = dp(16) + (multilinePixels(TextStyle::BodyLarge) - big) * 0.5f;
+        const float restY = multiline ? p.y + firstLine : p.y + (f.h - big) * 0.5f;
         const float topY = f.outlined ? p.y - small * 0.5f : p.y + (multiline ? dp(8) : filledAt.labelTop);
         const float y = floats ? restY + (topY - restY) * labelT : restY;
         float x = f.inputX;
@@ -201,6 +208,11 @@ bool containerHovered(const FieldFrame& f) {
     // Child windows (a multiline input) count, but not popups opened from this window (a menu over the field).
     return ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_NoPopupHierarchy) &&
            ImGui::IsMouseHoveringRect(f.p, {f.p.x + f.w, f.p.y + f.h});
+}
+
+float inputMargin(float h, float inputY, TextStyle style) {
+    const float room = std::floor(std::min(inputY, h - inputY - linePixels(style)));
+    return std::clamp(room, 0.0f, lineOverhang(style));
 }
 
 int inputResizeCallback(ImGuiInputTextCallbackData* data) {

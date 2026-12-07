@@ -171,7 +171,11 @@ TEST_P(RowTextTest, ListItemHeadlineYieldsToNothingButEllipsizes) {
         }
         if (!trail.empty()) {
             EXPECT_GE(trail.front().x0 - head.back().x1, d.gap - 1.0f) << text(head) << " | " << text(trail);
-            EXPECT_EQ(text(trail), "Source");
+            // Whole, or where the headline has no more than its share left (md::minRowTextWidth), cut.
+            if (text(trail) != "Source") {
+                EXPECT_LT(width, 240.0f) << "the trailing text was cut with room for it";
+                EXPECT_EQ(trail.back().codepoint, ellipsisOf(d.trailing)) << text(trail);
+            }
         } else {
             EXPECT_LT(width, 240.0f) << "the trailing text was dropped with room for it";
         }

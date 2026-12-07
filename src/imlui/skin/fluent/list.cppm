@@ -63,6 +63,18 @@ constexpr float naturalWidth = 320.0f;    // dp: a row's and a header's natural 
 
 float density(const Look& look) { return look.tokens.density; }
 
+/// Where the two lines of a row centered on `cy` go, body1 over caption1: the texts' tops, each line as high as its
+/// line height (20 and 16dp) and its text's cap height centered in it.
+struct RowLines {
+    float headline;
+    float supporting;
+};
+RowLines rowLines(float cy) {
+    const float head = lineAdvance(bodyStyle), sub = lineAdvance(captionStyle);
+    const float top = cy - (head + sub) * 0.5f;
+    return {md::textTop(bodyStyle, top + head * 0.5f), md::textTop(captionStyle, top + head + sub * 0.5f)};
+}
+
 struct RowLayout {
     Content lead;  ///< the leading icon
     Content trail; ///< the trailing icon
@@ -133,10 +145,9 @@ bool listItem(const Look& look, const char* id, const ListItemOptions& o) {
     if (o.supporting.empty()) {
         md::drawTextFit(dl, bodyStyle, {x, md::textTop(bodyStyle, cy)}, fit.text, c.text, o.headline);
     } else {
-        const float hh = md::measure(bodyStyle, "Ag").y, sh = md::measure(captionStyle, "Ag").y;
-        const float y = std::round(cy - (hh + sh) * 0.5f);
-        md::drawTextFit(dl, bodyStyle, {x, y}, fit.text, c.text, o.headline);
-        md::drawTextFit(dl, captionStyle, {x, y + hh}, fit.text, secondary, o.supporting);
+        const RowLines lines = rowLines(cy);
+        md::drawTextFit(dl, bodyStyle, {x, lines.headline}, fit.text, c.text, o.headline);
+        md::drawTextFit(dl, captionStyle, {x, lines.supporting}, fit.text, secondary, o.supporting);
     }
     if (item.focused) drawFocusRect(dl, a, b, radius, look);
     return clicked;
@@ -171,10 +182,9 @@ bool expander(const Look& look, const char* id, std::string_view title, std::str
     if (supporting.empty()) {
         md::drawTextFit(dl, bodyStyle, {x, md::textTop(bodyStyle, cy)}, room, fg, title);
     } else {
-        const float th = md::measure(bodyStyle, "Ag").y, sh = md::measure(captionStyle, "Ag").y;
-        const float y = std::round(cy - (th + sh) * 0.5f);
-        md::drawTextFit(dl, bodyStyle, {x, y}, room, fg, title);
-        md::drawTextFit(dl, captionStyle, {x, y + th}, room, secondary, supporting);
+        const RowLines lines = rowLines(cy);
+        md::drawTextFit(dl, bodyStyle, {x, lines.headline}, room, fg, title);
+        md::drawTextFit(dl, captionStyle, {x, lines.supporting}, room, secondary, supporting);
     }
     if (item.focused) drawFocusRect(dl, p, q, controlRadius(look), look);
     return clicked;

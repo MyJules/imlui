@@ -222,7 +222,8 @@ void drawFieldLabel(ImDrawList* dl, const Look& look, ImVec2 p, const FieldBox& 
         top = p.y + dp(fieldSpacingDp * look.tokens.density) + (lineBox(bodyStyle, bodyLineDp) - line) * 0.5f;
     }
     if (w <= 0) return;
-    dl->PushClipRect({p.x, top}, {p.x + w, top + line}, true);
+    const float over = lineOverhang(bodyStyle); // cut at the column's width only, not the letters' ends
+    dl->PushClipRect({p.x, top - over}, {p.x + w, top + line + over}, true);
     const Colors& c = look.colors;
     md::drawText(dl, bodyStyle, {p.x, top}, dis ? c.neutralForegroundDisabled : c.neutralForeground1, label);
     if (field.required)
@@ -253,8 +254,9 @@ void drawDescription(ImDrawList* dl, const Look& look, ImVec2 at, float w, std::
 }
 
 /// Pushes the colors an input's ImGui item is drawn with: no frame (the box is drawn around it), Fluent's text and
-/// placeholder colors, the caret, and no ImGui nav rectangle. popInputStyle() after.
-void pushInputStyle(const Look& look, bool dis) {
+/// placeholder colors, the caret, and no ImGui nav rectangle; its font, on lines of its line height when `multiline`,
+/// and the `margin` above and below a single line (md::field::inputMargin()). popInputStyle() after.
+void pushInputStyle(const Look& look, bool dis, float margin, bool multiline = false) {
     const Colors& c = look.colors;
     ImGui::PushStyleColor(ImGuiCol_FrameBg, clear.vec4());
     ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, clear.vec4());
@@ -264,10 +266,13 @@ void pushInputStyle(const Look& look, bool dis) {
     // The placeholder (hint).
     ImGui::PushStyleColor(ImGuiCol_TextDisabled, (dis ? c.neutralForegroundDisabled : c.neutralForeground4).vec4());
     ImGui::PushStyleColor(ImGuiCol_InputTextCursor, c.neutralForeground1.vec4());
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {0, 0});
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {0, margin});
     // The box draws its own border: the InputText inside it has none (ImGui's style gives frames the stroke width).
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-    pushFont(bodyStyle);
+    if (multiline)
+        pushMultilineFont(bodyStyle);
+    else
+        pushFont(bodyStyle);
 }
 
 void popInputStyle() {
@@ -364,6 +369,7 @@ struct TextFieldLayout {
     float lineH = 0;
     float inputDy = 0;                   ///< the input's top, from the box's
     float inputH = 0;                    ///< multiline: the input's height
+    float inputMargin = 0;               ///< one line: the margin above and below it (md::field::inputMargin())
     float inputLeft = 0, inputRight = 0; ///< the input's insets from the box's left and right
     float leadX = 0;                     ///< the leading icon's center, from the box's left
     float trailX = 0;                    ///< the trailing icon's center, from the box's right
@@ -377,7 +383,7 @@ TextFieldLayout textFieldLayout(const Look& look, const TextFieldOptions& o) {
     l.box = fieldBox(look, fieldWidth(o.width, dp(280), o.field), o.label, o.field);
     l.w = l.box.controlW;
     l.headerH = l.box.headerH;
-    l.lineH = linePixels(bodyStyle);
+    l.lineH = o.multiline ? multilinePixels(bodyStyle) : linePixels(bodyStyle);
     const float ch = controlHeight(look);
     if (o.multiline) {
         // `height` is the header and the box, like md's container (its label is inside).
@@ -388,7 +394,10 @@ TextFieldLayout textFieldLayout(const Look& look, const TextFieldOptions& o) {
     }
     // The first line sits where a single line does; a multiline input fills the box down to the same inset.
     l.inputDy = (ch - l.lineH) * 0.5f;
-    if (o.multiline) l.inputH = std::max(l.boxH - 2.0f * l.inputDy, l.lineH);
+    if (o.multiline)
+        l.inputH = std::max(l.boxH - 2.0f * l.inputDy, l.lineH);
+    else
+        l.inputMargin = md::field::inputMargin(l.boxH, l.inputDy, bodyStyle);
     l.lead = hasIcon(o.leadingIcon);
     l.trail = hasIcon(md::textFieldTrailingIcon(o, false));
     const float icon = dp(iconSize(look));
@@ -475,8 +484,8 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
     // The box goes under the input: drawn with the last frame's editing state.
     drawInputBox(dl, look, a, b, {.focused = st.focused, .hovered = hovered, .disabled = scopeDis, .error = o.error});
 
-    ImGui::SetCursorScreenPos({inputX, a.y + l.inputDy});
-    pushInputStyle(look, scopeDis);
+    ImGui::SetCursorScreenPos({inputX, a.y + l.inputDy - l.inputMargin});
+    pushInputStyle(look, scopeDis, l.inputMargin, o.multiline);
     // The label is above the box, so the placeholder shows whenever the text is empty (v9's).
     md::textFieldInput(st, value, o, {inputW, l.inputH}, o.placeholder, res);
     const bool active = st.active, dis = st.disabled;
@@ -574,8 +583,9 @@ bool spinBox(const Look& look, const char* id, double* v, double vmin, double vm
     const bool hovered = md::field::containerHovered(f);
     drawInputBox(dl, look, a, b, {.focused = focused, .hovered = hovered, .disabled = scopeDis});
 
-    ImGui::SetCursorScreenPos({inputX, a.y + l.inputDy});
-    pushInputStyle(look, scopeDis);
+    const float margin = md::field::inputMargin(l.boxH, l.inputDy, bodyStyle);
+    ImGui::SetCursorScreenPos({inputX, a.y + l.inputDy - margin});
+    pushInputStyle(look, scopeDis, margin);
     const md::SpinBoxInput in = md::spinBoxInput(v, decimals, inputW);
     const bool active = in.active, dis = in.disabled;
     const bool keyboardFocus = focusVisible() && !active;

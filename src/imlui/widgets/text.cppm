@@ -15,9 +15,8 @@ import imlui.widgets.common;
 export namespace imlui::md {
 
 /// Text in a Material type style. `wrap` wraps it at the layout box's right edge; `align` (0..1) positions unwrapped
-/// text in the available width. Text of several lines (wrapped, or with line breaks) spaces them by lineAdvance():
-/// ImGui's line under Material, the type ramp's line height under Fluent 2 (body1: 20dp lines of 14dp text); one line
-/// is as high as its font either way.
+/// text in the available width. Text of several lines (wrapped, or with line breaks) spaces them by lineAdvance(), the
+/// type scale's line height (bodyMedium: 20dp lines of 14dp text); one line is as high as its font size.
 void text(std::string_view s, TextStyle style, std::optional<Color> color = std::nullopt, bool wrap = false,
           float align = 0.0f);
 /// The size text() takes with the same arguments where `maxWidth` is available at the cursor (wrapping text wraps
@@ -40,6 +39,12 @@ void textIn(std::string_view s, TextStyle style, std::optional<Color> color, flo
 /// The height of `lines` lines of the current font's text spaced by `advance` pixels: a line's height (the font
 /// size), plus `advance` for each line after the first.
 [[nodiscard]] float linesHeight(int lines, float advance);
+
+/// Text of several lines at the cursor, wrapped `wrapWidth` pixels wide (0: at line breaks only) whatever the layout
+/// box, its lines lineAdvance() apart: a tooltip's. In the current text color.
+void textBlock(std::string_view s, TextStyle style, float wrapWidth = 0.0f);
+/// The size of textBlock().
+[[nodiscard]] ImVec2 textBlockSize(std::string_view s, TextStyle style, float wrapWidth = 0.0f);
 
 /// A standalone icon item (size in dp).
 void icon(std::string_view name, float size = 24.0f, std::optional<Color> color = std::nullopt);
@@ -69,6 +74,31 @@ float alignOffset(float w, float avail, float align) { return avail > w ? (avail
 
 /// The extra pixels between lines of `style` text (in its pushed font): the type scale's line advance over ImGui's.
 float extraLeading(TextStyle style) { return std::max(0.0f, lineAdvance(style) - ImGui::GetFontSize()); }
+
+/// Lets the letters of `style` text in a box from `top` to `bottom` end outside it (lineOverhang()) where the box
+/// touches the edge of the clip rect: the first or last line of a scroll area that has no padding, which would cut an
+/// accent or a descender off. Scrolled past the edge, the text is cut there as ever.
+class OverhangScope {
+public:
+    OverhangScope(TextStyle style, float top, float bottom) {
+        const ImRect clip = ImGui::GetCurrentWindow()->ClipRect;
+        const float over = lineOverhang(style);
+        const bool above = top >= clip.Min.y && top - over < clip.Min.y && top < clip.Max.y;
+        const bool below = bottom <= clip.Max.y && bottom + over > clip.Max.y && bottom > clip.Min.y;
+        m_pushed = above || below;
+        if (m_pushed)
+            ImGui::PushClipRect({clip.Min.x, above ? top - over : clip.Min.y},
+                                {clip.Max.x, below ? bottom + over : clip.Max.y}, false);
+    }
+    ~OverhangScope() {
+        if (m_pushed) ImGui::PopClipRect();
+    }
+    OverhangScope(const OverhangScope&) = delete;
+    OverhangScope& operator=(const OverhangScope&) = delete;
+
+private:
+    bool m_pushed = false;
+};
 
 /// The bytes of the UTF-8 character starting with `lead` (an invalid lead byte: 1, as ImGui skips it).
 int utf8Length(unsigned char lead) {
@@ -102,7 +132,7 @@ void text(std::string_view s, TextStyle style, std::optional<Color> color, bool 
     FontScope fs{style};
     if (color) ImGui::PushStyleColor(ImGuiCol_Text, color->vec4());
     const float leading = extraLeading(style);
-    // Lines spaced wider than ImGui's (Fluent 2's line heights): laid out and drawn here, line by line. Text over
+    // Lines spaced wider than ImGui's (the type scale's line heights): laid out and drawn here, line by line. Text over
     // 2000 bytes that doesn't wrap keeps ImGui's lines (ImGui lays it out lazily, a line at a time).
     if (leading > 0.0f && (wrap || (s.size() <= 2000 && s.find('\n') != std::string_view::npos))) {
         ImGuiWindow* window = ImGui::GetCurrentWindow();
@@ -114,8 +144,11 @@ void text(std::string_view s, TextStyle style, std::optional<Color> color, bool 
             const ImVec2 size = ImGui::CalcTextSize(s.data(), s.data() + s.size(), false, wrapWidth);
             const float off = align > 0.0f && !wrap ? alignOffset(size.x, layout::availableWidth(), align) : 0.0f;
             const float h = linesHeight(static_cast<int>(lines.size()), ImGui::GetFontSize() + leading);
-            if (!window->SkipItems)
-                drawLines(lines, {p.x + off, p.y + window->DC.CurrLineTextBaseOffset}, ImGui::GetFontSize() + leading);
+            if (!window->SkipItems) {
+                const float y = p.y + window->DC.CurrLineTextBaseOffset;
+                const OverhangScope overhang{style, y, y + h};
+                drawLines(lines, {p.x + off, y}, ImGui::GetFontSize() + leading);
+            }
             ImGui::Dummy({off + size.x, h});
             if (color) ImGui::PopStyleColor();
             return;
@@ -127,7 +160,11 @@ void text(std::string_view s, TextStyle style, std::optional<Color> color, bool 
         const float w = ImGui::CalcTextSize(s.data(), s.data() + s.size()).x;
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + alignOffset(w, layout::availableWidth(), align));
     }
-    ImGui::TextUnformatted(s.data(), s.data() + s.size());
+    {
+        const float y = ImGui::GetCursorScreenPos().y + ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset;
+        const OverhangScope overhang{style, y, y + ImGui::GetFontSize()};
+        ImGui::TextUnformatted(s.data(), s.data() + s.size());
+    }
     ImGui::PopTextWrapPos();
     if (color) ImGui::PopStyleColor();
 }
@@ -211,22 +248,29 @@ void textIn(std::string_view s, TextStyle style, std::optional<Color> color, flo
     const ImVec2 max{p.x + box.x, p.y + box.y};
     if (s.empty() || !rectVisible(ImGui::GetWindowDrawList(), p, max)) return;
     if (color) ImGui::PushStyleColor(ImGuiCol_Text, color->vec4());
-    if (!multiline) {
-        if (text.x <= box.x) {
-            ImGui::RenderTextClipped(min, max, begin, end, &text);
-        } else {
-            const std::string cut = fitText(style, s, box.x);
-            ImGui::RenderTextClipped(min, max, cut.data(), cut.data() + cut.size(), nullptr);
-        }
-    } else if (leading > 0.0f) {
-        // Fluent 2's line heights: the lines drawn apart, clipped to the box.
-        ImGui::PushClipRect(p, max, true);
-        drawLines(textLines(s, 0.0f), min, ImGui::GetFontSize() + leading);
-        ImGui::PopClipRect();
-    } else {
-        ImGui::RenderTextClipped(min, max, begin, end, &text);
-    }
+    // Clipped to the box's width only: its height is the text's, whose letters reach outside it.
+    const OverhangScope overhang{style, p.y, max.y};
+    const float over = lineOverhang(style);
+    ImGui::PushClipRect({p.x, p.y - over}, {max.x, max.y + over}, true);
+    const bool tooLong = !multiline && text.x > box.x;
+    const std::string cut = tooLong ? fitText(style, s, box.x) : std::string{};
+    drawLines(textLines(tooLong ? std::string_view{cut} : s, 0.0f), min, ImGui::GetFontSize() + leading);
+    ImGui::PopClipRect();
     if (color) ImGui::PopStyleColor();
+}
+
+ImVec2 textBlockSize(std::string_view s, TextStyle style, float wrapWidth) {
+    const FontScope fs{style};
+    const float w = ImGui::CalcTextSize(s.data(), s.data() + s.size(), false, wrapWidth).x;
+    const auto lines = static_cast<int>(textLines(s, wrapWidth).size());
+    return {w, linesHeight(lines, ImGui::GetFontSize() + extraLeading(style))};
+}
+
+void textBlock(std::string_view s, TextStyle style, float wrapWidth) {
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(textBlockSize(s, style, wrapWidth));
+    const FontScope fs{style};
+    drawLines(textLines(s, wrapWidth), p, ImGui::GetFontSize() + extraLeading(style));
 }
 
 ImVec2 iconSize(float size) {
@@ -260,15 +304,11 @@ void tooltip(std::string_view s) {
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
     {
         // At the element, not the mouse: centered 4dp above it (below without room), as Material's plain tooltip.
-        const FontScope fs{TextStyle::BodySmall};
-        const ImVec2 text = ImGui::CalcTextSize(s.data(), s.data() + s.size());
+        const ImVec2 text = textBlockSize(s, TextStyle::BodySmall);
         placeTooltip({text.x + 2.0f * pad.x, text.y + 2.0f * pad.y}, true, dp(4));
     }
     ImGui::BeginTooltip();
-    {
-        FontScope fs{TextStyle::BodySmall};
-        ImGui::TextUnformatted(s.data(), s.data() + s.size());
-    }
+    textBlock(s, TextStyle::BodySmall);
     ImGui::EndTooltip();
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor(2);

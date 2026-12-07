@@ -141,11 +141,12 @@ bool spinBox(const char* id, double* v, double vmin, double vmax, double step, i
     pushFont(TextStyle::BodyLarge);
     const float lineH = linePixels(TextStyle::BodyLarge);
     const float inputY = spinInputY(label, outlined, h, lineH);
-    ImGui::SetCursorScreenPos({f.inputX, f.p.y + inputY});
+    const float margin = field::inputMargin(h, inputY, TextStyle::BodyLarge);
+    ImGui::SetCursorScreenPos({f.inputX, f.p.y + inputY - margin});
     ImGui::PushStyleColor(ImGuiCol_FrameBg, Color{0, 0, 0, 0}.vec4());
     ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, Color{0, 0, 0, 0}.vec4());
     ImGui::PushStyleColor(ImGuiCol_FrameBgActive, Color{0, 0, 0, 0}.vec4());
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {0, 0});
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {0, margin});
     const SpinBoxInput in = spinBoxInput(v, decimals, f.inputW);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor(3);

@@ -15,9 +15,9 @@ import imlui.controls;
 import imlui.skin.fluent.colors;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
-import imlui.theme.font_scope;
 import imlui.theme.typography;
 import imlui.runtime.frame_request;
+import imlui.widgets.text;
 import imlui.widgets.theme_access;
 
 export namespace imlui::fluent {
@@ -68,22 +68,18 @@ void tooltip(const Look& look, std::string_view s, TooltipAppearance appearance)
     // A tooltip window takes the window rounding, but the popup border size.
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, controlRadius(look));
     ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
+    const float wrap = dp(tooltipMaxWidth) - 2.0f * padX;
     {
         // At the element, not the mouse: centered 4dp above it (below without room), Fluent's default positioning
         // ("above", offset 4). Its size: the wrapped text, the padding at the sides, `top` above and `bottom` below.
-        const FontScope fs{tooltipStyle};
-        const float wrap = dp(tooltipMaxWidth) - 2.0f * padX;
-        const ImVec2 text = ImGui::CalcTextSize(s.data(), s.data() + s.size(), false, wrap);
+        const ImVec2 text = md::textBlockSize(s, tooltipStyle, wrap);
         md::placeTooltip({text.x + 2.0f * padX, text.y + top + bottom}, true, dp(4));
     }
     ImGui::BeginTooltip();
     drawWindowShadow(c.shadow8, controlRadius(look));
     {
-        const FontScope fs{tooltipStyle};
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {ImGui::GetStyle().ItemSpacing.x, 0.0f});
-        ImGui::PushTextWrapPos(dp(tooltipMaxWidth) - padX); // window-local: the padding is on both sides
-        ImGui::TextUnformatted(s.data(), s.data() + s.size());
-        ImGui::PopTextWrapPos();
+        md::textBlock(s, tooltipStyle, wrap);
         // The padding below is larger than above: the window padding is the top's.
         ImGui::Dummy({0.0f, std::max(0.0f, bottom - top)});
         ImGui::PopStyleVar();

@@ -1,7 +1,7 @@
 // The common visual props (`opacity`, `offsetX`/`offsetY`, `scale`/`scaleX`/`scaleY`): applied by the renderer to
-// the vertices an element drew (imlui.runtime.draw_transform), never to its layout. A test element draws a rect of a color
-// of its own, found again in the frame's draw data, so the tests see where it was drawn and at what alpha, next to
-// where the layout put it. Renders headless ImGui frames (tests/support/headless_frame.cppm).
+// the vertices an element drew (imlui.runtime.draw_transform), never to its layout. A test element draws a rect of a
+// color of its own, found again in the frame's draw data, so the tests see where it was drawn and at what alpha, next
+// to where the layout put it. Renders headless ImGui frames (tests/support/headless_frame.cppm).
 #include <gtest/gtest.h>
 
 import std;
@@ -45,7 +45,8 @@ public:
         const bool fixed = m_cw > 0.0f && m_ch > 0.0f;
         // A rect a little larger than the clip rect around it: cut to the swatch by its own clip rect.
         if (m_clip) list->PushClipRect(m_pos, {m_pos.x + m_w, m_pos.y + m_h}, true);
-        if (fixed) list->PushClipRect({window.x + m_cx, window.y + m_cy}, {window.x + m_cx + m_cw, window.y + m_cy + m_ch});
+        if (fixed)
+            list->PushClipRect({window.x + m_cx, window.y + m_cy}, {window.x + m_cx + m_cw, window.y + m_cy + m_ch});
         const float grow = m_clip ? 4.0f : 0.0f;
         list->AddRectFilled({m_pos.x - grow, m_pos.y - grow}, {m_pos.x + m_w + grow, m_pos.y + m_h + grow},
                             color(m_rgb));
@@ -382,7 +383,8 @@ int vertices() {
 }
 
 bool hasError(std::string_view part) {
-    return std::ranges::any_of(luaui::errors(), [&](const std::string& e) { return e.find(part) != std::string::npos; });
+    return std::ranges::any_of(luaui::errors(),
+                               [&](const std::string& e) { return e.find(part) != std::string::npos; });
 }
 
 } // namespace
@@ -697,9 +699,10 @@ TEST_F(VisualPropsTest, AShrunkElementShowsWhatIsBelowTheWindow) {
 }
 
 TEST_F(VisualPropsTest, AShrunkTextShowsItsLowerLines) {
-    // The font culls the lines outside the clip rect.
+    // The lines outside the clip rect are culled. 35 lines of 24px, in a window 600px tall: 25 show, and all of them
+    // when shrunk around their middle, which stays inside the window.
     std::string lines;
-    for (int i = 0; i < 50; ++i)
+    for (int i = 0; i < 35; ++i)
         lines += "line " + std::to_string(i) + " abcdefghijklmnopqrstuvwxyz\\n";
     run("s = state { k = 1 } root = Column { Text { text = \"" + lines + "\", scale = bind(s, \"k\") } }");
     frames();
@@ -736,8 +739,8 @@ TEST_F(VisualPropsTest, AFieldWrittenAfterTheTableRenderedWithoutItIsSeen) {
     EXPECT_EQ(d.alphas, std::set<unsigned>{200});
 }
 
-// A raw write during a frame, which luaui::changes() doesn't count (a binding of an element rendered before it), is seen
-// on that frame: the render's check stamps the table again.
+// A raw write during a frame, which luaui::changes() doesn't count (a binding of an element rendered before it), is
+// seen on that frame: the render's check stamps the table again.
 TEST_F(VisualPropsTest, ARawWriteDuringTheFrameIsSeenOnIt) {
     run(R"(
         s = state { go = false }

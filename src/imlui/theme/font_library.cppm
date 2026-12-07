@@ -64,6 +64,12 @@ void useFontSet(const FontSet& set);
 /// Whether the set in use declares `name` (true also when that font failed to load: the error was reported then).
 [[nodiscard]] bool declaresFont(std::string_view name);
 
+/// `face` (a font of this library) on lines `lines` times its size apart, for ImGui's multi-line input, whose lines are
+/// as high as the font size: pushed at `lines` times a text size, it draws what `face` draws at that text size,
+/// centered in its higher line. Loaded on first use (safe inside a frame) and kept as long as `face`. nullptr when
+/// `face` isn't the library's or `lines` isn't above 1.
+[[nodiscard]] ImFont* faceOnLines(ImFont* face, float lines);
+
 /// Atlas fonts the library holds (cached and replaced-but-not-yet-removed); for tests. Bounded by the fonts of the
 /// last two sets used and of the loadFontSet() calls since the last useFontSet().
 [[nodiscard]] std::size_t libraryFontCount();
@@ -90,6 +96,10 @@ static_assert(sizeof(ImWchar) == 2 && lastCodepoint == 0xFFFF, "font_check's las
 
 namespace {
 
+/// The size the fonts are added at. They are rasterized at the size they are drawn at; a GlyphOffset is in pixels of
+/// it.
+constexpr float referencePixels = 16.0f;
+
 /// One loaded source: identifies the bytes a font was built from.
 struct SourceBytes {
     const std::byte* data = nullptr;
@@ -105,6 +115,7 @@ struct Entry {
     std::vector<ResourceData> data;
     /// The useFontSet() call (`setsUsed`) that last needed it, or that a loadFontSet() since needed it for.
     std::uint64_t lastUse = 0;
+    std::map<float, ImFont*> onLines; ///< faceOnLines()'s, by line height; a design has one or two
 };
 
 const Resources* library = nullptr;
@@ -179,17 +190,34 @@ std::optional<ResourceData> readFont(std::string_view name, std::string& error) 
     return bytes;
 }
 
-ImFont* addFont(const ResourceData& bytes, ImFont* mergeInto) {
+ImFont* addFont(const ResourceData& bytes, ImFont* mergeInto, float lines, float offset) {
     ImFontConfig cfg;
     // The cache entry keeps the bytes' handle as long as the atlas font, so the atlas needn't own a copy. ImGui
     // only reads them, but its API takes a non-const pointer.
     cfg.FontDataOwnedByAtlas = false;
+    // The em is as large as the size asked for, not the font's height (ascender to descender): each font by its own
+    // ratio, so a merged fallback's letters are as large as the face's. ImGui's line stays as high as the size.
+    cfg.ExtraSizeScale = fontMetrics(bytes.bytes()).emScale / lines;
+    cfg.GlyphOffset.y = offset;
     if (mergeInto) {
         cfg.MergeMode = true;
         cfg.DstFont = mergeInto;
     }
     return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<std::byte*>(bytes.data()),
-                                                      static_cast<int>(bytes.size()), 16.0f, &cfg);
+                                                      static_cast<int>(bytes.size()), referencePixels, &cfg);
+}
+
+/// Adds the atlas font of a face and its fallbacks (`data`, as Entry::data; empty ones left out), its em the font size
+/// over `lines` (see faceOnLines()); nullptr when the face can't be added.
+ImFont* addFace(std::span<const ResourceData> data, float lines = 1.0f) {
+    // ImGui puts the baseline at the same fraction of a line of any height: moved to where it is in a line of the em's
+    // height centered in this one. One offset for all, as the fallbacks share the face's baseline.
+    const float offset = (0.5f - fontMetrics(data.front().bytes()).baseline) * (1.0f - 1.0f / lines) * referencePixels;
+    ImFont* font = addFont(data.front(), nullptr, lines, offset);
+    if (!font) return nullptr;
+    for (const ResourceData& fallback : data.subspan(1))
+        if (!fallback.empty()) addFont(fallback, font, lines, offset);
+    return font;
 }
 
 /// A font set's fallbacks, read once for all of its faces (each face merges every fallback in).
@@ -239,13 +267,11 @@ ImFont* fontFor(std::string_view name, const Fallbacks& fallback, std::string& e
         replaced.push_back(std::move(it->second));
         cache.erase(it);
     }
-    entry.font = addFont(entry.data.front(), nullptr);
+    entry.font = addFace(entry.data);
     if (!entry.font) {
         error = "font '" + std::string{name} + "' could not be loaded";
         return nullptr;
     }
-    for (std::size_t i = 1; i < entry.data.size(); ++i)
-        if (!entry.data[i].empty()) addFont(entry.data[i], entry.font);
     ImFont* font = entry.font;
     cache.emplace(key, std::move(entry));
     return font;
@@ -339,8 +365,11 @@ void useFontSet(const FontSet& set) {
     // Between frames nothing is pushed (the face override is a FontFaceScope's, inside a frame), no widget keeps a
     // font across frames, and the faces in use were just looked up again, so the fonts replaced by newer bytes and
     // the ones no set needs are unused now.
-    for (const Entry& e : replaced)
+    for (const Entry& e : replaced) {
         ImGui::GetIO().Fonts->RemoveFont(e.font);
+        for (const auto& [lines, font] : e.onLines)
+            ImGui::GetIO().Fonts->RemoveFont(font);
+    }
     replaced.clear(); // and with them the last handles to their bytes, unless another font shares them
 }
 
@@ -356,6 +385,15 @@ ImFont* namedFont(std::string_view name) {
 
 bool declaresFont(std::string_view name) {
     return currentNamed.contains(name) || name == "regular" || name == "medium";
+}
+
+ImFont* faceOnLines(ImFont* face, float lines) {
+    if (!face || !(lines > 1.0f) || !std::isfinite(lines)) return nullptr;
+    const auto it = std::ranges::find(cache, face, [](const auto& e) { return e.second.font; });
+    if (it == cache.end()) return nullptr;
+    const auto [font, added] = it->second.onLines.try_emplace(lines, nullptr);
+    if (added) font->second = addFace(it->second.data, lines);
+    return font->second;
 }
 
 std::size_t libraryFontCount() { return cache.size() + replaced.size(); }
