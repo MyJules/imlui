@@ -571,9 +571,10 @@ bool Engine::runWindow(const platform::Window::Config& wc) {
     setFrameWakeHandler([] { platform::Window::postEmptyEvent(); });
     // With vsync off, at most the monitor's refresh rate (vsync paces it otherwise): an animation asks for a frame
     // every frame, and nothing else would stop it from rendering as fast as the CPU and GPU go. Kept up to date in
-    // the loop: the window may move to a monitor with another rate (refreshRate() is cached until it moves).
+    // the loop: the window may move to a monitor with another rate (refreshRate() is cached until it moves). A benchmark
+    // turns it off (EngineConfig::capFrameRate).
     const auto capFrameRate = [&] {
-        if (!wc.vsync) setMinFrameInterval(1.0 / unsyncedFrameRate(m_window.refreshRate()));
+        if (!wc.vsync && m_config.capFrameRate) setMinFrameInterval(1.0 / unsyncedFrameRate(m_window.refreshRate()));
     };
     capFrameRate();
     requestFramesFor(settleSeconds);

@@ -96,9 +96,9 @@ target_link_libraries(imlui_core PUBLIC Threads::Threads)
 # (SetWindowSubclass, comctl32); imlui.platform.process reads the command line as UTF-16 (CommandLineToArgvW, shell32);
 # imlui.platform.system_fonts asks for the font folder (SHGetKnownFolderPath, shell32; CoTaskMemFree, ole32);
 # imlui.platform.permissions reads the privacy settings (RegGetValueW, advapi32); the notifications are WinRT toasts
-# (notifications_windows.cpp, runtimeobject).
+# (notifications_windows.cpp, runtimeobject); imlui.platform.vertical_blank waits for the display (D3DKMT*, gdi32).
 if(WIN32)
-    target_link_libraries(imlui_core PRIVATE dwmapi shell32 ole32 comctl32 advapi32 runtimeobject)
+    target_link_libraries(imlui_core PRIVATE dwmapi shell32 ole32 comctl32 advapi32 gdi32 runtimeobject)
 endif()
 # imlui.platform.app_assets reads the APK's assets (AAssetManager: libandroid).
 if(ANDROID)

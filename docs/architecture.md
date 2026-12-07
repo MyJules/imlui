@@ -110,7 +110,8 @@ The engine renders only when a frame is requested. `imlui.runtime.frame_request`
 `requestFrame()` (as soon as possible), `requestFrameAfter(seconds)` and `requestFramesFor(seconds)` (continuously).
 At the start of a frame, the requests that frame serves are dropped, so anything that still needs frames asks again
 while it renders. A request from any thread wakes a sleeping loop. With vsync off, the engine caps the frame rate at
-the monitor's refresh rate. (Details: `imlui.runtime.frame_request`, `imlui.platform.window`.)
+the monitor's refresh rate (unless `EngineConfig::capFrameRate` is off). With vsync on, presenting paces it
+([Waiting for the display](#renderers)). (Details: `imlui.runtime.frame_request`, `imlui.platform.window`.)
 
 Everything runs on one monotonic **app clock**, `clockTime()` in `imlui.runtime.clock`. It drives frame requests,
 `ui.time()`, the `now` passed to timers and ticking elements, the snackbar and `Canvas`'s `p.time`. Unlike
@@ -561,7 +562,9 @@ Direct3D 12 and Vulkan match OpenGL but for a handful of anti-aliased edge pixel
 difference). What OpenGL costs on Windows: its driver keeps a pool of framebuffer memory for each window size a resize
 goes through (imlui-steam 53 → 75 MB of working set under fast resizing) and creeps by 2 to 5 MB an hour outside the
 heaps (the [soak tests](development.md#soak-tests)), where Direct3D 12's memory stays flat; an app meant to run for days
-can ask for `renderer = "direct3d12"`. (Until December 2026 the Windows default was Direct3D 12, for that reason.)
+can ask for `renderer = "direct3d12"`. CPU use while something animates is no reason to: OpenGL used a whole core
+there until it waited for the display asleep (see "Waiting for the display" below). (Until December 2026 the Windows
+default was Direct3D 12, for the memory.)
 Measured on release builds 6 s after the start (December 2026, an NVIDIA RTX 5070 Ti):
 
 | App, renderer | Window open | Private bytes | Private working set |
@@ -604,6 +607,40 @@ submits it with the swapchain image. A frame drawn again before it's shown (a re
 the draw data. Vsync is the present mode: `VSYNC`, or `MAILBOX` (else `IMMEDIATE`) while vsync is off or paused for a
 live resize, where OpenGL sets the swap interval. Multi-viewports work on both (each secondary window gets its own
 context or claim from the ImGui backend).
+
+**Waiting for the display.** With vsync on, the OpenGL renderer sets a swap interval of 1 and, on Windows, sleeps after
+each swap until the monitor the window is on blanks (`imlui.platform.vertical_blank`). Without the sleep, an animating
+app used a whole core on NVIDIA's driver. The driver swaps on a thread of its own, so `SDL_GL_SwapWindow` returns at
+once, and the next GL call that needs an answer waits for that thread in a loop of `SwitchToThread`: nearly the whole
+refresh, after the frame had read its input. Now the frame starts right after the blank, so its input is also newer.
+
+- *The driver still paces.* The swap interval stays 1, so nothing tears, and whenever imlui doesn't wait (the OS call
+  fails, an unknown refresh rate, a platform other than Windows) the frames come as the driver lets them.
+- *Not every frame waits* (`VerticalBlank::longestWait`, tested without a window). A frame that took about a refresh has
+  had its blank, and waiting for the next one would halve the frame rate. The time in a swap that blocks counts, so a
+  driver that waits in there isn't waited for twice. A single frame after a pause doesn't wait either, the first one
+  after the start included.
+- *The wait is bounded.* `D3DKMTWaitForVerticalBlankEvent` has no time limit, so a thread of its own calls it, and the
+  main thread waits for that thread 1.1 refreshes at most. A display that doesn't blank (asleep, or one that varies its
+  refresh rate) leaves the frames about a refresh apart.
+- *The window's monitor counts*, looked up on every frame. `DwmFlush` follows the fastest monitor instead: on a PC with a
+  60 Hz and a 144 Hz one, it returned 144 times a second for a window on the 60 Hz one.
+- *Secondary viewports* swap with interval 0 before the app window and add no wait. A live resize pauses vsync and the
+  waits with it.
+
+Measured on release builds at vsync on (December 2026, an NVIDIA RTX 5070 Ti with driver 617.42 and a Ryzen 7 7700X,
+medians of 5 runs of imlui-bench's scenes), without the waits and with them:
+
+| Scene, display | CPU, % of a core | Frame interval p99 | Startup |
+|---|---|---|---|
+| `labels`, 60 Hz | 101 → 11 | 16.87 → 16.81 ms | 251 → 256 ms |
+| `controls`, 60 Hz | 102 → 5 | 16.87 → 16.81 ms | 257 → 249 ms |
+| `list`, 60 Hz | 98 → 5 | 16.94 → 16.87 ms | 249 → 246 ms |
+| `labels`, 144 Hz | 104 → 28 | 7.17 → 7.04 ms | 259 → 258 ms |
+| `controls`, 144 Hz | 104 → 14 | 7.27 → 7.07 ms | 280 → 255 ms |
+| `list`, 144 Hz | 100 → 12 | 7.23 → 7.06 ms | 255 → 256 ms |
+
+SDL_GPU needs none of this: its swapchains wait asleep.
 
 ### Windows without a title bar
 
@@ -2189,6 +2226,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.graphics_api` | `GraphicsApi` (`Auto`, `OpenGL`, `Gpu`, `Direct3D12`, `Vulkan`, `Metal`): the renderer asked for or in use; `parseGraphicsApi`/`graphicsApiName` (the `renderer` prop's names), `defaultGraphicsApi()` (what `Auto` is), `isGpuApi` |
 | `imlui.platform.render_backend` | `RenderBackend`, what `Window` draws through: `prepareWindow()` (window flags), `attach(window, vsync)`/`detach()` (the context or device claim and the ImGui backends), `setVsync`, `newFrame`, `draw(drawData, clear)`, `renderPlatformWindows`, `present`. SDL and ImGui types in its interface, so only the wrappers use it |
 | `imlui.platform.opengl_backend` | `OpenGLBackend`: an SDL GL 3.3 core context, `imgui_impl_opengl3`. The only module with GL headers; the few GL functions it calls itself come from `SDL_GL_GetProcAddress`, so nothing links the GL library (`imgui_impl_opengl3` loads its own) |
+| `imlui.platform.vertical_blank` | `VerticalBlank`: `wait(window, blockedSeconds)` after a vsynced OpenGL swap sleeps until the window's monitor blanks (Windows; nothing elsewhere), so the driver doesn't spin until then; `longestWait`, whether a frame waits and for how long at most, is a pure function. See [Waiting for the display](#renderers) |
 | `imlui.platform.gpu_backend` | `GpuBackend`: `create(GraphicsApi)` makes an SDL_GPU device (null when SDL can't), which claims the window; `imgui_impl_sdlgpu3`. The only module with `SDL_gpu.h` |
 | `imlui.platform.pointer_events` | `forwardPointerEvent(event, window, queuedBefore)` and `imguiQueuedEvents()`: after the ImGui backend handled an SDL event, marks the mouse events it queued for a pen (`SDL_PEN_MOUSEID`) as `ImGuiMouseSource_Pen` (the backend says mouse), and hands the main window's pen, finger and pinch events to `imlui.input.pointer_input` (SDL's pen-made fingers left out). Injected input owns ImGui's mouse until the next real pointer event (`pointerInjected()`, called by `native`'s injectors; `pointerIsInjected()`): meanwhile `dropOsPointerReadings(queuedBefore)`, after `ImGui_ImplSDL3_NewFrame()`, drops the mouse positions and the hovered viewport the backend read from the OS pointer, so an injected click doesn't depend on where the real pointer is (see [Development](development.md#scripted-ui-tests)). After the touch mouse's button-up (`SDL_TOUCH_MOUSEID`), `touchMouseLifted()` queues ImGui's mouse away (no position): ImGui's trickling input queue handles the release at the finger first, so nothing stays hovered after a tap (`native.injectTouch` calls it too); `touchMousePressed(event)`, before the backend, queues the mouse back at the next touch press (SDL sends no motion to the spot the last touch lifted from, so a tap there would press nowhere). See [Pen and touch](lua-api.md#pen-and-touch) |
 | `imlui.platform.system_appearance` | `readSystemAppearance()` (`SystemAppearance`): the OS's light or dark mode (`SDL_GetSystemTheme`) and, on Android 12 and later, the dynamic color palettes, which it asks `ImluiActivity.getSystemPalettes()` for through JNI (`SDL_GetAndroidJNIEnv`, `SDL_GetAndroidActivity`); `androidSystemPalettesMethod`, `androidSystemPalettesCount`. See [System colors](#system-colors) |
