@@ -18,6 +18,8 @@
 // the number of delegates each of those built. modelend is `model` scrolled to the end, modelsparse the same with a
 // delegate only for every 10 000th row (nil for the others).
 //
+// rectangles is `--count` small moving Rectangles, cardboxes the same squares as Cards (what a plain shape saves).
+//
 // loader is `controls` with a Loader whose item function builds a new Text on every call (a dropped item every frame,
 // with the page's Timer ticking); stdlib is a page of bindings that call math, string and tostring (built in page.lua,
 // so their free names are looked up as an app script's are).
@@ -399,7 +401,8 @@ ModelResult runModelScenario(const std::string& scenario, const Options& options
     if (!error.empty()) std::cerr << "imlui_bench: " << error << "\n";
     std::cerr << "usage: imlui_bench [scenario...] [--count n[,n...]] [--rows n] [--frames n] [--warmup n] "
                  "[--size WxH] [--design name]\n"
-                 "scenarios: tiles controls eager listview table nested plots cards loader stdlib, and the list-model ones "
+                 "scenarios: tiles controls eager listview table nested plots cards rectangles cardboxes loader "
+                 "stdlib, and the list-model ones "
                  "model "
                  "modelkey luarows luarowskey (--rows rows; default: all), and drop (the memory after leaving a big "
                  "page; not in the default list)\n";
@@ -450,8 +453,8 @@ Options parseArgs(int argc, char** argv) {
     }
     if (o.scenarios.empty())
         o.scenarios = {"tiles",    "controls", "eager",   "listview",   "table",    "nested",
-                       "plots",    "cards",    "loader",  "stdlib",     "model",    "modelkey",
-                       "luarows",  "luarowskey", "modelend", "modelsparse"};
+                       "plots",    "cards",    "rectangles", "cardboxes", "loader", "stdlib",
+                       "model",    "modelkey", "luarows", "luarowskey", "modelend", "modelsparse"};
     return o;
 }
 

@@ -1411,7 +1411,8 @@ Before a change merges:
 `Row`s of eight bound controls; `eager`, the same rows built by the script itself, without a `Repeater`, so its
 `build` is the constructors' time for 8 elements a row; `listview`, ten `ListItem`s per count unit; `table`, a hundred `Table` rows per count
 unit; `nested`, cards with stacks eight deep; `plots`; `cards`, a `Grid` of elevated `Card`s, each drawing its shadow
-every frame; `loader`, `controls` with a `Loader` whose item function builds a new `Text` on every call, so an item is
+every frame; `rectangles`, count small rounded `Rectangle`s laid out on top of each other and moved by bound
+`offsetX`/`offsetY`, and `cardboxes`, the same squares as filled `Card`s; `loader`, `controls` with a `Loader` whose item function builds a new `Text` on every call, so an item is
 dropped every frame while the page's `Timer` ticks; `stdlib`, a `Grid` of small `Text`s whose bindings call `math`,
 `string.format` and `tostring`, built in `page.lua` so their free names are looked up as an app script's are) through the [headless frame harness](#the-headless-frame-harness)
 in a 1180 x 820 display (`--size`), each inside a page-like `ScrollView`, under the default design (`--design fluent`:
@@ -1449,6 +1450,7 @@ build/clang-release/bin/imlui_bench                                  # every sce
 build/clang-release/bin/imlui_bench controls listview --count 1000   # some scenarios, one count
 build/clang-release/bin/imlui_bench nested --count 100,1000 --frames 300 --warmup 20 --size 1920x1080
 build/clang-release/bin/imlui_bench cards --count 200 --design fluent --size 1600x3200   # every card in view
+build/clang-release/bin/imlui_bench rectangles cardboxes --count 1000    # a moving shape against a Card
 build/clang-release/bin/imlui_bench model modelkey luarows luarowskey modelend modelsparse --rows 100000
 build/clang-release/bin/imlui_bench drop --count 10000                # memory after leaving a big page
 ```

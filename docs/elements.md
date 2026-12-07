@@ -23,7 +23,8 @@ built-in and your own.
   [NavigationItem](#navigationitem), [NavigationBar](#navigationbar), [NavigationRail](#navigationrail),
   [NavigationSuite](#navigationsuite), [ModalNavigationDrawer](#modalnavigationdrawer), [MenuBar, Menu, MenuItem](#menubar-menu-menuitem)
 - [Text and decoration](#text-and-decoration): [Text / Label](#text--label), [Icon](#icon), [Image](#image),
-  [Link](#link), [Divider / Separator](#divider--separator), [Spacer](#spacer)
+  [Link](#link), [Divider / Separator](#divider--separator), [Spacer](#spacer),
+  [Rectangle](#rectangle)
 - [Buttons and selection controls](#buttons-and-selection-controls): [Button](#button),
   [IconButton](#iconbutton), [Checkbox](#checkbox), [Switch](#switch), [RadioButton](#radiobutton),
   [RadioGroup](#radiogroup), [Chip](#chip), [SegmentedButton](#segmentedbutton), [ListItem](#listitem)
@@ -1780,6 +1781,36 @@ Empty space.
 |---|---|---|---|
 | `width`, `height` | size | `0` (1px) | *Raw.* Fixed space, or fill / fill minus like every size. |
 | `fill` | bool | `false` | Fills the available width when `width` is unset: in a `Row`, a share of the remaining width. |
+
+### Rectangle
+
+A filled rectangle with rounded corners and an optional border: a swatch, a bar, a dot, a background. It is the same
+under every design, and has no window, padding or shadow: for a shape without content use it, not a `Card`, which opens
+an ImGui child window each (it shows when there are hundreds).
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `width`, `height` | size | `0` (nothing) | *Raw.* Fixed, or fill / fill minus like every size. Unset or `0` it is 0 wide or high and nothing shows, so a bar whose bound `width` comes to 0 is empty. |
+| `color` | color | `primary` | The fill. |
+| `rounding` | number | `0` | The corner radius (dp), at most half the smaller side: a large one gives a pill, or a circle when the sides are equal. |
+| `borderWidth` | number | `0` | The border's width (dp; 0: none). It lies inside the size, the fill inside it. At least a pixel. |
+| `borderColor` | color | `outlineVariant` | The border's color. |
+
+```lua
+Rectangle { width = 16, height = 16, rounding = 4, color = "tertiary" }                 -- a swatch
+Rectangle { width = 12, height = 12, rounding = 6, color = "error", tooltip = "Busy" }  -- a dot
+Rectangle { width = 80, height = 32, rounding = 999, color = "#00000000", borderWidth = 2, borderColor = "outline" }
+Rectangle { width = function() return 200 * s.share end, height = 8, rounding = 4, transition = { width = 200 } }
+```
+
+Its numbers and colors ease with a [`transition`](#transitions), and the common props work as on any visual element
+(`onClicked`, `hovered`, `offsetX`, `scale`, ...; the rect takes the pointer, the rounded-off corners included). It takes
+no children (they are ignored): put them over it in a [`Box`](#box) with a `height`:
+
+```lua
+Box { width = 200, height = 48, Rectangle { width = -1, height = -1, rounding = 8, color = "secondaryContainer" },
+      Text { "Over it", anchor = "center" } }
+```
 
 ---
 
