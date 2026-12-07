@@ -240,7 +240,8 @@ Card { dragValue = photo, dragging = false, opacity = function(self) return self
 
 - **Nested targets**: the innermost one under the pointer that takes it gets it. One that refuses leaves it to the
   target around it. Disabled elements, elements playing their `exit`, and what is behind a modal dialog get nothing.
-- **A drag starts** from a press that [goes to](#presses-and-clicks) the source itself, so a `Slider` in a draggable row
+- **A drag starts** from a press that [goes to](#presses-and-clicks) the source itself (not to a popup it opened: a
+  `ComboBox`'s list, a `DatePicker`'s calendar), so a `Slider` in a draggable row
   still slides. On a [selectable `Text`](#text--label) inside, dragging drags the source; a double click still selects a
   word. With a mouse or a pen it starts after 4dp, and the source isn't clicked then. A finger drags the source after
   holding it for 0.4 s, or at once in a direction no [`ScrollView`](#scrollview) around it scrolls: scrolling a list of

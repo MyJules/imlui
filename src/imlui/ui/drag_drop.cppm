@@ -259,6 +259,10 @@ void DragDrop::finishFrame(RenderHost& host, lua::State* state) {
 
 void DragDrop::tryStart(const Node& n, std::uint64_t key) {
     const ImGuiIO& io = ImGui::GetIO();
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    // A press in a popup the source opened (a DatePicker's calendar, a ComboBox's list) goes to the source, but the
+    // popup isn't what is dragged.
+    if (!g.ActiveIdWindow || !ImGui::IsWindowChildOf(g.ActiveIdWindow, g.CurrentWindow, false, false)) return;
     if (io.MouseClicked[0]) {
         // On selectable text inside: it would take the press back to select, at about the distance a drag starts.
         const lua::StackGuard guard{n.state()};

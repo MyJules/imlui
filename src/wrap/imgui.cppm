@@ -669,6 +669,7 @@ using ImGui::SetKeyboardFocusHere;
 using ImGui::SetNavWindow;              // internal: a focus request no control took is dropped
 using ImGui::GetTopMostPopupModal;      // internal
 using ImGui::IsWindowWithinBeginStackOf; // internal
+using ImGui::IsWindowChildOf;            // internal
 using ImGui::SetNextItemAllowOverlap;
 using ImGui::IsMouseHoveringRect;
 using ImGui::IsMouseReleased;

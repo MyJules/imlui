@@ -659,7 +659,7 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   `date_time_snapshot_test.cpp` compares both designs, light and dark, on a desktop and on a 360dp phone, with golden
   PNGs, and checks that the popups' parts stay in small, zoomed and turned windows, the safe area and above the
   keyboard, and that a theme change under an open popup works; `picker_reload_test.cpp` reloads the script with a popup
-  open. What a user does (mouse, touch, keys, typing, limits, locales, midnight) is in the UI tests
+  open; `picker_pointer_test.cpp` has the pickers next to drag and drop, a swiped scroll view, and copy and paste. What a user does (mouse, touch, keys, typing, limits, locales, midnight) is in the UI tests
   (`tests/ui_app/tests/pickers_test.lua`).
 - `text_size_test.cpp` covers the em size of text: advances and cap heights as ImGui bakes them against the font files'
   units (both designs, several DPI scales, a merged fallback and its baseline), fonts without a usable em, a collection,
