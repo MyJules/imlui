@@ -162,9 +162,10 @@ void Text::declare(TypeBuilder<Text>& type) {
              "`displayLarge` too (a hero number), rasterized at that size (crisp at any zoom, up to 512 pixels). "
              "`0` (default): the style's size.")
         .property("spans", &Text::spans, &Text::setSpans)
-        .doc("The content as parts with a look of their own, in place of `text`: strings and tables such as `{ \"now\", "
-             "bold = true }` or `{ \"docs\", link = \"https://example.com\" }` (a `TextSpan`). They wrap as one "
-             "paragraph. Empty (default): `text`.")
+        .doc(
+            "The content as parts with a look of their own, in place of `text`: strings and tables such as `{ \"now\", "
+            "bold = true }` or `{ \"docs\", link = \"https://example.com\" }` (a `TextSpan`). They wrap as one "
+            "paragraph. Empty (default): `text`.")
         .property("format", &Text::format, &Text::setFormat)
         .doc("`\"markdown\"`: `text` is inline Markdown (`**bold**`, `` `code` ``, `[link](target)`, "
              "`~~struck~~`). `\"plain\"` (default): as it is. `spans` is used as it is either way.")
@@ -185,7 +186,8 @@ void Text::declare(TypeBuilder<Text>& type) {
         .doc("Copies the selected text to the clipboard. Returns false when there is none.")
         .fillsWidthWhen(&Text::followsWidth); // takes a share of a Row, and wraps or aligns in it
     type.rawProperty("menu", "Element|false", RawRead::ValueOnly)
-        .doc("A `Menu { ... }` in place of the context menu of `selectable` text (Copy, Select all); `false`: no menu.");
+        .doc(
+            "A `Menu { ... }` in place of the context menu of `selectable` text (Copy, Select all); `false`: no menu.");
 }
 
 namespace {

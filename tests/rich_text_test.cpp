@@ -74,15 +74,11 @@ protected:
         lua::pop(m_h->state());
         return value;
     }
-    std::string selected(std::string_view id = "t") {
-        return read(std::format("ids['{}']:selectedText()", id));
-    }
+    std::string selected(std::string_view id = "t") { return read(std::format("ids['{}']:selectedText()", id)); }
     /// The pixel position of character `offset` of the one-line text `s` in `t`, a little down its line.
     ImVec2 at(std::string_view s, std::size_t offset, TextStyle style = TextStyle::BodyLarge) {
         const ImVec2 min = topLeft();
-        const float x = font(style)
-                            ->CalcTextSizeA(linePixels(style), 3.4e38f, 0.0f, s.data(), s.data() + offset)
-                            .x;
+        const float x = font(style)->CalcTextSizeA(linePixels(style), 3.4e38f, 0.0f, s.data(), s.data() + offset).x;
         return {min.x + x + 0.5f, min.y + linePixels(style) * 0.5f};
     }
     ImVec2 topLeft(std::string_view id = "t") { return pair(std::format("rectOf(ids['{}'])", id), "x", "y"); }
@@ -159,14 +155,14 @@ TEST_F(RichTextTest, PartsThatLookAlikeTakeThePlainTextsSize) {
                 Text { id = "richW", spans = parts(), width = 120, wrap = true },
                 Text { id = "plain0", " " }, Text { id = "rich0", " ", selectable = true },
             })");
-        for (const auto& [plain, rich] : std::initializer_list<std::pair<const char*, const char*>>{
-                 {"plain", "rich"},
-                 {"plain", "sel"},
-                 {"plain1", "rich1"},
-                 {"plainE", "richE"},
-                 {"plainB", "richB"},
-                 {"plainW", "richW"},
-                 {"plain0", "rich0"}}) {
+        for (const auto& [plain, rich] :
+             std::initializer_list<std::pair<const char*, const char*>>{{"plain", "rich"},
+                                                                        {"plain", "sel"},
+                                                                        {"plain1", "rich1"},
+                                                                        {"plainE", "richE"},
+                                                                        {"plainB", "richB"},
+                                                                        {"plainW", "richW"},
+                                                                        {"plain0", "rich0"}}) {
             const ImVec2 a = sizeOf(plain), b = sizeOf(rich);
             EXPECT_NEAR(a.x, b.x, 1.01f) << rich; // a box's rect is whole
             EXPECT_NEAR(a.y, b.y, 0.01f) << rich;
@@ -229,7 +225,9 @@ TEST_F(RichTextTest, AnyBytesAreText) {
     run("ids.t:copy()");
     EXPECT_TRUE(clipboard().starts_with("a\xEF\xBF\xBD"));
     EXPECT_TRUE(clipboard().ends_with("c\xF0\x9F\x98\x80")) << clipboard();
-    EXPECT_NE(clipboard().find("b\xEF\xBF\xBD" "c"), std::string::npos);
+    EXPECT_NE(clipboard().find("b\xEF\xBF\xBD"
+                               "c"),
+              std::string::npos);
     check("utf8.len(ids.t:selectedText()) ~= nil");
 }
 
@@ -267,7 +265,7 @@ TEST_F(RichTextTest, AWrappedLinkIsOneLink) {
                    onLinkClicked = function(self, link) clicked = clicked + 1 end },
             Button { id = "after", "After" } })");
     const ImVec2 min = topLeft(), size = sizeOf("t");
-    ASSERT_GT(size.y, dp(40)); // two lines at least
+    ASSERT_GT(size.y, dp(40));              // two lines at least
     click({min.x + dp(45), min.y + dp(8)}); // on the first line
     check("clicked == 1");
     click({min.x + dp(10), min.y + dp(32)}); // on the second
@@ -367,7 +365,8 @@ TEST_F(RichTextTest, DoubleAndTripleClicksSelectWordsAndParagraphs) {
 }
 
 TEST_F(RichTextTest, AWordOfTwoPartsIsOneWord) {
-    show(R"(root = Column { Text { id = "t", selectable = true, spans = { "one tw", { "o", bold = true }, " three" } } })");
+    show(
+        R"(root = Column { Text { id = "t", selectable = true, spans = { "one tw", { "o", bold = true }, " three" } } })");
     click(at("one two", 5));
     click(at("one two", 5));
     EXPECT_EQ(selected(), "two");
@@ -613,7 +612,8 @@ TEST_F(RichTextTest, AFingerScrollsTapsAndSelectsWithALongPress) {
 // ---------------------------------------------------------------- changes under a selection
 
 TEST_F(RichTextTest, AChangeKeepsASelectionOfWhatStaysTheSame) {
-    show(R"(log = "first line"; root = Column { Text { id = "t", selectable = true, text = function() return log end } })");
+    show(
+        R"(log = "first line"; root = Column { Text { id = "t", selectable = true, text = function() return log end } })");
     run("ids.t:selectAll()");
     run("log = log .. '\\nsecond line'");
     frames(2);

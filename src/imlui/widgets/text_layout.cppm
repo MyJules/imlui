@@ -1,17 +1,18 @@
 // TextLayout: the lines of a paragraph whose parts are in different fonts and sizes, and what is where in it.
 //
 // The parts are one text: it wraps between words wherever the parts begin and end, by ImGui's own rules
-// (ImFont::CalcWordWrapPosition), so a paragraph in one font has the lines md::textLines() gives it. The parts of a line
-// share a baseline.
+// (ImFont::CalcWordWrapPosition), so a paragraph in one font has the lines md::textLines() gives it. The parts of a
+// line share a baseline.
 //
-// Lines: a line is as high as its font size and the next one starts a line advance (imlui.theme.typography) below it, as
-// in md::text. With several sizes in a line, the line reaches as far above and below the baseline as its largest part,
-// and two baselines are the mean of their lines' advances apart, or more where the parts would overlap. The paragraph's
-// own font counts in every line, so a line of small parts is as high as the others.
+// Lines: a line is as high as its font size and the next one starts a line advance (imlui.theme.typography) below it,
+// as in md::text. With several sizes in a line, the line reaches as far above and below the baseline as its largest
+// part, and two baselines are the mean of their lines' advances apart, or more where the parts would overlap. The
+// paragraph's own font counts in every line, so a line of small parts is as high as the others.
 //
 // Positions are whole pixels down and fractions across, from the layout's top left corner. Offsets are bytes of the
 // text, which must be valid UTF-8 (imlui.widgets.rich_text makes it so) with no NUL in it: they are always at the start
-// of a character. Built once for a text, its fonts and a width; the queries then look at a line, never at the whole text.
+// of a character. Built once for a text, its fonts and a width; the queries then look at a line, never at the whole
+// text.
 export module imlui.widgets.text_layout;
 
 import std;
@@ -55,8 +56,8 @@ public:
         float textX = 0.0f; ///< where its first character is
     };
 
-    /// Lays out `text`, covered by `runs` in order, wrapped at `wrapWidth` pixels (0: at line breaks only). `base` is the
-    /// paragraph's own font.
+    /// Lays out `text`, covered by `runs` in order, wrapped at `wrapWidth` pixels (0: at line breaks only). `base` is
+    /// the paragraph's own font.
     void build(std::string_view text, std::vector<TextRun> runs, const TextRun& base, float wrapWidth);
 
     [[nodiscard]] const std::vector<Line>& lines() const { return m_lines; } ///< at least one
@@ -88,8 +89,8 @@ private:
     ImVec2 m_size{};
 };
 
-/// Walks the characters of `font` text at `size` pixels from text[begin] on, up to `end`: calls `f(offset, next, advance)`
-/// for each, until it returns false.
+/// Walks the characters of `font` text at `size` pixels from text[begin] on, up to `end`: calls `f(offset, next,
+/// advance)` for each, until it returns false.
 template <class F>
 void walkText(std::string_view text, std::uint32_t begin, std::uint32_t end, ImFont* font, float size, F&& f) {
     ImFontBaked* baked = font->GetFontBaked(size);
@@ -195,8 +196,7 @@ std::uint32_t TextLayout::wrapAt(std::string_view text, std::uint32_t begin, std
     }
     if (at == begin && begin < size) { // not even one character fits
         unsigned int c = 0;
-        at += std::max(1u, static_cast<std::uint32_t>(
-                               ImTextCharFromUtf8(&c, text.data() + begin, text.data() + size)));
+        at += std::max(1u, static_cast<std::uint32_t>(ImTextCharFromUtf8(&c, text.data() + begin, text.data() + size)));
     }
     return at;
 }

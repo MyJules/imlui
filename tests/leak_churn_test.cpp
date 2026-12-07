@@ -874,7 +874,8 @@ TEST_F(LeakChurnTest, RichTextsSelectedAndDropped) {
         frame();
         run("ui.native.injectMouse(50, 30)");
         frame();
-        run("ui.native.injectMouse(50, 30, false); ui.native.injectKey('C', true, true); ui.native.injectKey('C', false)");
+        run("ui.native.injectMouse(50, 30, false); ui.native.injectKey('C', true, true); ui.native.injectKey('C', "
+            "false)");
         frame();
         ImGui::GetIO().AddMouseButtonEvent(1, true);
         frame();

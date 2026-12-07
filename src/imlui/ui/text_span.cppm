@@ -60,8 +60,7 @@ bool allFields(F&& f) {
         SpanField{lua::Key{"size"}, &TextSpan::size, "The size in dp, as `Text.size`."},
         SpanField{lua::Key{"color"}, &TextSpan::color, "The text's color."},
         SpanField{lua::Key{"background"}, &TextSpan::background, "A color behind the text."},
-        SpanField{lua::Key{"underline"}, &TextSpan::underline,
-                  "Underlined; a link is unless this is `false`."},
+        SpanField{lua::Key{"underline"}, &TextSpan::underline, "Underlined; a link is unless this is `false`."},
         SpanField{lua::Key{"strikethrough"}, &TextSpan::strikethrough, "Struck through."},
         SpanField{lua::Key{"link"}, &TextSpan::link, "Makes it a link: what `onLinkClicked` gets."},
     };
@@ -94,9 +93,10 @@ bool checkField(lua::State* s) {
 
 std::string LuaConvert<TextSpan>::luaType(LuaTypes& types) {
     if (types.claim("TextSpan")) {
-        std::string cls = LuaTypes::docLines("A part of a `Text`'s `spans`: its text (first, or as `text`) and its look. "
-                                             "What isn't set is the `Text`'s.") +
-                          "---@class TextSpan\n---@field [1]? string\n---@field text? string\n";
+        std::string cls =
+            LuaTypes::docLines("A part of a `Text`'s `spans`: its text (first, or as `text`) and its look. "
+                               "What isn't set is the `Text`'s.") +
+            "---@class TextSpan\n---@field [1]? string\n---@field text? string\n";
         allFields([&]<class M>(const SpanField<M>& f) {
             cls += LuaTypes::docLines(f.doc) + "---@field " + f.key.name() + "? " +
                    std::string{LuaTypes::required(luaTypeOf<M>(types))} + "\n";
@@ -164,8 +164,8 @@ bool LuaConvert<TextSpan>::equals(lua::State* s, int idx, const TextSpan& v) {
     lua::pop(s, 1);
     return text && allFields([&]<class M>(const SpanField<M>& f) {
                const bool unset = lua::rawget(s, idx, f.key) == lua::Type::Nil;
-               const bool same = unset ? v.*f.member == noLook.*f.member
-                                       : checkField<M>(s) && luaEquals<M>(s, -1, v.*f.member);
+               const bool same =
+                   unset ? v.*f.member == noLook.*f.member : checkField<M>(s) && luaEquals<M>(s, -1, v.*f.member);
                lua::pop(s, 1);
                return same;
            });

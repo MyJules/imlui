@@ -15,11 +15,11 @@ struct TextSpan {
     bool bold = false;
     /// Inline code: the theme's font "mono" when it declares one, on a tint of the text color.
     bool code = false;
-    std::string font;                 ///< a font the theme declares; "": the paragraph's
-    float size = 0.0f;                ///< dp; 0, negative or not finite: the paragraph's
-    std::optional<Color> color;       ///< unset: the paragraph's, the link color in a link
-    std::optional<Color> background;  ///< drawn behind the part; unset: none (code: its tint)
-    std::optional<bool> underline;    ///< unset: a link is underlined
+    std::string font;                ///< a font the theme declares; "": the paragraph's
+    float size = 0.0f;               ///< dp; 0, negative or not finite: the paragraph's
+    std::optional<Color> color;      ///< unset: the paragraph's, the link color in a link
+    std::optional<Color> background; ///< drawn behind the part; unset: none (code: its tint)
+    std::optional<bool> underline;   ///< unset: a link is underlined
     bool strikethrough = false;
     /// What a click on the part reports; "": no link. Parts next to each other with the same one are one link.
     std::string link;

@@ -5,7 +5,8 @@
 //   **bold** __bold__   a pair of markers with no blank inside next to them; `__` not in the middle of a word
 //   ~~struck~~          likewise
 //   `code`              as many backticks on both ends; nothing inside is markup; one space on each side is dropped
-//   [text](target)      the text may hold the above; the target has no blanks and balanced parentheses, or is <in these>
+//   [text](target)      the text may hold the above; the target has no blanks and balanced parentheses, or is <in
+//   these>
 //   \*                  a backslash before ASCII punctuation: that character
 //
 // No italics (there is no face for them): `*` and `_` alone are text. No blocks (headings, lists, quotes, fences), no
@@ -208,7 +209,7 @@ private:
     }
 
     void write(std::vector<TextSpan>& out) const {
-        TextSpan look; // without its text
+        TextSpan look;            // without its text
         int bold = 0, struck = 0; // how many pairs are open around here
         for (const Piece& p : m_pieces) {
             if (p.paired) {
@@ -238,11 +239,11 @@ private:
 
     static constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
     std::string_view m_text;
-    std::unordered_map<std::size_t, std::size_t> m_codeEnd; ///< a run of backticks -> the run that closes it
+    std::unordered_map<std::size_t, std::size_t> m_codeEnd;  ///< a run of backticks -> the run that closes it
     std::unordered_map<std::size_t, std::size_t> m_parenEnd; ///< a `(` -> its `)`
     std::vector<Piece> m_pieces;
-    std::array<std::size_t, 3> m_open{none, none, none};    ///< the last piece that opened a ~~, **, __ and is alone
-    std::vector<std::size_t> m_brackets; ///< the open `[`, innermost last
+    std::array<std::size_t, 3> m_open{none, none, none}; ///< the last piece that opened a ~~, **, __ and is alone
+    std::vector<std::size_t> m_brackets;                 ///< the open `[`, innermost last
 };
 
 } // namespace

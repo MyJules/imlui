@@ -9,11 +9,10 @@
 //
 // Selecting: a press on the text starts it, a drag extends it by characters, after a double click by words, after a
 // triple click by paragraphs; Shift + click and Shift + arrows (Home, End; with Ctrl: words, the text's ends) move its
-// end. The press is yielded to a clickable element around the text (imlui.runtime.press_yield), and a press on a link is
-// the link's: a drag takes it back. Under a finger a drag scrolls, and a long press selects a word (then a drag extends
-// the selection by words). One text in the app has a selection at a time, and a click elsewhere takes it away once it is
-// over: the click's handler still finds it.
-// Main thread only.
+// end. The press is yielded to a clickable element around the text (imlui.runtime.press_yield), and a press on a link
+// is the link's: a drag takes it back. Under a finger a drag scrolls, and a long press selects a word (then a drag
+// extends the selection by words). One text in the app has a selection at a time, and a click elsewhere takes it away
+// once it is over: the click's handler still finds it. Main thread only.
 export module imlui.widgets.rich_text;
 
 import std;
@@ -105,8 +104,8 @@ private:
     /// Where the text is on this frame.
     struct Place {
         const Laid* laid = nullptr;
-        ImVec2 origin{}; ///< the layout's top left, whole pixels
-        ImRect rect;     ///< the text's item
+        ImVec2 origin{};           ///< the layout's top left, whole pixels
+        ImRect rect;               ///< the text's item
         std::uint32_t cut = noCut; ///< a line too long for its box: `dots` stands for what is from here on,
         float cutAt = 0.0f;        ///< at this x from the origin; empty when not even it fits
         std::string dots;
@@ -565,8 +564,7 @@ void RichText::paint(const Place& p, const Options& o) const {
         dl->Flags = flags;
 
         const float from = std::round(p.origin.x + f.textX);
-        const float to =
-            std::round(p.origin.x + (ends ? p.cutAt : f.x + f.width - (f.end == r.end ? r.after : 0.0f)));
+        const float to = std::round(p.origin.x + (ends ? p.cutAt : f.x + f.width - (f.end == r.end ? r.after : 0.0f)));
         const float baseline = p.origin.y + lines[f.line].baseline;
         const float thick = std::max(1.0f, std::round(r.size / 16.0f));
         const auto rule = [&](float y) {
@@ -884,12 +882,11 @@ void RichText::trackKeys(const Place& p, ImGuiID id) {
     const bool focused = g.NavId == id;
     if (hasSelection() && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_C, ImGuiInputFlags_RouteFocused, id))
         copySelection();
-    if ((focused || hasSelection()) &&
-        ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_A, ImGuiInputFlags_RouteFocused, id))
+    if ((focused || hasSelection()) && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_A, ImGuiInputFlags_RouteFocused, id))
         selectAll();
     if (!focused || !m_hasCaret || !g.IO.KeyShift || g.IO.KeyAlt) return;
-    for (const ImGuiKey key : {ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_UpArrow, ImGuiKey_DownArrow,
-                               ImGuiKey_Home, ImGuiKey_End}) {
+    for (const ImGuiKey key :
+         {ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_Home, ImGuiKey_End}) {
         const bool pressed = ImGui::IsKeyPressed(key, ImGuiInputFlags_Repeat, id);
         ImGui::SetKeyOwner(key, id); // not the keyboard navigation's while Shift is down
         if (!pressed) continue;

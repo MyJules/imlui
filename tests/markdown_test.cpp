@@ -11,7 +11,8 @@ using namespace imlui;
 
 namespace {
 
-/// The spans as text: {b:bold}, {c:code}, {s:struck}, {l=target:link}, together ({bl=x:...}); what has no look as it is.
+/// The spans as text: {b:bold}, {c:code}, {s:struck}, {l=target:link}, together ({bl=x:...}); what has no look as it
+/// is.
 std::string show(std::string_view markdown) {
     std::string out;
     for (const md::TextSpan& s : md::markdownSpans(markdown)) {
@@ -49,10 +50,35 @@ TEST(MarkdownTest, ReadsItsSubset) {
 }
 
 TEST(MarkdownTest, LeavesTheRestAsTyped) {
-    for (const char* text :
-         {"*a* and _b_", "snake__case__name", "2 ** 3 ** 4", "** a **", "**a", "a**", "****", "~~~~", "~a~", "`a", "``a`",
-          "[a]", "[a] (b)", "[](b)", "[a]()", "[a](b c)", "[a](b", "[a](<b)", "# heading", "- item", "> quote",
-          "<b>x</b>", "https://example.com", "a\\b", "\\", "]", "[", "**a\n\nb**", "[a\n\nb](c)"})
+    for (const char* text : {"*a* and _b_",
+                             "snake__case__name",
+                             "2 ** 3 ** 4",
+                             "** a **",
+                             "**a",
+                             "a**",
+                             "****",
+                             "~~~~",
+                             "~a~",
+                             "`a",
+                             "``a`",
+                             "[a]",
+                             "[a] (b)",
+                             "[](b)",
+                             "[a]()",
+                             "[a](b c)",
+                             "[a](b",
+                             "[a](<b)",
+                             "# heading",
+                             "- item",
+                             "> quote",
+                             "<b>x</b>",
+                             "https://example.com",
+                             "a\\b",
+                             "\\",
+                             "]",
+                             "[",
+                             "**a\n\nb**",
+                             "[a\n\nb](c)"})
         EXPECT_EQ(show(text), text);
     EXPECT_EQ(show("[a [b](c) d](e)"), "[a {l=c:b} d](e)"); // no link in a link
     EXPECT_EQ(show(std::string{"[a]("} + std::string(md::maxLinkTarget + 1, 'x') + ")").substr(0, 4), "[a](");
@@ -71,8 +97,8 @@ TEST(MarkdownTest, AnyInputIsReadInLinearTime) {
     for (std::size_t n = 1; backticks.size() < 300'000; ++n)
         backticks += std::string(n % 1400 + 1, '`') + " ";
     EXPECT_FALSE(md::markdownSpans(backticks).empty());
-    for (const std::string_view unit : {"**", "**a", "__a ", "~~a", "[", "]", "[a](", "[a](b)", "[a](<b", "(", "`a", "\\", "***a** ",
-                                        "\n\n**", "[**", "\xFF", "\xE2\x82"}) {
+    for (const std::string_view unit : {"**", "**a", "__a ", "~~a", "[", "]", "[a](", "[a](b)", "[a](<b", "(", "`a",
+                                        "\\", "***a** ", "\n\n**", "[**", "\xFF", "\xE2\x82"}) {
         std::string text;
         while (text.size() < 300'000)
             text += unit;
@@ -85,8 +111,8 @@ TEST(MarkdownTest, AnyInputIsReadInLinearTime) {
 
 TEST(MarkdownTest, RandomMarkupNeverLosesText) {
     std::mt19937 random{7};
-    constexpr std::array<std::string_view, 16> pieces{"**", "__", "~~", "`", "``", "[", "](x)", "]", "(", ")",
-                                                      "\\",  " ",  "\n", "a", "\xC3\xA9", "\n\n"};
+    constexpr std::array<std::string_view, 16> pieces{"**", "__", "~~", "`", "``", "[", "](x)",     "]",
+                                                      "(",  ")",  "\\", " ", "\n", "a", "\xC3\xA9", "\n\n"};
     for (int i = 0; i < 3000; ++i) {
         std::string text;
         for (std::uint32_t n = random() % 24; n > 0; --n)

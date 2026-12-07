@@ -39,7 +39,6 @@ import std;
 
 import lua;
 import imgui;
-import imlui.testing.test_platform;
 import imlui.app.lifecycle;
 import imlui.lua.carried_states;
 import imlui.types.carried_ui_states;
@@ -81,6 +80,7 @@ import imlui.types.element;
 import imlui.types.script_object;
 import imlui.types.type_info;
 import imlui.types.registry;
+import imlui.testing.test_platform;
 import imlui.testing.rasterizer;
 
 export namespace imlui::testing {
@@ -167,8 +167,8 @@ public:
     /// Resources the Lua state read or loaded, like the Engine watches for hot reload.
     [[nodiscard]] const std::set<std::string>& loadedResources() const;
 
-    /// What was copied (Ctrl+C in a field or a selectable Text): the harness has a clipboard of its own, empty at first,
-    /// and never touches the user's.
+    /// What was copied (Ctrl+C in a field or a selectable Text): the harness has a clipboard of its own, empty at
+    /// first, and never touches the user's.
     [[nodiscard]] static std::string& clipboardText();
     /// The URLs opened (a Link, ui.openUrl()): nothing is opened for real.
     [[nodiscard]] static std::vector<std::string>& openedUrls();

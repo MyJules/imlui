@@ -1,7 +1,7 @@
 // Screenshots of a Text with parts, links and a selection, under both designs, light and dark, at DPI scales 1 and 2
 // (golden PNGs in tests/data/snapshots/rich_text_snapshot_test/, as drawing_snapshot_test.cpp): mixed sizes on one
-// baseline, a paragraph that wraps across its parts, backgrounds, underlines, the lines' spacing, a focused link and the
-// context menu.
+// baseline, a paragraph that wraps across its parts, backgrounds, underlines, the lines' spacing, a focused link and
+// the context menu.
 //
 // To accept new images (look at them first): IMLUI_UPDATE_SNAPSHOTS=1 imlui_tests --gtest_filter=RichTextSnapshotTest.*
 #include <gtest/gtest.h>
@@ -81,9 +81,9 @@ public:
         frames(30);
         m_snapshots.capture();
         frames(1);
-        EXPECT_EQ(m_snapshots.check(m_name, 0.0, 0.0, static_cast<double>(m_width), static_cast<double>(m_height), 8.0,
-                                    0.0),
-                  "");
+        EXPECT_EQ(
+            m_snapshots.check(m_name, 0.0, 0.0, static_cast<double>(m_width), static_cast<double>(m_height), 8.0, 0.0),
+            "");
     }
 
 private:
@@ -132,8 +132,8 @@ TEST(RichTextSnapshotTest, PartsLinksAndASelection) {
 }
 
 TEST(RichTextSnapshotTest, AFocusedLinkAndTheMenu) {
-    for (const Look& look : {Look{"material", false, 2.0f}, Look{"material", true}, Look{"fluent", false, 2.0f},
-                             Look{"fluent", true}}) {
+    for (const Look& look :
+         {Look{"material", false, 2.0f}, Look{"material", true}, Look{"fluent", false, 2.0f}, Look{"fluent", true}}) {
         {
             Scene scene{look, "focus", 220, 80, R"(
                 root = ApplicationWindow { titleBar = false, padding = 16, scrollable = false,

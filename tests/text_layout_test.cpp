@@ -1,5 +1,5 @@
-// TextLayout (imlui.widgets.text_layout): a text in one font has the lines md::text() gives it, parts don't change where
-// a text wraps, the parts of a line share a baseline, and offsets and positions agree.
+// TextLayout (imlui.widgets.text_layout): a text in one font has the lines md::text() gives it, parts don't change
+// where a text wraps, the parts of a line share a baseline, and offsets and positions agree.
 #include <gtest/gtest.h>
 
 import std;
@@ -81,9 +81,24 @@ INSTANTIATE_TEST_SUITE_P(Scales, TextLayoutTest, ::testing::Values(1.0f, 1.5f, 2
 
 TEST_P(TextLayoutTest, WrapsLikePlainTextWhereverThePartsAre) {
     std::mt19937 random{11};
-    constexpr std::array<std::string_view, 18> pieces{
-        "word", "a", "longerword", " ", " ", " ", "  ", "\t", "\n", ".", ", ", "3.14", "\xC3\xA9t\xC3\xA9",
-        "\xE4\xB8\xAD\xE6\x96\x87", "!", "\"x\"", "\r\n", "averyverylongwordthatfitsnoline"};
+    constexpr std::array<std::string_view, 18> pieces{"word",
+                                                      "a",
+                                                      "longerword",
+                                                      " ",
+                                                      " ",
+                                                      " ",
+                                                      "  ",
+                                                      "\t",
+                                                      "\n",
+                                                      ".",
+                                                      ", ",
+                                                      "3.14",
+                                                      "\xC3\xA9t\xC3\xA9",
+                                                      "\xE4\xB8\xAD\xE6\x96\x87",
+                                                      "!",
+                                                      "\"x\"",
+                                                      "\r\n",
+                                                      "averyverylongwordthatfitsnoline"};
     for (int i = 0; i < 2500; ++i) {
         std::string text;
         std::vector<std::size_t> cuts;
