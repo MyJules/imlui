@@ -43,6 +43,7 @@ import imlui.types.future;
 import imlui.input.keyboard;
 import imlui.input.key_chord;
 import imlui.input.pointer_input;
+import imlui.platform.clipboard;
 import imlui.platform.graphics_api;
 import imlui.platform.pointer_events;
 import imlui.types.presence;
@@ -760,6 +761,38 @@ constexpr NativeFn nativeFns[] = {
          }
          return 1;
      }},
+    // clipboardText() -> string: the clipboard's text, "" when it has none (imlui.platform.clipboard).
+    {"clipboardText",
+     [](lua::State* state) -> int {
+         lua::pushstring(state, platform::clipboardText());
+         return 1;
+     }},
+    // setClipboardText(text) -> bool | nil, message: puts text on the clipboard, false when the system refuses. nil and
+    // the message for a bad argument, which the prelude raises at its caller's line.
+    {"setClipboardText",
+     [](lua::State* state) -> int {
+         if (lua::type(state, 1) != lua::Type::String)
+             return pushFailure(state, "setClipboardText: a string expected, got " +
+                                           std::string{lua::typeName(state, 1)});
+         const std::string text{lua::tostring(state, 1)};
+         if (text.contains('\0')) return pushFailure(state, "setClipboardText: the text has a zero byte");
+         lua::pushboolean(state, platform::setClipboardText(text));
+         requestFrame(); // for what shows hasClipboardText()
+         return 1;
+     }},
+    // hasClipboardText() -> bool: without reading it.
+    {"hasClipboardText",
+     [](lua::State* state) -> int {
+         lua::pushboolean(state, platform::hasClipboardText());
+         return 1;
+     }},
+    // injectClipboard(on): an in-memory clipboard, empty, in place of the system's (UI tests), for scripts and text
+    // fields, until injectClipboard(false) or a new Lua state.
+    {"injectClipboard",
+     [](lua::State* state) -> int {
+         platform::injectClipboard(lua::toboolean(state, 1));
+         return 0;
+     }},
     // The file dialogs and the user's files, and what the UI tests answer the dialogs with (imlui.lua.file_functions
     // says what each takes and returns).
     {"pickFile", &pickFile},
@@ -1252,6 +1285,7 @@ void registerNative(lua::State* state, NativeHooks* hooks) {
     permissions::clearInjected();   // nor its injected permissions
     notifications::clearInjected(); // nor its injected notifications
     file_dialogs::clearInjected();  // nor its injected file dialogs
+    platform::injectClipboard(false); // nor its injected clipboard
     keyboard::inject(std::nullopt); // nor its injected keyboard
     lua::pushlightuserdata(state, hooks);
     lua::setfield(state, lua::registryIndex, hooksKey);

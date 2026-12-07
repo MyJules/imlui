@@ -28,7 +28,8 @@
 //
 // Isolation: what one test does must not reach the next. A harness starts from the platform's input at rest (no pointer
 // samples, finger, touch gesture or keyboard: pointer::reset(), touch::reset(), keyboard::reset(), as the window's
-// input would be in a new process), and its new ImGui context gets a key of its own (imlui.runtime.context_key) however
+// input would be in a new process) and an empty clipboard of its own (imlui.platform.clipboard; the user's is never
+// touched), and its new ImGui context gets a key of its own (imlui.runtime.context_key) however
 // the allocator places it, so no per-context store takes it for the one before. When it goes it restores the default
 // theme if one was applied or left pending while it ran (the theme is global: a test's `theme { design = "fluent" }`
 // would otherwise style every later test), and forgets its context's key.
@@ -70,6 +71,7 @@ import imlui.runtime.safe_area;
 import imlui.runtime.touch_scroll;
 import imlui.input.keyboard;
 import imlui.input.pointer_input;
+import imlui.platform.clipboard;
 import imlui.runtime.context_key;
 import imlui.runtime.keyboard_reveal;
 import imlui.ui.renderer;
@@ -292,7 +294,9 @@ HeadlessFrame::HeadlessFrame(Options options) : m_options{std::move(options)} {
     touch::reset();
     keyboard::reset();
     m_themeGeneration = themeGeneration();
+    platform::injectClipboard(true); // an empty one of the test's own, never the user's
     m_context = ImGui::CreateContext();
+    platform::useClipboard();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     io.DisplaySize = {m_options.width, m_options.height};

@@ -37,10 +37,11 @@ local entry = session.entry
 session:begin()
 
 -- As headless, before the app loads (imlui.testing.ui_tests' testDefaults): openAppSettings() recorded, not opened,
--- the file dialogs answered by the test, and the wall clock pinned, moving with the real clock here
+-- the file dialogs answered by the test, a clipboard of the test's own, and the wall clock pinned, moving with the real clock here
 -- (imlui:/uitest/clock.lua).
 native.injectOpenAppSettings(true)
 native.injectFileDialogs(true)
+native.injectClipboard(true)
 require("uitest.clock").install()
 
 -- The platform asked for (--platform), before the app builds its UI, as headless.

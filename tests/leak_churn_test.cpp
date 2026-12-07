@@ -1250,11 +1250,6 @@ int churnInt(const char* name, int fallback) {
     return value > 0 ? value : fallback;
 }
 
-std::string& churnClipboard() {
-    static std::string text;
-    return text;
-}
-
 /// A metric that grew past its allowance.
 struct Growth {
     std::string metric{};
@@ -1365,11 +1360,9 @@ class LeakRandomChurnTest : public LeakChurnTest {
 protected:
     void SetUp() override {
         LeakChurnTest::SetUp();
-        // Clicks land anywhere: a Link opens nothing, the clipboard stays in the test.
+        // Clicks land anywhere: a Link opens nothing (the clipboard is the harness's own).
         ImGuiPlatformIO& platform = ImGui::GetPlatformIO();
         platform.Platform_OpenInShellFn = [](ImGuiContext*, const char*) { return false; };
-        platform.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text) { churnClipboard() = text; };
-        platform.Platform_GetClipboardTextFn = [](ImGuiContext*) { return churnClipboard().c_str(); };
         m_model = churn::readModel(m_h.types());
         m_verbose = churnFlag("IMLUI_CHURN_VERBOSE");
         CrashStacks::install();

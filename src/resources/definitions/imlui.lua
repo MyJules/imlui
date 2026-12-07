@@ -478,6 +478,19 @@ function notify(options) end
 ---@param id string
 function cancelNotification(id) end
 
+---The text on the system's clipboard, "" when it holds none. Read it when the user pastes, not in a binding.
+---@return string
+function clipboardText() end
+
+---Puts `text` on the system's clipboard. False when the system refuses.
+---@param text string
+---@return boolean
+function setClipboardText(text) end
+
+---Whether the clipboard holds text, without reading it (a binding may ask).
+---@return boolean
+function hasClipboardText() end
+
 ---A file type a dialog offers: `{ name = "Images", extensions = { "png", "jpg" } }` (`"*"`: every file).
 ---@class FileFilter
 ---@field name string
@@ -1027,6 +1040,10 @@ function culling() end
 ---@field injectNotifications fun(on: boolean) An in-memory platform for the notifications (UI tests): always available, shows nothing on the desktop; false or a new Lua state: the OS's again.
 ---@field injectNotificationTap fun(id: string): boolean The user taps the notification `id`, as the platform reports it; false when this run doesn't show it.
 ---@field shownNotifications fun(): { id: string, title: string, text: string, payload: string? }[] The notifications this run shows, oldest first.
+---@field clipboardText fun(): string
+---@field setClipboardText fun(text: string): boolean?, string? Backs `setClipboardText()`: nil and the message for a bad argument.
+---@field hasClipboardText fun(): boolean
+---@field injectClipboard fun(on: boolean) An in-memory clipboard, empty, in place of the system's, for scripts and text fields (UI tests); false or a new Lua state: the system's again.
 ---@field pickFile fun(options?: FileDialogOptions): Future<string?>?, string? Backs `pickFile()`: nil and the message for a bad option.
 ---@field pickFiles fun(options?: FileDialogOptions): Future<string[]?>?, string? Backs `pickFiles()`.
 ---@field pickSaveFile fun(options?: SaveDialogOptions): Future<string?>?, string? Backs `pickSaveFile()`.
@@ -1115,6 +1132,9 @@ ui.requestPermission = requestPermission
 ui.openAppSettings = openAppSettings
 ui.notify = notify
 ui.cancelNotification = cancelNotification
+ui.clipboardText = clipboardText
+ui.setClipboardText = setClipboardText
+ui.hasClipboardText = hasClipboardText
 ui.pickFile = pickFile
 ui.pickFiles = pickFiles
 ui.pickSaveFile = pickSaveFile

@@ -40,7 +40,8 @@ For every test the runner:
 2. mounts the app's files and the test files;
 3. pins the wall clock (`os.time`, `os.date`: see **Time** below) and turns on the stand-ins for `openAppSettings()`
    and the file dialogs (`native.injectOpenAppSettings(true)`, `native.injectFileDialogs(true)`: nothing in a test opens
-   the OS's settings or a dialog);
+   the OS's settings or a dialog), and gives the test an empty clipboard of its own (`native.injectClipboard(true)`:
+   the user's is neither read nor changed);
 4. loads the app's entry script (`app:/main.lua`), whose result is the root it renders, with the snackbars and other
    overlays, in a 1280 x 800 display at a DPI scale of 1;
 5. loads the test file (its top level runs again for every test, so it serves as a "before each") and runs the test.
@@ -247,6 +248,7 @@ hidden page.
 | *(a phone's keyboard)* | No `t:` action: `native.injectKeyboard(300)` brings up an [on-screen keyboard](elements.md#the-on-screen-keyboard) 300dp high from the next frame on: the content lays out above it, and the field being typed in (`t:click` it first) scrolls into view, as on a phone; `native.injectKeyboard(nil)` takes it down. Each test starts without. |
 | *(a phone's settings)* | No `t:` action: the runner records [`openAppSettings(name)`](lua-api.md#permissions) instead of opening the OS's settings page (`native.injectOpenAppSettings(true)`, on for every test, headless and in watch mode), and it returns `true`. `native.openedAppSettings()` is what it was asked for, oldest first (`{ "location", false }`: `false` for no name); each test starts with an empty list, and `native.injectOpenAppSettings(true)` empties it. `native.injectOpenAppSettings(false)` would open the real page again. A name it doesn't know still raises. |
 | *(file dialogs)* | No `t:` action: [`pickFile()`](lua-api.md#file-dialogs-and-the-users-files) and the others show nothing and wait for the test (`native.injectFileDialogs(true)`, on for every test). `native.openFileDialog()` is what was asked for (`{ kind = "save", name = "notes.txt", filters = {...} }`, `nil` when none is open), `native.answerFileDialog(path)` picks a path, or a list of them; `native.answerFileDialog(nil)` cancels, `native.answerFileDialog(nil, "why")` fails. |
+| *(clipboard)* | No `t:` action: a test sets and reads [the clipboard](lua-api.md#clipboard) with the same functions as the app (`setClipboardText("x")`, then `t:press("Ctrl+V")` in a field). It is the test's own (`native.injectClipboard(true)`, on for every test), never the user's, and starts empty. |
 | `t:snapshot(name, opts?)` | Renders a frame and compares it, whole or `opts.target`'s rect, with its golden image: see [Screenshots](#screenshots). |
 | `t:expectError(text, fn)` | Runs `fn(t)` and a frame, expecting the app to report a script error containing `text` (a handler or binding that raises, `ui.reportError`): it doesn't fail the test, and its messages are returned. The test fails when none comes, or when another error does. |
 | `t:log(...)` | Logs at info level, prefixed with the test's name. |

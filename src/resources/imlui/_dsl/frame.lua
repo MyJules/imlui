@@ -234,6 +234,16 @@ function ui.cancelNotification(id)
     if err ~= nil then error(err, 2) end
 end
 
+-- The clipboard, text only.
+ui.clipboardText = native.clipboardText       -- clipboardText() -> its text, "" when it has none
+ui.hasClipboardText = native.hasClipboardText -- hasClipboardText() -> bool, without reading it: a binding may ask
+--- setClipboardText(text) -> bool: false when the system refuses. Raises for something else than a string.
+function ui.setClipboardText(text)
+    local ok, err = native.setClipboardText(text)
+    if ok == nil then error(err, 2) end
+    return ok
+end
+
 -- The system's file dialogs, over the window, and the files they name. A bad argument raises at the caller's line.
 local function picker(show)
     return function(options)

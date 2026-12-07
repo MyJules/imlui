@@ -33,6 +33,7 @@ import imlui.log;
 import imlui.platform.gpu_backend;
 export import imlui.platform.graphics_api;
 import imlui.platform.opengl_backend;
+import imlui.platform.clipboard;
 import imlui.platform.pointer_events;
 import imlui.platform.render_backend;
 import imlui.platform.text_input;
@@ -589,6 +590,7 @@ bool Window::open(GraphicsApi requested) {
         }
         if (api != first) log::warn("renderer {} instead of {}", graphicsApiName(api), graphicsApiName(first));
         m_backend = std::move(backend);
+        useClipboard(); // the app's own, which UI tests replace, not the backend's
         m_requested = requested;
         m_fellBack = api != first;
         break;
@@ -849,6 +851,8 @@ void Window::handleEvent(const SDL_Event& event) {
     if (forwardPointerEvent(event, m_window, queued)) m_hadEvents = true;
     // The on-screen keyboard shown, hidden or changing height (imlui.platform.text_input): a frame laid out for it.
     if (handleTextInputEvent(event)) m_hadEvents = true;
+    // Another text on the clipboard: a frame for what shows whether there is one (imlui.platform.clipboard).
+    if (handleClipboardEvent(event)) m_hadEvents = true;
     switch (event.type) {
     case SDL_EVENT_QUIT: m_shouldClose = true; break;
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:

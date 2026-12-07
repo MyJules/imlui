@@ -1010,6 +1010,26 @@ notification server has none (`notify` returns `nil`).
 UI tests replace the platform with [`native.injectNotifications(true)`](#native) (nothing shows on the desktop), read
 what is shown with `native.shownNotifications()` and tap with `native.injectNotificationTap(id)`.
 
+## Clipboard
+
+Text on the system's clipboard. A [`TextField`](elements.md#textfield) copies and pastes by itself (Ctrl+C, Ctrl+X, Ctrl+V);
+these are for a button or a shortcut of the app's own.
+
+| Function | Description |
+|---|---|
+| `clipboardText() -> string` | The text on it (UTF-8, lines ending in `"\n"`), `""` when it holds none. Read it when the user pastes, not in a binding: Android tells the user when an app reads it. |
+| `setClipboardText(text) -> bool` | Puts `text` on it, in place of what it holds. `false` when the system refuses. |
+| `hasClipboardText() -> bool` | Whether there is text, without reading it. A binding may ask: a change by another program renders a frame. |
+
+```lua
+Button { text = "Copy link", onClicked = function() setClipboardText(link); snackbar("Copied") end }
+Button { text = "Paste", enabled = function() return hasClipboardText() end,
+         onClicked = function() note.text = clipboardText() end }
+```
+
+Text only: no images, files or other formats. Android and Wayland let only the focused app read it. UI tests have a
+clipboard of their own, empty at the start of each test ([`native.injectClipboard`](#native)): the user's isn't touched.
+
 ## File dialogs and the user's files
 
 The system's own dialogs to open and save files, over the app's window and modal to it. Each returns a
@@ -1609,6 +1629,9 @@ it. The ones not wrapped are marked **native only**.
 | `native.injectNotifications(on)` | **Native only.** Replaces the platform's notifications with an in-memory one (UI tests, tools): always available, shows nothing on the desktop; `native.injectNotifications(false)` gives the platform's back, and what the in-memory one showed is forgotten. A new Lua state starts without. |
 | `native.injectNotificationTap(id) -> bool` | **Native only.** The user taps the notification `id`, as the platform reports it: its handlers run at the next frame. `false` when this run doesn't show a notification with that id. |
 | `native.shownNotifications() -> list` | **Native only.** The notifications this run shows (shown, not cancelled, tapped or forgotten), oldest first: `{ { id, title, text, payload? }, ... }`. |
+| `native.clipboardText()`, `native.hasClipboardText()` | Same as `clipboardText()` and `hasClipboardText()`. |
+| `native.setClipboardText(text) -> bool \| nil, message` | Backs `setClipboardText()`: `nil` and the message for a bad argument, which the prelude raises at the caller's line. |
+| `native.injectClipboard(on)` | **Native only.** With `true`, an in-memory clipboard, empty, in place of the system's, for scripts and for text fields (UI tests; the runner does it for every test). `false` or a new Lua state: the system's again. Without a window there is only the in-memory one. |
 | `native.pickFile`, `native.pickFiles`, `native.pickSaveFile`, `native.pickFolder` | Back `pickFile()` and the others: the future, or `nil` and the message of a bad option, which the prelude raises at the caller's line. |
 | `native.readFile(path)`, `native.writeFile(path, bytes)` | Back `readFile()` and `writeFile()`: the result, or `nil`, a message, and `true` when an argument was bad. |
 | `native.injectFileDialogs(on)` | **Native only.** With `true`, the file dialogs are shown nowhere: one that the app asks for stays open until `answerFileDialog` (UI tests). `false` or a new Lua state: the system's again; an injected one still open is cancelled. |
