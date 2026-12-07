@@ -596,6 +596,7 @@ local BUILTIN = {
     -- controls
     "Button", "IconButton", "Checkbox", "Switch", "RadioButton", "RadioGroup", "Chip", "SegmentedButton", "ListItem",
     "Slider", "SpinBox", "TextField", "TextArea", "ComboBox", "ColorPicker",
+    "DatePicker", "Calendar", "TimePicker",
     -- data & feedback
     "ProgressBar", "CircularProgress", "BusyIndicator", "Plot", "Table", "Canvas",
     -- non-visual / debugging

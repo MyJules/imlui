@@ -1,5 +1,5 @@
 // The controls an md:: widget draws inside another one: a snackbar's close button, a spin box's steppers, a dropdown's
-// menu and rows, a color field's hex box.
+// menu and rows, a color field's hex box, a date or time popup's actions.
 //
 // The widgets are below the skins (the skins import them), so a composite can't call skin().iconButton(). It calls
 // NestedControls::current() instead: the innermost push()'s controls, else Material's (the md:: widgets). The Skin base
@@ -30,6 +30,9 @@ public:
     NestedControls(NestedControls&&) = delete;
     NestedControls& operator=(NestedControls&&) = delete;
 
+    virtual bool button(const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName) const;
+    [[nodiscard]] virtual ImVec2 buttonSize(const char* label, ButtonVariant variant, ImVec2 size,
+                                            std::string_view iconName) const;
     virtual bool iconButton(const char* id, std::string_view iconName, IconButtonVariant variant, bool toggle,
                             bool selected, std::optional<Color> tint) const;
     [[nodiscard]] virtual ImVec2 iconButtonSize() const;
@@ -57,6 +60,13 @@ std::vector<const NestedControls*> stack; // main thread only, like all ImGui co
 
 } // namespace
 
+bool NestedControls::button(const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName) const {
+    return md::button(label, variant, size, iconName);
+}
+ImVec2 NestedControls::buttonSize(const char* label, ButtonVariant variant, ImVec2 size,
+                                  std::string_view iconName) const {
+    return md::buttonSize(label, variant, size, iconName);
+}
 bool NestedControls::iconButton(const char* id, std::string_view iconName, IconButtonVariant variant, bool toggle,
                                 bool selected, std::optional<Color> tint) const {
     return md::iconButton(id, iconName, variant, toggle, selected, tint);

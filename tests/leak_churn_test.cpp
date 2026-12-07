@@ -725,6 +725,8 @@ constexpr std::string_view everyElement = R"(
                   Chip { text = g("chip") }, SegmentedButton { model = { "x", "y" } } },
             Row { Slider { value = bind(s, "value") }, SpinBox { value = gen % 10 },
                   ComboBox { model = { g("one"), g("two") } }, ColorPicker { color = "#336699" } },
+            Row { DatePicker { label = g("date"), date = "2026-12-18" }, TimePicker { time = "09:30" },
+                  Calendar { date = "2026-12-18" } },
             Row { TextField { text = bind(s, "text"), label = g("field") }, TextArea { label = g("area"), height = 60 } },
             Row { ProgressBar { value = 0.3 }, CircularProgress { value = 0.6 }, BusyIndicator {},
                   Timer { interval = 1000, running = true } },

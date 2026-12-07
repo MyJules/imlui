@@ -62,6 +62,8 @@ constexpr std::array rowControls{
     R"(SpinBox { value = 3, width = 110 })",
     R"(ComboBox { model = { "Alpha", "Beta" }, currentIndex = 1, width = 140 })",
     R"(ColorPicker { color = "#0F6CBD" })",
+    R"(DatePicker { date = "2026-12-18", width = 150 })",
+    R"(TimePicker { time = "09:30", width = 120, editable = false })",
     R"(SegmentedButton { model = { "A", "B" }, currentIndex = 1 })",
     R"(Chip { "Chip" })",
     R"(Chip { "Filter", checked = true })",
@@ -73,6 +75,7 @@ constexpr std::array labeledControls{
     R"(SpinBox { label = "Count", value = 3, width = 110 })",
     R"(ComboBox { label = "Pick", model = { "Alpha", "Beta" }, currentIndex = 1, width = 140 })",
     R"(ColorPicker { label = "Color", color = "#0F6CBD" })",
+    R"(DatePicker { label = "Date", date = "2026-12-18", width = 150 })",
 };
 
 /// WCAG's relative luminance and contrast ratio.

@@ -29,7 +29,8 @@ built-in and your own.
   [IconButton](#iconbutton), [Checkbox](#checkbox), [Switch](#switch), [RadioButton](#radiobutton),
   [RadioGroup](#radiogroup), [Chip](#chip), [SegmentedButton](#segmentedbutton), [ListItem](#listitem)
 - [Value inputs](#value-inputs): [Slider](#slider), [SpinBox](#spinbox), [TextField / TextArea](#textfield--textarea),
-  [ComboBox](#combobox), [ColorPicker](#colorpicker)
+  [ComboBox](#combobox), [ColorPicker](#colorpicker), [DatePicker](#datepicker), [Calendar](#calendar),
+  [TimePicker](#timepicker)
 - [Progress, data and drawing](#progress-data-and-drawing): [ProgressBar](#progressbar),
   [CircularProgress](#circularprogress), [BusyIndicator](#busyindicator), [Plot](#plot), [Table](#table),
   [Canvas](#canvas)
@@ -2132,6 +2133,117 @@ may be left out there (the field holds hex digits only), unlike in a color spec.
 **Signals:** `onColorChanged(self, hex)`.
 **Two-way:** `color`.
 
+### DatePicker
+
+A text field for a date that opens a calendar: Material's docked date picker, or Fluent's `DatePicker`.
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `date` | string | `""` | **two-way.** `"YYYY-MM-DD"` (years 0001 to 9999); `""` is none. Shown as it is when it is outside `min` and `max`. |
+| `min`, `max` | string | `""` | The first and the last date that can be picked; `""` for no limit. With a `min` after the `max` none can (the months still turn). |
+| `dateEnabled` | function(date) | — | Whether a day between them can be picked: `function(date) return not holidays[date] end`. Called for each day a calendar shows, on each frame it is open, so keep it quick. |
+| `label` | string | `""` | The field's label. |
+| `placeholderText` | string | — | Shown while the field is focused and empty (always while empty without a `label`). Unset: what to type (`MM/DD/YYYY`, by the locale's format). |
+| `supportingText` | string | `""` | Helper text below the field, error-colored while it shows an error. |
+| `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. |
+| `error` | bool | `false` | The error colors. The field shows them on its own while its text is rejected. |
+| `required`, `horizontal` | bool | `false` | The label's asterisk and side, as on [`TextField`](#textfield--textarea). |
+| `clearable` | bool | `false` | The user can empty the field, by deleting its text or with the popup's Clear. Without it an emptied text goes back to the value. |
+| `editable` | bool | `true` | The value can be typed. `false`: the whole field is a button that opens the popup (which it is for a finger in any case). |
+| `locale` | table | — | How this one writes dates and times, over the app's ([`dateLocale`](lua-api.md#datelocalet---locale)'s fields). |
+| `width` | size | `0` (280dp) | *Raw.* |
+
+**Signals:** `onDateChanged(self, date)` (picked, typed or cleared), `onRejected(self, text)`.
+**Two-way:** `date`.
+
+```lua
+local trip = state { from = "2026-12-18", to = "", at = "09:30" }
+DatePicker { label = "From", date = bind(trip, "from"), min = os.date("%Y-%m-%d") }
+-- A range is two pickers: the second starts where the first ends.
+DatePicker { label = "To", date = bind(trip, "to"), min = function() return trip.from end, clearable = true }
+TimePicker { label = "Leaving at", time = bind(trip, "at"), minuteStep = 15 }
+```
+
+**Dates are strings.** A date is the ISO 8601 text of a calendar day, a time that of a time of day: no instant, so no
+time zone can move a birthday to the day before, as with a Unix time. They compare and sort with `<`, work as table
+keys, print and save (`ui.storage`, JSON) as they are, and a [binding](lua-api.md#bindt-key--bindgetter-setter) sees
+each change, which it wouldn't inside a `{ year, month, day }` table. No date is `""`, not `nil`, so a `state`'s field
+can hold it. `os.date("%Y-%m-%d")` is today; `date:match("(%d+)-(%d+)-(%d+)")` takes one apart, and
+`os.time { year = y, month = m, day = d + 7, hour = 12 }` through `os.date` counts days. A value that isn't one
+(`"2026-02-30"`) is reported as a script error, and the field shows none.
+
+**Typing.** The text is read when the field is left, on Enter and as the popup opens, in the order of the locale's
+format and leniently: any separators (`12/7/26`, `12-07-2026`), none (`12072026`), without a year (this one), with the
+month's name (`7 dec`), or as `YYYY-MM-DD`. What isn't a date that can be picked stays in the field with the error
+colors and `onRejected` is called; the value stays. Escape brings the value's text back.
+
+**The popup.** It opens by the field's icon or the Down key, for a finger by a tap anywhere on the field: the on-screen
+keyboard would cover what the popup is for. The keyboard focus is on the selected day (else today): the arrows move by
+a day and a week, Page Up and Page Down by a month, with Shift by a year, Home and End to the week's ends, Enter or Space picks, Escape
+closes; Tab goes through the buttons. The heading opens the months and the years. Material marks a clicked day and
+takes it with OK (Enter on a day takes it at once), Fluent takes a click. Today follows the clock (`os.date`), past
+midnight too. The popup stays inside the window and its safe area; in a window narrower than 600dp, or opened by touch,
+Fluent's days are 44dp instead of 28dp. The looks are in [Theming](theming.md#the-fluent-design).
+
+**In UI tests** its parts have names for [`rectOf`](lua-api.md#element-ids) and [`part`](ui-tests.md#finding-elements): `"open"` (the field's icon);
+each day as its date (`"2026-12-24"`), month (`"2026-12"`) and year (`"2026"`); `"previous"`, `"next"`,
+`"previousYear"`, `"nextYear"`; the headings `"month"` and `"year"` (Material), `"title"` and `"year"` (Fluent); `"ok"`,
+`"cancel"` (Material), `"today"` (Fluent) and `"clear"`.
+
+### Calendar
+
+A month's days in the layout, to pick a date: what a `DatePicker` shows in its popup, with its keys and parts. A click
+picks in both designs. It shows the date's month, else today's. It draws no background: put it in a `Card` for one.
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `date` | string | `""` | **two-way.** As [`DatePicker`](#datepicker)'s. Another month shows when it is set to one there. |
+| `min`, `max` | string | `""` | As `DatePicker`'s. |
+| `dateEnabled` | function(date) | — | As `DatePicker`'s. |
+| `locale` | table | — | As `DatePicker`'s. |
+| `width` | size | `0` (natural) | *Raw.* Wider or narrower cells. |
+
+Natural size: 336 x 392dp (Material), 196 x 255dp (Fluent; 308 x 399dp in a window narrower than 600dp).
+
+**Signals:** `onDateChanged(self, date)`.
+**Two-way:** `date`.
+
+```lua
+Card { Calendar { date = bind(s, "day"), locale = { firstDayOfWeek = "monday" },
+                  dateEnabled = function(date) return not booked[date] end } }
+```
+
+### TimePicker
+
+A text field for a time of day. It opens Material's time input (a box for the hour and one for the minute, AM and PM) or
+Fluent's list of times (v9's `TimePicker`).
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `time` | string | `""` | **two-way.** `"HH:MM"` or `"HH:MM:SS"` on the 24-hour clock, whatever the locale shows; `""` is none. Written back with the seconds when `seconds` is set. Why a string: [DatePicker](#datepicker). |
+| `min`, `max` | string | `""` | The first and the last time that can be picked; `""` for no limit. With a `min` after the `max` none can: a range over midnight isn't one. |
+| `seconds` | bool | `false` | Shows and takes seconds too. |
+| `minuteStep` | integer | — | The minutes between the times Fluent's list offers (unset: 30), and what Up and Down step by in Material's minute box (unset: 1). Any other minute can still be typed. 1 to 1440. |
+| `label` | string | `""` | The field's label. |
+| `placeholderText` | string | — | Shown while the field is focused and empty (always while empty without a `label`). Unset: what to type (`HH:MM AM`, by the locale). |
+| `supportingText` | string | `""` | Helper text below the field, error-colored while it shows an error. |
+| `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. |
+| `error` | bool | `false` | The error colors. The field shows them on its own while its text is rejected. |
+| `required`, `horizontal` | bool | `false` | The label's asterisk and side, as on [`TextField`](#textfield--textarea). |
+| `clearable` | bool | `false` | The user can empty the field, by deleting its text or with the popup's Clear. Without it an emptied text goes back to the value. |
+| `editable` | bool | `true` | The value can be typed. `false`: the whole field is a button that opens the popup (which it is for a finger in any case). |
+| `locale` | table | — | How this one writes dates and times, over the app's ([`dateLocale`](lua-api.md#datelocalet---locale)'s fields). |
+| `width` | size | `0` (280dp) | *Raw.* |
+
+**Signals:** `onTimeChanged(self, time)` (picked, typed or cleared), `onRejected(self, text)`.
+**Two-way:** `time`.
+
+The time can be typed as `14:30`, `2:30 pm`, `2 pm`, `9` or `930`. It opens, is rejected and is used with the keyboard as
+the [DatePicker](#datepicker). In Material's boxes two digits move on to the next one, Up and Down step, A and P choose
+the half of the day, Enter takes the time and Escape leaves it. Fluent's list starts at the time (else at the current
+one). Parts for UI tests: `"open"`; Material's `"hour"`, `"minute"`, `"second"`, `"am"`, `"pm"`, `"ok"`, `"cancel"`;
+Fluent's rows by their times (`"14:30"`); `"clear"`.
+
 ---
 
 ## Progress, data and drawing
@@ -2517,6 +2629,8 @@ For timers without an element, see [`setInterval` / `setTimeout`](lua-api.md#tim
 | `Slider`, `SpinBox` | `value` |
 | `TextField`, `TextArea` | `text` |
 | `ColorPicker` | `color` |
+| `DatePicker`, `Calendar` | `date` |
+| `TimePicker` | `time` |
 | `Table` | `currentRow` |
 | `Timer` | `running` |
 | `ScrollView`, `ListView` | `zoom`, `contentX`, `contentY`, `refreshing` |
@@ -2544,6 +2658,9 @@ Each also emits `on<Prop>Changed(self, value)` when written back ([above](#value
 | `SpinBox` | `onValueModified(self, value)` |
 | `TextField`, `TextArea` | `onTextChanged(self, text)`, `onAccepted(self, text)`, `onCanceled(self)`, `onTrailingClicked(self)`, `onArrowPressed(self, direction)` (`arrowKeys`) |
 | `ColorPicker` | `onColorChanged(self, hex)` |
+| `DatePicker` | `onDateChanged(self, date)`, `onRejected(self, text)` |
+| `Calendar` | `onDateChanged(self, date)` |
+| `TimePicker` | `onTimeChanged(self, time)`, `onRejected(self, text)` |
 | `Table` | `onRowClicked(self, row)` |
 | `Canvas` | `onPaint(self, p)`, `onClicked(self, x, y)`, `onPointerPressed(self, e)`, `onPointerMoved(self, e)`, `onPointerReleased(self, e)`, `onPointerHovered(self, e)`, `onPointerLeft(self, e)`, `onGesture(self, g)` |
 | `Image` | `onStatusChanged(self, status)` |

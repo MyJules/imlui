@@ -20,8 +20,9 @@
 // vLine, drawIcon, text and icon items, itemWidth, scopedWindowName, the constants) and the widgets' own stacks
 // (pushSurface/popSurface/surfaceColor carry the color an element chose; cardDepth/surfaceDepth and their restores undo
 // a render pass an error cut short). The controls the md:: composites nest (a snackbar's close button, a spin box's
-// steppers, a dropdown's menu and rows, a color field's hex box) are the skin's too: the forwards to those composites
-// make the skin their md::NestedControls, so a subclass overriding iconButton() restyles the steppers.
+// steppers, a dropdown's menu and rows, a color field's hex box, a date or time popup's actions) are the skin's too: the
+// forwards to those composites make the skin their md::NestedControls, so a subclass overriding iconButton() restyles
+// the steppers.
 export module imlui.skin.base;
 
 import std;
@@ -35,6 +36,7 @@ import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.widgets.bottom_sheet;
 import imlui.widgets.button;
+import imlui.widgets.calendar;
 import imlui.widgets.card;
 import imlui.widgets.chart;
 import imlui.widgets.color_field;
@@ -56,6 +58,7 @@ import imlui.widgets.table;
 import imlui.widgets.tabs;
 import imlui.widgets.text;
 import imlui.widgets.text_field;
+import imlui.widgets.time_popup;
 import imlui.controls;
 
 export namespace imlui {
@@ -125,6 +128,18 @@ public:
                             const FieldOptions& field) const;
     [[nodiscard]] virtual ImVec2 colorFieldSize(Color c, std::string_view label, float width,
                                                 const FieldOptions& field) const;
+
+    // Dates and times. The fields themselves are textField()s (TextFieldOptions::opener) with dateIcon or timeIcon.
+    /// A month's days, with a way to the other months and years. `st` is the caller's, between frames.
+    virtual CalendarResult calendar(const char* id, CalendarState& st, const CalendarOptions& o) const;
+    [[nodiscard]] virtual ImVec2 calendarSize(const CalendarOptions& o) const;
+    /// The popup `popupId` of a date field whose box is [a, b], when it is open: call it every frame, in the ID scope
+    /// ImGui::OpenPopup(popupId) was called in. It fits the window, and closes itself once a date is picked.
+    virtual DatePopupResult datePopup(const char* popupId, ImVec2 a, ImVec2 b, DatePopupState& st,
+                                      const CalendarOptions& o) const;
+    /// The same for a time field.
+    virtual TimePopupResult timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupState& st,
+                                      const TimePopupOptions& o) const;
 
     // Lists and menus
     virtual bool listItem(const char* id, const ListItemOptions& o) const;
@@ -243,6 +258,13 @@ public:
     /// Here (Material 3): 64dp rows; the current surface at rest, surfaceContainer while content scrolls under it.
     [[nodiscard]] virtual TopAppBarChrome topAppBarChrome(TopAppBarVariant variant) const;
     [[nodiscard]] virtual TableChrome tableChrome() const;
+    /// The trailing icons of a date field and of a time field (icon names).
+    struct PickerChrome {
+        std::string_view dateIcon;
+        std::string_view timeIcon;
+    };
+    /// Here (Material): "calendar_today" and "schedule".
+    [[nodiscard]] virtual PickerChrome pickerChrome() const;
     /// A Separator's label color.
     [[nodiscard]] virtual Color separatorTextColor() const;
     /// A Link's text color; nullopt: the ImGui style's TextLink.
@@ -369,6 +391,13 @@ public:
     NestedScope(NestedScope&&) = delete;
     NestedScope& operator=(NestedScope&&) = delete;
 
+    bool button(const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName) const override {
+        return m_skin.button(label, variant, size, iconName);
+    }
+    [[nodiscard]] ImVec2 buttonSize(const char* label, ButtonVariant variant, ImVec2 size,
+                                    std::string_view iconName) const override {
+        return m_skin.buttonSize(label, variant, size, iconName);
+    }
     bool iconButton(const char* id, std::string_view iconName, IconButtonVariant variant, bool toggle, bool selected,
                     std::optional<Color> tint) const override {
         return m_skin.iconButton(id, iconName, variant, toggle, selected, tint);
@@ -540,6 +569,28 @@ ImVec2 Skin::colorFieldSize(Color c, std::string_view label, float width, const 
     const TokenScope scope{tokens()};
     return md::colorFieldSize(c, label, width, field);
 }
+
+CalendarResult Skin::calendar(const char* id, CalendarState& st, const CalendarOptions& o) const {
+    const TokenScope scope{tokens()};
+    return md::calendar(id, st, o);
+}
+ImVec2 Skin::calendarSize(const CalendarOptions& o) const {
+    const TokenScope scope{tokens()};
+    return md::calendarSize(o);
+}
+DatePopupResult Skin::datePopup(const char* popupId, ImVec2 a, ImVec2 b, DatePopupState& st,
+                                const CalendarOptions& o) const {
+    const NestedScope nested{*this};
+    const TokenScope scope{tokens()};
+    return md::datePopup(popupId, a, b, st, o);
+}
+TimePopupResult Skin::timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupState& st,
+                                const TimePopupOptions& o) const {
+    const NestedScope nested{*this};
+    const TokenScope scope{tokens()};
+    return md::timePopup(popupId, a, b, st, o);
+}
+Skin::PickerChrome Skin::pickerChrome() const { return {.dateIcon = "calendar_today", .timeIcon = "schedule"}; }
 
 bool Skin::listItem(const char* id, const ListItemOptions& o) const {
     const TokenScope scope{tokens()};

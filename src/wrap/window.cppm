@@ -112,6 +112,9 @@ public:
     /// appearance, Android's dark theme), on the window's thread, from the event poll: the app reads the system
     /// appearance again (imlui.platform.system_appearance).
     void setSystemThemeCallback(std::function<void()> fn);
+    /// Called when the OS's language or regional formats changed (SDL_EVENT_LOCALE_CHANGED), on the window's thread,
+    /// from the event poll: the app reads them again (imlui.platform.date_preferences).
+    void setLocaleCallback(std::function<void()> fn);
     /// The app is in the background: from SDL's will-enter-background event until its did-enter-foreground event (the
     /// GL context and the surface are back then). Nothing is drawn or presented meanwhile (draw() and present() skip
     /// the renderer, and no refresh runs); a frame loop should render nothing.
@@ -265,6 +268,7 @@ private:
     std::function<void(float)> m_onContentScale;
     std::function<void(Lifecycle)> m_onLifecycle;
     std::function<void()> m_onSystemTheme;
+    std::function<void()> m_onLocale;
     bool m_background = false; ///< background()
     /// App events SDL sent on another thread than the window's (SDL 3 sends them on the thread that pumps the events,
     /// so none is expected): kept for the next poll's end, the loop woken. At most a few.
@@ -683,6 +687,7 @@ void Window::setContentScaleCallback(std::function<void(float)> fn) { m_onConten
 
 void Window::setLifecycleCallback(std::function<void(Lifecycle)> fn) { m_onLifecycle = std::move(fn); }
 void Window::setSystemThemeCallback(std::function<void()> fn) { m_onSystemTheme = std::move(fn); }
+void Window::setLocaleCallback(std::function<void()> fn) { m_onLocale = std::move(fn); }
 bool Window::background() const { return m_background; }
 
 bool Window::watchEvent(void* userdata, SDL_Event* event) {
@@ -870,6 +875,9 @@ void Window::handleEvent(const SDL_Event& event) {
         }
         m_hadEvents = true;
         if (m_onSystemTheme) m_onSystemTheme();
+        break;
+    case SDL_EVENT_LOCALE_CHANGED:
+        if (m_onLocale) m_onLocale();
         break;
     // Input, and what changes the window's look: the frame loop wakes up for these (waitEvents() returns true).
     case SDL_EVENT_MOUSE_MOTION:

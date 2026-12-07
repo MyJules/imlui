@@ -595,6 +595,13 @@ function systemColors() end
 ---@overload fun(name: string, init: table): table
 function themeState(init) end
 
+---How the app writes dates and times (DatePicker, Calendar, TimePicker): `dateLocale { firstDayOfWeek = "monday",
+---dateFormat = "dd.MM.yyyy", hour24 = true }`. What the table leaves out is the OS's preference, else English. Without
+---an argument: the locale in effect, every field set.
+---@param t DateLocale
+---@overload fun(): DateLocale
+function dateLocale(t) end
+
 ---Color functions; they return `"#RRGGBB"` (or `"#RRGGBBAA"`) and raise for an invalid color.
 ---@class ui.color
 color = {}
@@ -945,6 +952,8 @@ function culling() end
 ---@field isDark fun(): boolean
 ---@field systemColors fun(): SystemColors
 ---@field injectSystemColors fun(t: SystemColors): boolean Sets the system colors as the OS would (UI tests, tools); when they changed, a theme that follows them is made again. Returns whether they changed.
+---@field dateLocale fun(t?: DateLocale): DateLocale?
+---@field injectDatePreferences fun(t?: { firstDayOfWeek?: Weekday, dateFormat?: string, hour24?: boolean }) Sets what the OS prefers for dates and times, instead of the platform's (UI tests, tools); nil: the platform's again.
 ---@field color fun(c: Color): string
 ---@field tone fun(c: Color, t: number): string
 ---@field mix fun(a: Color, b: Color, t: number): string
@@ -1071,6 +1080,7 @@ ui.scheme = scheme
 ui.schemeFor = schemeFor
 ui.systemColors = systemColors
 ui.themeState = themeState
+ui.dateLocale = dateLocale
 ui.color = color
 ui.isDark = isDark
 ui.setTimeout = setTimeout

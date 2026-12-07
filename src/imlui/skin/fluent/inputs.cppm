@@ -96,6 +96,12 @@ bool colorField(const Look& look, const char* id, Color* c, std::string_view lab
 [[nodiscard]] ImVec2 colorFieldSize(const Look& look, Color c, std::string_view label, float width,
                                     const FieldOptions& field);
 
+/// One row of a combo box's listbox (v9's Option): as wide as the widest row (layout::claimWidth in the flyout's
+/// shrink-to-fit box), `height` pixels high (0: flyoutRowHeight()), a controlRadius highlight (neutralBackground1Hover
+/// / Pressed), the checkmark slot (a checkmark on the selected row), the icon, the text in neutralForeground1. Returns
+/// true when chosen (the popup closes).
+bool listboxRow(const Look& look, const char* id, std::string_view label, std::string_view icon, bool selected,
+                float height = 0.0f);
 /// The height of a listbox row (controlHeight: v9's Option, 6dp + a 20dp line + 6dp at medium).
 [[nodiscard]] float flyoutRowHeight(const Look& look);
 /// The height of a field's label above its control: 2dp, a body line (at least 20dp), 4dp; 0 without a label.
@@ -283,11 +289,10 @@ void popInputStyle() {
 
 // ---- Combo box rows
 
-/// One row of a combo box's listbox (v9's Option): as wide as the widest row (layout::claimWidth in the flyout's
-/// shrink-to-fit box), `controlHeight` high, a controlRadius highlight (neutralBackground1Hover / Pressed), the
-/// checkmark slot (a checkmark on the selected row), the icon, the text in neutralForeground1. Returns true when
-/// chosen (the popup closes).
-bool listboxRow(const Look& look, const char* id, std::string_view label, std::string_view icon, bool selected) {
+} // namespace
+
+bool listboxRow(const Look& look, const char* id, std::string_view label, std::string_view icon, bool selected,
+                float height) {
     const Colors& col = look.colors;
     const float d = look.tokens.density;
     // v9: 8dp (spacingHorizontalS) in; the 16dp check with -2dp before and 2dp after it; 4dp (column gap) to the text.
@@ -300,7 +305,7 @@ bool listboxRow(const Look& look, const char* id, std::string_view label, std::s
         ct.gap = dp(4.0f * d);
         ct.width += ct.gap;
     }
-    const float h = flyoutRowHeight(look);
+    const float h = height > 0 ? height : flyoutRowHeight(look);
     const float w = layout::claimWidth(checkX + check + afterCheck + ct.width + padX);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImGui::PushStyleColor(ImGuiCol_Header, clear.vec4());
@@ -330,6 +335,8 @@ bool listboxRow(const Look& look, const char* id, std::string_view label, std::s
     }
     return clicked;
 }
+
+namespace {
 
 /// A spin box's button in [a, b]: transparent, the subtle fills on hover and press (rounded at `corners`), a chevron
 /// centered at `iconCy`. Returns true when clicked.
@@ -477,6 +484,8 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
     // minus that", which would stretch the input past the field, over its siblings.
     const float inputW = std::max(1.0f, l.w - l.inputLeft - l.inputRight);
 
+    st.boxMin = a;
+    st.boxMax = b;
     ImGui::BeginGroup();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const bool scopeDis = md::field::scopeDisabled();
@@ -496,7 +505,8 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
     const float iconCy = a.y + controlHeight(look) * 0.5f; // on the first line
     const float trailCx = b.x - l.trailX;
     const ImVec2 ta{std::round(trailCx - l.trailSide * 0.5f), std::round(iconCy - l.trailSide * 0.5f)};
-    const bool claimContainer = md::textFieldContainerClick(st, f, l.trail, ta.x);
+    const bool claimContainer =
+        o.opener != FieldOpener::Button && md::textFieldContainerClick(st, f, l.trail, ta.x);
     const Colors& c = look.colors;
     const Color iconColor = dis ? c.neutralForegroundDisabled : c.neutralForeground3;
     if (l.trail) {

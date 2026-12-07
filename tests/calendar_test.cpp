@@ -1,0 +1,236 @@
+// The calendar's logic (imlui.calendar, imlui.calendar.locale): parsing and writing dates and times, leap years, the
+// ends of the calendar, a month's grid, limits, the locale's parts, and the OS's first day of the week by country.
+#include <gtest/gtest.h>
+
+import std;
+
+import imlui.calendar;
+import imlui.calendar.locale;
+import imlui.platform.date_preferences;
+
+using namespace imlui;
+using namespace imlui::calendar;
+
+namespace {
+
+Date date(int y, unsigned m, unsigned d) { return {std::chrono::year{y}, std::chrono::month{m}, std::chrono::day{d}}; }
+std::string iso(const std::optional<Date>& d) { return d ? isoDate(*d) : "none"; }
+std::string iso(const std::optional<Time>& t) { return t ? isoTime(*t, true) : "none"; }
+
+constexpr std::string_view today = "2026-12-07";
+std::string parsed(std::string_view text, const Locale& l = {}) {
+    return iso(parseDate(text, l, *parseIsoDate(today)));
+}
+std::string parsedTime(std::string_view text, const Locale& l = {}) { return iso(parseTime(text, l)); }
+
+Locale withFormat(std::string format) {
+    Locale l;
+    l.dateFormat = std::move(format);
+    return l;
+}
+
+} // namespace
+
+TEST(CalendarTest, IsoDates) {
+    for (const std::string_view ok : {"2026-12-07", "0001-01-01", "9999-12-31", "2024-02-29", "2000-02-29"})
+        EXPECT_EQ(iso(parseIsoDate(ok)), ok);
+    for (const std::string_view bad :
+         {"", "2026-12-7", "2026-13-01", "2026-00-10", "2026-02-30", "2023-02-29", "1900-02-29", "0000-01-01",
+          "2026/12/07", " 2026-12-07", "2026-12-07 ", "2026-12-07T00:00", "+026-12-07", "-026-12-07", "2026-1a-07"})
+        EXPECT_FALSE(parseIsoDate(bad)) << bad;
+}
+
+TEST(CalendarTest, IsoTimes) {
+    EXPECT_EQ(iso(parseIsoTime("00:00")), "00:00:00");
+    EXPECT_EQ(iso(parseIsoTime("23:59:59")), "23:59:59");
+    EXPECT_EQ(isoTime({9, 5, 7}, false), "09:05");
+    for (const std::string_view bad : {"", "24:00", "12:60", "12:00:60", "9:00", "12", "12:00 ", "12-00", "1a:00"})
+        EXPECT_FALSE(parseIsoTime(bad)) << bad;
+}
+
+TEST(CalendarTest, MovingStopsAtTheEnds) {
+    EXPECT_EQ(iso(addDays(date(2024, 2, 28), 1)), "2024-02-29");
+    EXPECT_EQ(iso(addDays(date(2023, 2, 28), 1)), "2023-03-01");
+    EXPECT_EQ(iso(addMonths(date(2024, 1, 31), 1)), "2024-02-29");
+    EXPECT_EQ(iso(addMonths(date(2023, 1, 31), 1)), "2023-02-28");
+    EXPECT_EQ(iso(addMonths(date(2024, 2, 29), 12)), "2025-02-28");
+    EXPECT_EQ(iso(addMonths(date(2026, 1, 15), -1)), "2025-12-15");
+    EXPECT_EQ(iso(addDays(minDate, -1)), "0001-01-01");
+    EXPECT_EQ(iso(addDays(maxDate, 400)), "9999-12-31");
+    EXPECT_TRUE(supported(addMonths(minDate, -1)));
+    EXPECT_TRUE(supported(addMonths(maxDate, 12)));
+    EXPECT_EQ(addMonths(monthOf(maxDate), 1), monthOf(maxDate));
+    EXPECT_EQ(addMonths(monthOf(minDate), -12), monthOf(minDate));
+}
+
+TEST(CalendarTest, AMonthsGrid) {
+    const Month december = monthOf(date(2026, 12, 7)); // the 1st is a Tuesday
+    EXPECT_EQ(iso(gridDay(december, 0, 0, 0)), "2026-11-29");
+    EXPECT_EQ(iso(gridDay(december, 0, 0, 2)), "2026-12-01");
+    EXPECT_EQ(iso(gridDay(december, 1, 0, 0)), "2026-11-30");
+    EXPECT_EQ(iso(gridDay(december, 6, 0, 3)), "2026-12-01");
+    EXPECT_EQ(iso(gridDay(december, 0, 5, 6)), "2027-01-09");
+    // Every month holds its 1st in the first row and its last day in the grid, in every week.
+    for (int first = 0; first < weekDays; ++first) {
+        for (Month m = monthOf(date(2023, 1, 1)); m < monthOf(date(2029, 1, 1)); m = addMonths(m, 1)) {
+            int days = 0;
+            for (int i = 0; i < weekRows * weekDays; ++i) {
+                const auto d = gridDay(m, first, i / weekDays, i % weekDays);
+                ASSERT_TRUE(d);
+                EXPECT_EQ(weekdayOf(*d), (first + i) % weekDays);
+                if (monthOf(*d) == m) ++days;
+                if (*d == firstDay(m)) {
+                    EXPECT_LT(i, weekDays);
+                }
+            }
+            EXPECT_EQ(days, static_cast<int>(static_cast<unsigned>(lastDay(m).day())));
+        }
+    }
+    // Beyond the calendar's ends there is no day. (January 1st of the year 1 is a Monday.)
+    EXPECT_FALSE(gridDay(monthOf(minDate), 0, 0, 0));
+    EXPECT_EQ(iso(gridDay(monthOf(minDate), 0, 0, 1)), "0001-01-01");
+    EXPECT_FALSE(gridDay(monthOf(maxDate), 0, 5, 6));
+}
+
+TEST(CalendarTest, Limits) {
+    const DateLimits year{date(2026, 1, 1), date(2026, 12, 31)};
+    EXPECT_TRUE(year.contains(date(2026, 1, 1)));
+    EXPECT_TRUE(year.contains(date(2026, 12, 31)));
+    EXPECT_FALSE(year.contains(date(2027, 1, 1)));
+    EXPECT_EQ(year.clamp(date(2030, 1, 1)), date(2026, 12, 31));
+    EXPECT_TRUE(DateLimits{}.contains(minDate));
+    const DateLimits none{date(2026, 12, 31), date(2026, 1, 1)};
+    EXPECT_TRUE(none.empty());
+    EXPECT_FALSE(none.contains(date(2026, 6, 1)));
+    EXPECT_EQ(none.clamp(date(2026, 6, 1)), date(2026, 6, 1));
+}
+
+TEST(CalendarTest, WritesDatesByAPattern) {
+    const Date d = date(2026, 3, 5); // a Thursday
+    const Locale l;
+    EXPECT_EQ(formatDate(d, "MM/dd/yyyy", l), "03/05/2026");
+    EXPECT_EQ(formatDate(d, "d.M.yy", l), "5.3.26");
+    EXPECT_EQ(formatDate(d, "EEEE, MMMM d", l), "Thursday, March 5");
+    EXPECT_EQ(formatDate(d, "EEE d MMM yyyy", l), "Thu 5 Mar 2026");
+    EXPECT_EQ(formatDate(d, "d 'de' MMMM ''yy", l), "5 de March '26");
+    EXPECT_EQ(formatDate(date(7, 1, 1), "yyyy", l), "0007");
+    EXPECT_EQ(formatDate(d, "", l), "");
+    EXPECT_EQ(formatDate(d, "'open", l), "open");
+    EXPECT_EQ(dateHint("MM/dd/yyyy"), "MM/DD/YYYY");
+    EXPECT_EQ(dateHint("d.M.yyyy"), "D.M.YYYY");
+}
+
+TEST(CalendarTest, ReadsTypedDates) {
+    EXPECT_EQ(parsed("12/24/2026"), "2026-12-24");
+    EXPECT_EQ(parsed(" 1-5-27 "), "2027-01-05");
+    EXPECT_EQ(parsed("1 5 2027"), "2027-01-05");
+    EXPECT_EQ(parsed("12/24"), "2026-12-24");
+    EXPECT_EQ(parsed("12242026"), "2026-12-24");
+    EXPECT_EQ(parsed("2026-12-24"), "2026-12-24");
+    EXPECT_EQ(parsed("December 24, 2026"), "2026-12-24");
+    EXPECT_EQ(parsed("24 dec 2026"), "2026-12-24");
+    EXPECT_EQ(parsed("7 dec"), "2026-12-07");
+    EXPECT_EQ(parsed("1/1/46"), "2046-01-01"); // 20 years ahead
+    EXPECT_EQ(parsed("1/1/47"), "1947-01-01");
+    EXPECT_EQ(parsed("2/29/2024"), "2024-02-29");
+    for (const std::string_view bad :
+         {"", "x", "2/30/2026", "2/29/2023", "13/1/2026", "0/1/2026", "1/1/99999999999999999999", "1/1/20260",
+          "1/2/3/4", "99999999999999999999", "De 24 2026", "12/24/2026 x"})
+        EXPECT_EQ(parsed(bad), "none") << bad;
+    const Locale german = withFormat("dd.MM.yyyy");
+    EXPECT_EQ(parsed("5.1.2027", german), "2027-01-05");
+    EXPECT_EQ(parsed("24.12", german), "2026-12-24");
+    EXPECT_EQ(parsed("24122026", german), "2026-12-24");
+    const Locale year = withFormat("yyyy/MM/dd");
+    EXPECT_EQ(parsed("2027/1/5", year), "2027-01-05");
+    EXPECT_EQ(parsed("1/5", year), "2026-01-05");
+}
+
+// What a field shows is what it takes back.
+TEST(CalendarTest, AWrittenDateReadsBack) {
+    for (const std::string_view format : {"MM/dd/yyyy", "d.M.yyyy", "yyyy-MM-dd", "d MMMM yyyy", "MMM d, yyyy",
+                                          "EEEE, d MMMM yyyy", "EEE d MMM yyyy"}) {
+        const Locale l = withFormat(std::string{format});
+        for (Date d = date(2023, 12, 1); d < date(2024, 4, 1); d = addDays(d, 1))
+            EXPECT_EQ(parsed(formatDate(d, l.dateFormat, l), l), iso(d)) << format;
+    }
+    for (const bool hour24 : {false, true}) {
+        Locale l;
+        l.hour24 = hour24;
+        for (int s = 0; s < 24 * 3600; s += 607) {
+            const Time t{s / 3600, s / 60 % 60, s % 60};
+            EXPECT_EQ(parsedTime(formatTime(t, l, true), l), isoTime(t, true));
+        }
+    }
+}
+
+TEST(CalendarTest, Times) {
+    Locale l;
+    EXPECT_EQ(formatTime({0, 5, 0}, l, false), "12:05 AM");
+    EXPECT_EQ(formatTime({12, 0, 0}, l, false), "12:00 PM");
+    EXPECT_EQ(formatTime({15, 4, 5}, l, true), "3:04:05 PM");
+    EXPECT_EQ(parsedTime("14:30"), "14:30:00");
+    EXPECT_EQ(parsedTime("2:30 pm"), "14:30:00");
+    EXPECT_EQ(parsedTime("2 p.m."), "14:00:00");
+    EXPECT_EQ(parsedTime("12am"), "00:00:00");
+    EXPECT_EQ(parsedTime("9"), "09:00:00");
+    EXPECT_EQ(parsedTime("930"), "09:30:00");
+    EXPECT_EQ(parsedTime("143015"), "14:30:15");
+    for (const std::string_view bad : {"", "pm", "25", "12:60", "13 pm", "0 am", "1:2:3:4", "12345678", "noon"})
+        EXPECT_EQ(parsedTime(bad), "none") << bad;
+    l.hour24 = true;
+    l.timeSeparator = ".";
+    EXPECT_EQ(formatTime({9, 5, 0}, l, false), "09.05");
+    EXPECT_EQ(parsedTime("9.05", l), "09:05:00");
+
+    EXPECT_EQ(timeOptions({}, 30).size(), 48u);
+    EXPECT_EQ(timeOptions({}, 1).size(), 1440u);
+    const std::vector<Time> some = timeOptions({Time{9, 10, 0}, Time{10, 0, 0}}, 20);
+    ASSERT_EQ(some.size(), 3u);
+    EXPECT_EQ(some.back(), (Time{9, 50, 0}));
+    EXPECT_TRUE(timeOptions({Time{10, 0, 0}, Time{9, 0, 0}}, 30).empty());
+}
+
+TEST(CalendarTest, ALocalesParts) {
+    LocaleOptions o;
+    o.weekdays = std::vector<std::string>{"neděle", "pondělí", "úterý", "středa", "čtvrtek", "pátek", "sobota"};
+    o.firstDayOfWeek = Weekday::Monday;
+    o.dateFormat = "d. M. yyyy";
+    EXPECT_TRUE(problemsOf(o).empty());
+    const Locale l = applied({}, o);
+    EXPECT_EQ(l.weekdaysShort[4], "čtv"); // characters, not bytes
+    EXPECT_EQ(l.weekdaysNarrow[2], "ú");
+    EXPECT_EQ(l.firstDayOfWeek, 1);
+    EXPECT_EQ(l.months[0], "January");
+    EXPECT_EQ(parsed("24. 12. 2026", l), "2026-12-24");
+
+    o.months = std::vector<std::string>{"leden"};
+    EXPECT_EQ(problemsOf(o).size(), 1u);
+    EXPECT_EQ(applied({}, o).months[0], "January");
+}
+
+TEST(CalendarTest, TheAppsLocaleIsOverTheOs) {
+    const std::uint64_t before = appLocaleGeneration();
+    injectPreferences(Preferences{Weekday::Monday, "dd.MM.yyyy", true});
+    EXPECT_EQ(appLocale().firstDayOfWeek, 1);
+    EXPECT_EQ(appLocale().dateFormat, "dd.MM.yyyy");
+    LocaleOptions o;
+    o.hour24 = false;
+    EXPECT_TRUE(setAppLocale(o));
+    EXPECT_FALSE(setAppLocale(o)); // no change
+    EXPECT_FALSE(appLocale().hour24);
+    EXPECT_EQ(appLocale().dateFormat, "dd.MM.yyyy");
+    EXPECT_GT(appLocaleGeneration(), before);
+    setAppLocale({});
+    injectPreferences(Preferences{});
+    EXPECT_EQ(appLocale(), Locale{});
+    injectPreferences(std::nullopt);
+}
+
+TEST(CalendarTest, FirstWeekdayByCountry) {
+    EXPECT_EQ(platform::firstWeekdayOf("US"), 0);
+    EXPECT_EQ(platform::firstWeekdayOf("DE"), 1);
+    EXPECT_EQ(platform::firstWeekdayOf("EG"), 6);
+    EXPECT_EQ(platform::firstWeekdayOf("S "), 1);
+    EXPECT_EQ(platform::firstWeekdayOf(""), 1);
+}

@@ -654,6 +654,13 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   more than 8/255, so a glyph's end moving by half a pixel after an ImGui update fails it. A mismatch writes the image
   taken and a diff under `imlui_tests-snapshots/` in the working folder; `IMLUI_UPDATE_SNAPSHOTS=1` writes the golden
   images instead (look at them before committing).
+- The date and time pickers: `calendar_test.cpp` covers the calendar's logic (ISO strings, leap years, the years 1 and
+  9999, every month's grid, what is read from a typed text and that a written date reads back, the locale's layers);
+  `date_time_snapshot_test.cpp` compares both designs, light and dark, on a desktop and on a 360dp phone, with golden
+  PNGs, and checks that the popups' parts stay in small, zoomed and turned windows, the safe area and above the
+  keyboard, and that a theme change under an open popup works; `picker_reload_test.cpp` reloads the script with a popup
+  open. What a user does (mouse, touch, keys, typing, limits, locales, midnight) is in the UI tests
+  (`tests/ui_app/tests/pickers_test.lua`).
 - `text_size_test.cpp` covers the em size of text: advances and cap heights as ImGui bakes them against the font files'
   units (both designs, several DPI scales, a merged fallback and its baseline), fonts without a usable em, a collection,
   the longest glyph `checkFont` allows in the atlas at 512 pixels, accents and descenders drawn whole in inputs, in a
@@ -736,7 +743,7 @@ a headless frame (a `Composite` element whose `render` runs the test's body):
 - **Footprints** (`FootprintsMatchTheSizeFunctions`, `DisabledFootprintsMatchTheSizeFunctions`,
   `CardsBalanceAndTakeTheirSize`): every control that has a size function (buttons of each variant, icon buttons,
   checkbox, radio, switch, chips, segmented, slider, progress, circular progress, text fields, spin box, dropdown, color
-  field, list item, expander, tabs, the navigation items, divider, chart, caption buttons; cards around their content)
+  field, a picker's field, the calendar's views, list item, expander, tabs, the navigation items, divider, chart, caption buttons; cards around their content)
   draws an ImGui item rect exactly the size function's for the same arguments, where the cursor was (placed at whole
   pixels, as the layouts place). Each is drawn with three labels (a word, none, one longer than the window), three icons
   (none, `add`, a name no font has), off and on (checked, selected, outlined, with supporting text) and three widths

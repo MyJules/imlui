@@ -39,7 +39,9 @@ For every test the runner:
    temporary folder, removed afterwards;
 2. mounts the app's files and the test files;
 3. pins the wall clock (`os.time`, `os.date`: see **Time** below) and turns on the stand-in for `openAppSettings()`
-   (`native.injectOpenAppSettings(true)`: nothing in a test opens the OS's settings);
+   (`native.injectOpenAppSettings(true)`: nothing in a test opens the OS's settings); the date pickers get no
+   preferences from the OS (`native.injectDatePreferences({})`), so they write English dates, `MM/dd/yyyy` and the
+   12-hour clock unless the app sets its own ([`dateLocale`](lua-api.md#datelocalet---locale));
 4. loads the app's entry script (`app:/main.lua`), whose result is the root it renders, with the snackbars and other
    overlays, in a 1280 x 800 display at a DPI scale of 1;
 5. loads the test file (its top level runs again for every test, so it serves as a "before each") and runs the test.
@@ -297,7 +299,7 @@ among those); an unknown key fails the test.
 | `where = fn` | for which `fn(element)` is truthy. |
 | `index = n` | Picks the `n`th match (1-based) in tree order, instead of the only one. |
 | `hidden = true` | Elements not on screen match too (see below). |
-| `part = "action"` | The rect of a named part of the element instead of its own: the snackbar's `"action"` and `"close"` buttons (`t:click({ type = "Snackbar", part = "action" })`). An element whose part isn't on screen counts as not on screen. |
+| `part = "action"` | The rect of a named part of the element instead of its own: the snackbar's `"action"` and `"close"` buttons (`t:click({ type = "Snackbar", part = "action" })`), a date picker's days and buttons ([`"open"`, `"2026-12-24"`, `"ok"`](elements.md#datepicker)). An element whose part isn't on screen counts as not on screen. |
 
 **Which element.** Where a target is taken (every action, `t:rect`, `t:prop`, `t:text`, `t:find`,
 `expect(...):visible()`) a query must pick one element: the action waits, as for an id, until exactly one element

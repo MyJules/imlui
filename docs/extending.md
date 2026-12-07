@@ -2216,7 +2216,8 @@ theme { design = "square" }
   ticks), `md::colorPickerBody` (a color field's popup content, with your hex box), `md::beginModal`/
   `closeModalOnRequest` (a dialog's open and close rules; `modalCloseRequested` and `closeModal` apart, for a dialog
   that plays an exit before it goes), `md::beginModalDrawerWindow`/`beginModalDrawerSheet` (a
-  modal drawer's slide, window and dismissal), and `md::drawChart` with a `ChartPalette` (a chart in your colors).
+  modal drawer's slide, window and dismissal), `imlui.widgets.calendar_view` (a calendar's days, limits, keyboard and
+  month and year views: your `calendar()` places and paints `md::calendarDay`s), and `md::drawChart` with a `ChartPalette` (a chart in your colors).
   Your controls then behave like the built-in ones, edge cases included.
 - **Your own elements** can draw controls with `imlui::skin().button(...)` instead of `md::button(...)`, so they
   follow the design too.
@@ -2224,8 +2225,10 @@ theme { design = "square" }
 What goes through the skin and what stays a direct `md::` call is listed in
 [Architecture](architecture.md#skins). The controls a Material composite draws inside go through your skin too:
 override `iconButton` and the spin box's steppers and the snackbar's close button follow it; `menuItem` and
-`beginAnchoredMenu`/`endAnchoredMenu` restyle the dropdown's menu, `textField` the color field's hex box. Override the
-composite itself (`snackbar`, `spinBox`, `dropdown`, `colorField`) when its own frame should change too.
+`beginAnchoredMenu`/`endAnchoredMenu` restyle the dropdown's menu, `textField` the color field's hex box, `button` the
+date and time popups' actions. Override the composite itself (`snackbar`, `spinBox`, `dropdown`, `colorField`,
+`calendar` with `calendarSize`, `datePopup`, `timePopup`) when its own frame should change too. A date or time field is
+your `textField()` with `TextFieldOptions::opener` set (`md::textFieldInput` does its part) and `pickerChrome()`'s icon.
 
 **Run your skin through the conformance suite.** imlui's tests have one suite every skin runs
 (`tests/skin_conformance_test.cpp`, see [The skin conformance suite](development.md#the-skin-conformance-suite)): each

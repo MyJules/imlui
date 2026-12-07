@@ -198,7 +198,7 @@ Built-in constructors (the `BUILTIN` list): `ApplicationWindow`, `Window`, `Dial
 `Grid`, `ScrollView`, `Card`, `TabBar`, `Tab`, `Section`, `Expander`, `TreeNode`, `TopAppBar`, `NavigationItem`,
 `NavigationBar`, `NavigationRail`, `NavigationSuite`, `ModalNavigationDrawer`, `MenuBar`, `Menu`, `MenuItem`, `Text`, `Label`, `Icon`, `Image`, `Link`, `Separator`, `Divider`, `Spacer`, `Rectangle`, `Button`,
 `IconButton`, `Checkbox`, `Switch`, `RadioButton`, `RadioGroup`, `Chip`, `SegmentedButton`, `ListItem`, `Slider`,
-`SpinBox`, `TextField`, `TextArea`, `ComboBox`, `ColorPicker`, `ProgressBar`, `CircularProgress`, `BusyIndicator`,
+`SpinBox`, `TextField`, `TextArea`, `ComboBox`, `ColorPicker`, `DatePicker`, `Calendar`, `TimePicker`, `ProgressBar`, `CircularProgress`, `BusyIndicator`,
 `Plot`, `Table`, `Canvas`, `Timer`, `ImGuiDemo`. `Repeater`, `ListView`, `If`, `Loader` and `Responsive` have
 their own constructors ([below](#dynamic-children)). Props and signals are in [Elements](elements.md).
 
@@ -1042,6 +1042,40 @@ These take [color specs](theming.md#color-specs) (role, `role/alpha`, hex, `{r,g
 
 The amount (`t`, `a`) is a number: a missing one, or any other value, raises an error (`alpha expects a number`).
 
+### `dateLocale(t) -> locale`
+
+How the app writes dates and times, in the [`DatePicker`](elements.md#datepicker), [`Calendar`](elements.md#calendar)
+and [`TimePicker`](elements.md#timepicker); an element's `locale` takes the same fields for itself. What `t` leaves out
+is what the user set in the OS (the first day of the week, a numeric date's order, the 12 or 24-hour clock), else
+English. A call replaces the one before (`dateLocale {}` takes everything back), and shows on the next frame, in an open
+popup too. Without `t` it changes nothing and returns the locale in effect, every field set.
+
+```lua
+dateLocale {
+    firstDayOfWeek = "monday", dateFormat = "dd.MM.yyyy", hour24 = true,
+    months = { "Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober",
+               "November", "Dezember" },
+    weekdays = { "Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag" },
+    cancel = "Abbrechen", clear = "Löschen", goToToday = "Heute",
+}
+```
+
+| Field | Default | Notes |
+|---|---|---|
+| `firstDayOfWeek` | the OS's, else `"sunday"` | `"sunday"` to `"saturday"`. |
+| `dateFormat` | the OS's order, else `"MM/dd/yyyy"` | A field's date: `d`, `dd` (the day), `M`, `MM` (the month's number), `MMM`, `MMMM` (its short and full name), `yy`, `yyyy` (the year), `EEE`, `EEEE` (the weekday's short and full name). Text in `'single quotes'` and any other character stay as they are. |
+| `monthFormat` | `"MMMM yyyy"` | A month's heading, the same way (Fluent). |
+| `hour24` | the OS's, else `false` | The 24-hour clock. |
+| `timeSeparator` | `":"` | |
+| `am`, `pm` | `"AM"`, `"PM"` | |
+| `months`, `monthsShort` | English | 12 names. Short ones left out are the first three characters of `months`. |
+| `weekdays`, `weekdaysShort`, `weekdaysNarrow` | English | 7 names, from Sunday (as `os.date("*t").wday` counts). Short ones left out are the first three characters of `weekdays`, narrow ones (a calendar's columns) the first. |
+| `ok`, `cancel`, `clear`, `goToToday`, `enterTime`, `hour`, `minute`, `second` | `"OK"`, `"Cancel"`, `"Clear"`, `"Go to today"`, `"Enter time"`, `"Hour"`, `"Minute"`, `"Second"` | The words the popups show. |
+
+A list with another count of names, or a field that isn't one, is reported. The OS's date order comes from SDL, its
+first day of the week from Windows's setting and elsewhere from the country of the preferred language. A UI test starts
+without the OS's, so it sees English everywhere ([UI tests](ui-tests.md#how-it-runs)).
+
 ## Timers and frames
 
 Frames are **rendered on demand** (see [When a frame is drawn](behavior.md#when-a-frame-is-drawn)): after input, while an animation
@@ -1506,6 +1540,8 @@ it. The ones not wrapped are marked **native only**.
 | `native.scheme() -> scheme` | Backs `scheme()`. |
 | `native.isDark() -> bool` | Backs `isDark()`. |
 | `native.systemColors() -> table` | Backs `systemColors()`. |
+| `native.dateLocale(t?) -> locale` | Backs [`dateLocale`](#datelocalet---locale). |
+| `native.injectDatePreferences(t)` | **Native only.** Sets what the OS prefers for dates and times, `{ firstDayOfWeek =, dateFormat =, hour24 = }` (a field left out: it doesn't say), for UI tests and tools; `nil` is the platform's again. |
 | `native.injectSystemColors(t) -> changed` | **Native only.** Sets the system colors as the OS would, `t` in `systemColors()`'s shape (every palette with its 13 stops as `#hex`), for UI tests and tools; when they changed, the theme follows them as on a real change (`ui.__systemColors`) and a frame is asked for. In an app the platform's values come back when the OS reports a change or the app returns to the foreground. A malformed table raises an error. |
 | `native.color(c) -> hex` | Backs `color.resolve`. |
 | `native.tone(c, t) -> hex` | Backs `color.tone`. |

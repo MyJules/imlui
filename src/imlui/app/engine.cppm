@@ -85,6 +85,8 @@ import imlui.app.file_snapshot;
 import imlui.app.reload_controls;
 import imlui.platform.leak_report;
 import imlui.platform.system_appearance;
+import imlui.platform.date_preferences;
+import imlui.calendar.locale;
 import imlui.theme.system_colors;
 
 export namespace imlui {
@@ -169,6 +171,10 @@ private:
     /// dark mode changed and when the app comes back to the foreground (Android's dynamic colors change while it is
     /// away, with the wallpaper). Between frames.
     void refreshSystemColors();
+    /// Reads how the OS writes dates and times (imlui.platform.date_preferences) into the app's date locale
+    /// (imlui.calendar.locale), and asks for frames when that changed. At the start, when the OS says so and when the
+    /// app comes back to the foreground (Android's 24-hour setting says nothing). Between frames.
+    static void refreshDatePreferences();
     /// One complete frame, presented. Also called from inside event processing while
     /// the window is being resized. After the window size or the scale changed, a frame whose layout was stale
     /// (layout::staleCount: placed by sizes of the last frame's width) is rendered again before it is presented, up to
@@ -509,6 +515,8 @@ bool Engine::runWindow(const platform::Window::Config& wc) {
     // them at once, and again when they change.
     m_window.setSystemThemeCallback([this] { refreshSystemColors(); });
     refreshSystemColors();
+    m_window.setLocaleCallback([] { refreshDatePreferences(); });
+    refreshDatePreferences();
     // Moved to a monitor with another DPI: the next frame re-applies the theme.
     m_window.setContentScaleCallback([](float scale) {
         setContentScale(scale);
@@ -630,6 +638,7 @@ void Engine::onLifecycle(Lifecycle event) {
     switch (event) {
     case Lifecycle::Foreground:
         refreshSystemColors(); // the wallpaper (Android's dynamic colors) may have changed meanwhile
+        refreshDatePreferences();
         // A full frame, laid out again: the surface may be a new one, its size another (rotated meanwhile).
         m_presentedSize = {-1, -1};
         requestFramesFor(settleSeconds);
@@ -665,6 +674,21 @@ void Engine::refreshSystemColors() {
         return;
     }
     luaui::safeCall(m_state, 0, 0);
+}
+
+void Engine::refreshDatePreferences() {
+    const platform::DatePreferences read = platform::readDatePreferences();
+    calendar::Preferences p;
+    if (read.firstWeekday) p.firstDayOfWeek = static_cast<calendar::Weekday>(*read.firstWeekday);
+    p.hour24 = read.hour24;
+    if (read.order) {
+        switch (*read.order) {
+        case platform::DatePreferences::Order::YearMonthDay: p.dateFormat = "yyyy-MM-dd"; break;
+        case platform::DatePreferences::Order::DayMonthYear: p.dateFormat = "dd/MM/yyyy"; break;
+        case platform::DatePreferences::Order::MonthDayYear: p.dateFormat = "MM/dd/yyyy"; break;
+        }
+    }
+    if (calendar::setPlatformPreferences(std::move(p))) requestFramesFor(settleSeconds);
 }
 
 void Engine::runQuitCallbacks() {

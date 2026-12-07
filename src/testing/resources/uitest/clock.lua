@@ -24,11 +24,15 @@
                           with isdst = false), at t (default: now), in the pinned zone; %z is its offset ("+0100") and
                           %Z its name ("UTC", "UTC+01:00", or opts.zone)
 
+  clock.install() also pins how the OS writes dates (native.injectDatePreferences({})): the pickers are in English, the
+  week from Sunday, MM/dd/yyyy and the 12-hour clock, unless the app sets its own (dateLocale).
+
   os.clock() isn't pinned: it is the CPU time the process used, which code measures work with, and a loop that waits
   for it to move must see it move.
 ]==]
 
 local ui = require("imlui")
+local native = require("imlui.native")
 
 local clock = {}
 
@@ -192,6 +196,7 @@ end
 function clock.install()
     base, started, offset, zone = clock.DEFAULT, ui.time(), 0, nil
     os.time, os.date = time, date
+    native.injectDatePreferences({})
 end
 
 --- The real os.time and os.date, for the library's own use (none today) and tools.

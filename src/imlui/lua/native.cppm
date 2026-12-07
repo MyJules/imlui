@@ -38,6 +38,9 @@ import imlui.app.notifications;
 import imlui.lua.storage;
 import imlui.storage;
 import imlui.types.future;
+import imlui.calendar;
+import imlui.calendar.locale;
+import imlui.types.calendar_convert;
 import imlui.input.keyboard;
 import imlui.input.key_chord;
 import imlui.input.pointer_input;
@@ -312,6 +315,15 @@ SystemColors systemColorsArg(lua::State* state, int idx) {
     return colors;
 }
 
+/// The DateLocale table at `idx`, checked; raises an error for another value, naming `who` and the field.
+calendar::LocaleOptions localeArg(lua::State* state, int idx, std::string_view who) {
+    std::optional<calendar::LocaleOptions> o = luaTryGet<calendar::LocaleOptions>(state, idx);
+    if (!o) lua::error(state, luaMismatchAt(std::string{who}, luaMismatch<calendar::LocaleOptions>(state, idx)));
+    if (const auto problems = calendar::problemsOf(*o); !problems.empty())
+        lua::error(state, std::string{who} + "." + problems.front());
+    return std::move(*o);
+}
+
 struct NativeFn {
     const char* name;
     lua::CFunction fn;
@@ -367,6 +379,51 @@ constexpr NativeFn nativeFns[] = {
          }
          lua::pushboolean(state, changed);
          return 1;
+     }},
+    // dateLocale(t): how the app writes dates and times (a DateLocale table, all of it: what it leaves out is the OS's
+    // or English again). dateLocale() returns the locale in effect, every field set.
+    {"dateLocale",
+     [](lua::State* state) -> int {
+         if (!lua::isnoneornil(state, 1)) {
+             if (calendar::setAppLocale(localeArg(state, 1, "dateLocale"))) requestFrame();
+             return 0;
+         }
+         const calendar::Locale& l = calendar::appLocale();
+         const auto names = [](const auto& a) { return std::vector<std::string>(a.begin(), a.end()); };
+         LuaConvert<calendar::LocaleOptions>::push(
+             state, {.months = names(l.months),
+                     .monthsShort = names(l.monthsShort),
+                     .weekdays = names(l.weekdays),
+                     .weekdaysShort = names(l.weekdaysShort),
+                     .weekdaysNarrow = names(l.weekdaysNarrow),
+                     .firstDayOfWeek = static_cast<calendar::Weekday>(l.firstDayOfWeek),
+                     .dateFormat = l.dateFormat,
+                     .monthFormat = l.monthFormat,
+                     .hour24 = l.hour24,
+                     .timeSeparator = l.timeSeparator,
+                     .am = l.am,
+                     .pm = l.pm,
+                     .ok = l.ok,
+                     .cancel = l.cancel,
+                     .clear = l.clear,
+                     .goToToday = l.goToToday,
+                     .enterTime = l.enterTime,
+                     .hour = l.hour,
+                     .minute = l.minute,
+                     .second = l.second});
+         return 1;
+     }},
+    // injectDatePreferences(t): what the OS prefers, { firstDayOfWeek =, dateFormat =, hour24 = }, instead of the
+    // platform's (for UI tests and tools); nil: the platform's again.
+    {"injectDatePreferences",
+     [](lua::State* state) -> int {
+         std::optional<calendar::Preferences> p;
+         if (!lua::isnoneornil(state, 1)) {
+             calendar::LocaleOptions o = localeArg(state, 1, "injectDatePreferences");
+             p = calendar::Preferences{o.firstDayOfWeek, std::move(o.dateFormat), o.hour24};
+         }
+         if (calendar::injectPreferences(std::move(p))) requestFrame();
+         return 0;
      }},
     {"color",
      [](lua::State* state) -> int {
@@ -1031,6 +1088,7 @@ constexpr NativeFn nativeFns[] = {
          // Window pixels: ImGui's are screen coordinates with multi-viewports on, where the app window is at the
          // main viewport's position (0, 0 without them).
          const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+         io.AddMouseSourceEvent(ImGuiMouseSource_Mouse); // not a touch screen's any more, after injectTouch
          io.AddMousePosEvent(origin.x + toFloat(lua::tonumber(state, 1)), origin.y + toFloat(lua::tonumber(state, 2)));
          // The injected position stays ImGui's until real pointer input comes: the ImGui backend's own reading of
          // the OS pointer (where it is, which viewport it is over) is dropped meanwhile (imlui.platform.pointer_events).
@@ -1235,6 +1293,8 @@ void registerNative(lua::State* state, NativeHooks* hooks) {
     }
     touchMouseFinger.reset();
     injectedPen = {};
+    calendar::setAppLocale({});     // nor its date locale
+    calendar::injectPreferences(std::nullopt);
     injectSafeArea(std::nullopt);   // nor its injected safe area
     permissions::clearInjected();   // nor its injected permissions
     notifications::clearInjected(); // nor its injected notifications

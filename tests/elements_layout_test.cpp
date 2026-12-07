@@ -2086,6 +2086,8 @@ TEST_F(LayoutTest, IntrinsicSizesAreWhatTheElementsRender) {
             ListItem { "Item" }, ListItem { "Two", supportingText = "lines" },
             Plot { values = { 1, 2, 3 } }, Plot { values = { 1 }, width = 100, height = 40 },
             ColorPicker { color = "#ff0000", label = "Color" }, Canvas {}, Canvas { width = 100, height = 50 },
+            DatePicker { label = "Date" }, DatePicker { width = 200, supportingText = "Help", variant = "outlined" },
+            TimePicker { time = "09:30", editable = false }, Calendar {}, Calendar { width = 400 },
             NavigationItem { "Home", icon = "home" }, Image { width = 40, height = 30 }, Image {},
             Section { "Header" }, Section { "Open", supportingText = "two lines", expanded = true, Text { "inside" } },
             TopAppBar { title = "Title" }, TopAppBar { title = "Medium", variant = "medium", IconButton { "search" } },
