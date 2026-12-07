@@ -20,6 +20,9 @@ struct EngineConfig {
     /// `window.visible = false`: the window stays hidden until the host shows it (an app that starts in the background);
     /// the script and the frame loop run as always.
     platform::Window::Config window;
+    /// With `window.vsync = false`, whether the frame rate is kept at the monitor's refresh rate. Off, an animating app
+    /// renders as fast as the CPU and the GPU go: for benchmarks. No effect with vsync on.
+    bool capFrameRate = true;
     /// Reload when a Lua file in a mutable mount (a directory) changes: scanned on the background pool every 400 ms,
     /// and not at all when no mount can change (Resources::mayChange: only embedded files and .pak archives).
     bool hotReload = true;

@@ -646,6 +646,10 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   name for), the absent `version`/`device`, and `nil` without a hook, before the window opens and in the harness. The
   backends' `info()` need a window: the smoke app logs `renderer()` in its `onQuit`, and each `smoke.*` test
   (`smoke_run.cmake`, label `gl`) checks that it names the renderer asked for, without a fallback.
+- `vertical_blank_test.cpp` covers `VerticalBlank::longestWait`, whether a frame waits for the display after its swap and
+  for how long at most: alone, and over simulated frames with a driver that swaps on its own thread and one that waits in
+  the swap (the waits cost no frames whatever a frame takes, and they replace the driver's spinning). The wait itself
+  needs a window: the `smoke.*` tests on OpenGL run it.
 - `drawing_snapshot_test.cpp` compares screenshots of drawing that ImGui's `ImDrawList` placement decides (the Fluent
   caption buttons at rest, the close button hovered, the restore glyph with its button hovered, the Fluent check
   mark, and a Canvas scene of the painter's gradients, glow, paths, concave polygon and curves, each at DPI scale 1

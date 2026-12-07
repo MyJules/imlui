@@ -25,6 +25,7 @@ import std;
 import imlui.log;
 import imlui.platform.graphics_api;
 import imlui.platform.render_backend;
+import imlui.platform.vertical_blank;
 
 export namespace imlui::platform {
 
@@ -58,11 +59,16 @@ private:
         void(APIENTRY* viewport)(GLint, GLint, GLsizei, GLsizei) = nullptr;
         void(APIENTRY* clearColor)(GLfloat, GLfloat, GLfloat, GLfloat) = nullptr;
         void(APIENTRY* clear)(GLbitfield) = nullptr;
+        GLenum(APIENTRY* getError)() = nullptr;
     };
 
     SDL_Window* m_window = nullptr;
     SDL_GLContext m_context = nullptr;
     Gl m_gl;
+    bool m_vsync = true;
+    std::optional<VerticalBlank> m_blank; ///< while attached
+    /// How long this frame's draw() waited for the driver to finish the swap before it.
+    std::chrono::duration<double> m_blocked{};
     bool m_platformReady = false;
     bool m_rendererReady = false;
     std::string m_device;  ///< GL_RENDERER, for description() and info()
@@ -134,13 +140,14 @@ bool OpenGLBackend::attach(SDL_Window* window, bool vsync) {
     }
     m_window = window;
     SDL_GL_MakeCurrent(window, m_context);
-    SDL_GL_SetSwapInterval(vsync ? 1 : 0);
+    setVsync(vsync);
+    m_blank.emplace();
     const auto load = [](auto& entry, const char* name) {
         entry = reinterpret_cast<std::remove_reference_t<decltype(entry)>>(SDL_GL_GetProcAddress(name));
         return entry != nullptr;
     };
     if (!(load(m_gl.getString, "glGetString") && load(m_gl.viewport, "glViewport") &&
-          load(m_gl.clearColor, "glClearColor") && load(m_gl.clear, "glClear"))) {
+          load(m_gl.clearColor, "glClearColor") && load(m_gl.clear, "glClear") && load(m_gl.getError, "glGetError"))) {
         log::write(log::Level::Warn, std::format("SDL_GL_GetProcAddress: {}", SDL_GetError()), "sdl");
         detach();
         return false;
@@ -165,19 +172,29 @@ void OpenGLBackend::detach() {
     if (m_rendererReady) ImGui_ImplOpenGL3_Shutdown();
     if (m_platformReady) ImGui_ImplSDL3_Shutdown();
     m_rendererReady = m_platformReady = false;
+    m_blank.reset();
     if (m_context) SDL_GL_DestroyContext(m_context);
     m_context = nullptr;
     m_window = nullptr;
     m_gl = {};
 }
 
-void OpenGLBackend::setVsync(bool on) { SDL_GL_SetSwapInterval(on ? 1 : 0); }
+void OpenGLBackend::setVsync(bool on) {
+    m_vsync = on;
+    SDL_GL_SetSwapInterval(on ? 1 : 0);
+}
 
 void OpenGLBackend::newFrame() { ImGui_ImplOpenGL3_NewFrame(); }
 
 void OpenGLBackend::draw(ImDrawData* data, std::array<float, 3> clear) {
     int w = 0, h = 0;
     SDL_GetWindowSizeInPixels(m_window, &w, &h);
+    if (m_vsync) {
+        // A driver that swaps on a thread of its own answers when it is done with the last frame.
+        const auto start = std::chrono::steady_clock::now();
+        m_gl.getError();
+        m_blocked += std::chrono::steady_clock::now() - start;
+    }
     m_gl.viewport(0, 0, w, h);
     m_gl.clearColor(clear[0], clear[1], clear[2], 1.0f);
     m_gl.clear(GL_COLOR_BUFFER_BIT);
@@ -194,6 +211,10 @@ void OpenGLBackend::renderPlatformWindows() {
 
 bool OpenGLBackend::present() {
     SDL_GL_SwapWindow(m_window);
+    // The driver may swap later, on a thread of its own, and spin until it did: the time until then is slept here, and
+    // the next frame sees the input up to the blank (imlui.platform.vertical_blank).
+    if (m_vsync) m_blank->wait(m_window, m_blocked.count());
+    m_blocked = {};
     return true;
 }
 

@@ -1299,6 +1299,18 @@ imlui::Engine engine{std::move(config)};
 `config.window.visible = false` starts the app with its window hidden: the script and the frame loop run, and the host
 shows the window when it wants to (an app that starts with the computer and waits for a key).
 
+`config.window.vsync = false` presents frames without waiting for the display. The engine then keeps an animating app at
+the monitor's refresh rate; `config.capFrameRate = false` takes that limit off too, for a benchmark that renders as fast
+as it can:
+
+```cpp
+config.window.vsync = false;
+config.capFrameRate = false; // no effect with vsync on
+```
+
+With the OpenGL renderer nothing else limits the rate. SDL_GPU's swapchain may: Direct3D 12 stayed at the refresh rate on
+the PC it was tried on.
+
 To carry files inside the executable, list them in a resource manifest (a Lua file, see
 [Architecture](architecture.md#resource-manifests)) and embed them with `imlui_add_resources`
 (`cmake/ImluiResources.cmake`). Each call generates a module `imlui.embedded.<name>` whose `packages()` (one per
