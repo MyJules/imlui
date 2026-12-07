@@ -761,8 +761,9 @@ TEST_F(TransitionTest, OptionalNumberPropertyEasesBetweenValues) {
     EXPECT_EQ(card()->rounding(), 20.0f);
     // Unset -> set: jumps.
     run("s.gap = 10");
-    EXPECT_FALSE(frame());
+    EXPECT_TRUE(frame()); // the Card fits its content's new height on the next frame
     EXPECT_EQ(card()->spacing(), 10.0);
+    EXPECT_FALSE(frame());
     // Set -> set: eases (by `default`).
     run("s.gap = 30");
     EXPECT_TRUE(frame());

@@ -8,9 +8,9 @@
 // A `color` replaces the fill; `rounding` (dp) replaces the control radius. The card is md::beginCard's child window
 // with these colors, so its sizes (md::cardSize: 320dp natural width, the content plus the padding), its card stack
 // (md::cardDepth, what the renderer restores after an error) and its surface push are Material's. The shadow is drawn
-// in the parent's draw list before the child begins (under the child's window), with the card's height from the last
-// frame, like md's elevated card (layout::assumeHeight asks for another frame when it changed). The stroke is drawn
-// over the child's background when it begins, like ImGui draws a child's border.
+// in the parent's draw list before the child begins (under the child's window), with the height md::endCard() recorded
+// for this frame on the last one, like md's elevated card. The stroke is drawn over the child's background when it
+// begins, like ImGui draws a child's border.
 export module imlui.skin.fluent.card;
 
 import std;
@@ -72,14 +72,12 @@ bool beginCard(const Look& look, const char* id, CardVariant variant, float widt
     const CardColors cc = cardColors(look, variant);
     const float rnd = rounding >= 0 ? rounding : look.tokens.controlRadius;
     if (cc.shadow) {
-        const ImGuiID key = ImGui::GetID(id);
-        // Before the child exists: the last frame's height (md::beginCard records it under the same ID).
-        const float lastH = height > 0 ? height : layout::lastSize(key).value_or(ImVec2{}).y;
-        if (height <= 0) layout::assumeHeight(key, lastH);
-        if (lastH > 0) {
+        // Before the child exists: the height md::endCard() recorded for this frame (under the same ID).
+        const float h = height > 0 ? height : layout::lastSize(ImGui::GetID(id)).value_or(ImVec2{}).y;
+        if (h > 0) {
             const ImVec2 p = ImGui::GetCursorScreenPos();
             const float w = md::cardSize(width, padding, height, 0.0f).x;
-            drawShadow(ImGui::GetWindowDrawList(), p, {p.x + w, p.y + std::trunc(lastH)}, dp(rnd), look.colors.shadow4);
+            drawShadow(ImGui::GetWindowDrawList(), p, {p.x + w, p.y + std::trunc(h)}, dp(rnd), look.colors.shadow4);
         }
     }
     // Filled: md's card without a shadow or a border of its own; the fill and the radius are passed.
