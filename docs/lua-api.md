@@ -1010,6 +1010,74 @@ notification server has none (`notify` returns `nil`).
 UI tests replace the platform with [`native.injectNotifications(true)`](#native) (nothing shows on the desktop), read
 what is shown with `native.shownNotifications()` and tap with `native.injectNotificationTap(id)`.
 
+## File dialogs and the user's files
+
+The system's own dialogs to open and save files, over the app's window and modal to it. Each returns a
+[future](#async) of what the user chose, and `nil` when they cancelled:
+
+```lua
+local images = { name = "Images", extensions = { "png", "jpg" } }
+
+local import = async(function()
+    local path = await(pickFile { title = "Import a picture", filters = { images, { name = "All files", extensions = { "*" } } } })
+    if path == nil then return end -- cancelled
+    local bytes, err = readFile(path)
+    if bytes == nil then snackbar(err) else addPicture(path, bytes) end
+end)
+
+local export = async(function()
+    local path = await(pickSaveFile { name = "notes.txt", filters = { { name = "Text", extensions = { "txt" } } } })
+    if path then
+        local ok, err = writeFile(path, notes.text)
+        snackbar(ok and "Saved" or err)
+    end
+end)
+
+Button { text = "Import...", onClicked = function() import() end }
+```
+
+| Function | Description |
+|---|---|
+| `pickFile(options?) -> future` | Asks for a file to open. The value is its path, or `nil`. |
+| `pickFiles(options?) -> future` | The same for several files: a list of paths, or `nil`. |
+| `pickSaveFile(options?) -> future` | Asks where to save: the path, or `nil`. The file isn't made. The dialog asks before an existing file is replaced. |
+| `pickFolder(options?) -> future` | Asks for a folder. |
+| `readFile(path) -> string \| nil, message` | A file's contents, whole (any bytes). |
+| `writeFile(path, bytes) -> true \| false, message` | Replaces a file's contents, or makes the file. Written to a temporary file next to it that then takes its place, so a crash or a full disk leaves the old contents; in place where the folder takes no new files. |
+
+The options, all optional:
+
+| Option | Description |
+|---|---|
+| `filters` | The file types offered, a list of `{ name = "Images", extensions = { "png", "jpg" } }`; `"*"` is every file. Not for `pickFolder`. They help the user, they don't promise anything: a user can still pick or type another name. |
+| `folder` | The folder it opens in. Without one, or when it isn't there, the system decides (mostly the last one used). |
+| `name` | `pickSaveFile` only: the name suggested. Give it its extension: no system but macOS is sure to add one to what the user types. |
+| `title` | The dialog's title. |
+
+**A cancel is not an error**: the future is done, with `nil`. It fails, with a message, only when the system can't show
+the dialog. A wrong or unknown option raises an error at the caller's line.
+
+**One dialog at a time.** A call while one is open settles at once with `nil` and shows nothing (a second press on the
+button). `f:cancel()`, a hot reload and the app's end drop the answer, but no system lets a program close the dialog: it
+stays until the user closes it (at the app's end, with the process), and counts as open until then.
+
+**Paths** are absolute and UTF-8, with the system's separators. `readFile` and `writeFile` take any absolute path, such
+as a dropped file's, and refuse a relative one. They are for the user's files: the app's own are its
+[resources](#resources) and its [storage](#storage). Use them rather than Lua's `io`, which on Windows opens no file whose name
+isn't in the old code page and on Android can't open what the picker gives. Both work at once, on the UI's thread: for very
+large files, write a C++ method that returns a [future](extending.md).
+
+| | Dialog | Notes |
+|---|---|---|
+| Windows | The Explorer dialog | |
+| macOS | A sheet on the window | All filters apply together, there is no list to choose from. *Untested.* |
+| Linux | The desktop portal's, else `zenity` | Fails when neither is there. *Untested.* |
+| Android | The system's file picker | The paths are `content://` URIs: `readFile` and `writeFile` take them, nothing else does, and the URI says nothing about the name. The app may use it for this run only. `folder`, `title` and `name` are ignored, and `pickFolder` fails. *Untested.* |
+| iOS | None: the futures fail | |
+
+UI tests never show a dialog: see [`native.injectFileDialogs`](#native), which the UI test runner turns on for every
+test.
+
 ## Theme
 
 See [Theming](theming.md) for the table fields and the color roles.
@@ -1541,6 +1609,11 @@ it. The ones not wrapped are marked **native only**.
 | `native.injectNotifications(on)` | **Native only.** Replaces the platform's notifications with an in-memory one (UI tests, tools): always available, shows nothing on the desktop; `native.injectNotifications(false)` gives the platform's back, and what the in-memory one showed is forgotten. A new Lua state starts without. |
 | `native.injectNotificationTap(id) -> bool` | **Native only.** The user taps the notification `id`, as the platform reports it: its handlers run at the next frame. `false` when this run doesn't show a notification with that id. |
 | `native.shownNotifications() -> list` | **Native only.** The notifications this run shows (shown, not cancelled, tapped or forgotten), oldest first: `{ { id, title, text, payload? }, ... }`. |
+| `native.pickFile`, `native.pickFiles`, `native.pickSaveFile`, `native.pickFolder` | Back `pickFile()` and the others: the future, or `nil` and the message of a bad option, which the prelude raises at the caller's line. |
+| `native.readFile(path)`, `native.writeFile(path, bytes)` | Back `readFile()` and `writeFile()`: the result, or `nil`, a message, and `true` when an argument was bad. |
+| `native.injectFileDialogs(on)` | **Native only.** With `true`, the file dialogs are shown nowhere: one that the app asks for stays open until `answerFileDialog` (UI tests). `false` or a new Lua state: the system's again; an injected one still open is cancelled. |
+| `native.openFileDialog() -> table?` | **Native only.** The injected dialog that is open: `{ kind = "file" \| "files" \| "save" \| "folder", filters, folder?, name?, title? }`, else `nil`. |
+| `native.answerFileDialog(answer, error?) -> bool` | **Native only.** Closes the injected dialog: with a path, a list of paths, `nil` (the user cancelled), or `nil` and an error message (the system couldn't show it). `false` when none is open. |
 | `native.setWindowSize(w, h)` | Backs `setWindowSize()`. |
 | `native.minimizeWindow()` | Backs `minimizeWindow()`. |
 | `native.maximizeWindow()` | Backs `maximizeWindow()`. |

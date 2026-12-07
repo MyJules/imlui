@@ -1638,11 +1638,11 @@ then posts `handleLifecycle` (`imlui.app.lifecycle`, the app's part, as `Headles
 instead of `Window::simulateLifecycle`, whose background would stop the frames the test waits for.
 
 **What every test starts with.** Before the app's entry script, both runners (headless: `testDefaults` in
-`ui_tests.cppm`; watch: `watch.lua`) turn on the `openAppSettings` stand-in (`native.injectOpenAppSettings(true)`,
-`imlui.app.permissions`) and install `imlui:/uitest/clock.lua`, which replaces `os.time` and `os.date` with a clock
-that starts at `clock.DEFAULT` and adds `ui.time()`'s progress (`t:setDate` calls its `set`). Both live in the test's
+`ui_tests.cppm`; watch: `watch.lua`) turn on the stand-ins for `openAppSettings` (`native.injectOpenAppSettings(true)`,
+`imlui.app.permissions`) and the file dialogs (`native.injectFileDialogs(true)`, `imlui.app.file_dialogs`), and install `imlui:/uitest/clock.lua`, which replaces `os.time` and `os.date` with a clock
+that starts at `clock.DEFAULT` and adds `ui.time()`'s progress (`t:setDate` calls its `set`). They go with the test's
 Lua state, so the next test's new state starts from the defaults again; a new state outside the runner starts without
-the stand-in (`registerNative` clears it with the injected permissions).
+the stand-ins (`registerNative` clears them with the injected permissions).
 
 **`setUp` in watch mode.** The window's `Resources` is shared with its background loads, so a later test's `setUp`
 gets a copy (`Resources` copies share their mounts' contents, not the mount list): reads see what the window has, and

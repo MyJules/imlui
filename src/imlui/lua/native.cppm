@@ -33,8 +33,10 @@ import imlui.runtime.frame_request;
 import imlui.runtime.layout_cache;
 import imlui.runtime.safe_area;
 import imlui.runtime.permissions;
+import imlui.app.file_dialogs;
 import imlui.app.permissions;
 import imlui.app.notifications;
+import imlui.lua.file_functions;
 import imlui.lua.storage;
 import imlui.storage;
 import imlui.types.future;
@@ -758,6 +760,17 @@ constexpr NativeFn nativeFns[] = {
          }
          return 1;
      }},
+    // The file dialogs and the user's files, and what the UI tests answer the dialogs with (imlui.lua.file_functions
+    // says what each takes and returns).
+    {"pickFile", &pickFile},
+    {"pickFiles", &pickFiles},
+    {"pickSaveFile", &pickSaveFile},
+    {"pickFolder", &pickFolder},
+    {"readFile", &readFile},
+    {"writeFile", &writeFile},
+    {"injectFileDialogs", &injectFileDialogs},
+    {"openFileDialog", &openFileDialog},
+    {"answerFileDialog", &answerFileDialog},
     // sizeClass() -> "compact" | "medium" | "expanded" | "large" | "extraLarge", from windowSize()'s width.
     {"sizeClass",
      [](lua::State* state) -> int {
@@ -1238,6 +1251,7 @@ void registerNative(lua::State* state, NativeHooks* hooks) {
     injectSafeArea(std::nullopt);   // nor its injected safe area
     permissions::clearInjected();   // nor its injected permissions
     notifications::clearInjected(); // nor its injected notifications
+    file_dialogs::clearInjected();  // nor its injected file dialogs
     keyboard::inject(std::nullopt); // nor its injected keyboard
     lua::pushlightuserdata(state, hooks);
     lua::setfield(state, lua::registryIndex, hooksKey);

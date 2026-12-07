@@ -234,6 +234,36 @@ function ui.cancelNotification(id)
     if err ~= nil then error(err, 2) end
 end
 
+-- The system's file dialogs, over the window, and the files they name. A bad argument raises at the caller's line.
+local function picker(show)
+    return function(options)
+        local f, err = show(options)
+        if f == nil then error(err, 2) end
+        return f
+    end
+end
+--- pickFile{ filters?, folder?, title? } -> future of the path, nil when the user cancelled. It fails when the system
+--- can't show the dialog.
+ui.pickFile = picker(native.pickFile)
+--- pickFiles(options) -> the same for several files: future of a list of paths, or nil.
+ui.pickFiles = picker(native.pickFiles)
+--- pickSaveFile{ name?, filters?, folder?, title? } -> future of the path to write to, or nil.
+ui.pickSaveFile = picker(native.pickSaveFile)
+--- pickFolder{ folder?, title? } -> future of the folder's path, or nil.
+ui.pickFolder = picker(native.pickFolder)
+--- readFile(path) -> the file's bytes, or nil and a message. For the user's files (a dialog's, a dropped one).
+function ui.readFile(path)
+    local bytes, err, bad = native.readFile(path)
+    if bad then error(err, 2) end
+    return bytes, err
+end
+--- writeFile(path, bytes) -> true, or false and a message. Replaces the file whole.
+function ui.writeFile(path, bytes)
+    local ok, err, bad = native.writeFile(path, bytes)
+    if bad then error(err, 2) end
+    return ok or false, err
+end
+
 -- The platform: the OS this build runs on, fixed for the life of the process, so a script reads it while it builds
 -- its UI (a plain `if`, nothing re-checked each frame). A plain field: a test sets it to build another platform's UI.
 -- isPlatform and byPlatform read it when called.
