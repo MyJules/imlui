@@ -176,6 +176,7 @@ export using ::ImGuiStyleVar_Alpha;
 export using ::ImGuiStyleVar_WindowPadding;
 export using ::ImGuiStyleVar_WindowRounding;
 export using ::ImGuiStyleVar_WindowBorderSize;
+export using ::ImGuiStyleVar_WindowMinSize;
 export using ::ImGuiStyleVar_ChildRounding;
 export using ::ImGuiStyleVar_ChildBorderSize;
 export using ::ImGuiStyleVar_PopupRounding;
@@ -212,6 +213,7 @@ export using ::ImGuiWindowFlags_NoBringToFrontOnFocus;
 export using ::ImGuiWindowFlags_NoDecoration;
 export using ::ImGuiWindowFlags_NoNav;
 export using ::ImGuiWindowFlags_NoFocusOnAppearing;
+export using ::ImGuiWindowFlags_NoMouseInputs;
 export using ::ImGuiWindowFlags_NoInputs;
 export using ::ImGuiWindowFlags_NoDocking;
 
@@ -336,6 +338,8 @@ export using ::ImGuiKey_PageUp;
 export using ::ImGuiKey_PageDown;
 export using ::ImGuiKey_AppBack; // Android's Back, a keyboard's Browser Back key (imlui.runtime.back_press)
 export using ::ImGuiInputFlags_;
+export using ::ImGuiInputFlags_None;
+export using ::ImGuiInputFlags_LockUntilRelease; // internal: only the owner reads the key (Escape during a drag)
 export using ::ImGuiInputFlags_Repeat; // a held key repeats (IsKeyPressed with an owner: a focused slider's steps)
 export using ::ImGuiInputFlags_RouteGlobal; // Shortcut(): unless a focused window or active item claims it
 export using ::ImGuiKey_NamedKey_BEGIN;
@@ -411,6 +415,7 @@ export using ::ImTextureStatus_WantDestroy;
 export using ::ImTextureFormat_RGBA32;
 
 export using ::ImGuiMouseButton_;
+export using ::ImGuiMouseCursor_NotAllowed;
 export using ::ImGuiMouseButton_Left;
 
 export using ::ImDrawFlags_;
@@ -650,6 +655,8 @@ using ImGui::IsMouseDown;
 using ImGui::IsAnyMouseDown;
 using ImGui::IsMouseClicked;
 using ImGui::GetMousePos;
+using ImGui::IsMousePosValid;
+using ImGui::SetMouseCursor;
 using ImGui::SetKeyboardFocusHere;
 using ImGui::SetNavWindow;              // internal: a focus request no control took is dropped
 using ImGui::GetTopMostPopupModal;      // internal

@@ -924,6 +924,30 @@ element makes one C++ test (did an item inside its group just activate), so the 
 on a type that declares its own (a `Button`) doesn't count: the type registry leaves it out of the keys it keeps
 (`TypeInfo::declaresOnClicked`, a flag), so such an element looks nothing up either.
 
+**Drag and drop** (`dragValue`, `onDropped` and theirs; the rules a script sees are in
+[Drag and drop](elements.md#drag-and-drop)). `DragDrop` (`imlui.ui.drag_drop`), kept by the renderer, runs both kinds:
+
+1. A source gets a press item like an element with `pressed`. While the press under way is its own
+   (`PointerProps::holds`), `track()` checks whether the pointer moved far enough, or a finger held long enough. A scroll
+   view that takes a finger's drag clears ImGui's active item, so the press isn't the source's any more; a drag that
+   starts claims the press (`touch::claimPress`), so no view takes it after that.
+2. From then on the drag holds ImGui's active item (nothing else hovers or clicks) and the Escape key (`SetKeyOwner`,
+   locked). It needs the source no more: the element, its value and its preview are in the Lua registry. A new Lua state
+   has no such entry, which is how a hot reload ends a drag.
+3. At the root's render, `beginFrame()` finds the pointer and the window under it, and scrolls a view whose edge it is
+   near. What another program drags comes the same way: SDL's drop events (`imlui.platform.drop_events`) or
+   `native.injectDrop` set `imlui.input.drop_input`, read once a frame. ImGui gets no mouse events meanwhile, so the
+   window is looked up by the position.
+4. Each target decides as its render ends, after everything inside it: the first that has the pointer in its rect and
+   accepts takes it. A child window the target rendered counts as its own; a later `Box` layer or a popup doesn't.
+5. After the tree and the overlays, `Renderer::finishFrame()` draws the preview (an ImGui window without input) and ends
+   a dropped drag.
+
+Their cost: `dragKeys` is one more bit of the keys an element's sync keeps by the table's stamp, tested together with the
+pointer props' in the one test every visual element made before. Without a drag, a frame checks three flags at the root and
+after the tree. `SDL_EVENT_DROP_*` are off, and the window isn't registered with the system as a drop target, until an
+element with `onDropped` renders.
+
 ## Signals
 
 Handlers are `on*` fields called as `handler(self, ...args)` through `safeCall`. Return values are ignored, and
@@ -2229,6 +2253,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.file_dialogs` | The system's file dialogs (`SDL_ShowFileDialogWithProperties`), modal to the main window: `showFileDialog(FileDialogRequest, done)` (`done` on any thread, maybe inside the call), `abandonFileDialogs()` (late answers reach nobody), `fileDialogLocation(folder, name)`. SDL gets a number, not a pointer: the open dialogs, with the filter strings SDL reads until it answers, are in a store that is never destroyed |
 | `imlui.platform.user_file` | The user's files, whole, by an absolute UTF-8 path or Android's `content://` URI (SDL opens those): `readUserFile`, `writeUserFile` (through `imlui.platform.atomic_file`, or in place where the folder takes no new file), `userPathProblem` |
 | `imlui.platform.clipboard` | The system's clipboard, text only (SDL's): `clipboardText`, `setClipboardText`, `hasClipboardText`; `useClipboard()` gives it to ImGui's text fields (the `Window`, the test harness), `injectClipboard(on)` an in-memory one in its place (UI tests; always, without an SDL window), `handleClipboardEvent` a frame when it changed and a script asked about it |
+| `imlui.platform.drop_events` | `forwardDropEvent(event)`: SDL's drop events of the app's windows (files, or text with its lines joined) to `imlui.input.drop_input`; `followWantedDrops()`: the windows accept drops only while something wants them |
 | `imlui.platform.stack` | `stackRemaining()`: the bytes of the calling thread's stack left below the caller (Windows and Linux; nullopt elsewhere), which the renderer checks per level (`Renderer::stackReserve`) |
 | `zstd` | The zstd decompressor: `zstd::contentSize(frame)`, `zstd::decompress(frame, out)`. The tools wrap the compressor themselves (`zstd.compress`, in `tools/lib/`). |
 
@@ -2242,6 +2267,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 |---|---|
 | `imlui.input.key_chord` | `tryParseKeyChord("Ctrl+Shift+R")`: a chord's text as an ImGui key chord, or why it isn't one (`std::expected`; the scripts' `shortcut()`); `parseKeyChord(text, what)`: the same for a dev hotkey (the memory overlay's, the fresh reload's), logged and 0 when it can't be read |
 | `imlui.input.keyboard` | The on-screen keyboard's state (namespace `imlui::keyboard`, see [On-screen keyboard](#on-screen-keyboard)): `Options` (`InputType`, `Capitalize`, `ImeAction`, password, multi-line, signed), `request` / `requested` (the active text input's, this frame), `requestShow` / `takeShowRequest`, `focusNext` / `takeFocusNext` / `hopping` (the Next action), `setPlatformInset` / `setPlatformShown` / `hiddenBySystem` (the platform), `inject` / `injected` (dp; `native.injectKeyboard`), `beginFrame` (after `NewFrame`: the frame's inset, the editing stopped after a system hide), `inset` / `visible`, `reset` |
+| `imlui.input.drop_input` | What another program drags over the app (namespace `imlui::drop`): `over`, `leave`, `dropped` (the platform, `native.injectDrop`), `waiting` and `take` (`DragDrop`, once a frame), `wantDrops` / `unwantDrops` / `setWantHandler` (whether the system lets the user drop) |
 | `imlui.input.pointer_input` | Pen and touch beyond ImGui's mouse (namespace `imlui::pointer`): fed by the platform and the injectors (`penMotion`, `penAxis`, `penButton`, `penTouch`, `penProximity`, `touch`, `pinch`), read per frame (`penSamples`: one `PenSample` per pen update, `Down`/`Move`/`Up` while touching and `Hover` in range above the tablet, `pen` (with distance, slider and tangential pressure), `lastPenDown`, `touchSamples`, `fingers`, `pinchScale`); what is fed while frame N is current belongs to frame N + 1, like ImGui's input queue |
 
 ### Color (`src/imlui/color/`)
@@ -2435,6 +2461,8 @@ import only the wrappers, `imlui.lua.errors`, `imlui.diag.cache_registry`, `imlu
 | `imlui.ui.renderer` | `Renderer` (a `RenderHost`, `final`; `Renderer::of(host)`; made with the type registry and `imlui::stackLayout()`, `hasStackLayout`): `render` (the per-element wrapper, dispatching to `RenderHost::Types`: `prepareRender`, the render's sync with the table's `VisualKeys`, then `renderElement`), `renderChildren`, `renderUnseen`, `renderShown`, `attachMenu` and the stack layout (`renderStack`, `stackSize`, through the functions passed to its constructor, `Renderer::StackLayout`; without them a stack reports an error and renders its children unplaced): the `RenderHost` overrides; culling (`cullsChildren`, `skipOutOfView`, `Culling`: the children by position from the last frame), `holdsNonVisual`, the convergence of sizes below the view (`takeConvergeRenders`, `requestConvergeFrame`, `noteProvisional`), the pointer props |
 | `imlui.ui.stack_layout` | The stack layout, free functions over a `Renderer`: `renderStack(renderer, node[, spacing[, flow]])` (children top to bottom, the `spacing` gap, placed by `align` in the box, its intrinsic width or the widest child of the last frame; children out of view culled, `StackFlow`: a `height` of the stack's own distributed by `justify`), `stackSize(renderer, node, maxWidth[, spacing])` (the size it takes, from the children's intrinsic sizes), `stackAlign(node)`. `Frame::renderStack` and `Frame::stackSize` reach them through the `RenderHost`; `stackLayout()` gives both as a `Renderer::StackLayout`, which whoever makes a `Renderer` passes to its constructor (the `Engine`, `imlui::testing::HeadlessFrame`), since the `Renderer` can't import this module |
 | `imlui.ui.pointer_props` | `PointerProps`: the common pointer props the `Renderer` applies after a visual element's group: `trackHover` (`hovered`, `onHoverChanged`), `notePress` (which element a press of the primary button goes to: the innermost), `trackPress` (the press item: `pressed`, `onPressedChanged`, a common `onClicked`; the focus ring), `releaseUnseenPress` (an element left pressed that stopped rendering), the function bindings' last states (`renderer.tracked` in the cache registry) |
+| `imlui.ui.drag_drop` | `DragDrop`: the common drag and drop props (`dragValue`, `onDropped`, ...), see [How the common props work](#how-the-common-props-work): `beginFrame`, `track`, `finishFrame`, its distances and times (`startDp`, `touchHoldSeconds`, `scrollEdgeDp`, `scrollSpeedDp`) |
+| `imlui.ui.tracked_states` | `TrackedStates`: writes an opt-in two-way bool the renderer keeps (`hovered`, `pressed`, `dropHovered`, `dragging`) when it changes, also for function bindings |
 | `imlui.ui.elements.<name>` | One built-in element class per module, named after it in snake case: `application_window` (`ApplicationWindow`), `window`, `dialog`, `snackbar`, `imgui_demo`, `column` (also `Item`), `row`, `grid`, `scroll_view`, `list_view` (extends `ScrollView`), `card`, `tab_bar`, `tab`, `section` (also `Expander`), `tree_node`, `inline_container` (`Repeater`, `If`, `Loader`, `Responsive`), `top_app_bar`, `title_bar` (`TitleBar`: a Row of its children through a `Row` it holds, its rect a drag area, the skin's caption buttons), `navigation_item`, `navigation_bar`, `navigation_rail`, `navigation_suite` (`NavigationSuite`: the bar, rail or a permanent drawer by its width, through `NavigationBar::renderBar` and `NavigationRail::renderRail`, beside its `content`), `modal_navigation_drawer`, `bottom_sheet`, `menu_bar`, `menu`, `menu_item`, `text` (also `Label`), `icon`, `image`, `link`, `divider`, `separator` (extends `Divider`), `spacer`, `rectangle`, `button`, `icon_button`, `checkbox`, `switch_toggle` (`Switch`), `radio_button`, `radio_group`, `chip`, `segmented_button`, `list_item`, `slider`, `spin_box`, `text_field`, `text_area` (extends `TextField`), `combo_box`, `color_picker`, `progress_bar`, `circular_progress`, `busy_indicator`, `plot`, `table`, `canvas`, `timer`; and `stack_props` (`stackProps`, `rawCullProp`, `StackAlign`: the stacking containers' raw `spacing` and `cull` for the definitions, and their `align` property; `Justify` and `distribute`, the `justify` of `Row` and `Column`) |
 | `imlui.ui.elements.builtin` | `registerBuiltinTypes(TypeRegistry&)`: registers every built-in class under its Lua name and aliases |
 | `imlui.ui.elements` | Umbrella: `export import` of all element modules, including `builtin` |

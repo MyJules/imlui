@@ -234,7 +234,8 @@ hidden page.
 | `t:click(target, opts?)` | A left click at the target's center, or `opts.x`, `opts.y` dp from its top-left: move, press, release, a frame each. |
 | `t:doubleClick(target, opts?)` | Two clicks. |
 | `t:hover(target, opts?)` | Moves the mouse over it. |
-| `t:drag(from, to, opts?)` | Presses on `from`, moves to `to` (a target, or `{ dx =, dy = }` in dp) in `opts.steps` (5) moves, releases. |
+| `t:drag(from, to, opts?)` | Presses on `from`, moves to `to` (a target, or `{ dx =, dy = }` in dp) in `opts.steps` (5) moves, releases. `opts.touch`: with a finger, which holds still for 500 ms first (so it drags a [`dragValue`](elements.md#drag-and-drop) in a scrolling list); `opts.hold` sets those ms, for the mouse too. `opts.during()` is called before the release: `{ during = function() t:press("Escape") end }` cancels the drag. |
+| `t:drop(target, content, opts?)` | Drops `{ files = { paths } }` or `{ text = "..." }` from another program on the target: over it for a frame, then `opts.during()`, then the drop. `nil`: it leaves again without a drop. The files needn't exist. |
 | `t:scroll(target, dy, opts?)` | Turns the wheel over it by `dy` notches (positive scrolls down). |
 | `t:press(combo, ...)` | Presses and releases each key combination in turn: `"Enter"`, `"Ctrl+S"`, `"Shift+Tab"`. Keys are ImGui key names, as for `native.injectKey`; modifiers `Ctrl`, `Shift`, `Alt`. |
 | `t:type(text)`, `t:type(target, text)` | Types `text` (into the focused item, or clicks `target` first). |

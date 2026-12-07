@@ -14,10 +14,8 @@ import imlui.widgets.focus;
 import imlui.widgets.theme_access;
 import imlui.lua.node;
 import imlui.lua.value;
-import imlui.diag.cache_registry;
 import imlui.runtime.frame_request;
-import imlui.runtime.id_map;
-import imlui.runtime.layout_cache;
+import imlui.ui.tracked_states;
 
 export namespace imlui {
 
@@ -42,29 +40,14 @@ public:
     /// The element (elementId()) whose `pressed` trackPress() last set true, until it sets it false; 0: none.
     [[nodiscard]] std::uint64_t heldKey() const { return m_held.key; }
 
+    /// Whether the press that is under way went to element `key` and still holds: the button is down, and the item that
+    /// took it is active from the pointer (a touch drag a scroll view takes ends that).
+    [[nodiscard]] bool holds(std::uint64_t key) const;
+
     /// The tracked states' size, for the cache registry (the Renderer's "renderer.tracked").
-    [[nodiscard]] diag::CacheSize trackedSize() const;
+    [[nodiscard]] TrackedStates::Size trackedSize() const { return m_hover.size() + m_pressed.size(); }
 
 private:
-    /// The state trackHover() or trackPress() last gave an element whose `hovered` or `pressed` is a function
-    /// binding, by elementId(): a change is measured against it, not against a read of the binding, which answers
-    /// with its own value whatever was written (a change would be seen, and its handler called, on every frame). An
-    /// element that isn't rendered for a while (hidden, gone) loses its entry; it compares with the read again when
-    /// it next renders.
-    struct TrackedState {
-        bool value = false;
-        int frame = -1; ///< the last frame it was tracked on
-    };
-    struct TrackedStates {
-        std::uint64_t context = 0; ///< the key of the ImGui context they are of (contextKey())
-        int swept = 0;
-        IdMap<TrackedState> byId;
-    };
-    /// Whether the two-way bool `field` (`hovered`, `pressed`; `name` its name) of element `key` changes to `now`,
-    /// measured as above; then it is written (a bind() writes its source; a function binding keeps its own value).
-    static bool writeTracked(TrackedStates& states, const luaui::Node& node, const lua::Key& field, const char* name,
-                             std::uint64_t key, bool now);
-
     /// The element the last press of the primary pointer button went to (notePress, trackPress), and the ImGui item
     /// that holds it: the element is pressed while that item is active from the pointer and the button is down.
     struct Press {
@@ -115,11 +98,6 @@ bool pointerOverOwnWindows(ImGuiWindow* window) {
 
 } // namespace
 
-diag::CacheSize PointerProps::trackedSize() const {
-    return diag::CacheSize{.entries = m_hover.byId.size() + m_pressed.byId.size(),
-                           .bytes = m_hover.byId.bytes() + m_pressed.byId.bytes()};
-}
-
 void PointerProps::trackHover(const Node& n, std::uint64_t key) {
     // The mouse over the element's rect, in its window or a child window of it (a Card, a Box layer: so a card and
     // the button inside it are both hovered), not under a popup, and also while an item inside is held down.
@@ -129,46 +107,11 @@ void PointerProps::trackHover(const Node& n, std::uint64_t key) {
     // Not inside an exiting element (an inert scope): it is false from the frame its exit starts.
     const bool now = md::inertDepth() == 0 && ImGui::IsWindowHovered(windowFlags) &&
                      ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-    if (!writeTracked(m_hover, n, luaui::keys::hovered, "hovered", key, now)) return;
+    if (!m_hover.write(n, luaui::keys::hovered, "hovered", key, now)) return;
     // The handler, after the write; the frame that shows the new state is asked for, as the bindings of this one have
     // run.
     n.emit("onHoverChanged", {luaui::Value{now}});
     requestFrame();
-}
-
-bool PointerProps::writeTracked(TrackedStates& states, const Node& n, const lua::Key& field, const char* name,
-                                std::uint64_t key, bool now) {
-    const std::uint64_t context = contextKey();
-    const int frame = ImGui::GetFrameCount();
-    if (states.context != context) {
-        states.byId.clear();
-        states.context = context;
-        states.swept = frame;
-    }
-    if (frame - states.swept >= layout::ageSweepFrames || frame < states.swept) {
-        states.swept = frame;
-        states.byId.eraseIf([&](std::uint64_t, const TrackedState& t) {
-            return frame - t.frame >= layout::keepFrames || t.frame > frame;
-        });
-    }
-    // A value or a bind() holds what was written: compared with its read, so a script's write is corrected too. A
-    // function binding answers with its own value whatever was written, so it is compared with what was last given
-    // (first, or again after a while, with its read).
-    lua::State* state = n.state();
-    const bool function = n.pushRaw(field) == lua::Type::Function;
-    lua::pop(state);
-    bool was = false;
-    if (function) {
-        const TrackedState* last = states.byId.find(key);
-        was = last ? last->value : n.boolean(field, false);
-        states.byId[key] = {now, frame};
-    } else {
-        was = n.boolean(field, false);
-    }
-    if (now == was) return false;
-    // Written like a widget's write-back: a bind() writes its source; a function binding keeps its own value.
-    n.set(name, luaui::Value{now});
-    return true;
 }
 
 void PointerProps::notePress(std::uint64_t key) {
@@ -178,6 +121,12 @@ void PointerProps::notePress(std::uint64_t key) {
     // The group of the element just ended holds the item the press activated (EndGroup forwards it).
     if (!ImGui::IsItemActivated()) return;
     m_press = {context, frame, key, ImGui::GetActiveID()};
+}
+
+bool PointerProps::holds(std::uint64_t key) const {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    return m_press.key == key && m_press.item != 0 && g.ActiveId == m_press.item && m_press.context == contextKey() &&
+           g.ActiveIdSource == ImGuiInputSource_Mouse && ImGui::IsMouseDown(ImGuiMouseButton_Left);
 }
 
 void PointerProps::dropHeld(lua::State* state) {
@@ -193,7 +142,7 @@ void PointerProps::releaseUnseenPress(lua::State* state) {
     lua::checkstack(state, 2);
     if (lua::rawgeti(state, lua::registryIndex, held.ref) == lua::Type::Table) {
         const Node n{state, lua::gettop(state)};
-        if (writeTracked(m_pressed, n, luaui::keys::pressed, "pressed", held.key, false)) {
+        if (m_pressed.write(n, luaui::keys::pressed, "pressed", held.key, false)) {
             n.emit("onPressedChanged", {luaui::Value{false}});
             requestFrame();
         }
@@ -239,12 +188,9 @@ ImGuiID PointerProps::trackPress(const Node& n, std::uint64_t key, bool pressed,
     if (focused) md::focusRing(window->DrawList, rect.Min, rect.Max, dp(md::shape().medium));
 
     if (pressed) {
-        // Held: the press went to this element (an item of its own, or its press item), that item still holds it
-        // from the pointer (a touch drag a scroll view takes clears it), and the button is down.
-        // Not while disabled or exiting, also outside its rect.
-        const bool now = !disabled && m_press.context == contextKey() && m_press.key == key && m_press.item != 0 &&
-                         g.ActiveId == m_press.item && g.ActiveIdSource == ImGuiInputSource_Mouse &&
-                         ImGui::IsMouseDown(ImGuiMouseButton_Left);
+        // Held: the press went to this element (an item of its own, or its press item) and still holds. Not while
+        // disabled or exiting, also outside its rect.
+        const bool now = !disabled && holds(key);
         // Kept while it is pressed, so that it is released if it stops rendering first (releaseUnseenPress).
         if (now) {
             if (m_held.key != key) {
@@ -256,7 +202,7 @@ ImGuiID PointerProps::trackPress(const Node& n, std::uint64_t key, bool pressed,
         } else if (m_held.key == key) {
             dropHeld(n.state());
         }
-        if (writeTracked(m_pressed, n, luaui::keys::pressed, "pressed", key, now)) {
+        if (m_pressed.write(n, luaui::keys::pressed, "pressed", key, now)) {
             n.emit("onPressedChanged", {luaui::Value{now}});
             requestFrame();
         }

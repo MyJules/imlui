@@ -50,6 +50,17 @@ ui = {}
 ---Element tables reached by id (`ids.name`, a component's `ids`): any element type, so any field.
 ---@alias Ids table<string, any>
 
+---What a target's `onDropped` and `onDragOver` get: an element of the app (`value`, `source`) or something from another
+---program (`external`; `files` or `text` once it is dropped).
+---@class Drop
+---@field x number dp from the target's left edge
+---@field y number dp from the target's top edge
+---@field value any The dragged element's `dragValue`.
+---@field source? Element The dragged element.
+---@field external? boolean True: from another program.
+---@field files? string[] The dropped files' paths.
+---@field text? string The dropped text.
+
 ---Any element. `Self` is the element's own class (`Text: Element<Text>`, in types.lua), so the `self` of a common
 ---handler (`onHoverChanged`) is typed like the element.
 ---@class Element<Self>
@@ -66,6 +77,14 @@ ui = {}
 ---@field pressed? boolean True while the primary pointer button, pressed on the element, is held (opt-in: give it `pressed = false` or `onPressedChanged`; visual elements only).
 ---@field onPressedChanged? fun(self: Self, pressed: boolean) Called when `pressed` changes (visual elements only).
 ---@field windowDrag? boolean Its rect drags the window (where nothing inside takes the pointer), for an app that draws its own title bar (visual elements only).
+---@field dragValue? any What the element is dragged as inside the app: what the target's `onDropped` gets as `drop.value` (visual elements only; nil or false: not draggable).
+---@field dragPreview? Element What shows beside the pointer while it is dragged (a label or its outline without one).
+---@field dragging? boolean True while the element is dragged (opt-in: give it `dragging = false` or `onDraggingChanged`; with `dragValue`).
+---@field onDraggingChanged? fun(self: Self, dragging: boolean) Called when `dragging` changes: also when the drag ended without a drop.
+---@field onDropped? fun(self: Self, drop: Drop) Called when something is dropped on the element: files or text from another program, or an element's `dragValue` (visual elements only).
+---@field onDragOver? fun(self: Self, drop: Drop): boolean? Whether the element takes what is dragged over it: `false` refuses it.
+---@field dropHovered? boolean True while something the element takes is dragged over it (opt-in: give it `dropHovered = false` or `onDropHoverChanged`; with `onDropped`).
+---@field onDropHoverChanged? fun(self: Self, hovered: boolean) Called when `dropHovered` changes.
 ---@field opacity? number 0 to 1: fades what the element draws (its layout stays; 0 still renders).
 ---@field offsetX? number dp: moves what the element draws right (its layout and hit area stay).
 ---@field offsetY? number dp: moves what the element draws down (its layout and hit area stay).
@@ -136,6 +155,14 @@ ui = {}
 ---@field onPressedChanged? fun(self: Self, pressed: boolean) Called when `pressed` changes; turns press tracking on (visual elements only).
 ---@field onClicked? fun(self: Self, x: number, y: number) A click (press and release) on a visual element whose type has no `onClicked` of its own, at (x, y) dp from its top-left corner; Space or Enter on it when focused (at its center).
 ---@field windowDrag? boolean|(fun(self: Self): boolean?)|Binding `true`: the visual element's rect is a drag area of a window without the system title bar (`ApplicationWindow { titleBar = false }`): a press there where nothing inside takes it moves the window, a double click maximizes it.
+---@field dragValue? any Makes a visual element draggable inside the app: any value, or a binding or `bind()` read when the drag starts (nil or false: not then). The target's `onDropped` gets it as `drop.value`.
+---@field dragPreview? Element|(fun(self: Self): Element?) What shows beside the pointer while it is dragged: an element of its own, or a function that makes one as the drag starts. Without one: a label with the element's `text` or the dragged string, else its outline.
+---@field dragging? boolean|(fun(self: Self): boolean?)|Binding Opt-in, with `dragValue`: imlui keeps it true while the element is dragged.
+---@field onDraggingChanged? fun(self: Self, dragging: boolean) Called when `dragging` changes: after the target's `onDropped`, or when the drag was cancelled.
+---@field onDropped? fun(self: Self, drop: Drop) Makes a visual element a target of drops: files or text from another program, or an element's `dragValue`. The innermost target under the pointer that accepts gets it.
+---@field onDragOver? fun(self: Self, drop: Drop): boolean? With `onDropped`: called on each frame something is over the element, and before the drop; `false` refuses it (the target around it is asked then). Another program tells what it drags only when it is dropped.
+---@field dropHovered? boolean|(fun(self: Self): boolean?)|Binding Opt-in, with `onDropped`: imlui keeps it true while something the element takes is dragged over it.
+---@field onDropHoverChanged? fun(self: Self, hovered: boolean) Called when `dropHovered` changes.
 ---@field opacity? number|(fun(self: Self): number?)|Binding 0 to 1 (default 1): fades what a visual element draws; its layout stays, and at 0 it still lays out and renders.
 ---@field offsetX? number|(fun(self: Self): number?)|Binding dp: moves what a visual element draws right; its layout slot and hit area stay.
 ---@field offsetY? number|(fun(self: Self): number?)|Binding dp: moves what a visual element draws down; its layout slot and hit area stay.
@@ -1086,6 +1113,7 @@ function culling() end
 ---@field injectSafeArea fun(top?: number, right?: number, bottom?: number, left?: number) The safe area's insets in dp from the next frame on, in place of the platform's (UI tests); no arguments: the platform's again.
 ---@field injectKeyboard fun(height?: number) An on-screen keyboard `height` dp high, shown, from the next frame on, in place of the platform's (UI tests); no argument: the platform's again.
 ---@field injectTouch fun(id: integer, phase: "down"|"move"|"up"|"cancel", x: number, y: number, pressure?: number) A finger event in window pixels (UI tests); the first finger also moves the mouse, as a touch screen.
+---@field injectDrop fun(phase: "over"|"drop"|"leave", x?: number, y?: number, content?: { files?: string[], text?: string }) Something another program drags over the window, in window pixels (UI tests); `content` with "drop".
 ---@field injectPen fun(x: number, y: number, opts?: { down?: boolean, pressure?: number, tiltX?: number, tiltY?: number, rotation?: number, distance?: number, slider?: number, tangentialPressure?: number, eraser?: boolean, barrel?: boolean, proximity?: boolean }) One pen update in window pixels (UI tests), with the pen's mouse; a field left out keeps its value.
 ---@field pen fun(): { x: number, y: number, down: boolean, pressure: number, tiltX: number, tiltY: number, rotation: number, distance: number, slider: number, tangentialPressure: number, eraser: boolean, barrel: boolean }? The pen in dp from the window's top-left, or nil when none is near the tablet.
 ---@field touches fun(): { id: integer, x: number, y: number, pressure: number }[] The fingers on the screen, in dp from the window's top-left, in the order they went down.

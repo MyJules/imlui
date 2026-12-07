@@ -69,6 +69,7 @@ import imlui.runtime.main_timers;
 import imlui.runtime.owned_windows;
 import imlui.runtime.safe_area;
 import imlui.runtime.touch_scroll;
+import imlui.input.drop_input;
 import imlui.input.keyboard;
 import imlui.input.pointer_input;
 import imlui.platform.clipboard;
@@ -293,6 +294,7 @@ HeadlessFrame::HeadlessFrame(Options options) : m_options{std::move(options)} {
     pointer::reset();
     touch::reset();
     keyboard::reset();
+    drop::reset();
     m_themeGeneration = themeGeneration();
     platform::injectClipboard(true); // an empty one of the test's own, never the user's
     m_context = ImGui::CreateContext();
@@ -331,6 +333,7 @@ HeadlessFrame::~HeadlessFrame() {
     pointer::reset();
     touch::reset();
     keyboard::reset();
+    drop::reset();
     luaui::clearErrors();
     clearFrameRequests();
     // As the Engine's shutdown: the background pool stopped (its workers joined, or detached when a task doesn't
@@ -549,6 +552,8 @@ void HeadlessFrame::renderFrame(std::string_view root) {
                                    [this](lua::State* state) { m_renderer.renderChildren(luaui::Node{state, 1}); });
         lua::settop(m_state, top);
     }
+    // A drag and drop's preview, over everything, and its end.
+    m_renderer.finishFrame(m_state);
     // A Back press nothing in the tree took: a text field, a menu, else the app's onBack handlers, like the Engine.
     if (back::finishFrame()) {
         constexpr std::string_view back = R"(local back = require("imlui").__back; if back then back() end)";

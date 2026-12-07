@@ -958,6 +958,8 @@ void Engine::renderTree() {
                                [this](lua::State* state) { m_renderer.renderChildren(luaui::Node{state, 1}); });
         lua::settop(m_state, 0);
     }
+    // A drag and drop's preview, over everything, and its end.
+    m_renderer.finishFrame(m_state);
     // A Back press nothing in the tree took: a text field, a menu, else the app's onBack handlers (ui.__back).
     if (back::finishFrame()) runBackHandlers();
 }

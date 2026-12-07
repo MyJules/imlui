@@ -40,6 +40,7 @@ import imlui.lua.file_functions;
 import imlui.lua.storage;
 import imlui.storage;
 import imlui.types.future;
+import imlui.input.drop_input;
 import imlui.input.keyboard;
 import imlui.input.key_chord;
 import imlui.input.pointer_input;
@@ -1077,6 +1078,7 @@ constexpr NativeFn nativeFns[] = {
          // Window pixels: ImGui's are screen coordinates with multi-viewports on, where the app window is at the
          // main viewport's position (0, 0 without them).
          const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+         io.AddMouseSourceEvent(ImGuiMouseSource_Mouse); // also after a finger or a pen, as the backend tells it
          io.AddMousePosEvent(origin.x + toFloat(lua::tonumber(state, 1)), origin.y + toFloat(lua::tonumber(state, 2)));
          // The injected position stays ImGui's until real pointer input comes: the ImGui backend's own reading of
          // the OS pointer (where it is, which viewport it is over) is dropped meanwhile (imlui.platform.pointer_events).
@@ -1084,6 +1086,40 @@ constexpr NativeFn nativeFns[] = {
          if (!lua::isnoneornil(state, 3)) io.AddMouseButtonEvent(0, lua::toboolean(state, 3));
          if (lua::isnumber(state, 4)) io.AddMouseWheelEvent(0.0f, toFloat(lua::tonumber(state, 4)));
          requestFramesFor(0.3); // like real input: let the UI react and settle
+         return 0;
+     }},
+    // injectDrop(phase, x, y [, content]) — something another program drags over the window, at window pixels (for UI
+    // tests): `phase` is "over", "leave" (x and y aren't read) or "drop", with what was dropped, { files = { paths } }
+    // or { text = "..." }.
+    {"injectDrop",
+     [](lua::State* state) -> int {
+         const std::string_view phase = lua::type(state, 1) == lua::Type::String ? lua::tostring(state, 1) : "";
+         if (phase == "leave") {
+             drop::leave();
+             requestFramesFor(0.3);
+             return 0;
+         }
+         if (phase != "over" && phase != "drop")
+             lua::error(state, "injectDrop expects a phase: \"over\", \"drop\" or \"leave\"");
+         if (!lua::isnumber(state, 2) || !lua::isnumber(state, 3))
+             lua::error(state, "injectDrop expects a position (x, y in window pixels)");
+         const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+         const ImVec2 at{origin.x + toFloat(lua::tonumber(state, 2)), origin.y + toFloat(lua::tonumber(state, 3))};
+         if (phase == "over") {
+             drop::over(at);
+         } else {
+             drop::Content content;
+             if (!lua::istable(state, 4))
+                 lua::error(state, "injectDrop(\"drop\") expects { files = { paths } } or { text = \"...\" }");
+             if (lua::getfield(state, 4, "files") == lua::Type::Table)
+                 for (lua::Integer i = 1; lua::rawgeti(state, -1, i) == lua::Type::String; ++i, lua::pop(state))
+                     content.files.emplace_back(lua::tostring(state, -1));
+             if (lua::getfield(state, 4, "text") == lua::Type::String) content.text = lua::tostring(state, -1);
+             if (content.files.empty() && lua::type(state, -1) != lua::Type::String)
+                 lua::error(state, "injectDrop(\"drop\") expects { files = { paths } } or { text = \"...\" }");
+             drop::dropped(at, std::move(content));
+         }
+         requestFramesFor(0.3); // like real input
          return 0;
      }},
     // injectTouch(id, phase, x, y [, pressure]) — feeds a finger event in window pixels (for UI tests), as SDL sends
@@ -1287,6 +1323,7 @@ void registerNative(lua::State* state, NativeHooks* hooks) {
     file_dialogs::clearInjected();  // nor its injected file dialogs
     platform::injectClipboard(false); // nor its injected clipboard
     keyboard::inject(std::nullopt); // nor its injected keyboard
+    drop::unwantDrops(); // until an element that takes them renders
     lua::pushlightuserdata(state, hooks);
     lua::setfield(state, lua::registryIndex, hooksKey);
     lua::getglobal(state, "package");

@@ -230,7 +230,9 @@ Every visual element also takes the renderer's pointer props ([common props](ele
 (two-way, opt-in: `pressed = bind(s, "down")` gets the write), and, on a type without an `onClicked` of its own,
 `onClicked(self, x, y)` for a click on its rect (x, y in dp from its top-left corner). A press goes to the innermost
 element that takes it: a `Button` in a clickable `Card` clicks the button only
-([Presses and clicks](elements.md#presses-and-clicks)). These are Lua handlers only: `connect` doesn't take them.
+([Presses and clicks](elements.md#presses-and-clicks)). `onDropped(self, drop)` and `dragValue` are for
+[drag and drop](elements.md#drag-and-drop), of files and text from other programs too. These are Lua handlers only:
+`connect` doesn't take them.
 
 ```lua
 Card { onClicked = function(self, x, y) s.selected = self end, pressed = bind(s, "cardDown"),
@@ -1012,7 +1014,7 @@ what is shown with `native.shownNotifications()` and tap with `native.injectNoti
 
 ## Clipboard
 
-Text on the system's clipboard. A [`TextField`](elements.md#textfield) copies and pastes by itself (Ctrl+C, Ctrl+X, Ctrl+V);
+Text on the system's clipboard. A [`TextField`](elements.md#textfield--textarea) copies and pastes by itself (Ctrl+C, Ctrl+X, Ctrl+V);
 these are for a button or a shortcut of the app's own.
 
 | Function | Description |
@@ -1664,6 +1666,7 @@ it. The ones not wrapped are marked **native only**.
 | `native.injectLifecycle(event, ms?)` | **Native only.** Simulates the OS's lifecycle event `event`, `"background"`, `"foreground"`, `"lowMemory"` or `"terminating"`, after `ms` milliseconds (a C++ timer: it fires in the background too), else once the current call is over (between frames). In an app it goes through SDL as a phone's would (its event watch: no frame in the background, a frame when back); in the [UI tests](ui-tests.md)' harness the hooks and saves run before the next frame, and the frames go on as the test renders them. An unknown name or a negative delay raises an error. |
 | `native.injectText(text)` | **Native only.** Feeds ImGui typed characters (a UTF-8 string) for scripted UI tests, as a backend's text input event: the focused text field inserts them on the next frame. Keys that edit or move (`"Backspace"`, `"Enter"`, arrows) go through `injectKey`. A non-string raises an error. Starts the settle period. |
 | `native.injectTouch(id, phase, x, y, pressure?)` | **Native only.** Feeds a finger event for scripted UI tests, as SDL sends one: `id` an integer finger, `phase` `"down"`, `"move"`, `"up"` or `"cancel"`, a position in window coordinates, `pressure` 0..1 (default 1). The first finger down while no other is also moves ImGui's mouse as a touch screen, like SDL's touch mouse, so widgets and touch scrolling see it; when it lifts (`"up"`, `"cancel"`) the mouse goes away after the release, as for a real finger, so nothing stays hovered. A bad argument raises an error. Starts the settle period. See [Development](development.md#scripted-ui-tests). |
+| `native.injectDrop(phase, x, y, content?)` | **Native only.** Something another program drags over the window, for scripted UI tests (`t:drop`): `phase` `"over"`, `"drop"` or `"leave"` (no position), a position in window coordinates, and with `"drop"` what it is: `{ files = { paths } }` or `{ text = "..." }`. See [Drag and drop](elements.md#drag-and-drop). |
 | `native.injectPen(x, y, opts?)` | **Native only.** Feeds one pen update for scripted UI tests, as SDL sends it, with the pen's mouse (the tip is the left button). `opts`: `down`, `pressure` (default 1 while down, 0 up), `tiltX`, `tiltY`, `rotation`, `distance`, `slider`, `tangentialPressure`, `eraser`, `barrel`; a field left out keeps its last value. `{ proximity = false }` takes the pen away (lifting it first). Starts the settle period. |
 | `native.pen() -> table?` | **Native only.** The pen as this frame's events left it: `{ x, y, down, pressure, tiltX, tiltY, rotation, distance, slider, tangentialPressure, eraser, barrel }` with `x`, `y` in dp from the window's top-left, pressure 0..1, tilts -90..90 degrees; `nil` when no pen is near the tablet. |
 | `native.touches() -> list` | **Native only.** The fingers on the screen after this frame's events, in the order they went down: `{ { id, x, y, pressure }, ... }`, in dp from the window's top-left. |

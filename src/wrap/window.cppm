@@ -34,6 +34,7 @@ import imlui.platform.gpu_backend;
 export import imlui.platform.graphics_api;
 import imlui.platform.opengl_backend;
 import imlui.platform.clipboard;
+import imlui.platform.drop_events;
 import imlui.platform.pointer_events;
 import imlui.platform.render_backend;
 import imlui.platform.text_input;
@@ -560,6 +561,7 @@ bool Window::openWith(RenderBackend& backend) {
     if (!m_visible) flags |= SDL_WINDOW_HIDDEN;
     // Without the title bar: borderless and still resizable (SDL keeps the frame styles the OS moves and snaps by).
     if (!m_titleBar) flags |= SDL_WINDOW_BORDERLESS;
+    followWantedDrops(); // the window takes drops once something in the app does
     m_window = SDL_CreateWindow(m_title.c_str(), m_size.first, m_size.second, flags);
     if (!m_window) {
         logSdlError("SDL_CreateWindow");
@@ -853,6 +855,8 @@ void Window::handleEvent(const SDL_Event& event) {
     if (handleTextInputEvent(event)) m_hadEvents = true;
     // Another text on the clipboard: a frame for what shows whether there is one (imlui.platform.clipboard).
     if (handleClipboardEvent(event)) m_hadEvents = true;
+    // Files and text another program drags over the window (imlui.input.drop_input).
+    if (forwardDropEvent(event)) m_hadEvents = true;
     switch (event.type) {
     case SDL_EVENT_QUIT: m_shouldClose = true; break;
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
@@ -892,10 +896,7 @@ void Window::handleEvent(const SDL_Event& event) {
     case SDL_EVENT_WINDOW_MINIMIZED:
     case SDL_EVENT_WINDOW_MAXIMIZED:
     case SDL_EVENT_WINDOW_RESTORED:
-    case SDL_EVENT_WINDOW_SHOWN:
-    case SDL_EVENT_DROP_FILE:
-    case SDL_EVENT_DROP_TEXT:
-    case SDL_EVENT_DROP_COMPLETE: m_hadEvents = true; break;
+    case SDL_EVENT_WINDOW_SHOWN: m_hadEvents = true; break;
     default: break;
     }
 }
