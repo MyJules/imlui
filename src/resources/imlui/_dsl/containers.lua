@@ -649,11 +649,13 @@ function ui.Table(p)
     rawset(self, "__count", tableCount)
     rawset(self, "__range", listRange)
     rawset(self, "__cells", function(row, index, ids) return tableCells(self, row, index, ids) end)
+local WEAK_VALUES = { __mode = "v" }
     return self
 end
 
 --- If { condition = function() ... end, ElementA, ElementB, otherwise = ElementC }
 function ui.If(p)
+    rawset(self, "__sorted", setmetatable({}, WEAK_VALUES)) -- [1]: the list the C++ element sorted last
     checkProps("If", p)
     p.__type = "If"
     p.__inline = true

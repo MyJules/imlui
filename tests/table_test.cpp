@@ -647,6 +647,57 @@ TEST_F(TableTest, ARowRemovedOnTheFrameOfItsClickIsntSelected) {
     EXPECT_LUA("#rows == 1 and table.concat(s.picked, ' ') == '1', table.concat(s.picked, ' ')");
 }
 
+// Beyond 4096 rows the order is checked only for another list. One made where a collected one was is another list too,
+// though it has the same address.
+TEST_F(TableTest, AListAtACollectedOnesAddressIsSorted) {
+    run(R"(
+        function make(sign)
+            local list = {}
+            for i = 1, 5000 do list[i] = { sign * i } end
+            return list
+        end
+        current = make(1)
+        root = Probe { Table { outlined = false, width = 400, height = 300, columns = { "N" }, sortColumn = 1,
+                               rows = function() return current end,
+                               onRowClicked = function(_, row) got = row end } })");
+    frames(2);
+    clickPlace(1);
+    EXPECT_LUA("got == 1, got");
+    run(R"(
+        local rows = make(-1)
+        local old = string.format("%p", current)
+        local others = {}
+        for i = 1, 20000 do others[i] = false end
+        reused = false
+        current = nil
+        collectgarbage()
+        collectgarbage("stop")
+        for i = 1, 20000 do others[i] = {} end -- nothing else is allocated that could take the address
+        for _, list in ipairs(others) do
+            if string.format("%p", list) == old then
+                for k = 1, #rows do list[k] = rows[k] end
+                current, reused = list, true
+                break
+            end
+        end
+        collectgarbage("restart"))");
+    if (m_h.run("assert(reused)") != "") {
+        run("current = {}");
+        GTEST_SKIP() << "the allocator didn't use the address again";
+    }
+    frames();
+    clickPlace(1);
+    EXPECT_LUA("got == 5000, got");
+    // The table doesn't keep a list the app let go of.
+    run(R"(
+        local weak = setmetatable({ current }, { __mode = "v" })
+        current = nil
+        collectgarbage()
+        collectgarbage()
+        gone = weak[1] == nil)");
+    EXPECT_LUA("gone");
+}
+
 // The sort arrow is 16dp at every scale (it was scaled twice).
 TEST_F(TableTest, TheSortArrowScalesOnce) {
     m_h.registerType<ArrowProbe>("ArrowProbe");

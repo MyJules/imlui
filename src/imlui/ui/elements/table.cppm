@@ -21,6 +21,7 @@ export module imlui.ui.elements.table;
 import std;
 
 import lua;
+import lua.stack_guard;
 import imgui;
 import imlui.runtime.owned_windows;
 import imlui.color;
@@ -118,16 +119,16 @@ private:
     void readColumn(lua::State* state, Column& column, std::size_t number);
     /// Pushes `rows` and returns what it holds.
     static Rows pushRows(const luaui::Node& node);
-    /// Pushes row `i` (0-based).
     /// How many rows there are now: a cell's handler may have removed some since pushRows().
     [[nodiscard]] static std::size_t countNow(lua::State* state, const Rows& rows);
+    /// Pushes row `i` (0-based).
     static void pushRow(lua::State* state, const Rows& rows, std::size_t i);
     /// Pushes the value of column `c` (0-based) of the row on top of the stack.
     void pushValue(lua::State* state, std::size_t c) const;
     /// Makes `key` what row `i` (0-based) is sorted by.
     void readKey(lua::State* state, const Rows& rows, std::size_t i, SortKey& key) const;
     /// Brings m_order up to date with the rows and the sort.
-    void updateOrder(lua::State* state, const Rows& rows);
+    void updateOrder(const luaui::Node& node, const Rows& rows);
     /// Whether the rows are still sorted the way m_order shows them.
     [[nodiscard]] bool inOrder(lua::State* state, const Rows& rows) const;
     /// The row (0-based) shown at `at`, and where row `i` is shown.
@@ -163,8 +164,8 @@ private:
     bool m_resizable = false;
 
     std::vector<std::uint32_t> m_order; ///< the row (0-based) shown at each place; empty: the rows' own order
-    // What m_order was made or last checked for.
-    const void* m_sortedRows = nullptr;
+    // What m_order was made or last checked for. The list itself is in `__sorted` (ui.Table), a weak table: a new list
+    // may be at a collected one's address.
     std::uint64_t m_sortedRevision = 0;
     int m_sortedColumn = 0;
     std::string m_sortedKey;
@@ -209,6 +210,8 @@ constexpr std::size_t alwaysChecked = 4096;
 constexpr std::size_t maxHeld = 16;
 /// How many rows' cell elements are kept built (as a ListView's default cacheSize).
 constexpr int cacheSize = 256;
+/// The element's weak table whose entry 1 is the list m_order was made for (ui.Table).
+constexpr const char* sortedField = "__sorted";
 
 /// The row height render() uses for `height` (dp): at least minRowHeight, the default for NaN or infinity.
 [[nodiscard]] double rowHeightToUse(double height) {
@@ -303,7 +306,7 @@ void Table::render(Frame& frame) {
     }
     const int columnsIndex = lua::gettop(state);
     const Rows rows = pushRows(frame.node());
-    updateOrder(state, rows);
+    updateOrder(frame.node(), rows);
 
     const int columnCount = static_cast<int>(m_columns.size());
     const Skin::TableChrome chrome = skin().tableChrome();
@@ -363,10 +366,10 @@ void Table::render(Frame& frame) {
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(4);
     if (m_outlined) skin().endCard();
+    const std::size_t count = input.row > 0 || input.selectAll ? countNow(state, rows) : rows.count;
     lua::settop(state, top);
     handle(input, count);
 }
-    const std::size_t count = input.row > 0 || input.selectAll ? countNow(state, rows) : rows.count;
 
 bool Table::readColumns(lua::State* state) {
     const int columns = lua::gettop(state);
@@ -438,9 +441,6 @@ Table::Rows Table::pushRows(const luaui::Node& node) {
     return rows;
 }
 
-void Table::pushRow(lua::State* state, const Rows& rows, std::size_t i) {
-    const auto index = static_cast<lua::Integer>(i) + 1;
-    if (!rows.model) {
 std::size_t Table::countNow(lua::State* state, const Rows& rows) {
     std::size_t count = 0;
     if (lua::istable(state, rows.index))
@@ -451,6 +451,9 @@ std::size_t Table::countNow(lua::State* state, const Rows& rows) {
     return std::min(count, static_cast<std::size_t>(std::numeric_limits<int>::max()));
 }
 
+void Table::pushRow(lua::State* state, const Rows& rows, std::size_t i) {
+    const auto index = static_cast<lua::Integer>(i) + 1;
+    if (!rows.model) {
         lua::rawgeti(state, rows.index, index);
         return;
     }
@@ -486,20 +489,34 @@ std::optional<std::size_t> Table::placeOf(std::size_t i, std::size_t count) cons
     return static_cast<std::size_t>(it - m_order.begin());
 }
 
-void Table::updateOrder(lua::State* state, const Rows& rows) {
+void Table::updateOrder(const luaui::Node& node, const Rows& rows) {
+    lua::State* state = node.state();
     if (m_sortColumn < 1 || static_cast<std::size_t>(m_sortColumn) > m_columns.size()) {
         m_order.clear();
         m_sortedColumn = 0;
         return;
     }
     const std::string& field = m_columns[static_cast<std::size_t>(m_sortColumn) - 1].key;
-    const void* id = lua::topointer(state, rows.index);
+    const lua::StackGuard guard{state};
+    // Without its weak table (an element ui.Table didn't make) every list is another one.
+    const bool known = node.pushRaw(sortedField) == lua::Type::Table;
+    const int sorted = lua::gettop(state);
+    const auto remember = [&] {
+        if (!known) return;
+        lua::pushvalue(state, rows.index);
+        lua::rawseti(state, sorted, 1);
+    };
     const std::uint64_t revision = rows.model ? rows.model->revision() : 0;
     if (m_sortedColumn == m_sortColumn && m_sortedDescending == m_sortDescending && m_sortedKey == field &&
         m_order.size() == rows.count) {
         if (m_editing) return; // a cell being edited doesn't move away from under the cursor
-        const bool same = id == m_sortedRows && revision == m_sortedRevision;
-        m_sortedRows = id;
+        bool same = false;
+        if (known && revision == m_sortedRevision) {
+            lua::rawgeti(state, sorted, 1);
+            same = lua::rawequal(state, -1, rows.index);
+            lua::pop(state);
+        }
+        if (!same) remember();
         m_sortedRevision = revision;
         if (same && (rows.model || rows.count > alwaysChecked)) return;
         if (inOrder(state, rows)) return;
@@ -512,7 +529,7 @@ void Table::updateOrder(lua::State* state, const Rows& rows) {
     // Equal rows keep their own order, in both directions.
     std::ranges::stable_sort(
         m_order, [&](std::uint32_t a, std::uint32_t b) { return compareKeys(keys[a], keys[b], m_sortDescending) < 0; });
-    m_sortedRows = id;
+    remember();
     m_sortedRevision = revision;
     m_sortedColumn = m_sortColumn;
     m_sortedKey = field;
@@ -623,6 +640,7 @@ void Table::renderRows(Frame& frame, const Rows& rows, int columnsIndex, float r
     const std::vector<std::size_t> heldBefore = std::exchange(m_held, {});
     m_editing = false;
     bool focused = false; // a row has the keyboard focus
+    bool shrank = false;  // a cell's handler removed rows: the places of those gone stay empty until the next frame
     // Only the rows in view are submitted (and their cells read): every row is rowH tall, so the clipper measures the
     // first and skips the others' space.
     ImGuiListClipper clipper;
@@ -645,7 +663,6 @@ void Table::renderRows(Frame& frame, const Rows& rows, int columnsIndex, float r
                     reportFormatted(m_message, "Table: rows[{}] is not a list of cells", number);
             }
             int cells = 0; // the stack index of the row's built cells; 0: none
-    bool shrank = false;  // a cell's handler removed rows: the places of those gone stay empty until the next frame
             if (elements && isRow && delegates::pushRange(n, i + 1, i + 1) &&
                 lua::rawgeti(state, -1, 1) == lua::Type::Table)
                 cells = lua::gettop(state);
@@ -684,6 +701,7 @@ void Table::renderRows(Frame& frame, const Rows& rows, int columnsIndex, float r
             lua::settop(state, top);
         }
     }
+    if (shrank) frame.requestFrame(); // to show the rows there are now
     input.selectAll =
         m_selection == Selection::Multiple && focused && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_A);
 }
@@ -701,7 +719,6 @@ void Table::renderText(lua::State* state, std::size_t c, int row, int columnsInd
             lua::rawgeti(state, columnsIndex, static_cast<lua::Integer>(c) + 1);
             lua::getfield(state, -1, "format");
             lua::pushvalue(state, value);
-    if (shrank) frame.requestFrame(); // to show the rows there are now
             lua::pushvalue(state, row);
             if (!luaui::safeRead(state, 2, 1)) lua::pushnil(state); // reported
         }
