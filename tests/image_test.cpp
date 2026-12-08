@@ -498,6 +498,26 @@ TEST(ImageCache, DeletedTexturesLeaveTheBackendsTextureList) {
     clearFrameRequests();
 }
 
+// What a renderer that starts again after its device was lost leaves: textures destroyed, without pixels to upload.
+TEST(ImageCache, ClearDeletesTexturesThatWentWithTheDevice) {
+    test::HeadlessFrame h;
+    h.resources().mount("app:/", std::make_shared<DirectoryMount>(IMLUI_TEST_DATA_DIR));
+    ImageCache& cache = h.images();
+    ImTextureData* texture = cache.get("app:/rgba_4x2.png").texture()._TexData;
+    ASSERT_NE(texture, nullptr);
+    texture->SetTexID(ImTextureID{42}); // pretend a backend uploaded it
+    texture->SetStatus(ImTextureStatus_OK);
+    cache.collect(); // frees the pixels
+    ASSERT_EQ(texture->Pixels, nullptr);
+    texture->SetTexID(imgui::invalidTextureId);
+    texture->SetStatus(ImTextureStatus_Destroyed);
+
+    cache.clear();
+    EXPECT_EQ(cache.textureCount(), 0u) << "none waits for a backend that no longer knows it";
+    EXPECT_TRUE(cache.get("app:/rgba_4x2.png").ready());
+    clearFrameRequests();
+}
+
 // Once the backend uploaded a texture (its status is OK), collect() frees the CPU copy of its pixels: an image costs
 // its pixels once. A texture released meanwhile asks for the frame in which the backend destroys it.
 TEST(ImageCache, FreesThePixelsOnceUploadedAndAsksForTheFrameThatDestroysReleasedTextures) {

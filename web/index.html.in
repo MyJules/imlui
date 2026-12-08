@@ -22,15 +22,18 @@
 <!-- Alone in its parent: SDL puts it back there when the app quits, and fails when an element follows it. -->
 <div><canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas></div>
 <script>
+  const statusBox = document.getElementById('status');
   const fail = (message) => {
-    const status = document.getElementById('status');
-    status.textContent = message;
-    status.className = 'failed';
-    document.body.append(status); // SDL put it in a hidden element
+    statusBox.textContent = message;
+    statusBox.className = 'failed';
+    document.body.append(statusBox); // SDL put it in a hidden element
   };
   var Module = {
     canvas: document.getElementById('canvas'),
     onAbort: () => fail('The app stopped. Reload the page to start it again.'),
+    // The browser took the app's graphics away a while ago (imlui.lib.js), or gave them back after all.
+    onGraphicsLost: (lost) =>
+      lost ? fail('The browser stopped the app\'s graphics. Reload the page to start it again.') : statusBox.remove(),
   };
   // What is dropped where nothing takes it (the app still loads, or has quit): the browser would open it.
   for (const type of ['dragover', 'drop'])

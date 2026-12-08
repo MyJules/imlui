@@ -427,6 +427,10 @@ Engine::Engine(EngineConfig config) : m_config{std::move(config)}, m_scanInbox{s
             post(std::move(send));
         return true;
     };
+    // native.injectDeviceLoss: the window starts its renderer again, between frames.
+    m_hooks.deviceLoss = [this](int failures) {
+        post([this, failures] { m_window.simulateDeviceLoss(failures); });
+    };
     // native.renderer(): nil while the first load runs, the window opening after it with the renderer it asks for.
     m_hooks.renderer = [this] { return m_window.rendererInfo(); };
     m_hooks.fullDebug = m_config.fullDebugLibrary;
@@ -541,6 +545,12 @@ bool Engine::openWindow() {
     m_window.setSystemThemeCallback([this] { refreshSystemColors(); });
     refreshSystemColors();
     m_window.setLocaleCallback([] { refreshDatePreferences(); });
+    // The images' pixels were on the lost graphics device alone: decoded again. And the whole frame, as a new size.
+    m_window.setRendererResetCallback([this] {
+        m_images.clear();
+        m_presentedSize = {-1, -1};
+        requestFramesFor(settleSeconds);
+    });
     refreshDatePreferences();
     // Moved to a monitor with another DPI: the next frame re-applies the theme.
     m_window.setContentScaleCallback([](float scale) {
@@ -757,6 +767,7 @@ void Engine::shutdown() {
     m_window.setContentScaleCallback({});
     m_window.setLifecycleCallback({});
     m_window.setSystemThemeCallback({});
+    m_window.setRendererResetCallback({});
     m_window.setHitTest({});
     setWindowActionHandler({});
     setWindowState({});

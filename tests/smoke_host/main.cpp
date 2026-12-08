@@ -11,12 +11,16 @@
 //  * IMLUI_SMOKE_NO_EMBEDDED_APP=1 (a test-only switch of this host, not of the library) leaves the embedded app out,
 //    so app:/ comes only from the archives next to the executable.
 //
+// IMLUI_SMOKE_DEVICE_LOSS=removed (test-only; smoke.device_removed) removes the Direct3D 12 device under the app after
+// a few frames, as a driver update does. The smoke app (main.lua) has the other losses, which imlui simulates.
+//
 // IMLUI_SMOKE_RUNS=<n> (another test-only switch; smoke.rerun) calls Engine::run() n times on the same Engine, as a
 // host that reopens its window would: each run must render the app again, and the host fails when one doesn't.
 import std;
 import imgui;
 import imlui;
 import imlui.embedded.smoke_app;
+import smoke.device_removal;
 
 namespace {
 
@@ -29,6 +33,7 @@ struct ProbeReading {
     int renders = 0;
 };
 ProbeReading probeReading;
+bool removeDevice = false; ///< IMLUI_SMOKE_DEVICE_LOSS=removed
 
 class LayoutProbe final : public imlui::Element {
 public:
@@ -40,6 +45,11 @@ public:
         probeReading = {cursor.x / dp, cursor.y / dp, ImGui::GetWindowDrawList()->CmdBuffer.Size,
                         probeReading.renders + 1};
         ImGui::Dummy({frame.dp(10), frame.dp(10)});
+        if (probeReading.renders == 10 && removeDevice)
+            imlui::post([] {
+                std::cout << std::format("smoke: removed {} Direct3D 12 devices\n", smoke::removeDirect3D12Devices())
+                          << std::flush;
+            });
     }
 };
 
@@ -112,6 +122,7 @@ int main(int argc, char** argv) {
         });
         imlui::post([held = std::make_shared<std::string>(256, 'p')] {});
     }
+    removeDevice = environment("IMLUI_SMOKE_DEVICE_LOSS") == "removed";
     const std::string runsVar = environment("IMLUI_SMOKE_RUNS");
     const int runs = std::max(1, std::atoi(runsVar.c_str()));
     int result = 0;

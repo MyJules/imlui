@@ -42,6 +42,8 @@ public:
 
     bool attach(SDL_Window* window, bool vsync) override;
     void detach() override;
+    [[nodiscard]] bool lost() override { return false; } // SDL's events tell (Android, a browser); see Window
+    bool restart(SDL_Window* window, bool vsync) override;
 
     void setVsync(bool on) override;
     void newFrame() override;
@@ -59,6 +61,9 @@ private:
         void(APIENTRY* clearColor)(GLfloat, GLfloat, GLfloat, GLfloat) = nullptr;
         void(APIENTRY* clear)(GLbitfield) = nullptr;
     };
+
+    /// Shuts the ImGui backends down; the context stays.
+    void stopImGui();
 
     SDL_Window* m_window = nullptr;
     SDL_GLContext m_context = nullptr;
@@ -127,7 +132,7 @@ SDL_WindowFlags OpenGLBackend::prepareWindow() {
 }
 
 bool OpenGLBackend::attach(SDL_Window* window, bool vsync) {
-    m_context = SDL_GL_CreateContext(window);
+    if (!m_context) m_context = SDL_GL_CreateContext(window); // restart() may have one
     if (!m_context) {
         log::write(log::Level::Warn, std::format("SDL_GL_CreateContext: {}", SDL_GetError()), "sdl");
         return false;
@@ -161,14 +166,31 @@ bool OpenGLBackend::attach(SDL_Window* window, bool vsync) {
     return true;
 }
 
-void OpenGLBackend::detach() {
+void OpenGLBackend::stopImGui() {
     if (m_rendererReady) ImGui_ImplOpenGL3_Shutdown();
     if (m_platformReady) ImGui_ImplSDL3_Shutdown();
     m_rendererReady = m_platformReady = false;
+}
+
+void OpenGLBackend::detach() {
+    stopImGui();
     if (m_context) SDL_GL_DestroyContext(m_context);
     m_context = nullptr;
     m_window = nullptr;
     m_gl = {};
+}
+
+bool OpenGLBackend::restart(SDL_Window* window, bool vsync) {
+    // What the ImGui backend deletes here went with the old context; the new one has no objects yet, and GL ignores
+    // names it doesn't know.
+    stopImGui();
+#if !defined(__EMSCRIPTEN__)
+    // Android: SDL has made a context in place of the lost one and made it current. Otherwise a new one is made here.
+    const SDL_GLContext current = SDL_GL_GetCurrentContext();
+    if (m_context) SDL_GL_DestroyContext(m_context);
+    m_context = current != m_context ? current : nullptr;
+#endif // A browser gives the same context back, empty.
+    return attach(window, vsync);
 }
 
 void OpenGLBackend::setVsync(bool on) { SDL_GL_SetSwapInterval(on ? 1 : 0); }

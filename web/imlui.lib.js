@@ -410,6 +410,32 @@ addToLibrary({
         observer.observe(bottomRight);
         report();
     },
+    // The canvas's WebGL context, which the browser may take away. It gives it back only if the event is prevented, and
+    // may not even then: the page says so after a few seconds (Module.onGraphicsLost, index.html.in).
+    imlui_web_watch_graphics: (on) => {
+        const first = Module['imluiGraphics'] === undefined;
+        Module['imluiGraphics'] = !!on;
+        if (!first) return;
+        const canvas = Module['canvas'];
+        let late = 0;
+        let told = false;
+        canvas.addEventListener('webglcontextlost', (event) => {
+            if (!Module['imluiGraphics']) return;
+            event.preventDefault();
+            clearTimeout(late);
+            late = setTimeout(() => {
+                told = true;
+                Module['onGraphicsLost']?.(true);
+            }, 3000);
+            _imlui_web_graphics_changed(true);
+        });
+        canvas.addEventListener('webglcontextrestored', () => {
+            clearTimeout(late);
+            if (told) Module['onGraphicsLost']?.(false);
+            told = false;
+            if (Module['imluiGraphics']) _imlui_web_graphics_changed(false);
+        });
+    },
     imlui_web_set_color: (rgb) => {
         const color = `#${rgb.toString(16).padStart(6, '0')}`;
         let meta = document.querySelector('meta[name=theme-color]');

@@ -119,9 +119,23 @@ public:
     /// from the event poll: the app reads them again (imlui.platform.date_preferences).
     void setLocaleCallback(std::function<void()> fn);
     /// The app is in the background: from SDL's will-enter-background event until its did-enter-foreground event (the
-    /// GL context and the surface are back then). Nothing is drawn or presented meanwhile (draw() and present() skip
-    /// the renderer, and no refresh runs); a frame loop should render nothing.
+    /// GL context and the surface are back then); or its graphics device was lost and isn't back yet (below). Nothing is
+    /// drawn or presented meanwhile (draw() and present() skip the renderer, and no refresh runs); a frame loop should
+    /// render nothing.
     [[nodiscard]] bool background() const;
+
+    /// Called after the graphics device or context was lost (a driver update, a GPU reset; a GL context Android or the
+    /// browser took away), between frames, before any frame on the new one: what owns textures whose pixels are only
+    /// on the GPU drops them. ImGui's font textures are uploaded again by themselves. The window starts its renderer
+    /// again at once, then after longer and longer pauses (recoveryPause()); after maxRecoveries tries without a lasting
+    /// one, it logs an error and asks to close (shouldClose()).
+    void setRendererResetCallback(std::function<void()> fn);
+    static constexpr int maxRecoveries = 7;
+    /// The pause before try number `tries` + 1: none before the first, then 0.25 s, doubling up to 4 s.
+    [[nodiscard]] static std::chrono::milliseconds recoveryPause(int tries);
+    /// Loses the graphics device, as far as the window is concerned, and has the first `failures` tries to start it
+    /// again fail. For tests and tools (native.injectDeviceLoss): between frames, after open().
+    void simulateDeviceLoss(int failures = 0);
     /// Sends `event` as a phone's OS would have SDL send it: SDL's app events (will and did enter the background, or
     /// the foreground; low memory; terminating) pushed on this thread, so the event watch handles them at once
     /// (lifecycle callback, background()), then rethrows what the callback threw. For tests and tools
@@ -250,6 +264,12 @@ private:
     void onAppEvent(std::uint32_t type);
     /// The app events SDL sent on another thread (m_foreignAppEvents), handled now on the window's.
     void runForeignAppEvents();
+    /// The renderer's device or context is gone, for the `reason` logged: recoverRenderer() follows between frames.
+    void loseRenderer(std::string_view reason);
+    /// Starts a lost renderer again when it's time to (outside a poll, in the foreground, the pause over).
+    void recoverRenderer();
+    /// How long until recoverRenderer() has something to do, in seconds: infinity when only an event brings that about.
+    [[nodiscard]] double secondsUntilRecovery() const;
     /// After an event poll: resumes vsync (refreshDuringEvents) and forgets the frames it presented.
     void endPoll();
     /// endPoll(), then rethrows what a callback threw inside the event watch (m_eventError), if anything.
@@ -290,7 +310,14 @@ private:
     bool m_hadEvents = false;
     bool m_shouldClose = false;
     SDL_Window* m_window = nullptr;
-    std::unique_ptr<RenderBackend> m_backend; ///< attached to m_window
+    std::unique_ptr<RenderBackend> m_backend;
+    bool m_attached = false;    ///< m_backend is attached to m_window: not while a lost renderer fails to start again
+    bool m_lost = false;        ///< the device or context was lost: the next recoverRenderer() starts another
+    bool m_contextGone = false; ///< and only the browser can give it back (SDL_EVENT_RENDER_DEVICE_RESET follows)
+    int m_recoveries = 0;       ///< tries to start the renderer again, until it has drawn for a while
+    std::chrono::steady_clock::time_point m_lastRecovery;
+    int m_simulatedFailures = 0; ///< simulateDeviceLoss()'s
+    std::function<void()> m_onRendererReset;
     GraphicsApi m_requested = GraphicsApi::Auto; ///< what open() was asked for, for rendererInfo()
     bool m_fellBack = false;                     ///< open() took the fallback renderer, for rendererInfo()
     bool m_sdlInitialized = false;
@@ -330,6 +357,15 @@ std::mutex wakeMutex;
 /// A wake event is in the queue: further posts don't add another one (a burst of posts from workers wakes the loop
 /// once, and can't fill SDL's queue). Cleared when the loop takes the event.
 std::atomic<bool> wakePending{false};
+
+/// A renderer that drew for this long since it was started again counts as recovered: the next loss starts from zero.
+constexpr std::chrono::seconds recoveredAfter{10};
+
+/// Both renderers update textures and draw large meshes. Said when neither has started (or a lost one isn't back):
+/// ImGui builds the fonts for a renderer that does, and may not change its mind.
+void promiseTextures() {
+    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures | ImGuiBackendFlags_RendererHasVtxOffset;
+}
 
 /// SDL's log lines (warnings and errors only, by SDL's default priorities) go to imlui's log, tagged `[sdl]`.
 void logSdl(void*, int, SDL_LogPriority priority, const char* message) {
@@ -549,10 +585,10 @@ bool Window::create(const Config& cfg) {
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.IniFilename = nullptr; // UI layout is owned by the Lua description
-    // Both renderers update textures and draw large meshes. Said before their backends start (which set the same
-    // flags again): the fonts are loaded before the window opens, as the renderer is the script's choice, and must be
-    // built for a renderer that updates textures, as in the headless harness.
-    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures | ImGuiBackendFlags_RendererHasVtxOffset;
+    // Before the backends start (which set the same flags again): the fonts are loaded before the window opens, as the
+    // renderer is the script's choice, and must be built for a renderer that updates textures, as in the headless
+    // harness.
+    promiseTextures();
     return true;
 }
 
@@ -600,6 +636,7 @@ bool Window::open(GraphicsApi requested) {
         }
         if (api != first) log::warn("renderer {} instead of {}", graphicsApiName(api), graphicsApiName(first));
         m_backend = std::move(backend);
+        m_attached = true;
         useClipboard(); // the app's own, which UI tests replace, not the backend's
         m_requested = requested;
         m_fellBack = api != first;
@@ -628,6 +665,7 @@ bool Window::open(GraphicsApi requested) {
     // The script was loaded at the primary monitor's scale; the window's may be another (it opened elsewhere).
     onContentScale(contentScaleOf(m_window));
     watchPageInsets(m_window);
+    watchPageGraphics(m_window);
     updateSafeArea();
     // The on-screen keyboard a field asks for, its height (imlui.platform.text_input): over the backend's IME callback.
     installTextInput(m_window);
@@ -655,12 +693,15 @@ void Window::destroy() {
         m_backend->detach();
         m_backend.reset();
     }
+    m_attached = m_lost = m_contextGone = false;
+    m_recoveries = m_simulatedFailures = 0;
     if (m_imguiReady) {
         ImGui::DestroyContext();
         m_imguiReady = false;
     }
     if (m_window) {
         watchPageInsets(nullptr);
+        watchPageGraphics(nullptr);
         SDL_DestroyWindow(m_window);
         m_window = nullptr;
         m_safeArea = {};
@@ -698,7 +739,75 @@ void Window::setContentScaleCallback(std::function<void(float)> fn) { m_onConten
 void Window::setLifecycleCallback(std::function<void(Lifecycle)> fn) { m_onLifecycle = std::move(fn); }
 void Window::setSystemThemeCallback(std::function<void()> fn) { m_onSystemTheme = std::move(fn); }
 void Window::setLocaleCallback(std::function<void()> fn) { m_onLocale = std::move(fn); }
-bool Window::background() const { return m_background; }
+bool Window::background() const { return m_background || m_lost; }
+
+void Window::setRendererResetCallback(std::function<void()> fn) { m_onRendererReset = std::move(fn); }
+
+std::chrono::milliseconds Window::recoveryPause(int tries) {
+    if (tries <= 0) return std::chrono::milliseconds{0};
+    return std::chrono::milliseconds{250 << std::min(tries - 1, 4)};
+}
+
+void Window::loseRenderer(std::string_view reason) {
+    if (!m_backend || m_lost) return;
+    m_lost = true;
+    log::warn("the graphics device was lost ({}): starting the renderer again ({})", reason, rendererDescription());
+}
+
+double Window::secondsUntilRecovery() const {
+    if (!m_lost || m_contextGone || m_background || m_shouldClose) return std::numeric_limits<double>::infinity();
+    const std::chrono::duration<double> left =
+        m_lastRecovery + recoveryPause(m_recoveries) - std::chrono::steady_clock::now();
+    return std::max(0.0, left.count());
+}
+
+void Window::recoverRenderer() {
+    // Not inside a poll: a live resize's frame may be what lost it, and SDL is in the middle of its event watches.
+    if (m_inPoll || secondsUntilRecovery() > 0.0) return;
+    const auto giveUp = [&] {
+        log::error("the graphics device was lost and didn't come back after {} tries: closing the app", m_recoveries);
+        m_shouldClose = true;
+    };
+    if (m_recoveries >= maxRecoveries) return giveUp(); // started again each time, and lost again at once
+#if defined(__ANDROID__)
+    // No surface to draw into (between surfaceDestroyed and surfaceCreated): not a try.
+    if (!SDL_GetPointerProperty(SDL_GetWindowProperties(m_window), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr)) {
+        m_lastRecovery = std::chrono::steady_clock::now();
+        m_recoveries = std::max(m_recoveries, 1); // a pause until the next look
+        return;
+    }
+#endif
+    ++m_recoveries;
+    if (m_attached) uninstallTextInput(); // as destroy() does, before the ImGui backends go
+    // The secondary viewports' windows go with the ImGui backends; the next frame makes them again.
+    if (m_simulatedFailures > 0) {
+        --m_simulatedFailures;
+        m_backend->detach();
+        m_attached = false;
+    } else {
+        m_attached = m_backend->restart(m_window, m_vsync);
+    }
+    m_lastRecovery = std::chrono::steady_clock::now();
+    if (m_onRendererReset) m_onRendererReset();
+    if (!m_attached) {
+        promiseTextures();
+        if (m_recoveries >= maxRecoveries) giveUp();
+        return;
+    }
+    useClipboard();
+    installTextInput(m_window);
+    m_lost = false;
+    log::info("the renderer started again (try {}): {}", m_recoveries, rendererDescription());
+    // A frame on the new one, without waiting for input.
+    m_hadEvents = true;
+    postEmptyEvent();
+}
+
+void Window::simulateDeviceLoss(int failures) {
+    m_simulatedFailures = failures;
+    loseRenderer("simulated");
+    recoverRenderer();
+}
 
 bool Window::watchEvent(void* userdata, SDL_Event* event) {
     // Any thread may push an event (postEmptyEvent), and on Android SDL sends the window's own events (a resize, the
@@ -838,7 +947,7 @@ void Window::handleEvent(const SDL_Event& event) {
     const int queued = imguiQueuedEvents();
     touchMousePressed(event); // a finger down where the last one lifted: the mouse back at it (pointer_events)
     beforeKeyEvent(event);    // what was typed before the key goes first (text_input)
-    ImGui_ImplSDL3_ProcessEvent(&event);
+    if (m_attached) ImGui_ImplSDL3_ProcessEvent(&event);
     // What watchMainEvent() keeps up to date, again from the queue, for the events it didn't see (sent on another
     // thread: Android's). Seeing one twice changes nothing.
     switch (event.type) {
@@ -875,11 +984,16 @@ void Window::handleEvent(const SDL_Event& event) {
         // A secondary viewport's close (Alt+F4 on a dragged-out window) is the backend's: ImGui closes that window.
         if (isMainWindowEvent(event)) m_shouldClose = true;
         break;
+    case SDL_EVENT_RENDER_DEVICE_LOST:
+        // A browser took the WebGL context away (imlui.platform.web_page): it says when it gives it back.
+        loseRenderer("the browser took the WebGL context");
+        m_contextGone = true;
+        break;
     case SDL_EVENT_RENDER_DEVICE_RESET:
         // Android with OpenGL ES: the EGL context didn't survive the background and SDL made a new one, without the
-        // textures and buffers the renderer made.
-        log::warn("the graphics context was lost and made again: textures may be missing (renderer {})",
-                  rendererDescription());
+        // textures and buffers the renderer made. Or the browser gave its context back, as empty.
+        m_contextGone = false;
+        loseRenderer("its context was made again");
         break;
     case SDL_EVENT_SYSTEM_THEME_CHANGED:
         // SDL switched the title bar to the OS's light or dark mode: the app's colors again.
@@ -980,6 +1094,7 @@ void Window::pollEvents() {
 
 bool Window::waitEvents(double seconds) {
     m_inPoll = true;
+    seconds = std::min(seconds, secondsUntilRecovery());
     try {
         SDL_Event event;
         // Whole milliseconds, rounded up: waking early would only poll again until the time is due.
@@ -1087,7 +1202,7 @@ void Window::beginFrame() {
             io.ConfigFlags &= ~ImGuiConfigFlags_DockingEnable;
         log::info("docking {}", m_docking ? "on" : "off");
     }
-    if (m_backend) {
+    if (m_attached) {
         // Before the backend's NewFrame, which may start or stop the text input: the keyboard the field asks for.
         syncTextInput();
         m_backend->newFrame();
@@ -1110,13 +1225,14 @@ void Window::draw(float r, float g, float b) {
     // Also when the frame is drawn again before it's shown: the backend creates and updates the textures the frame
     // asked for (new glyphs, images) here. Not in the background: the surface may be gone (and the GL context with
     // it); the textures wait for the next frame drawn.
-    if (m_backend && !m_background) m_backend->draw(ImGui::GetDrawData(), {r, g, b});
+    if (m_attached && !background()) m_backend->draw(ImGui::GetDrawData(), {r, g, b});
     // Multi-viewports: creates, moves, resizes and destroys the secondary windows for this frame. ImGui needs it after
     // every frame (a frame drawn again included) while viewports are on; it returns at once while they're off.
     ImGui::UpdatePlatformWindows();
 }
 
 void Window::present() {
+    if (m_lost) return recoverRenderer();
     if (!m_backend || m_background) return;
     // The secondary windows show the frame draw() ended last (no extra vertical blank per window).
     if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) m_backend->renderPlatformWindows();
@@ -1125,7 +1241,13 @@ void Window::present() {
         log::info("{} window{} outside the app window", windows, windows == 1 ? "" : "s");
         m_secondaryWindows = windows;
     }
-    if (!m_backend->present()) {
+    const bool shown = m_backend->present();
+    if (m_backend->lost()) {
+        loseRenderer("a driver update, a GPU reset or an unplugged GPU");
+        return recoverRenderer();
+    }
+    if (m_recoveries > 0 && std::chrono::steady_clock::now() - m_lastRecovery > recoveredAfter) m_recoveries = 0;
+    if (!shown) {
         // Not shown, but the next frame can be (the surface was made again): one more, without waiting for input.
         m_hadEvents = true;
         postEmptyEvent();
@@ -1294,7 +1416,7 @@ int Window::refreshRate() {
 void Window::refreshDuringEvents(bool resized) {
     // Only from inside pollEvents(): no frame is in progress then. Not after one threw (rethrown when the poll ends):
     // the app's state may be half-way through a frame.
-    if (!m_inPoll || m_inRefresh || !m_refresh || m_eventError || m_background) return;
+    if (!m_inPoll || m_inRefresh || !m_refresh || m_eventError || background()) return;
     // The repaint that follows a resize step, at the size just presented: that frame shows it already. Rendering it
     // again would wait for another vertical blank on every step of the drag.
     if (!resized && m_presentedInPoll == framebufferSize()) return;
@@ -1325,6 +1447,7 @@ void Window::endPoll() {
 void Window::finishPoll() {
     endPoll();
     runForeignAppEvents();
+    recoverRenderer();
     if (m_eventError) std::rethrow_exception(std::exchange(m_eventError, nullptr));
 }
 

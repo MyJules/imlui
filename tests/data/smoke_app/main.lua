@@ -76,6 +76,29 @@ if os.getenv("IMLUI_SMOKE_LIFECYCLE") == "1" then
     onForeground(function() log.info("smoke: foreground, %d frames in the background", frames - atBackground) end)
 end
 
+-- IMLUI_SMOKE_DEVICE_LOSS (smoke.device_*): the graphics device goes after a few frames, while the app draws one frame
+-- after another. `removed`: for real, by the host (smoke_host/main.cpp). `simulated`: the window starts its renderer
+-- again as after a real loss; `retry`: twice without success first; `gone`: never with success, and the app must quit.
+-- A floating window dragged out of the app's is there too (a secondary viewport). The last line says what is drawn at
+-- the end: an image decoded again, as its pixels went with the device.
+local deviceLoss = os.getenv("IMLUI_SMOKE_DEVICE_LOSS")
+local picture = Image { source = "images/rgba_4x2.png", width = 64, height = 32 }
+if deviceLoss then
+    local frames = 0
+    local failures = ({ simulated = 0, retry = 2, gone = 1000 })[deviceLoss]
+    onFrame(function()
+        frames = frames + 1
+        ui.requestFrame()
+        if frames == 10 then
+            log.info("smoke: image %s before the loss", picture.status)
+            if failures then native.injectDeviceLoss(failures) end
+        end
+    end)
+    onQuit(function()
+        log.info("smoke: image %s at the end, %s frames", picture.status, frames > 10 and "more" or "no more")
+    end)
+end
+
 local root = {
     title = "imlui smoke test", width = 480, height = 360,
     titleBar = not ownTitleBar,
@@ -91,10 +114,15 @@ local root = {
         },
         Label(ui.resource.read("data/notes.txt")),
         Button { text = "Click", icon = "check", onClicked = function() s.clicks = s.clicks + 1 end },
-        Image { source = "images/rgba_4x2.png", width = 64, height = 32 },
+        picture,
         Probe {},
     },
 }
+if deviceLoss then
+    root.viewports = true
+    root[#root + 1] = Window { title = "Outside", x = 520, y = 40, width = 200, height = 160,
+                               Image { source = "images/rgba_4x2.png", width = 64, height = 32 } }
+end
 if ownTitleBar then
     root.padding = 0
     table.insert(root, 1, TitleBar {

@@ -28,13 +28,15 @@ public:
     GpuBackend(const GpuBackend&) = delete;
     GpuBackend& operator=(const GpuBackend&) = delete;
 
-    [[nodiscard]] GraphicsApi api() const override;
+    [[nodiscard]] GraphicsApi api() const override { return m_info.api; }
     [[nodiscard]] std::string description() const override;
-    [[nodiscard]] RendererInfo info() const override;
+    [[nodiscard]] RendererInfo info() const override { return m_info; }
     SDL_WindowFlags prepareWindow() override;
 
     bool attach(SDL_Window* window, bool vsync) override;
     void detach() override;
+    [[nodiscard]] bool lost() override;
+    bool restart(SDL_Window* window, bool vsync) override;
 
     void setVsync(bool on) override;
     void newFrame() override;
@@ -43,14 +45,26 @@ public:
     bool present() override;
 
 private:
+    /// A device for `requested`, or null (and a warning logged). `again`: one was lost.
+    [[nodiscard]] static SDL_GPUDevice* createDevice(GraphicsApi requested, bool again = false);
     explicit GpuBackend(SDL_GPUDevice* device);
+    /// Reads m_info from the device.
+    void readInfo();
+    /// A call that should work on any frame failed: logged once, and several in a row are a lost device.
+    void frameFailed(std::string_view what);
     /// The present mode for vsync on (VSYNC) or off (MAILBOX, else IMMEDIATE, where the window supports them).
     [[nodiscard]] SDL_GPUPresentMode presentMode(bool vsync) const;
     /// Android: claims the window again (a new Vulkan surface and swapchain) after its surface was lost. True when
     /// the window is claimed.
     bool reclaim();
 
-    SDL_GPUDevice* m_device = nullptr;
+    SDL_GPUDevice* m_device = nullptr; ///< null after a restart() that failed
+    RendererInfo m_info;               ///< the device's, also while there is none
+    /// The fence of an empty submission made by attach(). Once signaled it stays so for as long as the device lives
+    /// (see lost()).
+    SDL_GPUFence* m_canary = nullptr;
+    bool m_canarySignaled = false;
+    bool m_lost = false;
     SDL_Window* m_window = nullptr;
     bool m_claimed = false;
     bool m_platformReady = false;
@@ -58,6 +72,8 @@ private:
     ImDrawData* m_drawData = nullptr; ///< what draw() was given last: ImGui's, valid until the next NewFrame
     std::array<float, 3> m_clear{};
     bool m_failureLogged = false; ///< a frame that couldn't be presented was logged once
+    int m_failures = 0;           ///< frameFailed()s in a row
+    static constexpr int maxFailures = 3;
     bool m_vsync = true;          ///< setVsync()'s, for a window claimed again
     int m_reclaims = 0;           ///< reclaim()s since a frame was last shown
     static constexpr int maxReclaims = 3;
@@ -70,6 +86,11 @@ module :private;
 namespace imlui::platform {
 
 std::unique_ptr<GpuBackend> GpuBackend::create(GraphicsApi requested) {
+    SDL_GPUDevice* device = createDevice(requested);
+    return device ? std::unique_ptr<GpuBackend>{new GpuBackend{device}} : nullptr;
+}
+
+SDL_GPUDevice* GpuBackend::createDevice(GraphicsApi requested, bool again) {
     const char* driver = nullptr;
     switch (requested) {
     case GraphicsApi::Direct3D12: driver = "direct3d12"; break;
@@ -100,48 +121,49 @@ std::unique_ptr<GpuBackend> GpuBackend::create(GraphicsApi requested) {
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN, false);
 #endif
     if (driver) SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, driver);
-    SDL_GPUDevice* device = SDL_CreateGPUDeviceWithProperties(props);
+    bool supported = true;
+    if (again && requested == GraphicsApi::Direct3D12) {
+        // While anything in the process still holds the removed device, Direct3D 12 refuses a new one, and SDL's
+        // creation then reads memory it has freed. Its check for the driver fails cleanly; naming a DXIL shader is what
+        // has it create a device to look at.
+        SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_DXIL_BOOLEAN, true);
+        supported = SDL_GPUSupportsProperties(props);
+        SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_DXIL_BOOLEAN, false);
+    }
+    SDL_GPUDevice* device = supported ? SDL_CreateGPUDeviceWithProperties(props) : nullptr;
     SDL_DestroyProperties(props);
     if (!device) {
         log::write(log::Level::Warn,
                    std::format("SDL_GPU ({}): no device: {}", driver ? driver : "any driver", SDL_GetError()), "sdl");
-        return nullptr;
     }
-    return std::unique_ptr<GpuBackend>{new GpuBackend{device}};
+    return device;
 }
 
-GpuBackend::GpuBackend(SDL_GPUDevice* device) : m_device{device} {}
+GpuBackend::GpuBackend(SDL_GPUDevice* device) : m_device{device} { readInfo(); }
 
 GpuBackend::~GpuBackend() {
     detach();
     if (m_device) SDL_DestroyGPUDevice(m_device);
 }
 
-GraphicsApi GpuBackend::api() const {
-    const std::string_view driver = SDL_GetGPUDeviceDriver(m_device);
-    if (driver == "direct3d12") return GraphicsApi::Direct3D12;
-    if (driver == "vulkan") return GraphicsApi::Vulkan;
-    if (driver == "metal") return GraphicsApi::Metal;
-    return GraphicsApi::Gpu; // a driver SDL added later
-}
-
 std::string GpuBackend::description() const {
-    const char* driver = SDL_GetGPUDeviceDriver(m_device);
-    const char* name =
-        SDL_GetStringProperty(SDL_GetGPUDeviceProperties(m_device), SDL_PROP_GPU_DEVICE_NAME_STRING, nullptr);
-    return name ? std::format("SDL_GPU {} ({})", driver ? driver : "?", name)
-                : std::format("SDL_GPU {}", driver ? driver : "?");
+    const std::string_view driver = m_info.driver.empty() ? "?" : std::string_view{m_info.driver};
+    return m_info.device.empty() ? std::format("SDL_GPU {}", driver)
+                                 : std::format("SDL_GPU {} ({})", driver, m_info.device);
 }
 
-RendererInfo GpuBackend::info() const {
+void GpuBackend::readInfo() {
     RendererInfo info;
-    info.api = api();
     if (const char* driver = SDL_GetGPUDeviceDriver(m_device)) info.driver = driver;
+    info.api = info.driver == "direct3d12" ? GraphicsApi::Direct3D12
+               : info.driver == "vulkan"   ? GraphicsApi::Vulkan
+               : info.driver == "metal"    ? GraphicsApi::Metal
+                                           : GraphicsApi::Gpu; // a driver SDL added later
     const SDL_PropertiesID props = SDL_GetGPUDeviceProperties(m_device);
     if (const char* version = SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING, nullptr))
         info.version = version;
     if (const char* name = SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_NAME_STRING, nullptr)) info.device = name;
-    return info;
+    m_info = std::move(info);
 }
 
 SDL_WindowFlags GpuBackend::prepareWindow() {
@@ -174,12 +196,54 @@ bool GpuBackend::attach(SDL_Window* window, bool vsync) {
         detach();
         return false;
     }
+    SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(m_device);
+    m_canary = commands ? SDL_SubmitGPUCommandBufferAndAcquireFence(commands) : nullptr;
+    if (!m_canary) {
+        log::write(log::Level::Warn, std::format("the SDL_GPU device takes no commands: {}", SDL_GetError()), "sdl");
+        detach();
+        return false;
+    }
     return true;
+}
+
+bool GpuBackend::lost() {
+    // SDL_GPU has no call that tells, and ImGui's backend asserts (which ends the app) or writes to null when the device
+    // gives it no buffer or texture, so this is asked before every call of its that uses the device. The canary answers
+    // without a driver call on Direct3D 12: removing a device sets all its fences to UINT64_MAX, which isn't the value
+    // SDL waits for, so a fence that was signaled no longer is. With Vulkan, vkGetFenceStatus may say
+    // VK_ERROR_DEVICE_LOST, which is false here too; if it doesn't, the frames fail (frameFailed()).
+    if (m_lost || !m_canary) return m_lost;
+    if (SDL_QueryGPUFence(m_device, m_canary))
+        m_canarySignaled = true;
+    else if (m_canarySignaled)
+        m_lost = true;
+    return m_lost;
+}
+
+void GpuBackend::frameFailed(std::string_view what) {
+    if (!std::exchange(m_failureLogged, true))
+        log::write(log::Level::Warn, std::format("{}: {}", what, SDL_GetError()), "sdl");
+    if (++m_failures >= maxFailures) m_lost = true;
+}
+
+bool GpuBackend::restart(SDL_Window* window, bool vsync) {
+    detach();
+    if (m_device) SDL_DestroyGPUDevice(m_device);
+    m_lost = m_failureLogged = false;
+    m_failures = m_reclaims = 0;
+    // The driver it ran on, which may have been SDL's choice: the window's description and the app's info stay right.
+    m_device = createDevice(m_info.api, true);
+    if (!m_device) return false;
+    readInfo(); // the GPU may be another one now
+    return attach(window, vsync);
 }
 
 void GpuBackend::detach() {
     // Nothing of the device's may still be in use by a frame in flight when the backend releases its objects.
     if (m_device && (m_rendererReady || m_claimed)) SDL_WaitForGPUIdle(m_device);
+    if (m_canary) SDL_ReleaseGPUFence(m_device, m_canary);
+    m_canary = nullptr;
+    m_canarySignaled = false;
     if (m_rendererReady) ImGui_ImplSDLGPU3_Shutdown();
     if (m_platformReady) ImGui_ImplSDL3_Shutdown();
     m_rendererReady = m_platformReady = false;
@@ -202,12 +266,14 @@ SDL_GPUPresentMode GpuBackend::presentMode(bool vsync) const {
 
 void GpuBackend::setVsync(bool on) {
     m_vsync = on;
-    if (!m_claimed) return;
+    if (!m_claimed || lost()) return;
     if (!SDL_SetGPUSwapchainParameters(m_device, m_window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, presentMode(on)))
         log::write(log::Level::Warn, std::format("SDL_SetGPUSwapchainParameters: {}", SDL_GetError()), "sdl");
 }
 
-void GpuBackend::newFrame() { ImGui_ImplSDLGPU3_NewFrame(); }
+void GpuBackend::newFrame() {
+    if (!lost()) ImGui_ImplSDLGPU3_NewFrame(); // creates the pipeline before the first frame
+}
 
 void GpuBackend::draw(ImDrawData* data, std::array<float, 3> clear) {
     // The frame is recorded in present(): a frame drawn again before it's shown only replaces the draw data. The
@@ -215,12 +281,22 @@ void GpuBackend::draw(ImDrawData* data, std::array<float, 3> clear) {
     // that is replaced still gets its new glyphs and images, and a texture to destroy goes, as with OpenGL.
     m_drawData = data;
     m_clear = clear;
+    if (lost()) return;
     if (data && data->Textures)
         for (ImTextureData* texture : *data->Textures)
             if (texture->Status != ImTextureStatus_OK) ImGui_ImplSDLGPU3_UpdateTexture(texture);
 }
 
-void GpuBackend::renderPlatformWindows() { ImGui::RenderPlatformWindowsDefault(); }
+void GpuBackend::renderPlatformWindows() {
+    // ImGui::RenderPlatformWindowsDefault(), asking before each window. (SDL_GPU presents as it submits: ImGui's backend
+    // has no swap.)
+    ImGuiPlatformIO& io = ImGui::GetPlatformIO();
+    for (ImGuiViewport* viewport : std::span{io.Viewports.begin(), io.Viewports.end()}.subspan(1)) {
+        if (lost()) return;
+        if (!(viewport->Flags & ImGuiViewportFlags_IsMinimized) && io.Renderer_RenderWindow)
+            io.Renderer_RenderWindow(viewport, nullptr);
+    }
+}
 
 bool GpuBackend::reclaim() {
     if (!m_window) return false;
@@ -249,28 +325,33 @@ bool GpuBackend::reclaim() {
 }
 
 bool GpuBackend::present() {
+    if (lost()) return true; // nor may SDL resize the swapchain of a lost device: it fails half-way
 #if defined(__ANDROID__)
     if (!m_claimed) return !reclaim(); // claimed again: the next frame shows (else no surface yet: nothing to show on)
 #endif
     SDL_GPUCommandBuffer* commands = SDL_AcquireGPUCommandBuffer(m_device);
     if (!commands) {
-        if (!std::exchange(m_failureLogged, true))
-            log::write(log::Level::Warn, std::format("SDL_AcquireGPUCommandBuffer: {}", SDL_GetError()), "sdl");
+        frameFailed("SDL_AcquireGPUCommandBuffer");
         return true;
     }
     // Waits for a swapchain image (the vertical blank with vsync). None while the window is minimized or hidden.
     SDL_GPUTexture* target = nullptr;
     if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, m_window, &target, nullptr, nullptr)) {
+#if defined(__ANDROID__)
         if (!std::exchange(m_failureLogged, true))
             log::write(log::Level::Warn, std::format("SDL_WaitAndAcquireGPUSwapchainTexture: {}", SDL_GetError()),
                        "sdl");
-#if defined(__ANDROID__)
         SDL_SubmitGPUCommandBuffer(commands); // empty, as a frame without a swapchain image
+        if (lost()) return true;
         // The surface is gone (see reclaim()): this frame is lost; once the window is claimed again the next one shows.
         return !reclaim() || ++m_reclaims > maxReclaims; // a surface that keeps failing: no frame loop on it
+#else
+        SDL_SubmitGPUCommandBuffer(commands);
+        frameFailed("SDL_WaitAndAcquireGPUSwapchainTexture");
+        return true;
 #endif
     }
-    if (target && m_drawData) {
+    if (target && m_drawData && !lost()) { // asked again: the wait above is where a frame spends its time
         // The vertices and indices go up in a copy pass, which can't be inside the render pass.
         ImGui_ImplSDLGPU3_PrepareDrawData(m_drawData, commands);
         SDL_GPUColorTargetInfo color{};
@@ -282,7 +363,11 @@ bool GpuBackend::present() {
         ImGui_ImplSDLGPU3_RenderDrawData(m_drawData, commands, pass);
         SDL_EndGPURenderPass(pass);
     }
-    SDL_SubmitGPUCommandBuffer(commands);
+    if (!SDL_SubmitGPUCommandBuffer(commands)) {
+        frameFailed("SDL_SubmitGPUCommandBuffer");
+        return true;
+    }
+    m_failures = 0;
     if (target) m_reclaims = 0;
     return true;
 }

@@ -21,8 +21,8 @@ export namespace imlui {
 /// backend uploads a new one before the frame that first draws it and destroys it after it was released, so the
 /// cache makes no graphics API calls and works in a headless ImGui context. The texture takes the decoder's pixel
 /// buffer as it is (no copy, no zero-filled buffer of its own), and collect() frees that buffer once the backend has
-/// uploaded it (its status is OK), so an image costs its pixels once, on the GPU. (A backend that dropped its textures
-/// mid-run would have nothing to create them again from; imlui's destroys them only when it shuts down.)
+/// uploaded it (its status is OK), so an image costs its pixels once, on the GPU. A backend that starts again mid-run
+/// (the graphics device was lost) has nothing to create them again from: clear() before its first frame.
 ///
 /// Decoding takes a frame's time and more for a large image (hundreds of ms for a photo), so with setAsync(true) it
 /// runs on the background pool's decode lane (imlui.runtime.background, BackgroundLane::Decodes: its own workers, newest
@@ -698,9 +698,10 @@ void ImageCache::evict() {
 
 void ImageCache::release(Texture texture) {
     if (!texture) return;
-    // Never uploaded (no backend, or released before a frame drew it): nothing on the GPU to free. Released only
-    // between frames, so no draw list still to be drawn refers to it.
-    if (texture->TexID == imgui::invalidTextureId && texture->Status == ImTextureStatus_WantCreate) {
+    // Never uploaded (no backend, or released before a frame drew it), or gone with the backend's device: nothing on the
+    // GPU to free. Released only between frames, so no draw list still to be drawn refers to it.
+    if (texture->TexID == imgui::invalidTextureId &&
+        (texture->Status == ImTextureStatus_WantCreate || texture->Status == ImTextureStatus_Destroyed)) {
         unregister(texture.get());
         return;
     }

@@ -108,7 +108,11 @@ set_tests_properties(leak_report.exit PROPERTIES LABELS leak TIMEOUT 120)
 # (EMBED ON), so the smoke test below runs it alone in every configuration; when the library itself isn't embedded
 # (IMLUI_EMBED_RESOURCES=OFF), its imlui:/ files come from their source folders.
 add_executable(imlui_smoke_host smoke_host/main.cpp)
+target_sources(imlui_smoke_host PRIVATE FILE_SET CXX_MODULES FILES smoke_host/device_removal.cppm)
 target_link_libraries(imlui_smoke_host PRIVATE imlui)
+if(WIN32)
+    target_link_libraries(imlui_smoke_host PRIVATE d3d12 dxgi)
+endif()
 imlui_set_warnings(imlui_smoke_host)
 imlui_set_hardening(imlui_smoke_host)
 imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
@@ -134,7 +138,8 @@ imlui_tidy_depends(imlui_test_support imlui_example_skin imlui_tests imlui_smoke
 # LIFECYCLE: 1 sends the smoke app to the background and back (IMLUI_SMOKE_LIFECYCLE=1).
 function(imlui_add_smoke_test name)
     cmake_parse_arguments(PARSE_ARGV 1 arg ""
-                          "TARGET;EXPECT;RENDERER;EXPECT_RENDERER;RUNS;TITLE_BAR;NO_TICK;MAXIMIZED;LIFECYCLE" "")
+                          "TARGET;EXPECT;RENDERER;EXPECT_RENDERER;RUNS;TITLE_BAR;NO_TICK;MAXIMIZED;LIFECYCLE;DEVICE_LOSS"
+                          "")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "imlui_add_smoke_test(${name}): unknown arguments ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -149,7 +154,7 @@ function(imlui_add_smoke_test name)
                      -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/${name} -DEXPECT=${arg_EXPECT}
                      -DRENDERER=${arg_RENDERER} -DEXPECT_RENDERER=${arg_EXPECT_RENDERER} -DRUNS=${arg_RUNS}
                      -DTITLE_BAR=${arg_TITLE_BAR} -DNO_TICK=${arg_NO_TICK} -DMAXIMIZED=${arg_MAXIMIZED}
-                     -DLIFECYCLE=${arg_LIFECYCLE}
+                     -DLIFECYCLE=${arg_LIFECYCLE} -DDEVICE_LOSS=${arg_DEVICE_LOSS}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/smoke_run.cmake)
     set_tests_properties(${name} PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 endfunction()
@@ -182,6 +187,17 @@ imlui_add_smoke_test(smoke.maximized RENDERER opengl EXPECT_RENDERER "renderer: 
 # low-memory trim (on both renderers: neither may draw or present in the background).
 imlui_add_smoke_test(smoke.lifecycle.opengl RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" LIFECYCLE 1)
 imlui_add_smoke_test(smoke.lifecycle.gpu RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU " LIFECYCLE 1)
+# The graphics device lost while the app draws, with a secondary window and images: the renderer starts again and the app
+# goes on. Simulated (on both renderers, at once and at the third try); for real, by removing the Direct3D 12 device under
+# SDL; and never back, when the app must log it and quit (about 12 s: the pauses between the tries).
+imlui_add_smoke_test(smoke.device_lost.opengl RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3"
+                     DEVICE_LOSS simulated)
+imlui_add_smoke_test(smoke.device_lost.gpu RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU " DEVICE_LOSS retry)
+if(WIN32)
+    imlui_add_smoke_test(smoke.device_removed RENDERER direct3d12 EXPECT_RENDERER "renderer: SDL_GPU direct3d12"
+                         DEVICE_LOSS removed)
+endif()
+imlui_add_smoke_test(smoke.device_gone RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU " DEVICE_LOSS gone)
 # Engine::run() twice on one Engine: the second run opens the window and renders the app again.
 imlui_add_smoke_test(smoke.rerun RUNS 2)
 

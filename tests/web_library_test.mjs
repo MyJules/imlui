@@ -137,3 +137,38 @@ test('what can\'t be stored is a warning, never an exception', async () => {
     await page.settle();
     assert.equal(page.stored.get('/b'), 'two');
 });
+
+test('a lost WebGL context is asked back, and the page told when it stays away', () => {
+    let timer = null; // the one the page has at most
+    const wait = () => { timer?.(); timer = null; };
+    const canvas = new EventTarget();
+    const told = [];
+    const changes = [];
+    const lib = load({
+        setTimeout: (call) => { timer = call; return 1; },
+        clearTimeout: (id) => { if (id === 1) timer = null; },
+        Module: { canvas, onGraphicsLost: (lost) => told.push(lost) },
+        _imlui_web_graphics_changed: (lost) => changes.push(lost),
+    });
+    const send = (type) => {
+        const event = new Event(type, { cancelable: true });
+        canvas.dispatchEvent(event);
+        return event;
+    };
+    lib.imlui_web_watch_graphics(1);
+    assert.ok(send('webglcontextlost').defaultPrevented, 'or the browser never gives it back');
+    send('webglcontextrestored');
+    wait();
+    assert.deepEqual(changes, [true, false]);
+    assert.deepEqual(told, []);
+
+    send('webglcontextlost');
+    wait();
+    assert.deepEqual(told, [true]);
+    send('webglcontextrestored');
+    assert.deepEqual(told, [true, false]);
+
+    lib.imlui_web_watch_graphics(0); // the window closed
+    send('webglcontextlost');
+    assert.equal(changes.length, 4);
+});

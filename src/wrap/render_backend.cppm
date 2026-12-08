@@ -40,6 +40,15 @@ public:
     /// Undoes attach(), before the window is destroyed. The ImGui context stays.
     virtual void detach() = 0;
 
+    /// The device or context is gone with everything made on it (a driver update, a GPU reset, an unplugged GPU), not
+    /// just a window that can't be drawn into for now (minimized, or Android's surface away). Drawing does nothing from
+    /// then on; only restart() helps. Cheap: asked several times a frame.
+    [[nodiscard]] virtual bool lost() = 0;
+    /// After a loss: detach(), then attach() to `window` (its flags as before) with a device or context of its own
+    /// again. ImGui's textures that have their pixels are uploaded again by the next frame; the owner of the others
+    /// drops them before it. False (and the reason logged) when it can't now; it may be called again.
+    virtual bool restart(SDL_Window* window, bool vsync) = 0;
+
     /// Waits for vertical blanks when presenting (or not).
     virtual void setVsync(bool on) = 0;
     /// The renderer backend's part of ImGui::NewFrame (before the platform backend's).
