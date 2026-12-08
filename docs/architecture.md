@@ -777,6 +777,10 @@ modal drawer, the snackbars) are `NoDocking`.
   central node until the next `NewFrame`, which docking the window then reads (a use after free; the merge may delete
   the target area too, which is then looked up again). Before each `Window`'s `Begin`, `imgui::repairDockRoots()`
   points every dock root back at live nodes, for a window that left an area earlier in the frame.
+- **Small dock spaces.** ImGui gives the areas of a dock space (or of a share of one) smaller than its separators no
+  size, and asserts on it when a window shows in one or the splitter beside them is dragged. `repairDockRoots()` gives
+  every split at least a pixel, and holds a splitter (`NoResizeX` / `NoResizeY`) while areas split along its axis
+  beside it are squeezed to nothing. Areas with a size are left as they are.
 - **Size.** A docked window (`IsWindowDocked`, kept from its last frame) gets no auto-resize and lays its content out
   in its region, like a sized window.
 - **Saving.** There is no `imgui.ini` (`IniFilename` is null, and imlui's windows are `NoSavedSettings`): ImGui saves

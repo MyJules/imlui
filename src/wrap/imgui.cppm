@@ -767,12 +767,17 @@ int bakedFontCount();
 /// before each sample: the sizes baked by a zoom long gone stay until the atlas is full, a bounded cache whose fill
 /// level depends on what ran before.
 void compactFontAtlas();
-/// Points every dock tree's root at live nodes again. ImGui (docking branch, 1.92.9b to 1.93.1) merges a dock area
-/// a window leaves empty into its sibling and deletes it in the middle of a frame (DockNodeRemoveWindow,
-/// DockNodeTreeMerge: a window docked elsewhere by SetNextWindowDockID, or made NoDocking), but the root keeps the
-/// deleted node as its central node (and as its only node with windows) until the next NewFrame, and a window that
-/// docks later in the same frame reads it (DockContextBindNodeToWindow, DockNodeUpdateHasCentralNodeChild,
-/// DockBuilderGetCentralNode): a use after free. Called before each Window and DockSpace renders, and after each frame (windows::collect).
+/// Repairs the dock trees for what docks into them later in the frame. Called before each Window and DockSpace renders,
+/// and after each frame (windows::collect).
+/// Every root points at live nodes again: ImGui (docking branch, 1.92.9b to 1.93.1) merges a dock area a window leaves
+/// empty into its sibling and deletes it in the middle of a frame (DockNodeRemoveWindow, DockNodeTreeMerge: a window
+/// docked elsewhere by SetNextWindowDockID, or made NoDocking), but the root keeps the deleted node as its central node
+/// (and as its only node with windows) until the next NewFrame, and a window that docks later in the same frame reads
+/// it (DockContextBindNodeToWindow, DockNodeUpdateHasCentralNodeChild, DockBuilderGetCentralNode): a use after free.
+/// Every split is at least a pixel large: ImGui leaves a split no size in a dock space (or a share of one) smaller than
+/// its separators, and asserts on that when a window shows in an area of it (DockContextBindNodeToWindow).
+/// A splitter with areas squeezed to nothing beside it doesn't move: dragging it, ImGui keeps the sizes of the areas
+/// behind the ones it touches, and asserts that they have one (DockNodeTreeUpdatePosSize).
 void repairDockRoots();
 /// Takes window `id` out of its dock node now (DockContextProcessUndockWindow), then repairDockRoots(): before a
 /// docked window's Begin docks it elsewhere.
@@ -975,6 +980,26 @@ ImGuiDockNode* centralIn(ImGuiDockNode* node) {
     return centralIn(node->ChildNodes[1]);
 }
 
+/// Holds the splitters under `node` that have squeezed areas beside them, and lets go of the others. Returns the axes
+/// (a bit each) along which areas under `node` are squeezed.
+int holdSplitters(ImGuiDockNode* node) {
+    if (!node || !node->IsSplitNode()) return 0;
+    ImGuiDockNode* first = node->ChildNodes[0];
+    ImGuiDockNode* second = node->ChildNodes[1];
+    int squeezed = holdSplitters(first) | holdSplitters(second);
+    const ImGuiAxis axis = node->SplitAxis;
+    // The flag on either side holds the splitter between them, and no other.
+    constexpr ImGuiDockNodeFlags both = ImGuiDockNodeFlags_NoResizeX | ImGuiDockNodeFlags_NoResizeY;
+    const ImGuiDockNodeFlags held = axis == ImGuiAxis_X ? ImGuiDockNodeFlags_NoResizeX : ImGuiDockNodeFlags_NoResizeY;
+    first->SetLocalFlags((first->LocalFlags & ~both) | (squeezed & 1 << axis ? held : 0));
+    second->SetLocalFlags(second->LocalFlags & ~both);
+    // A pixel may be repairDockRoots()'s.
+    const ImVec2 least = ImMin(first->Size, second->Size);
+    if (first->IsVisible && second->IsVisible && (axis == ImGuiAxis_X ? least.x : least.y) <= 1.0f)
+        squeezed |= 1 << axis;
+    return squeezed;
+}
+
 } // namespace
 
 void repairDockRoots() {
@@ -982,10 +1007,13 @@ void repairDockRoots() {
     if (!ctx) return;
     for (int i = 0; i < ctx->DockContext.Nodes.Data.Size; ++i) {
         auto* root = static_cast<ImGuiDockNode*>(ctx->DockContext.Nodes.Data[i].val_p);
-        if (!root || root->ParentNode) continue;
+        if (!root) continue;
+        if (root->IsSplitNode()) root->Size = ImMax(root->Size, ImVec2{1.0f, 1.0f});
+        if (root->ParentNode) continue;
         if (root->CentralNode && !inDockTree(root, root->CentralNode)) root->CentralNode = centralIn(root);
         if (root->OnlyNodeWithWindows && !inDockTree(root, root->OnlyNodeWithWindows))
             root->OnlyNodeWithWindows = nullptr;
+        holdSplitters(root);
     }
 }
 
