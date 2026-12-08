@@ -2173,7 +2173,8 @@ the focus on; Space or Enter don't change the value.
 | `width` | size | `0` (fill) | *Raw.* |
 
 **Signals:** `onMoved(self, value)` while the value changes, `onReleased(self, value)` when the handle is
-released after the drag or click changed the value (a click on the current value emits neither).
+released after the drag or click changed the value (a click on the current value emits neither). Disabling the slider
+while it is dragged releases it; one hidden while it is dragged calls `onReleased` when it shows again.
 **Two-way:** `value`.
 
 Inside a scroll view, a finger on the slider waits until it is clear whether the drag scrolls: a drag along the

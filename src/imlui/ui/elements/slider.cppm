@@ -47,6 +47,7 @@ private:
     double m_stepSize = 0.0;
     std::optional<std::string> m_format;
     double m_pressValue = 0.0; ///< the value when the current drag or click started
+    bool m_held = false;       ///< a drag or click started and its end wasn't told yet
 };
 
 } // namespace imlui
@@ -82,20 +83,28 @@ void Slider::declare(TypeBuilder<Slider>& type) {
         .doc("Called while the user changes the value, with the new `value`.")
         .signal<double>("onReleased", {"value"})
         .doc("Called when the handle is released after the drag or click changed the value, with the final "
-             "`value`.");
+             "`value`. A drag that ends because the slider is disabled counts; one hidden while it is held tells "
+             "when it shows again.");
 }
 
 void Slider::render(Frame& frame) {
     double v = m_value;
     const std::string format = m_format.value_or(m_stepSize >= 1.0 ? "%.0f" : "%.2f");
     const bool changed = skin().slider("##slider", &v, m_from, m_to, m_stepSize, frame.size("width"), format.c_str());
-    if (ImGui::IsItemActivated()) m_pressValue = m_value;
+    if (ImGui::IsItemActivated()) {
+        m_pressValue = m_value;
+        m_held = true;
+    }
     if (changed) {
         m_value = v;
         notify("value");
         emit("onMoved", m_value);
     }
-    if (ImGui::IsItemDeactivated() && m_value != m_pressValue) emit("onReleased", m_value);
+    // Not IsItemDeactivated(): a slider hidden while it is held isn't there on the frame ImGui lets go of it.
+    if (m_held && !ImGui::IsItemActive()) {
+        m_held = false;
+        if (m_value != m_pressValue) emit("onReleased", m_value);
+    }
 }
 
 double Slider::value() const { return m_value; }
