@@ -1453,9 +1453,9 @@ Text { text = function() return loading.state == "pending" and "Loading..." or "
   `next`/`catch` made from it, makes `all` over it cancelled, and raises `"cancelled"` in an `await` on it (catchable
   with `pcall`). Cancelling a future that consumes others releases them: a source with one consumer (a `next`, an
   `await`, an `all`, a `timeout`, a `race`, a C++ method that took it) is cancelled with it; with two, once both let
-  go. A `timeout` that fires and a `race` that is decided release their inputs the same way. A C++ method that took
-  the future and cancels it (a C++ `withTimeout` or `race` does) cancels it outright. Cancelled futures are never
-  reported.
+  go. Dropping a consumer isn't letting go: a `next` nobody keeps and a future a C++ method dropped still count. A
+  `timeout` that fires and a `race` that is decided release their inputs the same way. A C++ method that took the future
+  and cancels it (a C++ `withTimeout` or `race` does) cancels it outright. Cancelled futures are never reported.
 - **Long-pending futures.** What a consumer that settled (a `timeout` that fired or was cancelled, a cancelled `next`,
   a decided `race`) left on a future still pending is dropped: a `setInterval` that calls `timeout(ready, 50)` for hours
   on a future that stays pending keeps about the handlers of the consumers still waiting, not one per call. The same

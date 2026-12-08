@@ -1742,3 +1742,19 @@ TEST_F(LuaFutureTest, AllIsCancelledByAnInputAndReleasesItsInputs) {
     )"),
               "");
 }
+
+// Dropping a future isn't letting go of it, on either side: a `next` nobody keeps and a C++ Future a method dropped
+// still count as consumers, so another consumer that lets go doesn't cancel the source.
+TEST_F(LuaFutureTest, ADroppedConsumerStillCounts) {
+    EXPECT_EQ(m_h->run(R"(
+        for _, drop in ipairs { function(f) f:next(function() end) end, function(f) w:glance(f) end } do
+            local f = future()
+            drop(f)
+            collectgarbage()
+            f:next(function() end):cancel()
+            assert(f.state == "pending", f.state)
+            f:resolve(1)
+        end
+    )"),
+              "");
+}
