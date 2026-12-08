@@ -28,6 +28,7 @@ import std;
 import imlui.diag.cache_registry;
 import imlui.log;
 import imlui.platform.leak_report;
+import imlui.platform.utf8;
 import stb_image;
 
 namespace imlui::platform::notifications {
@@ -94,6 +95,7 @@ struct DBusApi {
     DBusBool (*messageIterAppendFixedArray)(DBusIter*, int, const void*, int) = nullptr;
     DBusBool (*messageIterOpenContainer)(DBusIter*, int, const char*, DBusIter*) = nullptr;
     DBusBool (*messageIterCloseContainer)(DBusIter*, DBusIter*) = nullptr;
+    void (*messageIterAbandonContainer)(DBusIter*, DBusIter*) = nullptr;
     void (*errorInit)(DBusErrorData*) = nullptr;
     DBusBool (*errorIsSet)(const DBusErrorData*) = nullptr;
     void (*errorFree)(DBusErrorData*) = nullptr;
@@ -138,6 +140,7 @@ const DBusApi* dbusApi() {
                         loadFunction(lib, a.messageIterAppendFixedArray, "dbus_message_iter_append_fixed_array") &&
                         loadFunction(lib, a.messageIterOpenContainer, "dbus_message_iter_open_container") &&
                         loadFunction(lib, a.messageIterCloseContainer, "dbus_message_iter_close_container") &&
+                        loadFunction(lib, a.messageIterAbandonContainer, "dbus_message_iter_abandon_container") &&
                         loadFunction(lib, a.errorInit, "dbus_error_init") &&
                         loadFunction(lib, a.errorIsSet, "dbus_error_is_set") &&
                         loadFunction(lib, a.errorFree, "dbus_error_free") &&
@@ -288,35 +291,71 @@ void listen(LinuxNotifications& s, int connectionFd) {
     }
 }
 
-/// Appends a string argument.
-void appendString(const DBusApi& api, DBusIter* iter, const std::string& value) {
-    const char* p = value.c_str();
-    api.messageIterAppendBasic(iter, typeString, &p);
-}
+/// Appends a message's arguments. A call that fails (libdbus is out of memory) leaves the message unusable: the rest is
+/// skipped, and ok() tells.
+class ArgumentWriter {
+public:
+    ArgumentWriter(const DBusApi& api, DBusMessage* message) : m_api{api} {
+        m_api.messageIterInitAppend(message, &m_iters.emplace_back());
+    }
+
+    /// Everything so far was appended.
+    [[nodiscard]] bool ok() const { return m_ok; }
+
+    template <class T>
+    void basic(int type, T value) {
+        if (m_ok) m_ok = m_api.messageIterAppendBasic(&m_iters.back(), type, &value) != 0;
+    }
+    /// A string. libdbus ends the process over one that isn't valid UTF-8, and a script's text may be any bytes.
+    void string(std::string_view value) {
+        const std::string valid = repairUtf8(value);
+        basic(typeString, valid.c_str());
+    }
+    void bytes(std::span<const unsigned char> value) {
+        const unsigned char* p = value.data();
+        if (m_ok)
+            m_ok = m_api.messageIterAppendFixedArray(&m_iters.back(), typeByte, &p, static_cast<int>(value.size())) != 0;
+    }
+    /// A container of `type` (its contents' `signature`; null for a struct and a dictionary's entry), filled by
+    /// `contents`.
+    template <class F>
+    void container(int type, const char* signature, F contents) {
+        if (!m_ok) return;
+        DBusIter& outer = m_iters.back();
+        DBusIter& inner = m_iters.emplace_back();
+        m_ok = m_api.messageIterOpenContainer(&outer, type, signature, &inner) != 0;
+        if (m_ok) {
+            contents();
+            if (m_ok)
+                m_ok = m_api.messageIterCloseContainer(&outer, &inner) != 0;
+            else
+                m_api.messageIterAbandonContainer(&outer, &inner); // frees what opening it took
+        }
+        m_iters.pop_back();
+    }
+
+private:
+    const DBusApi& m_api;
+    std::list<DBusIter> m_iters; ///< the message's and the open containers', which must keep their addresses
+    bool m_ok = true;
+};
 
 /// Appends the image-data hint, `{"image-data", <(iiibiiay)>}`, to the hints' dictionary.
-void appendImage(const DBusApi& api, DBusIter* hints, const LinuxNotifications& s) {
-    DBusIter entry, variant, data, bytes;
-    api.messageIterOpenContainer(hints, typeDictEntry, nullptr, &entry);
-    appendString(api, &entry, "image-data");
-    api.messageIterOpenContainer(&entry, typeVariant, "(iiibiiay)", &variant);
-    api.messageIterOpenContainer(&variant, typeStruct, nullptr, &data);
-    const std::int32_t width = s.imageWidth, height = s.imageHeight, rowStride = s.imageWidth * 4, bits = 8,
-                       channels = 4;
-    const DBusBool alpha = 1;
-    api.messageIterAppendBasic(&data, typeInt32, &width);
-    api.messageIterAppendBasic(&data, typeInt32, &height);
-    api.messageIterAppendBasic(&data, typeInt32, &rowStride);
-    api.messageIterAppendBasic(&data, typeBoolean, &alpha);
-    api.messageIterAppendBasic(&data, typeInt32, &bits);
-    api.messageIterAppendBasic(&data, typeInt32, &channels);
-    api.messageIterOpenContainer(&data, typeArray, "y", &bytes);
-    const unsigned char* pixels = s.image.data();
-    api.messageIterAppendFixedArray(&bytes, typeByte, &pixels, static_cast<int>(s.image.size()));
-    api.messageIterCloseContainer(&data, &bytes);
-    api.messageIterCloseContainer(&variant, &data);
-    api.messageIterCloseContainer(&entry, &variant);
-    api.messageIterCloseContainer(hints, &entry);
+void appendImage(ArgumentWriter& args, const LinuxNotifications& s) {
+    args.container(typeDictEntry, nullptr, [&] {
+        args.string("image-data");
+        args.container(typeVariant, "(iiibiiay)", [&] {
+            args.container(typeStruct, nullptr, [&] {
+                args.basic(typeInt32, std::int32_t{s.imageWidth});
+                args.basic(typeInt32, std::int32_t{s.imageHeight});
+                args.basic(typeInt32, std::int32_t{s.imageWidth * 4}); // the row stride
+                args.basic(typeBoolean, DBusBool{1});                  // alpha
+                args.basic(typeInt32, std::int32_t{8});                // bits per sample
+                args.basic(typeInt32, std::int32_t{4});                // channels
+                args.container(typeArray, "y", [&] { args.bytes(s.image); });
+            });
+        });
+    });
 }
 
 /// The icon as RGBA, scaled down by an integer factor (a box filter) to at most iconMaxSide; false when it isn't an
@@ -435,22 +474,25 @@ bool show(const Notification& n) {
             if (tag == n.tag) replaces = id;
         DBusMessage* call = api->messageNewMethodCall(service, objectPath, interfaceName, "Notify");
         if (!call) return false;
-        DBusIter args, actions, hints;
-        api->messageIterInitAppend(call, &args);
-        appendString(*api, &args, s.appName);
-        api->messageIterAppendBasic(&args, typeUint32, &replaces);
-        appendString(*api, &args, "");     // app_icon: the image-data hint carries it
-        appendString(*api, &args, n.title); // summary
-        appendString(*api, &args, n.text);  // body (plain: servers that read markup see none in most text)
-        api->messageIterOpenContainer(&args, typeArray, "s", &actions);
-        appendString(*api, &actions, "default"); // the tap
-        appendString(*api, &actions, "");
-        api->messageIterCloseContainer(&args, &actions);
-        api->messageIterOpenContainer(&args, typeArray, "{sv}", &hints);
-        if (!s.image.empty()) appendImage(*api, &hints, s);
-        api->messageIterCloseContainer(&args, &hints);
-        const std::int32_t expire = -1; // the server's default
-        api->messageIterAppendBasic(&args, typeInt32, &expire);
+        ArgumentWriter args{*api, call};
+        args.string(s.appName);
+        args.basic(typeUint32, replaces);
+        args.string("");      // app_icon: the image-data hint carries it
+        args.string(n.title); // summary
+        args.string(n.text);  // body (plain: servers that read markup see none in most text)
+        args.container(typeArray, "s", [&] {
+            args.string("default"); // the tap
+            args.string("");
+        });
+        args.container(typeArray, "{sv}", [&] {
+            if (!s.image.empty()) appendImage(args, s);
+        });
+        args.basic(typeInt32, std::int32_t{-1}); // expires when the server says
+        if (!args.ok()) {
+            api->messageUnref(call);
+            log::warn("notifications: no memory for the notification \"{}\"", n.tag);
+            return false;
+        }
 
         DBusErrorHolder error{*api};
         DBusMessage* reply = api->connectionSendWithReplyAndBlock(s.connection, call, callTimeoutMs, error.get());
@@ -481,15 +523,16 @@ void cancel(std::string_view tag) {
         const std::scoped_lock lock{s.mutex};
         const auto it = std::ranges::find_if(s.ids, [&](const auto& e) { return e.second == tag; });
         if (it == s.ids.end()) return;
-        std::uint32_t id = it->first;
+        const std::uint32_t id = it->first;
         s.ids.erase(it);
         DBusMessage* call = api->messageNewMethodCall(service, objectPath, interfaceName, "CloseNotification");
         if (!call) return;
-        DBusIter args;
-        api->messageIterInitAppend(call, &args);
-        api->messageIterAppendBasic(&args, typeUint32, &id);
-        api->connectionSend(s.connection, call, nullptr); // no reply needed
-        api->connectionFlush(s.connection);
+        ArgumentWriter args{*api, call};
+        args.basic(typeUint32, id);
+        if (args.ok()) {
+            api->connectionSend(s.connection, call, nullptr); // no reply needed
+            api->connectionFlush(s.connection);
+        }
         api->messageUnref(call);
     }
     s.wake();

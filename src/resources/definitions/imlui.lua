@@ -1137,6 +1137,7 @@ function culling() end
 ---@field injectMouse fun(x: number, y: number, down?: boolean, wheel?: number)
 ---@field injectKey fun(key: string, down: boolean, ctrl?: boolean, shift?: boolean, alt?: boolean)
 ---@field injectLifecycle fun(event: "background"|"foreground"|"lowMemory"|"terminating", ms?: number) The OS's lifecycle event after `ms` milliseconds (0: once the current call is over), as a phone sends it (UI tests, tools).
+---@field injectDeviceLoss fun(failures?: integer) Loses the graphics device once the current call is over, as a driver update does; the renderer starts again after `failures` (default 0) tries that fail (tests, tools).
 ---@field injectText fun(text: string) Typed characters (UTF-8) for the focused text field (UI tests), as a backend's text input.
 ---@field injectSafeArea fun(top?: number, right?: number, bottom?: number, left?: number) The safe area's insets in dp from the next frame on, in place of the platform's (UI tests); no arguments: the platform's again.
 ---@field injectKeyboard fun(height?: number) An on-screen keyboard `height` dp high, shown, from the next frame on, in place of the platform's (UI tests); no argument: the platform's again.

@@ -929,6 +929,9 @@ What works differently:
 
 - **Storage**: `ui.storage` keeps its files in the browser (IndexedDB), for this site and this user. A write reaches it a
   moment later, so one made as the page closes may be lost. In a private window the files last as long as the page.
+  A file the browser can't store is a warning in its console.
+- **Graphics**: a browser may take them from a page (a GPU reset, too many pages with WebGL). The app draws again once it
+  gets them back; after three seconds without them the page asks the user to reload it.
 - **Clipboard**: copying works as elsewhere (on `https` and `localhost`). A page can't read the system's clipboard when
   it wants to, so the user pastes with Ctrl+V; `clipboardText()` is the last text copied or pasted in the app.
 - **Files**: `pickFile` shows the browser's picker and gives the path of a copy in memory. `pickSaveFile` asks nothing, and

@@ -1897,8 +1897,9 @@ and drawn as a texture. It's drawn at its natural size times the DPI scale (one 
 | `implicitWidth`, `implicitHeight` | number | `0` | *Read-only.* The image's size in pixels (dp at its natural size); 0 until it's ready. |
 
 Images are PNG or JPEG, at most 16384 pixels on a side and 256 MiB of pixels (4 bytes each, 8192 x 8192:
-`maxImageBytes`); a larger one is undecodable, found from its header before anything is decoded. A missing or
-undecodable file is reported once in the error overlay (`Image: image 'app:/logo.png' not found`) and drawn as a
+`maxImageBytes`); a larger one is undecodable, found from its header before anything is decoded. On a
+device whose textures can't be that long (some phones and browsers: 4096 or 8192 pixels) a longer one is an error too. A
+missing or undecodable file is reported once in the error overlay (`Image: image 'app:/logo.png' not found`) and drawn as a
 placeholder, 48dp unless sized, by the skin (`Skin::brokenImage`): under Material a `surfaceContainerHighest` box
 with a broken-image icon, under Fluent the standard control fill.
 

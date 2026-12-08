@@ -72,6 +72,9 @@ struct NativeHooks {
     /// "foreground", "lowMemory", "terminating") after `seconds` (0: as soon as the current Lua call is over), for UI
     /// tests and tools. `state` is the calling thread. False for a name it doesn't know.
     std::function<bool(lua::State* state, std::string_view event, double seconds)> lifecycle;
+    /// native.injectDeviceLoss(failures): loses the window's graphics device, as far as imlui is concerned, as soon as
+    /// the current Lua call is over; the first `failures` tries to start the renderer again fail. Empty: no window.
+    std::function<void(int failures)> deviceLoss;
     /// The renderer the window runs on (native.renderer()); empty, or nullopt, before the window opens and without
     /// one (the test harness): renderer() is nil then.
     std::function<std::optional<platform::RendererInfo>()> renderer;
@@ -926,6 +929,17 @@ constexpr NativeFn nativeFns[] = {
          if (!fn(state, name, ms / 1000.0))
              lua::error(state, "injectLifecycle: unknown event '" + name +
                                    "' (background, foreground, lowMemory or terminating)");
+         return 0;
+     }},
+    // injectDeviceLoss([failures]): the graphics device lost and the renderer started again (for tests and tools).
+    {"injectDeviceLoss",
+     [](lua::State* state) -> int {
+         const double failures = lua::isnumber(state, 1) ? lua::tonumber(state, 1) : 0.0;
+         if (!(failures >= 0.0 && failures <= 1000.0))
+             lua::error(state, "injectDeviceLoss: the number of failures must be between 0 and 1000");
+         auto& fn = hostHooks(state).deviceLoss;
+         if (!fn) lua::error(state, "injectDeviceLoss: this host has no window");
+         fn(static_cast<int>(failures));
          return 0;
      }},
     // The window's caption actions (imlui.ui.window_controls): the host minimizes, maximizes and restores after the

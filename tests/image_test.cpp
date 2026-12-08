@@ -106,6 +106,20 @@ std::string pngHeader(std::uint32_t width, std::uint32_t height, int bitDepth = 
     return png;
 }
 
+/// A whole `width` x 1 RGBA PNG, of transparent pixels.
+std::string pngRow(std::uint16_t width) {
+    const std::string row(1 + std::size_t{width} * 4, '\0'); // the filter's type, then the pixels
+    const auto bytes = [](std::size_t v, std::initializer_list<int> shifts) {
+        std::string out;
+        for (const int shift : shifts) out += static_cast<char>((v >> shift) & 0xFF);
+        return out;
+    };
+    // zlib's header and one stored block; its checksum and the chunks' aren't checked.
+    const std::string data = "\x78\x01\x01" + bytes(row.size(), {0, 8}) + bytes(~row.size(), {0, 8}) + row + "sum.";
+    return pngHeader(width, 1) + bytes(data.size(), {24, 16, 8, 0}) + "IDAT" + data + "crc." +
+           bytes(0, {24, 16, 8, 0}) + "IEND" + "crc.";
+}
+
 /// A mount over tests/data that counts its reads.
 class CountingMount final : public Mount {
 public:
@@ -495,6 +509,51 @@ TEST(ImageCache, DeletedTexturesLeaveTheBackendsTextureList) {
     texture->SetStatus(ImTextureStatus_Destroyed);
     cache.collect(); // deletes it
     EXPECT_FALSE(listed(texture));
+    clearFrameRequests();
+}
+
+// An image longer than the device's textures can be fails with an error (the renderer would end the app over it).
+TEST(ImageCache, FailsImagesLongerThanTheDevicesTextures) {
+    test::TempDir dir;
+    dir.write("long.png", pngRow(ImageCache::guaranteedTextureSize));
+    dir.write("longer.png", pngRow(ImageCache::guaranteedTextureSize + 1));
+    test::HeadlessFrame h;
+    h.resources().mount("app:/", std::make_shared<DirectoryMount>(dir.path()));
+    ImageCache& cache = h.images();
+    int asked = 0;
+    cache.setMaxTextureSize([&asked] { return ++asked, ImageCache::guaranteedTextureSize; });
+
+    const auto& fits = cache.get("app:/long.png");
+    EXPECT_TRUE(fits.ready()) << fits.error();
+    EXPECT_EQ(asked, 0) << "every device has textures that long";
+    const auto& longer = cache.get("app:/longer.png");
+    EXPECT_FALSE(longer.ready());
+    EXPECT_EQ(longer.error(), "image 'app:/longer.png': too large for the graphics device (2049 x 1 pixels; at most "
+                              "2048 a side)");
+    EXPECT_EQ(longer.texture()._TexData, nullptr);
+
+    cache.clear();
+    cache.setMaxTextureSize([] { return 4096; });
+    EXPECT_TRUE(cache.get("app:/longer.png").ready()) << "another device";
+}
+
+// What a renderer that starts again after its device was lost leaves: textures destroyed, without pixels to upload.
+TEST(ImageCache, ClearDeletesTexturesThatWentWithTheDevice) {
+    test::HeadlessFrame h;
+    h.resources().mount("app:/", std::make_shared<DirectoryMount>(IMLUI_TEST_DATA_DIR));
+    ImageCache& cache = h.images();
+    ImTextureData* texture = cache.get("app:/rgba_4x2.png").texture()._TexData;
+    ASSERT_NE(texture, nullptr);
+    texture->SetTexID(ImTextureID{42}); // pretend a backend uploaded it
+    texture->SetStatus(ImTextureStatus_OK);
+    cache.collect(); // frees the pixels
+    ASSERT_EQ(texture->Pixels, nullptr);
+    texture->SetTexID(imgui::invalidTextureId);
+    texture->SetStatus(ImTextureStatus_Destroyed);
+
+    cache.clear();
+    EXPECT_EQ(cache.textureCount(), 0u) << "none waits for a backend that no longer knows it";
+    EXPECT_TRUE(cache.get("app:/rgba_4x2.png").ready());
     clearFrameRequests();
 }
 
