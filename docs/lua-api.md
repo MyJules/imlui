@@ -1470,7 +1470,8 @@ Text { text = function() return loading.state == "pending" and "Loading..." or "
 - **Hot reload.** Futures and coroutines belong to the Lua state and die with it. A C++ future that settles after a
   reload settles only on the C++ side; a C++ future that was waiting on a Lua future is cancelled.
 - `await` yields, so it works where a coroutine can yield: through `pcall`, `xpcall` and metamethods, not inside a
-  C function such as a `table.sort` comparator (that raises `attempt to yield across a C-call boundary`). An async
+  C function such as a `table.sort` comparator (that raises `attempt to yield across a C-call boundary`, and the future
+  isn't consumed; one that settled already needs no yield, so `await` returns its values there too). An async
   function's body must not call `coroutine.yield` itself (its future fails).
 
 ## Scaling and zoom
