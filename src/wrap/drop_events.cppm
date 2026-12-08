@@ -24,6 +24,7 @@ export module imlui.platform.drop_events;
 import std;
 
 import imlui.input.drop_input;
+import imlui.platform.clipboard;
 
 export namespace imlui::platform {
 
@@ -106,8 +107,7 @@ bool forwardDropEvent(const SDL_Event& event) {
     case SDL_EVENT_DROP_COMPLETE: {
         drop::Content content = std::exchange(dropContent, {});
         // A browser gives the text whole, with the line ends of the program it comes from.
-        for (std::size_t at = 0; (at = content.text.find("\r\n", at)) != std::string::npos;)
-            content.text.erase(at, 1);
+        content.text = withNewlines(std::move(content.text));
         if (std::exchange(hasContent, false) && event.drop.windowID != 0)
             drop::dropped(positionOf(event.drop), std::move(content));
         else

@@ -35,6 +35,8 @@ export namespace imlui::platform {
 /// Puts `text` on the clipboard in place of what it holds (an empty one clears it); up to its first zero byte. False
 /// when the system refuses.
 bool setClipboardText(const std::string& text);
+/// `text` with "\n" in place of Windows' "\r\n", for text from other programs.
+[[nodiscard]] std::string withNewlines(std::string text);
 /// Whether the clipboard holds text (not ""). Doesn't read it: Android tells the user when a program does.
 [[nodiscard]] bool hasClipboardText();
 
@@ -84,16 +86,20 @@ bool inMemory() { return clipboard().injected || clipboard().memoryOnly || !SDL_
 
 } // namespace
 
+std::string withNewlines(std::string text) {
+    std::size_t to = 0;
+    for (std::size_t from = 0; from < text.size(); ++from)
+        if (text[from] != '\r' || from + 1 == text.size() || text[from + 1] != '\n') text[to++] = text[from];
+    text.resize(to);
+    return text;
+}
+
 std::string clipboardText() {
     Clipboard& c = clipboard();
     c.asked = true;
     if (inMemory()) return c.memory;
     const std::unique_ptr<char, decltype(&SDL_free)> text{SDL_GetClipboardText(), &SDL_free}; // "" on an error
-    std::string out = text ? text.get() : "";
-    // Windows' line ends, and those other programs there leave on the clipboard.
-    for (std::size_t at = 0; (at = out.find("\r\n", at)) != std::string::npos;)
-        out.erase(at, 1);
-    return out;
+    return withNewlines(text ? text.get() : ""); // Windows' line ends, and those other programs there leave
 }
 
 bool setClipboardText(const std::string& text) {

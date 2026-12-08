@@ -9,7 +9,7 @@
 // reaches nobody.
 //
 // SDL has no dialogs in a browser, so there this module shows the browser's own (web/imlui.lib.js). A page gets files,
-// not paths: those chosen are copied into the file system, which is in memory, each dialog's in a folder of its own.
+// not paths: those chosen are copied into the file system, which is in memory.
 // Not every browser has a dialog to name a file to write: SaveFile answers at once with a path that ends in the name
 // suggested, and writing that file downloads it (imlui.platform.user_file).
 module;
@@ -23,7 +23,10 @@ module;
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
 // web/imlui.lib.js
-extern "C" bool imlui_web_pick_files(int dialog, const char* folder, const char* accept, bool many);
+extern "C" {
+int imlui_web_new_folder();
+bool imlui_web_pick_files(int dialog, const char* accept, bool many);
+}
 #endif
 
 export module imlui.platform.file_dialogs;
@@ -149,30 +152,6 @@ std::string utf8(const fs::path& p) {
 }
 
 #if defined(__EMSCRIPTEN__)
-/// Holds a folder for each dialog, named by its number, with the files chosen there or written to its path.
-constexpr std::string_view filesFolder = "/files";
-
-/// Frees the files of the oldest dialogs, so that an app that opens file after file doesn't keep them all in memory. A
-/// script may have kept their paths, so only past 256 MB, and never the newest dialog's.
-void freeOldFiles() {
-    constexpr std::uintmax_t budget = std::uintmax_t{256} << 20;
-    std::error_code ec;
-    std::map<std::uintptr_t, fs::path, std::greater<>> newestFirst;
-    for (fs::directory_iterator it{filesFolder, ec}, end; !ec && it != end; it.increment(ec)) {
-        const std::string name = it->path().filename().string();
-        std::uintptr_t number = 0;
-        if (std::from_chars(name.data(), name.data() + name.size(), number).ec == std::errc{})
-            newestFirst.emplace(number, it->path());
-    }
-    std::uintmax_t total = 0;
-    for (bool newest = true; const fs::path& folder : newestFirst | std::views::values) {
-        for (fs::recursive_directory_iterator it{folder, ec}, end; !ec && it != end; it.increment(ec))
-            if (it->is_regular_file(ec)) total += it->file_size(ec);
-        if (!newest && (total > budget || fs::is_empty(folder, ec))) fs::remove_all(folder, ec);
-        newest = false;
-    }
-}
-
 /// The name of a file to save that got none, or no plain one: "untitled", with the first extension there is.
 std::string nameToSave(const FileDialogRequest& request) {
     const std::string name = request.name.substr(request.name.find_last_of('/') + 1); // npos + 1 is 0
@@ -202,18 +181,11 @@ void showInBrowser(const FileDialogRequest& request, std::uintptr_t number) {
         finish(number, std::unexpected{std::string{"a browser gives an app files, not folders"}});
         return;
     }
-    freeOldFiles();
-    const std::string folder = std::format("{}/{}", filesFolder, number);
-    std::error_code ec;
-    if (!fs::create_directories(folder, ec)) {
-        finish(number, std::unexpected{std::format("can't make the folder '{}': {}", folder, ec.message())});
-        return;
-    }
     if (request.kind == FileDialogKind::SaveFile) {
-        finish(number, std::vector{folder + '/' + nameToSave(request)});
+        finish(number, std::vector{std::format("/files/{}/{}", imlui_web_new_folder(), nameToSave(request))});
         return;
     }
-    if (!imlui_web_pick_files(static_cast<int>(number), folder.c_str(), acceptList(request.filters).c_str(),
+    if (!imlui_web_pick_files(static_cast<int>(number), acceptList(request.filters).c_str(),
                               request.kind == FileDialogKind::OpenFiles))
         finish(number, std::unexpected{std::string{"a browser shows one only right after a click or a key"}});
 }

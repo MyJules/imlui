@@ -1111,8 +1111,8 @@ the disk:
 - `writeFile` **downloads** the file, under the last part of its path, **each time**, also for a path from `pickFile`: the
   page can't change the file the user picked. So save when the user asks to, not at every change. `true` means
   the browser has the file; the user may still refuse the download. `readFile` gives what was written.
-- A path is good until the page closes, but copies need memory: past 256 MB, the next dialog drops those of the oldest
-  ones (`readFile` then fails; `writeFile` still works). Read a file when it is picked.
+- A path is good until the page closes, but copies need memory: past 256 MB, the next dialog or drop frees the
+  oldest ones (`readFile` then fails; `writeFile` still works). Read a file when it is picked or dropped.
 - `readFile` returns `nil` and a message for a file of 1 GB or more. One of several hundred MB may not fit in the app's
   memory (2 GB), and then `readFile` may also raise `not enough memory`.
 

@@ -36,7 +36,7 @@ struct Frame {
 };
 /// Whether take() has something to say.
 [[nodiscard]] inline bool waiting();
-/// What happened since the last call: a drop is seen once, a drag until it leaves.
+/// What happened since the last call: each drop is seen once, the oldest first, a drag until it leaves.
 [[nodiscard]] Frame take();
 
 /// Something in the app takes drops: the system is told (cheap after the first call).
@@ -57,7 +57,9 @@ namespace imlui::drop {
 
 struct DropState {
     Frame now;
-    std::optional<Frame> drop; ///< dropped and not taken yet: apart from `now`, the next drag may have entered since
+    /// Dropped and not taken yet. Apart from `now`: the next drag may have entered since. Several: a browser reads files
+    /// while the page shows no frames.
+    std::vector<Frame> drops;
     bool wanted = false;
     void (*handler)(bool) = nullptr;
 };
@@ -65,7 +67,7 @@ DropState state;
 
 void setWanted(bool wanted);
 
-inline bool waiting() { return state.now.over || state.drop.has_value(); }
+inline bool waiting() { return state.now.over || !state.drops.empty(); }
 
 inline void wantDrops() {
     if (!state.wanted) [[unlikely]]
@@ -90,12 +92,14 @@ void leave() { state.now = {}; }
 
 void dropped(ImVec2 at, Content content) {
     state.now = {};
-    state.drop = Frame{.over = true, .at = at, .content = std::move(content)};
+    state.drops.push_back({.over = true, .at = at, .content = std::move(content)});
 }
 
 Frame take() {
-    if (state.drop) return *std::exchange(state.drop, std::nullopt);
-    return state.now;
+    if (state.drops.empty()) return state.now;
+    Frame first = std::move(state.drops.front());
+    state.drops.erase(state.drops.begin());
+    return first;
 }
 
 void unwantDrops() { setWanted(false); }
@@ -106,7 +110,7 @@ void setWantHandler(void (*handler)(bool wanted)) { state.handler = handler; }
 
 void reset() {
     state.now = {};
-    state.drop.reset();
+    state.drops.clear();
     setWanted(false);
 }
 
