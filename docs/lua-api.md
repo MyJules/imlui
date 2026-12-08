@@ -1177,7 +1177,7 @@ dateLocale {
 | `hour24` | the OS's, else `false` | The 24-hour clock. |
 | `timeSeparator` | `":"` | |
 | `am`, `pm` | `"AM"`, `"PM"` | |
-| `months`, `monthsShort` | English | 12 names. Short ones left out are the first three characters of `months`. |
+| `months`, `monthsShort` | English | 12 names. Short ones left out are the first three characters of `months`, more where two begin the same (`juin`, `juil`). |
 | `weekdays`, `weekdaysShort`, `weekdaysNarrow` | English | 7 names, from Sunday (as `os.date("*t").wday` counts). Short ones left out are the first three characters of `weekdays`, narrow ones (a calendar's columns) the first. |
 | `ok`, `cancel`, `clear`, `goToToday`, `enterTime`, `hour`, `minute`, `second` | `"OK"`, `"Cancel"`, `"Clear"`, `"Go to today"`, `"Enter time"`, `"Hour"`, `"Minute"`, `"Second"` | The words the popups show. |
 

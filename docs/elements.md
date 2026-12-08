@@ -2333,7 +2333,8 @@ can hold it. `os.date("%Y-%m-%d")` is today; `date:match("(%d+)-(%d+)-(%d+)")` t
 by a tab switched with a `Shortcut`, reads it when it shows again, unless the value was set to another one meanwhile), in
 the order of the locale's format and leniently: any separators (`12/7/26`, `12-07-2026`), none (`12072026`), without a year (this one), with the
 month's name (`7 dec`), or as `YYYY-MM-DD`. What isn't a date that can be picked stays in the field with the error
-colors and `onRejected` is called; the value stays. Escape brings the value's text back.
+colors and `onRejected` is called; the value stays. Escape brings the value's text back. The text the field writes itself is always
+read back, in any language; a word that names a weekday and a month (`mar` in Spanish) is taken for what gives a date.
 
 **The popup.** It opens by the field's icon or the Down key, for a finger by a tap anywhere on the field: the on-screen
 keyboard would cover what the popup is for. The keyboard focus is on the selected day (else today): the arrows move by

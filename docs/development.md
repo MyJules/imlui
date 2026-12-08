@@ -660,7 +660,7 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   taken and a diff under `imlui_tests-snapshots/` in the working folder; `IMLUI_UPDATE_SNAPSHOTS=1` writes the golden
   images instead (look at them before committing).
 - The date and time pickers: `calendar_test.cpp` covers the calendar's logic (ISO strings, leap years, the years 1 and
-  9999, every month's grid, what is read from a typed text and that a written date reads back, the locale's layers);
+  9999, every month's grid, what is read from a typed text and that a written date reads back, every day of a year in several languages, the locale's layers);
   `date_time_snapshot_test.cpp` compares both designs, light and dark, on a desktop and on a 360dp phone, with golden
   PNGs, and checks that the popups' parts stay in small, zoomed and turned windows, the safe area and above the
   keyboard, and that a theme change under an open popup works; `picker_reload_test.cpp` reloads the script with a popup

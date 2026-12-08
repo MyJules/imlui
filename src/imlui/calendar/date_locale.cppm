@@ -17,7 +17,8 @@ enum class Weekday { Sunday, Monday, Tuesday, Wednesday, Thursday, Friday, Satur
 
 /// What a script sets of a Locale; unset keeps what it is over.
 struct LocaleOptions {
-    /// 12 names each. Short ones not given with the full ones are their first three characters.
+    /// 12 names each. Short ones not given with the full ones are their first three characters, more where two months
+    /// begin the same.
     std::optional<std::vector<std::string>> months, monthsShort;
     /// 7 names each, from Sunday. Short and narrow ones not given with the full ones are their first three characters
     /// and their first.
@@ -99,6 +100,18 @@ void setNames(std::array<std::string, N>& out, const std::optional<std::vector<s
     if (names && names->size() == N) std::ranges::copy(*names, out.begin());
 }
 
+/// The first three characters of each month, more where another begins the same ("juin" and "juil").
+void setShortMonths(std::array<std::string, 12>& out, const std::vector<std::string>& full) {
+    if (full.size() != out.size()) return;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const auto same = [&](const std::string& other) { return &other != &full[i] && other.starts_with(out[i]); };
+        int count = 3;
+        do
+            out[i] = firstCharacters(full[i], count++);
+        while (out[i] != full[i] && std::ranges::any_of(full, same));
+    }
+}
+
 /// setNames(), or when they aren't given while the full ones are: the first `count` characters of those.
 template <std::size_t N>
 void setShortNames(std::array<std::string, N>& out, const std::optional<std::vector<std::string>>& names,
@@ -130,7 +143,8 @@ std::vector<std::string> problemsOf(const LocaleOptions& o) {
 
 Locale applied(Locale base, const LocaleOptions& o) {
     setNames(base.months, o.months);
-    setShortNames(base.monthsShort, o.monthsShort, o.months, 3);
+    if (o.months && !o.monthsShort) setShortMonths(base.monthsShort, *o.months);
+    setNames(base.monthsShort, o.monthsShort);
     setNames(base.weekdays, o.weekdays);
     setShortNames(base.weekdaysShort, o.weekdaysShort, o.weekdays, 3);
     setShortNames(base.weekdaysNarrow, o.weekdaysNarrow, o.weekdays, 1);

@@ -164,6 +164,110 @@ TEST(CalendarTest, AWrittenDateReadsBack) {
     }
 }
 
+// So does every day of a year in other languages, where a short weekday may be a month's name too ("mar": martes, marzo),
+// names begin alike (juin, juillet) or hold spaces, hyphens and digits ("segunda-feira", "Tháng 3").
+TEST(CalendarTest, AWrittenDateReadsBackInEveryLanguage) {
+    using Names = std::vector<std::string>;
+    struct Language {
+        std::string_view name;
+        Names months, monthsShort, weekdays, weekdaysShort;
+    };
+    const std::vector<Language> languages{
+        {"Spanish",
+         {"enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+          "noviembre", "diciembre"},
+         {"ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"},
+         {"domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"},
+         {"dom", "lun", "mar", "mié", "jue", "vie", "sáb"}},
+        {"Italian",
+         {"gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre",
+          "novembre", "dicembre"},
+         {"gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"},
+         {"domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"},
+         {"dom", "lun", "mar", "mer", "gio", "ven", "sab"}},
+        {"French",
+         {"janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre",
+          "décembre"},
+         {"janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."},
+         {"dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"},
+         {"dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."}},
+        {"Portuguese",
+         {"janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+          "novembro", "dezembro"},
+         {"jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."},
+         {"domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"},
+         {"dom.", "seg.", "ter.", "qua.", "qui.", "sex.", "sáb."}},
+        {"Vietnamese",
+         {"Tháng 1", "Tháng 2", "Tháng 3", "Tháng 4", "Tháng 5", "Tháng 6", "Tháng 7", "Tháng 8", "Tháng 9", "Tháng 10",
+          "Tháng 11", "Tháng 12"},
+         {"Thg 1", "Thg 2", "Thg 3", "Thg 4", "Thg 5", "Thg 6", "Thg 7", "Thg 8", "Thg 9", "Thg 10", "Thg 11", "Thg 12"},
+         {"Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"},
+         {"CN", "Th 2", "Th 3", "Th 4", "Th 5", "Th 6", "Th 7"}},
+    };
+    for (const Language& language : languages) {
+        for (const bool given : {true, false}) {
+            LocaleOptions o;
+            o.months = language.months;
+            o.weekdays = language.weekdays;
+            if (given) {
+                o.monthsShort = language.monthsShort;
+                o.weekdaysShort = language.weekdaysShort;
+            }
+            Locale l = applied({}, o);
+            for (const std::string_view format :
+                 {"dd/MM/yyyy", "d MMM yyyy", "d MMMM yyyy", "d MMM yy", "MMM d, yyyy", "yyyy MMM dd", "EEE dd/MM/yyyy",
+                  "EEE d MMM yyyy", "d MMM yyyy EEE", "EEEE, d 'de' MMMM 'de' yyyy", "d MMM", "EEE d MMM"}) {
+                l.dateFormat = format;
+                int wrong = 0;
+                std::string first;
+                for (Date d = date(2026, 1, 1); d < date(2027, 1, 1); d = addDays(d, 1)) {
+                    const std::string text = formatDate(d, l.dateFormat, l);
+                    if (parsed(text, l) == iso(d)) continue;
+                    if (wrong++ == 0) first = std::format("\"{}\" is read as {}", text, parsed(text, l));
+                }
+                EXPECT_EQ(wrong, 0) << language.name << (given ? "" : ", derived") << ", " << format << ": " << first;
+            }
+        }
+    }
+}
+
+// A word that is a weekday's and a month's name, in what a user types.
+TEST(CalendarTest, AWeekdaysNameMayBeAMonths) {
+    LocaleOptions o;
+    o.months = {"enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+                "noviembre", "diciembre"};
+    o.weekdays = {"domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"};
+    o.dateFormat = "dd/MM/yyyy";
+    Locale l = applied({}, o);
+    EXPECT_EQ(parsed("6 mar 2026", l), "2026-03-06");
+    EXPECT_EQ(parsed("6 MAR", l), "2026-03-06");
+    EXPECT_EQ(parsed("mar 6 ene 2026", l), "2026-01-06");
+    EXPECT_EQ(parsed("mar 4 mar 2026", l), "2026-03-04"); // a weekday left from before an edit
+    EXPECT_EQ(parsed("mar 06/01/2026", l), "2026-01-06");
+    EXPECT_EQ(parsed("mar 06012026", l), "2026-01-06");
+    EXPECT_EQ(parsed("6 ene mayo 2026", l), "none");
+    l.dateFormat = "EEE dd/MM/yyyy"; // a weekday first here, when that gives a date
+    EXPECT_EQ(parsed("mar 7/1", l), "2026-01-07");
+    EXPECT_EQ(parsed("6 mar 2026", l), "2026-03-06");
+    o.weekdays = {"domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"};
+    o.dateFormat = "EEEE, d 'de' MMMM 'de' yyyy";
+    EXPECT_EQ(parsed("Segunda-feira, 6 de enero de 2026", applied({}, o)), "2026-01-06");
+    EXPECT_EQ(parsed("segunda 6 enero", applied({}, o)), "2026-01-06");
+    EXPECT_EQ(parsed("March 2026", withFormat("MMMM yyyy")), "none"); // no day in it
+}
+
+// Short names taken from the full ones tell them apart; those that begin alike are longer.
+TEST(CalendarTest, DerivedShortNamesDiffer) {
+    LocaleOptions o;
+    o.months = {"janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+                "novembre", "décembre"};
+    const Locale l = applied({}, o);
+    EXPECT_EQ(l.monthsShort, (std::array<std::string, 12>{"jan", "fév", "mar", "avr", "mai", "juin", "juil", "aoû",
+                                                          "sep", "oct", "nov", "déc"}));
+    EXPECT_EQ(parsed("6 juil 2026", l), "2026-07-06");
+    EXPECT_EQ(parsed("6 jui 2026", l), "none"); // June or July
+}
+
 TEST(CalendarTest, Times) {
     Locale l;
     EXPECT_EQ(formatTime({0, 5, 0}, l, false), "12:05 AM");
