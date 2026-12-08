@@ -836,6 +836,23 @@ TEST(FontCheck, CharacterMapsMapOnlyToGlyphsTheFontHas) {
     f.segments[1].rangeOffset = 0x7000;
     EXPECT_EQ(problem(f), "(accepted)");
 
+    // Format 4, idRangeOffset with an idDelta: stb_truetype adds it to an entry, modulo 65536, unless the entry is 0.
+    f = validFormat4();
+    f.segments[1].delta = 1; // the entries 1-3 are glyphs 2-4: 4 is past the last glyph
+    EXPECT_EQ(problem(f), missing);
+    f.segments[1].delta = 0x7000; // far past the last glyph (found by the `font` fuzz target)
+    EXPECT_EQ(problem(f), missing);
+    f.glyphIds = {0, 0, 0}; // no glyph, whatever the delta
+    EXPECT_EQ(problem(f), "(accepted)");
+    f.glyphIds = {1, 0, 2};
+    f.segments[1].delta = 1;
+    EXPECT_EQ(problem(f), "(accepted)");
+    f.glyphIds = {0x9001, 0x9002, 0x9003}; // past the last glyph before the delta, glyphs 1-3 after it
+    f.segments[1].delta = 0x7000;
+    EXPECT_EQ(problem(f), "(accepted)");
+    f.glyphIds[2] = 0x9004;
+    EXPECT_EQ(problem(f), missing);
+
     // Format 4, idDelta: 0-1 map to glyphs 3-4, and 4 is past the last glyph; a wrap past 0xFFFF reaches it too.
     f = validFormat4();
     f.segments[0].delta = 3u - '0';

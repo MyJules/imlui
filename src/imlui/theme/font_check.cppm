@@ -339,8 +339,9 @@ Problem checkCff(const Reader& r, Table table, std::size_t glyphs) {
 
 /// Format 4 (segment mapping to delta values), as stbtt_FindGlyphIndex reads it: the binary search over the segments
 /// trusts the header's searchRange / entrySelector / rangeShift, and a segment with an idRangeOffset reads the glyph
-/// from glyphIdArray at an offset nothing checks. Every glyph a segment can map to must be below `glyphs`.
-Problem checkCmap4(const Reader& r, std::size_t at, std::size_t length, std::size_t glyphs) {
+/// from glyphIdArray at an offset nothing checks. Only that the lookups stay inside the subtable: drawableGlyphs() asks
+/// for every code point the format has, and tells when one maps to a glyph the font doesn't have.
+Problem checkCmap4(const Reader& r, std::size_t at, std::size_t length) {
     const std::string broken = "the character map is broken";
     const std::size_t segments = r.u16(at + 6) >> 1;
     if (segments == 0) return broken; // the search reads segment 0 anyway
@@ -357,35 +358,23 @@ Problem checkCmap4(const Reader& r, std::size_t at, std::size_t length, std::siz
         furthest += searchRange >> k;
     if (furthest >= segments) return broken;
 
-    // The glyphIdArray entries with a glyph index past the font's, counted per byte offset and parity, so each
-    // segment's run of entries is checked at once: bad(q0, q1) = entries at q0, q0 + 2, ..., q1.
-    std::vector<std::uint32_t> badBefore(length + 2, 0); // badBefore[q + 2] = badBefore[q] + (entry at q is bad)
-    for (std::size_t q = 0; q + 2 <= length; ++q)
-        badBefore[q + 2] = badBefore[q] + (r.u16(at + q) >= glyphs ? 1u : 0u);
-    const std::size_t ends = 14, starts = 16 + 2 * segments, deltas = 16 + 4 * segments,
-                      rangeOffsets = 16 + 6 * segments;
+    const std::size_t ends = 14, starts = 16 + 2 * segments, rangeOffsets = 16 + 6 * segments;
     for (std::size_t i = 0; i < segments; ++i) {
         const std::size_t first = r.u16(at + starts + 2 * i), last = r.u16(at + ends + 2 * i);
         if (first > last) continue; // no code point matches it
         const std::size_t span = last - first;
         const std::size_t rangeOffset = r.u16(at + rangeOffsets + 2 * i);
-        if (rangeOffset == 0) {
-            // glyph = (code point + idDelta) mod 65536: a contiguous run that may wrap past 0xFFFF.
-            const std::size_t low = (first + r.u16(at + deltas + 2 * i)) & 0xFFFF;
-            const std::size_t high = low + span > 0xFFFF ? 0xFFFF : low + span;
-            if (high >= glyphs) return "the character map maps to glyphs the font doesn't have";
-            continue;
-        }
+        if (rangeOffset == 0) continue; // the glyph is computed from the code point: nothing more is read
         // The entries for first..last start rangeOffset bytes past this segment's idRangeOffset.
-        const std::size_t q0 = rangeOffsets + 2 * i + rangeOffset, q1 = q0 + 2 * span;
-        if (q1 + 2 > length) return broken;
-        if (badBefore[q1 + 2] != badBefore[q0]) return "the character map maps to glyphs the font doesn't have";
+        if (rangeOffsets + 2 * i + rangeOffset + 2 * span + 2 > length) return broken;
     }
     return std::nullopt;
 }
 
+constexpr std::string_view missingGlyphs = "the character map maps to glyphs the font doesn't have";
+
 /// The character map stb_truetype picks (the last Unicode one) and its subtable. Every glyph index it can return
-/// must be below `glyphs`: the metrics (hmtx) and CFF lookups use it without a check.
+/// must be below `glyphs`: the metrics (hmtx) and CFF lookups use it without a check. (Format 4's: drawableGlyphs().)
 Problem checkCmap(const Reader& r, Table cmap, std::size_t glyphs) {
     if (cmap.length < 4) return "table 'cmap' is broken";
     const std::uint32_t count = r.u16(cmap.offset + 2);
@@ -416,16 +405,15 @@ Problem checkCmap(const Reader& r, Table cmap, std::size_t glyphs) {
     }
     if (needed > length || length > room) return "the character map is broken";
 
-    const std::string missingGlyphs = "the character map maps to glyphs the font doesn't have";
     switch (format) {
     case 0: // one byte per code point below length - 6
         for (std::size_t i = 6; i < length; ++i)
-            if (r.u8(at + i) >= glyphs) return missingGlyphs;
+            if (r.u8(at + i) >= glyphs) return std::string{missingGlyphs};
         break;
-    case 4: return checkCmap4(r, at, length, glyphs);
+    case 4: return checkCmap4(r, at, length);
     case 6:
         for (std::size_t i = 0; i < r.u16(at + 8); ++i)
-            if (r.u16(at + 10 + 2 * i) >= glyphs) return missingGlyphs;
+            if (r.u16(at + 10 + 2 * i) >= glyphs) return std::string{missingGlyphs};
         break;
     default: // 12 and 13: groups of (first code point, last code point, glyph)
         for (std::size_t i = 0; i < r.u32(at + 12); ++i) {
@@ -434,7 +422,7 @@ Problem checkCmap(const Reader& r, Table cmap, std::size_t glyphs) {
             if (first > last) continue; // no code point matches it
             // Format 12 maps the run to consecutive glyphs, 13 all of it to one.
             const std::uint64_t highest = format == 12 ? glyph + (last - first) : glyph;
-            if (highest >= glyphs) return missingGlyphs;
+            if (highest >= glyphs) return std::string{missingGlyphs};
         }
         break;
     }
@@ -724,11 +712,16 @@ bool initFont(const Reader& r, std::size_t font, stbtt::stbtt_fontinfo& info) {
 /// except glyph 0. ImGui reaches glyphs only that way (FontSrcContainsGlyph and FontBakedLoadGlyph take a code point;
 /// so do the fallback and ellipsis characters), and FontBakedLoadGlyph loads nothing for glyph 0, which stands for a
 /// code point the font lacks: glyph 0 is drawn only as a part of a composite glyph. Asking stb_truetype itself picks
-/// the subtable and searches it exactly as ImGui's copy does (checkCmap() found it sound).
-std::vector<int> drawableGlyphs(const stbtt::stbtt_fontinfo& info) {
+/// the subtable and searches it exactly as ImGui's copy does (checkCmap() found its data inside the subtable). nullopt
+/// when a code point maps to a glyph the font doesn't have: stb_truetype's own answer, so it stays right when an update
+/// of it computes glyphs another way (1.27 adds a format 4 segment's idDelta to the glyphIdArray entries too).
+std::optional<std::vector<int>> drawableGlyphs(const stbtt::stbtt_fontinfo& info) {
     std::vector<bool> found(static_cast<std::size_t>(info.numGlyphs));
-    for (int codepoint = 0; codepoint <= lastCodepoint; ++codepoint)
-        found[static_cast<std::size_t>(stbtt::findGlyphIndex(&info, codepoint))] = true; // checkCmap(): < numGlyphs
+    for (int codepoint = 0; codepoint <= lastCodepoint; ++codepoint) {
+        const int glyph = stbtt::findGlyphIndex(&info, codepoint);
+        if (glyph < 0 || glyph >= info.numGlyphs) return std::nullopt;
+        found[static_cast<std::size_t>(glyph)] = true;
+    }
     std::vector<int> glyphs;
     for (std::size_t glyph = 1; glyph < found.size(); ++glyph)
         if (found[glyph]) glyphs.push_back(static_cast<int>(glyph));
@@ -860,16 +853,19 @@ Problem checkSfnt(const Reader& r, std::size_t font) {
         }
         stbtt::stbtt_fontinfo info{};
         if (!initFont(r, font, info)) return "the font can't be read"; // checked: can't happen
-        const std::vector<int> drawable = drawableGlyphs(info);
-        if (auto p = Outlines{r, glyf->offset, std::move(starts), size}.check(drawable)) return p;
-        return checkTops(info, drawable);
+        const std::optional<std::vector<int>> drawable = drawableGlyphs(info);
+        if (!drawable) return std::string{missingGlyphs};
+        if (auto p = Outlines{r, glyf->offset, std::move(starts), size}.check(*drawable)) return p;
+        return checkTops(info, *drawable);
     }
     const auto cff = findTable(r, font, "CFF ");
     if (!cff || cff->offset == 0) return "the font has neither TrueType ('glyf') nor CFF outlines";
     if (auto p = checkCff(r, *cff, glyphs)) return p;
     stbtt::stbtt_fontinfo info{};
     if (!initFont(r, font, info)) return "the CFF table is broken";
-    return checkCharstrings(info, drawableGlyphs(info), size);
+    const std::optional<std::vector<int>> drawable = drawableGlyphs(info);
+    if (!drawable) return std::string{missingGlyphs};
+    return checkCharstrings(info, *drawable, size);
 }
 
 } // namespace
