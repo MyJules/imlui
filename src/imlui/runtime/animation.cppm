@@ -92,9 +92,10 @@ float tween(ImGuiID id, float target, float durationSeconds, const CubicBezier& 
 /// Moves a per-id stored value to `target` as a spring that keeps its velocity: a target that changes mid-way bends
 /// the motion instead of restarting it. `stiffness` is k in a = -k (x - target) - c v; `damping` is the damping ratio
 /// (1 critical: the fastest without overshoot; below 1 it overshoots and rings; at least 0.05, so a value can't ring
-/// forever). Settles (and stops requesting frames) once both the distance and the velocity per second are within
-/// `epsilon`, or once a frame's step no longer moves it (a large value, where a substep's move is below a float's
-/// resolution). Like animate(): the first call starts at `target` at rest, a non-finite target is ignored.
+/// forever, and at most 10, so it can't creep forever). A stiffness above a million, there within a frame or two,
+/// counts as a million. Settles (and stops requesting frames) once both the distance and the velocity per second are
+/// within `epsilon`, or once a frame's step no longer moves it (a large value, where a substep's move is below a
+/// float's resolution). Like animate(): the first call starts at `target` at rest, a non-finite target is ignored.
 float spring(ImGuiID id, float target, float stiffness = 170.0f, float damping = 1.0f, float epsilon = fractionEpsilon);
 
 /// animate() for a color: each channel on its own (0..1 channels, settling within fractionEpsilon).
@@ -404,8 +405,14 @@ float spring(ImGuiID id, float target, float stiffness, float damping, float eps
     }
     a.target = target;
     if (!(stiffness > 0.0f) || !std::isfinite(stiffness)) return settle(a, target, true);
-    constexpr float minDamping = 0.05f;
-    const float ratio = std::isfinite(damping) ? std::max(damping, minDamping) : 1.0f;
+    // The caps keep the friction finite and the spring able to settle. Overdamped, a substep (below) closes only about
+    // 1 / (4 ratio^2) of the distance: the higher the ratio, the farther from the target that is less than a float
+    // there resolves, and the value stops. With a ratio of 10 it gets as near as stuck() takes for arrived. The
+    // stiffness cap lets maxSubsteps cover a frame.
+    constexpr float minDamping = 0.05f, maxDamping = 10.0f;
+    constexpr float maxStiffness = 1e6f;
+    const float ratio = std::isfinite(damping) ? std::clamp(damping, minDamping, maxDamping) : 1.0f;
+    stiffness = std::min(stiffness, maxStiffness);
     const float omega = std::sqrt(stiffness);
     const float friction = 2.0f * ratio * omega;
     // Semi-implicit Euler (the velocity first, the position from the new velocity) in substeps short enough to be

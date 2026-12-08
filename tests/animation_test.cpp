@@ -308,6 +308,31 @@ TEST_F(AnimationTest, SettlesAtLargeMagnitudes) {
     }
 }
 
+// A damping or stiffness out of any sensible range (their product overflowed to an infinite friction, and the step to
+// NaN; a little less and the spring crept, asking for frames for good) still moves the value to its target and settles.
+TEST_F(AnimationTest, SpringSettlesWithHugeParameters) {
+    constexpr float huge = std::numeric_limits<float>::max();
+    ImGuiID id = 1;
+    for (const auto& [stiffness, damping] : std::initializer_list<std::pair<float, float>>{
+             {170.0f, huge}, {170.0f, 1e6f}, {170.0f, 100.0f}, {huge, huge}, {huge, 1.0f}, {huge, 0.0f}, {1e12f, 0.5f},
+             {5000.0f, huge}}) {
+        for (const float target : {1.0f, 300.0f}) {
+            SCOPED_TRACE(std::format("stiffness {} damping {} target {}", stiffness, damping, target));
+            ++id;
+            frame(1.0f / 60.0f, [&] { md::spring(id, 0.0f, stiffness, damping); });
+            float v = 0.0f;
+            int frames = 0;
+            for (bool moving = true; moving && frames < 2000; ++frames) {
+                moving = frame(1.0f / 60.0f, [&] { v = md::spring(id, target, stiffness, damping); });
+                ASSERT_TRUE(std::isfinite(v));
+                ASSERT_LT(std::fabs(v), 2.5f * target);
+            }
+            EXPECT_LT(frames, 2000);
+            EXPECT_EQ(v, target);
+        }
+    }
+}
+
 // A tween whose target moves every frame (a progress ramp) keeps its progress on a retarget and bends towards the new
 // target, so it follows at the same pace at any frame rate. It restarted on every change, which at a high frame rate
 // barely moved it (a ramp read 0.93 at 30 Hz and 0.32 at 240 Hz).

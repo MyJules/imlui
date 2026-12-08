@@ -2073,7 +2073,7 @@ call (nothing animates on appear). They run at the same pace at any frame rate.
 |---|---|
 | `md::animate(id, target, speed = 14, epsilon)` | Exponential smoothing: a 60 Hz frame closes `speed / 60` of the distance. Pass `md::pixelEpsilon` for a value in pixels. |
 | `md::tween(id, target, seconds, easing = md::Easing::Standard)` | A fixed duration along an easing (`Linear`, `In`/`Out`/`InOutQuad`, `...Cubic`, `OutBack`, `Standard`: Material 3's, the default). A new target while it moves bends the curve and keeps its progress, so the move still ends on time; at rest (and near the curve's end, or past `OutBack`'s overshoot) it starts over from the current value. `md::easingByName("outCubic")` reads a script's name. |
-| `md::spring(id, target, stiffness = 170, damping = 1, epsilon)` | A spring that keeps its velocity, so a target that moves mid-way bends the motion; `damping` is the ratio (1 critical, below 1 overshoots). The best fit for a target that changes all the time (a value that streams in). |
+| `md::spring(id, target, stiffness = 170, damping = 1, epsilon)` | A spring that keeps its velocity, so a target that moves mid-way bends the motion; `damping` is the ratio (1 critical, below 1 overshoots; cut to 0.05..10), `stiffness` at most 1e6. The best fit for a target that changes all the time (a value that streams in). |
 | `md::animateColor(id, ImVec4 target, speed = 14)` | `animate` per channel (each under its own id, `md::channelId(id, channel)`). |
 
 Each settles on its target once within `epsilon`, or once a frame's step no longer moves it (near a large value a
