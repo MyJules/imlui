@@ -902,6 +902,27 @@ cmake --build build/web --target my_app_run     # builds it, serves it and opens
 The folder `my_app/` in the runtime output folder (`index.html`, `index.js`, `index.wasm`, `icon.png`) is the site: any
 web server can host it, with nothing to set up.
 
+**An app to install** (a PWA): with `PWA` the browser offers to install it, with its own icon and window, and it starts
+without a network after the first visit.
+
+```cmake
+imlui_add_app(my_app main.cpp LABEL "My app" ICON icon.png PWA)    # a square icon, 192 x 192 or more
+```
+
+- The folder also gets `manifest.webmanifest` and `sw.js`, a service worker that keeps the app's files. Publish all of it,
+  over `https`.
+- **Updates**: a start uses the kept files and fetches a newer build in the background; the next start takes it. An
+  upload that isn't through yet is left alone until `index.js` and `index.wasm` are the new build's.
+- **On `localhost`** the server's files come first, so a build shows at once. The kept ones are used when the server is off.
+- **Installing**: the browser's menu or address bar; on an iPhone, Share, then Add to Home Screen (unchecked).
+- **Going back** to an app without `PWA`: users who have visited keep getting the old files. Publish this as `sw.js` next
+  to the new files, and leave it there:
+
+```js
+addEventListener('install', () => skipWaiting());
+addEventListener('activate', (event) => event.waitUntil(registration.unregister()));
+```
+
 What works differently:
 
 - **Storage**: `ui.storage` keeps its files in the browser (IndexedDB), for this site and this user. A write reaches it a
@@ -918,6 +939,8 @@ What works differently:
   browser as `mobile`. Turning the phone closes the keyboard; a tap on the field brings it back. Typing in a text with
   Windows line ends (`\r\n`) turns them into `\n`. Back goes to the last page. In an `<iframe>` the page isn't told how
   high the keyboard is, so it may cover the field.
+- **Around the page**: the content keeps clear of a cutout and the gesture bar ([the safe area](elements.md#the-safe-area)).
+  The browser's bars, or an installed app's status bar, take the window's background color, if the browser does that.
 - **Keys**: F5, F11, F12 and Ctrl+Shift+I / J stay the browser's. An app can't bind them.
 - **Threads**: there are none. `runAsync` tasks and image decodes run on the main thread, so a long one stops the UI.
   Hot reload is off.

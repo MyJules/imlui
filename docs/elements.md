@@ -575,7 +575,7 @@ The root element. It fills the native window, with no decoration, and stacks its
 
 On a phone the app window is edge to edge: it covers the whole screen, under the status bar, the navigation or gesture
 bar and a camera cutout. The **safe area** is the part of the window none of them covers; the platform reports it (SDL's
-`SDL_GetWindowSafeArea`: on Android the system bars' and the cutout's insets) and it changes as the bars do (three
+`SDL_GetWindowSafeArea`: on Android the system bars' and the cutout's insets; in a browser CSS's `safe-area-inset-*`) and it changes as the bars do (three
 buttons or gestures, a rotation). On a desktop it is the whole window, and nothing below changes anything there.
 
 - The `ApplicationWindow` lays its content out inside the safe area and paints its background under the bars

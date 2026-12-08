@@ -1,0 +1,60 @@
+// The service worker of an imlui app made with PWA (cmake/ImluiWebPwa.cmake fills in the files): keeps the app's files,
+// so it starts without a network. A build's files are kept together under its own version. A new build is fetched while
+// the old one runs, and the next start takes it.
+const files = {
+@IMLUI_WEB_FILES@
+}; // and the SHA-256 of each
+const scope = new URL(registration.scope);
+const prefix = `imlui ${scope.href} `; // the caches are the site's: another app's stay
+const cacheName = `${prefix}@IMLUI_WEB_VERSION@`;
+// While developing, the server's files come first and the kept ones only when it doesn't run: every build shows at once,
+// and another app served at this port later isn't replaced by this one.
+const local = ['localhost', '127.0.0.1', '[::1]'].includes(scope.hostname);
+
+const keep = async (cache, [name, hash]) => {
+    const response = await fetch(name, { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`${name}: ${response.status}`);
+    // An upload that isn't through yet would mix two builds. Not the page: some hosts add to it.
+    if (/\.(js|wasm)$/.test(name)) {
+        const digest = await crypto.subtle.digest('SHA-256', await response.clone().arrayBuffer());
+        const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+        if (hex !== hash) throw new Error(`${name} is another build's`);
+    }
+    await cache.put(name, response);
+};
+
+const install = async () => {
+    const cache = await caches.open(cacheName);
+    try {
+        await Promise.all(Object.entries(files).map((file) => keep(cache, file)));
+    } catch (error) { // the browser tries again at a later start
+        await caches.delete(cacheName);
+        throw error;
+    }
+};
+
+const removeOld = async () => {
+    const names = await caches.keys();
+    await Promise.all(names.filter((name) => name.startsWith(prefix) && name !== cacheName)
+        .map((name) => caches.delete(name)));
+};
+
+const answer = async (request, name) => {
+    const kept = () => caches.match(name, { cacheName, ignoreVary: true });
+    if (local) return fetch(request).catch(async () => (await kept()) ?? Response.error());
+    return (await kept()) ?? fetch(request);
+};
+
+addEventListener('install', (event) => event.waitUntil(install()));
+addEventListener('activate', (event) => event.waitUntil(removeOld()));
+// From a page that has loaded all its files (index.html): the old build's aren't needed any more.
+addEventListener('message', (event) => {
+    if (event.data === 'activate') event.waitUntil(skipWaiting());
+});
+addEventListener('fetch', (event) => {
+    const url = new URL(event.request.url);
+    if (event.request.method !== 'GET' || url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
+    let name = url.pathname.slice(scope.pathname.length);
+    if (name === '' || name === 'index.html') name = './';
+    if (Object.hasOwn(files, name)) event.respondWith(answer(event.request, name));
+});

@@ -82,9 +82,9 @@ endif()
 # imlui_add_app: the executable here (on Android it would be libmain.so and consumer_apk), linking imlui::imlui. ICON
 # is the Android launcher icon and, on Windows, the executable's icon (made by imlui's imlui_rc --png-ico). PERMISSIONS
 # adds a generated source (imlui::declarePermissions, before main), which main.lua checks: the names declared work, the
-# others raise.
+# others raise. PWA only matters in a web build.
 imlui_add_app(consumer main.cpp PACKAGE org.imlui.consumer LABEL "imlui consumer" ICON icon.png
-              PERMISSIONS camera notifications)
+              PERMISSIONS camera notifications PWA)
 if(IMLUI_CONSUMER_OWN_DEPS)
     target_link_libraries(consumer PRIVATE SDL3::SDL3 spdlog::spdlog) # one SDL in the executable: the app's
 endif()

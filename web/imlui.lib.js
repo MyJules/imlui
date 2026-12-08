@@ -1,6 +1,7 @@
 // The JavaScript side of the modules that need the browser's own API: linked into every web build (--js-library,
 // src/CMakeLists.txt). The C++ declarations are in src/wrap/: clipboard.cppm, pref_path.cppm, file_dialogs.cppm,
-// user_file.cppm, drop_events.cppm, web_keyboard.cppm, text_input.cppm and host_loop.cppm.
+// user_file.cppm, drop_events.cppm, web_keyboard.cppm, text_input.cppm, web_page.cppm and
+// host_loop.cppm.
 addToLibrary({
     // ------------------------------------------------------------ storage (imlui.platform.pref_path)
     // The file system is in memory. A file of ui.storage is also a record of the IndexedDB database "imlui", its path
@@ -358,6 +359,41 @@ addToLibrary({
 
     // A phone or a tablet: its user has a finger and no mouse (imlui.platform.host_loop).
     imlui_web_is_mobile: () => matchMedia('(hover: none) and (pointer: coarse)').matches,
+
+    // ------------------------------------------------------------ the page (imlui.platform.web_page)
+    // CSS alone knows what the screen covers, so two hidden boxes are as large as the corners it covers.
+    imlui_web_watch_insets: () => {
+        if (document.getElementById('imlui-insets')) return;
+        const probe = document.createElement('div');
+        probe.id = 'imlui-insets';
+        probe.style.cssText = 'position: fixed; top: 0; left: 0; visibility: hidden; pointer-events: none;';
+        const corner = (width, height) => {
+            const box = document.createElement('div');
+            box.style.cssText = 'position: absolute;' +
+                `width: env(safe-area-inset-${width}, 0px); height: env(safe-area-inset-${height}, 0px);`;
+            probe.append(box);
+            return box;
+        };
+        const [topLeft, bottomRight] = [corner('left', 'top'), corner('right', 'bottom')];
+        document.documentElement.append(probe); // SDL hides what is in the body
+        const report = () => _imlui_web_insets_changed(topLeft.offsetHeight, bottomRight.offsetWidth,
+                                                       bottomRight.offsetHeight, topLeft.offsetWidth);
+        const observer = new ResizeObserver(report);
+        observer.observe(topLeft);
+        observer.observe(bottomRight);
+        report();
+    },
+    imlui_web_set_color: (rgb) => {
+        const color = `#${rgb.toString(16).padStart(6, '0')}`;
+        let meta = document.querySelector('meta[name=theme-color]');
+        if (!meta) {
+            meta = document.createElement('meta');
+            meta.name = 'theme-color';
+            document.head.append(meta);
+        }
+        meta.content = color;
+        document.body.style.backgroundColor = color; // what shows beside the canvas while the page changes size
+    },
 
     // ------------------------------------------------------------ clipboard (imlui.platform.clipboard)
     imlui_web_copy__deps: ['$UTF8ToString'],
