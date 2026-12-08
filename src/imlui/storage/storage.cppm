@@ -269,7 +269,9 @@ std::string Storage::write(std::string_view name, std::string_view bytes) {
     std::string error;
     const std::optional<fs::path> file = pathOf(name, &error);
     if (!file) return error;
-    return platform::replaceFileAtomically(*file, file->parent_path() / pathFromUtf8(tempName(name)), bytes);
+    error = platform::replaceFileAtomically(*file, file->parent_path() / pathFromUtf8(tempName(name)), bytes);
+    if (error.empty()) platform::persistPrefFile(*file);
+    return error;
 }
 
 std::string Storage::remove(std::string_view name) {
@@ -280,6 +282,7 @@ std::string Storage::remove(std::string_view name) {
     if (fs::is_directory(*file, ec)) return std::format("can't remove '{}': it is a folder", shown(*file));
     fs::remove(*file, ec);
     if (ec) return std::format("can't remove '{}': {}", shown(*file), ec.message());
+    platform::persistPrefFile(*file);
     return {};
 }
 

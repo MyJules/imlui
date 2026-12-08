@@ -560,7 +560,7 @@ bool Engine::openWindow() {
     // scan is taken before the first load, so an edit made while the script loads (or before the window shows) is a
     // change on the first poll: a script file has its time from before the load, and a name read while loading counts
     // as changed when its time is at or after the scan (resourcesChanged).
-    m_watching = m_config.hotReload && m_config.resources.mayChange();
+    m_watching = hasThreads && m_config.hotReload && m_config.resources.mayChange(); // the scan has a thread
     if (m_watching) takeSnapshot();
     reloadNow();
     // The renderer is the script's choice, so the OS window opens only now (hidden): what the load set on it (title,

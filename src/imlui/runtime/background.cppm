@@ -32,6 +32,14 @@ import imlui.diag.cache_registry;
 
 export namespace imlui {
 
+/// Whether this build can start threads. A WebAssembly build without pthreads can't (std::thread's constructor throws):
+/// tasks then run on the main thread, one per post.
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+constexpr bool hasThreads = false;
+#else
+constexpr bool hasThreads = true;
+#endif
+
 /// How long shutdownBackground() waits for running tasks by default.
 constexpr std::chrono::milliseconds backgroundShutdownWait{1000};
 
@@ -103,14 +111,6 @@ Runner& runner() {
     static Runner* const instance = platform::newUntilExit<Runner>([](Runner&) {});
     return *instance;
 }
-
-/// Whether this build can start threads. A WebAssembly build without pthreads can't (std::thread's constructor throws):
-/// tasks then run on the main thread, one per post.
-#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
-constexpr bool hasThreads = false;
-#else
-constexpr bool hasThreads = true;
-#endif
 
 /// Runs a task, reporting what it throws on the main thread (the error list is main-thread only).
 void runTask(const Task& task, std::stop_token stop) {

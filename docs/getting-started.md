@@ -880,26 +880,40 @@ that (an activity of an app's own does the same, or does without: the keyboard t
 An app builds to WebAssembly and draws with WebGL 2 on a canvas that fills the page. Checked in Chrome on a desktop only.
 
 Needs [emsdk](https://emscripten.org/docs/getting_started/downloads.html) with Emscripten 7.0.3 or later (4.0.19, for
-one, has no module `std`): `emsdk install latest`, `emsdk activate latest`, and `EMSDK` set to its folder. The preset
-`web` builds imlui alone; an app configures with `-DCMAKE_TOOLCHAIN_FILE=vendor/imlui/cmake/toolchains/emscripten.cmake`.
+one, has no module `std`): `emsdk install latest`, `emsdk activate latest`, and the environment variable `EMSDK` set to
+its folder on the first configure. The preset `web` builds imlui alone.
 
-```cmake
-set_target_properties(my_app PROPERTIES SUFFIX .html) # my_app.html, my_app.js and my_app.wasm, to serve over HTTP
-```
+**The app** uses `imlui_add_app`, as for Android (`LABEL` is the page's title, `ICON` its icon), and makes its engine
+`static`: in a browser `run()` returns at once and the page runs the frames, so the engine must outlive `main()`.
 
 ```cpp
 int main(int argc, char** argv) {
-    // static: in a browser run() returns at once and the page runs the frames, so the engine outlives main().
     static imlui::Engine engine{imlui::defaultConfig(argc, argv, imlui::embedded::my_app::packages())};
     return engine.run();
 }
 ```
 
+```sh
+cmake -G Ninja -B build/web -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=vendor/imlui/cmake/toolchains/emscripten.cmake
+cmake --build build/web --target my_app_run     # builds it, serves it and opens the browser
+```
+
+The folder `my_app/` in the runtime output folder (`index.html`, `index.js`, `index.wasm`, `icon.png`) is the site: any
+web server can host it, with nothing to set up.
+
+What works differently:
+
+- **Storage**: `ui.storage` keeps its files in the browser (IndexedDB), for this site and this user. A write reaches it a
+  moment later, so one made as the page closes may be lost. In a private window the files last as long as the page.
+- **Clipboard**: copying works as elsewhere (on `https` and `localhost`). A page can't read the system's clipboard when
+  it wants to, so the user pastes with Ctrl+V; `clipboardText()` is the last text copied or pasted in the app.
+- **Keys**: F5, F11, F12 and Ctrl+Shift+I / J stay the browser's. An app can't bind them.
+- **Threads**: there are none. `runAsync` tasks and image decodes run on the main thread, so a long one stops the UI.
+  Hot reload is off.
+- **Fonts**: only the app's and imlui's. There are no system fonts for characters those don't have.
+
 What is missing:
 
-- **Storage** is in memory: `ui.storage` works and is empty again after a page reload.
-- **The clipboard** is the app's own, not the system's. **File dialogs** fail with a message.
+- **File dialogs** fail with a message.
 - **Phones**: no on-screen keyboard for text fields. Touch and IME are unchecked.
-- **Threads**: there are none. `runAsync` tasks and image decodes run on the main thread, so a long one stops the UI.
-- **The page** is Emscripten's default one (a thin border around the canvas); `imlui_add_app` doesn't know the web yet.
 - A page is a canvas: no screen readers, no find in page.

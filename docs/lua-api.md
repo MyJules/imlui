@@ -518,6 +518,7 @@ return ApplicationWindow { ... }
 | Windows | `%APPDATA%\MyCompany\MyApp\` (`C:\Users\<user>\AppData\Roaming\...`) |
 | macOS | `~/Library/Application Support/MyCompany/MyApp/` |
 | Linux and others | `$XDG_DATA_HOME/MyCompany/MyApp/`, by default `~/.local/share/MyCompany/MyApp/` |
+| Web | The browser keeps the files (IndexedDB), see [Web](getting-started.md#web-experimental) |
 
 `org` is optional (the folder is then `MyApp` alone); both are plain folder names. The folder is SDL's
 [`SDL_GetPrefPath`](https://wiki.libsdl.org/SDL3/SDL_GetPrefPath), created on first use. The host knows no paths:

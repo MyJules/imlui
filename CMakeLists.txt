@@ -46,6 +46,7 @@ include(ImluiResources)
 include(ImluiLto) # IMLUI_LTO: link-time optimization, off by default
 include(ImluiLuaDefinitions) # imlui_add_lua_definitions: an app's editor definitions as a build step
 include(ImluiUiTests) # imlui_add_ui_tests: an app's scripted UI tests as CTests (links imlui::testing)
+include(ImluiWeb) # imlui_add_app in a web build
 include(ImluiAndroid) # imlui_add_app: an app's target, an executable or on Android libmain.so and its APK
 
 # Not by default when cross-compiling (Android): ctest runs the tests on the build machine, which can't run them.

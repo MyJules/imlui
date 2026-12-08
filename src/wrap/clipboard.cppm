@@ -3,11 +3,24 @@
 //
 // A process without an SDL window (the test harness) has a clipboard of its own, in memory, and so has one with
 // injectClipboard(true) (UI tests watched in a window): the user's is neither read nor changed. Main thread only.
+//
+// In a browser SDL's clipboard is the process's own. What the app puts there goes to the system's too, and the system's
+// comes in when the user pastes with the keyboard (web/imlui.lib.js): a page can't read it at another time without the
+// browser asking the user, so clipboardText() is the last text copied or pasted here.
 module;
 
 #include <SDL3/SDL.h>
 
 #include "imgui.h"
+
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+// web/imlui.lib.js
+extern "C" {
+void imlui_web_copy(const char* text);
+void imlui_web_listen();
+}
+#endif
 
 export module imlui.platform.clipboard;
 
@@ -42,6 +55,13 @@ bool handleClipboardEvent(const SDL_Event& event);
 } // namespace imlui::platform
 
 module :private;
+
+#if defined(__EMSCRIPTEN__)
+/// Called by web/imlui.lib.js: the user pastes `text`; the key that does it follows.
+extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_pasted(const char* text) {
+    if (SDL_WasInit(SDL_INIT_VIDEO)) SDL_SetClipboardText(text);
+}
+#endif
 
 namespace imlui::platform {
 
@@ -81,7 +101,12 @@ bool setClipboardText(const std::string& text) {
         clipboard().memory = text.c_str(); // as SDL: up to a zero byte
         return true;
     }
-    if (SDL_SetClipboardText(text.c_str())) return true;
+    if (SDL_SetClipboardText(text.c_str())) {
+#if defined(__EMSCRIPTEN__)
+        imlui_web_copy(text.c_str());
+#endif
+        return true;
+    }
     log::warn("clipboard: {}", SDL_GetError());
     return false;
 }
@@ -99,6 +124,9 @@ void injectClipboard(bool injected) {
 void neverUseSystemClipboard() { clipboard().memoryOnly = true; }
 
 void useClipboard() {
+#if defined(__EMSCRIPTEN__)
+    imlui_web_listen();
+#endif
     ImGuiPlatformIO& io = ImGui::GetPlatformIO();
     io.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text) { setClipboardText(text ? text : ""); };
     io.Platform_GetClipboardTextFn = [](ImGuiContext*) -> const char* {

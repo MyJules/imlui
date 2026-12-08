@@ -15,6 +15,8 @@ module;
 #include <spdlog/sinks/base_sink.h>
 #if defined(__ANDROID__)
 #include <spdlog/sinks/android_sink.h> // logcat (liblog, linked by external/CMakeLists.txt)
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten/console.h>
 #else
 #include <spdlog/sinks/stdout_color_sinks.h>
 #endif
@@ -74,6 +76,23 @@ namespace imlui::log {
 
 namespace {
 
+#if defined(__EMSCRIPTEN__)
+/// The browser's console, each message at its level (stderr's lines are all errors there).
+class ConsoleSink final : public spdlog::sinks::base_sink<std::mutex> {
+protected:
+    void sink_it_(const spdlog::details::log_msg& msg) override {
+        spdlog::memory_buf_t formatted;
+        formatter_->format(msg, formatted);
+        std::string text{formatted.data(), formatted.size()};
+        if (text.ends_with('\n')) text.pop_back(); // the formatter's: each message is an entry of its own
+        if (msg.level >= spdlog::level::err) emscripten_console_error(text.c_str());
+        else if (msg.level == spdlog::level::warn) emscripten_console_warn(text.c_str());
+        else emscripten_console_log(text.c_str());
+    }
+    void flush_() override {}
+};
+#endif
+
 std::mutex loggerMutex; ///< serializes the changes of the logger (addFileSink, setLevel); writers don't take it
 
 /// Every logger that was ever current, the current one last. Adding a sink replaces the logger with a copy that has
@@ -93,6 +112,9 @@ std::vector<std::shared_ptr<spdlog::logger>>& loggers() {
         auto sink = std::make_shared<spdlog::sinks::android_sink_mt>("imlui");
         auto lg = std::make_shared<spdlog::logger>("imlui", sink);
         lg->set_pattern("%v");
+#elif defined(__EMSCRIPTEN__)
+        auto lg = std::make_shared<spdlog::logger>("imlui", std::make_shared<ConsoleSink>());
+        lg->set_pattern("[%n] %v");
 #else
         auto sink = std::make_shared<spdlog::sinks::stderr_color_sink_mt>();
         auto lg = std::make_shared<spdlog::logger>("imlui", sink);
