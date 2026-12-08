@@ -1593,7 +1593,7 @@ So before a font goes to the atlas, `checkFont` (module `imlui.theme.font_check`
 - what ImGui does with the result: a positive font height, glyph boxes that fit the atlas at the largest text size, no outline above the baseline
   when the box ends below it;
 - CFF charstrings, run through a private copy of stb_truetype (the `stb_truetype` wrapper) whose asserts are recorded
-  instead of aborting.
+  instead of aborting, once their work was counted: nested subroutines can make a few bytes run for hours.
 
 The verdict is cached per font data. A damaged font is reported like a missing one and the built-in face is used.
 Details, including why it mirrors stb_truetype's parser rather than sandboxing it, are in `imlui.theme.font_check`.
