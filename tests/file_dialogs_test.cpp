@@ -300,3 +300,39 @@ TEST(UserFileTest, WaitsForAFileHeldForAMoment) {
     EXPECT_EQ(error, "");
     EXPECT_EQ(platform::readUserFile(utf8(file)).value_or("(unreadable)"), "new");
 }
+
+#if !defined(_WIN32)
+// The temporary file a private file is replaced through holds its new contents: it is never open to more users than the
+// file is, and the file keeps its mode. A new file gets the usual one (what the umask leaves of 0666).
+TEST(UserFileTest, AReplacedFileIsNeverOpenToOthers) {
+    const test::TempDir dir;
+    const fs::path file = dir.path() / "secret.txt";
+    const auto mode = [](const fs::path& p) { return fs::status(p).permissions(); };
+    ASSERT_EQ(platform::writeUserFile(utf8(file), "old"), "");
+    std::ofstream{dir.path() / "usual"} << "";
+    EXPECT_EQ(mode(file), mode(dir.path() / "usual"));
+
+    for (const fs::perms kept : {fs::perms{0600}, fs::perms{0640}, fs::perms{0666}}) {
+        fs::permissions(file, kept);
+        std::atomic<bool> written = false;
+        fs::perms seen = fs::perms::none;
+        std::jthread watcher{[&] {
+            while (!written)
+                for (const fs::directory_entry& entry : fs::directory_iterator{dir.path()}) {
+                    if (entry.path().extension() != ".tmp") continue;
+                    std::error_code ec;                           // it goes while it is looked at
+                    if (entry.file_size(ec) == 0 || ec) continue; // empty: the check that the folder takes files
+                    if (const fs::file_status status = fs::status(entry.path(), ec); !ec && fs::exists(status))
+                        seen |= status.permissions();
+                }
+        }};
+        const std::string contents(std::size_t{64} << 20, 'x');
+        EXPECT_EQ(platform::writeUserFile(utf8(file), contents), "");
+        written = true;
+        watcher.join();
+        EXPECT_EQ(seen & ~kept, fs::perms::none) << std::format("{:o}", static_cast<unsigned>(seen));
+        EXPECT_EQ(mode(file), kept);
+        EXPECT_EQ(fs::file_size(file), contents.size());
+    }
+}
+#endif
