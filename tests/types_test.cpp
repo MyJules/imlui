@@ -1122,6 +1122,29 @@ TEST(SingletonLifetimeTest, AReplacedSingletonThatLivesOnIsDeadToTheInstalledSta
     clearFrameRequests();
 }
 
+// One object is one singleton: an object links to one global, so under two names the first global would get no signals,
+// and replacing either would cut off both. The second name is refused, and the first keeps working.
+TEST(SingletonLifetimeTest, AnObjectTakesOneName) {
+    TypeRegistry types;
+    auto backend = std::make_shared<Backend>();
+    types.registerSingleton("api", backend);
+    EXPECT_THROW(types.registerSingleton("alias", backend), std::invalid_argument);
+    EXPECT_THROW(types.registerSingleton("alias", *backend), std::invalid_argument);
+    lua::State* state = newUiState(types);
+    EXPECT_EQ(luaError(state, "api.onPing = function(n) got = n end; api:ping(3); assert(got == 3, 'no signal')"), "");
+    EXPECT_EQ(luaError(state, "assert(alias == nil)"), "");
+    lua::close(state);
+    // A dead object's name doesn't hold its address.
+    alignas(Backend) std::array<std::byte, sizeof(Backend)> memory{};
+    auto* object = std::construct_at(reinterpret_cast<Backend*>(memory.data()));
+    types.registerSingleton("gone", *object);
+    std::destroy_at(object);
+    object = std::construct_at(reinterpret_cast<Backend*>(memory.data()));
+    EXPECT_NO_THROW(types.registerSingleton("reborn", *object));
+    std::destroy_at(object);
+    clearFrameRequests();
+}
+
 // A by-reference singleton the host destroys while the state is installed (or before it is): access raises, and
 // closing the state doesn't touch the dead object.
 TEST(SingletonLifetimeTest, DestroyedByReferenceSingletonRaises) {

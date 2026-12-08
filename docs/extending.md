@@ -671,6 +671,9 @@ the Lua error `singleton 'backend' was destroyed`. A replaced object that lives 
 raise `singleton 'backend' was replaced`, and `connect` to it fails. Scripts see the new object after the next
 reload.
 
+An object takes one name: registering it under a second one throws `std::invalid_argument` (its signals reach one
+global only). A list model may have several, since its global is a value.
+
 Scripts see a global userdata:
 
 | Lua | C++ |
