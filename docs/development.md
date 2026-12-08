@@ -1400,7 +1400,8 @@ scrolling a `ScrollView` and a `ListView` (the pressed button not clicking), a t
 stopping it, a `Slider` in a scroll view waiting for the drag to decide (and a tap applied on release), the mouse and
 the pen not drag-scrolling, the pen driving a slider and a button, a `Canvas`'s mouse, pen (pressure, tilt, eraser,
 barrel, three samples in one frame) and finger strokes, a pen stroke that starts beside it, the two-finger gesture,
-a canvas in a scroll view keeping its finger, the painter's pen fields, `native.pen()` / `native.touches()`, the
+a canvas in a scroll view keeping its finger, one hidden during a stroke that is lifted meanwhile, the painter's pen
+fields, `native.pen()` / `native.touches()`, the
 injectors' argument checks, and `imlui.input.pointer_input` itself (one sample per pen update, the frame a sample
 belongs to, fingers and the system pinch). It resets `pointer::reset()` and `touch::reset()` around each test (both
 are global, like ImGui's context). `touch_gestures_test.cpp` drives the follow-ups the same way: nested scroll views

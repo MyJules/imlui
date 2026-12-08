@@ -617,6 +617,79 @@ TEST_F(PointerTest, ACanvasThatAppearsGetsNoEarlierInput) {
     check("#log == 2");
 }
 
+// A canvas hidden in the middle of a stroke, the pen and the fingers lifted and down again elsewhere before it shows:
+// the stroke is over, and the new press isn't the canvas's. It went on from the new place, as both were down again.
+TEST_F(PointerTest, AHiddenCanvasEndsAStrokeLiftedMeanwhile) {
+    run(std::string{loggingCanvas} + R"(
+        s = state { shown = true }
+        canvas.visible = function() return s.shown end
+        root = Probe { id = 'probe', Column { spacing = 0, height = 600, canvas } })");
+    frames(2);
+    const ImVec2 a = probe().min();
+    const auto hideFor = [&](const std::function<void()>& meanwhile) {
+        run("s.shown = false");
+        frames(2);
+        meanwhile();
+        run("s.shown = true");
+    };
+    pen(a.x + 10.0f, a.y + 50.0f);
+    frames();
+    pen(a.x + 10.0f, a.y + 50.0f, "{ down = true, pressure = 0.5 }");
+    frames(2);
+    check("#log == 1 and log[1] == 'pressed pen 0 0.50'");
+    hideFor([&] {
+        pen(a.x + 10.0f, a.y + 50.0f, "{ down = false }");
+        frames();
+        pen(a.x + 10.0f, a.y + 500.0f, "{ down = true, pressure = 0.5 }");
+        frames();
+    });
+    pen(a.x + 60.0f, a.y + 60.0f, "{ pressure = 0.75 }"); // onto the canvas, on the frame it shows
+    frames(3);
+    pen(a.x + 70.0f, a.y + 60.0f);
+    frames();
+    check("#log == 2 and log[2] == 'released pen 0 0.00'");
+    pen(a.x + 70.0f, a.y + 60.0f, "{ down = false, proximity = false }");
+    frames(2);
+    check("#log == 2");
+
+    // Held all along, the stroke goes on.
+    pen(a.x + 10.0f, a.y + 50.0f, "{ down = true, pressure = 0.5 }");
+    frames(2);
+    hideFor([&] { frames(); });
+    pen(a.x + 20.0f, a.y + 50.0f);
+    frames();
+    pen(a.x + 20.0f, a.y + 50.0f, "{ down = false, proximity = false }");
+    frames(2);
+    check("#log == 5 and log[3] == 'pressed pen 0 0.50' and log[4] == 'moved pen 0 0.50'");
+    check("log[5] == 'released pen 0 0.00'");
+
+    // The fingers (systems use an id again).
+    run("log = {}");
+    touchAt(1, "down", a.x + 100.0f, a.y + 100.0f);
+    frames(2);
+    touchAt(2, "down", a.x + 200.0f, a.y + 100.0f);
+    frames();
+    check("#log == 2");
+    hideFor([&] {
+        touchAt(1, "up", a.x + 100.0f, a.y + 100.0f);
+        touchAt(2, "up", a.x + 200.0f, a.y + 100.0f);
+        frames(2);
+        touchAt(1, "down", a.x + 100.0f, a.y + 500.0f);
+        touchAt(2, "down", a.x + 200.0f, a.y + 500.0f);
+        frames(2);
+    });
+    touchAt(2, "move", a.x + 250.0f, a.y + 100.0f);
+    frames(2);
+    touchAt(2, "move", a.x + 260.0f, a.y + 100.0f);
+    frames();
+    check("#log == 4 and #gestures == 0");
+    check("log[3] == 'released touch 1 0.00' and log[4] == 'released touch 2 0.00'");
+    touchAt(1, "up", a.x + 100.0f, a.y + 500.0f);
+    touchAt(2, "up", a.x + 260.0f, a.y + 100.0f);
+    frames(2);
+    check("#log == 4");
+}
+
 namespace {
 
 /// Scrolls the window it renders in to `y` with ImGui::SetScrollY when `y` >= 0, as a ListView's anchor correction or
