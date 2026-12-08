@@ -101,8 +101,10 @@ private:
     float m_previous = 0.0f;
     bool m_active = false;
 };
-/// Final pixel size, for ImDrawList::AddText with an explicit font: at most maxTextPixels.
+/// `sizeDp` in pixels, at most maxTextPixels.
 [[nodiscard]] float fontPixels(float sizeDp);
+/// Final pixel size, for ImDrawList::AddText with an explicit font: in 1..maxTextPixels (ImGui rounds a size to bake
+/// its glyphs at, and asserts on 0).
 [[nodiscard]] float fontPixels(TextStyle s);
 /// ImGui::GetFontSize() inside pushFont(s), without pushing it: fontPixels(s) rounded to a whole pixel and kept in
 /// 1..maxTextPixels, as ImGui does (UpdateCurrentFontSize). The height of a line of `s` text in an ImGui item.
@@ -199,7 +201,7 @@ float fontPixels(float sizeDp) {
     // matches GetFontSize() to the bit.
     return std::min(sizeDp * st.FontScaleMain * st.FontScaleDpi, maxTextPixels);
 }
-float fontPixels(TextStyle s) { return fontPixels(fontSize(s)); }
+float fontPixels(TextStyle s) { return std::max(fontPixels(fontSize(s)), 1.0f); }
 float lineAdvance(TextStyle s) {
     // The ramp's line height in proportion to the size: also to a TextSizeScope's, through linePixels().
     const TextStyleInfo& info = textStyleInfo(s);
