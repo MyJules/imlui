@@ -551,6 +551,7 @@ bool Engine::openWindow() {
         m_presentedSize = {-1, -1};
         requestFramesFor(settleSeconds);
     });
+    m_images.setMaxTextureSize([this] { return m_window.maxTextureSize(); });
     refreshDatePreferences();
     // Moved to a monitor with another DPI: the next frame re-applies the theme.
     m_window.setContentScaleCallback([](float scale) {
@@ -768,6 +769,7 @@ void Engine::shutdown() {
     m_window.setLifecycleCallback({});
     m_window.setSystemThemeCallback({});
     m_window.setRendererResetCallback({});
+    m_images.setMaxTextureSize({});
     m_window.setHitTest({});
     setWindowActionHandler({});
     setWindowState({});

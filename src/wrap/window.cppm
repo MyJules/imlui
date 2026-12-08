@@ -136,6 +136,8 @@ public:
     /// Loses the graphics device, as far as the window is concerned, and has the first `failures` tries to start it
     /// again fail. For tests and tools (native.injectDeviceLoss): between frames, after open().
     void simulateDeviceLoss(int failures = 0);
+    /// The longest side in pixels of a texture the renderer can draw; 0 (not known) before open().
+    [[nodiscard]] int maxTextureSize() const;
     /// Sends `event` as a phone's OS would have SDL send it: SDL's app events (will and did enter the background, or
     /// the foreground; low memory; terminating) pushed on this thread, so the event watch handles them at once
     /// (lifecycle callback, background()), then rethrows what the callback threw. For tests and tools
@@ -742,6 +744,7 @@ void Window::setLocaleCallback(std::function<void()> fn) { m_onLocale = std::mov
 bool Window::background() const { return m_background || m_lost; }
 
 void Window::setRendererResetCallback(std::function<void()> fn) { m_onRendererReset = std::move(fn); }
+int Window::maxTextureSize() const { return m_attached ? m_backend->maxTextureSize() : 0; }
 
 std::chrono::milliseconds Window::recoveryPause(int tries) {
     if (tries <= 0) return std::chrono::milliseconds{0};

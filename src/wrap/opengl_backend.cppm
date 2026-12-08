@@ -44,6 +44,7 @@ public:
     void detach() override;
     [[nodiscard]] bool lost() override { return false; } // SDL's events tell (Android, a browser); see Window
     bool restart(SDL_Window* window, bool vsync) override;
+    [[nodiscard]] int maxTextureSize() override { return m_maxTextureSize; }
 
     void setVsync(bool on) override;
     void newFrame() override;
@@ -60,6 +61,7 @@ private:
         void(APIENTRY* viewport)(GLint, GLint, GLsizei, GLsizei) = nullptr;
         void(APIENTRY* clearColor)(GLfloat, GLfloat, GLfloat, GLfloat) = nullptr;
         void(APIENTRY* clear)(GLbitfield) = nullptr;
+        void(APIENTRY* getIntegerv)(GLenum, GLint*) = nullptr;
     };
 
     /// Shuts the ImGui backends down; the context stays.
@@ -72,6 +74,7 @@ private:
     bool m_rendererReady = false;
     std::string m_device;  ///< GL_RENDERER, for description() and info()
     std::string m_version; ///< GL_VERSION, for info()
+    int m_maxTextureSize = 0;
 };
 
 } // namespace imlui::platform
@@ -145,13 +148,17 @@ bool OpenGLBackend::attach(SDL_Window* window, bool vsync) {
         return entry != nullptr;
     };
     if (!(load(m_gl.getString, "glGetString") && load(m_gl.viewport, "glViewport") &&
-          load(m_gl.clearColor, "glClearColor") && load(m_gl.clear, "glClear"))) {
+          load(m_gl.clearColor, "glClearColor") && load(m_gl.clear, "glClear") &&
+          load(m_gl.getIntegerv, "glGetIntegerv"))) {
         log::write(log::Level::Warn, std::format("SDL_GL_GetProcAddress: {}", SDL_GetError()), "sdl");
         detach();
         return false;
     }
     if (const auto* renderer = reinterpret_cast<const char*>(m_gl.getString(GL_RENDERER))) m_device = renderer;
     if (const auto* version = reinterpret_cast<const char*>(m_gl.getString(GL_VERSION))) m_version = version;
+    GLint maxTextureSize = 0;
+    m_gl.getIntegerv(GL_MAX_TEXTURE_SIZE, &maxTextureSize);
+    m_maxTextureSize = maxTextureSize;
 
     // Clipboard and the IME are the platform backend's (ImGui's platform IO): it starts SDL's text input on the window
     // while ImGui wants text (a focused text field) and stops it after, and places the IME's candidate window at the

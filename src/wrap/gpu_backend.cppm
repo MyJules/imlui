@@ -4,6 +4,7 @@ module;
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_gpu.h>
+#include <SDL3/SDL_vulkan.h>
 #include "imgui.h"
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlgpu3.h"
@@ -37,6 +38,7 @@ public:
     void detach() override;
     [[nodiscard]] bool lost() override;
     bool restart(SDL_Window* window, bool vsync) override;
+    [[nodiscard]] int maxTextureSize() override;
 
     void setVsync(bool on) override;
     void newFrame() override;
@@ -65,6 +67,7 @@ private:
     SDL_GPUFence* m_canary = nullptr;
     bool m_canarySignaled = false;
     bool m_lost = false;
+    std::optional<int> m_maxTextureSize; ///< maxTextureSize(), once asked
     SDL_Window* m_window = nullptr;
     bool m_claimed = false;
     bool m_platformReady = false;
@@ -84,6 +87,83 @@ private:
 module :private;
 
 namespace imlui::platform {
+
+namespace {
+
+// The few of Vulkan's types and functions the largest texture size takes, without its headers (not a build dependency).
+#if defined(_WIN32)
+#define IMLUI_VULKAN_CALL __stdcall // VKAPI_PTR
+#else
+#define IMLUI_VULKAN_CALL
+#endif
+struct VulkanInstanceData;
+struct VulkanPhysicalDeviceData;
+using VulkanInstance = VulkanInstanceData*;
+using VulkanPhysicalDevice = VulkanPhysicalDeviceData*;
+/// VkInstanceCreateInfo.
+struct VulkanInstanceCreateInfo {
+    int type = 1; ///< VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO
+    const void* next = nullptr;
+    std::uint32_t flags = 0;
+    const void* application = nullptr;
+    std::uint32_t layerCount = 0;
+    const char* const* layers = nullptr;
+    std::uint32_t extensionCount = 0;
+    const char* const* extensions = nullptr;
+};
+/// The start of VkPhysicalDeviceProperties, then room for the rest of it (824 bytes).
+struct VulkanDeviceProperties {
+    std::uint32_t apiVersion = 0, driverVersion = 0, vendor = 0, device = 0;
+    int deviceType = 0;
+    std::array<char, 256> name{};
+    std::array<std::uint8_t, 16> pipelineCache{};
+    alignas(8) std::uint32_t maxImageDimension1D = 0; ///< VkPhysicalDeviceLimits starts here
+    std::uint32_t maxImageDimension2D = 0;
+    std::array<std::byte, 1024> rest{};
+};
+
+/// The longest side of a 2D texture on the Vulkan device called `name`; what every Vulkan device has when it isn't
+/// found. An instance of its own asks, a few ms (SDL's isn't given out).
+int vulkanMaxTextureSize(std::string_view name) {
+    constexpr int guaranteed = 4096;
+    if (!SDL_Vulkan_LoadLibrary(nullptr)) return guaranteed;
+    struct Unload {
+        ~Unload() { SDL_Vulkan_UnloadLibrary(); }
+    } unload;
+    using Function = void(IMLUI_VULKAN_CALL*)();
+    const auto getProc = reinterpret_cast<Function(IMLUI_VULKAN_CALL*)(VulkanInstance, const char*)>(
+        SDL_Vulkan_GetVkGetInstanceProcAddr());
+    if (!getProc) return guaranteed;
+    const auto load = [&](auto& entry, VulkanInstance instance, const char* function) {
+        entry = reinterpret_cast<std::remove_reference_t<decltype(entry)>>(getProc(instance, function));
+        return entry != nullptr;
+    };
+    int(IMLUI_VULKAN_CALL * createInstance)(const VulkanInstanceCreateInfo*, const void*, VulkanInstance*) = nullptr;
+    const VulkanInstanceCreateInfo info;
+    VulkanInstance instance = nullptr;
+    if (!load(createInstance, nullptr, "vkCreateInstance") || createInstance(&info, nullptr, &instance) != 0)
+        return guaranteed;
+    void(IMLUI_VULKAN_CALL * destroyInstance)(VulkanInstance, const void*) = nullptr;
+    int(IMLUI_VULKAN_CALL * enumerateDevices)(VulkanInstance, std::uint32_t*, VulkanPhysicalDevice*) = nullptr;
+    void(IMLUI_VULKAN_CALL * getProperties)(VulkanPhysicalDevice, VulkanDeviceProperties*) = nullptr;
+    int size = guaranteed;
+    if (load(enumerateDevices, instance, "vkEnumeratePhysicalDevices") &&
+        load(getProperties, instance, "vkGetPhysicalDeviceProperties")) {
+        std::array<VulkanPhysicalDevice, 16> devices{};
+        auto count = static_cast<std::uint32_t>(devices.size());
+        enumerateDevices(instance, &count, devices.data());
+        count = std::min(count, static_cast<std::uint32_t>(devices.size()));
+        for (const VulkanPhysicalDevice device : std::span{devices}.first(count)) {
+            VulkanDeviceProperties properties;
+            getProperties(device, &properties);
+            if (name == properties.name.data()) size = static_cast<int>(properties.maxImageDimension2D);
+        }
+    }
+    if (load(destroyInstance, instance, "vkDestroyInstance")) destroyInstance(instance, nullptr);
+    return size;
+}
+
+} // namespace
 
 std::unique_ptr<GpuBackend> GpuBackend::create(GraphicsApi requested) {
     SDL_GPUDevice* device = createDevice(requested);
@@ -231,6 +311,7 @@ bool GpuBackend::restart(SDL_Window* window, bool vsync) {
     if (m_device) SDL_DestroyGPUDevice(m_device);
     m_lost = m_failureLogged = false;
     m_failures = m_reclaims = 0;
+    m_maxTextureSize.reset();
     // The driver it ran on, which may have been SDL's choice: the window's description and the app's info stay right.
     m_device = createDevice(m_info.api, true);
     if (!m_device) return false;
@@ -251,6 +332,14 @@ void GpuBackend::detach() {
     m_claimed = false;
     m_window = nullptr;
     m_drawData = nullptr;
+}
+
+int GpuBackend::maxTextureSize() {
+    // SDL_GPU doesn't tell. Direct3D 12's feature level 11_0 and the Metal GPUs SDL_GPU runs on have 16384; Vulkan's
+    // drivers have at least 4096 and say how much more.
+    if (!m_maxTextureSize)
+        m_maxTextureSize = m_info.api == GraphicsApi::Vulkan ? vulkanMaxTextureSize(m_info.device) : 16384;
+    return *m_maxTextureSize;
 }
 
 SDL_GPUPresentMode GpuBackend::presentMode(bool vsync) const {

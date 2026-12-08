@@ -48,6 +48,8 @@ public:
     /// again. ImGui's textures that have their pixels are uploaded again by the next frame; the owner of the others
     /// drops them before it. False (and the reason logged) when it can't now; it may be called again.
     virtual bool restart(SDL_Window* window, bool vsync) = 0;
+    /// The longest side in pixels a texture may have on this device.
+    [[nodiscard]] virtual int maxTextureSize() = 0;
 
     /// Waits for vertical blanks when presenting (or not).
     virtual void setVsync(bool on) = 0;
