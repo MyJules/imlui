@@ -1,11 +1,12 @@
 // window_recovery_test.cpp: what platform::Window keeps when its lost renderer starts again (simulateDeviceLoss): how
-// many tries it has left. The smoke tests (smoke.device_*) have the whole app. Opens a hidden window with a renderer: label `gl`.
+// many tries it has left and the keyboard of the field being edited. The smoke tests (smoke.device_*) have the whole app. Opens a hidden window with a renderer: label `gl`.
 #include <gtest/gtest.h>
 
 import std;
 
 import imgui;
 import imlui.platform.window;
+import imlui.test.window_events;
 
 using imlui::platform::GraphicsApi;
 using imlui::platform::Window;
@@ -23,9 +24,17 @@ protected:
         frame();
     }
 
-    void frame() {
+    /// A frame with a text field when `field`: it has the keyboard focus.
+    void frame(bool field = false) {
         m_window.pollEvents();
         m_window.beginFrame();
+        if (field) {
+            ImGui::Begin("window");
+            if (ImGui::GetActiveID() == 0) ImGui::SetKeyboardFocusHere();
+            static std::array<char, 32> text{};
+            ImGui::InputText("field", text.data(), text.size());
+            ImGui::End();
+        }
         m_window.endFrame(0.0f, 0.0f, 0.0f);
     }
 
@@ -80,4 +89,32 @@ TEST_F(WindowRecoveryTest, LostAtOnceEachTimeGivesUp) {
     }
     EXPECT_TRUE(m_window.shouldClose());
     EXPECT_EQ(losses, Window::maxRecoveries + 1);
+}
+
+// The new ImGui backend knows nothing of the field being edited, and ImGui only tells it of changes: it is told again.
+TEST_F(WindowRecoveryTest, AFieldBeingEditedKeepsItsKeyboard) {
+    for (int i = 0; i < 4; ++i)
+        frame(true);
+    ASSERT_TRUE(ImGui::GetIO().WantTextInput);
+    m_window.simulateDeviceLoss();
+    ASSERT_FALSE(m_window.background());
+    imlui::test::watchTextInput();
+    frame(true);
+    EXPECT_EQ(imlui::test::textInputCalls().calls, 1);
+    EXPECT_TRUE(imlui::test::textInputCalls().wanted);
+    frame(true);
+    EXPECT_EQ(imlui::test::textInputCalls().calls, 1); // once
+}
+
+// The field loses the focus after the loss: the text input stops, though the new backend didn't start it.
+TEST_F(WindowRecoveryTest, AFieldLeftAfterTheLossStopsTheTextInput) {
+    for (int i = 0; i < 4; ++i)
+        frame(true);
+    if (!imlui::test::textInputActive()) imlui::test::startTextInput(); // a window in the background: not the field's
+    m_window.simulateDeviceLoss();
+    ASSERT_FALSE(m_window.background());
+    EXPECT_TRUE(imlui::test::textInputActive());
+    frame(); // the field is gone
+    frame();
+    EXPECT_FALSE(imlui::test::textInputActive());
 }
