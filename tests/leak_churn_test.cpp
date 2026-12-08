@@ -1869,7 +1869,8 @@ protected:
 
 // One test per seed (IMLUI_CHURN_SEED; a fresh harness each, so a seed runs the same alone or among others):
 // Seeds/LeakRandomChurnSeed.Churn/seed<n>. The default run: a few seeds, a few seconds. The long mode:
-// IMLUI_CHURN_SEED=1-500 IMLUI_CHURN_STEPS=2000 (ctest runs the seeds in parallel with -j).
+// IMLUI_CHURN_SEED=1-500 IMLUI_CHURN_STEPS=2000 (ctest runs the seeds in parallel with -j; tests/churn_seeds.cmake
+// asks this executable for them each time).
 class LeakRandomChurnSeed : public LeakRandomChurnTest, public ::testing::WithParamInterface<std::uint64_t> {};
 
 TEST_P(LeakRandomChurnSeed, Churn) { runSeed(GetParam(), churnInt("IMLUI_CHURN_STEPS", 90)); }

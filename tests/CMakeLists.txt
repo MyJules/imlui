@@ -86,15 +86,41 @@ include(GoogleTest)
 # per seed, Seeds/LeakRandomChurnSeed) gets the label `leak`: `ctest -L leak` runs it alone (with IMLUI_LEAK_CYCLES=<n>
 # for the long mode, IMLUI_CHURN_SEED / IMLUI_CHURN_STEPS for the churn's, see docs/development.md). It also runs with
 # the rest by default.
-set(leak_suite "LeakChurnTest.*:LeakRandomChurnTest.*:Seeds/LeakRandomChurnSeed.*")
+set(leak_suite "LeakChurnTest.*:LeakRandomChurnTest.*")
+set(churn_seeds "Seeds/LeakRandomChurnSeed.*")
 # The window icon's tests (window_icon_test.cpp) open a window: label `gl`, as the smoke tests below. Windows only.
 set(window_suite "WindowIconTest.*")
-gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "-${leak_suite}:${window_suite}")
+gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "-${leak_suite}:${churn_seeds}:${window_suite}")
 gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "${leak_suite}" PROPERTIES LABELS leak)
 if(WIN32)
     gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "${window_suite}"
                          PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 endif()
+# The churn's seeds come from IMLUI_CHURN_SEED, which ctest must read each time it runs: churn_seeds.cmake asks the
+# executable for them. (gtest_discover_tests caches the list.) Per configuration with a multi-config generator, as the
+# executable's path differs.
+set(churn_content "set(CHURN_EXE [==[$<TARGET_FILE:imlui_tests>]==])
+set(CHURN_WORKING_DIR [==[${CMAKE_CURRENT_BINARY_DIR}]==])
+set(CHURN_CMAKE [==[${CMAKE_COMMAND}]==])
+include([==[${CMAKE_CURRENT_SOURCE_DIR}/churn_seeds.cmake]==])
+")
+set(churn_file ${CMAKE_CURRENT_BINARY_DIR}/churn_seeds)
+get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(multi_config)
+    file(GENERATE OUTPUT ${churn_file}_$<CONFIG>.cmake CONTENT "${churn_content}")
+    file(WRITE ${churn_file}.cmake "if(CTEST_CONFIGURATION_TYPE)
+    include(\"${churn_file}_\${CTEST_CONFIGURATION_TYPE}.cmake\")
+endif()
+")
+else()
+    file(GENERATE OUTPUT ${churn_file}.cmake CONTENT "${churn_content}")
+endif()
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${churn_file}.cmake)
+add_test(NAME churn_seeds.environment
+         COMMAND ${CMAKE_COMMAND} -DCTEST=${CMAKE_CTEST_COMMAND} -DBUILD=${CMAKE_CURRENT_BINARY_DIR} -DCONFIG=$<CONFIG>
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/churn_seeds_run.cmake)
+set_tests_properties(churn_seeds.environment PROPERTIES LABELS leak TIMEOUT 240)
+
 # The exit-time leak report end to end (leak_report_run.cmake): a test that leaks on purpose makes the test executable
 # print the report and exit with 3 (each test above runs in its own process, so one that leaks fails the same way).
 # Only a debug build on Windows has the report (the debug CRT: Debug, with the default runtime library or a debug one

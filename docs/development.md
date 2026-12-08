@@ -873,6 +873,11 @@ ctest in parallel:
 IMLUI_CHURN_SEED=1-500 IMLUI_CHURN_STEPS=2000 ctest --preset clang-debug -L leak -j 8
 ```
 
+ctest asks the test executable for the seeds each time it runs (`tests/churn_seeds.cmake`), so it always runs the ones
+the variable names now, and a value that names none (`9-1`) is a failing test, `churn_seeds`. The other tests are
+`gtest_discover_tests`'s, which keeps its list until the executable changes: a variable that decides *which* tests exist
+needs a script like this one (one that only changes what a test does, such as `IMLUI_LEAK_CYCLES`, doesn't).
+
 A failure names the seed, the actions and the metric (`heap.bytes grew from ... over actions 120..299`), or the error
 and the action that raised it. More:
 
