@@ -834,6 +834,7 @@ void Window::handleEvent(const SDL_Event& event) {
     }
     const int queued = imguiQueuedEvents();
     touchMousePressed(event); // a finger down where the last one lifted: the mouse back at it (pointer_events)
+    beforeKeyEvent(event);    // what was typed before the key goes first (text_input)
     ImGui_ImplSDL3_ProcessEvent(&event);
     // What watchMainEvent() keeps up to date, again from the queue, for the events it didn't see (sent on another
     // thread: Android's). Seeing one twice changes nothing.

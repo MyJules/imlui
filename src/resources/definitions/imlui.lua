@@ -1098,6 +1098,7 @@ function culling() end
 ---@field answerFileDialog fun(answer: string|string[]|nil, error?: string): boolean Closes the injected dialog: the path(s), nil for a cancel, or nil and why it failed. False when none is open.
 ---@field sizeClassFor fun(width: number): SizeClass
 ---@field platform fun(): Platform The OS this build targets (backs `ui.platform`).
+---@field mobileBrowser fun(): boolean Whether the app runs in a browser on a phone or a tablet.
 ---@field setWindowSize fun(w: number, h: number)
 ---@field minimizeWindow fun()
 ---@field maximizeWindow fun()

@@ -99,6 +99,9 @@ inline constexpr std::uint32_t androidRestartInputCommand = 0x8102;
 void installTextInput(SDL_Window* window);
 /// Before the ImGui backend's shutdown: lets go of the window.
 void uninstallTextInput();
+/// Call before the ImGui backend handles `event`: a key after text the page's field got comes after that text (Enter
+/// takes it). Only in a browser.
+void beforeKeyEvent(const SDL_Event& event);
 /// An event from the queue: the keyboard shown or hidden, its height changed. True for those (the loop renders a
 /// frame).
 bool handleTextInputEvent(const SDL_Event& event);
@@ -167,6 +170,13 @@ std::uint64_t resizedAt = 0;
 constexpr std::uint64_t hideSettleMs = 400;
 constexpr std::uint64_t resizeNearMs = 1000;
 
+#if defined(__EMSCRIPTEN__)
+/// When the keyboard was last asked for (SDL_GetTicks). A browser reports its changes late: that it went, just after
+/// that, is about the field before.
+std::uint64_t askedAt = 0;
+constexpr std::uint64_t staleHideMs = 1500;
+#endif
+
 /// The keyboard's height the activity reported (window coordinates), -1 before any; and the event it wakes the loop
 /// with (0 while there is no window). insetMutex is held from reading the type until the push returns, and by
 /// uninstallTextInput() while it clears it, as Window's wake event does.
@@ -205,6 +215,7 @@ void startTextInput(SDL_Window* window, const keyboard::Options& options) {
     SDL_DestroyProperties(props);
 #if defined(__EMSCRIPTEN__)
     showWebKeyboard(options);
+    askedAt = SDL_GetTicks();
 #endif
     applied = options;
 }
@@ -430,6 +441,12 @@ void uninstallTextInput() {
     keyboard::setPlatformInset(0.0f);
 }
 
+void beforeKeyEvent([[maybe_unused]] const SDL_Event& event) {
+#if defined(__EMSCRIPTEN__)
+    if (event.type == SDL_EVENT_KEY_DOWN && pageTyped) syncWebKeyboard(std::exchange(pageTyped, false));
+#endif
+}
+
 bool handleTextInputEvent(const SDL_Event& event) {
     const std::uint32_t insetType = insetEventType;
     if (insetType != 0 && event.type == insetType) {
@@ -448,6 +465,9 @@ bool handleTextInputEvent(const SDL_Event& event) {
     case SDL_EVENT_SCREEN_KEYBOARD_HIDDEN: {
         keyboard::setPlatformShown(false);
         const std::uint64_t now = std::max<std::uint64_t>(SDL_GetTicks(), 1);
+#if defined(__EMSCRIPTEN__)
+        if (now - askedAt < staleHideMs) return true;
+#endif
         if (ownHideAt != 0 && now - ownHideAt < ownHideMs) {
             // This module's stop hid it. A field active since then started its text input while SDL still thought the
             // keyboard shown, which doesn't show it: asked for again.

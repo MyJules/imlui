@@ -230,24 +230,35 @@ addToLibrary({
     $imluiKeyboard: {
         field: null, // an element, while the app wants a keyboard
         multiline: false,
+        known: '', // what the app knows the field to hold: state()
         attributes: '',
         touch: false, // the user's last press was no mouse's
         inset: 0,
         listening: false,
         owns: (element) => !!element && element === imluiKeyboard.field,
         focused: () => imluiKeyboard.owns(document.activeElement),
+        state() {
+            const { value, selectionStart, selectionEnd } = imluiKeyboard.field;
+            return `${selectionStart} ${selectionEnd} ${value}`;
+        },
+        // Tells the app, but not what it set itself: it may have gone on since, and would take that back.
+        changed() {
+            if (imluiKeyboard.focused() && imluiKeyboard.state() !== imluiKeyboard.known) _imlui_web_keyboard_changed();
+        },
         // A field of its own for each kind of keyboard: a browser may keep the one it shows when the attributes change.
         make(password, attributes) {
             // For an <input> Chrome puts a bar of passwords, cards and addresses over the keyboard.
             const field = document.createElement(password ? 'input' : 'textarea');
             if (password) field.type = 'password';
             for (const [name, value] of Object.entries(attributes)) field.setAttribute(name, value);
-            field.setAttribute('aria-hidden', 'true');
+            field.setAttribute('aria-label', 'Text');
             field.tabIndex = -1;
-            // At the top, where no browser scrolls the page to show it; 16px, or Safari zooms in.
+            // At the top, where no browser scrolls the page to show it; 16px, or Safari zooms in; `pre`, or a long text
+            // is laid out as a line for each letter.
             field.style.cssText = 'position: fixed; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0;' +
-                'margin: 0; opacity: 0; pointer-events: none; resize: none; overflow: hidden; font-size: 16px';
-            field.addEventListener('input', () => _imlui_web_keyboard_changed());
+                'margin: 0; opacity: 0; pointer-events: none; resize: none; overflow: hidden; white-space: pre;' +
+                'font-size: 16px';
+            field.addEventListener('input', imluiKeyboard.changed);
             field.addEventListener('blur', () => {
                 // Not when the app let go of it, nor when the user went to another tab.
                 if (imluiKeyboard.owns(field) && document.hasFocus()) _imlui_web_keyboard_hidden();
@@ -278,25 +289,28 @@ addToLibrary({
         if (imluiKeyboard.listening) return;
         imluiKeyboard.listening = true;
         imluiKeyboard.touch = _imlui_web_is_mobile();
-        window.addEventListener('pointerdown', ({ pointerType }) => { imluiKeyboard.touch = pointerType !== 'mouse'; }, true);
+        window.addEventListener('pointerdown', ({ pointerType }) => {
+            imluiKeyboard.touch = pointerType !== 'mouse';
+        }, true);
         // A press on the canvas would take the focus from the field, and the keyboard would go.
         Module['canvas'].addEventListener('mousedown', (event) => {
             if (imluiKeyboard.focused()) event.preventDefault();
         });
-        // Safari focuses a field only in an event like this one: here when the press already made the app want it.
+        // Safari shows the keyboard only for a focus() in an event like this one, also of the field that has the focus.
         window.addEventListener('touchend', () => {
-            if (imluiKeyboard.field && !imluiKeyboard.focused()) imluiKeyboard.field.focus({ preventScroll: true });
+            if (imluiKeyboard.inset === 0) imluiKeyboard.field?.focus({ preventScroll: true });
         });
-        document.addEventListener('selectionchange', () => {
-            if (imluiKeyboard.focused()) _imlui_web_keyboard_changed();
-        });
+        document.addEventListener('selectionchange', imluiKeyboard.changed);
         window.visualViewport?.addEventListener('resize', imluiKeyboard.measure);
         window.visualViewport?.addEventListener('scroll', imluiKeyboard.measure);
     },
 
     imlui_web_keyboard_show__deps: ['$imluiKeyboard', '$UTF8ToString'],
     imlui_web_keyboard_show: (mode, enterKey, capitalize, autocorrect, multiline, password, signedNumber) => {
-        if (!imluiKeyboard.touch) return; // a mouse, and so a keyboard: SDL has its keys
+        if (!imluiKeyboard.touch) { // a mouse, and so a keyboard: SDL has its keys
+            imluiKeyboard.replace(null);
+            return;
+        }
         // The number pads of iPhones and iPads have no minus.
         const noMinus = signedNumber && /iPhone|iPad|Macintosh/.test(navigator.userAgent);
         const attributes = {
@@ -323,14 +337,20 @@ addToLibrary({
     imlui_web_keyboard_set__deps: ['$imluiKeyboard', '$UTF8ToString'],
     imlui_web_keyboard_set: (textPointer, start, end) => {
         const { field } = imluiKeyboard;
-        const text = UTF8ToString(textPointer);
-        if (field.value !== text) field.value = text;
-        const index = (bytes) => (bytes ? UTF8ToString(textPointer, bytes).length : 0);
-        field.setSelectionRange(index(start), index(end));
+        // A field's lines end with a line feed, whatever it is given.
+        const text = (bytes) => (bytes ? UTF8ToString(textPointer, bytes).replace(/\r\n?/g, '\n') : '');
+        const whole = text(Infinity);
+        if (field.value !== whole) field.value = whole;
+        field.setSelectionRange(text(start).length, text(end).length);
+        imluiKeyboard.known = imluiKeyboard.state();
     },
     imlui_web_keyboard_get__deps: ['$imluiKeyboard', '$stringToNewUTF8', '$lengthBytesUTF8'],
     imlui_web_keyboard_get: (start, end) => {
-        const { value, selectionStart, selectionEnd } = imluiKeyboard.field;
+        const { field, multiline } = imluiKeyboard;
+        const { selectionStart, selectionEnd } = field;
+        imluiKeyboard.known = imluiKeyboard.state();
+        // Lines pasted into a field of one line: as ImGui's own paste.
+        const value = multiline ? field.value : field.value.replaceAll('\n', ' ');
         {{{ makeSetValue('start', 0, 'lengthBytesUTF8(value.slice(0, selectionStart))', 'i32') }}};
         {{{ makeSetValue('end', 0, 'lengthBytesUTF8(value.slice(0, selectionEnd))', 'i32') }}};
         return stringToNewUTF8(value);
@@ -358,18 +378,19 @@ addToLibrary({
             target instanceof Element && target.closest('input, textarea, [contenteditable]');
         // A key that changes the keyboard's field: the app gets the text from there, not from SDL too.
         const types = (event) => imluiKeyboard.owns(event.target) && !event.ctrlKey && !event.metaKey &&
-            (event.isComposing || event.keyCode === 229 || event.key.length === 1 ||
+            (event.isComposing || event.keyCode === 229 || event.key?.length === 1 ||
              ['Backspace', 'Delete'].includes(event.key) ||
              (event.key === 'Enter' && imluiKeyboard.multiline));
         let held = null; // the key event waiting for its paste
         let replaying = false;
         // An on-screen keyboard's keys (Enter) say nothing about where they are, and SDL ignores those: this one does.
         const withCode = (event) => {
-            if (event.code || event.key.length === 1 || event.key === 'Unidentified') return false;
+            if (event.code || !event.key || event.key.length === 1 || event.key === 'Unidentified') return false;
             const { type, key, target, shiftKey } = event;
+            const code = ['Shift', 'Control', 'Alt', 'Meta'].includes(key) ? key + 'Left' : key;
             event.stopImmediatePropagation();
             replaying = true;
-            target.dispatchEvent(new KeyboardEvent(type, { key, code: key, shiftKey, bubbles: true, cancelable: true }));
+            target.dispatchEvent(new KeyboardEvent(type, { key, code, shiftKey, bubbles: true, cancelable: true }));
             replaying = false;
             return true;
         };
@@ -388,7 +409,8 @@ addToLibrary({
                 return;
             }
             if (imluiKeyboard.owns(event.target)) {
-                if (event.key === 'Enter') event.preventDefault(); // no new line there
+                // The app does what they do: no new line there, nor a caret moved by the field's own lines.
+                if (['Enter', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) event.preventDefault();
                 if (withCode(event)) return;
             }
             const command = event.ctrlKey || event.metaKey;
@@ -397,28 +419,28 @@ addToLibrary({
                 event.stopImmediatePropagation();
                 return;
             }
-            const paste = (command && !event.altKey && event.key.toLowerCase() === 'v') ||
+            const paste = (command && !event.altKey && event.key?.toLowerCase() === 'v') ||
                           (event.shiftKey && !command && event.code === 'Insert');
             if (!paste) return;
             event.stopImmediatePropagation();
+            if (imluiKeyboard.owns(event.target)) return; // the browser pastes into the keyboard's field
             held = event;
             setTimeout(replay, 100); // no paste event came: the key alone
         }, true);
-        for (const type of ['keypress', 'keyup'])
-            window.addEventListener(type, (event) => {
-                if (replaying || !imluiKeyboard.owns(event.target)) return;
-                if (types(event)) event.stopImmediatePropagation();
-                else if (type === 'keyup') withCode(event);
-            }, true);
+        window.addEventListener('keypress', (event) => { if (types(event)) event.stopImmediatePropagation(); }, true);
+        // Every key's release goes to SDL: it may have been pressed before the field had the focus.
+        window.addEventListener('keyup', (event) => {
+            if (!replaying && imluiKeyboard.owns(event.target)) withCode(event);
+        }, true);
         window.addEventListener('paste', (event) => {
             if (elsewhere(event.target)) return;
-            if (imluiKeyboard.owns(event.target) && !held) return; // the on-screen keyboard's paste, into its field
             const text = event.clipboardData?.getData('text/plain');
             if (text) {
                 const copy = stringToNewUTF8(text);
                 _imlui_web_pasted(copy);
                 _free(copy);
             }
+            if (imluiKeyboard.owns(event.target)) return; // the browser does it
             event.preventDefault();
             replay();
         }, true);

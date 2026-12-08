@@ -222,7 +222,8 @@ void showWebKeyboard(const keyboard::Options& options) {
     const WebKeyboard w = webKeyboard(options);
     // (Their views are of literals, which end with a zero byte.)
     imlui_web_keyboard_show(w.mode.data(), w.enterKey.data(), w.capitalize.data(), w.autocorrect, options.multiline,
-                            options.password && !options.passwordVisible, options.signedNumber);
+                            options.password && !options.passwordVisible,
+                            options.signedNumber || options.type == keyboard::InputType::Decimal);
     mirror = {}; // the field may be a new one: it gets the text
 }
 

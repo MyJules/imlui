@@ -915,8 +915,9 @@ What works differently:
   oldest are freed past 256 MB. Folders are left out.
 - **Phones**: touch and the [on-screen keyboard](elements.md#the-on-screen-keyboard) work as in an app, with its corrections
   and suggestions (checked in Chrome on Android). There [`byPlatform` and `isPlatform`](lua-api.md#platform) count the
-  browser as `mobile`. Turning the phone closes the keyboard; a tap on the field brings it back. Back goes to the last
-  page. In an `<iframe>` the page isn't told how high the keyboard is, so it may cover the field.
+  browser as `mobile`. Turning the phone closes the keyboard; a tap on the field brings it back. Typing in a text with
+  Windows line ends (`\r\n`) turns them into `\n`. Back goes to the last page. In an `<iframe>` the page isn't told how
+  high the keyboard is, so it may cover the field.
 - **Keys**: F5, F11, F12 and Ctrl+Shift+I / J stay the browser's. An app can't bind them.
 - **Threads**: there are none. `runAsync` tasks and image decodes run on the main thread, so a long one stops the UI.
   Hot reload is off.
