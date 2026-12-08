@@ -61,10 +61,14 @@ public:
     /// would otherwise take gigabytes of measured heights, are shown, and the excess is reported once.
     static constexpr std::size_t maxItems = std::size_t{1} << 22;
 
-    /// The height of every item (dp). Unset: each item's height is measured when it renders, and the average of the
-    /// measured ones stands in for the others.
+    /// The height of every item (dp). Unset (or not > 0, or past maxItemHeight: infinite): each item's height is
+    /// measured when it renders, and the average of the measured ones stands in for the others.
     [[nodiscard]] std::optional<float> itemHeight() const;
     void setItemHeight(std::optional<float> itemHeight);
+
+    /// The tallest item: an `itemHeight` (dp) above it is none, a taller measured item (pixels) counts as this tall.
+    /// Far from what a float holds, so that maxItems of them, scaled and added up, stay finite.
+    static constexpr float maxItemHeight = 1e9f;
 
     /// The height of the content (pixels, without the padding) when the element last rendered: every item's height
     /// (measured or estimated) and the gaps between them.
@@ -326,6 +330,10 @@ namespace {
 /// The height an unmeasured item is assumed to have before any was measured (dp): a one-line Material list item.
 constexpr float defaultItemHeight = 56.0f;
 
+/// The largest gap between items, either way (pixels); a `spacing` past it is none. A float holds the step it is part
+/// of (StepTree's floor, 1 - gap) to the pixel.
+constexpr float maxGap = 1e6f;
+
 } // namespace
 
 void ListView::declare(TypeBuilder<ListView>& type) {
@@ -335,8 +343,8 @@ void ListView::declare(TypeBuilder<ListView>& type) {
              "`ScrollView`'s.");
     type.extends<ScrollView>();
     type.property("itemHeight", &ListView::itemHeight, &ListView::setItemHeight)
-        .doc("Every item's height (dp). Unset (or not > 0): each item is measured as it renders, and the measured "
-             "ones' average stands in for the others.")
+        .doc("Every item's height (dp). Unset (or not > 0, or infinite): each item is measured as it renders, and the "
+             "measured ones' average stands in for the others.")
         .property("followBottom", &ListView::followBottom, &ListView::setFollowBottom)
         .doc("Keeps the view at the end while it is scrolled there (`false`): new items, items that turn out taller "
              "and a smaller view keep the last item in view, for a log or a chat. Scrolling up stops it; scrolling "
@@ -365,7 +373,8 @@ void ListView::declare(TypeBuilder<ListView>& type) {
 
 std::optional<float> ListView::itemHeight() const { return m_itemHeight; }
 void ListView::setItemHeight(std::optional<float> itemHeight) {
-    if (itemHeight && !(*itemHeight > 0.0f)) itemHeight.reset(); // 0, negative or NaN: measured
+    // 0, negative, NaN or infinite: measured.
+    if (itemHeight && !(*itemHeight > 0.0f && *itemHeight <= maxItemHeight)) itemHeight.reset();
     m_itemHeight = itemHeight;
 }
 float ListView::contentHeight() const { return m_contentHeight; }
@@ -1030,7 +1039,7 @@ float ListView::ItemRenderer::renderItem(float y) {
         Frame::Child child{m_frame, itemNode};
         one(child);
     }
-    return spaced ? std::max(0.0f, bottom - y) : noSpace;
+    return spaced ? std::min(std::max(0.0f, bottom - y), maxItemHeight) : noSpace;
 }
 
 std::uint64_t ListView::ItemRenderer::delegateId(int idx) const {
@@ -1407,7 +1416,11 @@ void ListView::renderContent(Frame& frame) {
         m_tooMany = true;
         m.n = maxItems;
     }
-    m.gap = spacing() ? frame.dp(static_cast<float>(*spacing())) : ImGui::GetStyle().ItemSpacing.y;
+    m.gap = ImGui::GetStyle().ItemSpacing.y;
+    // A NaN, infinite or absurd one is none: with a position that isn't finite no item reaches the view's end, so every
+    // delegate would render.
+    if (spacing() && std::abs(*spacing()) * static_cast<double>(frame.dp(1.0f)) <= static_cast<double>(maxGap))
+        m.gap = frame.dp(static_cast<float>(*spacing()));
     m.fixed = m_itemHeight ? std::optional<float>{frame.dp(*m_itemHeight)} : std::nullopt;
     m.fixedStep = m.fixed ? std::max(1.0f, *m.fixed + m.gap) : 0.0f;
     syncModel(frame, count->model, m);

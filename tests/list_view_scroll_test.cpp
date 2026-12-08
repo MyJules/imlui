@@ -614,6 +614,59 @@ TEST_F(ListViewScrollTest, ASpacingThatCancelsTheItemHeightStepsAPixel) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// An infinite `itemHeight` put the items at NaN (0 x infinity), and a `spacing` that is no number (or infinite, or past
+// what a float holds) did with fixed and measured heights, so no item ever ended past the view: every delegate was
+// built on every frame. They fall back to measured heights and the default gap. At a zoom too: the dp scale overflows
+// what is just finite.
+TEST_F(ListViewScrollTest, ASizeThatIsNotFiniteFallsBack) {
+    Watchdog watchdog{120.0};
+    setZoom(2.0f);
+    for (const char* props :
+         {"itemHeight = math.huge", "itemHeight = 3.4e38", "itemHeight = 1e300", "itemHeight = 0/0", "spacing = 0/0",
+          "spacing = math.huge", "spacing = -math.huge", "spacing = 1e300", "spacing = -3.4e38",
+          "itemHeight = 20, spacing = 0/0", "itemHeight = 20, spacing = math.huge",
+          "itemHeight = 20, spacing = -math.huge", "itemHeight = 20, spacing = -1e300"}) {
+        SCOPED_TRACE(props);
+        run(std::string{"made = {}\nlist = ListView { height = 200, model = 10000, "} + props +
+            ", delegate = function(i) made[i] = Bar { h = 20 }; return made[i] end }");
+        settle("list");
+        ListView& l = list();
+        check("made[5] ~= nil and made[1000] == nil and list.__view.built < 1000");
+        EXPECT_TRUE(std::isfinite(l.contentHeight())) << l.contentHeight();
+        const float gap = ImGui::GetStyle().ItemSpacing.y;
+        const bool fixed = std::string_view{props}.starts_with("itemHeight = 20");
+        EXPECT_FLOAT_EQ(l.contentHeight(), (fixed ? 40.0f : 20.0f) * 10000.0f + gap * 9999.0f);
+        run("list:positionViewAtIndex(5000)");
+        EXPECT_LT(settle("list"), 25);
+        check("list.firstVisibleIndex == 5000 and made[5000] ~= nil and made[7000] == nil");
+    }
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// An item as tall as a float goes (`height = math.huge` in a delegate): the average height, and with it where every
+// item after it starts, stays finite, also once the item is an ordinary one again.
+TEST_F(ListViewScrollTest, AnInfinitelyTallItemLeavesTheOthersTheirPlace) {
+    Watchdog watchdog{120.0};
+    run(R"(
+        made = {}
+        list = ListView { height = 200, spacing = 0, model = 10000,
+                          delegate = function(i) made[i] = Bar { h = i == 3 and math.huge or 20 }; return made[i] end })");
+    settle("list");
+    ListView& l = list();
+    EXPECT_TRUE(std::isfinite(l.contentHeight())) << l.contentHeight();
+    ASSERT_TRUE(l.measuredHeight(3));
+    EXPECT_TRUE(std::isfinite(*l.measuredHeight(3)));
+    check("made[1000] == nil");
+    run("made[3].h = 20");
+    settle("list");
+    run("list:positionViewAtBeginning()");
+    settle("list");
+    EXPECT_FLOAT_EQ(l.contentHeight(), 200000.0f);
+    check("made[4] ~= nil and made[1000] == nil");
+    EXPECT_FLOAT_EQ(bar(4)->y(), bar(1)->y() + 60.0f);
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // ------------------------------------------------------------ the step tree
 
 // Where an item starts comes from the step tree (prefix sums of the heights, the unmeasured ones at the estimate), not
