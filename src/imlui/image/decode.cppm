@@ -19,6 +19,7 @@ struct DecodedImage {
     int height = 0;
     std::span<const std::uint8_t> rgba; ///< `width * height * 4` bytes in `pixels`; empty on error
     std::string error;                  ///< why decoding failed; "" on success
+    bool outOfMemory = false;           ///< it failed for want of memory: the same bytes may decode later
     std::unique_ptr<std::uint8_t[], FreePixels> pixels;
 
     [[nodiscard]] bool ok() const;
@@ -42,8 +43,8 @@ inline constexpr std::size_t maxHeavyImageBytes = maxImageBytes / 2;
 
 /// Decodes a PNG or JPEG file held in `bytes`. Any other format, a damaged file, one larger than 16384 pixels on a
 /// side or one whose pixels would take more than maxImageBytes (maxHeavyImageBytes for a progressive JPEG, a 16-bit
-/// or an interlaced PNG) gives an image with `error` set and no pixels. So does one whose data takes far more memory than
-/// the size in its header does (a PNG of a few pixels can inflate to gigabytes).
+/// or an interlaced PNG) gives an image with `error` set and no pixels. So does one whose data takes far more memory
+/// than the size in its header does (a PNG of a few pixels can inflate to gigabytes).
 [[nodiscard]] DecodedImage decodeImage(std::span<const std::byte> bytes);
 
 } // namespace imlui
@@ -106,9 +107,10 @@ std::string_view heavyImage(std::span<const std::byte> bytes, const stbi::stbi_u
 /// The most bytes one of stb_image's buffers may take for an image of `pixels`, from a file of `fileSize` bytes. The
 /// largest a sound image needs is a PNG's inflated data: 4 samples of `sampleBytes` a pixel and a byte a row, which an
 /// interlaced one exceeds a little (its passes have more rows), and so does one with padding after its pixels, so that
-/// the buffer doubles once; and the copy of its compressed data, which doubles as its chunks come, up to twice the file.
-/// The rest of the buffers are smaller: the decoded pixels, and a progressive JPEG's coefficients (2 bytes a sample, the
-/// sides rounded up to 32). What is small at any size (those roundings, the decoder's own state) is in the 16 MiB.
+/// the buffer doubles once; and the copy of its compressed data, which doubles as its chunks come, up to twice the
+/// file. The rest of the buffers are smaller: the decoded pixels, and a progressive JPEG's coefficients (2 bytes a
+/// sample, the sides rounded up to 32). What is small at any size (those roundings, the decoder's own state) is in the
+/// 16 MiB.
 std::size_t allocationLimit(std::size_t pixels, std::size_t rows, std::size_t sampleBytes, std::size_t fileSize) {
     return std::max(2 * (pixels * 4 * sampleBytes + rows), 2 * fileSize) + (std::size_t{16} << 20);
 }
@@ -158,6 +160,8 @@ DecodedImage decodeImage(std::span<const std::byte> bytes) {
         allocationLimit(static_cast<std::size_t>(w) * rows, rows, sampleBytes, bytes.size())};
     stbi::stbi_uc* pixels = stbi::stbi_load_from_memory(data, size, &out.width, &out.height, &channels, 4);
     if (!pixels) {
+        const char* reason = stbi::stbi_failure_reason();
+        out.outOfMemory = !limit.exceeded() && reason && std::string_view{reason} == "outofmem";
         out.error = limit.exceeded() ? std::format("its data takes far more memory than {} x {} pixels do", w, h)
                                      : decoderError();
         out.width = out.height = 0;

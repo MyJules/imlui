@@ -1630,7 +1630,9 @@ Lua sees resources in several ways (`imlui.lua.resources`):
   (OpenGL or SDL_GPU) creates the texture before the first frame that draws it, so no graphics call happens outside
   the backend, and images work the same on both renderers.
 - Once uploaded, `collect()` frees the CPU copy, so an image costs its pixels once, on the GPU.
-- A failure (missing file, not an image) is cached too and reported once.
+- A failure (missing file, not an image) is cached too and reported once. One that may pass (reading or decoding threw,
+  such as for want of memory) is tried again when the image is drawn 1, 5 and 25 s later (`ImageCache::retryDelays`),
+  then kept.
 
 **Async decoding.** `ImageCache::setAsync(true)` moves decoding to the background pool's decode lane
 (`BackgroundLane::Decodes`, newest request first). `get()` then returns an image that is `loading()` at once. The main
