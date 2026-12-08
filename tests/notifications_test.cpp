@@ -407,6 +407,24 @@ TEST_F(LuaNotificationsTest, ErrorsAreRaisedAtTheCallersLine) {
     EXPECT_TRUE(m_platform.shownList.empty());
 }
 
+#if defined(_WIN32)
+// The platform's own side on Windows. The icon can't be written (the folder's path leads through a file) and the path's
+// characters are in no one ANSI code page: the warning about it must not throw out of initialize() (path::string()
+// does). Registers a test AppUserModelID for the moment, and shows nothing.
+TEST(WindowsNotifications, AFolderNameOutsideTheAnsiCodePageIsOnlyAWarning) {
+    test::TempDir dir;
+    const std::filesystem::path file = dir.path() / u8"\u65E5\u672C \u0416 \u00E9 \u03B1";
+    std::ofstream{file} << "a file, no folder";
+    const pn::AppIdentity app{.id = "imlui.test.notifications",
+                              .displayName = "imlui test",
+                              .iconPng = {std::byte{1}},
+                              .dataDir = file / "app"};
+    EXPECT_NO_THROW(pn::initialize(app, {})); // true, or false on a system without toasts
+    EXPECT_NO_THROW(pn::shutdown());
+    std::system(R"(reg delete "HKCU\Software\Classes\AppUserModelId\imlui.test.notifications" /f >nul 2>nul)");
+}
+#endif
+
 #if defined(__linux__) && !defined(__ANDROID__)
 // The platform's own side on Linux, with the notification server of linux_notifications_run.py on a session bus of its
 // own, which checks what arrives (the ctest linux_notifications). libdbus ends the process over a string that isn't UTF-8.
