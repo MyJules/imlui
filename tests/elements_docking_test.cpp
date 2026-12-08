@@ -625,6 +625,63 @@ TEST_F(DockingTest, ALayoutNameUsedTwiceIsReported) {
            assert(l[1].windows[1] == "same" and #l[1].windows == 1, ds:saveLayoutText()))");
 }
 
+// A window built again for the same row (a Repeater's delegate after its item changed) takes over the layoutName of the
+// one before, which lives on until the collector gets to it: that was reported as a name used twice, and the new window
+// was left out of saved layouts.
+TEST_F(DockingTest, ARebuiltWindowTakesItsLayoutNameOver) {
+    run(R"(
+        s = state { items = { "one" } }
+        root = ApplicationWindow {
+            DockSpace { id = "ds", name = "space", layout = { split = "left", "a", "b" } },
+            Repeater { model = function() return s.items end,
+                delegate = function(item) return Window { title = item, layoutName = "doc", dock = "a" } end },
+            Window { title = "Other", layoutName = "other", dock = "b" },
+        }
+        collectgarbage("stop"))");
+    m_h.renderFrames("root", 3);
+    const ImGuiWindow* before = imguiWindow("doc");
+    run("s.items = { 'two' }");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    EXPECT_EQ(std::ranges::count(docking::namedWindows(), "doc", &docking::NamedWindow::key), 1);
+    const ImGuiWindow* after = imguiWindow("doc");
+    ASSERT_NE(after, nullptr);
+    EXPECT_NE(after, before);
+    EXPECT_TRUE(std::string_view{after->Name}.starts_with("two"));
+    run(R"(local l = ds:saveLayout()
+           assert(#l[1].windows == 1 and l[1].windows[1] == "doc", ds:saveLayoutText())
+           collectgarbage("restart"); collectgarbage(); collectgarbage())");
+    // The old one, destroyed, doesn't take the name with it.
+    EXPECT_EQ(imguiWindow("doc"), after);
+    m_h.renderFrames("root", 2);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// A closed window doesn't render, so it doesn't name itself: it keeps its place in saved layouts all the same, until an
+// open one with its layoutName takes it. Both open, they are reported.
+TEST_F(DockingTest, AClosedWindowKeepsItsLayoutNameUntilAnotherShowsWithIt) {
+    run(R"(
+        s = state { one = true, two = false }
+        root = ApplicationWindow {
+            DockSpace { id = "ds", name = "space", layout = { split = "left", "a", "b" } },
+            Window { title = "One", layoutName = "same", dock = "a", open = bind(s, "one") },
+            Window { title = "Two", layoutName = "same", dock = "b", open = bind(s, "two") },
+        })");
+    m_h.renderFrames("root", 3);
+    run("s.one = false");
+    m_h.renderFrames("root", 5);
+    run(R"(local l = ds:saveLayout()
+           assert(l[1].windows[1] == "same", ds:saveLayoutText()))");
+    run("s.two = true");
+    m_h.renderFrames("root", 5);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    run(R"(local l = ds:saveLayout()
+           assert(type(l[1]) == "string" and l[2].windows[1] == "same", ds:saveLayoutText()))");
+    run("s.one = true");
+    m_h.renderFrames("root", 2);
+    EXPECT_TRUE(hasError("Window \"Two\": the layoutName \"same\" is used twice"));
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // DockSpace { persist }: the arrangement kept in ui.storage between runs (each run a harness of its own over one
 // storage folder).

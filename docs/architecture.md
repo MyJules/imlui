@@ -766,7 +766,7 @@ modal drawer, the snackbars) are `NoDocking`.
   Each split is written so the central node stays in `second`, the side `DockBuilderSplitNode` gives it, and its ratio
   is the first child's share of the size less the separator, as the build divides it. Windows are named by their
   `layoutName`, else their `title`: every `Window` names itself to `imlui.ui.docking` while it lives (`nameWindow`:
-  that name, its ImGui window ID, its `dock`; a `layoutName` another live window has is refused and reported), and the walk lists the named windows whose `DockId` is a leaf (closed ones keep theirs), ordered by the
+  that name, its ImGui window ID, its `dock`; a `layoutName` another window named itself by on the same frame is refused and reported; one that didn't, closed or dropped from the tree and not collected yet, loses it to the new window), and the walk lists the named windows whose `DockId` is a leaf (closed ones keep theirs), ordered by the
   leaf's tab bar. The text form (`saveLayoutText`) is the same value as a Lua table constructor, read back by a
   parser of literals (no Lua runs). `loadLayout` builds it like `layout`, and the leaves' windows become *places*:
   the DockSpace publishes them by name each frame like its areas (`place`), and a `Window` docks at its place once
