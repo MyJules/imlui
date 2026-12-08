@@ -916,7 +916,13 @@ struct ListView::Span {
     std::size_t first = 0, anchor = 0, end = 0; ///< rendered: [first, end); anchor: the first item in view
     float anchorTop = 0.0f;                     ///< the anchor's top (content y) when the render began
     bool changed = false;                       ///< a measured height changed
-    bool windowed = false; ///< a long run of noSpace items was visited only in part (spacelessProbe)
+    /// The parts of [first, end) not rendered: a long run of noSpace items but for its probe (spacelessProbe).
+    std::vector<std::pair<std::size_t, std::size_t>> skipped;
+
+    [[nodiscard]] bool rendered(std::size_t i) const {
+        return i >= first && i < end &&
+               std::ranges::none_of(skipped, [i](const auto& s) { return i >= s.first && i < s.second; });
+    }
 };
 
 class ListView::ItemRenderer {
@@ -1160,7 +1166,7 @@ void ListView::renderAbove(ItemRenderer& items, const Metrics& m, const View& vi
         if (const std::optional<std::size_t> run = m.fixed ? std::nullopt : longSpacelessRun(i, anchor)) {
             std::tie(from, to) = spacelessWindowOf(i, *run); // the run's others take no space: y stays
             next = *run;
-            span.windowed = true;
+            span.skipped.insert(span.skipped.end(), {{i, from}, {to, next}});
         } else if (!m.fixed) {
             to = next = spanEnd(i, anchor);
         }
@@ -1194,7 +1200,7 @@ void ListView::renderFromAnchor(ItemRenderer& items, const Metrics& m, const Vie
             // A long run of items that took no space: its window, and on after the run (or where the window's
             // items, taking space now, filled the view).
             auto [from, to] = spacelessWindowOf(end, *run);
-            span.windowed = true;
+            span.skipped.insert(span.skipped.end(), {{end, from}, {to, *run}});
             if (!items.pushSpan(from, to)) break;
             const int list = lua::gettop(state);
             std::size_t k = from;
@@ -1250,11 +1256,11 @@ void ListView::renderHeld(ItemRenderer& items, const Metrics& m, const View& vie
         keyed = items.node().pushRaw("key") == lua::Type::Function;
         lua::pop(state);
     }
-    // Indices outside [first, end) asked of `__range` on this frame: a keyed delegate is given once a render (the
+    // Indices not rendered in range asked of `__range` on this frame: a keyed delegate is given once a render (the
     // next ask for its key would build another, for a repeated key), so none is asked twice.
     std::vector<std::size_t> asked;
     const auto unasked = [&](std::size_t i) {
-        return i < n && (i < span.first || i >= span.end) && std::ranges::find(asked, i) == asked.end();
+        return i < n && !span.rendered(i) && std::ranges::find(asked, i) == asked.end();
     };
     // Renders the delegate at index `i` when it is the one with identity `id`; whether it did.
     const auto renderHeldAt = [&](std::size_t i, std::uint64_t id) {
@@ -1279,7 +1285,7 @@ void ListView::renderHeld(ItemRenderer& items, const Metrics& m, const View& vie
     for (const Pin& pin : m_pinned) {
         if (items.shrank()) break;
         const std::size_t i = pin.index;
-        if (i < n && (i >= span.first && i < span.end)) continue; // rendered in range
+        if (span.rendered(i)) continue; // in range
         if (unasked(i) && renderHeldAt(i, pin.id)) continue;
         // Moved (or gone). Rendered in range already, held still: pinned again there.
         if (!keyed || pin.id == 0 || std::ranges::any_of(pinned, [&](const Pin& p) { return p.id == pin.id; }))
@@ -1415,7 +1421,7 @@ void ListView::renderContent(Frame& frame) {
     m_pinned = std::move(items.pinned());
     // The next frame visits the long runs' next windows: an item in one that takes space now (a hidden item shown, a
     // nil delegate rebuilt for a changed row) shows within the run's length / spacelessProbe rendered frames.
-    if (span.windowed) m_spacelessOffset += spacelessProbe;
+    if (!span.skipped.empty()) m_spacelessOffset += spacelessProbe;
 
     settleScroll(frame, m, view, span);
 }

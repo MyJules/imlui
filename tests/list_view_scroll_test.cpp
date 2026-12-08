@@ -1085,6 +1085,27 @@ TEST_F(ListViewScrollTest, AHeldDelegateFollowsItsKeyedRowInALuaModel) {
     }
 }
 
+// A held delegate that takes no space (one that is only a Timer or a Dialog) inside a long run of such items keeps
+// rendering: on a frame only a probe of the run does, and the held item counted as in range without being in the probe.
+TEST_F(ListViewScrollTest, AHeldDelegateInALongRunOfHiddenItemsKeepsRendering) {
+    Watchdog watchdog{120.0};
+    run(R"(
+        list = ListView { height = 200, spacing = 0, model = 3000,
+                          delegate = function(i)
+                              if i == 1500 then held = Ghost {}; return held end
+                              return Bar { h = 20, visible = i == 1 or i == 3000 }
+                          end })");
+    settle("list");
+    run("first = held");
+    Ghost* ghost = m_h.instance<Ghost>("held");
+    ASSERT_NE(ghost, nullptr);
+    const int renders = ghost->renders();
+    m_h.renderFrames("list", 200); // the probe passes over the whole run twice: rendered once then too
+    EXPECT_EQ(ghost->renders(), renders + 200);
+    check("first == held");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // A Card is not a scrolling container: content taller than a fixed-height Card doesn't scroll with the wheel (it showed
 // no scrollbar, but the wheel moved it: imlui-steam's selected capsule, its art a fraction of a pixel taller than the
 // card's whole-pixel height). The wheel goes to the view the card is in.
