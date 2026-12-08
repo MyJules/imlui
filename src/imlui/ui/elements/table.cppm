@@ -676,8 +676,10 @@ void Table::renderRows(Frame& frame, const Rows& rows, int columnsIndex, float r
                 if (c == 0) {
                     ImGui::PushID(number);
                     const ImVec2 p = ImGui::GetCursorScreenPos();
+                    // Not a menu's row: a click doesn't close the Dialog the table is in.
                     if (ImGui::Selectable("##row", selected,
-                                          ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap,
+                                          ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap |
+                                              ImGuiSelectableFlags_NoAutoClosePopups,
                                           {0, rowH})) {
                         input.row = number;
                         input.at = static_cast<std::size_t>(at);
