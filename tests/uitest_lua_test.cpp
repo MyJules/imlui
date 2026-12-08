@@ -619,14 +619,20 @@ end)
 TEST_F(UitestLuaTest, QueriesFindATablesCells) {
     loadOk(R"lua(
 s = state { removed = "" }
-files = { { name = "a" }, { name = "b" } }
-return Table { id = "files_list", rows = files, columns = { { title = "Name", key = "name" },
+files = {}
+for i, name in ipairs { "h", "b", "e", "a", "g", "c", "f", "d" } do files[i] = { name = name } end
+return Table { id = "files_list", rows = files, sortColumn = 1, key = function(f) return f end, columns = { { title = "Name", key = "name" },
     { title = "", cell = function(f)
         return Button { "Remove " .. f.name, onClicked = function() s.removed = f.name end } end } } }
 )lua",
            R"lua(
 test("cells", function(t)
-    expect(t:count({ type = "Button", within = "files_list" })):eq(2)
+    t:frames(2) -- the first only measures the card
+    expect(t:count({ type = "Button", within = "files_list" })):eq(8)
+    -- In the order they are shown, however the rows are kept.
+    for i, name in ipairs { "a", "b", "c", "d", "e", "f", "g", "h" } do
+        expect(t:text({ type = "Button", within = "files_list", index = i })):eq("Remove " .. name)
+    end
     t:click({ text = "Remove b" })
     expect(s.removed):eq("b")
 end)

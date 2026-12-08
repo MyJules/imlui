@@ -281,7 +281,20 @@ end
 
 local SIZE_CLASSES = ui.SIZE_CLASSES
 
--- The delegates a ListView keeps (`__view`, see listRange in imlui/_dsl/containers.lua: those in view and those
+-- Where a delegate was laid out on the last frame. A Table's is a Row that never renders itself: its first cell on
+-- screen tells.
+local function delegateRect(node)
+    local r = ui.rectOf(node)
+    if r then return r end
+    for i = 1, native.lastIndex(node) do
+        local c = rawget(node, i)
+        r = isElement(c) and ui.rectOf(c) or nil
+        if r then return r end
+    end
+    return nil
+end
+
+-- The delegates a ListView or Table keeps (`__view`, see listRange in imlui/_dsl/containers.lua: those in view and those
 -- cached), in the order it lays them out: by where they were laid out on the last frame (top to bottom, left to right),
 -- then the ones not on screen, by index where the view keeps them by index.
 local function listViewDelegates(view)
@@ -290,7 +303,7 @@ local function listViewDelegates(view)
         local node = type(c) == "table" and c.node or nil
         if isElement(node) and order[node] == nil then
             nodes[#nodes + 1] = node
-            local r = ui.rectOf(node)
+            local r = delegateRect(node)
             order[node] = r and { 0, r.y, r.x, rank } or { 1, 0, 0, rank }
         end
     end
