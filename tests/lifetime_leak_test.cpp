@@ -36,6 +36,9 @@ public:
             .property("callOnDestroy", &FnHolder::callOnDestroy, &FnHolder::setCallOnDestroy)
             .method("take", &FnHolder::take)
             .method("share", &FnHolder::share)
+            .method("give", &FnHolder::give)
+            .method("receive", &FnHolder::receive)
+            .method("use", &FnHolder::use)
             .nonVisual();
     }
     FnHolder() { ++liveHolders; }
@@ -50,6 +53,11 @@ public:
     void setFn(std::optional<LuaFunction> f) { m_fn = std::move(f); }
     void take(LuaFunction f) { m_taken = std::move(f); }
     void share() { shared = m_taken; }
+    /// Hands the only handle on: receive() of another element takes it.
+    void give() { shared = std::exchange(m_taken, {}); }
+    void receive() { m_taken = std::exchange(shared, std::nullopt).value_or(LuaFunction{}); }
+    /// Takes a function for the call only.
+    void use(const LuaFunction& f) { f.call(); } // NOLINT(readability-convert-member-functions-to-static)
     [[nodiscard]] bool callOnDestroy() const { return m_callOnDestroy; }
     void setCallOnDestroy(bool v) { m_callOnDestroy = v; }
     void destroyed() override {
@@ -151,6 +159,29 @@ int tableSize(lua::State* state, const char* key) {
     return n;
 }
 
+/// A Lua state with a handle of a function of it, closed during static destruction, after the main thread's
+/// thread_local objects are gone. Ends the process: with 0 when the handle expired.
+struct ClosedAtExit {
+    lua::State* state = lua::newstate();
+    LuaFunction fn;
+
+    ClosedAtExit() {
+        lua::pushcfunction(state, [](lua::State*) { return 0; });
+        fn = LuaFunction{state, -1};
+    }
+    ~ClosedAtExit() {
+        if (fn.expired()) std::_Exit(3);
+        lua::close(state);
+        const bool expired = fn.expired(); // reads the state's token, which the handle holds
+        fn = {};
+        std::_Exit(expired ? 0 : 4); // not the exit leak report: gtest's own objects are live in the child process
+    }
+    ClosedAtExit(const ClosedAtExit&) = delete;
+    ClosedAtExit& operator=(const ClosedAtExit&) = delete;
+    ClosedAtExit(ClosedAtExit&&) = delete;
+    ClosedAtExit& operator=(ClosedAtExit&&) = delete;
+};
+
 class LifetimeLeakTest : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -209,6 +240,50 @@ TEST_F(LifetimeLeakTest, HandleThatOutlivesItsElementKeepsItsFunction) {
     collect();
     EXPECT_EQ(tableSize(m_h->state(), "imlui.LuaFunction.orphans"), 0);
     EXPECT_EQ(tableSize(m_h->state(), "imlui.LuaFunction.weak"), 0);
+}
+
+// An element whose handles all died before it (a method that takes a function for the call only) leaves nothing.
+TEST_F(LifetimeLeakTest, ElementWhoseHandlesDiedFirstLeavesNothing) {
+    run("calls = 0; for i = 1, 100 do FnHolder {}:use(function() calls = calls + 1 end) end; assert(calls == 100)");
+    collect();
+    EXPECT_EQ(liveHolders, 0);
+    EXPECT_EQ(tableSize(m_h->state(), "imlui.LuaFunction.orphans"), 0);
+    EXPECT_EQ(tableSize(m_h->state(), "imlui.LuaFunction.owned"), 0);
+    EXPECT_EQ(tableSize(m_h->state(), "imlui.LuaFunction.weak"), 0);
+}
+
+// The last handle of an element's function belongs to another element, made later and collected in the same cycle: it
+// is finalized first, when Lua has cleared the weak references to the first one already. The handle still works then,
+// and the function goes with it.
+TEST_F(LifetimeLeakTest, HandleOfAnElementThatDiesInTheSameCycle) {
+    run(R"(
+        captured = setmetatable({}, { __mode = "k" })
+        for i = 1, 20 do
+            local big = {}
+            captured[big] = true
+            local e = FnHolder {}
+            e:take(function() return e and big and 9 end)
+            e:give()
+            local a = FnHolder { callOnDestroy = true }
+            a:receive()
+        end)");
+    collect();
+    EXPECT_EQ(liveHolders, 0);
+    EXPECT_EQ(calledInDestroyed, 9);
+    EXPECT_EQ(tableSize(m_h->state(), "imlui.LuaFunction.orphans"), 0);
+    EXPECT_EQ(tableSize(m_h->state(), "imlui.LuaFunction.weak"), 0);
+    run("assert(next(captured) == nil, 'the function is still held')");
+}
+
+// A state that closes during static destruction (a host with a static Engine that calls std::exit).
+TEST(LifetimeLeakDeathTest, StateClosedDuringStaticDestruction) {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    EXPECT_EXIT(
+        {
+            static const ClosedAtExit closed;
+            std::exit(5);
+        },
+        ::testing::ExitedWithCode(0), "");
 }
 
 // The handles still work while the element lives, and a function the element no longer holds is released.

@@ -488,6 +488,25 @@ TEST_F(TransitionTest, LargeTypedValuesSettle) {
     }
 }
 
+// A double beyond a float's range: the move goes as far as a float can, then the property holds the target itself.
+TEST_F(TransitionTest, ValuesBeyondAFloatsRangeSettle) {
+    const std::vector<std::pair<std::string, std::string>> specs{{"tweened", "0.25"}, {"sprung", "{ spring = true }"}};
+    for (const auto& [id, spec] : specs) {
+        run("root = Column { Probe { id = '" + id + "', value = 0, transition = { value = " + spec + " } } }");
+        frames(2);
+        for (const char* target : {"1e300", "-1e300", "5"}) {
+            run(id + ".value = " + target);
+            int n = 0;
+            for (bool asked = true; asked && n < 300; ++n) {
+                asked = frame();
+                EXPECT_TRUE(std::isfinite(probe(id).rendered)) << spec << " " << target;
+            }
+            EXPECT_LT(n, 300) << spec << " " << target;
+            EXPECT_EQ(probe(id).rendered, std::stod(target)) << spec;
+        }
+    }
+}
+
 // A widget that set its value itself (a plain field written back), and a handler of its that changes the target before
 // a sync saw it (it rounds what the user picked): the move starts from what the widget holds, not from the value the
 // sync last eased.

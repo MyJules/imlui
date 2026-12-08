@@ -6,6 +6,7 @@ import std;
 
 import lua;
 import imgui;
+import imlui.types.lua_function;
 import imlui.diag.cache_registry;
 import imlui.diag.memory_overlay;
 import imlui.diag.memory_stats;
@@ -213,6 +214,9 @@ TEST(MemoryStatsTest, NativeMemoryStatsReturnsATable) {
 TEST(MemoryStatsTest, RegistryCoversTheCaches) {
     test::HeadlessFrame h{test::HeadlessFrame::Options{.builtins = true, .fullDebug = true}};
     h.start();
+    lua::pushcfunction(h.state(), [](lua::State*) { return 0; });
+    const LuaFunction fn{h.state(), -1}; // a state's lua.functionsHeld registers with its first handle
+    lua::pop(h.state());
     const std::vector<std::string> names = diag::cacheNames();
     for (const char* expected : {
              "layout.cache",
@@ -245,6 +249,7 @@ TEST(MemoryStatsTest, RegistryCoversTheCaches) {
              "lua.functionsOwned",
              "lua.functionsOrphaned",
              "lua.functionsWeak",
+             "lua.functionsHeld",
              "lua.functionsLife",
              "lua.objects",
              "lua.anchors",
