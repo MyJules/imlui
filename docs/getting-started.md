@@ -906,9 +906,11 @@ web server can host it, with nothing to set up.
 without a network after the first visit.
 
 ```cmake
-imlui_add_app(my_app main.cpp LABEL "My app" ICON icon.png PWA)    # a square icon, 192 x 192 or more
+imlui_add_app(my_app main.cpp LABEL "My app" ICON icon.png PWA BACKGROUND "#111417")
 ```
 
+- `ICON` is square, 192 x 192 or more. `BACKGROUND`, which works without `PWA` too, is the color of the start screen
+  until the app draws: give it the theme's background. Without it Android's start screen is white.
 - The folder also gets `manifest.webmanifest` and `sw.js`, a service worker that keeps the app's files. Publish all of it,
   over `https`.
 - **Updates**: a start uses the kept files and fetches a newer build in the background; the next start takes it. An

@@ -6,7 +6,7 @@
 #                 [PACKAGE <id>] [LABEL <text>] [ICON <png>] [NOTIFICATION_ICON <png or xml>]
 #                 [VERSION_CODE <n>] [VERSION_NAME <text>] [MIN_SDK <api>] [TARGET_SDK <api>]
 #                 [ACTIVITY <class>] [JAVA_SOURCES <file>...] [RES_DIR <dir>] [MANIFEST <file>]
-#                 [PERMISSIONS <name>...] [PWA]
+#                 [PERMISSIONS <name>...] [PWA] [BACKGROUND <#rrggbb>]
 #                 [KEYSTORE <file>] [KEY_ALIAS <alias>] [KEYSTORE_PASS <spec>] [KEY_PASS <spec>])
 #
 #     Creates <target> from <source>... and links imlui::imlui: an executable on the desktop; on Android (the
@@ -26,6 +26,8 @@
 #     title and ICON as its icon, and <target>_run opens it in the browser (cmake/ImluiWeb.cmake).
 #       PWA           only for a web build: the app can be installed (its own icon and window) and starts without a
 #                     network. Needs a square ICON of 192 x 192 or more
+#       BACKGROUND    only for a web build: the color shown until the app draws, the page's and an installed app's
+#                     start screen's: the theme's background, #rrggbb (default: the browser's)
 #     The options other than these, LABEL, ICON and PERMISSIONS only matter on Android, and all are checked everywhere:
 #       PACKAGE       the application id, e.g. org.example.app (required on Android)
 #       LABEL         the name under the launcher icon (default: <target>); a string resource, imlui_app_label,
@@ -112,7 +114,7 @@ set_property(GLOBAL PROPERTY IMLUI_ANDROID_APK_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/
 
 function(imlui_add_app target)
     set(one_value PACKAGE LABEL ICON NOTIFICATION_ICON VERSION_CODE VERSION_NAME MIN_SDK TARGET_SDK ACTIVITY RES_DIR
-                  MANIFEST KEYSTORE KEY_ALIAS KEYSTORE_PASS KEY_PASS)
+                  MANIFEST KEYSTORE KEY_ALIAS KEYSTORE_PASS KEY_PASS BACKGROUND)
     cmake_parse_arguments(PARSE_ARGV 1 arg "PWA" "${one_value}" "JAVA_SOURCES;PERMISSIONS")
     set(caller "imlui_add_app(${target})")
     set(sources ${arg_UNPARSED_ARGUMENTS})
@@ -121,6 +123,10 @@ function(imlui_add_app target)
     endif()
     if(DEFINED arg_PACKAGE AND NOT arg_PACKAGE MATCHES "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
         message(FATAL_ERROR "${caller}: PACKAGE '${arg_PACKAGE}' isn't an application id (e.g. org.example.app)")
+    endif()
+    string(REPEAT "[0-9A-Fa-f]" 6 rrggbb)
+    if(DEFINED arg_BACKGROUND AND NOT arg_BACKGROUND MATCHES "^#${rrggbb}$")
+        message(FATAL_ERROR "${caller}: BACKGROUND '${arg_BACKGROUND}' isn't a color as \"#rrggbb\"")
     endif()
     foreach(number VERSION_CODE MIN_SDK TARGET_SDK)
         if(DEFINED arg_${number} AND NOT arg_${number} MATCHES "^[1-9][0-9]*$")
@@ -167,7 +173,7 @@ function(imlui_add_app target)
             if(DEFINED arg_ICON)
                 set(icon ${arg_ICON})
             endif()
-            _imlui_setup_web_app(${target} "${title}" ${icon} ${arg_PWA})
+            _imlui_setup_web_app(${target} "${title}" ${icon} ${arg_PWA} "${arg_BACKGROUND}")
         elseif(WIN32)
             # The executable's icon (ImluiResources.cmake): ICON wrapped into an .ico as it is (imlui_rc --png-ico, no
             # pixel converted), else imlui's; an imlui_set_app_icon after this call replaces it.

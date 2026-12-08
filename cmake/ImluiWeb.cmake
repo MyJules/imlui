@@ -1,12 +1,13 @@
 # imlui_add_app's web part (cmake/ImluiAndroid.cmake calls it when Emscripten compiles). imlui's CMakeLists.txt includes
 # this file; an installed package doesn't have it: a web build takes imlui as source.
 #
-#   _imlui_setup_web_app(<target> <title> <icon> <pwa>)
+#   _imlui_setup_web_app(<target> <title> <icon> <pwa> <background>)
 #
 #     <target> becomes a folder to publish as it is, <runtime output dir>/<target>/ (the runtime output dir:
 #     CMAKE_RUNTIME_OUTPUT_DIRECTORY, else the current binary dir): index.html (web/index.html.in with <title>),
 #     index.js, index.wasm and icon.png (<icon>, a PNG). With <pwa> true it can be installed and starts without a
 #     network: also manifest.webmanifest and sw.js (web/sw.js.in, ImluiWebPwa.cmake), which the page registers.
+#     <background> (#rrggbb or empty) shows until the app draws.
 #     Adds <target>_run, which serves the folder and opens it in the browser (Emscripten's emrun; Ctrl+C stops it).
 include_guard(GLOBAL)
 
@@ -15,7 +16,7 @@ set_property(GLOBAL PROPERTY IMLUI_WEB_DIR ${_imlui_root}/web)
 set_property(GLOBAL PROPERTY IMLUI_WEB_PWA_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/ImluiWebPwa.cmake)
 unset(_imlui_root)
 
-function(_imlui_setup_web_app target title icon pwa)
+function(_imlui_setup_web_app target title icon pwa background)
     get_property(web_dir GLOBAL PROPERTY IMLUI_WEB_DIR)
     set(folder ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     if(NOT folder)
@@ -30,6 +31,20 @@ function(_imlui_setup_web_app target title icon pwa)
     if(pwa)
         set(IMLUI_WEB_MANIFEST "<link rel=\"manifest\" href=\"manifest.webmanifest\">")
     endif()
+    set(IMLUI_WEB_BACKGROUND "color-scheme: light dark;")
+    if(background)
+        # The page's text ("Loading…") is dark on a light color and light on a dark one (Rec. 709 weights).
+        string(SUBSTRING ${background} 1 2 red)
+        string(SUBSTRING ${background} 3 2 green)
+        string(SUBSTRING ${background} 5 2 blue)
+        math(EXPR luma "(2126 * 0x${red} + 7152 * 0x${green} + 722 * 0x${blue}) / 10000")
+        if(luma LESS 128)
+            set(scheme dark)
+        else()
+            set(scheme light)
+        endif()
+        set(IMLUI_WEB_BACKGROUND "color-scheme: ${scheme}; background: ${background};")
+    endif()
     set(generated ${CMAKE_CURRENT_BINARY_DIR}/imlui_app/${target})
     set(page ${generated}/index.html)
     configure_file(${web_dir}/index.html.in ${page} @ONLY)
@@ -41,7 +56,7 @@ function(_imlui_setup_web_app target title icon pwa)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${icon} ${folder}/icon.png
         VERBATIM)
     if(pwa)
-        _imlui_setup_pwa(${target} "${title}" ${icon} ${folder} ${generated})
+        _imlui_setup_pwa(${target} "${title}" ${icon} ${folder} ${generated} "${background}")
     else()
         # From a build with PWA: the page doesn't use them any more.
         file(REMOVE ${folder}/manifest.webmanifest ${folder}/sw.js)
@@ -54,7 +69,7 @@ function(_imlui_setup_web_app target title icon pwa)
 endfunction()
 
 # The manifest and the service worker of <target>, in <folder>; <generated>: where the configured files go.
-function(_imlui_setup_pwa target title icon folder generated)
+function(_imlui_setup_pwa target title icon folder generated background)
     get_property(web_dir GLOBAL PROPERTY IMLUI_WEB_DIR)
     get_property(script GLOBAL PROPERTY IMLUI_WEB_PWA_SCRIPT)
 
@@ -71,6 +86,12 @@ function(_imlui_setup_pwa target title icon folder generated)
     set(IMLUI_WEB_ICON_SIZE ${width}x${height})
     string(REPLACE "\\" "\\\\" IMLUI_WEB_NAME "${title}")
     string(REPLACE "\"" "\\\"" IMLUI_WEB_NAME "${IMLUI_WEB_NAME}")
+    set(IMLUI_WEB_COLORS "")
+    if(background)
+        set(IMLUI_WEB_COLORS "
+  \"background_color\": \"${background}\",
+  \"theme_color\": \"${background}\",")
+    endif()
     set(manifest ${generated}/manifest.webmanifest)
     configure_file(${web_dir}/manifest.webmanifest.in ${manifest} @ONLY)
 

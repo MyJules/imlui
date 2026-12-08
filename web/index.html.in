@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="icon.png">
 @IMLUI_WEB_MANIFEST@
 <style>
-  :root { color-scheme: light dark; }
+  :root { @IMLUI_WEB_BACKGROUND@ }
   html, body { height: 100%; margin: 0; overflow: hidden; }
   body { font: 16px system-ui, sans-serif; }
   canvas { display: block; outline: none; touch-action: none; }
