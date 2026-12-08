@@ -532,6 +532,91 @@ TEST_F(PointerTest, PenSamplesFollowUpdatesAndFrames) {
     EXPECT_FLOAT_EQ(pointer::pinchScale(), 1.0f);
 }
 
+// Frames on which nothing asked for the input: their samples are gone, as ImGui's own events would be, and only leave
+// their state. They used to be the first asking frame's, all of them.
+TEST_F(PointerTest, SamplesOfFramesNobodyAskedInLeaveOnlyTheirState) {
+    run("root = Column {}");
+    frames();
+    pointer::penMotion(10.0f, 10.0f, 1);
+    pointer::penTouch(true, false, 1);
+    pointer::touch(pointer::TouchPhase::Down, 1, 5.0f, 5.0f, 1.0f);
+    pointer::touch(pointer::TouchPhase::Down, 2, 6.0f, 6.0f, 1.0f);
+    pointer::pinch(3.0f);
+    frames();
+    pointer::penMotion(12.0f, 10.0f, 2);
+    pointer::touch(pointer::TouchPhase::Up, 1, 5.0f, 5.0f, 0.0f);
+    pointer::pinch(2.0f);
+    frames(3);
+    pointer::penMotion(14.0f, 10.0f, 3); // the asking frame's own
+    pointer::touch(pointer::TouchPhase::Move, 2, 7.0f, 7.0f, 1.0f);
+    pointer::pinch(1.25f);
+    frames();
+    ASSERT_EQ(pointer::penSamples().size(), 1u);
+    EXPECT_EQ(pointer::penSamples()[0].phase, pointer::PenPhase::Move);
+    EXPECT_FLOAT_EQ(pointer::penSamples()[0].state.x, 14.0f);
+    EXPECT_TRUE(pointer::pen().down);
+    EXPECT_FLOAT_EQ(pointer::lastPenDown().x, 10.0f);
+    ASSERT_EQ(pointer::touchSamples().size(), 1u);
+    EXPECT_EQ(pointer::touchSamples()[0].id, 2u);
+    ASSERT_EQ(pointer::fingers().size(), 1u);
+    EXPECT_FLOAT_EQ(pointer::fingers()[0].x, 7.0f);
+    EXPECT_FLOAT_EQ(pointer::pinchScale(), 1.25f);
+
+    // An update that waited for the next one (or a frame) is its own frame's too, and the state has it.
+    pointer::penMotion(16.0f, 10.0f, 4);
+    frames(2);
+    EXPECT_TRUE(pointer::penSamples().empty());
+    EXPECT_FLOAT_EQ(pointer::pen().x, 16.0f);
+
+    // More than the queue keeps while nobody asks: the lift dropped from it still counts.
+    pointer::touch(pointer::TouchPhase::Up, 2, 7.0f, 7.0f, 0.0f);
+    pointer::touch(pointer::TouchPhase::Down, 3, 1.0f, 1.0f, 1.0f);
+    for (std::size_t i = 0; i < pointer::maxPending; ++i)
+        pointer::touch(pointer::TouchPhase::Move, 3, static_cast<float>(i), 1.0f, 1.0f);
+    frames(2);
+    EXPECT_TRUE(pointer::touchSamples().empty());
+    ASSERT_EQ(pointer::fingers().size(), 1u);
+    EXPECT_EQ(pointer::fingers()[0].id, 3u);
+}
+
+// A canvas that comes into view gets nothing of the stroke drawn there before, and a zoomable view no earlier pinch.
+TEST_F(PointerTest, ACanvasThatAppearsGetsNoEarlierInput) {
+    run(std::string{loggingCanvas} + R"(
+        s = state { shown = false, zoom = 1 }
+        canvas.visible = function() return s.shown end
+        root = Probe { id = 'probe', Column { spacing = 0, height = 600, canvas,
+            ScrollView { height = 200, zoomable = true, zoom = bind(s, "zoom"), visible = function() return s.shown end,
+                         Spacer { height = 1000 } } } })");
+    frames(2);
+    const ImVec2 a = probe().min();
+    for (const float y : {50.0f, 400.0f}) { // over the canvas, then over the view
+        run("s.shown = false");
+        frames(2);
+        for (int stroke = 0; stroke < 3; ++stroke) {
+            pen(a.x + 10.0f, a.y + y, "{ down = true, pressure = 0.5 }");
+            frames();
+            pen(a.x + 30.0f, a.y + y, "{ down = true, pressure = 0.5 }");
+            frames();
+            pen(a.x + 40.0f, a.y + y, "{ down = false }");
+            frames();
+        }
+        pointer::pinch(2.0f);
+        frames(2);
+        run("s.shown = true");
+        frames(3);
+        check("#log == 0 and #gestures == 0 and s.zoom == 1");
+    }
+    // What comes while they are there counts.
+    pointer::pinch(2.0f);
+    frames(2);
+    check("s.zoom == 2");
+    pen(a.x + 10.0f, a.y + 50.0f, "{ down = true, pressure = 0.5 }");
+    frames(2);
+    pen(a.x + 10.0f, a.y + 50.0f, "{ down = false }");
+    frames(2);
+    check("#log == 2");
+}
+
 namespace {
 
 /// Scrolls the window it renders in to `y` with ImGui::SetScrollY when `y` >= 0, as a ListView's anchor correction or
