@@ -534,6 +534,8 @@ std::optional<Time> parseTime(std::string_view text, const Locale& locale) {
             continue;
         }
         const std::string w = folded(t.text);
+        if (std::ranges::any_of(tokensOf(locale.timeSeparator), [&](const Token& s) { return folded(s.text) == w; }))
+            continue; // "14 h 30"
         const bool isAm = w == "am" || w == "a", isPm = w == "pm" || w == "p";
         if (pm || (!isAm && !isPm)) return std::nullopt;
         pm = isPm;

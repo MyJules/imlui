@@ -286,6 +286,9 @@ TEST(CalendarTest, Times) {
     l.timeSeparator = ".";
     EXPECT_EQ(formatTime({9, 5, 0}, l, false), "09.05");
     EXPECT_EQ(parsedTime("9.05", l), "09:05:00");
+    l.timeSeparator = " h ";
+    EXPECT_EQ(parsedTime(formatTime({14, 30, 15}, l, true), l), "14:30:15");
+    EXPECT_EQ(parsedTime("14H30", l), "14:30:00");
 
     EXPECT_EQ(timeOptions({}, 30).size(), 48u);
     EXPECT_EQ(timeOptions({}, 1).size(), 1440u);
