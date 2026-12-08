@@ -3,11 +3,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual">
 <title>@IMLUI_WEB_TITLE@</title>
 <link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+@IMLUI_WEB_MANIFEST@
 <style>
-  :root { color-scheme: light dark; }
+  :root { @IMLUI_WEB_BACKGROUND@ }
   html, body { height: 100%; margin: 0; overflow: hidden; }
   body { font: 16px system-ui, sans-serif; }
   canvas { display: block; outline: none; touch-action: none; }
@@ -39,6 +41,23 @@
     });
   if (!document.createElement('canvas').getContext('webgl2'))
     fail('This app needs WebGL 2, which this browser doesn\'t have or has turned off.');
+  // An app made with PWA (sw.js). The worker may take over once this page has all its files, not between two of them.
+  if (document.querySelector('link[rel=manifest]') && 'serviceWorker' in navigator)
+    Module.onRuntimeInitialized = async () => {
+      const activate = (worker) => {
+        const tell = () => worker.state === 'installed' && worker.postMessage('activate');
+        worker?.addEventListener('statechange', tell);
+        if (worker) tell();
+      };
+      try {
+        const registration = await navigator.serviceWorker.register('sw.js');
+        registration.addEventListener('updatefound', () => activate(registration.installing));
+        activate(registration.installing);
+        activate(registration.waiting);
+      } catch (error) {
+        console.warn('imlui: the app won\'t start without a network:', error);
+      }
+    };
 </script>
 {{{ SCRIPT }}}
 </body>

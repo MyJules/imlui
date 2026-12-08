@@ -49,6 +49,7 @@ import imlui.input.key_chord;
 import imlui.input.pointer_input;
 import imlui.platform.clipboard;
 import imlui.platform.graphics_api;
+import imlui.platform.host_loop;
 import imlui.platform.pointer_events;
 import imlui.types.presence;
 import imlui.ui.size_class;
@@ -887,6 +888,12 @@ constexpr NativeFn nativeFns[] = {
 #else
          lua::pushstring(state, "unknown");
 #endif
+         return 1;
+     }},
+    // mobileBrowser() -> whether the app runs in a browser on a phone or a tablet.
+    {"mobileBrowser",
+     [](lua::State* state) -> int {
+         lua::pushboolean(state, platform::mobileBrowser());
          return 1;
      }},
     // sizeClassFor(widthDp) -> name: the size class of any width.

@@ -1,0 +1,7 @@
+{
+  "name": "@IMLUI_WEB_NAME@",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",@IMLUI_WEB_COLORS@
+  "icons": [{ "src": "icon.png", "type": "image/png", "sizes": "@IMLUI_WEB_ICON_SIZE@" }]
+}

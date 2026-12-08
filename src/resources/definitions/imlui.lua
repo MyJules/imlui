@@ -450,8 +450,9 @@ function sizeClassFor(width) end
 -- Platform
 -------------------------------------------------------------------------------
 
----The group of each platform: `{ windows = "desktop", ..., android = "mobile", ios = "mobile" }`.
----@type table<Platform, "desktop"|"mobile">
+---The group of each platform: `{ windows = "desktop", ..., android = "mobile", ios = "mobile" }`. `web`: "mobile" in a
+---phone's or a tablet's browser, else "web".
+---@type table<Platform, "desktop"|"mobile"|"web">
 PLATFORMS = {}
 
 ---The OS this build runs on. Fixed for the process; a plain field, so a test can set it before building a UI.
@@ -1097,6 +1098,7 @@ function culling() end
 ---@field answerFileDialog fun(answer: string|string[]|nil, error?: string): boolean Closes the injected dialog: the path(s), nil for a cancel, or nil and why it failed. False when none is open.
 ---@field sizeClassFor fun(width: number): SizeClass
 ---@field platform fun(): Platform The OS this build targets (backs `ui.platform`).
+---@field mobileBrowser fun(): boolean Whether the app runs in a browser on a phone or a tablet.
 ---@field setWindowSize fun(w: number, h: number)
 ---@field minimizeWindow fun()
 ---@field maximizeWindow fun()

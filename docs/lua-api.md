@@ -893,8 +893,8 @@ can't change, and build the elements of every platform.
 
 | Name | Description |
 |---|---|
-| `platform` | `"windows"`, `"macos"`, `"linux"`, `"android"`, `"ios"`, `"web"` (a browser; neither desktop nor mobile), or `"unknown"`. A plain field: the UI test runner's `--platform macos` sets it before the app loads ([UI tests](ui-tests.md)), and a test may set it before building a UI of its own. |
-| `PLATFORMS` | Each platform's group: `desktop` (windows, macos, linux), `mobile` (android, ios) or `web` (web). |
+| `platform` | `"windows"`, `"macos"`, `"linux"`, `"android"`, `"ios"`, `"web"` (a browser), or `"unknown"`. A plain field: the UI test runner's `--platform macos` sets it before the app loads ([UI tests](ui-tests.md)), and a test may set it before building a UI of its own. |
+| `PLATFORMS` | Each platform's group: `desktop` (windows, macos, linux) or `mobile` (android, ios). `web` is in `mobile` in a phone's or a tablet's browser, else in neither (its group is `web`). |
 | `isPlatform(...) -> bool` | Whether `platform` is one of the names given, or in one of the groups (`"desktop"`, `"mobile"`). |
 | `byPlatform(t) -> value` | `t[platform]`, else `t[group]` (`desktop`, `mobile`), else `t.default`, else `nil`. `false` counts as a value. The value is returned as it is: a function stays a function, so it can be a binding. |
 

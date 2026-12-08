@@ -38,6 +38,7 @@ import imlui.platform.drop_events;
 import imlui.platform.pointer_events;
 import imlui.platform.render_backend;
 import imlui.platform.text_input;
+import imlui.platform.web_page;
 export import imlui.platform.window_hit;
 
 export namespace imlui::platform {
@@ -225,9 +226,9 @@ public:
         float top = 0.0f, right = 0.0f, bottom = 0.0f, left = 0.0f;
     };
     /// The safe area's insets in window coordinates (ImGui's units): how far the system bars (a phone's status bar,
-    /// navigation or gesture bar) and the display cutout reach into the window, from SDL_GetWindowSafeArea. All 0 on
-    /// a desktop and before open(). Kept up to date from SDL_EVENT_WINDOW_SAFE_AREA_CHANGED and every resize
-    /// (rotation); a change wakes the frame loop.
+    /// navigation or gesture bar) and the display cutout reach into the window, from SDL_GetWindowSafeArea
+    /// (in a browser from the page). All 0 on a desktop and before open(). Kept up to date from
+    /// SDL_EVENT_WINDOW_SAFE_AREA_CHANGED and every resize (rotation); a change wakes the frame loop.
     [[nodiscard]] Insets safeArea() const;
     /// safeArea() in dp at 100 % (divided by the content scale, as scaledSize()).
     [[nodiscard]] Insets scaledSafeArea() const;
@@ -626,6 +627,7 @@ bool Window::open(GraphicsApi requested) {
               m_backend->description());
     // The script was loaded at the primary monitor's scale; the window's may be another (it opened elsewhere).
     onContentScale(contentScaleOf(m_window));
+    watchPageInsets(m_window);
     updateSafeArea();
     // The on-screen keyboard a field asks for, its height (imlui.platform.text_input): over the backend's IME callback.
     installTextInput(m_window);
@@ -658,6 +660,7 @@ void Window::destroy() {
         m_imguiReady = false;
     }
     if (m_window) {
+        watchPageInsets(nullptr);
         SDL_DestroyWindow(m_window);
         m_window = nullptr;
         m_safeArea = {};
@@ -834,6 +837,7 @@ void Window::handleEvent(const SDL_Event& event) {
     }
     const int queued = imguiQueuedEvents();
     touchMousePressed(event); // a finger down where the last one lifted: the mouse back at it (pointer_events)
+    beforeKeyEvent(event);    // what was typed before the key goes first (text_input)
     ImGui_ImplSDL3_ProcessEvent(&event);
     // What watchMainEvent() keeps up to date, again from the queue, for the events it didn't see (sent on another
     // thread: Android's). Seeing one twice changes nothing.
@@ -915,6 +919,13 @@ void Window::handleEvent(const SDL_Event& event) {
 bool Window::updateSafeArea() {
     Insets in;
     if (m_window) {
+#if defined(__EMSCRIPTEN__)
+        const PageInsets page = pageInsets(); // SDL says the whole window is safe there
+        in = {.top = static_cast<float>(page.top),
+              .right = static_cast<float>(page.right),
+              .bottom = static_cast<float>(page.bottom),
+              .left = static_cast<float>(page.left)};
+#else
         SDL_Rect safe{};
         int w = 0, h = 0;
         SDL_GetWindowSize(m_window, &w, &h);
@@ -924,6 +935,7 @@ bool Window::updateSafeArea() {
             in.bottom = static_cast<float>(std::max(0, h - (safe.y + safe.h)));
             in.right = static_cast<float>(std::max(0, w - (safe.x + safe.w)));
         }
+#endif
     }
     const bool changed = in.top != m_safeArea.top || in.right != m_safeArea.right || in.bottom != m_safeArea.bottom ||
                          in.left != m_safeArea.left;
@@ -1202,6 +1214,9 @@ void Window::setTitleBarColors(std::array<float, 3> background, std::array<float
     if (m_titleBarDark == isDark) return;
     m_titleBarDark = isDark;
     SDL_SendAndroidMessage(androidSystemBarsCommand, isDark ? 0 : 1);
+#elif defined(__EMSCRIPTEN__)
+    const auto byte = [](float v) { return static_cast<std::uint32_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255)); };
+    setPageColor(byte(background[0]) << 16 | byte(background[1]) << 8 | byte(background[2]));
 #endif
 }
 
