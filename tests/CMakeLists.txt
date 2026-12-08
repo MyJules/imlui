@@ -87,8 +87,14 @@ include(GoogleTest)
 # for the long mode, IMLUI_CHURN_SEED / IMLUI_CHURN_STEPS for the churn's, see docs/development.md). It also runs with
 # the rest by default.
 set(leak_suite "LeakChurnTest.*:LeakRandomChurnTest.*:Seeds/LeakRandomChurnSeed.*")
-gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "-${leak_suite}")
+# The window icon's tests (window_icon_test.cpp) open a window: label `gl`, as the smoke tests below. Windows only.
+set(window_suite "WindowIconTest.*")
+gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "-${leak_suite}:${window_suite}")
 gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "${leak_suite}" PROPERTIES LABELS leak)
+if(WIN32)
+    gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "${window_suite}"
+                         PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
+endif()
 # The exit-time leak report end to end (leak_report_run.cmake): a test that leaks on purpose makes the test executable
 # print the report and exit with 3 (each test above runs in its own process, so one that leaks fails the same way).
 # Only a debug build on Windows has the report (the debug CRT: Debug, with the default runtime library or a debug one

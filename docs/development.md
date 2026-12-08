@@ -429,7 +429,7 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 **Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`,
 `smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.rerun`,
 `smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`, `smoke.modes`), the UI tests' watch mode (`ui_tests.watch`,
-`ui_tests.watch_failing`, `ui_tests.watch_viewports`, `ui_tests.watch_platform`)
+`ui_tests.watch_failing`, `ui_tests.watch_viewports`, `ui_tests.watch_platform`), `window_icon_test.cpp`
 and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
 labelled `gl`. Without a desktop session or a
 GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test presets, which also skip
@@ -561,7 +561,8 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   `import` the modules they test (and `import std;`, after the include). The only other includes are the OS headers
   the leak tests read the heap through, on Windows: `crtdbg.h` (`leak_churn_test.cpp`, `lifetime_leak_test.cpp`: the
   debug CRT's live bytes) and `windows.h` with `dbghelp.h` (`leak_churn_test.cpp`: the call stacks of
-  `IMLUI_LEAK_TRACE`). Run them with `ctest --preset clang-debug` (and `ctest --preset clang-asan`).
+  `IMLUI_LEAK_TRACE`), and `window_icon_test.cpp` reads the process's GDI and USER objects and a window's icon back
+  through `windows.h`. Run them with `ctest --preset clang-debug` (and `ctest --preset clang-asan`).
 - The test-only modules (`tests/support/*.cppm`, `imlui.test.*`) are one static library, `imlui_test_support`, which
   `imlui_tests`, `imlui_bench` and the `churn` fuzz target link: built once.
 - **Links in tests.** Tests of links (a folder linked in, a link to nothing, a link that leaves the base folder) make
@@ -646,6 +647,9 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   name for), the absent `version`/`device`, and `nil` without a hook, before the window opens and in the harness. The
   backends' `info()` need a window: the smoke app logs `renderer()` in its `onQuit`, and each `smoke.*` test
   (`smoke_run.cmake`, label `gl`) checks that it names the renderer asked for, without a fallback.
+- `window_icon_test.cpp` (Windows, label `gl`: it opens a hidden window with OpenGL) changes the window's icon 200 times
+  and fails when the process's GDI or USER objects grow (`GetGuiResources`); then the icon's size, colors and alpha, an
+  unchanged icon kept, and the icon freed with its window.
 - `drawing_snapshot_test.cpp` compares screenshots of drawing that ImGui's `ImDrawList` placement decides (the Fluent
   caption buttons at rest, the close button hovered, the restore glyph with its button hovered, the Fluent check
   mark, and a Canvas scene of the painter's gradients, glow, paths, concave polygon and curves, each at DPI scale 1

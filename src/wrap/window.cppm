@@ -40,6 +40,7 @@ import imlui.platform.render_backend;
 import imlui.platform.text_input;
 import imlui.platform.web_page;
 export import imlui.platform.window_hit;
+import imlui.platform.window_icon;
 
 export namespace imlui::platform {
 
@@ -177,9 +178,9 @@ public:
 
     void setTitle(const std::string& title);
     /// Sets the window's icon (title bar, task bar, Alt+Tab): `width` x `height` RGBA pixels, 8 bits per channel, rows
-    /// top to bottom, straight alpha (DecodedImage's layout). The OS scales it to the sizes it shows. SDL can't clear
-    /// it once set. Returns false (and logs why) when SDL rejects it or the sizes don't match. Android has no window
-    /// icon: a no-op there (true for valid sizes).
+    /// top to bottom, straight alpha (DecodedImage's layout). The OS scales it to the sizes it shows. The icon it has
+    /// already isn't set again, and none can be taken away. Returns false (and logs why) when the OS rejects it or the
+    /// sizes don't match. Android has no window icon: a no-op there (true for valid sizes).
     bool setIcon(std::span<const std::uint8_t> rgba, int width, int height);
     /// Colors the OS title bar (sRGB, 0..1) to match the app: on Windows 10 (20H1+) a dark `background` switches
     /// the title bar to dark mode; Windows 11 also takes both colors exactly. Calls with unchanged colors do
@@ -302,6 +303,7 @@ private:
     /// The window's size in screen coordinates, set before open() (Config's, setSize, setScaledSize).
     std::pair<int, int> m_size{1, 1};
     std::optional<std::tuple<std::vector<std::uint8_t>, int, int>> m_icon; ///< set before open(): RGBA, width, height
+    WindowIcon m_windowIcon;                                               ///< the open window's
     float m_scale = 1.0f;
     Insets m_safeArea;                ///< safeArea(), window coordinates
     std::optional<int> m_refreshRate; ///< refreshRate(), until the window moves or the monitors change
@@ -663,6 +665,7 @@ void Window::destroy() {
         watchPageInsets(nullptr);
         SDL_DestroyWindow(m_window);
         m_window = nullptr;
+        m_windowIcon.release();
         m_safeArea = {};
     }
     if (m_sdlInitialized) {
@@ -874,6 +877,9 @@ void Window::handleEvent(const SDL_Event& event) {
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         // A secondary viewport's close (Alt+F4 on a dragged-out window) is the backend's: ImGui closes that window.
         if (isMainWindowEvent(event)) m_shouldClose = true;
+        break;
+    case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+        if (isMainWindowEvent(event)) m_windowIcon.afterFullscreen(m_window);
         break;
     case SDL_EVENT_RENDER_DEVICE_RESET:
         // Android with OpenGL ES: the EGL context didn't survive the background and SDL made a new one, without the
@@ -1158,17 +1164,7 @@ bool Window::setIcon(std::span<const std::uint8_t> rgba, int width, int height) 
         m_icon.emplace(std::vector<std::uint8_t>{rgba.begin(), rgba.end()}, width, height);
         return true;
     }
-    // RGBA32 is R, G, B, A bytes in memory whatever the byte order. SDL copies the pixels: the surface only borrows them.
-    SDL_Surface* surface = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32,
-                                                 const_cast<std::uint8_t*>(rgba.data()), width * 4);
-    if (!surface) {
-        logSdlError("SDL_CreateSurfaceFrom");
-        return false;
-    }
-    const bool ok = SDL_SetWindowIcon(m_window, surface);
-    if (!ok) logSdlError("SDL_SetWindowIcon");
-    SDL_DestroySurface(surface);
-    return ok;
+    return m_windowIcon.set(m_window, rgba, width, height);
 #endif
 }
 
