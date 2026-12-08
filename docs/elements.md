@@ -2328,8 +2328,9 @@ can hold it. `os.date("%Y-%m-%d")` is today; `date:match("(%d+)-(%d+)-(%d+)")` t
 `os.time { year = y, month = m, day = d + 7, hour = 12 }` through `os.date` counts days. A value that isn't one
 (`"2026-02-30"`) is reported as a script error, and the field shows none.
 
-**Typing.** The text is read when the field is left, on Enter and as the popup opens, in the order of the locale's
-format and leniently: any separators (`12/7/26`, `12-07-2026`), none (`12072026`), without a year (this one), with the
+**Typing.** The text is read when the field is left, on Enter and as the popup opens (a field hidden while it is edited,
+by a tab switched with a `Shortcut`, reads it when it shows again, unless the value was set to another one meanwhile), in
+the order of the locale's format and leniently: any separators (`12/7/26`, `12-07-2026`), none (`12072026`), without a year (this one), with the
 month's name (`7 dec`), or as `YYYY-MM-DD`. What isn't a date that can be picked stays in the field with the error
 colors and `onRejected` is called; the value stays. Escape brings the value's text back.
 
