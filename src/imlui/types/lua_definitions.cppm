@@ -25,6 +25,7 @@ export module imlui.types.lua_definitions;
 import std;
 
 import imlui.lua.listeners;
+import imlui.resources.path_text;
 import imlui.types.lua_types;
 import imlui.types.type_info;
 import imlui.types.registry;
@@ -318,7 +319,7 @@ std::string writeFile(const fs::path& file, std::string_view text) {
     std::ofstream out{file, std::ios::binary | std::ios::trunc};
     if (out) out.write(text.data(), static_cast<std::streamsize>(text.size()));
     if (out) out.close();
-    if (!out) return "can't write " + file.generic_string();
+    if (!out) return "can't write " + pathToUtf8Lossy(file);
     return {};
 }
 
@@ -380,7 +381,7 @@ std::string writeLuaDefinitions(const TypeRegistry& registry, const fs::path& di
                                 std::string_view plugin) {
     std::error_code ec;
     fs::create_directories(dir, ec);
-    if (ec) return "can't create " + dir.generic_string() + ": " + ec.message();
+    if (ec) return "can't create " + pathToUtf8Lossy(dir) + ": " + ec.message();
     if (std::string error = writeFile(dir / "imlui.lua", prelude); !error.empty()) return error;
     if (std::string error = writeFile(dir / "types.lua", luaTypeDefinitions(registry)); !error.empty()) return error;
     return plugin.empty() ? std::string{} : writeFile(dir / "plugin.lua", plugin);

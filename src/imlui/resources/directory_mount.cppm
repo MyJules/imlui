@@ -7,6 +7,7 @@ import imlui.log;
 import imlui.resources.glob;
 import imlui.resources.mount;
 import imlui.resources.name;
+import imlui.resources.path_text;
 export import imlui.resources.selection;
 
 export namespace imlui {
@@ -182,20 +183,9 @@ std::optional<fs::path> pathFromUtf8(std::string_view s) {
     }
 }
 
-std::string utf8(const fs::path& p) {
-    const std::u8string s = p.generic_u8string();
-    return std::string{s.begin(), s.end()};
-}
-
-/// utf8(), or nullopt when `p` has no UTF-8 form (on Windows, a name with an unpaired surrogate): such an entry has
+/// `p` in UTF-8, or nullopt when it has no such form (on Windows, a name with an unpaired surrogate): such an entry has
 /// no resource name, so listings skip it rather than fail as a whole.
-std::optional<std::string> utf8Name(const fs::path& p) {
-    try {
-        return utf8(p);
-    } catch (const std::system_error&) {
-        return std::nullopt;
-    }
-}
+std::optional<std::string> utf8Name(const fs::path& p) { return pathToUtf8(p); }
 
 /// The coarsest file system time resolution there is (FAT's 2 s): a folder listing read this long after the
 /// folder's time holds every entry with that time.
@@ -738,6 +728,6 @@ std::optional<ResourceTime> DirectoryMount::modifiedTime(std::string_view path) 
     return served;
 }
 
-std::string DirectoryMount::origin() const { return "directory '" + utf8(m_root) + "'"; }
+std::string DirectoryMount::origin() const { return "directory '" + pathToUtf8Lossy(m_root) + "'"; }
 
 } // namespace imlui

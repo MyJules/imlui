@@ -9,6 +9,7 @@ import std;
 import imlui.platform.app_assets;
 import imlui.resources.packed_mount;
 import imlui.resources.pak_format;
+import imlui.resources.path_text;
 
 export namespace imlui {
 
@@ -102,8 +103,7 @@ std::shared_ptr<PakMount> PakMount::open(const fs::path& file, std::string* erro
         return nullptr;
     };
     try {
-        const std::u8string u8 = file.generic_u8string();
-        name.assign(u8.begin(), u8.end());
+        name = pathToUtf8Lossy(file);
         std::error_code ec;
         const std::uintmax_t size = fs::file_size(file, ec);
         std::ifstream in{file, std::ios::binary};
@@ -155,8 +155,7 @@ std::optional<std::string> PakMount::readMountPoint(const fs::path& file, std::s
         return std::nullopt;
     };
     try {
-        const std::u8string u8 = file.generic_u8string();
-        name.assign(u8.begin(), u8.end());
+        name = pathToUtf8Lossy(file);
         std::ifstream in{file, std::ios::binary};
         if (!in) return failed("can't read it");
         // The fixed part, then the mount point, when its length is one the parse takes: any file may lie next to the

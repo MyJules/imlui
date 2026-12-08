@@ -2556,6 +2556,7 @@ See [Registering C++ types](extending.md).
 | Module | Purpose |
 |---|---|
 | `imlui.resources.name` | `ResourceName`, `parseName`, `normalizeName`, `normalizePath`, `hasPrefix`, `resolveName(base, name)`, `folderOf` |
+| `imlui.resources.path_text` | `pathToUtf8(path)` (nullopt without a UTF-8 form: on Windows, an unpaired surrogate), `pathToUtf8Lossy(path)`: OS paths as text, never throwing on a name the file system allows |
 | `imlui.resources.data` | `ResourceData`: the bytes `read` returns and the handle that keeps them alive (`bytes`, `data`, `size`, `text`, `owner`) |
 | `imlui.resources.mount` | `Mount`: the interface of a file source (`read`, `exists`, `list`, `listFiles`, `modified`, `origin`, `mayChange`); `ResourceTime` |
 | `imlui.resources.directory_mount` | `DirectoryMount`: a folder on disk, with a per-file read cache (the most recently read kept alive up to `retainedBytes`), and an optional `ResourceSelection` |
