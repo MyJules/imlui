@@ -16,6 +16,7 @@ export module imlui.widgets.bottom_sheet;
 import std;
 
 import imgui;
+import imlui.diag.cache_registry;
 import imlui.runtime.back_press;
 import imlui.runtime.owned_windows;
 import imlui.runtime.touch_scroll;
@@ -87,6 +88,7 @@ struct OpenSheet {
     ImGuiStorage* storage; ///< the window the sheet was begun from: its storage keeps the sheet's state
     ImGuiID key;
     float padding;
+    int frame; ///< the ImGui frame it began in
 };
 std::vector<OpenSheet> openSheets; // main thread only
 
@@ -267,7 +269,10 @@ void beginBottomSheetContent(const BottomSheetFrame& f, const BottomSheetOptions
     touch::offer(view, hovered, false, scrollMax > 0.0f, false, true);
     touch::holdActive(view);
     pushSurface(surface);
-    openSheets.push_back({st, f.key, pad});
+    // Every frame ends with no sheet open, unless a render pass threw past an endBottomSheet(): drop what it left.
+    const int frame = ImGui::GetFrameCount();
+    if (!openSheets.empty() && openSheets.front().frame != frame) openSheets.clear();
+    openSheets.push_back({st, f.key, pad, frame});
 }
 
 void endBottomSheet() {
@@ -305,5 +310,14 @@ bool beginBottomSheet(const char* id, bool* open, const BottomSheetOptions& o) {
     beginBottomSheetContent(*f, o, s.surfaceContainerLow);
     return true;
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): its size and bound.
+const bool registeredOpenSheets =
+    diag::registerCache("bottomSheet.open", diag::Bound::drained(),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = openSheets.size()}; });
+
+} // namespace
 
 } // namespace imlui::md

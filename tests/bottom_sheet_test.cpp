@@ -8,11 +8,15 @@
 import std;
 
 import imgui;
+import imlui.diag.cache_registry;
 import imlui.lua.errors;
 import imlui.skin;
 import imlui.theme.theme;
 import imlui.input.pointer_input;
 import imlui.runtime.touch_scroll;
+import imlui.types.element;
+import imlui.types.frame;
+import imlui.types.type_builder;
 import imlui.test.headless_frame;
 
 using namespace imlui;
@@ -299,6 +303,25 @@ TEST_P(BottomSheetTest, OpenedAgainOnItsWayOutItTakesTheFocus) {
         check("s.open == false and closed == 1");
         frames(60);
     }
+}
+
+// An error in its content leaves nothing behind, however many frames it raises it on.
+TEST_P(BottomSheetTest, AnErrorInItsContentLeavesNoOpenSheet) {
+    class Thrower final : public Element {
+    public:
+        static void declare(TypeBuilder<Thrower>&) {}
+        void render(Frame&) override { throw std::runtime_error("sheet content exploded"); }
+    };
+    m_h.registerType<Thrower>("Thrower");
+    scene("", "Thrower {}");
+    run("s.open = true");
+    frames(40);
+    EXPECT_FALSE(luaui::errors().empty());
+    luaui::clearErrors();
+    const auto stores = diag::cacheSnapshot();
+    const auto open = std::ranges::find(stores, "bottomSheet.open", &diag::CacheInfo::name);
+    ASSERT_NE(open, stores.end());
+    EXPECT_LE(open->size.entries, 1u); // the last frame's, dropped by the next sheet
 }
 
 INSTANTIATE_TEST_SUITE_P(Designs, BottomSheetTest, ::testing::Values("material", "fluent"),
