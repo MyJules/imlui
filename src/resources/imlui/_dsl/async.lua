@@ -405,11 +405,14 @@ function ui.await(f)
     if task == nil then error("await: not inside an async function (wrap the caller in async(fn))", 2) end
     if not isFuture(f) then return f end
     if f.state == "pending" then
+        -- Inside a C function that can't yield (a table.sort comparator) the yield raises: now, before `f` gets a
+        -- handler that would wake a later await of the task.
+        if not coroutine.isyieldable() then coroutine.yield() end
         task.waiting = f
         onSettle(f, function()
-            -- Not once the task's future settled: cancel() settles it (running its handlers) before it stops the
-            -- task, and a handler that settles `f` must not resume a cancelled function.
-            if not task.cancelled and task.future.state == "pending" then step(task) end
+            -- Only while the task waits for `f`, and not once its future settled: cancel() settles it (running its
+            -- handlers) before it stops the task, and a handler that settles `f` must not resume a cancelled function.
+            if task.waiting == f and task.future.state == "pending" then step(task) end
         end, task.future)
         coroutine.yield()
     else

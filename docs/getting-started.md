@@ -287,10 +287,10 @@ and type checks in your scripts: see [Editor support: Lua definitions](extending
 
 While the app runs, the engine checks every 400 ms for changed `.lua` files: those in the app's folders (`app:/`,
 including subfolders) and the library (`imlui:/`, `src/resources/`), and every file the running script read through
-`ui.resource` (a file it no longer reads after a reload stops being watched), looked for with `ui.resource.exists` or
-tried to `require` without finding it (creating it reloads). A script given on the command line (`my_app tool.lua`)
-is watched only that way: its folder's subfolders aren't searched for new `.lua` files, since it may be any folder.
-When a file changes, it builds a **fresh Lua state** and runs the script again:
+`ui.resource` (a file it no longer reads after a reload stops being watched), looked for with `ui.resource.exists`, or
+tried to read or `require` without finding it (creating it reloads). A script given on the command line (`my_app
+tool.lua`) is watched only that way: its folder's subfolders aren't searched for new `.lua` files, since it may be any
+folder. When a file changes, it builds a **fresh Lua state** and runs the script again:
 
 - Lua state (element-local values, timers, connections) starts over, and the theme resets to the default before the
   script runs. The `state{}` tables keep their values: plain data (numbers, strings, booleans, tables of those) carries

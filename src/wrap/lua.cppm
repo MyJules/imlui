@@ -81,6 +81,9 @@ State* newstate();
 State* newstate(Alloc allocator, void* ud);
 /// Closes `state` (lua_close) and releases the pool newstate() gave it.
 void close(State* state);
+/// Whether `state` (any of its threads) is inside close(), on this thread: Lua code still runs then (finalizers, what
+/// they call), but Lua finalizes nothing made from now on.
+[[nodiscard]] bool closing(State* state);
 void openlibs(State* state);
 /// Opens only the base library (print, pairs, tostring, ...) into the globals; for sandboxes.
 void openbase(State* state);
@@ -180,7 +183,8 @@ void pushcstring(State* state, const char* s);
 void pushcfunction(State* state, CFunction f);
 void pushcclosure(State* state, CFunction f, int n);
 void pushlightuserdata(State* state, void* p);
-/// Pushes a new full userdata of `size` bytes with `nuvalue` user values; returns its memory.
+/// Pushes a new full userdata of `size` bytes with `nuvalue` user values; returns its memory. Raises while the state
+/// is closing(): its __gc would never run.
 void* newuserdata(State* state, std::size_t size, int nuvalue = 0);
 
 // ---------------------------------------------------------------- tables
@@ -671,7 +675,32 @@ State* newstate() {
 State* newstate(Alloc allocator, void* ud) {
     return imlui_lua_newstate(allocator, ud); // the panic and warning functions of newstate()'s; incremental
 }
+namespace {
+/// The states this thread is closing, innermost first (a finalizer may close another state).
+struct Closing {
+    explicit Closing(State* state) : state{state}, outer{current} { current = this; }
+    ~Closing() { current = outer; }
+    Closing(const Closing&) = delete;
+    Closing& operator=(const Closing&) = delete;
+    Closing(Closing&&) = delete;
+    Closing& operator=(Closing&&) = delete;
+
+    State* state; ///< the main thread
+    Closing* outer;
+    static thread_local constinit Closing* current;
+};
+thread_local constinit Closing* Closing::current = nullptr;
+} // namespace
+
+bool closing(State* state) {
+    if (!Closing::current) return false;
+    const State* main = mainthread(state);
+    for (const Closing* c = Closing::current; c; c = c->outer)
+        if (c->state == main) return true;
+    return false;
+}
 void close(State* state) {
+    const Closing closing{mainthread(state)};
     Pool* pool = poolOf(state);
     void* keys = imlui_lua_keys(state); // used until the end of lua_close (a finalizer may read fields)
     lua_close(state);
@@ -767,7 +796,11 @@ void pushcstring(State* state, const char* s) { lua_pushstring(state, s); }
 void pushcfunction(State* state, CFunction f) { lua_pushcfunction(state, f); }
 void pushcclosure(State* state, CFunction f, int n) { lua_pushcclosure(state, f, n); }
 void pushlightuserdata(State* state, void* p) { lua_pushlightuserdata(state, p); }
-void* newuserdata(State* state, std::size_t size, int nuvalue) { return lua_newuserdatauv(state, size, nuvalue); }
+void* newuserdata(State* state, std::size_t size, int nuvalue) {
+    // luaC_checkfinalizer ignores objects made during lua_close: their __gc would never run.
+    if (closing(state)) error(state, "the Lua state is closing: nothing new can be made in it");
+    return lua_newuserdatauv(state, size, nuvalue);
+}
 
 // ---------------------------------------------------------------- tables
 void newtable(State* state) { lua_newtable(state); }

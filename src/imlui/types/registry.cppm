@@ -104,7 +104,8 @@ public:
     /// Exposes `object` to Lua as the global `name` (replacing an earlier singleton of that name). The object isn't
     /// owned: it should outlive every Lua state the registry installs into (in practice: the Engine's run()); if it
     /// dies first, Lua access to the global raises "singleton '<name>' was destroyed". Prefer the shared_ptr
-    /// overload when the object has no natural owner that outlives the engine.
+    /// overload when the object has no natural owner that outlives the engine. An object takes one name: throws
+    /// std::invalid_argument when it is registered under another one (a value singleton, such as a list model, may be).
     template <class T>
         requires std::derived_from<T, ScriptObject>
     TypeInfo& registerSingleton(std::string name, T& object) {
@@ -116,7 +117,8 @@ public:
     }
 
     /// Exposes `object` to Lua as the global `name` and keeps it alive as long as the registry (the Engine)
-    /// exists, so it outlives every Lua state. Throws std::invalid_argument for a null pointer.
+    /// exists, so it outlives every Lua state. Throws std::invalid_argument for a null pointer,
+    /// and for an object registered under another name (see above).
     template <class T>
         requires std::derived_from<T, ScriptObject>
     TypeInfo& registerSingleton(std::string name, std::shared_ptr<T> object) {
@@ -573,6 +575,12 @@ TypeInfo& TypeRegistry::addType(std::unique_ptr<TypeInfo> info) {
 
 TypeInfo& TypeRegistry::addSingleton(std::string name, ScriptObject& object, std::unique_ptr<TypeInfo> info,
                                      std::shared_ptr<ScriptObject> owner, ValuePusher pushValue) {
+    // An object links to one global (its signals, its detach when replaced): a second one would take the link from the
+    // first. A value singleton is never linked.
+    for (const Singleton& s : m_singletons)
+        if (s.object == &object && s.name != name && s.life.alive() && !pushValue && !s.pushValue)
+            throw std::invalid_argument{"registerSingleton(\"" + name + "\"): the object is the singleton '" + s.name +
+                                        "' already"};
     TypeInfo& ref = *info;
     m_infos.push_back(std::move(info));
     // The singleton this one replaces leaves the installed states: unlinked if it lives on (its notify() no longer
