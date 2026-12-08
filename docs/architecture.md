@@ -644,7 +644,8 @@ take the GL context, and a browser the WebGL one. The window then starts its ren
    the `ImageCache` (the images' pixels were only on the GPU), so they are decoded again.
 3. *Trying again.* The first try is at once, the next ones after pauses of 0.25 s up to 4 s (`Window::recoveryPause`).
    `Window::background()` is true meanwhile, so the app renders nothing. After `Window::maxRecoveries` tries the window logs
-   an error and closes: `onQuit` runs and the storage is saved. A renderer that runs for 10 s starts the count again.
+   an error and closes: `onQuit` runs and the storage is saved. A renderer that isn't lost for
+   10 s (an idle app's too), or until the app goes to the background, starts the count again.
 
 In a browser the app waits for its context for as long as the page is open, and the page shows "Reload the page" after
 three seconds (`Module.onGraphicsLost`). `native.injectDeviceLoss` simulates a loss.

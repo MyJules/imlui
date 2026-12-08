@@ -317,7 +317,7 @@ private:
     bool m_attached = false;    ///< m_backend is attached to m_window: not while a lost renderer fails to start again
     bool m_lost = false;        ///< the device or context was lost: the next recoverRenderer() starts another
     bool m_contextGone = false; ///< and only the browser can give it back (SDL_EVENT_RENDER_DEVICE_RESET follows)
-    int m_recoveries = 0;       ///< tries to start the renderer again, until it has drawn for a while
+    int m_recoveries = 0;       ///< tries to start the renderer again, until one lasts (loseRenderer(), onAppEvent())
     std::chrono::steady_clock::time_point m_lastRecovery;
     int m_simulatedFailures = 0; ///< simulateDeviceLoss()'s
     std::function<void()> m_onRendererReset;
@@ -362,7 +362,8 @@ std::mutex wakeMutex;
 /// once, and can't fill SDL's queue). Cleared when the loop takes the event.
 std::atomic<bool> wakePending{false};
 
-/// A renderer that drew for this long since it was started again counts as recovered: the next loss starts from zero.
+/// A renderer started again and not lost for this long, whether it drew or the app was idle, counts as recovered: the
+/// next loss starts from zero.
 constexpr std::chrono::seconds recoveredAfter{10};
 
 /// Both renderers update textures and draw large meshes. Said when neither has started (or a lost one isn't back):
@@ -756,6 +757,8 @@ std::chrono::milliseconds Window::recoveryPause(int tries) {
 
 void Window::loseRenderer(std::string_view reason) {
     if (!m_backend || m_lost) return;
+    // Here, not in a frame: an idle app draws none.
+    if (std::chrono::steady_clock::now() - m_lastRecovery > recoveredAfter) m_recoveries = 0;
     m_lost = true;
     log::warn("the graphics device was lost ({}): starting the renderer again ({})", reason, rendererDescription());
 }
@@ -889,6 +892,8 @@ void Window::onAppEvent(std::uint32_t type) {
         // Android sends both at once (onPause); the first one counts.
         if (m_background) return;
         m_background = true;
+        // The renderer lasted until the user left: Android may take the context on each visit, however short.
+        if (!m_lost) m_recoveries = 0;
         log::info("app: in the background");
         if (m_onLifecycle) m_onLifecycle(Lifecycle::Background);
         break;
@@ -1255,7 +1260,6 @@ void Window::present() {
         loseRenderer("a driver update, a GPU reset or an unplugged GPU");
         return recoverRenderer();
     }
-    if (m_recoveries > 0 && std::chrono::steady_clock::now() - m_lastRecovery > recoveredAfter) m_recoveries = 0;
     if (!shown) {
         // Not shown, but the next frame can be (the surface was made again): one more, without waiting for input.
         m_hadEvents = true;
