@@ -429,7 +429,7 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 **Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`,
 `smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.rerun`,
 `smoke.timer_quit`, `smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`, `smoke.modes`), the UI tests' watch mode (`ui_tests.watch`,
-`ui_tests.watch_failing`, `ui_tests.watch_viewports`, `ui_tests.watch_platform`)
+`ui_tests.watch_failing`, `ui_tests.watch_viewports`, `ui_tests.watch_platform`), `window_icon_test.cpp`
 and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
 labelled `gl`. Without a desktop session or a
 GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test presets, which also skip
@@ -561,7 +561,8 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   `import` the modules they test (and `import std;`, after the include). The only other includes are the OS headers
   the leak tests read the heap through, on Windows: `crtdbg.h` (`leak_churn_test.cpp`, `lifetime_leak_test.cpp`: the
   debug CRT's live bytes) and `windows.h` with `dbghelp.h` (`leak_churn_test.cpp`: the call stacks of
-  `IMLUI_LEAK_TRACE`). Run them with `ctest --preset clang-debug` (and `ctest --preset clang-asan`).
+  `IMLUI_LEAK_TRACE`), and `window_icon_test.cpp` reads the process's GDI and USER objects and a window's icon back
+  through `windows.h`. Run them with `ctest --preset clang-debug` (and `ctest --preset clang-asan`).
 - The test-only modules (`tests/support/*.cppm`, `imlui.test.*`) are one static library, `imlui_test_support`, which
   `imlui_tests`, `imlui_bench` and the `churn` fuzz target link: built once.
 - **Links in tests.** Tests of links (a folder linked in, a link to nothing, a link that leaves the base folder) make
@@ -646,6 +647,9 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   name for), the absent `version`/`device`, and `nil` without a hook, before the window opens and in the harness. The
   backends' `info()` need a window: the smoke app logs `renderer()` in its `onQuit`, and each `smoke.*` test
   (`smoke_run.cmake`, label `gl`) checks that it names the renderer asked for, without a fallback.
+- `window_icon_test.cpp` (Windows, label `gl`: it opens a hidden window with OpenGL) changes the window's icon 200 times
+  and fails when the process's GDI or USER objects grow (`GetGuiResources`); then the icon's size, colors and alpha, an
+  unchanged icon kept, and the icon freed with its window.
 - `drawing_snapshot_test.cpp` compares screenshots of drawing that ImGui's `ImDrawList` placement decides (the Fluent
   caption buttons at rest, the close button hovered, the restore glyph with its button hovered, the Fluent check
   mark, and a Canvas scene of the painter's gradients, glow, paths, concave polygon and curves, each at DPI scale 1
@@ -871,6 +875,11 @@ ctest in parallel:
 ```sh
 IMLUI_CHURN_SEED=1-500 IMLUI_CHURN_STEPS=2000 ctest --preset clang-debug -L leak -j 8
 ```
+
+ctest asks the test executable for the seeds each time it runs (`tests/churn_seeds.cmake`), so it always runs the ones
+the variable names now, and a value that names none (`9-1`) is a failing test, `churn_seeds`. The other tests are
+`gtest_discover_tests`'s, which keeps its list until the executable changes: a variable that decides *which* tests exist
+needs a script like this one (one that only changes what a test does, such as `IMLUI_LEAK_CYCLES`, doesn't).
 
 A failure names the seed, the actions and the metric (`heap.bytes grew from ... over actions 120..299`), or the error
 and the action that raised it. More:
@@ -1486,7 +1495,7 @@ defining libFuzzer's `LLVMFuzzerTestOneInput`:
 | Target | Input | What it checks |
 |---|---|---|
 | `pak` | a `.pak` archive | `PakMount::fromBytes` (`parsePak`) accepts or rejects it with a reason; every file of an accepted archive reads back at its declared size (zstd decompression in `PackedMount`, a file declaring more than 16 MiB is read only when that read is rejected before allocating: a compressed one whose zstd frame declares another size), and `exists`/`list` work on every folder. |
-| `font` | font data | A font `checkFont` accepts is read with stb_truetype the way ImGui reads it (`imlui.fuzz.truetype`, `tests/fuzz/support/`): `stbtt_GetFontOffsetForIndex`, `stbtt_InitFont`, the vertical metrics, `stbtt_FindGlyphIndex` for every code point an `ImWchar` holds (each must map to a glyph the font has), every glyph found but 0 (the glyphs `checkFont` checks, and all ImGui ever loads) with its box and horizontal metrics, the outline of each that ImGui rasterizes (`stbtt_GetGlyphShape`, up to 8192 glyphs), and a bitmap for up to 64 of the glyphs found, spread over the font, as ImGui's `FontBakedLoadGlyph` makes it (`stbtt_MakeGlyphBitmapSubpixelPrefilter` with 2x horizontal oversampling, at a size from 4 to 64px picked by the input's length; a bitmap size ImGui would `IM_ASSERT` on aborts), with `STBTT_assert` aborting (for CFF fonts the box runs the glyph's charstring). |
+| `font` | font data | A font `checkFont` accepts is read with stb_truetype the way ImGui reads it (`imlui.fuzz.truetype`, `tests/fuzz/support/`): `stbtt_GetFontOffsetForIndex`, `stbtt_InitFont`, the vertical metrics, `stbtt_FindGlyphIndex` for every code point an `ImWchar` holds (each must map to a glyph the font has), every glyph found but 0 (the glyphs `checkFont` checks, and all ImGui ever loads) with its box and horizontal metrics, the outline of each that ImGui rasterizes (`stbtt_GetGlyphShape`, up to 8192 glyphs), and a bitmap for up to 64 of the glyphs found, spread over the font, as ImGui's `FontBakedLoadGlyph` makes it (`stbtt_MakeGlyphBitmapSubpixelPrefilter` with 2x horizontal oversampling, at a size from 4 to 64px picked by the input's length; a bitmap size ImGui would `IM_ASSERT` on aborts: 0 or less, or more than `fitsAtlas`, `checkFont`'s own limit, allows), with `STBTT_assert` aborting (for CFF fonts the box runs the glyph's charstring). |
 | `manifest` | a resource manifest's Lua text | `evaluateManifest` (the sandbox, the instruction and memory limits) returns groups or an error; groups whose `base` stays inside the fixture `tests/fuzz/manifest_root/` are resolved against it (`resolveManifest`, `manifestListing`). |
 | `names` | two strings, split at the first newline | Resource names and glob patterns (`imlui.resources.name`, `imlui.resources.glob`): a normalized path or name is a fixed point, a parsed name round-trips through `full()` and has a folder, a resolved name is normalized, `globMatch` agrees with a backtracking reference matcher on inputs up to 12 characters and with plain comparison on patterns without wildcards, and `globRoot` is a prefix of a valid pattern. |
 | `markdown` | a `Text`'s Markdown | `markdownSpans`: no span is empty, two next to each other differ, the spans' text is made of the input's bytes in order, and a link's target is a piece of it. |
