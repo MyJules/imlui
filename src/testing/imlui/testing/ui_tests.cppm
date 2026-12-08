@@ -459,6 +459,23 @@ Step callStep(HeadlessFrame& h) {
     return out;
 }
 
+/// The arguments after the program's name in UTF-8, as the tests' ids are: on Windows `argv` is in the ANSI code page,
+/// so the process's own arguments come from the OS. A list a host made up is taken as it is.
+std::vector<std::string> argumentsInUtf8(int argc, char** argv) {
+    const platform::ProcessArguments own = platform::processArguments(argc, argv);
+    std::vector<std::string> args;
+    for (int i = 1; i < argc; ++i) {
+        args.emplace_back(argv[i]);
+        if (!own.ofThisProcess) continue;
+        try {
+            const std::u8string utf8 = own.args[static_cast<std::size_t>(i)].u8string();
+            args.back().assign(utf8.begin(), utf8.end());
+        } catch (const std::system_error&) { // NOLINT(bugprone-empty-catch): not valid UTF-16: no id, left as it is
+        }
+    }
+    return args;
+}
+
 } // namespace
 
 UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> app,
@@ -466,9 +483,7 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
     UiTestsConfig config;
     config.app = std::move(app);
     config.tests = std::move(tests);
-    std::vector<std::string> args;
-    for (int i = 1; i < argc; ++i)
-        args.emplace_back(argv[i]);
+    const std::vector<std::string> args = argumentsInUtf8(argc, argv);
     bool slowGiven = false;
     bool maxWaitGiven = false;
     bool stepGiven = false;
