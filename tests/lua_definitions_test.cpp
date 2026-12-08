@@ -1090,6 +1090,15 @@ TEST(LuaDefinitions, WritesTheFilesAndLeavesUnchangedOnesAlone) {
     // A folder that can't be created is an error, not an exception.
     dir.write("file", "x");
     EXPECT_NE(writeLuaDefinitions(registry, dir.path() / "file" / "sub", ""), "");
+
+    // Nor does a name without a UTF-8 form (on Windows, an unpaired surrogate) make the error's text throw.
+    std::filesystem::path unnamable;
+    try {
+        unnamable = dir.path() / "file" / std::wstring(1, static_cast<wchar_t>(0xD800));
+    } catch (const std::exception&) {
+        return; // no such names here
+    }
+    EXPECT_NO_THROW(EXPECT_NE(writeLuaDefinitions(registry, unnamable, "").find("\xEF\xBF\xBD"), std::string::npos));
 }
 
 TEST(LuaDefinitions, DefaultConfigTakesTheOption) {

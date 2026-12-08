@@ -428,8 +428,9 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 
 **Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`,
 `smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.rerun`,
-`smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`, `smoke.modes`), the UI tests' watch mode (`ui_tests.watch`,
-`ui_tests.watch_failing`, `ui_tests.watch_viewports`, `ui_tests.watch_platform`)
+`smoke.timer_quit`, `smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`, `smoke.device_lost.opengl`,
+`smoke.device_lost.gpu`, `smoke.device_removed`, `smoke.device_gone`, `smoke.modes`), the UI tests' watch mode
+(`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`, `ui_tests.watch_platform`), `window_icon_test.cpp`
 and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
 labelled `gl`. Without a desktop session or a
 GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test presets, which also skip
@@ -561,7 +562,8 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   `import` the modules they test (and `import std;`, after the include). The only other includes are the OS headers
   the leak tests read the heap through, on Windows: `crtdbg.h` (`leak_churn_test.cpp`, `lifetime_leak_test.cpp`: the
   debug CRT's live bytes) and `windows.h` with `dbghelp.h` (`leak_churn_test.cpp`: the call stacks of
-  `IMLUI_LEAK_TRACE`). Run them with `ctest --preset clang-debug` (and `ctest --preset clang-asan`).
+  `IMLUI_LEAK_TRACE`), and `window_icon_test.cpp` reads the process's GDI and USER objects and a window's icon back
+  through `windows.h`. Run them with `ctest --preset clang-debug` (and `ctest --preset clang-asan`).
 - The test-only modules (`tests/support/*.cppm`, `imlui.test.*`) are one static library, `imlui_test_support`, which
   `imlui_tests`, `imlui_bench` and the `churn` fuzz target link: built once.
 - **Links in tests.** Tests of links (a folder linked in, a link to nothing, a link that leaves the base folder) make
@@ -646,6 +648,9 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   name for), the absent `version`/`device`, and `nil` without a hook, before the window opens and in the harness. The
   backends' `info()` need a window: the smoke app logs `renderer()` in its `onQuit`, and each `smoke.*` test
   (`smoke_run.cmake`, label `gl`) checks that it names the renderer asked for, without a fallback.
+- `window_icon_test.cpp` (Windows, label `gl`: it opens a hidden window with OpenGL) changes the window's icon 200 times
+  and fails when the process's GDI or USER objects grow (`GetGuiResources`); then the icon's size, colors and alpha, an
+  unchanged icon kept, and the icon freed with its window.
 - `drawing_snapshot_test.cpp` compares screenshots of drawing that ImGui's `ImDrawList` placement decides (the Fluent
   caption buttons at rest, the close button hovered, the restore glyph with its button hovered, the Fluent check
   mark, and a Canvas scene of the painter's gradients, glow, paths, concave polygon and curves, each at DPI scale 1
@@ -700,16 +705,29 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   logged that renderer (`renderer: OpenGL 3.3`, `renderer: SDL_GPU <driver>`, `renderer: SDL_GPU direct3d12`,
   `renderer: SDL_GPU vulkan`): an SDL_GPU one fails on a machine whose GPU SDL_GPU can't drive with that driver (no
   Vulkan driver, say), where the window falls back to OpenGL. `smoke.rerun` sets `IMLUI_SMOKE_RUNS=2` (the `RUNS` option): the host calls `Engine::run()` twice on one
-  `Engine`, and fails unless the second run renders the app too. `smoke.lifecycle.opengl` and `smoke.lifecycle.gpu`
+  `Engine`, and fails unless the second run renders the app too. `smoke.timer_quit` sets `IMLUI_SMOKE_TIMER_QUIT=1`
+  (the `TIMER_QUIT` option), no frame limit and two runs: the host calls `Engine::requestQuit()` from a C++ timer while
+  the app idles, and each run must end within three seconds of it, without any input.
+  `smoke.lifecycle.opengl` and `smoke.lifecycle.gpu`
   set `IMLUI_SMOKE_LIFECYCLE=1` (the `LIFECYCLE` option): the smoke app sends itself to the background on its second
   frame while it asks for a frame on every one, gets a low-memory warning there and comes back 300 ms later, all
   through SDL's event watch as on a phone (`native.injectLifecycle`), and the run fails unless no frame was rendered
-  in the background, the memory was trimmed and a frame followed the foreground. An app can reuse
+  in the background, the memory was trimmed and a frame followed the foreground. `smoke.device_*` lose the graphics
+  device while the app draws, with an image and a secondary window (`IMLUI_SMOKE_DEVICE_LOSS`, the `DEVICE_LOSS` option; see
+  [Renderers](architecture.md#renderers)): `device_lost.*` simulate it, `device_removed` (Windows) removes the Direct3D 12
+  device for real, and the app must go on with its image; `device_gone` never gets it back and must quit with an error.
+  An app can reuse
   `tests/smoke_run.cmake` for its own
   executable (`cmake -DEXE=... -DWORK=... -DEXPECT=... -P vendor/imlui/tests/smoke_run.cmake`).
 - **`android.constants`** (`tests/android_constants.cmake`, every platform, no window) checks the numbers the C++
   side and `ImluiActivity`'s Java must agree on and no compiler compares: today the system bars' message,
   `platform::Window::androidSystemBarsCommand` and `ImluiActivity.COMMAND_SYSTEM_BARS`.
+- **`linux_notifications`** (`tests/linux_notifications_run.py`, Linux with `dbus-run-session` and Python's `dbus` and `gi`
+  modules; no window) runs `imlui_tests`' `LinuxNotifications.*`, skipped otherwise, with a notification server on a
+  D-Bus session of their own and checks what it gets.
+- **`web.library`** (`tests/web_library_test.mjs`, where CMake finds a `node`; no window) runs the functions of
+  `web/imlui.lib.js` in Node.js with the browser's parts faked: the storage's database connection closed under the page, and
+  the WebGL context lost and restored.
 - **Dev/shipped parity test** (`smoke.modes`, `tests/smoke_modes.cmake`) runs the same host three ways, each copied
   alone into its own folder under `build/<preset>/tests/smoke/smoke.modes/`, and fails unless all three see the same
   thing: `dev` with the build's defaults (in a dev build the smoke app's source folders, filtered by the manifest,
@@ -869,6 +887,11 @@ ctest in parallel:
 IMLUI_CHURN_SEED=1-500 IMLUI_CHURN_STEPS=2000 ctest --preset clang-debug -L leak -j 8
 ```
 
+ctest asks the test executable for the seeds each time it runs (`tests/churn_seeds.cmake`), so it always runs the ones
+the variable names now, and a value that names none (`9-1`) is a failing test, `churn_seeds`. The other tests are
+`gtest_discover_tests`'s, which keeps its list until the executable changes: a variable that decides *which* tests exist
+needs a script like this one (one that only changes what a test does, such as `IMLUI_LEAK_CYCLES`, doesn't).
+
 A failure names the seed, the actions and the metric (`heap.bytes grew from ... over actions 120..299`), or the error
 and the action that raised it. More:
 
@@ -951,7 +974,8 @@ then samples it and checks its bound, and the overlay graphs it. Registered toda
 `element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,
 `renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `saveHooks`, the Lua tables
 `lua.anchors`, `lua.parents`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`, `lua.functionsWeak`,
-`lua.functionsLife`, and the DSL's `lua.dsl.timers`, `frameCallbacks`, `lifecycleCallbacks`, `watchers`,
+`lua.functionsLife`, the ids of the live handles of elements' functions (`lua.functionsHeld`, one store per Lua state),
+and the DSL's `lua.dsl.timers`, `frameCallbacks`, `lifecycleCallbacks`, `watchers`,
 `watchKeys`, `stores`, `connections`, `modelConnections`, `appModelHolds`, `scopeModelHolds`, `inherited`, `scopeOf`,
 `ownedFns`, `unhandled`, `tasks`, `coScopes`, `envCaches`, `pinned`, `scopes`, `reloadStates` and `uiStateKeys`.
 
@@ -1174,10 +1198,13 @@ fills toward its 16384 entries, and the first minutes bake fonts and decode imag
 | `IMLUI_LEAK_BREAK=n` | Debug builds on Windows: stop the debugger at the CRT's allocation number `n` (`_CrtSetBreakAlloc`), the `#n` of an exit-time leak report. |
 | `IMLUI_SMOKE_RUNS=n` | Test host only (`imlui_smoke_host`): call `Engine::run()` `n` times on the same `Engine`, failing when a run renders nothing. For `smoke.rerun`. |
 | `IMLUI_SMOKE_LIFECYCLE=1` | Test host's smoke app only: go to the background and back, with a low-memory warning, as a phone would (`native.injectLifecycle`). For `smoke.lifecycle.*`. |
+| `IMLUI_SMOKE_DEVICE_LOSS=simulated` | Test host and its smoke app only: lose the graphics device after 10 frames. `simulated`: the renderer starts again at once; `retry`: at the third try; `gone`: never; `removed`: the Direct3D 12 device is really removed (`tests/smoke_host/device_removal.cppm`). For `smoke.device_*`. |
 | `IMLUI_SMOKE_TITLE_BAR=0` | Test host's smoke app only (`tests/data/smoke_app/main.lua`): open the window without the system title bar and draw the app's own `TitleBar`. For `smoke.no_title_bar.*`. |
 | `IMLUI_OVERLAY_SHOT=<file>` | `MemoryOverlayTest.DISABLED_Screenshot` only: the file the overlay's headless screenshot is written to. See [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings). |
 | `IMLUI_UI_APP_PLATFORM=<name>` | The UI test app only (`tests/ui_app/tests/platform_test.lua`): the platform the CTest passed with `--platform` (`ui_tests.platform`, `ui_tests.watch_platform` set it to `macos`), which the test expects `ui.platform` and the app's `saveShortcut` to follow. |
 | `IMLUI_UI_FLAKY=1` | The failing UI test app only (`tests/ui_app/failing/flaky_test.lua`): registers a test that passes and fails at random, for `--repeat`'s `FLAKY` report (`ui_tests.failing` sets it for one run). |
+| `IMLUI_SMOKE_TIMER_QUIT=1` | Test host only (`imlui_smoke_host`): quit each run from a C++ main timer after 1.5 seconds, while the app idles, failing when the run goes on after it. For `smoke.timer_quit`. |
+| `IMLUI_UI_SAME_GOLDEN=1` | The failing UI test app only (`tests/ui_app/failing/snapshot_test.lua`): registers two tests whose golden images are the same file (`ui_tests.failing` sets it for its runs of them). |
 | `IMLUI_SMOKE_NO_EMBEDDED_APP=1` | Test host only (`imlui_smoke_host`, read by `tests/smoke_host/main.cpp`, not the library): leave the embedded smoke app out, so `app:/` comes from the archives next to the executable. For the `pak` run of `smoke.modes`. |
 
 ### Resource tools
@@ -1480,7 +1507,7 @@ defining libFuzzer's `LLVMFuzzerTestOneInput`:
 | Target | Input | What it checks |
 |---|---|---|
 | `pak` | a `.pak` archive | `PakMount::fromBytes` (`parsePak`) accepts or rejects it with a reason; every file of an accepted archive reads back at its declared size (zstd decompression in `PackedMount`, a file declaring more than 16 MiB is read only when that read is rejected before allocating: a compressed one whose zstd frame declares another size), and `exists`/`list` work on every folder. |
-| `font` | font data | A font `checkFont` accepts is read with stb_truetype the way ImGui reads it (`imlui.fuzz.truetype`, `tests/fuzz/support/`): `stbtt_GetFontOffsetForIndex`, `stbtt_InitFont`, the vertical metrics, `stbtt_FindGlyphIndex` for every code point an `ImWchar` holds (each must map to a glyph the font has), every glyph found but 0 (the glyphs `checkFont` checks, and all ImGui ever loads) with its box and horizontal metrics, the outline of each that ImGui rasterizes (`stbtt_GetGlyphShape`, up to 8192 glyphs), and a bitmap for up to 64 of the glyphs found, spread over the font, as ImGui's `FontBakedLoadGlyph` makes it (`stbtt_MakeGlyphBitmapSubpixelPrefilter` with 2x horizontal oversampling, at a size from 4 to 64px picked by the input's length; a bitmap size ImGui would `IM_ASSERT` on aborts), with `STBTT_assert` aborting (for CFF fonts the box runs the glyph's charstring). |
+| `font` | font data | A font `checkFont` accepts is read with stb_truetype the way ImGui reads it (`imlui.fuzz.truetype`, `tests/fuzz/support/`): `stbtt_GetFontOffsetForIndex`, `stbtt_InitFont`, the vertical metrics, `stbtt_FindGlyphIndex` for every code point an `ImWchar` holds (each must map to a glyph the font has), every glyph found but 0 (the glyphs `checkFont` checks, and all ImGui ever loads) with its box and horizontal metrics, the outline of each that ImGui rasterizes (`stbtt_GetGlyphShape`, up to 8192 glyphs), and a bitmap for up to 64 of the glyphs found, spread over the font, as ImGui's `FontBakedLoadGlyph` makes it (`stbtt_MakeGlyphBitmapSubpixelPrefilter` with 2x horizontal oversampling, at a size from 4 to 64px picked by the input's length; a bitmap size ImGui would `IM_ASSERT` on aborts: 0 or less, or more than `fitsAtlas`, `checkFont`'s own limit, allows), with `STBTT_assert` aborting (for CFF fonts the box runs the glyph's charstring). |
 | `manifest` | a resource manifest's Lua text | `evaluateManifest` (the sandbox, the instruction and memory limits) returns groups or an error; groups whose `base` stays inside the fixture `tests/fuzz/manifest_root/` are resolved against it (`resolveManifest`, `manifestListing`). |
 | `names` | two strings, split at the first newline | Resource names and glob patterns (`imlui.resources.name`, `imlui.resources.glob`): a normalized path or name is a fixed point, a parsed name round-trips through `full()` and has a folder, a resolved name is normalized, `globMatch` agrees with a backtracking reference matcher on inputs up to 12 characters and with plain comparison on patterns without wildcards, and `globRoot` is a prefix of a valid pattern. |
 | `markdown` | a `Text`'s Markdown | `markdownSpans`: no span is empty, two next to each other differ, the spans' text is made of the input's bytes in order, and a link's target is a piece of it. |
@@ -1652,7 +1679,9 @@ instead of `Window::simulateLifecycle`, whose background would stop the frames t
 give the test a clipboard of its own (`native.injectClipboard(true)`, `imlui.platform.clipboard`) and install `imlui:/uitest/clock.lua`, which replaces `os.time` and `os.date` with a clock
 that starts at `clock.DEFAULT` and adds `ui.time()`'s progress (`t:setDate` calls its `set`). They go with the test's
 Lua state, so the next test's new state starts from the defaults again; a new state outside the runner starts without
-the stand-ins (`registerNative` clears them with the injected permissions).
+the stand-ins (`registerNative` clears them with the injected permissions). Input a test left held goes too: a failed test
+lets go of its mouse button, `t:drag`'s finger and `t:drop`'s drag (`cleanUp` in `uitest/init.lua`), and the next one starts
+with no pointer, touch or drop state at all (headless: `HeadlessFrame`; watch: `WatchSession::begin`).
 
 **`setUp` in watch mode.** The window's `Resources` is shared with its background loads, so a later test's `setUp`
 gets a copy (`Resources` copies share their mounts' contents, not the mount list): reads see what the window has, and

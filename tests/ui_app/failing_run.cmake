@@ -32,6 +32,7 @@ run_exe(list 0 --list)
 set(ids "broken_test.lua\nexpect_test.lua::passes\nexpect_test.lua::wrong value\nexpect_test.lua::missing element\n\
 expect_test.lua::app script error\nexpect_test.lua::never ends\nexpect_test.lua::breaks the app on its way out\n\
 expect_test.lua::expects an error that never comes\nexpect_test.lua::expects one error and gets another\n\
+held_input_test.lua::fails with a finger and a drop held\nheld_input_test.lua::starts with nothing held\n\
 query_test.lua::ambiguous query\nquery_test.lua::no element matches\n\
 snapshot_test.lua::differs from its golden image\nsnapshot_test.lua::has no golden image\n")
 if(NOT list STREQUAL ids)
@@ -137,10 +138,22 @@ if(NOT EXISTS "${update_dir}/snapshot_test/has_no_golden_image-missing.png")
 endif()
 run_exe(out 0 --filter "has no golden image" --snapshots "${update_dir}")
 file(REMOVE_RECURSE "${update_dir}")
+# Two tests with the same golden image: the second one fails and says so, and doesn't write over the first one's. Alone,
+# or repeated, a test is no other test.
+set(ENV{IMLUI_UI_SAME_GOLDEN} 1)
+run_exe(out 1 --filter "same golden" --snapshots "${update_dir}" --update-snapshots)
+expect_line("${out}" "[       OK ] snapshot_test.lua::same golden: a b")
+expect_line("${out}" "[  FAILED  ] snapshot_test.lua::same golden: A/b")
+expect_line("${out}" "t:snapshot \"label\": its golden image")
+expect_line("${out}" "is the file of snapshot \"label\" of snapshot_test.lua::same golden: a b too")
+run_exe(out 0 --filter "same golden: a b" --snapshots "${update_dir}" --repeat 2)
+unset(ENV{IMLUI_UI_SAME_GOLDEN})
+file(REMOVE_RECURSE "${update_dir}")
 
-# All of them: one passes, twelve fail.
+# All of them: two pass, thirteen fail.
 run_exe(out 1)
-expect_line("${out}" "[==========] Running 13 UI tests.")
-expect_line("${out}" "[  PASSED  ] 1 test.")
-expect_line("${out}" "[  FAILED  ] 12 tests, listed below:")
+expect_line("${out}" "[==========] Running 15 UI tests.")
+expect_line("${out}" "[  PASSED  ] 2 tests.")
+expect_line("${out}" "[  FAILED  ] 13 tests, listed below:")
 expect_no_line("${out}" "[  FAILED  ] expect_test.lua::passes")
+expect_line("${out}" "[       OK ] held_input_test.lua::starts with nothing held")

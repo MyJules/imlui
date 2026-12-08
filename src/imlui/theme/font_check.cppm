@@ -47,6 +47,15 @@ struct FontMetrics {
 /// stbtt_FindGlyphIndex gives for code points 0 to this one, except glyph 0, and the parts of composite ones.
 constexpr int lastCodepoint = 0xFFFF;
 
+/// Whether a glyph with a box `w` by `h` units fits ImGui's font atlas at any text size; `size` is the units drawn as
+/// large as the font size (the em, or the font's height where that is what ImGui scales). ImGui gives a glyph a bitmap
+/// of its box's size, and one that finds no room in the atlas (8192 pixels a side) trips an IM_ASSERT ("Out of texture
+/// memory"). Text is at most typography's maxTextPixels (512) large, ImGui's own limit for a pushed font, so 8 sizes
+/// keep a glyph at 4096 pixels, half the atlas' side, which leaves room for the glyphs already in it. A long flat
+/// glyph, at most 4 sizes the other way, may be 14 sizes long (7168 pixels): no more of the atlas than a square one.
+/// Arabic fonts have one, the ligature U+FDFD, up to 12.1 em long in the Noto and Amiri fonts.
+[[nodiscard]] bool fitsAtlas(std::int64_t w, std::int64_t h, std::int64_t size);
+
 } // namespace imlui
 
 module :private;
@@ -112,18 +121,6 @@ float emScaleOf(std::uint32_t unitsPerEm, std::int64_t height) {
     if (unitsPerEm < 16 || unitsPerEm > 16384) return 1.0f;
     const float scale = static_cast<float>(height) / static_cast<float>(unitsPerEm);
     return scale >= 0.5f && scale <= 4.0f ? scale : 1.0f;
-}
-
-/// Whether a glyph with a box `w` by `h` units fits ImGui's font atlas at any text size; `size` is the units drawn as
-/// large as the font size (the em, or the font's height where that is what ImGui scales). ImGui gives a glyph a bitmap
-/// of its box's size, and one that finds no room in the atlas (8192 pixels a side) trips an IM_ASSERT ("Out of texture
-/// memory"). Text is at most typography's maxTextPixels (512) large, ImGui's own limit for a pushed font, so 8 sizes
-/// keep a glyph at 4096 pixels, half the atlas' side, which leaves room for the glyphs already in it. A long flat
-/// glyph, at most 4 sizes the other way, may be 14 sizes long (7168 pixels): no more of the atlas than a square one.
-/// Arabic fonts have one, the ligature U+FDFD, up to 12.1 em long in the Noto and Amiri fonts.
-bool fitsAtlas(std::int64_t w, std::int64_t h, std::int64_t size) {
-    const auto [shortSide, longSide] = std::minmax(w, h);
-    return longSide <= 8 * size || (longSide <= 14 * size && shortSide <= 4 * size);
 }
 
 /// The first table `tag` in the directory at `font` (the directory is checked already), like stb_truetype's lookup.
@@ -339,8 +336,9 @@ Problem checkCff(const Reader& r, Table table, std::size_t glyphs) {
 
 /// Format 4 (segment mapping to delta values), as stbtt_FindGlyphIndex reads it: the binary search over the segments
 /// trusts the header's searchRange / entrySelector / rangeShift, and a segment with an idRangeOffset reads the glyph
-/// from glyphIdArray at an offset nothing checks. Every glyph a segment can map to must be below `glyphs`.
-Problem checkCmap4(const Reader& r, std::size_t at, std::size_t length, std::size_t glyphs) {
+/// from glyphIdArray at an offset nothing checks. Only that the lookups stay inside the subtable: drawableGlyphs() asks
+/// for every code point the format has, and tells when one maps to a glyph the font doesn't have.
+Problem checkCmap4(const Reader& r, std::size_t at, std::size_t length) {
     const std::string broken = "the character map is broken";
     const std::size_t segments = r.u16(at + 6) >> 1;
     if (segments == 0) return broken; // the search reads segment 0 anyway
@@ -357,35 +355,23 @@ Problem checkCmap4(const Reader& r, std::size_t at, std::size_t length, std::siz
         furthest += searchRange >> k;
     if (furthest >= segments) return broken;
 
-    // The glyphIdArray entries with a glyph index past the font's, counted per byte offset and parity, so each
-    // segment's run of entries is checked at once: bad(q0, q1) = entries at q0, q0 + 2, ..., q1.
-    std::vector<std::uint32_t> badBefore(length + 2, 0); // badBefore[q + 2] = badBefore[q] + (entry at q is bad)
-    for (std::size_t q = 0; q + 2 <= length; ++q)
-        badBefore[q + 2] = badBefore[q] + (r.u16(at + q) >= glyphs ? 1u : 0u);
-    const std::size_t ends = 14, starts = 16 + 2 * segments, deltas = 16 + 4 * segments,
-                      rangeOffsets = 16 + 6 * segments;
+    const std::size_t ends = 14, starts = 16 + 2 * segments, rangeOffsets = 16 + 6 * segments;
     for (std::size_t i = 0; i < segments; ++i) {
         const std::size_t first = r.u16(at + starts + 2 * i), last = r.u16(at + ends + 2 * i);
         if (first > last) continue; // no code point matches it
         const std::size_t span = last - first;
         const std::size_t rangeOffset = r.u16(at + rangeOffsets + 2 * i);
-        if (rangeOffset == 0) {
-            // glyph = (code point + idDelta) mod 65536: a contiguous run that may wrap past 0xFFFF.
-            const std::size_t low = (first + r.u16(at + deltas + 2 * i)) & 0xFFFF;
-            const std::size_t high = low + span > 0xFFFF ? 0xFFFF : low + span;
-            if (high >= glyphs) return "the character map maps to glyphs the font doesn't have";
-            continue;
-        }
+        if (rangeOffset == 0) continue; // the glyph is computed from the code point: nothing more is read
         // The entries for first..last start rangeOffset bytes past this segment's idRangeOffset.
-        const std::size_t q0 = rangeOffsets + 2 * i + rangeOffset, q1 = q0 + 2 * span;
-        if (q1 + 2 > length) return broken;
-        if (badBefore[q1 + 2] != badBefore[q0]) return "the character map maps to glyphs the font doesn't have";
+        if (rangeOffsets + 2 * i + rangeOffset + 2 * span + 2 > length) return broken;
     }
     return std::nullopt;
 }
 
+constexpr std::string_view missingGlyphs = "the character map maps to glyphs the font doesn't have";
+
 /// The character map stb_truetype picks (the last Unicode one) and its subtable. Every glyph index it can return
-/// must be below `glyphs`: the metrics (hmtx) and CFF lookups use it without a check.
+/// must be below `glyphs`: the metrics (hmtx) and CFF lookups use it without a check. (Format 4's: drawableGlyphs().)
 Problem checkCmap(const Reader& r, Table cmap, std::size_t glyphs) {
     if (cmap.length < 4) return "table 'cmap' is broken";
     const std::uint32_t count = r.u16(cmap.offset + 2);
@@ -416,16 +402,15 @@ Problem checkCmap(const Reader& r, Table cmap, std::size_t glyphs) {
     }
     if (needed > length || length > room) return "the character map is broken";
 
-    const std::string missingGlyphs = "the character map maps to glyphs the font doesn't have";
     switch (format) {
     case 0: // one byte per code point below length - 6
         for (std::size_t i = 6; i < length; ++i)
-            if (r.u8(at + i) >= glyphs) return missingGlyphs;
+            if (r.u8(at + i) >= glyphs) return std::string{missingGlyphs};
         break;
-    case 4: return checkCmap4(r, at, length, glyphs);
+    case 4: return checkCmap4(r, at, length);
     case 6:
         for (std::size_t i = 0; i < r.u16(at + 8); ++i)
-            if (r.u16(at + 10 + 2 * i) >= glyphs) return missingGlyphs;
+            if (r.u16(at + 10 + 2 * i) >= glyphs) return std::string{missingGlyphs};
         break;
     default: // 12 and 13: groups of (first code point, last code point, glyph)
         for (std::size_t i = 0; i < r.u32(at + 12); ++i) {
@@ -434,7 +419,7 @@ Problem checkCmap(const Reader& r, Table cmap, std::size_t glyphs) {
             if (first > last) continue; // no code point matches it
             // Format 12 maps the run to consecutive glyphs, 13 all of it to one.
             const std::uint64_t highest = format == 12 ? glyph + (last - first) : glyph;
-            if (highest >= glyphs) return missingGlyphs;
+            if (highest >= glyphs) return std::string{missingGlyphs};
         }
         break;
     }
@@ -448,8 +433,8 @@ struct Shape {
     std::uint64_t vertices = 0; ///< how many it returns
     std::uint64_t work = 0;     ///< vertices allocated, decoded, copied and transformed on the way, parts included
     std::size_t levels = 0;     ///< levels of composite glyphs inside it
-    /// Decoding it reads past stb_truetype's vertex array (a last contour of one point off the curve): harmless
-    /// unless the glyph is drawn.
+    /// Decoding it reads past stb_truetype's vertex array (a contour that starts at the last point, off the curve, and
+    /// is said to go on): harmless unless the glyph is drawn.
     bool readsPast = false;
     /// A box around every coordinate of the vertices, control points included (a line's control point is (0, 0), so
     /// the box always holds it).
@@ -587,10 +572,10 @@ private:
         if (!coordinates(2, 16, s.minX, s.maxX) || !coordinates(4, 32, s.minY, s.maxY)) return broken();
 
         // The vertices, counted the way stb_truetype makes them. A contour starts at point 0 and after each end
-        // point. One that starts off the curve looks at its next point too: for a last contour of one point off the
-        // curve, that is past stb_truetype's array (fonts have such glyphs with an empty box, as placeholders; they
-        // are never drawn). No more contours start than there are end points (the last one ends the points), so the
-        // vertices fit the points + 2 * contours it allocates.
+        // point. One that starts off the curve looks at its next point too, unless its end point says it ends there:
+        // for one that starts at the last point and ends, by an end point out of order, after it, that is past
+        // stb_truetype's array. No more contours start than there are end points (the last one ends the points), so
+        // the vertices fit the points + 2 * contours it allocates.
         std::size_t vertices = 0, contour = 0, nextStart = 0;
         bool wasOff = false, startOff = false;
         const auto close = [&] { vertices += startOff && wasOff ? 2 : 1; };
@@ -598,7 +583,9 @@ private:
             const bool on = (m_flags[i] & 1) != 0;
             if (i == nextStart) {
                 if (i != 0) close();
-                startOff = !on;
+                if (contour >= contours) return broken(); // can't happen (see above); keeps this inside endPts
+                const std::size_t end = m_r.u16(endPts + 2 * contour);
+                startOff = !on && i < end;
                 if (startOff) {
                     if (i + 1 >= points)
                         s.readsPast = true; // what it reads there decides; either way this is the last point
@@ -607,8 +594,7 @@ private:
                 }
                 ++vertices;
                 wasOff = false;
-                if (contour >= contours) return broken(); // can't happen (see above); keeps this inside endPts
-                nextStart = std::size_t{m_r.u16(endPts + 2 * contour)} + 1;
+                nextStart = end + 1;
                 ++contour;
             } else if (!on) {
                 if (wasOff) ++vertices;
@@ -677,17 +663,21 @@ private:
             s.readsPast = s.readsPast || p.readsPast;
             s.work += p.work;
             if (p.vertices == 0) continue;
-            // Each coordinate pair (x, y) of a vertex becomes ((short)(m * (a x + c y + e)), (short)(n * (b x + d y +
-            // f))) (sic: the scale is applied twice), and a float-to-int conversion out of range is undefined. The
-            // extremes of an affine map over the part's box lie at its corners.
+            // Each coordinate pair (x, y) of a vertex becomes ((short)(a x + c y + e), (short)(b x + d y + f)), and a
+            // float-to-int conversion out of range is undefined. The offset (e, f) is scaled too when the flags say so
+            // (SCALED_COMPONENT_OFFSET without UNSCALED_COMPONENT_OFFSET). The extremes of an affine map over the
+            // part's box lie at its corners.
             std::array<double, 6> t{};
             for (std::size_t k = 0; k < t.size(); ++k)
                 t[k] = static_cast<double>(mtx[k]);
-            const double m = std::sqrt(t[0] * t[0] + t[1] * t[1]), n = std::sqrt(t[2] * t[2] + t[3] * t[3]);
+            if ((flags & (1 << 11)) && !(flags & (1 << 12))) {
+                t[4] *= std::sqrt(t[0] * t[0] + t[1] * t[1]);
+                t[5] *= std::sqrt(t[2] * t[2] + t[3] * t[3]);
+            }
             constexpr double limit = 32767.0; // a margin below 32768 for float rounding
             for (const std::int32_t x : {p.minX, p.maxX}) {
                 for (const std::int32_t y : {p.minY, p.maxY}) {
-                    const double tx = m * (t[0] * x + t[2] * y + t[4]), ty = n * (t[1] * x + t[3] * y + t[5]);
+                    const double tx = t[0] * x + t[2] * y + t[4], ty = t[1] * x + t[3] * y + t[5];
                     if (std::abs(tx) > limit || std::abs(ty) > limit)
                         return problem(glyph, "moves a part out of range");
                     s.minX = std::min(s.minX, static_cast<std::int32_t>(std::floor(tx)));
@@ -724,11 +714,16 @@ bool initFont(const Reader& r, std::size_t font, stbtt::stbtt_fontinfo& info) {
 /// except glyph 0. ImGui reaches glyphs only that way (FontSrcContainsGlyph and FontBakedLoadGlyph take a code point;
 /// so do the fallback and ellipsis characters), and FontBakedLoadGlyph loads nothing for glyph 0, which stands for a
 /// code point the font lacks: glyph 0 is drawn only as a part of a composite glyph. Asking stb_truetype itself picks
-/// the subtable and searches it exactly as ImGui's copy does (checkCmap() found it sound).
-std::vector<int> drawableGlyphs(const stbtt::stbtt_fontinfo& info) {
+/// the subtable and searches it exactly as ImGui's copy does (checkCmap() found its data inside the subtable). nullopt
+/// when a code point maps to a glyph the font doesn't have: stb_truetype's own answer, so it stays right when an update
+/// of it computes glyphs another way (1.27 adds a format 4 segment's idDelta to the glyphIdArray entries too).
+std::optional<std::vector<int>> drawableGlyphs(const stbtt::stbtt_fontinfo& info) {
     std::vector<bool> found(static_cast<std::size_t>(info.numGlyphs));
-    for (int codepoint = 0; codepoint <= lastCodepoint; ++codepoint)
-        found[static_cast<std::size_t>(stbtt::findGlyphIndex(&info, codepoint))] = true; // checkCmap(): < numGlyphs
+    for (int codepoint = 0; codepoint <= lastCodepoint; ++codepoint) {
+        const int glyph = stbtt::findGlyphIndex(&info, codepoint);
+        if (glyph < 0 || glyph >= info.numGlyphs) return std::nullopt;
+        found[static_cast<std::size_t>(glyph)] = true;
+    }
     std::vector<int> glyphs;
     for (std::size_t glyph = 1; glyph < found.size(); ++glyph)
         if (found[glyph]) glyphs.push_back(static_cast<int>(glyph));
@@ -860,19 +855,27 @@ Problem checkSfnt(const Reader& r, std::size_t font) {
         }
         stbtt::stbtt_fontinfo info{};
         if (!initFont(r, font, info)) return "the font can't be read"; // checked: can't happen
-        const std::vector<int> drawable = drawableGlyphs(info);
-        if (auto p = Outlines{r, glyf->offset, std::move(starts), size}.check(drawable)) return p;
-        return checkTops(info, drawable);
+        const std::optional<std::vector<int>> drawable = drawableGlyphs(info);
+        if (!drawable) return std::string{missingGlyphs};
+        if (auto p = Outlines{r, glyf->offset, std::move(starts), size}.check(*drawable)) return p;
+        return checkTops(info, *drawable);
     }
     const auto cff = findTable(r, font, "CFF ");
     if (!cff || cff->offset == 0) return "the font has neither TrueType ('glyf') nor CFF outlines";
     if (auto p = checkCff(r, *cff, glyphs)) return p;
     stbtt::stbtt_fontinfo info{};
     if (!initFont(r, font, info)) return "the CFF table is broken";
-    return checkCharstrings(info, drawableGlyphs(info), size);
+    const std::optional<std::vector<int>> drawable = drawableGlyphs(info);
+    if (!drawable) return std::string{missingGlyphs};
+    return checkCharstrings(info, *drawable, size);
 }
 
 } // namespace
+
+bool fitsAtlas(std::int64_t w, std::int64_t h, std::int64_t size) {
+    const auto [shortSide, longSide] = std::minmax(w, h);
+    return longSide <= 8 * size || (longSide <= 14 * size && shortSide <= 4 * size);
+}
 
 FontMetrics fontMetrics(std::span<const std::byte> bytes) {
     const Reader r{bytes};

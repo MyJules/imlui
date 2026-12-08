@@ -283,6 +283,16 @@ bool writeIcon(const std::filesystem::path& path, std::span<const std::byte> png
     return static_cast<bool>(out);
 }
 
+/// `p` in UTF-8 for a message: never throws, where path::string() does for a name outside the ANSI code page.
+std::string shown(const std::filesystem::path& p) {
+    try {
+        const std::u8string s = p.u8string();
+        return std::string{s.begin(), s.end()};
+    } catch (const std::exception&) { // an unpaired surrogate
+        return "?";
+    }
+}
+
 /// Registers the AUMID for an unpackaged app: HKCU\Software\Classes\AppUserModelId\<id>, DisplayName and IconUri.
 bool registerAumid(const AppIdentity& app, const std::wstring& aumid) {
     std::optional<std::wstring> iconUri;
@@ -292,7 +302,7 @@ bool registerAumid(const AppIdentity& app, const std::wstring& aumid) {
         if (!ec && writeIcon(icon, app.iconPng))
             iconUri = icon.wstring();
         else
-            log::warn("notifications: couldn't write the icon into {}", app.dataDir.string());
+            log::warn("notifications: couldn't write the icon into {}", shown(app.dataDir));
     }
 
     const std::wstring path = L"Software\\Classes\\AppUserModelId\\" + aumid;
@@ -374,11 +384,18 @@ bool initialize(const AppIdentity& app, TapHandler onTap) {
         return false;
     }
     s.initialized = true;
-    s.aumid = wide(app.id);
-    if (!registerAumid(app, s.aumid) || !connect(s)) {
-        shutdown();
-        return false;
-    }
+    // What fails or throws from here on gives back what was taken: the RoInitialize reference, the COM objects.
+    struct Undo {
+        bool done = false;
+        ~Undo() {
+            if (!done) shutdown();
+        }
+    } undo;
+    // Copied, not moved: a moved string brings its debug block into what is kept until the exit, a leak in the report.
+    const std::wstring aumid = wide(app.id);
+    s.aumid = aumid;
+    if (!registerAumid(app, s.aumid) || !connect(s)) return false;
+    undo.done = true;
     {
         const std::scoped_lock lock{shared().mutex};
         shared().onTap = std::move(onTap);

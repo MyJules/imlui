@@ -11,12 +11,18 @@
 //  * IMLUI_SMOKE_NO_EMBEDDED_APP=1 (a test-only switch of this host, not of the library) leaves the embedded app out,
 //    so app:/ comes only from the archives next to the executable.
 //
+// IMLUI_SMOKE_DEVICE_LOSS=removed (test-only; smoke.device_removed) removes the Direct3D 12 device under the app after
+// a few frames, as a driver update does. The smoke app (main.lua) has the other losses, which imlui simulates.
+//
 // IMLUI_SMOKE_RUNS=<n> (another test-only switch; smoke.rerun) calls Engine::run() n times on the same Engine, as a
 // host that reopens its window would: each run must render the app again, and the host fails when one doesn't.
+//
+// IMLUI_SMOKE_TIMER_QUIT=1 (smoke.timer_quit): the host quits from a C++ main timer while the app idles.
 import std;
 import imgui;
 import imlui;
 import imlui.embedded.smoke_app;
+import smoke.device_removal;
 
 namespace {
 
@@ -29,6 +35,7 @@ struct ProbeReading {
     int renders = 0;
 };
 ProbeReading probeReading;
+bool removeDevice = false; ///< IMLUI_SMOKE_DEVICE_LOSS=removed
 
 class LayoutProbe final : public imlui::Element {
 public:
@@ -40,6 +47,11 @@ public:
         probeReading = {cursor.x / dp, cursor.y / dp, ImGui::GetWindowDrawList()->CmdBuffer.Size,
                         probeReading.renders + 1};
         ImGui::Dummy({frame.dp(10), frame.dp(10)});
+        if (probeReading.renders == 10 && removeDevice)
+            imlui::post([] {
+                std::cout << std::format("smoke: removed {} Direct3D 12 devices\n", smoke::removeDirect3D12Devices())
+                          << std::flush;
+            });
     }
 };
 
@@ -92,7 +104,10 @@ void printSummary(const imlui::Resources& res) {
 int main(int argc, char** argv) {
     std::vector<imlui::ResourcePackage> app;
     if (environment("IMLUI_SMOKE_NO_EMBEDDED_APP") != "1") app = imlui::embedded::smoke_app::packages();
-    imlui::Engine engine{imlui::defaultConfig(argc, argv, std::move(app))};
+    imlui::EngineConfig config = imlui::defaultConfig(argc, argv, std::move(app));
+    const bool timerQuit = environment("IMLUI_SMOKE_TIMER_QUIT") == "1";
+    if (timerQuit) config.hotReload = false; // its file checks would wake the loop
+    imlui::Engine engine{std::move(config)};
     engine.registerType<LayoutProbe>("Probe");
     // IMLUI_SMOKE_SETUP_WORK=1 (test-only; lua_definitions.imlui_smoke_host): work started while the host sets up, as
     // a singleton's first scan is: a background task that holds memory until it is stopped (or 10 s passed) and then
@@ -112,12 +127,33 @@ int main(int argc, char** argv) {
         });
         imlui::post([held = std::make_shared<std::string>(256, 'p')] {});
     }
+    removeDevice = environment("IMLUI_SMOKE_DEVICE_LOSS") == "removed";
     const std::string runsVar = environment("IMLUI_SMOKE_RUNS");
     const int runs = std::max(1, std::atoi(runsVar.c_str()));
     int result = 0;
+    std::chrono::steady_clock::time_point quitAt;
+    const std::function<void()> quit = [&engine, &quitAt] {
+        quitAt = std::chrono::steady_clock::now();
+        engine.requestQuit();
+    };
     for (int run = 1; run <= runs && result == 0; ++run) {
         const int before = probeReading.renders;
+        // An iteration runs the due timers twice, before and after it waits. requestQuit() from the first time, with
+        // nothing left to wake the loop, must end it. Which of the two a timer runs in depends on how exactly the wait
+        // ended, so the odd runs quit from the timer and the even ones from another it adds, which runs in the other.
+        if (timerQuit)
+            imlui::addMainTimer(1.5, [&quit, run] {
+                if (run % 2 == 1)
+                    quit();
+                else
+                    imlui::addMainTimer(0.0, quit);
+            });
         result = engine.run();
+        // Not only at some later event of the OS.
+        if (timerQuit && std::chrono::steady_clock::now() - quitAt > std::chrono::seconds{3}) {
+            std::cout << std::format("smoke: run {} of {} went on after requestQuit()\n", run, runs);
+            result = 1;
+        }
         // Only when asked: a run that writes the Lua definitions (--lua-defs) renders nothing.
         if (!runsVar.empty() && result == 0 && probeReading.renders == before) {
             std::cout << std::format("smoke: run {} of {} rendered nothing\n", run, runs);

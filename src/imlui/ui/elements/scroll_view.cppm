@@ -360,7 +360,9 @@ void ScrollView::render(Frame& frame) {
         cf |= ImGuiChildFlags_AlwaysUseWindowPadding;
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {pad, pad});
     }
-    if (m_color) ImGui::PushStyleColor(ImGuiCol_ChildBg, m_color->vec4());
+    // This render's: a handler that runs in it (the scroll's notification, the content's) may set another.
+    const std::optional<Color> color = m_color;
+    if (color) ImGui::PushStyleColor(ImGuiCol_ChildBg, color->vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, rounding);
 
     // Scroll tracking. Only the first render in a frame counts: the same element shown twice in one frame
@@ -410,7 +412,7 @@ void ScrollView::render(Frame& frame) {
     const bool visible = ImGui::BeginChild("##scroll", {frame.resolvedWidth(), frame.resolvedHeight(0.0f)}, cf, wf);
     windows::note();
     ImGui::PopStyleVar();
-    if (m_color) ImGui::PopStyleColor();
+    if (color) ImGui::PopStyleColor();
     if (pad > 0) ImGui::PopStyleVar();
     // ImGui keeps a horizontal scrollbar that toggled 4 times in 8 frames on for good ("stabilized", against layouts
     // that feed back into it), and then counts every frame the content fits as a toggle, so it never leaves. Here it
@@ -470,12 +472,12 @@ void ScrollView::render(Frame& frame) {
         const Overscroll effect = m_overscroll.value_or(skin().overscroll());
         const bool overscrolled = effect != Overscroll::None && (pulled.x != 0.0f || pulled.y != 0.0f);
         const draw::DrawMark mark = overscrolled ? draw::mark(0, true, nullptr) : draw::DrawMark{};
-        if (m_color) md::pushSurface(*m_color);
+        if (color) md::pushSurface(*color);
         {
             const layout::BoxScope box{layout::regionBox(), layout::Mirror::None};
             renderContent(frame);
         }
-        if (m_color) md::popSurface();
+        if (color) md::popSurface();
         if (overscrolled)
             draw::transform(mark, scroll_region::overscrollTransform(effect, pulled, ImGui::GetCurrentWindow()->InnerRect));
     }

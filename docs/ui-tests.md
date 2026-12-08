@@ -377,7 +377,9 @@ end)
 `__snapshots__/<file without .lua>/<test>-<name>.png` in the test files' source folder
 (`tests/ui/__snapshots__/counter_test/counts_clicks-label.png`); in the test's name, every character other than
 letters, digits, `.`, `-` and `_` becomes `_`. A snapshot's name is made of those characters, and a test takes each
-name once. The folder is the source folder of the package mounted at `test:/`, which a dev build knows
+name once. Two tests of a file whose names differ only in such characters or in case (`a b` and `a/b`) would share an
+image: the second one of a run to take it fails and names the first (a CTest runs one test alone and can't see it, so run
+the whole executable after adding snapshots). The folder is the source folder of the package mounted at `test:/`, which a dev build knows
 (`IMLUI_DEV_PATHS`); a build without it (`clang-ship`) needs `--snapshots <dir>`, which
 `imlui_add_ui_tests(... SNAPSHOTS <dir>)` passes to every CTest, or `UiTestsConfig::snapshotDir`. The golden images
 are read from and written to that folder directly, not through the test package (read-only, and it needn't include

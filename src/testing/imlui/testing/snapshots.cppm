@@ -10,9 +10,10 @@
 //
 // Files: the golden image of snapshot `name` in test `<file>::<test>` is
 // `<goldenDir>/<file without .lua>/<test>-<name>.png` (the test's name with every character other than letters,
-// digits, `.`, `-` and `_` replaced by `_`). When it doesn't match, `<name>.actual.png` and `<name>.diff.png` (the
-// differing pixels red over the golden image faded) are written under `<outputDir>` at the same relative path, and the
-// message names them; when it matches, those files are removed.
+// digits, `.`, `-` and `_` replaced by `_`). Two tests' snapshots that come to the same file (`a b` and `a/b`) are an
+// error for the second one of the run (Settings::taken). When it doesn't match, `<name>.actual.png` and
+// `<name>.diff.png` (the differing pixels red over the golden image faded) are written under `<outputDir>` at the same
+// relative path, and the message names them; when it matches, those files are removed.
 export module imlui.testing.snapshots;
 
 import std;
@@ -26,6 +27,9 @@ export namespace imlui::testing {
 
 class Snapshots final : public ScriptObject {
 public:
+    /// The golden images the tests of a run took so far: by path (in lower case), what took it.
+    using Taken = std::map<std::string, std::string>;
+
     struct Settings {
         /// Where the golden images are read and written (the test files' source folder's `__snapshots__`). Empty:
         /// unknown, every t:snapshot fails saying so.
@@ -37,6 +41,8 @@ public:
         bool update = false;
         std::string testFile; ///< the test file, relative to test:/ (`nested/list_test.lua`)
         std::string testName;
+        /// Shared by the tests of a run; nullptr: no check that two tests' golden images are different files.
+        std::shared_ptr<Taken> taken = nullptr;
     };
 
     explicit Snapshots(Settings settings);
@@ -158,6 +164,21 @@ std::string Snapshots::check(std::string name, double x, double y, double width,
         return what + ": no folder for the golden images (the test files' package names no source folder, as in a "
                       "build without IMLUI_DEV_PATHS): pass --snapshots <dir>, or set UiTestsConfig::snapshotDir";
 
+    const fs::path golden = goldenPath(name);
+    if (m_settings.taken) {
+        // Without case: on Windows and macOS names that differ only in it are the same file, wherever this run is.
+        std::string key = show(golden);
+        std::ranges::transform(key, key.begin(),
+                               [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+        const std::string self =
+            std::format("snapshot \"{}\" of {}::{}", name, m_settings.testFile, m_settings.testName);
+        const auto [it, added] = m_settings.taken->try_emplace(std::move(key), self);
+        if (!added && it->second != self)
+            return std::format("{}: its golden image {} is the file of {} too (the characters a file name can't hold "
+                               "become '_', and case doesn't count): rename the test or the snapshot",
+                               what, show(golden), it->second);
+    }
+
     RasterImage actual = std::move(*m_frame);
     m_frame.reset();
     if (width >= 0.0) {
@@ -170,7 +191,6 @@ std::string Snapshots::check(std::string name, double x, double y, double width,
         if (actual.width == 0 || actual.height == 0) return what + ": the target is outside the window";
     }
 
-    const fs::path golden = goldenPath(name);
     const fs::path relative = golden.lexically_relative(m_settings.goldenDir);
     const fs::path stem = m_settings.outputDir / relative.parent_path() / relative.stem();
     const fs::path actualPath = fs::path{stem}.concat(".actual.png");

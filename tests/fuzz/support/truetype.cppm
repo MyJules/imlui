@@ -46,7 +46,8 @@ void readFontLikeImGui(std::span<const std::byte> bytes) {
     stbtt_fontinfo font{};
     if (!stbtt_InitFont(&font, data, offset)) std::abort();
     // ImGui's ScaleFactor (FontSrcInit) times the font size.
-    const float scale = stbtt_ScaleForPixelHeight(&font, 1.0f) * static_cast<float>(4 + bytes.size() % 61);
+    const int size = 4 + static_cast<int>(bytes.size() % 61);
+    const float scale = stbtt_ScaleForPixelHeight(&font, 1.0f) * static_cast<float>(size);
     if (!std::isfinite(scale)) std::abort();
     int ascent = 0, descent = 0, lineGap = 0;
     stbtt_GetFontVMetrics(&font, &ascent, &descent, &lineGap);
@@ -94,9 +95,12 @@ void readFontLikeImGui(std::span<const std::byte> bytes) {
         stbtt_GetGlyphBitmapBoxSubpixel(&font, glyph, scaleX, scaleY, 0, 0, &x0, &y0, &x1, &y1);
         if (x0 == x1 || y0 == y1) continue; // ImGui's is_visible
         const int w = x1 - x0 + oversampleH - 1, h = y1 - y0 + oversampleV - 1;
-        // ImGui asserts on a size <= 0 (an inverted box) and on one its atlas can't hold. At most 64px, a glyph
-        // checkFont() accepts is at most 8 font heights: 512 x 2 pixels.
-        if (w <= 0 || h <= 0 || w > 2 * 512 + 4 || h > 512 + 4) std::abort();
+        // ImGui asserts on a size <= 0 (an inverted box) and on one its atlas can't hold: checkFont() accepts only
+        // glyphs that fit it by the font's units, so by pixels too, less the pixels the edges and the oversampling
+        // round up to (at most 3 a side, and one for the scale's own rounding). Both sides in oversampled pixels.
+        constexpr int rounding = 4;
+        if (w <= 0 || h <= 0 || !imlui::fitsAtlas(w - rounding, oversampleH * (h - rounding), oversampleH * size))
+            std::abort();
         pixels.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
         float subX = 0, subY = 0;
         stbtt_MakeGlyphBitmapSubpixelPrefilter(&font, pixels.data(), w, h, w, scaleX, scaleY, 0, 0, oversampleH,

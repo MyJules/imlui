@@ -76,11 +76,14 @@ struct NamedWindow {
     bool named = false;                    ///< `key` is a layoutName (unique: a second one is refused)
     ImGuiID window = 0;                    ///< its ImGui window's ID
     std::string dock;                      ///< its `dock` prop
+    int frame = -1;                        ///< the ImGui frame it named itself on last (a closed Window doesn't)
 };
 
 /// Names the Window `owner` (on every frame it renders): `key` (its layoutName when `named`, else its title), the ImGui
-/// window `window`, docking at `dock`. False when `named` and another live Window of this context has that layoutName
-/// (a duplicate: reported by the caller; the first keeps it).
+/// window `window`, docking at `dock`. False when `named` and another Window of this context has that layoutName and
+/// named itself on this frame (a duplicate: reported by the caller; the first in the frame keeps it). One that didn't
+/// (a Window closed, or dropped from the tree and not collected yet: the one this was built again for) loses it to
+/// this.
 bool nameWindow(const void* owner, std::string_view key, bool named, ImGuiID window, std::string_view dock);
 
 /// Forgets the Window `owner` (it is destroyed).
@@ -220,13 +223,20 @@ std::optional<Placement> placement(std::string_view key) {
 
 bool nameWindow(const void* owner, std::string_view key, bool named, ImGuiID window, std::string_view dock) {
     const std::uint64_t context = contextKey();
+    const int frame = ImGui::GetFrameCount();
     auto& list = windows();
-    if (named && std::ranges::any_of(list, [&](const NamedWindow& w) {
+    if (named) {
+        const auto other = std::ranges::find_if(list, [&](const NamedWindow& w) {
             return w.owner != owner && w.named && w.context == context && w.key == key;
-        })) {
-        // Another Window has this layoutName: this one goes by nothing (it is neither saved nor placed).
-        std::erase_if(list, [&](const NamedWindow& w) { return w.owner == owner; });
-        return false;
+        });
+        if (other != list.end()) {
+            if (other->frame == frame) {
+                // Both show: this one goes by nothing (it is neither saved nor placed).
+                std::erase_if(list, [&](const NamedWindow& w) { return w.owner == owner; });
+                return false;
+            }
+            list.erase(other);
+        }
     }
     auto it = std::ranges::find(list, owner, &NamedWindow::owner);
     if (it == list.end()) {
@@ -235,13 +245,15 @@ bool nameWindow(const void* owner, std::string_view key, bool named, ImGuiID win
                                    .key = std::string{key},
                                    .named = named,
                                    .window = window,
-                                   .dock = std::string{dock}});
+                                   .dock = std::string{dock},
+                                   .frame = frame});
         return true;
     }
     // Every frame: assigned only when changed (no allocation while it stays).
     it->context = context;
     it->window = window;
     it->named = named;
+    it->frame = frame;
     if (it->key != key) it->key = key;
     if (it->dock != dock) it->dock = dock;
     return true;

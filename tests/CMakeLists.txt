@@ -86,9 +86,41 @@ include(GoogleTest)
 # per seed, Seeds/LeakRandomChurnSeed) gets the label `leak`: `ctest -L leak` runs it alone (with IMLUI_LEAK_CYCLES=<n>
 # for the long mode, IMLUI_CHURN_SEED / IMLUI_CHURN_STEPS for the churn's, see docs/development.md). It also runs with
 # the rest by default.
-set(leak_suite "LeakChurnTest.*:LeakRandomChurnTest.*:Seeds/LeakRandomChurnSeed.*")
-gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "-${leak_suite}")
+set(leak_suite "LeakChurnTest.*:LeakRandomChurnTest.*")
+set(churn_seeds "Seeds/LeakRandomChurnSeed.*")
+# The window icon's tests (window_icon_test.cpp) open a window: label `gl`, as the smoke tests below. Windows only.
+set(window_suite "WindowIconTest.*")
+gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "-${leak_suite}:${churn_seeds}:${window_suite}")
 gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "${leak_suite}" PROPERTIES LABELS leak)
+if(WIN32)
+    gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "${window_suite}"
+                         PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
+endif()
+# The churn's seeds come from IMLUI_CHURN_SEED, which ctest must read each time it runs: churn_seeds.cmake asks the
+# executable for them. (gtest_discover_tests caches the list.) Per configuration with a multi-config generator, as the
+# executable's path differs.
+set(churn_content "set(CHURN_EXE [==[$<TARGET_FILE:imlui_tests>]==])
+set(CHURN_WORKING_DIR [==[${CMAKE_CURRENT_BINARY_DIR}]==])
+set(CHURN_CMAKE [==[${CMAKE_COMMAND}]==])
+include([==[${CMAKE_CURRENT_SOURCE_DIR}/churn_seeds.cmake]==])
+")
+set(churn_file ${CMAKE_CURRENT_BINARY_DIR}/churn_seeds)
+get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(multi_config)
+    file(GENERATE OUTPUT ${churn_file}_$<CONFIG>.cmake CONTENT "${churn_content}")
+    file(WRITE ${churn_file}.cmake "if(CTEST_CONFIGURATION_TYPE)
+    include(\"${churn_file}_\${CTEST_CONFIGURATION_TYPE}.cmake\")
+endif()
+")
+else()
+    file(GENERATE OUTPUT ${churn_file}.cmake CONTENT "${churn_content}")
+endif()
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES ${churn_file}.cmake)
+add_test(NAME churn_seeds.environment
+         COMMAND ${CMAKE_COMMAND} -DCTEST=${CMAKE_CTEST_COMMAND} -DBUILD=${CMAKE_CURRENT_BINARY_DIR} -DCONFIG=$<CONFIG>
+                 -P ${CMAKE_CURRENT_SOURCE_DIR}/churn_seeds_run.cmake)
+set_tests_properties(churn_seeds.environment PROPERTIES LABELS leak TIMEOUT 240)
+
 # The exit-time leak report end to end (leak_report_run.cmake): a test that leaks on purpose makes the test executable
 # print the report and exit with 3 (each test above runs in its own process, so one that leaks fails the same way).
 # Only a debug build on Windows has the report (the debug CRT: Debug, with the default runtime library or a debug one
@@ -108,7 +140,11 @@ set_tests_properties(leak_report.exit PROPERTIES LABELS leak TIMEOUT 120)
 # (EMBED ON), so the smoke test below runs it alone in every configuration; when the library itself isn't embedded
 # (IMLUI_EMBED_RESOURCES=OFF), its imlui:/ files come from their source folders.
 add_executable(imlui_smoke_host smoke_host/main.cpp)
+target_sources(imlui_smoke_host PRIVATE FILE_SET CXX_MODULES FILES smoke_host/device_removal.cppm)
 target_link_libraries(imlui_smoke_host PRIVATE imlui)
+if(WIN32)
+    target_link_libraries(imlui_smoke_host PRIVATE d3d12 dxgi)
+endif()
 imlui_set_warnings(imlui_smoke_host)
 imlui_set_hardening(imlui_smoke_host)
 imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
@@ -122,7 +158,8 @@ imlui_tidy_depends(imlui_test_support imlui_example_skin imlui_tests imlui_smoke
 # (`ctest -LE gl` skips them, like the `-headless` test presets, clang-debug-headless and clang-asan-headless).
 #
 #   imlui_add_smoke_test(<name> [TARGET <target>] [EXPECT <text>] [RENDERER <renderer> EXPECT_RENDERER <text>]
-#                        [RUNS <n>] [TITLE_BAR 0] [NO_TICK 1] [MAXIMIZED 1] [LIFECYCLE 1])
+#                        [RUNS <n>] [TITLE_BAR 0] [NO_TICK 1] [MAXIMIZED 1] [LIFECYCLE 1]
+#                        [TIMER_QUIT 1])
 #
 # TARGET: the executable (default: the test host, imlui_smoke_host).
 # EXPECT: a line it must log (default: that its main.lua was the embedded smoke app's).
@@ -132,9 +169,11 @@ imlui_tidy_depends(imlui_test_support imlui_example_skin imlui_tests imlui_smoke
 # NO_TICK: 1 has the smoke app clear ui.__tick (IMLUI_SMOKE_NO_TICK=1).
 # MAXIMIZED: 1 opens the smoke app maximized (IMLUI_SMOKE_MAXIMIZED=1, the root's `maximized`).
 # LIFECYCLE: 1 sends the smoke app to the background and back (IMLUI_SMOKE_LIFECYCLE=1).
+# TIMER_QUIT: 1 has the test host quit from a C++ timer while the app idles (IMLUI_SMOKE_TIMER_QUIT=1).
 function(imlui_add_smoke_test name)
     cmake_parse_arguments(PARSE_ARGV 1 arg ""
-                          "TARGET;EXPECT;RENDERER;EXPECT_RENDERER;RUNS;TITLE_BAR;NO_TICK;MAXIMIZED;LIFECYCLE" "")
+                          "TARGET;EXPECT;RENDERER;EXPECT_RENDERER;RUNS;TITLE_BAR;NO_TICK;MAXIMIZED;LIFECYCLE;TIMER_QUIT;DEVICE_LOSS"
+                          "")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "imlui_add_smoke_test(${name}): unknown arguments ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -149,7 +188,7 @@ function(imlui_add_smoke_test name)
                      -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/${name} -DEXPECT=${arg_EXPECT}
                      -DRENDERER=${arg_RENDERER} -DEXPECT_RENDERER=${arg_EXPECT_RENDERER} -DRUNS=${arg_RUNS}
                      -DTITLE_BAR=${arg_TITLE_BAR} -DNO_TICK=${arg_NO_TICK} -DMAXIMIZED=${arg_MAXIMIZED}
-                     -DLIFECYCLE=${arg_LIFECYCLE}
+                     -DLIFECYCLE=${arg_LIFECYCLE} -DTIMER_QUIT=${arg_TIMER_QUIT} -DDEVICE_LOSS=${arg_DEVICE_LOSS}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/smoke_run.cmake)
     set_tests_properties(${name} PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 endfunction()
@@ -182,8 +221,21 @@ imlui_add_smoke_test(smoke.maximized RENDERER opengl EXPECT_RENDERER "renderer: 
 # low-memory trim (on both renderers: neither may draw or present in the background).
 imlui_add_smoke_test(smoke.lifecycle.opengl RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3" LIFECYCLE 1)
 imlui_add_smoke_test(smoke.lifecycle.gpu RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU " LIFECYCLE 1)
+# The graphics device lost while the app draws, with a secondary window and images: the renderer starts again and the app
+# goes on. Simulated (on both renderers, at once and at the third try); for real, by removing the Direct3D 12 device under
+# SDL; and never back, when the app must log it and quit (about 12 s: the pauses between the tries).
+imlui_add_smoke_test(smoke.device_lost.opengl RENDERER opengl EXPECT_RENDERER "renderer: OpenGL 3.3"
+                     DEVICE_LOSS simulated)
+imlui_add_smoke_test(smoke.device_lost.gpu RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU " DEVICE_LOSS retry)
+if(WIN32)
+    imlui_add_smoke_test(smoke.device_removed RENDERER direct3d12 EXPECT_RENDERER "renderer: SDL_GPU direct3d12"
+                         DEVICE_LOSS removed)
+endif()
+imlui_add_smoke_test(smoke.device_gone RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU " DEVICE_LOSS gone)
 # Engine::run() twice on one Engine: the second run opens the window and renders the app again.
 imlui_add_smoke_test(smoke.rerun RUNS 2)
+# requestQuit() from a C++ timer while nothing else would wake the loop: it ends at once, not at the next input.
+imlui_add_smoke_test(smoke.timer_quit TIMER_QUIT 1 RUNS 2)
 
 # smoke.modes (smoke_modes.cmake): the smoke app run three ways, from the source folders over the embedded copy (the
 # build's defaults: dev builds only), from the embedded copy alone (IMLUI_DEV_PATHS=0) and from an archive of the same
@@ -214,6 +266,34 @@ set_tests_properties(lua_definitions.imlui_smoke_host PROPERTIES TIMEOUT 120)
 # the files are the same everywhere.
 add_test(NAME android.constants
          COMMAND ${CMAKE_COMMAND} -DSOURCE=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/android_constants.cmake)
+
+# The web page's JavaScript (web/imlui.lib.js) in Node.js with the browser's parts faked, where there is a node: what the
+# C++ tests can't reach, as the library's functions only exist in an Emscripten build.
+find_program(IMLUI_NODE node DOC "Node.js, for the web.library test")
+mark_as_advanced(IMLUI_NODE)
+if(IMLUI_NODE)
+    add_test(NAME web.library
+             COMMAND ${IMLUI_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/web_library_test.mjs
+                     ${PROJECT_SOURCE_DIR}/web/imlui.lib.js)
+endif()
+
+# The notifications on Linux, through a D-Bus session and a notification server of the test's own, where the machine has
+# what they take (dbus-run-session; Python with its dbus and gi modules).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_program(IMLUI_DBUS_RUN_SESSION dbus-run-session DOC "For the linux_notifications test")
+    find_program(IMLUI_DBUS_PYTHON python3 DOC "Python with the dbus and gi modules, for the linux_notifications test")
+    mark_as_advanced(IMLUI_DBUS_RUN_SESSION IMLUI_DBUS_PYTHON)
+    if(IMLUI_DBUS_RUN_SESSION AND IMLUI_DBUS_PYTHON)
+        execute_process(COMMAND ${IMLUI_DBUS_PYTHON} -c "import dbus, dbus.mainloop.glib, gi.repository.GLib"
+                        RESULT_VARIABLE dbus_python_result OUTPUT_QUIET ERROR_QUIET)
+        if(dbus_python_result EQUAL 0)
+            add_test(NAME linux_notifications
+                     COMMAND ${IMLUI_DBUS_RUN_SESSION} -- ${IMLUI_DBUS_PYTHON}
+                             ${CMAKE_CURRENT_SOURCE_DIR}/linux_notifications_run.py $<TARGET_FILE:imlui_tests>)
+            set_tests_properties(linux_notifications PROPERTIES TIMEOUT 60)
+        endif()
+    endif()
+endif()
 
 # The UI test runner end to end (ui_app/CMakeLists.txt): a small app and its scripted UI tests, through
 # imlui_add_ui_tests (label `uitest`), and a runner whose tests fail on purpose.

@@ -1,5 +1,6 @@
 // The pickers next to what else uses a press or the clipboard: a calendar that is dragged (`dragValue`), in a draggable
-// card or in a scroll view a finger swipes, a field dropped on, and copy and paste in a field.
+// card or in a scroll view a finger swipes, a field dropped on, and copy and paste in a field; and a field that stops
+// rendering while it is edited.
 #include <gtest/gtest.h>
 
 import std;
@@ -139,6 +140,64 @@ TEST_P(PickerPointerTest, CopyAndPasteInAField) {
     key("V", true);
     key("Enter");
     run("assert(s.date == '2027-01-05', s.date)");
+}
+
+// Leaving the field reads its text, also when it is left by no longer being shown (a tab switched by a Shortcut): that
+// ended the editing unnoticed, and the field kept the text, uncommitted, over any value set from then on. Read when the
+// field shows again, unless the script set another value meanwhile.
+TEST_P(PickerPointerTest, AFieldHiddenWhileItIsEdited) {
+    struct Case {
+        std::string_view type, value, typed, taken, other, shown, typedToo;
+    };
+    for (const Case& c :
+         {Case{"DatePicker { date", "2026-12-18", "12/24/2026", "2026-12-24", "2027-03-04", "03/04/2027", "1/2/2027"},
+          Case{"TimePicker { time", "09:30", "10:45", "10:45", "13:15", "1:15 PM", "11:20"}})
+        for (const int away : {1, 2, 10}) {
+            SCOPED_TRACE(std::format("{} {}", c.type, away));
+            const std::string id = std::format("{}{}", c.type.substr(0, 4), away);
+            const std::string aimAtText =
+                std::format("local r = ui.rectOf('{}'); x, y = r.x + 40, r.y + r.height - 12", id);
+            run(std::format("s = state {{ value = '{}', shown = true }}", c.value));
+            show(std::format("root = Column {{ {} = bind(s, 'value'), id = '{}', label = 'F', "
+                             "visible = function() return s.shown end }} }}",
+                             c.type, id));
+            const auto edit = [&](std::string_view text) {
+                run(aimAtText);
+                mouse("x, y, true");
+                mouse("x, y, false");
+                key("A", true);
+                run("ui.native.injectKey('A', false)"); // and Ctrl up
+                m_h.renderFrames("root", 2);
+                run(std::format("ui.native.injectText('{}')", text));
+                m_h.renderFrames("root", 2);
+                run("s.shown = false");
+                m_h.renderFrames("root", away);
+            };
+            edit(c.typed);
+            run(std::format("assert(s.value == '{}', 'not read while it is edited'); s.shown = true", c.value));
+            m_h.renderFrames("root", 3);
+            run(std::format("assert(s.value == '{}', s.value)", c.taken));
+
+            edit(c.typedToo);
+            run(std::format("s.value = '{}'; s.shown = true", c.value));
+            m_h.renderFrames("root", 3);
+            run(std::format("assert(s.value == '{}', s.value)", c.value));
+            run(std::format("s.value = '{}'", c.taken));
+            m_h.renderFrames("root", 3);
+
+            edit(c.typed); // to the text it had
+            run(std::format("s.value = '{}'; s.shown = true", c.other));
+            m_h.renderFrames("root", 3);
+            run(std::format("assert(s.value == '{}', s.value)", c.other));
+            // The field shows it: copied from there.
+            run(aimAtText);
+            mouse("x, y, true");
+            mouse("x, y, false");
+            key("A", true);
+            key("C", true);
+            EXPECT_EQ(test::HeadlessFrame::clipboardText(), c.shown);
+            key("Escape");
+        }
 }
 
 INSTANTIATE_TEST_SUITE_P(Designs, PickerPointerTest, ::testing::Values("material", "fluent"),

@@ -288,7 +288,7 @@ Column { padding = function() return s.dense and 4 or 16 end, transition = { pad
 |---|---|
 | a number | A tween of that many ms, with the `"standard"` easing (Material 3's). |
 | `{ duration = ms, easing = name }` | A tween; `duration` defaults to 200 ms (at most 60 s: a longer one is cut to it), `easing` to `"standard"`. The easings: `linear`, `inQuad`, `outQuad`, `inOutQuad`, `inCubic`, `outCubic`, `inOutCubic`, `outBack` (overshoots by about 10%; a type's own number prop eased from 0 or more to a target of 0 or more stays at 0 or more, so a spacing or a padding eased down doesn't overshoot to a negative value), `standard`. A new value while it moves bends the curve towards it and keeps its progress, so the move still ends on time. |
-| `{ spring = true }`, `{ stiffness = 300, damping = 0.8 }` | A spring that keeps its velocity, so a target that changes mid-way bends the motion instead of restarting it: the best fit for a value that changes all the time (a progress that streams in). `stiffness` 170 and `damping` (the ratio) 1 by default: 1 doesn't overshoot, below 1 overshoots and rings. A stiffness or damping makes the entry a spring, unless it says `spring = false` (a tween then). A spring has no `duration`: one given is reported and ignored. |
+| `{ spring = true }`, `{ stiffness = 300, damping = 0.8 }` | A spring that keeps its velocity, so a target that changes mid-way bends the motion instead of restarting it: the best fit for a value that changes all the time (a progress that streams in). `stiffness` 170 and `damping` (the ratio) 1 by default: 1 doesn't overshoot, below 1 overshoots and rings, above 1 is slower (at most 10, and a stiffness of at most 1000000: a larger one is cut to it). A stiffness or damping makes the entry a spring, unless it says `spring = false` (a tween then). A spring has no `duration`: one given is reported and ignored. |
 | `false` | No transition for that prop (to leave it out of `default`). |
 | `default = ...` | The entry for every animatable prop the table doesn't name. |
 
@@ -643,7 +643,7 @@ when the title changes.
 | `autoResize` | bool | — | Fits the window to its content, every frame: it grows and shrinks back with it. Unset: `true` when neither `width` nor `height` is set. Inside, a fill (`width = -1`, a `TextField`, a `Divider`, ...) is `width` wide less the padding, or 240dp when `width` is unset, never the window's current width (which follows the content); text wraps where the window would reach the app window's right edge (a window dragged out of it: its monitor's). |
 | `titleBar`, `resizable`, `movable` | bool | `true` | Window chrome. |
 | `dock` | string | — | Docks the window into a [`DockSpace`](#dockspace): its `name` (the central area) or an area of its `layout`. It docks on the first frame the area is rendered, and again when the layout is built again (`resetLayout()`, a reload); in between the user may undock it, or dock it elsewhere. Changing `dock` docks it anew. While the area isn't rendered the window floats (a name no DockSpace renders is logged as a warning). The window must render **after** its DockSpace (later in the tree): ImGui undocks a window submitted before its dock space, so that is reported as an error. A layout that names the window by its `layoutName` or `title` (a [saved one](#saving-the-arrangement), or an area's `windows`) places it there instead, once per build. |
-| `layoutName` | string | — | What a [saved dock layout](#saving-the-arrangement) names the window by: a stable identity, kept when the `title` changes (a document name, a dirty marker, a translation), which also tells apart windows with the same title. Unset: the `title`. App-wide: a second window with the same `layoutName` is reported. |
+| `layoutName` | string | — | What a [saved dock layout](#saving-the-arrangement) names the window by: a stable identity, kept when the `title` changes (a document name, a dirty marker, a translation), which also tells apart windows with the same title. Unset: the `title`. App-wide: a second window shown with the same `layoutName` is reported. A closed window keeps its place in saved layouts until another one shows with its `layoutName`. |
 | `dockable` | bool | `true` | The user can dock the window (needs the root's `docking = true`). |
 | `menuBar` | element | — | *Raw.* A [`MenuBar`](#menubar-menu-menuitem). |
 | `spacing`, `align` | | | See [stacking containers](#stacking-containers) (`spacing` is *raw*). |
@@ -680,7 +680,7 @@ return ApplicationWindow {
 | Prop | Type | Default | Notes |
 |---|---|---|---|
 | `name` | string | `"dockspace"` | What `Window { dock }` names for the central area. App-wide, like the area names: two DockSpaces can't share a name, nor an area name (reported). |
-| `layout` | string \| table | — | *Raw.* The initial layout: an area name, or `{ split = "left"\|"right"\|"up"\|"down", ratio = 0.5, first, second }`, which splits the area in two, `first` on the `split` side taking `ratio` of it, `second` the rest; each an area name, another split, or `nil` (an area without a name). An area may also be a table, `{ area = "name", windows = { "Name", ... }, selected = "Name" }` (each field optional): the `Window`s with those names (`layoutName`, else `title`) dock there as tabs, in that order, the `selected` one in front; and the root may have `floating = { "Name", ... }`, windows left floating. Built on the first frame the DockSpace renders (so again after a reload, which makes new elements) and by `resetLayout()`. A bad `split` or `ratio` (not between 0 and 1), or a bad area field, is reported; a `windows` or `floating` list runs to its largest index, so a `nil` in it is reported and the names after it kept. |
+| `layout` | string \| table | — | *Raw.* The initial layout: an area name, or `{ split = "left"\|"right"\|"up"\|"down", ratio = 0.5, first, second }`, which splits the area in two, `first` on the `split` side taking `ratio` of it, `second` the rest; each an area name, another split, or `nil` (an area without a name). An area may also be a table, `{ area = "name", windows = { "Name", ... }, selected = "Name" }` (each field optional): the `Window`s with those names (`layoutName`, else `title`) dock there as tabs, in that order, the `selected` one in front; and the root may have `floating = { "Name", ... }`, windows left floating. Built on the first frame the DockSpace renders (so again after a reload, which makes new elements) and by `resetLayout()`. A bad `split` or `ratio` (not between 0 and 1), or a bad area field, is reported; a `windows` or `floating` list runs to its largest index, so a `nil` in it is reported and the names after it kept. A layout nested deeper than 32 splits (one that contains itself) or of more than 1024 areas and splits is reported and left out: one area without a name. |
 | `resizable` | bool | `true` | The splitters move. |
 | `splittable` | bool | `true` | A window can be docked beside another (splitting the area), not only as a tab. |
 | `autoHideTabBar` | bool | `false` | An area holding one window shows no tab bar. |
@@ -1226,7 +1226,7 @@ are estimates, so prefer `positionViewAtIndex` to reach an item). See [ListView]
 | `model` | list, [C++ list model](lua-api.md#c-list-models), number, function or `bind` | — | Items; a number `n` means `1..n`. |
 | `delegate` | `function(item, index, ids) -> element` | — | Builds one item's element; `ids` is its own [id scope](lua-api.md#element-ids). |
 | `key` | `function(item, index) -> key` | — | *Optional.* Keeps delegates by key instead of by index: see [Repeater](lua-api.md#repeater--model-delegate-). A list model's own keys are used without one. |
-| `itemHeight` | number | — | *Optional.* Every item's height (dp). Unset: each item is measured when it renders, and the measured ones' average stands in for the others. With a negative `spacing` (with or without `itemHeight`), each item starts at least a pixel below the one before it. |
+| `itemHeight` | number | — | *Optional.* Every item's height (dp). Unset (or not > 0, or infinite): each item is measured when it renders, and the measured ones' average stands in for the others. With a negative `spacing` (with or without `itemHeight`), each item starts at least a pixel below the one before it; a `spacing` that isn't finite is the default one. |
 | `followBottom` | bool | `false` | Keeps the view at the end while it is scrolled there: see [Scrolling from a script](#scrolling-a-listview-from-a-script). Also without `delegate`. |
 | `cacheSize` | integer | `256` | How many built delegates are kept: at most max(`cacheSize`, 4 x the items shown), the ones shown longest ago dropped first. See below. |
 | `firstVisibleIndex` | integer | `0` | *Read-only.* The model index of the first item at least partly in view when the list last rendered (0 before that, with an empty model or without `delegate`); `onFirstVisibleIndexChanged(self, index)` follows it. |
@@ -1897,8 +1897,9 @@ and drawn as a texture. It's drawn at its natural size times the DPI scale (one 
 | `implicitWidth`, `implicitHeight` | number | `0` | *Read-only.* The image's size in pixels (dp at its natural size); 0 until it's ready. |
 
 Images are PNG or JPEG, at most 16384 pixels on a side and 256 MiB of pixels (4 bytes each, 8192 x 8192:
-`maxImageBytes`); a larger one is undecodable, found from its header before anything is decoded. A missing or
-undecodable file is reported once in the error overlay (`Image: image 'app:/logo.png' not found`) and drawn as a
+`maxImageBytes`); a larger one is undecodable, found from its header before anything is decoded. On a
+device whose textures can't be that long (some phones and browsers: 4096 or 8192 pixels) a longer one is an error too. A
+missing or undecodable file is reported once in the error overlay (`Image: image 'app:/logo.png' not found`) and drawn as a
 placeholder, 48dp unless sized, by the skin (`Skin::brokenImage`): under Material a `surfaceContainerHighest` box
 with a broken-image icon, under Fluent the standard control fill.
 
@@ -2328,8 +2329,9 @@ can hold it. `os.date("%Y-%m-%d")` is today; `date:match("(%d+)-(%d+)-(%d+)")` t
 `os.time { year = y, month = m, day = d + 7, hour = 12 }` through `os.date` counts days. A value that isn't one
 (`"2026-02-30"`) is reported as a script error, and the field shows none.
 
-**Typing.** The text is read when the field is left, on Enter and as the popup opens, in the order of the locale's
-format and leniently: any separators (`12/7/26`, `12-07-2026`), none (`12072026`), without a year (this one), with the
+**Typing.** The text is read when the field is left, on Enter and as the popup opens (a field hidden while it is edited,
+by a tab switched with a `Shortcut`, reads it when it shows again, unless the value was set to another one meanwhile), in
+the order of the locale's format and leniently: any separators (`12/7/26`, `12-07-2026`), none (`12072026`), without a year (this one), with the
 month's name (`7 dec`), or as `YYYY-MM-DD`. What isn't a date that can be picked stays in the field with the error
 colors and `onRejected` is called; the value stays. Escape brings the value's text back.
 
@@ -2445,7 +2447,7 @@ A line or bar chart with a grid, a gradient area and a hover readout.
 | `title` | string | — | Chart title. Unset: `label`. |
 | `label` | string | `""` | Chart title when `title` isn't set. |
 | `color` | color | — | Series color. Unset: `primary`. |
-| `min`, `max` | number | — | Setting either one fixes the range (the other defaults to 0 or 1). Unset: an automatic range, which includes 0 for bars. |
+| `min`, `max` | number | — | Setting either one fixes the range (the other defaults to 0 or 1). Unset: an automatic range, which includes 0 for bars. The axis labels have up to 3 decimals, or as many more as a smaller step needs. |
 | `width` | size | `0` (fill) | *Raw.* |
 | `height` | size | `0` (160dp) | *Raw.* |
 
@@ -2517,7 +2519,8 @@ Table {
 row at that index (or with that `key`) is the same; past 256 rows, those shown longest ago are dropped. Sorting keeps
 them. They are centered in the row and don't make it taller, so give the table a `rowHeight` they fit in. A control in a cell takes its
 own clicks; the rest of the cell selects the row. They are built again when a column's title or `key` changes, or whether
-it has a `cell`; the function itself may be a new one on each read (`columns = function() ... end`).
+it has a `cell`; the function itself may be a new one on each read (`columns = function() ... end`). A control's handler may
+change `rows`, as the delete button's above does: the next frame shows the rows left.
 
 #### Sorting a Table
 

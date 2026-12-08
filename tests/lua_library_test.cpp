@@ -562,6 +562,46 @@ TEST_F(LuaLibraryTest, AKeyedListViewOverALuaTableCountsKeysOnlyWhenItemsChange)
     )");
 }
 
+// A delegate's handler that removed rows of a plain Lua table between two __range calls of a render: the next one ends at
+// the rows there are now, and asks neither `key` nor the delegate for a nil item. A nil set among the rows is a hole:
+// the rows after it are still shown.
+TEST_F(LuaLibraryTest, ARangeEndsWhereALuaTableEndsNow) {
+    run(R"(
+        local function item(i) return { id = i } end
+        for _, keyed in ipairs { false, true } do
+            local items = { item(1), item(2), item(3), item(4), item(5), item(6) }
+            local nils = 0
+            local function seen(it) if it == nil then nils = nils + 1 end end
+            local list = ui.ListView { model = items,
+                                       key = keyed and function(it) seen(it); return it and it.id end or nil,
+                                       delegate = function(it) seen(it); return ui.Text { text = it and tostring(it.id) or "" } end }
+            assert(list.__count(list) == 6)
+            assert(#list.__range(list, 1, 2) == 2)
+            table.remove(items, 1)
+            local out = list.__range(list, 3, 6)
+            assert(#out == 3 and nils == 0, #out .. " delegates, " .. nils .. " nil items")
+            for i = #items, 1, -1 do items[i] = nil end
+            assert(#list.__range(list, 3, 6) == 0 and nils == 0)
+
+            for i = 1, 6 do items[i] = item(10 + i) end
+            list.__count(list)
+            items[2] = nil
+            out = list.__range(list, 6, 6)
+            assert(#out == 1 and out[1].text == "16", "the row after the hole is hidden")
+        end
+
+        -- A model with a length of its own (a proxy) ends where that says.
+        local n = 4
+        local proxy = setmetatable({}, { __len = function() return n end,
+                                         __index = function(_, i) return i <= n and { id = i } or nil end })
+        local list = ui.ListView { model = proxy, delegate = function(it) return ui.Text { tostring(it.id) } end }
+        assert(list.__count(list) == 4)
+        assert(#list.__range(list, 1, 4) == 4)
+        n = 3
+        assert(#list.__range(list, 1, 4) == 3)
+    )");
+}
+
 // A group's member set lives as long as its members: one per `group` value ever used would otherwise pile up.
 TEST_F(LuaLibraryTest, RadioGroupsGoWithTheirLastMember) {
     run(R"(

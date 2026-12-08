@@ -481,9 +481,15 @@ local function listRange(self, first, last)
     st.out = nil -- taken while in use: a delegate whose builder runs __range of this list again gets its own
     local model, pass, keyFn = st.model, st.pass, st.keyFn
     if last > st.n then last = st.n end
-    -- A list model may have changed since __count (a delegate that edits it): its rows past the end are gone, and an
-    -- entry whose row changed (another item) is rebuilt.
+    -- The model may have changed since __count (a delegate's handler that edits it): its rows past the end are gone. In
+    -- a list model, an entry whose row changed (another item) is rebuilt too.
     local fresh = st.fns ~= nil
+    if model ~= nil and not fresh and last >= first then
+        local now = #model
+        -- `#` may be the border before a nil set among the rows: the ones after it are still there.
+        if now < last and type(model) == "table" then now = math.max(now, lastIndex(model)) end
+        if last > now then last = now end
+    end
     -- A stable pass (see listCount) whose model is still at that revision: the entry shown at an index last time is
     -- the one for it now, found without reading the row or its key (atIndex: [index] = entry, keyed entries only;
     -- emptied by any change).
@@ -578,9 +584,22 @@ end
 --
 -- tableCount(self, cacheSize): listCount, which drops every row built for other columns first: a cell built for a
 -- column would show in the one that took its place. Columns are told apart by their title, key and whether they have a
--- `cell`, not by the function: `columns = function() ... end` makes new ones on each read.
+-- `cell`, not by the function: `columns = function() ... end` makes new ones on each read. One without a title in a list
+-- that isn't made on each read is told apart by its table.
+--
+-- columnTitle(c, made): what stands for the title of column `c`; `made`: the list is made on each read.
+local function columnTitle(c, made)
+    if type(c) ~= "table" then return c end
+    local title = c.title
+    if title == nil and not made then return c end
+    return title
+end
+
 local function tableCount(self, cacheSize)
-    local columns = resolve(self, self.columns) or EMPTY
+    local given = self.columns
+    local made = type(given) == "function"
+        or (type(given) == "table" and rawget(given, "__bind") and not rawget(given, "t"))
+    local columns = resolve(self, given) or EMPTY
     local known = rawget(self, "__columns")
     local n, same = lastIndex(columns), known ~= nil
     if same then same = known.n == n end
@@ -588,7 +607,7 @@ local function tableCount(self, cacheSize)
         if not same then break end
         local c = columns[i]
         local t = type(c) == "table"
-        same = known[3 * i - 2] == (t and c.title or c) and known[3 * i - 1] == (t and c.key)
+        same = known[3 * i - 2] == columnTitle(c, made) and known[3 * i - 1] == (t and c.key)
             and known[3 * i] == (t and c.cell ~= nil)
     end
     if not same then
@@ -596,7 +615,7 @@ local function tableCount(self, cacheSize)
         for i = 1, n do
             local c = columns[i]
             local t = type(c) == "table"
-            known[3 * i - 2], known[3 * i - 1], known[3 * i] = t and c.title or c, t and c.key, t and c.cell ~= nil
+            known[3 * i - 2], known[3 * i - 1], known[3 * i] = columnTitle(c, made), t and c.key, t and c.cell ~= nil
         end
         rawset(self, "__columns", known)
         local st = rawget(self, "__view")
@@ -630,11 +649,13 @@ local function tableCells(self, row, index, ids)
 end
 
 local newTable = ui.Table
+local WEAK_VALUES = { __mode = "v" }
 --- Table { columns = { "Name", { title = "Size", key = "size" } }, rows = ... }
 function ui.Table(p)
     local self = newTable(p)
     rawset(self, "__count", tableCount)
     rawset(self, "__range", listRange)
+    rawset(self, "__sorted", setmetatable({}, WEAK_VALUES)) -- [1]: the list the C++ element sorted last
     rawset(self, "__cells", function(row, index, ids) return tableCells(self, row, index, ids) end)
     return self
 end

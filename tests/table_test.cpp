@@ -6,11 +6,15 @@ import std;
 
 import imgui;
 import imlui.lua.errors;
+import imlui.theme.dpi;
+import imlui.types.element;
+import imlui.types.frame;
 import imlui.types.lua_convert;
 import imlui.types.script_object;
 import imlui.types.type_builder;
 import imlui.types.vector_model;
 import imlui.ui.elements.table;
+import imlui.widgets.table;
 import imlui.test.headless_frame;
 import imlui.test.last_item_probe;
 
@@ -44,10 +48,31 @@ constexpr float rowHeight = 52.0f;
 /// A singleton with a C++ list model.
 class Disk final : public ScriptObject {
 public:
-    static void declare(TypeBuilder<Disk>& type) { type.property("files", &Disk::files); }
+    static void declare(TypeBuilder<Disk>& type) {
+        type.property("files", &Disk::files).method("remove", &Disk::remove, {"row"});
+    }
     [[nodiscard]] const VectorModel<File>& files() const { return model; }
+    void remove(int row) { model.erase(static_cast<std::size_t>(row) - 1); }
 
     VectorModel<File> model;
+};
+
+/// A header cell without a title, sorted by: draws the sort arrow alone, and measures it.
+class ArrowProbe final : public Element {
+public:
+    static void declare(TypeBuilder<ArrowProbe>&) {}
+    void render(Frame&) override {
+        const ImDrawList* list = ImGui::GetWindowDrawList();
+        const int from = list->VtxBuffer.Size;
+        md::tableHeaderCell("", dp(56.0f), {.align = 0.0f, .descending = true});
+        float top = std::numeric_limits<float>::max(), bottom = std::numeric_limits<float>::lowest();
+        for (int i = from; i < list->VtxBuffer.Size; ++i) {
+            top = std::min(top, list->VtxBuffer[i].pos.y);
+            bottom = std::max(bottom, list->VtxBuffer[i].pos.y);
+        }
+        height = bottom - top;
+    }
+    float height = 0.0f; ///< the arrow's, in pixels
 };
 
 class TableTest : public ::testing::Test {
@@ -500,4 +525,190 @@ TEST_F(TableTest, TheOrderStaysWhileACellIsEdited) {
     clickPlace(2, 40.0f);                                    // ends it
     frames(3);
     EXPECT_EQ(shownRows(3), "2 3 1 ");
+}
+
+// A column without a title is the same column on the next read of a `columns` function, though its table is a new one:
+// its cells are kept. A list of other columns given instead of a function builds them again.
+TEST_F(TableTest, AnUntitledColumnOfAFunctionKeepsItsCells) {
+    run(R"(
+        built = 0
+        local function cell(row) built = built + 1; return Text { row.name } end
+        root = Probe { Table { id = "t", outlined = false, width = 400, rows = { { name = "a" }, { name = "b" } },
+            columns = function() return { { key = "name" }, { width = 72, cell = cell } } end } })");
+    frames(5);
+    EXPECT_LUA("built == 2, built");
+    run(R"(
+        t.columns = { { cell = function() built = built + 1; return nil end } }
+        s = state { columns = { { cell = function() return nil end } } })");
+    frames(3);
+    EXPECT_LUA("built == 4, built");
+    run("t.columns = { { cell = function() built = built + 1; return nil end } }");
+    frames(3);
+    EXPECT_LUA("built == 6, built");
+    run("t.columns = bind(s, 'columns')");
+    frames(3);
+    run("s.columns = { { cell = function() built = built + 1; return nil end } }");
+    frames(3);
+    EXPECT_LUA("built == 8, built");
+}
+
+// The delete button of docs/elements.md: the row is gone while the rows after it render, which are read by their old
+// count. Nothing is reported, and the next frame shows the rows left, sorted or not.
+TEST_F(TableTest, ACellsHandlerMayRemoveItsRow) {
+    m_h.types().registerSingleton("disk", m_disk);
+    for (const char* rows : {"files", "disk.files"})
+        for (const char* sort : {"0", "1"}) {
+            SCOPED_TRACE(std::string{rows} + ", sortColumn " + sort);
+            m_disk.model.replace({{"c", 1.0}, {"b", 2.0}, {"a", 3.0}});
+            run(std::format(R"(
+                files = {{ {{ name = "c" }}, {{ name = "b" }}, {{ name = "a" }} }}
+                local list = {}
+                removed = ""
+                root = Probe {{ Table {{ outlined = false, width = 400, rows = list, sortColumn = {},
+                    onRowClicked = function(_, row) got = row end,
+                    columns = {{ {{ title = "Name", key = "name" }},
+                                {{ width = 120, align = "end", cell = function(row)
+                                    return Button {{ text = "X", width = 60, height = 32, onClicked = function()
+                                        removed = removed .. row.name
+                                        for i = 1, #list do
+                                            if list[i].name == row.name then
+                                                if list == files then table.remove(files, i) else disk:remove(i) end
+                                                return
+                                            end
+                                        end
+                                    end }}
+                                end }} }} }} }})",
+                            rows, sort));
+            frames(3);
+            clickPlace(1, 400.0f - 16.0f - 30.0f);
+            EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+            frames(2);
+            EXPECT_NEAR(m_h.instance<Probe>("root")->size().y, headerHeight + 2 * rowHeight, 2.0f);
+            EXPECT_EQ(shownRows(2), sort[0] == '1' ? "2 1 " : "1 2 ");
+            clickPlace(1, 400.0f - 16.0f - 30.0f);
+            clickPlace(1, 400.0f - 16.0f - 30.0f); // the last one
+            frames(2);
+            if (sort[0] == '1')
+                EXPECT_LUA("removed == 'abc', removed");
+            else
+                EXPECT_LUA("removed == 'cba', removed");
+            EXPECT_NEAR(m_h.instance<Probe>("root")->size().y, headerHeight, 2.0f);
+            EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+            luaui::clearErrors();
+        }
+}
+
+// A row that isn't a table is still reported when a handler removed another one on the same frame.
+TEST_F(TableTest, AWrongRowIsReportedAlsoAfterARemoval) {
+    run(R"(
+        rows = { { 1 }, { 2 }, false, { 4 } }
+        go = false
+        root = Probe { Table { outlined = false, width = 400, rows = rows, columns = { { title = "N",
+            format = function(v) if go then go = false; table.remove(rows) end return v end } } } })");
+    frames(2);
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    luaui::clearErrors();
+    run("go = true");
+    frames();
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    EXPECT_NE(luaui::errors()[0].find("rows[3] is not a list of cells"), std::string::npos) << luaui::errors()[0];
+    luaui::clearErrors();
+}
+
+// Rows removed on the frame of a click, after it was seen: what is gone is neither clicked nor selected.
+TEST_F(TableTest, ARowRemovedOnTheFrameOfItsClickIsntSelected) {
+    run(R"(
+        rows = { { 1 }, { 2 }, { 3 } }
+        go, got = false, nil
+        s = state { picked = {} }
+        root = Probe { Table { id = "t", outlined = false, width = 400, rows = rows, selection = "multiple",
+            selectedRows = bind(s, "picked"), onRowClicked = function(_, row) got = row end,
+            columns = { { title = "N",
+                format = function(v) if go and v == 1 then go = false; table.remove(rows) end return v end } } } })");
+    frames(2);
+    const ImVec2 a = origin();
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(a.x + 40.0f, a.y + headerHeight + rowHeight * 2.5f);
+    frames(2);
+    io.AddMouseButtonEvent(0, true);
+    frames(2);
+    run("go = true");
+    io.AddMouseButtonEvent(0, false);
+    frames();
+    EXPECT_LUA("#rows == 2 and got == nil and #s.picked == 0 and (t.currentRow or 0) == 0, got");
+    // Ctrl+A takes the rows that are left.
+    clickPlace(1);
+    modifiers(true, false);
+    run("go = true");
+    io.AddKeyEvent(ImGuiKey_A, true);
+    frames();
+    io.AddKeyEvent(ImGuiKey_A, false);
+    modifiers(false, false);
+    EXPECT_LUA("#rows == 1 and table.concat(s.picked, ' ') == '1', table.concat(s.picked, ' ')");
+}
+
+// Beyond 4096 rows the order is checked only for another list. One made where a collected one was is another list too,
+// though it has the same address.
+TEST_F(TableTest, AListAtACollectedOnesAddressIsSorted) {
+    run(R"(
+        function make(sign)
+            local list = {}
+            for i = 1, 5000 do list[i] = { sign * i } end
+            return list
+        end
+        current = make(1)
+        root = Probe { Table { outlined = false, width = 400, height = 300, columns = { "N" }, sortColumn = 1,
+                               rows = function() return current end,
+                               onRowClicked = function(_, row) got = row end } })");
+    frames(2);
+    clickPlace(1);
+    EXPECT_LUA("got == 1, got");
+    run(R"(
+        local rows = make(-1)
+        local old = string.format("%p", current)
+        local others = {}
+        for i = 1, 20000 do others[i] = false end
+        reused = false
+        current = nil
+        collectgarbage()
+        collectgarbage("stop")
+        for i = 1, 20000 do others[i] = {} end -- nothing else is allocated that could take the address
+        for _, list in ipairs(others) do
+            if string.format("%p", list) == old then
+                for k = 1, #rows do list[k] = rows[k] end
+                current, reused = list, true
+                break
+            end
+        end
+        collectgarbage("restart"))");
+    if (m_h.run("assert(reused)") != "") {
+        run("current = {}");
+        GTEST_SKIP() << "the allocator didn't use the address again";
+    }
+    frames();
+    clickPlace(1);
+    EXPECT_LUA("got == 5000, got");
+    // The table doesn't keep a list the app let go of.
+    run(R"(
+        local weak = setmetatable({ current }, { __mode = "v" })
+        current = nil
+        collectgarbage()
+        collectgarbage()
+        gone = weak[1] == nil)");
+    EXPECT_LUA("gone");
+}
+
+// The sort arrow is 16dp at every scale (it was scaled twice).
+TEST_F(TableTest, TheSortArrowScalesOnce) {
+    m_h.registerType<ArrowProbe>("ArrowProbe");
+    run("root = ArrowProbe {}");
+    frames(2);
+    const float one = m_h.instance<ArrowProbe>("root")->height;
+    EXPECT_GT(one, 4.0f);
+    EXPECT_LE(one, 16.0f);
+    setContentScale(2.0f);
+    frames(2);
+    const float two = m_h.instance<ArrowProbe>("root")->height;
+    setContentScale(1.0f);
+    EXPECT_NEAR(two, 2.0f * one, 3.0f);
 }

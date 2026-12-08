@@ -21,8 +21,8 @@ export namespace imlui {
 /// backend uploads a new one before the frame that first draws it and destroys it after it was released, so the
 /// cache makes no graphics API calls and works in a headless ImGui context. The texture takes the decoder's pixel
 /// buffer as it is (no copy, no zero-filled buffer of its own), and collect() frees that buffer once the backend has
-/// uploaded it (its status is OK), so an image costs its pixels once, on the GPU. (A backend that dropped its textures
-/// mid-run would have nothing to create them again from; imlui's destroys them only when it shuts down.)
+/// uploaded it (its status is OK), so an image costs its pixels once, on the GPU. A backend that starts again mid-run
+/// (the graphics device was lost) has nothing to create them again from: clear() before its first frame.
 ///
 /// Decoding takes a frame's time and more for a large image (hundreds of ms for a photo), so with setAsync(true) it
 /// runs on the background pool's decode lane (imlui.runtime.background, BackgroundLane::Decodes: its own workers, newest
@@ -139,6 +139,12 @@ public:
     /// The textures the cache holds: the cached images' and those released and waiting for the backend.
     [[nodiscard]] std::size_t textureCount() const;
 
+    /// The longest side in pixels of a texture the renderer can draw, asked when an image is longer than every
+    /// renderer's minimum (guaranteedTextureSize): a longer one fails with an error that says so. Unset, or 0
+    /// from it: no limit.
+    void setMaxTextureSize(std::function<int()> maxTextureSize);
+    static constexpr int guaranteedTextureSize = 2048;
+
     /// How long (app clock seconds) an image may go undrawn before it is released even within the budget: collect()
     /// evicts it, and so does sweepIdle() while the app renders no frames. 0 (or less, or NaN): never; images then go
     /// only over the budget. Default: defaultIdleSeconds. ApplicationWindow's `imageCacheIdleSeconds` sets it.
@@ -217,6 +223,7 @@ private:
     std::uint64_t m_nextTicket = 1;
     std::size_t m_decodes = 0;
     std::size_t m_budget = defaultBudget;
+    std::function<int()> m_maxTextureSize; ///< setMaxTextureSize()
     double m_idleSeconds = defaultIdleSeconds;
     double m_lastSweep = -std::numeric_limits<double>::infinity(); ///< clockTime() of the last idle sweep
     int m_timeFrame = -1;    ///< the frame m_frameTime was read in
@@ -390,6 +397,13 @@ void ImageCache::finish(Image& image, bool found, DecodedImage decoded) {
         fail(image, "image '" + image.m_name + "': " + (decoded.error.empty() ? "no pixels" : decoded.error));
         return;
     }
+    // The renderer would end the app (SDL_GPU, through ImGui's assert) or draw it black (OpenGL ES, WebGL).
+    if (const int side = std::max(decoded.width, decoded.height); side > guaranteedTextureSize && m_maxTextureSize)
+        if (const int most = m_maxTextureSize(); most > 0 && side > most) {
+            fail(image, std::format("image '{}': too large for the graphics device ({} x {} pixels; at most {} a side)",
+                                    image.m_name, decoded.width, decoded.height, most));
+            return;
+        }
     // The texture takes the decoder's buffer as its pixels: what ImTextureData::Create() sets up, without allocating
     // (IM_ALLOC, unchecked but for an assert) and zero-filling a buffer of its own to copy them into. DeleteTexture
     // frees the buffer the decoder's way.
@@ -540,6 +554,9 @@ bool ImageCache::waitForPending(std::chrono::milliseconds timeout) {
 
 std::size_t ImageCache::budget() const { return m_budget; }
 void ImageCache::setBudget(std::size_t bytes) { m_budget = bytes; }
+void ImageCache::setMaxTextureSize(std::function<int()> maxTextureSize) {
+    m_maxTextureSize = std::move(maxTextureSize);
+}
 double ImageCache::idleSeconds() const { return m_idleSeconds; }
 void ImageCache::setIdleSeconds(double seconds) { m_idleSeconds = seconds > 0.0 ? seconds : 0.0; } // NaN: 0
 
@@ -698,9 +715,10 @@ void ImageCache::evict() {
 
 void ImageCache::release(Texture texture) {
     if (!texture) return;
-    // Never uploaded (no backend, or released before a frame drew it): nothing on the GPU to free. Released only
-    // between frames, so no draw list still to be drawn refers to it.
-    if (texture->TexID == imgui::invalidTextureId && texture->Status == ImTextureStatus_WantCreate) {
+    // Never uploaded (no backend, or released before a frame drew it), or gone with the backend's device: nothing on the
+    // GPU to free. Released only between frames, so no draw list still to be drawn refers to it.
+    if (texture->TexID == imgui::invalidTextureId &&
+        (texture->Status == ImTextureStatus_WantCreate || texture->Status == ImTextureStatus_Destroyed)) {
         unregister(texture.get());
         return;
     }

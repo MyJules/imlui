@@ -31,6 +31,7 @@ import imgui;
 import imlui.color;
 import imlui.lua.errors;
 import imlui.lua.node;
+import imlui.lua.value;
 import imlui.theme.theme;
 import imlui.types.props;
 import imlui.types.transition;
@@ -241,11 +242,12 @@ bool easeTop(lua::State* state, Box& b, const TypeInfo::Property& p, const trans
              const transition::Spec& spec) {
     const double target = lua::tonumber(state, -1);
     if (!std::isfinite(target)) return false;
-    const auto to = static_cast<float>(target);
+    const float to = luaui::toFloat(target);
     const ImGuiID id = transition::typedPropId(t.element, p.name);
     p.push(state, *b.object);
     const bool unset = lua::isnil(state, -1); // an optional number (Card's `rounding`): no number to ease from
-    const auto held = static_cast<float>(lua::tonumber(state, -1));
+    const double heldNumber = lua::tonumber(state, -1);
+    const float held = std::isnan(heldNumber) ? std::numeric_limits<float>::quiet_NaN() : luaui::toFloat(heldNumber);
     lua::pop(state);
     if (unset) {
         md::jumpTo(id, to);
@@ -268,6 +270,10 @@ bool easeTop(lua::State* state, Box& b, const TypeInfo::Property& p, const trans
             md::jumpTo(id, held);
     const float v = transition::animateTo(id, spec, to, propertyEpsilon(to));
     if (v == to) return false; // settled: the target itself, not its float
+    if (!std::isfinite(v)) {   // a distance or a speed beyond a float's range, near its largest values: no move
+        md::jumpTo(id, to);
+        return false;
+    }
     lua::pop(state);
     // An overshoot (`outBack`, a spring that rings) doesn't carry a value from >= 0 to a target >= 0 below 0: a
     // spacing, a padding, a size or a radius eased down to a small value would go negative for a few frames, which

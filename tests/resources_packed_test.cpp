@@ -914,6 +914,67 @@ TEST(PakMount, ReadsTheMountPointFromTheHeaderAlone) {
     }
 }
 
+// The mount point's length comes from the file: one longer than any name is rejected before that much is read.
+TEST(PakMount, RejectsAMountPointLongerThanAnyPath) {
+    test::TempDir dir;
+    const std::string point = "app:/" + std::string(pakMaxPathLength, 'a') + "/";
+    const auto archive = [&](std::string_view magic, std::uint32_t version) {
+        std::string bytes{magic};
+        for (const std::uint32_t field : {version, 0U, static_cast<std::uint32_t>(point.size())})
+            for (int i = 0; i < 4; ++i)
+                bytes += static_cast<char>((field >> (8 * i)) & 0xFFU);
+        return bytes + point;
+    };
+    dir.write("long.pak", archive(pakMagic, pakVersion));
+    dir.write("other.pak", archive("OTHERPAK", pakVersion));
+    dir.write("newer.pak", archive(pakMagic, pakVersion + 1));
+    for (const auto& [name, reason] : std::initializer_list<std::pair<const char*, const char*>>{
+             {"long.pak", "mount point is too long"}, {"other.pak", "bad magic"}, {"newer.pak", "unsupported"}}) {
+        std::string error;
+        EXPECT_FALSE(PakMount::readMountPoint(dir.path() / name, &error)) << name;
+        EXPECT_NE(error.find(reason), std::string::npos) << name << ": " << error;
+        EXPECT_FALSE(PakMount::open(dir.path() / name, &error)) << name;
+        EXPECT_NE(error.find(reason), std::string::npos) << name << ": " << error;
+    }
+    std::string error;
+    EXPECT_FALSE(writePak(point, {}, &error)); // nor is it written
+    EXPECT_NE(error.find("mount point is too long"), std::string::npos) << error;
+}
+
+// Names without a UTF-8 form (on Windows, an unpaired surrogate) next to the executable: one in an extension ended the
+// process at startup, and an archive or a folder under such a name couldn't be mounted.
+TEST(DefaultConfig, TakesNamesWithoutAUtf8FormNextToTheExecutable) {
+    const test::ScopedEnv noDev{"IMLUI_DEV_PATHS", "0"};
+    test::TempDir dir;
+    const std::wstring unpaired(1, static_cast<wchar_t>(0xD800));
+    const std::vector<std::byte> pak = makePak(dir, "app:/", {{"packed.lua", "-- packed"}});
+    const std::filesystem::path folder = dir.path() / (L"folder" + unpaired);
+    try {
+        std::ofstream{dir.path() / (L"notes." + unpaired)} << "x";
+        writeFile(dir.path() / (L"data" + unpaired + L".pak"), pak);
+        std::filesystem::create_directories(folder);
+        if (!std::filesystem::exists(folder)) GTEST_SKIP() << "no such names here";
+    } catch (const std::exception& e) {
+        GTEST_SKIP() << "can't make a file with an unpaired surrogate in its name: " << e.what();
+    }
+    std::string exe = (dir.path() / "app.exe").string();
+    char* argv[] = {exe.data()};
+    std::optional<EngineConfig> cfg;
+    ASSERT_NO_THROW(cfg = defaultConfigWith(1, argv, {}, {}));
+    EXPECT_EQ(text(cfg->resources.read("app:/packed.lua")), "-- packed");
+    EXPECT_NE(cfg->resources.origin("app:/packed.lua").find("data\xEF\xBF\xBD.pak"), std::string::npos);
+
+    // What Engine::run() logs of the mounts.
+    std::ofstream{folder / "main.lua"} << "-- main";
+    Resources res;
+    res.mount("app:/", std::make_shared<DirectoryMount>(folder));
+    std::vector<std::string> lines;
+    ASSERT_NO_THROW(lines = res.describe());
+    ASSERT_EQ(lines.size(), 1U);
+    EXPECT_NE(lines[0].find("folder\xEF\xBF\xBD'"), std::string::npos) << lines[0];
+    EXPECT_EQ(text(res.read("app:/main.lua")), "-- main");
+}
+
 // Archives are found by their extension in any case (DATA.PAK, from a tool or a file system that uppercases names, was
 // ignored on Windows, where names don't differ by case), and one at a skipped prefix isn't mounted.
 TEST(PakMount, MountPaksTakesTheExtensionInAnyCase) {
