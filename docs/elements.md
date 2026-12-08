@@ -2445,7 +2445,7 @@ A line or bar chart with a grid, a gradient area and a hover readout.
 | `title` | string | — | Chart title. Unset: `label`. |
 | `label` | string | `""` | Chart title when `title` isn't set. |
 | `color` | color | — | Series color. Unset: `primary`. |
-| `min`, `max` | number | — | Setting either one fixes the range (the other defaults to 0 or 1). Unset: an automatic range, which includes 0 for bars. |
+| `min`, `max` | number | — | Setting either one fixes the range (the other defaults to 0 or 1). Unset: an automatic range, which includes 0 for bars. The axis labels have up to 3 decimals, or as many more as a smaller step needs. |
 | `width` | size | `0` (fill) | *Raw.* |
 | `height` | size | `0` (160dp) | *Raw.* |
 

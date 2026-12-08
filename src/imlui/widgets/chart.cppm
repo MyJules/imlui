@@ -49,6 +49,9 @@ struct ChartAxis {
 /// The y axis chart() draws for `values` with `o` (another skin's chart uses it too): `o.min`..`o.max`, or with
 /// `o.autoRange` a "nice" range around the finite values (including 0 for bars) in steps of 1, 2, 2.5 or 5 x 10^n.
 [[nodiscard]] ChartAxis chartAxis(const std::vector<float>& values, const ChartOptions& o);
+/// The label of grid line `i` (0..divisions) of `axis`: rounded to 3 decimals, or to as many more as tell the lines of a
+/// smaller step apart.
+[[nodiscard]] std::string chartLabel(const ChartAxis& axis, int i);
 
 } // namespace imlui::md
 
@@ -98,6 +101,20 @@ ChartAxis chartAxis(const std::vector<float>& values, const ChartOptions& o) {
     const auto mn = static_cast<float>(lo), mx = static_cast<float>(hi);
     if (mx <= mn) return {0.0f, 1.0f, 4};
     return {mn, mx, divisions};
+}
+
+std::string chartLabel(const ChartAxis& axis, int i) {
+    const double lo = static_cast<double>(axis.min), hi = static_cast<double>(axis.max);
+    const double step = (hi - lo) / axis.divisions;
+    const auto magnitude = [](double v) { return static_cast<int>(std::floor(std::log10(v))); };
+    // Down to the step's second digit (a step of 2.5 x 10^n has two); further, the floats' own error would show.
+    const int stepAt = magnitude(step);
+    const double scale = std::pow(10.0, std::max(3, 1 - stepAt));
+    const int digits = std::max(6, magnitude(std::max(std::fabs(lo), std::fabs(hi))) - stepAt + 2);
+    const double value = std::round((lo + step * i) * scale) / scale + 0.0; // + 0.0: no "-0"
+    char buf[48];
+    std::snprintf(buf, sizeof buf, "%.*g", std::min(digits, 17), value);
+    return buf;
 }
 
 ImVec2 chartSize(const ChartOptions& o) { return {itemWidth(o.width, dp(320)), o.height > 0 ? o.height : dp(160)}; }
@@ -153,10 +170,9 @@ void drawChart(const char* id, const std::vector<float>& values, const ChartOpti
         float t = static_cast<float>(i) / static_cast<float>(divisions);
         float y = bottom - (bottom - top) * t;
         hLine(dl, x0, x1, y, i == 0 ? palette.baseLine : palette.gridLine, dp(1));
-        char buf[32];
-        std::snprintf(buf, sizeof buf, "%g", std::round(static_cast<double>(mn + (mx - mn) * t) * 1000.0) / 1000.0);
-        ImVec2 ts = measure(TextStyle::LabelSmall, buf);
-        drawText(dl, TextStyle::LabelSmall, {x0 - dp(8) - ts.x, y - ts.y * 0.5f}, palette.label, buf);
+        const std::string label = chartLabel(axis, i);
+        ImVec2 ts = measure(TextStyle::LabelSmall, label);
+        drawText(dl, TextStyle::LabelSmall, {x0 - dp(8) - ts.x, y - ts.y * 0.5f}, palette.label, label);
     }
     const int n = static_cast<int>(values.size());
     if (n == 0) return;
