@@ -1901,7 +1901,8 @@ Images are PNG or JPEG, at most 16384 pixels on a side and 256 MiB of pixels (4 
 device whose textures can't be that long (some phones and browsers: 4096 or 8192 pixels) a longer one is an error too. A
 missing or undecodable file is reported once in the error overlay (`Image: image 'app:/logo.png' not found`) and drawn as a
 placeholder, 48dp unless sized, by the skin (`Skin::brokenImage`): under Material a `surfaceContainerHighest` box
-with a broken-image icon, under Fluent the standard control fill.
+with a broken-image icon, under Fluent the standard control fill. A file that may be fine but couldn't be loaded at that
+moment (no memory for it) is tried again after 1, 5 and 25 s; its `status` turns from `"error"` to `"ready"` when that works.
 
 **Signals:** `onStatusChanged(self, status)`, `onImplicitWidthChanged(self, w)`, `onImplicitHeightChanged(self, h)`
 

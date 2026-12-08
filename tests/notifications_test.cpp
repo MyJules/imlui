@@ -438,4 +438,13 @@ TEST(LinuxNotifications, TextThatIsntUtf8IsRepaired) {
     EXPECT_TRUE(pn::show({.tag = "a", .title = "caf\xE9", .text = "\xC3\xA9 and \xF0\x9F"}));
     pn::shutdown();
 }
+
+// The text is plain: a server that reads markup gets it escaped, one that doesn't as it is.
+TEST(LinuxNotifications, MarkupInTheTextIsShownAsItIs) {
+    if (!std::getenv("IMLUI_TEST_NOTIFICATION_SERVER")) GTEST_SKIP() << "run by linux_notifications_run.py";
+    ASSERT_TRUE(
+        pn::initialize({.id = "imlui.test.notifications", .displayName = "", .iconPng = {}, .dataDir = {}}, {}));
+    EXPECT_TRUE(pn::show({.tag = "a", .title = "<b>", .text = "a < b && <b>c</b>"}));
+    pn::shutdown();
+}
 #endif

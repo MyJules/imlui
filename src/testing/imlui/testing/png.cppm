@@ -7,6 +7,7 @@ import std;
 
 import stb_image_write;
 import imlui.image.decode;
+import imlui.resources.path_text;
 import imlui.testing.rasterizer;
 
 export namespace imlui::testing {
@@ -83,10 +84,10 @@ std::string writePng(const std::filesystem::path& path, const RasterImage& image
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);
     std::ofstream out{path, std::ios::binary | std::ios::trunc};
-    if (!out) return "can't write " + path.string();
+    if (!out) return "can't write " + pathToUtf8Lossy(path);
     out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     out.close();
-    if (!out) return "can't write " + path.string();
+    if (!out) return "can't write " + pathToUtf8Lossy(path);
     return {};
 }
 

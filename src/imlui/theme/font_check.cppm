@@ -13,7 +13,8 @@
 // stb_truetype runs a glyph's charstring to get its box (stbtt_GetGlyphBox, which ImGui calls for every glyph it
 // loads) and its shape, and a broken program trips an STBTT_assert there. Once the structure is known to be sound,
 // checkFont() runs those glyphs' charstrings through its own copy of stb_truetype, whose STBTT_assert records the
-// failure instead of aborting (module stb_truetype).
+// failure instead of aborting (module stb_truetype). Before that it counts their work, which nested subroutines could
+// multiply without end (checkCharstringWork()).
 export module imlui.theme.font_check;
 
 import std;
@@ -285,8 +286,10 @@ Problem checkFdSelect(const Reader& r, Range cff, std::size_t at, std::size_t gl
     return std::nullopt;
 }
 
-/// The CFF table, as stbtt_InitFont and the glyph lookups read it. Offsets in it count from its start.
-Problem checkCff(const Reader& r, Table table, std::size_t glyphs) {
+/// The CFF table, as stbtt_InitFont and the glyph lookups read it. Offsets in it count from its start. `localLookup`:
+/// the most bytes stb_truetype walks through to find the local subroutines of a CID font's glyph, which it does for
+/// every glyph that calls one: the FDSelect's ranges, the font DICT and its Private DICT.
+Problem checkCff(const Reader& r, Table table, std::size_t glyphs, std::size_t& localLookup) {
     const Range cff{table.offset, table.offset + table.length};
     if (table.length < 4) return "CFF table is broken";
     const std::size_t headerSize = r.u8(cff.begin + 2);
@@ -325,9 +328,12 @@ Problem checkCff(const Reader& r, Table table, std::size_t glyphs) {
             const Range dict{data + r.un(first, offSize), data + r.un(first + offSize, offSize)};
             if (auto p = readDict(r, dict, "font DICT", fd)) return p;
             if (auto p = checkPrivate(r, cff, fd)) return p;
+            localLookup = std::max(localLookup, dict.end - dict.begin + fd.privateDict[0]);
         }
         if (top.fdSelect > length) return "CFF FDSelect is broken";
-        if (auto p = checkFdSelect(r, cff, cff.begin + top.fdSelect, glyphs, count)) return p;
+        const std::size_t fdSelect = cff.begin + top.fdSelect;
+        if (auto p = checkFdSelect(r, cff, fdSelect, glyphs, count)) return p;
+        if (r.u8(fdSelect) == 3) localLookup += 3 * std::size_t{r.u16(fdSelect + 1)};
     }
     return std::nullopt;
 }
@@ -730,6 +736,26 @@ std::optional<std::vector<int>> drawableGlyphs(const stbtt::stbtt_fontinfo& info
     return glyphs;
 }
 
+/// The work of the CFF charstrings of `glyphs`, counted before stb_truetype runs one: a few nested subroutines make a
+/// small font take hours. `localLookup`: checkCff()'s. The most a glyph may take is like Outlines' maxWork: the font is
+/// loaded on the main thread, and a glyph is drawn there. All of them together may take a fixed number of steps and 64
+/// for each byte of the table. Real fonts take about one step a byte, and 1200 for their largest glyph (Noto Sans CJK).
+Problem checkCharstringWork(const stbtt::stbtt_fontinfo& info, std::span<const int> glyphs, std::size_t tableSize,
+                            std::size_t localLookup) {
+    constexpr std::size_t maxGlyphSteps = std::size_t{1} << 20;
+    const std::size_t maxSteps = (std::size_t{1} << 24) + 64 * tableSize;
+    const stbtt::AssertWatch watch; // what trips here trips when stb_truetype runs it: checkCharstrings() reports it
+    std::size_t total = 0;
+    for (const int glyph : glyphs) {
+        const stbtt::CharstringCost cost = stbtt::charstringCost(&info, glyph, maxGlyphSteps);
+        if (cost.steps >= maxGlyphSteps)
+            return "the CFF charstring of glyph " + std::to_string(glyph) + " is too complex";
+        total += cost.steps + (cost.localSubrs ? localLookup : 0);
+        if (total > maxSteps) return "the CFF charstrings are too complex";
+    }
+    return std::nullopt;
+}
+
 /// The CFF charstrings of `glyphs`, run by stb_truetype as stbtt_GetGlyphBox runs them, and the boxes they give (see
 /// fitsAtlas(), `size` too). Only for a font whose structure checkSfnt() found sound: stb_truetype reads the CFF table
 /// through a buffer it thinks is 512 MiB long, so only checkCff()'s checks keep it inside the data.
@@ -862,11 +888,13 @@ Problem checkSfnt(const Reader& r, std::size_t font) {
     }
     const auto cff = findTable(r, font, "CFF ");
     if (!cff || cff->offset == 0) return "the font has neither TrueType ('glyf') nor CFF outlines";
-    if (auto p = checkCff(r, *cff, glyphs)) return p;
+    std::size_t localLookup = 0;
+    if (auto p = checkCff(r, *cff, glyphs, localLookup)) return p;
     stbtt::stbtt_fontinfo info{};
     if (!initFont(r, font, info)) return "the CFF table is broken";
     const std::optional<std::vector<int>> drawable = drawableGlyphs(info);
     if (!drawable) return std::string{missingGlyphs};
+    if (auto p = checkCharstringWork(info, *drawable, cff->length, localLookup)) return p;
     return checkCharstrings(info, *drawable, size);
 }
 

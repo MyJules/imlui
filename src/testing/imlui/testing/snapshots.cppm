@@ -18,6 +18,7 @@ export module imlui.testing.snapshots;
 
 import std;
 
+import imlui.resources.path_text;
 import imlui.testing.png;
 import imlui.testing.rasterizer;
 import imlui.types.script_object;
@@ -127,7 +128,7 @@ Difference compare(const RasterImage& golden, const RasterImage& actual, int tol
 }
 
 /// `path` as the message shows it.
-std::string show(const fs::path& path) { return path.lexically_normal().generic_string(); }
+std::string show(const fs::path& path) { return pathToUtf8Lossy(path.lexically_normal()); }
 
 } // namespace
 
@@ -149,7 +150,8 @@ void Snapshots::captured(RasterImage image) {
 }
 
 fs::path Snapshots::goldenPath(std::string_view name) const {
-    const fs::path file = fs::path{m_settings.testFile}.replace_extension();
+    const std::string& testFile = m_settings.testFile; // UTF-8
+    const fs::path file = fs::path{std::u8string{testFile.begin(), testFile.end()}}.replace_extension();
     return m_settings.goldenDir / file / (fileName(m_settings.testName) + "-" + std::string{name} + ".png");
 }
 

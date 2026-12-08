@@ -37,7 +37,9 @@ export namespace imlui {
 /// the current or the previous frame (draw lists may still refer to it), and the images not drawn for the idle time
 /// (setIdleSeconds(); sweepIdle() for an app that renders no frames). An evicted image is decoded again by its next
 /// get(). Failures (a missing file is cached so it is reported once) are kept up to maxFailures, then the ones asked
-/// for least recently go the same way, so names made up at run time can't grow the cache without bound.
+/// for least recently go the same way, so names made up at run time can't grow the cache without bound. An image that
+/// failed though its file may be fine (there was no memory for it at that moment, or the read threw) is tried again by
+/// a later get(), a few times, seconds apart (retryDelays).
 ///
 /// Names are normalized (imlui.resources.name): `app:/a/./b.png` and `app:/a/b.png` are one image.
 ///
@@ -83,6 +85,8 @@ public:
         /// Shared with that decode: cleared when the image is dropped, so a decode that hasn't started skips its work.
         std::shared_ptr<std::atomic<bool>> m_wanted;
         bool m_stale = false; ///< its decode was dropped unrun (the pool shut down): refresh() drops it
+        std::size_t m_retries = 0; ///< how often it was, or will be, tried again (retryLater())
+        double m_retryAt = std::numeric_limits<double>::infinity(); ///< clockTime() from which get() tries it again
     };
 
     /// The default budget: 64 MiB of pixels (about 8 full-HD images, 13 images of 1920 x 620, 170 of 460 x 215).
@@ -96,6 +100,9 @@ public:
     /// The most failed images kept (each a name and its error, so it is reported once): beyond it collect() drops
     /// those asked for least recently, sparing the current and the previous frame's.
     static constexpr std::size_t maxFailures = 256;
+    /// The app clock's seconds after which an image that failed for a reason that may pass is tried again: once for
+    /// each.
+    static constexpr std::array<double, 3> retryDelays{1.0, 5.0, 25.0};
 
     /// `resources` must outlive the cache. Background decodes read from a copy of it (which shares its mounts).
     explicit ImageCache(const Resources& resources);
@@ -183,6 +190,7 @@ public:
 
 private:
     using Texture = Image::Texture;
+    struct Loaded;
     struct Inbox;
     class DecodeJob;
 
@@ -190,9 +198,18 @@ private:
     void release(Texture texture);
     /// Removes `texture` from the ImGui texture list, when its context is still the current one.
     void unregister(ImTextureData* texture) const;
-    /// Makes `image` ready from `decoded` (a texture over its pixels, registered with the current context), or failed
-    /// with the decoder's reason, or "not found" when the file wasn't `found`.
-    void finish(Image& image, bool found, DecodedImage decoded);
+    /// Reads and decodes resource `name`. Any thread.
+    [[nodiscard]] static Loaded load(const Resources& resources, const std::string& name);
+    /// Loads `image`: in the background with setAsync(true), else before it returns.
+    void start(Image& image);
+    /// Marks `image` as drawn in the current frame, and loads it again when it is time to (retryLater()).
+    void use(Image& image);
+    /// Makes `image` ready from `loaded` (a texture over its pixels, registered with the current context), or failed
+    /// with the reason.
+    void finish(Image& image, Loaded loaded);
+    /// For an image that failed for a reason that may pass: get() loads it again after the next of retryDelays, in a
+    /// frame requested for it.
+    static void retryLater(Image& image);
     /// Moves the finished background decodes into their images (those still waiting for them).
     void takeResults();
     /// Frees the CPU pixels of the textures the backend has uploaded (m_uploading).
@@ -241,16 +258,22 @@ module :private;
 
 namespace imlui {
 
+/// A resource read and decoded, or why not.
+struct ImageCache::Loaded {
+    bool found = false;                   ///< the file was read
+    std::optional<ResourceTime> modified; ///< the file's time, read before its bytes
+    DecodedImage decoded;
+    std::string thrown; ///< what reading or decoding it threw; "" when nothing
+};
+
 /// Where background decodes leave their results for the main thread. Shared by the cache and every decode in flight,
 /// so a decode that finishes after the cache is gone has somewhere to put its result (freed unused with the inbox).
 struct ImageCache::Inbox {
     struct Result {
         std::string name;
         std::uint64_t ticket = 0;
-        bool found = false;     ///< the file was read
         bool cancelled = false; ///< dropped unrun (a shutdown of the pool) or stopped
-        std::optional<ResourceTime> modified; ///< the file's time, read before its bytes
-        DecodedImage decoded;
+        Loaded loaded;
     };
     std::mutex mutex;
     std::condition_variable finished; ///< `inFlight` went down
@@ -275,7 +298,7 @@ public:
     ~DecodeJob() {
         if (m_delivered) return;
         try {
-            deliver(false, std::nullopt, {}, true);
+            deliver({}, true);
         } catch (...) { // NOLINT(bugprone-empty-catch): out of memory in a destructor; nothing else to do
         }
     }
@@ -283,26 +306,22 @@ public:
     void run(const std::stop_token& stop) {
         // Stopped, or the image was dropped meanwhile (its result would be ignored): nothing to read or decode.
         if (stop.stop_requested() || !m_wanted->load(std::memory_order_relaxed)) {
-            deliver(false, std::nullopt, {}, true);
+            deliver({}, true);
             return;
         }
         // Off the main thread: the file's time (a directory mount times the file on disk), the read (a directory
-        // mount's file, a compressed file's decompression) and the decode. The time is read first, so a change made
-        // after it gives the file a later time than the image's and refresh() picks it up.
-        auto modified = m_resources.modified(m_name);
-        const auto bytes = m_resources.read(m_name);
-        DecodedImage decoded = bytes ? decodeImage(bytes->bytes()) : DecodedImage{};
-        deliver(bytes.has_value(), std::move(modified), std::move(decoded), false);
+        // mount's file, a compressed file's decompression) and the decode.
+        deliver(load(m_resources, m_name), false);
     }
 
 private:
-    void deliver(bool found, std::optional<ResourceTime> modified, DecodedImage decoded, bool cancelled) {
-        m_delivered = true;
+    void deliver(Loaded loaded, bool cancelled) {
         bool first = false;
         {
             std::scoped_lock lock{m_inbox->mutex};
             first = m_inbox->results.empty();
-            m_inbox->results.push_back({m_name, m_ticket, found, cancelled, modified, std::move(decoded)});
+            m_inbox->results.push_back({m_name, m_ticket, cancelled, std::move(loaded)});
+            m_delivered = true; // not before: without memory for it, the destructor tries again
             m_inbox->ready.store(true, std::memory_order_release);
         }
         // Wakes the loop (post() does) and asks for the frame that shows the image; requestFrame() is main-thread
@@ -388,8 +407,71 @@ ImageCache::~ImageCache() {
         unregister(texture.get());
 }
 
-void ImageCache::finish(Image& image, bool found, DecodedImage decoded) {
-    if (!found) {
+ImageCache::Loaded ImageCache::load(const Resources& resources, const std::string& name) {
+    Loaded out;
+    try {
+        // The time first, so a change made after it gives the file a later time than the image's and refresh() picks it
+        // up.
+        out.modified = resources.modified(name);
+        const auto bytes = resources.read(name);
+        out.found = bytes.has_value();
+        if (bytes) out.decoded = decodeImage(bytes->bytes());
+        if (out.decoded.outOfMemory) out.thrown = "out of memory";
+    } catch (const std::bad_alloc&) {
+        out.thrown = "out of memory";
+    } catch (const std::exception& e) {
+        out.thrown = e.what();
+    } catch (...) {
+        out.thrown = "unknown error";
+    }
+    return out;
+}
+
+void ImageCache::start(Image& image) {
+    ++m_decodes;
+    if (!m_async) {
+        finish(image, load(m_resources, image.m_name));
+        return;
+    }
+    image.m_ticket = m_nextTicket++;
+    {
+        std::scoped_lock lock{m_inbox->mutex};
+        ++m_inbox->inFlight;
+    }
+    // Shared, as std::function needs a copyable callable; it hands in its result when it runs or, when the pool
+    // drops it unrun, when it is destroyed.
+    image.m_wanted = std::make_shared<std::atomic<bool>>(true);
+    auto job = std::make_shared<DecodeJob>(m_inbox, m_resources, image.m_name, image.m_ticket, image.m_wanted);
+    runInBackground([job = std::move(job)](std::stop_token stop) { job->run(stop); }, BackgroundLane::Decodes);
+}
+
+void ImageCache::use(Image& image) {
+    image.m_lastUsed = currentFrame();
+    image.m_lastUsedTime = frameTime();
+    if (image.m_lastUsedTime < image.m_retryAt) return;
+    image.m_retryAt = std::numeric_limits<double>::infinity();
+    if (failed(image)) --m_failures;
+    image.m_error.clear();
+    image.m_stale = false;
+    start(image);
+}
+
+void ImageCache::retryLater(Image& image) {
+    if (image.m_retries >= retryDelays.size()) return;
+    const double delay = retryDelays[image.m_retries++];
+    image.m_retryAt = clockTime() + delay;
+    requestFrameAfter(delay);
+}
+
+void ImageCache::finish(Image& image, Loaded loaded) {
+    image.m_modified = loaded.modified;
+    if (!loaded.thrown.empty()) {
+        fail(image, std::format("image '{}': can't be read now ({})", image.m_name, loaded.thrown));
+        retryLater(image);
+        return;
+    }
+    DecodedImage& decoded = loaded.decoded;
+    if (!loaded.found) {
         fail(image, "image '" + image.m_name + "' not found");
         return;
     }
@@ -464,58 +546,38 @@ void ImageCache::takeResults() {
         Image& image = it->second;
         image.m_ticket = 0;
         image.m_wanted.reset();
-        image.m_modified = r.modified;
         if (r.cancelled) {
             // Not this image's fault: kept as an error for now (the reference get() gave may still be in use this
-            // frame), and refresh() drops it so it is decoded again.
+            // frame), and decoded again by a later get(), or once refresh() dropped it.
             fail(image, "image '" + image.m_name + "': decoding was cancelled");
             image.m_stale = true;
+            retryLater(image);
             continue;
         }
-        finish(image, r.found, std::move(r.decoded));
+        finish(image, std::move(r.loaded));
     }
 }
 
 const ImageCache::Image& ImageCache::get(std::string_view name) {
     takeResults();
-    const int frame = currentFrame();
     // The keys are canonical names (or invalid names as given), and an Image element asks with the canonical name it
     // was given back, so a name is looked up as it is first: normalizing it costs a few strings, every frame. A
     // name that isn't canonical can't equal a key (its canonical form is the only valid name that does).
     if (const auto it = m_images.find(name); it != m_images.end()) {
-        it->second.m_lastUsed = frame;
-        it->second.m_lastUsedTime = frameTime();
+        use(it->second);
         return it->second;
     }
     const auto normalized = normalizeName(name);
     const std::string_view key = normalized ? std::string_view{*normalized} : name; // invalid: not found, as given
     if (const auto it = m_images.find(key); it != m_images.end()) {
-        it->second.m_lastUsed = frame;
-        it->second.m_lastUsedTime = frameTime();
+        use(it->second);
         return it->second;
     }
 
     Image& image = m_images.emplace(std::string{key}, Image{}).first->second;
-    image.m_lastUsed = frame;
-    image.m_lastUsedTime = frameTime();
     image.m_name = std::string{key};
-    ++m_decodes;
-    if (m_async) {
-        image.m_ticket = m_nextTicket++;
-        {
-            std::scoped_lock lock{m_inbox->mutex};
-            ++m_inbox->inFlight;
-        }
-        // Shared, as std::function needs a copyable callable; it hands in its result when it runs or, when the pool
-        // drops it unrun, when it is destroyed.
-        image.m_wanted = std::make_shared<std::atomic<bool>>(true);
-        auto job = std::make_shared<DecodeJob>(m_inbox, m_resources, image.m_name, image.m_ticket, image.m_wanted);
-        runInBackground([job = std::move(job)](std::stop_token stop) { job->run(stop); }, BackgroundLane::Decodes);
-        return image;
-    }
-    image.m_modified = m_resources.modified(key); // before the bytes, as the background decode does
-    const auto bytes = m_resources.read(key);
-    finish(image, bytes.has_value(), bytes ? decodeImage(bytes->bytes()) : DecodedImage{});
+    use(image);
+    start(image);
     return image;
 }
 

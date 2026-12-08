@@ -527,7 +527,7 @@ the script names the app, imlui finds the folder.
 | Function | Result |
 |---|---|
 | `ui.storage.read(name)` | The file's contents (a string, bytes as they are), `nil` when there is no such file, or `nil` and a message when it can't be read. |
-| `ui.storage.write(name, bytes)` | Replaces the file's contents with `bytes` (a string): `true`, or `false` and a message. **Atomic**: the bytes go to a temporary file, which is flushed to the disk and renamed over the old one, so a crash or a power cut leaves the old contents or the new ones, never a part. |
+| `ui.storage.write(name, bytes)` | Replaces the file's contents with `bytes` (a string): `true`, or `false` and a message. **Atomic**: the bytes go to a temporary file, which is flushed to the disk and renamed over the old one, so a crash or a power cut leaves the old contents or the new ones, never a part. On Windows a program that holds the file (a virus scanner, another instance of the app) is waited for, about 150 ms. |
 | `ui.storage.remove(name)` | Deletes the file: `true` (also when there was none), or `false` and a message. |
 | `ui.storage.exists(name)` | `true` when the file exists. |
 | `ui.storage.list()` | The names of the stored files, sorted, or `nil` and a message. |
@@ -1007,7 +1007,8 @@ the small icon `imlui_add_app`'s `NOTIFICATION_ICON` gives, and asks for the `no
 (see [Notifications](getting-started.md#notifications) in Getting started). On
 **Linux** imlui talks to the desktop's notification server (`org.freedesktop.Notifications` on the session D-Bus,
 through `libdbus-1.so.3` loaded at run time: no build dependency): the app's name and icon go with each notification,
-the tap is the notification's default action (most servers: a click on it), and a desktop without a session bus or a
+`text` is escaped for a server that reads markup in it (the capability `body-markup`), so `<b>` shows as `<b>`, the tap
+is the notification's default action (most servers: a click on it), and a desktop without a session bus or a
 notification server has none (`notify` returns `nil`).
 
 UI tests replace the platform with [`native.injectNotifications(true)`](#native) (nothing shows on the desktop), read

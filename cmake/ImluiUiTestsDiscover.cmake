@@ -13,7 +13,8 @@ if(NOT EXISTS "${_exe}")
     return()
 endif()
 
-execute_process(COMMAND "${_exe}" --list
+# UTF-8: the ids as the executable prints them (by default CMake may read the output in the console's code page).
+execute_process(COMMAND "${_exe}" --list ENCODING UTF-8
                 OUTPUT_VARIABLE _out ERROR_VARIABLE _err RESULT_VARIABLE _result TIMEOUT 600)
 if(NOT _result EQUAL 0)
     # Runs --list again as the test, so its output shows why.
