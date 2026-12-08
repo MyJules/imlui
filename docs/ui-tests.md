@@ -317,8 +317,8 @@ t:click: no element on screen matches { text = "Late" } after 1000 ms (1 off scr
 
 **Tree order** is the order the renderer draws siblings in, depth first (an element before its children): a window's
 `menuBar`, a `header`, the children an inline container shows (a `Repeater`'s delegates in model order, a `Loader`'s
-or `Responsive`'s item), the positional children, `otherwise`, a context `menu`. A `ListView`'s delegates come in
-the order they were laid out on the last frame (top to bottom, then left to right).
+or `Responsive`'s item), the positional children, a `NavigationSuite`'s `content`, `otherwise`, a context `menu`. A
+`ListView`'s delegates come in the order they were laid out on the last frame (top to bottom, then left to right).
 
 **On screen.** Only elements rendered on the last frame match (`rectOf` has a rect for them), so an `If`'s other
 branch, a page that isn't shown, a `Responsive`'s other classes and the rows a `ListView` built but scrolled out of
@@ -342,11 +342,11 @@ closed dialog, drawer or snackbar, and the non-visual elements that aren't overl
 
 **What is walked.** The walk starts at the app's root (what the entry script returned; the runner sets
 `uitest.root`) and the overlays (`ui.__overlays`: the snackbar, not the watch mode's own overlay), and goes through
-everything the DSL holds as children: positional children, `menuBar`, `header`, `otherwise`, `menu`, a `Repeater`'s
-delegates, a `ListView`'s built delegates, a `Loader`'s item, a `Responsive`'s classes, so also what components and
-delegates built. It reads the element tables (`rawget`) and calls nothing but `text` bindings (and `where`): it
-builds no delegate and changes nothing. Something a C++ element draws from a prop that isn't an element (a combo
-box's items, a tooltip) isn't an element and isn't found. The walk runs only when a test asks (once per frame
+everything the DSL holds as children: positional children, `menuBar`, `header`, `content`, `otherwise`, `menu`, a
+`Repeater`'s delegates, a `ListView`'s built delegates, a `Loader`'s item, a `Responsive`'s classes, so also what
+components and delegates built. It reads the element tables (`rawget`) and calls nothing but `text` bindings (and
+`where`): it builds no delegate and changes nothing. Something a C++ element draws from a prop that isn't an element (a
+combo box's items, a tooltip) isn't an element and isn't found. The walk runs only when a test asks (once per frame
 while an action waits for its target), costs the app nothing, and looks up the rect of each element that matches the
 other keys (`rectOf`, a walk over the layout cache): narrow queries are cheaper.
 

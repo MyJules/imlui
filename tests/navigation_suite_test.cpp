@@ -309,6 +309,12 @@ TEST_F(NavigationSuiteTest, SnackbarSitsAboveTheBarOnlyInBothDesigns) {
     }
 }
 
+// The page is a child: its `parent` is the suite.
+TEST_F(NavigationSuiteTest, TheContentsParentIsTheSuite) {
+    run(suiteApp.data());
+    run("assert(page.parent == suite); assert(page[1].parent == page)");
+}
+
 // ---- the on-screen keyboard over a bottom bar
 
 namespace {

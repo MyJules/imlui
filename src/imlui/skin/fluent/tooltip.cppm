@@ -52,7 +52,7 @@ TooltipColors tooltipColors(const Colors& c, TooltipAppearance appearance) {
 }
 
 void tooltip(const Look& look, std::string_view s, TooltipAppearance appearance) {
-    if (md::inertDepth() != 0) return; // inside an exiting element (see md::tooltip)
+    if (md::inertDepth() != 0 || s.empty()) return; // inside an exiting element (see md::tooltip)
     if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
         // Hovered but the tooltip delay hasn't passed: keep frames coming until it shows.
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) requestFrameAfter(0.1);

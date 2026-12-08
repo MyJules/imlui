@@ -244,6 +244,38 @@ TEST_F(ScrollPositionTest, HorizontalScrollbarOnlyForWideContent) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
+// Content that fills the width never shows a horizontal scrollbar, not for the one frame it is still as wide as the
+// room before: a tall page's first frames (the vertical scrollbar takes some), or the view getting narrower.
+TEST_F(ScrollPositionTest, NoHorizontalScrollbarWhileTheRoomShrinks) {
+    run(R"(
+        s = state { view = 300, w = 0 }
+        root = ScrollView { id = "view", width = function() return s.view end, height = 200, spacing = 0,
+            Card { width = -1, Text { "fills" } },
+            Spacer { width = function() return s.w end, height = 1000 } })");
+    const auto shown = [&] {
+        frames();
+        const ImGuiWindow* w = scrollWindow();
+        return w && w->ScrollbarX;
+    };
+    for (int i = 0; i < 6; ++i)
+        EXPECT_FALSE(shown()) << "frame " << i;
+    EXPECT_TRUE(scrollWindow()->ScrollbarY);
+    for (int width = 290; width >= 200; width -= 10) {
+        run(std::format("s.view = {}", width));
+        EXPECT_FALSE(shown()) << width;
+    }
+    // Content that doesn't fit the narrower view still gets one, on the frames the view asks for.
+    run("s.w = 180");
+    frames(3);
+    EXPECT_FALSE(shown());
+    run("s.view = 150");
+    frames();
+    EXPECT_TRUE(frameRequested());
+    EXPECT_TRUE(shown());
+    EXPECT_TRUE(shown());
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // Elements that fill the width inside a ScrollView keep its content within the view: no horizontal scrollbar, at any
 // padding, directly in the view or in a filling Column, under either design, also once the view got narrower and a
 // vertical scrollbar appeared. (A labeled Separator didn't: ImGui's SeparatorText reaches the window's work rect, which
