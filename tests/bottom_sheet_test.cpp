@@ -272,5 +272,34 @@ TEST_P(BottomSheetTest, FunctionBinding) {
     check("ui.rectOf('sheet') ~= nil");
 }
 
+// Opened again while it slides out, the sheet (and a modal drawer alike) has the focus again: Escape closes it.
+TEST_P(BottomSheetTest, OpenedAgainOnItsWayOutItTakesTheFocus) {
+    for (const std::string type : {"BottomSheet", "ModalNavigationDrawer"}) {
+        SCOPED_TRACE(type);
+        const std::string shown = "ui.rectOf('" + type + "1') ~= nil";
+        run(std::format(R"(
+            s, other = state {{ open = true }}, state {{ open = false }}
+            closed = 0
+            root = Column {{
+                {0} {{ id = "{0}1", open = bind(s, "open"), onClosed = function() closed = closed + 1 end,
+                      Spacer {{ height = 200 }} }},
+                Window {{ title = "Other", open = bind(other, "open"), x = 600, y = 20, width = 150,
+                          height = 100, Spacer {{ height = 20 }} }},
+            }})",
+                        type));
+        frames(60);
+        run("s.open = false");
+        frames(2);
+        run("other.open = true"); // takes the focus as it appears
+        frames(2);
+        check(shown); // still on its way out
+        run("s.open = true");
+        frames(60);
+        key("Escape");
+        check("s.open == false and closed == 1");
+        frames(60);
+    }
+}
+
 INSTANTIATE_TEST_SUITE_P(Designs, BottomSheetTest, ::testing::Values("material", "fluent"),
                          [](const ::testing::TestParamInfo<const char*>& info) { return std::string{info.param}; });

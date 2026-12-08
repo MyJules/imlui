@@ -79,9 +79,10 @@ std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* ope
     const float x0 = vp->Pos.x - sheetW * (1.0f - e);
 
     // A top-level window over the whole viewport. The ApplicationWindow never comes to the front, so this one
-    // stays above the app content; it takes focus when it appears, which also moves it above other windows.
-    if (!st->GetBool(shownKey, false)) ImGui::SetNextWindowFocus();
-    st->SetBool(shownKey, true);
+    // stays above the app content; it takes focus when it appears or opens again (on its way out it
+    // may have lost the focus Escape and Back need), which also moves it above other windows.
+    if (*open && !st->GetBool(shownKey, false)) ImGui::SetNextWindowFocus();
+    st->SetBool(shownKey, *open); // shown and open
     ImGui::SetNextWindowPos(vp->Pos);
     ImGui::SetNextWindowSize(vp->Size);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
