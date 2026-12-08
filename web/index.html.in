@@ -17,7 +17,8 @@
 </head>
 <body>
 <div id="status" role="status">Loading…</div>
-<canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+<!-- Alone in its parent: SDL puts it back there when the app quits, and fails when an element follows it. -->
+<div><canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas></div>
 <script>
   const fail = (message) => {
     const status = document.getElementById('status');
