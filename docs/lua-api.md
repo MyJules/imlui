@@ -1007,7 +1007,8 @@ the small icon `imlui_add_app`'s `NOTIFICATION_ICON` gives, and asks for the `no
 (see [Notifications](getting-started.md#notifications) in Getting started). On
 **Linux** imlui talks to the desktop's notification server (`org.freedesktop.Notifications` on the session D-Bus,
 through `libdbus-1.so.3` loaded at run time: no build dependency): the app's name and icon go with each notification,
-the tap is the notification's default action (most servers: a click on it), and a desktop without a session bus or a
+`text` is escaped for a server that reads markup in it (the capability `body-markup`), so `<b>` shows as `<b>`, the tap
+is the notification's default action (most servers: a click on it), and a desktop without a session bus or a
 notification server has none (`notify` returns `nil`).
 
 UI tests replace the platform with [`native.injectNotifications(true)`](#native) (nothing shows on the desktop), read
