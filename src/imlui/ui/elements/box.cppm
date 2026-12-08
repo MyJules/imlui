@@ -114,9 +114,9 @@ BoxPlacement placementOf(const Frame& frame, const luaui::Node& child) {
     return p;
 }
 
-/// For a layer with a negative margin: where the window's content reached before it is where it reaches after, so its
-/// overhang (and its child window's item) doesn't widen the window's content or the box's group; the box's Dummy
-/// gives the box's own extent.
+/// Where the window's content reached before it is where it reaches after. For a layer with a negative margin, so its
+/// overhang (and its child window's item) doesn't widen the window's content or the box's group (the box's Dummy gives
+/// the box's own extent); and for a layer's child window, which is rounded up to whole pixels.
 class ContentExtentGuard {
 public:
     explicit ContentExtentGuard(bool active)
@@ -235,26 +235,34 @@ void Box::render(Frame& frame) {
         const ImVec2 outerMin = outer->GetClipRectMin(), outerMax = outer->GetClipRectMax();
         const float bleed = frame.dp(16.0f);
         const ImVec2 windowSize{std::max(1.0f, std::ceil(size->x)), std::max(1.0f, std::ceil(size->y))};
-        const bool shown = ImGui::BeginChild(windowId, windowSize, childFlags, windowFlags);
-        windows::note();
-        if (shown) {
-            ImGui::PushClipRect({std::max(outerMin.x, pos.x - bleed), std::max(outerMin.y, pos.y - bleed)},
-                                {std::min(outerMax.x, pos.x + windowSize.x + bleed),
-                                 std::min(outerMax.y, pos.y + windowSize.y + bleed)},
-                                false);
-            ImGui::PushOverrideID(seed);
-            // Moved or scaled by its visual props, the child is cut to the box window's clip rect, as the first layer
-            // is, not to this one, about its own rect: moved past it, it would show only where the two overlap.
-            draw::setLayerBound(c.id(), {outerMin.x, outerMin.y, outerMax.x, outerMax.y});
-            {
-                const layout::BoxScope box{area};
-                if (!c.render()) ImGui::Dummy({0.0f, 0.0f});
+        {
+            // The window's item, rounded up to whole pixels, isn't the layer's place in the layout: see below.
+            const ContentExtentGuard keepRounding{true};
+            const bool shown = ImGui::BeginChild(windowId, windowSize, childFlags, windowFlags);
+            windows::note();
+            if (shown) {
+                ImGui::PushClipRect({std::max(outerMin.x, pos.x - bleed), std::max(outerMin.y, pos.y - bleed)},
+                                    {std::min(outerMax.x, pos.x + windowSize.x + bleed),
+                                     std::min(outerMax.y, pos.y + windowSize.y + bleed)},
+                                    false);
+                ImGui::PushOverrideID(seed);
+                // Moved or scaled by its visual props, the child is cut to the box window's clip rect, as the first
+                // layer is, not to this one, about its own rect: moved past it, it would show only where the two
+                // overlap.
+                draw::setLayerBound(c.id(), {outerMin.x, outerMin.y, outerMax.x, outerMax.y});
+                {
+                    const layout::BoxScope box{area};
+                    if (!c.render()) ImGui::Dummy({0.0f, 0.0f});
+                }
+                draw::setLayerBound(0, {});
+                ImGui::PopID();
+                ImGui::PopClipRect();
             }
-            draw::setLayerBound(0, {});
-            ImGui::PopID();
-            ImGui::PopClipRect();
+            ImGui::EndChild();
         }
-        ImGui::EndChild();
+        // The layer's extent is its own size: the rounding made a box that a layer fills up to a pixel larger.
+        ImGui::SetCursorScreenPos(pos);
+        ImGui::Dummy(*size);
     });
 
     // The box's extent: the layers overlap, so the cursor goes back to its top-left.

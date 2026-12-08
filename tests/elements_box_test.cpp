@@ -259,6 +259,27 @@ TEST_F(BoxTest, ANegativeMarginOverhangsTheBox) {
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 
+// A later layer's window is rounded up to whole pixels, its place in the layout isn't: a box filled by a layer with a
+// fractional size is as large as one without it. A layer larger than the box still counts in full.
+TEST_F(BoxTest, ALayersRoundedWindowDoesntGrowTheBox) {
+    run(R"(
+        local function column(id, size)
+            return Column { width = 200, spacing = 0,
+                Last { id = id, Box { width = 100.5, height = 50.5,
+                    Probe { w = 10, h = 10, intrinsic = true },
+                    size and Probe { w = size[1], h = size[2], intrinsic = true } or nil } },
+                Probe { id = id .. "After" } }
+        end
+        root = Row { spacing = 0, column("plain"), column("filled", { 100.5, 50.5 }), column("larger", { 120, 70 }) })");
+    renderWhileRequested("root");
+    EXPECT_FLOAT_EQ(lastSize("filled").x, lastSize("plain").x);
+    EXPECT_FLOAT_EQ(lastSize("filled").y, lastSize("plain").y);
+    EXPECT_FLOAT_EQ(probe("filledAfter").pos().y, probe("plainAfter").pos().y);
+    EXPECT_FLOAT_EQ(lastSize("larger").x, 120.0f);
+    EXPECT_FLOAT_EQ(lastSize("larger").y, 70.0f);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
 // A layer past the box's edge takes the mouse where it overhangs (inside the window's clip).
 TEST_F(BoxTest, AnOverhangingLayerIsClickedWhereItOverhangs) {
     run(R"(
