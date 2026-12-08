@@ -527,7 +527,7 @@ the script names the app, imlui finds the folder.
 | Function | Result |
 |---|---|
 | `ui.storage.read(name)` | The file's contents (a string, bytes as they are), `nil` when there is no such file, or `nil` and a message when it can't be read. |
-| `ui.storage.write(name, bytes)` | Replaces the file's contents with `bytes` (a string): `true`, or `false` and a message. **Atomic**: the bytes go to a temporary file, which is flushed to the disk and renamed over the old one, so a crash or a power cut leaves the old contents or the new ones, never a part. |
+| `ui.storage.write(name, bytes)` | Replaces the file's contents with `bytes` (a string): `true`, or `false` and a message. **Atomic**: the bytes go to a temporary file, which is flushed to the disk and renamed over the old one, so a crash or a power cut leaves the old contents or the new ones, never a part. On Windows a program that holds the file (a virus scanner, another instance of the app) is waited for, about 150 ms. |
 | `ui.storage.remove(name)` | Deletes the file: `true` (also when there was none), or `false` and a message. |
 | `ui.storage.exists(name)` | `true` when the file exists. |
 | `ui.storage.list()` | The names of the stored files, sorted, or `nil` and a message. |

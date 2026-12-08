@@ -13,6 +13,7 @@ import imlui.platform.file_dialogs;
 import imlui.platform.user_file;
 import imlui.runtime.main_thread;
 import imlui.types.future;
+import imlui.test.file_lock;
 import imlui.test.headless_frame;
 import imlui.test.temp_dir;
 
@@ -276,4 +277,26 @@ TEST_F(FileDialogsTest, ReadingAndWritingAUsersFile) {
     EXPECT_NE(raised("readFile('app:/main.lua')").find("isn't an absolute path"), std::string::npos);
     EXPECT_NE(raised("readFile(3)").find("a path (a string) expected, got number"), std::string::npos);
     EXPECT_NE(raised("writeFile(path)").find("the contents must be a string"), std::string::npos);
+}
+
+// As Storage.WaitsForAFileHeldForAMoment: a file another program holds for a moment is written once it lets go.
+TEST(UserFileTest, WaitsForAFileHeldForAMoment) {
+    const test::TempDir dir;
+    const fs::path file = dir.path() / "doc.txt";
+    ASSERT_EQ(platform::writeUserFile(utf8(file), "old"), "");
+    std::string error = "not tried";
+    for (int i = 0; i < 5 && !error.empty(); ++i) {
+        test::FileLock lock{file};
+        if (!lock.locked()) GTEST_SKIP() << "the file can't be locked here";
+        const std::jthread holder{[&lock] {
+            std::this_thread::sleep_for(std::chrono::milliseconds{60});
+            lock.release();
+        }};
+        error = platform::writeUserFile(utf8(file), "new");
+#if !defined(_WIN32)
+        if (!error.empty()) GTEST_SKIP() << "without permissions it isn't held, but not writable";
+#endif
+    }
+    EXPECT_EQ(error, "");
+    EXPECT_EQ(platform::readUserFile(utf8(file)).value_or("(unreadable)"), "new");
 }

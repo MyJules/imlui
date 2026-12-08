@@ -22,9 +22,16 @@ export namespace imlui::platform {
 /// Writes `bytes` to `temp` (created: it must not exist), flushes it to the disk, and renames it over `target` (which
 /// it replaces, when it exists). `temp` must be in `target`'s folder: a rename is atomic only within one file system.
 /// Returns "" when done, else what failed (and `temp` is removed). Readers see the old `target` or the new one, never a
-/// part of it, however the process or the machine stops.
+/// part of it, however the process or the machine stops. A `target` another program holds open is waited for as
+/// retryWhileHeld() does.
 [[nodiscard]] std::string replaceFileAtomically(const std::filesystem::path& target, const std::filesystem::path& temp,
                                                 std::string_view bytes);
+
+/// Calls `attempt`, which opens or replaces `file`, until it returns true: on Windows again for about 150 ms in all (it
+/// is the main thread that waits), as a virus scanner, an indexer or another instance of the app may hold the file for a
+/// moment (or the new one it is replaced with), which keeps others from writing or replacing it. A folder or a read-only file fails at once, and elsewhere
+/// nothing is tried twice: an open file keeps nobody from it there. Returns whether `attempt` did.
+[[nodiscard]] bool retryWhileHeld(const std::filesystem::path& file, const std::function<bool()>& attempt);
 
 } // namespace imlui::platform
 
@@ -58,6 +65,22 @@ std::string failure(std::string_view what, const fs::path& p, int code) {
 
 } // namespace
 
+bool retryWhileHeld([[maybe_unused]] const fs::path& file, const std::function<bool()>& attempt) {
+    if (attempt()) return true;
+#if defined(_WIN32)
+    // Which error tells a held file from one the user may not write isn't certain (a replace gives "access is denied" for
+    // both), so any failure is tried again, unless the file's attributes explain it.
+    const DWORD attributes = GetFileAttributesW(file.c_str());
+    if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_READONLY)))
+        return false;
+    for (const DWORD milliseconds : {10u, 20u, 40u, 80u}) {
+        Sleep(milliseconds);
+        if (attempt()) return true;
+    }
+#endif
+    return false;
+}
+
 std::string replaceFileAtomically(const fs::path& target, const fs::path& temp, std::string_view bytes) {
 #if defined(_WIN32)
     HANDLE file = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -74,8 +97,13 @@ std::string replaceFileAtomically(const fs::path& target, const fs::path& temp, 
     if (error.empty() && !FlushFileBuffers(file)) error = failure("can't flush", temp, GetLastError());
     CloseHandle(file);
     // MOVEFILE_WRITE_THROUGH: returns once the rename is on the disk too.
-    if (error.empty() && !MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-        error = failure("can't replace", target, GetLastError());
+    DWORD code = ERROR_SUCCESS;
+    const auto move = [&] {
+        if (MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+        code = GetLastError();
+        return false;
+    };
+    if (error.empty() && !retryWhileHeld(target, move)) error = failure("can't replace", target, code);
     if (!error.empty()) DeleteFileW(temp.c_str());
     return error;
 #else
