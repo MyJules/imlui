@@ -60,6 +60,15 @@ TEST_F(DropEventsTest, TextLinesAreJoined) {
     EXPECT_TRUE(dropped.content->files.empty());
 }
 
+TEST_F(DropEventsTest, WindowsLineEndsInTheTextBecomeNewlines) {
+    send(SDL_EVENT_DROP_BEGIN);
+    send(SDL_EVENT_DROP_TEXT, 0.0f, 0.0f, "one\r\n\r\nthree\nfour");
+    send(SDL_EVENT_DROP_COMPLETE);
+    const drop::Frame dropped = drop::take();
+    ASSERT_TRUE(dropped.content);
+    EXPECT_EQ(dropped.content->text, "one\n\nthree\nfour");
+}
+
 TEST_F(DropEventsTest, ADragThatLeftAndAFileOpenedWithTheAppDropNothing) {
     send(SDL_EVENT_DROP_BEGIN);
     send(SDL_EVENT_DROP_POSITION, 10.0f, 20.0f);

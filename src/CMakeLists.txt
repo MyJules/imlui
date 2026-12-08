@@ -105,7 +105,7 @@ target_link_libraries(imlui_core PUBLIC Threads::Threads)
 if(WIN32)
     target_link_libraries(imlui_core PRIVATE dwmapi shell32 ole32 comctl32 advapi32 runtimeobject)
 endif()
-# The browser's side of imlui.platform.clipboard and imlui.platform.pref_path: linked by whatever links imlui.
+# The browser's side of imlui.platform.clipboard, pref_path and drop_events: linked by whatever links imlui.
 if(EMSCRIPTEN)
     set(web_dir ${PROJECT_SOURCE_DIR}/web)
     target_link_options(imlui_core INTERFACE

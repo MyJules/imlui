@@ -5,11 +5,19 @@
 // each file or an SDL_EVENT_DROP_TEXT for each line; and SDL_EVENT_DROP_COMPLETE at the end, also when the drag only
 // left the window (then nothing came before it). A file the system opens with the app ("Open with", a macOS dock icon)
 // comes the same way without a window: it was dropped on nothing, and isn't passed on.
+//
+// In a browser dropped files come from web/imlui.lib.js instead, once it has read them.
 module;
 
 #include <SDL3/SDL.h>
 
 #include "imgui.h"
+
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+// web/imlui.lib.js
+extern "C" void imlui_web_accept_drops(bool accept);
+#endif
 
 export module imlui.platform.drop_events;
 
@@ -30,6 +38,20 @@ void followWantedDrops();
 } // namespace imlui::platform
 
 module :private;
+
+#if defined(__EMSCRIPTEN__)
+/// Called by web/imlui.lib.js: files were dropped at `x`, `y` in the window. `paths`: each ends with a zero byte, and
+/// the list with another.
+extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_dropped(float x, float y, const char* paths) {
+    imlui::drop::Content content;
+    for (std::string_view path{paths}; !path.empty(); path = path.data() + path.size() + 1)
+        content.files.emplace_back(path);
+    imlui::drop::dropped({x, y}, std::move(content));
+    SDL_Event event{}; // a frame for it
+    event.type = SDL_EVENT_DROP_COMPLETE;
+    SDL_PushEvent(&event);
+}
+#endif
 
 namespace imlui::platform {
 
@@ -55,6 +77,9 @@ void acceptDrops(bool accept) {
     // SDL registers its windows with the system as drop targets while one of these is enabled.
     SDL_SetEventEnabled(SDL_EVENT_DROP_FILE, accept);
     SDL_SetEventEnabled(SDL_EVENT_DROP_TEXT, accept);
+#if defined(__EMSCRIPTEN__)
+    imlui_web_accept_drops(accept);
+#endif
 }
 
 } // namespace
@@ -80,6 +105,9 @@ bool forwardDropEvent(const SDL_Event& event) {
         return false;
     case SDL_EVENT_DROP_COMPLETE: {
         drop::Content content = std::exchange(dropContent, {});
+        // A browser gives the text whole, with the line ends of the program it comes from.
+        for (std::size_t at = 0; (at = content.text.find("\r\n", at)) != std::string::npos;)
+            content.text.erase(at, 1);
         if (std::exchange(hasContent, false) && event.drop.windowID != 0)
             drop::dropped(positionOf(event.drop), std::move(content));
         else
