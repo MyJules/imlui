@@ -47,6 +47,15 @@ struct FontMetrics {
 /// stbtt_FindGlyphIndex gives for code points 0 to this one, except glyph 0, and the parts of composite ones.
 constexpr int lastCodepoint = 0xFFFF;
 
+/// Whether a glyph with a box `w` by `h` units fits ImGui's font atlas at any text size; `size` is the units drawn as
+/// large as the font size (the em, or the font's height where that is what ImGui scales). ImGui gives a glyph a bitmap
+/// of its box's size, and one that finds no room in the atlas (8192 pixels a side) trips an IM_ASSERT ("Out of texture
+/// memory"). Text is at most typography's maxTextPixels (512) large, ImGui's own limit for a pushed font, so 8 sizes
+/// keep a glyph at 4096 pixels, half the atlas' side, which leaves room for the glyphs already in it. A long flat
+/// glyph, at most 4 sizes the other way, may be 14 sizes long (7168 pixels): no more of the atlas than a square one.
+/// Arabic fonts have one, the ligature U+FDFD, up to 12.1 em long in the Noto and Amiri fonts.
+[[nodiscard]] bool fitsAtlas(std::int64_t w, std::int64_t h, std::int64_t size);
+
 } // namespace imlui
 
 module :private;
@@ -112,18 +121,6 @@ float emScaleOf(std::uint32_t unitsPerEm, std::int64_t height) {
     if (unitsPerEm < 16 || unitsPerEm > 16384) return 1.0f;
     const float scale = static_cast<float>(height) / static_cast<float>(unitsPerEm);
     return scale >= 0.5f && scale <= 4.0f ? scale : 1.0f;
-}
-
-/// Whether a glyph with a box `w` by `h` units fits ImGui's font atlas at any text size; `size` is the units drawn as
-/// large as the font size (the em, or the font's height where that is what ImGui scales). ImGui gives a glyph a bitmap
-/// of its box's size, and one that finds no room in the atlas (8192 pixels a side) trips an IM_ASSERT ("Out of texture
-/// memory"). Text is at most typography's maxTextPixels (512) large, ImGui's own limit for a pushed font, so 8 sizes
-/// keep a glyph at 4096 pixels, half the atlas' side, which leaves room for the glyphs already in it. A long flat
-/// glyph, at most 4 sizes the other way, may be 14 sizes long (7168 pixels): no more of the atlas than a square one.
-/// Arabic fonts have one, the ligature U+FDFD, up to 12.1 em long in the Noto and Amiri fonts.
-bool fitsAtlas(std::int64_t w, std::int64_t h, std::int64_t size) {
-    const auto [shortSide, longSide] = std::minmax(w, h);
-    return longSide <= 8 * size || (longSide <= 14 * size && shortSide <= 4 * size);
 }
 
 /// The first table `tag` in the directory at `font` (the directory is checked already), like stb_truetype's lookup.
@@ -874,6 +871,11 @@ Problem checkSfnt(const Reader& r, std::size_t font) {
 }
 
 } // namespace
+
+bool fitsAtlas(std::int64_t w, std::int64_t h, std::int64_t size) {
+    const auto [shortSide, longSide] = std::minmax(w, h);
+    return longSide <= 8 * size || (longSide <= 14 * size && shortSide <= 4 * size);
+}
 
 FontMetrics fontMetrics(std::span<const std::byte> bytes) {
     const Reader r{bytes};
