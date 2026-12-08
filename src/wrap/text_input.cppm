@@ -28,6 +28,9 @@
 // again; else (the keyboard's hide key) the editing ends. A tap on a field already being edited asks for it too
 // (keyboard::requestShow()), if it is hidden.
 //
+// In a browser the keyboard is imlui.platform.web_keyboard's: started and stopped with SDL's text input, which has none
+// there. The page reports its height (imlui_web_keyboard_inset) and that it went, and the same follows as above.
+//
 // Main thread only, but nativeKeyboardInset (Android's UI thread).
 module;
 
@@ -38,6 +41,8 @@ module;
 
 #if defined(__ANDROID__)
 #include <jni.h>
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
 #endif
 
 export module imlui.platform.text_input;
@@ -46,6 +51,7 @@ import std;
 
 import imlui.input.keyboard;
 import imlui.log;
+import imlui.platform.web_keyboard;
 
 export namespace imlui::platform {
 
@@ -197,6 +203,9 @@ void startTextInput(SDL_Window* window, const keyboard::Options& options) {
     if (!SDL_StartTextInputWithProperties(window, props))
         log::warn("SDL_StartTextInputWithProperties: {}", SDL_GetError());
     SDL_DestroyProperties(props);
+#if defined(__EMSCRIPTEN__)
+    showWebKeyboard(options);
+#endif
     applied = options;
 }
 
@@ -235,6 +244,9 @@ void forward(ImGuiContext* ctx, ImGuiViewport* viewport, ImGuiPlatformImeData* d
         } else if (wanted && SDL_TextInputActive(window) && SDL_ScreenKeyboardShown(window)) {
             ownHideAt = std::max<std::uint64_t>(SDL_GetTicks(), 1);
         }
+#if defined(__EMSCRIPTEN__)
+        if (!want) hideWebKeyboard();
+#endif
     }
     wanted = want;
     if (backendSetImeData) backendSetImeData(ctx, viewport, data);
@@ -252,7 +264,7 @@ void setImeData(ImGuiContext* ctx, ImGuiViewport* viewport, ImGuiPlatformImeData
     forward(ctx, viewport, data);
 }
 
-[[maybe_unused]] void reportInset(int inset) { // called by Android's nativeKeyboardInset below
+[[maybe_unused]] void reportInset(int inset) { // called by Android and by the page, below
     reportedInset = inset;
     if (insetEventPending.exchange(true)) return; // one event wakes the loop for a burst (an animation)
     const std::scoped_lock lock{insetMutex};
@@ -264,6 +276,27 @@ void setImeData(ImGuiContext* ctx, ImGuiViewport* viewport, ImGuiPlatformImeData
     SDL_Event event{};
     event.type = type;
     if (!SDL_PushEvent(&event)) insetEventPending = false;
+}
+
+#if defined(__EMSCRIPTEN__)
+/// The user changed the page's field since the last syncTextInput().
+bool pageTyped = false;
+
+/// What SDL sends where it has a keyboard.
+void pushKeyboardEvent(bool shown) {
+    SDL_Event event{};
+    event.type = shown ? SDL_EVENT_SCREEN_KEYBOARD_SHOWN : SDL_EVENT_SCREEN_KEYBOARD_HIDDEN;
+    SDL_PushEvent(&event);
+}
+#endif
+
+/// Whether the system has a keyboard that is asked for again, and isn't up.
+bool canShowKeyboard() {
+#if defined(__EMSCRIPTEN__)
+    return !keyboard::platformShown();
+#else
+    return SDL_HasScreenKeyboardSupport() && !SDL_ScreenKeyboardShown(imeWindow);
+#endif
 }
 
 /// Wakes the frame loop in `ms` (an SDL timer pushing the inset event), so a pending hide settles while nothing else
@@ -370,6 +403,9 @@ void installTextInput(SDL_Window* window) {
     const std::scoped_lock lock{insetMutex};
     insetEventType = SDL_RegisterEvents(1);
     insetEventPending = false;
+#if defined(__EMSCRIPTEN__)
+    listenWebKeyboard();
+#endif
 }
 
 void uninstallTextInput() {
@@ -384,6 +420,9 @@ void uninstallTextInput() {
     }
     backendSetImeData = nullptr;
     imeWindow = nullptr;
+#if defined(__EMSCRIPTEN__)
+    hideWebKeyboard();
+#endif
     wanted = false;
     applied.reset();
     withheld.reset();
@@ -456,8 +495,10 @@ void syncTextInput() {
     }
     const bool tapped = keyboard::takeShowRequest();
     const bool show = std::exchange(reshow, false) || tapped;
-    if (show && SDL_HasScreenKeyboardSupport() && !SDL_ScreenKeyboardShown(imeWindow))
-        startTextInput(imeWindow, applied.value_or(currentOptions()));
+    if (show && canShowKeyboard()) startTextInput(imeWindow, applied.value_or(currentOptions()));
+#if defined(__EMSCRIPTEN__)
+    syncWebKeyboard(std::exchange(pageTyped, false));
+#endif
 }
 
 } // namespace imlui::platform
@@ -468,4 +509,24 @@ void syncTextInput() {
 extern "C" JNIEXPORT void JNICALL Java_org_imlui_ImluiActivity_nativeKeyboardInset(JNIEnv*, jclass, jint inset) {
     imlui::platform::reportInset(static_cast<int>(inset));
 }
+#endif
+
+#if defined(__EMSCRIPTEN__)
+// Called by web/imlui.lib.js: the user changed its field's text or selection.
+extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_keyboard_changed() {
+    imlui::platform::pageTyped = true;
+    imlui::platform::reportInset(imlui::platform::reportedInset); // a frame for it
+}
+
+// The keyboard's height over the page's bottom edge (window coordinates).
+extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_keyboard_inset(int inset) {
+    // Less is a bar over it, with a hardware keyboard.
+    constexpr int keyboard = 100;
+    const int before = imlui::platform::reportedInset;
+    imlui::platform::reportInset(inset);
+    if ((before >= keyboard) != (inset >= keyboard)) imlui::platform::pushKeyboardEvent(inset >= keyboard);
+}
+
+// The field lost the focus, though a text input is edited (a phone's Done key).
+extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_keyboard_hidden() { imlui::platform::pushKeyboardEvent(false); }
 #endif

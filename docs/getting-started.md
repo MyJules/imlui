@@ -877,7 +877,8 @@ that (an activity of an app's own does the same, or does without: the keyboard t
 
 ## Web (experimental)
 
-An app builds to WebAssembly and draws with WebGL 2 on a canvas that fills the page. Checked in Chrome and Firefox on a desktop.
+An app builds to WebAssembly and draws with WebGL 2 on a canvas that fills the page. Checked in Chrome and
+Firefox on a desktop, and in Chrome on Android.
 
 Needs [emsdk](https://emscripten.org/docs/getting_started/downloads.html) with Emscripten 7.0.3 or later (4.0.19, for
 one, has no module `std`): `emsdk install latest`, `emsdk activate latest`, and the environment variable `EMSDK` set to
@@ -912,6 +913,10 @@ What works differently:
   [File dialogs](lua-api.md#file-dialogs-and-the-users-files).
 - **Drops**: `onDropped` gets the paths of copies in memory, like `pickFile`'s: `writeFile` to one is a download, and the
   oldest are freed past 256 MB. Folders are left out.
+- **Phones**: touch and the [on-screen keyboard](elements.md#the-on-screen-keyboard) work as in an app, with its corrections
+  and suggestions (checked in Chrome on Android). There [`byPlatform` and `isPlatform`](lua-api.md#platform) count the
+  browser as `mobile`. Turning the phone closes the keyboard; a tap on the field brings it back. Back goes to the last
+  page. In an `<iframe>` the page isn't told how high the keyboard is, so it may cover the field.
 - **Keys**: F5, F11, F12 and Ctrl+Shift+I / J stay the browser's. An app can't bind them.
 - **Threads**: there are none. `runAsync` tasks and image decodes run on the main thread, so a long one stops the UI.
   Hot reload is off.
@@ -919,5 +924,7 @@ What works differently:
 
 What is missing:
 
-- **Phones**: no on-screen keyboard for text fields. Touch and IME are unchecked.
+- **iPhones** are unchecked, and Safari as a whole. Safari shows its keyboard only when asked in the tap itself, so a
+  field may need a second tap.
+- **Typing Chinese, Japanese or Korean** with a desktop's keyboard (an input method) is unchecked.
 - A page is a canvas: no screen readers, no find in page.

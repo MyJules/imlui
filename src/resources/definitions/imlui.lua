@@ -450,8 +450,9 @@ function sizeClassFor(width) end
 -- Platform
 -------------------------------------------------------------------------------
 
----The group of each platform: `{ windows = "desktop", ..., android = "mobile", ios = "mobile" }`.
----@type table<Platform, "desktop"|"mobile">
+---The group of each platform: `{ windows = "desktop", ..., android = "mobile", ios = "mobile" }`. `web`: "mobile" in a
+---phone's or a tablet's browser, else "web".
+---@type table<Platform, "desktop"|"mobile"|"web">
 PLATFORMS = {}
 
 ---The OS this build runs on. Fixed for the process; a plain field, so a test can set it before building a UI.

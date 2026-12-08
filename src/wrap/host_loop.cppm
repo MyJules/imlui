@@ -4,6 +4,7 @@ module;
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
+extern "C" bool imlui_web_is_mobile(); // web/imlui.lib.js
 #endif
 
 export module imlui.platform.host_loop;
@@ -23,6 +24,9 @@ constexpr bool hostOwnsLoop = false;
 /// Calls `step` once per display frame from now on, until it returns false. Returns at once; the process stays alive
 /// after main() returned. One loop at a time. Only where hostOwnsLoop; elsewhere it does nothing.
 void startHostLoop(std::function<bool()> step);
+
+/// Whether the host is a browser on a phone or a tablet. Only there: not on a phone's own OS.
+[[nodiscard]] bool mobileBrowser();
 
 } // namespace imlui::platform
 
@@ -52,9 +56,13 @@ void startHostLoop(std::function<bool()> step) {
     emscripten_set_main_loop(runHostStep, 0, false); // 0: requestAnimationFrame
 }
 
+bool mobileBrowser() { return imlui_web_is_mobile(); }
+
 #else
 
 void startHostLoop(std::function<bool()>) {}
+
+bool mobileBrowser() { return false; }
 
 #endif
 

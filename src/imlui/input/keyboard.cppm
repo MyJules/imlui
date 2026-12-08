@@ -81,6 +81,8 @@ bool takeFocusNext();
 void setPlatformInset(float inset);
 /// The platform shows its keyboard, or hid it.
 void setPlatformShown(bool shown);
+/// What setPlatformShown() was told last.
+[[nodiscard]] bool platformShown();
 /// The system hid the keyboard while text was being edited (Back, the keyboard's hide key): the next beginFrame()
 /// stops the editing.
 void hiddenBySystem();
@@ -123,7 +125,7 @@ int hopFrames = 0;
 constexpr int hopFrameLimit = 4;
 
 float platformInset = 0.0f;
-bool platformShown = false;
+bool shownByPlatform = false;
 bool systemHid = false;
 std::optional<float> injectedDp;
 float frameInset = 0.0f;
@@ -170,14 +172,15 @@ bool takeFocusNext() {
 bool hopping() { return hop == Hop::Taken; }
 
 void setPlatformInset(float inset) { platformInset = std::max(0.0f, inset); }
-void setPlatformShown(bool shown) { platformShown = shown; }
+void setPlatformShown(bool shown) { shownByPlatform = shown; }
+bool platformShown() { return shownByPlatform; }
 void hiddenBySystem() { systemHid = true; }
 void inject(std::optional<float> dp) { injectedDp = dp ? std::optional{std::max(0.0f, *dp)} : std::nullopt; }
 std::optional<float> injected() { return injectedDp; }
 
 void beginFrame() {
     frameInset = injectedDp ? *injectedDp * dpiScale() : platformInset;
-    frameVisible = injectedDp.has_value() || platformShown || platformInset > 0.0f;
+    frameVisible = injectedDp.has_value() || shownByPlatform || platformInset > 0.0f;
     // The keyboard went down under the user's hand: the field stops being edited (its text stays), as Back stops it
     // with a hardware keyboard (imlui.runtime.back_press).
     if (std::exchange(systemHid, false) && activeTextInput() != 0) ImGui::ClearActiveID();
@@ -201,7 +204,7 @@ void reset() {
     hop = Hop::None;
     hopFrames = 0;
     platformInset = 0.0f;
-    platformShown = false;
+    shownByPlatform = false;
     systemHid = false;
     injectedDp.reset();
     frameInset = 0.0f;

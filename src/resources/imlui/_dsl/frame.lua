@@ -279,7 +279,7 @@ end
 -- its UI (a plain `if`, nothing re-checked each frame). A plain field: a test sets it to build another platform's UI.
 -- isPlatform and byPlatform read it when called.
 ui.PLATFORMS = { windows = "desktop", macos = "desktop", linux = "desktop", android = "mobile", ios = "mobile",
-                 web = "web" }
+                 web = native.mobileBrowser and native.mobileBrowser() and "mobile" or "web" }
 -- "windows" | "macos" | "linux" | "android" | "ios" | "web" | "unknown" (also for a stub native without it: tests' own)
 ui.platform = native.platform and native.platform() or "unknown"
 

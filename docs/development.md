@@ -1362,7 +1362,8 @@ a `TextField`'s props, a `TextArea`, a `SpinBox`), the Next action moving the fo
 the editing on the last one, `native.injectKeyboard` ending the work rect above it (`keyboardInset()`, `safeArea()`
 without it), the field scrolled above the keyboard (also the last one of a `ScrollView`) and left alone when the user
 scrolls away until it is typed in, the system's hide ending the editing, and a tap on the field being edited asking
-for the keyboard. It resets `keyboard::reset()` around each test.
+for the keyboard. It resets `keyboard::reset()` around each test. `web_keyboard_test.cpp` covers a browser's: the page's
+field and a `TextField` kept the same (`TextMirror`) while either changes, and the change between two texts.
 
 `pointer_input_test.cpp` covers pen and touch through `native.injectTouch` / `native.injectPen`: touch drags
 scrolling a `ScrollView` and a `ListView` (the pressed button not clicking), a tap clicking, the fling and a press
