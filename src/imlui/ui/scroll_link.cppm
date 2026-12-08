@@ -30,9 +30,14 @@ public:
     Level& operator=(Level&&) = delete;
 };
 
-/// Opens a link for the bar rendering now: `scrolled` (the bar's own, it must outlive its parent's render) receives
-/// whether the content below it is scrolled, as the view that claims the link reports it (false when none does).
+/// Opens a link for the bar rendering now: `scrolled` (the bar's own) receives whether the content below it is
+/// scrolled, as the view that claims the link reports it (false when none does). A bar destroyed before its parent's
+/// render ends must call dropBar().
 void openBar(bool* scrolled);
+
+/// The bar of `scrolled` is destroyed (a sibling's handler removed it, and it was collected while its parent renders):
+/// its links stay open, for the view below it to claim, and report to nobody.
+void dropBar(const bool* scrolled);
 
 /// A scroll view rendering now reports whether it is scrolled away from its top: the innermost open link takes it
 /// unless another view claimed it on this frame.
@@ -40,6 +45,8 @@ void report(bool scrolled);
 
 /// Links open now (tests).
 [[nodiscard]] std::size_t openLinks();
+/// The links open now whose bar lives (tests).
+[[nodiscard]] std::size_t openBars();
 
 } // namespace imlui::scroll_link
 
@@ -51,7 +58,7 @@ namespace {
 
 struct Link {
     int level;      ///< the bar's Level: the link closes with its parent's
-    bool* scrolled; ///< the bar's result
+    bool* scrolled; ///< the bar's result; nullptr once it is destroyed
     bool claimed;   ///< a view reported to it on this frame
 };
 
@@ -71,7 +78,7 @@ Level::~Level() {
     while (!links.empty() && (links.back().level > depth || depth == 1)) {
         const Link link = links.back();
         links.pop_back();
-        if (!link.claimed && *link.scrolled) {
+        if (!link.claimed && link.scrolled && *link.scrolled) {
             *link.scrolled = false;
             requestFrame();
         }
@@ -88,16 +95,25 @@ void openBar(bool* scrolled) {
     links.push_back({.level = depth, .scrolled = scrolled, .claimed = false});
 }
 
+void dropBar(const bool* scrolled) {
+    for (Link& link : links)
+        if (link.scrolled == scrolled) link.scrolled = nullptr;
+}
+
 void report(bool scrolled) {
     if (links.empty() || links.back().claimed) return;
     Link& link = links.back();
     link.claimed = true;
-    if (*link.scrolled != scrolled) {
+    if (link.scrolled && *link.scrolled != scrolled) {
         *link.scrolled = scrolled;
         requestFrame();
     }
 }
 
 std::size_t openLinks() { return links.size(); }
+
+std::size_t openBars() {
+    return static_cast<std::size_t>(std::ranges::count_if(links, [](const Link& link) { return link.scrolled; }));
+}
 
 } // namespace imlui::scroll_link

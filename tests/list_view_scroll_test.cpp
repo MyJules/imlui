@@ -28,6 +28,8 @@ import imlui.types.type_builder;
 import imlui.types.vector_model;
 import imlui.ui.elements.list_view;
 import imlui.runtime.frame_request;
+import imlui.ui.scroll_link;
+import imlui.widgets.surface;
 import imlui.test.headless_frame;
 
 using namespace imlui;
@@ -98,6 +100,23 @@ private:
     int m_renders = 0;
 };
 
+/// Records how deep the surface stack and how many the open scroll links are where it renders.
+class StackProbe final : public Element {
+public:
+    static void declare(TypeBuilder<StackProbe>&) {}
+    void render(Frame&) override {
+        m_surfaces = md::surfaceDepth();
+        m_bars = scroll_link::openBars();
+        ImGui::Dummy({10.0f, 10.0f});
+    }
+    [[nodiscard]] std::size_t surfaces() const { return m_surfaces; }
+    [[nodiscard]] std::size_t bars() const { return m_bars; }
+
+private:
+    std::size_t m_surfaces = 99;
+    std::size_t m_bars = 99;
+};
+
 /// Ends the process if the scope isn't left within `seconds`: a regression that loops forever then fails the suite
 /// instead of hanging it.
 class Watchdog {
@@ -162,6 +181,7 @@ protected:
         m_h.registerType<Emitter>("Emitter");
         m_h.registerType<DpBar>("DpBar");
         m_h.registerType<Ghost>("Ghost");
+        m_h.registerType<StackProbe>("StackProbe");
         m_h.types().registerSingleton("feed", m_feed);
     }
     void TearDown() override {
@@ -1156,6 +1176,38 @@ TEST_F(ListViewScrollTest, AHeldDelegateInALongRunOfHiddenItemsKeepsRendering) {
     m_h.renderFrames("list", 200); // the probe passes over the whole run twice: rendered once then too
     EXPECT_EQ(ghost->renders(), renders + 200);
     check("first == held");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// ------------------------------------------------------------ handlers that change the tree while it renders
+
+// A sibling's handler that removes the TopAppBar above it, collected before the page below renders: the page's report
+// (and the end of the parent's render) wrote into the destroyed bar. The link stays, for the page to claim, without
+// one.
+TEST_F(ListViewScrollTest, ATopAppBarCollectedBeforeThePageRendersIsLetGo) {
+    run(R"(
+        weak = setmetatable({}, { __mode = "v" })
+        remove = false
+        root = Column { id = "page",
+            TopAppBar { title = "Page" },
+            Emitter { onRender = function()
+                if not remove then return end
+                remove = false
+                table.remove(page, 1)
+                collectgarbage(); collectgarbage()
+            end },
+            Spacer { height = 1 }, Spacer { height = 1 }, -- the removal shifts the children
+            StackProbe { id = "probe" },
+            ScrollView { id = "view", height = 100, contentY = 50, Spacer { width = 10, height = 1000 } } }
+        weak.bar = root[1])");
+    m_h.renderFrames("root", 3);
+    EXPECT_EQ(m_h.instance<StackProbe>("probe")->bars(), 1u);
+    run("remove = true");
+    m_h.renderFrame("root");
+    check("weak.bar == nil");
+    EXPECT_EQ(m_h.instance<StackProbe>("probe")->bars(), 0u);
+    EXPECT_EQ(scroll_link::openLinks(), 0u);
+    m_h.renderFrames("root", 2);
     EXPECT_TRUE(luaui::errors().empty());
 }
 
