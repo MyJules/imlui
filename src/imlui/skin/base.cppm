@@ -192,8 +192,9 @@ public:
     // Dividers, tables and charts
     virtual void divider(float insetStart, float insetEnd, float width) const;
     [[nodiscard]] virtual ImVec2 dividerSize(float width) const;
-    virtual void tableHeaderCell(std::string_view text, float rowH) const;
-    virtual void tableCell(std::string_view text, float rowH, std::optional<Color> color) const;
+    virtual void tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const;
+    /// `align`: the text's place across the cell (0 start, 0.5 center, 1 end).
+    virtual void tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const;
     virtual void chart(const char* id, const std::vector<float>& values, const ChartOptions& o) const;
     [[nodiscard]] virtual ImVec2 chartSize(const ChartOptions& o) const;
     /// The placeholder of an Image whose file is missing or can't be decoded, filling [a, b] (pixels) with corner
@@ -236,6 +237,8 @@ public:
         Color selectedText;     ///< the selected row's text
         float cellPaddingX = 0; ///< pixels
         float headerHeight = 0; ///< pixels
+        Color headerHovered;    ///< the background of a header cell that sorts, under the mouse
+        Color headerPressed;    ///< ... and pressed
         float rowHeight = 0;    ///< the rows' height when the Table sets no `rowHeight`, pixels; 0: its 52dp
     };
 
@@ -730,13 +733,13 @@ ImVec2 Skin::dividerSize(float width) const {
     const TokenScope scope{tokens()};
     return md::dividerSize(width);
 }
-void Skin::tableHeaderCell(std::string_view text, float rowH) const {
+void Skin::tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) const {
     const TokenScope scope{tokens()};
-    md::tableHeaderCell(text, rowH);
+    md::tableHeaderCell(text, rowH, o);
 }
-void Skin::tableCell(std::string_view text, float rowH, std::optional<Color> color) const {
+void Skin::tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) const {
     const TokenScope scope{tokens()};
-    md::tableCell(text, rowH, color);
+    md::tableCell(text, rowH, color, align);
 }
 void Skin::chart(const char* id, const std::vector<float>& values, const ChartOptions& o) const {
     const TokenScope scope{tokens()};
@@ -797,7 +800,9 @@ Skin::TableChrome Skin::tableChrome() const {
             .header = s.secondaryContainer,
             .selectedText = s.onSecondaryContainer,
             .cellPaddingX = md::controlPadding(16),
-            .headerHeight = md::controlHeight(16)};
+            .headerHeight = md::controlHeight(16),
+            .headerHovered = s.onSurface.withAlpha(0.08f),
+            .headerPressed = s.onSurface.withAlpha(0.10f)};
 }
 
 Skin::TitleBarChrome Skin::titleBarChrome() const {

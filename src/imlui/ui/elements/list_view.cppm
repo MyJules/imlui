@@ -31,6 +31,7 @@ import imlui.types.lua_convert;
 import imlui.types.type_builder;
 import imlui.types.ui_state;
 import imlui.ui.culling;
+import imlui.ui.delegates;
 import imlui.ui.elements.scroll_view;
 import imlui.runtime.frame_request;
 import imlui.runtime.item_size;
@@ -320,48 +321,6 @@ namespace {
 
 /// The height an unmeasured item is assumed to have before any was measured (dp): a one-line Material list item.
 constexpr float defaultItemHeight = 56.0f;
-
-/// What `__count` returned: the model's length, and the model when it is a C++ list model.
-struct Counted {
-    std::size_t n = 0;
-    const ListModel* model = nullptr;
-};
-
-/// Calls `__count(self, cacheSize)`: the model's length (resolving it for the __range calls of this render), and the
-/// model when it is a C++ list model. nullopt when it failed (reported) or the element has no `__count`.
-std::optional<Counted> callCount(const luaui::Node& node, int cacheSize) {
-    lua::State* state = node.state();
-    if (node.pushRaw("__count") != lua::Type::Function) {
-        lua::pop(state);
-        return std::nullopt;
-    }
-    lua::pushvalue(state, node.index());
-    lua::pushinteger(state, cacheSize);
-    if (!luaui::safeRead(state, 2, 2)) return std::nullopt;
-    const lua::Integer n = lua::isinteger(state, -2) ? lua::tointeger(state, -2) : 0;
-    const ListModel* model = ListModel::fromLua(state, -1);
-    lua::pop(state, 2);
-    return Counted{static_cast<std::size_t>(std::max<lua::Integer>(0, n)), model};
-}
-
-/// Pushes `__range(self, first, last)` (1-based, inclusive): the delegates for those model indices, in order (an
-/// entry is false for a delegate that returned nil). False, with nothing pushed, when it failed (reported).
-bool pushRange(const luaui::Node& node, std::size_t first, std::size_t last) {
-    lua::State* state = node.state();
-    if (node.pushRaw("__range") != lua::Type::Function) {
-        lua::pop(state);
-        return false;
-    }
-    lua::pushvalue(state, node.index());
-    lua::pushinteger(state, static_cast<lua::Integer>(first));
-    lua::pushinteger(state, static_cast<lua::Integer>(last));
-    if (!luaui::safeRead(state, 3, 1)) return false;
-    if (!lua::istable(state, -1)) {
-        lua::pop(state);
-        return false;
-    }
-    return true;
-}
 
 } // namespace
 
@@ -1052,7 +1011,7 @@ float ListView::ItemRenderer::renderIndex(std::size_t i, float y) {
 }
 
 bool ListView::ItemRenderer::pushSpan(std::size_t from, std::size_t& to) {
-    if (!pushRange(m_node, from + 1, to)) return false;
+    if (!delegates::pushRange(m_node, from + 1, to)) return false;
     const auto got = static_cast<std::size_t>(std::max<lua::Integer>(0, lua::rawlen(m_state, -1)));
     if (got < to - from) {
         to = from + got;
@@ -1394,7 +1353,7 @@ void ListView::renderContent(Frame& frame) {
     lua::State* state = node.state();
     const int stackTop = lua::gettop(state);
     lua::checkstack(state, 24);
-    const std::optional<Counted> count = callCount(node, m_cacheSize);
+    const std::optional<delegates::Counted> count = delegates::count(node, m_cacheSize);
     if (!count) {
         // No delegate: the ListView's own children, like a ScrollView.
         m_modelId = 0;

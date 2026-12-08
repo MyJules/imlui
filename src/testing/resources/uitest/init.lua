@@ -342,7 +342,7 @@ local function eachChild(el, f)
                 if c ~= shown then one(c) end
             end
         end
-    elseif kind == "ListView" then
+    elseif kind == "ListView" or kind == "Table" then -- a Table's: the cells its columns built, a Row a row
         local view = rawget(el, "__view")
         if type(view) == "table" then
             for _, c in ipairs(listViewDelegates(view)) do f(c) end

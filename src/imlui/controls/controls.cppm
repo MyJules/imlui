@@ -54,6 +54,13 @@ enum class ToastIntent { Info, Success, Warning, Error };
 /// reads it from the common `tooltipAppearance` prop ("normal", "inverted").
 enum class TooltipAppearance { Normal, Inverted };
 
+/// How a table's header cell looks.
+struct TableHeaderOptions {
+    float align = 0.0f; ///< the label's place across the cell: 0 start, 0.5 center, 1 end
+    /// The rows are sorted by this column, and which way (its arrow); unset: they aren't.
+    std::optional<bool> descending = std::nullopt;
+};
+
 /// What a snackbar shows.
 struct SnackbarContent {
     std::string_view message{}; ///< the first line(s): Fluent's ToastTitle

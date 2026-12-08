@@ -105,6 +105,8 @@ Skin::TableChrome tableChrome(const Look& look) {
             .selectedText = c.neutralForeground1,
             .cellPaddingX = dp(tableCellPadding),
             .headerHeight = controlHeight(look),
+            .headerHovered = c.subtleBackgroundHover,
+            .headerPressed = c.subtleBackgroundPressed,
             .rowHeight = controlHeight(look) + dp(tableRowExtra * look.tokens.density)};
 }
 
