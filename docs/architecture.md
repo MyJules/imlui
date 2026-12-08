@@ -641,10 +641,13 @@ take the GL context, and a browser the WebGL one. The window then starts its ren
    A minimized window, or a phone's app whose surface is gone while it is in the background, is none of these.
 2. *Starting again.* `RenderBackend::restart()` makes a new device or context (the same API) and ImGui's backends for it.
    ImGui uploads the fonts again, and makes the secondary windows again. The window's reset callback has the Engine clear
-   the `ImageCache` (the images' pixels were only on the GPU), so they are decoded again.
+   the `ImageCache` (the images' pixels were only on the GPU), so they are decoded again. A field being edited keeps its
+   on-screen keyboard or IME (`installTextInput` has ImGui tell the new backend of it).
 3. *Trying again.* The first try is at once, the next ones after pauses of 0.25 s up to 4 s (`Window::recoveryPause`).
    `Window::background()` is true meanwhile, so the app renders nothing. After `Window::maxRecoveries` tries the window logs
-   an error and closes: `onQuit` runs and the storage is saved. A renderer that runs for 10 s starts the count again.
+   an error and closes: `onQuit` runs and the storage is saved. A renderer that isn't lost for
+   10 s (an idle app's too), or until the app goes to the background, starts the count again.
+   Input during a pause is dropped, and what was held down before it is let go, as when the app loses the focus.
 
 In a browser the app waits for its context for as long as the page is open, and the page shows "Reload the page" after
 three seconds (`Module.onGraphicsLost`). `native.injectDeviceLoss` simulates a loss.
@@ -2319,7 +2322,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.input.key_chord` | `tryParseKeyChord("Ctrl+Shift+R")`: a chord's text as an ImGui key chord, or why it isn't one (`std::expected`; the scripts' `shortcut()`); `parseKeyChord(text, what)`: the same for a dev hotkey (the memory overlay's, the fresh reload's), logged and 0 when it can't be read |
 | `imlui.input.keyboard` | The on-screen keyboard's state (namespace `imlui::keyboard`, see [On-screen keyboard](#on-screen-keyboard)): `Options` (`InputType`, `Capitalize`, `ImeAction`, password, multi-line, signed), `request` / `requested` (the active text input's, this frame), `requestShow` / `takeShowRequest`, `focusNext` / `takeFocusNext` / `hopping` (the Next action), `setPlatformInset` / `setPlatformShown` / `hiddenBySystem` (the platform), `inject` / `injected` (dp; `native.injectKeyboard`), `beginFrame` (after `NewFrame`: the frame's inset, the editing stopped after a system hide), `inset` / `visible`, `reset` |
 | `imlui.input.drop_input` | What another program drags over the app (namespace `imlui::drop`): `over`, `leave`, `dropped` (the platform, `native.injectDrop`), `waiting` and `take` (`DragDrop`, once a frame), `wantDrops` / `unwantDrops` / `setWantHandler` (whether the system lets the user drop) |
-| `imlui.input.pointer_input` | Pen and touch beyond ImGui's mouse (namespace `imlui::pointer`): fed by the platform and the injectors (`penMotion`, `penAxis`, `penButton`, `penTouch`, `penProximity`, `touch`, `pinch`), read per frame (`penSamples`: one `PenSample` per pen update, `Down`/`Move`/`Up` while touching and `Hover` in range above the tablet, `pen` (with distance, slider and tangential pressure), `lastPenDown`, `touchSamples`, `fingers`, `pinchScale`); what is fed while frame N is current belongs to frame N + 1, like ImGui's input queue; the events of frames on which nothing asked only leave their state (an element that comes into view gets no earlier input) |
+| `imlui.input.pointer_input` | Pen and touch beyond ImGui's mouse (namespace `imlui::pointer`): fed by the platform and the injectors (`penMotion`, `penAxis`, `penButton`, `penTouch`, `penProximity`, `touch`, `pinch`), read per frame (`penSamples`: one `PenSample` per pen update, `Down`/`Move`/`Up` while touching and `Hover` in range above the tablet, `pen` (with distance, slider and tangential pressure), `lastPenDown`, `touchSamples`, `fingers`, `pinchScale`); what is fed while frame N is current belongs to frame N + 1, like ImGui's input queue; the events of frames on which nothing asked only leave their state (an element that comes into view gets no earlier input), and each contact has its number (`PenState::press`, `Finger::press`), so an element hidden during a stroke sees that it ended though the pen or a finger is down again |
 
 ### Color (`src/imlui/color/`)
 

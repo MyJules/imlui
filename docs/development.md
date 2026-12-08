@@ -430,7 +430,8 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 `smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.rerun`,
 `smoke.timer_quit`, `smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`, `smoke.device_lost.opengl`,
 `smoke.device_lost.gpu`, `smoke.device_removed`, `smoke.device_gone`, `smoke.modes`), the UI tests' watch mode
-(`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`, `ui_tests.watch_platform`), `window_icon_test.cpp`
+(`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`, `ui_tests.watch_platform`), `window_icon_test.cpp`,
+`window_recovery_test.cpp`
 and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
 labelled `gl`. Without a desktop session or a
 GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test presets, which also skip
@@ -716,6 +717,8 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   device while the app draws, with an image and a secondary window (`IMLUI_SMOKE_DEVICE_LOSS`, the `DEVICE_LOSS` option; see
   [Renderers](architecture.md#renderers)): `device_lost.*` simulate it, `device_removed` (Windows) removes the Direct3D 12
   device for real, and the app must go on with its image; `device_gone` never gets it back and must quit with an error.
+  `window_recovery_test.cpp` has what the window keeps over such a loss (simulated on a hidden `platform::Window`, SDL's
+  events pushed by `imlui.test.window_events`).
   An app can reuse
   `tests/smoke_run.cmake` for its own
   executable (`cmake -DEXE=... -DWORK=... -DEXPECT=... -P vendor/imlui/tests/smoke_run.cmake`).
@@ -1397,7 +1400,8 @@ scrolling a `ScrollView` and a `ListView` (the pressed button not clicking), a t
 stopping it, a `Slider` in a scroll view waiting for the drag to decide (and a tap applied on release), the mouse and
 the pen not drag-scrolling, the pen driving a slider and a button, a `Canvas`'s mouse, pen (pressure, tilt, eraser,
 barrel, three samples in one frame) and finger strokes, a pen stroke that starts beside it, the two-finger gesture,
-a canvas in a scroll view keeping its finger, the painter's pen fields, `native.pen()` / `native.touches()`, the
+a canvas in a scroll view keeping its finger, one hidden during a stroke that is lifted meanwhile, the painter's pen
+fields, `native.pen()` / `native.touches()`, the
 injectors' argument checks, and `imlui.input.pointer_input` itself (one sample per pen update, the frame a sample
 belongs to, fingers and the system pinch). It resets `pointer::reset()` and `touch::reset()` around each test (both
 are global, like ImGui's context). `touch_gestures_test.cpp` drives the follow-ups the same way: nested scroll views

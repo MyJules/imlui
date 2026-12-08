@@ -63,11 +63,17 @@ private:
     void gestureEvents(Frame& frame, ImVec2 origin, bool hovered);
 
     bool m_animated = false;
-    bool m_mouseStroke = false;           ///< the mouse is held down on the canvas
-    bool m_penStroke = false;             ///< the pen's tip went down on the canvas and hasn't lifted
-    bool m_mouseHover = false;            ///< the mouse hovers the canvas, unpressed (onPointerHovered was called)
-    bool m_penHover = false;              ///< the pen hovers the canvas in range, not touching
-    std::vector<std::uint64_t> m_fingers; ///< the fingers that went down on the canvas, in order
+    bool m_mouseStroke = false;   ///< the mouse is held down on the canvas
+    bool m_penStroke = false;     ///< the pen's tip went down on the canvas and hasn't lifted
+    std::uint64_t m_penPress = 0; ///< that contact (pointer::PenState::press)
+    bool m_mouseHover = false;    ///< the mouse hovers the canvas, unpressed (onPointerHovered was called)
+    bool m_penHover = false;      ///< the pen hovers the canvas in range, not touching
+    /// A finger that went down on the canvas: its id, and which of the id's touches (pointer::Finger::press).
+    struct Touching {
+        std::uint64_t id = 0;
+        std::uint64_t press = 0;
+    };
+    std::vector<Touching> m_fingers; ///< in the order they went down
     /// The last gesture frame: the fingers' centroid (ImGui coordinates), mean distance to it and the angle of the
     /// first two, for the changes since; `gestureFingers` 0 when there was none.
     ImVec2 m_gestureCenter{0.0f, 0.0f};
@@ -502,7 +508,15 @@ void Canvas::pointerEvents(Frame& frame, ImVec2 origin, ImVec2 size, bool hovere
     // The pen: a stroke starts with a Down sample on the canvas while ImGui's mouse (which the pen moves) is over it;
     // then every sample until the Up.
     // Hovering (in range, not touching), each hover sample over the canvas is onPointerHovered, until one isn't.
+    const auto penLifted = [&](pointer::PenState state) { // without an Up: where the pen is now
+        m_penStroke = false;
+        state.down = false;
+        state.pressure = 0.0f;
+        emit("onPointerReleased", penEvent(state, origin));
+    };
     for (const pointer::PenSample& sample : pointer::penSamples()) {
+        // Lifted and down again while the canvas was hidden: another stroke, begun elsewhere.
+        if (m_penStroke && sample.state.press != m_penPress) penLifted(sample.state);
         const bool on = onCanvas(pointer::toImGui(sample.state.x, sample.state.y));
         if (!m_penStroke) {
             if (sample.phase == pointer::PenPhase::Hover) {
@@ -511,6 +525,7 @@ void Canvas::pointerEvents(Frame& frame, ImVec2 origin, ImVec2 size, bool hovere
                 m_penHover = false; // a press ends the hover (without onPointerLeft)
                 if ((hovered || active) && on) {
                     m_penStroke = true;
+                    m_penPress = sample.state.press;
                     emit("onPointerPressed", penEvent(sample.state, origin));
                 }
             }
@@ -526,21 +541,34 @@ void Canvas::pointerEvents(Frame& frame, ImVec2 origin, ImVec2 size, bool hovere
         case pointer::PenPhase::Hover: break; // not while down
         }
     }
-    if (m_penStroke && !pointer::pen().down) { // lifted without an Up (the input was reset)
-        m_penStroke = false;
-        emit("onPointerReleased", penEvent(pointer::pen(), origin));
-    }
+    // The Up came while the canvas was hidden (or the input was reset).
+    if (m_penStroke && (!pointer::pen().down || pointer::pen().press != m_penPress)) penLifted(pointer::pen());
     if (m_penHover && !pointer::pen().inProximity) penHover(nullptr, origin, false);
 
     // The fingers: each one that lands on the canvas (the first one moves ImGui's mouse there; another one joins a
     // finger already on it) until it lifts.
-    for (const pointer::TouchSample& t : pointer::touchSamples()) {
+    // First those that lifted while the canvas was hidden (or the input was reset), down again elsewhere or not:
+    // neither down nor with an event on this frame.
+    const std::span<const pointer::Finger> down = pointer::fingers();
+    const std::span<const pointer::TouchSample> samples = pointer::touchSamples();
+    for (std::size_t i = 0; i < m_fingers.size();) {
+        const Touching finger = m_fingers[i];
+        if (std::ranges::contains(down, finger.press, &pointer::Finger::press) ||
+            std::ranges::contains(samples, finger.press, &pointer::TouchSample::press)) {
+            ++i;
+            continue;
+        }
+        m_fingers.erase(m_fingers.begin() + static_cast<std::ptrdiff_t>(i));
+        emit("onPointerReleased",
+             plainEvent(PointerKind::Touch, static_cast<lua::Integer>(finger.id), io.MousePos, origin, 0.0));
+    }
+    for (const pointer::TouchSample& t : samples) {
         const ImVec2 at = pointer::toImGui(t.x, t.y);
-        const auto it = std::ranges::find(m_fingers, t.id);
+        const auto it = std::ranges::find(m_fingers, t.press, &Touching::press);
         const auto id = static_cast<lua::Integer>(t.id);
         if (t.phase == pointer::TouchPhase::Down) {
             if (it == m_fingers.end() && onCanvas(at) && (hovered || active || !m_fingers.empty())) {
-                m_fingers.push_back(t.id);
+                m_fingers.push_back({t.id, t.press});
                 emit("onPointerPressed",
                      plainEvent(PointerKind::Touch, id, at, origin, static_cast<double>(t.pressure)));
             }
@@ -552,17 +580,6 @@ void Canvas::pointerEvents(Frame& frame, ImVec2 origin, ImVec2 size, bool hovere
                 emit("onPointerReleased", plainEvent(PointerKind::Touch, id, at, origin, 0.0));
             }
         }
-    }
-    // A finger that is gone without an event (the input was reset).
-    const std::span<const pointer::Finger> down = pointer::fingers();
-    for (std::size_t i = 0; i < m_fingers.size();) {
-        if (std::ranges::find(down, m_fingers[i], &pointer::Finger::id) != down.end()) {
-            ++i;
-            continue;
-        }
-        const auto id = static_cast<lua::Integer>(m_fingers[i]);
-        m_fingers.erase(m_fingers.begin() + static_cast<std::ptrdiff_t>(i));
-        emit("onPointerReleased", plainEvent(PointerKind::Touch, id, io.MousePos, origin, 0.0));
     }
     // Fingers drawing here aren't a scroll view's to take.
     const luaui::Node& n = frame.node();
@@ -620,8 +637,8 @@ void Canvas::gestureEvents(Frame& frame, ImVec2 origin, bool hovered) {
     const std::span<const pointer::Finger> down = pointer::fingers();
     std::vector<ImVec2> at;
     at.reserve(m_fingers.size());
-    for (const std::uint64_t id : m_fingers)
-        if (const auto it = std::ranges::find(down, id, &pointer::Finger::id); it != down.end())
+    for (const Touching& finger : m_fingers)
+        if (const auto it = std::ranges::find(down, finger.press, &pointer::Finger::press); it != down.end())
             at.push_back(pointer::toImGui(it->x, it->y));
     if (at.size() < 2) {
         m_gestureFingers = 0;
