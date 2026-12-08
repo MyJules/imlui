@@ -13,6 +13,7 @@ import std;
 
 import imlui.platform.atomic_file;
 import imlui.platform.pref_path;
+import imlui.platform.utf8;
 
 export namespace imlui {
 
@@ -86,41 +87,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-/// Whether `s` is well-formed UTF-8 (no overlong forms, surrogates or code points past U+10FFFF).
-bool validUtf8(std::string_view s) {
-    for (std::size_t i = 0; i < s.size();) {
-        const auto b = static_cast<unsigned char>(s[i]);
-        std::size_t n = 0;
-        char32_t cp = 0;
-        if (b < 0x80) {
-            ++i;
-            continue;
-        }
-        if (b >= 0xC2 && b <= 0xDF) {
-            n = 1;
-            cp = b & 0x1Fu;
-        } else if (b >= 0xE0 && b <= 0xEF) {
-            n = 2;
-            cp = b & 0x0Fu;
-        } else if (b >= 0xF0 && b <= 0xF4) {
-            n = 3;
-            cp = b & 0x07u;
-        } else {
-            return false;
-        }
-        for (std::size_t k = 1; k <= n; ++k) {
-            if (i + k >= s.size()) return false;
-            const auto c = static_cast<unsigned char>(s[i + k]);
-            if ((c & 0xC0u) != 0x80u) return false;
-            cp = (cp << 6) | (c & 0x3Fu);
-        }
-        if ((n == 2 && cp < 0x800) || (n == 3 && (cp < 0x10000 || cp > 0x10FFFF)) || (cp >= 0xD800 && cp <= 0xDFFF))
-            return false;
-        i += n + 1;
-    }
-    return true;
-}
-
 char asciiUpper(char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; }
 
 /// Whether `name` is one of the device names Windows reserves in every folder, with or without an extension
@@ -141,7 +107,7 @@ std::string componentProblem(std::string_view name, std::string_view what) {
     if (name.empty()) return std::format("{} is empty", what);
     if (name.size() > Storage::maxNameBytes)
         return std::format("{} is longer than {} bytes", what, Storage::maxNameBytes);
-    if (!validUtf8(name)) return std::format("{} isn't valid UTF-8", what);
+    if (!platform::validUtf8(name)) return std::format("{} isn't valid UTF-8", what);
     if (name == "." || name == "..") return std::format("{} {} would leave the folder", what, quoted());
     for (const char c : name) {
         if (c == '/' || c == '\\')

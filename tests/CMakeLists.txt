@@ -215,6 +215,24 @@ set_tests_properties(lua_definitions.imlui_smoke_host PROPERTIES TIMEOUT 120)
 add_test(NAME android.constants
          COMMAND ${CMAKE_COMMAND} -DSOURCE=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/android_constants.cmake)
 
+# The notifications on Linux, through a D-Bus session and a notification server of the test's own, where the machine has
+# what they take (dbus-run-session; Python with its dbus and gi modules).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_program(IMLUI_DBUS_RUN_SESSION dbus-run-session DOC "For the linux_notifications test")
+    find_program(IMLUI_DBUS_PYTHON python3 DOC "Python with the dbus and gi modules, for the linux_notifications test")
+    mark_as_advanced(IMLUI_DBUS_RUN_SESSION IMLUI_DBUS_PYTHON)
+    if(IMLUI_DBUS_RUN_SESSION AND IMLUI_DBUS_PYTHON)
+        execute_process(COMMAND ${IMLUI_DBUS_PYTHON} -c "import dbus, dbus.mainloop.glib, gi.repository.GLib"
+                        RESULT_VARIABLE dbus_python_result OUTPUT_QUIET ERROR_QUIET)
+        if(dbus_python_result EQUAL 0)
+            add_test(NAME linux_notifications
+                     COMMAND ${IMLUI_DBUS_RUN_SESSION} -- ${IMLUI_DBUS_PYTHON}
+                             ${CMAKE_CURRENT_SOURCE_DIR}/linux_notifications_run.py $<TARGET_FILE:imlui_tests>)
+            set_tests_properties(linux_notifications PROPERTIES TIMEOUT 60)
+        endif()
+    endif()
+endif()
+
 # The UI test runner end to end (ui_app/CMakeLists.txt): a small app and its scripted UI tests, through
 # imlui_add_ui_tests (label `uitest`), and a runner whose tests fail on purpose.
 add_subdirectory(ui_app)

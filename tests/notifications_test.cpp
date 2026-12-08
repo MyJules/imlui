@@ -406,3 +406,18 @@ TEST_F(LuaNotificationsTest, ErrorsAreRaisedAtTheCallersLine) {
                 ":2: notify: permission 'notifications' isn't declared: add it to imlui_add_app's PERMISSIONS");
     EXPECT_TRUE(m_platform.shownList.empty());
 }
+
+#if defined(__linux__) && !defined(__ANDROID__)
+// The platform's own side on Linux, with the notification server of linux_notifications_run.py on a session bus of its
+// own, which checks what arrives (the ctest linux_notifications). libdbus ends the process over a string that isn't UTF-8.
+TEST(LinuxNotifications, TextThatIsntUtf8IsRepaired) {
+    if (!std::getenv("IMLUI_TEST_NOTIFICATION_SERVER")) GTEST_SKIP() << "run by linux_notifications_run.py";
+    const pn::AppIdentity app{.id = "imlui.test.notifications",
+                              .displayName = "imlui \xFF test",
+                              .iconPng = {},
+                              .dataDir = {}};
+    ASSERT_TRUE(pn::initialize(app, {}));
+    EXPECT_TRUE(pn::show({.tag = "a", .title = "caf\xE9", .text = "\xC3\xA9 and \xF0\x9F"}));
+    pn::shutdown();
+}
+#endif
