@@ -1181,6 +1181,28 @@ TEST_F(ListViewScrollTest, AHeldDelegateInALongRunOfHiddenItemsKeepsRendering) {
 
 // ------------------------------------------------------------ handlers that change the tree while it renders
 
+// A handler that sets (or unsets) the ScrollView's `color` while its content renders: the surface the view pushed for
+// its content is popped, and no other (the one of the Card it is in).
+TEST_F(ListViewScrollTest, AColorChangedByTheContentLeavesTheSurfacesBalanced) {
+    for (const char* change : {"nil, '#ff0000'", "'#ff0000', nil"}) {
+        SCOPED_TRACE(change);
+        run(std::string{"before, after = "} + change + R"(
+            above, below = StackProbe {}, StackProbe {}
+            view = ScrollView { height = 50, color = before,
+                                -- A prop written reaches the view at its next render, or with a method called on it.
+                                Emitter { onRender = function() view.color = after; view:scrollToTop() end } }
+            root = Card { width = 300, above, view, below })");
+        const std::size_t depth = md::surfaceDepth();
+        m_h.renderFrame("root");
+        EXPECT_EQ(md::surfaceDepth(), depth);
+        StackProbe* above = m_h.instance<StackProbe>("above");
+        StackProbe* below = m_h.instance<StackProbe>("below");
+        EXPECT_EQ(above->surfaces(), depth + 1);
+        EXPECT_EQ(below->surfaces(), above->surfaces());
+    }
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 // A sibling's handler that removes the TopAppBar above it, collected before the page below renders: the page's report
 // (and the end of the parent's render) wrote into the destroyed bar. The link stays, for the page to claim, without
 // one.
