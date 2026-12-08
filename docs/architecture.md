@@ -1817,8 +1817,9 @@ a working order.
 | Blobs | each file's stored bytes |
 
 `parsePak` validates everything before use: the magic and version, a canonical folder mount point, normalized unique
-paths, blobs inside the archive and not overlapping, and caps on path length and total sizes. A truncated, corrupt or
-hostile archive is rejected with a reason instead of being read out of bounds (details: `imlui.resources.pak_format`).
+paths, blobs inside the archive and not overlapping, and caps on path and mount point length and total sizes. A
+truncated, corrupt or hostile archive is rejected with a reason instead of being read out of bounds (details:
+`imlui.resources.pak_format`).
 
 Building archives:
 

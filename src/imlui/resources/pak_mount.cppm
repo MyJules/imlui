@@ -159,24 +159,23 @@ std::optional<std::string> PakMount::readMountPoint(const fs::path& file, std::s
         name.assign(u8.begin(), u8.end());
         std::ifstream in{file, std::ios::binary};
         if (!in) return failed("can't read it");
-        // The fixed part, then as much of the mount point as its length says (less when the file ends first: the
-        // parse reports a truncated header).
+        // The fixed part, then the mount point, when its length is one the parse takes: any file may lie next to the
+        // executable under a .pak name, and the four bytes there say anything up to 4 GiB. (Less when the file ends
+        // first: the parse reports a truncated header.)
         std::vector<std::byte> head(pakHeaderFixedSize);
-        in.read(reinterpret_cast<char*>(head.data()), static_cast<std::streamsize>(head.size()));
-        head.resize(static_cast<std::size_t>(in.gcount()));
+        const auto read = [&](std::size_t from) {
+            in.read(reinterpret_cast<char*>(head.data() + from), static_cast<std::streamsize>(head.size() - from));
+            head.resize(from + static_cast<std::size_t>(in.gcount()));
+        };
+        read(0);
         if (head.size() == pakHeaderFixedSize) {
             std::size_t length = 0;
             for (std::size_t i = 0; i < 4; ++i)
                 length |= std::to_integer<std::size_t>(head[pakHeaderFixedSize - 4 + i]) << (8 * i);
-            std::error_code ec;
-            const std::uintmax_t size = fs::file_size(file, ec);
-            if (ec) return failed("can't read it");
-            // The file may have shrunk since the read (below the header even): nothing more to read then.
-            const std::uintmax_t rest = size > pakHeaderFixedSize ? size - pakHeaderFixedSize : 0;
-            length = static_cast<std::size_t>(std::min<std::uintmax_t>(length, rest));
-            head.resize(pakHeaderFixedSize + length);
-            in.read(reinterpret_cast<char*>(head.data() + pakHeaderFixedSize), static_cast<std::streamsize>(length));
-            head.resize(pakHeaderFixedSize + static_cast<std::size_t>(in.gcount()));
+            if (length <= pakMaxPathLength) {
+                head.resize(pakHeaderFixedSize + length);
+                read(pakHeaderFixedSize);
+            }
         }
         std::string reason;
         auto point = parsePakMountPoint(head, &reason);
