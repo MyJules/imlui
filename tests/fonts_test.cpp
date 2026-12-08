@@ -999,12 +999,14 @@ TEST(FontCheck, GlyphOutlinesAreReadLikeStbTruetype) {
     EXPECT_EQ(problem({"", glyphHeader(1).u16(0).u16(100).u8(1).u16(0).u16(0).s}), broken); // instructions
     EXPECT_EQ(problem({"", glyphHeader(100).u16(0).u16(0).s}), broken);                     // end points
     EXPECT_EQ(problem({"", glyphHeader(1).u16(0xFFFF).u16(0).u8(1).u16(0).u16(0).s}), broken); // 65536 points
-    // A contour that starts off the curve also reads the next point: in a glyph that is drawn, the last contour
-    // can't be a lone point off the curve. Fonts have such glyphs with an empty box as placeholders (Calibri,
-    // Consolas): ImGui never draws those, nor decodes them, unless a drawn composite glyph uses one.
-    const std::string lone = simpleGlyph({2, 3}, {true, true, true, false});
-    const std::string placeholder = glyphHeader(1, {0, 0, 0, 0}).s + simpleGlyph({0}, {false}).substr(10);
-    EXPECT_EQ(problem({"", lone}), broken);
+    // A contour that starts off the curve also reads the next point, unless it ends there: a lone point off the curve
+    // is fine (fonts have such glyphs as placeholders: Calibri, Consolas). One said to go on past the last point isn't,
+    // in a glyph that is drawn: with an empty box ImGui never decodes it, unless a drawn composite glyph uses it.
+    EXPECT_EQ(problem({"", simpleGlyph({2, 3}, {true, true, true, false})}), accepted);
+    EXPECT_EQ(problem({"", simpleGlyph({0}, {false}), compositeGlyph({1})}), accepted);
+    const std::string past = simpleGlyph({2, 9, 3}, {true, true, true, false});
+    const std::string placeholder = glyphHeader(3, {0, 0, 0, 0}).s + past.substr(10);
+    EXPECT_EQ(problem({"", past}), broken);
     EXPECT_EQ(problem({"", placeholder}), accepted);
     EXPECT_EQ(problem({"", placeholder, compositeGlyph({1})}), "the outline of glyph 2 is broken");
     EXPECT_EQ(problem({"", simpleGlyph({0, 3}, {false, true, true, true})}), accepted);
@@ -1052,6 +1054,14 @@ TEST(FontCheck, GlyphOutlinesAreReadLikeStbTruetype) {
     EXPECT_EQ(problem({"", far, compositeGlyph({1}, 0, {}, 3000)}), "the outline of glyph 2 moves a part out of range");
     EXPECT_EQ(problem({"", far, compositeGlyph({1}, 0x08, {0x7FFF})}),
               "the outline of glyph 2 moves a part out of range");
+    // A scale applies once, to the part and not to its offset: half of 30000 moved by 20000 doesn't fit, twice 10000
+    // does. With SCALED_COMPONENT_OFFSET (0x800) alone, without UNSCALED_COMPONENT_OFFSET (0x1000), to the offset too.
+    const std::string outOfRange = "the outline of glyph 2 moves a part out of range";
+    const std::string near = glyphHeader(1).u16(0).u16(0).u8(0x01).u16(10000).u16(0).s;
+    EXPECT_EQ(problem({"", far, compositeGlyph({1}, 0x08, {0x2000}, 20000)}), outOfRange);
+    EXPECT_EQ(problem({"", near, compositeGlyph({1}, 0x08, {0x7FFF})}), accepted);
+    EXPECT_EQ(problem({"", far, compositeGlyph({1}, 0x0808, {0x2000}, 20000)}), accepted);
+    EXPECT_EQ(problem({"", far, compositeGlyph({1}, 0x1808, {0x2000}, 20000)}), outOfRange);
 
     // The box ImGui sizes a glyph's bitmap by: not inverted, nor more than 8 times the font's size (1000 units here); a
     // flat one, 4 times the other way, 14 times.
@@ -1090,8 +1100,8 @@ TEST(FontCheck, OnlyGlyphsImGuiCanDrawAreChecked) {
     // the font lacks. So a glyph nothing maps to is never measured, decoded or drawn, unless a composite glyph that
     // is drawn uses it: real fonts have broken glyphs nothing reaches (Linux Biolinum's glyph 349).
     const std::string triangle = simpleGlyph({2});
-    const std::string lone = simpleGlyph({2, 3}, {true, true, true, false}); // reads past stb_truetype's vertices
-    const std::string cut = triangle.substr(0, triangle.size() - 2);         // a y coordinate short
+    const std::string past = simpleGlyph({2, 9, 3}, {true, true, true, false}); // reads past stb_truetype's vertices
+    const std::string cut = triangle.substr(0, triangle.size() - 2);            // a y coordinate short
     const std::string inverted = glyphHeader(1, {100, 0, 0, 100}).s + triangle.substr(10);
     const std::string riser = contourGlyph({{0, -100, true}, {100, -300, true}, {200, 10, true}}, {0, -300, 300, 0});
     const auto problem = [](const std::vector<std::uint32_t>& mapped, const std::vector<std::string>& outlines) {
@@ -1101,10 +1111,10 @@ TEST(FontCheck, OnlyGlyphsImGuiCanDrawAreChecked) {
     const std::string accepted = "(accepted)";
 
     // Glyph 2 is broken in each way the outline checks catch: harmless while nothing maps to it.
-    for (const auto& broken : {lone, cut, inverted, riser, compositeGlyph({2}), compositeGlyph({7, 2})})
+    for (const auto& broken : {past, cut, inverted, riser, compositeGlyph({2}), compositeGlyph({7, 2})})
         EXPECT_EQ(problem({1}, {"", triangle, broken}), accepted);
     // Mapped from a code point, it is rejected.
-    EXPECT_EQ(problem({1, 2}, {"", triangle, lone}), "the outline of glyph 2 is broken");
+    EXPECT_EQ(problem({1, 2}, {"", triangle, past}), "the outline of glyph 2 is broken");
     EXPECT_EQ(problem({1, 2}, {"", triangle, cut}), "the outline of glyph 2 is broken");
     EXPECT_EQ(problem({1, 2}, {"", triangle, inverted}), "the outline of glyph 2 has an inverted box");
     EXPECT_EQ(problem({1, 2}, {"", triangle, riser}), "the outline of glyph 2 rises above its box");
@@ -1112,14 +1122,14 @@ TEST(FontCheck, OnlyGlyphsImGuiCanDrawAreChecked) {
     // So it is when only a drawn composite glyph uses it (its box and its rise don't matter there: a part's box is
     // never used, and the composite glyph's outline is what is drawn).
     EXPECT_EQ(problem({1}, {"", compositeGlyph({2}), cut}), "the outline of glyph 2 is broken");
-    EXPECT_EQ(problem({1}, {"", compositeGlyph({2}), lone}), "the outline of glyph 1 is broken");
+    EXPECT_EQ(problem({1}, {"", compositeGlyph({2}), past}), "the outline of glyph 1 is broken");
     EXPECT_EQ(problem({1}, {"", compositeGlyph({3}), "", compositeGlyph({2, 3})}),
               "the outline of glyph 3 contains itself");
     EXPECT_EQ(problem({1}, {"", compositeGlyph({2}), inverted}), accepted);
 
     // Glyph 0: never drawn by itself, even when the character map names it, only as a part.
     EXPECT_EQ(problem({1}, {cut, triangle}), accepted);
-    EXPECT_EQ(problem({0, 1, 0}, {lone, triangle}), accepted);
+    EXPECT_EQ(problem({0, 1, 0}, {past, triangle}), accepted);
     EXPECT_EQ(problem({1}, {cut, compositeGlyph({0})}), "the outline of glyph 0 is broken");
 }
 

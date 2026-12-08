@@ -436,8 +436,8 @@ struct Shape {
     std::uint64_t vertices = 0; ///< how many it returns
     std::uint64_t work = 0;     ///< vertices allocated, decoded, copied and transformed on the way, parts included
     std::size_t levels = 0;     ///< levels of composite glyphs inside it
-    /// Decoding it reads past stb_truetype's vertex array (a last contour of one point off the curve): harmless
-    /// unless the glyph is drawn.
+    /// Decoding it reads past stb_truetype's vertex array (a contour that starts at the last point, off the curve, and
+    /// is said to go on): harmless unless the glyph is drawn.
     bool readsPast = false;
     /// A box around every coordinate of the vertices, control points included (a line's control point is (0, 0), so
     /// the box always holds it).
@@ -575,10 +575,10 @@ private:
         if (!coordinates(2, 16, s.minX, s.maxX) || !coordinates(4, 32, s.minY, s.maxY)) return broken();
 
         // The vertices, counted the way stb_truetype makes them. A contour starts at point 0 and after each end
-        // point. One that starts off the curve looks at its next point too: for a last contour of one point off the
-        // curve, that is past stb_truetype's array (fonts have such glyphs with an empty box, as placeholders; they
-        // are never drawn). No more contours start than there are end points (the last one ends the points), so the
-        // vertices fit the points + 2 * contours it allocates.
+        // point. One that starts off the curve looks at its next point too, unless its end point says it ends there:
+        // for one that starts at the last point and ends, by an end point out of order, after it, that is past
+        // stb_truetype's array. No more contours start than there are end points (the last one ends the points), so
+        // the vertices fit the points + 2 * contours it allocates.
         std::size_t vertices = 0, contour = 0, nextStart = 0;
         bool wasOff = false, startOff = false;
         const auto close = [&] { vertices += startOff && wasOff ? 2 : 1; };
@@ -586,7 +586,9 @@ private:
             const bool on = (m_flags[i] & 1) != 0;
             if (i == nextStart) {
                 if (i != 0) close();
-                startOff = !on;
+                if (contour >= contours) return broken(); // can't happen (see above); keeps this inside endPts
+                const std::size_t end = m_r.u16(endPts + 2 * contour);
+                startOff = !on && i < end;
                 if (startOff) {
                     if (i + 1 >= points)
                         s.readsPast = true; // what it reads there decides; either way this is the last point
@@ -595,8 +597,7 @@ private:
                 }
                 ++vertices;
                 wasOff = false;
-                if (contour >= contours) return broken(); // can't happen (see above); keeps this inside endPts
-                nextStart = std::size_t{m_r.u16(endPts + 2 * contour)} + 1;
+                nextStart = end + 1;
                 ++contour;
             } else if (!on) {
                 if (wasOff) ++vertices;
@@ -665,17 +666,21 @@ private:
             s.readsPast = s.readsPast || p.readsPast;
             s.work += p.work;
             if (p.vertices == 0) continue;
-            // Each coordinate pair (x, y) of a vertex becomes ((short)(m * (a x + c y + e)), (short)(n * (b x + d y +
-            // f))) (sic: the scale is applied twice), and a float-to-int conversion out of range is undefined. The
-            // extremes of an affine map over the part's box lie at its corners.
+            // Each coordinate pair (x, y) of a vertex becomes ((short)(a x + c y + e), (short)(b x + d y + f)), and a
+            // float-to-int conversion out of range is undefined. The offset (e, f) is scaled too when the flags say so
+            // (SCALED_COMPONENT_OFFSET without UNSCALED_COMPONENT_OFFSET). The extremes of an affine map over the
+            // part's box lie at its corners.
             std::array<double, 6> t{};
             for (std::size_t k = 0; k < t.size(); ++k)
                 t[k] = static_cast<double>(mtx[k]);
-            const double m = std::sqrt(t[0] * t[0] + t[1] * t[1]), n = std::sqrt(t[2] * t[2] + t[3] * t[3]);
+            if ((flags & (1 << 11)) && !(flags & (1 << 12))) {
+                t[4] *= std::sqrt(t[0] * t[0] + t[1] * t[1]);
+                t[5] *= std::sqrt(t[2] * t[2] + t[3] * t[3]);
+            }
             constexpr double limit = 32767.0; // a margin below 32768 for float rounding
             for (const std::int32_t x : {p.minX, p.maxX}) {
                 for (const std::int32_t y : {p.minY, p.maxY}) {
-                    const double tx = m * (t[0] * x + t[2] * y + t[4]), ty = n * (t[1] * x + t[3] * y + t[5]);
+                    const double tx = t[0] * x + t[2] * y + t[4], ty = t[1] * x + t[3] * y + t[5];
                     if (std::abs(tx) > limit || std::abs(ty) > limit)
                         return problem(glyph, "moves a part out of range");
                     s.minX = std::min(s.minX, static_cast<std::int32_t>(std::floor(tx)));
