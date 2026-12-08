@@ -34,6 +34,11 @@ test("t:setDate: a local date in a time zone", function(t)
     expect(os.time(tt)):eq(os.time({ year = 2027, month = 1, day = 1, hour = 0 }))
     expect({ tt.year, tt.month, tt.day }):eq({ 2027, 1, 1 })
     expect(os.time({ year = 2026, month = 12, day = 6 })):eq(1796558850 - 3600 - 7 * 60 - 30) -- hour 12 by default
+    -- Numbers as text, as Lua's own takes them (what string.match gives).
+    expect(os.time({ year = "2026", month = "12", day = "06", hour = "13", min = "07", sec = "30.0" })):eq(1796558850)
+    expect(os.date("%H:%M", "1796558850")):eq("13:07")
+    expect(function() os.time({ year = 2026, month = "May", day = 1 }) end):raises("field 'month' is not an integer")
+    expect(function() os.time({ year = 2026, month = "1.5", day = 1 }) end):raises("field 'month' is not an integer")
     t:wait(1000)
     expect(os.date("%H:%M:%S")):matches("^13:07:3[12]$") -- 31 headless; the real clock in watch mode may be later
 end)

@@ -1337,9 +1337,10 @@ Both are kept by the DSL (`src/resources/imlui/_dsl/elements.lua`). C++ calls el
     each one with the room of its biggest crowd of dead entries, and that room grew with the heap (`imlui.anchors` at
     4096 slots holding 4). A table below a quarter full is resized to what it holds (`lua::compactHash`,
     `imlui_lua_compacthash`).
-  - The constructor (`finishElement`) links its children (positional, `menu` / `menuBar` / `header` / `otherwise`,
-    the elements of a list-valued `actions` (`LIST_CHILD_KEYS`, a `Dialog`'s), a `Responsive`'s classes) to its *holder*: itself, or for an inline container its own parent, so inline
-    containers are skipped. When an inline container gets a parent, its children are re-linked.
+  - The constructor (`finishElement`) links its children (positional, `menu` / `menuBar` / `header` / `content` /
+    `otherwise`, the elements of a list-valued `actions` (`LIST_CHILD_KEYS`, a `Dialog`'s), a `Responsive`'s classes) to
+    its *holder*: itself, or for an inline container its own parent, so inline containers are skipped. When an inline
+    container gets a parent, its children are re-linked.
   - Most elements skip `finishElement`: a constructor of a registered type called with a fresh table (no
     metatable, none of `parent`, `__list`, `__box`, `__inline` or the element-valued keys above: `PLAIN_PATH_KEYS`)
     makes one C++ call, `types.build(props, name, linkChild)` (`libBuild` in `src/imlui/types/registry.cppm`). It reads

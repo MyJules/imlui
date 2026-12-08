@@ -317,9 +317,9 @@ end
 
 -- Calls f(child) for the children element `el` holds now, in the order the renderer draws them: a window's menu bar,
 -- a header, what an inline container shows (a Repeater's delegates, a Loader's item, a Responsive's item then its
--- other classes, a ListView's delegates), the positional children (an If's), `otherwise`, a context `menu`. Read
--- with rawget only, as the DSL keeps them (forEachChild in imlui/_dsl/elements.lua): nothing is called, built or
--- remembered.
+-- other classes, a ListView's delegates), the positional children (an If's), a NavigationSuite's `content`,
+-- `otherwise`, a context `menu`. Read with rawget only, as the DSL keeps them (forEachChild in
+-- imlui/_dsl/elements.lua): nothing is called, built or remembered.
 local function eachChild(el, f)
     local function one(c)
         if isElement(c) then f(c) end
@@ -349,6 +349,7 @@ local function eachChild(el, f)
         end
     end
     for i = 1, native.lastIndex(el) do one(rawget(el, i)) end -- a nil among them skipped, as the renderer does
+    one(rawget(el, "content"))
     one(rawget(el, "otherwise"))
     one(rawget(el, "menu"))
     local actions = rawget(el, "actions") -- a list of elements (a Dialog's)

@@ -88,7 +88,7 @@ drag and drop and their handlers for the visual ones only).
 | `windowDrag` | bool | `false` | *Visual elements.* `true`: the element's rect is a **drag area** of a window without the system title bar ([`ApplicationWindow { titleBar = false }`](#applicationwindow)). A press there where nothing inside takes the pointer (a `Button`, a `TextField`, any control: an item ImGui reports hovered) moves the window, a double click maximizes or restores it, and a drag to a screen edge snaps it, as on a system title bar: the OS does all of it, through the window's hit test, which reads the drag areas the last frame rendered (see [Architecture](architecture.md#windows-without-a-title-bar)). Only the part in view counts (clipped by its window); none while the element exits; it stops being one on the frame it stops rendering or turns `false`. A [`TitleBar`](#titlebar) is one by itself. In a window with the system title bar it does nothing. |
 | `dragValue` | any | — | *Visual elements.* The element can be dragged to another one inside the app, as this value (a binding is read when the drag starts; `nil` or `false`: it can't be dragged). With `dragPreview`, `dragging` and `onDraggingChanged`: see [Drag and drop](#drag-and-drop). |
 | `onDropped` | function | — | *Visual elements.* `onDropped(self, drop)`: things can be dropped on the element, files and text from other programs and other elements' `dragValue`. With `onDragOver`, `dropHovered` and `onDropHoverChanged`: see [Drag and drop](#drag-and-drop). |
-| `tooltip` | string | — | A plain tooltip (inverse surface colors, `bodySmall`) on hover, also while disabled, placed at the element (centered on it, 4dp above it, below it when the window has no room above; it doesn't follow the mouse), and on an element with a common `onClicked` while Tab focuses it. None inside an exiting element. Read only while the element is hovered (or focused): a binding that formats the text costs nothing otherwise. |
+| `tooltip` | string | — | A plain tooltip (inverse surface colors, `bodySmall`) on hover, also while disabled, placed at the element (centered on it, 4dp above it, below it when the window has no room above; it doesn't follow the mouse), and on an element with a common `onClicked` while Tab focuses it. None for an empty text (a binding that returns `nil` or `""`) or inside an exiting element. Read only while the element is hovered (or focused): a binding that formats the text costs nothing otherwise. |
 | `tooltipAppearance` | string | `"normal"` | The tooltip's look: `"normal"` or `"inverted"` (Fluent 2's inverted tooltip, dark in both themes; see [Theming](theming.md#the-fluent-design)). Material's plain tooltip is already the inverse surface, so it draws both alike. Another value is reported, and `"normal"` is used. Read with `tooltip`, only while it shows. |
 | `opacity` | number | `1` | *Visual elements.* 0 to 1 (clamped; a string Lua reads as a number, `"0.5"`, counts as that number, as for the sizes; anything else, or a value that isn't finite, counts as unset): fades everything the element draws, its child windows (`Card`, `ScrollView`, a `Box`'s layers) included. Nested opacities multiply. At `0` the element still lays out, renders and takes input: it is only invisible, so a transition can fade it in (use `visible = false` to remove it). |
 | `offsetX`, `offsetY` | number | `0` | *Visual elements.* dp: moves what the element draws, right and down (at most 1e6 either way). See the notes below the table. |
@@ -1092,14 +1092,14 @@ held half a second after it stops and then faded out in a quarter of one. The th
 nothing; the view still scrolls. The rest of this paragraph is about bars.
 Children that fill the width (the default for most) never make it wider, and content exactly as tall as the view
 less its `padding` (a 56dp list row with `padding = 12` round 32dp of content) shows no vertical scrollbar at any zoom:
-the padding is in whole pixels (truncated, like ImGui's own sizes). A zoom step, or a vertical scrollbar appearing, can
-show a horizontal scrollbar for the one frame before the content is laid out again. The mouse wheel scrolls vertically,
-Shift + wheel (or a horizontal wheel, a touchpad) horizontally. A view that scrolls **only sideways** (a row of cards,
-chips or hours) takes the plain wheel too, while the mouse is over it: a notch down scrolls it to the right (as far as a
-notch scrolls a page down), up to the left. At its end in the wheel's direction the wheel goes on to the view around
-it, once ImGui lets go of the row (a moment after the last notch, or when the mouse moves); a wheel already scrolling
-the page keeps scrolling the page as the row slides under the mouse. Ctrl + wheel still zooms, and a touch screen
-still drags.
+the padding is in whole pixels (truncated, like ImGui's own sizes). When the view gets less room (a vertical scrollbar
+appears, it is made narrower), the content is laid out in it before a horizontal scrollbar shows. The mouse wheel
+scrolls vertically, Shift + wheel (or a horizontal wheel, a touchpad) horizontally. A view that scrolls **only
+sideways** (a row of cards, chips or hours) takes the plain wheel too, while the mouse is over it: a notch down scrolls
+it to the right (as far as a notch scrolls a page down), up to the left. At its end in the wheel's direction the wheel
+goes on to the view around it, once ImGui lets go of the row (a moment after the last notch, or when the mouse moves); a
+wheel already scrolling the page keeps scrolling the page as the row slides under the mouse. Ctrl + wheel still zooms,
+and a touch screen still drags.
 
 A ScrollView **keeps its scroll position when it moves**. When the same element is rendered somewhere else (under
 another parent, for example after a [`Responsive`](lua-api.md#responsive--compact-medium-expanded-large-extralarge-)

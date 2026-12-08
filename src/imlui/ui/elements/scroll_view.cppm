@@ -238,6 +238,20 @@ namespace {
 /// restore is repeated for a few frames (until it sticks).
 constexpr int restoreAttempts = 4;
 
+/// How wide the content of the window `window` (its ImGuiWindow::ID) was when it was last laid out, and the room it had
+/// for it then (pixels, without the padding); nullopt when there is no such window.
+struct LaidOutWidth {
+    float content = 0.0f, room = 0.0f;
+};
+std::optional<LaidOutWidth> laidOutWidth(ImGuiID window) {
+    const ImGuiWindow* w = window != 0 ? ImGui::FindWindowByID(window) : nullptr;
+    if (!w) return std::nullopt;
+    // As ImGui measures it when the window begins: a window that was clipped away keeps its last size.
+    const bool skipped = w->Hidden && w->HiddenFramesCannotSkipItems == 0 && w->HiddenFramesCanSkipItems > 0;
+    const float content = skipped ? w->ContentSize.x : std::trunc(w->DC.CursorMaxPos.x - w->DC.CursorStartPos.x);
+    return LaidOutWidth{.content = content, .room = w->InnerRect.GetWidth() - 2.0f * w->WindowPadding.x};
+}
+
 bool near(float a, float b) { return a - b < 0.5f && b - a < 0.5f; }
 
 /// Pull to refresh: the indicator's travel (dp) at which a release refreshes, where it rests while refreshing, and how
@@ -379,8 +393,14 @@ void ScrollView::render(Frame& frame) {
     // than the view shows a horizontal scrollbar, as content taller shows a vertical one.
     // Not scrollable: no scrollbars, and the wheel goes to the view it is in.
     // `scrollbars` other than bars: no ImGui scrollbars (an overlay thumb is drawn instead, drawScrollIndicator).
-    const ImGuiWindowFlags wf = m_scrollable ? ImGuiWindowFlags_HorizontalScrollbar | scrollbarFlags(m_scrollbars)
-                                             : ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+    ImGuiWindowFlags wf = m_scrollable ? ImGuiWindowFlags_HorizontalScrollbar | scrollbarFlags(m_scrollbars)
+                                       : ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+    // ImGui compares the content's width of last frame with the room of this one, which may be less (a vertical
+    // scrollbar appears, the view gets narrower): content that fills the width would show a horizontal scrollbar for a
+    // frame. So content that fit gets none yet, and is laid out in the new room first (the frame requested below).
+    const std::optional<LaidOutWidth> before = track ? laidOutWidth(m_childWindow) : std::nullopt;
+    const bool fitted = m_scrollable && before && before->content <= before->room;
+    if (fitted) wf &= ~ImGuiWindowFlags_HorizontalScrollbar;
     if (m_restoreContent.x > 0.0f || m_restoreContent.y > 0.0f) {
         // A view restoreUiState() gave a scroll: its new window starts with the content size its predecessor had,
         // so the scroll isn't clamped to nothing on its first frame (once: ImGui measures it from then on).
@@ -434,9 +454,11 @@ void ScrollView::render(Frame& frame) {
             m_scroll = now;
         }
         notifyScroll();
-        // A scrollbar that came or went changes the room the content has: lay it out again (frames are on demand),
-        // so a horizontal scrollbar shown for the one frame a vertical one appeared doesn't stay.
+        // A scrollbar that came or went changes the room the content has: lay it out again (frames are on demand). So
+        // does content that fit and doesn't now: the next frame shows whether it needs a horizontal scrollbar.
         if (window->ScrollbarX != m_scrollbarX || window->ScrollbarY != m_scrollbarY) frame.requestFrame();
+        if (fitted && window->InnerRect.GetWidth() - 2.0f * window->WindowPadding.x < before->content)
+            frame.requestFrame();
         m_scrollbarX = window->ScrollbarX;
         m_scrollbarY = window->ScrollbarY;
     }

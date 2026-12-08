@@ -150,8 +150,8 @@ Card { variant = "outlined",
 ```
 
 - The constructor of a container sets it for its children: positional children, and the element props it renders
-  (`menu`, `menuBar`, `header`, `otherwise`, a `Responsive`'s classes). Children are built first, so `parent` is
-  set once the container's constructor runs, not while the child's own does. Positional children are taken up to
+  (`menu`, `menuBar`, `header`, `content`, `otherwise`, a `Responsive`'s classes). Children are built first, so `parent`
+  is set once the container's constructor runs, not while the child's own does. Positional children are taken up to
   the largest positive integer index, as the renderer takes them (not `#t`, whose border in a table with holes is
   Lua's choice: `#{ a, nil, b }` is 1 in Lua 5.5), so a child after a `nil` (an unset variable) gets its parent too.
 - **Inline containers are skipped**, as in QML: a child of a `Repeater`, `If`, `Loader` or `Responsive` gets the

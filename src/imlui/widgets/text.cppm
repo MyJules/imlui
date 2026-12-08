@@ -54,7 +54,8 @@ void icon(std::string_view name, float size = 24.0f, std::optional<Color> color 
 /// cursor position to int).
 [[nodiscard]] ImVec2 iconSize(float size = 24.0f);
 
-/// Plain tooltip (inverseSurface) for the last item. None inside an inert scope (md::beginInert: an exiting element).
+/// Plain tooltip (inverseSurface) for the last item. None for an empty text, or inside an inert scope
+/// (md::beginInert: an exiting element).
 void tooltip(std::string_view s);
 
 /// 1dp outlineVariant line across `width` (0: the available width).
@@ -266,7 +267,7 @@ void icon(std::string_view name, float size, std::optional<Color> color) {
 void tooltip(std::string_view s) {
     // Not inside an inert scope: an exiting element (or one inside it) is going, and its disabled item flag would not
     // stop the hover test, which allows disabled items.
-    if (inertDepth() != 0) return;
+    if (inertDepth() != 0 || s.empty()) return;
     if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
         // Hovered but the tooltip delay hasn't passed: keep frames coming until it shows.
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) requestFrameAfter(0.1);

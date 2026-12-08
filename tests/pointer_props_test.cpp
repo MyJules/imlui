@@ -619,6 +619,36 @@ TEST_F(PointerPropsTest, ATooltipStaysWhileItsButtonIsPressedAndDisablesItself) 
     }
 }
 
+// A tooltip without a text (a binding that returns nil or "") isn't shown, and shows once there is one.
+TEST_F(PointerPropsTest, AnEmptyTooltipIsNotShown) {
+    for (const char* design : {"material", "fluent"}) {
+        SCOPED_TRACE(design);
+        run(std::format(R"(theme {{ design = "{0}" }}
+            s = state {{ tip = false }}
+            root = Column {{ Last {{ id = "{0}",
+                Button {{ "Hover", tooltip = function() return s.tip or nil end }} }} }})",
+                                 design));
+        const auto shown = [] {
+            return std::ranges::any_of(ImGui::GetCurrentContext()->Windows, [](const ImGuiWindow* w) {
+                return (w->Flags & ImGuiWindowFlags_Tooltip) != 0 && w->Active;
+            });
+        };
+        frames(3);
+        const ImVec2 at = last(design).center();
+        mouse(at.x, at.y);
+        frames(90);
+        EXPECT_FALSE(shown());
+        run("s.tip = ''");
+        frames(90);
+        EXPECT_FALSE(shown());
+        run("s.tip = 'A tip'");
+        frames(90);
+        EXPECT_TRUE(shown());
+        mouse(at.x + 400.0f, at.y + 400.0f);
+        frames(5);
+    }
+}
+
 // A tooltip is placed at its element, not at the mouse: centered on it, 4dp above it, where it stays while the mouse
 // moves over the element; below it when the window has no room above (an element at the window's top).
 TEST_F(PointerPropsTest, ATooltipIsPlacedAtItsElementNotAtTheMouse) {

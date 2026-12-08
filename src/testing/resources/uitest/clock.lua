@@ -79,7 +79,9 @@ local function zoneName()
     return "UTC" .. offsetText(offset, true)
 end
 
+-- `v` as an integer, a number in a string too, as Lua's C functions take one; else raises `what`.
 local function integer(v, what, level)
+    if type(v) == "string" then v = tonumber(v) end
     if math.type(v) == "integer" then return v end
     if math.type(v) == "float" and v == math.floor(v) and v >= math.mininteger and v <= math.maxinteger then
         return math.tointeger(v)
@@ -113,9 +115,6 @@ local function field(t, key, default)
     if v == nil then
         if default == nil then error("field '" .. key .. "' missing in date table", 3) end
         return default
-    end
-    if type(v) ~= "number" then
-        error("field '" .. key .. "' is not an integer", 3)
     end
     return integer(v, "field '" .. key .. "' is not an integer", 3)
 end

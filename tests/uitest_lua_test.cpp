@@ -615,4 +615,24 @@ end)
     expectPass("click by text"); // last: it shows the If's button
 }
 
+// A NavigationSuite's `content` is searched as its children are, after the destinations.
+TEST_F(UitestLuaTest, QueriesFindANavigationSuitesContent) {
+    loadOk(R"lua(
+s = state { saved = 0 }
+return NavigationSuite { id = "suite",
+    content = Column { Text { "Page one" }, Button { "Save", onClicked = function() s.saved = s.saved + 1 end } },
+    NavigationItem { "Home", icon = "home" }, NavigationItem { "Page one", icon = "list" } }
+)lua",
+           R"lua(
+test("content", function(t)
+    t:click({ text = "Save" })
+    expect(s.saved):eq(1)
+    expect(t:count({ type = "Text", within = "suite" })):eq(1)
+    expect(t:find({ text = "Page one", index = 1 }).__type):eq("NavigationItem")
+    expect(t:find({ text = "Page one", index = 2 }).__type):eq("Text")
+end)
+)lua");
+    expectPass("content");
+}
+
 } // namespace
