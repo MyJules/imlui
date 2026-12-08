@@ -20,6 +20,7 @@ import imlui.resources;
 import imlui.resources.directory_mount;
 import imlui.resources.package;
 import imlui.resources.pak_mount;
+import imlui.resources.path_text;
 
 namespace imlui {
 
@@ -66,33 +67,6 @@ bool isDirectory(const fs::path& p) {
     return fs::is_directory(p, ec);
 }
 
-/// `p` in UTF-8, nullopt when it has none: on Windows a name may hold an unpaired surrogate, which the file system
-/// allows and generic_u8string() throws on.
-std::optional<std::string> utf8(const fs::path& p) {
-    try {
-        const std::u8string s = p.generic_u8string();
-        return std::string{s.begin(), s.end()};
-    } catch (const std::system_error&) {
-        return std::nullopt;
-    }
-}
-
-/// `p` in UTF-8 with U+FFFD for each unpaired surrogate (see utf8()), to show it.
-std::string utf8Lossy(const fs::path& p) {
-    if (std::optional<std::string> s = utf8(p)) return *std::move(s);
-    std::u16string units;
-    for (const auto c : p.generic_string<wchar_t>()) units.push_back(static_cast<char16_t>(c));
-    for (std::size_t i = 0; i < units.size(); ++i) {
-        const bool high = units[i] >= 0xD800 && units[i] <= 0xDBFF;
-        const bool low = units[i] >= 0xDC00 && units[i] <= 0xDFFF;
-        if (high && i + 1 < units.size() && units[i + 1] >= 0xDC00 && units[i + 1] <= 0xDFFF)
-            ++i; // a pair
-        else if (high || low)
-            units[i] = u'�';
-    }
-    return utf8(fs::path{units}).value_or("?");
-}
-
 fs::path pathFromUtf8(std::string_view s) { return fs::path{std::u8string{s.begin(), s.end()}}; }
 
 /// Takes `--lua-defs <dir>` / `--lua-defs=<dir>` out of `args` (after args[0]) and returns its folder ("" without it).
@@ -119,9 +93,14 @@ fs::path takeLuaDefsOption(std::vector<fs::path>& args) {
 
 /// True for a file named `*.pak`, in any case (`DATA.PAK` on Windows, where names don't differ by case).
 bool isPakName(const fs::path& file) {
-    const std::u8string ext = file.extension().u8string();
-    const auto lower = [](char8_t c) { return c >= u8'A' && c <= u8'Z' ? static_cast<char8_t>(c - u8'A' + u8'a') : c; };
-    return std::ranges::equal(ext, std::u8string_view{u8".pak"}, {}, lower);
+    // In the OS's encoding, like takeLuaDefsOption(): any file may lie next to the executable.
+    using Char = fs::path::value_type;
+    const fs::path ext = file.extension();
+    const auto lower = [](Char c) {
+        return c >= Char{'A'} && c <= Char{'Z'} ? static_cast<Char>(c - Char{'A'} + Char{'a'}) : c;
+    };
+    return std::ranges::equal(ext.native(), std::string_view{".pak"}, {}, lower,
+                              [](char c) { return static_cast<Char>(c); });
 }
 
 /// The prefix of mount point `point` (`app` for `app:/x/`).
@@ -228,7 +207,7 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
             else
                 log::error("the files of {} are packed (IMLUI_PACK_RESOURCES=ON), but no .pak archive next to the "
                            "executable in '{}' provides them",
-                           p.mountPoint, utf8Lossy(exeDir));
+                           p.mountPoint, pathToUtf8Lossy(exeDir));
         }
     }
     // Loose files next to the executable override both: <exe folder>/<prefix>/ at <prefix>:/.
@@ -256,14 +235,14 @@ EngineConfig defaultConfigWith(int argc, char** argv, std::vector<ResourcePackag
         res.mount("app:/", std::make_shared<DirectoryMount>(script.parent_path()));
         // Any folder, possibly huge: hot reload watches what the script reads instead of walking it.
         cfg.unscannedPrefixes.emplace_back("app");
-        if (std::optional<std::string> name = utf8(script.filename())) {
+        if (std::optional<std::string> name = pathToUtf8(script.filename())) {
             cfg.entry = "app:/" + *name;
         } else {
             // A resource name is UTF-8: this one can't be loaded. The engine then reports it missing, under its name
             // as shown here.
-            cfg.entry = "app:/" + utf8Lossy(script.filename());
+            cfg.entry = "app:/" + pathToUtf8Lossy(script.filename());
             log::error("can't load the script '{}': its file name isn't valid Unicode (an unpaired surrogate)",
-                       utf8Lossy(script));
+                       pathToUtf8Lossy(script));
         }
     }
 

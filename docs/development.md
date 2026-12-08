@@ -428,7 +428,7 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 
 **Tests that need a window.** The smoke tests (`smoke.imlui_smoke_host`, `smoke.opengl`, `smoke.gpu`,
 `smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.rerun`,
-`smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`, `smoke.modes`), the UI tests' watch mode (`ui_tests.watch`,
+`smoke.timer_quit`, `smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`, `smoke.modes`), the UI tests' watch mode (`ui_tests.watch`,
 `ui_tests.watch_failing`, `ui_tests.watch_viewports`, `ui_tests.watch_platform`)
 and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
 labelled `gl`. Without a desktop session or a
@@ -700,7 +700,10 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   logged that renderer (`renderer: OpenGL 3.3`, `renderer: SDL_GPU <driver>`, `renderer: SDL_GPU direct3d12`,
   `renderer: SDL_GPU vulkan`): an SDL_GPU one fails on a machine whose GPU SDL_GPU can't drive with that driver (no
   Vulkan driver, say), where the window falls back to OpenGL. `smoke.rerun` sets `IMLUI_SMOKE_RUNS=2` (the `RUNS` option): the host calls `Engine::run()` twice on one
-  `Engine`, and fails unless the second run renders the app too. `smoke.lifecycle.opengl` and `smoke.lifecycle.gpu`
+  `Engine`, and fails unless the second run renders the app too. `smoke.timer_quit` sets `IMLUI_SMOKE_TIMER_QUIT=1`
+  (the `TIMER_QUIT` option), no frame limit and two runs: the host calls `Engine::requestQuit()` from a C++ timer while
+  the app idles, and each run must end within three seconds of it, without any input.
+  `smoke.lifecycle.opengl` and `smoke.lifecycle.gpu`
   set `IMLUI_SMOKE_LIFECYCLE=1` (the `LIFECYCLE` option): the smoke app sends itself to the background on its second
   frame while it asks for a frame on every one, gets a low-memory warning there and comes back 300 ms later, all
   through SDL's event watch as on a phone (`native.injectLifecycle`), and the run fails unless no frame was rendered
@@ -1179,6 +1182,7 @@ fills toward its 16384 entries, and the first minutes bake fonts and decode imag
 | `IMLUI_OVERLAY_SHOT=<file>` | `MemoryOverlayTest.DISABLED_Screenshot` only: the file the overlay's headless screenshot is written to. See [Memory stats, the overlay and leak warnings](#memory-stats-the-overlay-and-leak-warnings). |
 | `IMLUI_UI_APP_PLATFORM=<name>` | The UI test app only (`tests/ui_app/tests/platform_test.lua`): the platform the CTest passed with `--platform` (`ui_tests.platform`, `ui_tests.watch_platform` set it to `macos`), which the test expects `ui.platform` and the app's `saveShortcut` to follow. |
 | `IMLUI_UI_FLAKY=1` | The failing UI test app only (`tests/ui_app/failing/flaky_test.lua`): registers a test that passes and fails at random, for `--repeat`'s `FLAKY` report (`ui_tests.failing` sets it for one run). |
+| `IMLUI_SMOKE_TIMER_QUIT=1` | Test host only (`imlui_smoke_host`): quit each run from a C++ main timer after 1.5 seconds, while the app idles, failing when the run goes on after it. For `smoke.timer_quit`. |
 | `IMLUI_SMOKE_NO_EMBEDDED_APP=1` | Test host only (`imlui_smoke_host`, read by `tests/smoke_host/main.cpp`, not the library): leave the embedded smoke app out, so `app:/` comes from the archives next to the executable. For the `pak` run of `smoke.modes`. |
 
 ### Resource tools

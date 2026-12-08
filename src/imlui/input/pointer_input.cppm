@@ -6,6 +6,8 @@
 // frame on, like ImGui's own input queue: an event queued while frame N is current (rendering, or between frames N
 // and N + 1) belongs to frame N + 1. The first query of a frame takes the events that belong to it; the frame's
 // samples (penSamples(), touchSamples()) are what arrived for it, the states (pen(), fingers()) what they left.
+// Nothing queries while no Canvas or zoomable view is on screen: the events of those frames then only leave their
+// state, so an element that comes into view gets no input from before it was there.
 //
 // Positions are in window coordinates (ImGui's units, the main viewport's origin at 0, 0); toImGui() adds the main
 // viewport's position, which is where the window is with multi-viewports on.
@@ -120,7 +122,7 @@ namespace {
 
 template <class T>
 struct Stamped {
-    int frame; ///< the first frame that sees it
+    int frame; ///< the frame it belongs to
     T value;
 };
 
@@ -133,6 +135,7 @@ struct Input {
     bool penDirty = false;          ///< penLive changed since the last sample: a Move (or Hover) to emit
     std::uint64_t penDirtyTime = 0; ///< the event time of that change (events of one update share theirs)
     int penDirtyFrame = 0;
+    std::vector<Finger> fingersLive; ///< the fingers down after every event fed so far
     std::deque<Stamped<PenSample>> penPending;
     std::deque<Stamped<TouchSample>> touchPending;
     std::deque<Stamped<float>> pinchPending;
@@ -173,7 +176,22 @@ void penChanged(Input& in, std::uint64_t time) {
     in.penDirtyTime = time;
 }
 
-/// Takes the events that belong to the current frame, once a frame.
+/// Follows a finger's event in `fingers`.
+void apply(std::vector<Finger>& fingers, const TouchSample& s) {
+    const auto it = std::ranges::find(fingers, s.id, &Finger::id);
+    if (s.phase == TouchPhase::Down || s.phase == TouchPhase::Move) {
+        if (it == fingers.end()) {
+            fingers.push_back({s.id, s.x, s.y, s.pressure});
+        } else {
+            *it = {s.id, s.x, s.y, s.pressure};
+        }
+    } else if (it != fingers.end()) {
+        fingers.erase(it);
+    }
+}
+
+/// Takes the events that belong to the current frame, once a frame. Those of earlier frames, on which nothing asked,
+/// only leave their state: they aren't this frame's samples.
 Input& current() {
     Input& in = input();
     const int frame = ImGui::GetCurrentContext() ? ImGui::GetFrameCount() : 0;
@@ -183,33 +201,26 @@ Input& current() {
     if (in.penDirty && in.penDirtyFrame <= frame) flushPen(in);
     in.penFrame.clear();
     while (!in.penPending.empty() && in.penPending.front().frame <= frame) {
-        const PenSample& s = in.penPending.front().value;
-        in.penFrame.push_back(s);
+        const auto& [sampleFrame, s] = in.penPending.front();
+        if (sampleFrame == frame) in.penFrame.push_back(s);
         if (s.phase == PenPhase::Down) in.penDown = s.state;
+        in.penNow = s.state;
         in.penPending.pop_front();
     }
-    // The state: the last sample's, or with nothing left waiting the live one, which has the hover moves too.
-    if (!in.penFrame.empty()) in.penNow = in.penFrame.back().state;
+    // The state: the last sample's, or with nothing left waiting the live one, which has the proximity changes too.
     if (in.penPending.empty() && !in.penDirty) in.penNow = in.penLive;
     in.touchFrame.clear();
     while (!in.touchPending.empty() && in.touchPending.front().frame <= frame) {
-        const TouchSample& s = in.touchPending.front().value;
-        in.touchFrame.push_back(s);
-        auto it = std::ranges::find(in.fingersNow, s.id, &Finger::id);
-        if (s.phase == TouchPhase::Down || s.phase == TouchPhase::Move) {
-            if (it == in.fingersNow.end()) {
-                in.fingersNow.push_back({s.id, s.x, s.y, s.pressure});
-            } else {
-                *it = {s.id, s.x, s.y, s.pressure};
-            }
-        } else if (it != in.fingersNow.end()) {
-            in.fingersNow.erase(it);
-        }
+        const auto& [sampleFrame, s] = in.touchPending.front();
+        if (sampleFrame == frame) in.touchFrame.push_back(s);
+        apply(in.fingersNow, s);
         in.touchPending.pop_front();
     }
+    // Likewise the fingers: the live ones also know the events a full queue dropped (a lift among them).
+    if (in.touchPending.empty()) in.fingersNow = in.fingersLive;
     in.pinchNow = 1.0f;
     while (!in.pinchPending.empty() && in.pinchPending.front().frame <= frame) {
-        in.pinchNow *= in.pinchPending.front().value;
+        if (in.pinchPending.front().frame == frame) in.pinchNow *= in.pinchPending.front().value;
         in.pinchPending.pop_front();
     }
     return in;
@@ -276,7 +287,10 @@ void penAxis(PenAxis axis, float value, std::uint64_t time) {
 }
 
 void touch(TouchPhase phase, std::uint64_t id, float x, float y, float pressure) {
-    push(input().touchPending, TouchSample{phase, id, x, y, std::isfinite(pressure) ? pressure : 1.0f}, nextFrame());
+    Input& in = input();
+    const TouchSample sample{phase, id, x, y, std::isfinite(pressure) ? pressure : 1.0f};
+    apply(in.fingersLive, sample);
+    push(in.touchPending, sample, nextFrame());
 }
 
 void pinch(float scale) {

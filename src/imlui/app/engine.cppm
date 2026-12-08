@@ -50,6 +50,7 @@ import imlui.lua.storage;
 import imlui.resources;
 import imlui.resources.mount;
 import imlui.resources.name;
+import imlui.resources.path_text;
 import imlui.image.decode;
 import imlui.image.image_cache;
 import imlui.storage;
@@ -467,8 +468,7 @@ bool Engine::writeLuaDefinitions(const std::filesystem::path& dir) {
         return false;
     }
     std::error_code ec;
-    const std::u8string where = std::filesystem::absolute(dir, ec).generic_u8string();
-    log::info("Lua definitions written to {}", std::string{where.begin(), where.end()});
+    log::info("Lua definitions written to {}", pathToUtf8Lossy(std::filesystem::absolute(dir, ec)));
     return true;
 }
 
@@ -641,6 +641,8 @@ bool Engine::step() {
     wait = std::min(wait, m_images.secondsUntilIdleSweep());
     if (background) wait = std::numeric_limits<double>::infinity();
     wait = std::min(wait, secondsUntilMainTimer()); // C++ timers fire on time, minimized too: they don't render
+    // Again: what ran above (a post, a timer, a reload) may have asked to quit, and nothing would wake the loop for it.
+    if (m_window.shouldClose() || m_quit) return false;
     setLoopAwake(false);
     const bool input = m_window.waitEvents(platform::hostOwnsLoop ? 0.0 : wait);
     setLoopAwake(true);

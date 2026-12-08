@@ -1984,7 +1984,8 @@ between two loop iterations cost one apply and one `notify`.
 `imlui::runInBackground(work)` (module `imlui.runtime.background`) queues `std::function<void(std::stop_token)> work` from
 any thread on a process-wide pool that starts lazily: threads are created as work comes in, up to
 `backgroundThreadLimit()` (`hardware_concurrency() - 1`, clamped to [2, 8]). Tasks start in the order they were
-queued. One that throws is reported on the main thread (`background task: <what>`).
+queued. One that throws is reported on the main thread (`background task: <what>`). When the OS has no thread for another
+worker, the running ones take the task; without any, `runInBackground` throws `std::system_error` and drops it.
 
 `Engine::run()` shuts the pool down when it returns (`shutdownBackground()`, after the Lua state closed and the window
 went):
@@ -2072,7 +2073,7 @@ call (nothing animates on appear). They run at the same pace at any frame rate.
 |---|---|
 | `md::animate(id, target, speed = 14, epsilon)` | Exponential smoothing: a 60 Hz frame closes `speed / 60` of the distance. Pass `md::pixelEpsilon` for a value in pixels. |
 | `md::tween(id, target, seconds, easing = md::Easing::Standard)` | A fixed duration along an easing (`Linear`, `In`/`Out`/`InOutQuad`, `...Cubic`, `OutBack`, `Standard`: Material 3's, the default). A new target while it moves bends the curve and keeps its progress, so the move still ends on time; at rest (and near the curve's end, or past `OutBack`'s overshoot) it starts over from the current value. `md::easingByName("outCubic")` reads a script's name. |
-| `md::spring(id, target, stiffness = 170, damping = 1, epsilon)` | A spring that keeps its velocity, so a target that moves mid-way bends the motion; `damping` is the ratio (1 critical, below 1 overshoots). The best fit for a target that changes all the time (a value that streams in). |
+| `md::spring(id, target, stiffness = 170, damping = 1, epsilon)` | A spring that keeps its velocity, so a target that moves mid-way bends the motion; `damping` is the ratio (1 critical, below 1 overshoots; cut to 0.05..10), `stiffness` at most 1e6. The best fit for a target that changes all the time (a value that streams in). |
 | `md::animateColor(id, ImVec4 target, speed = 14)` | `animate` per channel (each under its own id, `md::channelId(id, channel)`). |
 
 Each settles on its target once within `epsilon`, or once a frame's step no longer moves it (near a large value a

@@ -49,8 +49,8 @@ inline constexpr std::uint64_t pakMaxArchiveSize = std::uint64_t{1} << 32;
 /// Archives whose files add up to more than this (decompressed) are rejected as corrupt: a small archive can't make
 /// a mount that reading every file would need terabytes for.
 inline constexpr std::uint64_t pakMaxTotalSize = std::uint64_t{1} << 32;
-/// Paths longer than this (bytes) are rejected: no real resource needs more, and the checks on paths (normalizing,
-/// sorting, the file-and-folder check) get slower with their length.
+/// Paths, and mount points, longer than this (bytes) are rejected: no real resource needs more, and the checks on
+/// paths (normalizing, sorting, the file-and-folder check) get slower with their length.
 inline constexpr std::size_t pakMaxPathLength = 4096;
 /// Paths with more `/`-separated segments than this are rejected, for the same reason.
 inline constexpr std::size_t pakMaxPathSegments = 256;
@@ -63,22 +63,21 @@ inline constexpr std::uint64_t pakMaxFileCount = std::uint64_t{1} << 20;
 inline constexpr std::size_t pakMinIndexEntrySize = 4 + 1 + 8 + 8 + 8 + 4;
 
 /// The bytes of an archive holding `files`, mounted at `mountPoint`. nullopt (with a reason in `error`, when given)
-/// when the archive couldn't be read back: a string doesn't fit its u32 field, there are more files than
-/// pakMaxFileCount, a file is larger than pakMaxFileSize or a stored one's size isn't its stored size, the files add
-/// up to more than pakMaxTotalSize,
-/// two files have the same path, a path is a file and a folder (`a` and `a/b`), a path is longer than
-/// pakMaxPathLength or has more than pakMaxPathSegments segments, or the archive would be larger than
+/// when the archive couldn't be read back: there are more files than pakMaxFileCount, a file is larger
+/// than pakMaxFileSize or a stored one's size isn't its stored size, the files add up to more than pakMaxTotalSize, two
+/// files have the same path, a path is a file and a folder (`a` and `a/b`), a path or the mount point is longer than
+/// pakMaxPathLength, a path has more than pakMaxPathSegments segments, or the archive would be larger than
 /// pakMaxArchiveSize. Whether the paths and the mount point are normalized isn't checked here (parsePak() does).
 [[nodiscard]] std::optional<std::vector<std::byte>>
 writePak(std::string_view mountPoint, std::span<const PakFile> files, std::string* error = nullptr);
 
 /// Parses and checks the header and index of `archive`: the magic and version, a mount point that is a canonical
-/// full folder name (`app:/`, `imlui:/fonts/`: not `app:/main.lua`), at most pakMaxFileCount files, and no more than
-/// the archive has room for (pakMinIndexEntrySize bytes each), normalized paths without duplicates and none
-/// that is both a file and a folder, none longer than pakMaxPathLength or deeper than pakMaxPathSegments, every file's
-/// bytes inside the archive, past the index and overlapping no other
-/// file's, and at most pakMaxTotalSize bytes in all once decompressed. nullopt (with a reason in `error`, when given)
-/// for anything else.
+/// full folder name (`app:/`, `imlui:/fonts/`: not `app:/main.lua`) of at most pakMaxPathLength bytes, at most
+/// pakMaxFileCount files, and no more than the archive has room for (pakMinIndexEntrySize bytes each), normalized paths
+/// without duplicates and none that is both a file and a folder, none longer than pakMaxPathLength or deeper than
+/// pakMaxPathSegments, every file's bytes inside the archive, past the index and overlapping no other file's, and at
+/// most pakMaxTotalSize bytes in all once decompressed. nullopt (with a reason in `error`, when given) for anything
+/// else.
 [[nodiscard]] std::optional<PakIndex> parsePak(std::span<const std::byte> archive, std::string* error = nullptr);
 
 /// The bytes the header takes before the mount point: the magic, the version, the file count and the mount point's
@@ -86,8 +85,9 @@ writePak(std::string_view mountPoint, std::span<const PakFile> files, std::strin
 inline constexpr std::size_t pakHeaderFixedSize = 20;
 
 /// The mount point in `head`, the start of an archive up to at least the end of its mount point, checked as parsePak()
-/// checks it (magic, version, a canonical full folder name), without the index: to tell where an archive mounts
-/// before reading it whole. nullopt (with a reason in `error`, when given) when it isn't valid or `head` ends first.
+/// checks it (magic, version, its length, a canonical full folder name, in this order), without the index: to tell
+/// where an archive mounts before reading it whole. nullopt (with a reason in `error`, when given) when it isn't valid
+/// or `head` ends first.
 [[nodiscard]] std::optional<std::string> parsePakMountPoint(std::span<const std::byte> head,
                                                             std::string* error = nullptr);
 
@@ -161,7 +161,10 @@ std::nullopt_t failed(std::string* error, std::string reason) {
     return std::nullopt;
 }
 
-constexpr std::uint64_t u32Max = std::numeric_limits<std::uint32_t>::max();
+std::string mountPointTooLong(std::uint64_t length) {
+    return "the mount point is too long (" + std::to_string(length) + " bytes, at most " +
+           std::to_string(pakMaxPathLength) + ")";
+}
 
 /// Reads the header after the magic (version, file count, mount point) and checks the version and the mount point;
 /// nullopt, with the reason in `error`, when they aren't valid.
@@ -170,7 +173,9 @@ std::optional<std::string> readHeaderAfterMagic(Reader& in, std::uint64_t& count
     if (!in.ok()) return failed(error, "truncated header");
     if (version != pakVersion) return failed(error, "unsupported .pak version " + std::to_string(version));
     count = in.number(4);
-    std::string mountPoint = in.string(static_cast<std::size_t>(in.number(4)));
+    const auto length = in.number(4);
+    if (length > pakMaxPathLength) return failed(error, mountPointTooLong(length));
+    std::string mountPoint = in.string(static_cast<std::size_t>(length));
     if (!in.ok()) return failed(error, "truncated header");
     // A folder, spelled canonically with its trailing slash: Resources mounts any name as a folder, so a file name
     // (`app:/main.lua`) would silently become one.
@@ -233,7 +238,7 @@ std::optional<std::string> parsePakMountPoint(std::span<const std::byte> head, s
 std::optional<std::vector<std::byte>> writePak(std::string_view mountPoint, std::span<const PakFile> files,
                                                std::string* error) {
     // Everything the reader would reject or the fields would truncate fails here, not in the shipped archive.
-    if (mountPoint.size() > u32Max) return failed(error, "the mount point is too long");
+    if (mountPoint.size() > pakMaxPathLength) return failed(error, mountPointTooLong(mountPoint.size()));
     if (files.size() > pakMaxFileCount)
         return failed(error, "too many files (" + std::to_string(files.size()) + ", at most " +
                                  std::to_string(pakMaxFileCount) + ")");
@@ -330,8 +335,8 @@ std::optional<PakIndex> parsePak(std::span<const std::byte> archive, std::string
             return failed(error, "'" + e.path + "' has an invalid size");
         declared += e.size;
         if (declared > pakMaxTotalSize)
-            return failed(error, "the files are too large together (more than " + std::to_string(pakMaxTotalSize) +
-                                     " bytes)");
+            return failed(error,
+                          "the files are too large together (more than " + std::to_string(pakMaxTotalSize) + " bytes)");
         index.entries.push_back(std::move(e));
     }
     // Views into the entries, which no longer move.

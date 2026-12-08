@@ -38,6 +38,7 @@ protected:
     }
     void TearDown() override {
         shutdownBackground(std::chrono::seconds{10});
+        failWorkerStarts(0);
         clearPosted();
         luaui::clearErrors();
     }
@@ -190,4 +191,48 @@ TEST_F(BackgroundTest, DecodeLaneRunsTheNewestFirst) {
     finished.wait();
     releaseFirst.count_down();
     EXPECT_EQ(order, (std::vector<int>{2, 1, 0}));
+}
+
+// No thread for the first worker (the OS has none left): the caller gets the error and the task is dropped, so nothing
+// is left counted, and a shutdown doesn't wait for a worker that never was. The next task tries again.
+TEST_F(BackgroundTest, AFailedFirstWorkerDropsTheTask) {
+    auto capture = std::make_shared<int>(0);
+    const std::weak_ptr<int> captured = capture;
+    std::atomic<int> runs = 0;
+    failWorkerStarts(1);
+    EXPECT_THROW(runInBackground([&runs, held = std::move(capture)](std::stop_token) { ++runs; }), std::system_error);
+    EXPECT_EQ(backgroundTaskCount(), 0u);
+    EXPECT_TRUE(captured.expired());
+
+    const auto before = std::chrono::steady_clock::now();
+    shutdownBackground(std::chrono::seconds{5});
+    EXPECT_LT(std::chrono::steady_clock::now() - before, std::chrono::seconds{4});
+
+    failWorkerStarts(1);
+    EXPECT_THROW(runInBackground([&runs](std::stop_token) { ++runs; }), std::system_error);
+    std::promise<void> ran;
+    runInBackground([&ran](std::stop_token) { ran.set_value(); });
+    EXPECT_EQ(ran.get_future().wait_for(std::chrono::seconds{10}), std::future_status::ready);
+    shutdownBackground(std::chrono::seconds{10});
+    EXPECT_EQ(runs, 0);
+}
+
+// No thread for another worker: the ones there are run the task, so it's no error.
+TEST_F(BackgroundTest, AFailedExtraWorkerLeavesTheTaskToTheOthers) {
+    std::latch started{1};
+    std::latch release{1};
+    runInBackground([&](std::stop_token) {
+        started.count_down();
+        release.wait();
+    });
+    started.wait();
+    failWorkerStarts(1);
+    std::promise<void> ran;
+    EXPECT_NO_THROW(runInBackground([&ran](std::stop_token) { ran.set_value(); }));
+    EXPECT_EQ(backgroundTaskCount(), 2u);
+    release.count_down();
+    EXPECT_EQ(ran.get_future().wait_for(std::chrono::seconds{10}), std::future_status::ready);
+    const auto before = std::chrono::steady_clock::now();
+    shutdownBackground(std::chrono::seconds{5});
+    EXPECT_LT(std::chrono::steady_clock::now() - before, std::chrono::seconds{4});
 }
