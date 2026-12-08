@@ -36,7 +36,7 @@ export namespace imlui {
 /// < -1 "fill minus |v| dp", 0 auto. Fixed and fill-minus sizes are scaled by dp();
 /// -1 stays -1. For width keys, `fillWidth = true` means "fill" (-1). A binding of `width`, `fillWidth` or `height`
 /// runs once a frame (see above). With a `transition` for it, `width` or `height` eases between two fixed sizes; a
-/// change to or from fill, fill-minus or auto jumps.
+/// change to or from fill, fill-minus or auto jumps. At most 1e7 pixels either way (`math.huge`).
 [[nodiscard]] float sizeProp(const luaui::Node& node, const char* key);
 
 /// The element's `visible` (true when unset): whether it renders. A binding runs once a frame (see above). Also true
@@ -337,7 +337,9 @@ float sizeProp(const luaui::Node& node, const char* key) {
         if (key[0] == 'w' && node.boolean("fillWidth", false)) return -1.0f;
         v = node.numf(key, 0.0f);
     }
-    return (v > 0 || v < -1.0f) ? dp(v) : v;
+    // Capped: ImGui casts positions to int, which is undefined for an infinite size (or a few absurd ones stacked).
+    constexpr float maxPixels = 1e7f;
+    return (v > 0 || v < -1.0f) ? std::clamp(dp(v), -maxPixels, maxPixels) : v;
 }
 
 std::string labelId(std::string_view text, const char* id) {

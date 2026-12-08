@@ -663,19 +663,19 @@ TEST_F(ListViewScrollTest, ASizeThatIsNotFiniteFallsBack) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// An item as tall as a float goes (`height = math.huge` in a delegate): the average height, and with it where every
-// item after it starts, stays finite, also once the item is an ordinary one again.
-TEST_F(ListViewScrollTest, AnInfinitelyTallItemLeavesTheOthersTheirPlace) {
+// An absurdly tall item counts as maxItemHeight tall: the average height, and with it where every item after it starts,
+// stays finite, also once the item is an ordinary one again. (2e9, not math.huge: ImGui casts the position to int.)
+TEST_F(ListViewScrollTest, AnAbsurdlyTallItemLeavesTheOthersTheirPlace) {
     Watchdog watchdog{120.0};
     run(R"(
         made = {}
         list = ListView { height = 200, spacing = 0, model = 10000,
-                          delegate = function(i) made[i] = Bar { h = i == 3 and math.huge or 20 }; return made[i] end })");
+                          delegate = function(i) made[i] = Bar { h = i == 3 and 2e9 or 20 }; return made[i] end })");
     settle("list");
     ListView& l = list();
-    EXPECT_TRUE(std::isfinite(l.contentHeight())) << l.contentHeight();
+    EXPECT_EQ(l.contentHeight(), 1e9f); // capped: ImGui casts positions to int
     ASSERT_TRUE(l.measuredHeight(3));
-    EXPECT_TRUE(std::isfinite(*l.measuredHeight(3)));
+    EXPECT_EQ(*l.measuredHeight(3), ListView::maxItemHeight);
     check("made[1000] == nil");
     run("made[3].h = 20");
     settle("list");

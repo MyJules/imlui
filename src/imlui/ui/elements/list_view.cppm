@@ -334,6 +334,10 @@ constexpr float defaultItemHeight = 56.0f;
 /// of (StepTree's floor, 1 - gap) to the pixel.
 constexpr float maxGap = 1e6f;
 
+/// The tallest content (pixels): what is past it can't be scrolled to. ImGui casts positions to int, undefined past
+/// its range, which millions of tall items (or a few absurd ones, through the average) reach.
+constexpr float maxContentHeight = 1e9f;
+
 } // namespace
 
 void ListView::declare(TypeBuilder<ListView>& type) {
@@ -1331,6 +1335,7 @@ void ListView::settleScroll(Frame& frame, const Metrics& m, const View& view, co
         total = top(n, gap, est2);                             // every step: heights, estimates and gaps
         if (total > 0.0f) total = std::max(0.0f, total - gap); // no gap after the last item
     }
+    total = std::min(total, maxContentHeight);
     m_contentHeight = total;
     m_first = n > 0 && span.end > span.first ? static_cast<std::int64_t>(span.first) + 1 : 0;
     m_last = n > 0 && span.end > span.first ? static_cast<std::int64_t>(span.end) : -1;

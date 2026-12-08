@@ -147,6 +147,19 @@ TEST_F(BoxTest, WithoutAHeightItIsTheTallestChildWithItsMargins) {
     EXPECT_FLOAT_EQ(probe("after").pos().y - lastMin("box").y, 55.0f); // what follows starts below it
 }
 
+// An infinite or absurd size is capped (sizeProp): ImGui casts positions to int, undefined for an infinite one (the
+// clang-asan preset reports it).
+TEST_F(BoxTest, AnInfiniteSizeIsCapped) {
+    for (const char* size : {"math.huge", "1e300", "1e38"}) {
+        SCOPED_TRACE(size);
+        run(std::format("root = Column {{ Last {{ id = 'box', Box {{ width = {0}, height = {0}, Probe {{}} }} }}, Probe {{}} }}",
+                        size));
+        renderWhileRequested("root");
+        EXPECT_FLOAT_EQ(lastSize("box").x, 1e7f);
+        EXPECT_FLOAT_EQ(lastSize("box").y, 1e7f);
+    }
+}
+
 TEST_F(BoxTest, AFillHeightTakesTheHeightLeftAndCentersInIt) {
     // The hello-world case: a box filling what is left of the window, a child in its center.
     run(R"(
