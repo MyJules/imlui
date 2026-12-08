@@ -1,5 +1,6 @@
 // The JavaScript side of the modules that need the browser's own API: linked into every web build (--js-library,
-// src/CMakeLists.txt). The C++ declarations are in src/wrap/clipboard.cppm and src/wrap/pref_path.cppm.
+// src/CMakeLists.txt). The C++ declarations are in src/wrap/: clipboard.cppm, pref_path.cppm, file_dialogs.cppm and
+// user_file.cppm.
 addToLibrary({
     // ------------------------------------------------------------ storage (imlui.platform.pref_path)
     // The file system is in memory. A file of ui.storage is also a record of the IndexedDB database "imlui", its path
@@ -42,6 +43,98 @@ addToLibrary({
         const store = transaction.objectStore('files');
         if (FS.analyzePath(name).exists) store.put(FS.readFile(name), name);
         else store.delete(name);
+    },
+
+    // ------------------------------------------------------------ the user's files (imlui.platform.file_dialogs)
+    // Shows the browser's file picker and copies the files chosen to `folder`, which is there and empty: then the app
+    // reads them by a path. False when the browser wouldn't show it, which it doesn't tell a page: a picker needs a
+    // click or a key just before. Else imlui_web_files_picked() follows, once.
+    imlui_web_pick_files__deps: ['$FS', '$UTF8ToString', '$stringToNewUTF8', 'free', '$imluiCopyFile'],
+    imlui_web_pick_files: (dialog, folderText, accept, many) => {
+        if (navigator.userActivation?.isActive === false) return false;
+        const folder = UTF8ToString(folderText);
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = UTF8ToString(accept);
+        input.multiple = many;
+        input.hidden = true;
+        const answer = (paths, error) => {
+            input.remove();
+            const texts = [stringToNewUTF8(paths.join('\n')), stringToNewUTF8(error)];
+            _imlui_web_files_picked(dialog, ...texts);
+            texts.forEach((text) => _free(text));
+        };
+        input.oncancel = () => answer([], '');
+        input.onchange = async () => {
+            const paths = [];
+            let error = '';
+            try {
+                for (const file of input.files) paths.push(await imluiCopyFile(file, folder));
+            } catch (e) {
+                console.warn('imlui: the files chosen:', e);
+                error = "the files chosen couldn't be copied to the app";
+            }
+            answer(paths, error);
+        };
+        document.body.append(input); // Safari forgets one that is nowhere
+        input.click();
+        return true;
+    },
+
+    // Copies `file` (a File) to `folder` and gives its path. One that can't be read gets a path too, as from a desktop's
+    // dialog: opening that fails with the reason, and the other files chosen with it aren't lost.
+    $imluiCopyFile__deps: ['$FS'],
+    $imluiCopyFile: async (file, folder) => {
+        const name = file.name.replace(/[\/\x00-\x1f]/g, '_');
+        // A picker that searches several folders may give two files of one name.
+        let path = `${folder}/${name}`;
+        for (let i = 2; FS.analyzePath(path).exists; ++i) {
+            FS.mkdirTree(`${folder}/${i}`);
+            path = `${folder}/${i}/${name}`;
+        }
+        // The memory of a WebAssembly app ends at 2 GB, and a script's string is there twice while it is read.
+        const tooLarge = file.size >= 2 ** 30;
+        try {
+            if (tooLarge) throw new RangeError('1 GB or more');
+            FS.writeFile(path, new Uint8Array(await file.arrayBuffer()), { canOwn: true });
+        } catch (error) {
+            console.warn(`imlui: '${name}' can't be read:`, error);
+            FS.writeFile(path, '');
+            FS.lookupPath(path).node.stream_ops = {
+                open(stream) {
+                    FS.closeStream(stream.fd);
+                    throw new FS.ErrnoError(tooLarge ? {{{ cDefs.EFBIG }}} : {{{ cDefs.EIO }}});
+                },
+            };
+        }
+        return path;
+    },
+
+    // ------------------------------------------------------------ the user's files (imlui.platform.user_file)
+    // Writes the file at `path`, in memory, so the app can read it again, and downloads it under its name. 0, or an
+    // errno.
+    imlui_web_save_file__deps: ['$FS', '$UTF8ToString'],
+    imlui_web_save_file: (pathText, data, size) => {
+        try {
+            const path = UTF8ToString(pathText);
+            const slash = path.lastIndexOf('/');
+            const bytes = HEAPU8.slice(data, data + size);
+            FS.mkdirTree(path.slice(0, slash)); // gone when the files of an old dialog were freed
+            if (FS.analyzePath(path).exists) FS.unlink(path); // may be one that can't be opened (imluiCopyFile)
+            FS.writeFile(path, bytes, { canOwn: true });
+
+            const link = document.createElement('a');
+            // No type of its own: a browser may add that type's extension to the name.
+            link.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+            link.download = path.slice(slash + 1);
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 60000); // the download starts after click() returned
+            return 0;
+        } catch (error) {
+            if (error instanceof FS.ErrnoError) return error.errno;
+            console.warn('imlui: a file to download:', error);
+            return error instanceof RangeError ? {{{ cDefs.ENOMEM }}} : {{{ cDefs.EIO }}};
+        }
     },
 
     // ------------------------------------------------------------ clipboard (imlui.platform.clipboard)
