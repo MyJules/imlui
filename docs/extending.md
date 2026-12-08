@@ -1984,7 +1984,8 @@ between two loop iterations cost one apply and one `notify`.
 `imlui::runInBackground(work)` (module `imlui.runtime.background`) queues `std::function<void(std::stop_token)> work` from
 any thread on a process-wide pool that starts lazily: threads are created as work comes in, up to
 `backgroundThreadLimit()` (`hardware_concurrency() - 1`, clamped to [2, 8]). Tasks start in the order they were
-queued. One that throws is reported on the main thread (`background task: <what>`).
+queued. One that throws is reported on the main thread (`background task: <what>`). When the OS has no thread for another
+worker, the running ones take the task; without any, `runInBackground` throws `std::system_error` and drops it.
 
 `Engine::run()` shuts the pool down when it returns (`shutdownBackground()`, after the Lua state closed and the window
 went):

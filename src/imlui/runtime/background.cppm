@@ -53,7 +53,9 @@ enum class BackgroundLane {
 constexpr std::size_t decodeThreadLimit = 2;
 
 /// Thread-safe: queues `work` in `lane` of the background pool (starting it, or another worker, if needed). It runs on
-/// a worker thread as work(stopToken); the token is stopped by shutdownBackground(). An empty `work` is ignored.
+/// a worker thread as work(stopToken); the token is stopped by shutdownBackground(). An empty `work` is ignored. When
+/// the OS has no thread for another worker, the ones there are run it; without any, `work` is dropped (destroyed
+/// unrun) and std::thread's std::system_error is thrown.
 void runInBackground(std::function<void(std::stop_token)> work, BackgroundLane lane = BackgroundLane::Tasks);
 
 /// Thread-safe (Engine::run() calls it on the main thread when it returns): stops every task's token (both lanes),
@@ -68,6 +70,9 @@ void shutdownBackground(std::chrono::milliseconds wait = backgroundShutdownWait)
 /// Thread-safe: tasks queued or running in the current pool, both lanes (stale as soon as it returns; for tests and
 /// stats).
 [[nodiscard]] std::size_t backgroundTaskCount();
+
+/// Tests: the next `count` attempts to start a worker thread fail, as when the OS has none left. Thread-safe.
+void failWorkerStarts(std::size_t count);
 
 } // namespace imlui
 
@@ -171,7 +176,23 @@ void workerLoop(const std::shared_ptr<Pool>& pool) {
     pool->exited.notify_all();
 }
 
+std::atomic<std::size_t> workerStartsToFail = 0; ///< failWorkerStarts()
+
+/// Starts another worker. With the pool's lock held (the worker's loop waits for it); throws, with nothing changed,
+/// when no thread can be made.
+void startWorker(const std::shared_ptr<Pool>& pool) {
+    if (workerStartsToFail > 0) {
+        --workerStartsToFail;
+        throw std::system_error{std::make_error_code(std::errc::resource_unavailable_try_again)};
+    }
+    pool->threads.emplace_back([pool] { workerLoop(pool); });
+    ++pool->available;
+    ++pool->live;
+}
+
 } // namespace
+
+void failWorkerStarts(std::size_t count) { workerStartsToFail = count; }
 
 std::size_t backgroundThreadLimit() {
     const unsigned cores = std::thread::hardware_concurrency(); // 0 when unknown
@@ -201,9 +222,17 @@ void runInBackground(std::function<void(std::stop_token)> work, BackgroundLane l
         return;
     }
     if (pool->queue.size() > pool->available && pool->threads.size() < pool->limit) {
-        ++pool->available;
-        ++pool->live;
-        pool->threads.emplace_back([pool] { workerLoop(pool); });
+        try {
+            startWorker(pool);
+        } catch (const std::exception&) {
+            if (pool->live == 0) {
+                // Nobody would run it. Destroyed without the lock: a capture's destructor may queue more work.
+                const Task dropped = std::move(pool->queue.back());
+                pool->queue.pop_back();
+                lock.unlock();
+                throw;
+            }
+        }
     }
     pool->wake.notify_one();
 }
