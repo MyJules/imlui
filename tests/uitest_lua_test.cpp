@@ -616,6 +616,24 @@ end)
 }
 
 // A NavigationSuite's `content` is searched as its children are, after the destinations.
+TEST_F(UitestLuaTest, QueriesFindATablesCells) {
+    loadOk(R"lua(
+s = state { removed = "" }
+files = { { name = "a" }, { name = "b" } }
+return Table { id = "files_list", rows = files, columns = { { title = "Name", key = "name" },
+    { title = "", cell = function(f)
+        return Button { "Remove " .. f.name, onClicked = function() s.removed = f.name end } end } } }
+)lua",
+           R"lua(
+test("cells", function(t)
+    expect(t:count({ type = "Button", within = "files_list" })):eq(2)
+    t:click({ text = "Remove b" })
+    expect(s.removed):eq("b")
+end)
+)lua");
+    expectPass("cells");
+}
+
 TEST_F(UitestLuaTest, QueriesFindANavigationSuitesContent) {
     loadOk(R"lua(
 s = state { saved = 0 }

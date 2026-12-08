@@ -274,6 +274,16 @@ function ListModel:set(i, v) end
 ---@field delegate? Delegate<any> Builds one item's element (`---@type Delegate<Row>` above it types `item`).
 ---@field key? KeyFunction<any> Keeps delegates by key instead of by index (a list model's own keys without it).
 
+---A column of a `Table` (a plain string is a column with only a title).
+---@class TableColumn
+---@field title? string The header's label.
+---@field key? string The field of a row it shows (`row[key]`); unset: the row's value at the column's place.
+---@field width? number Its width (dp); unset or 0: it shares what the others leave.
+---@field align? "start"|"center"|"end" Where the header and the cells go across the column (`"start"`).
+---@field format? fun(value: any, row: any): any The text shown for a value; sorting uses the value itself.
+---@field cell? fun(row: any, index: integer, ids: table<string, any>): Element? Builds the element shown instead of text, like a ListView's delegate: kept while the row is.
+---@field sortable? boolean `false`: a click on its header doesn't sort a `sortable` table.
+
 ---@class IfProps
 ---@field condition any|(fun(self: If): any)|Binding Shows the children while truthy.
 ---@field otherwise? Element Shown while `condition` is falsy.

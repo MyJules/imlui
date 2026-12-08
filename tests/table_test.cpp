@@ -1,0 +1,466 @@
+// Table beyond plain rows (tests/elements_data_test.cpp has those): column tables (key, width, align, format, cell),
+// sorting, several selected rows, resizing and the rows scrolling under the header, through the headless frame harness.
+#include <gtest/gtest.h>
+
+import std;
+
+import imgui;
+import imlui.lua.errors;
+import imlui.types.lua_convert;
+import imlui.types.script_object;
+import imlui.types.type_builder;
+import imlui.types.vector_model;
+import imlui.ui.elements.table;
+import imlui.test.headless_frame;
+import imlui.test.last_item_probe;
+
+namespace tabletest {
+
+struct File {
+    std::string name;
+    double size = 0.0;
+    bool operator==(const File&) const = default;
+};
+
+} // namespace tabletest
+
+template <>
+struct imlui::LuaFields<tabletest::File> {
+    static constexpr std::string_view name = "TableTestFile";
+    static constexpr std::tuple fields{imlui::field("name", &tabletest::File::name),
+                                       imlui::field("size", &tabletest::File::size)};
+};
+
+using namespace imlui;
+using tabletest::File;
+
+namespace {
+
+using Probe = test::LastItemProbe;
+
+constexpr float headerHeight = 56.0f;
+constexpr float rowHeight = 52.0f;
+
+/// A singleton with a C++ list model.
+class Disk final : public ScriptObject {
+public:
+    static void declare(TypeBuilder<Disk>& type) { type.property("files", &Disk::files); }
+    [[nodiscard]] const VectorModel<File>& files() const { return model; }
+
+    VectorModel<File> model;
+};
+
+class TableTest : public ::testing::Test {
+protected:
+    void SetUp() override { m_h.registerType<Probe>("Probe"); }
+    void TearDown() override {
+        EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+        luaui::clearErrors();
+    }
+
+    void run(const std::string& code) { ASSERT_EQ(m_h.run(code), ""); }
+    void frames(int n = 1) { m_h.renderFrames("root", n); }
+    [[nodiscard]] ImVec2 origin() { return m_h.instance<Probe>("root")->min(); }
+    /// Clicks on the row shown at `place` (1-based), at `x` from the table's left.
+    void clickPlace(int place, float x = 40.0f) {
+        const ImVec2 a = origin();
+        m_h.click("root", a.x + x, a.y + headerHeight + rowHeight * (static_cast<float>(place) - 0.5f));
+    }
+    void clickHeader(float x) {
+        const ImVec2 a = origin();
+        m_h.click("root", a.x + x, a.y + headerHeight * 0.5f);
+    }
+    /// Holds Ctrl and Shift as given.
+    void modifiers(bool ctrl, bool shift) {
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddKeyEvent(ImGuiMod_Ctrl, ctrl);
+        io.AddKeyEvent(ImGuiMod_Shift, shift);
+        frames();
+    }
+    /// The rows in the order they are shown, by clicking each: `got` is what onRowClicked set.
+    [[nodiscard]] std::string shownRows(int count) {
+        run("shown = ''");
+        for (int place = 1; place <= count; ++place) {
+            clickPlace(place);
+            run("shown = shown .. got .. ' '");
+        }
+        const std::string shown = m_h.run("error('=' .. shown, 0)");
+        return shown.substr(shown.find('=') + 1);
+    }
+
+    Disk m_disk; // outlives the harness, like a host's singleton
+    test::HeadlessFrame m_h{test::HeadlessFrame::Options{.builtins = true}};
+};
+
+/// `expr` is true in Lua, else the test fails with its values.
+#define EXPECT_LUA(expr) EXPECT_EQ(m_h.run("assert(" expr ")"), "")
+
+} // namespace
+
+TEST_F(TableTest, ColumnTablesReadTheirFieldAndFormat) {
+    run(R"(
+        got, seen = nil, {}
+        files = { { name = "b", size = 2048 }, { name = "a", size = 10 } }
+        root = Probe { Table { id = "files_", outlined = false, width = 400, rows = files, columns = {
+            "Plain", { title = "Name", key = "name" },
+            { title = "Size", key = "size", width = 100, align = "end",
+              format = function(v, row) seen[row.name] = v; return v .. " B" end } } } })");
+    frames(2);
+    EXPECT_EQ(m_h.instance<Table>("files_")->columns(), (std::vector<std::string>{"Plain", "Name", "Size"}));
+    EXPECT_LUA("seen.b == 2048 and seen.a == 10");
+}
+
+TEST_F(TableTest, WrongColumnsAreReported) {
+    run(R"(root = Probe { Table { rows = { { 1 } },
+                                  columns = { true, { title = "A", width = -1, align = "left" } } } })");
+    frames(3);
+    EXPECT_EQ(luaui::errors().size(), 3u); // once each
+    run("root = Probe { Table { rows = {}, columns = 'Name' } }");
+    frames(2);
+    EXPECT_EQ(luaui::errors().size(), 4u);
+    luaui::clearErrors();
+}
+
+TEST_F(TableTest, AClickOnAHeaderSortsAndASecondTurnsItAround) {
+    run(R"(
+        s = state { column = 0, down = false }
+        changes = 0
+        rows = { { "pear", 10 }, { "Apple", 9 }, { "fig" }, { "cherry", 100 } }
+        root = Probe { Table { columns = { "Name", "N" }, rows = rows, outlined = false, width = 400, sortable = true,
+                               sortColumn = bind(s, "column"), sortDescending = bind(s, "down"),
+                               onSortColumnChanged = function() changes = changes + 1 end,
+                               onRowClicked = function(_, row) got = row end } })");
+    frames(2);
+    EXPECT_EQ(shownRows(4), "1 2 3 4 ");
+    clickHeader(40.0f);
+    EXPECT_LUA("s.column == 1 and s.down == false");
+    EXPECT_EQ(shownRows(4), "2 4 3 1 "); // without case: Apple, cherry, fig, pear
+    clickHeader(40.0f);
+    EXPECT_LUA("s.column == 1 and s.down == true");
+    EXPECT_EQ(shownRows(4), "1 3 4 2 ");
+    clickHeader(300.0f); // numbers by value, and the row without one last
+    EXPECT_LUA("s.column == 2 and s.down == false");
+    EXPECT_EQ(shownRows(4), "2 1 4 3 ");
+    clickHeader(300.0f);
+    EXPECT_EQ(shownRows(4), "4 1 2 3 ");
+    EXPECT_LUA("changes == 2");
+    EXPECT_LUA("rows[1][1] == 'pear' and rows[4][1] == 'cherry'"); // the rows themselves stay as they are
+    run("s.column = 0");
+    frames();
+    EXPECT_EQ(shownRows(4), "1 2 3 4 ");
+}
+
+TEST_F(TableTest, OnlySortableHeadersSort) {
+    run(R"(
+        root = Probe { Table { id = "t", columns = { { title = "A", sortable = false }, "B" }, rows = { { 2, 1 } },
+                               outlined = false, width = 400, sortable = true } })");
+    frames(2);
+    clickHeader(40.0f);
+    EXPECT_LUA("t.sortColumn == 0 or t.sortColumn == nil");
+    clickHeader(300.0f);
+    EXPECT_LUA("t.sortColumn == 2");
+    run("t.sortable = false");
+    frames();
+    clickHeader(300.0f);
+    EXPECT_LUA("not t.sortDescending");
+}
+
+// An edit in place, another list and an added row all move the rows; equal rows keep their own order.
+TEST_F(TableTest, TheOrderFollowsTheRows) {
+    run(R"(
+        rows = { { 3 }, { 1 }, { 1 }, { 2 } }
+        root = Probe { Table { id = "t", columns = { "N" }, rows = function() return rows end, sortColumn = 1,
+                               outlined = false, width = 400, onRowClicked = function(_, row) got = row end } })");
+    frames(2);
+    EXPECT_EQ(shownRows(4), "2 3 4 1 ");
+    run("t.sortDescending = true");
+    frames();
+    EXPECT_EQ(shownRows(4), "1 4 2 3 ");
+    run("t.sortDescending = false; rows[1][1] = 0");
+    frames();
+    EXPECT_EQ(shownRows(4), "1 2 3 4 ");
+    run("rows = { { 5 }, { 4 }, { 3 }, { 2 } }");
+    frames();
+    EXPECT_EQ(shownRows(4), "4 3 2 1 ");
+    run("rows[5] = { 3.5 }");
+    frames();
+    EXPECT_EQ(shownRows(5), "4 3 5 2 1 ");
+    run("rows = {}");
+    frames();
+}
+
+TEST_F(TableTest, TextSortsWithoutCaseBeyondAscii) {
+    run(R"(
+        rows = { { "вода" }, { "Гора" }, { "Абрикос" }, { "école" }, { "École" } }
+        root = Probe { Table { columns = { "N" }, rows = rows, sortColumn = 1, outlined = false, width = 400,
+                               onRowClicked = function(_, row) got = row end } })");
+    frames(2);
+    EXPECT_EQ(shownRows(5), "4 5 3 1 2 ");
+}
+
+TEST_F(TableTest, MultipleSelectionTakesCtrlShiftAndCtrlA) {
+    run(R"(
+        s = state { picked = {} }
+        function picked() return table.concat(s.picked, " ") end
+        root = Probe { Table { id = "t", columns = { "N" }, rows = { { 5 }, { 4 }, { 3 }, { 2 }, { 1 } },
+                               selection = "multiple", selectedRows = bind(s, "picked"),
+                               outlined = false, width = 400 } })");
+    frames(2);
+    clickPlace(2);
+    EXPECT_LUA("picked() == '2', picked()");
+    modifiers(true, false);
+    clickPlace(4);
+    EXPECT_LUA("picked() == '2 4', picked()");
+    clickPlace(2);
+    EXPECT_LUA("picked() == '4', picked()");
+    modifiers(false, true);
+    clickPlace(5); // from the last row clicked without Shift
+    EXPECT_LUA("picked() == '2 3 4 5', picked()");
+    clickPlace(1);
+    EXPECT_LUA("picked() == '1 2', picked()");
+    modifiers(false, false);
+    clickPlace(3);
+    EXPECT_LUA("picked() == '3' and t.currentRow == 3, picked()");
+    // Ctrl+A, with the focus on a row.
+    ImGuiIO& io = ImGui::GetIO();
+    modifiers(true, false);
+    io.AddKeyEvent(ImGuiKey_A, true);
+    frames();
+    io.AddKeyEvent(ImGuiKey_A, false);
+    modifiers(false, false);
+    EXPECT_LUA("picked() == '1 2 3 4 5', picked()");
+    run("s.picked = { 4, 1, 4 }");
+    frames();
+    EXPECT_EQ(m_h.instance<Table>("t")->selectedRows(), (std::vector<int>{1, 4}));
+}
+
+// A Shift range is the rows between as they are shown; the selection holds their indices in `rows`.
+TEST_F(TableTest, ARangeFollowsTheSortedOrder) {
+    run(R"(
+        s = state { picked = {} }
+        root = Probe { Table { columns = { "N" }, rows = { { 3 }, { 1 }, { 4 }, { 2 } }, sortColumn = 1, width = 400,
+                               selection = "multiple", selectedRows = bind(s, "picked"), outlined = false } })");
+    frames(2);
+    clickPlace(1);
+    modifiers(false, true);
+    clickPlace(3);
+    modifiers(false, false);
+    EXPECT_LUA("table.concat(s.picked, ' ') == '1 2 4', table.concat(s.picked, ' ')");
+}
+
+TEST_F(TableTest, WithoutSelectionAClickOnlyTells) {
+    run(R"(root = Probe { Table { id = "t", columns = { "N" }, rows = { { 1 } }, selection = "none", outlined = false,
+                                  width = 400, onRowClicked = function(_, row) got = row end } })");
+    frames(2);
+    clickPlace(1);
+    EXPECT_LUA("got == 1 and (t.currentRow or 0) == 0");
+}
+
+TEST_F(TableTest, CellsHoldElements) {
+    run(R"(
+        files = { { name = "b" }, { name = "a" }, { name = "c" } }
+        removed, built, got = nil, 0, nil
+        root = Probe { Table { id = "t", outlined = false, width = 400, rows = files, sortable = true,
+            onRowClicked = function(_, row) got = row end,
+            columns = { { title = "Name", key = "name" },
+                        { title = "", width = 120, sortable = false, align = "end", cell = function(row, index, ids)
+                            built = built + 1
+                            return Button { id = "remove", text = "X", width = 60, height = 32,
+                                            onClicked = function() removed = row.name .. index end }
+                        end } } } })");
+    frames(3);
+    EXPECT_LUA("built == 3, built");
+    EXPECT_NEAR(m_h.instance<Probe>("root")->size().y, headerHeight + 3 * rowHeight, 2.0f);
+    // At the column's end; the button takes the click, not the row.
+    clickPlace(2, 400.0f - 16.0f - 30.0f);
+    EXPECT_LUA("removed == 'a2' and got == nil, removed");
+    clickPlace(2, 400.0f - 16.0f - 90.0f); // beside it: the row
+    EXPECT_LUA("got == 2");
+    // Sorted, the rows keep their cells.
+    run("t.sortColumn = 1");
+    frames(2);
+    clickPlace(1, 400.0f - 16.0f - 30.0f);
+    EXPECT_LUA("removed == 'a2' and built == 3, removed");
+    // Other columns: the cells are built again.
+    run("t.columns = { { title = 'Other', cell = function(row) built = built + 1; return Text { row.name } end } }");
+    frames(2);
+    EXPECT_LUA("built == 6, built");
+}
+
+TEST_F(TableTest, ACellThatIsntAnElementIsReported) {
+    run("root = Probe { Table { rows = { { 1 } }, columns = { { title = 'A', cell = function() return 'x' end } } } }");
+    frames(3);
+    ASSERT_FALSE(luaui::errors().empty());
+    EXPECT_NE(luaui::errors().front().find("columns[1].cell must return an element"), std::string::npos)
+        << luaui::errors().front();
+    luaui::clearErrors();
+}
+
+// A cell may return nil for a row, an If (its children show), and a hidden element.
+TEST_F(TableTest, EmptyInlineAndHiddenCells) {
+    run(R"(
+        clicked = 0
+        root = Probe { Table { outlined = false, width = 400, rows = { { 1 }, { 2 }, { 3 } }, columns = {
+            { title = "A", cell = function(row, i)
+                if i == 1 then return nil end
+                if i == 2 then return Text { "hidden", visible = false } end
+                return If { condition = true, Button { "Go", width = 80, height = 32,
+                                                       onClicked = function() clicked = clicked + 1 end } }
+            end } } } })");
+    frames(3);
+    EXPECT_NEAR(m_h.instance<Probe>("root")->size().y, headerHeight + 3 * rowHeight, 2.0f);
+    clickPlace(3, 50.0f);
+    EXPECT_LUA("clicked == 1, clicked");
+}
+
+// Only the rows in view get their cells built, and an element taller than its row doesn't change the rows' places.
+TEST_F(TableTest, CellsAreBuiltInViewOnly) {
+    run(R"(
+        built = 0
+        rows = {}
+        for i = 1, 5000 do rows[i] = { i } end
+        root = Probe { Table { id = "t", width = 400, height = 300, outlined = false, rows = rows, columns = {
+            { title = "A", cell = function(row) built = built + 1; return Rectangle { width = 20, height = 90 } end } },
+            onRowClicked = function(_, row) got = row end } })");
+    frames(3);
+    EXPECT_LUA("built > 0 and built < 20, built");
+    clickPlace(4);
+    EXPECT_LUA("got == 4, got");
+}
+
+// With a `height`, the table is that tall and the header stays while the rows scroll under it.
+TEST_F(TableTest, RowsScrollUnderTheHeader) {
+    for (const char* outlined : {"false", "true"}) {
+        SCOPED_TRACE(outlined);
+        run(std::string{R"(
+            rows = {}
+            for i = 1, 100 do rows[i] = { i } end
+            got = nil
+            root = Probe { Table { columns = { "N" }, rows = rows, width = 400, height = 300, sortable = true,
+                                   onRowClicked = function(_, row) got = row end, outlined = )"} +
+            outlined + " } }");
+        frames(3);
+        EXPECT_NEAR(m_h.instance<Probe>("root")->size().y, 300.0f, 1.0f);
+        const ImVec2 a = origin();
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddMousePosEvent(a.x + 100.0f, a.y + 200.0f);
+        frames();
+        io.AddMouseWheelEvent(0.0f, -10.0f);
+        frames(30);
+        clickPlace(2);
+        EXPECT_LUA("got ~= nil and got > 3, got");
+        clickHeader(40.0f); // still there
+        EXPECT_LUA("root[1].sortColumn == 1");
+    }
+}
+
+TEST_F(TableTest, AFingerScrollsTheRowsAndItsTapsAddToTheSelection) {
+    run(R"(
+        rows = {}
+        for i = 1, 100 do rows[i] = { i } end
+        s = state { picked = {} }
+        root = Probe { Table { columns = { "N" }, rows = rows, width = 400, height = 300, outlined = false,
+                               selection = "multiple", selectedRows = bind(s, "picked") } })");
+    frames(3);
+    const ImVec2 a = origin();
+    const auto finger = [&](const char* phase, float y) {
+        run(std::format("ui.native.injectTouch(1, '{}', {}, {})", phase, a.x + 100.0f, a.y + y));
+        frames();
+    };
+    for (const float y : {80.0f, 130.0f}) { // rows 1 and 2
+        finger("down", y);
+        finger("up", y);
+        frames(2);
+    }
+    EXPECT_LUA("table.concat(s.picked, ' ') == '1 2', table.concat(s.picked, ' ')");
+    finger("down", 280.0f);
+    for (float y = 270.0f; y >= 80.0f; y -= 20.0f)
+        finger("move", y);
+    frames(20); // held still: no fling
+    finger("up", 80.0f);
+    frames(5);
+    EXPECT_LUA("table.concat(s.picked, ' ') == '1 2', table.concat(s.picked, ' ')"); // a drag isn't a tap
+    finger("down", 80.0f);
+    finger("up", 80.0f);
+    frames(2);
+    EXPECT_LUA("#s.picked == 3 and s.picked[3] > 3, table.concat(s.picked, ' ')");
+}
+
+TEST_F(TableTest, ResizableColumnsFollowADrag) {
+    run(R"(
+        widths = {}
+        local function cell(name) return function()
+            return Rectangle { height = 10, width = -1, onHoveredChanged = function() widths.last = name end }
+        end end
+        root = Probe { Table { id = "t", width = 400, outlined = false, resizable = true, rows = { { 1 } }, columns = {
+            { title = "A", width = 100, cell = cell "A" }, { title = "B", cell = cell "B" } } } })");
+    frames(3);
+    const ImVec2 a = origin();
+    ImGuiIO& io = ImGui::GetIO();
+    const auto width = [&] {
+        const ImGuiTable* table = nullptr;
+        ImGuiContext& g = *ImGui::GetCurrentContext();
+        for (int i = 0; i < g.Tables.GetMapSize(); ++i)
+            if (const ImGuiTable* t = g.Tables.TryGetMapData(i)) table = t;
+        return table ? table->Columns[0].WidthGiven : 0.0f;
+    };
+    EXPECT_NEAR(width(), 100.0f, 1.0f);
+    const ImGuiTable* table = ImGui::GetCurrentContext()->Tables.TryGetMapData(0);
+    ASSERT_NE(table, nullptr);
+    const float edge = table->Columns[0].MaxX;
+    io.AddMousePosEvent(edge, a.y + 20.0f);
+    frames(2);
+    io.AddMouseButtonEvent(0, true);
+    frames(2);
+    io.AddMousePosEvent(edge + 60.0f, a.y + 20.0f);
+    frames(2);
+    io.AddMouseButtonEvent(0, false);
+    frames(2);
+    EXPECT_NEAR(width(), 160.0f, 3.0f);
+    frames(5);
+    EXPECT_NEAR(width(), 160.0f, 3.0f); // it stays
+    run("t.columns = { { title = 'A', width = 80 }, 'B' }");
+    frames(3);
+    EXPECT_NEAR(width(), 80.0f, 1.0f); // another width from the script
+}
+
+TEST_F(TableTest, RowsFromACppModel) {
+    m_h.types().registerSingleton("disk", m_disk);
+    m_disk.model.replace({{"b", 2.0}, {"c", 1.0}, {"a", 3.0}});
+    run(R"(root = Probe { Table { id = "t", width = 400, outlined = false, rows = disk.files, sortColumn = 1,
+                                  columns = { { title = "Name", key = "name" }, { title = "Size", key = "size" } },
+                                  onRowClicked = function(_, row) got = row end } })");
+    frames(2);
+    EXPECT_EQ(shownRows(3), "3 1 2 ");
+    run("t.sortColumn = 2");
+    frames();
+    EXPECT_EQ(shownRows(3), "2 1 3 ");
+    m_disk.model.set(0, {"b", 0.5});
+    frames();
+    EXPECT_EQ(shownRows(3), "1 2 3 ");
+}
+
+// A row doesn't move away while a control in it is in use, though its value changes: only once that ends.
+TEST_F(TableTest, TheOrderStaysWhileACellIsEdited) {
+    run(R"(
+        rows = { { name = "" }, { name = "c" }, { name = "d" } }
+        root = Probe { Table { width = 400, outlined = false, rows = rows, sortColumn = 1, columns = {
+            { title = "Name", key = "name", width = 200 },
+            { title = "Edit", cell = function(row)
+                return TextField { text = bind(row, "name"), width = 120, height = 40 } end } },
+            onRowClicked = function(_, row) got = row end } })");
+    frames(3);
+    clickPlace(1, 270.0f); // into the first row's field
+    ImGui::GetIO().AddInputCharacter('z');
+    ImGui::GetIO().AddInputCharacter('z');
+    frames(4);
+    EXPECT_LUA("rows[1].name == 'zz', rows[1].name"); // it sorts last now
+    ImGui::GetIO().AddInputCharacter('y');
+    frames(3);
+    EXPECT_LUA("rows[1].name == 'zzy', rows[1].name"); // still typed into
+    clickPlace(1, 270.0f);
+    EXPECT_LUA("rows[1].name == 'zzy' and got == nil, got"); // the field is still in the first place
+    clickPlace(2, 40.0f);                                    // ends it
+    frames(3);
+    EXPECT_EQ(shownRows(3), "2 3 1 ");
+}

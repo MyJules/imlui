@@ -2451,24 +2451,88 @@ A line or bar chart with a grid, a gradient area and a hover readout.
 
 ### Table
 
-A Material data table: a 56dp header and selectable rows, inside an outlined card.
+A data table: a header and selectable rows, inside an outlined card. It can sort its rows, let the user resize its
+columns, select several rows, show elements in its cells, and scroll under its header.
 
 | Prop | Type | Default | Notes |
 |---|---|---|---|
-| `columns` | list of strings | `{}` | Header labels; sets the column count. Nothing is drawn without columns. At most 511 are shown (ImGui's table limit); more are reported as a script error. |
-| `rows` | list of lists | — | *Raw.* Cell values, converted to strings (`nil` is empty). Only the rows in view are drawn and read (`ImGuiListClipper`; every row is `rowHeight` tall), so a long table costs what its visible rows do; the table still takes the height of all of them. A row that isn't a list (a `nil` among the rows too) draws empty and is reported as a script error when it comes into view; the rows run to the largest index, so the ones after a `nil` are drawn. |
-| `currentRow` | integer | `0` | **two-way.** The selected row; `0` means none. |
+| `columns` | list of strings or [columns](#table-columns) | — | *Raw.* A title each, or a table that says more about the column. Nothing is drawn without columns. At most 511 are shown (ImGui's table limit); more are reported as a script error. |
+| `rows` | list of rows, or a [C++ list model](lua-api.md#c-list-models) | — | *Raw.* A row is a list of cell values, or a table whose fields the columns' `key`s name. Values are converted to strings (`nil` is empty). Only the rows in view are drawn and read (`ImGuiListClipper`; every row is `rowHeight` tall), so a long table costs what its visible rows do. A row that isn't a table (a `nil` among the rows too) draws empty and is reported as a script error when it comes into view; the rows run to the largest index, so the ones after a `nil` are drawn. |
+| `height` | size | unset | *Raw.* Set, the table is that tall and its rows scroll under the header, which stays. Unset, it is as tall as all its rows. |
+| `width` | size | `0` (fill) | *Raw.* With or without the card. |
+| `sortable` | bool | `false` | A click on a header sorts the rows by its column, the next one the other way round. See [Sorting](#sorting-a-table). |
+| `sortColumn` | integer | `0` | **two-way.** The column the rows are sorted by; `0`: they are shown in their own order. Works without `sortable` too. |
+| `sortDescending` | bool | `false` | **two-way.** From the largest to the smallest. |
+| `resizable` | bool | `false` | The user can drag the edge between two headers to resize the columns; a double click on it fits the column to its content. The widths last as long as the element: they aren't saved. |
+| `selection` | `"single"`, `"multiple"`, `"none"` | `"single"` | What a click on a row selects: `currentRow`, `selectedRows`, or nothing (`onRowClicked` still comes). |
+| `currentRow` | integer | `0` | **two-way.** The selected row; `0` means none. With `selection = "multiple"`, the row clicked last (it isn't highlighted by itself). |
+| `selectedRows` | list of integers | `{}` | **two-way.** The selected rows with `selection = "multiple"`, ascending. |
+| `key` | `function(row, index) -> key` | — | *Optional, raw.* Keeps the elements the columns' `cell` functions built by key instead of by the row's index, as a [ListView](#listview)'s `key` does. |
 | `rowHeight` | number | `52` | Row height (dp). Below 1 it is reported and `1` is used (`52` for NaN or infinity). Unset, the skin may pick its own: Fluent's rows are 44dp (Fluent 2's Table). |
 | `outlined` | bool | `true` | Wraps the table in an outlined card. |
-| `width` | size | `0` (fill) | *Raw.* With or without the card. |
 
 **Signals:** `onRowClicked(self, row)`, after the rows are drawn: the handler may change `rows`.
-**Two-way:** `currentRow`.
+**Two-way:** `currentRow`, `selectedRows`, `sortColumn`, `sortDescending`.
 
 ```lua
 Table { columns = { "Name", "Size" }, rows = function() return files end, currentRow = bind(s, "file"),
         onRowClicked = function(_, row) open(files[row]) end }
 ```
+
+**Several rows.** With `selection = "multiple"` a click selects one row, Ctrl + click adds or removes one, Shift + click
+selects the rows from the last one clicked (with Ctrl, in addition to the ones selected), and Ctrl+A selects all while a
+row has the keyboard focus. A finger has no Ctrl, so its tap adds or removes a row. The table doesn't change the selection
+when `rows` does: after removing rows, set `selectedRows` too.
+
+#### Table columns
+
+| Field | Type | Notes |
+|---|---|---|
+| `title` | string | The header's label. |
+| `key` | string | The field of a row it shows (`row[key]`). Unset: the row's value at the column's place (`row[2]` for the second). |
+| `width` | number | Its width (dp). Unset or `0`: it shares what the other columns leave equally with the others without one. With `resizable`, the width it starts with; a changed `width` is used again. |
+| `align` | `"start"`, `"center"`, `"end"` | Where the header and the cells go across the column. `"end"` suits numbers. |
+| `format` | `function(value, row) -> text` | The text shown for a value. Sorting uses the value itself, so sizes and dates sort right however they are written. Called for each visible row on each frame, so keep it cheap. |
+| `cell` | `function(row, index, ids) -> element` | Builds the element shown instead of text; `ids` is the row's own [id scope](lua-api.md#element-ids). `nil`: an empty cell. |
+| `sortable` | bool | `false`: a click on its header doesn't sort a `sortable` table. |
+
+Text too long for its column ends in an ellipsis.
+
+```lua
+Table {
+    height = 400, sortable = true, resizable = true, selection = "multiple", selectedRows = bind(s, "picked"),
+    rows = function() return s.files end,
+    columns = {
+        { title = "Name", key = "name" },
+        { title = "Size", key = "size", width = 110, align = "end", format = function(v) return v // 1024 .. " KB" end },
+        { title = "Done", key = "done", width = 90, align = "center",
+          cell = function(file) return Checkbox { checked = bind(file, "done") } end },
+        { title = "", width = 72, sortable = false,
+          cell = function(file) return IconButton { icon = "delete", onClicked = function() remove(file) end } end },
+    },
+}
+```
+
+**Elements in cells** are built like a `ListView`'s delegates: when their row first comes into view, then kept while the
+row at that index (or with that `key`) is the same; past 256 rows, those shown longest ago are dropped. Sorting keeps
+them. They are centered in the row and don't make it taller, so give the table a `rowHeight` they fit in. A control in a cell takes its
+own clicks; the rest of the cell selects the row. They are built again when a column's title or `key` changes, or whether
+it has a `cell`; the function itself may be a new one on each read (`columns = function() ... end`).
+
+#### Sorting a Table
+
+Sorting changes the order the rows are **shown** in. `rows` stays as it is, and every index (`currentRow`,
+`selectedRows`, `onRowClicked`, a cell's `index`) is the row's place in `rows`, so `rows[index]` is always the row meant.
+
+- Numbers are compared by value and come before text. Text is compared without its case, letter by letter in Unicode's
+  order (`"file10"` comes before `"file2"`). `false` comes before `true`. Rows without a value come last both ways, and
+  equal rows keep their own order.
+- The order follows the rows: a new list, added or removed rows, and a C++ model's changes. A value edited in place moves
+  its row in a table of up to 4096 rows; in a longer one it doesn't until `rows` is another list or its length changes
+  (or the sort does), since checking them all on each frame would be slow. While a control in a cell is in use (a
+  `TextField` being typed in), the order stays.
+- For another order (natural numbers in names, a language's own alphabet), give the rows a field that sorts right, use it
+  as the `key`, and show the text with `format = function(_, row) return row.name end`.
 
 ### Canvas
 
@@ -2787,7 +2851,7 @@ For timers without an element, see [`setInterval` / `setTimeout`](lua-api.md#tim
 | `ColorPicker` | `color` |
 | `DatePicker`, `Calendar` | `date` |
 | `TimePicker` | `time` |
-| `Table` | `currentRow` |
+| `Table` | `currentRow`, `selectedRows`, `sortColumn`, `sortDescending` |
 | `Timer` | `running` |
 | `ScrollView`, `ListView` | `zoom`, `contentX`, `contentY`, `refreshing` |
 | `Snackbar` (internal) | `shownAt` |

@@ -1008,13 +1008,16 @@ TEST_P(SkinConformanceTest, OverlaysAndChromeDrawBalanced) {
                 ImGui::TableNextRow(0, table.headerHeight);
                 for (const std::string_view h : {std::string_view{"Header"}, std::string_view{labels[2]}}) {
                     ImGui::TableNextColumn();
-                    balanced("table header cell", [&] { s.tableHeaderCell(h, table.headerHeight); });
+                    balanced("table header cell", [&] { s.tableHeaderCell(h, table.headerHeight, {}); });
+                    balanced("sorted table header cell", [&] {
+                        s.tableHeaderCell(h, table.headerHeight, {.align = 1.0f, .descending = true});
+                    });
                 }
                 ImGui::TableNextRow(0, 52.0f);
                 ImGui::TableNextColumn();
-                balanced("table cell", [&] { s.tableCell("Cell", 52.0f, std::nullopt); });
+                balanced("table cell", [&] { s.tableCell("Cell", 52.0f, std::nullopt, 0.5f); });
                 ImGui::TableNextColumn();
-                balanced("table cell", [&] { s.tableCell("", 52.0f, table.selectedText); });
+                balanced("table cell", [&] { s.tableCell("", 52.0f, table.selectedText, 1.0f); });
                 ImGui::EndTable();
             }
             const ImVec2 p = ImGui::GetCursorScreenPos();
