@@ -36,6 +36,7 @@ import lua;
 import imlui.lua.errors;
 import imlui.types.lua_convert;
 import imlui.diag.cache_registry;
+import imlui.platform.leak_report;
 
 export namespace imlui {
 
@@ -415,9 +416,10 @@ int LuaFunction::lifeGc(lua::State* state) {
 }
 
 LuaFunction::LifeCache& LuaFunction::lifeCache() {
-    // Per thread, like the states it caches (each used on one thread only).
-    thread_local LifeCache cache;
-    return cache;
+    // Per thread, like the states it caches (each used on one thread only). Never destroyed: a state may close during
+    // static destruction (a host with a static Engine that calls std::exit), after the thread_local objects are gone.
+    thread_local LifeCache* const cache = platform::newUntilExit<LifeCache>();
+    return *cache;
 }
 
 const std::shared_ptr<LuaFunction::Life>& LuaFunction::lifeOf(lua::State* state) {

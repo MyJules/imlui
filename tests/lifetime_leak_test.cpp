@@ -159,6 +159,29 @@ int tableSize(lua::State* state, const char* key) {
     return n;
 }
 
+/// A Lua state with a handle of a function of it, closed during static destruction, after the main thread's
+/// thread_local objects are gone. Ends the process: with 0 when the handle expired.
+struct ClosedAtExit {
+    lua::State* state = lua::newstate();
+    LuaFunction fn;
+
+    ClosedAtExit() {
+        lua::pushcfunction(state, [](lua::State*) { return 0; });
+        fn = LuaFunction{state, -1};
+    }
+    ~ClosedAtExit() {
+        if (fn.expired()) std::_Exit(3);
+        lua::close(state);
+        const bool expired = fn.expired(); // reads the state's token, which the handle holds
+        fn = {};
+        std::_Exit(expired ? 0 : 4); // not the exit leak report: gtest's own objects are live in the child process
+    }
+    ClosedAtExit(const ClosedAtExit&) = delete;
+    ClosedAtExit& operator=(const ClosedAtExit&) = delete;
+    ClosedAtExit(ClosedAtExit&&) = delete;
+    ClosedAtExit& operator=(ClosedAtExit&&) = delete;
+};
+
 class LifetimeLeakTest : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -250,6 +273,17 @@ TEST_F(LifetimeLeakTest, HandleOfAnElementThatDiesInTheSameCycle) {
     EXPECT_EQ(tableSize(m_h->state(), "imlui.LuaFunction.orphans"), 0);
     EXPECT_EQ(tableSize(m_h->state(), "imlui.LuaFunction.weak"), 0);
     run("assert(next(captured) == nil, 'the function is still held')");
+}
+
+// A state that closes during static destruction (a host with a static Engine that calls std::exit).
+TEST(LifetimeLeakDeathTest, StateClosedDuringStaticDestruction) {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    EXPECT_EXIT(
+        {
+            static const ClosedAtExit closed;
+            std::exit(5);
+        },
+        ::testing::ExitedWithCode(0), "");
 }
 
 // The handles still work while the element lives, and a function the element no longer holds is released.
