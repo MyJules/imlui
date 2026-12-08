@@ -647,6 +647,7 @@ take the GL context, and a browser the WebGL one. The window then starts its ren
    `Window::background()` is true meanwhile, so the app renders nothing. After `Window::maxRecoveries` tries the window logs
    an error and closes: `onQuit` runs and the storage is saved. A renderer that isn't lost for
    10 s (an idle app's too), or until the app goes to the background, starts the count again.
+   Input during a pause is dropped, and what was held down before it is let go, as when the app loses the focus.
 
 In a browser the app waits for its context for as long as the page is open, and the page shows "Reload the page" after
 three seconds (`Module.onGraphicsLost`). `native.injectDeviceLoss` simulates a loss.

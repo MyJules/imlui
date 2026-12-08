@@ -787,6 +787,7 @@ void Window::recoverRenderer() {
     }
 #endif
     ++m_recoveries;
+    const bool paused = !m_attached;      // an earlier try failed
     if (m_attached) uninstallTextInput(); // as destroy() does, before the ImGui backends go
     // The secondary viewports' windows go with the ImGui backends; the next frame makes them again.
     if (m_simulatedFailures > 0) {
@@ -805,6 +806,9 @@ void Window::recoverRenderer() {
     }
     useClipboard();
     installTextInput(m_window);
+    // Nothing took the input since the try that failed, a button or key released among it: let go of them all, as when
+    // the app loses the focus (ImGui does for one frame, and a drag is canceled).
+    if (paused) ImGui::GetIO().AddFocusEvent(false);
     m_lost = false;
     log::info("the renderer started again (try {}): {}", m_recoveries, rendererDescription());
     // A frame on the new one, without waiting for input.

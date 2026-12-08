@@ -717,7 +717,8 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   device while the app draws, with an image and a secondary window (`IMLUI_SMOKE_DEVICE_LOSS`, the `DEVICE_LOSS` option; see
   [Renderers](architecture.md#renderers)): `device_lost.*` simulate it, `device_removed` (Windows) removes the Direct3D 12
   device for real, and the app must go on with its image; `device_gone` never gets it back and must quit with an error.
-  `window_recovery_test.cpp` has what the window keeps over such a loss (simulated on a hidden `platform::Window`).
+  `window_recovery_test.cpp` has what the window keeps over such a loss (simulated on a hidden `platform::Window`, SDL's
+  events pushed by `imlui.test.window_events`).
   An app can reuse
   `tests/smoke_run.cmake` for its own
   executable (`cmake -DEXE=... -DWORK=... -DEXPECT=... -P vendor/imlui/tests/smoke_run.cmake`).

@@ -1,5 +1,6 @@
 // window_recovery_test.cpp: what platform::Window keeps when its lost renderer starts again (simulateDeviceLoss): how
-// many tries it has left and the keyboard of the field being edited. The smoke tests (smoke.device_*) have the whole app. Opens a hidden window with a renderer: label `gl`.
+// many tries it has left, the keyboard of the field being edited, and no button or key held that was released
+// meanwhile. The smoke tests (smoke.device_*) have the whole app. Opens a hidden window with a renderer: label `gl`.
 #include <gtest/gtest.h>
 
 import std;
@@ -117,4 +118,28 @@ TEST_F(WindowRecoveryTest, AFieldLeftAfterTheLossStopsTheTextInput) {
     frame(); // the field is gone
     frame();
     EXPECT_FALSE(imlui::test::textInputActive());
+}
+
+// No backend takes the events of a pause between two tries: what is released in one isn't held for good.
+TEST_F(WindowRecoveryTest, NothingStaysHeldAfterAPause) {
+    imlui::test::pushMouseButton(true, 20.0f, 20.0f);
+    imlui::test::pushKeyA(true);
+    for (int i = 0; i < 4; ++i)
+        frame();
+    ASSERT_TRUE(ImGui::IsMouseDown(0));
+    ASSERT_TRUE(ImGui::IsKeyDown(ImGuiKey_A));
+    m_window.simulateDeviceLoss(1);
+    ASSERT_TRUE(m_window.background());
+    imlui::test::pushMouseButton(false, 20.0f, 20.0f);
+    imlui::test::pushKeyA(false);
+    waitForRenderer();
+    ASSERT_FALSE(m_window.background());
+    frame();
+    EXPECT_FALSE(ImGui::IsMouseDown(0));
+    EXPECT_FALSE(ImGui::IsKeyDown(ImGuiKey_A));
+    // And the next press counts.
+    imlui::test::pushMouseButton(true, 30.0f, 20.0f);
+    for (int i = 0; i < 3; ++i)
+        frame();
+    EXPECT_TRUE(ImGui::IsMouseDown(0));
 }
