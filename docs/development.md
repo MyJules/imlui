@@ -951,7 +951,8 @@ then samples it and checks its bound, and the overlay graphs it. Registered toda
 `element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,
 `renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `saveHooks`, the Lua tables
 `lua.anchors`, `lua.parents`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`, `lua.functionsWeak`,
-`lua.functionsLife`, and the DSL's `lua.dsl.timers`, `frameCallbacks`, `lifecycleCallbacks`, `watchers`,
+`lua.functionsLife`, the ids of the live handles of elements' functions (`lua.functionsHeld`, one store per Lua state),
+and the DSL's `lua.dsl.timers`, `frameCallbacks`, `lifecycleCallbacks`, `watchers`,
 `watchKeys`, `stores`, `connections`, `modelConnections`, `appModelHolds`, `scopeModelHolds`, `inherited`, `scopeOf`,
 `ownedFns`, `unhandled`, `tasks`, `coScopes`, `envCaches`, `pinned`, `scopes`, `reloadStates` and `uiStateKeys`.
 

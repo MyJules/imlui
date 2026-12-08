@@ -192,6 +192,10 @@ struct LuaFunction::Life {
     lua::State* state = nullptr; ///< the main thread; valid while `alive`
     bool alive = false;          ///< main thread only, like the state
     lua::Integer lastId = 0;     ///< the last id of a function not kept in the registry (Ref::id)
+    /// The ids of the live handles whose function an element keeps. A handle that dies always leaves it, also while its
+    /// element waits for its finalizer and can't be found any more: releaseOwner keeps only the functions of these.
+    std::unordered_set<lua::Integer> ownedIds{};
+    diag::CacheRegistration registration{}; ///< of ownedIds
 };
 
 namespace {
@@ -233,6 +237,29 @@ void pushRegistryTable(lua::State* state, const char* key) {
     lua::setfield(state, lua::registryIndex, key);
 }
 
+/// Pushes function `id` of an element that Lua is collecting but hasn't finalized yet, and returns true; pushes nothing
+/// and returns false when there is none. Lua cleared the weak values by then (weakKey's entry, the element's link), but
+/// not the weak keys of what waits for a finalizer: the function is still under its element's table, found by a walk.
+/// Only for a handle whose function is neither in weakKey's table nor in orphansKey's, which is rare. A path without
+/// the walk (from the id, strong) would keep the element alive through a function that refers to it. Neither allocates
+/// nor raises.
+bool pushDying(lua::State* state, lua::Integer id) {
+    const int top = lua::gettop(state);
+    if (lua::getfield(state, lua::registryIndex, ownedKey) == lua::Type::Table) {
+        lua::pushnil(state);
+        while (lua::next(state, top + 1)) {
+            if (lua::istable(state, -1) && lua::rawgeti(state, -1, id) == lua::Type::Function) {
+                lua::insert(state, top + 1);
+                lua::settop(state, top + 1);
+                return true;
+            }
+            lua::settop(state, top + 2); // the key
+        }
+    }
+    lua::settop(state, top);
+    return false;
+}
+
 /// Pushes the table of element `owner` (its link) and returns true; pushes nothing and returns false when it has none
 /// (gone, or being finalized: Lua clears weak values before finalizers run).
 bool pushOwner(lua::State* state, std::uint64_t owner) {
@@ -251,7 +278,9 @@ bool pushOwner(lua::State* state, std::uint64_t owner) {
 
 struct LuaFunction::Ref {
     Ref(std::shared_ptr<Life> life, int ref, lua::Integer id, std::uint64_t owner, const void* identity)
-        : life{std::move(life)}, ref{ref}, id{id}, owner{owner}, identity{identity} {}
+        : life{std::move(life)}, ref{ref}, id{id}, owner{owner}, identity{identity} {
+        if (owner != 0) this->life->ownedIds.insert(id);
+    }
     Ref(const Ref&) = delete;
     Ref& operator=(const Ref&) = delete;
     Ref(Ref&&) = delete;
@@ -260,6 +289,7 @@ struct LuaFunction::Ref {
     /// touched. Runs inside finalizers too (an element's destructor): only raw reads, and writes of nil, which neither
     /// allocate nor raise.
     ~Ref() {
+        if (owner != 0) life->ownedIds.erase(id);
         if (!life->alive) return;
         lua::State* state = life->state;
         if (id == 0) {
@@ -288,7 +318,7 @@ struct LuaFunction::Ref {
             lua::pop(state);
         }
         lua::pop(state);
-        if (!pushOwner(state, owner)) return; // its element is gone
+        if (!pushOwner(state, owner)) return; // its element is gone, or about to be: releaseOwner drops the function
         if (lua::getfield(state, lua::registryIndex, ownedKey) == lua::Type::Table) {
             lua::pushvalue(state, -2);
             if (lua::rawget(state, -2) == lua::Type::Table) {
@@ -306,21 +336,24 @@ struct LuaFunction::Ref {
             lua::rawgeti(state, lua::registryIndex, ref);
             return;
         }
-        lua::checkstack(state, 4);
+        lua::checkstack(state, 6);
         if (lua::getfield(state, lua::registryIndex, weakKey) == lua::Type::Table)
             lua::rawgeti(state, -1, id);
         else
             lua::pushnil(state);
         lua::remove(state, -2);
         if (owner == 0 || !lua::isnil(state, -1)) return;
-        // Its element died (Lua cleared the weak entry, releaseOwner kept the function).
+        // Its element died (Lua cleared the weak entry, releaseOwner kept the function), or is about to.
         const int base = lua::gettop(state); // the nil is the result unless the function is found
         if (lua::getfield(state, lua::registryIndex, orphansKey) == lua::Type::Table &&
             lua::rawgeti(state, -1, static_cast<lua::Integer>(owner)) == lua::Type::Table &&
             lua::rawgeti(state, -1, id) != lua::Type::Nil) {
             lua::insert(state, base); // the function in place of the nil
+            lua::settop(state, base);
+            return;
         }
         lua::settop(state, base);
+        if (pushDying(state, id)) lua::remove(state, base);
     }
 
     /// Whether the function is still there (always while it is kept in the registry). The state lives.
@@ -408,7 +441,13 @@ const std::shared_ptr<LuaFunction::Life>& LuaFunction::lifeOf(lua::State* state)
     lua::setfield(state, -2, "__gc");
     lua::pushboolean(state, false);
     lua::setfield(state, -2, "__metatable");
-    auto life = std::make_shared<Life>(Life{main, true, 0});
+    auto life = std::make_shared<Life>();
+    life->state = main;
+    life->alive = true;
+    life->registration = {"lua.functionsHeld", diag::Bound::ownedByScript(),
+                          [&ids = life->ownedIds](const diag::CacheContext&) {
+                              return diag::CacheSize{.entries = ids.size()};
+                          }};
     void* memory = lua::newuserdata(state, sizeof(Token));
     std::construct_at(static_cast<Token*>(memory), Token{&lifeTag, life});
     lua::insert(state, -2);
@@ -483,9 +522,25 @@ int LuaFunction::releaseOwnerFn(lua::State* state) {
     if (lua::getfield(state, lua::registryIndex, ownedKey) != lua::Type::Table) return 0; // 3
     lua::pushvalue(state, 1);
     if (lua::rawget(state, 3) != lua::Type::Table) return 0; // 4: the element's functions
-    pushRegistryTable(state, orphansKey);                     // 5
-    lua::pushvalue(state, 4);
-    lua::rawseti(state, 5, lua::tointeger(state, 2)); // orphans[objectId] = functions
+    // Only those a handle still holds: one that died after Lua cleared the element's link couldn't remove its own.
+    const Life& life = *lifeOf(state);
+    bool held = false;
+    lua::pushnil(state);
+    while (lua::next(state, 4)) {
+        lua::pop(state);
+        if (life.ownedIds.contains(lua::tointeger(state, 5))) {
+            held = true;
+        } else {
+            lua::pushvalue(state, 5);
+            lua::pushnil(state);
+            lua::rawset(state, 4); // clearing a field during the traversal is allowed
+        }
+    }
+    if (held) {
+        pushRegistryTable(state, orphansKey); // 5
+        lua::pushvalue(state, 4);
+        lua::rawseti(state, 5, lua::tointeger(state, 2)); // orphans[objectId] = functions
+    }
     lua::pushvalue(state, 1);
     lua::pushnil(state);
     lua::rawset(state, 3); // owned[table] = nil
