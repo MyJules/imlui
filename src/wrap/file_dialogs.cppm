@@ -7,6 +7,11 @@
 // a number, not a pointer: the requests live here, by number, in a store that is never destroyed, with the filter
 // strings SDL points into until it calls back; abandonFileDialogs() drops their handlers, and a late answer then
 // reaches nobody.
+//
+// SDL has no dialogs in a browser, so there this module shows the browser's own (web/imlui.lib.js). A page gets files,
+// not paths: those chosen are copied into the file system, which is in memory.
+// Not every browser has a dialog to name a file to write: SaveFile answers at once with a path that ends in the name
+// suggested, and writing that file downloads it (imlui.platform.user_file).
 module;
 
 #include <SDL3/SDL.h>
@@ -14,6 +19,15 @@ module;
 #include <stdint.h>
 
 #include "imgui.h"
+
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+// web/imlui.lib.js
+extern "C" {
+int imlui_web_new_folder();
+bool imlui_web_pick_files(int dialog, const char* accept, bool many);
+}
+#endif
 
 export module imlui.platform.file_dialogs;
 
@@ -41,7 +55,8 @@ struct FileDialogRequest {
     std::string title;                     ///< empty: the system's
 };
 
-/// The paths chosen (UTF-8; content:// URIs on Android), none when the user cancelled; or why there was no dialog.
+/// The paths chosen (UTF-8; content:// URIs on Android, copies in memory in a browser), none when the user cancelled;
+/// or why there was no dialog.
 using FileDialogResult = std::expected<std::vector<std::string>, std::string>;
 
 /// Shows the dialog over the main window. `done` is called once, on any thread, maybe before this returns; not at all
@@ -85,6 +100,26 @@ OpenDialogs& openDialogs() {
     return *instance;
 }
 
+std::uintptr_t addDialog(std::unique_ptr<OpenDialog> dialog) {
+    OpenDialogs& open = openDialogs();
+    const std::scoped_lock lock{open.mutex};
+    const std::uintptr_t number = open.next++;
+    open.byNumber.emplace(number, std::move(dialog));
+    return number;
+}
+
+/// The dialog `number` closed.
+void finish(std::uintptr_t number, FileDialogResult result) {
+    OpenDialogs& open = openDialogs();
+    const std::scoped_lock lock{open.mutex};
+    const auto it = open.byNumber.find(number);
+    if (it == open.byNumber.end()) return;
+    const std::unique_ptr<OpenDialog> dialog = std::move(it->second);
+    open.byNumber.erase(it);
+    if (dialog->done) dialog->done(std::move(result));
+}
+
+#if !defined(__EMSCRIPTEN__)
 /// SDL's callback. `userdata`: the dialog's number.
 void SDLCALL dialogDone(void* userdata, const char* const* files, int /*filter*/) {
     FileDialogResult result;
@@ -96,14 +131,9 @@ void SDLCALL dialogDone(void* userdata, const char* const* files, int /*filter*/
         const char* error = SDL_GetError();
         result = std::unexpected{std::string{error && *error ? error : "the system gave no reason"}};
     }
-    OpenDialogs& open = openDialogs();
-    const std::scoped_lock lock{open.mutex};
-    const auto it = open.byNumber.find(reinterpret_cast<std::uintptr_t>(userdata));
-    if (it == open.byNumber.end()) return;
-    const std::unique_ptr<OpenDialog> dialog = std::move(it->second);
-    open.byNumber.erase(it);
-    if (dialog->done) dialog->done(std::move(result));
+    finish(reinterpret_cast<std::uintptr_t>(userdata), std::move(result));
 }
+#endif
 
 SDL_Window* mainWindow() {
     if (!SDL_WasInit(SDL_INIT_VIDEO) || !ImGui::GetCurrentContext()) return nullptr;
@@ -120,6 +150,46 @@ std::string utf8(const fs::path& p) {
         return {};
     }
 }
+
+#if defined(__EMSCRIPTEN__)
+/// The name of a file to save that got none, or no plain one: "untitled", with the first extension there is.
+std::string nameToSave(const FileDialogRequest& request) {
+    const std::string name = request.name.substr(request.name.find_last_of('/') + 1); // npos + 1 is 0
+    if (!name.empty() && name != "." && name != "..") return name;
+    for (const FileDialogFilter& f : request.filters)
+        for (const std::string& extension : f.extensions)
+            if (extension != "*") return "untitled." + extension;
+    return "untitled";
+}
+
+/// The filters as an <input>'s `accept`, "" for every file. A browser has one list, not one to choose from.
+std::string acceptList(const std::vector<FileDialogFilter>& filters) {
+    std::string accept;
+    for (const FileDialogFilter& f : filters)
+        for (const std::string& extension : f.extensions) {
+            if (extension == "*") return {};
+            if (!accept.empty()) accept += ',';
+            // Of "tar.gz" the last part: not every browser matches more than that.
+            accept += '.' + extension.substr(extension.find_last_of('.') + 1);
+        }
+    return accept;
+}
+
+/// showFileDialog() in a browser.
+void showInBrowser(const FileDialogRequest& request, std::uintptr_t number) {
+    if (request.kind == FileDialogKind::OpenFolder) {
+        finish(number, std::unexpected{std::string{"a browser gives an app files, not folders"}});
+        return;
+    }
+    if (request.kind == FileDialogKind::SaveFile) {
+        finish(number, std::vector{std::format("/files/{}/{}", imlui_web_new_folder(), nameToSave(request))});
+        return;
+    }
+    if (!imlui_web_pick_files(static_cast<int>(number), acceptList(request.filters).c_str(),
+                              request.kind == FileDialogKind::OpenFiles))
+        finish(number, std::unexpected{std::string{"a browser shows one only right after a click or a key"}});
+}
+#endif
 
 } // namespace
 
@@ -157,6 +227,9 @@ void showFileDialog(const FileDialogRequest& request, std::function<void(FileDia
 
     auto dialog = std::make_unique<OpenDialog>();
     dialog->done = std::move(done);
+#if defined(__EMSCRIPTEN__)
+    showInBrowser(request, addDialog(std::move(dialog)));
+#else
     for (const FileDialogFilter& f : request.filters) {
         std::string pattern;
         for (const std::string& extension : f.extensions) {
@@ -180,19 +253,14 @@ void showFileDialog(const FileDialogRequest& request, std::function<void(FileDia
         SDL_SetStringProperty(props, SDL_PROP_FILE_DIALOG_TITLE_STRING, request.title.c_str());
     SDL_SetBooleanProperty(props, SDL_PROP_FILE_DIALOG_MANY_BOOLEAN, request.kind == FileDialogKind::OpenFiles);
 
-    std::uintptr_t number = 0;
-    {
-        OpenDialogs& open = openDialogs();
-        const std::scoped_lock lock{open.mutex};
-        number = open.next++;
-        open.byNumber.emplace(number, std::move(dialog));
-    }
+    const std::uintptr_t number = addDialog(std::move(dialog));
     const SDL_FileDialogType type = request.kind == FileDialogKind::SaveFile     ? SDL_FILEDIALOG_SAVEFILE
                                     : request.kind == FileDialogKind::OpenFolder ? SDL_FILEDIALOG_OPENFOLDER
                                                                                  : SDL_FILEDIALOG_OPENFILE;
     // May call back before it returns: no lock held.
     SDL_ShowFileDialogWithProperties(type, &dialogDone, reinterpret_cast<void*>(number), props);
     SDL_DestroyProperties(props);
+#endif
 }
 
 void abandonFileDialogs() {
@@ -203,3 +271,17 @@ void abandonFileDialogs() {
 }
 
 } // namespace imlui::platform
+
+#if defined(__EMSCRIPTEN__)
+/// Called by web/imlui.lib.js: `dialog` closed. `paths`: those of the files chosen, each on a line (no name has a line
+/// break there), "" for a cancel. `error`: "", or what went wrong.
+extern "C" EMSCRIPTEN_KEEPALIVE void imlui_web_files_picked(int dialog, const char* paths, const char* error) {
+    imlui::platform::FileDialogResult result;
+    if (*error)
+        result = std::unexpected{std::string{error}};
+    else if (*paths)
+        for (const auto path : std::views::split(std::string_view{paths}, '\n'))
+            result->emplace_back(std::string_view{path});
+    imlui::platform::finish(static_cast<std::uintptr_t>(dialog), std::move(result));
+}
+#endif

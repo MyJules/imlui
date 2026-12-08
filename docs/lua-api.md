@@ -1096,7 +1096,25 @@ large files, write a C++ method that returns a [future](extending.md).
 | macOS | A sheet on the window | All filters apply together, there is no list to choose from. *Untested.* |
 | Linux | The desktop portal's, else `zenity` | Fails when neither is there. *Untested.* |
 | Android | The system's file picker | The paths are `content://` URIs: `readFile` and `writeFile` take them, nothing else does, and the URI says nothing about the name. The app may use it for this run only. `folder`, `title` and `name` are ignored, and `pickFolder` fails. *Untested.* |
+| Web | The browser's file picker; none to save | See below. `pickFolder` fails. |
 | iOS | None: the futures fail | |
+
+**In a browser** the same script opens and saves files, but a page gets copies of the user's files, never their place on
+the disk:
+
+- `pickFile` and `pickFiles` give the path of a copy in memory, such as `/files/3/notes.txt`, with the file's own name
+  last. Of `filters`, the browser offers all extensions together; `"*"` in any of them means every file. `folder` and
+  `title` are ignored. A browser shows its picker only right after a click or a key: called later, from a timer or after a
+  long `await`, the future fails.
+- `pickSaveFile` shows nothing and is done at once: its path ends in `name` (without one, in `untitled` and the first
+  extension of `filters`). It is never `nil`.
+- `writeFile` **downloads** the file, under the last part of its path, **each time**, also for a path from `pickFile`: the
+  page can't change the file the user picked. So save when the user asks to, not at every change. `true` means
+  the browser has the file; the user may still refuse the download. `readFile` gives what was written.
+- A path is good until the page closes, but copies need memory: past 256 MB, the next dialog or drop frees the
+  oldest ones (`readFile` then fails; `writeFile` still works). Read a file when it is picked or dropped.
+- `readFile` returns `nil` and a message for a file of 1 GB or more. One of several hundred MB may not fit in the app's
+  memory (2 GB), and then `readFile` may also raise `not enough memory`.
 
 UI tests never show a dialog: see [`native.injectFileDialogs`](#native), which the UI test runner turns on for every
 test.

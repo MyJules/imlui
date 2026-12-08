@@ -907,6 +907,11 @@ What works differently:
   moment later, so one made as the page closes may be lost. In a private window the files last as long as the page.
 - **Clipboard**: copying works as elsewhere (on `https` and `localhost`). A page can't read the system's clipboard when
   it wants to, so the user pastes with Ctrl+V; `clipboardText()` is the last text copied or pasted in the app.
+- **Files**: `pickFile` shows the browser's picker and gives the path of a copy in memory. `pickSaveFile` asks nothing, and
+  `writeFile` downloads the file, each time. `pickFolder` fails with a message. See
+  [File dialogs](lua-api.md#file-dialogs-and-the-users-files).
+- **Drops**: `onDropped` gets the paths of copies in memory, like `pickFile`'s: `writeFile` to one is a download, and the
+  oldest are freed past 256 MB. Folders are left out.
 - **Keys**: F5, F11, F12 and Ctrl+Shift+I / J stay the browser's. An app can't bind them.
 - **Threads**: there are none. `runAsync` tasks and image decodes run on the main thread, so a long one stops the UI.
   Hot reload is off.
@@ -914,6 +919,5 @@ What works differently:
 
 What is missing:
 
-- **File dialogs** fail with a message.
 - **Phones**: no on-screen keyboard for text fields. Touch and IME are unchecked.
 - A page is a canvas: no screen readers, no find in page.

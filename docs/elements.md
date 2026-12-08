@@ -255,7 +255,8 @@ Card { dragValue = photo, dragging = false, opacity = function(self) return self
 
 **Not supported**: dragging out to other programs (SDL has no way to), dropping anything but files and text, dragging with
 the keyboard (offer a menu or buttons as well), and `connect()` on these handlers. On Linux it depends on the desktop what
-can be dropped; on Android other apps rarely offer anything.
+can be dropped; on Android other apps rarely offer anything. In a browser
+[files are copies, and folders are left out](getting-started.md#web-experimental).
 
 **Cost.** An element with neither `dragValue` nor `onDropped` pays nothing
 ([how](architecture.md#how-the-common-props-work)).
