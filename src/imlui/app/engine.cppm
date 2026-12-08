@@ -641,6 +641,8 @@ bool Engine::step() {
     wait = std::min(wait, m_images.secondsUntilIdleSweep());
     if (background) wait = std::numeric_limits<double>::infinity();
     wait = std::min(wait, secondsUntilMainTimer()); // C++ timers fire on time, minimized too: they don't render
+    // Again: what ran above (a post, a timer, a reload) may have asked to quit, and nothing would wake the loop for it.
+    if (m_window.shouldClose() || m_quit) return false;
     setLoopAwake(false);
     const bool input = m_window.waitEvents(platform::hostOwnsLoop ? 0.0 : wait);
     setLoopAwake(true);

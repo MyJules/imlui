@@ -122,7 +122,8 @@ imlui_tidy_depends(imlui_test_support imlui_example_skin imlui_tests imlui_smoke
 # (`ctest -LE gl` skips them, like the `-headless` test presets, clang-debug-headless and clang-asan-headless).
 #
 #   imlui_add_smoke_test(<name> [TARGET <target>] [EXPECT <text>] [RENDERER <renderer> EXPECT_RENDERER <text>]
-#                        [RUNS <n>] [TITLE_BAR 0] [NO_TICK 1] [MAXIMIZED 1] [LIFECYCLE 1])
+#                        [RUNS <n>] [TITLE_BAR 0] [NO_TICK 1] [MAXIMIZED 1] [LIFECYCLE 1]
+#                        [TIMER_QUIT 1])
 #
 # TARGET: the executable (default: the test host, imlui_smoke_host).
 # EXPECT: a line it must log (default: that its main.lua was the embedded smoke app's).
@@ -132,9 +133,11 @@ imlui_tidy_depends(imlui_test_support imlui_example_skin imlui_tests imlui_smoke
 # NO_TICK: 1 has the smoke app clear ui.__tick (IMLUI_SMOKE_NO_TICK=1).
 # MAXIMIZED: 1 opens the smoke app maximized (IMLUI_SMOKE_MAXIMIZED=1, the root's `maximized`).
 # LIFECYCLE: 1 sends the smoke app to the background and back (IMLUI_SMOKE_LIFECYCLE=1).
+# TIMER_QUIT: 1 has the test host quit from a C++ timer while the app idles (IMLUI_SMOKE_TIMER_QUIT=1).
 function(imlui_add_smoke_test name)
     cmake_parse_arguments(PARSE_ARGV 1 arg ""
-                          "TARGET;EXPECT;RENDERER;EXPECT_RENDERER;RUNS;TITLE_BAR;NO_TICK;MAXIMIZED;LIFECYCLE" "")
+                          "TARGET;EXPECT;RENDERER;EXPECT_RENDERER;RUNS;TITLE_BAR;NO_TICK;MAXIMIZED;LIFECYCLE;TIMER_QUIT"
+                          "")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "imlui_add_smoke_test(${name}): unknown arguments ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -149,7 +152,7 @@ function(imlui_add_smoke_test name)
                      -DWORK=${CMAKE_CURRENT_BINARY_DIR}/smoke/${name} -DEXPECT=${arg_EXPECT}
                      -DRENDERER=${arg_RENDERER} -DEXPECT_RENDERER=${arg_EXPECT_RENDERER} -DRUNS=${arg_RUNS}
                      -DTITLE_BAR=${arg_TITLE_BAR} -DNO_TICK=${arg_NO_TICK} -DMAXIMIZED=${arg_MAXIMIZED}
-                     -DLIFECYCLE=${arg_LIFECYCLE}
+                     -DLIFECYCLE=${arg_LIFECYCLE} -DTIMER_QUIT=${arg_TIMER_QUIT}
                      -P ${CMAKE_CURRENT_SOURCE_DIR}/smoke_run.cmake)
     set_tests_properties(${name} PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 endfunction()
@@ -184,6 +187,8 @@ imlui_add_smoke_test(smoke.lifecycle.opengl RENDERER opengl EXPECT_RENDERER "ren
 imlui_add_smoke_test(smoke.lifecycle.gpu RENDERER gpu EXPECT_RENDERER "renderer: SDL_GPU " LIFECYCLE 1)
 # Engine::run() twice on one Engine: the second run opens the window and renders the app again.
 imlui_add_smoke_test(smoke.rerun RUNS 2)
+# requestQuit() from a C++ timer while nothing else would wake the loop: it ends at once, not at the next input.
+imlui_add_smoke_test(smoke.timer_quit TIMER_QUIT 1 RUNS 2)
 
 # smoke.modes (smoke_modes.cmake): the smoke app run three ways, from the source folders over the embedded copy (the
 # build's defaults: dev builds only), from the embedded copy alone (IMLUI_DEV_PATHS=0) and from an archive of the same

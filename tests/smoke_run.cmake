@@ -12,10 +12,12 @@
 # clears ui.__tick): no error may be reported for it. With MAXIMIZED=1, it runs with IMLUI_SMOKE_MAXIMIZED=1 (the smoke
 # app's root opens maximized): its onQuit must still log the normal size, 480x360. With LIFECYCLE=1, it runs with
 # IMLUI_SMOKE_LIFECYCLE=1 (the smoke app goes to the background and back, with a low-memory warning there): it must
-# render no frame in the background, trim its memory, and render again once back.
+# render no frame in the background, trim its memory, and render again once back. With TIMER_QUIT=1, it runs with
+# IMLUI_SMOKE_TIMER_QUIT=1 and no frame limit: the host quits from a C++ timer while the app idles, and must exit.
 #
 #   cmake -DEXE=<executable> -DWORK=<scratch folder> -DEXPECT=<text> [-DRENDERER=gpu -DEXPECT_RENDERER=<text>]
-#         [-DRUNS=2] [-DTITLE_BAR=0] [-DNO_TICK=1] [-DMAXIMIZED=1] [-DLIFECYCLE=1] -P smoke_run.cmake
+#         [-DRUNS=2] [-DTITLE_BAR=0] [-DNO_TICK=1] [-DMAXIMIZED=1] [-DLIFECYCLE=1] [-DTIMER_QUIT=1]
+#         -P smoke_run.cmake
 file(REMOVE_RECURSE ${WORK})
 file(MAKE_DIRECTORY ${WORK})
 cmake_path(GET EXE PARENT_PATH bin)
@@ -24,7 +26,12 @@ file(GLOB dlls ${bin}/*.dll ${bin}/*.pak)
 file(COPY ${EXE} ${dlls} DESTINATION ${WORK})
 
 set(ENV{IMLUI_DEV_PATHS} 0)
-set(ENV{IMLUI_EXIT_AFTER_FRAMES} 5)
+if(TIMER_QUIT)
+    set(ENV{IMLUI_SMOKE_TIMER_QUIT} 1)
+    set(ENV{IMLUI_EXIT_AFTER_FRAMES} 1000000) # never: the timer ends it, or the TIMEOUT below
+else()
+    set(ENV{IMLUI_EXIT_AFTER_FRAMES} 5)
+endif()
 if(RENDERER)
     set(ENV{IMLUI_RENDERER} ${RENDERER})
 endif()
