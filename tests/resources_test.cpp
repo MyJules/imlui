@@ -884,6 +884,8 @@ TEST_F(LuaResourcesTest, NamesLookedForAreWatched) {
         assert(not ui.resource.exists("later.txt"))
         assert(ui.resource.exists("data.json"))
         assert(not require("imlui.resource").exists("app:/x/../other.txt"))
+        assert(not ui.resource.read("unread.txt"))
+        assert(not require("imlui.resource").load("app:/unloaded.lua"))
     )");
     const std::set<std::string>& loaded = m_frame.loadedResources();
     EXPECT_TRUE(loaded.contains("app:/Nope.lua"));
@@ -892,6 +894,8 @@ TEST_F(LuaResourcesTest, NamesLookedForAreWatched) {
     EXPECT_TRUE(loaded.contains("app:/later.txt"));
     EXPECT_TRUE(loaded.contains("app:/data.json"));
     EXPECT_TRUE(loaded.contains("app:/other.txt")) << "the normalized name";
+    EXPECT_TRUE(loaded.contains("app:/unread.txt"));
+    EXPECT_TRUE(loaded.contains("app:/unloaded.lua"));
 }
 
 // `require` reads resources only: Lua's stock file searcher (which on Windows looks in `.\?.lua` first) and the C

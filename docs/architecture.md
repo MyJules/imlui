@@ -1473,7 +1473,7 @@ build (`imlui.lua.resources`).
 
 - every `.lua` file in the mounted prefixes, except those in `EngineConfig::unscannedPrefixes`,
 - every resource the current Lua state read or loaded, and every name it looked for and didn't find (the candidates
-  of a `require`, `ui.resource.exists`), so creating such a file reloads,
+  of a `require`, `ui.resource.exists`, a `ui.resource.read` that failed), so creating such a file reloads,
 - the current theme's fonts.
 
 `defaultConfig` puts `app` in `unscannedPrefixes` for a script given on the command line: its folder may be any folder
