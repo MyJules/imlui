@@ -103,7 +103,8 @@ struct imlui::LuaFields<imlui::LocaleTable> {
         field("hour24", &O::hour24).doc("The 24-hour clock; `false`: AM and PM."),
         field("timeSeparator", &O::timeSeparator).doc("Between hours and minutes: `\":\"`."),
         field("months", &O::months).doc("12 names, from January."),
-        field("monthsShort", &O::monthsShort).doc("12 short names. With `months` alone: their first 3 characters."),
+        field("monthsShort", &O::monthsShort)
+            .doc("12 short names. With `months` alone: their first 3 characters, more where two begin the same."),
         field("weekdays", &O::weekdays).doc("7 names, from Sunday (as `os.date(\"*t\").wday` counts)."),
         field("weekdaysShort", &O::weekdaysShort)
             .doc("7 short names, from Sunday. With `weekdays` alone: their first 3 characters."),

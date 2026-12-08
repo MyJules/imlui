@@ -661,7 +661,7 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   taken and a diff under `imlui_tests-snapshots/` in the working folder; `IMLUI_UPDATE_SNAPSHOTS=1` writes the golden
   images instead (look at them before committing).
 - The date and time pickers: `calendar_test.cpp` covers the calendar's logic (ISO strings, leap years, the years 1 and
-  9999, every month's grid, what is read from a typed text and that a written date reads back, the locale's layers);
+  9999, every month's grid, what is read from a typed text and that a written date reads back, every day of a year in several languages, the locale's layers);
   `date_time_snapshot_test.cpp` compares both designs, light and dark, on a desktop and on a 360dp phone, with golden
   PNGs, and checks that the popups' parts stay in small, zoomed and turned windows, the safe area and above the
   keyboard, and that a theme change under an open popup works; `picker_reload_test.cpp` reloads the script with a popup
@@ -971,7 +971,7 @@ and its stores read 0). A store that knows its bytes reports them too
 `renderer.cullMemos`, `renderer.tracked`) report their slot arrays, which shrink when the entries go. The leak suite
 then samples it and checks its bound, and the overlay graphs it. Registered today: `layout.cache`, `cull.pins`,
 `presence.states`, `transition.tables`, `props.memos`, `animation.values` (both skins' animated values),
-`draw.capCenters`, `fluent.shadowMeshes`, `fluent.pendingMotion`, `painter.colorSpecs`, `font.library`, `font.named`,
+`draw.capCenters`, `fluent.shadowMeshes`, `fluent.pendingMotion`, `bottomSheet.open`, `painter.colorSpecs`, `font.library`, `font.named`,
 `font.checked`, `font.loggedErrors`, `font.warnedNames`, `windows.pending`, `uistate.pending`, `mainTimers`, `posted`, `backgroundTasks`,
 `touch.gesture`, `pointer.pending`, `frame.requests`, `windowDrag.areas`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
 `element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,

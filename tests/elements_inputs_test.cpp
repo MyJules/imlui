@@ -86,6 +86,48 @@ TEST_F(InputsTest, SliderClickWritesBackAndEmitsMovedThenReleased) {
     EXPECT_DOUBLE_EQ(m_h.instance<Slider>("slider")->value(), 10.0);
 }
 
+// A drag ended by the app (the slider disabled or hidden under the finger) is released too; hidden, once it shows again.
+TEST_F(InputsTest, SliderInterruptedDragIsReleased) {
+    run(R"(
+        s = state { v = 0, on = true, shown = true }
+        released = {}
+        root = Column { Probe { id = "probe", Slider { value = bind(s, "v"), to = 10, stepSize = 1, width = 300,
+                    enabled = function() return s.on end, visible = function() return s.shown end,
+                    onReleased = function(_, v) released[#released + 1] = v end } } })");
+    frames(2);
+    const Probe& slider = *m_h.instance<Probe>("probe");
+    const ImVec2 a = slider.min(), b = slider.max();
+    ImGuiIO& io = ImGui::GetIO();
+    const auto press = [&] {
+        io.AddMousePosEvent(a.x + 10.0f, (a.y + b.y) * 0.5f);
+        frames();
+        io.AddMouseButtonEvent(0, true);
+        frames(2);
+        io.AddMousePosEvent(b.x - 1.0f, (a.y + b.y) * 0.5f);
+        frames(2);
+        run("assert(s.v == 10 and #released == 0)");
+    };
+    const auto lift = [&] {
+        io.AddMouseButtonEvent(0, false);
+        frames(2);
+    };
+    press();
+    run("s.on = false");
+    frames(2);
+    run("assert(#released == 1 and released[1] == 10, #released)");
+    lift();
+    run("assert(#released == 1); s.on = true; s.v = 0; released = {}");
+    frames(2);
+
+    press();
+    run("s.shown = false");
+    frames(3);
+    lift();
+    run("s.shown = true");
+    frames(3);
+    run("assert(#released == 1 and released[1] == 10, #released)");
+}
+
 TEST_F(InputsTest, SliderKeepsExactFractionalValues) {
     run(R"(
         s = state { v = 0.1 }

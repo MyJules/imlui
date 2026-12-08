@@ -573,6 +573,36 @@ TEST_F(WidgetsTest, SpinBoxValueRules) {
     EXPECT_TRUE(std::isnan(v));
 }
 
+// Steps add up as the decimal numbers they are written as: no binary noise, no -0, and a value between the steps keeps
+// its distance from them.
+TEST_F(WidgetsTest, SpinBoxStepsWithoutBinaryNoise) {
+    const auto stepped = [](double v, int steps, double step, double lo = -1e9, double hi = 1e9) {
+        for (int i = 0; i < std::abs(steps); ++i)
+            md::spinBoxApply(&v, v, steps < 0 ? -1 : 1, step, lo, hi);
+        return v;
+    };
+    const double zero = stepped(0.3, -3, 0.1);
+    EXPECT_EQ(zero, 0.0);
+    EXPECT_FALSE(std::signbit(zero));
+    EXPECT_FALSE(std::signbit(stepped(-0.3, 3, 0.1)));
+    EXPECT_EQ(stepped(0.0, 10, 0.1, 0.0, 1.0), 1.0); // the increment button is disabled then
+    EXPECT_EQ(stepped(0.25, 3, 0.1), 0.55);
+    EXPECT_EQ(stepped(0.55, -3, 0.1), 0.25);
+    EXPECT_EQ(stepped(100.3, -1, 100.1), 0.2); // the noise of the large numbers, in the small difference
+    EXPECT_EQ(stepped(1234567890123456.0, 1, 1.0, -1e18, 1e18), 1234567890123457.0); // 16 digits, all kept
+    EXPECT_EQ(stepped(0.0, 3, 1e-12), 3e-12);
+    for (int i = -50; i <= 50; ++i)
+        EXPECT_EQ(stepped(0.0, i, 0.1), static_cast<double>(i) / 10.0);
+}
+
+// The same for a slider's steps, where the range's low end cancels them.
+TEST_F(WidgetsTest, SliderStepsWithoutBinaryNoise) {
+    EXPECT_EQ(md::snapToStep(0.0, -0.3, 0.3, 0.1), 0.0);
+    EXPECT_FALSE(std::signbit(md::snapToStep(0.0, -0.3, 0.3, 0.1)));
+    EXPECT_EQ(md::snapToStep(0.0, -0.7, 0.7, 0.1), 0.0);
+    EXPECT_EQ(md::snapToStep(0.21, -100.1, 100.0, 0.1), 0.2);
+}
+
 // Typing "nan" into a spin box leaves its value alone and reports no change.
 TEST_F(WidgetsTest, SpinBoxTypedNanIsIgnored) {
     double v = 3.0;

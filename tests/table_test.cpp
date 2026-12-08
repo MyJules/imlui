@@ -102,6 +102,13 @@ protected:
         io.AddKeyEvent(ImGuiMod_Shift, shift);
         frames();
     }
+    /// A number the Lua expression gives.
+    [[nodiscard]] float number(const std::string& expr) {
+        const std::string text = m_h.run("error(string.format('%.3f', " + expr + "), 0)");
+        float v = std::numeric_limits<float>::quiet_NaN();
+        std::from_chars(text.data(), text.data() + text.size(), v);
+        return v;
+    }
     /// The rows in the order they are shown, by clicking each: `got` is what onRowClicked set.
     [[nodiscard]] std::string shownRows(int count) {
         run("shown = ''");
@@ -279,6 +286,26 @@ TEST_F(TableTest, WithoutSelectionAClickOnlyTells) {
     frames(2);
     clickPlace(1);
     EXPECT_LUA("got == 1 and (t.currentRow or 0) == 0");
+}
+
+// A Dialog's content is right in its popup, where ImGui's Selectable closes the popup it is clicked in: the dialog would
+// open again on the next frame, without its focus.
+TEST_F(TableTest, AClickOnARowLeavesTheDialogItIsInOpen) {
+    run(R"(s, closed = state { open = true }, 0
+           root = Column { Dialog { title = "Files", open = bind(s, "open"), onClosed = function() closed = closed + 1 end,
+               Table { id = "t", columns = { "N" }, rows = { { 1 }, { 2 } }, outlined = false, width = 300,
+                       onRowClicked = function(_, row) got = row end } } })");
+    frames(5);
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    ASSERT_EQ(g.OpenPopupStack.Size, 1);
+    const int opened = g.OpenPopupStack.Data[0].OpenFrameCount;
+    run("at = ui.rectOf('t')");
+    const ImVec2 at{number("at.x"), number("at.y")};
+    m_h.click("root", at.x + 40.0f, at.y + headerHeight + rowHeight * 1.5f);
+    frames(3);
+    EXPECT_LUA("got == 2 and t.currentRow == 2 and s.open and closed == 0");
+    ASSERT_EQ(g.OpenPopupStack.Size, 1);
+    EXPECT_EQ(g.OpenPopupStack.Data[0].OpenFrameCount, opened); // the same popup, not opened again
 }
 
 TEST_F(TableTest, CellsHoldElements) {

@@ -246,6 +246,7 @@ TEST(MemoryStatsTest, RegistryCoversTheCaches) {
              "slider.reportedFormats",
              "errors.recorded",
              "fluent.pendingMotion",
+             "bottomSheet.open",
              "lua.functionsOwned",
              "lua.functionsOrphaned",
              "lua.functionsWeak",
