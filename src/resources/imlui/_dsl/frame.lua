@@ -278,8 +278,9 @@ end
 -- The platform: the OS this build runs on, fixed for the life of the process, so a script reads it while it builds
 -- its UI (a plain `if`, nothing re-checked each frame). A plain field: a test sets it to build another platform's UI.
 -- isPlatform and byPlatform read it when called.
-ui.PLATFORMS = { windows = "desktop", macos = "desktop", linux = "desktop", android = "mobile", ios = "mobile" }
--- "windows" | "macos" | "linux" | "android" | "ios" | "unknown" (also for a stub native without it: tests' own)
+ui.PLATFORMS = { windows = "desktop", macos = "desktop", linux = "desktop", android = "mobile", ios = "mobile",
+                 web = "web" }
+-- "windows" | "macos" | "linux" | "android" | "ios" | "web" | "unknown" (also for a stub native without it: tests' own)
 ui.platform = native.platform and native.platform() or "unknown"
 
 -- The names isPlatform and byPlatform take: the platforms and their groups (and for byPlatform, `default`).
@@ -289,7 +290,7 @@ for name in pairs(ui.PLATFORMS) do PLATFORM_NAMES[name] = true end
 local function checkPlatformName(fn, name)
     if not PLATFORM_NAMES[name] then
         error(fn .. ": unknown platform " .. string.format("%q", tostring(name))
-              .. " (windows, macos, linux, android, ios, desktop or mobile)", 3)
+              .. " (windows, macos, linux, android, ios, web, desktop or mobile)", 3)
     end
 end
 
@@ -315,7 +316,7 @@ function ui.byPlatform(t)
     for k in pairs(t) do
         if k ~= "default" and not PLATFORM_NAMES[k] then
             error("byPlatform: unknown key " .. string.format("%q", tostring(k))
-                  .. " (windows, macos, linux, android, ios, desktop, mobile or default)", 2)
+                  .. " (windows, macos, linux, android, ios, web, desktop, mobile or default)", 2)
         end
     end
     local p = ui.platform

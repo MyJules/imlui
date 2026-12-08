@@ -146,6 +146,12 @@ if(ANDROID)
     # header, and an installed package's importers say the same.
     target_link_libraries(imlui_ext_imgui PUBLIC GLESv3 EGL)
     target_compile_definitions(imlui_ext_imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
+elseif(EMSCRIPTEN)
+    # OpenGL ES 3.0 is WebGL 2 there. Link options every app needs: WebGL 2 only, a heap that grows, and a stack as big
+    # as a desktop thread's (Emscripten's default is 64 KiB; rendering the element tree recurses).
+    target_compile_definitions(imlui_ext_imgui PUBLIC IMGUI_IMPL_OPENGL_ES3)
+    target_link_options(imlui_ext_imgui INTERFACE
+        -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB)
 endif()
 # Third-party code is not ours to scan for modules.
 set_target_properties(imlui_ext_imgui PROPERTIES CXX_SCAN_FOR_MODULES OFF SYSTEM ON EXPORT_NAME ext_imgui)
@@ -171,6 +177,10 @@ else()
     # CMakeLists.txt links it the same way, so an app's spdlog::spdlog has it too.
     if(ANDROID)
         target_link_libraries(imlui_ext_spdlog PUBLIC log)
+    endif()
+    # The bundled fmt calls malloc and free without including <stdlib.h>, which Emscripten's libc++ headers don't bring.
+    if(EMSCRIPTEN)
+        target_compile_options(imlui_ext_spdlog PRIVATE "SHELL:-include stdlib.h")
     endif()
     set_target_properties(imlui_ext_spdlog PROPERTIES CXX_SCAN_FOR_MODULES OFF SYSTEM ON EXPORT_NAME ext_spdlog)
     add_library(ext::spdlog ALIAS imlui_ext_spdlog)

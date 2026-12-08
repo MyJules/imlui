@@ -9,6 +9,8 @@
 // never formatted (its arguments' formatters don't run).
 module;
 
+#include <stdlib.h> // malloc, free: spdlog's bundled fmt uses them without including it
+
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/base_sink.h>
 #if defined(__ANDROID__)

@@ -80,6 +80,19 @@
       "cacheVariables": { "IMLUI_DEV_PATHS": "OFF" }
     },
     {
+      "name": "web",
+      "displayName": "Web (WebAssembly, WebGL 2), Release, experimental",
+      "description": "Emscripten from the environment variable EMSDK (docs/getting-started.md#web-experimental). Release, everything embedded.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/emscripten.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "IMLUI_INSTALL": "OFF",
+        "IMLUI_HOST_TOOLS_BUILD_DIR": "${sourceDir}/build/host-tools"
+      }
+    },
+    {
       "name": "clang-fuzz",
       "inherits": "clang-base",
       "displayName": "Clang RelWithDebInfo + libFuzzer + AddressSanitizer + UBSan (tests/fuzz)",
@@ -99,6 +112,7 @@
     { "name": "clang-asan", "configurePreset": "clang-asan" },
     { "name": "clang-fuzz", "configurePreset": "clang-fuzz" },
     { "name": "clang-linux-debug", "configurePreset": "clang-linux-debug" },
+    { "name": "web", "configurePreset": "web" },
     { "name": "android-arm64", "configurePreset": "android-arm64" },
     { "name": "android-x86_64", "configurePreset": "android-x86_64" }
   ],

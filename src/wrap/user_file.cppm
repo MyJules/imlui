@@ -135,7 +135,8 @@ std::expected<std::string, std::string> readUserFile(std::string_view path) {
     std::ifstream in{*file, std::ios::binary};
     if (!in) return failed(lastError());
     std::string bytes;
-    if (const std::uintmax_t size = fs::file_size(*file, ec); !ec && size < bytes.max_size()) bytes.reserve(size);
+    if (const std::uintmax_t size = fs::file_size(*file, ec); !ec && size < bytes.max_size())
+        bytes.reserve(static_cast<std::size_t>(size));
     // In chunks, up to the end there is: a file may be longer or shorter than it said (a pipe, /proc).
     constexpr std::size_t chunk = std::size_t{256} * 1024;
     while (in) {

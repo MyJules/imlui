@@ -5,7 +5,7 @@
 module;
 
 #include <SDL3/SDL.h>
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
 #include <GLES3/gl3.h> // the ES types and enums; the functions are loaded below, as on the desktop
 // The Gl table's calling convention: the desktop headers call it APIENTRY, the ES headers GL_APIENTRY.
 #if !defined(APIENTRY)
@@ -79,7 +79,7 @@ OpenGLBackend::~OpenGLBackend() { detach(); }
 
 namespace {
 
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
 constexpr std::string_view apiName = "OpenGL ES 3.0";
 constexpr const char* glslVersion = "#version 300 es"; // ImGui's shaders for ES 3
 #else
@@ -96,7 +96,7 @@ std::string OpenGLBackend::description() const {
 RendererInfo OpenGLBackend::info() const {
     RendererInfo info;
     info.api = GraphicsApi::OpenGL;
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
     info.gles = true;
 #endif
     info.version = m_version;
@@ -107,7 +107,7 @@ RendererInfo OpenGLBackend::info() const {
 SDL_WindowFlags OpenGLBackend::prepareWindow() {
     // Read by SDL_CreateWindow (the pixel format) and when the context is created; they stay set for the
     // multi-viewport windows imgui_impl_sdl3 creates.
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
     // An ES context through EGL. No forward-compatible flag: it's a desktop OpenGL flag, which EGL_KHR_create_context
     // makes an error for an ES context.
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);

@@ -254,7 +254,7 @@ constexpr std::string_view snapshotsName = "__uitest_snapshots";
 /// The folder of the golden images in the test files' source folder.
 constexpr std::string_view snapshotFolder = "__snapshots__";
 /// What `--platform` takes: the platforms of `ui.PLATFORMS`.
-constexpr std::array<std::string_view, 5> platformNames{"windows", "macos", "linux", "android", "ios"};
+constexpr std::array<std::string_view, 6> platformNames{"windows", "macos", "linux", "android", "ios", "web"};
 
 void printUsage(std::ostream& out) {
     out << "usage: <ui tests> [--list] [--filter <pattern>] [--size <width>x<height>] [--repeat <n>]\n"
@@ -516,7 +516,7 @@ UiTestsConfig defaultConfig(int argc, char** argv, std::vector<ResourcePackage> 
             repeatGiven = true;
         } else if (auto name = optionValue(args, i, "--platform", missing)) {
             if (missing || std::ranges::find(platformNames, std::string_view{*name}) == platformNames.end())
-                config.usageError = "--platform needs one of windows, macos, linux, android, ios";
+                config.usageError = "--platform needs one of windows, macos, linux, android, ios, web";
             config.platform = std::move(*name);
         } else if (auto filter = optionValue(args, i, "--filter", missing)) {
             if (missing) config.usageError = "--filter needs a pattern";

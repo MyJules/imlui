@@ -293,7 +293,7 @@ std::optional<std::vector<std::byte>> writePak(std::string_view mountPoint, std:
 std::optional<PakIndex> parsePak(std::span<const std::byte> archive, std::string* error) {
     Reader in{archive};
     if (in.string(pakMagic.size()) != pakMagic || !in.ok()) return failed(error, "not a .pak archive (bad magic)");
-    if (archive.size() > pakMaxArchiveSize) return failed(error, "too large for a .pak archive");
+    if (std::uint64_t{archive.size()} > pakMaxArchiveSize) return failed(error, "too large for a .pak archive");
     std::uint64_t count = 0;
     auto mountPoint = readHeaderAfterMagic(in, count, error);
     if (!mountPoint) return std::nullopt;

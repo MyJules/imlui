@@ -423,6 +423,7 @@ ctest --preset clang-debug
 | `clang-release` | `build/clang-release` | Release |
 | `clang-ship` | `build/clang-ship` | Release with `IMLUI_DEV_PATHS=OFF`: everything embedded, no source paths (a build you ship or install) |
 | `clang-asan` | `build/clang-asan` | Debug + AddressSanitizer + UBSan |
+| `web` | `build/web` | Release build for the browser, everything embedded (needs `EMSDK`, see [Web](#web-experimental)) |
 | `android-arm64`, `android-x86_64` | `build/android-arm64`, `build/android-x86_64` | Release cross build for Android, everything embedded ([Android](#android)) |
 
 Every `src/**/*.cppm` file is picked up by a `CONFIGURE_DEPENDS` glob (in `src/CMakeLists.txt`), so adding or removing a
@@ -873,3 +874,32 @@ that (an activity of an app's own does the same, or does without: the keyboard t
   another type or other IME options: after the keyboard's own hide key SDL's editor view keeps the focus (SDL moves it
   away only when it hides the keyboard itself), and the keyboard would come back for the next field with the
   previous field's type. The test `android.constants` checks the numbers.
+
+## Web (experimental)
+
+An app builds to WebAssembly and draws with WebGL 2 on a canvas that fills the page. Checked in Chrome on a desktop only.
+
+Needs [emsdk](https://emscripten.org/docs/getting_started/downloads.html) with Emscripten 7.0.3 or later (4.0.19, for
+one, has no module `std`): `emsdk install latest`, `emsdk activate latest`, and `EMSDK` set to its folder. The preset
+`web` builds imlui alone; an app configures with `-DCMAKE_TOOLCHAIN_FILE=vendor/imlui/cmake/toolchains/emscripten.cmake`.
+
+```cmake
+set_target_properties(my_app PROPERTIES SUFFIX .html) # my_app.html, my_app.js and my_app.wasm, to serve over HTTP
+```
+
+```cpp
+int main(int argc, char** argv) {
+    // static: in a browser run() returns at once and the page runs the frames, so the engine outlives main().
+    static imlui::Engine engine{imlui::defaultConfig(argc, argv, imlui::embedded::my_app::packages())};
+    return engine.run();
+}
+```
+
+What is missing:
+
+- **Storage** is in memory: `ui.storage` works and is empty again after a page reload.
+- **The clipboard** is the app's own, not the system's. **File dialogs** fail with a message.
+- **Phones**: no on-screen keyboard for text fields. Touch and IME are unchecked.
+- **Threads**: there are none. `runAsync` tasks and image decodes run on the main thread, so a long one stops the UI.
+- **The page** is Emscripten's default one (a thin border around the canvas); `imlui_add_app` doesn't know the web yet.
+- A page is a canvas: no screen readers, no find in page.

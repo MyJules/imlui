@@ -221,6 +221,8 @@ std::string moduleSource(std::string_view name, std::string_view manifest, const
     s += "// #embed is a C23 feature that clang offers in C++ as an extension; this generated file is the one place\n";
     s += "// that uses it.\n";
     s += "#pragma clang diagnostic push\n#pragma clang diagnostic ignored \"-Wc23-extensions\"\n";
+    // clang 24 calls the same warning -Wc++26-extensions (older versions know that name too: no unknown-warning).
+    s += "#pragma clang diagnostic ignored \"-Wc++26-extensions\"\n";
     s += "constexpr unsigned char blob[] = {\n#embed \"" + n + ".bin\" if_empty(0)\n};\n";
     s += "#pragma clang diagnostic pop\n\n";
     for (std::size_t i = 0; i < groups.size(); ++i) {
