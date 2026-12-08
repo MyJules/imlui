@@ -135,7 +135,8 @@ private:
     /// Just after BeginTable(): keeps a gutter `width` (pixels) wide beside the rows free and, when `interact` (once a
     /// frame), draws the scrollbar in it, below the header, and scrolls by it.
     static void beginScrollbar(Frame& frame, float width, float headerHeight, bool interact);
-    void renderHeader(const Frame& frame, const Skin::TableChrome& chrome, Input& input);
+    /// `rounding`: the radius (pixels) of the corners the header is in, its card's.
+    void renderHeader(const Frame& frame, const Skin::TableChrome& chrome, float rounding, Input& input);
     void renderRows(Frame& frame, const Rows& rows, int columnsIndex, float rowHeight, const Skin::TableChrome& chrome,
                     Input& input);
     /// The text of column `c` (0-based) of the row at stack index `row`.
@@ -311,9 +312,11 @@ void Table::render(Frame& frame) {
     const bool scrolls = frame.size("height") != 0.0f;
     const float height = scrolls ? std::max(chrome.headerHeight, frame.resolvedHeight()) : 0.0f;
     Input input;
+    float rounding = 0.0f;
     if (m_outlined) {
         skin().beginCard("##tablecard", CardVariant::Outlined, frame.size("width"), 0.0f, height, std::nullopt, -1.0f);
         windows::note(); // the card's child window, current until endCard()
+        rounding = ImGui::GetCurrentWindow()->WindowRounding;
     }
     ImGui::PushStyleColor(ImGuiCol_TableBorderLight, chrome.border.vec4());
     ImGui::PushStyleColor(ImGuiCol_TableBorderStrong, chrome.border.vec4());
@@ -347,7 +350,7 @@ void Table::render(Frame& frame) {
             scroll_region::track(view, hovered, false, ImGui::GetScrollMaxY() > 0.0f);
         }
         ImGui::TableSetupScrollFreeze(0, scrolls ? 1 : 0);
-        renderHeader(frame, chrome, input);
+        renderHeader(frame, chrome, rounding, input);
         ImGui::PopStyleVar(); // the scrollbar's: what scrolls in a cell has its own
         renderRows(frame, rows, columnsIndex, rowH, chrome, input);
         if (track) drawScrollIndicator(std::nullopt, chrome.headerHeight);
@@ -551,7 +554,7 @@ void Table::beginScrollbar(Frame& frame, float width, float headerHeight, bool i
     frame.requestFrame();
 }
 
-void Table::renderHeader(const Frame& frame, const Skin::TableChrome& chrome, Input& input) {
+void Table::renderHeader(const Frame& frame, const Skin::TableChrome& chrome, float rounding, Input& input) {
     ImGuiTable* table = ImGui::GetCurrentContext()->CurrentTable;
     for (std::size_t c = 0; c < m_columns.size(); ++c) {
         Column& column = m_columns[c];
@@ -575,13 +578,11 @@ void Table::renderHeader(const Frame& frame, const Skin::TableChrome& chrome, In
             const ImVec2 p = ImGui::GetCursorScreenPos();
             const ImRect cell = ImGui::TableGetCellBgRect(table, static_cast<int>(c));
             // The last header goes on over the scrollbar, to the table's edge.
-            const float edge = table->InnerWindow->InnerRect.Max.x;
-            const bool last = c + 1 == m_columns.size() && cell.Max.x < edge && cell.Max.x >= table->WorkRect.Max.x - 1;
-            const float right = last ? edge : cell.Max.x;
-            if (last) {
-                const ImRect& clip = table->InnerWindow->InnerClipRect;
-                ImGui::PushClipRect({cell.Min.x, clip.Min.y}, clip.Max, false);
-            }
+            const bool last = c + 1 == m_columns.size() && cell.Max.x >= table->WorkRect.Max.x - 1.0f;
+            const float right = last ? std::max(cell.Max.x, table->OuterRect.Max.x) : cell.Max.x;
+            ImRect clip{cell.Min.x, cell.Min.y, right, cell.Min.y + headH};
+            clip.ClipWithFull(table->HostClipRect); // not the column's, which ends before the scrollbar
+            ImGui::PushClipRect(clip.Min, clip.Max, false);
             ImGui::PushID(number);
             ImGui::SetCursorScreenPos({cell.Min.x, p.y});
             if (ImGui::InvisibleButton("##sort", {std::max(1.0f, right - cell.Min.x), headH}, ImGuiButtonFlags_EnableNav))
@@ -589,13 +590,14 @@ void Table::renderHeader(const Frame& frame, const Skin::TableChrome& chrome, In
             const bool pressed = ImGui::IsItemActive();
             if (pressed || ImGui::IsItemHovered()) {
                 const Color color = pressed ? chrome.headerPressed : chrome.headerHovered;
-                const ImU32 fill = ImGui::ColorConvertFloat4ToU32(color.vec4());
-                ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, fill);
-                if (last)
-                    ImGui::GetWindowDrawList()->AddRectFilled({cell.Max.x, cell.Min.y}, {edge, cell.Min.y + headH},
-                                                              fill);
+                ImDrawFlags corners = ImDrawFlags_RoundNone;
+                if (c == 0) corners |= ImDrawFlags_RoundTopLeft;
+                if (last) corners |= ImDrawFlags_RoundTopRight;
+                ImGui::GetWindowDrawList()->AddRectFilled(cell.Min, {right, cell.Min.y + headH},
+                                                          ImGui::ColorConvertFloat4ToU32(color.vec4()), rounding,
+                                                          corners);
             }
-            if (last) ImGui::PopClipRect();
+            ImGui::PopClipRect();
             ImGui::SetCursorScreenPos(p);
             ImGui::PopID();
         }

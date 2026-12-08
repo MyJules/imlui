@@ -382,6 +382,15 @@ TEST_F(TableTest, TheScrollbarStartsBelowTheHeader) {
     EXPECT_LUA("got == 100, got");
 }
 
+TEST_F(TableTest, TheLastHeaderEndsWhereTheTableDoes) {
+    run(R"(root = Probe { Table { columns = { "N" }, rows = { { 1 } }, width = 300, sortable = true, outlined = false } })");
+    frames(3);
+    clickHeader(340.0f); // beside it
+    EXPECT_LUA("(root[1].sortColumn or 0) == 0, tostring(root[1].sortColumn)");
+    clickHeader(290.0f);
+    EXPECT_LUA("root[1].sortColumn == 1");
+}
+
 TEST_F(TableTest, AFingerScrollsTheRowsAndItsTapsAddToTheSelection) {
     run(R"(
         rows = {}
