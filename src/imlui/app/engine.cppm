@@ -84,6 +84,7 @@ import imlui.app.file_dialogs;
 import imlui.app.notifications;
 import imlui.app.file_snapshot;
 import imlui.app.reload_controls;
+import imlui.platform.host_loop;
 import imlui.platform.leak_report;
 import imlui.platform.system_appearance;
 import imlui.platform.date_preferences;
@@ -152,14 +153,22 @@ public:
     /// Creates the window, loads the script and runs the frame loop until quit. With EngineConfig::luaDefinitions set,
     /// writes the Lua definitions there instead (writeLuaDefinitions) and returns 0, or 1 when that failed, without
     /// creating a window.
+    ///
+    /// In a browser (platform::hostOwnsLoop) it returns 0 as soon as the window is open, and the page runs the frames:
+    /// the Engine, and what it refers to, must outlive main() (make it `static`).
     int run();
 
 private:
-    /// run() with SDL and the ImGui context started: loads the script, opens the window with the renderer it asks for
-    /// and runs the frame loop until quit. False when no renderer started.
-    bool runWindow(const platform::Window::Config& wc);
-    /// Undoes what runWindow() set up (wake handlers, timers, posts, the Lua state, the window, the background pool).
-    /// run() calls it however the loop leaves; a second call does nothing harmful.
+    /// run() with SDL and the ImGui context started: loads the script and opens the window with the renderer it asks
+    /// for, ready for step(). False when no renderer started.
+    bool openWindow();
+    /// One round of the frame loop: posts, timers, changed files, the events (waited for while nothing is due, except
+    /// where the host owns the loop) and a frame when one is due. False once the app quits.
+    bool step();
+    /// With vsync off, keeps the minimum frame interval at the monitor's refresh rate.
+    void capFrameRate();
+    /// Undoes what openWindow() and the loop set up (wake handlers, timers, posts, the Lua state, the window, the
+    /// background pool). run() calls it however the loop leaves; a second call does nothing harmful.
     void shutdown();
     /// Runs the script's onQuit callbacks (ui.__quit): the loop ended, the window and the state are still there. Once
     /// per run: not again after the OS's terminating event ran them.
@@ -488,9 +497,24 @@ int Engine::run() {
         // backend's shutdown still walks; the wake handlers before the window goes.
         struct Shutdown {
             Engine& engine;
-            ~Shutdown() { engine.shutdown(); }
+            bool armed = true;
+            ~Shutdown() {
+                if (armed) engine.shutdown();
+            }
         } shutdown{*this};
-        if (!runWindow(wc)) return 1;
+        if (!openWindow()) return 1;
+        if constexpr (platform::hostOwnsLoop) {
+            shutdown.armed = false; // the last step does it
+            platform::startHostLoop([this] {
+                if (step()) return true;
+                runQuitCallbacks();
+                this->shutdown();
+                return false;
+            });
+            return 0;
+        }
+        while (step()) {}
+        runQuitCallbacks();
     }
     // A smoke run (exitAfterFrames) fails when the script reported an error.
     if (m_config.exitAfterFrames > 0 && !luaui::errors().empty()) {
@@ -500,7 +524,7 @@ int Engine::run() {
     return 0;
 }
 
-bool Engine::runWindow(const platform::Window::Config& wc) {
+bool Engine::openWindow() {
     m_framesRendered = 0; // the run before this one counted its own (shutdown() resets the rest)
     // Keep drawing while the OS blocks the loop (live window resize, a modal loop on Windows): the refresh callback
     // runs only inside waitEvents(), outside any frame, so the posted functions and due C++ timers run first, as the
@@ -536,7 +560,7 @@ bool Engine::runWindow(const platform::Window::Config& wc) {
     // scan is taken before the first load, so an edit made while the script loads (or before the window shows) is a
     // change on the first poll: a script file has its time from before the load, and a name read while loading counts
     // as changed when its time is at or after the scan (resourcesChanged).
-    m_watching = m_config.hotReload && m_config.resources.mayChange();
+    m_watching = hasThreads && m_config.hotReload && m_config.resources.mayChange(); // the scan has a thread
     if (m_watching) takeSnapshot();
     reloadNow();
     // The renderer is the script's choice, so the OS window opens only now (hidden): what the load set on it (title,
@@ -582,50 +606,54 @@ bool Engine::runWindow(const platform::Window::Config& wc) {
     // every frame, and nothing else would stop it from rendering as fast as the CPU and GPU go. Kept up to date in
     // the loop: the window may move to a monitor with another rate (refreshRate() is cached until it moves). A benchmark
     // turns it off (EngineConfig::capFrameRate).
-    const auto capFrameRate = [&] {
-        if (!wc.vsync && m_config.capFrameRate) setMinFrameInterval(1.0 / unsyncedFrameRate(m_window.refreshRate()));
-    };
     capFrameRate();
     requestFramesFor(settleSeconds);
     // From here on a post() from any thread wakes the loop. Functions posted before run() are run below, first.
     setPostWakeHandler([] { platform::Window::postEmptyEvent(); });
-    while (!m_window.shouldClose() && !m_quit) {
-        runPosted();
-        runDueMainTimers();
-        // In the background (a phone's): no frames, file checks, reloads nor image sweeps until the app is back (the
-        // frame requests wait for it). Posts and C++ timers still run; the OS's events and the posts wake the loop. On
-        // Android, SDL blocks it in the poll anyway until the app is back (SDL_HINT_ANDROID_BLOCK_ON_PAUSE).
-        const bool background = m_window.background();
-        if (!background) {
-            checkForChanges();
-            if (m_reload) {
-                m_reload = false;
-                reloadNow();
-                requestFramesFor(settleSeconds);
-            }
-        }
-        capFrameRate();
-        double wait = std::min(secondsUntilFrame(), secondsUntilFileCheck());
-        if (m_window.minimized()) wait = std::max(wait, minimizedSeconds);
-        // Images not drawn for their idle time are released while the app sleeps too (one wake per batch).
-        wait = std::min(wait, m_images.secondsUntilIdleSweep());
-        if (background) wait = std::numeric_limits<double>::infinity();
-        wait = std::min(wait, secondsUntilMainTimer()); // C++ timers fire on time, minimized too: they don't render
-        setLoopAwake(false);
-        const bool input = m_window.waitEvents(wait);
-        setLoopAwake(true);
-        if (input) requestFramesFor(settleSeconds);
-        runPosted();        // may notify() and so request a frame
-        runDueMainTimers(); // likewise (a delay() settling)
-        if (m_window.background()) continue;
-        if (secondsUntilFrame() > 0.0 && m_images.secondsUntilIdleSweep() <= 0.0)
-            m_images.sweepIdle(); // asks for the frame in which the backend destroys their textures
-        if (secondsUntilFrame() <= 0.0) {
-            renderFrame();
-            if (m_config.exitAfterFrames > 0 && ++m_framesRendered >= m_config.exitAfterFrames) m_quit = true;
+    return true;
+}
+
+void Engine::capFrameRate() {
+    if (!m_config.window.vsync && m_config.capFrameRate)
+        setMinFrameInterval(1.0 / unsyncedFrameRate(m_window.refreshRate()));
+}
+
+bool Engine::step() {
+    if (m_window.shouldClose() || m_quit) return false;
+    runPosted();
+    runDueMainTimers();
+    // In the background (a phone's): no frames, file checks, reloads nor image sweeps until the app is back (the
+    // frame requests wait for it). Posts and C++ timers still run; the OS's events and the posts wake the loop. On
+    // Android, SDL blocks it in the poll anyway until the app is back (SDL_HINT_ANDROID_BLOCK_ON_PAUSE).
+    const bool background = m_window.background();
+    if (!background) {
+        checkForChanges();
+        if (m_reload) {
+            m_reload = false;
+            reloadNow();
+            requestFramesFor(settleSeconds);
         }
     }
-    runQuitCallbacks();
+    capFrameRate();
+    double wait = std::min(secondsUntilFrame(), secondsUntilFileCheck());
+    if (m_window.minimized()) wait = std::max(wait, minimizedSeconds);
+    // Images not drawn for their idle time are released while the app sleeps too (one wake per batch).
+    wait = std::min(wait, m_images.secondsUntilIdleSweep());
+    if (background) wait = std::numeric_limits<double>::infinity();
+    wait = std::min(wait, secondsUntilMainTimer()); // C++ timers fire on time, minimized too: they don't render
+    setLoopAwake(false);
+    const bool input = m_window.waitEvents(platform::hostOwnsLoop ? 0.0 : wait);
+    setLoopAwake(true);
+    if (input) requestFramesFor(settleSeconds);
+    runPosted();        // may notify() and so request a frame
+    runDueMainTimers(); // likewise (a delay() settling)
+    if (m_window.background()) return true;
+    if (secondsUntilFrame() > 0.0 && m_images.secondsUntilIdleSweep() <= 0.0)
+        m_images.sweepIdle(); // asks for the frame in which the backend destroys their textures
+    if (secondsUntilFrame() <= 0.0) {
+        renderFrame();
+        if (m_config.exitAfterFrames > 0 && ++m_framesRendered >= m_config.exitAfterFrames) m_quit = true;
+    }
     return true;
 }
 
@@ -1178,7 +1206,7 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
     // so a reloaded script without the prop turns them off.
     m_window.setViewports(viewports);
     m_window.setDocking(docking);
-    // Read before the window opens (runWindow), which is when it counts: switching renderers takes a new window.
+    // Read before the window opens (openWindow), which is when it counts: switching renderers takes a new window.
     const std::optional<platform::GraphicsApi> api =
         renderer.empty() ? platform::GraphicsApi::Auto : platform::parseGraphicsApi(renderer);
     if (!api)
@@ -1189,7 +1217,7 @@ void Engine::applyRootWindowProps(lua::State* state, int rootRef, std::set<std::
     if (m_openedWith && !m_config.renderer && m_requestedRenderer != *m_openedWith)
         log::info("renderer \"{}\" applies when the app starts again (running on {})",
                   platform::graphicsApiName(m_requestedRenderer), m_window.rendererDescription());
-    // How the window first shows (runWindow). A reload doesn't apply them again: the user may have changed it since.
+    // How the window first shows (openWindow). A reload doesn't apply them again: the user may have changed it since.
     m_openMaximized = maximized;
     m_openFullscreen = fullscreen;
     // Like the renderer: the OS window is made with or without its title bar.

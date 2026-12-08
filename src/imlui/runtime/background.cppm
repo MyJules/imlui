@@ -32,6 +32,14 @@ import imlui.diag.cache_registry;
 
 export namespace imlui {
 
+/// Whether this build can start threads. A WebAssembly build without pthreads can't (std::thread's constructor throws):
+/// tasks then run on the main thread, one per post.
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+constexpr bool hasThreads = false;
+#else
+constexpr bool hasThreads = true;
+#endif
+
 /// How long shutdownBackground() waits for running tasks by default.
 constexpr std::chrono::milliseconds backgroundShutdownWait{1000};
 
@@ -115,19 +123,40 @@ void runTask(const Task& task, std::stop_token stop) {
     }
 }
 
+/// Takes the lane's next task out of its queue, which isn't empty. With the pool's lock held.
+Task takeTask(Pool& pool) {
+    Task task;
+    if (pool.lifo) {
+        task = std::move(pool.queue.back());
+        pool.queue.pop_back();
+    } else {
+        task = std::move(pool.queue.front());
+        pool.queue.pop_front();
+    }
+    return task;
+}
+
+/// Without threads: runs the lane's next task here, on the main thread (posted once per queued task).
+void runOneTask(const std::shared_ptr<Pool>& pool) {
+    Task task;
+    {
+        std::scoped_lock lock{pool->mutex};
+        if (pool->closing || pool->queue.empty()) return;
+        task = takeTask(*pool);
+        ++pool->running;
+    }
+    runTask(task, pool->stop.get_token());
+    task = nullptr;
+    std::scoped_lock lock{pool->mutex};
+    --pool->running;
+}
+
 void workerLoop(const std::shared_ptr<Pool>& pool) {
     std::unique_lock lock{pool->mutex};
     for (;;) {
         pool->wake.wait(lock, [&] { return pool->closing || !pool->queue.empty(); });
         if (pool->closing) break;
-        Task task;
-        if (pool->lifo) {
-            task = std::move(pool->queue.back());
-            pool->queue.pop_back();
-        } else {
-            task = std::move(pool->queue.front());
-            pool->queue.pop_front();
-        }
+        Task task = takeTask(*pool);
         --pool->available;
         ++pool->running;
         const std::stop_token stop = pool->stop.get_token();
@@ -162,10 +191,15 @@ void runInBackground(std::function<void(std::stop_token)> work, BackgroundLane l
         }
         pool = current;
     }
-    std::scoped_lock lock{pool->mutex};
+    std::unique_lock lock{pool->mutex};
     // A shutdown that detached this pool between the two locks: the work is dropped like the queued tasks it drops.
     if (pool->closing) return;
     pool->queue.push_back(std::move(work));
+    if constexpr (!hasThreads) {
+        lock.unlock();
+        post([pool] { runOneTask(pool); });
+        return;
+    }
     if (pool->queue.size() > pool->available && pool->threads.size() < pool->limit) {
         ++pool->available;
         ++pool->live;

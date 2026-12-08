@@ -563,6 +563,9 @@ std::unique_ptr<RenderBackend> Window::makeBackend(GraphicsApi api) {
 bool Window::openWith(RenderBackend& backend) {
     SDL_WindowFlags flags = backend.prepareWindow() | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (!m_visible) flags |= SDL_WINDOW_HIDDEN;
+#if defined(__EMSCRIPTEN__)
+    flags |= SDL_WINDOW_FILL_DOCUMENT; // the canvas is the page, whatever size the script asks for
+#endif
     // Without the title bar: borderless and still resizable (SDL keeps the frame styles the OS moves and snaps by).
     if (!m_titleBar) flags |= SDL_WINDOW_BORDERLESS;
     followWantedDrops(); // the window takes drops once something in the app does

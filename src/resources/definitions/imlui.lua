@@ -24,10 +24,10 @@ ui = {}
 -- `SizeClass` (sizeClass()'s result, NavigationSuite's drawerFrom) is declared in types.lua, with the other C++ enums.
 
 ---The OS a build runs on (`ui.platform`).
----@alias Platform "windows"|"macos"|"linux"|"android"|"ios"|"unknown"
+---@alias Platform "windows"|"macos"|"linux"|"android"|"ios"|"web"|"unknown"
 
 ---A platform name, or a group of them, as `isPlatform` and `byPlatform` take.
----@alias PlatformName "windows"|"macos"|"linux"|"android"|"ios"|"desktop"|"mobile"
+---@alias PlatformName "windows"|"macos"|"linux"|"android"|"ios"|"web"|"desktop"|"mobile"
 
 ---A runtime permission's short name, or a full `"android.permission.X"` name.
 ---@alias PermissionName "camera"|"microphone"|"location"|"notifications"|"photos"|"contacts"|"bluetooth"|"internet"|string

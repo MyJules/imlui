@@ -22,7 +22,9 @@
 #     target. In a packed build (IMLUI_PACK_RESOURCES=ON) the .pak archives of <target> and of the library (their
 #     IMLUI_PAKS, ImluiResources.cmake) go into the APK's assets/, stored uncompressed, where defaultConfig() mounts
 #     them in place (imlui_add_resources may come after this call).
-#     The options other than ICON and PERMISSIONS only matter on Android, and all are checked everywhere:
+#     In a web build (cmake/toolchains/emscripten.cmake) <target> is the folder to publish, with LABEL as the page's
+#     title and ICON as its icon, and <target>_run opens it in the browser (cmake/ImluiWeb.cmake).
+#     The options other than LABEL, ICON and PERMISSIONS only matter on Android, and all are checked everywhere:
 #       PACKAGE       the application id, e.g. org.example.app (required on Android)
 #       LABEL         the name under the launcher icon (default: <target>); a string resource, imlui_app_label,
 #                     which RES_DIR may translate (values-fr/strings.xml)
@@ -154,7 +156,17 @@ function(imlui_add_app target)
         add_executable(${target} ${sources})
         target_link_libraries(${target} PRIVATE imlui::imlui)
         _imlui_app_declare_permissions(${target} "${permissions}")
-        if(WIN32)
+        if(EMSCRIPTEN)
+            set(title ${target})
+            if(DEFINED arg_LABEL)
+                set(title "${arg_LABEL}")
+            endif()
+            get_property(icon GLOBAL PROPERTY IMLUI_ANDROID_ICON)
+            if(DEFINED arg_ICON)
+                set(icon ${arg_ICON})
+            endif()
+            _imlui_setup_web_app(${target} "${title}" ${icon})
+        elseif(WIN32)
             # The executable's icon (ImluiResources.cmake): ICON wrapped into an .ico as it is (imlui_rc --png-ico, no
             # pixel converted), else imlui's; an imlui_set_app_icon after this call replaces it.
             if(DEFINED arg_ICON)

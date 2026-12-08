@@ -1,0 +1,38 @@
+<!doctype html>
+<!-- The page of an imlui app: cmake/ImluiWeb.cmake fills in the title, Emscripten the script. SDL lets the canvas fill it. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>@IMLUI_WEB_TITLE@</title>
+<link rel="icon" type="image/png" href="icon.png">
+<style>
+  :root { color-scheme: light dark; }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body { font: 16px system-ui, sans-serif; }
+  canvas { display: block; outline: none; touch-action: none; }
+  #status { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; }
+  #status.failed { background: Canvas; color: CanvasText; z-index: 1; }
+</style>
+</head>
+<body>
+<div id="status" role="status">Loading…</div>
+<!-- Alone in its parent: SDL puts it back there when the app quits, and fails when an element follows it. -->
+<div><canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas></div>
+<script>
+  const fail = (message) => {
+    const status = document.getElementById('status');
+    status.textContent = message;
+    status.className = 'failed';
+    document.body.append(status); // SDL put it in a hidden element
+  };
+  var Module = {
+    canvas: document.getElementById('canvas'),
+    onAbort: () => fail('The app stopped. Reload the page to start it again.'),
+  };
+  if (!document.createElement('canvas').getContext('webgl2'))
+    fail('This app needs WebGL 2, which this browser doesn\'t have or has turned off.');
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

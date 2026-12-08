@@ -6,6 +6,10 @@ module;
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_stdinc.h>
 
+#if defined(__EMSCRIPTEN__)
+extern "C" void imlui_web_persist(const char* path); // web/imlui.lib.js
+#endif
+
 export module imlui.platform.pref_path;
 
 import std;
@@ -19,6 +23,10 @@ export namespace imlui::platform {
 /// can't tell or the folder can't be created.
 [[nodiscard]] std::optional<std::filesystem::path> prefPath(const std::string& org, const std::string& app,
                                                             std::string* error = nullptr);
+
+/// To call after `file` in that folder was written or removed. In a browser, whose file system is in memory, this is
+/// what keeps it (in IndexedDB, a moment later); nothing elsewhere.
+void persistPrefFile(const std::filesystem::path& file);
 
 } // namespace imlui::platform
 
@@ -38,6 +46,12 @@ std::optional<std::filesystem::path> prefPath(const std::string& org, const std:
     SDL_free(path);
     if (!folder.has_filename()) folder = folder.parent_path(); // SDL ends it with a separator
     return folder;
+}
+
+void persistPrefFile([[maybe_unused]] const std::filesystem::path& file) {
+#if defined(__EMSCRIPTEN__)
+    imlui_web_persist(file.c_str());
+#endif
 }
 
 } // namespace imlui::platform

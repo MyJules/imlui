@@ -365,10 +365,10 @@ namespace {
 char childrenCacheKey = 0;
 
 /// An element id as the "pointer" ImGui hashes for an ID (ImGui::GetID/PushID(const void*) hash the pointer's bytes,
-/// unlike the string overloads, which treat "###" specially).
-
+/// unlike the string overloads, which treat "###" specially). With 32-bit pointers (WebAssembly) the upper half is mixed
+/// into the lower one: ImGui's hash is 32 bits anyway.
 const void* idKey(std::uint64_t id) {
-    static_assert(sizeof(void*) >= sizeof(std::uint64_t), "element ids are hashed as pointers");
+    if constexpr (sizeof(void*) < sizeof(std::uint64_t)) id ^= (id >> 32) * 0x9E3779B1u;
     return reinterpret_cast<const void*>(static_cast<std::uintptr_t>(id));
 }
 

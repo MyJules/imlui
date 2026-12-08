@@ -21,7 +21,7 @@ module;
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h> // VirtualAlloc, VirtualFree: the pool's chunks
-#else
+#elif !defined(__EMSCRIPTEN__)
 #include <sys/mman.h> // mmap, munmap, madvise: the pool's chunks
 #endif
 
@@ -441,7 +441,7 @@ private:
         std::uint32_t live; ///< blocks handed out and not released
         bool empty;         ///< trim(): to be given back
     };
-    static_assert(sizeof(Chunk) == 2 * granule);
+    static_assert(sizeof(Chunk) % granule == 0); // the blocks after it are aligned; 32 bytes, 16 on 32-bit targets
 
     /// The free list of blocks of `size` bytes (1..smallMax): size classes of `granule` bytes.
     static std::size_t sizeClass(std::size_t size) { return (size - 1) / granule; }
@@ -567,6 +567,9 @@ private:
             return nullptr;
         }
         return base;
+#elif defined(__EMSCRIPTEN__)
+        // Its mmap can't unmap a part of a range. WebAssembly memory never goes back to the system anyway.
+        return static_cast<std::byte*>(std::aligned_alloc(chunkSize, bytes));
 #else
         // mmap's ranges start on a page: a chunk more is mapped, and what lies outside the aligned range unmapped.
         void* mapped = ::mmap(nullptr, bytes + chunkSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -583,6 +586,9 @@ private:
 #if defined(_WIN32)
         static_cast<void>(bytes);
         VirtualFree(base, 0, MEM_RELEASE);
+#elif defined(__EMSCRIPTEN__)
+        static_cast<void>(bytes);
+        std::free(base);
 #else
         ::munmap(base, bytes);
 #endif
@@ -593,6 +599,8 @@ private:
     static void decommit(void* chunk) {
 #if defined(_WIN32)
         VirtualFree(chunk, chunkSize, MEM_DECOMMIT);
+#elif defined(__EMSCRIPTEN__)
+        static_cast<void>(chunk); // stays committed
 #else
         ::madvise(chunk, chunkSize, MADV_DONTNEED);
 #endif
