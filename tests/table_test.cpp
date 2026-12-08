@@ -6,11 +6,15 @@ import std;
 
 import imgui;
 import imlui.lua.errors;
+import imlui.theme.dpi;
+import imlui.types.element;
+import imlui.types.frame;
 import imlui.types.lua_convert;
 import imlui.types.script_object;
 import imlui.types.type_builder;
 import imlui.types.vector_model;
 import imlui.ui.elements.table;
+import imlui.widgets.table;
 import imlui.test.headless_frame;
 import imlui.test.last_item_probe;
 
@@ -51,6 +55,24 @@ public:
     void remove(int row) { model.erase(static_cast<std::size_t>(row) - 1); }
 
     VectorModel<File> model;
+};
+
+/// A header cell without a title, sorted by: draws the sort arrow alone, and measures it.
+class ArrowProbe final : public Element {
+public:
+    static void declare(TypeBuilder<ArrowProbe>&) {}
+    void render(Frame&) override {
+        const ImDrawList* list = ImGui::GetWindowDrawList();
+        const int from = list->VtxBuffer.Size;
+        md::tableHeaderCell("", dp(56.0f), {.align = 0.0f, .descending = true});
+        float top = std::numeric_limits<float>::max(), bottom = std::numeric_limits<float>::lowest();
+        for (int i = from; i < list->VtxBuffer.Size; ++i) {
+            top = std::min(top, list->VtxBuffer[i].pos.y);
+            bottom = std::max(bottom, list->VtxBuffer[i].pos.y);
+        }
+        height = bottom - top;
+    }
+    float height = 0.0f; ///< the arrow's, in pixels
 };
 
 class TableTest : public ::testing::Test {
@@ -623,4 +645,19 @@ TEST_F(TableTest, ARowRemovedOnTheFrameOfItsClickIsntSelected) {
     io.AddKeyEvent(ImGuiKey_A, false);
     modifiers(false, false);
     EXPECT_LUA("#rows == 1 and table.concat(s.picked, ' ') == '1', table.concat(s.picked, ' ')");
+}
+
+// The sort arrow is 16dp at every scale (it was scaled twice).
+TEST_F(TableTest, TheSortArrowScalesOnce) {
+    m_h.registerType<ArrowProbe>("ArrowProbe");
+    run("root = ArrowProbe {}");
+    frames(2);
+    const float one = m_h.instance<ArrowProbe>("root")->height;
+    EXPECT_GT(one, 4.0f);
+    EXPECT_LE(one, 16.0f);
+    setContentScale(2.0f);
+    frames(2);
+    const float two = m_h.instance<ArrowProbe>("root")->height;
+    setContentScale(1.0f);
+    EXPECT_NEAR(two, 2.0f * one, 3.0f);
 }
