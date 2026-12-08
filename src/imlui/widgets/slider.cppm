@@ -35,9 +35,13 @@ bool slider(const char* id, double* v, double vmin, double vmax, double step = 0
 /// A slider's value as its value label shows it: `v` printed with checkedSliderFormat(`valueFormat`) into `buf`
 /// (truncated to fit, empty when printing fails). Returns `buf`.
 const char* formatSliderValue(std::span<char> buf, const char* valueFormat, double v);
-/// slider()'s snapping: `vmin + k * step` for the step nearest to `v` and at most `vmax`, rounded to 15 significant
-/// digits. `step` > 0, the range finite and not empty.
+/// slider()'s snapping: `vmin + k * step` for the step nearest to `v` and at most `vmax`, withoutBinaryNoise().
+/// `step` > 0, the range finite and not empty.
 [[nodiscard]] double snapToStep(double v, double vmin, double vmax, double step);
+/// `v`, the sum of decimal numbers as large as `magnitude`, as a decimal sum would give it: without the noise of the
+/// binary one (0.1 * 3 = 0.30000000000000004, 0.3 - 0.1 * 3 = -5.6e-17), and never -0. Its digits are rounded to the
+/// 15 a double keeps of `magnitude`.
+[[nodiscard]] double withoutBinaryNoise(double v, double magnitude);
 
 /// A slider's range and step as slider() reads them; the value logic below is every skin's slider's.
 struct SliderRange {
@@ -104,16 +108,24 @@ const char* formatSliderValue(std::span<char> buf, const char* valueFormat, doub
     return buf.data();
 }
 
-/// `vmin + k * step` for the step nearest to `v` and at most `vmax`, rounded to 15 significant digits: that drops
-/// the noise of the binary multiplication (0.1 * 3 = 0.30000000000000004) and keeps every value a step can mean.
+double withoutBinaryNoise(double v, double magnitude) {
+    // Counted from the largest number: where the sum is small, its noise is still that one's.
+    constexpr int digits = std::numeric_limits<double>::digits10;
+    if (!std::isfinite(v) || !std::isfinite(magnitude) || magnitude == 0.0) return v;
+    const int decimals = digits - 1 - static_cast<int>(std::floor(std::log10(std::abs(magnitude))));
+    if (decimals <= 0) return v; // whole numbers: they have no noise
+    std::array<char, 512> buf{}; // a double has up to 324 decimals before its first digit
+    if (std::snprintf(buf.data(), buf.size(), "%.*f", decimals, v) < 0) return v;
+    return std::strtod(buf.data(), nullptr) + 0.0; // -0 + 0 is 0
+}
+
+/// `vmin + k * step` for the step nearest to `v` and at most `vmax`, withoutBinaryNoise().
 double snapToStep(double v, double vmin, double vmax, double step) {
     // The last whole step in the range; the small slack keeps it when the division comes out just below a whole
     // number (1 / 0.1 = 9.999...), as for the ticks.
     const double last = std::floor((vmax - vmin) / step + 1e-6);
-    const double snapped = vmin + std::clamp(std::round((v - vmin) / step), 0.0, last) * step;
-    char buf[32] = {};
-    if (std::snprintf(buf, sizeof buf, "%.15g", snapped) < 0) return snapped;
-    return std::strtod(buf, nullptr);
+    const double steps = std::clamp(std::round((v - vmin) / step), 0.0, last) * step;
+    return withoutBinaryNoise(vmin + steps, std::max(std::abs(vmin), steps));
 }
 
 SliderRange sliderRange(double vmin, double vmax, double step) {

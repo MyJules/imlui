@@ -12,6 +12,7 @@ import imlui.theme.typography;
 import imlui.widgets.common;
 import imlui.widgets.field;
 import imlui.widgets.nested_controls;
+import imlui.widgets.slider;
 import imlui.input.keyboard;
 
 export namespace imlui::md {
@@ -28,9 +29,10 @@ bool spinBox(const char* id, double* v, double vmin, double vmax, double step, i
 /// negative one turned the buttons around.
 [[nodiscard]] double spinStepSize(double step);
 /// The value rules of spinBox(), shared with the other skins' spin boxes. `*v` is what the frame's text input left
-/// (`old` before it); `steps` (-1, 0 or 1) button presses of spinStepSize(step) are added. A value that isn't finite
-/// (typed "nan" or "inf") goes back to `old`; a changed value is clamped to vmin..vmax, unless the range is empty
-/// (vmin > vmax or a NaN bound: like the Slider, the value is left alone). Returns whether `*v` differs from `old`.
+/// (`old` before it); `steps` (-1, 0 or 1) button presses of spinStepSize(step) are added, as decimal numbers add up
+/// (withoutBinaryNoise()). A value that isn't finite (typed "nan" or "inf") goes back to `old`; a changed value is
+/// clamped to vmin..vmax, unless the range is empty (vmin > vmax or a NaN bound: like the Slider, the value is left
+/// alone). Returns whether `*v` differs from `old`.
 bool spinBoxApply(double* v, double old, int steps, double step, double vmin, double vmax);
 
 /// Whether the spin box's input was being edited last frame, under the current ID scope (the box's PushID(id)): its
@@ -74,7 +76,10 @@ double spinStepSize(double step) {
 
 bool spinBoxApply(double* v, double old, int steps, double step, double vmin, double vmax) {
     if (!std::isfinite(*v)) *v = old;
-    if (steps != 0) *v += static_cast<double>(steps) * spinStepSize(step);
+    if (steps != 0) {
+        const double by = static_cast<double>(steps) * spinStepSize(step);
+        *v = withoutBinaryNoise(*v + by, std::max(std::abs(*v), std::abs(by)));
+    }
     // A step on a value that isn't finite (a NaN bound to `value`) leaves it so: nothing to step from.
     if (!std::isfinite(*v)) *v = old;
     const auto same = [&] { return *v == old || (std::isnan(*v) && std::isnan(old)); };
