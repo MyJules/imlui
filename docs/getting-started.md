@@ -877,7 +877,7 @@ that (an activity of an app's own does the same, or does without: the keyboard t
 
 ## Web (experimental)
 
-An app builds to WebAssembly and draws with WebGL 2 on a canvas that fills the page. Checked in Chrome on a desktop only.
+An app builds to WebAssembly and draws with WebGL 2 on a canvas that fills the page. Checked in Chrome and Firefox on a desktop.
 
 Needs [emsdk](https://emscripten.org/docs/getting_started/downloads.html) with Emscripten 7.0.3 or later (4.0.19, for
 one, has no module `std`): `emsdk install latest`, `emsdk activate latest`, and the environment variable `EMSDK` set to
