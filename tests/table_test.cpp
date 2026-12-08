@@ -501,3 +501,28 @@ TEST_F(TableTest, TheOrderStaysWhileACellIsEdited) {
     frames(3);
     EXPECT_EQ(shownRows(3), "2 3 1 ");
 }
+
+// A column without a title is the same column on the next read of a `columns` function, though its table is a new one:
+// its cells are kept. A list of other columns given instead of a function builds them again.
+TEST_F(TableTest, AnUntitledColumnOfAFunctionKeepsItsCells) {
+    run(R"(
+        built = 0
+        local function cell(row) built = built + 1; return Text { row.name } end
+        root = Probe { Table { id = "t", outlined = false, width = 400, rows = { { name = "a" }, { name = "b" } },
+            columns = function() return { { key = "name" }, { width = 72, cell = cell } } end } })");
+    frames(5);
+    EXPECT_LUA("built == 2, built");
+    run(R"(
+        t.columns = { { cell = function() built = built + 1; return nil end } }
+        s = state { columns = { { cell = function() return nil end } } })");
+    frames(3);
+    EXPECT_LUA("built == 4, built");
+    run("t.columns = { { cell = function() built = built + 1; return nil end } }");
+    frames(3);
+    EXPECT_LUA("built == 6, built");
+    run("t.columns = bind(s, 'columns')");
+    frames(3);
+    run("s.columns = { { cell = function() built = built + 1; return nil end } }");
+    frames(3);
+    EXPECT_LUA("built == 8, built");
+}
