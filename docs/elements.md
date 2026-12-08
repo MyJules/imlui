@@ -2458,7 +2458,7 @@ columns, select several rows, show elements in its cells, and scroll under its h
 |---|---|---|---|
 | `columns` | list of strings or [columns](#table-columns) | — | *Raw.* A title each, or a table that says more about the column. Nothing is drawn without columns. At most 511 are shown (ImGui's table limit); more are reported as a script error. |
 | `rows` | list of rows, or a [C++ list model](lua-api.md#c-list-models) | — | *Raw.* A row is a list of cell values, or a table whose fields the columns' `key`s name. Values are converted to strings (`nil` is empty). Only the rows in view are drawn and read (`ImGuiListClipper`; every row is `rowHeight` tall), so a long table costs what its visible rows do. A row that isn't a table (a `nil` among the rows too) draws empty and is reported as a script error when it comes into view; the rows run to the largest index, so the ones after a `nil` are drawn. |
-| `height` | size | unset | *Raw.* Set, the table is that tall and its rows scroll under the header, which stays. Unset, it is as tall as all its rows. |
+| `height` | size | unset | *Raw.* Set, the table is that tall and its rows scroll under the header, which stays; the scrollbar is beside the rows only. Unset, it is as tall as all its rows. |
 | `width` | size | `0` (fill) | *Raw.* With or without the card. |
 | `sortable` | bool | `false` | A click on a header sorts the rows by its column, the next one the other way round. See [Sorting](#sorting-a-table). |
 | `sortColumn` | integer | `0` | **two-way.** The column the rows are sorted by; `0`: they are shown in their own order. Works without `sortable` too. |
