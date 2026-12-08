@@ -481,9 +481,15 @@ local function listRange(self, first, last)
     st.out = nil -- taken while in use: a delegate whose builder runs __range of this list again gets its own
     local model, pass, keyFn = st.model, st.pass, st.keyFn
     if last > st.n then last = st.n end
-    -- A list model may have changed since __count (a delegate that edits it): its rows past the end are gone, and an
-    -- entry whose row changed (another item) is rebuilt.
+    -- The model may have changed since __count (a delegate's handler that edits it): its rows past the end are gone. In
+    -- a list model, an entry whose row changed (another item) is rebuilt too.
     local fresh = st.fns ~= nil
+    if model ~= nil and not fresh and last >= first then
+        local now = #model
+        -- `#` may be the border before a nil set among the rows: the ones after it are still there.
+        if now < last and type(model) == "table" then now = math.max(now, lastIndex(model)) end
+        if last > now then last = now end
+    end
     -- A stable pass (see listCount) whose model is still at that revision: the entry shown at an index last time is
     -- the one for it now, found without reading the row or its key (atIndex: [index] = entry, keyed entries only;
     -- emptied by any change).
@@ -643,19 +649,19 @@ local function tableCells(self, row, index, ids)
 end
 
 local newTable = ui.Table
+local WEAK_VALUES = { __mode = "v" }
 --- Table { columns = { "Name", { title = "Size", key = "size" } }, rows = ... }
 function ui.Table(p)
     local self = newTable(p)
     rawset(self, "__count", tableCount)
     rawset(self, "__range", listRange)
+    rawset(self, "__sorted", setmetatable({}, WEAK_VALUES)) -- [1]: the list the C++ element sorted last
     rawset(self, "__cells", function(row, index, ids) return tableCells(self, row, index, ids) end)
-local WEAK_VALUES = { __mode = "v" }
     return self
 end
 
 --- If { condition = function() ... end, ElementA, ElementB, otherwise = ElementC }
 function ui.If(p)
-    rawset(self, "__sorted", setmetatable({}, WEAK_VALUES)) -- [1]: the list the C++ element sorted last
     checkProps("If", p)
     p.__type = "If"
     p.__inline = true
