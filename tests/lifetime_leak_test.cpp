@@ -114,6 +114,7 @@ public:
     void ping() { emit("onPing", 1); }
     [[nodiscard]] Future<int> pending() const { return m_pending.second; }
     void keep(Future<int> f) { m_kept = std::move(f); }
+    [[nodiscard]] const Future<int>& keptFuture() const { return m_kept; }
 
 private:
     std::optional<LuaFunction> m_filter;
@@ -435,4 +436,100 @@ TEST_F(LifetimeLeakTest, ReloadsLeaveNothingBehind) {
     EXPECT_LE(*after, *before + 180 * 128) << "grew " << (*after - *before) << " bytes in 180 reloads";
 }
 
+// Lua finalizes nothing made while its state closes (lua_close), so an element a script's finalizer builds then would
+// never be destroyed: a Timer would stay in the ticking list, dangling. Building it raises instead.
+TEST_F(LifetimeLeakTest, AFinalizerOfAClosingStateMakesNoElements) {
+    run(R"(
+        KEEP = setmetatable({}, { __gc = function() Timer { interval = 100 } end })
+        KEEP2 = setmetatable({}, { __gc = function() FnHolder {} end }))");
+    ASSERT_EQ(m_h->reload(), "");
+    EXPECT_EQ(liveHolders, 0);
+    EXPECT_TRUE(Element::tickingElements().empty());
 
+    // In a coroutine (another thread of the closing state) too.
+    run(R"(KEEP = setmetatable({}, { __gc = function()
+        coroutine.wrap(function() FnHolder {} end)()
+    end }))");
+    ASSERT_EQ(m_h->reload(), "");
+    EXPECT_EQ(liveHolders, 0);
+    EXPECT_TRUE(luaui::errors().empty()); // an error in a finalizer is a Lua warning
+}
+
+// The same for a function that C++ calls from an element's destroyed() while the state closes.
+TEST_F(LifetimeLeakTest, AFunctionCalledByDestroyedInAClosingStateMakesNoElements) {
+    run(R"(
+        FnHolder {}:take(function() end) -- makes the state's liveness token, which then outlives `h`
+        h = FnHolder { callOnDestroy = true }
+        h:take(function()
+            made = pcall(FnHolder, {})
+            return made and 1 or 2
+        end))");
+    ASSERT_EQ(m_h->reload(), "");
+    EXPECT_EQ(calledInDestroyed, 2);
+    EXPECT_EQ(liveHolders, 0);
+}
+
+// A state whose first LuaFunction is made while it closes: the handle is expired from the start, since the state's
+// liveness token would never be finalized (the handle would call into the closed state).
+TEST_F(LifetimeLeakTest, AHandleFirstMadeInAClosingStateIsExpired) {
+    run(R"(
+        h = FnHolder {} -- finalized after KEEP
+        KEEP = setmetatable({}, { __gc = function() h:take(function() return 1 end); h:share() end }))");
+    ASSERT_EQ(tableSize(m_h->state(), "imlui.LuaFunction.owned"), 0);
+    ASSERT_EQ(lua::getfield(m_h->state(), lua::registryIndex, "imlui.LuaFunction.life"), lua::Type::Nil);
+    lua::pop(m_h->state());
+    ASSERT_EQ(m_h->reload(), "");
+    ASSERT_TRUE(shared.has_value()); // KEEP's finalizer ran
+    EXPECT_TRUE(shared->expired());
+    EXPECT_FALSE(shared->call());
+}
+
+// A Lua future handed to C++ while the state closes: it isn't adopted, or the C++ future would stay pending for good
+// (the finalizer that cancels it would never run).
+TEST_F(LifetimeLeakTest, AClosingStateGivesCxxNoFutures) {
+    auto service = std::make_shared<Service>();
+    m_h->types().registerSingleton("service", service);
+    run("KEEP = setmetatable({}, { __gc = function() service:ping(); service:keep(future()) end })");
+    ASSERT_EQ(m_h->reload(), "");
+    runPosted();
+    EXPECT_FALSE(service->keptFuture().pending());
+}
+
+// A state closed by a finalizer of another one: both are closing then, and the outer one still is afterwards.
+TEST(ClosingStateTest, ClosingNests) {
+    lua::State* outer = lua::newstate();
+    lua::State* inner = lua::newstate();
+    EXPECT_FALSE(lua::closing(outer));
+    static std::vector<bool> seen;
+    seen.clear();
+    const auto finalize = [](lua::State* state, lua::CFunction gc, lua::State* other) {
+        lua::newuserdata(state, 1);
+        lua::createtable(state, 0, 1);
+        lua::pushlightuserdata(state, other);
+        lua::pushcclosure(state, gc, 1);
+        lua::setfield(state, -2, "__gc");
+        lua::setmetatable(state, -2);
+        lua::setfield(state, lua::registryIndex, "test.sentinel");
+    };
+    finalize(
+        outer,
+        [](lua::State* state) {
+            auto* other = static_cast<lua::State*>(lua::touserdata(state, lua::upvalueindex(1)));
+            seen.push_back(lua::closing(state));
+            seen.push_back(lua::closing(other));
+            lua::close(other);
+            seen.push_back(lua::closing(state));
+            return 0;
+        },
+        inner);
+    finalize(
+        inner,
+        [](lua::State* state) {
+            seen.push_back(lua::closing(state));
+            seen.push_back(lua::closing(static_cast<lua::State*>(lua::touserdata(state, lua::upvalueindex(1)))));
+            return 0;
+        },
+        outer);
+    lua::close(outer);
+    EXPECT_EQ(seen, (std::vector{true, false, true, true, true}));
+}

@@ -265,6 +265,7 @@ TEST(MemoryStatsTest, RegistryCoversTheCaches) {
              "image.textures",
              "image.failures",
              "image.released",
+             "listModel.listeningStates",
          })
         EXPECT_TRUE(std::ranges::binary_search(names, std::string{expected})) << expected;
 

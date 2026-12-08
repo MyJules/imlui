@@ -14,6 +14,7 @@ import std;
 
 import lua;
 import imgui;
+import imlui.diag.cache_registry;
 import imlui.lua.errors;
 import imlui.types.element;
 import imlui.types.frame;
@@ -1289,5 +1290,33 @@ TEST_F(ListModelTest, AComponentsModelConnectionsLetTheModelGo) {
     run("collectgarbage(); collectgarbage()");
     m_backend.add("three");
     check("hits == 1");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// Lua finalizes nothing made while its state closes: a finalizer that connects to a model or asks for a shared one then
+// gets an error, or the closed state would stay listening (the next notification would call into it) and the model
+// would never be released.
+TEST_F(ListModelTest, AClosingStateNeitherListensNorKeepsModels) {
+    const auto listening = [] {
+        std::size_t n = 0;
+        for (const diag::CacheInfo& c : diag::cacheSnapshot())
+            if (c.name == "listModel.listeningStates") n += c.size.entries;
+        return n;
+    };
+    run("connect(backend.logs, 'onReset', function() end)");
+    EXPECT_EQ(listening(), 1u);
+    makeHarness();
+    EXPECT_EQ(listening(), 0u);
+
+    run(R"(
+        logs = backend.logs -- its value exists already
+        KEEP = setmetatable({}, { __gc = function() connect(logs, "onRowsInserted", function() end) end }))");
+    makeHarness();
+    ASSERT_EQ(listening(), 0u);
+    m_backend.logsModel.append({7002, "after"});
+
+    run("KEEP = setmetatable({}, { __gc = function() backend:query(3) end })");
+    makeHarness();
+    EXPECT_TRUE(m_backend.lastQuery.expired());
     EXPECT_TRUE(luaui::errors().empty());
 }

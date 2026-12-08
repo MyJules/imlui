@@ -1268,11 +1268,14 @@ children and remembers the last one's rect, to know where to click) and `test::R
 On reload the engine creates a new Lua state and calls `TypeRegistry::install(state)` before the DSL loads. The
 types, methods tables and singleton globals are set up again, so registered types keep working after every
 reload. When the old state closes, every element instance in it is destroyed (`destroyed()` first), and the
-singletons are re-linked to the new state. `LuaFunction` handles taken from the old state expire (calls become
-no-ops; see [Lua functions](#lua-functions-luafunction)). Singleton handlers (`backend.onTick = ...`) and listeners
-(`connect(backend, ...)`) belong to a state, so the reloaded script sets them again. If the new script fails to load,
-the engine keeps the old state and points the singletons back at it, with that state's handlers and listeners.
-Singletons themselves live on, and so does the background work they started: `install()` first calls each
+singletons are re-linked to the new state. Lua code may still run while a state closes (a script's `__gc`, a function
+`destroyed()` calls), but Lua finalizes nothing made then, so what needs a finalizer can't be made any more: building an
+element, connecting to a list model, or getting a new future or model from C++ raises `the Lua state is closing: ...`,
+and a `LuaFunction` taken from a state that had none is expired from the start. `LuaFunction` handles taken from the old
+state expire (calls become no-ops; see [Lua functions](#lua-functions-luafunction)). Singleton handlers (`backend.onTick
+= ...`) and listeners (`connect(backend, ...)`) belong to a state, so the reloaded script sets them again. If the new
+script fails to load, the engine keeps the old state and points the singletons back at it, with that state's handlers
+and listeners. Singletons themselves live on, and so does the background work they started: `install()` first calls each
 singleton's `scriptReloading()`, which stops it (see [work a singleton started](#singletons)).
 
 ## Resources and the host config
