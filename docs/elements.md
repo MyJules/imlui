@@ -2383,7 +2383,7 @@ Fluent's list of times (v9's `TimePicker`).
 | `time` | string | `""` | **two-way.** `"HH:MM"` or `"HH:MM:SS"` on the 24-hour clock, whatever the locale shows; `""` is none. Written back with the seconds when `seconds` is set. Why a string: [DatePicker](#datepicker). |
 | `min`, `max` | string | `""` | The first and the last time that can be picked; `""` for no limit. With a `min` after the `max` none can: a range over midnight isn't one. |
 | `seconds` | bool | `false` | Shows and takes seconds too. |
-| `minuteStep` | integer | — | The minutes between the times Fluent's list offers (unset: 30), and what Up and Down step by in Material's minute box (unset: 1). Any other minute can still be typed. 1 to 1440. |
+| `minuteStep` | integer | — | The minutes between the times Fluent's list offers (unset: 30), and what Up and Down step by in Material's minute box (unset: 1): to its next multiple within the hour, so with 45 to `00` and `45`, and from 60 on to `00`. Any other minute can still be typed. 1 to 1440. |
 | `label` | string | `""` | The field's label. |
 | `placeholderText` | string | — | Shown while the field is focused and empty (always while empty without a `label`). Unset: what to type (`HH:MM AM`, by the locale). |
 | `supportingText` | string | `""` | Helper text below the field, error-colored while it shows an error. |

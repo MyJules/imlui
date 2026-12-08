@@ -251,7 +251,7 @@ TimePopupResult timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupStat
     const float titleH = linePixels(TextStyle::LabelMedium);
     drawText(dl, TextStyle::LabelMedium, p, s.onSurfaceVariant, fitText(TextStyle::LabelMedium, locale.enterTime, w));
 
-    const int minuteStep = std::clamp(o.minuteStep, 1, 30);
+    const int minuteStep = std::clamp(o.minuteStep, 1, 24 * 60);
     const std::array<BoxRange, 3> ranges{{locale.hour24 ? BoxRange{.min = 0, .max = 23} : BoxRange{.min = 1, .max = 12},
                                           BoxRange{.step = minuteStep}, BoxRange{}}};
     const std::array<std::optional<int>, 3> numbers{readBox(st.text[0], ranges[0]), readBox(st.text[1], ranges[1]),
