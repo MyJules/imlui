@@ -1183,6 +1183,7 @@ fills toward its 16384 entries, and the first minutes bake fonts and decode imag
 | `IMLUI_UI_APP_PLATFORM=<name>` | The UI test app only (`tests/ui_app/tests/platform_test.lua`): the platform the CTest passed with `--platform` (`ui_tests.platform`, `ui_tests.watch_platform` set it to `macos`), which the test expects `ui.platform` and the app's `saveShortcut` to follow. |
 | `IMLUI_UI_FLAKY=1` | The failing UI test app only (`tests/ui_app/failing/flaky_test.lua`): registers a test that passes and fails at random, for `--repeat`'s `FLAKY` report (`ui_tests.failing` sets it for one run). |
 | `IMLUI_SMOKE_TIMER_QUIT=1` | Test host only (`imlui_smoke_host`): quit each run from a C++ main timer after 1.5 seconds, while the app idles, failing when the run goes on after it. For `smoke.timer_quit`. |
+| `IMLUI_UI_SAME_GOLDEN=1` | The failing UI test app only (`tests/ui_app/failing/snapshot_test.lua`): registers two tests whose golden images are the same file (`ui_tests.failing` sets it for its runs of them). |
 | `IMLUI_SMOKE_NO_EMBEDDED_APP=1` | Test host only (`imlui_smoke_host`, read by `tests/smoke_host/main.cpp`, not the library): leave the embedded smoke app out, so `app:/` comes from the archives next to the executable. For the `pak` run of `smoke.modes`. |
 
 ### Resource tools
@@ -1657,7 +1658,9 @@ instead of `Window::simulateLifecycle`, whose background would stop the frames t
 give the test a clipboard of its own (`native.injectClipboard(true)`, `imlui.platform.clipboard`) and install `imlui:/uitest/clock.lua`, which replaces `os.time` and `os.date` with a clock
 that starts at `clock.DEFAULT` and adds `ui.time()`'s progress (`t:setDate` calls its `set`). They go with the test's
 Lua state, so the next test's new state starts from the defaults again; a new state outside the runner starts without
-the stand-ins (`registerNative` clears them with the injected permissions).
+the stand-ins (`registerNative` clears them with the injected permissions). Input a test left held goes too: a failed test
+lets go of its mouse button, `t:drag`'s finger and `t:drop`'s drag (`cleanUp` in `uitest/init.lua`), and the next one starts
+with no pointer, touch or drop state at all (headless: `HeadlessFrame`; watch: `WatchSession::begin`).
 
 **`setUp` in watch mode.** The window's `Resources` is shared with its background loads, so a later test's `setUp`
 gets a copy (`Resources` copies share their mounts' contents, not the mount list): reads see what the window has, and

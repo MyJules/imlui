@@ -11,9 +11,12 @@ export module imlui.testing.watch_session;
 import std;
 
 import imgui;
+import imlui.input.drop_input;
+import imlui.input.pointer_input;
 import imlui.lua.errors;
 import imlui.platform.clipboard;
 import imlui.runtime.clock;
+import imlui.runtime.touch_scroll;
 import imlui.testing.expected_errors;
 import imlui.testing.test_platform;
 import imlui.testing.watch_input;
@@ -215,6 +218,11 @@ void WatchSession::begin() {
         io.ClearInputMouse();
         useTestPlatform(); // each test: the window's own opens the browser
     }
+    // So do its fingers, its pen, its touch gesture and what it had dragged over the window, as headless. (An injected
+    // keyboard goes with the Lua state; the platform's is the window's own.)
+    pointer::reset();
+    touch::reset();
+    drop::reset();
     if (!m_inputInstalled) {
         installWatchInput(m_options.activate);
         m_inputInstalled = true;

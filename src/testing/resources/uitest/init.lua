@@ -899,6 +899,7 @@ function T:drag(from, to, opts)
         if touch then
             native.injectTouch(1, down == nil and "move" or down and "down" or "up", x, y)
             uitest.pointer = { x = x, y = y, down = down ~= false }
+            self.finger = down ~= false and uitest.pointer or nil
         else
             mouse(self, x, y, down)
         end
@@ -925,8 +926,10 @@ function T:drop(target, content, opts)
     local what = content == nil and "nothing" or content.files and ("%d file(s)"):format(#content.files) or quote(content.text)
     announce("t:drop", { kind = "drop", target = target, what = what, rect = rectCopy(r), x = x, y = y })
     native.injectDrop("over", x, y)
+    self.dropOver = true
     frames("t:drop", 1)
     if during then during() end
+    self.dropOver = false
     if content == nil then native.injectDrop("leave") else native.injectDrop("drop", x, y, content) end
     frames("t:drop", 1)
 end
@@ -1412,11 +1415,19 @@ function uitest.start(name)
     current.co = coroutine.create(function() entry.fn(t) end)
 end
 
--- Lets go of what the test held: the mouse button.
+-- Lets go of what the test held: the mouse button, t:drag's finger, and what t:drop has over the window (not dropped).
 local function cleanUp(t)
     if t.mouseDown then
         native.injectMouse(t.mouseX, t.mouseY, false)
         t.mouseDown = false
+    end
+    if t.finger then
+        native.injectTouch(1, "cancel", t.finger.x, t.finger.y)
+        t.finger = nil
+    end
+    if t.dropOver then
+        native.injectDrop("leave")
+        t.dropOver = false
     end
 end
 

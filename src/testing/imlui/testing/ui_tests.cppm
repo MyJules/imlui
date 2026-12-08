@@ -214,6 +214,8 @@ private:
     UiTestsConfig m_config;
     std::vector<std::function<void(TypeRegistry&)>> m_registrars;
     std::vector<std::function<void(TestHost&)>> m_setUps;
+    /// The golden images the run compared so far: two tests never share one.
+    std::shared_ptr<Snapshots::Taken> m_snapshotsTaken = std::make_shared<Snapshots::Taken>();
 };
 
 } // namespace imlui::testing
@@ -618,6 +620,7 @@ Snapshots::Settings UiTests::snapshotSettings(const Test& test) const {
     settings.update = m_config.updateSnapshots;
     settings.testFile = test.file.substr(testRoot.size());
     settings.testName = test.name;
+    settings.taken = m_snapshotsTaken;
     return settings;
 }
 

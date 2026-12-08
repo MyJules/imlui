@@ -2445,7 +2445,7 @@ A line or bar chart with a grid, a gradient area and a hover readout.
 | `title` | string | — | Chart title. Unset: `label`. |
 | `label` | string | `""` | Chart title when `title` isn't set. |
 | `color` | color | — | Series color. Unset: `primary`. |
-| `min`, `max` | number | — | Setting either one fixes the range (the other defaults to 0 or 1). Unset: an automatic range, which includes 0 for bars. |
+| `min`, `max` | number | — | Setting either one fixes the range (the other defaults to 0 or 1). Unset: an automatic range, which includes 0 for bars. The axis labels have up to 3 decimals, or as many more as a smaller step needs. |
 | `width` | size | `0` (fill) | *Raw.* |
 | `height` | size | `0` (160dp) | *Raw.* |
 
@@ -2517,7 +2517,8 @@ Table {
 row at that index (or with that `key`) is the same; past 256 rows, those shown longest ago are dropped. Sorting keeps
 them. They are centered in the row and don't make it taller, so give the table a `rowHeight` they fit in. A control in a cell takes its
 own clicks; the rest of the cell selects the row. They are built again when a column's title or `key` changes, or whether
-it has a `cell`; the function itself may be a new one on each read (`columns = function() ... end`).
+it has a `cell`; the function itself may be a new one on each read (`columns = function() ... end`). A control's handler may
+change `rows`, as the delete button's above does: the next frame shows the rows left.
 
 #### Sorting a Table
 

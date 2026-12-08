@@ -21,6 +21,8 @@ import imlui.runtime.frame_request;
 import imlui.test.headless_frame;
 import imlui.test.last_item_probe;
 import imlui.theme.theme;
+import imlui.controls;
+import imlui.widgets.chart;
 
 using namespace imlui;
 
@@ -279,6 +281,32 @@ TEST_F(DataTest, PlotOfLargeOrConstantValuesDraws) {
                          Plot { values = { 0 / 0, 1, 2 } }, Plot { values = { 3e38, -3e38 } } })");
     frames(2);
     EXPECT_TRUE(luaui::errors().empty());
+}
+
+// The axis labels follow its step: small values read "0" at every line, and a large value's small steps all alike.
+TEST_F(DataTest, PlotLabelsTellTheGridLinesApart) {
+    const auto labels = [](const std::vector<float>& values, std::optional<std::pair<float, float>> range = {}) {
+        ChartOptions o;
+        o.autoRange = !range;
+        if (range) std::tie(o.min, o.max) = *range;
+        const md::ChartAxis axis = md::chartAxis(values, o);
+        std::string out;
+        for (int i = 0; i <= axis.divisions; ++i)
+            out += md::chartLabel(axis, i) + (i < axis.divisions ? " " : "");
+        return out;
+    };
+    EXPECT_EQ(labels({}, std::pair{0.0001f, 0.0002f}), "0.0001 0.000125 0.00015 0.000175 0.0002");
+    EXPECT_EQ(labels({0.0f, 0.01f}), "0 0.0025 0.005 0.0075 0.01");
+    EXPECT_EQ(labels({}, std::pair{-2e-7f, 2e-7f}), "-2e-07 -1e-07 0 1e-07 2e-07");
+    EXPECT_EQ(labels({}, std::pair{1000000.0f, 1000040.0f}), "1000000 1000010 1000020 1000030 1000040");
+    // As before.
+    EXPECT_EQ(labels({0.0f, 1.0f}), "0 0.25 0.5 0.75 1");
+    EXPECT_EQ(labels({0.0f, 100.0f}), "0 25 50 75 100");
+    EXPECT_EQ(labels({}, std::pair{0.0f, 0.5f}), "0 0.125 0.25 0.375 0.5");
+    EXPECT_EQ(labels({0.0f, 4e9f}), "0 1e+09 2e+09 3e+09 4e+09");
+    // The smallest and the largest floats.
+    EXPECT_FALSE(labels({0.0f, std::numeric_limits<float>::denorm_min()}).empty());
+    EXPECT_FALSE(labels({-3e38f, 3e38f}).empty());
 }
 
 // The hover readout keeps inside the chart; a chart narrower than the readout put it at the left edge (it called

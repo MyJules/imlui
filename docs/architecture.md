@@ -2400,7 +2400,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.widgets.card` | `beginCard`/`endCard` (asks for the frame an auto-height card fits its content on), `cardSize`, `cardDepth`/`restoreCardDepth` |
 | `imlui.widgets.dialog` | `beginDialog`/`endDialog`; shared with the Fluent dialog: `beginModal` (open, center, size limits; the modal never scrolls itself: no scrollbar, no wheel, its scroll held at 0), `modalMaxHeight` (90% of the work area), `closeModalOnRequest` (`*open` turned false, or Escape when no popup over it takes the key; its two halves `modalCloseRequested` and `closeModal`, for a dialog that exits first) and `beginDialogContent` (+ `DialogHeader`: the surface, the layout box, the hero icon and the title in the skin's styles) |
 | `imlui.widgets.snackbar` | `snackbar` |
-| `imlui.widgets.chart` | `chart`, `chartSize`, `chartAxis` (+ `ChartAxis`: the y axis); `drawChart` with a `ChartPalette` (a skin's colors, bar radius and readout) draws every skin's chart |
+| `imlui.widgets.chart` | `chart`, `chartSize`, `chartAxis` (+ `ChartAxis`: the y axis), `chartLabel` (a grid line's label); `drawChart` with a `ChartPalette` (a skin's colors, bar radius and readout) draws every skin's chart |
 | `imlui.widgets.table` | `tableHeaderCell`, `tableCell`, and what every skin's draw with: `tableText` (`TableCellText`: the text's place, its ellipsis, the sort arrow) |
 | `imlui.widgets` | Umbrella: `export import` of all widget modules |
 

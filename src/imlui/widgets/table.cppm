@@ -58,7 +58,7 @@ void tableText(std::string_view text, float rowH, const TableCellText& look) {
         drawText(dl, look.style, at, color, text);
     if (look.descending)
         drawIcon(dl, *look.descending ? "arrow_downward" : "arrow_upward",
-                 {x + shown + dp(sortIconGap + sortIconSize * 0.5f), p.y + rowH * 0.5f}, dp(sortIconSize), color);
+                 {x + shown + dp(sortIconGap + sortIconSize * 0.5f), p.y + rowH * 0.5f}, sortIconSize, color);
 }
 
 void tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) {
