@@ -183,9 +183,15 @@ local function settleLike(g, f)
     end
 end
 
--- Settles `g` the way `f` settles (and waits on it: cancelling `g` releases `f`).
+-- Settles `g` the way `f` settles (and waits on it: cancelling `g` releases `f`). A `g` that settled already (cancelled
+-- inside the handler that returned `f`) doesn't consume `f`: it is cancelled now unless something else does, and an
+-- error it failed with stays unhandled.
 local function follow(g, f)
-    if g.state == "pending" then g.__waiting = f end
+    if g.state ~= "pending" then
+        if f.state == "pending" and (f.__consumers or 0) <= 0 then FUTURE_METHODS.cancel(f) end
+        return
+    end
+    g.__waiting = f
     onSettle(f, function() settleLike(g, f) end, g)
 end
 

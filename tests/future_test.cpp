@@ -1644,6 +1644,39 @@ TEST_F(LuaFutureTest, CancellingADerivedFutureReleasesItsSource) {
               "");
 }
 
+// A next() future cancelled inside its own handler doesn't take the future the handler returns: that one is cancelled
+// unless something else consumes it, and its error isn't hidden.
+TEST_F(LuaFutureTest, AHandlerThatCancelsItsOwnFutureReleasesWhatItReturns) {
+    EXPECT_EQ(m_h->run(R"(
+        local function cancelledInHandler(method, returned)
+            local f, g = future(), nil
+            local function handler() g:cancel(); return returned end
+            if method == "next" then g = f:next(handler) else g = f:catch(handler) end
+            if method == "next" then f:resolve() else f:reject("x") end
+            assert(g.state == "cancelled")
+        end
+        for _, method in ipairs { "next", "catch" } do
+            local timer = sleep(60000)
+            cancelledInHandler(method, timer)
+            assert(timer.state == "cancelled", timer.state)
+
+            local shared = future() -- consumed by something else: left alone
+            local other = shared:next(function(v) return v end)
+            cancelledInHandler(method, shared)
+            assert(shared.state == "pending")
+            shared:resolve(3)
+            assert(other.value == 3)
+        end
+        local failed = future()
+        failed:reject("lost")
+        cancelledInHandler("next", failed)
+    )"),
+              "");
+    m_h->renderFrame("root");
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    EXPECT_NE(luaui::errors().front().find("lost"), std::string::npos);
+}
+
 TEST_F(LuaFutureTest, CancellingADerivedFutureStopsTheCxxWork) {
     ASSERT_EQ(m_h->run("held = w:hold(); g = held:next(function() end)"), "");
     holdStarted.acquire();
