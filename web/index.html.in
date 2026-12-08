@@ -30,6 +30,13 @@
     canvas: document.getElementById('canvas'),
     onAbort: () => fail('The app stopped. Reload the page to start it again.'),
   };
+  // What is dropped where nothing takes it (the app still loads, or has quit): the browser would open it.
+  for (const type of ['dragover', 'drop'])
+    window.addEventListener(type, (event) => {
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'none';
+    });
   if (!document.createElement('canvas').getContext('webgl2'))
     fail('This app needs WebGL 2, which this browser doesn\'t have or has turned off.');
 </script>

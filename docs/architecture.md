@@ -953,7 +953,8 @@ on a type that declares its own (a `Button`) doesn't count: the type registry le
 Their cost: `dragKeys` is one more bit of the keys an element's sync keeps by the table's stamp, tested together with the
 pointer props' in the one test every visual element made before. Without a drag, a frame checks three flags at the root and
 after the tree. `SDL_EVENT_DROP_*` are off, and the window isn't registered with the system as a drop target, until an
-element with `onDropped` renders.
+element with `onDropped` renders. In a browser SDL ends a drop of files before it has read them, at 0, 0: the page reads
+them itself and hands them over (`imlui_web_accept_drops`, `web/imlui.lib.js`).
 
 ## Signals
 

@@ -1,6 +1,6 @@
 // The JavaScript side of the modules that need the browser's own API: linked into every web build (--js-library,
-// src/CMakeLists.txt). The C++ declarations are in src/wrap/: clipboard.cppm, pref_path.cppm, file_dialogs.cppm and
-// user_file.cppm.
+// src/CMakeLists.txt). The C++ declarations are in src/wrap/: clipboard.cppm, pref_path.cppm, file_dialogs.cppm,
+// user_file.cppm and drop_events.cppm.
 addToLibrary({
     // ------------------------------------------------------------ storage (imlui.platform.pref_path)
     // The file system is in memory. A file of ui.storage is also a record of the IndexedDB database "imlui", its path
@@ -135,6 +135,50 @@ addToLibrary({
             console.warn('imlui: a file to download:', error);
             return error instanceof RangeError ? {{{ cDefs.ENOMEM }}} : {{{ cDefs.EIO }}};
         }
+    },
+
+    // ------------------------------------------------------------ drops (imlui.platform.drop_events)
+    // Whether the app takes drops. SDL's listeners on the canvas do the rest, but for dropped files: SDL ends the drop
+    // before it has read them and forgets where it was, so they come from here. They stay in the file system (in
+    // memory): the app may read a path at any time.
+    imlui_web_accept_drops__deps: ['$FS', '$stringToNewUTF8', 'free'],
+    imlui_web_accept_drops: (accept) => {
+        const first = Module['imluiAcceptDrops'] === undefined;
+        Module['imluiAcceptDrops'] = !!accept;
+        if (!first) return;
+        const canvas = Module['canvas'];
+        let count = 0;
+        const store = async (file) => {
+            const folder = `/tmp/dropped/${++count}`; // one each: two files may have the same name
+            try {
+                const bytes = new Uint8Array(await file.arrayBuffer());
+                FS.mkdirTree(folder);
+                FS.writeFile(`${folder}/${file.name}`, bytes, { canOwn: true });
+                return `${folder}/${file.name}`;
+            } catch (error) {
+                console.warn(`imlui: can't read the dropped '${file.name}' (a folder?):`, error);
+                return null;
+            }
+        };
+        // Copy: the browser's choice may be to move, and then the program the text comes from deletes it.
+        const over = (event) => { event.dataTransfer.dropEffect = Module['imluiAcceptDrops'] ? 'copy' : 'none'; };
+        canvas.addEventListener('dragenter', over, true);
+        canvas.addEventListener('dragover', over, true);
+        canvas.addEventListener('drop', async (event) => {
+            const files = [...event.dataTransfer.files];
+            if (!files.length) return; // text
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            canvas.dispatchEvent(new DragEvent('dragleave')); // for SDL the drag is over
+            if (!Module['imluiAcceptDrops']) return;
+            const rect = canvas.getBoundingClientRect();
+            const [x, y] = [event.clientX - rect.left, event.clientY - rect.top];
+            const paths = (await Promise.all(files.map(store))).filter((path) => path);
+            if (!paths.length) return;
+            const list = stringToNewUTF8(paths.map((path) => path + '\0').join(''));
+            _imlui_web_dropped(x, y, list);
+            _free(list);
+        }, true);
     },
 
     // ------------------------------------------------------------ clipboard (imlui.platform.clipboard)
