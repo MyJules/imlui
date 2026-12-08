@@ -267,6 +267,63 @@ TEST(ImageDecode, AllowsWidePngsAndInterlacedPngsHalfThePixels) {
     }
 }
 
+namespace {
+
+/// A whole `width` x `height` RGBA PNG whose image data inflates to `rawBytes` zeros, about a thousandth of that in the
+/// file: a zlib stream of one literal and matches of 258 bytes at distance 1, all in one fixed-Huffman block.
+std::string zerosPng(std::uint32_t width, std::uint32_t height, std::size_t rawBytes, int bitDepth = 8,
+                     bool interlaced = false) {
+    std::string data = "\x78\x01";
+    std::uint32_t buffer = 0;
+    int held = 0;
+    const auto bits = [&](std::uint32_t value, int count) { // least significant first
+        buffer |= value << held;
+        for (held += count; held >= 8; held -= 8, buffer >>= 8)
+            data += static_cast<char>(buffer & 0xFF);
+    };
+    bits(0b011, 3);      // the last block, fixed codes
+    bits(0b00001100, 8); // literal 0 (its code 00110000, the first bit first)
+    for (std::size_t done = 1; done < rawBytes; done += 258) {
+        bits(0b10100011, 8); // length 258 (code 11000101)
+        bits(0, 5);          // distance 1
+    }
+    bits(0, 7); // the end of the block
+    bits(0, 7); // to a whole byte
+    const auto be32 = [](std::size_t v) {
+        std::string out;
+        for (const int shift : {24, 16, 8, 0}) out += static_cast<char>((v >> shift) & 0xFF);
+        return out;
+    };
+    data += "sum."; // the checksums aren't checked
+    return pngHeader(width, height, bitDepth, interlaced) + be32(data.size()) + "IDAT" + data + "crc." + be32(0) +
+           "IEND" + "crc.";
+}
+
+} // namespace
+
+// stb_image inflates all the image data of a PNG before it looks at it, so a 1 x 1 PNG of 1 MB could take more than a
+// GB: what the decoder may allocate is limited by the size the header declares.
+TEST(ImageDecode, LimitsTheMemoryToWhatTheDeclaredSizeTakes) {
+    const auto decode = [](const std::string& png) {
+        return decodeImage(std::as_bytes(std::span{png.data(), png.size()}));
+    };
+    const DecodedImage bomb = decode(zerosPng(1, 1, std::size_t{64} << 20));
+    EXPECT_FALSE(bomb.ok());
+    EXPECT_EQ(bomb.error, "its data takes far more memory than 1 x 1 pixels do");
+    EXPECT_TRUE(bomb.rgba.empty());
+    EXPECT_EQ(bomb.width, 0);
+
+    // A limit of its own decode only: the next one has the memory its size takes, here 16-bit interlaced pixels, whose
+    // data is a bit longer than stb_image's first guess, so that its buffer doubles.
+    constexpr std::uint32_t side = 2048;
+    const DecodedImage heavy = decode(zerosPng(side, side, std::size_t{side} * side * 8 + std::size_t{side} * 2, 16, true));
+    ASSERT_TRUE(heavy.ok()) << heavy.error;
+    EXPECT_EQ(heavy.rgba.size(), std::size_t{side} * side * 4);
+    // Data with something after the pixels (some encoders pad it) is still read.
+    EXPECT_TRUE(decode(zerosPng(1, 1, 100'000)).ok());
+    EXPECT_TRUE(decode(zerosPng(side, side, std::size_t{side} * side * 5)).ok());
+}
+
 // ------------------------------------------------------------------ sizes and fill modes
 
 TEST(ImageFill, SizesFromNaturalSizeScaleAndAspect) {
