@@ -8,7 +8,9 @@ addToLibrary({
     // the key; imlui.pre.js puts them back before main() runs. Record by record, not Emscripten's IDBFS: that makes the
     // database equal to this page's files, so two apps of one site, or two tabs, would delete each other's.
     $imluiStorage: {
-        db: null, // null: the browser gave none (a private window); the files last as long as the page
+        works: false, // false: the browser gave no database (a private window); the files last as long as the page
+        db: null,     // the connection; null while there is none (the browser closed it)
+        opening: null,
         open() {
             return new Promise((resolve, reject) => {
                 const request = indexedDB.open('imlui', 1);
@@ -16,6 +18,28 @@ addToLibrary({
                 request.onsuccess = () => resolve(request.result);
                 request.onerror = () => reject(request.error);
             });
+        },
+        use(db) {
+            const gone = () => { if (imluiStorage.db === db) imluiStorage.db = null; };
+            db.onclose = gone; // the browser's doing: the site's data was cleared, the disk failed
+            db.onversionchange = () => { // another page deletes the database or opens a newer one: it waits for this
+                db.close();
+                gone();
+            };
+            imluiStorage.db = db;
+            imluiStorage.works = true;
+        },
+        reopen() {
+            return imluiStorage.opening ??= imluiStorage.open().then(imluiStorage.use)
+                .finally(() => { imluiStorage.opening = null; });
+        },
+        // Stores the file as it is now, or that it's gone. Throws when the connection is closed.
+        write(name) {
+            const transaction = imluiStorage.db.transaction('files', 'readwrite');
+            transaction.onabort = () => console.warn(`imlui: '${name}' isn't stored:`, transaction.error);
+            const store = transaction.objectStore('files');
+            if (FS.analyzePath(name).exists) store.put(FS.readFile(name), name);
+            else store.delete(name);
         },
         async load() {
             const db = await imluiStorage.open();
@@ -29,21 +53,24 @@ addToLibrary({
                 FS.mkdirTree(path.slice(0, path.lastIndexOf('/')));
                 FS.writeFile(path, files[i]);
             });
-            imluiStorage.db = db;
+            imluiStorage.use(db);
         },
     },
     $imluiStorage__deps: ['$FS'],
 
-    // The file at `path` was written or removed: the database follows.
+    // The file at `path` was written or removed: the database follows. The file itself is in memory already, so what
+    // fails here is a warning. A connection the browser closed is opened again, once for each change.
     imlui_web_persist__deps: ['$imluiStorage', '$FS', '$UTF8ToString', '$addRunDependency', '$removeRunDependency'],
     imlui_web_persist: (path) => {
-        if (!imluiStorage.db) return;
+        if (!imluiStorage.works) return;
         const name = UTF8ToString(path);
-        const transaction = imluiStorage.db.transaction('files', 'readwrite');
-        transaction.onabort = () => console.warn(`imlui: '${name}' isn't stored:`, transaction.error);
-        const store = transaction.objectStore('files');
-        if (FS.analyzePath(name).exists) store.put(FS.readFile(name), name);
-        else store.delete(name);
+        try {
+            if (imluiStorage.db) return imluiStorage.write(name);
+        } catch (error) { // closed, its event still to come
+            if (error.name !== 'InvalidStateError') return console.warn(`imlui: '${name}' isn't stored:`, error);
+        }
+        imluiStorage.reopen().then(() => imluiStorage.write(name))
+            .catch((error) => console.warn(`imlui: '${name}' isn't stored:`, error));
     },
 
     // ------------------------------------------------------------ copies of the user's files

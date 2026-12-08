@@ -713,6 +713,8 @@ that can't be queried, linked files named by their own path, a dev folder mount 
 - **`linux_notifications`** (`tests/linux_notifications_run.py`, Linux with `dbus-run-session` and Python's `dbus` and `gi`
   modules; no window) runs `imlui_tests`' `LinuxNotifications.*`, skipped otherwise, with a notification server on a
   D-Bus session of their own and checks what it gets.
+- **`web.library`** (`tests/web_library_test.mjs`, where CMake finds a `node`; no window) runs the functions of
+  `web/imlui.lib.js` in Node.js with the browser's parts faked: the storage's database connection closed under the page.
 - **Dev/shipped parity test** (`smoke.modes`, `tests/smoke_modes.cmake`) runs the same host three ways, each copied
   alone into its own folder under `build/<preset>/tests/smoke/smoke.modes/`, and fails unless all three see the same
   thing: `dev` with the build's defaults (in a dev build the smoke app's source folders, filtered by the manifest,

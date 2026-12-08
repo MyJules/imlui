@@ -215,6 +215,16 @@ set_tests_properties(lua_definitions.imlui_smoke_host PROPERTIES TIMEOUT 120)
 add_test(NAME android.constants
          COMMAND ${CMAKE_COMMAND} -DSOURCE=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/android_constants.cmake)
 
+# The web page's JavaScript (web/imlui.lib.js) in Node.js with the browser's parts faked, where there is a node: what the
+# C++ tests can't reach, as the library's functions only exist in an Emscripten build.
+find_program(IMLUI_NODE node DOC "Node.js, for the web.library test")
+mark_as_advanced(IMLUI_NODE)
+if(IMLUI_NODE)
+    add_test(NAME web.library
+             COMMAND ${IMLUI_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/web_library_test.mjs
+                     ${PROJECT_SOURCE_DIR}/web/imlui.lib.js)
+endif()
+
 # The notifications on Linux, through a D-Bus session and a notification server of the test's own, where the machine has
 # what they take (dbus-run-session; Python with its dbus and gi modules).
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
