@@ -44,8 +44,11 @@ constexpr float rowHeight = 52.0f;
 /// A singleton with a C++ list model.
 class Disk final : public ScriptObject {
 public:
-    static void declare(TypeBuilder<Disk>& type) { type.property("files", &Disk::files); }
+    static void declare(TypeBuilder<Disk>& type) {
+        type.property("files", &Disk::files).method("remove", &Disk::remove, {"row"});
+    }
     [[nodiscard]] const VectorModel<File>& files() const { return model; }
+    void remove(int row) { model.erase(static_cast<std::size_t>(row) - 1); }
 
     VectorModel<File> model;
 };
@@ -525,4 +528,99 @@ TEST_F(TableTest, AnUntitledColumnOfAFunctionKeepsItsCells) {
     run("s.columns = { { cell = function() built = built + 1; return nil end } }");
     frames(3);
     EXPECT_LUA("built == 8, built");
+}
+
+// The delete button of docs/elements.md: the row is gone while the rows after it render, which are read by their old
+// count. Nothing is reported, and the next frame shows the rows left, sorted or not.
+TEST_F(TableTest, ACellsHandlerMayRemoveItsRow) {
+    m_h.types().registerSingleton("disk", m_disk);
+    for (const char* rows : {"files", "disk.files"})
+        for (const char* sort : {"0", "1"}) {
+            SCOPED_TRACE(std::string{rows} + ", sortColumn " + sort);
+            m_disk.model.replace({{"c", 1.0}, {"b", 2.0}, {"a", 3.0}});
+            run(std::format(R"(
+                files = {{ {{ name = "c" }}, {{ name = "b" }}, {{ name = "a" }} }}
+                local list = {}
+                removed = ""
+                root = Probe {{ Table {{ outlined = false, width = 400, rows = list, sortColumn = {},
+                    onRowClicked = function(_, row) got = row end,
+                    columns = {{ {{ title = "Name", key = "name" }},
+                                {{ width = 120, align = "end", cell = function(row)
+                                    return Button {{ text = "X", width = 60, height = 32, onClicked = function()
+                                        removed = removed .. row.name
+                                        for i = 1, #list do
+                                            if list[i].name == row.name then
+                                                if list == files then table.remove(files, i) else disk:remove(i) end
+                                                return
+                                            end
+                                        end
+                                    end }}
+                                end }} }} }} }})",
+                            rows, sort));
+            frames(3);
+            clickPlace(1, 400.0f - 16.0f - 30.0f);
+            EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+            frames(2);
+            EXPECT_NEAR(m_h.instance<Probe>("root")->size().y, headerHeight + 2 * rowHeight, 2.0f);
+            EXPECT_EQ(shownRows(2), sort[0] == '1' ? "2 1 " : "1 2 ");
+            clickPlace(1, 400.0f - 16.0f - 30.0f);
+            clickPlace(1, 400.0f - 16.0f - 30.0f); // the last one
+            frames(2);
+            if (sort[0] == '1')
+                EXPECT_LUA("removed == 'abc', removed");
+            else
+                EXPECT_LUA("removed == 'cba', removed");
+            EXPECT_NEAR(m_h.instance<Probe>("root")->size().y, headerHeight, 2.0f);
+            EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+            luaui::clearErrors();
+        }
+}
+
+// A row that isn't a table is still reported when a handler removed another one on the same frame.
+TEST_F(TableTest, AWrongRowIsReportedAlsoAfterARemoval) {
+    run(R"(
+        rows = { { 1 }, { 2 }, false, { 4 } }
+        go = false
+        root = Probe { Table { outlined = false, width = 400, rows = rows, columns = { { title = "N",
+            format = function(v) if go then go = false; table.remove(rows) end return v end } } } })");
+    frames(2);
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    luaui::clearErrors();
+    run("go = true");
+    frames();
+    ASSERT_EQ(luaui::errors().size(), 1u);
+    EXPECT_NE(luaui::errors()[0].find("rows[3] is not a list of cells"), std::string::npos) << luaui::errors()[0];
+    luaui::clearErrors();
+}
+
+// Rows removed on the frame of a click, after it was seen: what is gone is neither clicked nor selected.
+TEST_F(TableTest, ARowRemovedOnTheFrameOfItsClickIsntSelected) {
+    run(R"(
+        rows = { { 1 }, { 2 }, { 3 } }
+        go, got = false, nil
+        s = state { picked = {} }
+        root = Probe { Table { id = "t", outlined = false, width = 400, rows = rows, selection = "multiple",
+            selectedRows = bind(s, "picked"), onRowClicked = function(_, row) got = row end,
+            columns = { { title = "N",
+                format = function(v) if go and v == 1 then go = false; table.remove(rows) end return v end } } } })");
+    frames(2);
+    const ImVec2 a = origin();
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(a.x + 40.0f, a.y + headerHeight + rowHeight * 2.5f);
+    frames(2);
+    io.AddMouseButtonEvent(0, true);
+    frames(2);
+    run("go = true");
+    io.AddMouseButtonEvent(0, false);
+    frames();
+    EXPECT_LUA("#rows == 2 and got == nil and #s.picked == 0 and (t.currentRow or 0) == 0, got");
+    // Ctrl+A takes the rows that are left.
+    clickPlace(1);
+    modifiers(true, false);
+    run("go = true");
+    io.AddKeyEvent(ImGuiKey_A, true);
+    frames();
+    io.AddKeyEvent(ImGuiKey_A, false);
+    modifiers(false, false);
+    EXPECT_LUA("#rows == 1 and table.concat(s.picked, ' ') == '1', table.concat(s.picked, ' ')");
 }

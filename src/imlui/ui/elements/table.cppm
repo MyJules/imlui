@@ -119,6 +119,8 @@ private:
     /// Pushes `rows` and returns what it holds.
     static Rows pushRows(const luaui::Node& node);
     /// Pushes row `i` (0-based).
+    /// How many rows there are now: a cell's handler may have removed some since pushRows().
+    [[nodiscard]] static std::size_t countNow(lua::State* state, const Rows& rows);
     static void pushRow(lua::State* state, const Rows& rows, std::size_t i);
     /// Pushes the value of column `c` (0-based) of the row on top of the stack.
     void pushValue(lua::State* state, std::size_t c) const;
@@ -362,8 +364,9 @@ void Table::render(Frame& frame) {
     ImGui::PopStyleColor(4);
     if (m_outlined) skin().endCard();
     lua::settop(state, top);
-    handle(input, rows.count);
+    handle(input, count);
 }
+    const std::size_t count = input.row > 0 || input.selectAll ? countNow(state, rows) : rows.count;
 
 bool Table::readColumns(lua::State* state) {
     const int columns = lua::gettop(state);
@@ -430,20 +433,24 @@ Table::Rows Table::pushRows(const luaui::Node& node) {
     lua::State* state = node.state();
     const lua::Type type = node.push("rows");
     Rows rows{.index = lua::gettop(state)};
-    if (type == lua::Type::Table) {
-        // To the largest index, not the border `#rows` picks: a nil row (reported) doesn't hide the rows after it.
-        rows.count = static_cast<std::size_t>(std::max<lua::Integer>(0, lua::lastIndex(state, rows.index)));
-    } else {
-        rows.model = ListModel::fromLua(state, rows.index);
-        if (rows.model) rows.count = rows.model->count();
-    }
-    rows.count = std::min(rows.count, static_cast<std::size_t>(std::numeric_limits<int>::max()));
+    if (type != lua::Type::Table) rows.model = ListModel::fromLua(state, rows.index);
+    rows.count = countNow(state, rows);
     return rows;
 }
 
 void Table::pushRow(lua::State* state, const Rows& rows, std::size_t i) {
     const auto index = static_cast<lua::Integer>(i) + 1;
     if (!rows.model) {
+std::size_t Table::countNow(lua::State* state, const Rows& rows) {
+    std::size_t count = 0;
+    if (lua::istable(state, rows.index))
+        // To the largest index, not the border `#rows` picks: a nil row (reported) doesn't hide the rows after it.
+        count = static_cast<std::size_t>(std::max<lua::Integer>(0, lua::lastIndex(state, rows.index)));
+    else if (const ListModel* model = ListModel::fromLua(state, rows.index)) // not rows.model: it may be gone
+        count = model->count();
+    return std::min(count, static_cast<std::size_t>(std::numeric_limits<int>::max()));
+}
+
         lua::rawgeti(state, rows.index, index);
         return;
     }
@@ -631,8 +638,14 @@ void Table::renderRows(Frame& frame, const Rows& rows, int columnsIndex, float r
             pushRow(state, rows, i);
             const int row = top + 1;
             const bool isRow = lua::istable(state, row);
-            if (!isRow) reportFormatted(m_message, "Table: rows[{}] is not a list of cells", number);
+            if (!isRow) {
+                if (i >= countNow(state, rows))
+                    shrank = true;
+                else
+                    reportFormatted(m_message, "Table: rows[{}] is not a list of cells", number);
+            }
             int cells = 0; // the stack index of the row's built cells; 0: none
+    bool shrank = false;  // a cell's handler removed rows: the places of those gone stay empty until the next frame
             if (elements && isRow && delegates::pushRange(n, i + 1, i + 1) &&
                 lua::rawgeti(state, -1, 1) == lua::Type::Table)
                 cells = lua::gettop(state);
@@ -688,6 +701,7 @@ void Table::renderText(lua::State* state, std::size_t c, int row, int columnsInd
             lua::rawgeti(state, columnsIndex, static_cast<lua::Integer>(c) + 1);
             lua::getfield(state, -1, "format");
             lua::pushvalue(state, value);
+    if (shrank) frame.requestFrame(); // to show the rows there are now
             lua::pushvalue(state, row);
             if (!luaui::safeRead(state, 2, 1)) lua::pushnil(state); // reported
         }
@@ -741,7 +755,8 @@ void Table::handle(const Input& input, std::size_t count) {
             notify("selectedRows");
         }
     }
-    if (input.row > 0) {
+    // Not a row that a cell's handler removed on the same frame.
+    if (input.row > 0 && static_cast<std::size_t>(input.row) <= count) {
         if (m_selection == Selection::Multiple) select(input.row, input.at, count);
         if (m_selection != Selection::None) {
             m_currentRow = input.row;
@@ -759,7 +774,7 @@ void Table::select(int row, std::size_t at, std::size_t count) {
         // The rows between, as they are shown; with Ctrl, added to the ones selected.
         if (io.KeyCtrl) next = m_selected;
         for (std::size_t i = std::min(at, *anchor); i <= std::max(at, *anchor); ++i)
-            next.push_back(static_cast<int>(rowAt(i)) + 1);
+            if (rowAt(i) < count) next.push_back(static_cast<int>(rowAt(i)) + 1); // not one just removed
     } else {
         // A finger has no Ctrl: its taps add and remove rows.
         if (io.KeyCtrl || io.MouseSource == ImGuiMouseSource_TouchScreen) {

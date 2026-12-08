@@ -2517,7 +2517,8 @@ Table {
 row at that index (or with that `key`) is the same; past 256 rows, those shown longest ago are dropped. Sorting keeps
 them. They are centered in the row and don't make it taller, so give the table a `rowHeight` they fit in. A control in a cell takes its
 own clicks; the rest of the cell selects the row. They are built again when a column's title or `key` changes, or whether
-it has a `cell`; the function itself may be a new one on each read (`columns = function() ... end`).
+it has a `cell`; the function itself may be a new one on each read (`columns = function() ... end`). A control's handler may
+change `rows`, as the delete button's above does: the next frame shows the rows left.
 
 #### Sorting a Table
 
