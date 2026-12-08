@@ -138,6 +138,17 @@ endif()
 run_exe(out 0 --filter "has no golden image" --snapshots "${update_dir}")
 file(REMOVE_RECURSE "${update_dir}")
 
+# Two tests with the same golden image: the second one fails and says so, and doesn't write over the first one's. Alone,
+# or repeated, a test is no other test.
+set(ENV{IMLUI_UI_SAME_GOLDEN} 1)
+run_exe(out 1 --filter "same golden" --snapshots "${update_dir}" --update-snapshots)
+expect_line("${out}" "[       OK ] snapshot_test.lua::same golden: a b")
+expect_line("${out}" "[  FAILED  ] snapshot_test.lua::same golden: A/b")
+expect_line("${out}" "t:snapshot \"label\": its golden image")
+expect_line("${out}" "is the file of snapshot \"label\" of snapshot_test.lua::same golden: a b too")
+run_exe(out 0 --filter "same golden: a b" --snapshots "${update_dir}" --repeat 2)
+unset(ENV{IMLUI_UI_SAME_GOLDEN})
+file(REMOVE_RECURSE "${update_dir}")
 # All of them: one passes, twelve fail.
 run_exe(out 1)
 expect_line("${out}" "[==========] Running 13 UI tests.")
