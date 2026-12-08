@@ -16,6 +16,7 @@ export module imgui;
 export using ::ImVec2;
 export using ::ImVec4;
 export using ::ImU32;
+export using ::ImS64;
 export using ::ImGuiID;
 export using ::ImWchar;
 export using ::ImTextureID;
@@ -704,6 +705,7 @@ using ImGui::ClosePopupToLevel;
 using ImGui::KeepAliveID;
 using ImGui::GetCurrentWindow;
 using ImGui::GetWindowScrollbarID;
+using ImGui::ScrollbarEx;
 // internal: an element's press item, an item added over its rect without taking layout space (imlui.ui.renderer)
 using ImGui::ItemAdd;
 using ImGui::ButtonBehavior;

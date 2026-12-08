@@ -14,7 +14,8 @@
 //
 // With a `height` the rows scroll in ImGui's own child window of the table, under the header (a frozen row), which
 // scrolls by touch as a ScrollView does (imlui.ui.scroll_region), without the overscroll effect: it would pull the
-// header along.
+// header along. The scrollbar is the table's own (beginScrollbar): ImGui's is as tall as that window, beside the header
+// too, and would cut the header short.
 export module imlui.ui.elements.table;
 
 import std;
@@ -131,7 +132,11 @@ private:
     [[nodiscard]] std::size_t rowAt(std::size_t at) const;
     [[nodiscard]] std::optional<std::size_t> placeOf(std::size_t i, std::size_t count) const;
 
-    void renderHeader(const Frame& frame, const Skin::TableChrome& chrome, Input& input);
+    /// Just after BeginTable(): keeps a gutter `width` (pixels) wide beside the rows free and, when `interact` (once a
+    /// frame), draws the scrollbar in it, below the header, and scrolls by it.
+    static void beginScrollbar(Frame& frame, float width, float headerHeight, bool interact);
+    /// `rounding`: the radius (pixels) of the corners the header is in, its card's.
+    void renderHeader(const Frame& frame, const Skin::TableChrome& chrome, float rounding, Input& input);
     void renderRows(Frame& frame, const Rows& rows, int columnsIndex, float rowHeight, const Skin::TableChrome& chrome,
                     Input& input);
     /// The text of column `c` (0-based) of the row at stack index `row`.
@@ -307,9 +312,11 @@ void Table::render(Frame& frame) {
     const bool scrolls = frame.size("height") != 0.0f;
     const float height = scrolls ? std::max(chrome.headerHeight, frame.resolvedHeight()) : 0.0f;
     Input input;
+    float rounding = 0.0f;
     if (m_outlined) {
         skin().beginCard("##tablecard", CardVariant::Outlined, frame.size("width"), 0.0f, height, std::nullopt, -1.0f);
         windows::note(); // the card's child window, current until endCard()
+        rounding = ImGui::GetCurrentWindow()->WindowRounding;
     }
     ImGui::PushStyleColor(ImGuiCol_TableBorderLight, chrome.border.vec4());
     ImGui::PushStyleColor(ImGuiCol_TableBorderStrong, chrome.border.vec4());
@@ -317,9 +324,10 @@ void Table::render(Frame& frame) {
     ImGui::PushStyleColor(ImGuiCol_Header, chrome.header.vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, {chrome.cellPaddingX, 0});
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {frame.dp(8), 0});
-    // ImGui opens the rows' window itself and takes no flags for it: bars of no width are the ones not shown.
-    const bool bars = scrollbarFlags(std::nullopt) == ImGuiWindowFlags_None;
-    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, scrolls && !bars ? 0.0f : ImGui::GetStyle().ScrollbarSize);
+    // ImGui opens the rows' window itself and takes no flags for it: a bar of no width is one not shown.
+    const bool bars = scrolls && scrollbarFlags(std::nullopt) == ImGuiWindowFlags_None;
+    const float barWidth = ImGui::GetStyle().ScrollbarSize;
+    ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, scrolls ? 0.0f : barWidth);
     ImGuiTableFlags flags = ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchSame |
                             ImGuiTableFlags_PadOuterX | ImGuiTableFlags_NoSavedSettings;
     if (m_resizable) flags |= ImGuiTableFlags_Resizable | ImGuiTableFlags_NoBordersInBodyUntilResize;
@@ -331,6 +339,8 @@ void Table::render(Frame& frame) {
     const ImVec2 outerSize{m_outlined ? 0.0f : frame.resolvedWidth(), m_outlined ? 0.0f : height};
     if (ImGui::BeginTable("##table", columnCount, flags, outerSize)) {
         windows::noteTable(); // its ImGui table (and its rows' window): removed once it is gone
+        // Before the touch is offered to the rows: a press on the bar is the bar's.
+        if (bars && ImGui::GetScrollMaxY() > 0.0f) beginScrollbar(frame, barWidth, chrome.headerHeight, track);
         if (track) {
             m_scrollFrame = ImGui::GetFrameCount();
             m_window = ImGui::GetCurrentWindow()->ID;
@@ -340,12 +350,15 @@ void Table::render(Frame& frame) {
             scroll_region::track(view, hovered, false, ImGui::GetScrollMaxY() > 0.0f);
         }
         ImGui::TableSetupScrollFreeze(0, scrolls ? 1 : 0);
-        renderHeader(frame, chrome, input);
+        renderHeader(frame, chrome, rounding, input);
+        ImGui::PopStyleVar(); // the scrollbar's: what scrolls in a cell has its own
         renderRows(frame, rows, columnsIndex, rowH, chrome, input);
-        if (track) drawScrollIndicator(std::nullopt);
+        if (track) drawScrollIndicator(std::nullopt, chrome.headerHeight);
         ImGui::EndTable();
+    } else {
+        ImGui::PopStyleVar();
     }
-    ImGui::PopStyleVar(3);
+    ImGui::PopStyleVar(2);
     ImGui::PopStyleColor(4);
     if (m_outlined) skin().endCard();
     lua::settop(state, top);
@@ -513,7 +526,35 @@ bool Table::inOrder(lua::State* state, const Rows& rows) const {
     return true;
 }
 
-void Table::renderHeader(const Frame& frame, const Skin::TableChrome& chrome, Input& input) {
+void Table::beginScrollbar(Frame& frame, float width, float headerHeight, bool interact) {
+    ImGuiTable* table = ImGui::GetCurrentContext()->CurrentTable;
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    // The columns and the lines between the rows are laid out in what is left, as beside ImGui's own bar.
+    const float right = window->InnerRect.Max.x;
+    const float left = std::max(table->WorkRect.Min.x, right - width);
+    table->WorkRect.Max.x = std::min(table->WorkRect.Max.x, left);
+    table->InnerClipRect.Max.x = std::max(table->InnerClipRect.Min.x, std::min(table->InnerClipRect.Max.x, left));
+    if (!interact || table->HostSkipItems) return;
+
+    // The header's line goes on to the table's edge, over the bar.
+    const float top = window->InnerRect.Min.y + headerHeight;
+    window->DrawList->AddLineH(left, right, top, ImGui::GetColorU32(ImGuiCol_TableBorderStrong), table->BorderSize,
+                               ImDrawFlags_StrokeCenterBiased);
+    const ImRect bar{{left, top + table->BorderSize}, {right, window->InnerRect.Max.y}};
+    const auto visible = static_cast<ImS64>(bar.GetHeight());
+    if (visible <= 0) return;
+    auto scroll = static_cast<ImS64>(window->Scroll.y);
+    const ImS64 before = scroll;
+    const bool skip = std::exchange(window->SkipItems, false); // BeginTable() lets no item in before the first row
+    ImGui::ScrollbarEx(bar, ImGui::GetWindowScrollbarID(window, ImGuiAxis_Y), ImGuiAxis_Y, &scroll, visible,
+                       visible + static_cast<ImS64>(window->ScrollMax.y), ImDrawFlags_RoundNone);
+    window->SkipItems = skip;
+    if (scroll == before) return;
+    ImGui::SetScrollY(static_cast<float>(scroll)); // the window has begun: from the next frame
+    frame.requestFrame();
+}
+
+void Table::renderHeader(const Frame& frame, const Skin::TableChrome& chrome, float rounding, Input& input) {
     ImGuiTable* table = ImGui::GetCurrentContext()->CurrentTable;
     for (std::size_t c = 0; c < m_columns.size(); ++c) {
         Column& column = m_columns[c];
@@ -536,15 +577,27 @@ void Table::renderHeader(const Frame& frame, const Skin::TableChrome& chrome, In
         if (m_sortable && column.sortable) {
             const ImVec2 p = ImGui::GetCursorScreenPos();
             const ImRect cell = ImGui::TableGetCellBgRect(table, static_cast<int>(c));
+            // The last header goes on over the scrollbar, to the table's edge.
+            const bool last = c + 1 == m_columns.size() && cell.Max.x >= table->WorkRect.Max.x - 1.0f;
+            const float right = last ? std::max(cell.Max.x, table->OuterRect.Max.x) : cell.Max.x;
+            ImRect clip{cell.Min.x, cell.Min.y, right, cell.Min.y + headH};
+            clip.ClipWithFull(table->HostClipRect); // not the column's, which ends before the scrollbar
+            ImGui::PushClipRect(clip.Min, clip.Max, false);
             ImGui::PushID(number);
             ImGui::SetCursorScreenPos({cell.Min.x, p.y});
-            if (ImGui::InvisibleButton("##sort", {std::max(1.0f, cell.GetWidth()), headH}, ImGuiButtonFlags_EnableNav))
+            if (ImGui::InvisibleButton("##sort", {std::max(1.0f, right - cell.Min.x), headH}, ImGuiButtonFlags_EnableNav))
                 input.header = number;
             const bool pressed = ImGui::IsItemActive();
             if (pressed || ImGui::IsItemHovered()) {
                 const Color color = pressed ? chrome.headerPressed : chrome.headerHovered;
-                ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::ColorConvertFloat4ToU32(color.vec4()));
+                ImDrawFlags corners = ImDrawFlags_RoundNone;
+                if (c == 0) corners |= ImDrawFlags_RoundTopLeft;
+                if (last) corners |= ImDrawFlags_RoundTopRight;
+                ImGui::GetWindowDrawList()->AddRectFilled(cell.Min, {right, cell.Min.y + headH},
+                                                          ImGui::ColorConvertFloat4ToU32(color.vec4()), rounding,
+                                                          corners);
             }
+            ImGui::PopClipRect();
             ImGui::SetCursorScreenPos(p);
             ImGui::PopID();
         }

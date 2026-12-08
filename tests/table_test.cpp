@@ -354,6 +354,43 @@ TEST_F(TableTest, RowsScrollUnderTheHeader) {
     }
 }
 
+// The scrollbar is beside the rows only: the header reaches the table's edge, and is clicked there.
+TEST_F(TableTest, TheScrollbarStartsBelowTheHeader) {
+    run(R"(
+        rows = {}
+        for i = 1, 100 do rows[i] = { i } end
+        root = Probe { Table { columns = { "N" }, rows = rows, width = 400, height = 300, sortable = true,
+                               outlined = false, onRowClicked = function(_, row) got = row end } })");
+    frames(3);
+    const ImVec2 a = origin();
+    const float x = 400.0f - ImGui::GetStyle().ScrollbarSize * 0.5f;
+    clickHeader(x);
+    EXPECT_LUA("root[1].sortColumn == 1");
+    clickPlace(1);
+    EXPECT_LUA("got == 1, got"); // the press beside the header didn't scroll
+    // Dragged from its top (just below the header) to the end, the last row shows.
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(a.x + x, a.y + headerHeight + 8.0f);
+    frames(2);
+    io.AddMouseButtonEvent(0, true);
+    frames(2);
+    io.AddMousePosEvent(a.x + x, a.y + 400.0f);
+    frames(3);
+    io.AddMouseButtonEvent(0, false);
+    frames(2);
+    m_h.click("root", a.x + 40.0f, a.y + 290.0f);
+    EXPECT_LUA("got == 100, got");
+}
+
+TEST_F(TableTest, TheLastHeaderEndsWhereTheTableDoes) {
+    run(R"(root = Probe { Table { columns = { "N" }, rows = { { 1 } }, width = 300, sortable = true, outlined = false } })");
+    frames(3);
+    clickHeader(340.0f); // beside it
+    EXPECT_LUA("(root[1].sortColumn or 0) == 0, tostring(root[1].sortColumn)");
+    clickHeader(290.0f);
+    EXPECT_LUA("root[1].sortColumn == 1");
+}
+
 TEST_F(TableTest, AFingerScrollsTheRowsAndItsTapsAddToTheSelection) {
     run(R"(
         rows = {}

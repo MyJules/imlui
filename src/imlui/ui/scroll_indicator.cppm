@@ -34,7 +34,8 @@ void setDefaultScrollbars(Scrollbars mode);
 /// The overlay thumb of the current window: drawn when `mode` (unset: the default) is Overlay and the window
 /// scrolled lately, with the frames its fade needs asked for. Runs inside the window, after its content, once a frame.
 /// What it remembers (the last scroll, when it moved) is in the window's own storage, so it goes with the window.
-void drawScrollIndicator(std::optional<Scrollbars> mode);
+/// `top` is the height (pixels) of what stays at the window's top while the rest scrolls: the thumb is below it.
+void drawScrollIndicator(std::optional<Scrollbars> mode, float top = 0.0f);
 
 } // namespace imlui
 
@@ -75,7 +76,7 @@ ImGuiWindowFlags scrollbarFlags(std::optional<Scrollbars> mode) {
                                                                    : ImGuiWindowFlags_NoScrollbar;
 }
 
-void drawScrollIndicator(std::optional<Scrollbars> mode) {
+void drawScrollIndicator(std::optional<Scrollbars> mode, float top) {
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     if (mode.value_or(defaultScrollbars()) != Scrollbars::Overlay || window->SkipItems) return;
     const ImVec2 scroll = window->Scroll;
@@ -107,7 +108,8 @@ void drawScrollIndicator(std::optional<Scrollbars> mode) {
         requestFrame();
     const float alpha = since < holdSeconds ? 1.0f : static_cast<float>(1.0 - (since - holdSeconds) / fadeSeconds);
 
-    const ImRect inner = window->InnerRect;
+    ImRect inner = window->InnerRect;
+    inner.Min.y = std::min(inner.Min.y + top, inner.Max.y);
     ImRect clip = window->InnerClipRect;
     clip.ClipWithFull(window->ClipRect);
     if (clip.GetWidth() <= 0.0f || clip.GetHeight() <= 0.0f) return;
