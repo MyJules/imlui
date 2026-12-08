@@ -659,4 +659,34 @@ end)
     expectPass("content");
 }
 
+// What a test that failed in `during` held is let go of, as the mouse button is: the finger, and what another program
+// dragged over the window (the watch mode's window shows the app on, and the next test runs in it).
+TEST_F(UitestLuaTest, AFailureDuringADragOrADropLetsGo) {
+    loadOk(R"lua(
+return Box { id = "target", width = 200, height = 100, dropHovered = false, onDropped = function() dropped = true end }
+)lua",
+           R"lua(
+test("finger", function(t)
+    t:drag("target", { dx = 20, dy = 0 }, { touch = true, during = function()
+        expect(#ui.native.touches()):eq(1)
+        expect(1):eq(2)
+    end })
+end)
+test("drop", function(t)
+    t:drop("target", { text = "x" }, { during = function()
+        expect(t:find("target").dropHovered):eq(true)
+        expect(1):eq(2)
+    end })
+end)
+)lua");
+    expectFail("finger", "expected 2, got 1");
+    m_h->renderFrames("root", 2);
+    EXPECT_EQ(eval("#ui.native.touches()"), "0");
+    EXPECT_FALSE(ImGui::GetIO().MouseDown[0]);
+    expectFail("drop", "expected 2, got 1");
+    m_h->renderFrames("root", 2);
+    EXPECT_EQ(eval("target.dropHovered"), "false");
+    EXPECT_EQ(eval("dropped"), "nil");
+}
+
 } // namespace
