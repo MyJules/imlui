@@ -97,6 +97,7 @@ private:
     std::string m_shownValue;   ///< valueText() of the last frame
     bool m_editing = false;     ///< the field was being edited on the last frame
     bool m_dirty = false;       ///< edited, and not committed
+    int m_lastFrame = -1;       ///< the ImGui frame it rendered on last
     bool m_rejected = false;    ///< m_text isn't an allowed value: it stays, with the error colors
     bool m_open = false;        ///< the popup was open on the last frame
     bool m_openedTyped = false; ///< by a field that is typed in, which gets the focus back
@@ -178,6 +179,11 @@ void PickerField::render(Frame& frame) {
         m_rejected = false;
         m_shownValue = std::move(value);
     }
+    // A value set while the field, being edited, wasn't shown (a tab switched by a Shortcut) wins over its text.
+    const int frameNo = ImGui::GetFrameCount();
+    const bool replaced = set && m_editing && frameNo > m_lastFrame + 1;
+    m_lastFrame = frameNo;
+    if (replaced) m_dirty = false;
     // A focused field shows a value set meanwhile, unless another text is being typed.
     const bool reload = set && m_editing && !m_dirty;
     if (!m_dirty && !m_rejected && (!m_editing || reload)) m_text = m_shownValue;
@@ -197,11 +203,13 @@ void PickerField::render(Frame& frame) {
         m_dirty = true;
         m_rejected = false;
     }
-    if (res.canceled) {
+    if (res.canceled || (replaced && !res.active)) { // replaced: ImGui may hand the text back as the editing ends
         m_dirty = m_rejected = false;
         m_text = m_shownValue;
-    } else if (m_dirty && (res.accepted || res.committed || res.opened)) {
+    } else if (m_dirty && (res.accepted || res.committed || res.opened || !res.active)) {
+        // Not active without being told that it was left: it wasn't shown meanwhile, which ended the editing.
         commit();
+        frame.requestFrame(); // the field shows the value's text
     }
 
     if (res.opened && !m_open) {

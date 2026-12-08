@@ -2,7 +2,8 @@
 // Window { dock } docks into an area or the central one (and fills it), docks again after resetLayout(), floats while
 // its area isn't rendered, and the errors (docking off, a bad layout, a name used twice). Saved layouts: saveLayout,
 // loadLayout (a round trip, tab order and selection, missing and new windows, floating ones, malformed input), a
-// layout's `windows`, onLayoutChanged, and Window { layoutName } (a stable identity, duplicates reported).
+// layout's `windows`, onLayoutChanged, and Window { layoutName } (a stable identity, duplicates reported, taken over by
+// the window built again for its row). Layouts that contain themselves, or are too large, end with one error.
 // DockSpace { persist }: saved on a change, restored on the next run, a reset that holds, a bad saved file that falls
 // back to `layout` without an error, a loaded layout saved, persist without an app reported.
 #include <gtest/gtest.h>
@@ -243,6 +244,57 @@ TEST_F(DockingTest, ABadLayoutIsReported) {
     m_h.renderFrame("root");
     EXPECT_TRUE(hasError("layout.ratio must be between 0 and 1"));
     EXPECT_TRUE(hasError("layout[2][1] must be an area name"));
+}
+
+// A layout that contains itself is a tree without an end: its depth was bounded, not the splits in it, so one with both
+// parts itself was read 2^32 times. One error, naming where, and the layout is left out.
+TEST_F(DockingTest, ALayoutThatContainsItselfIsReportedOnce) {
+    for (const char* parts : {"t[1] = t; t[2] = t", "t[1] = 'a'; t[2] = t", "t[1] = t; t[2] = 'a'"}) {
+        SCOPED_TRACE(parts);
+        luaui::clearErrors();
+        run(std::string{"t = { split = 'left' }; "} + parts + "; ds = DockSpace { layout = t }; "
+                                                             "root = ApplicationWindow { ds }");
+        m_h.renderFrame("root");
+        ASSERT_EQ(luaui::errors().size(), 1u);
+        EXPECT_TRUE(hasError("nests deeper than 32 splits")) << luaui::errors().front();
+        EXPECT_TRUE(space("ds")->areas().empty());
+        run(R"(local ok, why = ds:loadLayout(t)
+               assert(ok == false and why:find("nests deeper than 32 splits", 1, true) and not why:find(";", 1, true), why))");
+        m_h.renderFrame("root");
+    }
+}
+
+// Tables shared between parts (no cycle) make a tree as large as 2 to the depth: the parts are counted too.
+TEST_F(DockingTest, ALayoutOfTooManyPartsIsReportedOnce) {
+    run(R"(
+        local t = "a"
+        for _ = 1, 30 do t = { split = "left", t, t } end
+        root = ApplicationWindow { DockSpace { id = "ds" } }
+        huge = t)");
+    m_h.renderFrame("root");
+    run(R"(local ok, why = ds:loadLayout(huge)
+           assert(ok == false and why == "loadLayout has more than 1024 parts", why))");
+    // The text form, which can only be large by being long.
+    run(R"(local function text(n) return n == 0 and "'a'" or "{ split = 'left', " .. text(n - 1) .. ", " .. text(n - 1) .. " }" end
+           local ok, why = ds:loadLayout(text(11))
+           assert(ok == false and why == "loadLayout has more than 1024 parts", why)
+           ok, why = ds:loadLayout(("{"):rep(100000))
+           assert(ok == false and why:find("nested too deep", 1, true), why))");
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// A layout nested as deep as allowed, each level with a value on the Lua stack while its parts are read.
+TEST_F(DockingTest, ADeepLayoutIsRead) {
+    run(R"(
+        layout = { area = "deepest", windows = { "W" }, selected = "W" }
+        for _ = 1, 31 do layout = { split = "left", ratio = 0.5, "side", layout } end
+        root = ApplicationWindow { DockSpace { id = "ds" } })");
+    m_h.renderFrame("root");
+    run("local ok, why = ds:loadLayout(layout); assert(ok, why)");
+    // From a coroutine, whose stack starts small.
+    run("local ok, why = coroutine.wrap(function() return ds:loadLayout(layout) end)(); assert(ok, why)");
+    m_h.renderFrames("root", 2);
+    EXPECT_NE(areaNode("ds", "deepest"), nullptr);
 }
 
 TEST_F(DockingTest, ANameUsedTwiceIsReported) {
@@ -571,6 +623,63 @@ TEST_F(DockingTest, ALayoutNameUsedTwiceIsReported) {
     // The first keeps the name: it is the one saved.
     run(R"(local l = ds:saveLayout()
            assert(l[1].windows[1] == "same" and #l[1].windows == 1, ds:saveLayoutText()))");
+}
+
+// A window built again for the same row (a Repeater's delegate after its item changed) takes over the layoutName of the
+// one before, which lives on until the collector gets to it: that was reported as a name used twice, and the new window
+// was left out of saved layouts.
+TEST_F(DockingTest, ARebuiltWindowTakesItsLayoutNameOver) {
+    run(R"(
+        s = state { items = { "one" } }
+        root = ApplicationWindow {
+            DockSpace { id = "ds", name = "space", layout = { split = "left", "a", "b" } },
+            Repeater { model = function() return s.items end,
+                delegate = function(item) return Window { title = item, layoutName = "doc", dock = "a" } end },
+            Window { title = "Other", layoutName = "other", dock = "b" },
+        }
+        collectgarbage("stop"))");
+    m_h.renderFrames("root", 3);
+    const ImGuiWindow* before = imguiWindow("doc");
+    run("s.items = { 'two' }");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    EXPECT_EQ(std::ranges::count(docking::namedWindows(), "doc", &docking::NamedWindow::key), 1);
+    const ImGuiWindow* after = imguiWindow("doc");
+    ASSERT_NE(after, nullptr);
+    EXPECT_NE(after, before);
+    EXPECT_TRUE(std::string_view{after->Name}.starts_with("two"));
+    run(R"(local l = ds:saveLayout()
+           assert(#l[1].windows == 1 and l[1].windows[1] == "doc", ds:saveLayoutText())
+           collectgarbage("restart"); collectgarbage(); collectgarbage())");
+    // The old one, destroyed, doesn't take the name with it.
+    EXPECT_EQ(imguiWindow("doc"), after);
+    m_h.renderFrames("root", 2);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// A closed window doesn't render, so it doesn't name itself: it keeps its place in saved layouts all the same, until an
+// open one with its layoutName takes it. Both open, they are reported.
+TEST_F(DockingTest, AClosedWindowKeepsItsLayoutNameUntilAnotherShowsWithIt) {
+    run(R"(
+        s = state { one = true, two = false }
+        root = ApplicationWindow {
+            DockSpace { id = "ds", name = "space", layout = { split = "left", "a", "b" } },
+            Window { title = "One", layoutName = "same", dock = "a", open = bind(s, "one") },
+            Window { title = "Two", layoutName = "same", dock = "b", open = bind(s, "two") },
+        })");
+    m_h.renderFrames("root", 3);
+    run("s.one = false");
+    m_h.renderFrames("root", 5);
+    run(R"(local l = ds:saveLayout()
+           assert(l[1].windows[1] == "same", ds:saveLayoutText()))");
+    run("s.two = true");
+    m_h.renderFrames("root", 5);
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    run(R"(local l = ds:saveLayout()
+           assert(type(l[1]) == "string" and l[2].windows[1] == "same", ds:saveLayoutText()))");
+    run("s.one = true");
+    m_h.renderFrames("root", 2);
+    EXPECT_TRUE(hasError("Window \"Two\": the layoutName \"same\" is used twice"));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

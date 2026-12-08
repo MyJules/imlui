@@ -21,7 +21,8 @@ import imlui.types.lua_types;
 export namespace imlui {
 
 /// A DockSpace layout read from Lua (the `layout` prop, loadLayout's argument). Reading never fails: what's wrong is
-/// collected in `errors` and left out (a bad ratio is 0.5, a bad part an area without a name).
+/// collected in `errors` and left out (a bad ratio is 0.5, a bad part an area without a name). A layout nested too deep
+/// (one that contains itself) or of too many parts is one area without a name, and that error.
 struct DockLayout {
     enum class Split { None, Left, Right, Up, Down };
 
@@ -94,6 +95,8 @@ namespace {
 
 /// Splits and tables nested deeper than this are reported (a layout that refers to itself, ...).
 constexpr int maxDepth = 32;
+/// And so are more areas and splits than this: the depth alone allows 2^32 (tables shared between parts).
+constexpr int maxParts = 1024;
 
 std::optional<DockLayout::Split> parseSplit(std::string_view s) {
     if (s == "left") return DockLayout::Split::Left;
@@ -134,9 +137,23 @@ void readString(lua::State* state, int table, const char* key, const std::string
     lua::pop(state, 1);
 }
 
-DockLayout::Node readNode(lua::State* state, int idx, const std::string& path, int depth,
-                          std::vector<std::string>& errors) {
+/// One read of a layout: what went wrong, and how much of it was read.
+struct Reading {
+    std::string_view root; ///< the layout's path
+    std::vector<std::string>& errors;
+    int parts = 0;      ///< areas and splits read
+    bool ended = false; ///< too deep or too many: reported, the rest isn't read
+};
+
+DockLayout::Node readNode(lua::State* state, int idx, const std::string& path, int depth, Reading& reading) {
+    std::vector<std::string>& errors = reading.errors;
     DockLayout::Node node;
+    if (reading.ended) return node;
+    if (++reading.parts > maxParts) {
+        errors.push_back(std::format("{} has more than {} parts", reading.root, maxParts));
+        reading.ended = true;
+        return node;
+    }
     const lua::Type t = lua::type(state, idx);
     if (t == lua::Type::String) {
         node.area = lua::tostring(state, idx);
@@ -149,6 +166,12 @@ DockLayout::Node readNode(lua::State* state, int idx, const std::string& path, i
     }
     if (depth >= maxDepth) {
         errors.push_back(std::format("{} nests deeper than {} splits", path, maxDepth));
+        reading.ended = true;
+        return node;
+    }
+    if (!lua::checkstack(state, 8)) { // per level: each keeps the part it reads on the stack
+        errors.push_back(std::format("{}: out of Lua stack", path));
+        reading.ended = true;
         return node;
     }
     const int table = lua::absindex(state, idx);
@@ -186,7 +209,7 @@ DockLayout::Node readNode(lua::State* state, int idx, const std::string& path, i
     node.children.reserve(2);
     for (int i = 1; i <= 2; ++i) {
         lua::rawgeti(state, table, i);
-        node.children.push_back(readNode(state, -1, std::format("{}[{}]", path, i), depth + 1, errors));
+        node.children.push_back(readNode(state, -1, std::format("{}[{}]", path, i), depth + 1, reading));
         lua::pop(state, 1);
     }
     return node;
@@ -414,7 +437,9 @@ DockLayout readDockLayout(lua::State* state, int idx, std::string_view path) {
     DockLayout layout;
     lua::checkstack(state, 8);
     const std::string where{path};
-    layout.root = readNode(state, idx, where, 0, layout.errors);
+    Reading reading{.root = path, .errors = layout.errors};
+    layout.root = readNode(state, idx, where, 0, reading);
+    if (reading.ended) layout.root = {}; // what was read of it is no arrangement anyone meant
     if (lua::type(state, idx) == lua::Type::Table)
         readNames(state, lua::absindex(state, idx), "floating", where, layout.floating, layout.errors);
     return layout;

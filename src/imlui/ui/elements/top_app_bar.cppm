@@ -33,6 +33,7 @@ public:
     static void declare(TypeBuilder<TopAppBar>& type);
 
     void render(Frame& frame) override;
+    void destroyed() override; ///< lets go of its link to the content below (scroll_link::dropBar)
     /// Its width (a fill of `maxWidth` unless set) and its variant's height (taller only for an action taller than
     /// the 64dp row). None while an action has no intrinsic size.
     [[nodiscard]] std::optional<ImVec2> intrinsicSize(const Frame& frame, float maxWidth) override;
@@ -175,6 +176,8 @@ void TopAppBar::render(Frame& frame) {
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy({w, h});
 }
+
+void TopAppBar::destroyed() { scroll_link::dropBar(&m_scrolledUnder); }
 
 std::optional<ImVec2> TopAppBar::intrinsicSize(const Frame& frame, float maxWidth) {
     const Skin::TopAppBarChrome chrome = skin().topAppBarChrome(m_variant);
