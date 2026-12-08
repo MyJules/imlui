@@ -121,6 +121,9 @@ private:
     /// each row keeps its height wherever it moved; nothing when the log doesn't reach back that far (the heights then
     /// stay per index).
     void followRows(const ListModel& model);
+    /// Moves the pinned items along with the same changes, from the model's length at m_modelRevision; one whose row
+    /// went is dropped. Nothing when the log doesn't reach back that far. With `itemHeight` too, unlike the heights.
+    void followPins(const ListModel& model);
     /// Recomputes the sums over m_heights and the step tree from scratch.
     void recount();
 
@@ -261,10 +264,11 @@ private:
     /// Without a delegate: where the item a position is for was placed last frame (top, height), to tell it landed.
     std::optional<std::pair<float, float>> m_ownPlaced;
 
-    /// The C++ list model the last render showed (its objectId(), 0 for none) and its revision then: the heights
-    /// follow its rows (followRows).
+    /// The C++ list model the last render showed (its objectId(), 0 for none), its revision and its length then: the
+    /// heights and the pinned items follow its rows (followRows, followPins).
     std::uint64_t m_modelId = 0;
     std::uint64_t m_modelRevision = 0;
+    std::size_t m_modelLength = 0;
 
     std::vector<float> m_heights; ///< per model index (0-based), when `itemHeight` is unset
     float m_scale = 0.0f;         ///< dpiScale() m_heights were measured at (0: none yet)
@@ -453,35 +457,17 @@ void ListView::followRows(const ListModel& model) {
     std::vector<float> h = m_heights;
     const auto at = [&h](std::size_t i) { return h.begin() + static_cast<std::ptrdiff_t>(i); };
     bool reset = false; // everything is new: no height is known
-    // The pinned items follow their rows too; one whose row went is dropped.
-    std::vector<std::optional<std::size_t>> pins;
-    for (const Pin& p : m_pinned)
-        pins.emplace_back(p.index);
-    const auto shiftPins = [&](auto&& to) {
-        for (std::optional<std::size_t>& p : pins)
-            if (p) p = to(*p);
-    };
     for (const ListModel::Change& c : *changes) {
         if (reset) break;
         const std::size_t size = h.size();
         switch (c.kind) {
         case Kind::Inserted:
             if (c.first > size) return; // notifications that don't match what was shown: per index
-            if (c.first < size) {
-                h.insert(at(c.first), c.count, unmeasured);
-                shiftPins([&](std::size_t i) -> std::optional<std::size_t> { return i < c.first ? i : i + c.count; });
-            } else {
-                h.resize(size + c.count, unmeasured);
-            }
+            h.insert(at(c.first), c.count, unmeasured);
             break;
         case Kind::Removed:
             if (c.first > size || c.count > size - c.first) return;
             h.erase(at(c.first), at(c.first + c.count));
-            shiftPins([&](std::size_t i) -> std::optional<std::size_t> {
-                if (i < c.first) return i;
-                if (i < c.first + c.count) return std::nullopt;
-                return i - c.count;
-            });
             break;
         case Kind::Changed: break;
         case Kind::Moved:
@@ -490,14 +476,6 @@ void ListView::followRows(const ListModel& model) {
                 std::rotate(at(c.destination), at(c.first), at(c.first + c.count));
             else if (c.destination > c.first)
                 std::rotate(at(c.first), at(c.first + c.count), at(c.destination + c.count));
-            shiftPins([&](std::size_t i) -> std::optional<std::size_t> {
-                // Where old index i is after the move (as std::rotate moved it).
-                if (i >= c.first && i < c.first + c.count) return c.destination + (i - c.first);
-                if (c.destination < c.first && i >= c.destination && i < c.first) return i + c.count;
-                if (c.destination > c.first && i >= c.first + c.count && i < c.destination + c.count)
-                    return i - c.count;
-                return i;
-            });
             break;
         case Kind::Remapped: {
             if (!c.previous) { // an older sort: its mapping isn't kept
@@ -507,32 +485,83 @@ void ListView::followRows(const ListModel& model) {
             const std::vector<std::optional<std::size_t>>& previous = *c.previous;
             std::vector<float> next(previous.size(), unmeasured);
             std::vector<bool> taken(size, false);
-            std::vector<std::optional<std::size_t>> newIndex(size);
             for (std::size_t r = 0; r < previous.size(); ++r) {
                 const std::optional<std::size_t> p = previous[r];
                 if (p && *p < size && !taken[*p]) {
                     taken[*p] = true;
                     next[r] = h[*p];
-                    newIndex[*p] = r;
                 }
             }
             h = std::move(next);
-            shiftPins([&](std::size_t i) { return i < newIndex.size() ? newIndex[i] : std::nullopt; });
             break;
         }
         case Kind::Reset: reset = true; break;
         }
     }
-    if (reset) {
-        h.assign(model.count(), unmeasured);
-        pins.clear();
-    }
+    if (reset) h.assign(model.count(), unmeasured);
     m_heights = std::move(h);
-    std::vector<Pin> kept;
-    for (std::size_t k = 0; k < pins.size(); ++k)
-        if (pins[k]) kept.push_back({*pins[k], m_pinned[k].id});
-    m_pinned = std::move(kept);
     recount();
+}
+
+void ListView::followPins(const ListModel& model) {
+    if (m_pinned.empty()) return;
+    const std::optional<std::span<const ListModel::Change>> changes = model.changesSince(m_modelRevision);
+    if (!changes) return; // too long ago: each stays at its index
+    using Kind = ListModel::Change::Kind;
+    // On a copy, as the heights: notifications that don't match the model's length leave the pins where they are.
+    std::vector<Pin> pins = m_pinned;
+    std::size_t size = m_modelLength;
+    // Moves each pin to `to(index)`; one without a new index is dropped.
+    const auto shift = [&](auto&& to) {
+        std::erase_if(pins, [&](Pin& p) {
+            const std::optional<std::size_t> i = to(p.index);
+            if (i) p.index = *i;
+            return !i;
+        });
+    };
+    for (const ListModel::Change& c : *changes) {
+        switch (c.kind) {
+        case Kind::Inserted:
+            if (c.first > size) return;
+            shift([&](std::size_t i) -> std::optional<std::size_t> { return i < c.first ? i : i + c.count; });
+            size += c.count;
+            break;
+        case Kind::Removed:
+            if (c.first > size || c.count > size - c.first) return;
+            shift([&](std::size_t i) -> std::optional<std::size_t> {
+                if (i < c.first) return i;
+                if (i < c.first + c.count) return std::nullopt;
+                return i - c.count;
+            });
+            size -= c.count;
+            break;
+        case Kind::Changed: break;
+        case Kind::Moved:
+            if (c.count > size || c.first > size - c.count || c.destination > size - c.count) return;
+            shift([&](std::size_t i) -> std::optional<std::size_t> {
+                if (i >= c.first && i < c.first + c.count) return c.destination + (i - c.first);
+                if (c.destination < c.first && i >= c.destination && i < c.first) return i + c.count;
+                if (c.destination > c.first && i >= c.first + c.count && i < c.destination + c.count)
+                    return i - c.count;
+                return i;
+            });
+            break;
+        case Kind::Remapped:
+            if (!c.previous) { // an older sort: its mapping isn't kept
+                m_pinned.clear();
+                return;
+            }
+            shift([&](std::size_t i) -> std::optional<std::size_t> {
+                const auto it = std::ranges::find(*c.previous, std::optional<std::size_t>{i});
+                if (it == c.previous->end()) return std::nullopt;
+                return static_cast<std::size_t>(it - c.previous->begin());
+            });
+            size = c.previous->size();
+            break;
+        case Kind::Reset: m_pinned.clear(); return; // every row is new
+        }
+    }
+    m_pinned = std::move(pins);
 }
 
 bool ListView::setHeight(std::size_t i, float h) {
@@ -1033,12 +1062,15 @@ void ListView::syncModel(Frame& frame, const ListModel* model, const Metrics& m)
     m_scale = scale;
     // A C++ list model: the heights follow its rows as they move (inserted above the view, sorted).
     if (model) {
-        if (model->objectId() == m_modelId && model->revision() != m_modelRevision && !m.fixed)
-            followRows(*model);
-        else if (model->objectId() != m_modelId)
+        if (model->objectId() != m_modelId) {
             (void)model->changesSince(model->revision()); // starts its change log
+        } else if (model->revision() != m_modelRevision) {
+            followPins(*model);
+            if (!m.fixed) followRows(*model);
+        }
         m_modelId = model->objectId();
         m_modelRevision = model->revision();
+        m_modelLength = model->count();
     } else {
         m_modelId = 0;
     }

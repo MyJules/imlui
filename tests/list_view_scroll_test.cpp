@@ -8,8 +8,11 @@
 // long runs of hidden items probed, not walked, on every frame; a model longer than ListView::maxItems capped, one
 // cleared by a delegate while the list renders, and measured heights scaled with a zoom. Measured heights with a
 // negative `spacing` as large as the items, `cacheSize`, measured heights that follow a C++ model's rows (and stay per
-// index once its change log is gone), and followBottom / positionViewAtIndex on a ListView of its own children. Renders
-// headless ImGui frames (tests/support/headless_frame.cppm).
+// index once its change log is gone), and followBottom / positionViewAtIndex on a ListView of its own children. Held
+// delegates that follow their rows (with `itemHeight` too) and stay held inside a long run of items that take no space;
+// an `itemHeight`, a `spacing` and measured heights that aren't finite. Handlers that change the tree while it renders:
+// a ScrollView's `color`, a TopAppBar collected before the view below it renders. Renders headless ImGui frames
+// (tests/support/headless_frame.cppm).
 #include <gtest/gtest.h>
 
 import std;
@@ -84,6 +87,17 @@ public:
     }
 };
 
+/// Non-visual (it holds its delegate out of view, like a Timer); counts its renders.
+class Ghost final : public Element {
+public:
+    static void declare(TypeBuilder<Ghost>& type) { type.nonVisual(); }
+    void render(Frame&) override { ++m_renders; }
+    [[nodiscard]] int renders() const { return m_renders; }
+
+private:
+    int m_renders = 0;
+};
+
 /// Ends the process if the scope isn't left within `seconds`: a regression that loops forever then fails the suite
 /// instead of hanging it.
 class Watchdog {
@@ -147,6 +161,7 @@ protected:
         m_h.registerType<NavScoring>("NavScoring");
         m_h.registerType<Emitter>("Emitter");
         m_h.registerType<DpBar>("DpBar");
+        m_h.registerType<Ghost>("Ghost");
         m_h.types().registerSingleton("feed", m_feed);
     }
     void TearDown() override {
@@ -884,6 +899,55 @@ TEST_F(ListViewScrollTest, AHeldDelegateOfACppModelRendersOutOfView) {
     EXPECT_EQ(m_h.instance<Bar>("held")->renders(), held + 3); // pinned, rendered every frame
     run("list:positionViewAtBeginning()");
     settle("list");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// With `itemHeight` too, a held delegate follows its row in a C++ model as rows come and go above it, move and are
+// sorted: the heights aren't needed then, and once the held row wasn't followed either.
+TEST_F(ListViewScrollTest, AHeldDelegateOfACppModelFollowsItsRow) {
+    for (const char* height : {"itemHeight = 20,", ""}) {
+        SCOPED_TRACE(height);
+        m_feed.clear();
+        m_feed.add(300);
+        run(std::string{"made = {}\nlist = ListView { height = 200, spacing = 0, model = feed.rows, "} + height +
+            R"( key = function(row) return row end,
+                delegate = function(row)
+                    if row ~= 5 then return Bar { h = 20 } end
+                    held = Ghost {}
+                    return If { condition = true, Bar { h = 20 }, held }
+                end })");
+        settle("list");
+        run("list:positionViewAtIndex(200); first = held");
+        settle("list");
+        ASSERT_GT(list().renderedRange().first, 10);
+        Ghost* ghost = m_h.instance<Ghost>("held");
+        const auto expectHeld = [&](std::string_view after) {
+            SCOPED_TRACE(after);
+            const int renders = ghost->renders();
+            m_h.renderFrames("list", 2);
+            EXPECT_EQ(ghost->renders(), renders + 2);
+            check("first == held"); // not built again
+        };
+        expectHeld("held");
+        m_feed.model.insertRows(0, {1001, 1002, 1003}); // the held row: 4 -> 7
+        expectHeld("insert");
+        m_feed.model.erase(0, 2); // 7 -> 5
+        expectHeld("erase");
+        m_feed.model.move(0, 2, 7); // 5 -> 3
+        expectHeld("move");
+        m_feed.model.move(3, 1, 10); // itself: 3 -> 10
+        expectHeld("moved itself");
+        m_feed.model.sort(std::greater<>{}); // to the other end
+        expectHeld("sort");
+        m_feed.add(5);
+        expectHeld("append");
+        const auto it = std::ranges::find(m_feed.model.rows(), 5);
+        ASSERT_NE(it, m_feed.model.rows().end());
+        const int renders = ghost->renders();
+        m_feed.model.erase(static_cast<std::size_t>(it - m_feed.model.rows().begin()), 1);
+        m_h.renderFrames("list", 2);
+        EXPECT_EQ(ghost->renders(), renders); // its row is gone
+    }
     EXPECT_TRUE(luaui::errors().empty());
 }
 
