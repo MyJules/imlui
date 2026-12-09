@@ -977,6 +977,82 @@ std::string format6(const std::vector<std::uint32_t>& glyphs) {
 
 } // namespace
 
+namespace {
+
+/// A CFF INDEX of `elements`.
+std::string cffIndex(const std::vector<std::string>& elements) {
+    Bytes b;
+    b.u16(static_cast<std::uint32_t>(elements.size()));
+    if (elements.empty()) return b.s;
+    b.u8(4); // the size of an offset
+    std::uint32_t offset = 1;
+    for (const std::string& e : elements) {
+        b.u32(offset);
+        offset += static_cast<std::uint32_t>(e.size());
+    }
+    b.u32(offset);
+    for (const std::string& e : elements)
+        b.s += e;
+    return b.s;
+}
+
+/// An OpenType font whose glyph i runs charstrings[i], with the global subroutines `subrs`; 'A' is glyph 1, 'B' 2...
+std::string cffFont(const std::vector<std::string>& charstrings, const std::vector<std::string>& subrs) {
+    const std::string header{"\x01\x00\x04\x04", 4};
+    const std::string name = cffIndex({"test"});
+    const auto topDict = [](std::size_t charStringsAt) {
+        return cffIndex({Bytes{}.u8(29).u32(static_cast<std::uint32_t>(charStringsAt)).u8(17).s});
+    };
+    const std::string rest = cffIndex({}) + cffIndex(subrs); // strings, global subroutines
+    const std::size_t at = header.size() + name.size() + topDict(0).size() + rest.size();
+    const std::string cff = header + name + topDict(at) + rest + cffIndex(charstrings);
+
+    std::vector<std::uint32_t> mapped;
+    for (std::uint32_t glyph = 1; glyph < charstrings.size(); ++glyph)
+        mapped.push_back(glyph);
+    // minimalFont()'s tables, with CFF outlines at the end in the place of glyf.
+    std::string font = minimalFont(format6(mapped), static_cast<std::uint32_t>(charstrings.size()));
+    const std::size_t record = recordOf(font, "glyf");
+    font.replace(record, 4, "CFF ");
+    writeU32(font, record + 8, static_cast<std::uint32_t>(font.size()));
+    writeU32(font, record + 12, static_cast<std::uint32_t>(cff.size()));
+    return font + cff;
+}
+
+/// `count` calls of global subroutine `subr` (of fewer than 200: their numbers start at -107).
+std::string callSubr(std::size_t subr, std::size_t count) {
+    const std::string call{static_cast<char>(139 - 107 + subr), 0x1D};
+    std::string out;
+    for (std::size_t i = 0; i < count; ++i)
+        out += call;
+    return out;
+}
+
+} // namespace
+
+// A charstring may call a subroutine that calls others, 10 levels deep in stb_truetype: a few bytes a level multiply
+// the work, which would stop the app for minutes while the font loads and each time a glyph is drawn.
+TEST(FontCheck, LimitsTheWorkOfCharstrings) {
+    const std::string endchar = "\x0E", ret = "\x0B";
+    // Each subroutine calls the next one `calls` times; the last one draws nothing.
+    const auto nested = [&](std::size_t levels, std::size_t calls) {
+        std::vector<std::string> subrs;
+        for (std::size_t level = 1; level < levels; ++level)
+            subrs.push_back(callSubr(level, calls) + ret);
+        subrs.push_back(ret);
+        return subrs;
+    };
+    const auto problem = [](const std::string& font) { return checkFont(bytesOf(font)).value_or("(accepted)"); };
+    EXPECT_EQ(problem(cffFont({endchar, callSubr(0, 1) + endchar}, nested(10, 2))), "(accepted)");
+    EXPECT_EQ(problem(cffFont({endchar, endchar, callSubr(0, 1) + endchar}, nested(10, 8))),
+              "the CFF charstring of glyph 2 is too complex");
+    // Glyphs that each stay below the limit, but not all of them together.
+    std::vector<std::string> charstrings(100, callSubr(0, 1) + endchar);
+    EXPECT_EQ(problem(cffFont(charstrings, nested(7, 8))), "the CFF charstrings are too complex");
+    charstrings.resize(10);
+    EXPECT_EQ(problem(cffFont(charstrings, nested(7, 8))), "(accepted)");
+}
+
 TEST(FontCheck, GlyphOutlinesAreReadLikeStbTruetype) {
     // stb_truetype decodes a glyph's outline when ImGui rasterizes it, trusting every count and offset, and fetches
     // the parts of a composite glyph by recursion. Every glyph but 0 is drawn here: 'A' maps to glyph 1, 'B' to 2...

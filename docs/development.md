@@ -430,7 +430,8 @@ ctest --preset clang-asan           # includes the smoke test: the test host run
 `smoke.direct3d12`, `smoke.vulkan`, `smoke.no_title_bar.opengl`, `smoke.no_title_bar.gpu`, `smoke.rerun`,
 `smoke.timer_quit`, `smoke.lifecycle.opengl`, `smoke.lifecycle.gpu`, `smoke.device_lost.opengl`,
 `smoke.device_lost.gpu`, `smoke.device_removed`, `smoke.device_gone`, `smoke.modes`), the UI tests' watch mode
-(`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`, `ui_tests.watch_platform`), `window_icon_test.cpp`
+(`ui_tests.watch`, `ui_tests.watch_failing`, `ui_tests.watch_viewports`, `ui_tests.watch_platform`), `window_icon_test.cpp`,
+`window_recovery_test.cpp`
 and the package tests that run the consumer app open a window with an OpenGL context or an SDL_GPU device, so they're
 labelled `gl`. Without a desktop session or a
 GPU (a CI runner, a service account), skip them with `-LE gl`, or use the `-headless` test presets, which also skip
@@ -660,7 +661,7 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   taken and a diff under `imlui_tests-snapshots/` in the working folder; `IMLUI_UPDATE_SNAPSHOTS=1` writes the golden
   images instead (look at them before committing).
 - The date and time pickers: `calendar_test.cpp` covers the calendar's logic (ISO strings, leap years, the years 1 and
-  9999, every month's grid, what is read from a typed text and that a written date reads back, the locale's layers);
+  9999, every month's grid, what is read from a typed text and that a written date reads back, every day of a year in several languages, the locale's layers);
   `date_time_snapshot_test.cpp` compares both designs, light and dark, on a desktop and on a 360dp phone, with golden
   PNGs, and checks that the popups' parts stay in small, zoomed and turned windows, the safe area and above the
   keyboard, and that a theme change under an open popup works; `picker_reload_test.cpp` reloads the script with a popup
@@ -716,6 +717,8 @@ that can't be queried, linked files named by their own path, a dev folder mount 
   device while the app draws, with an image and a secondary window (`IMLUI_SMOKE_DEVICE_LOSS`, the `DEVICE_LOSS` option; see
   [Renderers](architecture.md#renderers)): `device_lost.*` simulate it, `device_removed` (Windows) removes the Direct3D 12
   device for real, and the app must go on with its image; `device_gone` never gets it back and must quit with an error.
+  `window_recovery_test.cpp` has what the window keeps over such a loss (simulated on a hidden `platform::Window`, SDL's
+  events pushed by `imlui.test.window_events`).
   An app can reuse
   `tests/smoke_run.cmake` for its own
   executable (`cmake -DEXE=... -DWORK=... -DEXPECT=... -P vendor/imlui/tests/smoke_run.cmake`).
@@ -968,14 +971,14 @@ and its stores read 0). A store that knows its bytes reports them too
 `renderer.cullMemos`, `renderer.tracked`) report their slot arrays, which shrink when the entries go. The leak suite
 then samples it and checks its bound, and the overlay graphs it. Registered today: `layout.cache`, `cull.pins`,
 `presence.states`, `transition.tables`, `props.memos`, `animation.values` (both skins' animated values),
-`draw.capCenters`, `fluent.shadowMeshes`, `fluent.pendingMotion`, `painter.colorSpecs`, `font.library`, `font.named`,
+`draw.capCenters`, `fluent.shadowMeshes`, `fluent.pendingMotion`, `bottomSheet.open`, `painter.colorSpecs`, `font.library`, `font.named`,
 `font.checked`, `font.loggedErrors`, `font.warnedNames`, `windows.pending`, `uistate.pending`, `mainTimers`, `posted`, `backgroundTasks`,
 `touch.gesture`, `pointer.pending`, `frame.requests`, `windowDrag.areas`, `docking.names`, `docking.windows`, `slider.reportedFormats`, `errors.recorded`,
 `element.ticking`, `element.tickingOrder`, `scriptObjects`, `renderer.childMemos`, `renderer.cullMemos`,
-`renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `saveHooks`, the Lua tables
-`lua.anchors`, `lua.parents`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`, `lua.functionsWeak`,
-`lua.functionsLife`, the ids of the live handles of elements' functions (`lua.functionsHeld`, one store per Lua state),
-and the DSL's `lua.dsl.timers`, `frameCallbacks`, `lifecycleCallbacks`, `watchers`,
+`renderer.tracked`, `image.cache`, `image.textures`, `image.failures`, `image.released`, `listModel.listeningStates`,
+`saveHooks`, the Lua tables `lua.anchors`, `lua.parents`, `lua.objects`, `lua.functionsOwned`, `lua.functionsOrphaned`,
+`lua.functionsWeak`, `lua.functionsLife`, the ids of the live handles of elements' functions (`lua.functionsHeld`, one
+store per Lua state), and the DSL's `lua.dsl.timers`, `frameCallbacks`, `lifecycleCallbacks`, `watchers`,
 `watchKeys`, `stores`, `connections`, `modelConnections`, `appModelHolds`, `scopeModelHolds`, `inherited`, `scopeOf`,
 `ownedFns`, `unhandled`, `tasks`, `coScopes`, `envCaches`, `pinned`, `scopes`, `reloadStates` and `uiStateKeys`.
 
@@ -1397,7 +1400,8 @@ scrolling a `ScrollView` and a `ListView` (the pressed button not clicking), a t
 stopping it, a `Slider` in a scroll view waiting for the drag to decide (and a tap applied on release), the mouse and
 the pen not drag-scrolling, the pen driving a slider and a button, a `Canvas`'s mouse, pen (pressure, tilt, eraser,
 barrel, three samples in one frame) and finger strokes, a pen stroke that starts beside it, the two-finger gesture,
-a canvas in a scroll view keeping its finger, the painter's pen fields, `native.pen()` / `native.touches()`, the
+a canvas in a scroll view keeping its finger, one hidden during a stroke that is lifted meanwhile, the painter's pen
+fields, `native.pen()` / `native.touches()`, the
 injectors' argument checks, and `imlui.input.pointer_input` itself (one sample per pen update, the frame a sample
 belongs to, fingers and the system pinch). It resets `pointer::reset()` and `touch::reset()` around each test (both
 are global, like ImGui's context). `touch_gestures_test.cpp` drives the follow-ups the same way: nested scroll views

@@ -19,6 +19,8 @@ module;
 
 export module stb_truetype;
 
+import std;
+
 export namespace stbtt {
 
 using ::stbtt_fontinfo;
@@ -32,6 +34,19 @@ int findGlyphIndex(const stbtt_fontinfo* info, int codepoint);
 int getGlyphBox(const stbtt_fontinfo* info, int glyph, int* x0, int* y0, int* x1, int* y1);
 int getGlyphShape(const stbtt_fontinfo* info, int glyph, stbtt_vertex** vertices);
 void freeShape(const stbtt_fontinfo* info, stbtt_vertex* vertices);
+
+/// What running a glyph's CFF charstring takes.
+struct CharstringCost {
+    std::size_t steps = 0;   ///< numbers and operators run, subroutines' included; `limit` when it would be more
+    bool localSubrs = false; ///< it calls a local subroutine: in a CID font, stb_truetype looks their INDEX up first
+};
+
+/// The cost of `glyph`'s charstring, up to `limit` steps: stb_truetype runs it to its end, however far that is
+/// (subroutines call others 10 levels deep, each as often as it likes). Runs the calls, what decides where they go (the
+/// numbers on the stack) and the hint masks' lengths as stbtt__run_charstring does, with its own functions, and draws
+/// nothing. A drawing operator that finds too few numbers ends the charstring there; here it goes on, so a broken
+/// charstring may count for more than it takes, never for less. May trip an STBTT_assert.
+CharstringCost charstringCost(const stbtt_fontinfo* info, int glyph, std::size_t limit);
 
 /// Records whether an STBTT_assert trips while it lives (calls on this thread only). Restores errno when it goes.
 class AssertWatch {
@@ -63,6 +78,76 @@ int getGlyphShape(const stbtt_fontinfo* info, int glyph, stbtt_vertex** vertices
     return stbtt_GetGlyphShape(info, glyph, vertices);
 }
 void freeShape(const stbtt_fontinfo* info, stbtt_vertex* vertices) { stbtt_FreeShape(info, vertices); }
+
+CharstringCost charstringCost(const stbtt_fontinfo* info, int glyph, std::size_t limit) {
+    CharstringCost cost;
+    bool inHeader = true;
+    int maskBits = 0;
+    std::array<float, 48> stack{};
+    std::size_t sp = 0;
+    std::array<stbtt__buf, 10> callers{};
+    std::size_t depth = 0;
+    stbtt__buf subrs = info->subrs;
+    stbtt__buf b = stbtt__cff_index_get(info->charstrings, glyph);
+    for (; b.cursor < b.size && cost.steps < limit; ++cost.steps) {
+        const int op = stbtt__buf_get8(&b);
+        if (op >= 32 || op == 28) { // a number
+            float value = 0;
+            if (op == 255) {
+                value = static_cast<float>(static_cast<stbtt_int32>(stbtt__buf_get32(&b))) / 0x10000;
+            } else {
+                stbtt__buf_skip(&b, -1);
+                value = static_cast<float>(static_cast<stbtt_int16>(stbtt__cff_int(&b)));
+            }
+            if (sp >= stack.size()) return cost;
+            stack[sp++] = value;
+            continue;
+        }
+        switch (op) {
+        case 0x0A: // callsubr
+            if (!cost.localSubrs && info->fdselect.size) subrs = stbtt__cid_get_glyph_subrs(info, glyph);
+            cost.localSubrs = true;
+            [[fallthrough]];
+        case 0x1D: // callgsubr
+            if (sp < 1 || depth >= callers.size()) return cost;
+            callers[depth++] = b;
+            b = stbtt__get_subr(op == 0x0A ? subrs : info->gsubrs, static_cast<int>(stack[--sp]));
+            if (b.size == 0) return cost;
+            b.cursor = 0;
+            continue; // the stack stays
+        case 0x0B:    // return
+            if (depth == 0) return cost;
+            b = callers[--depth];
+            continue;
+        case 0x0E: // endchar
+            return cost;
+        case 0x13: // hintmask
+        case 0x14: // cntrmask
+            if (inHeader) maskBits += static_cast<int>(sp / 2);
+            inHeader = false;
+            stbtt__buf_skip(&b, (maskBits + 7) / 8);
+            break;
+        case 0x01: // hstem
+        case 0x03: // vstem
+        case 0x12: // hstemhm
+        case 0x17: // vstemhm
+            maskBits += static_cast<int>(sp / 2);
+            break;
+        case 0x04: // vmoveto
+        case 0x15: // rmoveto
+        case 0x16: // hmoveto
+            inHeader = false;
+            break;
+        case 0x0C: // the operators of two bytes (flex)
+            stbtt__buf_get8(&b);
+            break;
+        default: // the operators that draw; the reserved ones end the charstring
+            break;
+        }
+        sp = 0;
+    }
+    return cost;
+}
 
 AssertWatch::AssertWatch() : m_saved{errno} { errno = 0; }
 AssertWatch::~AssertWatch() { errno = m_saved; }

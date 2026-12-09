@@ -191,15 +191,16 @@ std::string writeUserFile(std::string_view path, std::string_view bytes) {
     const bool existed = !ec && fs::exists(before);
     if (existed) {
         // One the app may not write stays, though its folder may let it be replaced.
-        errno = 0;
-        if (!std::fstream{*target, std::ios::binary | std::ios::in | std::ios::out}) return failed(lastError());
+        const auto opens = [&] {
+            errno = 0;
+            return std::fstream{*target, std::ios::binary | std::ios::in | std::ios::out}.is_open();
+        };
+        if (!retryWhileHeld(*target, opens)) return failed(lastError());
     }
     // In place only where the folder takes no new file, or there are no contents to keep (a device, a pipe): writing in
     // place empties the file first, which a full disk would leave so.
     if (const fs::path temp = tempFor(*target); (!existed || fs::is_regular_file(before)) && canCreate(temp)) {
-        const std::string error = replaceFileAtomically(*target, temp, bytes);
-        if (error.empty() && existed) fs::permissions(*target, before.permissions(), ec);
-        return error;
+        return replaceFileAtomically(*target, temp, bytes);
     }
     return failed(writeInPlace(*target, bytes));
 #endif

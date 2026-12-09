@@ -681,7 +681,7 @@ return ApplicationWindow {
 |---|---|---|---|
 | `name` | string | `"dockspace"` | What `Window { dock }` names for the central area. App-wide, like the area names: two DockSpaces can't share a name, nor an area name (reported). |
 | `layout` | string \| table | — | *Raw.* The initial layout: an area name, or `{ split = "left"\|"right"\|"up"\|"down", ratio = 0.5, first, second }`, which splits the area in two, `first` on the `split` side taking `ratio` of it, `second` the rest; each an area name, another split, or `nil` (an area without a name). An area may also be a table, `{ area = "name", windows = { "Name", ... }, selected = "Name" }` (each field optional): the `Window`s with those names (`layoutName`, else `title`) dock there as tabs, in that order, the `selected` one in front; and the root may have `floating = { "Name", ... }`, windows left floating. Built on the first frame the DockSpace renders (so again after a reload, which makes new elements) and by `resetLayout()`. A bad `split` or `ratio` (not between 0 and 1), or a bad area field, is reported; a `windows` or `floating` list runs to its largest index, so a `nil` in it is reported and the names after it kept. A layout nested deeper than 32 splits (one that contains itself) or of more than 1024 areas and splits is reported and left out: one area without a name. |
-| `resizable` | bool | `true` | The splitters move. |
+| `resizable` | bool | `true` | The splitters move. One beside split areas too small to show stays until they have room. |
 | `splittable` | bool | `true` | A window can be docked beside another (splitting the area), not only as a tab. |
 | `autoHideTabBar` | bool | `false` | An area holding one window shows no tab bar. |
 | `persist` | string | — | A [`ui.storage`](lua-api.md#storage) name (`"layout.lua"`): the arrangement is kept there between runs. See [Saving the arrangement](#saving-the-arrangement). Needs `ApplicationWindow { app }` (reported otherwise). |
@@ -1773,7 +1773,7 @@ ApplicationWindow { menuBar = MenuBar {
 | `wrap` | bool | `false` | Wraps at the available width (a fixed `Column`'s, a `Grid` cell's, ...). In a `Row`, wrapping text takes a share of the free width and wraps at it. |
 | `align` | `"start"` \| `"center"` \| `"end"` | `"start"` | Position of the line in the available width. Ignored while `wrap` is on. Aligned text fills: it is as wide as the available width (its offset and its line), and takes a share of a `Row`. |
 | `font` | string | `""` | A [font the theme declares](theming.md#fonts) (`"mono"`, or `"regular"` / `"medium"`), drawn at the style's size. `""` or an undeclared name: the style's own face. |
-| `size` | number | `0` (the style's) | The text's size in dp, in place of the style's: the style's face and weight at any size, larger than `displayLarge` too (`Text { "21°", style = "displayLarge", size = 96 }`, a hero number). Measured, laid out and rasterized at that size, so it is crisp at any zoom; at most 512 pixels (see [Typography](theming.md#typography)). A ramp's line height follows in proportion. Animatable. `0`, a negative or a non-finite size: the style's. |
+| `size` | number | `0` (the style's) | The text's size in dp, in place of the style's: the style's face and weight at any size, larger than `displayLarge` too (`Text { "21°", style = "displayLarge", size = 96 }`, a hero number). Measured, laid out and rasterized at that size, so it is crisp at any zoom; at least a pixel and at most 512 (see [Typography](theming.md#typography)). A ramp's line height follows in proportion. Animatable. `0`, a negative or a non-finite size: the style's. |
 | `spans` | (string \| `TextSpan`)[] | `{}` | The content as parts with a look of their own, in place of `text`. See [Rich text](#rich-text). |
 | `format` | `"plain"` \| `"markdown"` | `"plain"` | `"markdown"`: `text` is inline Markdown, turned into spans. See [Markdown](#markdown). `spans` is used as it is either way. |
 | `selectable` | bool | `false` | The user can select the text and copy it. See [Selectable text](#selectable-text). |
@@ -1901,7 +1901,8 @@ Images are PNG or JPEG, at most 16384 pixels on a side and 256 MiB of pixels (4 
 device whose textures can't be that long (some phones and browsers: 4096 or 8192 pixels) a longer one is an error too. A
 missing or undecodable file is reported once in the error overlay (`Image: image 'app:/logo.png' not found`) and drawn as a
 placeholder, 48dp unless sized, by the skin (`Skin::brokenImage`): under Material a `surfaceContainerHighest` box
-with a broken-image icon, under Fluent the standard control fill.
+with a broken-image icon, under Fluent the standard control fill. A file that may be fine but couldn't be loaded at that
+moment (no memory for it) is tried again after 1, 5 and 25 s; its `status` turns from `"error"` to `"ready"` when that works.
 
 **Signals:** `onStatusChanged(self, status)`, `onImplicitWidthChanged(self, w)`, `onImplicitHeightChanged(self, h)`
 
@@ -2173,7 +2174,8 @@ the focus on; Space or Enter don't change the value.
 | `width` | size | `0` (fill) | *Raw.* |
 
 **Signals:** `onMoved(self, value)` while the value changes, `onReleased(self, value)` when the handle is
-released after the drag or click changed the value (a click on the current value emits neither).
+released after the drag or click changed the value (a click on the current value emits neither). Disabling the slider
+while it is dragged releases it; one hidden while it is dragged calls `onReleased` when it shows again.
 **Two-way:** `value`.
 
 Inside a scroll view, a finger on the slider waits until it is clear whether the drag scrolls: a drag along the
@@ -2190,7 +2192,7 @@ a decimal point when `decimals` > 0 and a minus key, and its action key is Done
 |---|---|---|---|
 | `value` | number | `0` | **two-way.** Clamped to the range when the user changes it. Typed text that isn't a finite number (`nan`, `inf`) is dropped: the value stays. `onValueModified` fires only when the value actually changed. |
 | `from`, `to` | number | `-1e9`, `1e9` | Range. With `from > to` the range is empty and the buttons don't clamp. |
-| `stepSize` | number | `1` | Button step. A negative step is taken as its magnitude (the up button still goes up); `0`, NaN or an infinity as `1`. |
+| `stepSize` | number | `1` | Button step, added to the value as it is and without binary noise (ten steps of `0.1` from `0` are `1`, three down from `0.3` are `0`). A negative step is taken as its magnitude (the up button still goes up); `0`, NaN or an infinity as `1`. |
 | `decimals` | integer | `0` | Shown decimals, clamped to 0..15. |
 | `label` | string | `""` | Floating label. |
 | `variant` | `"filled"` \| `"outlined"` | `"filled"` | `FieldVariant`. An unknown name is reported. |
@@ -2333,7 +2335,8 @@ can hold it. `os.date("%Y-%m-%d")` is today; `date:match("(%d+)-(%d+)-(%d+)")` t
 by a tab switched with a `Shortcut`, reads it when it shows again, unless the value was set to another one meanwhile), in
 the order of the locale's format and leniently: any separators (`12/7/26`, `12-07-2026`), none (`12072026`), without a year (this one), with the
 month's name (`7 dec`), or as `YYYY-MM-DD`. What isn't a date that can be picked stays in the field with the error
-colors and `onRejected` is called; the value stays. Escape brings the value's text back.
+colors and `onRejected` is called; the value stays. Escape brings the value's text back. The text the field writes itself is always
+read back, in any language; a word that names a weekday and a month (`mar` in Spanish) is taken for what gives a date.
 
 **The popup.** It opens by the field's icon or the Down key, for a finger by a tap anywhere on the field: the on-screen
 keyboard would cover what the popup is for. The keyboard focus is on the selected day (else today): the arrows move by
@@ -2381,7 +2384,7 @@ Fluent's list of times (v9's `TimePicker`).
 | `time` | string | `""` | **two-way.** `"HH:MM"` or `"HH:MM:SS"` on the 24-hour clock, whatever the locale shows; `""` is none. Written back with the seconds when `seconds` is set. Why a string: [DatePicker](#datepicker). |
 | `min`, `max` | string | `""` | The first and the last time that can be picked; `""` for no limit. With a `min` after the `max` none can: a range over midnight isn't one. |
 | `seconds` | bool | `false` | Shows and takes seconds too. |
-| `minuteStep` | integer | — | The minutes between the times Fluent's list offers (unset: 30), and what Up and Down step by in Material's minute box (unset: 1). Any other minute can still be typed. 1 to 1440. |
+| `minuteStep` | integer | — | The minutes between the times Fluent's list offers (unset: 30), and what Up and Down step by in Material's minute box (unset: 1): to its next multiple within the hour, so with 45 to `00` and `45`, and from 60 on to `00`. Any other minute can still be typed. 1 to 1440. |
 | `label` | string | `""` | The field's label. |
 | `placeholderText` | string | — | Shown while the field is focused and empty (always while empty without a `label`). Unset: what to type (`HH:MM AM`, by the locale). |
 | `supportingText` | string | `""` | Helper text below the field, error-colored while it shows an error. |

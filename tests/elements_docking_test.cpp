@@ -4,6 +4,7 @@
 // loadLayout (a round trip, tab order and selection, missing and new windows, floating ones, malformed input), a
 // layout's `windows`, onLayoutChanged, and Window { layoutName } (a stable identity, duplicates reported, taken over by
 // the window built again for its row). Layouts that contain themselves, or are too large, end with one error.
+// Areas squeezed to nothing take windows, and the splitter beside them stays.
 // DockSpace { persist }: saved on a change, restored on the next run, a reset that holds, a bad saved file that falls
 // back to `layout` without an error, a loaded layout saved, persist without an app reported.
 #include <gtest/gtest.h>
@@ -15,12 +16,15 @@ import imlui.lua.errors;
 import imlui.runtime.context_key;
 import imlui.ui.elements.dock_space;
 import imlui.ui.elements.window;
+import imlui.ui.dock_chrome;
 import imlui.ui.docking;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.test.headless_frame;
 import imlui.test.temp_dir;
+import imlui.theme.dpi;
+import imlui.theme.theme;
 
 using namespace imlui;
 
@@ -152,6 +156,97 @@ TEST_F(DockingTest, AWindowMovedOutOfTheAreaItEmptiesDocksElsewhere) {
     run("s.dock = 'view'"); // and into the area the emptied one merged into
     m_h.renderFrames("root", 3);
     EXPECT_TRUE(window("moved")->docked());
+    EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+}
+
+// An area squeezed to nothing (by a space smaller than its separators, or a tiny ratio in a large one): a window that
+// shows in it docks (ImGui asserts that the split around it has a size).
+TEST_F(DockingTest, AWindowShowsInASpaceTooSmallForItsAreas) {
+    struct Case {
+        std::string_view size, layout;
+        float zoom = 1.0f;
+    };
+    constexpr std::string_view wide =
+        R"({ split = "left", ratio = 0.3, "side", { split = "down", ratio = 0.5, "late", "rest" } })";
+    constexpr std::string_view tall =
+        R"({ split = "up", ratio = 0.3, "side", { split = "left", ratio = 0.5, "late", "rest" } })";
+    constexpr std::string_view narrow = R"({ split = "left", ratio = 0.01,
+        { split = "left", ratio = 0.5, "side", { split = "down", ratio = 0.5, "late", "rest" } }, {} })";
+    constexpr std::string_view low = R"({ split = "up", ratio = 0.01,
+        { split = "up", ratio = 0.5, "side", { split = "left", ratio = 0.5, "late", "rest" } }, {} })";
+    int i = 0; // ids of their own: the case before is still alive
+    for (const Case& c :
+         {Case{"width = 1", wide}, Case{"width = 9", wide}, Case{"width = 9", wide, 2.0f}, Case{"height = 1", tall},
+          Case{"width = 600", narrow}, Case{"height = 600", low}, Case{"height = 600", low, 2.0f}}) {
+        SCOPED_TRACE(std::format("{} at zoom {}: {}", c.size, c.zoom, c.layout));
+        setZoom(c.zoom);
+        reapplyTheme();
+        const std::string late = std::format("late{}", ++i);
+        run(std::format(R"(
+            s = state {{ late = false }}
+            root = ApplicationWindow {{
+                padding = 0, scrollable = false,
+                DockSpace {{ name = "main", {}, layout = {} }},
+                Window {{ title = "Side", dock = "side" }},
+                Window {{ title = "Rest", dock = "rest" }},
+                Window {{ title = "Main", dock = "main" }},
+                Window {{ id = "{}", title = "Late", dock = "late", visible = function() return s.late end }},
+            }})",
+                        c.size, c.layout, late));
+        m_h.renderFrames("root", 3);
+        for (int shown = 0; shown < 2; ++shown) { // docked the first time, then back in the area it kept
+            run("s.late = true");
+            m_h.renderFrames("root", 3);
+            EXPECT_TRUE(window(late.c_str())->docked());
+            run("s.late = false");
+            m_h.renderFrames("root", 3);
+        }
+        EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    }
+    setZoom(1.0f);
+    reapplyTheme();
+}
+
+// The splitter beside a split whose areas are squeezed to nothing stays where it is (ImGui asserts that the areas it
+// keeps the size of have one), and moves once they have room.
+TEST_F(DockingTest, ASplitterBesideSqueezedAreasStays) {
+    reapplyTheme();
+    run(R"(
+        root = ApplicationWindow {
+            padding = 0, scrollable = false,
+            DockSpace { id = "ds", name = "editor", layout = { split = "left", ratio = 0.01,
+                        { split = "left", ratio = 0.5, "a", "b" }, "rest" } },
+            Window { title = "A", dock = "a" },
+            Window { title = "B", dock = "b" },
+            Window { title = "Rest", dock = "rest" },
+        })");
+    m_h.renderFrames("root", 4);
+    // Held directly: the squeezed areas' windows, wider than their areas, may cover it.
+    const auto drag = [&](float by) {
+        const ImGuiDockNode* split = areaNode("ds", "rest")->ParentNode;
+        const ImVec2 at = dock_chrome::splitterRect(*split).GetCenter();
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddMousePosEvent(at.x, at.y);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        m_h.renderFrames("root", 2);
+        ImGuiContext& g = *ImGui::GetCurrentContext();
+        ImGui::SetActiveID(dock_chrome::splitterId(*split), split->HostWindow);
+        g.ActiveIdMouseButton = ImGuiMouseButton_Left;
+        g.ActiveIdClickOffset = {0.0f, 0.0f};
+        io.AddMousePosEvent(at.x + by, at.y);
+        m_h.renderFrames("root", 2);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        m_h.renderFrames("root", 3);
+    };
+    ASSERT_EQ(areaNode("ds", "a")->Size.x, 0.0f);
+    const float before = areaNode("ds", "rest")->Pos.x;
+    drag(200.0f);
+    EXPECT_FLOAT_EQ(areaNode("ds", "rest")->Pos.x, before);
+    run(R"(assert(ds:loadLayout({ split = "left", ratio = 0.3, { split = "left", ratio = 0.5, "a", "b" }, "rest" })))");
+    m_h.renderFrames("root", 4);
+    const float roomy = areaNode("ds", "rest")->Pos.x;
+    drag(100.0f);
+    EXPECT_GT(areaNode("ds", "rest")->Pos.x, roomy + 50.0f);
     EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
 }
 

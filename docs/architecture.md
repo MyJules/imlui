@@ -641,10 +641,13 @@ take the GL context, and a browser the WebGL one. The window then starts its ren
    A minimized window, or a phone's app whose surface is gone while it is in the background, is none of these.
 2. *Starting again.* `RenderBackend::restart()` makes a new device or context (the same API) and ImGui's backends for it.
    ImGui uploads the fonts again, and makes the secondary windows again. The window's reset callback has the Engine clear
-   the `ImageCache` (the images' pixels were only on the GPU), so they are decoded again.
+   the `ImageCache` (the images' pixels were only on the GPU), so they are decoded again. A field being edited keeps its
+   on-screen keyboard or IME (`installTextInput` has ImGui tell the new backend of it).
 3. *Trying again.* The first try is at once, the next ones after pauses of 0.25 s up to 4 s (`Window::recoveryPause`).
    `Window::background()` is true meanwhile, so the app renders nothing. After `Window::maxRecoveries` tries the window logs
-   an error and closes: `onQuit` runs and the storage is saved. A renderer that runs for 10 s starts the count again.
+   an error and closes: `onQuit` runs and the storage is saved. A renderer that isn't lost for
+   10 s (an idle app's too), or until the app goes to the background, starts the count again.
+   Input during a pause is dropped, and what was held down before it is let go, as when the app loses the focus.
 
 In a browser the app waits for its context for as long as the page is open, and the page shows "Reload the page" after
 three seconds (`Module.onGraphicsLost`). `native.injectDeviceLoss` simulates a loss.
@@ -777,6 +780,10 @@ modal drawer, the snackbars) are `NoDocking`.
   central node until the next `NewFrame`, which docking the window then reads (a use after free; the merge may delete
   the target area too, which is then looked up again). Before each `Window`'s `Begin`, `imgui::repairDockRoots()`
   points every dock root back at live nodes, for a window that left an area earlier in the frame.
+- **Small dock spaces.** ImGui gives the areas of a dock space (or of a share of one) smaller than its separators no
+  size, and asserts on it when a window shows in one or the splitter beside them is dragged. `repairDockRoots()` gives
+  every split at least a pixel, and holds a splitter (`NoResizeX` / `NoResizeY`) while areas split along its axis
+  beside it are squeezed to nothing. Areas with a size are left as they are.
 - **Size.** A docked window (`IsWindowDocked`, kept from its last frame) gets no auto-resize and lays its content out
   in its region, like a sized window.
 - **Saving.** There is no `imgui.ini` (`IniFilename` is null, and imlui's windows are `NoSavedSettings`): ImGui saves
@@ -1473,7 +1480,7 @@ build (`imlui.lua.resources`).
 
 - every `.lua` file in the mounted prefixes, except those in `EngineConfig::unscannedPrefixes`,
 - every resource the current Lua state read or loaded, and every name it looked for and didn't find (the candidates
-  of a `require`, `ui.resource.exists`), so creating such a file reloads,
+  of a `require`, `ui.resource.exists`, a `ui.resource.read` that failed), so creating such a file reloads,
 - the current theme's fonts.
 
 `defaultConfig` puts `app` in `unscannedPrefixes` for a script given on the command line: its folder may be any folder
@@ -1593,7 +1600,7 @@ So before a font goes to the atlas, `checkFont` (module `imlui.theme.font_check`
 - what ImGui does with the result: a positive font height, glyph boxes that fit the atlas at the largest text size, no outline above the baseline
   when the box ends below it;
 - CFF charstrings, run through a private copy of stb_truetype (the `stb_truetype` wrapper) whose asserts are recorded
-  instead of aborting.
+  instead of aborting, once their work was counted: nested subroutines can make a few bytes run for hours.
 
 The verdict is cached per font data. A damaged font is reported like a missing one and the built-in face is used.
 Details, including why it mirrors stb_truetype's parser rather than sandboxing it, are in `imlui.theme.font_check`.
@@ -1630,7 +1637,9 @@ Lua sees resources in several ways (`imlui.lua.resources`):
   (OpenGL or SDL_GPU) creates the texture before the first frame that draws it, so no graphics call happens outside
   the backend, and images work the same on both renderers.
 - Once uploaded, `collect()` frees the CPU copy, so an image costs its pixels once, on the GPU.
-- A failure (missing file, not an image) is cached too and reported once.
+- A failure (missing file, not an image) is cached too and reported once. One that may pass (reading or decoding threw,
+  such as for want of memory) is tried again when the image is drawn 1, 5 and 25 s later (`ImageCache::retryDelays`),
+  then kept.
 
 **Async decoding.** `ImageCache::setAsync(true)` moves decoding to the background pool's decode lane
 (`BackgroundLane::Decodes`, newest request first). `get()` then returns an image that is `loading()` at once. The main
@@ -1663,7 +1672,9 @@ decodes are done, for tests and tools without a frame loop. The default is synch
   `EvictionGivesTheMemoryBack` measures it: 30 decoded 1920 x 620 images (+136 MiB private bytes) released by the
   idle time bring the process back within a few MiB of where it was.
 - `decodeImage` rejects an image too large to decode safely (`maxImageBytes`, half that for progressive JPEGs,
-  16-bit and interlaced PNGs) from its header, before decoding (details: `imlui.image.decode`).
+  16-bit and interlaced PNGs) from its header, before decoding, and limits stb_image's allocations to what the size
+  in the header takes: a PNG's image data may inflate to any size, whatever the header says (details:
+  `imlui.image.decode`).
 - An image with a side longer than the device's textures can be fails with an error too (`setMaxTextureSize`, which the
   Engine connects to `Window::maxTextureSize()`). OpenGL says how long that is. SDL_GPU doesn't: 16384 for Direct3D 12 and
   Metal, and `GpuBackend` asks Vulkan itself the first time an image is longer than 2048.
@@ -2274,7 +2285,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `lua` | Lua 5.5 API (Lua is compiled as C++: C++ linkage), with its macros turned into real functions (including full userdata, user values, `rawgetp`/`rawsetp`, `raise`, `reservehash`, and `openbase`, `newstate(allocator, ud)` and `sethook` for sandboxes, `mainthread`, `liveRefs` (the live `ref()` references of a table, for the memory stats)); `newstate()` gives each state its own memory pool (the plain allocator under AddressSanitizer), `trimMemory(state, TrimOptions)` (see [Lua memory](#lua-memory)), `memoryStats` (`MemoryStats`), `heapBytes` (`collectgarbage("count")` in bytes), `getallocf`, `poisonUserdata` (under ASan, for a `newstate()` state: marks the bytes an object destroyed in place in a userdata left unaddressable until Lua frees it); `lua::Raised`, the C++ exception a Lua error is; `lua::Type` enum, `lua::ok`, `registryIndex`, ... Its own library, `imlui_lua`, which `imlui` links publicly and the resource tools use to evaluate manifests |
 | `lua.stack_guard` | `lua::StackGuard`: restores the stack top on a normal scope exit (not while a Lua error unwinds it) |
 | `imgui` | Re-exports the ImGui API subset that imlui uses (types, flags, `ImGui::` functions, the user-texture calls `RegisterUserTexture`/`UnregisterUserTexture`); macros become `constexpr` functions; `imgui::discardWindows` deletes windows nothing submits any more (ImGui has no call for it), `imgui::windowCount` |
-| `stb_image` | stb_image (PNG and JPEG only, from memory) in namespace `stbi`; the implementation is compiled in `external/imlui_stb_image.c` |
+| `stb_image` | stb_image (PNG and JPEG only, from memory) in namespace `stbi`, and `AllocationLimit`, the most bytes an allocation of a decode may have; the implementation is compiled in `external/imlui_stb_image.c` |
 | `stb_truetype` | A private, static copy of ImGui's stb_truetype (`imstb_truetype.h`) for `imlui.theme.font_check`, in namespace `stbtt`: `initFont`, `findGlyphIndex`, `getGlyphBox`, `getGlyphShape`, `freeShape`, and `AssertWatch`, which tells whether an `STBTT_assert` tripped (recorded in `errno` instead of aborting). ImGui's own copy is `STBTT_STATIC` inside `imgui_draw.cpp` and aborts on an assert, so this one is compiled separately |
 | `imlui.log` | spdlog behind a `std::format` API: `imlui::log::info(...)` (`trace` to `critical`), `write(level, msg, source)`, `addFileSink(path)` (any file name on Windows; false when it can't be opened; safe while other threads log), `setLevel`, `enabled(level)` (checked before formatting, also by Lua's `log.*` through `native.logEnabled`). The default sink is stderr; on Android, logcat (tag `imlui`) |
 | `imlui.platform.window` | `platform::Window` + `Window::Config`: SDL3 window, ImGui context, the ImGui platform backend and a `RenderBackend` (`create()` starts SDL and ImGui, `open(GraphicsApi)` makes the OS window with a renderer, falling back to the other one; `rendererDescription()`), refresh and content-scale callbacks, `waitEvents`, `postEmptyEvent`, `setScaledSize`, `refreshRate` (of the window's monitor, cached), `setTitleBarColors` (DWM on Windows: dark mode, caption and text colors), `setIcon` (RGBA pixels, through `imlui.platform.window_icon`; nothing on Android, which has no window icon), `setViewports` (ImGui's multi-viewports; turned on before the first `NewFrame` only), `setDocking` (ImGui's docking, applied at the next `beginFrame`), `setTitleBar` / `titleBar` (a borderless window for `titleBar = false`, its DWM shadow and rounded corners) and `setHitTest` (`SDL_SetWindowHitTest`), `minimize` / `maximize` / `restore` / `maximized` / `focused` / `size`, `safeArea` / `scaledSafeArea` (`SDL_GetWindowSafeArea`'s insets, see [Safe area](#safe-area)); on Android `setTitleBarColors` asks the activity for the system bars' icons (`androidSystemBarsCommand`) |
@@ -2300,7 +2311,7 @@ registry render through `RenderHost` (`imlui.types.render_host`), which the `Ren
 | `imlui.platform.process` | `executablePath()` (from the OS: `GetModuleFileNameW`, `/proc/self/exe`), `processArguments(argc, argv)` (`ProcessArguments`: the arguments as paths, from the UTF-16 command line on Windows when `argv` is the process's own, and whether it is) |
 | `imlui.platform.pref_path` | `prefPath(org, app, error)`: the per-user folder the OS gives an app, created when missing (`SDL_GetPrefPath`: `%APPDATA%\org\app` on Windows, `~/Library/Application Support/org/app` on macOS, `$XDG_DATA_HOME/org/app` elsewhere), for `imlui.storage` |
 | `imlui.platform.utf8` | `validUtf8(text)`, and `repairUtf8(text)`, which puts U+FFFD where `text` isn't UTF-8: for what refuses anything else (D-Bus, a storage name) |
-| `imlui.platform.atomic_file` | `replaceFileAtomically(target, temp, bytes)`: writes a temporary file in the target's folder, flushes it to the disk (`FlushFileBuffers`; `fsync`, `F_FULLFSYNC` on Apple) and renames it over the target (`MoveFileExW` with `MOVEFILE_REPLACE_EXISTING \| MOVEFILE_WRITE_THROUGH`; `rename`, then the folder flushed), so a crash or a power cut leaves the old file or the new one; on failure the temporary file is removed and the old file stays |
+| `imlui.platform.atomic_file` | `replaceFileAtomically(target, temp, bytes)`: writes a temporary file in the target's folder, flushes it to the disk (`FlushFileBuffers`; `fsync`, `F_FULLFSYNC` on Apple) and renames it over the target (`MoveFileExW` with `MOVEFILE_REPLACE_EXISTING \| MOVEFILE_WRITE_THROUGH`, again for about 150 ms while another program holds the target, `retryWhileHeld`; `rename`, then the folder flushed; the temporary file is made with mode 0600 and gets the target's before the rename), so a crash or a power cut leaves the old file or the new one; on failure the temporary file is removed and the old file stays |
 | `imlui.platform.file_dialogs` | The system's file dialogs (`SDL_ShowFileDialogWithProperties`), modal to the main window: `showFileDialog(FileDialogRequest, done)` (`done` on any thread, maybe inside the call), `abandonFileDialogs()` (late answers reach nobody), `fileDialogLocation(folder, name)`. SDL gets a number, not a pointer: the open dialogs, with the filter strings SDL reads until it answers, are in a store that is never destroyed. In a browser, the page's own picker in place of SDL's: the files chosen are copied to `/files/<n>/` in memory, as dropped ones are (`$imluiFiles`, `web/imlui.lib.js`), the oldest freed past 256 MB |
 | `imlui.platform.user_file` | The user's files, whole, by an absolute UTF-8 path or Android's `content://` URI (SDL opens those): `readUserFile`, `writeUserFile` (through `imlui.platform.atomic_file`, or in place where the folder takes no new file; in a browser, in memory and as a download), `userPathProblem` |
 | `imlui.platform.clipboard` | The system's clipboard, text only (SDL's): `clipboardText`, `setClipboardText`, `hasClipboardText`; `useClipboard()` gives it to ImGui's text fields (the `Window`, the test harness), `injectClipboard(on)` an in-memory one in its place (UI tests; always, without an SDL window), `handleClipboardEvent` a frame when it changed and a script asked about it |
@@ -2319,7 +2330,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.input.key_chord` | `tryParseKeyChord("Ctrl+Shift+R")`: a chord's text as an ImGui key chord, or why it isn't one (`std::expected`; the scripts' `shortcut()`); `parseKeyChord(text, what)`: the same for a dev hotkey (the memory overlay's, the fresh reload's), logged and 0 when it can't be read |
 | `imlui.input.keyboard` | The on-screen keyboard's state (namespace `imlui::keyboard`, see [On-screen keyboard](#on-screen-keyboard)): `Options` (`InputType`, `Capitalize`, `ImeAction`, password, multi-line, signed), `request` / `requested` (the active text input's, this frame), `requestShow` / `takeShowRequest`, `focusNext` / `takeFocusNext` / `hopping` (the Next action), `setPlatformInset` / `setPlatformShown` / `hiddenBySystem` (the platform), `inject` / `injected` (dp; `native.injectKeyboard`), `beginFrame` (after `NewFrame`: the frame's inset, the editing stopped after a system hide), `inset` / `visible`, `reset` |
 | `imlui.input.drop_input` | What another program drags over the app (namespace `imlui::drop`): `over`, `leave`, `dropped` (the platform, `native.injectDrop`), `waiting` and `take` (`DragDrop`, once a frame), `wantDrops` / `unwantDrops` / `setWantHandler` (whether the system lets the user drop) |
-| `imlui.input.pointer_input` | Pen and touch beyond ImGui's mouse (namespace `imlui::pointer`): fed by the platform and the injectors (`penMotion`, `penAxis`, `penButton`, `penTouch`, `penProximity`, `touch`, `pinch`), read per frame (`penSamples`: one `PenSample` per pen update, `Down`/`Move`/`Up` while touching and `Hover` in range above the tablet, `pen` (with distance, slider and tangential pressure), `lastPenDown`, `touchSamples`, `fingers`, `pinchScale`); what is fed while frame N is current belongs to frame N + 1, like ImGui's input queue; the events of frames on which nothing asked only leave their state (an element that comes into view gets no earlier input) |
+| `imlui.input.pointer_input` | Pen and touch beyond ImGui's mouse (namespace `imlui::pointer`): fed by the platform and the injectors (`penMotion`, `penAxis`, `penButton`, `penTouch`, `penProximity`, `touch`, `pinch`), read per frame (`penSamples`: one `PenSample` per pen update, `Down`/`Move`/`Up` while touching and `Hover` in range above the tablet, `pen` (with distance, slider and tangential pressure), `lastPenDown`, `touchSamples`, `fingers`, `pinchScale`); what is fed while frame N is current belongs to frame N + 1, like ImGui's input queue; the events of frames on which nothing asked only leave their state (an element that comes into view gets no earlier input), and each contact has its number (`PenState::press`, `Finger::press`), so an element hidden during a stroke sees that it ended though the pen or a finger is down again |
 
 ### Color (`src/imlui/color/`)
 
@@ -2406,7 +2417,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.widgets.rich_text` | `RichText`: a paragraph of spans with its links and its selection, kept by its `Text`. The layout is built when the content, the fonts or the width change; a frame draws the lines in view and hit-tests the links |
 | `imlui.widgets.button` | `button`, `buttonSize`, `iconButton`, `iconButtonSize` |
 | `imlui.widgets.selection` | `checkbox`, `radio`, `switchToggle`, `chip`, `segmented` |
-| `imlui.widgets.slider` | `slider`, `sliderSize`; shared with the Fluent slider: `checkedSliderFormat` (an invalid format reported once, as a script error), `formatSliderValue` (the value label's text), `snapToStep`, and the value logic `sliderRange` (+ `SliderRange`), `sliderDragTo`, `sliderFraction`, `sliderStops`, `sliderStopAt`, and `sliderKeys` (the keyboard of a focused slider) |
+| `imlui.widgets.slider` | `slider`, `sliderSize`; shared with the Fluent slider: `checkedSliderFormat` (an invalid format reported once, as a script error), `formatSliderValue` (the value label's text), `snapToStep`, `withoutBinaryNoise` (decimal steps as a decimal sum gives them, the spin box's too), and the value logic `sliderRange` (+ `SliderRange`), `sliderDragTo`, `sliderFraction`, `sliderStops`, `sliderStopAt`, and `sliderKeys` (the keyboard of a focused slider) |
 | `imlui.widgets.progress` | `progress` (linear), `circularProgress`, `spinnerArc` (its indeterminate arc), `refreshIndicator`/`refreshIndicatorSize` (Material 3's pull-to-refresh indicator) |
 | `imlui.widgets.field` | Shared text-field plumbing (`FieldFrame`, decoration, background, supporting text) |
 | `imlui.widgets.text_field` | `textField`, `textFieldSize`; the input logic, shared with the Fluent text box: `textFieldState` (+ `TextFieldState`: last frame's focus, the reveal toggle), `textFieldInput` (the input, single or multiline, password, click-to-focus), `textFieldContainerClick`, `textFieldTrailingButton`, `textFieldClaimHover`, `textFieldTrailingIcon` |

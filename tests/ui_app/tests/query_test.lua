@@ -92,3 +92,8 @@ end)
 test("a name with ; and [brackets] or a lone ] is one CTest", function(t)
     expect(t:count({ type = "Snackbar" })):eq(0)
 end)
+
+-- ctest runs each test by its id (--filter), which must come back as it was listed, in UTF-8.
+test("a name with more than ASCII: café, 日本", function(t)
+    expect(t:count({ type = "TextField" })):eq(1)
+end)

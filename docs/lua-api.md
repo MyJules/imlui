@@ -527,7 +527,7 @@ the script names the app, imlui finds the folder.
 | Function | Result |
 |---|---|
 | `ui.storage.read(name)` | The file's contents (a string, bytes as they are), `nil` when there is no such file, or `nil` and a message when it can't be read. |
-| `ui.storage.write(name, bytes)` | Replaces the file's contents with `bytes` (a string): `true`, or `false` and a message. **Atomic**: the bytes go to a temporary file, which is flushed to the disk and renamed over the old one, so a crash or a power cut leaves the old contents or the new ones, never a part. |
+| `ui.storage.write(name, bytes)` | Replaces the file's contents with `bytes` (a string): `true`, or `false` and a message. **Atomic**: the bytes go to a temporary file, which is flushed to the disk and renamed over the old one, so a crash or a power cut leaves the old contents or the new ones, never a part. On Windows a program that holds the file (a virus scanner, another instance of the app) is waited for, about 150 ms. |
 | `ui.storage.remove(name)` | Deletes the file: `true` (also when there was none), or `false` and a message. |
 | `ui.storage.exists(name)` | `true` when the file exists. |
 | `ui.storage.list()` | The names of the stored files, sorted, or `nil` and a message. |
@@ -1007,7 +1007,8 @@ the small icon `imlui_add_app`'s `NOTIFICATION_ICON` gives, and asks for the `no
 (see [Notifications](getting-started.md#notifications) in Getting started). On
 **Linux** imlui talks to the desktop's notification server (`org.freedesktop.Notifications` on the session D-Bus,
 through `libdbus-1.so.3` loaded at run time: no build dependency): the app's name and icon go with each notification,
-the tap is the notification's default action (most servers: a click on it), and a desktop without a session bus or a
+`text` is escaped for a server that reads markup in it (the capability `body-markup`), so `<b>` shows as `<b>`, the tap
+is the notification's default action (most servers: a click on it), and a desktop without a session bus or a
 notification server has none (`notify` returns `nil`).
 
 UI tests replace the platform with [`native.injectNotifications(true)`](#native) (nothing shows on the desktop), read
@@ -1177,7 +1178,7 @@ dateLocale {
 | `hour24` | the OS's, else `false` | The 24-hour clock. |
 | `timeSeparator` | `":"` | |
 | `am`, `pm` | `"AM"`, `"PM"` | |
-| `months`, `monthsShort` | English | 12 names. Short ones left out are the first three characters of `months`. |
+| `months`, `monthsShort` | English | 12 names. Short ones left out are the first three characters of `months`, more where two begin the same (`juin`, `juil`). |
 | `weekdays`, `weekdaysShort`, `weekdaysNarrow` | English | 7 names, from Sunday (as `os.date("*t").wday` counts). Short ones left out are the first three characters of `weekdays`, narrow ones (a calendar's columns) the first. |
 | `ok`, `cancel`, `clear`, `goToToday`, `enterTime`, `hour`, `minute`, `second` | `"OK"`, `"Cancel"`, `"Clear"`, `"Go to today"`, `"Enter time"`, `"Hour"`, `"Minute"`, `"Second"` | The words the popups show. |
 
@@ -1453,9 +1454,9 @@ Text { text = function() return loading.state == "pending" and "Loading..." or "
   `next`/`catch` made from it, makes `all` over it cancelled, and raises `"cancelled"` in an `await` on it (catchable
   with `pcall`). Cancelling a future that consumes others releases them: a source with one consumer (a `next`, an
   `await`, an `all`, a `timeout`, a `race`, a C++ method that took it) is cancelled with it; with two, once both let
-  go. A `timeout` that fires and a `race` that is decided release their inputs the same way. A C++ method that took
-  the future and cancels it (a C++ `withTimeout` or `race` does) cancels it outright. Cancelled futures are never
-  reported.
+  go. Dropping a consumer isn't letting go: a `next` nobody keeps and a future a C++ method dropped still count. A
+  `timeout` that fires and a `race` that is decided release their inputs the same way. A C++ method that took the future
+  and cancels it (a C++ `withTimeout` or `race` does) cancels it outright. Cancelled futures are never reported.
 - **Long-pending futures.** What a consumer that settled (a `timeout` that fired or was cancelled, a cancelled `next`,
   a decided `race`) left on a future still pending is dropped: a `setInterval` that calls `timeout(ready, 50)` for hours
   on a future that stays pending keeps about the handlers of the consumers still waiting, not one per call. The same
@@ -1470,7 +1471,8 @@ Text { text = function() return loading.state == "pending" and "Loading..." or "
 - **Hot reload.** Futures and coroutines belong to the Lua state and die with it. A C++ future that settles after a
   reload settles only on the C++ side; a C++ future that was waiting on a Lua future is cancelled.
 - `await` yields, so it works where a coroutine can yield: through `pcall`, `xpcall` and metamethods, not inside a
-  C function such as a `table.sort` comparator (that raises `attempt to yield across a C-call boundary`). An async
+  C function such as a `table.sort` comparator (that raises `attempt to yield across a C-call boundary`, and the future
+  isn't consumed; one that settled already needs no yield, so `await` returns its values there too). An async
   function's body must not call `coroutine.yield` itself (its future fails).
 
 ## Scaling and zoom

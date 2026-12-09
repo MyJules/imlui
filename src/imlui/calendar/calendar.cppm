@@ -106,8 +106,9 @@ struct Locale {
 [[nodiscard]] std::string formatDate(const Date& d, std::string_view pattern, const Locale& locale);
 /// The date a user typed, read leniently in the order of `locale.dateFormat`: any separators, one or two digits, a
 /// month's name (full, short, or its first three letters or more), without separators ("12072026"), without a year
-/// (`today`'s) or with a two-digit one (in the 100 years up to 20 years after `today`); "YYYY-MM-DD" always works.
-/// Nothing when it isn't a date.
+/// (`today`'s) or with a two-digit one (in the 100 years up to 20 years after `today`); "YYYY-MM-DD" always works. What
+/// formatDate() writes by that pattern is always read back (its date's year by the rules above). A word that is a
+/// weekday's and a month's name ("mar" in Spanish) is what gives a date. Nothing when it isn't a date.
 [[nodiscard]] std::optional<Date> parseDate(std::string_view text, const Locale& locale, const Date& today);
 /// What to type for `pattern`, as a hint: "MM/DD/YYYY".
 [[nodiscard]] std::string dateHint(std::string_view pattern);
@@ -293,6 +294,95 @@ std::optional<int> typedYear(std::string_view text, const Date& today) {
     return y;
 }
 
+std::string written(const Date& d, const std::vector<Piece>& pieces, const Locale& locale) {
+    std::string out;
+    const std::size_t month = monthNumber(d) - 1, weekday = static_cast<std::size_t>(weekdayOf(d));
+    for (const Piece& p : pieces) {
+        switch (p.letter) {
+        case 'd': out += p.count >= 2 ? std::format("{:02}", dayNumber(d)) : std::format("{}", dayNumber(d)); break;
+        case 'M':
+            if (p.count >= 4)
+                out += locale.months[month];
+            else if (p.count == 3)
+                out += locale.monthsShort[month];
+            else
+                out += p.count == 2 ? std::format("{:02}", month + 1) : std::format("{}", month + 1);
+            break;
+        case 'y':
+            if (p.count == 2)
+                out += std::format("{:02}", yearOf(d) % 100);
+            else
+                out += p.count >= 3 ? std::format("{:04}", yearOf(d)) : std::format("{}", yearOf(d));
+            break;
+        case 'E': out += p.count >= 4 ? locale.weekdays[weekday] : locale.weekdaysShort[weekday]; break;
+        default: out += p.text; break;
+        }
+    }
+    return out;
+}
+
+/// The date whose written() text `text` is: the names in it may hold anything (digits: "Tháng 3"), which its words and
+/// `numbers` alone don't tell.
+std::optional<Date> dateWritten(std::string_view text, const std::vector<std::string_view>& numbers,
+                                const std::vector<Piece>& pieces, const Locale& locale, const Date& today) {
+    // The date's three, and one in each name and in the pattern's own text: a pasted page isn't tried for each of its.
+    constexpr std::size_t maxNumbers = 6;
+    const auto has = [&](char letter) { return std::ranges::contains(pieces, letter, &Piece::letter); };
+    if (numbers.size() > maxNumbers || !has('d') || !has('M')) return std::nullopt;
+    std::vector<int> years;
+    if (has('y')) {
+        for (const std::string_view n : numbers)
+            if (const auto y = typedYear(n, today); y && checked(*y, 1, 1)) years.push_back(*y);
+    } else {
+        years.push_back(yearOf(today));
+    }
+    for (int d = 1; d <= 31; ++d) {
+        if (!text.contains(std::format("{}", d))) continue;
+        for (const int y : years)
+            for (int m = 1; m <= 12; ++m)
+                if (const auto date = checked(y, m, d); date && written(*date, pieces, locale) == text) return date;
+    }
+    return std::nullopt;
+}
+
+/// The date of the typed `numbers` in the pattern's order, and of the month a word named, if any.
+std::optional<Date> dateTyped(std::vector<std::string_view> numbers, std::optional<int> month,
+                              const std::vector<Piece>& pieces, const Date& today) {
+    std::string order = orderOf(pieces);
+    if (month) std::erase(order, 'M');
+
+    // One number of 8 (or 6) digits holds all three, in their order.
+    std::array<std::string_view, 3> parts;
+    if (!month && numbers.size() == 1 && (numbers[0].size() == 8 || numbers[0].size() == 6)) {
+        std::size_t at = 0;
+        const std::size_t yearDigits = numbers[0].size() - 4;
+        const std::string_view all = numbers[0];
+        numbers.clear();
+        for (std::size_t i = 0; i < 3; ++i) {
+            const std::size_t n = order[i] == 'y' ? yearDigits : 2;
+            parts[i] = all.substr(at, n);
+            at += n;
+        }
+        numbers.assign(parts.begin(), parts.end());
+    }
+    if (numbers.size() + 1 == order.size()) std::erase(order, 'y'); // no year typed
+    if (numbers.size() != order.size()) return std::nullopt;
+    // The year first, whatever the locale: "2026-12-07".
+    if (numbers.size() == 3 && numbers[0].size() == 4) order = "yMd";
+
+    int y = yearOf(today), d = 0;
+    for (std::size_t i = 0; i < numbers.size(); ++i) {
+        std::optional<int> v;
+        if (order[i] == 'y')
+            v = typedYear(numbers[i], today);
+        else if (numbers[i].size() <= 2)
+            v = digits(numbers[i], 0, numbers[i].size());
+        if (!v) return std::nullopt;
+        (order[i] == 'y' ? y : order[i] == 'M' ? month.emplace(0) : d) = *v;
+    }
+    return checked(y, month.value_or(0), d);
+}
+
 } // namespace
 
 bool supported(const Date& d) { return d.ok() && minDate <= d && d <= maxDate; }
@@ -355,30 +445,7 @@ std::optional<Date> gridDay(const Month& m, int firstWeekday, int row, int colum
 }
 
 std::string formatDate(const Date& d, std::string_view pattern, const Locale& locale) {
-    std::string out;
-    const std::size_t month = monthNumber(d) - 1, weekday = static_cast<std::size_t>(weekdayOf(d));
-    for (const Piece& p : piecesOf(pattern)) {
-        switch (p.letter) {
-        case 'd': out += p.count >= 2 ? std::format("{:02}", dayNumber(d)) : std::format("{}", dayNumber(d)); break;
-        case 'M':
-            if (p.count >= 4)
-                out += locale.months[month];
-            else if (p.count == 3)
-                out += locale.monthsShort[month];
-            else
-                out += p.count == 2 ? std::format("{:02}", month + 1) : std::format("{}", month + 1);
-            break;
-        case 'y':
-            if (p.count == 2)
-                out += std::format("{:02}", yearOf(d) % 100);
-            else
-                out += p.count >= 3 ? std::format("{:04}", yearOf(d)) : std::format("{}", yearOf(d));
-            break;
-        case 'E': out += p.count >= 4 ? locale.weekdays[weekday] : locale.weekdaysShort[weekday]; break;
-        default: out += p.text; break;
-        }
-    }
-    return out;
+    return written(d, piecesOf(pattern), locale);
 }
 
 std::string dateHint(std::string_view pattern) {
@@ -395,61 +462,44 @@ std::string dateHint(std::string_view pattern) {
 
 std::optional<Date> parseDate(std::string_view text, const Locale& locale, const Date& today) {
     const std::vector<Piece> pieces = piecesOf(locale.dateFormat);
-    std::string order = orderOf(pieces);
 
-    // The words: a month's name, or ones that say nothing (a weekday, the pattern's own text).
+    // The words: a month's name, or ones that say nothing (a weekday's, the pattern's own text).
     const auto ignored = [&](std::string_view word) {
-        const std::string w = folded(word);
-        for (std::size_t i = 0; i < 7; ++i)
-            if (w == folded(locale.weekdays[i]) || w == folded(locale.weekdaysShort[i])) return true;
-        return std::ranges::any_of(pieces, [&](const Piece& p) {
-            return p.letter == 0 &&
-                   std::ranges::any_of(tokensOf(p.text), [&](const Token& t) { return folded(t.text) == w; });
-        });
+        const auto in = [w = folded(word)](std::string_view name) {
+            return std::ranges::any_of(tokensOf(name), [&](const Token& t) { return folded(t.text) == w; });
+        };
+        return std::ranges::any_of(locale.weekdays, in) || std::ranges::any_of(locale.weekdaysShort, in) ||
+               std::ranges::any_of(pieces, [&](const Piece& p) { return p.letter == 0 && in(p.text); });
     };
-    std::optional<int> month;
+    std::optional<int> month, maybe; // `maybe`: named by a word that may be a weekday too
+    bool words = true;               // each is one of these, and one month is named at most
     std::vector<std::string_view> numbers;
     for (const Token& t : tokensOf(text)) {
         if (t.number) {
             numbers.push_back(t.text);
-        } else if (!ignored(t.text)) {
-            const std::optional<int> named = monthNamed(t.text, locale);
-            if (!named || month) return std::nullopt;
+            continue;
+        }
+        const std::optional<int> named = monthNamed(t.text, locale);
+        if (ignored(t.text)) {
+            if (!maybe) maybe = named;
+        } else {
+            words = words && named && !month;
             month = named;
         }
     }
-    if (month) std::erase(order, 'M');
-
-    // One number of 8 (or 6) digits holds all three, in their order.
-    std::array<std::string_view, 3> parts;
-    if (!month && numbers.size() == 1 && (numbers[0].size() == 8 || numbers[0].size() == 6)) {
-        std::size_t at = 0;
-        const std::size_t yearDigits = numbers[0].size() - 4;
-        const std::string_view all = numbers[0];
-        numbers.clear();
-        for (std::size_t i = 0; i < 3; ++i) {
-            const std::size_t n = order[i] == 'y' ? yearDigits : 2;
-            parts[i] = all.substr(at, n);
-            at += n;
-        }
-        numbers.assign(parts.begin(), parts.end());
+    std::optional<Date> date;
+    if (words && (month || !maybe)) {
+        date = dateTyped(numbers, month, pieces, today);
+    } else if (words) {
+        // The weekday first only where the pattern has one, and the month as a number.
+        const bool weekday = std::ranges::contains(pieces, 'E', &Piece::letter) &&
+                             std::ranges::any_of(pieces, [](const Piece& p) { return p.letter == 'M' && p.count < 3; });
+        date = dateTyped(numbers, weekday ? std::nullopt : maybe, pieces, today);
+        if (!date) date = dateTyped(numbers, weekday ? maybe : std::nullopt, pieces, today);
     }
-    if (numbers.size() + 1 == order.size()) std::erase(order, 'y'); // no year typed
-    if (numbers.size() != order.size()) return std::nullopt;
-    // The year first, whatever the locale: "2026-12-07".
-    if (numbers.size() == 3 && numbers[0].size() == 4) order = "yMd";
-
-    int y = yearOf(today), d = 0;
-    for (std::size_t i = 0; i < numbers.size(); ++i) {
-        std::optional<int> v;
-        if (order[i] == 'y')
-            v = typedYear(numbers[i], today);
-        else if (numbers[i].size() <= 2)
-            v = digits(numbers[i], 0, numbers[i].size());
-        if (!v) return std::nullopt;
-        (order[i] == 'y' ? y : order[i] == 'M' ? month.emplace(0) : d) = *v;
-    }
-    return checked(y, month.value_or(0), d);
+    if (date && written(*date, pieces, locale) == text) return date;
+    const std::optional<Date> exact = dateWritten(text, numbers, pieces, locale, today);
+    return exact ? exact : date;
 }
 
 std::string formatTime(const Time& t, const Locale& locale, bool seconds) {
@@ -484,6 +534,8 @@ std::optional<Time> parseTime(std::string_view text, const Locale& locale) {
             continue;
         }
         const std::string w = folded(t.text);
+        if (std::ranges::any_of(tokensOf(locale.timeSeparator), [&](const Token& s) { return folded(s.text) == w; }))
+            continue; // "14 h 30"
         const bool isAm = w == "am" || w == "a", isPm = w == "pm" || w == "p";
         if (pm || (!isAm && !isPm)) return std::nullopt;
         pm = isPm;

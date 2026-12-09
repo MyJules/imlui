@@ -436,6 +436,10 @@ const std::shared_ptr<LuaFunction::Life>& LuaFunction::lifeOf(lua::State* state)
         return cache.life;
     }
     lua::pop(state); // none yet, or a script put something else there: a new token
+    if (lua::closing(state)) { // too late for one: it would never be finalized, and the handles never expire
+        cache = {std::make_shared<Life>()};
+        return cache.life;
+    }
     // The metatable first: once the userdata holds the pointer it must get its finalizer without another allocation
     // (which could raise) in between.
     lua::createtable(state, 0, 2);

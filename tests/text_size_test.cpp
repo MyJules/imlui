@@ -353,3 +353,32 @@ TEST_F(TextSizeTest, TheFacesOnLinesGoWithTheirFace) {
     useFontSet({});
     EXPECT_EQ(ImGui::GetIO().Fonts->Fonts.Size, before);
 }
+
+// Text under half a pixel, by its `size` or by the zoom and the fontScale, is drawn and measured at one pixel as
+// ImGui's own text is: ImGui asserts on a font size it rounds to 0. Too long for its box, so it is cut too.
+TEST_F(TextSizeTest, TextUnderAPixelIsAPixelLarge) {
+    for (const auto& [size, zoom, scale] : {std::tuple{0.25f, 1.0f, 1.0f}, std::tuple{3.0f, 0.5f, 0.25f}}) {
+        SCOPED_TRACE(std::format("size {} at zoom {}, fontScale {}", size, zoom, scale));
+        apply(std::format("theme {{ fontScale = {} }}", scale));
+        setZoom(zoom);
+        reapplyTheme();
+        {
+            const TextSizeScope sized{size};
+            EXPECT_EQ(fontPixels(TextStyle::BodyMedium), 1.0f);
+            EXPECT_EQ(linePixels(TextStyle::BodyMedium), 1.0f);
+        }
+        run(std::format(R"(
+            local long = string.rep("word", 200)
+            root = Column {{
+                Text {{ text = long, size = {0}, width = 24 }},
+                Text {{ text = long, size = {0}, width = 24, wrap = true }},
+                Text {{ text = long, size = {0} }},
+                Text {{ size = {0}, width = 24, spans = {{ {{ "code", code = true }}, {{ text = long }} }} }},
+                Text {{ width = 24, spans = {{ {{ text = "a" }}, {{ text = long, size = {0} }} }} }},
+            }})",
+                        size));
+        m_h.renderFrames("root", 3);
+        EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
+    }
+    setZoom(1.0f);
+}

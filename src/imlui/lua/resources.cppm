@@ -25,8 +25,9 @@ export namespace imlui::luaui {
 ///    path-free: its Lua comes from its resources only, so a mistyped `require "Buton"` is a "module not found"
 ///    error listing the resources looked for, never a stray `Buton.lua` from the working folder run in `_G` or a
 ///    planted `Buton.dll`. `package.preload` still works, for modules a host registers from C++.
-/// `resources` must outlive the state. When `loaded` is given, the full name of every resource the state reads or
-/// loads is added to it (the engine watches them for hot reload); it must outlive the state too.
+/// `resources` must outlive the state. When `loaded` is given, the full name of every resource the state reads,
+/// loads or looks for, found or not, is added to it (the engine watches them for hot reload); it must outlive the state
+/// too.
 void registerResources(lua::State* state, const Resources& resources, std::set<std::string>* loaded = nullptr);
 
 } // namespace imlui::luaui
@@ -82,11 +83,11 @@ int guarded(lua::State* state, const Work& work) {
 
 std::string quotedName(std::string_view name) { return "'" + std::string{name} + "'"; }
 
-/// Loads `code`, the text of resource `name` (a full, normalized name), as a text chunk named `@name`, with the
-/// table at `envIndex` (0: none) as its environment. Pushes the function, or nil and a message; returns the number
-/// of values pushed. Loading is protected (lua_load returns its errors), so only a memory error raises.
-int loadCode(lua::State* state, const Context& ctx, const std::string& name, const ResourceData& code, int envIndex) {
-    remember(ctx, name);
+/// Loads `code`, the text of resource `name` (a full, normalized name, which the caller remembered), as a text chunk
+/// named `@name`, with the table at `envIndex` (0: none) as its environment. Pushes the function, or nil and a message;
+/// returns the number of values pushed. Loading is protected (lua_load returns its errors), so only a memory error
+/// raises.
+int loadCode(lua::State* state, const std::string& name, const ResourceData& code, int envIndex) {
     const std::string chunkName = "@" + name;
     if (lua::loadbufferx(state, code.text(), chunkName.c_str(), "t") != lua::ok) { // Lua copies the text it needs
         lua::pushnil(state);
@@ -105,9 +106,10 @@ int loadCode(lua::State* state, const Context& ctx, const std::string& name, con
 int loadChunk(lua::State* state, const Context& ctx, std::string_view name, int envIndex) {
     const auto canonical = normalizeName(name);
     if (!canonical) return fail(state, "invalid resource name " + quotedName(name));
+    remember(ctx, *canonical); // whether or not it exists: creating it reloads
     const auto code = ctx.resources->read(*canonical);
     if (!code) return fail(state, "resource " + quotedName(*canonical) + " not found");
-    return loadCode(state, ctx, *canonical, *code, envIndex);
+    return loadCode(state, *canonical, *code, envIndex);
 }
 
 /// A module findModule found: its full name and its code.
@@ -155,9 +157,9 @@ int readFn(lua::State* state) {
         const Context ctx = context(state);
         const auto canonical = normalizeName(name);
         if (!canonical) return fail(state, "invalid resource name " + quotedName(name));
+        remember(ctx, *canonical); // whether or not it exists, as in existsFn
         const auto bytes = ctx.resources->read(*canonical);
         if (!bytes) return fail(state, "resource " + quotedName(*canonical) + " not found");
-        remember(ctx, *canonical);
         return pushValues(state, {bytes->text()}); // a copy
     });
 }
@@ -203,7 +205,7 @@ int loadModuleFn(lua::State* state) {
         std::string tried;
         const auto found = findModule(ctx, module, folder, tried);
         if (!found) return fail(state, tried);
-        if (loadCode(state, ctx, found->name, found->code, 0) != 1) { // nil, message: false, message
+        if (loadCode(state, found->name, found->code, 0) != 1) { // nil, message: false, message
             lua::pushboolean(state, false);
             lua::insert(state, -3);
             lua::remove(state, -2);
@@ -220,7 +222,7 @@ int search(lua::State* state, std::string_view module) {
     std::string tried;
     const auto found = findModule(ctx, module, "imlui:/", tried);
     if (!found) return pushValues(state, {tried});
-    if (loadCode(state, ctx, found->name, found->code, 0) != 1) // nil, message (loadCode's messages are strings)
+    if (loadCode(state, found->name, found->code, 0) != 1) // nil, message (loadCode's messages are strings)
         lua::error(state, "error loading module " + quotedName(module) + " from " + quotedName(found->name) +
                               ":\n\t" + std::string{lua::tostring(state, -1)});
     return pushValues(state, {found->name}) + 1;

@@ -267,6 +267,65 @@ TEST(ImageDecode, AllowsWidePngsAndInterlacedPngsHalfThePixels) {
     }
 }
 
+namespace {
+
+/// A whole `width` x `height` RGBA PNG whose image data inflates to `rawBytes` zeros, about a thousandth of that in the
+/// file: a zlib stream of one literal and matches of 258 bytes at distance 1, all in one fixed-Huffman block.
+std::string zerosPng(std::uint32_t width, std::uint32_t height, std::size_t rawBytes, int bitDepth = 8,
+                     bool interlaced = false) {
+    std::string data = "\x78\x01";
+    std::uint32_t buffer = 0;
+    int held = 0;
+    const auto bits = [&](std::uint32_t value, int count) { // least significant first
+        buffer |= value << held;
+        for (held += count; held >= 8; held -= 8, buffer >>= 8)
+            data += static_cast<char>(buffer & 0xFF);
+    };
+    bits(0b011, 3);      // the last block, fixed codes
+    bits(0b00001100, 8); // literal 0 (its code 00110000, the first bit first)
+    for (std::size_t done = 1; done < rawBytes; done += 258) {
+        bits(0b10100011, 8); // length 258 (code 11000101)
+        bits(0, 5);          // distance 1
+    }
+    bits(0, 7); // the end of the block
+    bits(0, 7); // to a whole byte
+    const auto be32 = [](std::size_t v) {
+        std::string out;
+        for (const int shift : {24, 16, 8, 0})
+            out += static_cast<char>((v >> shift) & 0xFF);
+        return out;
+    };
+    data += "sum."; // the checksums aren't checked
+    return pngHeader(width, height, bitDepth, interlaced) + be32(data.size()) + "IDAT" + data + "crc." + be32(0) +
+           "IEND" + "crc.";
+}
+
+} // namespace
+
+// stb_image inflates all the image data of a PNG before it looks at it, so a 1 x 1 PNG of 1 MB could take more than a
+// GB: what the decoder may allocate is limited by the size the header declares.
+TEST(ImageDecode, LimitsTheMemoryToWhatTheDeclaredSizeTakes) {
+    const auto decode = [](const std::string& png) {
+        return decodeImage(std::as_bytes(std::span{png.data(), png.size()}));
+    };
+    const DecodedImage bomb = decode(zerosPng(1, 1, std::size_t{64} << 20));
+    EXPECT_FALSE(bomb.ok());
+    EXPECT_EQ(bomb.error, "its data takes far more memory than 1 x 1 pixels do");
+    EXPECT_TRUE(bomb.rgba.empty());
+    EXPECT_EQ(bomb.width, 0);
+
+    // A limit of its own decode only: the next one has the memory its size takes, here 16-bit interlaced pixels, whose
+    // data is a bit longer than stb_image's first guess, so that its buffer doubles.
+    constexpr std::uint32_t side = 2048;
+    const DecodedImage heavy =
+        decode(zerosPng(side, side, std::size_t{side} * side * 8 + std::size_t{side} * 2, 16, true));
+    ASSERT_TRUE(heavy.ok()) << heavy.error;
+    EXPECT_EQ(heavy.rgba.size(), std::size_t{side} * side * 4);
+    // Data with something after the pixels (some encoders pad it) is still read.
+    EXPECT_TRUE(decode(zerosPng(1, 1, 100'000)).ok());
+    EXPECT_TRUE(decode(zerosPng(side, side, std::size_t{side} * side * 5)).ok());
+}
+
 // ------------------------------------------------------------------ sizes and fill modes
 
 TEST(ImageFill, SizesFromNaturalSizeScaleAndAspect) {
@@ -846,6 +905,87 @@ TEST(ImageCache, OutlivedByItsBackgroundDecodes) {
     for (int i = 0; i < 200 && backgroundTaskCount() > 0; ++i)
         std::this_thread::sleep_for(std::chrono::milliseconds{5});
     clearPosted();
+}
+
+namespace {
+
+/// A mount over tests/data whose reads run out of memory, `failures` of them, then work.
+class ShortOfMemoryMount final : public Mount {
+public:
+    explicit ShortOfMemoryMount(int failures) : m_failures{failures} {}
+    [[nodiscard]] std::optional<ResourceData> read(std::string_view path) const override {
+        ++m_reads;
+        if (m_reads <= m_failures) throw std::bad_alloc{};
+        return m_data.read(path);
+    }
+    [[nodiscard]] bool exists(std::string_view path) const override { return m_data.exists(path); }
+    [[nodiscard]] std::vector<std::string> list(std::string_view path) const override { return m_data.list(path); }
+    [[nodiscard]] std::optional<ResourceTime> modified(std::string_view path) const override {
+        return m_data.modified(path);
+    }
+    [[nodiscard]] std::string origin() const override { return "short of memory"; }
+    [[nodiscard]] int reads() const { return m_reads; }
+
+private:
+    DirectoryMount m_data{IMLUI_TEST_DATA_DIR};
+    int m_failures;
+    mutable std::atomic<int> m_reads = 0;
+};
+
+} // namespace
+
+// Reading or decoding an image may throw (no memory for it at that moment): the image fails with the reason, and is
+// tried again a few times, seconds apart, so that it doesn't stay broken until the app restarts.
+TEST(ImageCache, TriesAnImageThatThrewAgain) {
+    const std::string source = "app:/rgba_4x2.png";
+    for (const bool async : {false, true}) {
+        SCOPED_TRACE(async ? "in the background" : "in get()");
+        // Memory again for the second try; and never.
+        for (const int failures : {1, 1000}) {
+            test::HeadlessFrame h;
+            const auto mount = std::make_shared<ShortOfMemoryMount>(failures);
+            h.resources().mount("app:/", mount);
+            ImageCache& cache = h.images();
+            cache.setAsync(async);
+            // A frame that draws the image, `seconds` after the last one.
+            const auto frame = [&](double seconds) -> const ImageCache::Image& {
+                h.advanceTime(seconds);
+                h.renderFrame("nothing");
+                static_cast<void>(cache.get(source));
+                EXPECT_TRUE(cache.waitForPending());
+                return cache.get(source);
+            };
+            clearFrameRequests();
+            const ImageCache::Image& first = frame(0);
+            EXPECT_FALSE(first.ready());
+            EXPECT_FALSE(first.loading());
+            EXPECT_TRUE(first.error().starts_with("image 'app:/rgba_4x2.png': can't be read now (")) << first.error();
+            EXPECT_EQ(cache.failureCount(), 1u);
+            EXPECT_EQ(mount->reads(), 1);
+            clearPosted();
+            EXPECT_LE(secondsUntilFrame(), 60.0) << "an idle app renders the frame that tries again";
+
+            // Not on the next frames.
+            for (int i = 0; i < 5; ++i)
+                EXPECT_FALSE(frame(0.01).ready());
+            EXPECT_EQ(mount->reads(), 1);
+
+            for (int i = 0; i < 20; ++i)
+                static_cast<void>(frame(60));
+            if (failures == 1) {
+                EXPECT_TRUE(frame(0.01).ready()) << frame(0).error();
+                EXPECT_EQ(mount->reads(), 2);
+                EXPECT_EQ(cache.failureCount(), 0u);
+            } else {
+                EXPECT_FALSE(frame(0.01).ready());
+                EXPECT_EQ(mount->reads(), 4) << "a few times, not for ever";
+                EXPECT_EQ(cache.failureCount(), 1u);
+            }
+            luaui::clearErrors();
+            clearPosted();
+            clearFrameRequests();
+        }
+    }
 }
 
 // ------------------------------------------------------------------ idle eviction, and memory given back

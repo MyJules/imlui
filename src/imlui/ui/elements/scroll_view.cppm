@@ -219,7 +219,7 @@ private:
     ImVec2 m_contentOrigin{0.0f, 0.0f};   ///< last frame: where the content's (0, 0) is, unscrolled (ImGui coordinates)
     bool m_hovered = false;               ///< last frame: the view (or a window inside it) was hovered
     ImRect m_visible{};                   ///< last frame: the part of the view in sight (ImGui coordinates)
-    std::vector<std::uint64_t> m_fingers; ///< the fingers that landed on the view, in order
+    std::vector<std::uint64_t> m_fingers; ///< the fingers that landed on the view (pointer::Finger::press), in order
     /// The last pinch frame's fingers: their count (0: no pinch), centroid and mean distance to it.
     std::size_t m_pinchFingers = 0;
     ImVec2 m_pinchCenter{0.0f, 0.0f};
@@ -494,25 +494,26 @@ void ScrollView::pinch() {
     // The fingers that land on the view (in the part of it in sight last frame) are its own until they lift; a finger
     // elsewhere on the screen isn't part of its pinch.
     for (const pointer::TouchSample& t : pointer::touchSamples()) {
-        const auto it = std::ranges::find(m_fingers, t.id);
+        const auto it = std::ranges::find(m_fingers, t.press);
         if (t.phase == pointer::TouchPhase::Down) {
-            if (it == m_fingers.end() && m_visible.Contains(pointer::toImGui(t.x, t.y))) m_fingers.push_back(t.id);
+            if (it == m_fingers.end() && m_visible.Contains(pointer::toImGui(t.x, t.y))) m_fingers.push_back(t.press);
         } else if ((t.phase == pointer::TouchPhase::Up || t.phase == pointer::TouchPhase::Cancel) &&
                    it != m_fingers.end()) {
             m_fingers.erase(it);
         }
     }
     const std::span<const pointer::Finger> down = pointer::fingers();
-    std::erase_if(m_fingers,
-                  [&](std::uint64_t id) { return std::ranges::find(down, id, &pointer::Finger::id) == down.end(); });
+    std::erase_if(m_fingers, [&](std::uint64_t press) {
+        return std::ranges::find(down, press, &pointer::Finger::press) == down.end();
+    });
     // Two of them or more, on a press that landed on this view (the innermost zoomable one under it): their spread
     // zooms, their center pans.
     if (m_fingers.size() >= 2 && touch::zoomView() == m_windowId) {
         touch::takePress(m_windowId);
         std::vector<ImVec2> at;
         at.reserve(m_fingers.size());
-        for (const std::uint64_t id : m_fingers) {
-            const auto f = std::ranges::find(down, id, &pointer::Finger::id);
+        for (const std::uint64_t press : m_fingers) {
+            const auto f = std::ranges::find(down, press, &pointer::Finger::press);
             at.push_back(pointer::toImGui(f->x, f->y));
         }
         ImVec2 center{0.0f, 0.0f};

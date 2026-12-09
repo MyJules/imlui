@@ -1042,6 +1042,47 @@ TEST_F(LuaFutureTest, AHandlerOfACancelledAsyncFunctionCannotResumeIt) {
               "");
 }
 
+// An await inside a C function that can't yield (string.gsub's callback) raises, and leaves nothing of itself behind:
+// the future isn't consumed, and settling it doesn't wake the function from a later await.
+TEST_F(LuaFutureTest, AnAwaitThatCannotYieldLeavesNothingBehind) {
+    EXPECT_EQ(m_h->run(R"(
+        local inner, outer = future(), future()
+        local ok, err, woken
+        local task = async(function()
+            ok, err = pcall(string.gsub, "a", "a", function() return await(inner) end)
+            woken = { pcall(await, outer) }
+        end)()
+        assert(ok == false and err:find("attempt to yield across a C-call boundary", 1, true), tostring(err))
+        inner:resolve(1)
+        assert(woken == nil and task.state == "pending", "the first await's future woke the second await")
+        outer:resolve(2)
+        assert(woken[1] and woken[2] == 2 and task.state == "done")
+
+        -- Its future has no consumer: the next one that lets go cancels it.
+        local f = future()
+        async(function() pcall(string.gsub, "a", "a", function() return await(f) end) end)()
+        local g = f:next(function() end)
+        g:cancel()
+        assert(f.state == "cancelled", f.state)
+
+        -- The function doesn't count as waiting either: one that then yields by itself fails.
+        local y = async(function()
+            pcall(string.gsub, "a", "a", function() return await(future()) end)
+            coroutine.yield()
+        end)()
+        assert(y.state == "failed" and y.error:find("coroutine.yield", 1, true), y.state)
+        y:catch(function() end)
+
+        -- A settled future needs no yield: await returns its value there too.
+        local done = future()
+        done:resolve("b")
+        local r = async(function() return (string.gsub("a", "a", function() return await(done) end)) end)()
+        assert(r.value == "b")
+    )"),
+              "");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
 TEST_F(LuaFutureTest, NextAndCatchChain) {
     test::PostWaiter posts;
     ASSERT_EQ(m_h->run(R"(
@@ -1698,6 +1739,22 @@ TEST_F(LuaFutureTest, AllIsCancelledByAnInputAndReleasesItsInputs) {
         local x = all({ kept, alone, 3 })
         assert(x:cancel())
         assert(kept.state == "pending" and alone.state == "cancelled")
+    )"),
+              "");
+}
+
+// Dropping a future isn't letting go of it, on either side: a `next` nobody keeps and a C++ Future a method dropped
+// still count as consumers, so another consumer that lets go doesn't cancel the source.
+TEST_F(LuaFutureTest, ADroppedConsumerStillCounts) {
+    EXPECT_EQ(m_h->run(R"(
+        for _, drop in ipairs { function(f) f:next(function() end) end, function(f) w:glance(f) end } do
+            local f = future()
+            drop(f)
+            collectgarbage()
+            f:next(function() end):cancel()
+            assert(f.state == "pending", f.state)
+            f:resolve(1)
+        end
     )"),
               "");
 }

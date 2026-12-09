@@ -88,14 +88,13 @@ include(GoogleTest)
 # the rest by default.
 set(leak_suite "LeakChurnTest.*:LeakRandomChurnTest.*")
 set(churn_seeds "Seeds/LeakRandomChurnSeed.*")
-# The window icon's tests (window_icon_test.cpp) open a window: label `gl`, as the smoke tests below. Windows only.
-set(window_suite "WindowIconTest.*")
+# The tests of a window's icon (window_icon_test.cpp, Windows only) and of its renderer starting again
+# (window_recovery_test.cpp) open a window: label `gl`, as the smoke tests below.
+set(window_suite "WindowIconTest.*:WindowRecoveryTest.*")
 gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "-${leak_suite}:${churn_seeds}:${window_suite}")
 gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "${leak_suite}" PROPERTIES LABELS leak)
-if(WIN32)
-    gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "${window_suite}"
-                         PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
-endif()
+gtest_discover_tests(imlui_tests DISCOVERY_MODE PRE_TEST TEST_FILTER "${window_suite}"
+                     PROPERTIES LABELS gl TIMEOUT 120 RUN_SERIAL ON)
 # The churn's seeds come from IMLUI_CHURN_SEED, which ctest must read each time it runs: churn_seeds.cmake asks the
 # executable for them. (gtest_discover_tests caches the list.) Per configuration with a multi-config generator, as the
 # executable's path differs.

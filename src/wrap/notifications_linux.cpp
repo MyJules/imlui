@@ -90,6 +90,7 @@ struct DBusApi {
     void (*messageUnref)(DBusMessage*) = nullptr;
     DBusBool (*messageIsSignal)(DBusMessage*, const char*, const char*) = nullptr;
     DBusBool (*messageGetArgs)(DBusMessage*, DBusErrorData*, int, ...) = nullptr;
+    void (*freeStringArray)(char**) = nullptr;
     void (*messageIterInitAppend)(DBusMessage*, DBusIter*) = nullptr;
     DBusBool (*messageIterAppendBasic)(DBusIter*, int, const void*) = nullptr;
     DBusBool (*messageIterAppendFixedArray)(DBusIter*, int, const void*, int) = nullptr;
@@ -135,6 +136,7 @@ const DBusApi* dbusApi() {
                         loadFunction(lib, a.messageUnref, "dbus_message_unref") &&
                         loadFunction(lib, a.messageIsSignal, "dbus_message_is_signal") &&
                         loadFunction(lib, a.messageGetArgs, "dbus_message_get_args") &&
+                        loadFunction(lib, a.freeStringArray, "dbus_free_string_array") &&
                         loadFunction(lib, a.messageIterInitAppend, "dbus_message_iter_init_append") &&
                         loadFunction(lib, a.messageIterAppendBasic, "dbus_message_iter_append_basic") &&
                         loadFunction(lib, a.messageIterAppendFixedArray, "dbus_message_iter_append_fixed_array") &&
@@ -183,6 +185,7 @@ struct LinuxNotifications {
     std::map<std::uint32_t, std::string> ids; ///< the server's id -> the tag
     TapHandler onTap;
     std::string appName;
+    bool bodyMarkup = false;          ///< the server reads markup in the body (hasBodyMarkup())
     std::vector<unsigned char> image; ///< the icon, RGBA
     int imageWidth = 0, imageHeight = 0;
     std::thread listener;
@@ -411,6 +414,46 @@ bool serverPresent(const DBusApi& api, DBusConnection* connection) {
     return true;
 }
 
+/// Whether the server reads the body as markup (its capability `body-markup`), so that plain text must be escaped. One
+/// without it shows the body as it is, escapes too. Under the lock.
+bool hasBodyMarkup(const DBusApi& api, DBusConnection* connection) {
+    DBusMessage* call = api.messageNewMethodCall(service, objectPath, interfaceName, "GetCapabilities");
+    if (!call) return false;
+    DBusErrorHolder error{api};
+    DBusMessage* reply = api.connectionSendWithReplyAndBlock(connection, call, callTimeoutMs, error.get());
+    api.messageUnref(call);
+    char** names = nullptr;
+    int count = 0;
+    bool markup = false;
+    if (reply && api.messageGetArgs(reply, error.get(), typeArray, typeString, &names, &count, typeInvalid)) {
+        markup =
+            std::ranges::contains(std::span{names, static_cast<std::size_t>(count)}, std::string_view{"body-markup"},
+                                  [](const char* name) { return std::string_view{name}; });
+        api.freeStringArray(names);
+    } else {
+        log::warn("notifications: the server doesn't say what it can do ({})", error.message());
+    }
+    if (reply) api.messageUnref(reply);
+    return markup;
+}
+
+/// `text` for a body read as markup: what it shows is `text`.
+std::string escapeMarkup(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    for (const char c : text) {
+        if (c == '&')
+            out += "&amp;";
+        else if (c == '<')
+            out += "&lt;";
+        else if (c == '>')
+            out += "&gt;";
+        else
+            out += c;
+    }
+    return out;
+}
+
 } // namespace
 
 bool initialize(const AppIdentity& app, TapHandler onTap) {
@@ -443,6 +486,7 @@ bool initialize(const AppIdentity& app, TapHandler onTap) {
     if (!api->connectionGetUnixFd(connection, &fd) || ::pipe2(pipeFds.data(), O_CLOEXEC | O_NONBLOCK) != 0)
         return fail();
 
+    s.bodyMarkup = hasBodyMarkup(*api, connection);
     s.connection = connection;
     s.onTap = std::move(onTap);
     s.appName = app.displayName.empty() ? app.id : app.displayName;
@@ -479,7 +523,7 @@ bool show(const Notification& n) {
         args.basic(typeUint32, replaces);
         args.string("");      // app_icon: the image-data hint carries it
         args.string(n.title); // summary
-        args.string(n.text);  // body (plain: servers that read markup see none in most text)
+        args.string(s.bodyMarkup ? escapeMarkup(n.text) : n.text); // body
         args.container(typeArray, "s", [&] {
             args.string("default"); // the tap
             args.string("");

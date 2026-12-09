@@ -38,6 +38,7 @@ export module imlui.types.list_model;
 import std;
 
 import lua;
+import imlui.diag.cache_registry;
 import imlui.lua.errors;
 import imlui.lua.listeners;
 import imlui.platform.leak_report;
@@ -553,6 +554,10 @@ std::vector<lua::State*>& listeningStates() {
     static auto* const states = platform::newUntilExit<std::vector<lua::State*>>(); // never deleted, see above
     return *states;
 }
+
+const bool registeredListening =
+    diag::registerCache("listModel.listeningStates", diag::Bound::ownedByScript(),
+                        [](const auto&) { return diag::CacheSize{.entries = listeningStates().size()}; });
 
 /// Registry key of the userdata whose finalizer takes its state off listeningStates.
 constexpr const char* closeSentinelKey = "imlui.listmodel.listening";

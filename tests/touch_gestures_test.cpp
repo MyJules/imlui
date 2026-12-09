@@ -489,6 +489,34 @@ TEST_F(TouchGestureTest, PinchCountsOnlyFingersOnTheView) {
     check("s.clicks == 0");
 }
 
+// A view hidden during a pinch, the fingers lifted and down again beside it before it shows: they aren't on it any
+// more.
+TEST_F(TouchGestureTest, AHiddenViewForgetsTheFingersLiftedMeanwhile) {
+    run(std::string{zoomable} + " s.shown = true; sv.visible = function() return s.shown end");
+    frames(3);
+    const float below = m_h.instance<Probe>("probe")->max().y + 100.0f;
+    touchAt(1, "down", 100.0f, 200.0f);
+    frames(2);
+    touchAt(2, "down", 200.0f, 200.0f);
+    frames(2);
+    run("s.shown = false");
+    frames(2);
+    touchAt(1, "up", 100.0f, 200.0f);
+    touchAt(2, "up", 200.0f, 200.0f);
+    frames(3);
+    touchAt(1, "down", 100.0f, below);
+    touchAt(2, "down", 200.0f, below);
+    frames(2);
+    run("s.shown = true");
+    frames(2);
+    touchAt(2, "move", 300.0f, below);
+    frames(2);
+    check("s.zoom == 1 and s.changes == 0");
+    touchAt(2, "up", 300.0f, below);
+    touchAt(1, "up", 100.0f, below);
+    frames(2);
+}
+
 // A trackpad's pinch goes to the innermost element under the mouse that handles it: a Canvas with onGesture inside a
 // zoomable view gets it and the view doesn't zoom; beside the canvas the view zooms.
 TEST_F(TouchGestureTest, SystemPinchGoesToACanvasUnderTheMouse) {

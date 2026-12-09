@@ -246,6 +246,7 @@ TEST(MemoryStatsTest, RegistryCoversTheCaches) {
              "slider.reportedFormats",
              "errors.recorded",
              "fluent.pendingMotion",
+             "bottomSheet.open",
              "lua.functionsOwned",
              "lua.functionsOrphaned",
              "lua.functionsWeak",
@@ -265,6 +266,7 @@ TEST(MemoryStatsTest, RegistryCoversTheCaches) {
              "image.textures",
              "image.failures",
              "image.released",
+             "listModel.listeningStates",
          })
         EXPECT_TRUE(std::ranges::binary_search(names, std::string{expected})) << expected;
 

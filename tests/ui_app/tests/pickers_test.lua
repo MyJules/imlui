@@ -416,6 +416,16 @@ test("material: seconds and a step", function(t)
     t:type("05")
     t:click(part("at", "ok"))
     expect(pickers.time):eq("10:30:05")
+    -- Over half an hour too: round the hour's ends, to its whole steps.
+    for step, minute in pairs({ [45] = "45", [60] = "00", [1440] = "00" }) do
+        pickerProps.time = { minuteStep = step }
+        pickers.time = "10:20"
+        t:frames(2)
+        openTime(t)
+        t:press("Tab", "UpArrow")
+        t:click(part("at", "ok"))
+        expect(pickers.time, "minuteStep " .. step):eq("10:" .. minute)
+    end
 end)
 
 test("fluent: a time is picked in the list", function(t)

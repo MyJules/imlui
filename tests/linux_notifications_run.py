@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""A notification server on the session bus for one run of imlui_tests, whose LinuxNotifications tests show to it.
+"""A notification server on the session bus for imlui_tests, whose LinuxNotifications tests show to it: run twice, with
+a server that shows the text as it is and with one that reads markup in it.
 
     dbus-run-session -- python3 linux_notifications_run.py <imlui_tests>
 """
@@ -15,12 +16,17 @@ from gi.repository import GLib
 
 NAME = "org.freedesktop.Notifications"
 got = []
+capabilities = ["body"]
 
 
 class Server(dbus.service.Object):
     @dbus.service.method(NAME, out_signature="ssss")
     def GetServerInformation(self):
         return "test", "imlui", "1", "1.2"
+
+    @dbus.service.method(NAME, out_signature="as")
+    def GetCapabilities(self):
+        return capabilities
 
     @dbus.service.method(NAME, in_signature="susssasa{sv}i", out_signature="u")
     def Notify(self, app, replaces, icon, title, text, actions, hints, expire):
@@ -38,13 +44,21 @@ result = []
 
 def run():
     environment = {**os.environ, "IMLUI_TEST_NOTIFICATION_SERVER": "1"}
-    result.append(subprocess.run([sys.argv[1], "--gtest_filter=LinuxNotifications.*"], env=environment).returncode)
+    for more in [], ["body-markup"]:
+        capabilities.extend(more)
+        result.append(subprocess.run([sys.argv[1], "--gtest_filter=LinuxNotifications.*"], env=environment).returncode)
     GLib.idle_add(loop.quit)
 
 
 threading.Thread(target=run).start()
 loop.run()
-expected = [("imlui � test", "caf�", "é and �")]
+app = "imlui.test.notifications"
+expected = [
+    ("imlui � test", "caf�", "é and �"),
+    (app, "<b>", "a < b && <b>c</b>"),
+    ("imlui � test", "caf�", "é and �"),
+    (app, "<b>", "a &lt; b &amp;&amp; &lt;b&gt;c&lt;/b&gt;"),
+]
 if got != expected:
     print(f"the server got {got!a}, not {expected!a}")
-sys.exit(result[0] or got != expected)
+sys.exit(any(result) or got != expected)

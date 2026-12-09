@@ -261,6 +261,8 @@ void forward(ImGuiContext* ctx, ImGuiViewport* viewport, ImGuiPlatformImeData* d
     }
     wanted = want;
     if (backendSetImeData) backendSetImeData(ctx, viewport, data);
+    // The backend only stops what it started itself, not what ran before a lost renderer started again.
+    if (!want && imeWindow && SDL_TextInputActive(imeWindow)) SDL_StopTextInput(imeWindow);
 }
 
 /// ImGui's IME callback: the backend's, after the text input started with the field's properties.
@@ -402,7 +404,13 @@ void installTextInput(SDL_Window* window) {
         backendSetImeData = io.Platform_SetImeDataFn;
         io.Platform_SetImeDataFn = &setImeData;
     }
-    wanted = false;
+    // ImGui only tells of changes, and this backend may be another one than it told (a lost renderer started again with
+    // a field being edited): data no frame leaves, so the next one's is a change, with a field and without. The caret's
+    // place stays, as imlui.runtime.keyboard_reveal reads it.
+    ImGuiPlatformImeData& told = ImGui::GetCurrentContext()->PlatformImeData;
+    told.WantTextInput = true;
+    told.ViewportId = ~ImGuiID{0};
+    wanted = SDL_TextInputActive(window);
     applied.reset();
     withheld.reset();
     ownHideAt = 0;

@@ -112,6 +112,27 @@ TEST(Storage, AFailedReplaceKeepsTheOldContents) {
     EXPECT_EQ(entries(dir.path()), (std::vector<std::string>{"doc.txt"})) << "the temporary file is removed";
 }
 
+// A virus scanner, or another instance of the app reading the file, holds it for a moment: the write waits for it.
+TEST(Storage, WaitsForAFileHeldForAMoment) {
+    test::TempDir dir;
+    Storage s = storageIn(dir.path());
+    ASSERT_EQ(s.write("doc.txt", "old"), "");
+    std::string error = "not tried";
+    // Again when it fails: on a busy machine the thread may let go of the file later than it means to.
+    for (int i = 0; i < 5 && !error.empty(); ++i) {
+        test::FileLock lock{dir.path() / "doc.txt"};
+        if (!lock.locked()) GTEST_SKIP() << "the file can't be locked here";
+        const std::jthread holder{[&lock] {
+            std::this_thread::sleep_for(std::chrono::milliseconds{60});
+            lock.release();
+        }};
+        error = s.write("doc.txt", "new");
+    }
+    EXPECT_EQ(error, "");
+    EXPECT_EQ(s.read("doc.txt"), "new");
+    EXPECT_EQ(entries(dir.path()), (std::vector<std::string>{"doc.txt"}));
+}
+
 TEST(Storage, NamesArePlainFileNames) {
     const std::string tooLong(Storage::maxNameBytes + 1, 'x');
     for (const std::string_view bad : {std::string_view{""},

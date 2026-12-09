@@ -7,7 +7,9 @@
 // and N + 1) belongs to frame N + 1. The first query of a frame takes the events that belong to it; the frame's
 // samples (penSamples(), touchSamples()) are what arrived for it, the states (pen(), fingers()) what they left.
 // Nothing queries while no Canvas or zoomable view is on screen: the events of those frames then only leave their
-// state, so an element that comes into view gets no input from before it was there.
+// state, so an element that comes into view gets no input from before it was there. An element that was hidden during a
+// stroke tells by the press's number (PenState::press, Finger::press) whether the pen or finger down now is still the
+// one it followed.
 //
 // Positions are in window coordinates (ImGui's units, the main viewport's origin at 0, 0); toImGui() adds the main
 // viewport's position, which is where the window is with multi-viewports on.
@@ -29,6 +31,7 @@ enum class PenAxis { Pressure, TiltX, TiltY, Distance, Rotation, Slider, Tangent
 struct PenState {
     bool inProximity = false;  ///< near enough to the tablet to be tracked
     bool down = false;         ///< the tip (or the eraser) touches
+    std::uint64_t press = 0;   ///< the number of the last contact (a lift keeps it): another one is another stroke
     bool eraser = false;       ///< the eraser end is the one in use
     std::uint32_t buttons = 0; ///< bit n - 1 for button n held (1: the barrel button)
     float x = 0.0f, y = 0.0f;  ///< window coordinates
@@ -60,6 +63,7 @@ struct TouchSample {
     std::uint64_t id = 0;     ///< the finger, unique while it touches
     float x = 0.0f, y = 0.0f; ///< window coordinates
     float pressure = 1.0f;
+    std::uint64_t press = 0; ///< as Finger::press
 };
 
 /// A finger on the screen.
@@ -67,6 +71,7 @@ struct Finger {
     std::uint64_t id = 0;
     float x = 0.0f, y = 0.0f;
     float pressure = 1.0f;
+    std::uint64_t press = 0; ///< this touch's own number: an id is used again after the finger lifted, this isn't
 };
 
 // ---- feeding (the platform, the test tooling)
@@ -131,6 +136,7 @@ int nextFrame() { return ImGui::GetCurrentContext() ? ImGui::GetFrameCount() + 1
 
 struct Input {
     // fed
+    std::uint64_t presses = 0;      ///< the last number given to a contact (PenState::press, Finger::press)
     PenState penLive;               ///< the pen after every event fed so far
     bool penDirty = false;          ///< penLive changed since the last sample: a Move (or Hover) to emit
     std::uint64_t penDirtyTime = 0; ///< the event time of that change (events of one update share theirs)
@@ -181,9 +187,9 @@ void apply(std::vector<Finger>& fingers, const TouchSample& s) {
     const auto it = std::ranges::find(fingers, s.id, &Finger::id);
     if (s.phase == TouchPhase::Down || s.phase == TouchPhase::Move) {
         if (it == fingers.end()) {
-            fingers.push_back({s.id, s.x, s.y, s.pressure});
+            fingers.push_back({s.id, s.x, s.y, s.pressure, s.press});
         } else {
-            *it = {s.id, s.x, s.y, s.pressure};
+            *it = {s.id, s.x, s.y, s.pressure, s.press};
         }
     } else if (it != fingers.end()) {
         fingers.erase(it);
@@ -252,6 +258,7 @@ void penTouch(bool down, bool eraser, std::uint64_t time) {
     // the update before it.
     if (!down || s.penDirtyTime != time) flushPen(s);
     s.penDirty = false;
+    if (down && !s.penLive.down) s.penLive.press = ++s.presses;
     s.penLive.down = down;
     s.penLive.eraser = eraser;
     s.penLive.inProximity = true;
@@ -288,7 +295,9 @@ void penAxis(PenAxis axis, float value, std::uint64_t time) {
 
 void touch(TouchPhase phase, std::uint64_t id, float x, float y, float pressure) {
     Input& in = input();
-    const TouchSample sample{phase, id, x, y, std::isfinite(pressure) ? pressure : 1.0f};
+    const auto held = std::ranges::find(in.fingersLive, id, &Finger::id);
+    const std::uint64_t press = held != in.fingersLive.end() ? held->press : ++in.presses;
+    const TouchSample sample{phase, id, x, y, std::isfinite(pressure) ? pressure : 1.0f, press};
     apply(in.fingersLive, sample);
     push(in.touchPending, sample, nextFrame());
 }
@@ -310,7 +319,11 @@ ImVec2 toImGui(float x, float y) {
     return vp ? ImVec2{vp->Pos.x + x, vp->Pos.y + y} : ImVec2{x, y};
 }
 
-void reset() { input() = Input{}; }
+void reset() {
+    const std::uint64_t presses = input().presses; // these go on: an element may still hold one
+    input() = Input{};
+    input().presses = presses;
+}
 
 namespace {
 
