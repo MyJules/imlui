@@ -465,7 +465,7 @@ TEST_F(LuaWrapperTest, StringIdsTellStringsApart) {
 
 // tableStamp reads [1] from the array part (laid out apart from its tags since Lua 5.5) and the string keys from the
 // hash part: a write to either changes it, writing the old values back gives the old stamp (the same string objects:
-// `keep` holds 'a' while t doesn't, or the generational collector may free it, and the new 'a' would be another one).
+// `keep` holds 'a' while t doesn't, or the collector may free it, and the new 'a' would be another one).
 TEST_F(LuaWrapperTest, TableStampSeesTheFirstItemAndStringKeys) {
     const auto stamp = [&](std::string_view code) {
         run(code);

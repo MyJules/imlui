@@ -373,8 +373,8 @@ TEST_F(LuaLibraryTest, ScopedCallbacksGoWithTheirDelegate) {
         assert(ticks == 10, ticks .. " timers fired")
 
         -- Many more rebuilds: what the dropped delegates set up doesn't pile up.
-        -- (What stays is a plateau, whatever the number of rebuilds: 7 to 15 KB with the generational collector over 200
-        -- runs under load; 30 to 80 KB with Lua 5.5's incremental one.)
+        -- (What stays is a plateau, whatever the number of rebuilds: -3 to 13 KB with lua.newstate's collector over 180
+        -- runs under load; 30 to 80 KB with Lua 5.5's stock incremental settings.)
         local before = collectgarbage("count")
         rebuild(500)
         local grown = collectgarbage("count") - before

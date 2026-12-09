@@ -842,17 +842,28 @@ from size-class free lists in 64 KiB chunks, which come from the OS (`VirtualAll
 go back to it when a trim finds them empty (`VirtualFree`'s decommit, `madvise(MADV_DONTNEED)`). Larger ones go to the
 C heap.
 
-- **The collector runs in generational mode** (`lua_gc(L, LUA_GCGEN)` in `lua::newstate()`, so the Engine's state,
-  the headless harness's and the tests' alike; Lua's own parameters). A UI's garbage is mostly young: binding
-  values, the subtrees an `If`/`Loader`/delegate rebuilds, popups made again each time they open. Lua 5.5's
-  incremental mode (its default) let it pile up between cycles: the leak suite's popups scenario reached a 72.8 MB
-  Lua heap over 600 cycles around a live heap under 6 MB; generational mode keeps it at 6.7 MB, and the run is
-  faster (9.3 s instead of 13.3 s, debug). Measured with the release bench against incremental mode, interleaved:
-  steady frames, their max (no long major collection showed in 2000-frame runs), first frames and builds are the
-  same within the runs' spread, and `drop`'s peaks are the same (a bulk build pauses the collector either way,
-  below). A script may still switch (`collectgarbage("incremental")`). A state with an allocator of its own
-  (`lua::newstate(allocator, ud)`: the resource manifest's sandbox) keeps Lua's default, incremental; it has
-  `newstate()`'s panic and warning functions (`imlui_lua_newstate`: warnings off until `warn("@on")`).
+- **The collector is incremental, tuned: pause 130, step multiplier 400** (`tuneCollector` in `src/wrap/lua.cppm`,
+  for every `lua::newstate()` state: the Engine's, the headless harness's, the tests'). A cycle starts when the heap
+  reaches 1.3 times what the last one left, and does 4 units of work per word allocated, so it ends before the heap
+  grew much past that. A UI makes garbage on every frame (binding values, the subtrees an `If`/`Loader`/delegate
+  rebuilds, popups made again), and a dead element's box keeps its table for one more cycle (it is finalized first),
+  so each cycle leaves some behind: with Lua's own pause (250) the heap grew from cycle to cycle without end (and with
+  a pause of 200), at 130 it levels off at about twice the live heap. *Why not generational* (Lua 5.5's, which imlui
+  used before): it kept the heap low only while few elements lived; with thousands alive it grew (a `Loader`
+  rebuilding 60 `Text`s a frame beside 10 000 live elements: a 210 MB Lua heap around a 20 MB live one, still there
+  after the load stopped; with 100 000 alive, 750 MB → 1 GB in 30 000 frames), and each return from a major collection
+  to minor ones swept the whole heap in one go: frames of 100 to 400 ms. Measured over 100 000 frames each (release,
+  `ListView` of 100 000 card rows scrolled 3 rows a frame, and that `Loader`, beside 10 and 10 000 other live
+  elements): the heap stays in the same band in every 10 000-frame window (fling 13.6-18.0 MB, `Loader` 11.4-14.4 MB
+  at 10 000; 0.7-4 MB at 10), the longest frame 1.8 to 7.5 ms (generational: 18 to 317 ms), 100 000 live elements
+  138 MB level, longest 25 to 49 ms. Pause 120 and 140, step multiplier 300 and 500 level off too. *What it costs:*
+  more collector work for each byte a frame allocates while a large heap lives: building a 100 000-row Lua list
+  (`imlui_bench luarows`) 52 → 63 ms, `modelsparse`'s first frame 169 → 286 ms and its steady frame 0.37 → 0.61 ms,
+  the `Loader` page's p99 frame 0.65 → 1.32 ms (its mean 0.216 → 0.222 ms); the other bench scenes (builds, first,
+  steady and idle frames) and `drop`'s peaks are unchanged. A script may still switch
+  (`collectgarbage("generational")`). A state with an allocator of its own (`lua::newstate(allocator, ud)`: the
+  resource manifest's sandbox) keeps Lua's default collector; it has `newstate()`'s panic and warning functions
+  (`imlui_lua_newstate`: warnings off until `warn("@on")`).
 
 - `lua::trimMemory(state, options)` returns empty chunks to the OS when a lot of memory is free
   (`lua::TrimOptions`). The Engine calls it at the start of every rendered frame, outside every Lua call.

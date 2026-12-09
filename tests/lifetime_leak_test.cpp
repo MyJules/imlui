@@ -376,8 +376,8 @@ TEST_F(LifetimeLeakTest, ScopedWatchersOfManyKeysLeaveNothing) {
         round(40001)
         grew = collectgarbage("count") - before)");
     // What is left is the keys since the last sweep, whatever the number of instances, while unswept keys would take
-    // 9.5 MB here. With the generational collector (lua::newstate) nothing is left: -178 to -1 KB over 200 runs under
-    // load (Lua 5.5's incremental mode let it lag up to ~3 MB behind).
+    // 9.5 MB here. With lua::newstate's collector (incremental, pause 130) it is -13 to 15 KB over 180 runs under load
+    // (Lua 5.5's stock incremental settings let it lag up to ~3 MB behind).
     run("assert(grew < 1024, ('grew %.0f KB'):format(grew))");
 }
 
