@@ -424,7 +424,7 @@ test("material: seconds and a step", function(t)
         openTime(t)
         t:press("Tab", "UpArrow")
         t:click(part("at", "ok"))
-        expect(pickers.time, step):eq("10:" .. minute)
+        expect(pickers.time, "minuteStep " .. step):eq("10:" .. minute)
     end
 end)
 
