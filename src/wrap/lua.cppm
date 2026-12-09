@@ -72,8 +72,10 @@ enum class Type : int { None = -1, Nil, Boolean, LightUserData, Number, String, 
 /// A new state (luaL_newstate's panic and warning functions, warnings off until warn("@on")), nullptr when out of
 /// memory. Its memory comes from a pool of its own (small blocks from size-class free lists), which close() releases:
 /// the state is used by one thread at a time, like any Lua state. trimMemory() gives back what a peak left unused.
-/// Its collector runs in generational mode (LUA_GCGEN): a UI's garbage is mostly young (binding values, rebuilt
-/// subtrees), and Lua 5.5's incremental mode let it pile up to tens of times the live heap between cycles.
+/// Its collector is incremental, tuned (pause 130, step multiplier 400): a cycle starts when the heap reaches 1.3 times
+/// what the last one left and ends before it grew much more. Lua's own incremental parameters let a UI's garbage pile
+/// up without end, and generational mode, which kept it low, stopped the app for a whole-heap sweep (tens to hundreds
+/// of ms with thousands of elements alive) each time it went back from a major collection to minor ones.
 State* newstate();
 /// A state whose memory comes from `allocator` (called with `ud`), e.g. to cap a sandbox's memory: newstate()'s panic
 /// and warning functions (warnings off until warn("@on")), Lua's default collector (incremental): for short-lived
@@ -640,6 +642,17 @@ Pool* poolOf(State* state) {
 } // namespace
 
 // ---------------------------------------------------------------- state
+namespace {
+/// newstate()'s collector. A dead element is finalized first and its box keeps its table (and what that holds) alive
+/// for one more cycle, so a cycle always leaves garbage behind: with Lua's pause (2.5), each cycle let 1.5 times that
+/// much pile up again and the heap grew from cycle to cycle (with 2 or more it never levels off). At 1.3 it settles
+/// at about twice the live heap; 4 units of work per word allocated finish a cycle before the heap grew much past it.
+void tuneCollector(State* state) {
+    lua_gc(state, LUA_GCINC);
+    lua_gc(state, LUA_GCPARAM, LUA_GCPPAUSE, 130);
+    lua_gc(state, LUA_GCPARAM, LUA_GCPSTEPMUL, 400);
+}
+} // namespace
 #ifdef IMLUI_LUA_PLAIN_ALLOC
 namespace {
 /// newstate()'s allocator under ASan: lauxlib's (realloc and free), under a name of its own, so poisonUserdata() knows
@@ -654,7 +667,7 @@ void* heapAlloc(void*, void* ptr, std::size_t, std::size_t nsize) noexcept {
 } // namespace
 State* newstate() {
     State* state = imlui_lua_newstate(&heapAlloc, nullptr);
-    if (state) lua_gc(state, LUA_GCGEN); // as with the pool (see the declaration)
+    if (state) tuneCollector(state); // as with the pool
     return state;
 }
 void poisonUserdata(State* state, const void* p, std::size_t size) {
@@ -668,12 +681,12 @@ State* newstate() {
     if (!pool) return nullptr;
     State* state = imlui_lua_newstate(&Pool::alloc, pool);
     if (!state) delete pool;
-    if (state) lua_gc(state, LUA_GCGEN); // see the declaration
+    if (state) tuneCollector(state);
     return state;
 }
 #endif
 State* newstate(Alloc allocator, void* ud) {
-    return imlui_lua_newstate(allocator, ud); // the panic and warning functions of newstate()'s; incremental
+    return imlui_lua_newstate(allocator, ud); // the panic and warning functions of newstate()'s; Lua's collector
 }
 namespace {
 /// The states this thread is closing, innermost first (a finalizer may close another state).

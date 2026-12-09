@@ -121,6 +121,9 @@ private:
     void drawRich(Frame& frame, const md::RichText::Options& options);
     void contextMenu(Frame& frame, std::optional<ImVec2> openAt);
     [[nodiscard]] std::optional<ImVec2> richSize(const Frame& frame, float maxWidth);
+    /// The lines of plain wrapping text kept between frames (made on first use); nullptr for text that doesn't wrap or
+    /// is too short to be worth it.
+    md::WrapCache* wrapCache();
 
     std::string m_text;
     TextStyle m_style = TextStyle::BodyLarge;
@@ -130,6 +133,7 @@ private:
     std::string m_font;
     float m_size = 0.0f;
     std::unique_ptr<Rich> m_rich;
+    std::unique_ptr<md::WrapCache> m_lines; ///< wrapCache()'s; points into m_text: reset when it changes
 };
 
 } // namespace imlui
@@ -206,7 +210,7 @@ void Text::render(Frame& frame) {
     const TextSizeScope sized{m_size};
     if (m_rich) return renderRich(frame);
     if (!boxed(frame, *this)) {
-        md::text(m_text, m_style, m_color, m_wrap, Frame::alignFactor(m_align));
+        md::text(m_text, m_style, m_color, m_wrap, Frame::alignFactor(m_align), wrapCache());
         return;
     }
     // A box of its own: as wide whatever the text, so a value that changes doesn't move what follows.
@@ -222,7 +226,7 @@ void Text::render(Frame& frame) {
     ImGui::SetCursorScreenPos(p);
     {
         const layout::BoxScope box{layout::boxTo(p.x + width)};
-        md::text(m_text, m_style, m_color, true);
+        md::text(m_text, m_style, m_color, true, 0.0f, wrapCache());
     }
     ImGui::EndGroup();
 }
@@ -231,12 +235,20 @@ std::optional<ImVec2> Text::intrinsicSize(const Frame& frame, float maxWidth) {
     FontFaceScope face{m_font};
     const TextSizeScope sized{m_size};
     if (m_rich) return richSize(frame, maxWidth);
-    if (!boxed(frame, *this)) return md::textSize(m_text, m_style, m_wrap, Frame::alignFactor(m_align), maxWidth);
+    if (!boxed(frame, *this))
+        return md::textSize(m_text, m_style, m_wrap, Frame::alignFactor(m_align), maxWidth, wrapCache());
     const float width = frame.widthIn(maxWidth, 0.0f);
     if (!m_wrap) return md::textInSize(m_text, m_style, width);
-    const std::optional<ImVec2> wrapped = md::textSize(m_text, m_style, true, 0.0f, width);
+    const std::optional<ImVec2> wrapped = md::textSize(m_text, m_style, true, 0.0f, width, wrapCache());
     if (!wrapped) return std::nullopt;
     return ImVec2{width, wrapped->y};
+}
+
+md::WrapCache* Text::wrapCache() {
+    constexpr std::size_t shortest = 64; // bytes: a label is measured as fast as its cache is checked
+    if (!m_wrap || m_text.size() < shortest) return nullptr;
+    if (!m_lines) m_lines = std::make_unique<md::WrapCache>();
+    return m_lines.get();
 }
 
 Text::Rich& Text::rich() {
@@ -396,6 +408,7 @@ bool Text::copy() const { return m_rich && m_rich->text.copySelection(); }
 const std::string& Text::text() const { return m_text; }
 void Text::setText(std::string text) {
     m_text = std::move(text);
+    m_lines.reset();
     if (m_rich) m_rich->stale = true;
 }
 TextStyle Text::style() const { return m_style; }

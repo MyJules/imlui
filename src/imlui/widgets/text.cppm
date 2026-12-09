@@ -6,8 +6,10 @@ import std;
 import imgui;
 import imlui.color;
 import imlui.theme.dpi;
+import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.theme.font_scope;
+import imlui.runtime.context_key;
 import imlui.runtime.frame_request;
 import imlui.runtime.layout_box;
 import imlui.widgets.common;
@@ -18,14 +20,16 @@ export namespace imlui::md {
 /// Text in a Material type style. `wrap` wraps it at the layout box's right edge; `align` (0..1) positions unwrapped
 /// text in the available width. Text of several lines (wrapped, or with line breaks) spaces them by lineAdvance(), the
 /// type scale's line height (bodyMedium: 20dp lines of 14dp text); one line is as high as its font size.
+/// `cache`, when given, keeps the lines of wrapping text between frames (the caller clears it when `s` changes).
+class WrapCache;
 void text(std::string_view s, TextStyle style, std::optional<Color> color = std::nullopt, bool wrap = false,
-          float align = 0.0f);
+          float align = 0.0f, WrapCache* cache = nullptr);
 /// The size text() takes with the same arguments where `maxWidth` is available at the cursor (wrapping text wraps
 /// at it; aligned text is offset in it, so it is as wide as its offset and its line). nullopt for unwrapped text too
 /// long to measure cheaply (ImGui lays it out another way) and for wrapping text in an auto-sized window's box (it
 /// wraps past the box's width): a caller then measures it by rendering.
 [[nodiscard]] std::optional<ImVec2> textSize(std::string_view s, TextStyle style, bool wrap = false, float align = 0.0f,
-                                             float maxWidth = 0.0f);
+                                             float maxWidth = 0.0f, WrapCache* cache = nullptr);
 /// Unwrapped text in a box exactly `width` pixels wide: positioned in it by `align` (0..1) and, when longer, cut
 /// with an ellipsis (a line) or clipped (several lines). Its size doesn't follow the text, so a value that changes
 /// (a counter, a clock) doesn't move what comes after it.
@@ -37,6 +41,30 @@ void textIn(std::string_view s, TextStyle style, std::optional<Color> color, flo
 /// is positive, wrapped at words `wrapWidth` pixels wide (the blanks after a wrap skipped). A trailing '\n' starts no
 /// line; empty text is one empty line.
 [[nodiscard]] std::vector<std::string_view> textLines(std::string_view s, float wrapWidth);
+/// The lines of one text at the two widths it was last wrapped at: an element's box is asked for its size and drawn at
+/// widths that may differ. Laid out again for other bytes (another address or length), font, size, theme or context.
+/// The lines point into the text: its owner clears the cache when it changes the text in place.
+class WrapCache {
+public:
+    struct Laid {
+        const char* data = nullptr;
+        std::size_t bytes = 0;
+        std::uint64_t context = 0, theme = 0;
+        const ImFont* font = nullptr;
+        float size = 0.0f, wrap = 0.0f;
+        std::vector<std::string_view> lines;
+        ImVec2 extent{}; ///< ImGui::CalcTextSize()'s
+    };
+    /// The lines of `s` in the current font, wrapped `wrapWidth` pixels wide.
+    const Laid& lay(std::string_view s, float wrapWidth);
+    /// Forgets the lines: the text changed.
+    void clear() { m_laid = {}; }
+
+private:
+    std::array<Laid, 2> m_laid;
+    std::size_t m_last = 0;
+};
+
 /// The height of `lines` lines of the current font's text spaced by `advance` pixels: a line's height (the font
 /// size), plus `advance` for each line after the first.
 [[nodiscard]] float linesHeight(int lines, float advance);
@@ -105,7 +133,34 @@ void drawLines(const std::vector<std::string_view>& lines, ImVec2 pos, float adv
 
 } // namespace
 
-void text(std::string_view s, TextStyle style, std::optional<Color> color, bool wrap, float align) {
+const WrapCache::Laid& WrapCache::lay(std::string_view s, float wrapWidth) {
+    const std::uint64_t context = contextKey(), theme = themeGeneration();
+    const ImFont* font = ImGui::GetFont();
+    const float size = ImGui::GetFontSize();
+    for (std::size_t i = 0; i < m_laid.size(); ++i) {
+        const Laid& l = m_laid[i];
+        if (l.data == s.data() && l.bytes == s.size() && l.font == font && l.size == size && l.wrap == wrapWidth &&
+            l.context == context && l.theme == theme) {
+            m_last = i;
+            return l;
+        }
+    }
+    m_last = 1 - m_last; // the one not used last
+    Laid& l = m_laid[m_last];
+    l.lines = textLines(s, wrapWidth);
+    l.lines.shrink_to_fit();
+    l.extent = ImGui::CalcTextSize(s.data(), s.data() + s.size(), false, wrapWidth);
+    l.data = s.data();
+    l.bytes = s.size();
+    l.context = context;
+    l.theme = theme;
+    l.font = font;
+    l.size = size;
+    l.wrap = wrapWidth;
+    return l;
+}
+
+void text(std::string_view s, TextStyle style, std::optional<Color> color, bool wrap, float align, WrapCache* cache) {
     FontScope fs{style};
     if (color) ImGui::PushStyleColor(ImGuiCol_Text, color->vec4());
     const float leading = extraLeading(style);
@@ -116,9 +171,12 @@ void text(std::string_view s, TextStyle style, std::optional<Color> color, bool 
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const float wrapWidth =
             wrap ? std::max(1.0f, layout::textWrapPos() + window->Pos.x - window->Scroll.x - p.x) : 0.0f;
-        const std::vector<std::string_view> lines = textLines(s, wrapWidth);
+        const WrapCache::Laid* laid = cache && wrap ? &cache->lay(s, wrapWidth) : nullptr;
+        const std::vector<std::string_view> own = laid ? std::vector<std::string_view>{} : textLines(s, wrapWidth);
+        const std::vector<std::string_view>& lines = laid ? laid->lines : own;
         if (lines.size() > 1) {
-            const ImVec2 size = ImGui::CalcTextSize(s.data(), s.data() + s.size(), false, wrapWidth);
+            const ImVec2 size =
+                laid ? laid->extent : ImGui::CalcTextSize(s.data(), s.data() + s.size(), false, wrapWidth);
             const float off = align > 0.0f && !wrap ? alignOffset(size.x, layout::availableWidth(), align) : 0.0f;
             const float h = linesHeight(static_cast<int>(lines.size()), ImGui::GetFontSize() + leading);
             if (!window->SkipItems) {
@@ -146,13 +204,16 @@ void text(std::string_view s, TextStyle style, std::optional<Color> color, bool 
     if (color) ImGui::PopStyleColor();
 }
 
-std::optional<ImVec2> textSize(std::string_view s, TextStyle style, bool wrap, float align, float maxWidth) {
+std::optional<ImVec2> textSize(std::string_view s, TextStyle style, bool wrap, float align, float maxWidth,
+                               WrapCache* cache) {
     if (wrap && layout::shrinkToFit()) return std::nullopt;
     // ImGui::TextUnformatted measures unwrapped text up to this long in one CalcTextSize(); longer text goes another
     // way. Wrapping text is measured in one, wrapped at the wrap position (at least a pixel from the cursor).
     if (!wrap && s.size() > 2000) return std::nullopt;
     FontScope fs{style};
-    ImVec2 size = ImGui::CalcTextSize(s.data(), s.data() + s.size(), false, wrap ? std::max(1.0f, maxWidth) : 0.0f);
+    ImVec2 size = cache && wrap ? cache->lay(s, std::max(1.0f, maxWidth)).extent
+                                : ImGui::CalcTextSize(s.data(), s.data() + s.size(), false,
+                                                      wrap ? std::max(1.0f, maxWidth) : 0.0f);
     const float leading = extraLeading(style);
     if (leading > 0.0f && (wrap || s.find('\n') != std::string_view::npos)) {
         // As text() draws it: ImGui's lines (CalcTextSize's height is one font size a line) spaced wider.

@@ -197,8 +197,9 @@ Follow-ups not scheduled yet:
   delegate: one shared metatable for the scopes' `ids`, a scope named without a closure per scope (`what`), a
   state's watcher and write-count tables made by its first watch or write, and its `__pairs`/`__len` shared instead
   of a closure each (tiles 64.4 → 69.8 ms, eager 81.3 → 83.1, median of 20, within noise). Lua's generational GC
-  made no measurable difference to the build (tried under Lua 5.4); the states run in generational mode since Lua 5.5
-  for the frame's garbage ([Lua memory](architecture.md#lua-memory)), and a build measures the same in both modes. A
+  made no measurable difference to the build (tried under Lua 5.4); the states ran in generational mode with Lua 5.5
+  and now in a tuned incremental mode ([Lua memory](architecture.md#lua-memory)), which costs a large Lua list's build
+  about a fifth more. A
   lazily built `Repeater` would change what it means (all its children exist), so long lists stay `ListView`'s job. The `__load` pause checks the heap at elements only: a
   script's top level that makes a lot of garbage with no element built in between grows the heap until the next one
   or the load's end (a count hook would catch it, but slows every instruction while set).

@@ -454,6 +454,7 @@ export namespace ImGui {
 using ImGui::CreateContext;
 using ImGui::DestroyContext;
 using ImGui::GetCurrentContext;
+using ImGui::SetCurrentContext; // tests: another context drawing with the same fonts
 using ImGui::GetIO;
 using ImGui::GetPlatformIO;
 // user textures (images): ImGui's texture list, uploaded and destroyed by the renderer backend
