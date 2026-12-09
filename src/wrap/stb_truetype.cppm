@@ -90,14 +90,19 @@ CharstringCost charstringCost(const stbtt_fontinfo* info, int glyph, std::size_t
     stbtt__buf subrs = info->subrs;
     stbtt__buf b = stbtt__cff_index_get(info->charstrings, glyph);
     for (; b.cursor < b.size && cost.steps < limit; ++cost.steps) {
-        const int op = stbtt__buf_get8(&b);
-        if (op >= 32 || op == 28) { // a number
+        // The loop checked the cursor; a number's first byte is read once, not again after a step back as
+        // stbtt__cff_int reads it (a third of the count's time for a large CJK font).
+        const int op = b.data[b.cursor++];
+        if (op >= 32 || op == 28) { // a number, with stbtt__cff_int's values
             float value = 0;
-            if (op == 255) {
-                value = static_cast<float>(static_cast<stbtt_int32>(stbtt__buf_get32(&b))) / 0x10000;
+            if (op <= 246) {
+                value = static_cast<float>(op == 28 ? static_cast<stbtt_int16>(stbtt__buf_get16(&b)) : op - 139);
+            } else if (op <= 250) {
+                value = static_cast<float>((op - 247) * 256 + stbtt__buf_get8(&b) + 108);
+            } else if (op <= 254) {
+                value = static_cast<float>(-(op - 251) * 256 - stbtt__buf_get8(&b) - 108);
             } else {
-                stbtt__buf_skip(&b, -1);
-                value = static_cast<float>(static_cast<stbtt_int16>(stbtt__cff_int(&b)));
+                value = static_cast<float>(static_cast<stbtt_int32>(stbtt__buf_get32(&b))) / 0x10000;
             }
             if (sp >= stack.size()) return cost;
             stack[sp++] = value;

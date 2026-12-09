@@ -1053,6 +1053,43 @@ TEST(FontCheck, LimitsTheWorkOfCharstrings) {
     EXPECT_EQ(problem(cffFont(charstrings, nested(7, 8))), "(accepted)");
 }
 
+// The count reads a charstring's numbers in each of their encodings as stb_truetype does: the subroutine a number
+// names is the one stb_truetype runs.
+TEST(FontCheck, CountsTheSubroutineEveryNumberEncodingNames) {
+    const std::string endchar = "\x0E", ret = "\x0B", callgsubr = "\x1D";
+    // 2400 global subroutines: their numbers are biased by 1131 (index 0 is -1131, index 1131 is 0).
+    std::vector<std::string> subrs(2400, ret);
+    // A chain at 1024 to 1031 (numbers -107 to -100, one byte each), each calling the next `calls` times.
+    const auto chain = [&](std::size_t calls) {
+        for (std::size_t level = 0; level < 8; ++level) {
+            std::string body;
+            for (std::size_t i = 0; level < 7 && i < calls; ++i)
+                body += std::string{static_cast<char>(139 - 107 + level + 1)} + callgsubr;
+            subrs[1024 + level] = body + ret;
+        }
+    };
+    const std::string first = std::string{static_cast<char>(139 - 107)} + callgsubr + ret; // calls 1024
+    for (const std::size_t at : {0u, 1u, 1131u, 1239u})
+        subrs[at] = first;
+    const auto problem = [&](const std::string& number) {
+        return checkFont(bytesOf(cffFont({endchar, number + callgsubr + endchar}, subrs))).value_or("(accepted)");
+    };
+    // Each names the subroutine at `index`: 0, 108, -1131, -1130, -1131, 0.0 and -1130.5 (made an int: -1130).
+    const std::vector<std::pair<std::string, std::size_t>> numbers{{std::string{static_cast<char>(139)}, 1131},
+                                                                   {std::string{"\xF7\x00", 2}, 1239},
+                                                                   {std::string{"\xFE\xFF", 2}, 0},
+                                                                   {std::string{"\xFE\xFE", 2}, 1},
+                                                                   {std::string{"\x1C\xFB\x95", 3}, 0},
+                                                                   {std::string{"\xFF\x00\x00\x00\x00", 5}, 1131},
+                                                                   {std::string{"\xFF\xFB\x95\x80\x00", 5}, 1}};
+    chain(8); // 8^7 calls: too much
+    for (const auto& [number, index] : numbers)
+        EXPECT_EQ(problem(number), "the CFF charstring of glyph 1 is too complex") << index;
+    chain(2);
+    for (const auto& [number, index] : numbers)
+        EXPECT_EQ(problem(number), "(accepted)") << index;
+}
+
 TEST(FontCheck, GlyphOutlinesAreReadLikeStbTruetype) {
     // stb_truetype decodes a glyph's outline when ImGui rasterizes it, trusting every count and offset, and fetches
     // the parts of a composite glyph by recursion. Every glyph but 0 is drawn here: 'A' maps to glyph 1, 'B' to 2...
