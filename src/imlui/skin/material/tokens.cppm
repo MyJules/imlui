@@ -62,7 +62,7 @@ namespace imlui::md {
 
 namespace {
 
-std::vector<const SkinTokens*> stack; // main thread only, like all ImGui code
+std::vector<const SkinTokens*> tokenStack; // main thread only, like all ImGui code
 
 /// Material's paddingX, the scale of controlPadding().
 constexpr float materialPaddingX = 24.0f;
@@ -71,13 +71,13 @@ constexpr float materialPaddingX = 24.0f;
 
 const SkinTokens& tokens() {
     static const SkinTokens defaults = material::tokens();
-    return stack.empty() ? defaults : *stack.back();
+    return tokenStack.empty() ? defaults : *tokenStack.back();
 }
 
-void pushTokens(const SkinTokens& t) { stack.push_back(&t); }
+void pushTokens(const SkinTokens& t) { tokenStack.push_back(&t); }
 
 void popTokens() {
-    if (!stack.empty()) stack.pop_back();
+    if (!tokenStack.empty()) tokenStack.pop_back();
 }
 
 float controlHeight(float extra) {

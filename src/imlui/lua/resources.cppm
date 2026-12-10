@@ -64,7 +64,7 @@ int pushValues(lua::State* state, std::initializer_list<std::optional<std::strin
 }
 
 /// Pushes nil and `message`; returns 2.
-int fail(lua::State* state, std::string_view message) { return pushValues(state, {std::nullopt, message}); }
+int resourceFail(lua::State* state, std::string_view message) { return pushValues(state, {std::nullopt, message}); }
 
 /// Runs `work`, which returns how many values it pushed, and returns that count; a C++ exception becomes nil and a
 /// message instead (the library's functions don't raise). A Lua error (out of memory while pushing) passes through.
@@ -75,9 +75,9 @@ int guarded(lua::State* state, const Work& work) {
     } catch (const lua::Raised&) {
         throw;
     } catch (const std::bad_alloc&) {
-        return fail(state, "out of memory");
+        return resourceFail(state, "out of memory");
     } catch (...) {
-        return fail(state, "internal error");
+        return resourceFail(state, "internal error");
     }
 }
 
@@ -105,10 +105,10 @@ int loadCode(lua::State* state, const std::string& name, const ResourceData& cod
 /// pushed.
 int loadChunk(lua::State* state, const Context& ctx, std::string_view name, int envIndex) {
     const auto canonical = normalizeName(name);
-    if (!canonical) return fail(state, "invalid resource name " + quotedName(name));
+    if (!canonical) return resourceFail(state, "invalid resource name " + quotedName(name));
     remember(ctx, *canonical); // whether or not it exists: creating it reloads
     const auto code = ctx.resources->read(*canonical);
-    if (!code) return fail(state, "resource " + quotedName(*canonical) + " not found");
+    if (!code) return resourceFail(state, "resource " + quotedName(*canonical) + " not found");
     return loadCode(state, *canonical, *code, envIndex);
 }
 
@@ -146,7 +146,7 @@ int resolveFn(lua::State* state) {
     const std::string_view name = lua::tostring(state, 2);
     return guarded(state, [&] {
         const auto full = resolveName(base, name);
-        if (!full) return fail(state, "invalid resource name " + quotedName(name));
+        if (!full) return resourceFail(state, "invalid resource name " + quotedName(name));
         return pushValues(state, {*full});
     });
 }
@@ -156,10 +156,10 @@ int readFn(lua::State* state) {
     return guarded(state, [&] {
         const Context ctx = context(state);
         const auto canonical = normalizeName(name);
-        if (!canonical) return fail(state, "invalid resource name " + quotedName(name));
+        if (!canonical) return resourceFail(state, "invalid resource name " + quotedName(name));
         remember(ctx, *canonical); // whether or not it exists, as in existsFn
         const auto bytes = ctx.resources->read(*canonical);
-        if (!bytes) return fail(state, "resource " + quotedName(*canonical) + " not found");
+        if (!bytes) return resourceFail(state, "resource " + quotedName(*canonical) + " not found");
         return pushValues(state, {bytes->text()}); // a copy
     });
 }
@@ -192,7 +192,7 @@ int findFn(lua::State* state) {
     return guarded(state, [&] {
         std::string tried;
         const auto found = findModule(context(state), module, folder, tried);
-        if (!found) return fail(state, tried);
+        if (!found) return resourceFail(state, tried);
         return pushValues(state, {found->name});
     });
 }
@@ -204,7 +204,7 @@ int loadModuleFn(lua::State* state) {
         const Context ctx = context(state);
         std::string tried;
         const auto found = findModule(ctx, module, folder, tried);
-        if (!found) return fail(state, tried);
+        if (!found) return resourceFail(state, tried);
         if (loadCode(state, found->name, found->code, 0) != 1) { // nil, message: false, message
             lua::pushboolean(state, false);
             lua::insert(state, -3);

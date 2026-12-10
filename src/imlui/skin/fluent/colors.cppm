@@ -193,7 +193,7 @@ constexpr Color hex(std::uint32_t rgb) {
 
 constexpr Color white{1, 1, 1, 1};
 constexpr Color black{0, 0, 0, 1};
-constexpr Color clear{0, 0, 0, 0};
+constexpr Color colorsClear{0, 0, 0, 0};
 
 /// global/brandColors.ts `brandWeb`.
 constexpr BrandRamp webBrand{
@@ -287,11 +287,11 @@ Colors lightColors(const BrandRamp& brand) {
     c.neutralBackgroundInverted = grey(16);
     c.neutralBackgroundStatic = grey(20);
     c.neutralBackgroundDisabled = grey(94);
-    c.subtleBackground = clear;
+    c.subtleBackground = colorsClear;
     c.subtleBackgroundHover = grey(96);
     c.subtleBackgroundPressed = grey(88);
     c.subtleBackgroundSelected = grey(92);
-    c.transparentBackground = clear;
+    c.transparentBackground = colorsClear;
     c.backgroundOverlay = black.withAlpha(0.4f);
     c.brandBackground = b(80);
     c.brandBackgroundHover = b(70);
@@ -323,7 +323,7 @@ Colors lightColors(const BrandRamp& brand) {
     c.compoundBrandStroke = b(80);
     c.compoundBrandStrokeHover = b(70);
     c.compoundBrandStrokePressed = b(60);
-    c.transparentStroke = clear;
+    c.transparentStroke = colorsClear;
     c.strokeFocus1 = white;
     c.strokeFocus2 = black;
 
@@ -392,11 +392,11 @@ Colors darkColors(const BrandRamp& brand) {
     c.neutralBackgroundInverted = white;
     c.neutralBackgroundStatic = grey(24);
     c.neutralBackgroundDisabled = grey(8);
-    c.subtleBackground = clear;
+    c.subtleBackground = colorsClear;
     c.subtleBackgroundHover = grey(22);
     c.subtleBackgroundPressed = grey(18);
     c.subtleBackgroundSelected = grey(20);
-    c.transparentBackground = clear;
+    c.transparentBackground = colorsClear;
     c.backgroundOverlay = black.withAlpha(0.5f);
     c.brandBackground = b(70);
     c.brandBackgroundHover = b(80);
@@ -428,7 +428,7 @@ Colors darkColors(const BrandRamp& brand) {
     c.compoundBrandStroke = b(100);
     c.compoundBrandStrokeHover = b(110);
     c.compoundBrandStrokePressed = b(90);
-    c.transparentStroke = clear;
+    c.transparentStroke = colorsClear;
     c.strokeFocus1 = black;
     c.strokeFocus2 = white;
 

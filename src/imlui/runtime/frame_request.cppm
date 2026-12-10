@@ -87,7 +87,7 @@ void wake() {
 }
 
 // The cache registry (imlui.diag.cache_registry): its size and bound.
-const bool registered =
+const bool frameRequestsRegistered =
     diag::registerCache("frame.requests", diag::Bound::cap(maxPending),
                         [](const diag::CacheContext&) { return diag::CacheSize{.entries = pending.size()}; });
 

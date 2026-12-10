@@ -105,10 +105,10 @@ namespace imlui::fluent {
 
 namespace {
 
-constexpr float rowExtra = 8.0f;     // dp over compactHeight: the item (32dp)
+constexpr float menuRowExtra = 8.0f; // dp over compactHeight: the item (32dp)
 constexpr float itemPadding = 6.0f;  // dp inside the highlight (MenuItem's padding)
 constexpr float contentPad = 2.0f;   // dp around the label and the shortcut
-constexpr float iconGap = 4.0f;      // dp between the icon slot and the label
+constexpr float menuIconGap = 4.0f;  // dp between the icon slot and the label
 constexpr float shortcutGap = 24.0f; // dp between the label and the shortcut, at the least
 constexpr float chevronSize = 20.0f; // dp: a submenu's indicator
 constexpr float anchorGap = 2.0f;    // dp between the anchor and its flyout
@@ -130,7 +130,7 @@ float checkEnd(bool checks) { return dp(itemPadding) + (checks ? dp(menuCheckSiz
 /// The row's width before the label: the item's padding, the checkmark slot and the icon slot when it has them, the
 /// label's padding.
 float labelStart(const Look& look, bool lead, bool checks) {
-    return checkEnd(checks) + (lead ? dp(iconSize(look)) + dp(iconGap) : 0.0f) + dp(contentPad);
+    return checkEnd(checks) + (lead ? dp(iconSize(look)) + dp(menuIconGap) : 0.0f) + dp(contentPad);
 }
 
 /// A submenu row's ImGui BeginMenu (`label`), an invisible item over [p.x + x0, p.x + w] x [p.y, p.y + h] with the
@@ -171,7 +171,7 @@ void openSubmenu(const Look& look, ImVec2 a, ImVec2 b, float minWidth) {
 } // namespace
 
 float menuRowHeight(const Look& look) {
-    return compactHeight(look) + dp((rowExtra + menuRowGap) * look.tokens.density);
+    return compactHeight(look) + dp((menuRowExtra + menuRowGap) * look.tokens.density);
 }
 
 float menuRowHeightWithSubText(const Look& look) { return menuRowHeight(look) + lineAdvance(captionStyle); }

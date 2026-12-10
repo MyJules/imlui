@@ -80,14 +80,15 @@ struct Pending {
 
 /// Never destroyed, like the other stores elements reach: a host whose Engine is static reloads and closes its Lua state
 /// during static destruction, maybe after this file's statics.
-Pending& pending() {
+Pending& pendingStates() {
     static auto* const p = platform::newUntilExit<Pending>(); // never deleted, see above
     return *p;
 }
 
-const bool registered = diag::registerCache("uistate.pending", diag::Bound::drained(), [](const diag::CacheContext&) {
-    return diag::CacheSize{.entries = CarriedUiStates::pendingCount()};
-});
+const bool uiStatesRegistered =
+    diag::registerCache("uistate.pending", diag::Bound::drained(), [](const diag::CacheContext&) {
+        return diag::CacheSize{.entries = CarriedUiStates::pendingCount()};
+    });
 
 } // namespace
 
@@ -116,15 +117,15 @@ CarriedUiStates CarriedUiStates::take(lua::State* from) {
 }
 
 void CarriedUiStates::give() && {
-    Pending& p = pending();
+    Pending& p = pendingStates();
     p.states = std::move(*this);
     p.framesLeft = pendingFrames;
 }
 
-void CarriedUiStates::drop() { pending().states.m_entries.clear(); }
+void CarriedUiStates::drop() { pendingStates().states.m_entries.clear(); }
 
 void CarriedUiStates::restore(Element& element, std::string_view type, std::string_view key) {
-    auto& entries = pending().states.m_entries;
+    auto& entries = pendingStates().states.m_entries;
     const auto it = entries.find(key);
     if (it == entries.end()) return;
     const Entry entry = std::move(it->second);
@@ -134,11 +135,11 @@ void CarriedUiStates::restore(Element& element, std::string_view type, std::stri
 }
 
 void CarriedUiStates::tick() {
-    Pending& p = pending();
+    Pending& p = pendingStates();
     if (p.states.m_entries.empty()) return;
     if (--p.framesLeft <= 0) p.states.m_entries.clear();
 }
 
-std::size_t CarriedUiStates::pendingCount() { return pending().states.m_entries.size(); }
+std::size_t CarriedUiStates::pendingCount() { return pendingStates().states.m_entries.size(); }
 
 } // namespace imlui

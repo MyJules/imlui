@@ -214,7 +214,7 @@ constexpr const char* ownedKey = "imlui.LuaFunction.owned";
 constexpr const char* orphansKey = "imlui.LuaFunction.orphans";
 /// Registry key of ScriptObject's links, { [objectId] = element table or singleton } (weak values): how an owner's id
 /// finds its table (imlui.types.script_object, which imports this module, uses the same key).
-constexpr const char* linksKey = "imlui.objects";
+constexpr const char* functionLinksKey = "imlui.objects";
 
 /// Pushes the registry table under `key`, made on first use with `mode` as its __mode.
 void pushWeakTable(lua::State* state, const char* key, const char* mode) {
@@ -264,7 +264,7 @@ bool pushDying(lua::State* state, lua::Integer id) {
 /// Pushes the table of element `owner` (its link) and returns true; pushes nothing and returns false when it has none
 /// (gone, or being finalized: Lua clears weak values before finalizers run).
 bool pushOwner(lua::State* state, std::uint64_t owner) {
-    if (lua::getfield(state, lua::registryIndex, linksKey) != lua::Type::Table) {
+    if (lua::getfield(state, lua::registryIndex, functionLinksKey) != lua::Type::Table) {
         lua::pop(state);
         return false;
     }
@@ -621,7 +621,7 @@ const bool registeredTables =
     diag::registerLuaTable("lua.functionsOrphaned", orphansKey, diag::Bound::ownedByScript()) &&
     diag::registerLuaTable("lua.functionsWeak", weakKey, diag::Bound::ownedByScript()) &&
     diag::registerLuaTable("lua.functionsLife", lifeKey, diag::Bound::ownedByScript()) &&
-    diag::registerLuaTable("lua.objects", linksKey, diag::Bound::ownedByElement());
+    diag::registerLuaTable("lua.objects", functionLinksKey, diag::Bound::ownedByElement());
 
 } // namespace
 

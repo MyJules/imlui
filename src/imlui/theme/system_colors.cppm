@@ -70,8 +70,8 @@ namespace imlui {
 
 namespace {
 
-SystemColors current;
-std::uint64_t generation = 0;
+SystemColors currentColors;
+std::uint64_t colorsGeneration = 0;
 
 constexpr float degrees = 180.0f / 3.14159265358979f;
 
@@ -115,15 +115,15 @@ std::optional<SystemPalettes> systemPalettesFrom(std::span<const std::uint32_t> 
     return p;
 }
 
-const SystemColors& systemColors() { return current; }
+const SystemColors& systemColors() { return currentColors; }
 
 bool setSystemColors(SystemColors colors) {
-    if (colors == current) return false;
-    current = std::move(colors);
-    ++generation;
+    if (colors == currentColors) return false;
+    currentColors = std::move(colors);
+    ++colorsGeneration;
     return true;
 }
 
-std::uint64_t systemColorsGeneration() { return generation; }
+std::uint64_t systemColorsGeneration() { return colorsGeneration; }
 
 } // namespace imlui

@@ -157,7 +157,7 @@ struct IconState {
     std::function<void(std::string_view)> recorder;
 };
 
-IconState& state() {
+IconState& iconState() {
     static IconState s;
     return s;
 }
@@ -271,7 +271,7 @@ void insertPack(IconState& s, IconPack pack) {
 
 /// The module's state with the linked packs listed: every entry point starts here.
 IconState& packs() {
-    IconState& s = state();
+    IconState& s = iconState();
     if (!s.listed) {
         s.listed = true;
         for (const LinkedIconPack& linked : linkedIconPacks())
@@ -370,7 +370,7 @@ void useIconPack(std::string_view name) {
     s.activeEntry = findEntry(s, name);
 }
 
-std::string_view activeIconPack() { return state().active; }
+std::string_view activeIconPack() { return iconState().active; }
 
 namespace {
 
@@ -395,21 +395,21 @@ IconGlyph resolve(IconState& s, std::string_view name, float pixels) {
 } // namespace
 
 void useIconAliases(std::span<const IconAlias> aliases) {
-    IconState& s = state();
+    IconState& s = iconState();
     s.aliases.clear();
     for (const IconAlias& a : aliases)
         s.aliases.insert_or_assign(a.name, a.target);
 }
 
 std::string_view iconAlias(std::string_view name) {
-    const IconState& s = state();
+    const IconState& s = iconState();
     const auto it = s.aliases.find(name);
     return it != s.aliases.end() ? std::string_view{it->second} : std::string_view{};
 }
 
 std::string_view appIcon(std::string_view name) {
     if (name.empty() || name.find(':') != std::string_view::npos) return name;
-    const IconState& s = state();
+    const IconState& s = iconState();
     const auto it = s.aliases.find(name);
     return it != s.aliases.end() ? std::string_view{it->second} : name;
 }
@@ -419,17 +419,17 @@ IconGlyph iconGlyph(std::string_view name, float pixels) { return resolve(packs(
 bool hasIcon(std::string_view name) { return iconGlyph(appIcon(name)).font != nullptr; }
 
 void setMissingIconWarnings(bool on) {
-    IconState& s = state();
+    IconState& s = iconState();
     s.warnings = on;
     s.reported.clear();
 }
 
-bool missingIconWarnings() { return state().warnings; }
+bool missingIconWarnings() { return iconState().warnings; }
 
-void setIconDrawRecorder(std::function<void(std::string_view)> recorder) { state().recorder = std::move(recorder); }
+void setIconDrawRecorder(std::function<void(std::string_view)> recorder) { iconState().recorder = std::move(recorder); }
 
 void noteIconDrawn(std::string_view name) {
-    if (const auto& r = state().recorder) r(name);
+    if (const auto& r = iconState().recorder) r(name);
 }
 
 bool reportMissingIcon(std::string_view name) {
@@ -453,8 +453,9 @@ namespace {
 
 // The cache registry (imlui.diag.cache_registry): the missing names reported, cleared at maxReportedIcons.
 const bool registeredReported =
-    diag::registerCache("icons.reportedMissing", diag::Bound::cap(maxReportedIcons),
-                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = state().reported.size()}; });
+    diag::registerCache("icons.reportedMissing", diag::Bound::cap(maxReportedIcons), [](const diag::CacheContext&) {
+        return diag::CacheSize{.entries = iconState().reported.size()};
+    });
 
 } // namespace
 

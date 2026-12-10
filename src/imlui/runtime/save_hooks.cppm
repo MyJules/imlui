@@ -65,9 +65,10 @@ void unregister(std::uint64_t id) {
     if (id != 0) std::erase_if(hooks(), [&](const Hook& h) { return h.id == id; });
 }
 
-const bool registered = diag::registerCache("saveHooks", diag::Bound::ownedByElement(), [](const diag::CacheContext&) {
-    return diag::CacheSize{.entries = hooks().size(), .bytes = hooks().capacity() * sizeof(Hook)};
-});
+const bool saveHooksRegistered =
+    diag::registerCache("saveHooks", diag::Bound::ownedByElement(), [](const diag::CacheContext&) {
+        return diag::CacheSize{.entries = hooks().size(), .bytes = hooks().capacity() * sizeof(Hook)};
+    });
 
 } // namespace
 

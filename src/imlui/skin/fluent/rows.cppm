@@ -43,19 +43,19 @@ namespace imlui::fluent {
 
 namespace {
 
-constexpr Color clear{0, 0, 0, 0};
+constexpr Color rowsClear{0, 0, 0, 0};
 
 } // namespace
 
 ControlColors selectedColors(const Look& look, State state) {
     const Colors& c = look.colors;
     switch (state) {
-    case State::Rest: return {c.subtleBackgroundSelected, clear, clear, c.neutralForeground1};
-    case State::Hover: return {c.subtleBackgroundHover, clear, clear, c.neutralForeground1};
-    case State::Pressed: return {c.subtleBackgroundPressed, clear, clear, c.neutralForeground1};
-    case State::Disabled: return {c.subtleBackgroundSelected, clear, clear, c.neutralForegroundDisabled};
+    case State::Rest: return {c.subtleBackgroundSelected, rowsClear, rowsClear, c.neutralForeground1};
+    case State::Hover: return {c.subtleBackgroundHover, rowsClear, rowsClear, c.neutralForeground1};
+    case State::Pressed: return {c.subtleBackgroundPressed, rowsClear, rowsClear, c.neutralForeground1};
+    case State::Disabled: return {c.subtleBackgroundSelected, rowsClear, rowsClear, c.neutralForegroundDisabled};
     }
-    return {c.subtleBackgroundSelected, clear, clear, c.neutralForeground1};
+    return {c.subtleBackgroundSelected, rowsClear, rowsClear, c.neutralForeground1};
 }
 
 ControlColors rowColors(const Look& look, State state, float selected) {
