@@ -132,7 +132,8 @@ void drawRipple(ImDrawList* dl, const LayerShape& shape, Color color, const Inte
     if (!motion::hasValue(progressId)) return;
     const float t = motion::tween(progressId, 1.0f, rippleSeconds, motion::Easing::Linear);
     const bool out = !in.pressed && t >= 1.0f;
-    const float fade = motion::tween(rippleId(in.id, Fade), out ? 0.0f : 1.0f, rippleFadeOutSeconds, motion::Easing::Linear);
+    const float fade =
+        motion::tween(rippleId(in.id, Fade), out ? 0.0f : 1.0f, rippleFadeOutSeconds, motion::Easing::Linear);
     if (out && fade <= 0.0f) {
         dropRipple(in.id);
         return;
@@ -161,7 +162,8 @@ void drawStateLayer(ImDrawList* dl, const LayerShape& shape, Color color, const 
     // A finger hovers nothing: the item under a touch press shows its ripple only (when the press is its own).
     const bool hovered = in.hovered && ImGui::GetIO().MouseSource != ImGuiMouseSource_TouchScreen;
     // The same key as stateLayer(): an item drawn by either fades from where the other left it.
-    const float layer = motion::animate(in.id + 0x5157, in.focused ? focusOpacity : (hovered ? hoverOpacity : 0.0f), 22.0f);
+    const float layer =
+        motion::animate(in.id + 0x5157, in.focused ? focusOpacity : (hovered ? hoverOpacity : 0.0f), 22.0f);
     if (layer > 0.0f) draw::fillRoundRect(dl, shape.a, shape.b, shape.radius, color.withAlpha(layer), shape.corners);
     drawRipple(dl, shape, color, in);
 }

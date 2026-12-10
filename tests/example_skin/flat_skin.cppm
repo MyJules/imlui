@@ -142,7 +142,7 @@ ImVec2 markOrigin(ImVec2 p, const MarkLayout& l) {
 void drawMarkLabel(ImDrawList* dl, ImVec2 p, const MarkLayout& l, const Metrics& m, bool disabled) {
     if (l.text.empty()) return;
     draw::drawTextV(dl, TextStyle::BodyMedium, p.x + l.mark.x + m.gap, p.y + l.total.y * 0.5f,
-                  disabled ? widgets::disabledContent() : widgets::scheme().onSurface, l.text);
+                    disabled ? widgets::disabledContent() : widgets::scheme().onSurface, l.text);
 }
 
 } // namespace
@@ -241,7 +241,8 @@ bool FlatSkin::checkbox(const char* label, bool* v, bool mixed) const {
             dl->AddPolyline(check.data(), static_cast<int>(check.size()), glyph.u32(), 2 * u, ImDrawFlags_None);
         }
     } else if (m.stroke > 0) {
-        draw::strokeRoundRect(dl, a, b, 0.0f, st.disabled ? widgets::disabledContainer() : s.onSurfaceVariant, m.stroke);
+        draw::strokeRoundRect(dl, a, b, 0.0f, st.disabled ? widgets::disabledContainer() : s.onSurfaceVariant,
+                              m.stroke);
     }
     draw::fillRoundRect(dl, a, b, 0.0f, stateLayer(st, s.onSurface));
     drawMarkLabel(dl, p, l, m, st.disabled);
@@ -289,7 +290,7 @@ bool FlatSkin::beginCard(const char* id, CardVariant variant, float width, float
     const Scheme& s = widgets::scheme();
     const Color fill = color.value_or(variant == CardVariant::Filled ? s.surfaceContainerHigh : s.surface);
     return MaterialSkin::beginCard(id, CardVariant::Outlined, width, padding, height, fill,
-                           rounding >= 0 ? rounding : tokens().overlayRadius);
+                                   rounding >= 0 ? rounding : tokens().overlayRadius);
 }
 
 // The surface with a 1px outline and square corners (inverted: the inverse surface), at the item, not the mouse.
@@ -340,7 +341,7 @@ void FlatSkin::divider(float insetStart, float insetEnd, float width) const {
     const ImVec2 sz = dividerSize(w);
     ImGui::Dummy(sz);
     draw::hLine(ImGui::GetWindowDrawList(), p.x + dp(insetStart), p.x + w - dp(insetEnd),
-              std::round(p.y + (sz.y - 1.0f) * 0.5f), widgets::scheme().outline, std::max(1.0f, m.stroke));
+                std::round(p.y + (sz.y - 1.0f) * 0.5f), widgets::scheme().outline, std::max(1.0f, m.stroke));
 }
 
 float FlatSkin::scrollViewRounding() const { return 0.0f; }
@@ -383,9 +384,9 @@ Design flatDesign() {
     d.regularFont = "imlui:/fonts/Selawik-Regular.ttf";
     d.mediumFont = "imlui:/fonts/Selawik-Semibold.ttf";
 
-    // Icons: the controls it doesn't draw are Material's, which draw Material Icons' names (MaterialSkin::iconNames()), so it
-    // draws with the icon pack "material". A skin whose controls draw another pack's names names that pack (an app's
-    // own, declared with imlui_add_icon_pack, or one imlui ships) and lists the names in iconNames().
+    // Icons: the controls it doesn't draw are Material's, which draw Material Icons' names (MaterialSkin::iconNames()),
+    // so it draws with the icon pack "material". A skin whose controls draw another pack's names names that pack (an
+    // app's own, declared with imlui_add_icon_pack, or one imlui ships) and lists the names in iconNames().
     d.iconPack = "material";
 
     // ImGui's own style (scrollbars, popups, trees, menu bars): Material's mapping, then square with 1px borders.

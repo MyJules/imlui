@@ -172,7 +172,7 @@ TEST_F(TransitionTest, VisualPropsEaseOverTheirDuration) {
         looks.push_back(probe().look);
     }
     EXPECT_FLOAT_EQ(looks[0].opacity, 1.0f / 32.0f);
-    EXPECT_FLOAT_EQ(looks[15].opacity, 0.5f); // 0.25 s of 0.5 s
+    EXPECT_FLOAT_EQ(looks[15].opacity, 0.5f);                                                // 0.25 s of 0.5 s
     EXPECT_FLOAT_EQ(looks[7].offsetY, 40.0f * motion::ease(motion::Easing::OutCubic, 0.5f)); // 0.125 s of 0.25 s: eased
     EXPECT_GT(looks[7].offsetY, 20.0f);
     EXPECT_EQ(looks[15].offsetY, 40.0f);

@@ -14,7 +14,6 @@ import imlui.widgets.surface;
 
 export namespace imlui::widgets {
 
-
 /// What a skin's chart draws differently: its colors, the bars' radius and the hover readout. drawChart() does the
 /// rest, the same for every skin.
 struct ChartPalette {
@@ -47,8 +46,8 @@ struct ChartAxis {
 /// The y axis chart() draws for `values` with `o` (another skin's chart uses it too): `o.min`..`o.max`, or with
 /// `o.autoRange` a "nice" range around the finite values (including 0 for bars) in steps of 1, 2, 2.5 or 5 x 10^n.
 [[nodiscard]] ChartAxis chartAxis(const std::vector<float>& values, const ChartOptions& o);
-/// The label of grid line `i` (0..divisions) of `axis`: rounded to 3 decimals, or to as many more as tell the lines of a
-/// smaller step apart.
+/// The label of grid line `i` (0..divisions) of `axis`: rounded to 3 decimals, or to as many more as tell the lines of
+/// a smaller step apart.
 [[nodiscard]] std::string chartLabel(const ChartAxis& axis, int i);
 
 } // namespace imlui::widgets
@@ -70,7 +69,7 @@ ChartAxis chartAxis(const std::vector<float>& values, const ChartOptions& o) {
                 hi = std::max(hi, static_cast<double>(v));
             }
         if (lo > hi) lo = hi = 0.0; // no finite values
-        if (o.bars) { // bars stand on 0: all-negative bars hang from it, as all-positive ones stand on it
+        if (o.bars) {               // bars stand on 0: all-negative bars hang from it, as all-positive ones stand on it
             lo = std::min(lo, 0.0);
             hi = std::max(hi, 0.0);
         }
@@ -115,7 +114,9 @@ std::string chartLabel(const ChartAxis& axis, int i) {
     return buf;
 }
 
-ImVec2 chartSize(const ChartOptions& o) { return {layout::itemWidth(o.width, dp(320)), o.height > 0 ? o.height : dp(160)}; }
+ImVec2 chartSize(const ChartOptions& o) {
+    return {layout::itemWidth(o.width, dp(320)), o.height > 0 ? o.height : dp(160)};
+}
 
 namespace {
 
@@ -195,8 +196,8 @@ void drawChart(const char* id, const std::vector<float>& values, const ChartOpti
             // positive bar, the bottom of a negative one.
             float y = py(value(i)), y0 = py(std::clamp(0.0f, mn, mx));
             draw::fillRoundRect(dl, {x - bw * 0.5f, std::min(y, y0)}, {x + bw * 0.5f, std::max(y, y0)},
-                          std::min(bw * 0.5f, palette.barRadius), i == hoverIdx ? palette.barHover : c,
-                          y > y0 ? ImDrawFlags_RoundBottom : ImDrawFlags_RoundTop);
+                                std::min(bw * 0.5f, palette.barRadius), i == hoverIdx ? palette.barHover : c,
+                                y > y0 ? ImDrawFlags_RoundBottom : ImDrawFlags_RoundTop);
         }
     } else {
         const ImU32 cTop = col(c.withAlpha(palette.areaAlpha)), cBot = col(c.withAlpha(0.0f));

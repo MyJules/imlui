@@ -26,19 +26,19 @@ namespace imlui::md {
 
 void tableHeaderCell(std::string_view text, float rowH, const TableHeaderOptions& o) {
     widgets::tableText(text, rowH,
-              {.style = TextStyle::TitleSmall,
-               .color = widgets::scheme().onSurfaceVariant,
-               .disabled = widgets::disabledContent(),
-               .align = o.align,
-               .descending = o.descending});
+                       {.style = TextStyle::TitleSmall,
+                        .color = widgets::scheme().onSurfaceVariant,
+                        .disabled = widgets::disabledContent(),
+                        .align = o.align,
+                        .descending = o.descending});
 }
 
 void tableCell(std::string_view text, float rowH, std::optional<Color> color, float align) {
     widgets::tableText(text, rowH,
-              {.style = TextStyle::BodyMedium,
-               .color = color.value_or(widgets::scheme().onSurface),
-               .disabled = widgets::disabledContent(),
-               .align = align});
+                       {.style = TextStyle::BodyMedium,
+                        .color = color.value_or(widgets::scheme().onSurface),
+                        .disabled = widgets::disabledContent(),
+                        .align = align});
 }
 
 } // namespace imlui::md

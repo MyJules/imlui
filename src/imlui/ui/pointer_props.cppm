@@ -54,8 +54,8 @@ private:
     /// that holds it: the element is pressed while that item is active from the pointer and the button is down.
     struct Press {
         std::uint64_t context = 0; ///< the ImGui context's key (contextKey())
-        int frame = -1;        ///< the frame the button went down on
-        std::uint64_t key = 0; ///< the element (elementId()), 0: none
+        int frame = -1;            ///< the frame the button went down on
+        std::uint64_t key = 0;     ///< the element (elementId()), 0: none
         ImGuiID item = 0;
     };
 

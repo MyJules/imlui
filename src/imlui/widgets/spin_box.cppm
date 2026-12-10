@@ -16,7 +16,6 @@ import imlui.input.keyboard;
 
 export namespace imlui::widgets {
 
-
 /// What a spin box's buttons add or subtract for `step`: `step` when it is finite and positive, else its magnitude
 /// when that is, else 1. A NaN step made the value NaN, a zero one did nothing (and still reported a change), a
 /// negative one turned the buttons around.

@@ -34,7 +34,7 @@ protected:
     }
 
     static text::TextRun run(std::size_t begin, std::size_t end, ImFont* face = font(TextStyle::BodyMedium),
-                           float size = linePixels(TextStyle::BodyMedium)) {
+                             float size = linePixels(TextStyle::BodyMedium)) {
         text::TextRun r;
         r.begin = static_cast<std::uint32_t>(begin);
         r.end = static_cast<std::uint32_t>(end);

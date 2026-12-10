@@ -77,8 +77,10 @@ bool beginModal(const char* title, bool* open, float minW, float maxW) {
                                               ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize |
                                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove |
                                                   ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    if (!shown) *open = false;
-    else windows::note(); // the dialog's window, the element's
+    if (!shown)
+        *open = false;
+    else
+        windows::note(); // the dialog's window, the element's
     return shown;
 }
 
@@ -94,8 +96,7 @@ bool modalCloseRequested(bool* open) {
     // Not inside an inert scope (an exiting element, an exiting dialog): it takes no input, and ImGui's keys don't
     // read the item flag.
     // Back is taken last: only by the dialog that closes on it.
-    const bool dismiss =
-        *open && inertDepth() == 0 && !popupOver(ImGuiPopupFlags_AnyPopupId) && back::dismissPressed();
+    const bool dismiss = *open && inertDepth() == 0 && !popupOver(ImGuiPopupFlags_AnyPopupId) && back::dismissPressed();
     if (*open && !dismiss) return false;
     *open = false;
     return true;

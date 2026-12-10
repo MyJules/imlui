@@ -20,7 +20,7 @@ struct BuiltInDesign {
     std::string folder;
     std::regex import;
     std::vector<std::string> qualifiers; ///< "<design>::", its other namespaces, its skin class
-    std::string literal;   ///< "\"<design>\""
+    std::string literal;                 ///< "\"<design>\""
     std::set<std::string, std::less<>> allowed;
 };
 

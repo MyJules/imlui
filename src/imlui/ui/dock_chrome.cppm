@@ -133,7 +133,7 @@ struct Pass {
         if (node.IsLeafNode()) {
             if (!(node.IsEmpty() && (node.MergedFlags & ImGuiDockNodeFlags_PassthruCentralNode)))
                 draw::fillRoundRect(dl, node.Pos, {node.Pos.x + node.Size.x, node.Pos.y + node.Size.y},
-                                  chrome.paneRounding, chrome.pane);
+                                    chrome.paneRounding, chrome.pane);
             node.IsBgDrawnThisFrame = true; // ImGui draws no background of its own for it at the end of the frame
             return;
         }
@@ -177,7 +177,7 @@ struct Pass {
             const float x1 = left + slide(key + 1, look.indicator->Max.x - left);
             if (x1 > x0)
                 draw::fillRoundRect(dl, {x0, look.indicator->Min.y}, {x1, look.indicator->Max.y},
-                                  chrome.indicatorRounding, chrome.indicator);
+                                    chrome.indicatorRounding, chrome.indicator);
         }
         dl->PopClipRect();
     }
@@ -218,7 +218,7 @@ struct Pass {
         // A DockSpace: its own background when the skin gives one (square: the DockSpace's rect).
         else if (chrome.dockSpace)
             draw::fillRoundRect(dl, root.Pos, {root.Pos.x + root.Size.x, root.Pos.y + root.Size.y}, 0.0f,
-                              *chrome.dockSpace);
+                                *chrome.dockSpace);
         backgrounds(root);
         dl->PopClipRect();
 

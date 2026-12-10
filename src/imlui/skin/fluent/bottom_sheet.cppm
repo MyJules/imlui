@@ -37,20 +37,20 @@ namespace imlui::fluent {
 bool beginBottomSheet(const Look& look, const char* id, bool* open, const BottomSheetOptions& o) {
     const Colors& c = look.colors;
     const widgets::DrawerMotion slide{.enterSeconds = motion::durationGentle,
-                                 .enterCurve = motion::curveDecelerateMid,
-                                 .exitSeconds = motion::durationGentle,
-                                 .exitCurve = motion::curveAccelerateMin};
+                                      .enterCurve = motion::curveDecelerateMid,
+                                      .exitSeconds = motion::durationGentle,
+                                      .exitCurve = motion::curveAccelerateMin};
     const std::optional<widgets::BottomSheetFrame> f = widgets::beginBottomSheetWindow(id, open, o, &slide);
     if (!f) return false;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     draw::fillRoundRect(dl, f->viewportMin, f->viewportMax, 0.0f,
-                      c.backgroundOverlay.withAlpha(c.backgroundOverlay.a * f->t));
+                        c.backgroundOverlay.withAlpha(c.backgroundOverlay.a * f->t));
     const float radius = overlayRadius(look);
     drawShadow(dl, f->sheetMin, f->sheetMax, radius, c.shadow64);
     draw::fillRoundRect(dl, f->sheetMin, f->sheetMax, radius, c.neutralBackground1, ImDrawFlags_RoundTop);
     if (o.dragHandle)
         draw::fillRoundRect(dl, {f->handleCenter.x - dp(16), f->handleCenter.y - dp(2)},
-                          {f->handleCenter.x + dp(16), f->handleCenter.y + dp(2)}, dp(2), c.neutralStroke1);
+                            {f->handleCenter.x + dp(16), f->handleCenter.y + dp(2)}, dp(2), c.neutralStroke1);
     widgets::beginBottomSheetContent(*f, o, c.neutralBackground1);
     return true;
 }

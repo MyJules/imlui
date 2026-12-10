@@ -12,10 +12,10 @@
 // hovered row's icon turns neutralForeground2BrandSelected. The shortcut (secondary content) in the caption style and
 // neutralForeground3, right-aligned 8dp inside the highlight. Disabled: neutralForegroundDisabled.
 //
-// The checkmark slot (MenuItemCheckbox, MenuItemRadio): while any row of the menu is checkable (widgets::menuHasChecks(),
-// v9's hasCheckmarks), every row, a submenu's included, has a 16dp column with v9's 4dp gap before its icon slot; a
-// checked row shows the 16dp `checkmark` there (v9's Checkmark16Filled; the bundled icons are Regular), in the icon's
-// color. The icon slot stays the item's own, so a checkable row can have an icon too.
+// The checkmark slot (MenuItemCheckbox, MenuItemRadio): while any row of the menu is checkable
+// (widgets::menuHasChecks(), v9's hasCheckmarks), every row, a submenu's included, has a 16dp column with v9's 4dp gap
+// before its icon slot; a checked row shows the 16dp `checkmark` there (v9's Checkmark16Filled; the bundled icons are
+// Regular), in the icon's color. The icon slot stays the item's own, so a checkable row can have an icon too.
 //
 // `subText` (v9's MenuItem subText): a second line under the label, in the caption style (caption1: imlui maps no
 // Regular caption2, v9's) and neutralForeground3 (Hover / Pressed; disabled neutralForegroundDisabled). The row grows
@@ -35,8 +35,8 @@
 // 4dp and the list's gap around it.
 //
 // The behavior is md's: the same ImGui popups and IDs, ImGui::Selectable rows (closing the menu unless
-// `closeOnClick` is false), the same shrink-to-fit menu box (widgets::pushMenuBox) and the anchored placement (below the
-// anchor, kept inside the main viewport; at most 8 rows high, then scrolling).
+// `closeOnClick` is false), the same shrink-to-fit menu box (widgets::pushMenuBox) and the anchored placement (below
+// the anchor, kept inside the main viewport; at most 8 rows high, then scrolling).
 export module imlui.skin.fluent.menu;
 
 import std;
@@ -231,7 +231,8 @@ bool menuItem(const Look& look, const char* id, const MenuItemOptions& o) {
     const float cy = (a.y + b.y) * 0.5f;
     const float labelCy = two ? a.y + (menuRowHeight(look) - dp(menuRowGap)) * 0.5f : cy;
     if (o.checkable && o.checked)
-        draw::drawIcon(dl, "checkmark", {a.x + dp(itemPadding) + dp(menuCheckSize) * 0.5f, labelCy}, menuCheckSize, c.icon);
+        draw::drawIcon(dl, "checkmark", {a.x + dp(itemPadding) + dp(menuCheckSize) * 0.5f, labelCy}, menuCheckSize,
+                       c.icon);
     if (icon.iconPx > 0) drawContent(dl, icon, a.x + checkEnd(checks), labelCy, c.icon);
     const float x = a.x + labelStart(look, lead, checks);
     draw::drawText(dl, bodyStyle, {x, draw::textTop(bodyStyle, labelCy)}, c.text, o.label);
@@ -241,7 +242,7 @@ bool menuItem(const Look& look, const char* id, const MenuItemOptions& o) {
     }
     if (trailW > 0)
         draw::drawText(dl, captionStyle, {b.x - inner - trailW, draw::textTop(captionStyle, cy)}, c.secondary,
-                     o.shortcut);
+                       o.shortcut);
     if (item.focused) drawFocusRect(dl, a, b, radius, look);
     return clicked;
 }
@@ -292,7 +293,8 @@ bool beginMenu(const Look& look, const char* label, float minWidth) {
 }
 
 SplitMenuResult beginSplitMenu(const Look& look, const char* label, float minWidth) {
-    if (ImGui::GetCurrentContext()->CurrentWindow->DC.MenuBarAppending) return {beginMenu(look, label, minWidth), false};
+    if (ImGui::GetCurrentContext()->CurrentWindow->DC.MenuBarAppending)
+        return {beginMenu(look, label, minWidth), false};
     const float h = menuRowHeight(look);
     const std::string_view text = widgets::visibleLabel(label);
     const bool checks = widgets::menuHasChecks();
@@ -316,8 +318,8 @@ SplitMenuResult beginSplitMenu(const Look& look, const char* label, float minWid
     ImGui::PopStyleColor(4);
     const ItemState main = itemState();
     ImGui::PopID();
-    // The trigger is ImGui's BeginMenu item of the title, as a plain submenu's (BeginMenu leaves the child menu's window
-    // current, with its own ID stack).
+    // The trigger is ImGui's BeginMenu item of the title, as a plain submenu's (BeginMenu leaves the child menu's
+    // window current, with its own ID stack).
     const bool open = beginMenuItemOver(look, label, p, split - p.x, w, h);
     const ItemState part =
         open ? ItemState{.id = 0, .hovered = false, .pressed = false, .disabled = main.disabled, .focused = false}
@@ -332,7 +334,7 @@ SplitMenuResult beginSplitMenu(const Look& look, const char* label, float minWid
     draw::drawText(dl, bodyStyle, {a.x + labelStart(look, false, checks), draw::textTop(bodyStyle, cy)}, mc.text, text);
     const Color line = main.disabled ? look.colors.neutralForegroundDisabled : look.colors.neutralStroke1;
     draw::vLine(dl, split, std::round(cy - dp(splitLine) * 0.5f), std::round(cy + dp(splitLine) * 0.5f), line,
-              strokeWidth(look));
+                strokeWidth(look));
     draw::drawIcon(dl, "chevron_right", {b.x - dp(itemPadding) - dp(chevronSize) * 0.5f, cy}, chevronSize, tc.icon);
     if (main.focused) drawFocusRect(dl, a, {split, b.y}, radius, look);
     if (part.focused) drawFocusRect(dl, {split, a.y}, b, radius, look);
@@ -352,8 +354,8 @@ bool beginAnchoredMenu(const Look& look, const char* popupId, ImVec2 a, ImVec2 b
     // beginFlyout's steps, with the rows' zero item spacing already set for BeginPopup (md's anchored menu sets it
     // there too: ImGui sizes a window's menu columns from it).
     const widgets::AnchoredPopup placed = placeFlyout(look, popupId, a, b, minWidth, dp(anchorGap));
-    ImGui::SetNextWindowSizeConstraints({minWidth, 0},
-                                        {draw::hugeExtent, menuRowHeight(look) * visibleRows + 2.0f * dp(menuPaddingY)});
+    ImGui::SetNextWindowSizeConstraints(
+        {minWidth, 0}, {draw::hugeExtent, menuRowHeight(look) * visibleRows + 2.0f * dp(menuPaddingY)});
     pushFlyoutStyle(look, menuPadding());
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
     const bool open = ImGui::BeginPopup(popupId, ImGuiWindowFlags_NoMove);

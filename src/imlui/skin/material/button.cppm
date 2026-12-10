@@ -122,10 +122,20 @@ bool button(const char* label, ButtonVariant variant, ImVec2 size, std::string_v
             fg = s.onSecondaryContainer;
         }
         break;
-    case ButtonVariant::Outlined: border = s.outline; fg = s.primary; break;
-    case ButtonVariant::Text:     break;
-    case ButtonVariant::Elevated: bg = s.surfaceContainerLow; elevation = 1.0f; break;
-    case ButtonVariant::Fab:      bg = s.primaryContainer; fg = s.onPrimaryContainer; elevation = 2.0f; break;
+    case ButtonVariant::Outlined:
+        border = s.outline;
+        fg = s.primary;
+        break;
+    case ButtonVariant::Text: break;
+    case ButtonVariant::Elevated:
+        bg = s.surfaceContainerLow;
+        elevation = 1.0f;
+        break;
+    case ButtonVariant::Fab:
+        bg = s.primaryContainer;
+        fg = s.onPrimaryContainer;
+        elevation = 2.0f;
+        break;
     }
     if (dis) {
         fg = widgets::disabledContent();
@@ -150,7 +160,8 @@ bool button(const char* label, ButtonVariant variant, ImVec2 size, std::string_v
         draw::drawIcon(dl, iconName, {x + dp(iconSz) * 0.5f, cy}, iconSz, fg);
         x += dp(iconSz) + gap;
     }
-    if (!text.empty()) draw::drawText(dl, TextStyle::LabelLarge, {x, draw::textTop(TextStyle::LabelLarge, cy)}, fg, text);
+    if (!text.empty())
+        draw::drawText(dl, TextStyle::LabelLarge, {x, draw::textTop(TextStyle::LabelLarge, cy)}, fg, text);
     if (focused) focusRing(dl, p, q, rounding);
     return clicked;
 }
@@ -169,9 +180,7 @@ bool iconButton(const char* id, std::string_view iconName, IconButtonVariant v, 
 
     Color bg{0, 0, 0, 0}, fg = s.onSurfaceVariant, border{0, 0, 0, 0};
     switch (v) {
-    case IconButtonVariant::Standard:
-        fg = toggle && selected ? s.primary : s.onSurfaceVariant;
-        break;
+    case IconButtonVariant::Standard: fg = toggle && selected ? s.primary : s.onSurfaceVariant; break;
     case IconButtonVariant::Filled:
         bg = on ? s.primary : s.surfaceContainerHighest;
         fg = on ? s.onPrimary : s.primary;
@@ -181,8 +190,11 @@ bool iconButton(const char* id, std::string_view iconName, IconButtonVariant v, 
         fg = on ? s.onSecondaryContainer : s.onSurfaceVariant;
         break;
     case IconButtonVariant::Outlined:
-        if (toggle && selected) { bg = s.inverseSurface; fg = s.inverseOnSurface; }
-        else border = s.outline;
+        if (toggle && selected) {
+            bg = s.inverseSurface;
+            fg = s.inverseOnSurface;
+        } else
+            border = s.outline;
         break;
     }
     if (tint) fg = *tint;

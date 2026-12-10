@@ -39,9 +39,10 @@ namespace {
 
 /// colorFieldSize() for a color whose toHex() is `hex`.
 ImVec2 colorFieldSizeOf(std::string_view hex, std::string_view label, float width) {
-    const float natural = dp(8) + dp(40) + dp(16) +
-                          std::max(draw::measure(TextStyle::BodyLarge, hex).x, draw::measure(TextStyle::BodySmall, label).x) +
-                          dp(16) + dp(24) + dp(16);
+    const float natural =
+        dp(8) + dp(40) + dp(16) +
+        std::max(draw::measure(TextStyle::BodyLarge, hex).x, draw::measure(TextStyle::BodySmall, label).x) + dp(16) +
+        dp(24) + dp(16);
     return {layout::itemWidth(width, natural), controlHeight(16)};
 }
 
@@ -74,7 +75,7 @@ bool colorField(const char* id, Color* c, std::string_view rawLabel, bool alpha,
     const float th = open ? focusedIndicatorWidth(strokeWidth()) : strokeWidth();
     if (th > 0)
         draw::strokeRoundRect(dl, p, {p.x + w, p.y + h}, rnd,
-                        dis ? widgets::disabledContainer() : (open ? s.primary : s.outlineVariant), th);
+                              dis ? widgets::disabledContainer() : (open ? s.primary : s.outlineVariant), th);
     if (!dis) drawStateLayer(dl, {p, {p.x + w, p.y + h}, rnd}, s.onSurface, {iid, hov, act, focused});
     const float dy = (h - dp(56)) * 0.5f; // the content is centered: Material's 56dp field, moved
     const ImVec2 sw{p.x + dp(8), p.y + dy + dp(8)};
@@ -82,18 +83,22 @@ bool colorField(const char* id, Color* c, std::string_view rawLabel, bool alpha,
     draw::strokeRoundRect(dl, sw, {sw.x + dp(40), sw.y + dp(40)}, dp(widgets::shape().small), s.outlineVariant, dp(1));
     const float tx = sw.x + dp(40) + dp(16);
     if (!label.empty()) {
-        draw::drawText(dl, TextStyle::BodySmall, {tx, p.y + dy + dp(9)}, dis ? widgets::disabledContent() : s.onSurfaceVariant, label);
-        draw::drawText(dl, TextStyle::BodyLarge, {tx, p.y + dy + dp(26)}, dis ? widgets::disabledContent() : s.onSurface, hex);
+        draw::drawText(dl, TextStyle::BodySmall, {tx, p.y + dy + dp(9)},
+                       dis ? widgets::disabledContent() : s.onSurfaceVariant, label);
+        draw::drawText(dl, TextStyle::BodyLarge, {tx, p.y + dy + dp(26)},
+                       dis ? widgets::disabledContent() : s.onSurface, hex);
     } else {
-        draw::drawTextV(dl, TextStyle::BodyLarge, tx, p.y + h * 0.5f, dis ? widgets::disabledContent() : s.onSurface, hex);
+        draw::drawTextV(dl, TextStyle::BodyLarge, tx, p.y + h * 0.5f, dis ? widgets::disabledContent() : s.onSurface,
+                        hex);
     }
     draw::drawIcon(dl, "palette", {p.x + w - dp(16) - dp(12), p.y + h * 0.5f}, 24.0f,
-             dis ? widgets::disabledContent() : s.onSurfaceVariant);
+                   dis ? widgets::disabledContent() : s.onSurfaceVariant);
     if (focused) focusRing(dl, p, {p.x + w, p.y + h}, rnd);
 
     bool changed = false;
     // Picker (240dp) + 16dp padding on each side: the width assumed before the first open.
-    const widgets::AnchoredPopup anchored = widgets::placeAnchoredPopup("##picker", p, {p.x + w, p.y + h}, dp(240) + dp(32), dp(4));
+    const widgets::AnchoredPopup anchored =
+        widgets::placeAnchoredPopup("##picker", p, {p.x + w, p.y + h}, dp(240) + dp(32), dp(4));
     ImGui::PushStyleColor(ImGuiCol_PopupBg, s.surfaceContainerHigh.vec4());
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {dp(16), dp(16)});
     ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, dp(widgets::shape().large));

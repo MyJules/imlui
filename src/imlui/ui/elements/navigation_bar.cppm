@@ -17,10 +17,10 @@ export namespace imlui {
 
 /// The Material 3 bottom navigation bar: the skin's height (Skin::navigationBarSize: 80dp); the visible destinations
 /// share the width equally. Along the safe area's bottom edge it owns the bottom inset: its background reaches under a
-/// phone's gesture or navigation bar (layout::bleedIntoSafeArea) and snackbars sit above it (layout::reserveBottomEdge). There
-/// the on-screen keyboard slides over it rather than pushing it up: it shows (and lays out as) only its top part, the
-/// height the keyboard leaves of it (shownHeight), none once the keyboard is up, so the content above it gets the room
-/// only after the bar is covered (Compose's Scaffold, iOS).
+/// phone's gesture or navigation bar (layout::bleedIntoSafeArea) and snackbars sit above it
+/// (layout::reserveBottomEdge). There the on-screen keyboard slides over it rather than pushing it up: it shows (and
+/// lays out as) only its top part, the height the keyboard leaves of it (shownHeight), none once the keyboard is up, so
+/// the content above it gets the room only after the bar is covered (Compose's Scaffold, iOS).
 ///
 /// Props:   color = unset (surfaceContainer)
 /// Raw:     width

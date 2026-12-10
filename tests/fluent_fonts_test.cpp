@@ -152,13 +152,42 @@ TEST_F(FluentFontsTest, FluentDrawsFluentSystemIcons) {
 TEST_F(FluentFontsTest, BundlesTheCommonFluentIcons) {
     applyTheme(R"(theme { design = "fluent" })");
     ASSERT_NE(iconPackFont("fluent"), nullptr);
-    for (const char* name :
-         {"add",          "checkmark",     "dismiss",          "chevron_down", "chevron_up",   "chevron_left",
-          "chevron_right", "home",         "search",           "settings",     "navigation",   "delete",
-          "edit",         "info",          "warning",          "error_circle", "heart",        "star",
-          "person",       "folder",        "mail",             "calendar_ltr", "eye",          "copy",
-          "arrow_left",   "arrow_right",   "more_vertical",    "more_horizontal", "arrow_clockwise", "arrow_download",
-          "arrow_upload", "share",         "lock_closed",      "alert",        "question_circle", "image_off"})
+    for (const char* name : {"add",
+                             "checkmark",
+                             "dismiss",
+                             "chevron_down",
+                             "chevron_up",
+                             "chevron_left",
+                             "chevron_right",
+                             "home",
+                             "search",
+                             "settings",
+                             "navigation",
+                             "delete",
+                             "edit",
+                             "info",
+                             "warning",
+                             "error_circle",
+                             "heart",
+                             "star",
+                             "person",
+                             "folder",
+                             "mail",
+                             "calendar_ltr",
+                             "eye",
+                             "copy",
+                             "arrow_left",
+                             "arrow_right",
+                             "more_vertical",
+                             "more_horizontal",
+                             "arrow_clockwise",
+                             "arrow_download",
+                             "arrow_upload",
+                             "share",
+                             "lock_closed",
+                             "alert",
+                             "question_circle",
+                             "image_off"})
         for (const float px : {16.0f, 20.0f, 24.0f}) {
             const unsigned code = iconPackCode("fluent", name, px);
             EXPECT_NE(code, 0u) << name << " " << px;

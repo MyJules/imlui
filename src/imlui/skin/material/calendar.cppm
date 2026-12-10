@@ -155,14 +155,16 @@ void header(CalendarState& st, const CalendarOptions& o, const CalendarLayout& l
                years = st.view == CalendarView::Years;
 
     ImGui::SetCursorScreenPos(p);
-    if (arrow("##previous", "chevron_left", arrowW, l.headerH, days && widgets::canMove(st, o, -1))) widgets::moveMonths(st, o, -1);
+    if (arrow("##previous", "chevron_left", arrowW, l.headerH, days && widgets::canMove(st, o, -1)))
+        widgets::moveMonths(st, o, -1);
     widgets::notePart(parts, "previous");
     ImGui::SetCursorScreenPos({p.x + arrowW, p.y});
     if (menuButton("##month", month, monthW, l.headerH, months))
         widgets::showView(st, months ? CalendarView::Days : CalendarView::Months);
     widgets::notePart(parts, "month");
     ImGui::SetCursorScreenPos({p.x + arrowW + monthW, p.y});
-    if (arrow("##next", "chevron_right", arrowW, l.headerH, days && widgets::canMove(st, o, 1))) widgets::moveMonths(st, o, 1);
+    if (arrow("##next", "chevron_right", arrowW, l.headerH, days && widgets::canMove(st, o, 1)))
+        widgets::moveMonths(st, o, 1);
     widgets::notePart(parts, "next");
 
     const float x = p.x + l.w - 2.0f * arrowW - yearW;
@@ -275,9 +277,11 @@ void monthsOrYears(CalendarState& st, const CalendarOptions& o, const CalendarLa
         const Interaction in = lastItemInteraction();
         const bool off = !allowed || widgets::itemDisabled();
         ImGui::PopID();
-        widgets::notePart(parts, years ? std::format("{:04}", y) : calendar::isoDate(calendar::firstDay(m)).substr(0, 7));
+        widgets::notePart(parts,
+                          years ? std::format("{:04}", y) : calendar::isoDate(calendar::firstDay(m)).substr(0, 7));
 
-        const float pillW = std::min(std::max(dp(72), draw::measure(TextStyle::BodyLarge, label).x + dp(24)), cellW - dp(4));
+        const float pillW =
+            std::min(std::max(dp(72), draw::measure(TextStyle::BodyLarge, label).x + dp(24)), cellW - dp(4));
         const float pillH = std::min(compactHeight(4), cellH);
         const ImVec2 c{std::round(at.x + cellW * 0.5f), std::round(at.y + cellH * 0.5f)};
         const ImVec2 a{std::round(c.x - pillW * 0.5f), std::round(c.y - pillH * 0.5f)}, b{a.x + pillW, a.y + pillH};
@@ -292,7 +296,8 @@ void monthsOrYears(CalendarState& st, const CalendarOptions& o, const CalendarLa
         if (selected)
             draw::fillRoundRect(dl, a, b, radius, off ? widgets::disabledContainer() : s.primary);
         else if (today)
-            draw::strokeRoundRect(dl, a, b, radius, off ? widgets::disabledContent() : s.primary, std::max(1.0f, dp(1)));
+            draw::strokeRoundRect(dl, a, b, radius, off ? widgets::disabledContent() : s.primary,
+                                  std::max(1.0f, dp(1)));
         if (!off) drawStateLayer(dl, {a, b, radius}, fg, in);
         drawCentered(dl, draw::fitText(TextStyle::BodyLarge, label, pillW - dp(8)), c, fg);
         if (in.focused) focusRing(dl, a, b, radius);

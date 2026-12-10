@@ -2,7 +2,8 @@
 // to the skin that draws its controls (MaterialSkin). Material 3's tokens, #6750A4 as the default seed, Material 3's
 // type scale, Roboto (the skin's own files), the icon pack "material" (Material Icons, by its own names) and the
 // ImGui style the scheme and the tokens make. The skin's linked entry (imlui.skin.material.linked) registers it with
-// MaterialSkin through registerSkin(name, design, factory), as Fluent's registers Fluent's and an app registers its own.
+// MaterialSkin through registerSkin(name, design, factory), as Fluent's registers Fluent's and an app registers its
+// own.
 //
 // Material is an add-on like Fluent (the CMake target imlui_skin_material): the library holds none of its data nor
 // its controls (md::, this folder), only the Material 3 color roles of the theme's scheme, which every skin reads.

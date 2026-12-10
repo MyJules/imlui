@@ -599,9 +599,9 @@ TEST(ResourceManifest, IncludedFileLinksCantLeaveTheBaseFolder) {
 TEST(ResourceManifest, RunsInASandbox) {
     test::TempDir dir;
     dir.write("main.lua", "");
-    for (const char* code : {"require('x')", "io.open('x')", "os.exit(1)", "load('return 1')()", "dofile('x')",
-                             "loadfile('x')", "string.rep('x', 2)", "collectgarbage()", "xpcall(print, print)",
-                             "setmetatable({}, {})"}) {
+    for (const char* code :
+         {"require('x')", "io.open('x')", "os.exit(1)", "load('return 1')()", "dofile('x')", "loadfile('x')",
+          "string.rep('x', 2)", "collectgarbage()", "xpcall(print, print)", "setmetatable({}, {})"}) {
         const std::string error = failure(dir, std::string{code} + "\nreturn { prefix = 'app', files = 'main.lua' }");
         // A runtime error, reported at the manifest's file:line.
         EXPECT_NE(error.find("resources.lua:1:"), std::string::npos) << code << ": " << error;
@@ -967,8 +967,8 @@ constexpr bool libraryPacked = false;
 // folders in dev builds (the forced copies below cover the other shape in every configuration; an install's embedded
 // copy, imlui_files_install, is checked by the package tests).
 TEST(ResourceManifest, EmbeddedLibraryMatchesItsManifest) {
-    expectMatchesManifest(embedded::imlui::packages(), fs::path{IMLUI_RESOURCES_DIR} / "resources.lua",
-                          libraryEmbedded, libraryPacked);
+    expectMatchesManifest(embedded::imlui::packages(), fs::path{IMLUI_RESOURCES_DIR} / "resources.lua", libraryEmbedded,
+                          libraryPacked);
     // With a source folder, each package carries its group's selection; the manifest lies in the first group's
     // folder, where no pattern matches it (no imlui:/resources.lua in dev builds either). One group, the Lua side: no
     // fonts, which are the skins' (below).
@@ -1041,10 +1041,14 @@ TEST(ResourceManifest, IconPacksMatchTheirManifests) {
         const char* other; ///< the other pack's font, which it doesn't hold
     };
     const std::array<Pack, 2> packs{{
-        {material_icons::packages(), &material_icons::mount, "imlui/icons/material/resources.lua",
+        {material_icons::packages(),
+         &material_icons::mount,
+         "imlui/icons/material/resources.lua",
          {"MaterialIconsRound-Regular.otf", "MaterialIconsRound-Regular.codepoints", "LICENSE-MaterialIcons.txt"},
          "FluentSystemIcons-Regular.ttf"},
-        {fluent_icons::packages(), &fluent_icons::mount, "imlui/icons/fluent/resources.lua",
+        {fluent_icons::packages(),
+         &fluent_icons::mount,
+         "imlui/icons/fluent/resources.lua",
          {"FluentSystemIcons-Regular.ttf", "FluentSystemIcons-Regular.codepoints", "LICENSE-FluentSystemIcons.txt"},
          "MaterialIconsRound-Regular.otf"},
     }};
@@ -1124,8 +1128,9 @@ TEST(PngIco, WrapsThePngAsItIs) {
 TEST(PngIco, StatesASmallImagesSize) {
     // A PNG's signature and IHDR chunk (48 x 32), enough for the header.
     std::vector<std::byte> png;
-    for (const unsigned b : {0x89u, 0x50u, 0x4eu, 0x47u, 0x0du, 0x0au, 0x1au, 0x0au, 0u, 0u, 0u, 13u, 0x49u, 0x48u,
-                             0x44u, 0x52u, 0u, 0u, 0u, 48u, 0u, 0u, 0u, 32u, 8u, 6u, 0u, 0u, 0u, 0u, 0u, 0u, 0u})
+    for (const unsigned b :
+         {0x89u, 0x50u, 0x4eu, 0x47u, 0x0du, 0x0au, 0x1au, 0x0au, 0u, 0u, 0u, 13u, 0x49u, 0x48u, 0x44u, 0x52u, 0u,
+          0u,    0u,    48u,   0u,    0u,    0u,    32u,   8u,    6u, 0u, 0u, 0u,  0u,    0u,    0u,    0u})
         png.push_back(static_cast<std::byte>(b));
     std::string error;
     const auto ico = imlui::tools::pngIco(png, error);

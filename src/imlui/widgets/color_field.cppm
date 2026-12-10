@@ -17,7 +17,6 @@ import imlui.runtime.layout_box;
 
 export namespace imlui::widgets {
 
-
 /// Applies the text of a color field's hex box to `*c`. While the user types (`final` false) only a complete
 /// "#RRGGBB" or "#RRGGBBAA" counts, so "#123" on the way to "#123456" isn't taken for #112233 (nor "#1234" for an
 /// RGBA color); when the edit ends (`final`: Enter, or the box lost focus) the short "#RGB" and "#RGBA" count too. An

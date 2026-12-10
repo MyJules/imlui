@@ -19,8 +19,8 @@
 //
 // Skin::snackbar's behavior otherwise: `t` fades it, it returns whether the action or the close button was clicked;
 // the width comes from the content (the wider of the title and the body) within 344-672dp, at most the viewport less
-// 16dp on each side (widgets::snackbarWidth), and a title or body wider than its room wraps (widgets::snackbarLines), the toast
-// growing by 20dp (a line) a line from 46dp, and by 6dp more with a body.
+// 16dp on each side (widgets::snackbarWidth), and a title or body wider than its room wraps (widgets::snackbarLines),
+// the toast growing by 20dp (a line) a line from 46dp, and by 6dp more with a body.
 export module imlui.skin.fluent.snackbar;
 
 import std;
@@ -133,7 +133,8 @@ SnackbarLayout snackbarLayout(const Look& look, const SnackbarContent& content, 
     l.width = widgets::snackbarWidth(start + std::max(msgW, bodyW) + right + end, viewportWidth);
     const float msgRoom = std::max(dp(48), l.width - start - right - end);
     l.lines = widgets::snackbarLines(message, msgW > msgRoom ? msgRoom : draw::hugeExtent, snackbarMessageStyle);
-    if (!body.empty()) l.bodyLines = widgets::snackbarLines(body, bodyW > msgRoom ? msgRoom : draw::hugeExtent, bodyStyle);
+    if (!body.empty())
+        l.bodyLines = widgets::snackbarLines(body, bodyW > msgRoom ? msgRoom : draw::hugeExtent, bodyStyle);
     const float titleH = static_cast<float>(l.lines.size()) * lineH;
     const float bodyH = l.bodyLines.empty() ? 0.0f : dp(bodyGap) + static_cast<float>(l.bodyLines.size()) * lineH;
     l.height = std::max(2.0f * dp(padding) + lineH, titleH + bodyH + 2.0f * dp(padding));
@@ -183,14 +184,14 @@ SnackbarResult snackbar(const Look& look, const SnackbarContent& content, float 
     drawFlyout(dl, p, {p.x + l.width, p.y + l.height}, controlRadius(look), look);
     dl->PopClipRect();
     draw::drawIcon(dl, toastIntentIcon(content.intent), {p.x + l.iconCenter.x, p.y + l.iconCenter.y}, iconDp,
-                 toastIntentColor(c, content.intent));
+                   toastIntentColor(c, content.intent));
     const float lineH = dp(lineHeight);
     for (std::size_t i = 0; i < l.lines.size(); ++i)
         draw::drawTextV(dl, snackbarMessageStyle, p.x + l.messageX,
-                      p.y + l.firstLineCenter + lineH * static_cast<float>(i), c.neutralForeground1, l.lines[i]);
+                        p.y + l.firstLineCenter + lineH * static_cast<float>(i), c.neutralForeground1, l.lines[i]);
     for (std::size_t i = 0; i < l.bodyLines.size(); ++i)
         draw::drawTextV(dl, bodyStyle, p.x + l.messageX, p.y + l.bodyFirstLineCenter + lineH * static_cast<float>(i),
-                      c.neutralForeground1, l.bodyLines[i]);
+                        c.neutralForeground1, l.bodyLines[i]);
     if (!action.empty()) {
         ImGui::SetCursorPos(l.actionPos);
         result.acted = invisibleButton(snackbarActionLabel(action), l.actionSize);

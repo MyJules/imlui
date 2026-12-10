@@ -885,7 +885,7 @@ TEST(DefaultConfig, ReleaseRunsFromEmbeddedDataAlone) {
     // Not embedded (dev builds), the library's source folders are its only copy, mounted despite IMLUI_DEV_PATHS=0.
     EXPECT_TRUE(cfg.resources.origin("imlui:/imlui.lua").starts_with(libraryOrigin("imlui:/")));
     EXPECT_TRUE(cfg.resources.origin("imlui:/fonts/Roboto-Regular.ttf").starts_with(libraryOrigin("imlui:/fonts/")));
-    EXPECT_TRUE(cfg.resources.exists("imlui:/fonts/Selawik-Regular.ttf")); // the linked Fluent skin's
+    EXPECT_TRUE(cfg.resources.exists("imlui:/fonts/Selawik-Regular.ttf"));            // the linked Fluent skin's
     EXPECT_TRUE(cfg.resources.exists("imlui:/fonts/MaterialIconsRound-Regular.otf")); // the linked packs'
     EXPECT_TRUE(cfg.resources.exists("imlui:/fonts/FluentSystemIcons-Regular.ttf"));
     EXPECT_EQ(cfg.resources.describe().size(), libraryMounts + 1); // the library, its add-ons and the app: no folders

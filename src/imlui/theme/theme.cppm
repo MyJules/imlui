@@ -119,8 +119,8 @@ struct Design {
     std::function<SkinTokens(const Theme&)> tokens;
     /// Its type ramp on the text styles: each style's size, weight and line height. Default: baseTypeScale().
     TypeScale typeScale = baseTypeScale();
-    /// The Regular and Medium faces (resource names) for the type-scale faces a theme's `fonts` leaves unset (Material's:
-    /// Roboto, in its skin's files). The default design's are also the font library's built-in faces
+    /// The Regular and Medium faces (resource names) for the type-scale faces a theme's `fonts` leaves unset
+    /// (Material's: Roboto, in its skin's files). The default design's are also the font library's built-in faces
     /// (setBuiltinFaces()), what text draws with before the first theme and when a face fails; empty: the default
     /// design's, else ImGui's own default font.
     std::string regularFont;

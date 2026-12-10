@@ -80,7 +80,8 @@ ChipLayout chipLayout(std::string_view text, bool selected, ChipVariant v, std::
     l.padL = controlPadding(l.lead ? 8 : 16);
     // Material's input chip: the label, 8dp, the 18dp remove icon, 8dp (instead of the 16dp trailing padding).
     l.dismissW = dismissible ? controlPadding(8) + dp(controlIconSize()) + controlPadding(8) : 0.0f;
-    l.w = l.padL + l.iconW + draw::measure(TextStyle::LabelLarge, text).x + (dismissible ? l.dismissW : controlPadding(16));
+    l.w = l.padL + l.iconW + draw::measure(TextStyle::LabelLarge, text).x +
+          (dismissible ? l.dismissW : controlPadding(16));
     return l;
 }
 
@@ -146,11 +147,12 @@ bool checkbox(const char* label, bool* v, bool mixed) {
     if (t > 0.01f) {
         draw::fillRoundRect(dl, a, b, dp(2), fill.withAlpha(fill.a * t));
         draw::drawIcon(dl, mixed ? "remove" : "check", c, 18.0f * (0.6f + 0.4f * t),
-                 (dis ? s.surface : s.onPrimary).withAlpha(t));
+                       (dis ? s.surface : s.onPrimary).withAlpha(t));
     }
     if (t < 0.99f) draw::strokeRoundRect(dl, a, b, dp(2), outline.withAlpha(outline.a * (1 - t)), dp(2));
     if (!text.empty())
-        draw::drawTextV(dl, TextStyle::BodyLarge, p.x + h + dp(4), c.y, dis ? widgets::disabledContent() : s.onSurface, text);
+        draw::drawTextV(dl, TextStyle::BodyLarge, p.x + h + dp(4), c.y, dis ? widgets::disabledContent() : s.onSurface,
+                        text);
     if (focused) focusRing(dl, a, b, dp(2));
     return clicked;
 }
@@ -175,7 +177,8 @@ bool radio(const char* label, bool selected) {
     float t = motion::animate(id + 1, selected ? 1.0f : 0.0f, 18.0f);
     if (t > 0.01f) draw::fillCircle(dl, c, dp(5) * t, ring);
     if (!text.empty())
-        draw::drawTextV(dl, TextStyle::BodyLarge, p.x + h + dp(4), c.y, dis ? widgets::disabledContent() : s.onSurface, text);
+        draw::drawTextV(dl, TextStyle::BodyLarge, p.x + h + dp(4), c.y, dis ? widgets::disabledContent() : s.onSurface,
+                        text);
     if (focused) focusRing(dl, {c.x - dp(10), c.y - dp(10)}, {c.x + dp(10), c.y + dp(10)}, dp(10));
     return clicked;
 }
@@ -219,8 +222,8 @@ bool switchToggle(const char* label, bool* v, bool withIcons) {
     draw::fillCircle(dl, c, r, mix(thumbOff, thumbOn, t));
     if (showIcon) draw::drawIcon(dl, "check", c, 16.0f, dis ? s.onSurface.withAlpha(0.38f) : s.onPrimaryContainer);
     if (!text.empty())
-        draw::drawTextV(dl, TextStyle::BodyLarge, p.x + tw + dp(12), a.y + th * 0.5f, dis ? widgets::disabledContent() : s.onSurface,
-                  text);
+        draw::drawTextV(dl, TextStyle::BodyLarge, p.x + tw + dp(12), a.y + th * 0.5f,
+                        dis ? widgets::disabledContent() : s.onSurface, text);
     if (focused) focusRing(dl, a, b, th * 0.5f);
     return clicked;
 }
@@ -271,7 +274,7 @@ ChipResult chip(const char* label, bool selected, ChipVariant v, std::string_vie
     float x = p.x + padL;
     if (lead) {
         draw::drawIcon(dl, check ? std::string_view{"check"} : leadingIcon,
-                 {x + dp(controlIconSize()) * 0.5f, p.y + h * 0.5f}, controlIconSize(), iconCol);
+                       {x + dp(controlIconSize()) * 0.5f, p.y + h * 0.5f}, controlIconSize(), iconCol);
         x += iconW;
     }
     draw::drawText(dl, TextStyle::LabelLarge, {x, draw::textTop(TextStyle::LabelLarge, p.y + h * 0.5f)}, fg, text);
@@ -332,7 +335,8 @@ bool segmented(const char* id, const std::vector<std::string>& items, int* curre
         Color fg = dis ? widgets::disabledContent() : (sel ? s.onSecondaryContainer : s.onSurface);
         float selT = motion::animate(sid + 7, sel ? 1.0f : 0.0f, 18.0f);
         if (selT > 0.01f)
-            draw::fillRoundRect(dl, a, b, rnd, (dis ? widgets::disabledContainer() : s.secondaryContainer).withAlpha(selT), corners);
+            draw::fillRoundRect(dl, a, b, rnd,
+                                (dis ? widgets::disabledContainer() : s.secondaryContainer).withAlpha(selT), corners);
         if (!dis) drawStateLayer(dl, {a, b, rnd, corners}, fg, {sid, hov, act, focused});
         const auto idx = static_cast<std::size_t>(i);
         ImVec2 ts = draw::measure(TextStyle::LabelLarge, items[idx]);
@@ -343,12 +347,14 @@ bool segmented(const char* id, const std::vector<std::string>& items, int* curre
         float x = a.x + (segW - ts.x - iconW) * 0.5f;
         if (showIcon) draw::drawIcon(dl, ic, {x + dp(iconSz) * 0.5f, p.y + h * 0.5f}, iconSz, fg);
         draw::drawText(dl, TextStyle::LabelLarge, {x + iconW, draw::textTop(TextStyle::LabelLarge, p.y + h * 0.5f)}, fg,
-                 items[idx]);
-        if (i > 0 && stroke > 0) draw::vLine(dl, a.x, a.y, b.y, anyDisabled ? widgets::disabledContainer() : s.outline, stroke);
+                       items[idx]);
+        if (i > 0 && stroke > 0)
+            draw::vLine(dl, a.x, a.y, b.y, anyDisabled ? widgets::disabledContainer() : s.outline, stroke);
         if (focused) ring = Ring{a, b, corners};
     }
     if (stroke > 0)
-        draw::strokeRoundRect(dl, p, {p.x + w, p.y + h}, rnd, anyDisabled ? widgets::disabledContainer() : s.outline, stroke);
+        draw::strokeRoundRect(dl, p, {p.x + w, p.y + h}, rnd, anyDisabled ? widgets::disabledContainer() : s.outline,
+                              stroke);
     if (ring) focusRing(dl, ring->a, ring->b, rnd, ring->corners);
     ImGui::PopID();
     ImGui::SetCursorScreenPos(p);

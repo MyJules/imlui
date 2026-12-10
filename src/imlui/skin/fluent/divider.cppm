@@ -54,15 +54,16 @@ void divider(const Look& look, float insetStart, float insetEnd, float width) {
         const float x0 = ImGui::GetWindowPos().x, x1 = x0 + ImGui::GetWindowSize().x;
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->PushClipRect({x0, p.y}, {x1, p.y + dp(menuDividerHeight)}, true);
-        draw::hLine(dl, x0, x1, p.y + dp(menuDividerLine), look.colors.neutralStroke2, std::max(1.0f, std::round(dp(1))));
+        draw::hLine(dl, x0, x1, p.y + dp(menuDividerLine), look.colors.neutralStroke2,
+                    std::max(1.0f, std::round(dp(1))));
         dl->PopClipRect();
         return;
     }
     const float w = width > 0.0f ? width : layout::availableWidth();
     const ImVec2 size = dividerSize(look, w);
     ImGui::Dummy(size);
-    draw::hLine(ImGui::GetWindowDrawList(), p.x + dp(insetStart), p.x + w - dp(insetEnd), p.y, look.colors.neutralStroke2,
-              size.y);
+    draw::hLine(ImGui::GetWindowDrawList(), p.x + dp(insetStart), p.x + w - dp(insetEnd), p.y,
+                look.colors.neutralStroke2, size.y);
 }
 
 } // namespace imlui::fluent

@@ -1,7 +1,7 @@
 // A row's text beside its trailing part, under both designs: a ListItem's headline gets the room its leading icon,
 // the gap and its trailingText leave, and is cut with an ellipsis; when the room is tight the trailing text yields
-// first (text::fitRowText). A navigation item's label is cut before its badge, a Section's title before its expand icon.
-// The text is read back from the frame's draw lists: each glyph quad's texture coordinates name the glyph.
+// first (text::fitRowText). A navigation item's label is cut before its badge, a Section's title before its expand
+// icon. The text is read back from the frame's draw lists: each glyph quad's texture coordinates name the glyph.
 #include <gtest/gtest.h>
 
 import std;

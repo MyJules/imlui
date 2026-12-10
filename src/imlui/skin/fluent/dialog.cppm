@@ -62,8 +62,8 @@ bool beginDialog(const Look& look, const char* title, bool* open, float width, s
     if (ImGui::IsPopupOpen(title)) {
         const ImGuiID key = ImGui::GetID(title) ^ 0x62647270u; // "bdrp"
         if (*open) imlui::motion::jumpTo(key, 1.0f);
-        backdrop = backdrop.withAlpha(backdrop.a * imlui::motion::tween(key, *open ? 1.0f : 0.0f, motion::durationGentle,
-                                                             motion::curveEasyEase));
+        backdrop = backdrop.withAlpha(
+            backdrop.a * imlui::motion::tween(key, *open ? 1.0f : 0.0f, motion::durationGentle, motion::curveEasyEase));
     }
     ImGui::PushStyleColor(ImGuiCol_PopupBg, c.neutralBackground1.vec4());
     ImGui::PushStyleColor(ImGuiCol_Border, c.transparentStroke.vec4());
@@ -102,14 +102,14 @@ bool beginDialog(const Look& look, const char* title, bool* open, float width, s
     const float leading = std::max(0.0f, dp(dialogTitleLine) - draw::measure(dialogTitleStyle, "Ag").y) * 0.5f;
     if (titled && !showsIcon(heroIcon)) ImGui::Dummy({0.0f, std::round(leading)});
     widgets::beginDialogContent(title, heroIcon,
-                           {.surface = c.neutralBackground1,
-                            .minW = minW,
-                            .maxW = maxW,
-                            .padding = dp(dialogPadding),
-                            .titleStyle = dialogTitleStyle,
-                            .titleColor = c.neutralForeground1,
-                            .heroColor = c.brandBackground,
-                            .titleGap = titled ? std::round(leading) + dp(dialogGap) : 0.0f});
+                                {.surface = c.neutralBackground1,
+                                 .minW = minW,
+                                 .maxW = maxW,
+                                 .padding = dp(dialogPadding),
+                                 .titleStyle = dialogTitleStyle,
+                                 .titleColor = c.neutralForeground1,
+                                 .heroColor = c.brandBackground,
+                                 .titleGap = titled ? std::round(leading) + dp(dialogGap) : 0.0f});
     ImGui::PopStyleVar();
     return true;
 }

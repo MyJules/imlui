@@ -73,7 +73,8 @@ private:
     ImVec2 m_pos{};
 };
 
-/// Records whether the menu it is in keeps its checkmark column (widgets::menuHasChecks()), and its menu window's width.
+/// Records whether the menu it is in keeps its checkmark column (widgets::menuHasChecks()), and its menu window's
+/// width.
 class ChecksProbe final : public Element {
 public:
     static void declare(TypeBuilder<ChecksProbe>&) {}
@@ -448,10 +449,10 @@ TEST_F(FluentListsTest, MenuWithoutCheckableRowsHasNoCheckmarkSlot) {
             root = Column {{ spacing = 0, p1,
                 Button {{ "More", menu = Menu {{ c1,
                     MenuItem {{ "A rather long label that widens the menu" }}{} }} }} }})",
-                                    extra));
+                        extra));
         frames(2);
-        click({m_h.instance<StackProbe>("p1")->pos().x + 20.0f,
-               m_h.instance<StackProbe>("p1")->pos().y + 1.0f + dp(16)});
+        click(
+            {m_h.instance<StackProbe>("p1")->pos().x + 20.0f, m_h.instance<StackProbe>("p1")->pos().y + 1.0f + dp(16)});
         frames(10);
         const ChecksProbe& c = *m_h.instance<ChecksProbe>("c1");
         return std::pair{c.checks(), c.width()};

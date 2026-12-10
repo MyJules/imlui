@@ -149,11 +149,11 @@ enum class ArrowKey { None, Left, Right, Up, Down };
 /// What a text field did this frame.
 struct TextFieldResult {
     bool changed = false;
-    bool accepted = false;        ///< Enter pressed (single line)
-    bool canceled = false;        ///< Escape pressed while it was edited, which ended the editing
-    bool committed = false;       ///< the input lost focus (Enter, Tab, a click elsewhere) after an edit
-    bool trailingClicked = false; ///< trailing icon clicked
-    bool active = false;          ///< being edited (the on-screen keyboard keeps the field in view)
+    bool accepted = false;           ///< Enter pressed (single line)
+    bool canceled = false;           ///< Escape pressed while it was edited, which ended the editing
+    bool committed = false;          ///< the input lost focus (Enter, Tab, a click elsewhere) after an edit
+    bool trailingClicked = false;    ///< trailing icon clicked
+    bool active = false;             ///< being edited (the on-screen keyboard keeps the field in view)
     ArrowKey arrow = ArrowKey::None; ///< pressed while it was edited (TextFieldOptions::arrowKeys)
     bool opened = false;             ///< asked to open what is below it (TextFieldOptions::opener)
     DrawnRect box;                   ///< the field without a label or supporting text around it: a popup's anchor
@@ -172,12 +172,12 @@ enum class CalendarView { Days, Months, Years };
 
 /// A calendar's state between frames, kept by its element.
 struct CalendarState {
-    calendar::Month month{};               ///< shown; not ok(): not set yet (widgets::syncCalendar())
-    calendar::Date focus{};                ///< the day the arrow keys move
+    calendar::Month month{}; ///< shown; not ok(): not set yet (widgets::syncCalendar())
+    calendar::Date focus{};  ///< the day the arrow keys move
     CalendarView view = CalendarView::Days;
-    int firstYear = 0;                     ///< the first of the years shown
+    int firstYear = 0;                      ///< the first of the years shown
     std::optional<calendar::Date> selected; ///< CalendarOptions::selected, the last frame's: a new one is shown
-    bool grabFocus = false;                ///< the view takes the keyboard focus on the next frame
+    bool grabFocus = false;                 ///< the view takes the keyboard focus on the next frame
 };
 
 /// A calendar's content.
@@ -235,7 +235,7 @@ struct TimePopupOptions {
 struct TimePopupState {
     std::array<std::array<char, 3>, 3> text{}; ///< the hour's, the minute's and the second's digits, 0-terminated
     bool pm = false;
-    int grabFocus = -1; ///< the box that takes the keyboard focus on the next frame
+    int grabFocus = -1;  ///< the box that takes the keyboard focus on the next frame
     bool shown = false;  ///< the boxes were filled
     bool listed = false; ///< a list was scrolled to the time it starts at
     float scroll = 0.0f; ///< a list's

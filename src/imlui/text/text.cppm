@@ -82,8 +82,6 @@ void icon(std::string_view name, float size = 24.0f, std::optional<Color> color 
 /// cursor position to int).
 [[nodiscard]] ImVec2 iconSize(float size = 24.0f);
 
-
-
 } // namespace imlui::text
 
 module :private;
@@ -315,7 +313,8 @@ void icon(std::string_view name, float size, std::optional<Color> color) {
     const ImVec2 box = iconSize(size);
     ImGui::Dummy(box);
     draw::drawIcon(ImGui::GetWindowDrawList(), name, {p.x + box.x * 0.5f, p.y + box.y * 0.5f}, size,
-             widgets::itemDisabled() ? widgets::disabledContent() : color.value_or(widgets::scheme().onSurfaceVariant));
+                   widgets::itemDisabled() ? widgets::disabledContent()
+                                           : color.value_or(widgets::scheme().onSurfaceVariant));
 }
 
 } // namespace imlui::text

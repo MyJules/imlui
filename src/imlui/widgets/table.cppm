@@ -27,7 +27,6 @@ struct TableCellText {
 /// narrow for it. The item it submits is as wide as the whole text (what fitting the column to its content measures).
 void tableText(std::string_view text, float rowH, const TableCellText& look);
 
-
 } // namespace imlui::widgets
 
 module :private;
@@ -57,7 +56,7 @@ void tableText(std::string_view text, float rowH, const TableCellText& look) {
         draw::drawText(dl, look.style, at, color, text);
     if (look.descending)
         draw::drawIcon(dl, *look.descending ? look.descendingIcon : look.ascendingIcon,
-                 {x + shown + dp(sortIconGap + sortIconSize * 0.5f), p.y + rowH * 0.5f}, sortIconSize, color);
+                       {x + shown + dp(sortIconGap + sortIconSize * 0.5f), p.y + rowH * 0.5f}, sortIconSize, color);
 }
 
 } // namespace imlui::widgets

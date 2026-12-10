@@ -32,9 +32,9 @@ struct FilledLayout {
 [[nodiscard]] FilledLayout filledLayout(float h);
 /// Draws the container, label, icons and indicator of a text-field-like
 /// control. `focused` drives the active colors, `filled` = has content.
-void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label, bool focused, bool hovered, bool filled, bool error,
-                    bool dis, std::string_view leadingIcon, std::string_view trailingIcon, ImGuiID animId,
-                    bool multiline);
+void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label, bool focused, bool hovered,
+                    bool filled, bool error, bool dis, std::string_view leadingIcon, std::string_view trailingIcon,
+                    ImGuiID animId, bool multiline);
 /// Container of a filled field. Drawn *before* the input so text stays on top.
 void drawFieldBackground(const widgets::field::FieldFrame& f, bool focused, bool hovered, bool dis);
 /// Supporting / error text below a field of width `w` whose bottom-left is `at`.
@@ -72,9 +72,9 @@ FilledLayout filledLayout(float h) {
     return l;
 }
 
-void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label, bool focused, bool hovered, bool filled, bool error,
-                    bool dis, std::string_view leadingIcon, std::string_view trailingIcon, ImGuiID animId,
-                    bool multiline) {
+void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label, bool focused, bool hovered,
+                    bool filled, bool error, bool dis, std::string_view leadingIcon, std::string_view trailingIcon,
+                    ImGuiID animId, bool multiline) {
     const Scheme& s = widgets::scheme();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p = f.p, q{p.x + f.w, p.y + f.h};
@@ -142,7 +142,7 @@ void drawFieldDecor(const widgets::field::FieldFrame& f, std::string_view label,
         draw::drawIcon(dl, leadingIcon, {p.x + dp(12) + dp(12), p.y + (multiline ? dp(28) : f.h * 0.5f)}, 24.0f, ic);
     if (showsIcon(trailingIcon))
         draw::drawIcon(dl, trailingIcon, {q.x - dp(12) - dp(12), p.y + (multiline ? dp(28) : f.h * 0.5f)}, 24.0f,
-                 error && !dis ? s.error : ic);
+                       error && !dis ? s.error : ic);
 }
 
 void drawFieldBackground(const widgets::field::FieldFrame& f, bool focused, bool hovered, bool dis) {
@@ -152,8 +152,9 @@ void drawFieldBackground(const widgets::field::FieldFrame& f, bool focused, bool
     const ImVec2 q{f.p.x + f.w, f.p.y + f.h};
     const float rnd = dp(widgets::shape().extraSmall);
     draw::fillRoundRect(dl, f.p, q, rnd, dis ? s.onSurface.withAlpha(0.04f) : s.surfaceContainerHighest,
-                  ImDrawFlags_RoundTop);
-    if (hovered && !focused && !dis) draw::fillRoundRect(dl, f.p, q, rnd, s.onSurface.withAlpha(0.08f), ImDrawFlags_RoundTop);
+                        ImDrawFlags_RoundTop);
+    if (hovered && !focused && !dis)
+        draw::fillRoundRect(dl, f.p, q, rnd, s.onSurface.withAlpha(0.08f), ImDrawFlags_RoundTop);
 }
 
 void drawSupporting(ImVec2 at, float w, std::string_view text, bool error, bool dis) {

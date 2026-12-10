@@ -57,8 +57,8 @@ public:
     bool button(const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName) const override;
     [[nodiscard]] ImVec2 buttonSize(const char* label, ButtonVariant variant, ImVec2 size,
                                     std::string_view iconName) const override;
-    bool iconButton(const char* id, std::string_view iconName, IconButtonVariant variant, bool toggle,
-                    bool selected, std::optional<Color> tint) const override;
+    bool iconButton(const char* id, std::string_view iconName, IconButtonVariant variant, bool toggle, bool selected,
+                    std::optional<Color> tint) const override;
     [[nodiscard]] ImVec2 iconButtonSize() const override;
     bool checkbox(const char* label, bool* v, bool mixed) const override;
     [[nodiscard]] ImVec2 checkboxSize(const char* label) const override;
@@ -68,8 +68,8 @@ public:
     [[nodiscard]] ImVec2 switchSize(const char* label) const override;
     ChipResult chip(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon,
                     bool dismissible) const override;
-    [[nodiscard]] ImVec2 chipSize(const char* label, bool selected, ChipVariant variant,
-                                  std::string_view leadingIcon, bool dismissible) const override;
+    [[nodiscard]] ImVec2 chipSize(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon,
+                                  bool dismissible) const override;
     bool segmented(const char* id, const std::vector<std::string>& items, int* current, float width,
                    const std::vector<std::string>& icons) const override;
     [[nodiscard]] ImVec2 segmentedSize(const std::vector<std::string>& items, float width) const override;
@@ -84,8 +84,8 @@ public:
     [[nodiscard]] float refreshIndicatorSize() const override;
     TextFieldResult textField(const char* id, std::string& value, const TextFieldOptions& o) const override;
     [[nodiscard]] ImVec2 textFieldSize(const TextFieldOptions& o) const override;
-    bool spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals,
-                 std::string_view label, float width, bool outlined, const FieldOptions& field) const override;
+    bool spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals, std::string_view label,
+                 float width, bool outlined, const FieldOptions& field) const override;
     [[nodiscard]] ImVec2 spinBoxSize(std::string_view label, float width, bool outlined,
                                      const FieldOptions& field) const override;
     bool dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,
@@ -248,12 +248,13 @@ bool MaterialSkin::button(const char* label, ButtonVariant variant, ImVec2 size,
     const TokenScope scope{tokens()};
     return md::button(label, variant, size, iconName);
 }
-ImVec2 MaterialSkin::buttonSize(const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName) const {
+ImVec2 MaterialSkin::buttonSize(const char* label, ButtonVariant variant, ImVec2 size,
+                                std::string_view iconName) const {
     const TokenScope scope{tokens()};
     return md::buttonSize(label, variant, size, iconName);
 }
-bool MaterialSkin::iconButton(const char* id, std::string_view iconName, IconButtonVariant variant, bool toggle, bool selected,
-                      std::optional<Color> tint) const {
+bool MaterialSkin::iconButton(const char* id, std::string_view iconName, IconButtonVariant variant, bool toggle,
+                              bool selected, std::optional<Color> tint) const {
     const TokenScope scope{tokens()};
     return md::iconButton(id, iconName, variant, toggle, selected, tint);
 }
@@ -287,17 +288,17 @@ ImVec2 MaterialSkin::switchSize(const char* label) const {
     return md::switchSize(label);
 }
 ChipResult MaterialSkin::chip(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon,
-                      bool dismissible) const {
+                              bool dismissible) const {
     const TokenScope scope{tokens()};
     return md::chip(label, selected, variant, leadingIcon, dismissible);
 }
 ImVec2 MaterialSkin::chipSize(const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon,
-                      bool dismissible) const {
+                              bool dismissible) const {
     const TokenScope scope{tokens()};
     return md::chipSize(label, selected, variant, leadingIcon, dismissible);
 }
 bool MaterialSkin::segmented(const char* id, const std::vector<std::string>& items, int* current, float width,
-                     const std::vector<std::string>& icons) const {
+                             const std::vector<std::string>& icons) const {
     const TokenScope scope{tokens()};
     return md::segmented(id, items, current, width, icons);
 }
@@ -307,7 +308,7 @@ ImVec2 MaterialSkin::segmentedSize(const std::vector<std::string>& items, float 
 }
 
 bool MaterialSkin::slider(const char* id, double* v, double vmin, double vmax, double step, float width,
-                  const char* valueFormat) const {
+                          const char* valueFormat) const {
     const TokenScope scope{tokens()};
     return md::slider(id, v, vmin, vmax, step, width, valueFormat);
 }
@@ -349,7 +350,7 @@ ImVec2 MaterialSkin::textFieldSize(const TextFieldOptions& o) const {
     return md::textFieldSize(o);
 }
 bool MaterialSkin::spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals,
-                   std::string_view label, float width, bool outlined, const FieldOptions& field) const {
+                           std::string_view label, float width, bool outlined, const FieldOptions& field) const {
     const NestedScope nested{*this};
     const TokenScope scope{tokens()};
     return md::spinBox(id, v, vmin, vmax, step, decimals, label, width, outlined, field);
@@ -359,8 +360,8 @@ ImVec2 MaterialSkin::spinBoxSize(std::string_view label, float width, bool outli
     const TokenScope scope{tokens()};
     return md::spinBoxSize(label, width, outlined);
 }
-bool MaterialSkin::dropdown(const char* id, const std::vector<std::string>& items, int* current, const DropdownOptions& o,
-                    const std::vector<std::string>& icons) const {
+bool MaterialSkin::dropdown(const char* id, const std::vector<std::string>& items, int* current,
+                            const DropdownOptions& o, const std::vector<std::string>& icons) const {
     const NestedScope nested{*this};
     const TokenScope scope{tokens()};
     return md::dropdown(id, items, current, o, icons);
@@ -370,7 +371,7 @@ ImVec2 MaterialSkin::dropdownSize(const DropdownOptions& o) const {
     return md::dropdownSize(o);
 }
 bool MaterialSkin::colorField(const char* id, Color* c, std::string_view label, bool alpha, float width,
-                      const FieldOptions& field) const {
+                              const FieldOptions& field) const {
     const NestedScope nested{*this};
     const TokenScope scope{tokens()};
     return md::colorField(id, c, label, alpha, width, field);
@@ -389,18 +390,20 @@ ImVec2 MaterialSkin::calendarSize(const CalendarOptions& o) const {
     return md::calendarSize(o);
 }
 DatePopupResult MaterialSkin::datePopup(const char* popupId, ImVec2 a, ImVec2 b, DatePopupState& st,
-                                const CalendarOptions& o) const {
+                                        const CalendarOptions& o) const {
     const NestedScope nested{*this};
     const TokenScope scope{tokens()};
     return md::datePopup(popupId, a, b, st, o);
 }
 TimePopupResult MaterialSkin::timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupState& st,
-                                const TimePopupOptions& o) const {
+                                        const TimePopupOptions& o) const {
     const NestedScope nested{*this};
     const TokenScope scope{tokens()};
     return md::timePopup(popupId, a, b, st, o);
 }
-MaterialSkin::PickerChrome MaterialSkin::pickerChrome() const { return {.dateIcon = "calendar_today", .timeIcon = "schedule"}; }
+MaterialSkin::PickerChrome MaterialSkin::pickerChrome() const {
+    return {.dateIcon = "calendar_today", .timeIcon = "schedule"};
+}
 
 bool MaterialSkin::listItem(const char* id, const ListItemOptions& o) const {
     const TokenScope scope{tokens()};
@@ -411,7 +414,7 @@ ImVec2 MaterialSkin::listItemSize(const ListItemOptions& o) const {
     return md::listItemSize(o);
 }
 bool MaterialSkin::expander(const char* id, std::string_view title, std::string_view supporting, bool* open,
-                    float width) const {
+                            float width) const {
     const TokenScope scope{tokens()};
     return md::expander(id, title, supporting, open, width);
 }
@@ -444,7 +447,8 @@ void MaterialSkin::endAnchoredMenu() const {
     md::endAnchoredMenu();
 }
 
-bool MaterialSkin::tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool secondary, float width) const {
+bool MaterialSkin::tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool secondary,
+                        float width) const {
     const TokenScope scope{tokens()};
     return md::tabs(id, items, current, secondary, width);
 }
@@ -453,7 +457,7 @@ ImVec2 MaterialSkin::tabsSize(const std::vector<TabInfo>& items, bool secondary,
     return md::tabsSize(items, secondary, width);
 }
 bool MaterialSkin::navigationItem(const char* id, std::string_view iconName, std::string_view label, bool selected,
-                          std::string_view badge, float width) const {
+                                  std::string_view badge, float width) const {
     const TokenScope scope{tokens()};
     return md::navigationItem(id, iconName, label, selected, badge, width);
 }
@@ -462,7 +466,7 @@ ImVec2 MaterialSkin::navigationItemSize(float width) const {
     return md::navigationItemSize(width);
 }
 bool MaterialSkin::navigationBarItem(const char* id, std::string_view iconName, std::string_view label, bool selected,
-                             std::string_view badge, float width) const {
+                                     std::string_view badge, float width) const {
     const TokenScope scope{tokens()};
     return md::navigationBarItem(id, iconName, label, selected, badge, width);
 }
@@ -475,7 +479,7 @@ ImVec2 MaterialSkin::navigationBarSize(float width) const {
     return md::navigationBarSize(width);
 }
 bool MaterialSkin::navigationRailItem(const char* id, std::string_view iconName, std::string_view label, bool selected,
-                              std::string_view badge, float width) const {
+                                      std::string_view badge, float width) const {
     const TokenScope scope{tokens()};
     return md::navigationRailItem(id, iconName, label, selected, badge, width);
 }
@@ -493,7 +497,7 @@ void MaterialSkin::endModalDrawer() const {
 }
 
 bool MaterialSkin::beginCard(const char* id, CardVariant variant, float width, float padding, float height,
-                     std::optional<Color> color, float rounding) const {
+                             std::optional<Color> color, float rounding) const {
     const TokenScope scope{tokens()};
     return md::beginCard(id, variant, width, padding, height, color, rounding);
 }

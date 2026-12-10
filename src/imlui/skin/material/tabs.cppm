@@ -63,14 +63,18 @@ bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool 
         const ImVec2 a{p.x + tw * static_cast<float>(i), p.y};
         ImGui::SetCursorScreenPos(a);
         ImGui::PushID(i);
-        if (widgets::navButton("##tab", {tw, h}) && *current != i) { *current = i; changed = true; }
+        if (widgets::navButton("##tab", {tw, h}) && *current != i) {
+            *current = i;
+            changed = true;
+        }
         const bool dis = widgets::itemDisabled();
         const bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
         const ImGuiID tid = ImGui::GetItemID();
         const bool focused = widgets::focusVisible();
         ImGui::PopID();
         const bool sel = i == *current;
-        Color fg = dis ? widgets::disabledContent() : (sel ? (secondary ? s.onSurface : s.primary) : s.onSurfaceVariant);
+        Color fg =
+            dis ? widgets::disabledContent() : (sel ? (secondary ? s.onSurface : s.primary) : s.onSurfaceVariant);
         if (!dis)
             drawStateLayer(dl, {a, {a.x + tw, a.y + h}, 0.0f}, sel ? s.primary : s.onSurface, {tid, hov, act, focused});
         const auto& t = items[static_cast<std::size_t>(i)];
@@ -89,7 +93,8 @@ bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool 
             contentW = ts.x + iw;
             float x = a.x + (tw - contentW) * 0.5f;
             if (ic) draw::drawIcon(dl, t.icon, {x + dp(12), a.y + h * 0.5f}, 24.0f, fg);
-            draw::drawText(dl, TextStyle::TitleSmall, {x + iw, draw::textTop(TextStyle::TitleSmall, a.y + h * 0.5f)}, fg, t.label);
+            draw::drawText(dl, TextStyle::TitleSmall, {x + iw, draw::textTop(TextStyle::TitleSmall, a.y + h * 0.5f)},
+                           fg, t.label);
         }
         dl->PopClipRect();
         if (focused) ring = std::pair{a, ImVec2{a.x + tw, a.y + h}};
@@ -114,7 +119,7 @@ bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool 
         float ih = secondary ? dp(2) : dp(3);
         if (x1 > x0)
             draw::fillRoundRect(dl, {x0, p.y + h - ih}, {x1, p.y + h}, secondary ? 0.0f : dp(3),
-                          indicatorDisabled ? widgets::disabledContent() : s.primary, ImDrawFlags_RoundTop);
+                                indicatorDisabled ? widgets::disabledContent() : s.primary, ImDrawFlags_RoundTop);
     }
     if (ring) focusRing(dl, ring->first, ring->second, 0.0f);
     ImGui::PopID();

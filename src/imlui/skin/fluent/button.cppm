@@ -9,9 +9,10 @@
 // v9's medium button: the label in body1Strong (14dp Semibold), paddingX (spacingHorizontalM, 12dp) on each side,
 // iconSize (20dp) icons 6dp from the label (spacingHorizontalSNudge: three quarters of `gap`), at least 96dp wide
 // (64dp for v9's small size: 8 x paddingX, at most 96dp x density); icon-only, a controlHeight square. Height:
-// controlHeight (unless `size.y` is set); `size.x` resolves like layout::itemWidth. Keyboard focus: v9's 2dp strokeFocus2
-// at the edge, and on a primary button a 1dp neutralForegroundOnBrand ring inside it (not while hovered). Background,
-// border and colors fade between states over durationFaster along curveEasyEase (v9's transition; fadedColors()).
+// controlHeight (unless `size.y` is set); `size.x` resolves like layout::itemWidth. Keyboard focus: v9's 2dp
+// strokeFocus2 at the edge, and on a primary button a 1dp neutralForegroundOnBrand ring inside it (not while hovered).
+// Background, border and colors fade between states over durationFaster along curveEasyEase (v9's transition;
+// fadedColors()).
 //
 // The reference pattern for the Fluent controls (docs/architecture.md, "Adding a Fluent control"): a layout function
 // both the draw and the size function use, state from the item, colors from controlColors(), the background from
@@ -135,7 +136,7 @@ void drawButtonFocus(ImDrawList* dl, const Look& look, ImVec2 a, ImVec2 b, float
     const float outer = std::max(1.0f, std::round(dp(look.tokens.focusStrokeWidth)));
     const float inner = std::max(1.0f, std::round(dp(1)));
     draw::strokeRoundRect(dl, {a.x + outer, a.y + outer}, {b.x - outer, b.y - outer}, std::max(0.0f, radius - outer),
-                        look.colors.neutralForegroundOnBrand, inner);
+                          look.colors.neutralForegroundOnBrand, inner);
 }
 
 Fill variantFill(ButtonVariant variant) {

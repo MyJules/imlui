@@ -1,5 +1,5 @@
-// Fluent tabs: Fluent 2's TabList (size medium, horizontal), for Skin::tabs. The two Material variants are TabList's two
-// rectangular appearances:
+// Fluent tabs: Fluent 2's TabList (size medium, horizontal), for Skin::tabs. The two Material variants are TabList's
+// two rectangular appearances:
 //
 //   primary   -> `transparent` (TabList's default): no fill; a hovered or pressed tab shows the pending indicator
 //                (neutralStroke1Hover / Pressed) where the selected one has its active indicator.
@@ -184,10 +184,10 @@ bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, i
         const ImGuiID key = ImGui::GetID("##ind");
         const float scale = dpiScale();
         // v9's TabList: the indicator slides over durationSlow along curveDecelerateMax.
-        const float x0 =
-            p.x + dp(imlui::motion::tween(key, indicator->first / scale, motion::durationSlow, motion::curveDecelerateMax));
-        const float x1 =
-            p.x + dp(imlui::motion::tween(key + 1, indicator->second / scale, motion::durationSlow, motion::curveDecelerateMax));
+        const float x0 = p.x + dp(imlui::motion::tween(key, indicator->first / scale, motion::durationSlow,
+                                                       motion::curveDecelerateMax));
+        const float x1 = p.x + dp(imlui::motion::tween(key + 1, indicator->second / scale, motion::durationSlow,
+                                                       motion::curveDecelerateMax));
         drawBar(dl, x0, x1, p.y + l.h, indicatorColor(look, selectedState, true));
     }
     if (ring) drawFocusRect(dl, ring->first, ring->second, radius, look);

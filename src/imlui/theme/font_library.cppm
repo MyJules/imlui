@@ -28,11 +28,11 @@ struct FontSet {
     bool operator==(const FontSet&) const = default;
 };
 
-/// The faces a FontSet that leaves `regular` or `medium` empty draws with, and what a face that fails to load falls back
-/// to: the default design's (Design::regularFont and mediumFont; imlui.theme.theme sets them when the default design is
-/// registered or changes). Their failures are logged, not reported as a theme's. Empty (no design registered yet, or a
-/// design with no faces), or when they fail too: ImGui's own default font (ImFontAtlas::AddFontDefault(), compiled into
-/// ImGui), the last resort, so the library itself names no font. Applies from the next useFontSet().
+/// The faces a FontSet that leaves `regular` or `medium` empty draws with, and what a face that fails to load falls
+/// back to: the default design's (Design::regularFont and mediumFont; imlui.theme.theme sets them when the default
+/// design is registered or changes). Their failures are logged, not reported as a theme's. Empty (no design registered
+/// yet, or a design with no faces), or when they fail too: ImGui's own default font (ImFontAtlas::AddFontDefault(),
+/// compiled into ImGui), the last resort, so the library itself names no font. Applies from the next useFontSet().
 void setBuiltinFaces(std::string regular, std::string medium);
 
 /// Forgets every font loaded so far (call right after clearing the atlas) and reads fonts from `resources` from now

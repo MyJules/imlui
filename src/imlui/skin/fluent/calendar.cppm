@@ -1,5 +1,6 @@
 // Fluent's Calendar, and the flyouts of a date field (v9's DatePicker) and a time field (v9's TimePicker), for
-// Skin::calendar, Skin::datePopup and Skin::timePopup. The same state, keys and results; the look and the parts are Fluent's:
+// Skin::calendar, Skin::datePopup and Skin::timePopup. The same state, keys and results; the look and the parts are
+// Fluent's:
 //
 //   the days    -> a 196dp column: a 28dp header (the month and the year in body1Strong, a button that shows the
 //   months;
@@ -133,8 +134,8 @@ bool arrow(const Look& look, const char* id, std::string_view icon, float side, 
 bool title(const Look& look, const char* id, std::string_view text, ImVec2 size, bool button) {
     const ImVec2 p = ImGui::GetCursorScreenPos(), q{p.x + size.x, p.y + size.y};
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    PartColors c{clear,
-                 widgets::field::scopeDisabled() ? look.colors.neutralForegroundDisabled : look.colors.neutralForeground1};
+    PartColors c{clear, widgets::field::scopeDisabled() ? look.colors.neutralForegroundDisabled
+                                                        : look.colors.neutralForeground1};
     bool clicked = false, focused = false;
     if (button) {
         clicked = invisibleButton(id, size);
@@ -146,7 +147,8 @@ bool title(const Look& look, const char* id, std::string_view text, ImVec2 size,
     }
     const float radius = controlRadius(look), x = p.x + dp(10);
     if (c.fill.a > 0) draw::fillRoundRect(dl, p, q, radius, c.fill);
-    draw::drawTextFit(dl, strongStyle, {x, draw::textTop(strongStyle, (p.y + q.y) * 0.5f)}, q.x - dp(4) - x, c.text, text);
+    draw::drawTextFit(dl, strongStyle, {x, draw::textTop(strongStyle, (p.y + q.y) * 0.5f)}, q.x - dp(4) - x, c.text,
+                      text);
     if (focused) drawFocusRect(dl, p, q, radius, look);
     return clicked;
 }
@@ -217,7 +219,7 @@ void daysColumn(const Look& look, CalendarState& st, const CalendarOptions& o, c
         }
         if (day->selected)
             draw::strokeRoundRect(dl, a, b, radius, off ? col.neutralStrokeDisabled : col.brandStroke1,
-                                std::max(1.0f, std::round(dp(1))));
+                                  std::max(1.0f, std::round(dp(1))));
         if (day->today) {
             draw::fillCircle(dl, c, circle, off ? col.neutralBackgroundDisabled : col.brandBackground);
             if (!off) text = col.neutralForegroundOnBrand;
@@ -281,12 +283,13 @@ void monthsColumn(const Look& look, CalendarState& st, const CalendarOptions& o,
         ImGui::SetCursorScreenPos(a);
         ImGui::PushID(i);
         const bool selected = m == shown;
-        const bool clicked =
-            widgets::viewButton(st, hasCurrent ? selected : i == 0, years ? widgets::yearAllowed(o, y) : widgets::monthAllowed(o, m),
-                           {b.x - a.x, b.y - a.y});
+        const bool clicked = widgets::viewButton(st, hasCurrent ? selected : i == 0,
+                                                 years ? widgets::yearAllowed(o, y) : widgets::monthAllowed(o, m),
+                                                 {b.x - a.x, b.y - a.y});
         const ItemState item = itemState();
         ImGui::PopID();
-        widgets::notePart(parts, years ? std::format("{:04}", y) : calendar::isoDate(calendar::firstDay(m)).substr(0, 7));
+        widgets::notePart(parts,
+                          years ? std::format("{:04}", y) : calendar::isoDate(calendar::firstDay(m)).substr(0, 7));
         const bool today = m.year() == o.today.year() && (years || m.month() == o.today.month());
         const State state = stateOf(item);
         Color fill = clear, text = col.neutralForeground3;
@@ -349,7 +352,7 @@ CalendarResult calendar(const Look& look, const char* id, CalendarState& st, con
     if (beside) {
         const float line = std::max(1.0f, std::round(dp(1)));
         draw::vLine(ImGui::GetWindowDrawList(), p.x + l.w + dp(columnPaddingDp), p.y, p.y + l.size.y,
-                  look.colors.neutralStroke2, line);
+                    look.colors.neutralStroke2, line);
     }
     if (beside || st.view != CalendarView::Days) monthsColumn(look, st, o, l, {p.x + l.monthsX, p.y}, res.parts);
     if (o.clearable) {
@@ -359,7 +362,8 @@ CalendarResult calendar(const Look& look, const char* id, CalendarState& st, con
     }
     ImGui::SetCursorScreenPos({p.x + l.size.x - linkWidth(o.locale->goToToday), p.y + l.linksY});
     const bool away = st.view != CalendarView::Days || st.month != calendar::monthOf(o.today);
-    if (link(look, "##today", o.locale->goToToday, l.linksH, away && widgets::monthAllowed(o, calendar::monthOf(o.today)))) {
+    if (link(look, "##today", o.locale->goToToday, l.linksH,
+             away && widgets::monthAllowed(o, calendar::monthOf(o.today)))) {
         st.focus = o.today;
         widgets::showMonth(st, o, calendar::monthOf(o.today));
     }

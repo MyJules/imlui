@@ -25,8 +25,8 @@ void focusRing(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, ImDrawFlags cor
     const float thickness = focusRingWidth(), off = focusRingOffset();
     if (thickness <= 0.0f) return;
     const float out = off + thickness;
-    draw::strokeRoundRect(dl, {a.x - out, a.y - out}, {b.x + out, b.y + out}, radius + out, widgets::scheme().secondary, thickness,
-                    corners);
+    draw::strokeRoundRect(dl, {a.x - out, a.y - out}, {b.x + out, b.y + out}, radius + out, widgets::scheme().secondary,
+                          thickness, corners);
 }
 
 } // namespace imlui::md

@@ -36,8 +36,8 @@ import imlui.widgets.common;
 
 export namespace imlui::fluent {
 
-/// A checkbox (Skin::checkbox's parameters): toggles `*v` on a click; returns whether it was clicked. `mixed` draws v9's
-/// mixed state whatever `*v` is (the caller passes `*v` false, so a click checks it, as v9's).
+/// A checkbox (Skin::checkbox's parameters): toggles `*v` on a click; returns whether it was clicked. `mixed` draws
+/// v9's mixed state whatever `*v` is (the caller passes `*v` false, so a click checks it, as v9's).
 bool checkbox(const Look& look, const char* label, bool* v, bool mixed);
 /// The size checkbox() takes with `label`.
 [[nodiscard]] ImVec2 checkboxSize(const Look& look, const char* label);
@@ -246,7 +246,7 @@ bool radio(const Look& look, const char* label, bool selected) {
     }
     if (strokeWidth(look) > 0)
         draw::strokeCircle(dl, c, r - strokeWidth(look) * 0.5f, mix(strongStroke(look, state), ring, t),
-                         strokeWidth(look));
+                           strokeWidth(look));
     const float dotR = selected ? dp(radioDotDp(look) * 0.5f) : 0.0f;
     if (dotR > 0.5f) draw::fillCircle(dl, c, dotR, faded(dot, t));
     drawLabel(dl, look, l, p, markLabelColor(look, state, selected));

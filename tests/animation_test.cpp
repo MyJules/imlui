@@ -124,7 +124,8 @@ TEST_F(AnimationTest, TweenReachesItsTargetAtItsDuration) {
     std::vector<float> values;
     std::vector<bool> requested;
     for (int i = 0; i < 32; ++i)
-        requested.push_back(frame(dt, [&] { values.push_back(motion::tween(1, 100.0f, 0.5f, motion::Easing::OutCubic)); }));
+        requested.push_back(
+            frame(dt, [&] { values.push_back(motion::tween(1, 100.0f, 0.5f, motion::Easing::OutCubic)); }));
     EXPECT_FLOAT_EQ(values[15], 100.0f * motion::ease(motion::Easing::OutCubic, 0.5f)); // 0.25 s: eased, not linear
     EXPECT_GT(values[15], 80.0f);
     EXPECT_LT(values[30], 100.0f);
@@ -277,7 +278,8 @@ TEST_F(AnimationTest, JumpToAndForget) {
         EXPECT_TRUE(motion::hasValue(1));
     }));
     frame(dt, [] { EXPECT_EQ(motion::tween(1, 0.75f, 0.5f, motion::Easing::Linear), 0.75f); });
-    frame(dt, [] { EXPECT_FLOAT_EQ(motion::tween(1, 0.0f, 0.5f, motion::Easing::Linear), 0.75f * (1.0f - 1.0f / 32.0f)); });
+    frame(dt,
+          [] { EXPECT_FLOAT_EQ(motion::tween(1, 0.0f, 0.5f, motion::Easing::Linear), 0.75f * (1.0f - 1.0f / 32.0f)); });
     frame(dt, [] {
         motion::forget(1);
         EXPECT_FALSE(motion::hasValue(1));
@@ -313,9 +315,14 @@ TEST_F(AnimationTest, SettlesAtLargeMagnitudes) {
 TEST_F(AnimationTest, SpringSettlesWithHugeParameters) {
     constexpr float huge = std::numeric_limits<float>::max();
     ImGuiID id = 1;
-    for (const auto& [stiffness, damping] : std::initializer_list<std::pair<float, float>>{
-             {170.0f, huge}, {170.0f, 1e6f}, {170.0f, 100.0f}, {huge, huge}, {huge, 1.0f}, {huge, 0.0f}, {1e12f, 0.5f},
-             {5000.0f, huge}}) {
+    for (const auto& [stiffness, damping] : std::initializer_list<std::pair<float, float>>{{170.0f, huge},
+                                                                                           {170.0f, 1e6f},
+                                                                                           {170.0f, 100.0f},
+                                                                                           {huge, huge},
+                                                                                           {huge, 1.0f},
+                                                                                           {huge, 0.0f},
+                                                                                           {1e12f, 0.5f},
+                                                                                           {5000.0f, huge}}) {
         for (const float target : {1.0f, 300.0f}) {
             SCOPED_TRACE(std::format("stiffness {} damping {} target {}", stiffness, damping, target));
             ++id;
@@ -338,7 +345,8 @@ TEST_F(AnimationTest, SpringSettlesWithHugeParameters) {
 // barely moved it (a ramp read 0.93 at 30 Hz and 0.32 at 240 Hz).
 TEST_F(AnimationTest, TweenFollowsAMovingTargetAtAnyFrameRate) {
     // (Not OutBack: past its overshoot the curve can't bend, and a new target starts it over: see motion::tween.)
-    for (motion::Easing easing : {motion::Easing::Standard, motion::Easing::Linear, motion::Easing::OutCubic, motion::Easing::InOutCubic}) {
+    for (motion::Easing easing :
+         {motion::Easing::Standard, motion::Easing::Linear, motion::Easing::OutCubic, motion::Easing::InOutCubic}) {
         std::vector<float> after;
         ImGuiID id = 100u + 10u * static_cast<ImGuiID>(easing);
         for (float hz : {30.0f, 60.0f, 144.0f, 240.0f}) {

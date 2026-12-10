@@ -99,18 +99,18 @@ private:
     bool m_dockable = true;
     std::string m_layoutName;
     bool m_docked = false;
-    std::string m_dockedTo;           ///< the `dock` it docked to last
+    std::string m_dockedTo;               ///< the `dock` it docked to last
     std::uint64_t m_dockedGeneration = 0; ///< that area's layout generation then
     std::uint64_t m_placedGeneration = 0; ///< the layout build that placed it last (docking::placement)
     bool m_dockFromLayout = false;        ///< dockIfDue() docked it where a layout placed it (else at `dock`)
-    int m_firstFrame = -1;            ///< the ImGui frame it first tried to dock on
-    bool m_warnedDock = false;        ///< an area not found was logged
+    int m_firstFrame = -1;                ///< the ImGui frame it first tried to dock on
+    bool m_warnedDock = false;            ///< an area not found was logged
     /// A frame its area (or the layout placing it) was published on the frame before only: told on the next frame
     /// whether its DockSpace rendered after it (an error) or not at all (culled, hidden). -1: none.
     int m_orderCheck = -1;
     bool m_orderCheckPlaced = false; ///< m_orderCheck is about a layout's placement (else the `dock` area)
-    /// The window's name (widgets::scopedWindowName: the title, and an ID from the element's scope), made again only when
-    /// the title or the scope (m_nameScope, the ID it hashes) changed: formatting it every frame allocates.
+    /// The window's name (widgets::scopedWindowName: the title, and an ID from the element's scope), made again only
+    /// when the title or the scope (m_nameScope, the ID it hashes) changed: formatting it every frame allocates.
     std::string m_name;
     std::string m_nameTitle;
     ImGuiID m_nameScope = 0;

@@ -65,8 +65,8 @@ void divider(float insetStart, float insetEnd, float width) {
     ImVec2 p = ImGui::GetCursorScreenPos();
     const float w = width > 0.0f ? width : layout::availableWidth();
     ImGui::Dummy(dividerSize(w));
-    draw::hLine(ImGui::GetWindowDrawList(), p.x + dp(insetStart), p.x + w - dp(insetEnd), p.y, widgets::scheme().outlineVariant,
-          dp(1));
+    draw::hLine(ImGui::GetWindowDrawList(), p.x + dp(insetStart), p.x + w - dp(insetEnd), p.y,
+                widgets::scheme().outlineVariant, dp(1));
 }
 
 } // namespace imlui::md

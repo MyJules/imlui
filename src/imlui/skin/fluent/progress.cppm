@@ -10,8 +10,9 @@
 //                       30 to 255 degrees and back (the tail's ease-in-out keyframes)
 //   refreshIndicator -> (ScrollView's pull-to-refresh; Fluent 2 web has none) v9's tiny Spinner (20dp, 2dp stroke) on
 //                       a 36dp neutralBackground1 disc with shadow8, the "floating" look of Fluent's Spinner on a
-//                       surface; pulled, the brandStroke1 arc grows clockwise with the pull over the brandStroke2 track,
-//                       at half opacity until the pull reaches the threshold; refreshing, v9's indeterminate motion
+//                       surface; pulled, the brandStroke1 arc grows clockwise with the pull over the brandStroke2
+//                       track, at half opacity until the pull reaches the threshold; refreshing, v9's indeterminate
+//                       motion
 export module imlui.skin.fluent.progress;
 
 import std;
@@ -58,9 +59,9 @@ namespace {
 
 constexpr float naturalWidthDp = 240.0f;
 
-/// v9's Spinner ring around `center` (radius `r`, stroke `th`, pixels): the brandStroke2 track and the brandStroke1 arc,
-/// `fraction` of a turn clockwise from the top, or v9's indeterminate motion for a `fraction` < 0 (asks for the next
-/// frame). `alpha` scales the arc's opacity.
+/// v9's Spinner ring around `center` (radius `r`, stroke `th`, pixels): the brandStroke2 track and the brandStroke1
+/// arc, `fraction` of a turn clockwise from the top, or v9's indeterminate motion for a `fraction` < 0 (asks for the
+/// next frame). `alpha` scales the arc's opacity.
 void spinnerRing(const Look& look, ImDrawList* dl, ImVec2 center, float r, float th, float fraction,
                  float alpha = 1.0f) {
     const float top = -draw::pi * 0.5f;
@@ -149,8 +150,10 @@ void refreshIndicator(const Look& look, ImDrawList* dl, ImVec2 center, float pro
     draw::fillCircle(dl, center, radius, look.colors.neutralBackground1);
     // v9's tiny Spinner: 20dp across, a 2dp stroke (strokeWidthThick).
     const float th = dp(2.0f), r = dp(10.0f) - th * 0.5f;
-    if (spinning) spinnerRing(look, dl, center, r, th, -1.0f);
-    else spinnerRing(look, dl, center, r, th, std::clamp(progress, 0.0f, 1.0f), progress >= 1.0f ? 1.0f : 0.5f);
+    if (spinning)
+        spinnerRing(look, dl, center, r, th, -1.0f);
+    else
+        spinnerRing(look, dl, center, r, th, std::clamp(progress, 0.0f, 1.0f), progress >= 1.0f ? 1.0f : 0.5f);
 }
 
 } // namespace imlui::fluent

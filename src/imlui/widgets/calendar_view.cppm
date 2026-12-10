@@ -76,8 +76,8 @@ void notePart(std::vector<PickerPart>& parts, std::string name);
 
 /// How large (pixels) a popup of the current window may be, `margin` from the work area's edges.
 [[nodiscard]] ImVec2 popupRoom(float margin);
-/// The anchor for widgets::placeAnchoredPopup() of a popup `width` pixels wide at a field's box [a, b]: the box, moved so
-/// that the popup keeps `margin` from the work area's sides (a field as wide as a phone, whose popup is wider).
+/// The anchor for widgets::placeAnchoredPopup() of a popup `width` pixels wide at a field's box [a, b]: the box, moved
+/// so that the popup keeps `margin` from the work area's sides (a field as wide as a phone, whose popup is wider).
 [[nodiscard]] std::pair<ImVec2, ImVec2> popupAnchor(ImVec2 a, ImVec2 b, float width, float margin);
 /// How high a popup at the box [a, b] may be, `gap` from it and `margin` from the work area's edges, without covering
 /// the box: the room below it or above it, whichever is larger.

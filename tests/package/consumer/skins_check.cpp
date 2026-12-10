@@ -2,8 +2,8 @@
 // consumer_skins chooses Fluent and Material, Fluent first, so both are registered, Fluent is the default design and it
 // links both packs; consumer_material chooses Material only and gets the pack "material" alone; consumer_fluent chooses
 // Fluent only and gets Fluent alone, its design the default, with no Material design nor Material Icons;
-// consumer_plain chooses the app's own skin (src/skin/, derived from MaterialSkin) alone, with Material's pack. Each exits
-// with 0 when it has the skins and packs it should. tests/package/run.cmake runs them.
+// consumer_plain chooses the app's own skin (src/skin/, derived from MaterialSkin) alone, with Material's pack. Each
+// exits with 0 when it has the skins and packs it should. tests/package/run.cmake runs them.
 import std;
 import imlui;
 

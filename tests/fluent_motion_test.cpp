@@ -86,8 +86,9 @@ TEST_F(FluentMotionTest, TokensAreV9s) {
 
 // A cubic-bezier runs from 0 to 1: linear is the identity, easy-ease symmetric, decelerate early and accelerate late.
 TEST_F(FluentMotionTest, CubicBezierCurves) {
-    for (const imlui::motion::CubicBezier& c : {fluent::motion::curveEasyEase, fluent::motion::curveDecelerateMid, fluent::motion::curveAccelerateMid,
-                                     fluent::motion::curveDecelerateMax, fluent::motion::curveLinear}) {
+    for (const imlui::motion::CubicBezier& c :
+         {fluent::motion::curveEasyEase, fluent::motion::curveDecelerateMid, fluent::motion::curveAccelerateMid,
+          fluent::motion::curveDecelerateMax, fluent::motion::curveLinear}) {
         EXPECT_FLOAT_EQ(imlui::motion::ease(c, 0.0f), 0.0f);
         EXPECT_FLOAT_EQ(imlui::motion::ease(c, 1.0f), 1.0f);
         EXPECT_FLOAT_EQ(imlui::motion::ease(c, -1.0f), 0.0f);
@@ -102,7 +103,9 @@ TEST_F(FluentMotionTest, CubicBezierCurves) {
     }
     EXPECT_NEAR(imlui::motion::ease(fluent::motion::curveLinear, 0.3f), 0.3f, 1e-4f);
     EXPECT_NEAR(imlui::motion::ease(fluent::motion::curveEasyEase, 0.5f), 0.5f, 1e-4f);
-    EXPECT_NEAR(imlui::motion::ease(fluent::motion::curveEasyEase, 0.25f) + imlui::motion::ease(fluent::motion::curveEasyEase, 0.75f), 1.0f, 1e-4f);
+    EXPECT_NEAR(imlui::motion::ease(fluent::motion::curveEasyEase, 0.25f) +
+                    imlui::motion::ease(fluent::motion::curveEasyEase, 0.75f),
+                1.0f, 1e-4f);
     EXPECT_GT(imlui::motion::ease(fluent::motion::curveDecelerateMid, 0.25f), 0.6f);
     EXPECT_LT(imlui::motion::ease(fluent::motion::curveAccelerateMid, 0.5f), 0.2f);
 }
@@ -115,11 +118,11 @@ TEST_F(FluentMotionTest, TweenAlongACurveTakesTheDuration) {
         imlui::motion::CubicBezier curve;
     };
     ImGuiID id = 100;
-    for (const Case& c :
-         {Case{fluent::motion::durationFaster, fluent::motion::curveEasyEase}, Case{fluent::motion::durationNormal, fluent::motion::curveEasyEase},
-          Case{fluent::motion::durationGentle, fluent::motion::curveDecelerateMid},
-          Case{fluent::motion::durationSlow, fluent::motion::curveDecelerateMax},
-          Case{fluent::motion::durationSlower, fluent::motion::curveDecelerateMid}}) {
+    for (const Case& c : {Case{fluent::motion::durationFaster, fluent::motion::curveEasyEase},
+                          Case{fluent::motion::durationNormal, fluent::motion::curveEasyEase},
+                          Case{fluent::motion::durationGentle, fluent::motion::curveDecelerateMid},
+                          Case{fluent::motion::durationSlow, fluent::motion::curveDecelerateMax},
+                          Case{fluent::motion::durationSlower, fluent::motion::curveDecelerateMid}}) {
         ++id;
         EXPECT_FLOAT_EQ(frame([&] { return imlui::motion::tween(id, 0.0f, c.seconds, c.curve); }), 0.0f);
         const int frames = static_cast<int>(std::lround(c.seconds / step));
@@ -127,7 +130,8 @@ TEST_F(FluentMotionTest, TweenAlongACurveTakesTheDuration) {
         for (int i = 1; i < frames; ++i) {
             v = frame([&] { return imlui::motion::tween(id, 10.0f, c.seconds, c.curve); });
             if (i == frames / 2)
-                EXPECT_NEAR(v, 10.0f * imlui::motion::ease(c.curve, static_cast<float>(i) * step / c.seconds), 0.05f) << c.seconds;
+                EXPECT_NEAR(v, 10.0f * imlui::motion::ease(c.curve, static_cast<float>(i) * step / c.seconds), 0.05f)
+                    << c.seconds;
         }
         EXPECT_LT(v, 10.0f) << c.seconds;
         // At the duration (the float clock may land a hair short: one more frame), then at rest there.
@@ -280,8 +284,10 @@ TEST_F(FluentMotionTest, SurfaceExitMotion) {
                                          .curve = fluent::motion::curveDecelerateMid,
                                          .offset = {},
                                          .scale = fluent::motion::dialogOutScale};
-            if (exiting) fluent::beginSurfaceExit(in, {});
-            else fluent::beginSurfaceMotion(in);
+            if (exiting)
+                fluent::beginSurfaceExit(in, {});
+            else
+                fluent::beginSurfaceMotion(in);
             const auto r = std::pair{fluent::surfaceProgress(), widgets::inertDepth()};
             fluent::endSurfaceMotion();
             const std::size_t after = widgets::inertDepth();

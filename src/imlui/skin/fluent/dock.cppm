@@ -98,14 +98,16 @@ void dockTab(const Look& look, ImDrawList* dl, const Skin::DockTab& tab) {
     // Centered in its room when it fits (ImGui sized the tab for its own font), else cut with an ellipsis.
     const float room = tab.labelMax - tab.labelMin, w = draw::measure(style, tab.label).x;
     const float x = w < room ? std::round(tab.labelMin + (room - w) * 0.5f) : tab.labelMin;
-    draw::drawTextFit(dl, style, {x, draw::textTop(style, (tab.min.y + tab.max.y) * 0.5f)}, room, colors.label, tab.label);
+    draw::drawTextFit(dl, style, {x, draw::textTop(style, (tab.min.y + tab.max.y) * 0.5f)}, room, colors.label,
+                      tab.label);
     if (tab.closeButton) {
         const ImVec2 center{(tab.closeMin.x + tab.closeMax.x) * 0.5f, (tab.closeMin.y + tab.closeMax.y) * 0.5f};
         const float side = tab.closeMax.x - tab.closeMin.x;
         if (tab.closeHovered || tab.closePressed)
-            draw::fillRoundRect(dl, {center.x - side * 0.5f - dp(2), center.y - side * 0.5f - dp(2)},
-                              {center.x + side * 0.5f + dp(2), center.y + side * 0.5f + dp(2)}, radius,
-                              controlColors(look, Fill::Subtle, tab.closePressed ? State::Pressed : State::Hover).fill);
+            draw::fillRoundRect(
+                dl, {center.x - side * 0.5f - dp(2), center.y - side * 0.5f - dp(2)},
+                {center.x + side * 0.5f + dp(2), center.y + side * 0.5f + dp(2)}, radius,
+                controlColors(look, Fill::Subtle, tab.closePressed ? State::Pressed : State::Hover).fill);
         draw::drawIcon(dl, "dismiss", center, std::min(side / dp(1.0f), iconSize(look) - 4.0f), colors.label);
     }
     if (tab.focused) {

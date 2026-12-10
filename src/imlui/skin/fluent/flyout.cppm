@@ -45,10 +45,11 @@ void endFlyoutSurface();
 /// window): widgets::placeAnchoredPopup's placement (below, `gap` pixels away, kept inside the main viewport) and its
 /// stored size, without md's shadow (the popup draws its own). Pass the result to widgets::trackAnchoredPopup() after
 /// BeginPopup.
-widgets::AnchoredPopup placeFlyout(const Look& look, const char* popupId, ImVec2 a, ImVec2 b, float minWidth, float gap);
+widgets::AnchoredPopup placeFlyout(const Look& look, const char* popupId, ImVec2 a, ImVec2 b, float minWidth,
+                                   float gap);
 /// Begins a flyout popup anchored to [a, b]: placeFlyout(), at least `minWidth` wide and at most `maxHeight` high, the
-/// flyout style with `padding`, ImGui::BeginPopup(popupId, NoMove), widgets::trackAnchoredPopup(), beginFlyoutSurface().
-/// Returns true while open; then endFlyout().
+/// flyout style with `padding`, ImGui::BeginPopup(popupId, NoMove), widgets::trackAnchoredPopup(),
+/// beginFlyoutSurface(). Returns true while open; then endFlyout().
 bool beginFlyout(const Look& look, const char* popupId, ImVec2 a, ImVec2 b, float minWidth, float gap, ImVec2 padding,
                  float maxHeight);
 /// Ends a flyout begun by beginFlyout(): endFlyoutSurface(), ImGui::EndPopup().

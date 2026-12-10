@@ -15,7 +15,6 @@ import imlui.widgets.surface;
 
 export namespace imlui::widgets {
 
-
 /// The snackbar's width for `content` pixels (the message, the actions and the padding) on a viewport
 /// `viewportWidth` wide: within 344-672dp, and at most the viewport less 16dp on each side, which wins.
 [[nodiscard]] float snackbarWidth(float content, float viewportWidth);

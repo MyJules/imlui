@@ -145,8 +145,9 @@ public:
 
     // ======== (C) lists, menus, navigation, containers, messages; element chrome ========
     // listItem, expander, menuItem, beginMenu/beginSplitMenu/endMenu, beginAnchoredMenu/endAnchoredMenu, tabs,
-    // navigationItem, navigationBarItem, navigationRailItem, beginModalDrawer/endModalDrawer, beginCard/endCard/cardSize,
-    // beginDialog/endDialog, snackbar, tooltip, divider, tableHeaderCell, tableCell, chart; the chrome hooks
+    // navigationItem, navigationBarItem, navigationRailItem, beginModalDrawer/endModalDrawer,
+    // beginCard/endCard/cardSize, beginDialog/endDialog, snackbar, tooltip, divider, tableHeaderCell, tableCell, chart;
+    // the chrome hooks
     [[nodiscard]] std::optional<Color> applicationBackground() const override;
     [[nodiscard]] WindowChrome windowChrome() const override;
     void windowShadow() const override;
@@ -230,9 +231,9 @@ std::string_view FluentSkin::name() const { return fluent::designName; }
 std::span<const std::string_view> FluentSkin::iconNames() const {
     // Each one in the bundled subset at 16, 20 and 24px (tools/fonts/subset_fluent_icons.py reads this list).
     static constexpr std::array<std::string_view, 17> names{
-        "arrow_down",   "arrow_up",     "calendar_ltr",  "checkmark", "checkmark_circle", "chevron_down",
-        "chevron_right", "chevron_up",  "dismiss",       "dismiss_circle", "error_circle", "eye",
-        "eye_off",      "image_off",    "info",          "number_symbol", "warning"};
+        "arrow_down",    "arrow_up",   "calendar_ltr", "checkmark",      "checkmark_circle", "chevron_down",
+        "chevron_right", "chevron_up", "dismiss",      "dismiss_circle", "error_circle",     "eye",
+        "eye_off",       "image_off",  "info",         "number_symbol",  "warning"};
     return names;
 }
 const SkinTokens& FluentSkin::tokens() const { return fluent::themeTokens(); }
@@ -333,9 +334,7 @@ TimePopupResult FluentSkin::timePopup(const char* popupId, ImVec2 a, ImVec2 b, T
                                       const TimePopupOptions& o) const {
     return fluent::timePopup(look(), popupId, a, b, st, o);
 }
-Skin::PickerChrome FluentSkin::pickerChrome() const {
-    return {.dateIcon = "calendar_ltr", .timeIcon = "chevron_down"};
-}
+Skin::PickerChrome FluentSkin::pickerChrome() const { return {.dateIcon = "calendar_ltr", .timeIcon = "chevron_down"}; }
 // ======== end (B) ========
 
 // ======== (C) lists, menus, navigation, containers, messages; element chrome ========
@@ -361,9 +360,7 @@ bool FluentSkin::expander(const char* id, std::string_view title, std::string_vi
 ImVec2 FluentSkin::expanderSize(std::string_view supporting, float width) const {
     return fluent::expanderSize(look(), supporting, width);
 }
-bool FluentSkin::menuItem(const char* id, const MenuItemOptions& o) const {
-    return fluent::menuItem(look(), id, o);
-}
+bool FluentSkin::menuItem(const char* id, const MenuItemOptions& o) const { return fluent::menuItem(look(), id, o); }
 SplitMenuResult FluentSkin::beginSplitMenu(const char* label, float minWidth) const {
     return fluent::beginSplitMenu(look(), label, minWidth);
 }

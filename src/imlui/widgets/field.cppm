@@ -23,11 +23,6 @@ struct FieldFrame {
     bool outlined = false;
 };
 
-
-
-
-
-
 /// True inside ImGui::BeginDisabled() (usable before the item is submitted): the disabled item flag, not the style
 /// alpha, which a theme may lower (Alpha) or leave at 1 when disabled (DisabledAlpha).
 [[nodiscard]] bool scopeDisabled();
@@ -35,7 +30,6 @@ struct FieldFrame {
 /// True when the mouse is over the field's container in its window or a child of it (a multiline input), and not
 /// under a popup or another window, nor while another item is held: the field's hover before its input is submitted.
 [[nodiscard]] bool containerHovered(const FieldFrame& f);
-
 
 /// The margin a single-line input keeps above and below its line (as its FramePadding), its top that much higher: ImGui
 /// clips the text to the input, and letters reach outside their line (lineOverhang()). As much of it as a container `h`

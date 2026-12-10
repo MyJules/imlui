@@ -24,16 +24,12 @@ import imlui.runtime.layout_box;
 
 export namespace imlui::widgets {
 
-
-
 /// Whether the current menu (its menu box) keeps a checkmark column: one of its rows was checkable on the last frame.
 /// False outside a menu box.
 [[nodiscard]] bool menuHasChecks();
 /// Tells the current menu that a row of it is checkable (menuHasChecks() from the next frame on). A checkable row's
 /// menuItem() calls it; nothing outside a menu box.
 void noteMenuCheck();
-
-
 
 /// Pushes the layout box of a menu's content, right after its popup began (endAnchoredMenu() pops it; a
 /// BeginMenu() caller calls popMenuBox()): the menu takes its content's width, at least `minWidth`, and a fill (a
@@ -58,7 +54,6 @@ struct MenuChecks {
 };
 /// One per open menu box, innermost last: as deep as the menus are nested.
 std::vector<MenuChecks> menuChecks;
-
 
 } // namespace
 

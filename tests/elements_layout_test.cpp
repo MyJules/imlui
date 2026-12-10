@@ -367,8 +367,8 @@ TEST_F(LayoutTest, ColumnPaddingSpacingWidthAndAlign) {
                      Column { width = 100, align = "end", d } })");
     m_h.renderFrames("root", 3);
     const ImVec2 a = probe("a").pos(), b = probe("b").pos(), c = probe("c").pos();
-    EXPECT_FLOAT_EQ(b.y - a.y, 10.0f);         // the padding above
-    EXPECT_FLOAT_EQ(c.y - b.y, 10.0f + 20.0f); // b's height, then the spacing
+    EXPECT_FLOAT_EQ(b.y - a.y, 10.0f);                              // the padding above
+    EXPECT_FLOAT_EQ(c.y - b.y, 10.0f + 20.0f);                      // b's height, then the spacing
     EXPECT_FLOAT_EQ(probe("b").itemWidth(), 200.0f - 2.0f * 10.0f); // the width less the padding on each side
     EXPECT_FLOAT_EQ(b.x - a.x, probe("a").w() + ImGui::GetStyle().ItemSpacing.x + 10.0f); // and on the left
     EXPECT_FLOAT_EQ(probe("d").itemWidth(), 100.0f);
@@ -965,7 +965,8 @@ TEST_F(LayoutTest, ListViewBuildsWhatScrollsIntoViewInPlace) {
     ASSERT_NE(list, nullptr);
 
     run("native.injectMouse(100, 100, nil, -30)"); // far down
-    for (int i = 0; i < 3 && list->scroll().y == 0.0f; ++i) m_h.renderFrame("list"); // the frame it scrolls on
+    for (int i = 0; i < 3 && list->scroll().y == 0.0f; ++i)
+        m_h.renderFrame("list"); // the frame it scrolls on
     const float scroll = list->scroll().y;
     ASSERT_GT(scroll, 1000.0f);
     const auto index = static_cast<int>(scroll / 20.0f) + 1; // the item at the top of the view
@@ -1034,7 +1035,8 @@ TEST_F(LayoutTest, ListViewVariableHeightsConvergeAndKeepTheViewStill) {
     ListView* small = m_h.instance<ListView>("small");
     ASSERT_NE(small, nullptr);
     float sum = 0.0f;
-    for (int i = 1; i <= 20; ++i) sum += 10.0f + static_cast<float>(i % 4) * 10.0f;
+    for (int i = 1; i <= 20; ++i)
+        sum += 10.0f + static_cast<float>(i % 4) * 10.0f;
     EXPECT_FLOAT_EQ(small->contentHeight(), sum);
 
     m_h.renderFrames("list", 3);
@@ -2608,11 +2610,12 @@ TEST(RendererDepth, ATreeDeeperThanTheStackHoldsIsCutAndReported) {
 // ends at a Column's bottom padding, not at the window's bottom edge (imlui-steam's grid and details pane ran 16dp
 // past the window, which then scrolled by that much). The library's harness, so the ApplicationWindow is the window.
 TEST(RowFillHeight, EndsAtTheEnclosingColumnsBottomPadding) {
-    const std::string list = "ListView { id = 'fill', height = -1, model = 3, delegate = function() return Text { 'x' } end }";
+    const std::string list =
+        "ListView { id = 'fill', height = -1, model = 3, delegate = function() return Text { 'x' } end }";
     for (const std::string& content : std::vector<std::string>{
-             "Column { height = -1, paddingBottom = 16, " + list + " }",                          // no Row: as before
-             "Column { height = -1, paddingBottom = 16, Row { " + list + " } }",                  // in a Row
-             "Column { height = -1, paddingBottom = 16, Row { height = -1, " + list + " } }",     // a filling Row
+             "Column { height = -1, paddingBottom = 16, " + list + " }",                      // no Row: as before
+             "Column { height = -1, paddingBottom = 16, Row { " + list + " } }",              // in a Row
+             "Column { height = -1, paddingBottom = 16, Row { height = -1, " + list + " } }", // a filling Row
              "Column { height = -1, paddingBottom = 16, Row { align = 'top', Column { width = 200, "
              "Loader { item = function() return l end } }, Card { width = 100, height = -1 } } }", // imlui-steam's
          }) {
@@ -2629,4 +2632,3 @@ TEST(RowFillHeight, EndsAtTheEnclosingColumnsBottomPadding) {
         EXPECT_TRUE(luaui::errors().empty()) << content << ": " << luaui::errors().front();
     }
 }
-

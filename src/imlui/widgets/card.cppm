@@ -1,6 +1,6 @@
-// Cards: a skin's card is a child window (beginCard() .. endCard()) in the look the skin gives it (CardStyle): Material's
-// elevated, filled and outlined cards (imlui.skin.material.card), Fluent's. Sizing, fitting to the content and the
-// depth a render pass restores are the same for every skin.
+// Cards: a skin's card is a child window (beginCard() .. endCard()) in the look the skin gives it (CardStyle):
+// Material's elevated, filled and outlined cards (imlui.skin.material.card), Fluent's. Sizing, fitting to the content
+// and the depth a render pass restores are the same for every skin.
 export module imlui.widgets.card;
 
 import std;
@@ -27,8 +27,8 @@ struct CardStyle {
 
 /// Begins a card container (auto-height unless `height` > 0) in `style`. Pair with endCard(), also when it returns
 /// false. `width` follows resolveSize (itemWidth): 0 is the natural 320dp, -1 fills (the Card element passes -1 when
-/// its width is unset). Returns false when the card is clipped away (ImGui's BeginChild): its content would render under
-/// SkipItems at near-zero sizes, so skip it (ImGui keeps an auto-height card's last content height meanwhile). A
+/// its width is unset). Returns false when the card is clipped away (ImGui's BeginChild): its content would render
+/// under SkipItems at near-zero sizes, so skip it (ImGui keeps an auto-height card's last content height meanwhile). A
 /// shadow is the skin's, drawn before (the height an auto-height card has on this frame: lastCardHeight()).
 ///
 /// ImGui fits an auto-height card to its content a frame later, and hides a new one for its first frame: endCard() asks

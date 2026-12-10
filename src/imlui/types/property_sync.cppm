@@ -6,12 +6,12 @@
 // changed tables ran in between (luaui::changes(): a handler, a write-back), or the element's own declared fields
 // changed since (a fingerprint of their raw values, which catches a write that bypassed the count: a raw
 // lua_setfield from C++, a binding that writes), which syncs it again. The fingerprint is taken again only when the
-// table's stamp (lua::tableStamp: one scan of its hash part, no lookups) moved since it was last taken. A debug build reports such a bypass.
-// The render's sync (prepareRender) also answers which of the fields the visual props read the table holds
-// (imlui::visualKeys), kept with the stamp they were taken at: the renderer looks up none of them on a steady frame.
-// Across frames, a sync reads only the dynamic properties (bindings, binds, tables) again while the fingerprint and
-// the theme are what they were at the last full sync: the static ones (plain values) would convert to what the
-// instance holds already.
+// table's stamp (lua::tableStamp: one scan of its hash part, no lookups) moved since it was last taken. A debug build
+// reports such a bypass. The render's sync (prepareRender) also answers which of the fields the visual props read the
+// table holds (imlui::visualKeys), kept with the stamp they were taken at: the renderer looks up none of them on a
+// steady frame. Across frames, a sync reads only the dynamic properties (bindings, binds, tables) again while the
+// fingerprint and the theme are what they were at the last full sync: the static ones (plain values) would convert to
+// what the instance holds already.
 //
 // The element's `transition` eases the declared float, double and color properties it names: the sync converts this
 // frame's eased value instead of the one the table resolves to (the table, and a bind's source, keep the target: only

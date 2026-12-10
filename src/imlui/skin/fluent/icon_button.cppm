@@ -72,7 +72,8 @@ bool iconButton(const Look& look, const char* id, std::string_view iconName, Ico
     const ImVec2 q{p.x + size.x, p.y + size.y};
     const float radius = controlRadius(look);
     drawControl(dl, p, q, radius, c, strokeWidth(look));
-    draw::drawIcon(dl, iconName, {std::round((p.x + q.x) * 0.5f), std::round((p.y + q.y) * 0.5f)}, iconSize(look), icon);
+    draw::drawIcon(dl, iconName, {std::round((p.x + q.x) * 0.5f), std::round((p.y + q.y) * 0.5f)}, iconSize(look),
+                   icon);
     if (item.focused) drawButtonFocus(dl, look, p, q, radius, fill, item.hovered);
     return clicked;
 }

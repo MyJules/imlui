@@ -2,8 +2,8 @@
 //
 // A runtime service, like the clock and the frame requests it uses: the common props that ease (imlui.types.transition,
 // imlui.types.presence, imlui.types.props, the property sync of imlui.types.registry) and the widgets and skins all
-// step their motion here (namespace imlui::motion). The Material skin's imlui.skin.material.animation re-exports it with
-// its state layer.
+// step their motion here (namespace imlui::motion). The Material skin's imlui.skin.material.animation re-exports it
+// with its state layer.
 //
 // Every function here is called every frame with the value's current target, keyed by an ImGuiID, and returns this
 // frame's value: the widget keeps no state of its own, and a target that changes mid-way just bends the motion. They

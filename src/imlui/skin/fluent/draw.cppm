@@ -57,7 +57,7 @@ void drawControl(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, const Control
     const float inset = bordered ? stroke : 0.0f;
     if (c.fill.a > 0)
         draw::fillRoundRect(dl, {a.x + inset, a.y + inset}, {b.x - inset, b.y - inset}, std::max(0.0f, radius - inset),
-                          c.fill);
+                            c.fill);
     if (!bordered) return;
     draw::strokeRoundRect(dl, a, b, radius, c.stroke, stroke);
     if (c.bottomStroke != c.stroke) {
@@ -84,11 +84,11 @@ void drawFocusRect(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, const Look&
     const float off = std::round(dp(look.tokens.focusOffset));
     const float inner = std::max(1.0f, std::round(dp(1)));
     draw::strokeRoundRect(dl, {a.x - off, a.y - off}, {b.x + off, b.y + off}, radius + off, look.colors.strokeFocus2,
-                        outer);
+                          outer);
     const float in = off - outer; // the inner stroke's outer edge
     if (in >= inner)
         draw::strokeRoundRect(dl, {a.x - in, a.y - in}, {b.x + in, b.y + in}, std::max(0.0f, radius + in),
-                            look.colors.strokeFocus1, inner);
+                              look.colors.strokeFocus1, inner);
 }
 
 Content content(const Look& look, std::string_view text, std::string_view icon, TextStyle style, float iconDp) {

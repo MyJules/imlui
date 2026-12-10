@@ -138,8 +138,9 @@ bool listItem(const Look& look, const char* id, const ListItemOptions& o) {
     const text::RowTextFit fit = text::fitRowText(right - x, textW, l.trailingTextW, gap(look));
     if (fit.trailing > 0) {
         const std::string trailing = draw::fitText(captionStyle, o.trailingText, fit.trailing);
-        draw::drawText(dl, captionStyle, {right - draw::measure(captionStyle, trailing).x, draw::textTop(captionStyle, cy)},
-                     secondary, trailing);
+        draw::drawText(dl, captionStyle,
+                       {right - draw::measure(captionStyle, trailing).x, draw::textTop(captionStyle, cy)}, secondary,
+                       trailing);
     }
     if (o.supporting.empty()) {
         draw::drawTextFit(dl, bodyStyle, {x, draw::textTop(bodyStyle, cy)}, fit.text, c.text, o.headline);

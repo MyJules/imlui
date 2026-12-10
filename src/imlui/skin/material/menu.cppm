@@ -123,8 +123,8 @@ bool menuItem(const char* id, const MenuItemOptions& o) {
     const float h = controlHeight(two ? 24 : 8), pad = controlPadding(12);
     const bool lead = showsIcon(o.icon) || o.reserveIcon || o.checkable || widgets::menuHasChecks();
     const std::string_view icon = o.checkable && o.checked ? std::string_view{"check"} : o.icon;
-    const float textW =
-        std::max(draw::measure(TextStyle::BodyLarge, o.label).x, two ? draw::measure(TextStyle::BodyMedium, o.subText).x : 0.0f);
+    const float textW = std::max(draw::measure(TextStyle::BodyLarge, o.label).x,
+                                 two ? draw::measure(TextStyle::BodyMedium, o.subText).x : 0.0f);
     float natural = pad + (lead ? dp(24) + dp(12) : 0.0f) + textW + pad;
     if (!o.shortcut.empty()) natural += dp(32) + draw::measure(TextStyle::LabelLarge, o.shortcut).x;
     natural = std::max(natural, dp(160));
@@ -146,7 +146,8 @@ bool menuItem(const char* id, const MenuItemOptions& o) {
     Color fg = dis ? widgets::disabledContent() : (o.selected ? s.onSecondaryContainer : s.onSurface);
     const Color secondary = dis ? widgets::disabledContent() : s.onSurfaceVariant;
     if (lead) {
-        draw::drawIcon(dl, icon, {x + dp(12), cy}, 24.0f, dis ? widgets::disabledContent() : (o.selected ? fg : s.onSurfaceVariant));
+        draw::drawIcon(dl, icon, {x + dp(12), cy}, 24.0f,
+                       dis ? widgets::disabledContent() : (o.selected ? fg : s.onSurfaceVariant));
         x += dp(24) + dp(12);
     }
     if (two) {
@@ -179,8 +180,8 @@ SplitMenuResult beginSplitMenu(const char* label, float minWidth) {
     const float trigger = dp(24) + 2.0f * pad, line = dp(1);
     const std::string_view text = widgets::visibleLabel(label);
     const bool lead = widgets::menuHasChecks();
-    const float natural = std::max(
-        dp(160), pad + (lead ? dp(24) + dp(12) : 0.0f) + draw::measure(TextStyle::BodyLarge, text).x + pad + line + trigger);
+    const float natural = std::max(dp(160), pad + (lead ? dp(24) + dp(12) : 0.0f) +
+                                                draw::measure(TextStyle::BodyLarge, text).x + pad + line + trigger);
     const float w = layout::claimWidth(natural);
     const float mainW = w - trigger - line;
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -210,7 +211,8 @@ SplitMenuResult beginSplitMenu(const char* label, float minWidth) {
     const float x = p.x + pad + (lead ? dp(24) + dp(12) : 0.0f);
     draw::drawTextV(dl, TextStyle::BodyLarge, x, cy, fg, text);
     draw::vLine(dl, p.x + mainW, cy - dp(12), cy + dp(12), dis ? widgets::disabledContent() : s.outlineVariant, line);
-    draw::drawIcon(dl, "chevron_right", {t.x + trigger * 0.5f, cy}, 24.0f, dis ? widgets::disabledContent() : s.onSurfaceVariant);
+    draw::drawIcon(dl, "chevron_right", {t.x + trigger * 0.5f, cy}, 24.0f,
+                   dis ? widgets::disabledContent() : s.onSurfaceVariant);
     const float in = focusRingOffset() + focusRingWidth();
     if (mainFocused) focusRing(dl, {p.x + in, p.y + in}, {p.x + mainW - in, p.y + h - in}, 0.0f);
     if (partFocused) focusRing(dl, {t.x + in, p.y + in}, {p.x + w - in, p.y + h - in}, 0.0f);

@@ -38,8 +38,9 @@ SnackbarResult snackbar(const SnackbarContent& content, float t) {
     const Scheme& s = widgets::scheme();
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const float ease = 1.0f - (1.0f - t) * (1.0f - t);
-    ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x * 0.5f, layout::overlayBottom() - dp(16) + dp(24) * (1 - ease)},
-                            ImGuiCond_Always, {0.5f, 1.0f});
+    ImGui::SetNextWindowPos(
+        {vp->WorkPos.x + vp->WorkSize.x * 0.5f, layout::overlayBottom() - dp(16) + dp(24) * (1 - ease)},
+        ImGuiCond_Always, {0.5f, 1.0f});
     // The width comes from the content, not from the window: the message, then the gaps and the actions (`right`;
     // the gaps are explicit, not the theme's ItemSpacing), plus the padding, within 344-672dp (less on a narrow
     // viewport, which wins). A spacer pushes the actions to the right edge.
@@ -81,7 +82,8 @@ SnackbarResult snackbar(const SnackbarContent& content, float t) {
     const float msgRoom = std::max(dp(48), width - 2.0f * padX - right);
     std::vector<std::string_view> lines = widgets::snackbarLines(message, msgW > msgRoom ? msgRoom : draw::hugeExtent);
     if (!body.empty())
-        std::ranges::copy(widgets::snackbarLines(body, msgW > msgRoom ? msgRoom : draw::hugeExtent), std::back_inserter(lines));
+        std::ranges::copy(widgets::snackbarLines(body, msgW > msgRoom ? msgRoom : draw::hugeExtent),
+                          std::back_inserter(lines));
     const float msgBoxW = std::min(msgW, msgRoom);
     const float lineH = dp(20);
     const float h = std::max(dp(48), static_cast<float>(lines.size()) * lineH + 2.0f * dp(14));
@@ -90,8 +92,8 @@ SnackbarResult snackbar(const SnackbarContent& content, float t) {
     ImGui::Dummy({msgBoxW, h});
     const float firstCenter = lines.size() == 1 ? h * 0.5f : dp(14) + lineH * 0.5f;
     for (std::size_t i = 0; i < lines.size(); ++i)
-        draw::drawTextV(dl, TextStyle::BodyMedium, p.x, p.y + firstCenter + lineH * static_cast<float>(i), s.inverseOnSurface,
-                  lines[i]);
+        draw::drawTextV(dl, TextStyle::BodyMedium, p.x, p.y + firstCenter + lineH * static_cast<float>(i),
+                        s.inverseOnSurface, lines[i]);
     const float spacer = width - 2.0f * padX - msgBoxW - right;
     if (spacer > 0) {
         ImGui::SameLine(0, 0);

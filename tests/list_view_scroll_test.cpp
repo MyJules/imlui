@@ -1270,7 +1270,8 @@ TEST_F(ListViewScrollTest, AViewThatIsNotScrollablePassesTheWheelOn) {
     check("(view.contentY or 0) > 0");
     for (const ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
         if (w->ParentWindow && std::string_view{w->Name}.find("##scroll") != std::string_view::npos &&
-            w->ParentWindow->ParentWindow && std::string_view{w->ParentWindow->Name}.find("##scroll") != std::string_view::npos)
+            w->ParentWindow->ParentWindow &&
+            std::string_view{w->ParentWindow->Name}.find("##scroll") != std::string_view::npos)
             EXPECT_FALSE(w->ScrollbarY) << w->Name; // the inner one: no scrollbar
     run("native.injectMouse(100, 600)");
     settle("view");

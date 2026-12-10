@@ -111,7 +111,7 @@ void drawBadge(ImDrawList* dl, ImVec2 c, std::string_view badge, bool leftAligne
     const float x0 = leftAligned ? c.x : c.x - bw;
     draw::fillRoundRect(dl, {x0, c.y - bh * 0.5f}, {x0 + bw, c.y + bh * 0.5f}, bh * 0.5f, fill);
     draw::drawText(dl, badgeStyle, {x0 + (bw - tw) * 0.5f, draw::textTop(badgeStyle, c.y)},
-                 disabled ? look.colors.neutralForegroundDisabled : look.colors.neutralForegroundOnBrand, badge);
+                   disabled ? look.colors.neutralForegroundDisabled : look.colors.neutralForegroundOnBrand, badge);
 }
 
 /// The item's button, state and highlight.
@@ -132,7 +132,8 @@ Plate plate(const Look& look, const char* id, bool selected, ImVec2 size, float 
     pl.clicked = invisibleButton(id, size);
     pl.item = itemState();
     // v9's NavItem: its background and indicator over durationFaster, linear.
-    pl.selected = imlui::motion::tween(pl.item.id + 3, selected ? 1.0f : 0.0f, motion::durationFaster, motion::curveLinear);
+    pl.selected =
+        imlui::motion::tween(pl.item.id + 3, selected ? 1.0f : 0.0f, motion::durationFaster, motion::curveLinear);
     pl.colors = navColors(look, stateOf(pl.item), selected);
     pl.a = {p.x + insetStart, p.y + insetY};
     pl.b = {p.x + size.x - insetEnd, p.y + size.y - insetY};
@@ -146,7 +147,7 @@ void drawNavIndicator(ImDrawList* dl, ImVec2 c, bool vertical, float t, bool dis
     if (len < 1.0f) return;
     const ImVec2 half = vertical ? ImVec2{th * 0.5f, len * 0.5f} : ImVec2{len * 0.5f, th * 0.5f};
     draw::fillRoundRect(dl, {c.x - half.x, c.y - half.y}, {c.x + half.x, c.y + half.y}, th * 0.5f,
-                      disabled ? look.colors.neutralForegroundDisabled : look.colors.compoundBrandForeground1);
+                        disabled ? look.colors.neutralForegroundDisabled : look.colors.compoundBrandForeground1);
 }
 
 /// A rail or bar destination: the icon over the caption label, centered in the item; the indicator at the left edge
@@ -202,7 +203,8 @@ NavColors navColors(const Look& look, State state, bool selected) {
 }
 
 ImVec2 navigationItemSize(const Look& look, float width) {
-    return {layout::itemWidth(width, dp(drawerNatural)), dp((navDrawerItemHeight + navDrawerRowGap) * look.tokens.density)};
+    return {layout::itemWidth(width, dp(drawerNatural)),
+            dp((navDrawerItemHeight + navDrawerRowGap) * look.tokens.density)};
 }
 
 bool navigationItem(const Look& look, const char* id, std::string_view iconName, std::string_view label, bool selected,

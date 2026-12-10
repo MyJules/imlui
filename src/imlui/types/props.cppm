@@ -6,10 +6,11 @@
 // table and binding, and holds while the ImGui frame and luaui::changes() stand still: a handler, a write-back or a
 // script between frames makes the next read run the binding again. A plain value is read directly.
 //
-// They are also where the common `transition` prop (imlui.types.transition) eases the visual props and `width` / `height`:
-// what a reader gets is this frame's eased value, the same on every pass (the animation store steps once a frame).
-// And where `enter` and `exit` (imlui.types.presence) act: shown() keeps an element that exits rendering after its
-// `visible` went false, and visualProps() starts an enter from the `enter` values and moves an exit to the `exit` ones.
+// They are also where the common `transition` prop (imlui.types.transition) eases the visual props and `width` /
+// `height`: what a reader gets is this frame's eased value, the same on every pass (the animation store steps once a
+// frame). And where `enter` and `exit` (imlui.types.presence) act: shown() keeps an element that exits rendering after
+// its `visible` went false, and visualProps() starts an enter from the `enter` values and moves an exit to the `exit`
+// ones.
 //
 // The renderer reads the visual props of every visual element on every frame, and most set none of them: it passes
 // visualProps() the VisualKeys the type registry keeps by the table's stamp, and fields known to be absent aren't
@@ -416,7 +417,7 @@ VisualProps visualProps(const luaui::Node& node) { return visualProps(node, allV
 
 VisualProps visualProps(const luaui::Node& node, VisualKeys keys) {
     if ((keys & lookKeys) == 0) return {}; // none of them: the defaults, nothing read
-    Lookup transitions{node}; // `transition` read once for the six, and only if one is set or moved
+    Lookup transitions{node};              // `transition` read once for the six, and only if one is set or moved
     // Neither `enter` nor `exit`: presence::motion() would find nothing to do.
     presence::Motion motion = (keys & (enterKey | exitKey)) != 0 ? presence::motion(node) : presence::Motion{};
     const float scale = readVisual(node, VisualProp::Scale, transitions, motion, keys);

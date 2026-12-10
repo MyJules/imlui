@@ -66,7 +66,10 @@ void progress(float fraction, float width) {
     } else {
         requestFrame(); // indeterminate: animates continuously
         float t = static_cast<float>(std::fmod(ImGui::GetTime() * 0.55, 1.0));
-        auto ease = [](float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3 - 2 * x); };
+        auto ease = [](float x) {
+            x = std::clamp(x, 0.0f, 1.0f);
+            return x * x * (3 - 2 * x);
+        };
         float a1 = ease(t * 1.4f - 0.1f), b1 = ease(t * 1.4f + 0.25f);
         float a2 = ease(t * 1.6f - 0.9f), b2 = ease(t * 1.6f - 0.55f);
         float xa1 = p.x + w * a1, xb1 = p.x + w * b1, xa2 = p.x + w * a2, xb2 = p.x + w * b2;
@@ -133,7 +136,8 @@ void refreshIndicator(ImDrawList* dl, ImVec2 center, float progress, bool spinni
     const float extra = std::max(0.0f, std::min(progress, 2.0f) - 1.0f);
     const float start = -draw::pi * 0.5f + (p * 0.4f + extra * 0.5f) * draw::pi;
     const float sweep = p * 0.8f * 2.0f * draw::pi;
-    if (sweep > 0.01f) draw::strokeArc(dl, center, r, start, start + sweep, s.primary.withAlpha(progress >= 1.0f ? 1.0f : 0.3f), th);
+    if (sweep > 0.01f)
+        draw::strokeArc(dl, center, r, start, start + sweep, s.primary.withAlpha(progress >= 1.0f ? 1.0f : 0.3f), th);
 }
 
 } // namespace imlui::md

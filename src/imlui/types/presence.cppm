@@ -9,7 +9,8 @@
 // objectId()), from its first frame until its instance dies (Element's destructor calls forget()). Its phase:
 //  * New: not seen yet. Its first frame plays its enter (unless `enterOnStart = false` and it is the tree's first
 //    frame, see noteTreeFrame()).
-//  * Shown: rendered. An enter that plays puts each prop it names at its `enter` value (motion::jumpTo), and from there the
+//  * Shown: rendered. An enter that plays puts each prop it names at its `enter` value (motion::jumpTo), and from there
+//  the
 //    prop eases to what it resolves to, by its `transition` entry or defaultSpec(), until it settles.
 //  * Exiting: its `visible` went false (exiting()) or its container took it out of its children (leave(), the
 //    Lua-side If, Loader and Repeater): it keeps rendering in its slot, without input, while the props `exit` names
@@ -350,7 +351,8 @@ Motion motion(const luaui::Node& node) {
             // resolves to: the enter, or no motion at all, decides how it appears.
             forEachBit(static_cast<std::uint8_t>(exit.mask & ~entering),
                        [&](std::size_t i) { motion::forget(transition::propId(id, propNames[i])); });
-            forEachBit(entering, [&](std::size_t i) { motion::jumpTo(transition::propId(id, propNames[i]), enter.v[i]); });
+            forEachBit(entering,
+                       [&](std::size_t i) { motion::jumpTo(transition::propId(id, propNames[i]), enter.v[i]); });
             st->phase = Phase::Shown;
             st->easing = entering != 0;
             st->easedMask = entering;
@@ -388,8 +390,7 @@ void settle(const Motion& m) {
         // would stay as it is now while the prop moves (a drag), and an exit or a turnaround would start from there;
         // without one, they start where the prop is (readVisual's jumpTo). A prop `transition` names starts again at
         // its target, where it is.
-        forEachBit(st.easedMask,
-                   [&](std::size_t i) { motion::forget(transition::propId(m.element, propNames[i])); });
+        forEachBit(st.easedMask, [&](std::size_t i) { motion::forget(transition::propId(m.element, propNames[i])); });
     }
 }
 
@@ -480,10 +481,9 @@ namespace {
 
 // The cache registry (imlui.diag.cache_registry): its size and bound.
 const bool registeredStates =
-    diag::registerCache("presence.states", diag::Bound::ownedByElement(),
-                        [](const diag::CacheContext&) {
-                            return diag::CacheSize{.entries = entries(), .bytes = store().byId.bytes()};
-                        });
+    diag::registerCache("presence.states", diag::Bound::ownedByElement(), [](const diag::CacheContext&) {
+        return diag::CacheSize{.entries = entries(), .bytes = store().byId.bytes()};
+    });
 
 } // namespace
 

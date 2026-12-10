@@ -6,11 +6,11 @@
 //   outlined           -> v9's `outline`: no fill of its own (the surface it is on), a neutralStroke1 stroke, no shadow
 //
 // A `color` replaces the fill; `rounding` (dp) replaces the control radius. The card is Skin::beginCard's child window
-// with these colors, so its sizes (widgets::cardSize: 320dp natural width, the content plus the padding), its card stack
-// (widgets::cardDepth, what the renderer restores after an error) and its surface push are Material's. The shadow is drawn
-// in the parent's draw list before the child begins (under the child's window), with the height widgets::endCard() recorded
-// for this frame on the last one, like md's elevated card. The stroke is drawn over the child's background when it
-// begins, like ImGui draws a child's border.
+// with these colors, so its sizes (widgets::cardSize: 320dp natural width, the content plus the padding), its card
+// stack (widgets::cardDepth, what the renderer restores after an error) and its surface push are Material's. The shadow
+// is drawn in the parent's draw list before the child begins (under the child's window), with the height
+// widgets::endCard() recorded for this frame on the last one, like md's elevated card. The stroke is drawn over the
+// child's background when it begins, like ImGui draws a child's border.
 export module imlui.skin.fluent.card;
 
 import std;
@@ -81,8 +81,9 @@ bool beginCard(const Look& look, const char* id, CardVariant variant, float widt
         }
     }
     // The card window without a border of its own: Fluent's lies on its edge, drawn below.
-    const bool visible = widgets::beginCard(id, {.fill = color.value_or(cc.fill), .rounding = dp(rnd), .border = {}, .borderSize = 0.0f}, width, padding,
-                                            height);
+    const bool visible =
+        widgets::beginCard(id, {.fill = color.value_or(cc.fill), .rounding = dp(rnd), .border = {}, .borderSize = 0.0f},
+                           width, padding, height);
     const float stroke = strokeWidth(look);
     if (visible && stroke > 0 && cc.stroke.a > 0) {
         const ImGuiWindow* w = ImGui::GetCurrentContext()->CurrentWindow;

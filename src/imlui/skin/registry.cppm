@@ -73,7 +73,9 @@ public:
     std::span<const std::string_view> iconNames() const override { return {}; }
     bool button(const char*, ButtonVariant, ImVec2, std::string_view) const override { return false; }
     ImVec2 buttonSize(const char*, ButtonVariant, ImVec2, std::string_view) const override { return {}; }
-    bool iconButton(const char*, std::string_view, IconButtonVariant, bool, bool, std::optional<Color>) const override { return false; }
+    bool iconButton(const char*, std::string_view, IconButtonVariant, bool, bool, std::optional<Color>) const override {
+        return false;
+    }
     ImVec2 iconButtonSize() const override { return {}; }
     bool checkbox(const char*, bool*, bool) const override { return false; }
     ImVec2 checkboxSize(const char*) const override { return {}; }
@@ -83,7 +85,10 @@ public:
     ImVec2 switchSize(const char*) const override { return {}; }
     ChipResult chip(const char*, bool, ChipVariant, std::string_view, bool) const override { return {}; }
     ImVec2 chipSize(const char*, bool, ChipVariant, std::string_view, bool) const override { return {}; }
-    bool segmented(const char*, const std::vector<std::string>&, int*, float, const std::vector<std::string>&) const override { return false; }
+    bool segmented(const char*, const std::vector<std::string>&, int*, float,
+                   const std::vector<std::string>&) const override {
+        return false;
+    }
     ImVec2 segmentedSize(const std::vector<std::string>&, float) const override { return {}; }
     bool slider(const char*, double*, double, double, double, float, const char*) const override { return false; }
     ImVec2 sliderSize(float) const override { return {}; }
@@ -95,16 +100,28 @@ public:
     float refreshIndicatorSize() const override { return 0.0f; }
     TextFieldResult textField(const char*, std::string&, const TextFieldOptions&) const override { return {}; }
     ImVec2 textFieldSize(const TextFieldOptions&) const override { return {}; }
-    bool spinBox(const char*, double*, double, double, double, int, std::string_view, float, bool, const FieldOptions&) const override { return false; }
+    bool spinBox(const char*, double*, double, double, double, int, std::string_view, float, bool,
+                 const FieldOptions&) const override {
+        return false;
+    }
     ImVec2 spinBoxSize(std::string_view, float, bool, const FieldOptions&) const override { return {}; }
-    bool dropdown(const char*, const std::vector<std::string>&, int*, const DropdownOptions&, const std::vector<std::string>&) const override { return false; }
+    bool dropdown(const char*, const std::vector<std::string>&, int*, const DropdownOptions&,
+                  const std::vector<std::string>&) const override {
+        return false;
+    }
     ImVec2 dropdownSize(const DropdownOptions&) const override { return {}; }
-    bool colorField(const char*, Color*, std::string_view, bool, float, const FieldOptions&) const override { return false; }
+    bool colorField(const char*, Color*, std::string_view, bool, float, const FieldOptions&) const override {
+        return false;
+    }
     ImVec2 colorFieldSize(Color, std::string_view, float, const FieldOptions&) const override { return {}; }
     CalendarResult calendar(const char*, CalendarState&, const CalendarOptions&) const override { return {}; }
     ImVec2 calendarSize(const CalendarOptions&) const override { return {}; }
-    DatePopupResult datePopup(const char*, ImVec2, ImVec2, DatePopupState&, const CalendarOptions&) const override { return {}; }
-    TimePopupResult timePopup(const char*, ImVec2, ImVec2, TimePopupState&, const TimePopupOptions&) const override { return {}; }
+    DatePopupResult datePopup(const char*, ImVec2, ImVec2, DatePopupState&, const CalendarOptions&) const override {
+        return {};
+    }
+    TimePopupResult timePopup(const char*, ImVec2, ImVec2, TimePopupState&, const TimePopupOptions&) const override {
+        return {};
+    }
     bool listItem(const char*, const ListItemOptions&) const override { return false; }
     ImVec2 listItemSize(const ListItemOptions&) const override { return {}; }
     bool expander(const char*, std::string_view, std::string_view, bool*, float) const override { return false; }
@@ -117,16 +134,26 @@ public:
     void endAnchoredMenu() const override {}
     bool tabs(const char*, const std::vector<TabInfo>&, int*, bool, float) const override { return false; }
     ImVec2 tabsSize(const std::vector<TabInfo>&, bool, float) const override { return {}; }
-    bool navigationItem(const char*, std::string_view, std::string_view, bool, std::string_view, float) const override { return false; }
+    bool navigationItem(const char*, std::string_view, std::string_view, bool, std::string_view, float) const override {
+        return false;
+    }
     ImVec2 navigationItemSize(float) const override { return {}; }
-    bool navigationBarItem(const char*, std::string_view, std::string_view, bool, std::string_view, float) const override { return false; }
+    bool navigationBarItem(const char*, std::string_view, std::string_view, bool, std::string_view,
+                           float) const override {
+        return false;
+    }
     ImVec2 navigationBarItemSize(float) const override { return {}; }
     ImVec2 navigationBarSize(float) const override { return {}; }
-    bool navigationRailItem(const char*, std::string_view, std::string_view, bool, std::string_view, float) const override { return false; }
+    bool navigationRailItem(const char*, std::string_view, std::string_view, bool, std::string_view,
+                            float) const override {
+        return false;
+    }
     ImVec2 navigationRailItemSize(float) const override { return {}; }
     bool beginModalDrawer(const char*, bool*, float) const override { return false; }
     void endModalDrawer() const override {}
-    bool beginCard(const char*, CardVariant, float, float, float, std::optional<Color>, float) const override { return false; }
+    bool beginCard(const char*, CardVariant, float, float, float, std::optional<Color>, float) const override {
+        return false;
+    }
     void endCard() const override {}
     ImVec2 cardSize(float, float, float, float) const override { return {}; }
     bool beginDialog(const char*, bool*, float, std::string_view) const override { return false; }

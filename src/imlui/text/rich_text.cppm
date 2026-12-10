@@ -613,8 +613,8 @@ void RichText::paintFocus(const Place& p) const {
         for (; i + 1 < link.end && l.fragments()[i + 1].line == l.fragments()[i].line; ++i)
             r.Add(fragmentRect(l, l.fragments()[i + 1], p.origin));
         const float out = thick + std::round(dp(1));
-        draw::strokeRoundRect(ImGui::GetWindowDrawList(), {r.Min.x - out, r.Min.y - out}, {r.Max.x + out, r.Max.y + out},
-                        dp(4), widgets::scheme().secondary, thick);
+        draw::strokeRoundRect(ImGui::GetWindowDrawList(), {r.Min.x - out, r.Min.y - out},
+                              {r.Max.x + out, r.Max.y + out}, dp(4), widgets::scheme().secondary, thick);
     }
 }
 

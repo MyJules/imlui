@@ -32,9 +32,7 @@ using Probe = test::LastItemProbe;
 
 class DataTest : public ::testing::Test {
 protected:
-    void SetUp() override {
-        m_h.registerType<Probe>("Probe");
-    }
+    void SetUp() override { m_h.registerType<Probe>("Probe"); }
 
     void run(const std::string& code) { ASSERT_EQ(m_h.run(code), ""); }
     void frames(int n = 1) { m_h.renderFrames("root", n); }
@@ -166,7 +164,7 @@ TEST_F(DataTest, TableRowClickWritesBackAndEmitsRowClicked) {
     frames(2);
     const ImVec2 a = probe().min(), b = probe().max();
     EXPECT_NEAR(b.y - a.y, 56.0f + 3 * 52.0f, 2.0f); // header + three rows, from Lua
-    click(a.x + 40.0f, a.y + 56.0f + 52.0f + 26.0f);  // the second row
+    click(a.x + 40.0f, a.y + 56.0f + 52.0f + 26.0f); // the second row
     run(R"(assert(s.row == 2 and math.type(s.row) == "integer", tostring(s.row)))");
     run(R"(assert(got == 2, tostring(got)))");
 }
@@ -185,7 +183,7 @@ TEST_F(DataTest, TableRowsThatArentListsRenderEmptyAndAreReported) {
 // list, and the rows after it are drawn.
 TEST_F(DataTest, TableRowsAfterANilRowAreShown) {
     for (const char* rows : {"{ { 'a' }, nil, { 'c' }, { 'd' } }", "(function() local t = { { 'a' } }; t[3], t[4] = "
-                                                                     "{ 'c' }, { 'd' }; return t end)()"}) {
+                                                                   "{ 'c' }, { 'd' }; return t end)()"}) {
         SCOPED_TRACE(rows);
         luaui::clearErrors();
         run(std::string{"root = Probe { Table { columns = { 'A' }, outlined = false, rows = "} + rows + " } }");
@@ -268,7 +266,7 @@ TEST_F(DataTest, ALargeTableSubmitsOnlyTheRowsInView) {
         run("assert(strings > 0 and strings <= 20, strings)"); // the dozen rows in the 600px window
         const ImVec2 a = probe().min(), b = probe().max();
         EXPECT_NEAR(b.y - a.y, 56.0f + 5000 * 52.0f, 3.0f) << outlined; // header + every row
-        click(a.x + 40.0f, a.y + 56.0f + 2 * 52.0f + 26.0f);              // the third row
+        click(a.x + 40.0f, a.y + 56.0f + 2 * 52.0f + 26.0f);            // the third row
         run("assert(got == 3, tostring(got))");
         run("assert(root[1].currentRow == 3)");
     }
@@ -316,8 +314,8 @@ TEST_F(DataTest, PlotNarrowerThanItsHoverReadoutDraws) {
         run(std::string{"root = Probe { Plot { width = 12, height = 80, kind = '"} + kind +
             "', values = { 123456789, -0.000123 } } }");
         frames();
-        run("ui.native.injectMouse(" + std::to_string(probe().center().x) + ", " +
-            std::to_string(probe().center().y) + ")");
+        run("ui.native.injectMouse(" + std::to_string(probe().center().x) + ", " + std::to_string(probe().center().y) +
+            ")");
         frames(2);
     }
     EXPECT_TRUE(luaui::errors().empty());

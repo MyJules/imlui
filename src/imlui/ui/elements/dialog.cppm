@@ -10,10 +10,10 @@
 // `fillWidth = true`) share what the others leave of that width, as in a Row: a fill splits a start group from an end
 // group.
 //
-// Content taller than the dialog may be (widgets::modalMaxHeight(): 90% of the work area, the safe area above the on-screen
-// keyboard) scrolls between the title and the actions, which stay where they are, as Material 3's and Fluent 2's
-// dialogs do. While it fits, it renders in the dialog's own window as before, and the dialog fits it exactly. Once it
-// doesn't (measured on a frame: the content, the title above it and the actions below it), it renders from the next
+// Content taller than the dialog may be (widgets::modalMaxHeight(): 90% of the work area, the safe area above the
+// on-screen keyboard) scrolls between the title and the actions, which stay where they are, as Material 3's and Fluent
+// 2's dialogs do. While it fits, it renders in the dialog's own window as before, and the dialog fits it exactly. Once
+// it doesn't (measured on a frame: the content, the title above it and the actions below it), it renders from the next
 // frame on in a child window between them, as tall as the room they leave; it goes back once its content fits again.
 // The child window spans the dialog's whole width (the content keeps its padding inside it), so the scrollbar or the
 // overlay thumb is at the dialog's edge, and the dialog is still as wide as the content. Its items keep the IDs they

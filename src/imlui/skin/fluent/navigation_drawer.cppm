@@ -50,14 +50,14 @@ bool beginModalDrawer(const Look& look, const char* id, bool* open, float width)
     const Colors& c = look.colors;
     // md's window, scrim click and Escape; v9's slide.
     const widgets::DrawerMotion slide{.enterSeconds = motion::durationGentle,
-                                 .enterCurve = motion::curveDecelerateMid,
-                                 .exitSeconds = motion::durationGentle,
-                                 .exitCurve = motion::curveAccelerateMin};
+                                      .enterCurve = motion::curveDecelerateMid,
+                                      .exitSeconds = motion::durationGentle,
+                                      .exitCurve = motion::curveAccelerateMin};
     const std::optional<widgets::ModalDrawerFrame> f = widgets::beginModalDrawerWindow(id, open, width, &slide);
     if (!f) return false;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     draw::fillRoundRect(dl, f->viewportMin, f->viewportMax, 0.0f,
-                      c.backgroundOverlay.withAlpha(c.backgroundOverlay.a * f->t));
+                        c.backgroundOverlay.withAlpha(c.backgroundOverlay.a * f->t));
     // The pane, its shadow and its content fade with the slide (endModalDrawer() applies it).
     drawerFade = {.mark = draw::mark(0, false, nullptr), .opacity = f->t};
     const ImVec2 a = f->sheetMin, b = f->sheetMax;

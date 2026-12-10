@@ -2,16 +2,17 @@
 // how (a tween's duration and easing, or a spring).
 //
 //     Card { width = function() return s.open and 400 or 200 end,
-//            transition = { width = 200, opacity = { duration = 150, easing = "outCubic" }, offsetY = { spring = true } } }
+//            transition = { width = 200, opacity = { duration = 150, easing = "outCubic" }, offsetY = { spring = true }
+//            } }
 //
 // The readers of the animatable props ease what they read through transitioned(): the visual props and `width` /
 // `height` (imlui.types.props), and a typed element's float, double and color properties (the property sync,
-// imlui.types.registry: a color channel by channel). Each value is an motion::tween() or motion::spring() of the animation store, keyed by propId(): the
-// element's identity (its instance's objectId(), not the ImGui ID stack, which the sync runs outside of) hashed with
-// the prop's name. The store steps a value once a frame, so the several passes of a layout see one value. A declared
-// property is keyed by typedPropId(), apart from the common prop of the same name: Window declares a `width` that the
-// sync eases, and the layout reads the table's `width` through sizeProp() too, which drops its animation under
-// `fillWidth`; on one id the two readers reset and contested each other's value.
+// imlui.types.registry: a color channel by channel). Each value is an motion::tween() or motion::spring() of the
+// animation store, keyed by propId(): the element's identity (its instance's objectId(), not the ImGui ID stack, which
+// the sync runs outside of) hashed with the prop's name. The store steps a value once a frame, so the several passes of
+// a layout see one value. A declared property is keyed by typedPropId(), apart from the common prop of the same name:
+// Window declares a `width` that the sync eases, and the layout reads the table's `width` through sizeProp() too, which
+// drops its animation under `fillWidth`; on one id the two readers reset and contested each other's value.
 //
 // The parsed table is cached per element table for the frame while luaui::changes() stands still, and kept across
 // frames while the raw field is the same plain table and nothing ran that may have changed it. An element without a

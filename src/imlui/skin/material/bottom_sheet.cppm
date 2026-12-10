@@ -44,7 +44,8 @@ bool beginBottomSheet(const char* id, bool* open, const BottomSheetOptions& o) {
     draw::fillRoundRect(dl, f->sheetMin, f->sheetMax, radius, s.surfaceContainerLow, ImDrawFlags_RoundTop);
     if (o.dragHandle)
         draw::fillRoundRect(dl, {f->handleCenter.x - dp(16), f->handleCenter.y - dp(2)},
-                      {f->handleCenter.x + dp(16), f->handleCenter.y + dp(2)}, dp(2), s.onSurfaceVariant.withAlpha(0.4f));
+                            {f->handleCenter.x + dp(16), f->handleCenter.y + dp(2)}, dp(2),
+                            s.onSurfaceVariant.withAlpha(0.4f));
     widgets::beginBottomSheetContent(*f, o, s.surfaceContainerLow);
     return true;
 }

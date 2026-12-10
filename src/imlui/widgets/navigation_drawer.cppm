@@ -28,9 +28,9 @@ struct DrawerMotion {
 
 /// Where a modal drawer is in its slide, from beginModalDrawerWindow().
 struct ModalDrawerFrame {
-    float t = 0.0f;                   ///< how far it is open, 0..1 (animated)
-    ImVec2 viewportMin, viewportMax;  ///< the main viewport, which the window covers
-    ImVec2 sheetMin, sheetMax;        ///< the sheet, slid in from the left by `t` (eased)
+    float t = 0.0f;                  ///< how far it is open, 0..1 (animated)
+    ImVec2 viewportMin, viewportMax; ///< the main viewport, which the window covers
+    ImVec2 sheetMin, sheetMax;       ///< the sheet, slid in from the left by `t` (eased)
     /// The sheet's contents: the sheet less the safe area's insets it covers (a phone's status bar above, its
     /// navigation bar below, a cutout on the left), which its background reaches under. The sheet itself on a desktop.
     ImVec2 contentMin, contentMax;
@@ -38,7 +38,8 @@ struct ModalDrawerFrame {
 /// beginModalDrawer()'s behaviour, shared with the other skins' drawers: slides the sheet (`width` dp, at most 80% of
 /// the viewport) by `*open`, and begins the window over the viewport, focused when it appears. A click on the scrim
 /// right of the sheet, or Escape or Back (unless a popup over the drawer takes it), sets `*open` to false, unless it is
-/// inert (beginInert: an exiting element). nullopt when it is closed (nothing begun). The caller draws the scrim and the sheet, then calls beginModalDrawerSheet().
+/// inert (beginInert: an exiting element). nullopt when it is closed (nothing begun). The caller draws the scrim and
+/// the sheet, then calls beginModalDrawerSheet().
 [[nodiscard]] std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* open, float width,
                                                                      const DrawerMotion* motion = nullptr);
 /// Begins the sheet's scrolling region, `padding` inside it, over `surface` (pushSurface()); endModalDrawer() ends it.
@@ -58,7 +59,7 @@ std::optional<ModalDrawerFrame> beginModalDrawerWindow(const char* id, bool* ope
     windows::noteStorage(shownKey);
     // animate() and tween() request frames while the sheet slides, so on-demand rendering keeps up.
     const float t = motion ? motion::tween(key, *open ? 1.0f : 0.0f, *open ? motion->enterSeconds : motion->exitSeconds,
-                                   *open ? motion->enterCurve : motion->exitCurve)
+                                           *open ? motion->enterCurve : motion->exitCurve)
                            : motion::animate(key, *open ? 1.0f : 0.0f, 16.0f);
     if (t <= 0.0f) {
         st->SetBool(shownKey, false);

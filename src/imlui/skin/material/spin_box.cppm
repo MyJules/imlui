@@ -75,7 +75,8 @@ bool spinBox(const char* id, double* v, double vmin, double vmax, double step, i
     const double old = *v;
     int steps = 0;
     // The input's focus from the last frame: the container is drawn before the input, to stay under its text.
-    field::drawFieldBackground(f, widgets::spinBoxFocused(), widgets::field::containerHovered(f), widgets::field::scopeDisabled());
+    field::drawFieldBackground(f, widgets::spinBoxFocused(), widgets::field::containerHovered(f),
+                               widgets::field::scopeDisabled());
 
     pushFont(TextStyle::BodyLarge);
     const float lineH = linePixels(TextStyle::BodyLarge);

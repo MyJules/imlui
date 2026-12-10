@@ -115,8 +115,8 @@ struct FieldBox {
 };
 /// The field box of a field `w` pixels wide with `label` and `field`'s orientation.
 [[nodiscard]] FieldBox fieldBox(const Look& look, float w, std::string_view label, const FieldOptions& field);
-/// A field's width for `width` (resolved by layout::itemWidth) whose control's natural width is `natural`: horizontal, the
-/// label column comes on top of the natural width.
+/// A field's width for `width` (resolved by layout::itemWidth) whose control's natural width is `natural`: horizontal,
+/// the label column comes on top of the natural width.
 [[nodiscard]] float fieldWidth(float width, float natural, const FieldOptions& field);
 /// The height of a hint or validation message below a control: 2dp and a caption line (at least 16dp); 0 without one.
 [[nodiscard]] float descriptionHeight(std::string_view text);
@@ -232,7 +232,7 @@ void drawFieldLabel(ImDrawList* dl, const Look& look, ImVec2 p, const FieldBox& 
     draw::drawText(dl, bodyStyle, {p.x, top}, dis ? c.neutralForegroundDisabled : c.neutralForeground1, label);
     if (field.required)
         draw::drawText(dl, bodyStyle, {p.x + draw::measure(bodyStyle, label).x + dp(requiredGapDp), top},
-                     dis ? c.neutralForegroundDisabled : c.paletteRedForeground3, "*");
+                       dis ? c.neutralForegroundDisabled : c.paletteRedForeground3, "*");
     dl->PopClipRect();
 }
 
@@ -445,7 +445,8 @@ FieldBox fieldBox(const Look& look, float w, std::string_view label, const Field
 
 float fieldWidth(float width, float natural, const FieldOptions& field) {
     // A horizontal field's control keeps its natural width: the whole is that over the control's share.
-    return layout::itemWidth(width, field.horizontal ? std::round(natural / (1.0f - horizontalLabelFraction)) : natural);
+    return layout::itemWidth(width,
+                             field.horizontal ? std::round(natural / (1.0f - horizontalLabelFraction)) : natural);
 }
 
 float spinButtonWidth(const Look& look) { return controlHeight(look) * 0.75f; }
@@ -453,7 +454,7 @@ float spinButtonWidth(const Look& look) { return controlHeight(look) * 0.75f; }
 float underlineProgress(ImGuiID id, bool focused) {
     // v9's Input: in along curveDecelerateMid, out along curveAccelerateMid.
     return imlui::motion::tween(id, focused ? 1.0f : 0.0f, focused ? underlineGrowSeconds : underlineShrinkSeconds,
-                     focused ? motion::curveDecelerateMid : motion::curveAccelerateMid);
+                                focused ? motion::curveDecelerateMid : motion::curveAccelerateMid);
 }
 
 std::pair<float, float> underlineSpan(float x0, float x1, float progress) {
@@ -514,7 +515,7 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
         widgets::textFieldTrailingButton(st, o, {l.trailSide, l.trailSide}, res);
         const State ts = stateOf(itemState());
         draw::drawIcon(dl, trailing, {trailCx, iconCy}, iconSize(look),
-                     dis ? iconColor : subtleIconColor(look, ts, iconColor));
+                       dis ? iconColor : subtleIconColor(look, ts, iconColor));
     }
     if (l.lead) draw::drawIcon(dl, o.leadingIcon, {a.x + l.leadX, iconCy}, iconSize(look), iconColor);
     const bool focused = active || keyboardFocus;
@@ -662,7 +663,7 @@ float chevronLeft(const Look& look, ImVec2 b) { return b.x - contentInset(look) 
 void drawChevron(ImDrawList* dl, const Look& look, ImVec2 a, ImVec2 b, bool disabled) {
     const float icon = dp(iconSize(look));
     draw::drawIcon(dl, "chevron_down", {chevronLeft(look, b) + icon * 0.5f, (a.y + b.y) * 0.5f}, iconSize(look),
-                 disabled ? look.colors.neutralForegroundDisabled : look.colors.neutralStrokeAccessible);
+                   disabled ? look.colors.neutralForegroundDisabled : look.colors.neutralStrokeAccessible);
 }
 
 /// A drop-down's box state: open or focused shows the Pressed strokes and the underline.
@@ -701,7 +702,7 @@ bool dropdown(const Look& look, const char* id, const std::vector<std::string>& 
     if (showsIcon(o.leadingIcon)) {
         const float x = a.x + contentInset(look);
         draw::drawIcon(dl, o.leadingIcon, {x + icon * 0.5f, cy}, iconSize(look),
-                     item.disabled ? c.neutralForegroundDisabled : c.neutralForeground3);
+                       item.disabled ? c.neutralForegroundDisabled : c.neutralForeground3);
         textX = x + icon + contentGap(look);
     }
     const bool has = *current >= 0 && *current < static_cast<int>(items.size());
@@ -709,8 +710,8 @@ bool dropdown(const Look& look, const char* id, const std::vector<std::string>& 
         const float textRight = chevronLeft(look, b) - dp(2);
         dl->PushClipRect({textX, a.y}, {std::max(textX, textRight), b.y}, true);
         draw::drawText(dl, bodyStyle, {textX, draw::textTop(bodyStyle, cy)},
-                     item.disabled ? c.neutralForegroundDisabled : c.neutralForeground1,
-                     items[static_cast<std::size_t>(*current)]);
+                       item.disabled ? c.neutralForegroundDisabled : c.neutralForeground1,
+                       items[static_cast<std::size_t>(*current)]);
         dl->PopClipRect();
     }
     drawChevron(dl, look, a, b, item.disabled);
@@ -809,10 +810,10 @@ bool colorField(const Look& look, const char* id, Color* c, std::string_view lab
     const float sr = controlRadius(look) * 0.5f;
     draw::fillRoundRect(dl, sa, sb, sr, c->withAlpha(1.0f));
     draw::strokeRoundRect(dl, sa, sb, sr, item.disabled ? fc.neutralStrokeDisabled : fc.neutralStrokeAccessible,
-                        std::max(1.0f, strokeWidth(look)));
+                          std::max(1.0f, strokeWidth(look)));
     const float cy = (a.y + b.y) * 0.5f;
     draw::drawText(dl, bodyStyle, {sb.x + g, draw::textTop(bodyStyle, cy)},
-                 item.disabled ? fc.neutralForegroundDisabled : fc.neutralForeground1, hex);
+                   item.disabled ? fc.neutralForegroundDisabled : fc.neutralForeground1, hex);
     drawChevron(dl, look, a, b, item.disabled);
     drawInputState(dl, look, a, b, box);
     drawFieldLabel(dl, look, p, l.box, label, field, item.disabled);

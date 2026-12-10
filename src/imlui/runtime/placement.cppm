@@ -10,8 +10,8 @@ import imlui.runtime.layout_box;
 
 export namespace imlui::layout {
 
-/// Resolves a requested width against the available width of the layout box (resolveSize): > 0 fixed, -1 fill, < -1 fill minus
-/// |requested|, 0 natural.
+/// Resolves a requested width against the available width of the layout box (resolveSize): > 0 fixed, -1 fill, < -1
+/// fill minus |requested|, 0 natural.
 [[nodiscard]] float itemWidth(float requested, float natural);
 
 /// The work area (min, max, in ImGui's coordinates) that what the current window places (its popups, its own growth)
@@ -45,9 +45,7 @@ module :private;
 
 namespace imlui::layout {
 
-float itemWidth(float requested, float natural) {
-    return resolveSize(requested, layout::availableWidth(), natural);
-}
+float itemWidth(float requested, float natural) { return resolveSize(requested, layout::availableWidth(), natural); }
 
 std::pair<ImVec2, ImVec2> windowWorkArea() {
     const ImGuiViewport* main = ImGui::GetMainViewport();

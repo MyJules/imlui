@@ -221,8 +221,8 @@ private:
     /// The memos above in the cache registry (imlui.diag.cache_registry), for as long as this renderer lives.
     std::vector<diag::CacheRegistration> m_registrations;
     std::uint64_t m_provisional = 0; ///< noteProvisional() calls
-    int m_convergeAsked = -1; ///< the last frame requestConvergeFrame() ran on
-    int m_convergeStreak = 0; ///< consecutive frames it ran on, up to that one
+    int m_convergeAsked = -1;        ///< the last frame requestConvergeFrame() ran on
+    int m_convergeStreak = 0;        ///< consecutive frames it ran on, up to that one
 };
 
 } // namespace imlui
@@ -370,9 +370,8 @@ Renderer::Renderer(Types& types, const StackLayout& stack) : RenderHost{types}, 
     const auto add = [&](const char* name, diag::Bound bound, auto size) {
         m_registrations.emplace_back(name, bound, [size](const diag::CacheContext&) { return size(); });
     };
-    add("renderer.cullMemos", diag::Bound::age(layout::keepFrames), [this] {
-        return diag::CacheSize{.entries = m_cullMemos.byId.size(), .bytes = m_cullMemos.byId.bytes()};
-    });
+    add("renderer.cullMemos", diag::Bound::age(layout::keepFrames),
+        [this] { return diag::CacheSize{.entries = m_cullMemos.byId.size(), .bytes = m_cullMemos.byId.bytes()}; });
     add("renderer.tracked", diag::Bound::age(layout::keepFrames), [this] {
         const TrackedStates::Size size = m_pointer.trackedSize() + m_dragDrop.trackedSize();
         return diag::CacheSize{.entries = size.entries, .bytes = size.bytes};
@@ -434,7 +433,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     const ImGuiID id = imguiId(key);
     const WidgetStacksGuard stacks;
     const scroll_link::Level linkLevel; // a TopAppBar's link to the view below it closes with its parent
-    ImGui::PushOverrideID(id); // what imguiId(key) is, without hashing it again
+    ImGui::PushOverrideID(id);          // what imguiId(key) is, without hashing it again
     const bool disabled = n.has(luaui::keys::enabled) && !n.boolean(luaui::keys::enabled, true);
     if (disabled) ImGui::BeginDisabled();
     const std::uint64_t provisional = m_provisional;
@@ -510,7 +509,8 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
             if ((keys & dragKeys) != 0) m_dragDrop.track(n, key, drags && m_pointer.holds(key));
             // A drag area of a window without a title bar (imlui.ui.window_drag): its rect, where nothing inside takes
             // the pointer, moves the window. Not while it exits.
-            if (widgets::inertDepth() == 0 && n.has(luaui::keys::windowDrag) && n.boolean(luaui::keys::windowDrag, false))
+            if (widgets::inertDepth() == 0 && n.has(luaui::keys::windowDrag) &&
+                n.boolean(luaui::keys::windowDrag, false))
                 window_drag::note(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
         }
         // Held, but it no longer asks for `pressed` (the script stopped binding it): forgotten, nothing written.

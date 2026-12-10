@@ -159,20 +159,20 @@ bool segmented(const Look& look, const char* id, const std::vector<std::string>&
         }
         if (i > 0 && stroke > 0)
             draw::vLine(dl, x0, p.y, p.y + h, disabled ? look.colors.neutralStrokeDisabled : look.colors.neutralStroke1,
-                      stroke);
+                        stroke);
         if (item.focused) ring = std::pair{a, b};
     }
     if (stroke > 0)
         draw::strokeRoundRect(dl, p, {p.x + w, p.y + h}, radius,
-                            disabled ? look.colors.neutralStrokeDisabled : look.colors.neutralStroke1, stroke);
+                              disabled ? look.colors.neutralStrokeDisabled : look.colors.neutralStroke1, stroke);
     if (indicator && indicatorColor.a > 0) {
         // It slides like TabList's (in dp, relative to the group: no lag when the group moves, none on a zoom).
         const ImGuiID key = ImGui::GetID("##ind");
         const float scale = dpiScale();
-        const float i0 =
-            p.x + dp(imlui::motion::tween(key, indicator->first / scale, motion::durationSlow, motion::curveDecelerateMax));
-        const float i1 =
-            p.x + dp(imlui::motion::tween(key + 1, indicator->second / scale, motion::durationSlow, motion::curveDecelerateMax));
+        const float i0 = p.x + dp(imlui::motion::tween(key, indicator->first / scale, motion::durationSlow,
+                                                       motion::curveDecelerateMax));
+        const float i1 = p.x + dp(imlui::motion::tween(key + 1, indicator->second / scale, motion::durationSlow,
+                                                       motion::curveDecelerateMax));
         const float th = std::max(1.0f, std::round(dp(segmentIndicatorThickness)));
         const float bottom = p.y + h - stroke;
         if (i1 - i0 >= 1.0f) draw::fillRoundRect(dl, {i0, bottom - th}, {i1, bottom}, th * 0.5f, indicatorColor);

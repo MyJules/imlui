@@ -19,7 +19,6 @@ import imlui.input.keyboard;
 
 export namespace imlui::widgets {
 
-
 // The input logic of textField(), shared with the other skins' text fields, which draw around it. Inside the field's
 // ID scope (PushID(id)): textFieldState() first, then the skin draws its container (with `focused`, last frame's),
 // pushes its input style and calls textFieldInput(), then textFieldContainerClick(), textFieldTrailingButton() (when
@@ -40,8 +39,8 @@ struct TextFieldState {
 };
 /// Reads the field's focus and reveal state.
 [[nodiscard]] TextFieldState textFieldState();
-/// The trailing icon of a field with options `o`: its own, else a password's visibility toggle, `show` while the text is
-/// hidden and `hide` while it is revealed (the skin's pack's names: Material Icons' by default).
+/// The trailing icon of a field with options `o`: its own, else a password's visibility toggle, `show` while the text
+/// is hidden and `hide` while it is revealed (the skin's pack's names: Material Icons' by default).
 [[nodiscard]] std::string_view textFieldTrailingIcon(const TextFieldOptions& o, bool reveal,
                                                      std::string_view show = "visibility",
                                                      std::string_view hide = "visibility_off");
@@ -76,7 +75,6 @@ module :private;
 namespace imlui::widgets {
 
 namespace {
-
 
 /// What the input's callback works on: the text, and for a field that hands its arrow keys on, the arrow pressed and
 /// where the caret was before ImGui moved it.

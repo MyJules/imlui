@@ -230,7 +230,8 @@ public:
     [[nodiscard]] virtual Color navigationBarColor() const = 0;
     /// The NavigationRail's container color when it has no `color`.
     [[nodiscard]] virtual Color navigationRailColor() const = 0;
-    /// MaterialSkin (Material 3): 64dp rows; the current surface at rest, surfaceContainer while content scrolls under it.
+    /// MaterialSkin (Material 3): 64dp rows; the current surface at rest, surfaceContainer while content scrolls under
+    /// it.
     [[nodiscard]] virtual TopAppBarChrome topAppBarChrome(TopAppBarVariant variant) const = 0;
     [[nodiscard]] virtual TableChrome tableChrome() const = 0;
     /// The trailing icons of a date field and of a time field (icon names).

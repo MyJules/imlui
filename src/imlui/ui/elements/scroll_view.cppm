@@ -6,8 +6,8 @@
 // gives it a new path, so ImGui would start the new window at the top. The element remembers its scroll and
 // puts it back when its window appears at another path.
 //
-// A touch drag on the content scrolls it, and a fast release flings it (imlui.runtime.touch_scroll decides which views a
-// drag belongs to, and shares it out between nested ones): the view offers itself to a touch press over it, and moves
+// A touch drag on the content scrolls it, and a fast release flings it (imlui.runtime.touch_scroll decides which views
+// a drag belongs to, and shares it out between nested ones): the view offers itself to a touch press over it, and moves
 // its scroll by the gesture's delta before its window begins, so the content follows the finger on the same frame.
 // Pulled past an end, it draws the overscroll touch_scroll keeps for it by transforming what its content drew
 // (imlui.runtime.draw_transform): a stretch anchored at that end, or a shift; the layout and the hit tests don't move.
@@ -199,21 +199,21 @@ private:
     double m_minZoom = 0.5;
     double m_maxZoom = 4.0;
     bool m_refreshing = false;
-    float m_refreshPull = 0.0f;  ///< the refresh indicator's travel down from the top, pixels (before the soft limit)
+    float m_refreshPull = 0.0f; ///< the refresh indicator's travel down from the top, pixels (before the soft limit)
 
-    ImVec2 m_scroll{0.0f, 0.0f};          ///< what the user scrolled to
+    ImVec2 m_scroll{0.0f, 0.0f}; ///< what the user scrolled to
     /// What contentX/Y read: the value last told Lua or set from it (dp), and the scroll it stands for (pixels; -1 when
     /// a value set was clamped, so the view's real position is told once it settled).
     double m_toldX = 0.0, m_toldY = 0.0;
     ImVec2 m_toldPx{0.0f, 0.0f};
-    std::optional<float> m_requestX;      ///< a position a script set (pixels), for the next render
-    std::optional<float> m_requestY;      ///< ... vertical
-    bool m_scrollbarX = false;            ///< last frame: the window showed a horizontal scrollbar
-    bool m_scrollbarY = false;            ///< ... a vertical one
-    ImGuiID m_windowId = 0;               ///< the child window's ID last frame (0: never rendered)
-    ImGuiID m_childWindow = 0;            ///< the child window's own ImGuiWindow::ID last frame (its name's hash)
-    int m_lastFrame = -1;                 ///< ImGui frame of the last render
-    int m_restoreFrames = 0;              ///< frames left to put m_scroll back into a new window
+    std::optional<float> m_requestX; ///< a position a script set (pixels), for the next render
+    std::optional<float> m_requestY; ///< ... vertical
+    bool m_scrollbarX = false;       ///< last frame: the window showed a horizontal scrollbar
+    bool m_scrollbarY = false;       ///< ... a vertical one
+    ImGuiID m_windowId = 0;          ///< the child window's ID last frame (0: never rendered)
+    ImGuiID m_childWindow = 0;       ///< the child window's own ImGuiWindow::ID last frame (its name's hash)
+    int m_lastFrame = -1;            ///< ImGui frame of the last render
+    int m_restoreFrames = 0;         ///< frames left to put m_scroll back into a new window
     /// restoreUiState()'s content size, for its window's first frame (0, 0: none).
     ImVec2 m_restoreContent{0.0f, 0.0f};
     ImVec2 m_contentOrigin{0.0f, 0.0f};   ///< last frame: where the content's (0, 0) is, unscrolled (ImGui coordinates)
@@ -479,7 +479,8 @@ void ScrollView::render(Frame& frame) {
         }
         if (color) widgets::popSurface();
         if (overscrolled)
-            draw::transform(mark, scroll_region::overscrollTransform(effect, pulled, ImGui::GetCurrentWindow()->InnerRect));
+            draw::transform(mark,
+                            scroll_region::overscrollTransform(effect, pulled, ImGui::GetCurrentWindow()->InnerRect));
     }
     if (track && m_scrollable) drawScrollIndicator(m_scrollbars);
     if (track && visible) drawRefreshIndicator();

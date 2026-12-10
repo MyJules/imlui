@@ -20,9 +20,9 @@
 //   toast:        CollapseDelayed's fade, 400ms in and out along curveEasyEase (its room opening and closing in the
 //                 stack, 200ms each, is left out: a lone floating toast pushes nothing)
 //
-// The surfaces move after they are drawn: their window's vertices are faded, moved and scaled (imlui.runtime.draw_transform)
-// when they end; their layout and hit testing stay where they are. An exiting surface (beginSurfaceExit) is still
-// drawn, and takes no input, until its exit ends.
+// The surfaces move after they are drawn: their window's vertices are faded, moved and scaled
+// (imlui.runtime.draw_transform) when they end; their layout and hit testing stay where they are. An exiting surface
+// (beginSurfaceExit) is still drawn, and takes no input, until its exit ends.
 export module imlui.skin.fluent.motion;
 
 import std;
@@ -109,9 +109,9 @@ struct ExitMotion {
 /// drew; call it before the window ends. Pairs nest (a submenu in a menu).
 void beginSurfaceMotion(const EnterMotion& m);
 /// beginSurfaceMotion() for a window that is leaving: its progress runs from where it is (1, or where its enter got
-/// to) back to 0 along `exit`, and its items take no input meanwhile (widgets::beginInert, ended by endSurfaceMotion()).
-/// Once surfaceProgress() is 0 the exit has ended: the caller closes the window instead of drawing it. A surface that
-/// enters again (beginSurfaceMotion) moves back from where its exit got to.
+/// to) back to 0 along `exit`, and its items take no input meanwhile (widgets::beginInert, ended by
+/// endSurfaceMotion()). Once surfaceProgress() is 0 the exit has ended: the caller closes the window instead of drawing
+/// it. A surface that enters again (beginSurfaceMotion) moves back from where its exit got to.
 void beginSurfaceExit(const EnterMotion& m, const ExitMotion& exit);
 void endSurfaceMotion();
 /// The progress of the current window's enter (or exit) motion, 0..1 (1 once it has entered, 0 once it has left):
@@ -175,8 +175,10 @@ void beginMotion(const EnterMotion& m, const ExitMotion* exit) {
     // Entries left by a render an error cut short (no end call) belong to earlier frames.
     std::erase_if(pending, [frame](const PendingMotion& p) { return p.frame != frame; });
     const ImGuiID key = motionKey(window);
-    if (ImGui::IsWindowAppearing()) imlui::motion::jumpTo(key, exit ? 1.0f : 0.0f); // (an exit with nothing shown yet: from 1)
-    const float t = exit ? imlui::motion::tween(key, 0.0f, exit->seconds, exit->curve) : imlui::motion::tween(key, 1.0f, m.seconds, m.curve);
+    if (ImGui::IsWindowAppearing())
+        imlui::motion::jumpTo(key, exit ? 1.0f : 0.0f); // (an exit with nothing shown yet: from 1)
+    const float t = exit ? imlui::motion::tween(key, 0.0f, exit->seconds, exit->curve)
+                         : imlui::motion::tween(key, 1.0f, m.seconds, m.curve);
     PendingMotion p{.window = window, .frame = frame, .progress = t, .mark = {}, .motion = m, .inert = exit != nullptr};
     if (p.inert) widgets::beginInert();
     if (t < 1.0f) {

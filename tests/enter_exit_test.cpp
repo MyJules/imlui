@@ -1,7 +1,7 @@
-// Tests for the common `enter` and `exit` props (imlui.types.presence): an element that appears starts its visual props at
-// its `enter` values, one that goes (`visible = false`, or taken out of an If, a Loader or a Repeater) keeps rendering
-// in its slot, without input, while they move to its `exit` values, and is gone once they settle. Renders headless
-// ImGui frames (tests/support/headless_frame.cppm) 1/64 s apart, so a 250 ms linear tween moves 1/16 a frame.
+// Tests for the common `enter` and `exit` props (imlui.types.presence): an element that appears starts its visual props
+// at its `enter` values, one that goes (`visible = false`, or taken out of an If, a Loader or a Repeater) keeps
+// rendering in its slot, without input, while they move to its `exit` values, and is gone once they settle. Renders
+// headless ImGui frames (tests/support/headless_frame.cppm) 1/64 s apart, so a 250 ms linear tween moves 1/16 a frame.
 #include <gtest/gtest.h>
 
 import std;
@@ -386,7 +386,8 @@ TEST_F(EnterExitTest, ASpinBoxKeepsItsLookWhileExiting) {
     const std::multiset<ImU32> exiting = colors();
     std::vector<ImU32> diff;
     std::ranges::set_symmetric_difference(shown, exiting, std::back_inserter(diff));
-    EXPECT_TRUE(diff.empty()) << std::format("{} colors differ, first {:08x}", diff.size(), diff.empty() ? 0u : diff[0]);
+    EXPECT_TRUE(diff.empty()) << std::format("{} colors differ, first {:08x}", diff.size(),
+                                             diff.empty() ? 0u : diff[0]);
 }
 
 // Taken out of its container and back on the same frame, an element doesn't render inert on it.

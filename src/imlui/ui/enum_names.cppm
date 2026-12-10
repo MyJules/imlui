@@ -134,9 +134,8 @@ struct imlui::EnumNames<imlui::Scrollbars> {
     static constexpr std::string_view doc =
         "How a scrolling view shows that it scrolls: scrollbars in a gutter of their own, a thin thumb over its edge "
         "only while it scrolls (a phone's), or nothing.";
-    static constexpr std::pair<imlui::Scrollbars, std::string_view> values[] = {{imlui::Scrollbars::Bars, "bars"},
-                                                                                {imlui::Scrollbars::Overlay, "overlay"},
-                                                                                {imlui::Scrollbars::None, "none"}};
+    static constexpr std::pair<imlui::Scrollbars, std::string_view> values[] = {
+        {imlui::Scrollbars::Bars, "bars"}, {imlui::Scrollbars::Overlay, "overlay"}, {imlui::Scrollbars::None, "none"}};
 };
 // ---- end (A)
 
@@ -251,7 +250,8 @@ struct imlui::EnumNames<imlui::ThemePreset> {
     };
 };
 
-// -- an animation's easing (motion::tween): the names are motion::easingNames, which C++ reads too (motion::easingByName)
+// -- an animation's easing (motion::tween): the names are motion::easingNames, which C++ reads too
+// (motion::easingByName)
 template <>
 struct imlui::EnumNames<imlui::motion::Easing> {
     static constexpr std::string_view name = "Easing";

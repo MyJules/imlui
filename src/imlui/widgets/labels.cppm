@@ -35,9 +35,7 @@ const char* labelEnd(const char* label) {
     return label + (pos == std::string_view::npos ? sv.size() : pos);
 }
 
-std::string_view visibleLabel(const char* label) {
-    return {label, static_cast<std::size_t>(labelEnd(label) - label)};
-}
+std::string_view visibleLabel(const char* label) { return {label, static_cast<std::size_t>(labelEnd(label) - label)}; }
 
 std::string scopedWindowName(std::string_view label, std::string_view id) {
     return std::format("{}###{}{:08X}", label, id, ImGui::GetID(id.data(), id.data() + id.size()));

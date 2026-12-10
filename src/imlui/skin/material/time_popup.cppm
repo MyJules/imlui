@@ -133,7 +133,8 @@ BoxResult box(const char* id, std::array<char, 3>& text, const BoxRange& range, 
     else if (focused)
         bg = s.primaryContainer, fg = s.onPrimaryContainer;
     draw::fillRoundRect(dl, p, end, radius, bg);
-    if (focused) draw::strokeRoundRect(dl, p, end, radius, error ? s.error : s.primary, std::max(1.0f, std::round(dp(2))));
+    if (focused)
+        draw::strokeRoundRect(dl, p, end, radius, error ? s.error : s.primary, std::max(1.0f, std::round(dp(2))));
 
     constexpr TextStyle style = TextStyle::DisplayMedium;
     const float textW = draw::measure(style, text.data()).x;
@@ -205,7 +206,8 @@ void period(TimePopupState& st, const calendar::Locale& locale, ImVec2 p, ImVec2
         drawStateLayer(dl, {a, b, radius, corners}, fg, in[static_cast<std::size_t>(i)]);
         constexpr TextStyle style = TextStyle::TitleMedium;
         const std::string label = draw::fitText(style, i == 0 ? locale.am : locale.pm, size.x - dp(4));
-        draw::drawTextV(dl, style, std::round((a.x + b.x - draw::measure(style, label).x) * 0.5f), (a.y + b.y) * 0.5f, fg, label);
+        draw::drawTextV(dl, style, std::round((a.x + b.x - draw::measure(style, label).x) * 0.5f), (a.y + b.y) * 0.5f,
+                        fg, label);
     }
     draw::strokeRoundRect(dl, p, {p.x + size.x, p.y + size.y}, radius, s.outline, line);
     draw::hLine(dl, p.x, p.x + size.x, p.y + half, s.outline, line);
@@ -249,7 +251,8 @@ TimePopupResult timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupStat
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const float titleH = linePixels(TextStyle::LabelMedium);
-    draw::drawText(dl, TextStyle::LabelMedium, p, s.onSurfaceVariant, draw::fitText(TextStyle::LabelMedium, locale.enterTime, w));
+    draw::drawText(dl, TextStyle::LabelMedium, p, s.onSurfaceVariant,
+                   draw::fitText(TextStyle::LabelMedium, locale.enterTime, w));
 
     const int minuteStep = std::clamp(o.minuteStep, 1, 24 * 60);
     const std::array<BoxRange, 3> ranges{{locale.hour24 ? BoxRange{.min = 0, .max = 23} : BoxRange{.min = 1, .max = 12},
@@ -288,13 +291,13 @@ TimePopupResult timePopup(const char* popupId, ImVec2 a, ImVec2 b, TimePopupStat
             requestFrame();
         }
         draw::drawText(dl, TextStyle::BodySmall, {x, top + boxSize.y + dp(7)}, s.onSurfaceVariant,
-                 draw::fitText(TextStyle::BodySmall, *names[i].second, boxSize.x));
+                       draw::fitText(TextStyle::BodySmall, *names[i].second, boxSize.x));
         x += boxSize.x;
         if (i + 1 == boxes) break;
         constexpr TextStyle style = TextStyle::DisplayMedium;
         const std::string separator = draw::fitText(style, locale.timeSeparator, separatorW);
-        draw::drawTextV(dl, style, std::round(x + (separatorW - draw::measure(style, separator).x) * 0.5f), top + boxSize.y * 0.5f,
-                  s.onSurface, separator);
+        draw::drawTextV(dl, style, std::round(x + (separatorW - draw::measure(style, separator).x) * 0.5f),
+                        top + boxSize.y * 0.5f, s.onSurface, separator);
         x += separatorW;
     }
     if (!locale.hour24) period(st, locale, {x + periodGap, top}, {periodW, boxSize.y}, res.parts);

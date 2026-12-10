@@ -47,14 +47,14 @@ bool beginDialog(const char* title, bool* open, float width, std::string_view he
     ImGui::PopStyleColor(2);
     if (!shown || widgets::closeModalOnRequest(open)) return false;
     widgets::beginDialogContent(title, heroIcon,
-                       {.surface = s.surfaceContainerHigh,
-                        .minW = minW,
-                        .maxW = maxW,
-                        .padding = dp(24),
-                        .titleStyle = TextStyle::HeadlineSmall,
-                        .titleColor = s.onSurface,
-                        .heroColor = s.secondary,
-                        .titleGap = dp(8)});
+                                {.surface = s.surfaceContainerHigh,
+                                 .minW = minW,
+                                 .maxW = maxW,
+                                 .padding = dp(24),
+                                 .titleStyle = TextStyle::HeadlineSmall,
+                                 .titleColor = s.onSurface,
+                                 .heroColor = s.secondary,
+                                 .titleGap = dp(8)});
     return true;
 }
 

@@ -44,9 +44,9 @@ void drawTextV(ImDrawList* dl, TextStyle style, float x, float cy, Color c, std:
 /// into its font atlas, and a glyph larger than the atlas aborts).
 inline constexpr float maxIconPixels = 1024.0f;
 /// Draws icon `name` (a pack's own name, an alias of the theme's or a qualified "<pack>:<name>": imlui.theme.icons)
-/// centered at `c`, `size` in dp. Nothing is drawn for an empty name or below a pixel (a size of 0, negative or NaN, which ImGui asserts on); above
-/// maxIconPixels the icon is drawn at that size. A name no linked pack draws is a placeholder box half its size, and
-/// reportMissingIcon() logs it (once, with the warnings on).
+/// centered at `c`, `size` in dp. Nothing is drawn for an empty name or below a pixel (a size of 0, negative or NaN,
+/// which ImGui asserts on); above maxIconPixels the icon is drawn at that size. A name no linked pack draws is a
+/// placeholder box half its size, and reportMissingIcon() logs it (once, with the warnings on).
 void drawIcon(ImDrawList* dl, std::string_view name, ImVec2 c, float size, Color color);
 /// Top y at which to draw `style` text so that its cap height is centered on `cy`, on a whole pixel.
 [[nodiscard]] float textTop(TextStyle style, float cy);

@@ -74,7 +74,7 @@ void drawIndicator(ImDrawList* dl, ImVec2 c, float length, bool vertical, bool d
     const float th = std::max(1.0f, std::round(dp(indicatorThickness)));
     const ImVec2 half = vertical ? ImVec2{th * 0.5f, length * 0.5f} : ImVec2{length * 0.5f, th * 0.5f};
     draw::fillRoundRect(dl, {c.x - half.x, c.y - half.y}, {c.x + half.x, c.y + half.y}, th * 0.5f,
-                      disabled ? look.colors.neutralForegroundDisabled : look.colors.compoundBrandStroke);
+                        disabled ? look.colors.neutralForegroundDisabled : look.colors.compoundBrandStroke);
 }
 
 } // namespace imlui::fluent

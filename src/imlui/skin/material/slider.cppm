@@ -70,7 +70,7 @@ bool slider(const char* id, double* v, double vmin, double vmax, double step, fl
     for (int i = 0, stops = widgets::sliderStops(range); i <= stops; ++i) {
         const float sx = x0 + (x1 - x0) * widgets::sliderStopAt(range, i);
         draw::fillCircle(dl, {sx, cy}, dp(1),
-                   sx <= hx ? s.onPrimary.withAlpha(0.7f) : s.onSecondaryContainer.withAlpha(0.7f));
+                         sx <= hx ? s.onPrimary.withAlpha(0.7f) : s.onSecondaryContainer.withAlpha(0.7f));
     }
     float layer = dis ? 0.0f : stateLayer(iid, hov, act);
     if (layer > 0) draw::fillCircle(dl, {hx, cy}, dp(20), s.primary.withAlpha(layer * 1.5f));
@@ -86,8 +86,9 @@ bool slider(const char* id, double* v, double vmin, double vmax, double step, fl
         float bw = std::max(ts.x + dp(16), dp(28)), bh = dp(28);
         ImVec2 ba{hx - bw * 0.5f, cy - r - dp(8) - bh};
         draw::fillRoundRect(fg, ba, {ba.x + bw, ba.y + bh}, bh * 0.5f, s.inverseSurface);
-        draw::drawText(fg, TextStyle::LabelMedium, {hx - ts.x * 0.5f, draw::textTop(TextStyle::LabelMedium, ba.y + bh * 0.5f)},
-                 s.inverseOnSurface, buf);
+        draw::drawText(fg, TextStyle::LabelMedium,
+                       {hx - ts.x * 0.5f, draw::textTop(TextStyle::LabelMedium, ba.y + bh * 0.5f)}, s.inverseOnSurface,
+                       buf);
     }
     return changed;
 }

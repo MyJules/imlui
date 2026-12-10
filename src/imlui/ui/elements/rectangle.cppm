@@ -92,7 +92,7 @@ void Rectangle::render(Frame& frame) {
         return;
     }
     draw::fillRoundRect(dl, {a.x + stroke, a.y + stroke}, {b.x - stroke, b.y - stroke}, std::max(0.0f, radius - stroke),
-                      fill);
+                        fill);
     draw::strokeRoundRect(dl, a, b, radius, line, stroke);
 }
 

@@ -8,7 +8,8 @@
 // border a twentieth of it wide; it never comes closer to a rail end than the dot's radius. Disabled: the rail
 // neutralBackgroundDisabled, the value, the dot and the border neutralForegroundDisabled. While dragging, the value
 // shows in a tooltip above the thumb (imlui's). Height: controlHeight (at least the thumb). Width: 200dp natural,
-// `width` resolved like layout::itemWidth. Keyboard focus: the focus rectangle 4dp x 2dp inside the item (v9's offsets).
+// `width` resolved like layout::itemWidth. Keyboard focus: the focus rectangle 4dp x 2dp inside the item (v9's
+// offsets).
 //
 // The thumb follows the mouse only when the press came from the mouse: the slider takes keyboard focus (and shows the
 // focus rectangle) like every Fluent control, and a keyboard activation leaves the value alone. While focused, the
@@ -62,8 +63,8 @@ void drawValueTip(const Look& look, float x, float top, double value, const char
     // The window's own viewport: a window dragged out of the main one draws there.
     ImDrawList* fg = ImGui::GetForegroundDrawList(ImGui::GetWindowViewport());
     drawFlyout(fg, a, b, controlRadius(look), look);
-    draw::drawText(fg, style, {x - ts.x * 0.5f, draw::textTop(style, (a.y + b.y) * 0.5f)}, look.colors.neutralForeground1,
-                 buf);
+    draw::drawText(fg, style, {x - ts.x * 0.5f, draw::textTop(style, (a.y + b.y) * 0.5f)},
+                   look.colors.neutralForeground1, buf);
 }
 
 } // namespace
@@ -128,7 +129,7 @@ bool slider(const Look& look, const char* id, double* v, double vmin, double vma
     draw::fillCircle(dl, {tx, cy}, r, c.neutralBackground1);
     draw::fillCircle(dl, {tx, cy}, dotR, value);
     draw::strokeCircle(dl, {tx, cy}, r - border * 0.5f, disabled ? c.neutralForegroundDisabled : c.neutralStroke1,
-                     border);
+                       border);
     if (item.focused) {
         const float fx = dp(4), fy = dp(2);
         drawFocusRect(dl, {p.x + fx, p.y + fy}, {p.x + w - fx, p.y + h - fy}, controlRadius(look), look);

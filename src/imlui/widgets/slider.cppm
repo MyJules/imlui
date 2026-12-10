@@ -16,7 +16,6 @@ import imlui.diag.cache_registry;
 
 export namespace imlui::widgets {
 
-
 /// slider()'s format check, shared with the other skins' sliders: `format` when isValidFloatFormat(), else
 /// defaultValueFormat, an invalid format being reported once (whichever slider meets it first).
 [[nodiscard]] const char* checkedSliderFormat(const char* format);

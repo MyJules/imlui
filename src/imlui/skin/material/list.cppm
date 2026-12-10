@@ -102,7 +102,8 @@ bool listItem(const char* id, const ListItemOptions& o) {
     const text::RowTextFit fit = text::fitRowText(right - x, textW, trailW, dp(16));
     if (fit.trailing > 0) {
         const std::string trailing = draw::fitText(TextStyle::LabelSmall, o.trailingText, fit.trailing);
-        draw::drawTextV(dl, TextStyle::LabelSmall, right - draw::measure(TextStyle::LabelSmall, trailing).x, cy, sub, trailing);
+        draw::drawTextV(dl, TextStyle::LabelSmall, right - draw::measure(TextStyle::LabelSmall, trailing).x, cy, sub,
+                        trailing);
     }
     const RowLines lines = rowLines(cy, TextStyle::BodyLarge, two);
     draw::drawTextFit(dl, TextStyle::BodyLarge, {x, lines.headline}, fit.text, fg, o.headline);
@@ -135,9 +136,9 @@ bool expander(const char* id, std::string_view title, std::string_view supportin
     draw::drawTextFit(dl, TextStyle::TitleMedium, {p.x + pad, lines.headline}, room, fg, title);
     if (two)
         draw::drawTextFit(dl, TextStyle::BodyMedium, {p.x + pad, lines.supporting}, room,
-                    dis ? widgets::disabledContent() : s.onSurfaceVariant, supporting);
+                          dis ? widgets::disabledContent() : s.onSurfaceVariant, supporting);
     draw::drawIcon(dl, *open ? "expand_less" : "expand_more", {p.x + w - pad - dp(12), cy}, 24.0f,
-             dis ? widgets::disabledContent() : s.onSurfaceVariant);
+                   dis ? widgets::disabledContent() : s.onSurfaceVariant);
     if (focused) focusRing(dl, p, {p.x + w, p.y + h}, rnd);
     return clicked;
 }

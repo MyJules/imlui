@@ -16,8 +16,8 @@ export namespace imlui::widgets {
 
 /// Returned by placeAnchoredPopup(); pass it to trackAnchoredPopup().
 struct AnchoredPopup {
-    ImGuiStorage* storage = nullptr;  ///< state storage of the anchor's window
-    ImGuiID key = 0;                  ///< base key of the stored popup size
+    ImGuiStorage* storage = nullptr; ///< state storage of the anchor's window
+    ImGuiID key = 0;                 ///< base key of the stored popup size
 };
 
 /// Positions the next window (call right before ImGui::BeginPopup(popupId), in the anchor's window) next to the
@@ -54,7 +54,7 @@ ImVec2 placeInViewport(ImVec2 a, ImVec2 b, ImVec2 size, float gap) {
     const auto [lo, hi] = layout::windowWorkArea();
 
     float x = a.x;
-    if (x + size.x > hi.x) x = b.x - size.x;  // align right edges
+    if (x + size.x > hi.x) x = b.x - size.x; // align right edges
     x = std::max(lo.x, std::min(x, hi.x - size.x));
 
     float y = b.y + gap;

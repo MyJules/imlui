@@ -103,14 +103,15 @@ struct DestinationLayout {
 void drawBadge(ImDrawList* dl, ImVec2 iconCenter, std::string_view badge, bool disabled) {
     const Scheme& s = widgets::scheme();
     if (badge == "\xE2\x80\xA2" || badge == ".") {
-        draw::fillCircle(dl, {iconCenter.x + dp(9), iconCenter.y - dp(9)}, dp(3), disabled ? widgets::disabledContent() : s.error);
+        draw::fillCircle(dl, {iconCenter.x + dp(9), iconCenter.y - dp(9)}, dp(3),
+                         disabled ? widgets::disabledContent() : s.error);
         return;
     }
     const float tw = draw::measure(TextStyle::LabelSmall, badge).x;
     const float bw = std::max(dp(16), tw + dp(8)), x0 = iconCenter.x + dp(4), y0 = iconCenter.y - dp(14);
     draw::fillRoundRect(dl, {x0, y0}, {x0 + bw, y0 + dp(16)}, dp(8), disabled ? widgets::disabledContainer() : s.error);
-    draw::drawTextV(dl, TextStyle::LabelSmall, x0 + (bw - tw) * 0.5f, y0 + dp(8), disabled ? widgets::disabledContent() : s.onError,
-              badge);
+    draw::drawTextV(dl, TextStyle::LabelSmall, x0 + (bw - tw) * 0.5f, y0 + dp(8),
+                    disabled ? widgets::disabledContent() : s.onError, badge);
 }
 
 constexpr DestinationLayout barDestination{.height = 80, .indicatorWidth = 64, .indicatorTop = 12, .labelCenter = 56};
@@ -156,7 +157,7 @@ bool destination(const char* id, std::string_view iconName, std::string_view lab
         // Long labels are clipped to the destination rather than running into the next one.
         dl->PushClipRect({p.x, p.y}, {p.x + w, p.y + h}, true);
         draw::drawTextV(dl, TextStyle::LabelMedium, std::max(p.x + dp(2), cx - lw * 0.5f), p.y + dp(l.labelCenter),
-                  labelColor, label);
+                        labelColor, label);
         dl->PopClipRect();
     }
     // M3 rings the indicator, where the state layer is.
