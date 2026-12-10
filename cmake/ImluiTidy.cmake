@@ -22,6 +22,8 @@ function(_imlui_add_tidy_target)
     set(tidy_file ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/ImluiTidyFile.cmake)
     file(GLOB_RECURSE files CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/src/*.cppm ${PROJECT_SOURCE_DIR}/src/*.cpp)
     file(GLOB_RECURSE tool_files CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/tools/*.cppm)
+    # tools/repro/: standalone compiler repros, built by their own scripts and in no compile commands.
+    list(FILTER tool_files EXCLUDE REGEX "/tools/repro/")
     list(APPEND files ${tool_files})
     # imlui_pack_lib, not the tool: the BMIs of tools/ are what clang-tidy reads, and the executables aren't built when
     # IMLUI_HOST_TOOLS_DIR provides them. Every skin and icon pack declared (cmake/ImluiSkins.cmake): their modules

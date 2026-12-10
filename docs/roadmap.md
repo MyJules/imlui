@@ -138,6 +138,17 @@ Follow-ups not scheduled yet:
 - clang-tidy 22.1.7 crashes in `readability-identifier-naming` on some modules, a clang-tidy bug triggered by the
   mix of global-module-fragment includes and `import std` (see [Development](development.md#clang-tidy-and-clice)):
   report it upstream with a reduced repro, and re-check with the next LLVM release.
+- clang 22.1.7 emits a module's anonymous-namespace entities in each file that imports it through a full BMI
+  (`--precompile`, what CMake runs for an installed package's modules), mangled with the importer's anonymous
+  namespace: two modules that each have `namespace { struct Entry {}; }` in a `std::vector` fail to compile in a file
+  that imports both ("definition with same mangled name"), two same-named `std::map` variables become one object
+  destroyed twice, and the importer runs the module's initializers again. The reduced repro,
+  `tools/repro/anon-namespace-mangling/` (two modules and a consumer, built with `--precompile` and with
+  `-fmodule-output`, which doesn't reproduce), reproduces on Windows: report it upstream with it, and re-check with
+  the next LLVM release. Meanwhile imlui keeps such names unique
+  ([code style](../CODE_STYLE.md#interface-first-implementation-in-the-private-module-fragment)); by the repro, an
+  installed package's consumer still runs the private initializers again (a second `diag::registerCache` entry per
+  importing file, reading that file's own empty copies; not checked in the package consumer yet).
 - CI on more platforms: [CI](development.md#continuous-integration) runs `tools/check.ps1` on Windows only. Linux
   (clang with libc++ or libstdc++'s `std` module) and macOS jobs come with the leak suite's step 6 above.
 - **Permissions on the other platforms.** [`permission()`, `requestPermission()` and `openAppSettings()`](lua-api.md#permissions)
