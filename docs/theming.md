@@ -4,7 +4,8 @@ The theme is plain data, decided in Lua. `theme{...}` builds an `imlui::Theme`, 
 that draws the controls), a Material 3 color scheme generated from one seed color, a shape scale, spacing, font scale
 and the text fonts. It can also override
 any color role, any raw `ImGuiCol_*` color and many `ImGuiStyle` fields. The engine applies it **between frames**. Scripts start
-from the default theme on every (re)load: `design = "material"`, seed `#6750A4`, dark, `preset = "material"`.
+from the default theme on every (re)load: the app's default design (the first skin its build lists, see
+[Designs](#designs)), seed `#6750A4`, dark, `preset = "material"`.
 
 ## The theme table
 
@@ -87,8 +88,9 @@ skins round their strokes, so a 1dp border is 1px at 50% or 90% zoom (truncated,
 
 `design` picks the **skin**: the C++ object that draws every control (buttons, toggles, fields, menus, cards,
 dialogs, tooltips, ...), reports its natural size, and gives the chrome some elements draw themselves (window and bar
-backgrounds, table rules). imlui has two, `"material"` (Material 3, the default) and `"fluent"` (Fluent 2 as Fluent
-UI React v9 draws it on the web, the look of Teams and Office on the web and on macOS: the same on every OS). An app
+backgrounds, table rules). imlui has two, `"material"` (Material 3) and `"fluent"` (Fluent 2 as Fluent UI React v9
+draws it on the web, the look of Teams and Office on the web and on macOS: the same on every OS). An app has the ones
+its build names, and the first one it names is its default design, what a theme with no `design` draws with. An app
 adds its own in C++ with `registerSkin(name, factory)` (see [Writing a skin](extending.md#skins)), or a whole design
 with `registerSkin(name, design, factory)` (see [Registering a design](extending.md#registering-a-design)), and a
 script picks it by name:
@@ -98,35 +100,34 @@ theme { design = "fluent", dark = false }               -- Fluent's own brand bl
 theme { design = "fluent", dark = false, seed = "#7E3BD8" } -- a brand ramp of this hue
 ```
 
-**Which skins an app has** is decided when it is built. Material is part of the library and always there. Fluent is
-an *add-on skin*: its code and its fonts (Selawik) are in a target of their own, `imlui::skin_fluent`, which an app
-links only when it chooses it, so an app that draws with Material alone doesn't carry them (an Android app's library
-and APK stay smaller, and stay so as more skins are added). Each skin draws with an [icon pack](#icons), an add-on too,
-which comes with it: Material's is `material` (Material Icons), Fluent's `fluent` (Fluent UI System Icons). An app
-chooses in its CMake:
+**Which skins an app has** is decided when it is built, and every app decides: there is no default. Its CMake lists
+the skins it draws with, and only those are registered. Fluent is an *add-on skin*: its code and its fonts (Selawik)
+are in a target of their own, `imlui::skin_fluent`, which an app links only when it chooses it, so an app that draws
+with Material alone doesn't carry them (an Android app's library and APK stay smaller, and stay so as more skins are
+added). Material is chosen the same way (its code is still part of the library for now). Each skin draws with an
+[icon pack](#icons), an add-on too, which comes with it: Material's is `material` (Material Icons), Fluent's `fluent`
+(Fluent UI System Icons).
 
 ```cmake
-imlui_add_app(my_app main.cpp)                 # every skin and icon pack imlui ships (the default: IMLUI_SKINS, "all")
-imlui_add_app(my_app main.cpp SKINS fluent)    # Material's controls and Fluent; Fluent's icons only
-imlui_add_app(my_app main.cpp SKINS fluent material)  # Material and Fluent, each with its icons
-imlui_add_app(my_app main.cpp SKINS material)  # Material only (SKINS "" too)
-imlui_set_skins(my_tool material)              # the same for a target made with add_executable
+imlui_add_app(my_app main.cpp SKINS material)         # Material only, with Material Icons
+imlui_add_app(my_app main.cpp SKINS fluent)           # Fluent only, with Fluent's icons: no Material design at all
+imlui_add_app(my_app main.cpp SKINS material fluent)  # both, each with its icons; Material is the default design
+imlui_add_app(my_app main.cpp SKINS fluent material)  # both; Fluent is the default design
+imlui_set_skins(my_tool material)                     # the same for a target made with add_executable
 ```
 
-Material's skin is always there, but its icon pack comes only when `SKINS` names `material` (or `all`, or no skin): an
-app built with `SKINS fluent` has Fluent's pack only, so Material's controls, which draw Material Icons' names, would
-draw placeholder boxes under Material's design. `ICONS` adds packs
-besides the skins' (see [Icons](#icons)). The cache variable `IMLUI_SKINS` is the default of `imlui_add_app`'s `SKINS`
-(`-DIMLUI_SKINS=material` for every app of a build), `IMLUI_ICONS` of its `ICONS`. A program that chooses nothing (a
-plain `add_executable` linking `imlui::imlui`) links every skin imlui ships, and every icon pack. The app's UI test
-executable is a program of its own: `imlui_add_ui_tests` links `IMLUI_SKINS` and `IMLUI_ICONS` too, and takes `SKINS`
-and `ICONS` to match an app that chose differently (`imlui_add_ui_tests(my_app_uitests SKINS material)`, see [UI
-tests](ui-tests.md)). How it works: [Add-on skins](architecture.md#add-on-skins); a skin of your own as an add-on:
-[Adding a design](extending.md#adding-a-design).
+The first skin listed is the app's default design: a theme with no `design` draws with it, and so does a theme whose
+`design` the app doesn't have. A program that links `imlui::imlui` and lists no skin stops the configure with an error
+that names it and shows the line to add; so does `imlui_add_app` without `SKINS` (unless the cache variable
+`IMLUI_SKINS` gives the list, e.g. `-DIMLUI_SKINS=material` for every app of a build; it is empty by default).
+`ICONS` adds packs besides the skins' (see [Icons](#icons)); `IMLUI_ICONS` is its default. The app's UI test
+executable is a program of its own: give `imlui_add_ui_tests` the app's list, in the same order
+(`imlui_add_ui_tests(my_app_uitests SKINS material)`, see [UI tests](ui-tests.md)). How it works:
+[Add-on skins](architecture.md#add-on-skins); a skin of your own as an add-on: [Adding a design](extending.md#adding-a-design).
 
 A script asks which skins there are with `skins()` (`ui.skins()`): the names of every registered skin, sorted
-alphabetically (`{ "fluent", "material" }` by default): `"material"`, which is always there, the add-ons the app links
-and the skins it registered in C++, so a settings page can offer exactly those:
+alphabetically (`{ "fluent", "material" }` in an app built with both): the skins the app's build chose and those it
+registered in C++, so a settings page can offer exactly those:
 
 ```lua
 ComboBox {
@@ -135,9 +136,9 @@ ComboBox {
 }
 ```
 
-A design the app doesn't have is an error, reported with the ones it has, and the theme keeps Material:
+A design the app doesn't have is an error, reported with the ones it has, and the theme keeps the default design:
 `theme { design = "fluent" }` in an app built with `SKINS material` logs `theme.design: unknown design 'fluent'
-(registered: 'material')`.
+(registered: 'material'; ...): using 'material'`.
 
 A skin decides how controls look and how big they are; the rest of the theme stays what it is under every design:
 the color scheme and its roles (a skin draws with them), `shape`, `spacing`, `fontScale`, the fonts and the ImGui
@@ -746,7 +747,7 @@ an app carries and mounts only the packs it links, so no icon font is part of th
 of the skins it chooses (`SKINS`), and those `ICONS` adds:
 
 ```cmake
-imlui_add_app(my_app main.cpp)                             # every pack (the default: every skin)
+imlui_add_app(my_app main.cpp SKINS material fluent)       # material and fluent
 imlui_add_app(my_app main.cpp SKINS fluent)                # fluent alone
 imlui_add_app(my_app main.cpp SKINS fluent ICONS material) # fluent and material: Material Icons' names too
 imlui_add_app(my_app main.cpp SKINS material)              # material alone
@@ -754,7 +755,9 @@ imlui_set_skins(my_tool fluent ICONS material)             # the same for a targ
 ```
 
 `ICONS all` links every pack declared; the cache variable `IMLUI_ICONS` is the default of `ICONS` (none). A script
-lists the packs with `iconPacks()` (`ui.iconPacks()`), in their order: `{ "material", "fluent" }` by default. An app or
+lists the packs with `iconPacks()` (`ui.iconPacks()`), in their order: `{ "material", "fluent" }` with both skins. A
+skin of your own that names no pack, in an app that adds none with `ICONS`, stops the configure: every icon would be a
+placeholder. An app or
 a third party adds a pack of its own with `imlui_add_icon_pack` (see
 [Adding an icon pack](extending.md#adding-an-icon-pack)).
 

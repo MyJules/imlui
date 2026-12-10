@@ -2,11 +2,11 @@
 -- and the .pak built by imlui_add_pak are all mounted, then shows a window. An assert fails the run (exit code 1).
 assert(ui.resource.exists("imlui:/imlui.lua"), "imlui:/imlui.lua is missing")
 assert(ui.resource.exists("imlui:/fonts/Roboto-Regular.ttf"), "imlui:/fonts/ is missing")
--- imlui_add_app without SKINS links every skin imlui ships: Fluent (imlui::skin_fluent), registered, with its fonts.
+-- imlui_add_app's SKINS material fluent: both registered, Fluent (imlui::skin_fluent) with its fonts.
 local skins = ui.skins()
 assert(#skins == 2 and skins[1] == "fluent" and skins[2] == "material", table.concat(skins, ", "))
 assert(ui.resource.exists("imlui:/fonts/Selawik-Regular.ttf"), "imlui:/fonts/Selawik-Regular.ttf is missing")
--- ... and every icon pack: Material Icons and Fluent UI System Icons, each with its font.
+-- ... and both skins' icon packs: Material Icons and Fluent UI System Icons, each with its font.
 local packs = ui.iconPacks()
 assert(#packs == 2 and packs[1] == "material" and packs[2] == "fluent", table.concat(packs, ", "))
 assert(ui.resource.exists("imlui:/fonts/MaterialIconsRound-Regular.otf"), "Material Icons is missing")

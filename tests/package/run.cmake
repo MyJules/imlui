@@ -6,6 +6,8 @@
 # exits with 0 and logged no error. With imlui added from source (subdirectory, fetchcontent), the consumer's own
 # GoogleTest executable (consumer_gtest, linking imlui::gtest_main) must run and pass too. In every mode
 # consumer_skins, consumer_material and consumer_fluent (the skins and icon packs a program links) must exit with 0.
+# With imlui added by add_subdirectory or find_package, the consumer is also configured with IMLUI_CONSUMER_UNCHOSEN
+# (a program that links imlui::imlui and chooses no skin), in a folder of its own: the configure must fail, naming it.
 #
 #   cmake -DMODE=<subdirectory|fetchcontent|find_package|fetchcontent_find> -DSOURCE=<imlui source> -DWORK=<folder>
 #         -DGENERATOR=<...> -DMAKE_PROGRAM=<...> -DC_COMPILER=<...> -DCXX_COMPILER=<...> -DBUILD_TYPE=<...>
@@ -90,8 +92,8 @@ foreach(level error critical)
     endif()
 endforeach()
 
-# The skins and icon packs of a program that chooses none (every skin imlui ships), of a Material-only one and of a
-# Fluent-only one (skins_check.cpp).
+# The skins and icon packs of a program that chooses both (Fluent first), of a Material-only one and of a Fluent-only
+# one (skins_check.cpp).
 foreach(check consumer_skins consumer_material consumer_fluent)
     execute_process(COMMAND ${build}/out/${check} WORKING_DIRECTORY ${build}/out RESULT_VARIABLE result
                     OUTPUT_VARIABLE out ERROR_VARIABLE out TIMEOUT 90)
@@ -110,4 +112,20 @@ if(MODE STREQUAL "subdirectory" OR MODE STREQUAL "fetchcontent")
     if(NOT result EQUAL 0 OR passed EQUAL -1)
         message(FATAL_ERROR "the consumer's GoogleTest executable exited with '${result}'")
     endif()
+endif()
+
+# A program that chooses no skin stops the configure (cmake/ImluiSkins.cmake's deferred check), with an error that names
+# it and shows how to choose, rather than failing to link.
+if(MODE STREQUAL "subdirectory" OR MODE STREQUAL "find_package")
+    message("configuring the consumer with a program that chooses no skin (${MODE}) in ${WORK}/unchosen")
+    execute_process(COMMAND ${CMAKE_COMMAND} -S ${consumer} -B ${WORK}/unchosen ${args} -DIMLUI_CONSUMER_UNCHOSEN=ON
+                    RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
+    string(REGEX REPLACE "[ \t\r\n]+" " " flat "${out}") # CMake wraps the message's lines
+    string(FIND "${flat}" "these programs link imlui but chose no skins: consumer_unchosen (" named)
+    string(FIND "${flat}" "imlui_set_skins(consumer_unchosen material)" fix)
+    if(result EQUAL 0 OR named EQUAL -1 OR fix EQUAL -1)
+        message("${out}")
+        message(FATAL_ERROR "a program that chooses no skin didn't stop the configure with the expected error")
+    endif()
+    file(REMOVE_RECURSE ${WORK}/unchosen)
 endif()

@@ -370,8 +370,8 @@ constexpr NativeFn nativeFns[] = {
          lua::pushboolean(state, theme().dark);
          return 1;
      }},
-    // skins() -> the registered skin names, sorted: what `theme { design = ... }` accepts ("material", the add-on skins
-    // the program links, the app's own).
+    // skins() -> the registered skin names, sorted: what `theme { design = ... }` accepts (the skins the program's
+    // build chose, the app's own).
     {"skins",
      [](lua::State* state) -> int {
          const std::vector<std::string> names = skinNames();

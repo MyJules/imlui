@@ -58,6 +58,7 @@ add_subdirectory(vendor/imlui)                 # or FetchContent / find_package(
 
 add_executable(my_app main.cpp)
 target_link_libraries(my_app PRIVATE imlui::imlui)
+imlui_set_skins(my_app material)                                  # the skins it draws with: material, fluent, or both
 imlui_add_resources(my_app resources/resources.lua NAME my_app)   # resources/main.lua etc. become app:/
 ```
 

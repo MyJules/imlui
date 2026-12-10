@@ -2213,7 +2213,8 @@ theme { design = "square" }
   `registerSkin` before `engine.run()`; registering later (or replacing a name, `"material"` included) takes effect
   from the next frame, never in the middle of one: replacing the active design's skin makes it again from the new
   factory, while registering another name leaves the active instance alone. `hasSkin(name)` and `skinNames()` list what `theme { design = ... }` accepts; a `Theme`
-  built in C++ with an unknown `design` draws Material (and logs a warning).
+  built in C++ with an unknown `design` draws the default design, the first skin the build chose (and logs a
+  warning).
 - **Use the drawing helpers.** `md::fillRoundRect`, `strokeRoundRect`, `drawTextV`, `drawIcon`, `md::scheme()`, the
   disabled colors and the rest of `imlui.widgets.common` decide no look, so they're shared by every skin (and cull
   off-screen drawing for you). Colors come from the scheme's roles, so `theme { colors = ... }` works under any skin.
@@ -2532,18 +2533,17 @@ imlui_add_resources(flat_skin resources.lua NAME flat PRIVATE) # its fonts, e.g.
 # imlui_add_icon_pack (below).
 imlui_add_skin(flat TARGET flat_skin MODULE example.flat_skin.linked ENTRY example::flatSkin ICONS material)
 
-imlui_add_app(my_app main.cpp SKINS fluent flat) # or `all`: every skin declared so far
-imlui_add_ui_tests(my_app_uitests SKINS fluent flat) # its UI tests draw with the same skins
+imlui_add_app(my_app main.cpp SKINS flat fluent) # flat first: the app's default design
+imlui_add_ui_tests(my_app_uitests SKINS flat fluent) # its UI tests draw with the same skins
 ```
 
 The build then generates the app's list of linked skins with `example::flatSkin` in it, the registry registers
 "flat" before `main()` (`add` is called during static initialization: build the design from constants and
 function-local statics, as `flatDesign()` does), `defaultConfig()` mounts its packages, and `skins()` lists it. An
-app that doesn't name it links none of its code or files. A skin declared without `ICONS`, chosen alone
-(`SKINS flat`) and with no `ICONS` of the app's, would leave the program with no icon pack, so every control icon
-would draw as a placeholder: the build links the pack `material` instead (Material's controls are in the core) and
-says so when it configures (`the skins chosen (flat) name no icon pack ...`). Give the skin `ICONS`, or the app
-`ICONS`, to choose another. The definitions of `flat_linked.cppm`'s functions go in an
+app that doesn't name it links none of its code or files; listed first, it is the app's default design. A skin
+declared without `ICONS`, chosen alone (`SKINS flat`) and with no `ICONS` of the app's, would leave the program with
+no icon pack, so every control icon would draw as a placeholder: the configure stops with an error instead
+(`the skins chosen (flat) name no icon pack and ICONS adds none ...`). Give the skin `ICONS`, or the app `ICONS`. The definitions of `flat_linked.cppm`'s functions go in an
 implementation unit, as Fluent's `linked.cpp`, when they import the generated `imlui.embedded.*` module privately.
 In a packed build (`IMLUI_PACK_RESOURCES=ON`) the skin's files go to `<NAME>.pak` next to the executables, and
 `defaultConfig()` mounts every archive there; name the manifest `imlui_skin_<name>` (`NAME imlui_skin_flat`, as

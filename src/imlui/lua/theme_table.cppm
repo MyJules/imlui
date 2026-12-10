@@ -118,7 +118,8 @@ void forEachEntry(lua::State* state, int idx, const char* key, std::string_view 
 
 /// design, preset, seed, dark, spacing and fontScale, then the scheme they make.
 void readBase(lua::State* state, int idx, Theme& t) {
-    // A design names a registered skin; another one would draw Material while the theme claims something else.
+    // A design names a registered skin (one the program's build chose, or the app's own); another one would draw the
+    // default design while the theme claims something else, so it's reported and the theme keeps the default.
     if (lua::getfield(state, idx, "design") != lua::Type::Nil) {
         if (lua::type(state, -1) == lua::Type::String && hasSkin(lua::tostring(state, -1))) {
             t.design = std::string{lua::tostring(state, -1)};
@@ -127,7 +128,8 @@ void readBase(lua::State* state, int idx, Theme& t) {
             for (const auto& name : skinNames())
                 known += (known.empty() ? "'" : ", '") + name + "'";
             reportError("theme.design: unknown design '" + toDisplayString(state, -1) + "' (registered: " + known +
-                        ")");
+                        "; the program's build links only the skins it chose, imlui_add_app's SKINS): using '" +
+                        t.design + "'");
         }
     }
     lua::pop(state);

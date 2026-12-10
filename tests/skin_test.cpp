@@ -395,11 +395,12 @@ TEST_F(SkinTest, ASkinWithoutADesignTakesMaterials) {
     EXPECT_EQ(toHex(theme().seed), "#6750A4");
 }
 
-// Material is a design like Fluent: the registry registers material::design() under the theme layer's fallback name,
-// and every part of it is set. A default Design is neutral, no design's data: what the theme layer applies before any
-// design is registered.
+// Material is a design like Fluent: the registry registers material::design() under its name, and every part of it is
+// set. imlui_tests names it first (imlui_set_skins(imlui_tests material fluent)), so it is the default design. A
+// default Design is neutral, no design's data: what the theme layer applies before any design is registered.
 TEST_F(SkinTest, MaterialIsARegisteredDesign) {
-    EXPECT_EQ(fallbackDesign, material::designName);
+    EXPECT_EQ(defaultDesign(), material::designName);
+    EXPECT_EQ(Theme{}.design, material::designName);
     ASSERT_TRUE(hasDesign(material::designName));
     const Design& d = designFor(material::designName);
     EXPECT_EQ(d.seed, material::seed);

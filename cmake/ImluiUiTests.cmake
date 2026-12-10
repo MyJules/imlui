@@ -13,10 +13,10 @@
 #     fails, one failing test `<target>/discovery` says so. An id may hold any character, `;`, `[` and `]`
 #     included (the script reads --list line by line, never as a CMake list).
 #
-#     SKINS <skin>...: the add-on skins <target> links (imlui_set_skins, cmake/ImluiSkins.cmake), as imlui_add_app's
-#     SKINS: give the app's choice, so the tests run with the skins the app ships (`SKINS material` for a
-#     Material-only app; `SKINS ""` too). Without it, the cache variable IMLUI_SKINS, the default imlui_add_app uses
-#     too, unless <target>'s skins are already chosen (imlui_set_skins called on it before this call).
+#     SKINS <skin>...: the skins <target> links (imlui_set_skins, cmake/ImluiSkins.cmake), as imlui_add_app's SKINS:
+#     give the app's choice, in the same order, so the tests run with the skins and the default design the app ships
+#     (`SKINS material` for a Material-only app). Without it, <target>'s skins when already chosen (imlui_set_skins
+#     called on it before this call), else the cache variable IMLUI_SKINS; no skin at all is a configure error.
 #
 #     ICONS <pack>...: the icon packs <target> links besides its skins', as imlui_add_app's ICONS (give the app's
 #     choice too; `ICONS` alone or `ICONS ""`: none besides the skins'). Without it, the cache variable IMLUI_ICONS. Only
@@ -56,8 +56,8 @@ function(imlui_add_ui_tests target)
                             "imlui doesn't ship it yet: add imlui with add_subdirectory or FetchContent)")
     endif()
     target_link_libraries(${target} PRIVATE imlui::testing)
-    # Its skins: SKINS (`SKINS ""` and `SKINS` alone mean Material only), else the app's default, IMLUI_SKINS; and its
-    # packs: ICONS (`ICONS ""` and `ICONS` alone mean none besides the skins'), else IMLUI_ICONS.
+    # Its skins: SKINS, else its own already chosen (imlui_set_skins before this call), else IMLUI_SKINS (none at all
+    # is an error); and its packs: ICONS (`ICONS ""` and `ICONS` alone mean none besides the skins'), else IMLUI_ICONS.
     set(icons_given OFF)
     if(DEFINED arg_ICONS OR "ICONS" IN_LIST arg_KEYWORDS_MISSING_VALUES)
         set(icons_given ON)
@@ -65,16 +65,15 @@ function(imlui_add_ui_tests target)
     else()
         set(icons "${IMLUI_ICONS}")
     endif()
-    if(DEFINED arg_SKINS OR "SKINS" IN_LIST arg_KEYWORDS_MISSING_VALUES)
+    get_target_property(chosen ${target} IMLUI_SKINS_CHOSEN)
+    if(arg_SKINS)
         imlui_set_skins(${target} ${arg_SKINS} ICONS ${icons})
-    else()
-        get_target_property(chosen ${target} IMLUI_SKINS_CHOSEN)
-        if(NOT chosen)
-            imlui_set_skins(${target} ${IMLUI_SKINS} ICONS ${icons})
-        elseif(icons_given)
-            message(FATAL_ERROR "imlui_add_ui_tests(${target}): ICONS without SKINS, but its skins and packs are "
-                                "already chosen (imlui_set_skins)")
-        endif()
+    elseif(NOT chosen)
+        _imlui_resolve_skins(skins "imlui_add_ui_tests(${target})" ${target} "${IMLUI_SKINS}")
+        imlui_set_skins(${target} ${skins} ICONS ${icons})
+    elseif(icons_given)
+        message(FATAL_ERROR "imlui_add_ui_tests(${target}): ICONS without SKINS, but its skins and packs are already "
+                            "chosen (imlui_set_skins)")
     endif()
     if(CMAKE_CROSSCOMPILING)
         message(STATUS "imlui_add_ui_tests(${target}): no CTests when cross-compiling (${target} can't run on this "

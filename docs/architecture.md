@@ -1913,7 +1913,7 @@ draws a `Button`, `skin().buttonSize(...)` is its intrinsic size.
   to Material: **a skin's controls fall back to Material's** (the `Skin` base class's bodies are Material's `md::`
   widgets, which stay in `src/imlui/widgets/`), but **a design's data has no fallback** and lives in its folder
   (Material's in `src/imlui/skin/material/`, Fluent's in `src/imlui/skin/fluent/`; see Designs below).
-- The registry makes `"material"` from `MaterialSkin` (`imlui.skin.material.material_skin`), a final subclass that
+- The registry makes `"material"` (when the build chose it) from `MaterialSkin` (`imlui.skin.material.material_skin`), a final subclass that
   adds only its name, with `material::design()` (`imlui.skin.material.design`). It is the peer of `FluentSkin` and
   `fluent::design()`, so each built-in design has its own folder, class and design module.
 - Apps add skins with `registerSkin(name, factory)`, or a whole design with `registerSkin(name, design, factory)`
@@ -1989,18 +1989,18 @@ face falls back to) and the icon pack registry, which knows no pack by name: the
 `linkedIconPacks()` ([Icon packs](#icon-packs)). Material's and Fluent's design leave the faces empty or set them;
 each names its pack (`"material"`, `"fluent"`).
 
-`designFor(name)` gives the fallback design's (`fallbackDesign`, `"material"`) for a name with no design, so a skin
-registered with `registerSkin(name, factory)` alone draws everything else as Material. The theme layer knows that
-name only, not its data: each design's data lives with its skin, Material's in `imlui.skin.material.design`, Fluent's
-in `imlui.skin.fluent.design` (and `.colors`). The registry registers Material's with `MaterialSkin`
-at static initialization, and then each linked add-on's (`fluent::addSkin()`: `FluentSkin` with `fluent::design()`),
-through the same `registerSkin(name, design, factory)` an app calls, so a theme applied before the first `skin()` call
-finds them. `design_isolation_test` checks that no source file outside `src/imlui/skin/fluent/` imports a
+`designFor(name)` gives the default design's (`defaultDesign()`: the first skin the program's build chose) for a name
+with no design, so a skin registered with `registerSkin(name, factory)` alone draws everything else as that design.
+The theme layer knows no design's name nor its data: each design's data lives with its skin, Material's in
+`imlui.skin.material.design`, Fluent's in `imlui.skin.fluent.design` (and `.colors`). The registry sets the default
+design and registers each linked skin at static initialization (`material::addSkin()`: `MaterialSkin` with
+`material::design()`; `fluent::addSkin()`: `FluentSkin` with `fluent::design()`), through the same
+`registerSkin(name, design, factory)` an app calls, so a theme applied before the first `skin()` call finds them. `design_isolation_test` checks that no source file outside `src/imlui/skin/fluent/` imports a
 `imlui.skin.fluent.*` module, names `fluent::` or compares a design with `"fluent"` (no exception: the library reaches
 Fluent only through `linkedSkins()`, except the icon pack `fluent`'s own `linked.cppm`/`linked.cpp`, which say the
-pack's name), and the same for `src/imlui/skin/material/`, with the registry and the
-`imlui.skin` umbrella (which register and export Material) and five more exceptions it lists with their reasons (the pack `material`'s `linked` files among them): the theme (the fallback name), `imlui.widgets.tokens` (the `md::` widgets'
-tokens outside a skin), `imlui.skin.base` (`Skin::name()`'s `"material"`) and `imlui.ui.enum_names` (the `"material"`
+pack's name), and the same for `src/imlui/skin/material/`, with the `imlui.skin` umbrella (which exports Material's
+modules) and the exceptions it lists with their reasons (the pack `material`'s `linked` files among them):
+`imlui.widgets.tokens` (the `md::` widgets' tokens outside a skin), `imlui.skin.base` (`Skin::name()`'s `"material"`) and `imlui.ui.enum_names` (the `"material"`
 preset). Registering the design of the theme in effect applies the theme again at the next `applyPendingTheme()`.
 
 **Before the designs are registered.** The registry registers the built-in designs (Material and the linked add-ons)
@@ -2128,10 +2128,14 @@ are corrected by convergence. A `Row` lays out at the new sizes on the first fra
 
 ### Add-on skins
 
-Material is part of the library, always: the `Skin` base class's bodies are its `md::` widgets, and the theme layer
-falls back to its design. Every other skin is an **add-on**, a CMake target with the skin's modules and files that a
-program links only when its build chooses it, so a program carries neither the code nor the fonts of a skin it doesn't
-use, however many skins there are. imlui ships one, Fluent; an app or a third party adds its own the same way
+A program registers only the skins its build names, Material included, and the first one it names is its default
+design (`defaultDesign()`, `imlui.theme.theme`: `Theme::design`'s default, and what an unknown name draws with); there
+is no built-in skin and no default choice. Material's code is still part of the library (the `Skin` base class's
+bodies are its `md::` widgets, which other skins fall back to), so choosing it links no target of its own: its entry
+is `imlui.skin.material.linked` in `imlui_core`, declared with `imlui_add_skin(material TARGET imlui ...)`. Every other
+skin is an **add-on**, a CMake target with the skin's modules and files that a program links only when its build
+chooses it, so a program carries neither the code nor the fonts of a skin it doesn't use, however many skins there
+are. imlui ships one, Fluent; an app or a third party adds its own the same way
 ([Adding a design](extending.md#adding-a-design)).
 
 | Target (`src/imlui/skin/fluent/CMakeLists.txt`) | Holds |
@@ -2147,26 +2151,31 @@ variants of the files.
 linker when nothing refers to its object, so the core can't learn about a skin that way, and `imlui_core` is compiled
 once per build tree while the tree holds programs with different skins (the tests, several apps). Instead:
 
-- `imlui.skin.linked` (in `imlui_core`) declares `linkedSkins()`, a `std::span<const LinkedSkin>`: each add-on's
+- `imlui.skin.linked` (in `imlui_core`) declares `linkedSkins()`, a `std::span<const LinkedSkin>`: each chosen skin's
   name, its `add` function (which calls `registerSkin(name, design, factory)`), and its `packages` and `mount`
   functions (its files). `linkedSkinPackages()` and `mountLinkedSkins()` go over them.
 - The build generates `linkedSkins()`'s definition for each program, an implementation unit of `imlui.skin.linked`
-  that imports each chosen skin's module and lists its entry (`fluent::linkedSkin`), compiled into the program
-  (`imlui_set_skins`, `cmake/ImluiSkins.cmake`: `imlui_app/<target>/imlui_skins.cpp` in the target's binary folder), as
-  `default_config.cpp` defines `defaultConfig()` outside `imlui_core`. The registry calls `linkedSkins()` when it
-  registers Material, at static initialization. The call is a real reference, so the definition and the skins it
+  that imports each chosen skin's module and lists its entry (`material::linkedSkin`, `fluent::linkedSkin`), compiled
+  into the program (`imlui_set_skins`, `cmake/ImluiSkins.cmake`: `imlui_app/<target>/imlui_skins.cpp` in the target's
+  binary folder), as `default_config.cpp` defines `defaultConfig()` outside `imlui_core`. The registry calls
+  `linkedSkins()` at static initialization: it makes the first entry the default design (`setDefaultDesign()`, before
+  anything is registered; a theme made earlier that still names the old default takes the new one), then calls each
+  entry's `add`. The call is a real reference, so the definition and the skins it
   names are linked, and only those. Static initialization across modules runs in link order, not import order (the
   program's own objects first), so the registration may come before the globals of the modules it reaches are
   initialized: what it touches keeps its state in constants and function-local statics (the registry, the theme's
   design table, the theme in effect and the type scale), and so must a skin's `add`.
-- A program that chooses none (a plain `add_executable` linking `imlui::imlui`, every test program) links
-  `imlui_skins_default`, an object library with the same unit for every skin imlui ships, and the skins' targets.
-  `imlui` links them through `$<$<NOT:$<BOOL:$<TARGET_PROPERTY:IMLUI_SKINS_CHOSEN>>>:$<TARGET_OBJECTS:imlui_skins_default>>`
-  (and the same condition on `imlui_skin_fluent`): in a link interface, `$<TARGET_PROPERTY:prop>` is the property of
-  the program being linked, and `imlui_set_skins` sets `IMLUI_SKINS_CHOSEN` on it. So every program links exactly one
-  definition: its own or the default. The default is an object, not an archive, because CMake puts the objects of
-  `$<TARGET_OBJECTS>` on the link line before every library: a single-pass linker (GNU ld) takes an archive member
-  only when something before it needs it, and `imlui_core`'s archive, which calls `linkedSkins()`, comes after.
+- A program that links imlui and chooses none has no definition, so it is stopped at configure time, before it can
+  fail to link on an undefined `linkedSkins()`. `ImluiSkins.cmake` defers a check to the end of the top-level
+  directory's configure (`cmake_language(DEFER DIRECTORY ${CMAKE_SOURCE_DIR} ...)`): it walks every directory's
+  `BUILDSYSTEM_TARGETS`, and for each executable, shared or module library without `IMLUI_SKINS_CHOSEN` follows its
+  `LINK_LIBRARIES` and then the linked targets' `INTERFACE_LINK_LIBRARIES` (aliases resolved, `$<LINK_ONLY:...>`
+  unwrapped) looking for imlui's library (`imlui` in the build tree, `imlui::imlui` in an install). One error names
+  every such program, with its directory, and the line that fixes it. A program linked to imlui through a generator
+  expression is invisible to that walk, so imlui's link interface checks too:
+  `$<$<AND:<program>,$<NOT:$<BOOL:$<TARGET_PROPERTY:IMLUI_SKINS_CHOSEN>>>>:$<TARGET_PROPERTY:imlui_no_skins_chosen_see_imlui_set_skins,TYPE>>`
+  (in a link interface, `$<TARGET_PROPERTY:prop>` is the property of the program being linked) names a target that
+  doesn't exist, so generating fails with that name. The installed `imlui::imlui` carries the same expression.
 - `defaultConfig()` adds `linkedSkinPackages()` after the library's own packages, and the test harnesses mount them
   (`mountLinkedSkins()`), so the skin's fonts are at their usual names (`imlui:/fonts/Selawik-Regular.ttf`) in every
   mode: embedded, from the source folder in a dev build, or from `imlui_skin_fluent.pak` in a packed one (which
@@ -2176,26 +2185,28 @@ once per build tree while the tree holds programs with different skins (the test
 - Files are opt-in too. `defaultConfig()` (`mountPaks()`) mounts an add-on skin's archive, `imlui_skin_*.pak`, only
   when a linked skin's package names it: in a build tree whose programs differ (imlui's tests, an app and its tools),
   `imlui_skin_fluent.pak` lies next to all of them, and a Material-only program leaves it alone. `imlui_skin_fluent`,
-  its archive and (without `IMLUI_INSTALL`) `imlui_skin_fluent_core` and `imlui_skins_default` aren't built by `all`:
+  its archive and (without `IMLUI_INSTALL`) `imlui_skin_fluent_core` aren't built by `all`:
   only when a program links them, so a build whose programs are all Material-only compiles no Fluent and writes no
   `imlui_skin_fluent.pak`. The archive goes where `imlui.pak` goes (the runtime output folder, else `src/`'s binary
   folder).
 
-**Choosing.** `imlui_add_app(<target> ... SKINS <skin>...)` passes its list to `imlui_set_skins`: names declared with
-`imlui_add_skin` (`fluent`), `all` (every skin declared so far), or `material` or nothing (Material only). Without
-`SKINS` it takes the cache variable `IMLUI_SKINS` (default `all`), so existing apps keep every skin. A plain
-`add_executable` may call `imlui_set_skins(<target> ...)` itself. `imlui_add_skin(<name> TARGET <target> MODULE
-<module> ENTRY <expression>)` declares a skin: imlui declares `fluent` (`imlui_skin_fluent`,
-`imlui.skin.fluent.linked`, `imlui::fluent::linkedSkin`), the installed package's config the same with
-`imlui::skin_fluent`. An install also exports `imlui_skins_default` as `imlui::skins_default` (its object, in
-`lib/imlui_skins_default/`), which the installed `imlui::imlui` links under the same condition, with
-`imlui::skin_fluent`. `imlui_add_ui_tests` takes `SKINS` too (default `IMLUI_SKINS`): an app's UI test executable is a
-program of its own.
+**Choosing.** `imlui_add_app(<target> ... SKINS <skin>...)` passes its list to `imlui_set_skins`: one or more names
+declared with `imlui_add_skin` (`material`, `fluent`, an app's own), in order. Without `SKINS` it takes the cache
+variable `IMLUI_SKINS` (default empty); no skin at all is an error. A plain `add_executable` calls
+`imlui_set_skins(<target> ...)` itself. `imlui_add_skin(<name> TARGET <target> MODULE <module> ENTRY <expression>
+[ICONS <pack>])` declares a skin: imlui declares `material` (`imlui`, `imlui.skin.material.linked`,
+`imlui::material::linkedSkin`, `ICONS material`) and `fluent` (`imlui_skin_fluent`, `imlui.skin.fluent.linked`,
+`imlui::fluent::linkedSkin`, `ICONS fluent`), the installed package's config the same with `imlui::imlui` and
+`imlui::skin_fluent`. `imlui_add_ui_tests` takes `SKINS` too (else the target's own choice, else `IMLUI_SKINS`): an
+app's UI test executable is a program of its own. imlui's own test programs name `material fluent`, except
+`imlui_material_only_tests` (`material`) and `imlui_fluent_only_tests` (`fluent`).
 
-**What a program without Fluent shows.** `hasSkin("fluent")` is false, `skinNames()` and `ui.skins()` list
-`"material"` (and the app's own), `theme { design = "fluent" }` reports `unknown design 'fluent' (registered:
-'material')` and keeps Material, and `imlui:/fonts/` holds no Selawik. `imlui_material_only_tests` checks it; the
-other test programs link every skin.
+**What a program shows of the skins it left out.** Built with `SKINS material`: `hasSkin("fluent")` is false,
+`skinNames()` and `ui.skins()` list `"material"` (and the app's own), `theme { design = "fluent" }` reports
+`unknown design 'fluent' (registered: 'material'; ...): using 'material'` and keeps the default, and `imlui:/fonts/`
+holds no Selawik. Built with `SKINS fluent`: no `"material"` skin or design, Fluent is the default design (a theme
+with no `design` draws Fluent), and no Material Icons. `imlui_material_only_tests` and `imlui_fluent_only_tests` check
+them.
 
 ### Icon packs
 
@@ -2213,14 +2224,13 @@ subset), in `src/imlui/icons/<name>/`:
 **Linking.** It works like the skins' list. `imlui.theme.linked_icons` (in `imlui_core`) declares `linkedIconPacks()`, a
 span of `LinkedIconPack` (name, `pack`, `packages`, `mount`), and `linkedIconPackPackages()` and
 `mountLinkedIconPacks()`. `imlui_set_skins` generates its definition for each program
-(`imlui_app/<target>/imlui_icons.cpp`) next to `linkedSkins()`'s, and `imlui_skins_default` holds the one with every
-pack for a program that chooses none. Which packs a program gets (`_imlui_resolve_icons`, `cmake/ImluiSkins.cmake`):
+(`imlui_app/<target>/imlui_icons.cpp`) next to `linkedSkins()`'s. Which packs a program gets (`_imlui_resolve_icons`,
+`cmake/ImluiSkins.cmake`):
 
-1. `material` when its skins include Material by name, `all`, or name no skin at all;
-2. each chosen skin's pack (`imlui_add_skin`'s `ICONS`: Fluent's is `fluent`);
-3. the `ICONS` extras (names, or `all`);
-4. `material` when the steps above gave none (a skin declared without `ICONS`, chosen alone), with a configure
-   message: Material's controls are the core's.
+1. each chosen skin's pack (`imlui_add_skin`'s `ICONS`: Material's is `material`, Fluent's `fluent`);
+2. the `ICONS` extras (names, or `all`);
+3. none at all (a skin declared without `ICONS`, chosen alone, and no `ICONS`) is a configure error: every icon would
+   draw as a placeholder.
 
 The list is in declaration order (material, fluent, then the app's own), whatever order the call named them in.
 `defaultConfig()` adds `linkedIconPackPackages()`, the harnesses mount them (`mountLinkedIconPacks()`), and
@@ -2365,7 +2375,7 @@ submodule), `FetchContent`, or `find_package` on an installed copy (see
 | `cmake/toolchains/android-clang.cmake`, `tools/android/build-toolchain.sh` | The Android cross build (the resource tools for the build machine: `ImluiResources.cmake` builds them as an `ExternalProject`): the toolchain file (the host clang, the NDK's sysroot, a static libc++ with `import std`; finding them, the NDK and the host clang's libc++, in one folder, `IMLUI_ANDROID_ROOT`, and stopping when the libc++ was built for another clang version), and the dev-time script that downloads the NDK and LLVM sources and builds that libc++, and with `SDK=1` installs the SDK and a JDK into the same folder ([Getting started](getting-started.md#android)). |
 | `cmake/toolchains/emscripten.cmake`, `cmake/ImluiWeb.cmake`, `cmake/ImluiWebPwa.cmake`, `web/` | The web build: the toolchain, `imlui_add_app`'s web part, the page template, the manifest and the service worker of an app to install (`PWA`) and the JavaScript side of the storage, the clipboard and the user's files |
 | `cmake/presets/android.json` | The hidden configure presets an app's `CMakePresets.json` includes and inherits for its Android builds (`imlui-android-arm64`, `imlui-android-x86_64`, over `imlui-android-base`), which name the toolchain file through `IMLUI_CMAKE_DIR` (default: `vendor/imlui/cmake` in the app's tree); imlui's own `android-*` presets inherit them too ([Getting started](getting-started.md#your-first-android-app)). |
-| `src/CMakeLists.txt` | The library targets: `imlui_lua` (`wrap/lua.cppm`), `imlui_glob` (`imlui/resources/glob.cppm`, shared with the resource tools), `imlui_core` (every other `.cppm` under `src/` but the add-on skins', globbed, and the implementation units `imlui/app/config.cpp` and `imlui/skin/linked.cpp`), `imlui` (alias `imlui::imlui`: the library's own files, `imlui_add_resources(imlui resources/resources.lua NAME imlui)`, and `imlui/app/default_config.cpp`, linking `imlui_core`), with `IMLUI_INSTALL=ON` the install's embedded copy `imlui_files_install` (see [Embedding or not](#embedding-or-not)), `imlui_skins_default` (the skins of a program that chooses none) and their install rules (CMake records a module file set's install folder only from rules in the target's own directory). `add_subdirectory(imlui/skin/fluent)` adds the Fluent skin's targets ([Add-on skins](#add-on-skins)). |
+| `src/CMakeLists.txt` | The library targets: `imlui_lua` (`wrap/lua.cppm`), `imlui_glob` (`imlui/resources/glob.cppm`, shared with the resource tools), `imlui_core` (every other `.cppm` under `src/` but the add-on skins', globbed, and the implementation units `imlui/app/config.cpp` and `imlui/skin/linked.cpp`), `imlui` (alias `imlui::imlui`: the library's own files, `imlui_add_resources(imlui resources/resources.lua NAME imlui)`, and `imlui/app/default_config.cpp`, linking `imlui_core`), with `IMLUI_INSTALL=ON` the install's embedded copy `imlui_files_install` (see [Embedding or not](#embedding-or-not)), the skin `material`'s declaration (`imlui_add_skin`, its target `imlui` itself), the check that a program linking `imlui` chose its skins (a generator expression on `imlui`'s link interface), and their install rules (CMake records a module file set's install folder only from rules in the target's own directory). `add_subdirectory(imlui/skin/fluent)` adds the Fluent skin's targets ([Add-on skins](#add-on-skins)). |
 | `src/imlui/`, `src/wrap/` | The library's modules (see the module map below). |
 | `src/resources/` | The library's resources: `resources.lua` (the manifest), the Lua side (`imlui.lua`) and the editor definitions of the DSL and the editor plugin (`definitions/imlui.lua`, `definitions/plugin.lua`, which `--lua-defs` copies out), embedded at `imlui:/`. No `.cppm` here, so the module globs never see it. |
 | `tools/` | `imlui_rc` and `imlui_pack`, the build-time resource tools, with the aliases `imlui::imlui_rc` and `imlui::imlui_pack`. `imlui_add_resources` and `imlui_add_pak` run them by those names, which an installed package defines too (imported executables), so the helpers work the same in every mode. |
@@ -2382,7 +2392,7 @@ library's own rules in `src/CMakeLists.txt`):
 | Path under `<prefix>` | What |
 |---|---|
 | `bin/` | `imlui_rc`, `imlui_pack`: imported as `imlui::imlui_rc`, `imlui::imlui_pack`, which the helpers run. Not in a cross-compiled install (Android): it builds no tools, nor installs their source, so an app built against it sets `IMLUI_HOST_TOOLS_DIR` to a native build's or install's (see [Getting started](getting-started.md#android)). |
-| `lib/` | `imlui_core` (the modules, exported as `imlui::imlui`, which an app links), `imlui_files` (the library's own files, embedded, and `defaultConfig()`: `imlui::imlui_files`, linked by `imlui::imlui`), `imlui_lua` (`imlui::imlui_lua`), `imlui_glob` (`imlui::imlui_glob`), the Fluent skin's `imlui_skin_fluent_core` (its modules: `imlui::skin_fluent`, what a program that chooses Fluent links) and `imlui_skin_fluent_files` (its fonts, embedded: `imlui::skin_fluent_files`, linked by `imlui::skin_fluent`), and `imlui_skins_default` (`imlui::skins_default`: the skins of a program that chooses none, every one imlui ships), all static. The build tree's targets `imlui` and `imlui_skin_fluent` aren't installed. |
+| `lib/` | `imlui_core` (the modules, exported as `imlui::imlui`, which an app links), `imlui_files` (the library's own files, embedded, and `defaultConfig()`: `imlui::imlui_files`, linked by `imlui::imlui`), `imlui_lua` (`imlui::imlui_lua`), `imlui_glob` (`imlui::imlui_glob`), the Fluent skin's `imlui_skin_fluent_core` (its modules: `imlui::skin_fluent`, what a program that chooses Fluent links) and `imlui_skin_fluent_files` (its fonts, embedded: `imlui::skin_fluent_files`, linked by `imlui::skin_fluent`), all static. The build tree's targets `imlui` and `imlui_skin_fluent` aren't installed. |
 | `lib/imlui/` | The vendored static libraries the library needs: `imlui::ext_lua`, `ext_imgui`, `ext_sdl3` (with `ext_sdl3_headers`), `ext_spdlog` (compiled, `SPDLOG_COMPILED_LIB`, bundled fmt), `ext_stb_image`, `ext_zstd` (the decompressor). Link-only for the app, except through the modules' BMIs. |
 | `lib/cmake/imlui/` | `imluiConfig.cmake` (finds Threads, includes the targets and the helpers), `imluiConfigVersion.cmake` (`SameMinorVersion`: 0.1 accepts 0.1.*, not 0.2), `imluiTargets*.cmake`, `cxx-modules/` (which module each interface unit provides, per configuration), `ImluiResources.cmake`, `ImluiSkins.cmake` (the config declares `fluent` with it), `ImluiWarnings.cmake`, `ImluiLuaDefinitions.cmake`, `ImluiAndroid.cmake` and `ImluiAndroidApk.cmake` (`imlui_add_app`, with `android/`: `ImluiActivity`, SDL's Java side in `android/sdl-java/`, the manifest template, the theme, the version script and `ic_launcher.png`, imlui's icon; installed by every build), `imlui_icon.ico` (the Windows executable icon `imlui_add_resources` compiles into an app), `toolchains/android-clang.cmake` and `presets/android.json` (the Android toolchain file and the presets that include it, laid out as in the source tree). |
 | `include/imlui/modules/` | The module interface units, as laid out in `src/` (`imlui/...`, `wrap/...`; Fluent's in `imlui/skin/fluent/`). Not `imlui.embedded.imlui` nor `imlui.embedded.imlui_skin_fluent`: in an install they're private to `imlui_files` and `imlui_skin_fluent_files`, whose archives hold the blobs. |
@@ -2519,7 +2529,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.theme.linked_icons` | `LinkedIconPack` (a pack's name, `pack`, `packages`, `mount`), `linkedIconPacks()` (defined by the unit the build generates for each program, see [Icon packs](#icon-packs)), `linkedIconPackPackages()`, `mountLinkedIconPacks()` (`linked_icons.cpp`) |
 | `imlui.icons.material.linked`, `imlui.icons.fluent.linked` | The packs' entries (`material_icons::linkedIconPack`, `fluent_icons::linkedIconPack`), in their own targets (`imlui_icons_<name>_core`) |
 | `imlui.theme.system_fonts` | The OS's fonts as `system:/fonts/<file>`, for a theme that names one: `systemFont(file)`, `readSystemFont(name)`, `isSystemFont(name)`, `setSystemFontsEnabled(on)` (off in tests). See [System fonts](#system-fonts) |
-| `imlui.theme.theme` | `fallbackDesign` (`"material"`, a name only), `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `minFontScale`/`maxFontScale`, `theme()`, `setTheme`, `applyPendingTheme` (also `useTypeScale`, `useFontSet(designFonts(theme))` and `useIconPack` with the design's `iconPack`), `designFonts`, `reapplyTheme`, `themeGeneration` (moves when the theme changes); `Design`, `registerDesign`, `hasDesign`, `designFor` (a neutral `Design{}` before any is registered), `designTokens`, `keyColor`; the ImGui style mapping per preset (the design's `imguiStyle`, else `applySchemeStyle`). See [Skins](#skins) |
+| `imlui.theme.theme` | `defaultDesign()`/`setDefaultDesign()` (the first skin the build chose, set by the registry: `Theme::design`'s default and what an unregistered name draws with), `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `minFontScale`/`maxFontScale`, `theme()`, `setTheme`, `applyPendingTheme` (also `useTypeScale`, `useFontSet(designFonts(theme))` and `useIconPack` with the design's `iconPack`), `designFonts`, `reapplyTheme`, `themeGeneration` (moves when the theme changes); `Design`, `registerDesign`, `hasDesign`, `designFor` (a neutral `Design{}` before any is registered), `designTokens`, `keyColor`; the ImGui style mapping per preset (the design's `imguiStyle`, else `applySchemeStyle`). See [Skins](#skins) |
 | `imlui.theme.color_spec` | Color specs: `resolveColor` (a role, `#hex` (hex needs its `#`; a word is a role) or `role/alpha`, against the theme's or a given scheme), `colorSpecProblem` (why a spec isn't a color: an unknown role, bad hex, a bad alpha) |
 | `imlui.theme.style_fields` | The raw ImGui names a theme overrides: `isStyleField`, `styleFieldNames`, `styleValueProblem`, `setStyleField`, `styleField`, `maxStyleValue`, `imguiColorIndex` (an `ImGuiCol` by name) |
 | `imlui.theme.skin_tokens` | `SkinTokens` (a flat design's metrics), `ButtonFill`, the token table (`TokenInfo`, `TokenKind`, `tokenInfos`, `findToken`), `TokenValue`, `TokenOverride`, `tokenProblem`, `applyTokenOverrides`, `buttonFillFromName` |
@@ -2607,8 +2617,9 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 |---|---|
 | `imlui.skin.base` | `Skin`: one virtual draw and size function per control, `tokens()`, `iconNames()` (the icon names its controls draw), the element chrome hooks (`WindowChrome`, `TopAppBarChrome`, `TitleBarChrome` with `captionButton`, `TableChrome`); the base class is Material, calling the `md::` widgets. See [Skins](#skins) |
 | `imlui.skin.registry` | `skin()` (the active skin: the one registered under `theme().design`, resolved again after a theme change, and from the next frame after a registration), `registerSkin(name, factory)` (`SkinFactory`), `registerSkin(name, design, factory)`, `hasSkin`, `skinNames`; `"material"` and the linked add-on skins (`linkedSkins()`) built in, all registered through `registerSkin(name, design, factory)` at static initialization |
-| `imlui.skin.linked` | `LinkedSkin` (an add-on skin's name, `add`, `packages`, `mount`), `linkedSkins()` (defined by the unit the build generates for each program, see [Add-on skins](#add-on-skins)), `linkedSkinPackages()`, `mountLinkedSkins()` (`linked.cpp`) |
+| `imlui.skin.linked` | `LinkedSkin` (a chosen skin's name, `add`, `packages`, `mount`), `linkedSkins()` (defined by the unit the build generates for each program, see [Add-on skins](#add-on-skins)), `linkedSkinPackages()`, `mountLinkedSkins()` (`linked.cpp`) |
 | `imlui.skin` | Umbrella: `export import` of `base`, `linked`, `registry`, `material.design` and `material.material_skin` |
+| `imlui.skin.material.linked` | `material::linkedSkin` (`LinkedSkin` with `addSkin()`: `registerSkin("material", material::design(), MaterialSkin)`; no packages, its fonts are the library's): what a program whose build chose `material` lists in `linkedSkins()` |
 | `imlui.skin.material.material_skin` | `MaterialSkin` (`"material"`, `material::designName`): a final `Skin` that only names itself; the Material draws are the base class's |
 | `imlui.skin.material.design` | The Material `Design` (`design()`): `designName` (`"material"`), `seed` (`#6750A4`), `tokens()` (Material 3's metrics), `tokensFor(theme)`, `typeScale()` (Material 3's), `regularFont`/`mediumFont` (Roboto, the built-in faces), `iconPack` `"material"`, `applyImGuiStyle(theme, style)`. Imported by `imlui.widgets.tokens` too (the `md::` widgets' tokens outside a skin) |
 | `imlui.skin.fluent` | The Fluent skin's umbrella (target `imlui_skin_fluent_core`, an add-on: [Add-on skins](#add-on-skins)): `export import` of `fluent_skin`, `colors`, `design` and `linked` |

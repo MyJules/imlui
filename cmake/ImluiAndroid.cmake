@@ -6,11 +6,11 @@
 #                 [PACKAGE <id>] [LABEL <text>] [ICON <png>] [NOTIFICATION_ICON <png or xml>]
 #                 [VERSION_CODE <n>] [VERSION_NAME <text>] [MIN_SDK <api>] [TARGET_SDK <api>]
 #                 [ACTIVITY <class>] [JAVA_SOURCES <file>...] [RES_DIR <dir>] [MANIFEST <file>]
-#                 [PERMISSIONS <name>...] [SKINS <skin>...] [ICONS <pack>...] [PWA] [BACKGROUND <#rrggbb>]
+#                 SKINS <skin>... [PERMISSIONS <name>...] [ICONS <pack>...] [PWA] [BACKGROUND <#rrggbb>]
 #                 [KEYSTORE <file>] [KEY_ALIAS <alias>] [KEYSTORE_PASS <spec>] [KEY_PASS <spec>])
 #
-#     Creates <target> from <source>... and links imlui::imlui, the add-on skins SKINS names and the icon packs of those
-#     skins and of ICONS (below): an executable
+#     Creates <target> from <source>... and links imlui::imlui, the skins SKINS names and the icon packs of those skins
+#     and of ICONS (below): an executable
 #     on the desktop; on Android (the toolchain file cmake/toolchains/android-clang.cmake) a shared library named `main`
 #     (libmain.so, which ImluiActivity loads and whose `main` it calls), exporting only `main` and SDL's JNI_OnLoad
 #     (android/libmain.map), plus the target <target>_apk, which packages it into
@@ -31,15 +31,15 @@
 #                     network. Needs a square ICON of 192 x 192 or more
 #       BACKGROUND    only for a web build: the color shown until the app draws, the page's and an installed app's
 #                     start screen's: the theme's background, #rrggbb (default: the browser's)
-#       SKINS         on every platform: the add-on skins the app links, with their code and their files
-#                     (imlui_set_skins, cmake/ImluiSkins.cmake): `all` (every skin declared: imlui's, then the app's
-#                     own declared with imlui_add_skin before this call), names (`fluent`), or `material` or nothing
-#                     (`SKINS ""`: Material only, which is always there). Default: the cache variable IMLUI_SKINS
-#                     (default `all`). In a packed Android build the chosen skins' archives go into the APK's assets
-#                     with the library's. Naming `material` (or `all`, or no skin) links Material's icon pack
+#       SKINS         required, on every platform: the skins the app registers, with their code, their files and their
+#                     icon packs (imlui_set_skins, cmake/ImluiSkins.cmake): names declared with imlui_add_skin
+#                     (`material`, `fluent`, the app's own), the first being the app's default design (a theme with
+#                     no `design`). `SKINS fluent` registers Fluent alone. Without it, the cache variable IMLUI_SKINS
+#                     (default empty); no skin at all is a configure error. In a packed Android build the chosen skins'
+#                     archives go into the APK's assets with the library's
 #       ICONS         on every platform: the icon packs the app links besides those of its skins (imlui_set_skins'
-#                     ICONS): `all` or names (`material`). `SKINS fluent ICONS material` keeps Material Icons for the
-#                     names Fluent's pack doesn't map. Default: the cache variable IMLUI_ICONS (default: none)
+#                     ICONS): `all` or names (`material`). `SKINS fluent ICONS material` adds Material Icons, for app
+#                     icons named the Material way. Default: the cache variable IMLUI_ICONS (default: none)
 #     The options other than these, LABEL, ICON and PERMISSIONS only matter on Android, and all are checked everywhere:
 #       PACKAGE       the application id, e.g. org.example.app (required on Android)
 #       LABEL         the name under the launcher icon (default: <target>); a string resource, imlui_app_label,
@@ -171,13 +171,13 @@ function(imlui_add_app target)
         list(APPEND permission_lines ${lines})
     endforeach()
     list(REMOVE_DUPLICATES permission_lines)
-    # SKINS: given (`SKINS ""` and `SKINS` alone mean Material only), else the build's IMLUI_SKINS. Checked now.
-    if(DEFINED arg_SKINS OR "SKINS" IN_LIST arg_KEYWORDS_MISSING_VALUES)
+    # SKINS: given, else the build's IMLUI_SKINS; none at all is an error. Checked now.
+    if(arg_SKINS)
         set(skins "${arg_SKINS}")
     else()
         set(skins "${IMLUI_SKINS}")
     endif()
-    _imlui_resolve_skins(skin_names "${caller}" "${skins}")
+    _imlui_resolve_skins(skins "${caller}" ${target} "${skins}")
     # ICONS: given (`ICONS ""` and `ICONS` alone mean none besides the skins'), else the build's IMLUI_ICONS. Checked
     # now.
     if(DEFINED arg_ICONS OR "ICONS" IN_LIST arg_KEYWORDS_MISSING_VALUES)

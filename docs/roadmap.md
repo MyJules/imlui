@@ -106,10 +106,11 @@ the design changes is data the theme layer reads.
    ([changelog](changelog.md)): the test skin `"flat"` (`tests/example_skin/flat_skin.cppm`, registered only by
    the tests, not a design imlui ships) checks that a design can be added through the public API alone, and
    [Adding a design](extending.md#adding-a-design) walks through it.
-7. **Skins chosen at build time.** *Done* ([changelog](changelog.md)): Material is part of the library, Fluent an
-   add-on skin (target `imlui::skin_fluent`, with its fonts) that a program links only when it chooses it
-   (`imlui_add_app(... SKINS ...)`, `imlui_set_skins`, `IMLUI_SKINS`; default: every skin), so the binary and the
-   packed files don't grow with every skin added. An app's or a third party's skin target plugs in the same way
+7. **Skins chosen at build time.** *Done* ([changelog](changelog.md)): Fluent is an add-on skin (target
+   `imlui::skin_fluent`, with its fonts) that a program links only when it chooses it (`imlui_add_app(... SKINS ...)`,
+   `imlui_set_skins`), so the binary and the packed files don't grow with every skin added. The choice is explicit,
+   Material included: a program registers only the skins it names, the first being its default design, and one that
+   names none is a configure error. An app's or a third party's skin target plugs in the same way
    (`imlui_add_skin`), and scripts list the skins with `skins()` ([Add-on skins](architecture.md#add-on-skins)).
 8. **Icon packs as add-ons.** *Done* ([changelog](changelog.md)): every icon font is a pack of its own
    (`imlui::icons_material`, `imlui::icons_fluent`, `imlui_add_icon_pack` for others) that a program links with its
@@ -119,7 +120,8 @@ the design changes is data the theme layer reads.
    build. Each skin draws its own pack's names and lists them (`Skin::iconNames()`), which the conformance suite
    checks ([Icons](theming.md#icons)).
 9. **Material optional.** *Next*: Material's skin an add-on like Fluent (`imlui_skin_material`), so a Fluent-only app
-   carries neither Material's controls' design data nor Roboto. Its pack is already optional (step 8).
+   carries neither Material's controls' design data nor Roboto. It is already chosen like any skin (a Fluent-only
+   program doesn't register it) and its pack is optional (step 8); what's left is moving its code out of the core.
 10. *(later)* **Designs defined from Lua as data** (`ui.registerDesign{ ... }`): the seed, tokens, type ramp, fonts and
    icon table without C++, the skin staying Material's or a registered one.
 

@@ -4,9 +4,9 @@
 #
 # gets what add_subdirectory gives it: the target imlui::imlui (C++20 modules: the app's CMake rebuilds their BMIs,
 # which needs CMake 4.5+ and Ninja; they `import std;`, and the app's CMake builds the module `std` for them as for
-# the app's own C++20 targets), the Fluent skin imlui::skin_fluent and the icon packs imlui::icons_material and
-# imlui::icons_fluent (add-ons, declared below as `fluent`, `material` and `fluent` for imlui_set_skins and
-# imlui_add_app's SKINS and ICONS), the resource tools imlui::imlui_rc and imlui::imlui_pack, the helpers
+# the app's own C++20 targets), the skins `material` (in imlui::imlui) and `fluent` (imlui::skin_fluent) and the icon
+# packs imlui::icons_material and imlui::icons_fluent (declared below as `material` and `fluent` for imlui_set_skins and
+# imlui_add_app's SKINS and ICONS; every program that links imlui::imlui names its skins), the resource tools imlui::imlui_rc and imlui::imlui_pack, the helpers
 # imlui_add_app, imlui_add_resources, imlui_add_pak, imlui_add_skin, imlui_add_icon_pack, imlui_set_skins,
 # imlui_set_app_icon, imlui_set_warnings, imlui_set_hardening, imlui_add_lua_definitions and imlui_add_ui_tests (none
 # applied unless called), and the options IMLUI_DEV_PATHS, IMLUI_EMBED_RESOURCES, IMLUI_PACK_RESOURCES, IMLUI_SKINS and
@@ -22,13 +22,17 @@ find_dependency(Threads)
 include(${CMAKE_CURRENT_LIST_DIR}/imluiTargets.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/ImluiWarnings.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/ImluiResources.cmake)
-# The add-ons: imlui's icon packs and skins, declared as in its build (src/imlui/icons/CMakeLists.txt,
-# src/imlui/skin/fluent/CMakeLists.txt). A program that chooses none links imlui::skins_default, every one of them.
+# imlui's icon packs and skins, declared as in its build (src/CMakeLists.txt, src/imlui/icons/CMakeLists.txt,
+# src/imlui/skin/fluent/CMakeLists.txt). A program chooses among them (imlui_set_skins); one that links imlui::imlui
+# without choosing is a configure error (the check ImluiSkins.cmake defers to the end of the app's configure).
 include(${CMAKE_CURRENT_LIST_DIR}/ImluiSkins.cmake)
+_imlui_set_core_target(imlui::imlui)
 imlui_add_icon_pack(material TARGET imlui::icons_material MODULE imlui.icons.material.linked
                              ENTRY imlui::material_icons::linkedIconPack)
 imlui_add_icon_pack(fluent TARGET imlui::icons_fluent MODULE imlui.icons.fluent.linked
                            ENTRY imlui::fluent_icons::linkedIconPack)
+imlui_add_skin(material TARGET imlui::imlui MODULE imlui.skin.material.linked ENTRY imlui::material::linkedSkin
+                        ICONS material)
 imlui_add_skin(fluent TARGET imlui::skin_fluent MODULE imlui.skin.fluent.linked ENTRY imlui::fluent::linkedSkin
                       ICONS fluent)
 include(${CMAKE_CURRENT_LIST_DIR}/ImluiLuaDefinitions.cmake)

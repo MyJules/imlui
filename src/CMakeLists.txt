@@ -10,14 +10,14 @@
 #                the icon packs, add-ons (imlui/icons/CMakeLists.txt)
 #   imlui_skin_fluent (imlui::skin_fluent) and imlui_skin_fluent_core: the Fluent skin, an add-on
 #                (imlui/skin/fluent/CMakeLists.txt)
-#   imlui_skins_default  the skins and icon packs of a program that chooses none: every add-on imlui ships
-#                (cmake/ImluiSkins.cmake)
+#
+# Every program that links imlui names its skins (imlui_add_app's SKINS, imlui_set_skins: cmake/ImluiSkins.cmake);
+# Material's is `material`, whose target is imlui itself.
 #
 # An installed package exports imlui_core as imlui::imlui (the modules: CMake only builds the BMIs of the modules an
 # imported target holds itself, so that's the target an app must link), imlui_lua as imlui::imlui_lua, an embedded
 # copy of the files (imlui_files_install, below) as imlui::imlui_files, which imlui::imlui links, Fluent's targets as
-# imlui::skin_fluent and imlui::skin_fluent_files, the packs' as imlui::icons_<name> and imlui::icons_<name>_files, and
-# imlui_skins_default as imlui::skins_default.
+# imlui::skin_fluent and imlui::skin_fluent_files, and the packs' as imlui::icons_<name> and imlui::icons_<name>_files.
 
 # ------------------------------------------------------------------ Lua wrapper (module `lua`)
 # Its own library: the resource tools evaluate manifests with it, and imlui_rc can't depend on the imlui library,
@@ -87,8 +87,8 @@ target_sources(imlui_core
 )
 # Implementation units (`module x;`, no interface): imlui.app.config's definitions, imlui.skin.linked's and
 # imlui.theme.linked_icons'. Their other ones are compiled elsewhere: default_config.cpp into the target that holds the
-# library's files (below), and the definitions of linkedSkins() and linkedIconPacks() into each program, or
-# imlui_skins_default (cmake/ImluiSkins.cmake).
+# library's files (below), and the definitions of linkedSkins() and linkedIconPacks() into each program
+# (cmake/ImluiSkins.cmake).
 target_sources(imlui_core PRIVATE imlui/app/config.cpp imlui/skin/linked.cpp imlui/theme/linked_icons.cpp)
 # imlui.platform.notifications' implementation for the platform (wrap/notifications.cppm).
 if(ANDROID)
@@ -183,49 +183,32 @@ if(IMLUI_INSTALL)
     )
 endif()
 
-# ------------------------------------------------------------------ add-ons: icon packs, Fluent, the default choice
+# ------------------------------------------------------------------ skins and icon packs: what a program chooses
 # The icon packs' targets, declared to imlui_set_skins as `material` and `fluent` (imlui/icons/CMakeLists.txt), before
 # the skins that draw with them.
 add_subdirectory(imlui/icons)
+# Material, declared as a skin like any other: a program registers it only when it names it (imlui_add_app's SKINS,
+# imlui_set_skins). Its code is part of imlui_core, so its target is the library itself (in an install:
+# imluiConfig.cmake.in declares it with imlui::imlui).
+imlui_add_skin(material TARGET imlui MODULE imlui.skin.material.linked ENTRY imlui::material::linkedSkin
+                        ICONS material)
 # The Fluent skin's targets, declared to imlui_set_skins as `fluent` (imlui/skin/fluent/CMakeLists.txt).
 add_subdirectory(imlui/skin/fluent)
 
-# What a program that chooses no skins links (a plain add_executable linking imlui::imlui, imlui's tests): every add-on
-# imlui ships, skins and icon packs. imlui links it unless the program being linked set IMLUI_SKINS_CHOSEN
-# (imlui_set_skins, imlui_add_app): $<TARGET_PROPERTY:IMLUI_SKINS_CHOSEN> in a link interface is the property of the
-# program being linked, so a program that chose its skins never links this one, and links exactly one definition of
-# linkedSkins() and of linkedIconPacks().
-# An object library, linked as $<TARGET_OBJECTS>, not an archive: its object goes on the program's link line before
-# every library, so a single-pass linker (GNU ld) has linkedSkins() defined before imlui_core's archive asks for it,
-# and links it whatever the order of the libraries. An archive member is only taken when something before it on the
-# line needs it, and imlui_core comes after. The skins' own targets follow it as libraries.
-# Not built by `all` (unless installed): a build whose programs all choose their skins compiles none of this.
-_imlui_add_default_skins(default_skins imlui_skins_default)
-target_link_libraries(imlui_skins_default PRIVATE imlui_core imlui_skin_fluent_core imlui_icons_material_core
-                                                  imlui_icons_fluent_core)
-imlui_set_warnings(imlui_skins_default)
-imlui_set_hardening(imlui_skins_default)
-# Only for a program: a static library that links imlui (imlui_testing, an app's own) links nothing and so needs none
-# of it built (the program it ends up in evaluates this again, as the head target, and links the default then).
+# A program that links imlui chooses its skins: the check at the end of the configure (cmake/ImluiSkins.cmake) names one
+# that didn't, and so does this, for a program it can't see (linked through a generator expression): imlui's link
+# interface names a target that doesn't exist when the program being linked hasn't set IMLUI_SKINS_CHOSEN, so the
+# generate step fails with that target's name instead of the link failing on an undefined linkedSkins().
+# $<TARGET_PROPERTY:IMLUI_SKINS_CHOSEN> in a link interface is the property of the program being linked. Only for a
+# program: a static library that links imlui (imlui_testing, an app's own) is checked as part of the program it ends
+# up in.
+_imlui_set_core_target(imlui)
 set(is_program "$<IN_LIST:$<TARGET_PROPERTY:TYPE>,EXECUTABLE$<SEMICOLON>SHARED_LIBRARY$<SEMICOLON>MODULE_LIBRARY>")
 set(no_skins_chosen "$<AND:${is_program},$<NOT:$<BOOL:$<TARGET_PROPERTY:IMLUI_SKINS_CHOSEN>>>>")
-target_link_libraries(imlui INTERFACE "$<${no_skins_chosen}:$<TARGET_OBJECTS:imlui_skins_default>>")
-foreach(skin IN LISTS default_skins)
-    target_link_libraries(imlui INTERFACE "$<${no_skins_chosen}:${skin}>")
-endforeach()
+set(no_skins_error "$<${no_skins_chosen}:$<TARGET_PROPERTY:imlui_no_skins_chosen_see_imlui_set_skins,TYPE>>")
+target_link_libraries(imlui INTERFACE "$<BUILD_INTERFACE:${no_skins_error}>")
 if(IMLUI_INSTALL)
-    # The same in the install: imlui::imlui (imlui_core there) links the object of imlui::skins_default, the skins and
-    # the packs.
-    set_target_properties(imlui_skins_default PROPERTIES EXPORT_NAME skins_default)
-    target_link_libraries(imlui_core INTERFACE
-        "$<INSTALL_INTERFACE:$<${no_skins_chosen}:$<TARGET_OBJECTS:imlui::skins_default>>>"
-        "$<INSTALL_INTERFACE:$<${no_skins_chosen}:imlui::skin_fluent>>"
-        "$<INSTALL_INTERFACE:$<${no_skins_chosen}:imlui::icons_material>>"
-        "$<INSTALL_INTERFACE:$<${no_skins_chosen}:imlui::icons_fluent>>")
-    install(TARGETS imlui_skins_default EXPORT imluiTargets
-        OBJECTS DESTINATION ${CMAKE_INSTALL_LIBDIR}/imlui_skins_default)
-else()
-    set_target_properties(imlui_skins_default PROPERTIES EXCLUDE_FROM_ALL ON)
+    target_link_libraries(imlui_core INTERFACE "$<INSTALL_INTERFACE:${no_skins_error}>")
 endif()
 
 # ------------------------------------------------------------------ UI test support (imlui_testing, imlui::testing)

@@ -632,7 +632,7 @@ function windowNormalSize() end
 
 ---A theme table (docs/theming.md). Every field is optional.
 ---@class ThemeTable
----@field design? "material"|"fluent"|string The skin that draws the controls: `"material"` (default), `"fluent"` or one the app registered in C++ (`registerSkin`). An unknown name reports an error and keeps `"material"`.
+---@field design? "material"|"fluent"|string The skin that draws the controls: one the app's build chose (imlui_add_app's SKINS: `"material"`, `"fluent"`) or one it registered in C++ (`registerSkin`). Default: the first skin SKINS names. An unknown name reports an error, listing the registered ones, and keeps the default.
 ---@field tokens? ThemeTokens Overrides of the design's metrics (control height, radii, strokes, ...); Material and Fluent both draw with them.
 ---@field preset? "material"|"imgui-dark"|"imgui-light"|"imgui-classic" How ImGui's own style is set (default `"material"`).
 ---@field seed? Color The color the scheme is generated from (default `"#6750A4"`).
@@ -738,8 +738,8 @@ function color.resolve(c) end
 ---@return boolean
 function isDark() end
 
----The registered skin names, sorted: what `theme { design = ... }` accepts. "material" always, the add-on skins the
----app links ("fluent" unless its build chose otherwise: imlui_add_app's SKINS) and the app's own.
+---The registered skin names, sorted: what `theme { design = ... }` accepts. The skins the app's build chose
+---(imlui_add_app's SKINS: "material", "fluent") and those it registered in C++.
 ---@return string[]
 function skins() end
 

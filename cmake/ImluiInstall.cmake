@@ -11,8 +11,7 @@
 #                                Fluent skin's imlui_skin_fluent_core (its modules: imlui::skin_fluent) and
 #                                imlui_skin_fluent_files (its fonts, embedded: imlui::skin_fluent_files), the icon
 #                                packs' imlui_icons_<name>_core (imlui::icons_<name>) and imlui_icons_<name>_files
-#                                (imlui::icons_<name>_files) for material and fluent, and imlui_skins_default (the
-#                                skins and packs of a program that chooses none: imlui::skins_default); all static.
+#                                (imlui::icons_<name>_files) for material and fluent; all static.
 #                                The build tree's targets `imlui`, `imlui_skin_fluent` and `imlui_icons_<name>` aren't
 #                                installed.
 #     lib/imlui/                 the vendored static libraries   (imlui::ext_lua, ext_imgui, ext_sdl3, ...)

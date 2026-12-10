@@ -1,7 +1,7 @@
-// The add-on skins a program links (imlui.skin.linked, cmake/ImluiSkins.cmake). imlui_tests chooses none, so it links
-// imlui_skins_default, every skin imlui ships: Fluent, registered before main() with its design, its files mounted
-// next to the library's, and listed by ui.skins(). A program that chooses Material only is checked by its own
-// executable (material_only/material_only_test.cpp).
+// The skins a program links (imlui.skin.linked, cmake/ImluiSkins.cmake). imlui_tests chooses both skins imlui ships,
+// Material first (imlui_set_skins(imlui_tests material fluent)): each registered before main() with its design,
+// Fluent's files mounted next to the library's, both listed by ui.skins(), and Material the default design. Programs
+// that choose Material only and Fluent only are checked by their own executables (material_only/, fluent_only/).
 #include <gtest/gtest.h>
 
 import std;
@@ -10,20 +10,27 @@ import imlui.lua.errors;
 import imlui.resources;
 import imlui.skin.fluent;
 import imlui.skin.linked;
+import imlui.skin.material.linked;
 import imlui.skin.registry;
 import imlui.test.headless_frame;
 import imlui.theme.theme;
 
 using namespace imlui;
 
-// The default list: Fluent's entry, which names its design and its functions.
-TEST(LinkedSkinsTest, AProgramThatChoosesNoneLinksEverySkinImluiShips) {
+// The generated list, in the order the build named them: Material's entry (no files of its own: they're the
+// library's) and Fluent's, each naming its design and its functions. The first is the default design.
+TEST(LinkedSkinsTest, AProgramLinksTheSkinsItNames) {
     const std::span<const LinkedSkin> skins = linkedSkins();
-    ASSERT_EQ(skins.size(), 1u);
-    EXPECT_EQ(skins[0].name, "fluent");
-    EXPECT_EQ(skins[0].add, fluent::linkedSkin.add);
-    EXPECT_EQ(skins[0].packages, fluent::linkedSkin.packages);
-    EXPECT_EQ(skins[0].mount, fluent::linkedSkin.mount);
+    ASSERT_EQ(skins.size(), 2u);
+    EXPECT_EQ(skins[0].name, "material");
+    EXPECT_EQ(skins[0].add, material::linkedSkin.add);
+    EXPECT_EQ(skins[0].packages, nullptr);
+    EXPECT_EQ(skins[0].mount, nullptr);
+    EXPECT_EQ(skins[1].name, "fluent");
+    EXPECT_EQ(skins[1].add, fluent::linkedSkin.add);
+    EXPECT_EQ(skins[1].packages, fluent::linkedSkin.packages);
+    EXPECT_EQ(skins[1].mount, fluent::linkedSkin.mount);
+    EXPECT_EQ(defaultDesign(), "material");
 }
 
 // Registered by the registry before any test ran (at static initialization), with its design.

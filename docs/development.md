@@ -567,17 +567,18 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   through `windows.h`. Run them with `ctest --preset clang-debug` (and `ctest --preset clang-asan`).
 - The test-only modules (`tests/support/*.cppm`, `imlui.test.*`) are one static library, `imlui_test_support`, which
   `imlui_tests`, `imlui_bench` and the `churn` fuzz target link: built once.
-- **Skins in the tests.** Every test program chooses no skins, so it links every add-on skin and icon pack imlui
-  ships (`imlui_skins_default`: Fluent, and the packs `material` and `fluent`;
-  [Add-on skins](architecture.md#add-on-skins)): the Fluent tests, the conformance
-  suite and the leak suite's design churn always have `"fluent"`. `linked_skins_test.cpp` checks that list, Fluent's
-  registration and files and `ui.skins()`. One more executable, `imlui_material_only_tests`
+- **Skins in the tests.** Every test program names its skins, as every program that links imlui must: `imlui_tests`,
+  the smoke host, the benchmark, the `churn` fuzz target and the UI test apps name `material fluent`, every skin and
+  icon pack imlui ships, Material first and so the default design ([Add-on skins](architecture.md#add-on-skins)): the
+  Fluent tests, the conformance suite and the leak suite's design churn always have `"fluent"`.
+  `linked_skins_test.cpp` checks that list, the default design, Fluent's registration and files and `ui.skins()`. One more executable, `imlui_material_only_tests`
   (`tests/material_only/material_only_test.cpp`, `imlui_set_skins(... material)`), checks a program that links
   Material only: no `"fluent"` design, the unknown-design error listing `'material'` alone, no Selawik or Fluent
   icons in its files, every control icon from the pack `material`. A third, `imlui_fluent_only_tests`
   (`tests/fluent_only/fluent_only_test.cpp`, `imlui_set_skins(... fluent)`), checks a program that links Fluent's skin
-  and pack only: no Material Icons in its files or in `defaultConfig()`'s, every control icon from Fluent's glyphs
-  under both designs, a name only Material has drawn as a placeholder. `ctest` runs all three. `icon_packs_test.cpp`
+  and pack only: Fluent the one design and the default (a theme with no `design` draws Fluent), `"material"` an
+  unknown design, no Material Icons in its files or in `defaultConfig()`'s, every control icon from Fluent's glyphs, a
+  name only Material has drawn as a placeholder. `ctest` runs all three. `icon_packs_test.cpp`
   checks the resolution order, qualified names, a skin switch and the placeholder and its warning.
 - **Links in tests.** Tests of links (a folder linked in, a link to nothing, a link that leaves the base folder) make
   them with `test::TempDir::linkFolder`: a symbolic link to a folder, or on Windows without the privilege for one a
@@ -1290,10 +1291,14 @@ Added as source (`package.subdirectory`, `package.fetchcontent`), the consumer a
 `IMLUI_BUILD_TESTS`; its `CMakeLists.txt` checks that imlui's GoogleTest targets are `EXCLUDE_FROM_ALL` there (built
 only because the test links them), and `run.cmake` runs it and expects `[  PASSED  ] 1 test.`.
 
-In every mode the consumer also builds two programs from `skins_check.cpp` that check the skins a program links:
-`consumer_skins` chooses none (so it links every skin imlui ships: `imlui::imlui`'s default, the object of
-`imlui_skins_default`, from the install too) and `consumer_material` chooses Material only (`imlui_set_skins`).
-`run.cmake` runs both and expects 0.
+In every mode the consumer also builds three programs from `skins_check.cpp` that check the skins a program links
+(`imlui_set_skins`): `consumer_skins` chooses `fluent material` (both registered, Fluent the default design, both icon
+packs), `consumer_material` Material only and `consumer_fluent` Fluent only (no Material design or icons).
+`run.cmake` runs them and expects 0. The consumer app itself names `SKINS material fluent`. With imlui added by
+`add_subdirectory` or `find_package`, `run.cmake` also configures the consumer in a folder of its own with
+`IMLUI_CONSUMER_UNCHOSEN=ON`, which adds `consumer_unchosen`, a plain `add_executable` linking `imlui::imlui` without
+choosing: the configure must fail with the error that names it and shows `imlui_set_skins(consumer_unchosen
+material)`.
 
 | Test (label `package`) | imlui added with |
 |---|---|

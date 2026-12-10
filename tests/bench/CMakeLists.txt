@@ -3,6 +3,7 @@
 # Numbers come from a Release build (docs/development.md, "Benchmark").
 add_executable(imlui_bench main.cpp)
 target_link_libraries(imlui_bench PRIVATE imlui_test_support imlui imlui_testing ext::lua ext::imgui)
+imlui_set_skins(imlui_bench material fluent)
 imlui_set_warnings(imlui_bench)
 imlui_set_hardening(imlui_bench)
 # The bench reads stress.lua from here.

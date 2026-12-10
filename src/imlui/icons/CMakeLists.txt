@@ -1,5 +1,5 @@
 # The icon packs imlui ships, add-ons (cmake/ImluiSkins.cmake): a program links a pack when a skin it chooses draws
-# with it or its build adds it (imlui_add_app's SKINS and ICONS, imlui_set_skins; every program does by default).
+# with it or its build adds it (imlui_add_app's SKINS and ICONS, imlui_set_skins).
 # Included by src/CMakeLists.txt with add_subdirectory, after imlui_core and before the add-on skins, which name their
 # pack. Each pack has a folder here (material/, fluent/) and, as the Fluent skin (src/imlui/skin/fluent/CMakeLists.txt),
 # these targets, <name> being the pack's name:
@@ -54,7 +54,7 @@ function(_imlui_add_builtin_icon_pack name)
     imlui_add_icon_pack(${name} TARGET ${files} MODULE imlui.icons.${name}.linked
                                 ENTRY imlui::${name}_icons::linkedIconPack)
 
-    # Built only for a program that links the pack (the default links both): a build whose programs all leave a pack
+    # Built only for a program that links the pack: a build whose programs all leave a pack
     # out neither compiles it nor writes its archive. An install builds the modules (it installs them).
     set_target_properties(${files} PROPERTIES EXCLUDE_FROM_ALL ON)
     if(TARGET imlui_resources_pak_imlui_icons_${name}) # a packed build's archive (ImluiResources.cmake)

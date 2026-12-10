@@ -6,9 +6,8 @@
 //
 // imlui_core refers to no pack: as for the add-on skins (imlui.skin.linked), the build generates linkedIconPacks()'s
 // definition for each program, an implementation unit of this module that lists the packs it chose
-// (imlui_app/<target>/imlui_icons.cpp; for a program that chose none, the object library imlui_skins_default: every
-// pack imlui ships). imlui.theme.icons calls it, so the definition is always linked. Declarations only: linked_icons.cpp
-// defines the rest.
+// (imlui_app/<target>/imlui_icons.cpp). imlui.theme.icons calls it, so the definition is always linked. Declarations
+// only: linked_icons.cpp defines the rest.
 export module imlui.theme.linked_icons;
 
 import std;
