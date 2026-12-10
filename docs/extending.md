@@ -2537,7 +2537,11 @@ imlui_add_ui_tests(my_app_uitests SKINS fluent flat) # its UI tests draw with th
 The build then generates the app's list of linked skins with `example::flatSkin` in it, the registry registers
 "flat" before `main()` (`add` is called during static initialization: build the design from constants and
 function-local statics, as `flatDesign()` does), `defaultConfig()` mounts its packages, and `skins()` lists it. An
-app that doesn't name it links none of its code or files. The definitions of `flat_linked.cppm`'s functions go in an
+app that doesn't name it links none of its code or files. A skin declared without `ICONS`, chosen alone
+(`SKINS flat`) and with no `ICONS` of the app's, would leave the program with no icon pack, so every control icon
+would draw as a placeholder: the build links the pack `material` instead (Material's controls are in the core) and
+says so when it configures (`the skins chosen (flat) name no icon pack ...`). Give the skin `ICONS`, or the app
+`ICONS`, to choose another. The definitions of `flat_linked.cppm`'s functions go in an
 implementation unit, as Fluent's `linked.cpp`, when they import the generated `imlui.embedded.*` module privately.
 In a packed build (`IMLUI_PACK_RESOURCES=ON`) the skin's files go to `<NAME>.pak` next to the executables, and
 `defaultConfig()` mounts every archive there; name the manifest `imlui_skin_<name>` (`NAME imlui_skin_flat`, as
@@ -2569,7 +2573,7 @@ own. imlui ships `material` and `fluent` (`src/imlui/icons/`); a pack of your ow
 | `IconPack` member | What it is |
 |---|---|
 | `name` | what names it: `Design::iconPack`, a qualified icon name (`"mine:home"`), `iconPacks()` |
-| `font`, `codepoints` | resource names of the icon font and of its name -> codepoint table (`name hex` per line, as Material Icons ships it) |
+| `font`, `codepoints` | resource names of the icon font and of its name -> codepoint table (`name hex` per line, as Material Icons ships it). Code points must be below U+10000: ImGui's characters are 16-bit, so an entry beyond U+FFFF is skipped, with a warning naming the pack. Re-encode such a font's icons into the Private Use Area (U+E000 on), as `tools/fonts/subset_fluent_icons.py` does for Fluent's |
 | `names` | Material name -> the font's own name; empty: the font's names are Material's |
 | `sizes` | the design sizes the font has each icon at, as `_<size>` suffixes of the codepoints' names (`dismiss_20`); empty: none |
 | `centerInk` | center a glyph on its ink box (true, the default: an icon font made for UI) or on its line box (Material Icons) |
@@ -2578,6 +2582,7 @@ There are two ways to add one:
 
 - **At run time**, for one app: `imlui::addIconPack(pack)` before the engine runs, the files in the app's resources
   (`app:/icons/...`). It comes after the linked packs, and a design names it with `Design::iconPack`.
+  `imlui::removeIconPack(name)` takes it back (a test cleans up with it).
 - **As an add-on**, chosen in an app's CMake and carried only into the apps that link it, as imlui's packs are: a
   target with the font, the codepoints and the license in a manifest of their own, and a module whose entry is an
   `imlui::LinkedIconPack` (`imlui.theme.linked_icons`), declared with `imlui_add_icon_pack`

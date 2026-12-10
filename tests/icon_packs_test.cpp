@@ -93,6 +93,9 @@ TEST_F(IconPacksTest, APlainNameTriesTheDesignsPackFirst) {
 
 // A pack added at run time comes after the linked ones: a plain name reaches it when they have no glyph for it.
 TEST_F(IconPacksTest, AnAddedPackComesAfterTheLinkedOnes) {
+    struct Remove {
+        ~Remove() { removeIconPack("test_added"); } // the next tests see the linked packs alone
+    } remove;
     addIconPack({.name = "test_added",
                  .font = "imlui:/fonts/FluentSystemIcons-Regular.ttf",
                  .codepoints = "imlui:/fonts/FluentSystemIcons-Regular.codepoints",
@@ -109,6 +112,11 @@ TEST_F(IconPacksTest, AnAddedPackComesAfterTheLinkedOnes) {
     useIconPack("test_added");
     EXPECT_EQ(iconGlyph("close").pack, "test_added"); // but the design's pack comes before them
     EXPECT_EQ(iconGlyph("close").code, iconPackCode("fluent", "add"));
+    // Removed: gone from the list and from lookups, the linked packs untouched.
+    useIconPack("material");
+    EXPECT_TRUE(removeIconPack("test_added"));
+    EXPECT_EQ(iconPackNames(), (std::vector<std::string>{"material", "fluent"}));
+    EXPECT_FALSE(hasIcon("zz_test_only"));
 }
 
 // A qualified name: that pack alone, a Material name it maps first, else one of its own names.

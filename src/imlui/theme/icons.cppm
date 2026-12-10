@@ -14,6 +14,7 @@ export module imlui.theme.icons;
 import std;
 
 import imgui;
+import imlui.diag.cache_registry;
 import imlui.log;
 import imlui.resources;
 export import imlui.theme.icon_pack;
@@ -44,10 +45,13 @@ void loadIcons(const Resources& resources);
 /// Adds `pack` after the linked ones, or replaces the pack of its name where it is (a linked one included): an app's
 /// or a test's own pack at run time. Loaded at once when loadIcons() ran. Main thread, between frames.
 void addIconPack(IconPack pack);
+/// Removes pack `name` (linked or added); false when there is none. Its font stays in the atlas until it is cleared.
+/// For tests, and for a host that takes back a pack it added. Main thread, between frames.
+bool removeIconPack(std::string_view name);
 /// The packs' names in the order a plain name tries them after the active one: the linked packs, then those
 /// addIconPack() added. What `iconPacks()` returns in Lua.
 [[nodiscard]] std::vector<std::string> iconPackNames();
-/// The pack named `name`; nullptr when none is linked or added. Valid until the next addIconPack().
+/// The pack named `name`; nullptr when none is linked or added. Valid until the next addIconPack() or removeIconPack().
 [[nodiscard]] const IconPack* findIconPack(std::string_view name);
 /// The font of pack `name`, nullptr when there is no such pack, loadIcons() didn't run or its font couldn't be loaded.
 [[nodiscard]] ImFont* iconPackFont(std::string_view name);
@@ -69,7 +73,7 @@ struct IconGlyph {
     std::string text;
     unsigned code = 0;
     bool centered = false;
-    std::string_view pack; ///< its pack's name; valid until the next addIconPack()
+    std::string_view pack; ///< its pack's name; valid until the next addIconPack() or removeIconPack()
 };
 /// `name` resolved as the module comment says; `pixels` picks a pack's design size (see IconPack::sizes), the nearest
 /// it has.
@@ -84,13 +88,16 @@ struct IconGlyph {
 [[nodiscard]] constexpr bool showsIcon(std::string_view name) { return !name.empty(); }
 
 /// Turns the missing-icon warnings on or off (off by default; the Engine sets EngineConfig::missingIconWarnings, which
-/// defaultConfig() turns on in a dev build), and forgets which names were reported.
+/// defaultConfig() turns on in a dev build), and forgets which names were reported (also forgotten every
+/// maxReportedIcons names, so a script that makes up names can't grow the set for good).
 void setMissingIconWarnings(bool on);
 /// Whether they are on.
 [[nodiscard]] bool missingIconWarnings();
 /// Logs that `name` is missing (no linked pack draws it), once per name, when the warnings are on: true when it logged
 /// now. drawIcon() calls it when it draws the placeholder.
 bool reportMissingIcon(std::string_view name);
+/// How many reported names reportMissingIcon() remembers before it forgets them all (and may report them again).
+inline constexpr std::size_t maxReportedIcons = 256;
 
 } // namespace imlui
 
@@ -117,6 +124,10 @@ struct IconPackEntry {
     ResourceData bytes;      ///< the font's data, which the atlas points into without a copy
     CodeTable codes;         ///< "<name>[_<size>]" -> code point
 };
+
+/// The highest code point a glyph can have: ImWchar is 16-bit (imgui built without IMGUI_USE_WCHAR32).
+constexpr unsigned maxIconCode = 0xFFFF;
+static_assert(sizeof(ImWchar) == 2, "ImWchar is 32-bit: raise maxIconCode");
 
 /// The packs and the module's state. Function-local, like the other theme state touched before main().
 struct IconState {
@@ -178,8 +189,9 @@ ImFont* addIconFont(const Resources& resources, std::string_view name, ResourceD
     return font;
 }
 
-/// Reads a codepoints file (one "name hex" pair per line, as Material Icons ships it) into `table`.
-void readCodepoints(const Resources& resources, std::string_view name, CodeTable& table) {
+/// Reads a codepoints file (one "name hex" pair per line, as Material Icons ships it) into `table`. A code point
+/// beyond U+FFFF is skipped, with one warning for pack `pack`: ImGui's 16-bit ImWchar would cut it to another glyph.
+void readCodepoints(const Resources& resources, std::string_view pack, std::string_view name, CodeTable& table) {
     table.clear();
     const auto codepoints = resources.read(name);
     if (!codepoints) {
@@ -196,18 +208,29 @@ void readCodepoints(const Resources& resources, std::string_view name, CodeTable
         words.push_back(text.substr(start, end - start));
         pos = end;
     }
+    std::size_t beyond = 0;
+    std::string_view first;
     for (std::size_t i = 0; i + 1 < words.size(); i += 2) {
         unsigned code = 0;
         const std::string_view hex = words[i + 1];
         const auto [ptr, ec] = std::from_chars(hex.data(), hex.data() + hex.size(), code, 16);
-        if (ec == std::errc{} && ptr == hex.data() + hex.size()) table[std::string{words[i]}] = code;
+        if (ec != std::errc{} || ptr != hex.data() + hex.size()) continue;
+        if (code > maxIconCode) {
+            if (beyond++ == 0) first = words[i];
+            continue;
+        }
+        table[std::string{words[i]}] = code;
     }
+    if (beyond > 0)
+        log::warn("icon pack '{}': {} code point(s) beyond U+FFFF in '{}' skipped ('{}' the first): ImGui's characters "
+                  "are 16-bit, re-encode the font's icons below U+10000 (docs/extending.md, \"Adding an icon pack\")",
+                  pack, beyond, name, first);
 }
 
 /// Loads `e`'s font and codepoints from `resources`.
 void loadPack(IconPackEntry& e, const Resources& resources) {
     e.font = addIconFont(resources, e.pack.font, e.bytes);
-    readCodepoints(resources, e.pack.codepoints, e.codes);
+    readCodepoints(resources, e.pack.name, e.pack.codepoints, e.codes);
 }
 
 IconPackEntry* findEntry(IconState& s, std::string_view name) {
@@ -273,7 +296,7 @@ unsigned mappedCode(const IconPackEntry& e, std::string_view name, float pixels)
 
 /// `e`'s glyph for `code`, empty when there is none (0, no font, not in the font, beyond Unicode).
 IconGlyph glyphOf(const IconPackEntry& e, unsigned code) {
-    if (code == 0 || !e.font || !e.font->IsGlyphInFont(static_cast<ImWchar>(code))) return {};
+    if (code == 0 || code > maxIconCode || !e.font || !e.font->IsGlyphInFont(static_cast<ImWchar>(code))) return {};
     std::string text = utf8(code);
     if (text.empty()) return {};
     return {e.font, std::move(text), code, e.pack.centerInk, e.pack.name};
@@ -324,6 +347,16 @@ unsigned iconPackCode(std::string_view pack, std::string_view name, float pixels
     return e && !name.empty() ? mappedCode(*e, name, pixels) : 0;
 }
 
+bool removeIconPack(std::string_view name) {
+    IconState& s = packs();
+    const auto it = std::ranges::find_if(s.packs, [&](const auto& p) { return p->pack.name == name; });
+    if (it == s.packs.end()) return false;
+    s.retired.push_back(std::move(*it)); // the atlas may still point into its font's bytes
+    s.packs.erase(it);
+    s.activeEntry = findEntry(s, s.active);
+    return true;
+}
+
 void useIconPack(std::string_view name) {
     IconState& s = packs();
     if (s.active == name) return;
@@ -366,6 +399,7 @@ bool missingIconWarnings() { return state().warnings; }
 bool reportMissingIcon(std::string_view name) {
     IconState& s = packs();
     if (!s.warnings || name.empty() || s.reported.contains(name)) return false;
+    if (s.reported.size() >= maxReportedIcons) s.reported.clear(); // the cap: names made up without end
     s.reported.emplace(name);
     const std::string linked = listed(iconPackNames());
     const std::size_t colon = name.find(':');
@@ -378,5 +412,14 @@ bool reportMissingIcon(std::string_view name) {
                   name, linked);
     return true;
 }
+
+namespace {
+
+// The cache registry (imlui.diag.cache_registry): the missing names reported, cleared at maxReportedIcons.
+const bool registeredReported =
+    diag::registerCache("icons.reportedMissing", diag::Bound::cap(maxReportedIcons),
+                        [](const diag::CacheContext&) { return diag::CacheSize{.entries = state().reported.size()}; });
+
+} // namespace
 
 } // namespace imlui

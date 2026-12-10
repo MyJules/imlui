@@ -19,7 +19,8 @@
 #     too, unless <target>'s skins are already chosen (imlui_set_skins called on it before this call).
 #
 #     ICONS <pack>...: the icon packs <target> links besides its skins', as imlui_add_app's ICONS (give the app's
-#     choice too). Without it, the cache variable IMLUI_ICONS. Only with SKINS, or when the skins aren't chosen yet.
+#     choice too; `ICONS` alone or `ICONS ""`: none besides the skins'). Without it, the cache variable IMLUI_ICONS. Only
+#     with SKINS, or when the skins aren't chosen yet (an error otherwise, `ICONS` alone included).
 #
 #     SNAPSHOTS <dir> (relative: to the current source dir): the folder of t:snapshot's golden images, passed to every
 #     CTest as `--snapshots <dir>`. Without it the runner finds them in `__snapshots__` in the test files' source
@@ -56,8 +57,10 @@ function(imlui_add_ui_tests target)
     endif()
     target_link_libraries(${target} PRIVATE imlui::testing)
     # Its skins: SKINS (`SKINS ""` and `SKINS` alone mean Material only), else the app's default, IMLUI_SKINS; and its
-    # packs: ICONS, else IMLUI_ICONS.
+    # packs: ICONS (`ICONS ""` and `ICONS` alone mean none besides the skins'), else IMLUI_ICONS.
+    set(icons_given OFF)
     if(DEFINED arg_ICONS OR "ICONS" IN_LIST arg_KEYWORDS_MISSING_VALUES)
+        set(icons_given ON)
         set(icons "${arg_ICONS}")
     else()
         set(icons "${IMLUI_ICONS}")
@@ -68,7 +71,7 @@ function(imlui_add_ui_tests target)
         get_target_property(chosen ${target} IMLUI_SKINS_CHOSEN)
         if(NOT chosen)
             imlui_set_skins(${target} ${IMLUI_SKINS} ICONS ${icons})
-        elseif(DEFINED arg_ICONS)
+        elseif(icons_given)
             message(FATAL_ERROR "imlui_add_ui_tests(${target}): ICONS without SKINS, but its skins and packs are "
                                 "already chosen (imlui_set_skins)")
         endif()

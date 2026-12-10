@@ -4,7 +4,7 @@ The upstream font (https://github.com/microsoft/fluentui-system-icons, MIT, font
 .json) holds every icon at every size, 2.9 MB, with code points past U+FFFF that ImGui's 16-bit ImWchar can't reach.
 imlui ships only the 16, 20 and 24 px variants of the icons its Material -> Fluent table names
 (src/imlui/icons/fluent/names.cppm), re-encoded from U+E000 on, with a codepoints file (`<fluent name>_<size> <hex>`
-per line) that the Fluent design's icon set (imlui.skin.fluent.design) points imlui.theme.icons at.
+per line): the icon pack "fluent" (src/imlui/icons/fluent/linked.cpp) that imlui.theme.icons loads.
 
     python -I tools/fonts/subset_fluent_icons.py <upstream .ttf> <upstream .json> src/imlui/icons/fluent/names.cppm external/fonts
 

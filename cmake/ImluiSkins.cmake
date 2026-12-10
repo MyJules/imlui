@@ -27,7 +27,8 @@
 #     name and the functions that register it (registerSkin(name, design, factory)) and give its resource packages.
 #     ICONS: the icon pack it draws with (its design's Design::iconPack), which a program that chooses the skin links
 #     too; a pack declared with imlui_add_icon_pack, before or after this call. Without it the skin names no pack and
-#     draws with whatever packs the program links. imlui declares `fluent` (TARGET imlui_skin_fluent,
+#     draws with whatever packs the program links; a program whose skins name none and whose ICONS add none links
+#     `material` (Material's controls are the core's), with a configure message. imlui declares `fluent` (TARGET imlui_skin_fluent,
 #     MODULE imlui.skin.fluent.linked, ENTRY imlui::fluent::linkedSkin, ICONS fluent); Material's skin, built in,
 #     draws with `material`. A declaration replaces an earlier one of the same name.
 #
@@ -236,6 +237,15 @@ function(_imlui_resolve_icons out caller skins icons)
                                 "`all`)")
         endif()
     endforeach()
+    # Skins that name no pack (imlui_add_skin without ICONS) and no ICONS: the controls would draw every icon as a
+    # placeholder. Material's controls are in the core, so its pack is what they need.
+    if(NOT wanted AND "material" IN_LIST declared)
+        list(JOIN skin_list ", " chosen)
+        message(STATUS "${caller}: the skins chosen (${chosen}) name no icon pack and ICONS adds none, so the program "
+                       "links the icon pack 'material' for the controls' icons (give the skin ICONS, or the program "
+                       "ICONS, to choose another)")
+        list(APPEND wanted material)
+    endif()
     set(names "")
     foreach(pack IN LISTS declared)
         if(pack IN_LIST wanted)

@@ -46,8 +46,8 @@ const std::vector<BuiltInDesign>& designs() {
          {
              "imlui/skin/registry.cppm", // registers it built in, through registerSkin(name, design, factory)
              "imlui/skin/skin.cppm",     // the umbrella that exports the built-in skins
-                                     // The theme layer's fallbackDesign: the name only (Theme::design's default, what
-                                     // an unregistered name draws with), none of the design's data.
+             // The theme layer's fallbackDesign: the name only (Theme::design's default, what an unregistered name
+             // draws with), none of the design's data.
              "imlui/theme/theme.cppm",
              // The md:: widgets are Material's controls: called outside a skin, md::tokens() is material::tokens()
              // (the widgets and the skins are one layer).

@@ -2216,14 +2216,18 @@ pack for a program that chooses none. Which packs a program gets (`_imlui_resolv
 
 1. `material` when its skins include Material by name, `all`, or name no skin at all;
 2. each chosen skin's pack (`imlui_add_skin`'s `ICONS`: Fluent's is `fluent`);
-3. the `ICONS` extras (names, or `all`).
+3. the `ICONS` extras (names, or `all`);
+4. `material` when the steps above gave none (a skin declared without `ICONS`, chosen alone), with a configure
+   message: Material's controls are the core's.
 
 The list is in declaration order (material, fluent, then the app's own), whatever order the call named them in.
 `defaultConfig()` adds `linkedIconPackPackages()`, the harnesses mount them (`mountLinkedIconPacks()`), and
 `mountPaks()` mounts an `imlui_icons_*.pak` only when a linked pack's package names it.
 
 **Drawing.** `loadIcons(resources)` (Engine start, every harness, after the atlas is cleared) loads every linked pack's
-font and codepoints; `addIconPack(pack)` adds or replaces one at run time (a host's own font) after the linked ones.
+font and codepoints; `addIconPack(pack)` adds or replaces one at run time (a host's own font) after the linked ones, and
+`removeIconPack(name)` takes one away. A code point beyond U+FFFF is skipped when the codepoints are read, with a
+warning naming the pack: `ImWchar` is 16-bit.
 `useIconPack(name)` (the theme, from `Design::iconPack`) sets the pack a plain name tries first. `iconGlyph(name, px)`
 resolves:
 
@@ -2233,8 +2237,8 @@ resolves:
 
 `hasIcon(name)` is whether it resolves; `showsIcon(name)` (`!name.empty()`) is what the widgets lay out by, so an icon
 that doesn't resolve keeps its room. `md::drawIcon` draws a missing one as a small outlined box (a quarter of the size
-on each side of the center) and calls `reportMissingIcon(name)`, which logs one warning per name when
-`setMissingIconWarnings(true)` (the Engine sets it from `EngineConfig::missingIconWarnings`, on in a full-debug build).
+on each side of the center) and calls `reportMissingIcon(name)`, which logs one warning per name (a registered cache, `icons.reportedMissing`, cleared at
+`maxReportedIcons`, 256) when `setMissingIconWarnings(true)` (the Engine sets it from `EngineConfig::missingIconWarnings`, on in a full-debug build).
 `controlIcons` lists the names imlui's own controls draw; `skin_conformance_test` checks that each skin's own pack has
 every one of them.
 
@@ -2505,7 +2509,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.theme.font_library` | The text fonts in the atlas, one per resource name + fallback list, reused while the bytes are unchanged: `FontSet` (a theme's `regular`, `medium`, `fallback`, `named`), `resetFontLibrary(resources)`, `clearFontLibrary`, `loadFontSet` (adds fonts, returns errors; safe in a frame), `useFontSet` (makes a set current and removes fonts no longer needed; between frames), `regularFace`, `mediumFace`, `namedFont`, `declaresFont`, `faceOverride`/`setFaceOverride`, `faceOnLines` (a face on higher lines, for a multi-line input), `libraryFontCount`, `fontCheckCount` |
 | `imlui.theme.font_check` | `fontMetrics(bytes)`: the scale that makes a font's em the font size, and its baseline. `checkFont(bytes)`: why font data can't go to ImGui (`notAFont`, or what is damaged), nullopt when it can; a structural check of what stb_truetype reads, then the glyphs ImGui can draw: TrueType outlines decoded like `stbtt_GetGlyphShape`, CFF charstrings run through stb_truetype. `fitsAtlas(w, h, size)`: the glyph boxes it accepts, which the `font` fuzz target checks bitmaps against |
 | `imlui.theme.font_face_scope` | `FontFaceScope`: RAII override of the type scale's faces with a named font (the `font` prop) |
-| `imlui.theme.icons` | The icon pack registry: `loadIcons(resources)` (every linked pack's font and codepoints), `addIconPack(pack)`, `iconPackNames`, `findIconPack`, `iconPackFont`, `iconPackCode(pack, name, pixels)`, `useIconPack(name)`/`activeIconPack`, `iconGlyph(name, pixels)` (+ `IconGlyph`: the font, text and pack an icon draws with), `hasIcon(name)`, `showsIcon(name)`, `setMissingIconWarnings`, `reportMissingIcon(name)`, `controlIcons`. See [Icon packs](#icon-packs) |
+| `imlui.theme.icons` | The icon pack registry: `loadIcons(resources)` (every linked pack's font and codepoints), `addIconPack(pack)`, `removeIconPack(name)`, `iconPackNames`, `findIconPack`, `iconPackFont`, `iconPackCode(pack, name, pixels)`, `useIconPack(name)`/`activeIconPack`, `iconGlyph(name, pixels)` (+ `IconGlyph`: the font, text and pack an icon draws with), `hasIcon(name)`, `showsIcon(name)`, `setMissingIconWarnings`, `reportMissingIcon(name)`, `controlIcons`. See [Icon packs](#icon-packs) |
 | `imlui.theme.icon_pack` | `IconPack`: a pack's name, font, codepoints, Material name table, design sizes and `centerInk` |
 | `imlui.theme.linked_icons` | `LinkedIconPack` (a pack's name, `pack`, `packages`, `mount`), `linkedIconPacks()` (defined by the unit the build generates for each program, see [Icon packs](#icon-packs)), `linkedIconPackPackages()`, `mountLinkedIconPacks()` (`linked_icons.cpp`) |
 | `imlui.icons.material.linked`, `imlui.icons.fluent.linked` | The packs' entries (`material_icons::linkedIconPack`, `fluent_icons::linkedIconPack`), in their own targets (`imlui_icons_<name>_core`) |
