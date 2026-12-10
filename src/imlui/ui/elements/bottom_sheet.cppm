@@ -20,7 +20,7 @@ import imlui.ui.enum_names;
 export namespace imlui {
 
 /// A sheet sliding up from the bottom edge over a scrim, above everything, with its children stacked in a scrolling
-/// region (md::beginBottomSheet). Dragging it down (a finger on it, the mouse on its handle), clicking the scrim or
+/// region (Skin::beginBottomSheet). Dragging it down (a finger on it, the mouse on its handle), clicking the scrim or
 /// pressing Escape or Back closes it: `open` becomes false, then `onClosed` fires. Non-visual.
 ///
 /// Props:   open = false, maxWidth = 640 (dp), padding = 16 (dp), dragHandle = true, align = "start" ("center",

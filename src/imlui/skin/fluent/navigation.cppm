@@ -1,5 +1,5 @@
-// Fluent navigation destinations: Fluent 2's NavItem (NavDrawer), for md::navigationItem (a drawer item),
-// md::navigationRailItem (a compact pane's, with its label) and md::navigationBarItem (a bottom bar's).
+// Fluent navigation destinations: Fluent 2's NavItem (NavDrawer), for Skin::navigationItem (a drawer item),
+// Skin::navigationRailItem (a compact pane's, with its label) and Skin::navigationBarItem (a bottom bar's).
 //
 // All are subtle items: transparent at rest, the subtle hover and press fills on their highlight (the control radius).
 // Selected, NavItem keeps no fill: its label turns Semibold, its icon neutralForeground2BrandSelected, and the
@@ -34,17 +34,17 @@ import imlui.widgets.common;
 
 export namespace imlui::fluent {
 
-/// Draws a drawer item (md::navigationItem's parameters); returns whether it was clicked.
+/// Draws a drawer item (Skin::navigationItem's parameters); returns whether it was clicked.
 bool navigationItem(const Look& look, const char* id, std::string_view iconName, std::string_view label, bool selected,
                     std::string_view badge, float width);
 [[nodiscard]] ImVec2 navigationItemSize(const Look& look, float width);
-/// Draws a navigation bar destination (md::navigationBarItem's parameters); returns whether it was clicked.
+/// Draws a navigation bar destination (Skin::navigationBarItem's parameters); returns whether it was clicked.
 bool navigationBarItem(const Look& look, const char* id, std::string_view iconName, std::string_view label,
                        bool selected, std::string_view badge, float width);
 [[nodiscard]] ImVec2 navigationBarItemSize(const Look& look, float width);
 /// The NavigationBar `width` (pixels, resolved) wide: as high as its destinations (80dp).
 [[nodiscard]] ImVec2 navigationBarSize(const Look& look, float width);
-/// Draws a navigation rail destination (md::navigationRailItem's parameters); returns whether it was clicked.
+/// Draws a navigation rail destination (Skin::navigationRailItem's parameters); returns whether it was clicked.
 bool navigationRailItem(const Look& look, const char* id, std::string_view iconName, std::string_view label,
                         bool selected, std::string_view badge, float width);
 [[nodiscard]] ImVec2 navigationRailItemSize(const Look& look, float width);

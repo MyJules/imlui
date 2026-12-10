@@ -1,4 +1,4 @@
-// Fluent chart: md::chart's line and bar chart (the same axis, geometry, gaps for non-finite values and hover
+// Fluent chart: Skin::chart's line and bar chart (the same axis, geometry, gaps for non-finite values and hover
 // readout) in Fluent's colors. The series in the accent (or `color`), the gridlines in the divider color (the base
 // line in the strong stroke), the axis labels in the secondary text color, the title in body-strong text (titleSmall)
 // in the primary text color; bars have the control radius at the top; the hover readout is a flyout.
@@ -19,7 +19,7 @@ import imlui.widgets.surface;
 
 export namespace imlui::fluent {
 
-/// Draws a chart (md::chart's parameters).
+/// Draws a chart (Skin::chart's parameters).
 void chart(const Look& look, const char* id, const std::vector<float>& values, const ChartOptions& o);
 /// The size of chart() with the same options: widgets::chartSize (320dp x 160dp natural).
 [[nodiscard]] ImVec2 chartSize(const Look& look, const ChartOptions& o);

@@ -235,22 +235,22 @@ using luaui::Node;
 
 namespace {
 
-/// Restores the Material widgets' own stacks (widgets::pushSurface, md::beginCard, widgets::beginInert) to their depth before an
-/// element rendered, when an error unwinds its render: luaui::renderProtected recovers the ImGui stacks, but not these,
-/// and a stale surface would color what renders after it (widgets::surfaceColor) for the rest of the frame.
-class MaterialStacksGuard {
+/// Restores the widgets' own stacks (widgets::pushSurface, widgets::beginCard, widgets::beginInert) to their depth
+/// before an element rendered, when an error unwinds its render: luaui::renderProtected recovers the ImGui stacks, but
+/// not these, and a stale surface would color what renders after it (widgets::surfaceColor) for the rest of the frame.
+class WidgetStacksGuard {
 public:
-    MaterialStacksGuard() = default;
-    ~MaterialStacksGuard() {
+    WidgetStacksGuard() = default;
+    ~WidgetStacksGuard() {
         if (std::uncaught_exceptions() == m_exceptions) return;
         widgets::restoreSurfaceDepth(m_surfaces);
         widgets::restoreCardDepth(m_cards);
         widgets::restoreInertDepth(m_inert);
     }
-    MaterialStacksGuard(const MaterialStacksGuard&) = delete;
-    MaterialStacksGuard& operator=(const MaterialStacksGuard&) = delete;
-    MaterialStacksGuard(MaterialStacksGuard&&) = delete;
-    MaterialStacksGuard& operator=(MaterialStacksGuard&&) = delete;
+    WidgetStacksGuard(const WidgetStacksGuard&) = delete;
+    WidgetStacksGuard& operator=(const WidgetStacksGuard&) = delete;
+    WidgetStacksGuard(WidgetStacksGuard&&) = delete;
+    WidgetStacksGuard& operator=(WidgetStacksGuard&&) = delete;
 
 private:
     std::size_t m_surfaces = widgets::surfaceDepth();
@@ -432,7 +432,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
         return false;
     }
     const ImGuiID id = imguiId(key);
-    const MaterialStacksGuard stacks;
+    const WidgetStacksGuard stacks;
     const scroll_link::Level linkLevel; // a TopAppBar's link to the view below it closes with its parent
     ImGui::PushOverrideID(id); // what imguiId(key) is, without hashing it again
     const bool disabled = n.has(luaui::keys::enabled) && !n.boolean(luaui::keys::enabled, true);

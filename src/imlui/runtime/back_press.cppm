@@ -3,7 +3,7 @@
 //
 //   1. a shortcut("AppBack", fn) the app bound takes it before anything else (ui.shortcut, at the start of the frame);
 //   2. while the tree renders, the top-most surface that closes on Escape closes: a Dialog (widgets::modalCloseRequested),
-//      a ModalNavigationDrawer (md::beginModalDrawer), a BottomSheet (widgets::beginBottomSheetWindow), each through
+//      a ModalNavigationDrawer (widgets::beginModalDrawerWindow), a BottomSheet (widgets::beginBottomSheetWindow), each through
 //      dismissPressed(), with the same conditions as for
 //      Escape (no popup over it, not inert), and not while a text field is being typed in;
 //   3. at the end of the frame (finishFrame(), the host calls it after the tree and the overlays): an active text

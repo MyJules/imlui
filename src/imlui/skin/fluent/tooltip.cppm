@@ -3,7 +3,7 @@
 // 12dp x 5dp padding (7dp below: Fluent's 11/4/6 plus its 1dp border; and half caption1's leading), caption text
 // (bodySmall, Fluent's caption1, 12dp) in neutralForeground1, wrapping at Tooltip's 240dp maximum width. The
 // `inverted` appearance is the same tooltip in neutralBackgroundStatic (dark in both themes) with
-// neutralForegroundStaticInverted (white) text. When it shows is md::tooltip's: on hover after ImGui's tooltip delay,
+// neutralForegroundStaticInverted (white) text. When it shows is Skin::tooltip's: on hover after ImGui's tooltip delay,
 // also over a disabled item, never inside an inert scope (an exiting element).
 export module imlui.skin.fluent.tooltip;
 
@@ -22,7 +22,7 @@ import imlui.widgets.theme_access;
 
 export namespace imlui::fluent {
 
-/// A tooltip for the last item (md::tooltip's parameters), in `appearance`.
+/// A tooltip for the last item (Skin::tooltip's parameters), in `appearance`.
 void tooltip(const Look& look, std::string_view s, TooltipAppearance appearance);
 
 /// The tooltip's fill and text colors in `appearance`.
@@ -52,7 +52,7 @@ TooltipColors tooltipColors(const Colors& c, TooltipAppearance appearance) {
 }
 
 void tooltip(const Look& look, std::string_view s, TooltipAppearance appearance) {
-    if (widgets::inertDepth() != 0 || s.empty()) return; // inside an exiting element (see md::tooltip)
+    if (widgets::inertDepth() != 0 || s.empty()) return; // inside an exiting element (see Skin::tooltip)
     if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
         // Hovered but the tooltip delay hasn't passed: keep frames coming until it shows.
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) requestFrameAfter(0.1);

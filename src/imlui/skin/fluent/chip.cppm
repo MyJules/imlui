@@ -10,7 +10,7 @@
 //
 // A selected filter chip shows no check (the selected fill shows it); its leading icon, when it has one, stays.
 // Height: controlHeight. Width (v9's medium tag): 7dp (paddingX / 2 + 1dp), the icon and 4dp (`gap` / 2), the label in
-// body1 with 2dp on each side, 7dp. The control radius. md::chip's behavior: it reports clicks, and the element
+// body1 with 2dp on each side, 7dp. The control radius. Skin::chip's behavior: it reports clicks, and the element
 // decides what a click toggles.
 //
 // dismissible -> v9's InteractionTagSecondary after the primary part: its own button, square corners on its left,
@@ -37,7 +37,7 @@ export namespace imlui::fluent {
 /// v9's tag appearances imlui's chips draw with.
 enum class TagAppearance { Filled, Outline };
 
-/// A chip (md::chip's parameters); reports a click on it and, `dismissible`, its dismissal.
+/// A chip (Skin::chip's parameters); reports a click on it and, `dismissible`, its dismissal.
 ChipResult chip(const Look& look, const char* label, bool selected, ChipVariant variant, std::string_view leadingIcon,
                 bool dismissible);
 /// The size chip() takes with the same arguments.

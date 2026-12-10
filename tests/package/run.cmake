@@ -5,7 +5,8 @@
 # embedded read their source folders) and IMLUI_EXIT_AFTER_FRAMES (exit code 1 on a script error). Fails unless it
 # exits with 0 and logged no error. With imlui added from source (subdirectory, fetchcontent), the consumer's own
 # GoogleTest executable (consumer_gtest, linking imlui::gtest_main) must run and pass too. In every mode
-# consumer_skins, consumer_material and consumer_fluent (the skins and icon packs a program links) must exit with 0.
+# consumer_skins, consumer_material, consumer_fluent and consumer_plain (the skins and icon packs a program links) must
+# exit with 0.
 # With imlui added by add_subdirectory or find_package, the consumer is also configured with IMLUI_CONSUMER_UNCHOSEN
 # (a program that links imlui::imlui and chooses no skin), in a folder of its own: the configure must fail, naming it.
 # With find_package, unchosen_subdir/ (imlui found in a subdirectory, a program there that chooses none) must fail too.
@@ -93,9 +94,9 @@ foreach(level error critical)
     endif()
 endforeach()
 
-# The skins and icon packs of a program that chooses both (Fluent first), of a Material-only one and of a Fluent-only
-# one (skins_check.cpp).
-foreach(check consumer_skins consumer_material consumer_fluent)
+# The skins and icon packs of a program that chooses both (Fluent first), of a Material-only one, of a Fluent-only one
+# and of one with the app's own skin alone (skins_check.cpp).
+foreach(check consumer_skins consumer_material consumer_fluent consumer_plain)
     execute_process(COMMAND ${build}/out/${check} WORKING_DIRECTORY ${build}/out RESULT_VARIABLE result
                     OUTPUT_VARIABLE out ERROR_VARIABLE out TIMEOUT 90)
     message("${out}")

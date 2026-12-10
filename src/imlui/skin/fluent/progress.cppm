@@ -1,4 +1,4 @@
-// Fluent progress: Fluent UI React v9's ProgressBar and Spinner, for md::progress and md::circularProgress (same
+// Fluent progress: Fluent UI React v9's ProgressBar and Spinner, for Skin::progress and Skin::circularProgress (same
 // parameters: `fraction` < 0 is indeterminate).
 //
 //   progress         -> a 2dp neutralBackground6 track (v9's medium thickness) with the compoundBrandBackground bar
@@ -26,11 +26,11 @@ import imlui.widgets.common;
 
 export namespace imlui::fluent {
 
-/// A progress bar (md::progress's parameters).
+/// A progress bar (Skin::progress's parameters).
 void progress(const Look& look, float fraction, float width);
 /// The size progress() takes with `width` (0: the natural 240dp).
 [[nodiscard]] ImVec2 progressSize(const Look& look, float width);
-/// A progress ring (md::circularProgress's parameters; `thickness` in dp).
+/// A progress ring (Skin::circularProgress's parameters; `thickness` in dp).
 /// `thickness` in dp; 0 or less (a CircularProgress or BusyIndicator without one): spinnerThicknessDp.
 void circularProgress(const Look& look, float fraction, float diameter, float thickness);
 /// The size circularProgress() takes with `diameter` (0 or less: 32dp).

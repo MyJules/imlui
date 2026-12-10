@@ -5,7 +5,7 @@
 //   filled             -> v9's `filled-alternative`: neutralBackground2 and a `shadow4`, no stroke
 //   outlined           -> v9's `outline`: no fill of its own (the surface it is on), a neutralStroke1 stroke, no shadow
 //
-// A `color` replaces the fill; `rounding` (dp) replaces the control radius. The card is md::beginCard's child window
+// A `color` replaces the fill; `rounding` (dp) replaces the control radius. The card is Skin::beginCard's child window
 // with these colors, so its sizes (widgets::cardSize: 320dp natural width, the content plus the padding), its card stack
 // (widgets::cardDepth, what the renderer restores after an error) and its surface push are Material's. The shadow is drawn
 // in the parent's draw list before the child begins (under the child's window), with the height widgets::endCard() recorded
@@ -28,7 +28,7 @@ import imlui.widgets.surface;
 
 export namespace imlui::fluent {
 
-/// Begins a card (md::beginCard's parameters); pair with endCard(), also when it returns false.
+/// Begins a card (Skin::beginCard's parameters); pair with endCard(), also when it returns false.
 bool beginCard(const Look& look, const char* id, CardVariant variant, float width, float padding, float height,
                std::optional<Color> color, float rounding);
 void endCard(const Look& look);

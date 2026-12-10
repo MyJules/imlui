@@ -118,8 +118,8 @@ public:
     // ======== end (A) ========
 
     // ======== (B) inputs ========
-    // textField, spinBox, dropdown, colorField, calendar, datePopup, timePopup (composites: drawn whole, not through
-    // md::)
+    // textField, spinBox, dropdown, colorField, calendar, datePopup, timePopup (composites: drawn whole, with the
+    // core's shared behaviour, imlui.widgets)
     TextFieldResult textField(const char* id, std::string& value, const TextFieldOptions& o) const override;
     [[nodiscard]] ImVec2 textFieldSize(const TextFieldOptions& o) const override;
     bool spinBox(const char* id, double* v, double vmin, double vmax, double step, int decimals, std::string_view label,

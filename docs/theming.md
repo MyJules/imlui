@@ -41,7 +41,7 @@ theme {
 | `colors` | `{ role = color }` | — | Overrides generated roles. Values are [color specs](#color-specs); role names refer to the scheme generated from this table's `seed`/`dark` (before any overrides). An unknown role or invalid color reports an error. |
 | `imgui` | `{ ImGuiColName = color }` | — | Raw ImGui color overrides by name (`"WindowBg"`, `"Text"`, ...), applied after the preset. Values are [color specs](#color-specs), with roles from this table's generated scheme. An unknown name or invalid color reports an error. |
 | `style` | `{ Field = n \| {x, y} }` | — | Raw `ImGuiStyle` overrides, applied after the preset. An unknown field or a value out of range (below) reports an error. |
-| `fonts` | `{ key = resource name }` | Roboto | The type scale's faces, named fonts and glyph fallbacks. See [Fonts](#fonts). |
+| `fonts` | `{ key = resource name }` | the design's faces (Material's Roboto) | The type scale's faces, named fonts and glyph fallbacks. See [Fonts](#fonts). |
 | `icons` | `{ name = icon name }` | none | The app's icon aliases: a plain icon name -> the name it draws, plain or qualified (`{ close = "dismiss", back = "material:arrow_back" }`), looked up before the icon packs (see [Icons](#icons)). A key that isn't a plain name or a value that isn't an icon name reports an error (`theme.icons.close: expected an icon name ...`) and is left out. |
 
 The table fields (`tokens`, `shape`, `colors`, `imgui`, `style`, `fonts`) must be tables: another value reports an
@@ -101,10 +101,11 @@ theme { design = "fluent", dark = false, seed = "#7E3BD8" } -- a brand ramp of t
 ```
 
 **Which skins an app has** is decided when it is built, and every app decides: there is no default. Its CMake lists
-the skins it draws with, and only those are registered. Fluent is an *add-on skin*: its code and its fonts (Selawik)
-are in a target of their own, `imlui::skin_fluent`, which an app links only when it chooses it, so an app that draws
-with Material alone doesn't carry them (an Android app's library and APK stay smaller, and stay so as more skins are
-added). Material is chosen the same way (its code is still part of the library for now). Each skin draws with an
+the skins it draws with, and only those are registered. Every skin is an *add-on skin*: its code and its fonts are
+in a target of their own, Material's in `imlui::skin_material` (with Roboto), Fluent's in `imlui::skin_fluent` (with
+Selawik), which an app links only when it chooses it, so an app that draws with one doesn't carry the other (an
+Android app's library and APK stay smaller, and stay so as more skins are added). The library itself has no look and
+no fonts of its own. Each skin draws with an
 [icon pack](#icons), an add-on too, which comes with it: Material's is `material` (Material Icons), Fluent's `fluent`
 (Fluent UI System Icons).
 
@@ -148,15 +149,16 @@ that frame. `themeState` works too (`themeState { design = "material" }`).
 Besides its skin, a design brings defaults for the parts of the theme it changes: a seed (Material's `#6750A4`,
 Fluent's brand blue), its tokens, its type ramp, its text faces, its icons and its mapping of ImGui's own style. A
 theme's own values still win over them (`seed`, `tokens`, `fonts`, `style`, `imgui`). A design registered with a skin
-alone takes Material's.
+alone takes the default design's.
 
-Material and Fluent are peers: each design's data lives in its own folder, `src/imlui/skin/material/`
-(`material::design()`, module `imlui.skin.material.design`: Material 3's tokens and type scale, the seed, the built-in
-Roboto faces, the name of its icon pack and its ImGui style) and `src/imlui/skin/fluent/` (`fluent::design()`, with the
-skin's own manifest of fonts, `resources.lua`). The icon packs have folders of their own, `src/imlui/icons/material/`
-and `src/imlui/icons/fluent/`. The theme layer knows only the name `"material"`, the default and the design an unknown
-name falls back to. A skin's *controls* fall back to Material's too (the `Skin` base class draws Material's controls),
-but a design's *data* has no fallback.
+Material and Fluent are peers: each skin, with its controls and its design's data, lives in its own folder,
+`src/imlui/skin/material/` (`MaterialSkin`, the `md::` controls, and `material::design()`, module
+`imlui.skin.material.design`: Material 3's tokens and type scale, the seed, the Roboto faces, the name of its icon pack
+and its ImGui style) and `src/imlui/skin/fluent/` (`FluentSkin` and `fluent::design()`), each with its own manifest of
+fonts, `resources.lua`. The icon packs have folders of their own, `src/imlui/icons/material/` and
+`src/imlui/icons/fluent/`. The core knows no design by name: an unknown name falls back to the app's default design,
+the first skin its build chose. A skin of your own usually derives from `MaterialSkin` or `FluentSkin`, and keeps that
+skin's controls where it overrides none ([Writing a skin](extending.md#skins)).
 
 ### The Fluent design
 
@@ -180,9 +182,9 @@ styles (`react-button`'s Button, `react-input`'s Input, `react-tabster`'s focus 
 `react-motion-components-preview` and the components' `*Motion` and `*.styles.ts` files).
 
 **Fonts and icons.** Fluent draws text with **Selawik** Regular and Semibold (the Medium weight: titles, labels),
-Microsoft's open-source stand-in for Segoe UI with its metrics (SIL OFL 1.1), and icons with **Fluent UI System
-Icons** Regular (MIT, its icon pack `fluent`), both bundled with the library (`imlui:/fonts/`). A face the theme sets
-in `fonts` wins over Selawik, each face on its own. Under Fluent, a name its pack has (Fluent's own names: `home`,
+Microsoft's open-source stand-in for Segoe UI with its metrics (SIL OFL 1.1), and icons with **Fluent UI System Icons**
+Regular (MIT, its icon pack `fluent`), bundled with the Fluent skin and its pack (`imlui:/fonts/`). A face the theme
+sets in `fonts` wins over Selawik, each face on its own. Under Fluent, a name its pack has (Fluent's own names: `home`,
 `settings`, `search`, `add`, `dismiss`, `checkmark`, `chevron_down`, ...; see [Icons](#icons)) draws the Fluent glyph;
 any other name draws with the app's other icon packs (Material Icons when it links it), unless the theme's `icons` map
 gives the app's name a Fluent one. Material always uses the theme's fonts and its own pack first.
@@ -666,15 +668,17 @@ stays crisp at any zoom and DPI scale, up to the 512-pixel limit below. In C++, 
 (`imlui.theme.typography`) gives every style that size while it lives. On a canvas, `p:scale` draws `p:text` larger,
 rasterized at its size too ([transforms](elements.md#canvas-transforms)).
 
-Final pixel size = size × `fontScale` × DPI scale, at most 512 pixels (`maxTextPixels`, ImGui's own limit for a
-pushed font: text measured or drawn with an explicit size keeps to it too). The limit keeps the largest glyph inside
-ImGui's 8192-pixel font atlas: a font's glyphs may be at most 8 em wide or tall, or 14 em by 4 (Arabic fonts have a
-ligature 12 em long), and `checkFont` rejects a font with a larger one (see [Fonts](#fonts)). So one is at most 4096
-pixels, or 7168 by 2048, where a glyph larger than the atlas would abort the program ("Out of texture memory"). Very large text with many distinct glyphs in one frame can still fill
-the atlas; ImGui frees sizes no longer drawn (two frames unused, when the atlas needs room). Each whole-pixel size
-drawn is baked once: a `size` that animates bakes the sizes it passes through, freed when it settles. ImGui (since 1.92) rasterizes glyphs on demand at each size, so one
-font file per weight covers everything. If a Roboto file is missing, a warning is logged and ImGui's default font
-is used. A theme can replace both faces with the app's own typeface (see [Fonts](#fonts)).
+Final pixel size = size × `fontScale` × DPI scale, at most 512 pixels (`maxTextPixels`, ImGui's own limit for a pushed
+font: text measured or drawn with an explicit size keeps to it too). The limit keeps the largest glyph inside ImGui's
+8192-pixel font atlas: a font's glyphs may be at most 8 em wide or tall, or 14 em by 4 (Arabic fonts have a ligature 12
+em long), and `checkFont` rejects a font with a larger one (see [Fonts](#fonts)). So one is at most 4096 pixels, or 7168
+by 2048, where a glyph larger than the atlas would abort the program ("Out of texture memory"). Very large text with
+many distinct glyphs in one frame can still fill the atlas; ImGui frees sizes no longer drawn (two frames unused, when
+the atlas needs room). Each whole-pixel size drawn is baked once: a `size` that animates bakes the sizes it passes
+through, freed when it settles. ImGui (since 1.92) rasterizes glyphs on demand at each size, so one font file per weight
+covers everything. The faces come with the design (Roboto with the Material skin, Selawik with the Fluent skin); if one
+is missing, a warning is logged and the app's default design's face, or else ImGui's own default font, is used. A theme
+can replace both faces with the app's own typeface (see [Fonts](#fonts)).
 
 ## Fonts
 
@@ -698,7 +702,7 @@ theme {
 
 | Key | Meaning |
 |---|---|
-| `regular`, `medium` | Replace Roboto Regular / Medium (under Fluent, Selawik Regular / Semibold) for every text style of that weight, app-wide. Unset: the design's face. |
+| `regular`, `medium` | Replace the design's faces, Roboto Regular / Medium under Material (Selawik Regular / Semibold under Fluent, carried by each skin), for every text style of that weight, app-wide. Unset: the design's face. |
 | `fallback` | Fonts merged, in order, into every text font (the type-scale faces, built-in or not, and the named fonts), for the glyphs it lacks: other scripts, symbols. The icon font is separate and unaffected. A list runs to its largest index: an entry that isn't a name (a `nil` too) is reported, and the names after it still count. |
 | any other key | A **named font**, drawn by elements with `font = "<key>"` (`Text`, `Label`, `Button`), by `p:text(..., style, font)` in a Canvas and measured by `textSize(text, style, font)`, at the size of their text style. `"regular"` and `"medium"` name the type-scale faces. |
 
@@ -710,7 +714,8 @@ theme {
   (`../../x.ttf`) or a value that isn't a string is reported in the error overlay
   (`theme.fonts.regular: font 'app:/fonts/Inter.ttf' not found`,
   `theme.fonts.mono: font 'app:/fonts/Mono.ttf' is damaged: table 'glyf' lies outside the file`). The type-scale
-  face then stays Roboto, a named font draws in its style's face, and a missing fallback is left out. Fonts are
+  face then stays the built-in one (the app's default design's: Roboto in an app whose first skin is Material; with
+  none, ImGui's own default font), a named font draws in its style's face, and a missing fallback is left out. Fonts are
   checked before they reach ImGui (a truncated or garbled file would otherwise abort the program inside its font
   parser); see `imlui.theme.font_check` in [Architecture](architecture.md#resources).
 - **System fonts.** A font installed with the OS is named `system:/fonts/<file>` (`"system:/fonts/segoeui.ttf"`,
@@ -864,7 +869,7 @@ and shows a focus rectangle for keyboard focus (see [The Fluent design](#the-flu
   buttons, tabs, list items and expanders, navigation items (drawer, bar, rail), checkboxes, radio buttons, switches,
   the color field and the snackbar's action ripple; a slider's handle keeps its uniform 10% pressed layer, and menu
   rows ImGui's 10% pressed fill. imlui has no reduced-motion setting yet, so the ripple always plays. C++:
-  `md::drawStateLayer` (`imlui.widgets.state_layer`).
+  `md::drawStateLayer` (`imlui.skin.material.state_layer`).
 - **Disabled.** `enabled = false` wraps the element in `ImGui::BeginDisabled()`. Widgets detect this and use the
   Material disabled colors instead of ImGui's global alpha: **containers at 12%** and **content at 38%** of
   `onSurface`. Elevation shadows are dropped. With the `material` preset, ImGui's own `DisabledAlpha` is also set

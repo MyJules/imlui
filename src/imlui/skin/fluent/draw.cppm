@@ -1,9 +1,9 @@
 // Fluent control drawing: a control's background (fill, stroke, an input's bottom edge), an input's accent underline,
 // the keyboard focus rectangle, and the icon + label content of a control.
 //
-// The neutral drawing helpers are md::'s (imlui.widgets.common: fillRoundRect, strokeRoundRect, hLine, drawText,
-// textTop, drawIcon, measure, itemWidth, itemDisabled, visibleLabel, animate): they decide no look, and they cull to
-// the clip rect. Use them; don't add Fluent copies.
+// The neutral drawing helpers are the core's (imlui.widgets.common: draw::fillRoundRect, strokeRoundRect, hLine,
+// drawText, textTop, drawIcon, measure; layout::itemWidth; widgets::itemDisabled, visibleLabel; motion::animate): they
+// decide no look, and they cull to the clip rect. Use them; don't add Fluent copies.
 export module imlui.skin.fluent.draw;
 
 import std;

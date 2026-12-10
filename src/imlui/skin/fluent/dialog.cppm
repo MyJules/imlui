@@ -11,7 +11,7 @@
 // included), drawn and inert meanwhile (beginDialog() returns true: the content still renders); the backdrop fades
 // out with it (DialogBackdropMotion: durationGentle, curveEasyEase). Then the popup closes.
 //
-// Everything else is md::beginDialog's: `*open` drives the popup, Escape closes the top-most popup only, the content
+// Everything else is Skin::beginDialog's: `*open` drives the popup, Escape closes the top-most popup only, the content
 // renders in a shrink-to-fit layout box at least as wide as the title, and the dialog pushes its fill as the surface.
 export module imlui.skin.fluent.dialog;
 
@@ -33,7 +33,7 @@ import imlui.text.text;
 
 export namespace imlui::fluent {
 
-/// Opens/closes a dialog driven by `*open` (md::beginDialog's parameters). Returns true while its content should be
+/// Opens/closes a dialog driven by `*open` (Skin::beginDialog's parameters). Returns true while its content should be
 /// rendered, also while it exits after `*open` turned false (its items inert); then call endDialog().
 bool beginDialog(const Look& look, const char* title, bool* open, float width, std::string_view heroIcon);
 void endDialog(const Look& look);

@@ -1,5 +1,5 @@
 // Fluent list rows and expanders: a list row (WinUI's ListViewItem; Fluent 2's ListItem leaves its look to its
-// content) and Fluent 2's AccordionHeader, for md::listItem and md::expander.
+// content) and Fluent 2's AccordionHeader, for Skin::listItem and Skin::expander.
 //
 // A list row is a subtle item: transparent at rest, a subtle fill on hover and press, inside the row
 // (plateInsetX/plateInsetY from its edges, the control radius). Selected, subtleBackgroundSelected and a brand pill
@@ -31,12 +31,12 @@ import imlui.widgets.common;
 
 export namespace imlui::fluent {
 
-/// Draws a list row (md::listItem's parameters); returns whether it was clicked.
+/// Draws a list row (Skin::listItem's parameters); returns whether it was clicked.
 bool listItem(const Look& look, const char* id, const ListItemOptions& o);
 /// The size listItem() takes with the same options.
 [[nodiscard]] ImVec2 listItemSize(const Look& look, const ListItemOptions& o);
 
-/// Draws an expander header (md::expander's parameters); toggles `*open` and returns true when clicked.
+/// Draws an expander header (Skin::expander's parameters); toggles `*open` and returns true when clicked.
 bool expander(const Look& look, const char* id, std::string_view title, std::string_view supporting, bool* open,
               float width);
 /// The size expander() takes with the same `supporting` and `width`.

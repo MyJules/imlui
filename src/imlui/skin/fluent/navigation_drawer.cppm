@@ -1,4 +1,4 @@
-// Fluent modal navigation drawer: Fluent 2's NavDrawer as an OverlayDrawer, for md::beginModalDrawer/endModalDrawer.
+// Fluent modal navigation drawer: Fluent 2's NavDrawer as an OverlayDrawer, for Skin::beginModalDrawer/endModalDrawer.
 //
 // Over the main viewport, the backdrop (backgroundOverlay) dims the app; the pane, NavDrawer's neutralBackground4 with
 // OverlayDrawer's `shadow64` and square corners (a drawer has no radius, and its transparent border no visible edge),
@@ -24,7 +24,7 @@ import imlui.widgets.surface;
 
 export namespace imlui::fluent {
 
-/// Begins the overlay pane (md::beginModalDrawer's parameters); returns true while its contents should be rendered,
+/// Begins the overlay pane (Skin::beginModalDrawer's parameters); returns true while its contents should be rendered,
 /// then call endModalDrawer().
 bool beginModalDrawer(const Look& look, const char* id, bool* open, float width);
 void endModalDrawer();

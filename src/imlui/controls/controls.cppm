@@ -1,6 +1,6 @@
 // The controls' vocabulary: the variants, options and results a control is drawn with, whatever the skin. The Skin
-// interface (imlui.skin.base) takes and returns these, the elements hold them, and each skin's widgets (md:: for
-// Material, fluent:: for Fluent) draw them. Their Lua names are in imlui.ui.enum_names.
+// interface (imlui.skin.base) takes and returns these, the elements hold them, and each skin's widgets (the add-on
+// skins': Material's, Fluent's, an app's) draw them. Their Lua names are in imlui.ui.enum_names.
 //
 // Below the widgets and the skins (both import it), so it decides no look and imports nothing that draws.
 export module imlui.controls;

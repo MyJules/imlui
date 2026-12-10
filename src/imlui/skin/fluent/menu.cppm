@@ -1,5 +1,5 @@
-// Fluent menus: Fluent 2's Menu (MenuPopover, MenuList, MenuItem, MenuDivider), for md::menuItem,
-// md::beginMenu/endMenu and md::beginAnchoredMenu/endAnchoredMenu.
+// Fluent menus: Fluent 2's Menu (MenuPopover, MenuList, MenuItem, MenuDivider), for Skin::menuItem,
+// Skin::beginMenu/endMenu and Skin::beginAnchoredMenu/endAnchoredMenu.
 //
 // The flyout (MenuPopover): neutralBackground1, the control radius (borderRadiusMedium), no visible border, a
 // `shadow16`, 4dp padding above and below the rows (no side padding: the rows are the menu's width, like md's, and
@@ -57,15 +57,15 @@ import imlui.widgets.menu;
 
 export namespace imlui::fluent {
 
-/// Draws a menu row (md::menuItem's options); returns whether it was chosen.
+/// Draws a menu row (Skin::menuItem's options); returns whether it was chosen.
 bool menuItem(const Look& look, const char* id, const MenuItemOptions& o);
-/// Begins a menu-bar menu or a submenu with the flyout style (md::beginMenu's parameters); endMenu() after it
+/// Begins a menu-bar menu or a submenu with the flyout style (Skin::beginMenu's parameters); endMenu() after it
 /// returned true.
 bool beginMenu(const Look& look, const char* label, float minWidth);
-/// Begins a split submenu row (md::beginSplitMenu's parameters); endMenu() after it returned `open`.
+/// Begins a split submenu row (Skin::beginSplitMenu's parameters); endMenu() after it returned `open`.
 SplitMenuResult beginSplitMenu(const Look& look, const char* label, float minWidth);
 void endMenu();
-/// Begins a flyout anchored to [a, b] (md::beginAnchoredMenu's parameters); endAnchoredMenu() after it returned true.
+/// Begins a flyout anchored to [a, b] (Skin::beginAnchoredMenu's parameters); endAnchoredMenu() after it returned true.
 bool beginAnchoredMenu(const Look& look, const char* popupId, ImVec2 a, ImVec2 b, float minWidth);
 void endAnchoredMenu();
 

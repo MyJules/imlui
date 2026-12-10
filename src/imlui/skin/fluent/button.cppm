@@ -31,7 +31,7 @@ import imlui.widgets.common;
 
 export namespace imlui::fluent {
 
-/// Draws a button (md::button's parameters); returns whether it was clicked.
+/// Draws a button (Skin::button's parameters); returns whether it was clicked.
 bool button(const Look& look, const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName);
 /// The size button() takes with the same arguments, without drawing it.
 [[nodiscard]] ImVec2 buttonSize(const Look& look, const char* label, ButtonVariant variant, ImVec2 size,

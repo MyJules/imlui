@@ -1,4 +1,4 @@
-// Fluent bottom sheet, for md::beginBottomSheet/endBottomSheet. Fluent 2 web has no bottom sheet: this is v9's
+// Fluent bottom sheet, for Skin::beginBottomSheet/endBottomSheet. Fluent 2 web has no bottom sheet: this is v9's
 // OverlayDrawer at position "bottom", with the grabber of Fluent 2's mobile BottomSheet.
 //
 // Over the main viewport, the backdrop (backgroundOverlay) dims the app; the pane, neutralBackground1 with `shadow64`
@@ -23,7 +23,7 @@ import imlui.widgets.navigation_drawer;
 
 export namespace imlui::fluent {
 
-/// Begins the bottom pane (md::beginBottomSheet's parameters); returns true while its contents should be rendered,
+/// Begins the bottom pane (Skin::beginBottomSheet's parameters); returns true while its contents should be rendered,
 /// then call endBottomSheet().
 bool beginBottomSheet(const Look& look, const char* id, bool* open, const BottomSheetOptions& o);
 void endBottomSheet();

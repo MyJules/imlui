@@ -1,6 +1,6 @@
-// Fluent inputs: Fluent UI React v9's Field with an Input, Textarea, SpinButton or Dropdown, for md::textField,
-// md::spinBox, md::dropdown and md::colorField. Same items, IDs, editing, callbacks and return values as the md::
-// widgets; only the look and the metrics are Fluent's:
+// Fluent inputs: Fluent UI React v9's Field with an Input, Textarea, SpinButton or Dropdown, for Skin::textField,
+// Skin::spinBox, Skin::dropdown and Skin::colorField. Same items, IDs, editing, callbacks and return values as the
+// Material skin's (the core's shared input behaviour, imlui.widgets); only the look and the metrics are Fluent's:
 //
 //   the field  -> v9's Field (vertical): the label (body1, neutralForeground1) above the control, 2dp above and 4dp
 //                 below its 20dp line; the hint below it (caption1, neutralForeground3, 2dp above its 16dp line); with
@@ -32,7 +32,7 @@
 //   colorField -> a Dropdown showing a swatch and the hex value; its flyout holds ImGui's color picker and a Fluent hex
 //                 text box.
 //
-// `outlined` (Material's variant) doesn't change the Fluent look. Natural widths are the md:: widgets' (280, 200,
+// `outlined` (Material's variant) doesn't change the Fluent look. Natural widths are the Material skin's (280, 200,
 // 240dp), so a layout keeps its widths across designs.
 export module imlui.skin.fluent.inputs;
 
@@ -65,29 +65,29 @@ inline constexpr float listboxPadding = 4.0f;    ///< a combo box's listbox padd
 inline constexpr float listboxRowGap = 2.0f;     ///< between its rows (v9's spacingHorizontalXXS)
 inline constexpr float swatchInset = 6.0f;       ///< a color field's swatch inset from the box's top and bottom
 inline constexpr float pickerPadding = 16.0f;    ///< the color flyout's padding
-inline constexpr float pickerWidth = 240.0f;     ///< the color picker's width (md::colorField's)
+inline constexpr float pickerWidth = 240.0f;     ///< the color picker's width (Skin::colorField's)
 /// The focus underline's durations, seconds: v9's durationNormal growing in, durationUltraFast shrinking out.
 inline constexpr float underlineGrowSeconds = 0.2f, underlineShrinkSeconds = 0.05f;
 
-/// md::textField's parameters: a Fluent text box.
+/// Skin::textField's parameters: a Fluent text box.
 TextFieldResult textField(const Look& look, const char* id, std::string& value, const TextFieldOptions& o);
 /// The size textField() takes with the same options.
 [[nodiscard]] ImVec2 textFieldSize(const Look& look, const TextFieldOptions& o);
 
-/// md::spinBox's parameters: a Fluent number box with inline spin buttons. Returns whether the value changed.
+/// Skin::spinBox's parameters: a Fluent number box with inline spin buttons. Returns whether the value changed.
 bool spinBox(const Look& look, const char* id, double* v, double vmin, double vmax, double step, int decimals,
              std::string_view label, float width, bool outlined, const FieldOptions& field);
 /// The size spinBox() takes with the same label, width and field options.
 [[nodiscard]] ImVec2 spinBoxSize(const Look& look, std::string_view label, float width, bool outlined,
                                  const FieldOptions& field);
 
-/// md::dropdown's parameters: a Fluent combo box. Returns whether `*current` changed.
+/// Skin::dropdown's parameters: a Fluent combo box. Returns whether `*current` changed.
 bool dropdown(const Look& look, const char* id, const std::vector<std::string>& items, int* current,
               const DropdownOptions& o, const std::vector<std::string>& icons);
 /// The size dropdown() takes with the same options.
 [[nodiscard]] ImVec2 dropdownSize(const Look& look, const DropdownOptions& o);
 
-/// md::colorField's parameters: a Fluent color drop-down. Returns whether `*c` changed.
+/// Skin::colorField's parameters: a Fluent color drop-down. Returns whether `*c` changed.
 bool colorField(const Look& look, const char* id, Color* c, std::string_view label, bool alpha, float width,
                 const FieldOptions& field);
 /// The size colorField() takes with the same color, label, width and field options.

@@ -1,4 +1,4 @@
-// Fluent divider: a 1dp neutralStroke2 line across `width` (0: the available width), with md::divider's insets and
+// Fluent divider: a 1dp neutralStroke2 line across `width` (0: the available width), with Skin::divider's insets and
 // size. Inside a menu (a popup window but a modal: a menu, a submenu, a dropdown) it is Fluent 2's MenuDivider: the
 // line runs across the whole menu, its sides included, with 4dp and the menu list's 2dp gap above and below it (11dp
 // with the rows' half gaps: the line 5dp from the top), and the insets don't apply.
@@ -15,7 +15,7 @@ import imlui.text.text;
 
 export namespace imlui::fluent {
 
-/// Draws a divider (md::divider's parameters: insets in dp, `width` 0 for the available width).
+/// Draws a divider (Skin::divider's parameters: insets in dp, `width` 0 for the available width).
 void divider(const Look& look, float insetStart, float insetEnd, float width);
 /// The size of divider() `width` wide: 1dp high (in a menu, menuDividerHeight).
 [[nodiscard]] ImVec2 dividerSize(const Look& look, float width);

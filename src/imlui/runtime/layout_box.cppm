@@ -1,7 +1,7 @@
 // The layout box: the space a parent gives its children, as a stack of boxes in screen coordinates. Constraints go
 // down: a container that gives its children less than the ImGui window's content region (a fixed-width Column, a
 // share of a Row, a Grid cell) pushes a box, and everything that sizes, aligns or wraps by "the available width"
-// (resolveSize through Frame::resolvedWidth() and layout::itemWidth(), text::text's align and wrap, md::divider, a
+// (resolveSize through Frame::resolvedWidth() and layout::itemWidth(), text::text's align and wrap, a skin's divider, a
 // Column's `align`) reads availableWidth() instead of ImGui::GetContentRegionAvail().
 //
 // A box belongs to the ImGui window it was pushed in (and to the frame): in another window (a popup, a child window
@@ -82,7 +82,7 @@ float claimWidth(float natural);
 /// a window that isn't auto-sized, leaves ImGui's per-window defaults alone.
 enum class Mirror { ItemWidthAndWrap, None };
 
-/// Pushes a box until popBox(), for begin/end APIs (md::beginDialog). Prefer BoxScope.
+/// Pushes a box until popBox(), for begin/end APIs (a skin's beginDialog). Prefer BoxScope.
 void pushBox(Box box, Mirror mirror = Mirror::ItemWidthAndWrap);
 void popBox();
 

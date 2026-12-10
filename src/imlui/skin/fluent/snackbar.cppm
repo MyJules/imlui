@@ -17,7 +17,7 @@
 // place (FluentSkin::snackbarTiming(): `t` runs over 400ms each way). v9 first opens the toast's room in the stack
 // (200ms) and closes it after the fade: a lone floating toast has no neighbours to push, so that phase is left out.
 //
-// md::snackbar's behavior otherwise: `t` fades it, it returns whether the action or the close button was clicked;
+// Skin::snackbar's behavior otherwise: `t` fades it, it returns whether the action or the close button was clicked;
 // the width comes from the content (the wider of the title and the body) within 344-672dp, at most the viewport less
 // 16dp on each side (widgets::snackbarWidth), and a title or body wider than its room wraps (widgets::snackbarLines), the toast
 // growing by 20dp (a line) a line from 46dp, and by 6dp more with a body.
@@ -40,7 +40,7 @@ import imlui.widgets.surface;
 
 export namespace imlui::fluent {
 
-/// Draws the snackbar (md::snackbar's parameters); returns whether the action or the close button was clicked.
+/// Draws the snackbar (Skin::snackbar's parameters); returns whether the action or the close button was clicked.
 SnackbarResult snackbar(const Look& look, const SnackbarContent& content, float t);
 
 /// Where the snackbar's parts lie, in pixels from the bar's top-left corner.

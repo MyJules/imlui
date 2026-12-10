@@ -16,7 +16,8 @@ project(imlui_consumer LANGUAGES C CXX)
 # (src/pak/, consumer.pak). Added from source, it also builds its own C++ tests with imlui's GoogleTest
 # (consumer_gtest: imlui::gtest_main). Three small programs check the skins a program links (skins_check.cpp,
 # imlui_set_skins): consumer_skins chooses both, Fluent first (its default design), consumer_material Material only and
-# consumer_fluent Fluent only, each with its skins' icon packs.
+# consumer_fluent Fluent only, each with its skins' icon packs, and consumer_plain the app's own skin (imlui_skin's DIR
+# form: src/skin/, deriving from MaterialSkin) alone.
 #
 #   IMLUI_CONSUMER_OWN_DEPS  ON: the app has its own SDL3 and spdlog (imlui's vendored sources stand in for the app's
 #                            copies), with their upstream target names: SDL3 added before imlui (imlui must use it,
@@ -110,6 +111,15 @@ add_executable(consumer_fluent skins_check.cpp)
 target_link_libraries(consumer_fluent PRIVATE imlui::imlui)
 target_compile_definitions(consumer_fluent PRIVATE CONSUMER_FLUENT_ONLY=1)
 imlui_set_skins(consumer_fluent fluent)
+
+# The app's own skin, in its own folder: one line (the module imlui.skin.plain.linked and the entry
+# imlui::plain::linkedSkin are inferred from the name), linking the Material skin it derives from, drawing with
+# Material's icon pack.
+imlui_skin(plain DIR src/skin ICONS material LINKS imlui::skin_material)
+add_executable(consumer_plain skins_check.cpp)
+target_link_libraries(consumer_plain PRIVATE imlui::imlui)
+target_compile_definitions(consumer_plain PRIVATE CONSUMER_PLAIN_ONLY=1)
+imlui_set_skins(consumer_plain plain)
 
 # A program that chooses no skin: a configure error (the check at the end of the configure, cmake/ImluiSkins.cmake).
 if(IMLUI_CONSUMER_UNCHOSEN)

@@ -1,4 +1,4 @@
-// Fluent tabs: Fluent 2's TabList (size medium, horizontal), for md::tabs. The two Material variants are TabList's two
+// Fluent tabs: Fluent 2's TabList (size medium, horizontal), for Skin::tabs. The two Material variants are TabList's two
 // rectangular appearances:
 //
 //   primary   -> `transparent` (TabList's default): no fill; a hovered or pressed tab shows the pending indicator
@@ -29,7 +29,7 @@ import imlui.widgets.common;
 
 export namespace imlui::fluent {
 
-/// Draws a tab bar (md::tabs' parameters); returns true when the user picked another tab.
+/// Draws a tab bar (Skin::tabs' parameters); returns true when the user picked another tab.
 bool tabs(const Look& look, const char* id, const std::vector<TabInfo>& items, int* current, bool secondary,
           float width);
 /// The size tabs() takes with the same arguments.

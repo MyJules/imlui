@@ -1,5 +1,5 @@
 // What a calendar does, whatever it looks like: which days, months and years it shows and which of them can be picked,
-// its state, and its keyboard. The skins draw it (md::calendar, fluent::calendar) with these.
+// its state, and its keyboard. The skins draw it (Skin::calendar) with these.
 //
 // The days are one tab stop: dayGrid() is an item over all of them that has the keyboard focus, and the focused day
 // moves in it by the arrows (a day, a week), Home and End (the week's first and last day), Page Up and Page Down (a

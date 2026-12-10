@@ -34,7 +34,8 @@ class Skin {
 public:
     virtual ~Skin() = default;
 
-    /// The skin's name (its design's: "material", "fluent"). Informational: the registry selects skins by the name they're registered under.
+    /// The skin's name (its design's: "material", "fluent"). Informational: the registry selects skins by the name
+    /// they're registered under.
     [[nodiscard]] virtual std::string_view name() const = 0;
     /// The icon names the skin's controls draw, each one of its own pack's (Design::iconPack) names (MaterialSkin's:
     /// Material Icons' names). The skin conformance suite checks that its pack has every one and that its controls
@@ -82,7 +83,7 @@ public:
     [[nodiscard]] virtual ImVec2 circularProgressSize(float diameter) const = 0;
     /// A ScrollView's pull-to-refresh indicator (its `onRefresh`), drawn on `dl` centered at `center` (pixels):
     /// `progress` is how far the pull went toward the threshold (1 there, more past it), `spinning` while it refreshes
-    /// (asks for frames). Material 3: a 40dp surfaceContainerHigh disc with a primary arc (md::refreshIndicator).
+    /// (asks for frames). Material 3: a 40dp surfaceContainerHigh disc with a primary arc
     virtual void refreshIndicator(ImDrawList* dl, ImVec2 center, float progress, bool spinning) const = 0;
     /// The refresh indicator's diameter, pixels.
     [[nodiscard]] virtual float refreshIndicatorSize() const = 0;
@@ -121,12 +122,12 @@ public:
                           float width) const = 0;
     [[nodiscard]] virtual ImVec2 expanderSize(std::string_view supporting, float width) const = 0;
     virtual bool menuItem(const char* id, const MenuItemOptions& o) const = 0;
-    /// A menu-bar menu or a submenu (md::beginMenu); endMenu() after it returned true.
+    /// A menu-bar menu or a submenu; endMenu() after it returned true.
     virtual bool beginMenu(const char* label, float minWidth) const = 0;
-    /// A submenu's split row (md::beginSplitMenu); endMenu() after it returned `open`.
+    /// A submenu's split row; endMenu() after it returned `open`.
     virtual SplitMenuResult beginSplitMenu(const char* label, float minWidth) const = 0;
     virtual void endMenu() const = 0;
-    /// A dropdown-style menu under [a, b] (md::beginAnchoredMenu); endAnchoredMenu() after it returned true.
+    /// A dropdown-style menu under [a, b]; endAnchoredMenu() after it returned true.
     virtual bool beginAnchoredMenu(const char* popupId, ImVec2 a, ImVec2 b, float minWidth) const = 0;
     virtual void endAnchoredMenu() const = 0;
 
@@ -155,7 +156,7 @@ public:
     [[nodiscard]] virtual ImVec2 cardSize(float width, float padding, float height, float contentHeight) const = 0;
     virtual bool beginDialog(const char* title, bool* open, float width, std::string_view heroIcon) const = 0;
     virtual void endDialog() const = 0;
-    /// A modal bottom sheet (BottomSheet, md::beginBottomSheet): returns true while its content renders, then
+    /// A modal bottom sheet (BottomSheet): returns true while its content renders, then
     /// endBottomSheet().
     virtual bool beginBottomSheet(const char* id, bool* open, const BottomSheetOptions& o) const = 0;
     virtual void endBottomSheet() const = 0;

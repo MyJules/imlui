@@ -2,7 +2,7 @@
 // canvas' ImGui draw list, in dp relative to the canvas origin. Lines, rects and
 // circles use the Material shape helpers (imlui.widgets.common): true radii, smooth
 // arcs and pixel-snapped strokes. Polygons, gradients, curves and paths use
-// imlui.widgets.gradient and imlui.widgets.curves, flattened in pixels.
+// imlui.draw.gradient and imlui.draw.curves, flattened in pixels.
 export module imlui.lua.painter;
 
 import std;

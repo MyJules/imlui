@@ -1,5 +1,5 @@
-// Fluent toggles: Fluent UI React v9's Checkbox, Radio and Switch (medium), for md::checkbox, md::radio and
-// md::switchToggle (same parameters and return values; only the look and the metrics are Fluent's).
+// Fluent toggles: Fluent UI React v9's Checkbox, Radio and Switch (medium), for Skin::checkbox, Skin::radio and
+// Skin::switchToggle (same parameters and return values; only the look and the metrics are Fluent's).
 //
 //   checkbox -> a 16dp box (iconSize - 4: v9's large 20dp at iconSize 24), half the control radius (2dp,
 //               borderRadiusSmall): unchecked a 1dp neutralStrokeAccessible outline (Hover, Pressed), checked a
@@ -36,16 +36,16 @@ import imlui.widgets.common;
 
 export namespace imlui::fluent {
 
-/// A checkbox (md::checkbox's parameters): toggles `*v` on a click; returns whether it was clicked. `mixed` draws v9's
+/// A checkbox (Skin::checkbox's parameters): toggles `*v` on a click; returns whether it was clicked. `mixed` draws v9's
 /// mixed state whatever `*v` is (the caller passes `*v` false, so a click checks it, as v9's).
 bool checkbox(const Look& look, const char* label, bool* v, bool mixed);
 /// The size checkbox() takes with `label`.
 [[nodiscard]] ImVec2 checkboxSize(const Look& look, const char* label);
-/// A radio button (md::radio's parameters); returns whether it was clicked.
+/// A radio button (Skin::radio's parameters); returns whether it was clicked.
 bool radio(const Look& look, const char* label, bool selected);
 /// The size radio() takes with `label`.
 [[nodiscard]] ImVec2 radioSize(const Look& look, const char* label);
-/// A toggle switch (md::switchToggle's parameters): toggles `*v` on a click; returns whether it was clicked.
+/// A toggle switch (Skin::switchToggle's parameters): toggles `*v` on a click; returns whether it was clicked.
 /// `withIcons` is accepted and ignored (Fluent's knob has no icon).
 bool switchToggle(const Look& look, const char* label, bool* v, bool withIcons);
 /// The size switchToggle() takes with `label`.

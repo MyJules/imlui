@@ -1,4 +1,4 @@
-// Fluent slider: Fluent UI React v9's Slider (medium), for md::slider (same parameters, value handling and return
+// Fluent slider: Fluent UI React v9's Slider (medium), for Skin::slider (same parameters, value handling and return
 // value; only the look and the metrics are Fluent's).
 //
 // The rail: sliderRailDp (4dp: (iconSize - 12) / 2, v9's small 2dp at iconSize 16) with round ends, from the thumb's
@@ -28,7 +28,7 @@ import imlui.widgets.slider;
 
 export namespace imlui::fluent {
 
-/// A slider (md::slider's parameters and rules: `step` <= 0 or not finite is continuous, an empty or non-finite range
+/// A slider (Skin::slider's parameters and rules: `step` <= 0 or not finite is continuous, an empty or non-finite range
 /// leaves `*v` alone, `*v` is written only when the user changed it, stepped values carry no binary noise); returns
 /// whether the user changed the value.
 bool slider(const Look& look, const char* id, double* v, double vmin, double vmax, double step, float width,

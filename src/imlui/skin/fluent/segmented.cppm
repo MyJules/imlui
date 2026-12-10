@@ -1,5 +1,5 @@
 // Fluent segmented control: a group of Fluent UI React v9 ToggleButtons (secondary, medium) joined edge to edge, for
-// md::segmented. Fluent 2 has no segmented control; v9's TabList is navigation (and TabBar's look), so a choice of
+// Skin::segmented. Fluent 2 has no segmented control; v9's TabList is navigation (and TabBar's look), so a choice of
 // one value in a form draws as the toggle buttons a v9 app would group for it.
 //
 // One neutralStroke1 border around the group (the control radius on its outer corners) and a 1dp neutralStroke1
@@ -15,7 +15,7 @@
 //
 // Height: controlHeight. Width: equal segments, each paddingX + icon + spacing + the widest label + paddingX (room for
 // an icon whether or not one shows, like md's); `width` resolves like layout::itemWidth. Same IDs, return value and
-// trailing item as md::segmented.
+// trailing item as Skin::segmented.
 export module imlui.skin.fluent.segmented;
 
 import std;
@@ -31,7 +31,7 @@ import imlui.widgets.common;
 
 export namespace imlui::fluent {
 
-/// A segmented control (md::segmented's parameters): one of `items` selected; returns whether `*current` changed.
+/// A segmented control (Skin::segmented's parameters): one of `items` selected; returns whether `*current` changed.
 /// Draws nothing without items.
 bool segmented(const Look& look, const char* id, const std::vector<std::string>& items, int* current, float width,
                const std::vector<std::string>& icons);
