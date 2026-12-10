@@ -4,7 +4,7 @@
 // Fluent only and gets Fluent alone, its design the default, with no Material design nor Material Icons;
 // consumer_plain chooses the app's own skin (src/skin/, derived from MaterialSkin) alone, with Material's pack, and
 // gets Material's files with it (Roboto: linkedBaseSkins()) but not its design. Each also loads its default design's
-// text face from what defaultConfig() mounts and checks it is the design's font file (Roboto under Material and
+// text face from the linked skins' files and checks it is the design's font file (Roboto under Material and
 // "plain", Selawik under Fluent), not ImGui's own default font. Each exits with 0 when all of that holds.
 // tests/package/run.cmake runs them.
 import std;
@@ -13,17 +13,19 @@ import imlui;
 
 namespace {
 
-/// Whether the default design's Regular face, loaded from defaultConfig()'s files, is `file` (its bytes' size: the
-/// atlas font made from that file), and not ImGui's default font.
-bool drawsWith(int argc, char** argv, std::string_view file) {
-    const imlui::EngineConfig cfg = imlui::defaultConfig(argc, argv);
-    const auto bytes = cfg.resources.read(std::string{"imlui:/fonts/"} + std::string{file});
+/// Whether the default design's Regular face, loaded from the linked skins' files (mountLinkedSkins(), what
+/// defaultConfig() adds to the library's), is `file` (its bytes' size: the atlas font made from that file), and not
+/// ImGui's default font.
+bool drawsWith(std::string_view file) {
+    imlui::Resources resources;
+    imlui::mountLinkedSkins(resources);
+    const auto bytes = resources.read(std::string{"imlui:/fonts/"} + std::string{file});
     if (!bytes) {
         std::println("no imlui:/fonts/{} in the program's files", file);
         return false;
     }
     ImGui::CreateContext();
-    imlui::resetFontLibrary(cfg.resources);
+    imlui::resetFontLibrary(resources);
     imlui::useFontSet(imlui::designFonts(imlui::theme()));
     const ImFont* face = imlui::regularFace();
     const bool ok = face && face->Sources.Size > 0 && face->Sources[0]->FontDataSize == static_cast<int>(bytes->size());
@@ -36,7 +38,7 @@ bool drawsWith(int argc, char** argv, std::string_view file) {
 
 } // namespace
 
-int main(int argc, char** argv) {
+int main() {
     std::vector<std::string_view> packs;
     for (const imlui::LinkedIconPack& pack : imlui::linkedIconPacks())
         packs.push_back(pack.name);
@@ -68,6 +70,6 @@ int main(int argc, char** argv) {
 #endif
     std::println("skins: {}, default design: {}, icon packs: {}{}", skins, design, packs,
                  ok ? "" : " (not the expected ones)");
-    const bool drawn = drawsWith(argc, argv, face);
+    const bool drawn = drawsWith(face);
     return ok && drawn ? 0 : 1;
 }

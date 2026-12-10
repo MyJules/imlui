@@ -131,17 +131,17 @@ struct Ticking {
     Element* element;
     std::uint64_t sequence;
 };
-struct Entry {
+struct OrderEntry {
     std::uint64_t id;
     std::uint64_t sequence;
 };
 
 struct TickingList {
     std::unordered_map<std::uint64_t, Ticking> live;
-    std::vector<Entry> order;
+    std::vector<OrderEntry> order;
     std::uint64_t nextSequence = 0;
 
-    [[nodiscard]] bool isLive(const Entry& e) const {
+    [[nodiscard]] bool isLive(const OrderEntry& e) const {
         const auto it = live.find(e.id);
         return it != live.end() && it->second.sequence == e.sequence;
     }
@@ -149,7 +149,7 @@ struct TickingList {
     /// Drops the stale entries of `order` once they are more than the live ones (and more than a few).
     void sweep() {
         if (order.size() < 16 || order.size() - live.size() <= live.size()) return;
-        std::erase_if(order, [this](const Entry& e) { return !isLive(e); });
+        std::erase_if(order, [this](const OrderEntry& e) { return !isLive(e); });
     }
 };
 
@@ -207,7 +207,7 @@ void Element::tickingElements(std::vector<std::uint64_t>& out) {
     const TickingList& list = ticking();
     out.clear();
     out.reserve(list.live.size());
-    for (const Entry& e : list.order)
+    for (const OrderEntry& e : list.order)
         if (list.isLive(e)) out.push_back(e.id);
 }
 

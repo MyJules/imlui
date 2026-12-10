@@ -109,7 +109,7 @@ namespace imlui::layout {
 
 namespace {
 
-struct Entry {
+struct BoxEntry {
     Box box;
     const ImDrawList* window = nullptr; ///< the ImGui window it was pushed in (every window has its own draw list)
     int frame = 0;                      ///< ImGui frame it was pushed in
@@ -123,22 +123,22 @@ struct Entry {
     float claim = 0.0f;
 };
 
-std::vector<Entry> boxes; // main thread only, like all ImGui code
+std::vector<BoxEntry> boxes; // main thread only, like all ImGui code
 
 /// Right edge of ImGui's content region at the cursor (narrowed by table cells).
 float regionRight() { return ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x; }
 
 /// The top entry when it belongs to the current window and frame.
-Entry* top() {
+BoxEntry* top() {
     if (boxes.empty()) return nullptr;
-    Entry& e = boxes.back();
+    BoxEntry& e = boxes.back();
     if (e.window != ImGui::GetWindowDrawList() || e.frame != ImGui::GetFrameCount()) return nullptr;
     return &e;
 }
 
 /// The box in effect: the top entry when it belongs to the current window and frame, else the content region.
 Box current() {
-    const Entry* e = top();
+    const BoxEntry* e = top();
     if (!e) return regionBox();
     Box b = e->box;
     // The region edge is constant within a window, except where ImGui narrowed it since the push (a table cell):
@@ -156,7 +156,7 @@ Box current() {
 /// Begin(), so they are skipped then.
 void popTo(std::size_t depth, bool unwinding) {
     while (boxes.size() > depth) {
-        const Entry& e = boxes.back();
+        const BoxEntry& e = boxes.back();
         if (e.mirrored && !unwinding) {
             ImGui::PopTextWrapPos();
             ImGui::PopItemWidth();
@@ -229,17 +229,17 @@ float textWrapPos() {
 }
 
 bool shrinkToFit() {
-    const Entry* e = top();
+    const BoxEntry* e = top();
     return e && e->box.shrinkToFit;
 }
 
 bool placedBySize() {
-    const Entry* e = top();
+    const BoxEntry* e = top();
     return e && e->box.placedBySize;
 }
 
 float claimWidth(float natural) {
-    if (Entry* e = top(); e && e->key != 0)
+    if (BoxEntry* e = top(); e && e->key != 0)
         e->claim = std::max(e->claim, ImGui::GetCursorScreenPos().x + natural - e->left);
     return std::max(natural, availableWidth());
 }
@@ -247,7 +247,7 @@ float claimWidth(float natural) {
 void pushBox(Box box, Mirror mirror) {
     // Every frame ends with an empty stack, unless a render pass threw past a popBox(): drop what it left.
     if (!boxes.empty() && boxes.front().frame != ImGui::GetFrameCount()) boxes.clear();
-    Entry e;
+    BoxEntry e;
     e.box = box;
     e.window = ImGui::GetWindowDrawList();
     e.frame = ImGui::GetFrameCount();

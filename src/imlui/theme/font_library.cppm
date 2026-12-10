@@ -110,7 +110,7 @@ struct SourceBytes {
     bool operator==(const SourceBytes&) const = default;
 };
 
-struct Entry {
+struct FontEntry {
     ImFont* font = nullptr;
     std::vector<SourceBytes> sources; ///< the face, then each fallback (empty span: missing)
     /// The bytes the atlas font points into (FontDataOwnedByAtlas = false): kept alive with it. While they are, a
@@ -122,10 +122,10 @@ struct Entry {
 };
 
 const Resources* library = nullptr;
-std::map<std::string, Entry, std::less<>> cache; ///< by cacheKey()
-std::vector<Entry> replaced;                     ///< removed from the atlas (and their bytes released) at useFontSet()
+std::map<std::string, FontEntry, std::less<>> cache; ///< by cacheKey()
+std::vector<FontEntry> replaced;                     ///< removed from the atlas (and their bytes released) at useFontSet()
 ImFont* defaultFont = nullptr;                   ///< ImGui's own, when the built-in Regular face is missing
-/// How many times useFontSet() ran since the last resetFontLibrary(): what Entry::lastUse counts in.
+/// How many times useFontSet() ran since the last resetFontLibrary(): what FontEntry::lastUse counts in.
 std::uint64_t setsUsed = 0;
 
 ImFont* currentRegular = nullptr;
@@ -210,7 +210,7 @@ ImFont* addFont(const ResourceData& bytes, ImFont* mergeInto, float lines, float
                                                       static_cast<int>(bytes.size()), referencePixels, &cfg);
 }
 
-/// Adds the atlas font of a face and its fallbacks (`data`, as Entry::data; empty ones left out), its em the font size
+/// Adds the atlas font of a face and its fallbacks (`data`, as FontEntry::data; empty ones left out), its em the font size
 /// over `lines` (see faceOnLines()); nullptr when the face can't be added.
 ImFont* addFace(std::span<const ResourceData> data, float lines = 1.0f) {
     // ImGui puts the baseline at the same fraction of a line of any height: moved to where it is in a line of the em's
@@ -250,7 +250,7 @@ ImFont* fontFor(std::string_view name, const Fallbacks& fallback, std::string& e
     if (!library) return nullptr;
     auto face = readFont(name, error);
     if (!face) return nullptr;
-    Entry entry;
+    FontEntry entry;
     entry.sources.push_back({face->data(), face->size()});
     entry.data.push_back(std::move(*face));
     for (const ResourceData& bytes : fallback.bytes) {
@@ -381,7 +381,7 @@ void useFontSet(const FontSet& set) {
     // Between frames nothing is pushed (the face override is a FontFaceScope's, inside a frame), no widget keeps a
     // font across frames, and the faces in use were just looked up again, so the fonts replaced by newer bytes and
     // the ones no set needs are unused now.
-    for (const Entry& e : replaced) {
+    for (const FontEntry& e : replaced) {
         ImGui::GetIO().Fonts->RemoveFont(e.font);
         for (const auto& [lines, font] : e.onLines)
             ImGui::GetIO().Fonts->RemoveFont(font);
