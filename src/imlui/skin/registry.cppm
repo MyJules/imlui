@@ -107,10 +107,13 @@ void registerBuiltIns() {
 
 /// At static initialization, before main(): a theme applied before the first skin() call (a test's setTheme(), the
 /// engine's first theme) finds the Material design and the linked skins' registered, and text measured before the
-/// first theme applies has Material's type scale (registerDesign() of the default theme's design). A module's
-/// initializer runs those of the modules it imports first, so the theme's design table is there; every importer of
-/// imlui.skin runs this one. A linked skin's module may not be initialized yet (nothing here imports it): its
-/// LinkedSkin::add must not rely on its own globals, only on constants and function-local statics, as Fluent's.
+/// first theme applies has Material's type scale (registerDesign() of the default theme's design). This may run before
+/// the globals of the modules it calls are initialized: the order of initialization across modules follows the link
+/// order, not the imports (a program's own objects come first, the generated list of linked skins among them, and
+/// the archives' members after in the order they're pulled in). So everything it reaches keeps its state in
+/// function-local statics or constants: the registry here, the theme's design table, theme in effect and type scale
+/// (imlui.theme.theme, imlui.theme.typography), and each LinkedSkin::add (Fluent's builds its design from constants
+/// and function-local statics).
 [[maybe_unused]] const bool builtInsRegistered = (registerBuiltIns(), true);
 
 /// The skin in effect and what it was resolved from.
