@@ -96,8 +96,8 @@
 #     them; the first is its default design. Naming none is an error. Packs: those of the skins listed
 #     (`imlui_set_skins(app fluent)`: `fluent` alone), then ICONS, each a name declared with imlui_add_icon_pack or
 #     `all` (every pack declared so far). `imlui_set_skins(app fluent ICONS material)` adds Material Icons, for an
-#     app's own icons named the Material way. The program lists its packs in the order they were declared (imlui's
-#     material, fluent, then the app's own). Generates imlui_app/<target>/imlui_skins.cpp and imlui_icons.cpp in the
+#     app's own icons named the Material way. The program lists its packs in the order it names them (its skins'
+#     packs in the skins' order, then ICONS; `all` in declaration order). Generates imlui_app/<target>/imlui_skins.cpp and imlui_icons.cpp in the
 #     current binary dir (the definitions of linkedSkins() and linkedIconPacks()), adds them to <target>, links the
 #     skins' and packs' targets, and sets <target>'s properties IMLUI_SKINS_CHOSEN (ON), IMLUI_SKINS (the skin names)
 #     and IMLUI_ICONS (the pack names). Once per target. imlui_add_app and imlui_add_ui_tests call it (their SKINS and
@@ -472,9 +472,9 @@ std::span<const LinkedSkin> linkedSkins() {
     set(${out} ${targets} PARENT_SCOPE)
 endfunction()
 
-# The icon packs a program links (each once, in the order they were declared), in <out>: those of the declared skins
-# <skins> and the packs <icons> (`all`, names). A skin's pack that isn't declared is an error, as an unknown name is,
-# and so is no pack at all: every icon the controls draw would be a placeholder.
+# The icon packs a program links (each once), in <out>: those of the declared skins <skins>, in their order, then the
+# packs <icons> (`all`: every declared one, in declaration order; names). A skin's pack that isn't declared is an
+# error, as an unknown name is, and so is no pack at all: every icon the controls draw would be a placeholder.
 function(_imlui_resolve_icons out caller skins icons)
     get_property(declared GLOBAL PROPERTY IMLUI_ICONS_DECLARED)
     list(JOIN declared ", " known)
@@ -505,13 +505,10 @@ function(_imlui_resolve_icons out caller skins icons)
                             "icon would draw as a placeholder: give the skin its pack (imlui_add_skin's ICONS) or the "
                             "program one (ICONS <pack>; declared: ${known})")
     endif()
-    set(names "")
-    foreach(pack IN LISTS declared)
-        if(pack IN_LIST wanted)
-            list(APPEND names ${pack})
-        endif()
-    endforeach()
-    set(${out} ${names} PARENT_SCOPE)
+    # The order the program names them in, which is the order a plain icon name tries the packs that aren't its
+    # design's (not the declaration order: imlui's own add-ons are declared in folder order).
+    list(REMOVE_DUPLICATES wanted)
+    set(${out} ${wanted} PARENT_SCOPE)
 endfunction()
 
 # Writes <file>, the definition of linkedIconPacks() for the declared packs <names>, and sets <out> to their targets.

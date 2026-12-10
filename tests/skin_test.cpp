@@ -414,8 +414,8 @@ TEST_F(SkinTest, MaterialIsARegisteredDesign) {
     EXPECT_EQ(d.tokens(t), expected);
     EXPECT_EQ(material::tokensFor(t), expected);
     EXPECT_EQ(d.typeScale, material::typeScale());
-    EXPECT_TRUE(d.regularFont.empty()); // the built-in Roboto faces
-    EXPECT_TRUE(d.mediumFont.empty());
+    EXPECT_EQ(d.regularFont, material::regularFont); // Roboto, in the skin's files
+    EXPECT_EQ(d.mediumFont, material::mediumFont);
     EXPECT_EQ(d.iconPack, "material"); // Material Icons, the icon pack "material"
     EXPECT_TRUE(d.imguiStyle);
 

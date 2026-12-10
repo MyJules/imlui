@@ -17,6 +17,7 @@ import imlui.embedded.smoke_embedded;
 import imlui.icons.fluent.linked;
 import imlui.icons.material.linked;
 import imlui.skin.fluent.linked;
+import imlui.skin.material.linked;
 #ifdef IMLUI_TEST_DEV_PATHS
 import imlui.embedded.smoke_sources;
 #endif
@@ -969,18 +970,16 @@ TEST(ResourceManifest, EmbeddedLibraryMatchesItsManifest) {
     expectMatchesManifest(embedded::imlui::packages(), fs::path{IMLUI_RESOURCES_DIR} / "resources.lua",
                           libraryEmbedded, libraryPacked);
     // With a source folder, each package carries its group's selection; the manifest lies in the first group's
-    // folder, where no pattern matches it (no imlui:/resources.lua in dev builds either).
+    // folder, where no pattern matches it (no imlui:/resources.lua in dev builds either). One group, the Lua side: no
+    // fonts, which are the skins' (below).
     const auto packages = embedded::imlui::packages();
+    ASSERT_EQ(packages.size(), 1u);
+    EXPECT_EQ(packages[0].mountPoint, "imlui:/");
     if (!packages[0].sourceDir.empty()) {
-        ASSERT_TRUE(packages[0].selection && packages[1].selection);
+        ASSERT_TRUE(packages[0].selection);
         EXPECT_EQ(packages[0].selection->include, std::vector<std::string>{"**"});
         EXPECT_EQ(packages[0].selection->unmatched, std::vector<std::string>{"resources.lua"});
         EXPECT_FALSE(packages[0].selection->contains("resources.lua"));
-        EXPECT_TRUE(packages[1].selection->unmatched.empty());
-        EXPECT_TRUE(packages[1].selection->contains("Roboto-Regular.ttf"));
-        EXPECT_FALSE(packages[1].selection->contains("README.md"));
-        EXPECT_FALSE(packages[1].selection->contains("Selawik-Regular.ttf")); // the Fluent skin's (below)
-        EXPECT_FALSE(packages[1].selection->contains("MaterialIconsRound-Regular.otf")); // the pack's (below)
     } else {
         EXPECT_FALSE(packages[0].selection); // nothing to select from, and no source paths in a release binary
     }
@@ -1005,12 +1004,29 @@ TEST(ResourceManifest, FluentSkinMatchesItsManifest) {
     fluent::mount(res);
     EXPECT_TRUE(res.exists("imlui:/fonts/Selawik-Regular.ttf"));
     EXPECT_FALSE(res.exists("imlui:/fonts/FluentSystemIcons-Regular.ttf")); // its icon pack's (below)
-    EXPECT_FALSE(res.exists("imlui:/fonts/Roboto-Regular.ttf"));            // the library's
+    EXPECT_FALSE(res.exists("imlui:/fonts/Roboto-Regular.ttf"));            // the Material skin's
     Resources library;
     embedded::imlui::mount(library);
-    EXPECT_TRUE(library.exists("imlui:/fonts/Roboto-Regular.ttf"));
+    EXPECT_FALSE(library.exists("imlui:/fonts/Roboto-Regular.ttf"));
     EXPECT_FALSE(library.exists("imlui:/fonts/Selawik-Regular.ttf"));
     EXPECT_FALSE(library.exists("imlui:/fonts/MaterialIconsRound-Regular.otf")); // the icon pack "material"'s
+}
+
+// The Material skin's files (imlui.embedded.imlui_skin_material, in the target imlui_skin_material), as Fluent's: its
+// own manifest, at imlui:/fonts/, only in a program that links the skin.
+TEST(ResourceManifest, MaterialSkinMatchesItsManifest) {
+    const auto packages = material::packages();
+    expectMatchesManifest(packages, fs::path{IMLUI_SOURCE_DIR} / "imlui/skin/material/resources.lua", libraryEmbedded,
+                          libraryPacked);
+    ASSERT_EQ(packages.size(), 1u);
+    EXPECT_EQ(packages[0].mountPoint, "imlui:/fonts/");
+    Resources res;
+    material::mount(res);
+    EXPECT_TRUE(res.exists("imlui:/fonts/Roboto-Regular.ttf"));
+    EXPECT_TRUE(res.exists("imlui:/fonts/Roboto-Medium.ttf"));
+    EXPECT_TRUE(res.exists("imlui:/fonts/LICENSE-Roboto.txt"));
+    EXPECT_FALSE(res.exists("imlui:/fonts/MaterialIconsRound-Regular.otf")); // its icon pack's
+    EXPECT_FALSE(res.exists("imlui:/fonts/Selawik-Regular.ttf"));
 }
 
 // Each icon pack's files (imlui.embedded.imlui_icons_<name>, in the target imlui_icons_<name>) come from its own

@@ -54,8 +54,11 @@ TEST(SystemFonts, NamesAreFilesOfTheFontFolder) {
 TEST_F(FluentFontsTest, MaterialKeepsTheThemesFonts) {
     Theme t;
     t.fonts.regular = "app:/fonts/Mine.ttf";
-    EXPECT_EQ(designFonts(t), t.fonts);
-    EXPECT_EQ(designFonts(Theme{}), FontSet{});
+    // The theme's face, and Material's own (Roboto, in its skin's files) for the one it leaves unset.
+    EXPECT_EQ(designFonts(t).regular, "app:/fonts/Mine.ttf");
+    EXPECT_EQ(designFonts(t).medium, material::mediumFont);
+    EXPECT_EQ(designFonts(Theme{}).regular, material::regularFont);
+    EXPECT_EQ(designFonts(Theme{}).medium, material::mediumFont);
     applyTheme("theme {}");
     EXPECT_EQ(activeIconPack(), "material");
     EXPECT_EQ(iconGlyph("home").pack, "material");

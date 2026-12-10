@@ -766,8 +766,8 @@ a third party adds a pack of its own with `imlui_add_icon_pack` (see
 1. the theme's **`icons` map**, the app's aliases (below; only for the app's own names, not the icons a skin draws for
    its controls);
 2. the design's own pack (Material's design names `material`, Fluent's `fluent`), by that pack's own name;
-3. the app's other packs, in the order they were declared (imlui's `material`, `fluent`, then the app's own), by
-   their own names;
+3. the app's other packs, in the order the app names them (its skins' packs in the order of its `SKINS`, then its
+   `ICONS`: `material`, `fluent` in an app built with `SKINS material fluent`), by their own names;
 4. else it is missing (below).
 
 So switching the design switches the icons whose name both packs have. A **qualified name**, `"<pack>:<name>"`, is

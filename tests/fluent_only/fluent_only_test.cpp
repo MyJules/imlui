@@ -2,7 +2,8 @@
 // Fluent is its one design and so its default (a theme with no `design` draws Fluent), Material isn't registered (a
 // theme that asks for it is told which designs there are), and it links the icon pack "fluent" and no other, so
 // Material Icons is neither in it nor mounted, every control icon has a Fluent glyph, and a name Fluent's pack doesn't
-// have is missing (a placeholder). Its own executable: imlui_tests links both skins and both packs.
+// have is missing (a placeholder). Nor are Material's fonts (Roboto, the Material skin's files): the library carries
+// no fonts of its own. Its own executable: imlui_tests links both skins and both packs.
 #include <gtest/gtest.h>
 
 import std;
@@ -15,8 +16,12 @@ using namespace imlui;
 
 namespace {
 
-/// What every file of the icon pack "material" is named (src/imlui/icons/material/resources.lua).
-constexpr std::array<std::string_view, 3> materialIconFiles{
+/// What every file of the Material skin and the icon pack "material" is named (src/imlui/skin/material/resources.lua,
+/// src/imlui/icons/material/resources.lua).
+constexpr std::array<std::string_view, 6> materialFiles{
+    "imlui:/fonts/Roboto-Regular.ttf",
+    "imlui:/fonts/Roboto-Medium.ttf",
+    "imlui:/fonts/LICENSE-Roboto.txt",
     "imlui:/fonts/MaterialIconsRound-Regular.otf",
     "imlui:/fonts/MaterialIconsRound-Regular.codepoints",
     "imlui:/fonts/LICENSE-MaterialIcons.txt",
@@ -69,13 +74,14 @@ TEST(FluentOnlyTest, FluentIsTheOnlyDesignAndTheDefault) {
 }
 
 // The harness's files (the library's packages and the linked add-ons') and defaultConfig()'s have Fluent's font and
-// codepoints, and none of Material Icons' files. In a packed build bin/ holds imlui_icons_material.pak too, for the
-// programs that link it, and this one doesn't mount it.
-TEST(FluentOnlyTest, ItsFilesHaveNoMaterialIcons) {
+// codepoints and Selawik, and none of the Material skin's nor Material Icons' files. In a packed build bin/ holds
+// imlui_skin_material.pak and imlui_icons_material.pak too, for the programs that link them, and this one mounts
+// neither.
+TEST(FluentOnlyTest, ItsFilesHaveNoMaterialFiles) {
     imlui::testing::HeadlessFrame h{{.builtins = true}};
     EXPECT_TRUE(h.resources().exists("imlui:/fonts/FluentSystemIcons-Regular.ttf"));
-    EXPECT_TRUE(h.resources().exists("imlui:/fonts/Roboto-Regular.ttf"));
-    for (const std::string_view file : materialIconFiles)
+    EXPECT_TRUE(h.resources().exists("imlui:/fonts/Selawik-Regular.ttf"));
+    for (const std::string_view file : materialFiles)
         EXPECT_FALSE(h.resources().exists(file)) << file;
 
     const std::optional<std::filesystem::path> self = platform::executablePath();
@@ -84,10 +90,12 @@ TEST(FluentOnlyTest, ItsFilesHaveNoMaterialIcons) {
     char* argv[] = {exe.data(), nullptr};
     const EngineConfig cfg = defaultConfig(1, argv);
     EXPECT_TRUE(cfg.resources.exists("imlui:/fonts/FluentSystemIcons-Regular.codepoints"));
-    for (const std::string_view file : materialIconFiles)
+    for (const std::string_view file : materialFiles)
         EXPECT_FALSE(cfg.resources.exists(file)) << file;
-    for (const std::string& line : cfg.resources.describe())
+    for (const std::string& line : cfg.resources.describe()) {
         EXPECT_EQ(line.find("imlui_icons_material"), std::string::npos) << line;
+        EXPECT_EQ(line.find("imlui_skin_material"), std::string::npos) << line;
+    }
 }
 
 // Every icon the Fluent skin draws comes from Fluent's pack. Material Icons' names (and a qualified Material one) are

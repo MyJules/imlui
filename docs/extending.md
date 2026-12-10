@@ -2616,8 +2616,8 @@ imlui_add_icon_pack(mine TARGET mine_icons MODULE example.icons.mine.linked ENTR
 imlui_add_app(my_app main.cpp SKINS fluent ICONS mine) # Fluent's pack, then this one
 ```
 
-The build adds the pack to the app's generated list of linked packs (`linkedIconPacks()`, in the order the packs were
-declared), `defaultConfig()` mounts its files, and `iconPacks()` lists it. Name the manifest `imlui_icons_<name>`: in
+The build adds the pack to the app's generated list of linked packs (`linkedIconPacks()`, in the order the program
+names them: its skins' packs in the skins' order, then its `ICONS`), `defaultConfig()` mounts its files, and `iconPacks()` lists it. Name the manifest `imlui_icons_<name>`: in
 a packed build (`IMLUI_PACK_RESOURCES=ON`) its archive `imlui_icons_<name>.pak` is then mounted only by the programs
 that link the pack. A skin that draws with the pack names it in its `imlui_add_skin(... ICONS mine)`, so choosing the
 skin links it, and in its `Design::iconPack`; its controls draw the pack's names and its `iconNames()` lists them,
