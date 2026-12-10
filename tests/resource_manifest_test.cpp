@@ -840,7 +840,7 @@ TEST(ResourceCompiler, PackedModuleHasTheMountPointsAndNamesItsArchive) {
     ASSERT_TRUE(module);
     const std::string text{reinterpret_cast<const char*>(module->data()), module->size()};
     EXPECT_NE(text.find("export module imlui.embedded.res;"), std::string::npos);
-    EXPECT_NE(text.find(R"({"app:/", nullptr, "", std::nullopt},)"), std::string::npos) << text;
+    EXPECT_NE(text.find(R"({"app:/", nullptr, "", std::nullopt, "res.pak"},)"), std::string::npos) << text;
     EXPECT_NE(text.find(R"("res.pak")"), std::string::npos) << text;
     EXPECT_NE(text.find(R"(PakMount::openAppAsset("res.pak")"), std::string::npos) << "Android: from the assets";
     EXPECT_EQ(text.find(tools::utf8(dir.path())), std::string::npos) << "an absolute path";

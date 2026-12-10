@@ -18,6 +18,7 @@ import imlui.resources.pak_mount;
 import imlui.resources.package;
 import imlui.app.config;
 import imlui.embedded.imlui;
+import imlui.log;
 import imlui.lua.errors;
 import imlui.platform.app_assets;
 import imlui.platform.process;
@@ -1177,6 +1178,46 @@ TEST(DefaultConfig, PackedPackagesComeFromTheirArchive) {
     EXPECT_EQ(text(cfg.resources.read("app:/main.lua")), "return Text { text = 'packed' }");
     EXPECT_EQ(text(cfg.resources.read("app:/images/a.txt")), "image");
     EXPECT_TRUE(cfg.resources.origin("app:/main.lua").starts_with("pak '"));
+}
+
+// A packed package that names its archive (ResourcePackage::archive, as imlui_add_resources' generated packages do)
+// needs that archive: another one whose mount point holds its own doesn't serve it. imlui.pak at imlui:/ doesn't hold
+// a skin's files at imlui:/fonts/, so a missing imlui_skin_fluent.pak is reported. The log goes to a file sink, which
+// stays open for the rest of the process (each test runs in its own under ctest): a fixed name in the temp folder.
+TEST(DefaultConfig, APackedPackageNeedsItsOwnArchive) {
+    const test::ScopedEnv noDev{"IMLUI_DEV_PATHS", "0"};
+    const std::filesystem::path logFile = std::filesystem::temp_directory_path() / "imlui_packed_archive_test.log";
+    std::error_code ec;
+    std::filesystem::remove(logFile, ec);
+    ASSERT_TRUE(log::addFileSink(logFile));
+    test::TempDir dir;
+    writeFile(dir.path() / "lib.pak", makePak(dir, "lib:/", {{"init.lua", "-- lib"}}));
+    std::string exe = (dir.path() / "app.exe").string();
+    char* argv[] = {exe.data()};
+    const std::vector<ResourcePackage> packed{{"lib:/", nullptr, "", std::nullopt, "lib.pak"},
+                                              {"lib:/fonts/", nullptr, "", std::nullopt, "lib_skin.pak"}};
+    const EngineConfig cfg = defaultConfig(1, argv, packed);
+    log::flush();
+    EXPECT_EQ(text(cfg.resources.read("lib:/init.lua")), "-- lib");
+    std::ifstream in{logFile, std::ios::binary};
+    const std::string logged{std::istreambuf_iterator<char>{in}, {}};
+    EXPECT_NE(logged.find("the files of lib:/fonts/ are packed"), std::string::npos) << logged;
+    EXPECT_EQ(logged.find("the files of lib:/ are packed"), std::string::npos) << logged;
+}
+
+// An add-on skin's archive (imlui_skin_*.pak, any case) is mounted only when a linked skin's package names it: these
+// tests link Fluent, so imlui_skin_fluent.pak is, and a skin they don't link isn't, even next to the executable.
+TEST(PakMount, MountPaksSkipsTheArchiveOfASkinNotLinked) {
+    test::TempDir dir;
+    writeFile(dir.path() / "imlui_skin_fluent.pak", makePak(dir, "imlui:/linked/", {{"a.txt", "linked"}}));
+    std::filesystem::remove_all(dir.path() / "pak_src");
+    writeFile(dir.path() / "IMLUI_SKIN_OTHER.PAK", makePak(dir, "imlui:/other/", {{"b.txt", "not linked"}}));
+    Resources res;
+    std::vector<std::string> archives;
+    EXPECT_EQ(mountPaks(res, dir.path(), {}, nullptr, &archives), 1);
+    EXPECT_EQ(archives, std::vector<std::string>{"imlui_skin_fluent.pak"});
+    EXPECT_EQ(text(res.read("imlui:/linked/a.txt")), "linked");
+    EXPECT_FALSE(res.exists("imlui:/other/b.txt"));
 }
 
 TEST(DefaultConfig, ScriptArgumentReplacesTheApp) {

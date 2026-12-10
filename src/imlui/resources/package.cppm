@@ -24,6 +24,11 @@ struct ResourcePackage {
     /// (see DirectoryMount), so the folder serves what the embedded copy holds and nothing else. nullopt (a package
     /// made by hand): every file of the folder.
     std::optional<ResourceSelection> selection = {};
+    /// The file name of the .pak archive a packed build writes the package's manifest to (`<name>.pak`,
+    /// imlui_add_resources), whichever way this build ships the files; "" for a package made by hand.
+    /// defaultConfig() checks that archive is there when the package is packed, and mounts an add-on skin's
+    /// archive (`imlui_skin_*.pak`) only when a linked skin's package names it.
+    std::string archive = {};
 };
 
 } // namespace imlui

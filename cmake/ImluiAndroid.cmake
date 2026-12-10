@@ -9,20 +9,20 @@
 #                 [PERMISSIONS <name>...] [SKINS <skin>...] [PWA] [BACKGROUND <#rrggbb>]
 #                 [KEYSTORE <file>] [KEY_ALIAS <alias>] [KEYSTORE_PASS <spec>] [KEY_PASS <spec>])
 #
-#     Creates <target> from <source>... and links imlui::imlui and the add-on skins SKINS names (below): an
-#     executable on the desktop; on Android (the
-#     toolchain file cmake/toolchains/android-clang.cmake) a shared library named `main` (libmain.so, which
-#     ImluiActivity loads and whose `main` it calls), exporting only `main` and SDL's JNI_OnLoad (android/libmain.map),
-#     plus the target <target>_apk, which packages it into <runtime output dir>/<target>-<ABI>.apk (the runtime output
-#     dir: CMAKE_RUNTIME_OUTPUT_DIRECTORY, else the current binary dir): SDL's Java side (vendored with SDL,
-#     external/SDL/android-project), ImluiActivity (android/java) and JAVA_SOURCES through javac and d8, a manifest
-#     and resources through aapt2, libmain.so stripped, stored uncompressed and 16 KB-aligned (zipalign -P 16),
-#     signed with apksigner. Not built by `all`: `cmake --build <dir> --target <target>_apk` (<target>_run also
-#     installs and starts it, below). With IMLUI_ANDROID_ABI_BUILDS (below) also <target>_multi_apk, the same APK
-#     with several ABIs: <runtime output dir>/<target>.apk. Everything else (warnings, imlui_add_resources) the app adds as for any
-#     target. In a packed build (IMLUI_PACK_RESOURCES=ON) the .pak archives of <target>, of the library and of the
-#     skins it chose (their IMLUI_PAKS, ImluiResources.cmake) go into the APK's assets/, stored uncompressed, where defaultConfig() mounts
-#     them in place (imlui_add_resources may come after this call).
+#     Creates <target> from <source>... and links imlui::imlui and the add-on skins SKINS names (below): an executable
+#     on the desktop; on Android (the toolchain file cmake/toolchains/android-clang.cmake) a shared library named `main`
+#     (libmain.so, which ImluiActivity loads and whose `main` it calls), exporting only `main` and SDL's JNI_OnLoad
+#     (android/libmain.map), plus the target <target>_apk, which packages it into
+#     <runtime output dir>/<target>-<ABI>.apk (the runtime output dir: CMAKE_RUNTIME_OUTPUT_DIRECTORY, else the current
+#     binary dir): SDL's Java side (vendored with SDL, external/SDL/android-project), ImluiActivity (android/java) and
+#     JAVA_SOURCES through javac and d8, a manifest and resources through aapt2, libmain.so stripped, stored
+#     uncompressed and 16 KB-aligned (zipalign -P 16), signed with apksigner. Not built by `all`: `cmake --build <dir>
+#     --target <target>_apk` (<target>_run also installs and starts it, below). With IMLUI_ANDROID_ABI_BUILDS (below)
+#     also <target>_multi_apk, the same APK with several ABIs: <runtime output dir>/<target>.apk. Everything else
+#     (warnings, imlui_add_resources) the app adds as for any target. In a packed build (IMLUI_PACK_RESOURCES=ON) the
+#     .pak archives of <target>, of the library and of the skins it chose (their IMLUI_PAKS, ImluiResources.cmake) go
+#     into the APK's assets/, stored uncompressed, where defaultConfig() mounts them in place (imlui_add_resources may
+#     come after this call).
 #     In a web build (cmake/toolchains/emscripten.cmake) <target> is the folder to publish, with LABEL as the page's
 #     title and ICON as its icon, and <target>_run opens it in the browser (cmake/ImluiWeb.cmake).
 #       PWA           only for a web build: the app can be installed (its own icon and window) and starts without a

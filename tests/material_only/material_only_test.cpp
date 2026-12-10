@@ -6,6 +6,7 @@
 import std;
 
 import imlui;
+import imlui.platform.process;
 import imlui.testing;
 
 using namespace imlui;
@@ -59,16 +60,14 @@ TEST(MaterialOnlyTest, ItsFilesHaveNoFluentFonts) {
     for (const std::string_view file : fluentFiles)
         EXPECT_FALSE(h.resources().exists(file)) << file;
 
-#if IMLUI_TEST_PACKED_RESOURCES
-    // defaultConfig() mounts every archive next to the executable, and bin/ holds the Fluent skin's too, for the
-    // programs that link it: only the harness's files say what this one carries.
-    GTEST_SKIP() << "packed build: defaultConfig() mounts every .pak in bin/, imlui_skin_fluent.pak among them";
-#else
-    std::string exe = "imlui_material_only_tests";
+    // defaultConfig() as the program's host calls it, from its folder: in a packed build bin/ holds
+    // imlui_skin_fluent.pak too, for the programs that link Fluent, and this one doesn't mount it.
+    const std::optional<std::filesystem::path> self = platform::executablePath();
+    ASSERT_TRUE(self);
+    std::string exe = self->string();
     char* argv[] = {exe.data(), nullptr};
     const EngineConfig cfg = defaultConfig(1, argv);
     EXPECT_TRUE(cfg.resources.exists("imlui:/fonts/Roboto-Regular.ttf"));
     for (const std::string_view file : fluentFiles)
         EXPECT_FALSE(cfg.resources.exists(file)) << file;
-#endif
 }

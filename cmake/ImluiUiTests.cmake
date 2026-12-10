@@ -1,7 +1,8 @@
 # Scripted UI tests as CTests. imlui's CMakeLists.txt includes this file, and so does the installed package's
 # imluiConfig.cmake, so an app calls it after add_subdirectory / FetchContent_MakeAvailable / find_package.
 #
-#   imlui_add_ui_tests(<target> [LABELS <label>...] [LUA_DEFINITIONS <dir>|NONE] [SNAPSHOTS <dir>])
+#   imlui_add_ui_tests(<target> [LABELS <label>...] [LUA_DEFINITIONS <dir>|NONE] [SNAPSHOTS <dir>]
+#                      [SKINS <skin>...])
 #
 #     <target> is the app's UI test executable: a main() that runs imlui::testing::UiTests (module imlui.testing) on
 #     the app's packages and its test scripts' packages (imlui_add_resources). Links it to imlui::testing, and
@@ -11,6 +12,11 @@
 #     listed as `<file>` alone, a test that fails with the load error. When the executable isn't built, or --list
 #     fails, one failing test `<target>/discovery` says so. An id may hold any character, `;`, `[` and `]`
 #     included (the script reads --list line by line, never as a CMake list).
+#
+#     SKINS <skin>...: the add-on skins <target> links (imlui_set_skins, cmake/ImluiSkins.cmake), as imlui_add_app's
+#     SKINS: give the app's choice, so the tests run with the skins the app ships (`SKINS material` for a
+#     Material-only app; `SKINS ""` too). Without it, the cache variable IMLUI_SKINS, the default imlui_add_app uses
+#     too, unless <target>'s skins are already chosen (imlui_set_skins called on it before this call).
 #
 #     SNAPSHOTS <dir> (relative: to the current source dir): the folder of t:snapshot's golden images, passed to every
 #     CTest as `--snapshots <dir>`. Without it the runner finds them in `__snapshots__` in the test files' source
@@ -34,7 +40,7 @@ set_property(GLOBAL PROPERTY IMLUI_UI_TESTS_DISCOVER ${CMAKE_CURRENT_LIST_DIR}/I
 set_property(GLOBAL PROPERTY IMLUI_UI_TESTS_DEFINITIONS ${CMAKE_CURRENT_LIST_DIR}/../src/testing/definitions/uitest.lua)
 
 function(imlui_add_ui_tests target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "LUA_DEFINITIONS;SNAPSHOTS" "LABELS")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "LUA_DEFINITIONS;SNAPSHOTS" "LABELS;SKINS")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "imlui_add_ui_tests(${target}): unknown arguments ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -46,6 +52,15 @@ function(imlui_add_ui_tests target)
                             "imlui doesn't ship it yet: add imlui with add_subdirectory or FetchContent)")
     endif()
     target_link_libraries(${target} PRIVATE imlui::testing)
+    # Its skins: SKINS (`SKINS ""` and `SKINS` alone mean Material only), else the app's default, IMLUI_SKINS.
+    if(DEFINED arg_SKINS OR "SKINS" IN_LIST arg_KEYWORDS_MISSING_VALUES)
+        imlui_set_skins(${target} ${arg_SKINS})
+    else()
+        get_target_property(chosen ${target} IMLUI_SKINS_CHOSEN)
+        if(NOT chosen)
+            imlui_set_skins(${target} ${IMLUI_SKINS})
+        endif()
+    endif()
     if(CMAKE_CROSSCOMPILING)
         message(STATUS "imlui_add_ui_tests(${target}): no CTests when cross-compiling (${target} can't run on this "
                        "machine)")

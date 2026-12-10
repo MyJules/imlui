@@ -34,6 +34,12 @@ imlui_set_hardening(imlui_skin_fluent_core)
 # As the library's files (_imlui_add_library_files in src/CMakeLists.txt): the build tree's variant follows
 # IMLUI_EMBED_RESOURCES and IMLUI_DEV_PATHS (a packed build writes imlui_skin_fluent.pak next to the executables, which
 # an Android app's APK carries when it chooses Fluent), an install's is always embedded, without source folders.
+# The archive goes where imlui.pak goes: the runtime output folder, else src/'s binary folder (a parent project that
+# sets no CMAKE_RUNTIME_OUTPUT_DIRECTORY), not this folder's. Only for this directory's targets: static libraries,
+# which have no runtime output of their own.
+if(NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/src)
+endif()
 function(_imlui_add_fluent_files target embed dev_paths)
     add_library(${target} STATIC)
     target_sources(${target} PRIVATE linked.cpp)
@@ -46,6 +52,17 @@ _imlui_add_fluent_files(imlui_skin_fluent ${IMLUI_EMBED_RESOURCES} ${IMLUI_DEV_P
 target_link_libraries(imlui_skin_fluent PUBLIC imlui_skin_fluent_core)
 add_library(imlui::skin_fluent ALIAS imlui_skin_fluent)
 imlui_add_skin(fluent TARGET imlui_skin_fluent MODULE imlui.skin.fluent.linked ENTRY imlui::fluent::linkedSkin)
+
+# Built only for a program that links Fluent (the default, imlui_set_skins with `fluent` or `all`): `all` builds none
+# of it otherwise, so a build whose programs are all Material-only neither compiles Fluent nor writes its archive. An
+# install builds the modules (it installs them).
+set_target_properties(imlui_skin_fluent PROPERTIES EXCLUDE_FROM_ALL ON)
+if(TARGET imlui_resources_pak_imlui_skin_fluent) # a packed build's archive (ImluiResources.cmake)
+    set_target_properties(imlui_resources_pak_imlui_skin_fluent PROPERTIES EXCLUDE_FROM_ALL ON)
+endif()
+if(NOT IMLUI_INSTALL)
+    set_target_properties(imlui_skin_fluent_core PROPERTIES EXCLUDE_FROM_ALL ON)
+endif()
 
 if(IMLUI_INSTALL)
     _imlui_add_fluent_files(imlui_skin_fluent_files_install ON OFF)

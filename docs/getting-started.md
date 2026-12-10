@@ -153,7 +153,7 @@ the install either way.
 | option `IMLUI_DEV_PATHS` (default `ON`) | Dev builds bake each embedded group's source folder in, for hot reload; `OFF` for a build you ship ([Dev and ship builds](#dev-and-ship-builds)). Applies to the app's `imlui_add_resources` calls, and as a subproject to the library's own files too. |
 | option `IMLUI_DEV_PATHS_RELEASE_OK` (default `OFF`) | Silences the configure warning about `IMLUI_DEV_PATHS=ON` in a `Release` or `MinSizeRel` build ([Dev and ship builds](#dev-and-ship-builds)). |
 | option `IMLUI_EMBED_RESOURCES` (default: `OFF` with `IMLUI_DEV_PATHS` or `IMLUI_PACK_RESOURCES`, else `ON`) | Whether `imlui_add_resources` embeds the files: `OFF` in dev builds, so editing a resource needs no build; `ON` for a build you ship. `OFF` needs `IMLUI_DEV_PATHS=ON` or `IMLUI_PACK_RESOURCES=ON`. |
-| cache variable `IMLUI_SKINS` (default `all`) | The skins `imlui_add_app` links when a call gives no `SKINS`: `all`, names (`fluent`), or `material` (Material only). Programs made with `add_executable` and imlui's own tests don't follow it. |
+| cache variable `IMLUI_SKINS` (default `all`) | The skins `imlui_add_app` links when a call gives no `SKINS`: `all`, names (`fluent`), or `material` (Material only). `imlui_add_ui_tests` links it too, unless given `SKINS`. Programs made with `add_executable` and imlui's own tests don't follow it. |
 | option `IMLUI_PACK_RESOURCES` (default `OFF`) | Ship the files as `.pak` archives next to the executables instead of embedding them ([Dev and ship builds](#dev-and-ship-builds)). As a subproject, the library's own files too (`imlui.pak`). |
 | option `IMLUI_LTO` (default `OFF`) | Link-time optimization (clang's ThinLTO) of imlui, its vendored libraries and every target that links `imlui::imlui`: faster frames (about 17% in two of imlui-bench's scenes) for a slower build. For a `Release` build. Needs lld. Untested on other systems. Leave it `OFF` for an imlui you install: its libraries would only link with the same clang. |
 | cache variables `IMLUI_HOST_TOOLS_DIR`, `IMLUI_HOST_TOOLS_BUILD_DIR`, `IMLUI_HOST_C_COMPILER`, `IMLUI_HOST_CXX_COMPILER` | Cross-compiling: where the build-machine copies of the resource tools come from ([Android](#android)). |
@@ -202,7 +202,8 @@ imlui_add_resources(my_app resources/resources.lua NAME my_app)  # generates mod
 APK ([Your first Android app](#your-first-android-app)). Either way the app links every skin imlui ships, Material and
 Fluent; an app that draws with Material alone says so, and carries neither Fluent's code nor its fonts:
 `imlui_add_app(my_app main.cpp SKINS material)`, or `imlui_set_skins(my_app material)` after `add_executable`
-([Designs](theming.md#designs)).
+([Designs](theming.md#designs)). Its UI test executable, if it has one, is a program of its own: give it the same
+choice, `imlui_add_ui_tests(my_app_uitests SKINS material)` ([UI tests](ui-tests.md)).
 
 ### 3. main.cpp
 

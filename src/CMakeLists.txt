@@ -184,21 +184,34 @@ add_subdirectory(imlui/skin/fluent)
 # What a program that chooses no skins links (a plain add_executable linking imlui::imlui, imlui's tests): every add-on
 # imlui ships. imlui links it unless the program being linked set IMLUI_SKINS_CHOSEN (imlui_set_skins, imlui_add_app):
 # $<TARGET_PROPERTY:IMLUI_SKINS_CHOSEN> in a link interface is the property of the program being linked, so a program
-# that chose its skins never links this one, and links exactly one definition of linkedSkins(). An install exports it
-# as imlui::skins_default, which imlui::imlui (imlui_core there) links the same way.
+# that chose its skins never links this one, and links exactly one definition of linkedSkins().
+# An object library, linked as $<TARGET_OBJECTS>, not an archive: its object goes on the program's link line before
+# every library, so a single-pass linker (GNU ld) has linkedSkins() defined before imlui_core's archive asks for it,
+# and links it whatever the order of the libraries. An archive member is only taken when something before it on the
+# line needs it, and imlui_core comes after. The skins' own targets follow it as libraries.
+# Not built by `all` (unless installed): a build whose programs all choose their skins compiles none of this.
 _imlui_add_default_skins(default_skins imlui_skins_default)
 target_link_libraries(imlui_skins_default PRIVATE imlui_core imlui_skin_fluent_core)
-foreach(skin IN LISTS default_skins)
-    target_link_libraries(imlui_skins_default PRIVATE $<BUILD_INTERFACE:${skin}>)
-endforeach()
 imlui_set_warnings(imlui_skins_default)
 imlui_set_hardening(imlui_skins_default)
-set(no_skins_chosen "$<NOT:$<BOOL:$<TARGET_PROPERTY:IMLUI_SKINS_CHOSEN>>>")
-target_link_libraries(imlui INTERFACE "$<${no_skins_chosen}:imlui_skins_default>")
+# Only for a program: a static library that links imlui (imlui_testing, an app's own) links nothing and so needs none
+# of it built (the program it ends up in evaluates this again, as the head target, and links the default then).
+set(is_program "$<IN_LIST:$<TARGET_PROPERTY:TYPE>,EXECUTABLE$<SEMICOLON>SHARED_LIBRARY$<SEMICOLON>MODULE_LIBRARY>")
+set(no_skins_chosen "$<AND:${is_program},$<NOT:$<BOOL:$<TARGET_PROPERTY:IMLUI_SKINS_CHOSEN>>>>")
+target_link_libraries(imlui INTERFACE "$<${no_skins_chosen}:$<TARGET_OBJECTS:imlui_skins_default>>")
+foreach(skin IN LISTS default_skins)
+    target_link_libraries(imlui INTERFACE "$<${no_skins_chosen}:${skin}>")
+endforeach()
 if(IMLUI_INSTALL)
+    # The same in the install: imlui::imlui (imlui_core there) links the object of imlui::skins_default and the skins.
     set_target_properties(imlui_skins_default PROPERTIES EXPORT_NAME skins_default)
-    target_link_libraries(imlui_core INTERFACE "$<INSTALL_INTERFACE:$<${no_skins_chosen}:imlui::skins_default>>")
-    install(TARGETS imlui_skins_default EXPORT imluiTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    target_link_libraries(imlui_core INTERFACE
+        "$<INSTALL_INTERFACE:$<${no_skins_chosen}:$<TARGET_OBJECTS:imlui::skins_default>>>"
+        "$<INSTALL_INTERFACE:$<${no_skins_chosen}:imlui::skin_fluent>>")
+    install(TARGETS imlui_skins_default EXPORT imluiTargets
+        OBJECTS DESTINATION ${CMAKE_INSTALL_LIBDIR}/imlui_skins_default)
+else()
+    set_target_properties(imlui_skins_default PROPERTIES EXCLUDE_FROM_ALL ON)
 endif()
 
 # ------------------------------------------------------------------ UI test support (imlui_testing, imlui::testing)

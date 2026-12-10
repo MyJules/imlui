@@ -2527,6 +2527,7 @@ imlui_add_resources(flat_skin resources.lua NAME flat PRIVATE) # its fonts, e.g.
 imlui_add_skin(flat TARGET flat_skin MODULE example.flat_skin.linked ENTRY example::flatSkin)
 
 imlui_add_app(my_app main.cpp SKINS fluent flat) # or `all`: every skin declared so far
+imlui_add_ui_tests(my_app_uitests SKINS fluent flat) # its UI tests draw with the same skins
 ```
 
 The build then generates the app's list of linked skins with `example::flatSkin` in it, the registry registers
@@ -2534,6 +2535,10 @@ The build then generates the app's list of linked skins with `example::flatSkin`
 function-local statics, as `flatDesign()` does), `defaultConfig()` mounts its packages, and `skins()` lists it. An
 app that doesn't name it links none of its code or files. The definitions of `flat_linked.cppm`'s functions go in an
 implementation unit, as Fluent's `linked.cpp`, when they import the generated `imlui.embedded.*` module privately.
+In a packed build (`IMLUI_PACK_RESOURCES=ON`) the skin's files go to `<NAME>.pak` next to the executables, and
+`defaultConfig()` mounts every archive there; name the manifest `imlui_skin_<name>` (`NAME imlui_skin_flat`, as
+Fluent's is `imlui_skin_fluent`) and it mounts the archive only in the programs that link the skin, so a program
+built without it doesn't see its files even when another program's build put them in the same folder.
 
 **Pitfalls.**
 

@@ -112,11 +112,14 @@ imlui_set_skins(my_tool material)              # the same for a target made with
 
 The cache variable `IMLUI_SKINS` is the default of `imlui_add_app`'s `SKINS` (`-DIMLUI_SKINS=material` for every app
 of a build). A program that chooses nothing (a plain `add_executable` linking `imlui::imlui`) links every skin imlui
-ships. How it works: [Add-on skins](architecture.md#add-on-skins); a skin of your own as an add-on:
+ships. The app's UI test executable is a program of its own: `imlui_add_ui_tests` links `IMLUI_SKINS` too, and takes
+`SKINS` to match an app that chose differently (`imlui_add_ui_tests(my_app_uitests SKINS material)`, see
+[UI tests](ui-tests.md)). How it works: [Add-on skins](architecture.md#add-on-skins); a skin of your own as an add-on:
 [Adding a design](extending.md#adding-a-design).
 
-A script asks which skins there are with `skins()` (`ui.skins()`): the names, sorted, `"material"` always, then the
-add-ons the app links and the skins it registered in C++, so a settings page can offer exactly those:
+A script asks which skins there are with `skins()` (`ui.skins()`): the names of every registered skin, sorted
+alphabetically (`{ "fluent", "material" }` by default): `"material"`, which is always there, the add-ons the app links
+and the skins it registered in C++, so a settings page can offer exactly those:
 
 ```lua
 ComboBox {

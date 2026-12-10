@@ -9,9 +9,10 @@
 # registry registers at start, and the build generates its definition for each program, an implementation unit of
 # that module that names the chosen skins' entries, linked with their targets (imlui_set_skins). A program that
 # chooses none (a plain add_executable linking imlui::imlui) links imlui_skins_default instead, the same unit for every
-# skin imlui ships: imlui::imlui links it unless the program's IMLUI_SKINS_CHOSEN property is set (a generator
-# expression evaluated for the program being linked). So each program links exactly one definition, and only the skins
-# it lists; nothing relies on a static initializer that the linker would drop from a static library.
+# skin imlui ships, as an object (always linked, ahead of the libraries): imlui::imlui links it unless the program's
+# IMLUI_SKINS_CHOSEN property is set (a generator expression evaluated for the program being linked). So each program
+# links exactly one definition, and only the skins it lists; nothing relies on a static initializer that the linker
+# would drop from a static library.
 #
 #   imlui_add_skin(<name> TARGET <target> MODULE <module> ENTRY <expression>)
 #
@@ -155,13 +156,13 @@ function(imlui_set_skins target)
                                                _IMLUI_SKIN_TARGETS "${targets}")
 endfunction()
 
-# Adds the static library <target> with the definition of linkedSkins() for every skin declared so far (imlui's own):
-# what a program that chooses no skins links (src/CMakeLists.txt), and sets <out> to the skins' targets, which the
-# caller links to it.
+# Adds the object library <target> with the definition of linkedSkins() for every skin declared so far (imlui's own):
+# what a program that chooses no skins links (src/CMakeLists.txt: its object, and the skins' targets), and sets <out>
+# to the skins' targets.
 function(_imlui_add_default_skins out target)
     _imlui_resolve_skins(names "imlui (${target})" all)
     set(file ${CMAKE_CURRENT_BINARY_DIR}/imlui_skins/${target}/imlui_skins.cpp)
     _imlui_write_skins_source(targets ${file} "a program that chooses no skins (${target})" "${names}")
-    add_library(${target} STATIC ${file})
+    add_library(${target} OBJECT ${file})
     set(${out} ${targets} PARENT_SCOPE)
 endfunction()

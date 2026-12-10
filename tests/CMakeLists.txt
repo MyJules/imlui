@@ -142,9 +142,6 @@ target_link_libraries(imlui_material_only_tests PRIVATE imlui imlui_testing ext:
 imlui_set_skins(imlui_material_only_tests material)
 imlui_set_warnings(imlui_material_only_tests)
 imlui_set_hardening(imlui_material_only_tests)
-if(IMLUI_PACK_RESOURCES AND NOT IMLUI_EMBED_RESOURCES AND NOT IMLUI_DEV_PATHS)
-    target_compile_definitions(imlui_material_only_tests PRIVATE IMLUI_TEST_PACKED_RESOURCES=1)
-endif()
 gtest_discover_tests(imlui_material_only_tests DISCOVERY_MODE PRE_TEST)
 
 # The test app host (smoke_host/main.cpp): the smoke app in data/smoke_app, embedded from its resources.lua like any

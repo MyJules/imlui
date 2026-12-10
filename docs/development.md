@@ -1280,6 +1280,11 @@ Added as source (`package.subdirectory`, `package.fetchcontent`), the consumer a
 `IMLUI_BUILD_TESTS`; its `CMakeLists.txt` checks that imlui's GoogleTest targets are `EXCLUDE_FROM_ALL` there (built
 only because the test links them), and `run.cmake` runs it and expects `[  PASSED  ] 1 test.`.
 
+In every mode the consumer also builds two programs from `skins_check.cpp` that check the skins a program links:
+`consumer_skins` chooses none (so it links every skin imlui ships: `imlui::imlui`'s default, the object of
+`imlui_skins_default`, from the install too) and `consumer_material` chooses Material only (`imlui_set_skins`).
+`run.cmake` runs both and expects 0.
+
 | Test (label `package`) | imlui added with |
 |---|---|
 | `package.subdirectory` | `add_subdirectory(<this checkout>)`, in an app that has its own SDL3 (added before imlui: imlui must use it) and spdlog (added after: imlui's copy must not be named `spdlog`), `IMLUI_CONSUMER_OWN_DEPS` |

@@ -896,7 +896,8 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
     int windowError = 0;
     if (session.hasTest()) {
         // The Engine as an app's host makes it, with the watch mode's driver for its entry script: the library's files
-        // and the linked skins' (and the test library's, with the driver), the app's and the tests'. No hot reload: the driver reloads.
+        // and the linked skins' (and the test library's, with the driver), the app's and the tests'. No hot reload:
+        // the driver reloads.
         EngineConfig engineConfig;
         embedded::imlui::mount(engineConfig.resources);
         mountLinkedSkins(engineConfig.resources);
