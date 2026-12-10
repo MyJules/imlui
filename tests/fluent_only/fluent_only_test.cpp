@@ -62,26 +62,25 @@ TEST(FluentOnlyTest, ItsFilesHaveNoMaterialIcons) {
         EXPECT_EQ(line.find("imlui_icons_material"), std::string::npos) << line;
 }
 
-// Every control icon has a glyph under either design, from Fluent's pack: Material's design, whose own pack isn't
-// linked, falls through to it. A name Fluent's table doesn't map, or a qualified Material one, is missing.
-TEST(FluentOnlyTest, ControlIconsDrawWithFluentUnderEveryDesign) {
+// Every icon the Fluent skin draws comes from Fluent's pack. Material Icons' names (and a qualified Material one) are
+// missing: no pack translates another's names.
+TEST(FluentOnlyTest, ControlIconsDrawWithFluent) {
     imlui::testing::HeadlessFrame h{{.builtins = true}};
-    for (const std::string_view design : {"material", "fluent"}) {
-        applyTheme(h, std::format(R"(theme {{ design = "{}" }})", design));
-        EXPECT_EQ(activeIconPack(), design);
-        for (const std::string_view name : controlIcons) {
-            const IconGlyph g = iconGlyph(name);
-            EXPECT_EQ(g.pack, "fluent") << design << ": " << name;
-            EXPECT_FALSE(g.text.empty()) << design << ": " << name;
-        }
+    applyTheme(h, R"(theme { design = "fluent" })");
+    EXPECT_EQ(activeIconPack(), "fluent");
+    for (const std::string_view name : skin().iconNames()) {
+        const IconGlyph g = iconGlyph(name);
+        EXPECT_EQ(g.pack, "fluent") << name;
+        EXPECT_FALSE(g.text.empty()) << name;
     }
+    EXPECT_FALSE(hasIcon("close"));
     EXPECT_FALSE(hasIcon("pets"));
     EXPECT_FALSE(hasIcon("material:home"));
     EXPECT_TRUE(hasIcon("fluent:dismiss"));
     EXPECT_EQ(h.run(R"(
         local packs = ui.iconPacks()
         assert(#packs == 1 and packs[1] == "fluent", table.concat(packs, ", "))
-        assert(hasIcon("home") and not hasIcon("pets"))
+        assert(hasIcon("home") and hasIcon("dismiss") and not hasIcon("pets") and not hasIcon("close"))
     )"),
               "");
     // A frame with a missing name draws (its placeholder) without an error.

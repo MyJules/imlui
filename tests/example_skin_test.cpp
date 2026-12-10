@@ -145,13 +145,13 @@ TEST_F(ExampleSkinTest, ItsDesignTakesEffect) {
     // Fonts.
     EXPECT_EQ(designFonts(theme()).regular, "imlui:/fonts/Selawik-Regular.ttf");
     EXPECT_EQ(designFonts(theme()).medium, "imlui:/fonts/Selawik-Semibold.ttf");
-    // Icons: its pack first (Fluent's), the names that one doesn't map from the next linked pack (Material Icons).
-    EXPECT_EQ(activeIconPack(), "fluent");
-    EXPECT_EQ(iconGlyph("close").pack, "fluent");
-    EXPECT_EQ(iconGlyph("close").code, iconPackCode("fluent", "close"));
-    EXPECT_TRUE(iconGlyph("close").centered);
-    EXPECT_EQ(iconGlyph("pets").pack, "material");
-    EXPECT_FALSE(iconGlyph("pets").centered);
+    // Icons: its pack first (Material's, for the Material controls it keeps), a name only another pack has from that.
+    EXPECT_EQ(activeIconPack(), "material");
+    EXPECT_EQ(iconGlyph("close").pack, "material");
+    EXPECT_EQ(iconGlyph("close").code, iconPackCode("material", "close"));
+    EXPECT_FALSE(iconGlyph("close").centered);
+    EXPECT_EQ(iconGlyph("dismiss").pack, "fluent");
+    EXPECT_TRUE(iconGlyph("dismiss").centered);
     // ImGui style: square, 1px borders (the headless DPI scale is 1).
     const ImGuiStyle& st = ImGui::GetStyle();
     EXPECT_EQ(st.FrameRounding, 0.0f);

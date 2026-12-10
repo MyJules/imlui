@@ -72,6 +72,10 @@ public:
 
     /// The skin's name ("material"). Informational: the registry selects skins by the name they're registered under.
     [[nodiscard]] virtual std::string_view name() const;
+    /// The icon names the skin's controls draw, each one of its own pack's (Design::iconPack) names: the Skin base
+    /// class's, Material's controls (the md:: widgets), draw Material Icons' names. A skin that draws other names lists
+    /// them; the skin conformance suite checks that its pack has every one and that its controls draw no other.
+    [[nodiscard]] virtual std::span<const std::string_view> iconNames() const;
 
     // Buttons
     virtual bool button(const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName) const;
@@ -436,6 +440,19 @@ const SkinTokens& designThemeTokens() {
 } // namespace
 
 std::string_view Skin::name() const { return "material"; }
+
+std::span<const std::string_view> Skin::iconNames() const {
+    // Material Icons' names, the ones the md:: widgets draw: a checkbox's check, a field's reveal and error glyphs, the
+    // calendar's chevrons, the caption buttons, ... Keep it in step when a control starts drawing another.
+    static constexpr std::array<std::string_view, 28> names{
+        "add",          "arrow_downward",    "arrow_drop_down", "arrow_drop_up",       "arrow_upward",
+        "broken_image", "calendar_today",    "cancel",          "check",               "check_circle",
+        "chevron_left", "chevron_right",     "close",           "crop_square",         "error",
+        "expand_less",  "expand_more",       "filter_none",     "info",                "keyboard_arrow_down",
+        "keyboard_arrow_up", "palette",      "remove",          "schedule",            "tag",
+        "visibility",   "visibility_off",    "warning"};
+    return names;
+}
 
 bool Skin::button(const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName) const {
     const TokenScope scope{tokens()};

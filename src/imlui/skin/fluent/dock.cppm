@@ -106,7 +106,7 @@ void dockTab(const Look& look, ImDrawList* dl, const Skin::DockTab& tab) {
             md::fillRoundRect(dl, {center.x - side * 0.5f - dp(2), center.y - side * 0.5f - dp(2)},
                               {center.x + side * 0.5f + dp(2), center.y + side * 0.5f + dp(2)}, radius,
                               controlColors(look, Fill::Subtle, tab.closePressed ? State::Pressed : State::Hover).fill);
-        md::drawIcon(dl, "close", center, std::min(side / dp(1.0f), iconSize(look) - 4.0f), colors.label);
+        md::drawIcon(dl, "dismiss", center, std::min(side / dp(1.0f), iconSize(look) - 4.0f), colors.label);
     }
     if (tab.focused) {
         // Inside the tab: its tab bar clips what lies outside.

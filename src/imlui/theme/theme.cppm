@@ -80,6 +80,9 @@ struct Theme {
     std::vector<std::pair<int, Color>> imguiColors; ///< ImGuiCol index -> color
     std::vector<StyleOverride> style;               ///< ImGuiStyle field overrides
     FontSet fonts;                                  ///< type-scale faces, named fonts and fallbacks
+    /// The app's icon aliases (theme { icons = { close = "dismiss" } }): a plain icon name is looked up here first
+    /// (useIconAliases(), imlui.theme.icons).
+    std::vector<IconAlias> icons;
 };
 
 /// The range of Theme::fontScale. A larger scale would make glyphs that outgrow ImGui's font atlas (checkFont()'s
@@ -449,6 +452,7 @@ bool applyPendingTheme() {
     useTypeScale(design.typeScale);
     useFontSet(designFonts(currentTheme()));
     useIconPack(design.iconPack);
+    useIconAliases(currentTheme().icons);
     return true;
 }
 

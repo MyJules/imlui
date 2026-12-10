@@ -19,6 +19,9 @@ struct TableCellText {
     Color disabled;                                ///< instead of `color` while the cell is disabled
     float align = 0.0f;                            ///< 0 start, 0.5 center, 1 end of the cell
     std::optional<bool> descending = std::nullopt; ///< draws the sort arrow after the text (a header's)
+    /// The sort arrows' icon names, the skin's pack's (Material Icons' by default).
+    std::string_view ascendingIcon = "arrow_upward";
+    std::string_view descendingIcon = "arrow_downward";
 };
 /// Draws `text` in the current table cell, vertically centered in `rowH`, cut with an ellipsis when the column is too
 /// narrow for it. The item it submits is as wide as the whole text (what fitting the column to its content measures).
@@ -57,7 +60,7 @@ void tableText(std::string_view text, float rowH, const TableCellText& look) {
     else
         drawText(dl, look.style, at, color, text);
     if (look.descending)
-        drawIcon(dl, *look.descending ? "arrow_downward" : "arrow_upward",
+        drawIcon(dl, *look.descending ? look.descendingIcon : look.ascendingIcon,
                  {x + shown + dp(sortIconGap + sortIconSize * 0.5f), p.y + rowH * 0.5f}, sortIconSize, color);
 }
 

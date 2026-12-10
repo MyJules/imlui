@@ -645,6 +645,7 @@ function windowNormalSize() end
 ---@field imgui? table<string, Color> Raw `ImGuiCol_*` overrides by name.
 ---@field style? table<string, number|number[]> Raw `ImGuiStyle` overrides by field name.
 ---@field fonts? table<string, string|string[]> Text fonts by resource name: `regular`, `medium`, `fallback`, named fonts.
+---@field icons? table<string, string> Icon aliases: a plain icon name -> the name it draws, plain or qualified (`{ close = "dismiss", back = "material:arrow_back" }`), looked up before the packs.
 
 ---A design's metrics (docs/theming.md, Tokens): what `theme { tokens = { ... } }` overrides. Every field is optional;
 ---lengths are dp. An unknown token or a value out of range reports an error and keeps the default.
@@ -748,9 +749,9 @@ function skins() end
 ---@return string[]
 function iconPacks() end
 
----Whether a linked icon pack draws `name`: a Material icon name (`"home"`), looked up in the design's pack and then the
----others, or a qualified one (`"fluent:dismiss"`, `"material:home"`): that pack alone, one of its own names first,
----else a Material name it maps. An icon whose name is false here draws a placeholder box.
+---Whether icon `name` draws: a plain name (`"home"`, `"dismiss"`), looked up in the theme's `icons` map, then in the
+---design's pack and then the other packs by their own names, or a qualified one (`"fluent:dismiss"`, `"material:home"`):
+---that pack's own glyph only. An icon whose name is false here draws a placeholder box.
 ---@param name string
 ---@return boolean
 function hasIcon(name) end

@@ -1,5 +1,5 @@
 // The icon pack "fluent", an add-on (imlui.theme.linked_icons): a subset of Fluent UI System Icons at 16, 20 and 24px,
-// drawing the Material names its table maps (imlui.icons.fluent.names). What a program that links it (the CMake target
+// by its own names ("dismiss", "chevron_down"). What a program that links it (the CMake target
 // imlui_icons_fluent: the Fluent skin's pack, or imlui_add_app's ICONS) lists in its generated linkedIconPacks().
 // Declarations only: linked.cpp defines them in the target that holds the pack's files
 // (imlui.embedded.imlui_icons_fluent).
@@ -17,7 +17,7 @@ export namespace imlui::fluent_icons {
 /// The pack's name: Fluent's design draws with it (Design::iconPack), `"fluent:dismiss"` names it.
 inline constexpr std::string_view packName = "fluent";
 
-/// The subset at imlui:/fonts/FluentSystemIcons-Regular.ttf with its codepoints, the Material name table iconNames(),
+/// The subset at imlui:/fonts/FluentSystemIcons-Regular.ttf with its codepoints, by Fluent's own names, at
 /// the design sizes 20, 16 and 24 (20 first: at 18 and 22px, halfway between two sizes, the 20px design), glyphs
 /// centered on their ink.
 [[nodiscard]] IconPack pack();

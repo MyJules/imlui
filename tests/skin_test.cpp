@@ -362,9 +362,9 @@ TEST_F(SkinTest, ADesignRegisteredWithItsSkin) {
     EXPECT_EQ(designFonts(theme()).regular, "imlui:/fonts/Selawik-Regular.ttf");
     EXPECT_TRUE(designFonts(theme()).medium.empty()); // Roboto
     EXPECT_EQ(activeIconPack(), "fluent");
-    EXPECT_EQ(iconGlyph("close").pack, "fluent");
-    EXPECT_TRUE(iconGlyph("close").centered);
-    EXPECT_EQ(iconGlyph("pets").pack, "material"); // unmapped: the next linked pack, Material Icons
+    EXPECT_EQ(iconGlyph("dismiss").pack, "fluent");
+    EXPECT_TRUE(iconGlyph("dismiss").centered);
+    EXPECT_EQ(iconGlyph("pets").pack, "material"); // not Fluent's: the next linked pack, Material Icons
     EXPECT_FALSE(iconGlyph("pets").centered);
     EXPECT_EQ(Color::from(ImGui::GetStyle().Colors[ImGuiCol_TextLink]), (Color{1, 0, 0, 1}));
     // A theme's own seed wins over the design's.

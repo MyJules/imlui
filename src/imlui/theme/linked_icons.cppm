@@ -22,7 +22,7 @@ export namespace imlui {
 /// One icon pack, as its module describes it to the programs that link it (Fluent's: fluent_icons::linkedIconPack).
 struct LinkedIconPack {
     std::string_view name; ///< its IconPack::name
-    /// Its description: font, codepoints, Material name table, design sizes. Called when imlui.theme.icons first lists
+    /// Its description: font, codepoints, design sizes. Called when imlui.theme.icons first lists
     /// the packs, after static initialization.
     IconPack (*pack)() = nullptr;
     /// Its resource packages (the font, the codepoints, the license), which defaultConfig() mounts with the library's

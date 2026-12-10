@@ -13,9 +13,9 @@
 #   imlui_icons_<name>_files_install  with IMLUI_INSTALL=ON: the same, always embedded and without source folders,
 #                            installed as imlui::icons_<name>_files
 #
-#   material  Material Icons Round (Apache 2.0): every imlui icon name, by its own name. The Material skin's pack.
-#   fluent    the bundled subset of Fluent UI System Icons (MIT) and its Material name table (fluent/names.cppm). The
-#             Fluent skin's pack.
+#   material  Material Icons Round (Apache 2.0), by its own names. The Material skin's pack.
+#   fluent    the bundled subset of Fluent UI System Icons (MIT), by its own names: the icons the Fluent skin draws and
+#             a set of common ones for apps (tools/fonts/subset_fluent_icons.py). The Fluent skin's pack.
 #
 # An installed package exports imlui_icons_<name>_core as imlui::icons_<name>, which links imlui::icons_<name>_files.
 

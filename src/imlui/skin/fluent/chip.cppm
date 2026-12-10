@@ -201,7 +201,7 @@ ChipResult chip(const Look& look, const char* label, bool selected, ChipVariant 
         if (strokeWidth(look) > 0)
             md::vLine(dl, split, p.y, q.y, dividerColor(look, appearance, sel, ds), strokeWidth(look));
         const Color glyph = sel || ds == State::Disabled ? dc.text : subtleIconColor(look, ds, dc.text);
-        md::drawIcon(dl, "close", {(split + q.x) * 0.5f, p.y + l.h * 0.5f}, iconSize(look), glyph);
+        md::drawIcon(dl, "dismiss", {(split + q.x) * 0.5f, p.y + l.h * 0.5f}, iconSize(look), glyph);
         if (dismissItem.focused) drawFocusRect(dl, {split, p.y}, q, radius, look);
     } else {
         drawControl(dl, p, q, radius, c, strokeWidth(look));

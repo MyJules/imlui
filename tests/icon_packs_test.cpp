@@ -1,7 +1,8 @@
 // Icon packs (imlui.theme.icons, imlui.theme.linked_icons): imlui_tests chooses no skins, so it links every pack imlui
-// ships, material then fluent. A plain name tries the design's pack first, then the others in their order; a
-// qualified one ("fluent:dismiss") its pack alone, a Material name it maps first, then one of its own; switching the
-// design switches the glyphs; a name no pack draws is a placeholder box with a warning once per name. Programs that
+// ships, material then fluent. Names are each pack's own. A plain name is looked up in the theme's `icons` map, then
+// in the design's pack, then in the others in their order; a qualified one ("fluent:dismiss") is that pack's own glyph
+// only; switching the design switches the glyphs; a name no pack draws is a placeholder box with a warning once per
+// name. Programs that
 // link one pack are checked by their own executables (material_only/, fluent_only/).
 #include <gtest/gtest.h>
 
@@ -65,30 +66,34 @@ TEST(IconPacksLinked, AProgramThatChoosesNoneLinksEveryPack) {
     EXPECT_FALSE(res.exists("imlui:/fonts/Roboto-Regular.ttf"));
 }
 
-// A plain name: the design's pack first, then the other packs in their order.
+// A plain name: the design's pack first, by its own names, then the other packs in their order.
 TEST_F(IconPacksTest, APlainNameTriesTheDesignsPackFirst) {
     applyTheme("theme {}");
     EXPECT_EQ(activeIconPack(), "material");
     EXPECT_EQ(iconGlyph("close").pack, "material");
     EXPECT_FALSE(iconGlyph("close").centered);
+    EXPECT_EQ(iconGlyph("dismiss").pack, "fluent"); // Fluent's own name: Material Icons has none
+    EXPECT_EQ(iconGlyph("home").pack, "material");  // both have it: the design's
 
     applyTheme(R"(theme { design = "fluent" })");
     EXPECT_EQ(activeIconPack(), "fluent");
-    const IconGlyph close = iconGlyph("close");
-    EXPECT_EQ(close.pack, "fluent");
-    EXPECT_TRUE(close.centered);
-    EXPECT_EQ(close.font, iconPackFont("fluent"));
-    EXPECT_EQ(close.code, iconPackCode("fluent", "close"));
-    // Fluent's table doesn't map "pets": the next pack, Material Icons.
+    const IconGlyph dismiss = iconGlyph("dismiss");
+    EXPECT_EQ(dismiss.pack, "fluent");
+    EXPECT_TRUE(dismiss.centered);
+    EXPECT_EQ(dismiss.font, iconPackFont("fluent"));
+    EXPECT_EQ(dismiss.code, iconPackCode("fluent", "dismiss"));
+    EXPECT_EQ(iconGlyph("home").pack, "fluent");
+    // No translation: Material's "close" is Material Icons' glyph under Fluent too.
+    EXPECT_EQ(iconGlyph("close").pack, "material");
     EXPECT_EQ(iconGlyph("pets").pack, "material");
 
     // No pack first: the packs in their order.
     useIconPack("");
-    EXPECT_EQ(iconGlyph("close").pack, "material");
+    EXPECT_EQ(iconGlyph("home").pack, "material");
     useIconPack("no_such_pack");
-    EXPECT_EQ(iconGlyph("close").pack, "material");
+    EXPECT_EQ(iconGlyph("home").pack, "material");
     useIconPack("fluent");
-    EXPECT_EQ(iconGlyph("close").pack, "fluent");
+    EXPECT_EQ(iconGlyph("home").pack, "fluent");
 }
 
 // A pack added at run time comes after the linked ones: a plain name reaches it when they have no glyph for it.
@@ -96,75 +101,133 @@ TEST_F(IconPacksTest, AnAddedPackComesAfterTheLinkedOnes) {
     struct Remove {
         ~Remove() { removeIconPack("test_added"); } // the next tests see the linked packs alone
     } remove;
+    // Fluent's font and codepoints again, under another name: its names are its own, Fluent's.
     addIconPack({.name = "test_added",
                  .font = "imlui:/fonts/FluentSystemIcons-Regular.ttf",
                  .codepoints = "imlui:/fonts/FluentSystemIcons-Regular.codepoints",
-                 .names = {{"zz_test_only", "dismiss"}, {"close", "add"}},
                  .sizes = {20},
                  .centerInk = true});
     const std::vector<std::string> names = iconPackNames();
     ASSERT_TRUE(std::ranges::contains(names, std::string{"test_added"}));
     EXPECT_GT(std::ranges::find(names, "test_added") - names.begin(), 1);
     applyTheme("theme {}");
-    EXPECT_EQ(iconGlyph("zz_test_only").pack, "test_added");
-    EXPECT_EQ(iconGlyph("zz_test_only").code, iconPackCode("fluent", "close"));
-    EXPECT_EQ(iconGlyph("close").pack, "material"); // the linked packs come first
+    EXPECT_EQ(iconGlyph("dismiss").pack, "fluent"); // the linked packs come first
     useIconPack("test_added");
-    EXPECT_EQ(iconGlyph("close").pack, "test_added"); // but the design's pack comes before them
-    EXPECT_EQ(iconGlyph("close").code, iconPackCode("fluent", "add"));
+    EXPECT_EQ(iconGlyph("dismiss").pack, "test_added"); // but the design's pack comes before them
+    EXPECT_EQ(iconGlyph("dismiss").code, iconPackCode("fluent", "dismiss", 20.0f));
     // Removed: gone from the list and from lookups, the linked packs untouched.
     useIconPack("material");
     EXPECT_TRUE(removeIconPack("test_added"));
     EXPECT_EQ(iconPackNames(), (std::vector<std::string>{"material", "fluent"}));
-    EXPECT_FALSE(hasIcon("zz_test_only"));
+    EXPECT_FALSE(hasIcon("test_added:dismiss"));
 }
 
-// A qualified name: that pack alone, one of its own names first, else a Material name it maps.
-TEST_F(IconPacksTest, AQualifiedNameForcesItsPack) {
+// A qualified name: that pack's own glyph, nothing else.
+TEST_F(IconPacksTest, AQualifiedNameIsThatPacksOwnGlyph) {
     applyTheme("theme {}");
-    const IconGlyph mapped = iconGlyph("fluent:close"); // a Material name Fluent maps (to "dismiss")
-    EXPECT_EQ(mapped.pack, "fluent");
-    EXPECT_EQ(mapped.code, iconPackCode("fluent", "close"));
-    const IconGlyph own = iconGlyph("fluent:dismiss"); // Fluent's own name
-    EXPECT_EQ(own.pack, "fluent");
-    EXPECT_EQ(own.code, mapped.code);
-    EXPECT_EQ(iconGlyph("fluent:dismiss", 24.0f).code, iconPackCode("fluent", "close", 24.0f));
-    EXPECT_NE(iconGlyph("fluent:dismiss", 24.0f).code, own.code);
-    EXPECT_TRUE(hasIcon("fluent:dismiss"));
-    EXPECT_TRUE(hasIcon("fluent:number_symbol"));
-    // A name that is both one of Fluent's own and a Material name it maps elsewhere: its own glyph. Plain, under the
-    // Fluent design, the Material name's mapping ("tag" -> number_symbol).
+    const IconGlyph dismiss = iconGlyph("fluent:dismiss");
+    EXPECT_EQ(dismiss.pack, "fluent");
+    EXPECT_EQ(dismiss.code, iconPackCode("fluent", "dismiss"));
+    EXPECT_EQ(iconGlyph("fluent:dismiss", 24.0f).code, iconPackCode("fluent", "dismiss", 24.0f));
+    EXPECT_NE(iconGlyph("fluent:dismiss", 24.0f).code, dismiss.code);
     EXPECT_TRUE(hasIcon("fluent:tag"));
-    EXPECT_NE(iconGlyph("fluent:tag").code, iconPackCode("fluent", "tag"));
-    EXPECT_EQ(iconGlyph("fluent:number_symbol").code, iconPackCode("fluent", "tag"));
-    EXPECT_NE(iconGlyph("fluent:phone").code, iconPackCode("fluent", "phone")); // own phone, not call
-    EXPECT_NE(iconGlyph("fluent:calendar_today").code, iconPackCode("fluent", "calendar_today"));
-    EXPECT_TRUE(hasIcon("fluent:calendar_today"));
+    EXPECT_TRUE(hasIcon("fluent:number_symbol"));
+    EXPECT_FALSE(hasIcon("fluent:close")); // Material's name: Fluent has none
+    EXPECT_FALSE(hasIcon("fluent:pets"));
 
     applyTheme(R"(theme { design = "fluent" })");
     EXPECT_EQ(iconGlyph("material:close").pack, "material");
     EXPECT_EQ(iconGlyph("material:home").pack, "material");
-    // Not in that pack, no such pack, nothing after the colon: missing, whatever the other packs have.
-    EXPECT_FALSE(hasIcon("fluent:pets"));
     EXPECT_TRUE(hasIcon("material:pets"));
+    EXPECT_FALSE(hasIcon("material:dismiss"));
+    // No such pack, nothing after the colon or before it: missing, whatever the other packs have.
     EXPECT_FALSE(hasIcon("nope:home"));
     EXPECT_FALSE(hasIcon("fluent:"));
     EXPECT_FALSE(hasIcon(":home"));
     EXPECT_TRUE(iconGlyph("nope:home").text.empty());
 }
 
+// The theme's `icons` map comes first: an alias draws its target, plain (the design's pack, then the others) or
+// qualified; a name it doesn't list resolves as usual; a target isn't looked up in the map again.
+TEST_F(IconPacksTest, TheThemesIconsMapComesFirst) {
+    applyTheme(R"(theme { design = "fluent", icons = { close = "dismiss", back = "material:arrow_back",
+                                                       home = "fluent:home", loop = "close" } })");
+    EXPECT_EQ(iconAlias("close"), "dismiss");
+    EXPECT_EQ(iconGlyph("close").pack, "fluent");
+    EXPECT_EQ(iconGlyph("close").code, iconPackCode("fluent", "dismiss"));
+    EXPECT_EQ(iconGlyph("back").pack, "material");
+    EXPECT_EQ(iconGlyph("back").code, iconPackCode("material", "arrow_back"));
+    EXPECT_EQ(iconGlyph("home").pack, "fluent");
+    EXPECT_EQ(iconGlyph("loop").pack, "material"); // "close" itself: Material Icons', not the alias
+    EXPECT_EQ(iconGlyph("pets").pack, "material");  // not in the map
+    EXPECT_EQ(iconGlyph("fluent:close").font, nullptr); // a qualified name isn't looked up in the map
+    EXPECT_TRUE(hasIcon("back"));
+    EXPECT_EQ(m_h.run(R"(assert(hasIcon("back") and ui.hasIcon("close")))"), "");
+    // A theme without the map has none.
+    applyTheme(R"(theme { design = "fluent" })");
+    EXPECT_TRUE(iconAlias("close").empty());
+    EXPECT_FALSE(hasIcon("back"));
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// A themeState's `icons` change takes effect like its other fields.
+TEST_F(IconPacksTest, AThemeStatesIconsMapFollowsItsChanges) {
+    ASSERT_EQ(m_h.run(R"(
+        t = themeState { design = "material", icons = { back = "arrow_back" } }
+        root = Row {}
+    )"),
+              "");
+    m_h.renderFrames("root", 2);
+    applyPendingTheme();
+    EXPECT_EQ(iconAlias("back"), "arrow_back");
+    ASSERT_EQ(m_h.run(R"(t.icons = { back = "fluent:arrow_left" })"), "");
+    m_h.renderFrames("root", 2);
+    applyPendingTheme();
+    EXPECT_EQ(iconAlias("back"), "fluent:arrow_left");
+    EXPECT_EQ(iconGlyph("back").pack, "fluent");
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// The map is checked like the theme's other sections: a table of plain names to icon names.
+TEST_F(IconPacksTest, TheIconsMapIsChecked) {
+    const auto errorsOf = [this](std::string_view code) {
+        luaui::clearErrors();
+        EXPECT_EQ(m_h.run(code), "");
+        std::string all;
+        for (const std::string& e : luaui::errors())
+            all += e + "\n";
+        luaui::clearErrors();
+        return all;
+    };
+    EXPECT_NE(errorsOf(R"(theme { icons = "dismiss" })").find("theme.icons: expected a table"), std::string::npos);
+    EXPECT_NE(errorsOf(R"(theme { icons = { "dismiss" } })").find("theme.icons: keys must be icon names"),
+              std::string::npos);
+    EXPECT_NE(errorsOf(R"(theme { icons = { close = 42 } })").find("theme.icons.close: expected an icon name"),
+              std::string::npos);
+    EXPECT_NE(errorsOf(R"(theme { icons = { close = "" } })").find("theme.icons.close: '' isn't an icon name"),
+              std::string::npos);
+    EXPECT_NE(errorsOf(R"(theme { icons = { close = "fluent:" } })").find("isn't an icon name"), std::string::npos);
+    EXPECT_NE(errorsOf(R"(theme { icons = { ["fluent:x"] = "dismiss" } })").find("isn't a plain icon name"),
+              std::string::npos);
+    // The good entries are kept.
+    errorsOf(R"(theme { icons = { close = 42, back = "arrow_back" } })");
+    applyPendingTheme();
+    EXPECT_EQ(iconAlias("back"), "arrow_back");
+    EXPECT_TRUE(iconAlias("close").empty());
+}
+
 // Switching the design switches the glyph a plain name draws, between frames.
 TEST_F(IconPacksTest, SwitchingTheSkinSwitchesTheIcons) {
     applyTheme("theme {}");
-    const IconGlyph material = iconGlyph("check");
+    const IconGlyph material = iconGlyph("home");
     applyTheme(R"(theme { design = "fluent" })");
-    const IconGlyph fluent = iconGlyph("check");
+    const IconGlyph fluent = iconGlyph("home");
     EXPECT_NE(material.font, fluent.font);
     EXPECT_EQ(material.pack, "material");
     EXPECT_EQ(fluent.pack, "fluent");
     applyTheme("theme {}");
-    EXPECT_EQ(iconGlyph("check").font, material.font);
-    EXPECT_EQ(iconGlyph("check").code, material.code);
+    EXPECT_EQ(iconGlyph("home").font, material.font);
+    EXPECT_EQ(iconGlyph("home").code, material.code);
 }
 
 // A name no linked pack draws: a placeholder box where the glyph would be, and with the warnings on, one warning per
@@ -222,7 +285,7 @@ TEST_F(IconPacksTest, LuaListsThePacksAndAsksForIcons) {
         local packs = ui.iconPacks()
         assert(packs[1] == "material" and packs[2] == "fluent", table.concat(packs, ", "))
         assert(iconPacks()[1] == "material")
-        assert(hasIcon("home") and ui.hasIcon("fluent:dismiss") and hasIcon("material:pets"))
+        assert(hasIcon("home") and ui.hasIcon("fluent:dismiss") and hasIcon("dismiss") and hasIcon("material:pets"))
         assert(not hasIcon("zz_nope") and not hasIcon("fluent:pets") and not hasIcon("") and not hasIcon(42))
     )"),
               "");

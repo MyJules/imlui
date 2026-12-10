@@ -97,9 +97,9 @@ const char* snackbarActionLabel(std::string_view action) {
 
 std::string_view toastIntentIcon(ToastIntent intent) {
     switch (intent) {
-    case ToastIntent::Success: return "check_circle";
+    case ToastIntent::Success: return "checkmark_circle";
     case ToastIntent::Warning: return "warning";
-    case ToastIntent::Error: return "cancel"; // dismiss_circle: v9's DiamondDismiss isn't in the bundled subset
+    case ToastIntent::Error: return "dismiss_circle"; // v9's DiamondDismiss isn't in the bundled subset
     case ToastIntent::Info: break;
     }
     return "info";
@@ -210,7 +210,7 @@ SnackbarResult snackbar(const Look& look, const SnackbarContent& content, float 
     }
     if (content.closeIcon) {
         ImGui::SetCursorPos(l.closePos);
-        result.closed = iconButton(look, "##snack_close", "close", IconButtonVariant::Standard, false, false, {});
+        result.closed = iconButton(look, "##snack_close", "dismiss", IconButtonVariant::Standard, false, false, {});
         const ImVec2 min = ImGui::GetItemRectMin(), size = ImGui::GetItemRectSize();
         result.close = {min.x, min.y, size.x, size.y};
     }

@@ -1,7 +1,7 @@
 // The Fluent design: what the theme layer draws with under `theme { design = "fluent" }` (an imlui::Design), next to
 // the skin that draws its controls (FluentSkin). Fluent 2's medium tokens, the web brand as the default seed, Fluent
-// 2's type ramp on the text styles, the bundled Selawik faces, the icon pack "fluent" (Fluent UI System Icons for the
-// Material names it maps: imlui.icons.fluent.names), and the ImGui style its colors and tokens make.
+// 2's type ramp on the text styles, the bundled Selawik faces, the icon pack "fluent" (Fluent UI System Icons, by their
+// own names), and the ImGui style its colors and tokens make.
 // imlui.skin.registry registers it with FluentSkin, through registerSkin(name, design, factory) as an app registers its
 // own.
 export module imlui.skin.fluent.design;

@@ -1,14 +1,13 @@
 // The Fluent design's bundled fonts: under design "fluent" the type scale draws with Selawik (Regular and Semibold)
-// and Fluent 2's type ramp, and the icons with its pack, Fluent UI System Icons, for the Material names it maps (the
-// nearest of its 16, 20 and 24px designs), the other names drawing with the next linked pack (Material Icons: the
-// tests link every pack). A theme's own faces win, and Material never
+// and Fluent 2's type ramp, and the icons with its pack, Fluent UI System Icons, by Fluent's own names (the nearest
+// of its 16, 20 and 24px designs), the other names drawing with the next linked pack (Material Icons: the tests link
+// every pack). A theme's own faces win, and Material never
 // uses them. Plus the system font names (`system:/fonts/...`) a theme may still use.
 #include <gtest/gtest.h>
 
 import std;
 
 import imgui;
-import imlui.icons.fluent.names;
 import imlui.lua.errors;
 import imlui.theme.font_library;
 import imlui.theme.icons;
@@ -132,11 +131,10 @@ TEST_F(FluentFontsTest, FluentDrawsFluentSystemIcons) {
     EXPECT_EQ(iconPackCode("fluent", "home", 12.0f), small);
     EXPECT_EQ(iconPackCode("fluent", "home", 48.0f), large);
     EXPECT_EQ(iconGlyph("home", 24.0f).code, large);
-    // Material names map to Fluent's own ("close" is Fluent's "dismiss").
-    EXPECT_EQ(fluent_icons::iconName("close"), "dismiss");
-    EXPECT_EQ(fluent_icons::iconName("settings"), "settings");
-    EXPECT_EQ(fluent_icons::iconName("expand_more"), "chevron_down");
-    // A name the table doesn't map stays Material's.
+    // Names are each pack's own: Fluent's "dismiss" is Fluent's, Material's "close" stays Material's.
+    EXPECT_EQ(iconGlyph("dismiss").pack, "fluent");
+    EXPECT_EQ(iconGlyph("close").pack, "material");
+    // A name only Material Icons has draws from it.
     const IconGlyph pets = iconGlyph("pets");
     EXPECT_FALSE(pets.centered);
     EXPECT_EQ(pets.pack, "material");
@@ -145,27 +143,26 @@ TEST_F(FluentFontsTest, FluentDrawsFluentSystemIcons) {
     EXPECT_TRUE(luaui::errors().empty());
 }
 
-// The table maps the common Material names, each to a glyph the bundled subset has at every design size; sorted (the
-// lookup bisects it).
-TEST_F(FluentFontsTest, MapsTheCommonMaterialNames) {
+// The bundled subset has the icons the Fluent skin draws and a set of common ones, by Fluent's own names, at every
+// design size.
+TEST_F(FluentFontsTest, BundlesTheCommonFluentIcons) {
     applyTheme(R"(theme { design = "fluent" })");
     ASSERT_NE(iconPackFont("fluent"), nullptr);
-    EXPECT_GE(fluent_icons::iconNames().size(), 120u);
     for (const char* name :
-         {"add",           "check",         "close",     "expand_more",    "expand_less", "chevron_left",
-          "chevron_right", "home",          "search",    "settings",       "menu",        "delete",
-          "edit",          "info",          "warning",   "error",          "favorite",    "star",
-          "person",        "folder",        "mail",      "calendar_today", "visibility",  "content_copy",
-          "arrow_back",    "arrow_forward", "more_vert", "more_horiz",     "refresh",     "download",
-          "upload",        "share",         "lock",      "notifications",  "help",        "broken_image"})
+         {"add",          "checkmark",     "dismiss",          "chevron_down", "chevron_up",   "chevron_left",
+          "chevron_right", "home",         "search",           "settings",     "navigation",   "delete",
+          "edit",         "info",          "warning",          "error_circle", "heart",        "star",
+          "person",       "folder",        "mail",             "calendar_ltr", "eye",          "copy",
+          "arrow_left",   "arrow_right",   "more_vertical",    "more_horizontal", "arrow_clockwise", "arrow_download",
+          "arrow_upload", "share",         "lock_closed",      "alert",        "question_circle", "image_off"})
         for (const float px : {16.0f, 20.0f, 24.0f}) {
             const unsigned code = iconPackCode("fluent", name, px);
             EXPECT_NE(code, 0u) << name << " " << px;
             EXPECT_TRUE(iconPackFont("fluent")->IsGlyphInFont(static_cast<ImWchar>(code))) << name << " " << px;
-            EXPECT_TRUE(hasIcon(name)) << name; // a Material name too
+            EXPECT_TRUE(hasIcon(std::string{"fluent:"} + name)) << name;
         }
     EXPECT_EQ(iconPackCode("fluent", "pets"), 0u);
+    EXPECT_EQ(iconPackCode("fluent", "close"), 0u); // Material's name: no translation
     EXPECT_EQ(iconPackCode("fluent", ""), 0u);
     EXPECT_EQ(iconPackCode("fluent", "zzz"), 0u);
-    EXPECT_TRUE(fluent_icons::iconName("zzz").empty());
 }

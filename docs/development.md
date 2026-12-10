@@ -795,9 +795,10 @@ a headless frame (a `Composite` element whose `render` runs the test's body):
   cells, a broken image, dock tabs in each state and a floating dock frame.
 - **Chrome and tokens** (`ChromeQueriesAreSane`): every chrome query and the tokens give finite, non-negative sizes and
   colors in range, in light and dark, at each preset.
-- **Icons** (`IconsResolve`): each name the built-in controls draw (`controlIcons`, `imlui.theme.icons`; add a name
-  there when code starts drawing one) resolves in the skin's own pack (its design's `iconPack`), not a fallback, and
-  every name that pack maps is in its font at each design size.
+- **Icons** (`IconsResolve` and every test's `TearDown`): each name the skin lists (`Skin::iconNames()`; add a name
+  there when a control starts drawing one) is in the skin's own pack (its design's `iconPack`) at each design size,
+  and every icon the skin's controls draw during the tests above (recorded through `setIconDrawRecorder`), but the app
+  icons the tests pass, is one it lists and its pack has.
 
 It takes a few seconds in all. **Adding a skin** (a test skin, an example's) is one declaration at namespace scope in
 any test file; it then runs every test above, and the leak suite churns it too:
@@ -1254,21 +1255,23 @@ build too (one set of tools for several build trees).
 
 **The Fluent icon subset.** `external/fonts/FluentSystemIcons-Regular.ttf` and `.codepoints` are made, not
 downloaded: `tools/fonts/subset_fluent_icons.py` (Python 3 with fontTools, `pip install fonttools`; a dev-time
-script, not part of the build) keeps the 16, 20 and 24px Regular glyphs of the Fluent names in the
-`iconNames()` table of `src/imlui/icons/fluent/names.cppm`, re-encodes them from U+E000 and writes both files. After changing the table,
+script, not part of the build) keeps the 16, 20 and 24px Regular glyphs of two lists of Fluent names, the ones the Fluent skin
+draws (`FluentSkin::iconNames()` in `src/imlui/skin/fluent/fluent_skin.cppm`) and the common ones bundled for apps
+(`tools/fonts/fluent_icons.txt`), re-encodes them from U+E000 and writes both files. After changing either list,
 download Microsoft's font and its name map (`fonts/FluentSystemIcons-Regular.ttf` and `.json` of
 [microsoft/fluentui-system-icons](https://github.com/microsoft/fluentui-system-icons), into an empty folder of their
 own) and run
 
 ```sh
 python -I tools/fonts/subset_fluent_icons.py <download>/FluentSystemIcons-Regular.ttf \
-    <download>/FluentSystemIcons-Regular.json src/imlui/icons/fluent/names.cppm external/fonts
+    <download>/FluentSystemIcons-Regular.json src/imlui/skin/fluent/fluent_skin.cppm tools/fonts/fluent_icons.txt \
+    external/fonts
 ```
 
 Download them from the commit the bundled subset was made from
 (`a3de63245b4fa49c30e20d9838593a105affe774`) unless you mean to update every glyph: a later commit may redraw icons the
-table already had. It fails on a Fluent name without a 16, 20 or 24px Regular icon. `FluentFontsTest.MapsTheCommonMaterialNames` checks
-the result.
+font already had. It fails on a Fluent name without a 16, 20 or 24px Regular icon. `FluentFontsTest.BundlesTheCommonFluentIcons`
+and the conformance suite check the result.
 
 ### Package tests
 

@@ -174,7 +174,7 @@ bool expander(const Look& look, const char* id, std::string_view title, std::str
     const Color secondary = item.disabled ? k.neutralForegroundDisabled : k.neutralForeground2;
     const float iconPx = dp(expandIconSize);
     const float ix = p.x + dp(headerPadStart);
-    md::drawIcon(dl, *open ? "expand_more" : "chevron_right", {ix + iconPx * 0.5f, cy}, expandIconSize, fg);
+    md::drawIcon(dl, *open ? "chevron_down" : "chevron_right", {ix + iconPx * 0.5f, cy}, expandIconSize, fg);
 
     const float x = ix + iconPx + dp(expandIconGap);
     // The title and supporting line end at the end padding, cut with an ellipsis.

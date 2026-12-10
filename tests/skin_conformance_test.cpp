@@ -18,8 +18,8 @@
 //     aborts) or a script error.
 //   - Chrome and tokens: every chrome query returns finite, non-negative sizes and valid colors, in light and dark and
 //     at each preset.
-//   - Icons: every control icon (imlui.theme.icons' controlIcons, the names the built-in elements and skins draw) is
-//     drawn by the design's own icon pack, and every name that pack maps is in its font.
+//   - Icons: every name the skin lists (Skin::iconNames()) is in its own icon pack (Design::iconPack) at each design
+//     size, and every icon its controls draw in the tests above, but the app icons the tests pass, is one it lists.
 //
 // The theme switches of the leak suite (tests/leak_churn_test.cpp) and of its randomized churn go through every
 // registered design, the skins added here included (its SetUp() registers them): a skin is churned for leaks there.
@@ -200,8 +200,8 @@ constexpr std::array<const char*, 3> labels{
     "A long label that runs well past the natural width of every control, so that each of them has to decide whether "
     "it grows with it, cuts it or wraps it, and still takes the room it said it would take, whatever it decides##long",
 };
-/// The icons: none, one every font has, and a name no font has.
-constexpr std::array<std::string_view, 3> icons{"", "add", "no_such_icon_name"};
+/// The app icons the tests pass: none, one every pack has under its own name, and a name no pack has.
+constexpr std::array<std::string_view, 3> icons{"", "home", "no_such_icon_name"};
 /// The widths (the md:: convention): natural, fixed, fill.
 constexpr std::array<float, 3> widths{0.0f, 240.0f, -1.0f};
 
@@ -590,8 +590,24 @@ protected:
         ASSERT_EQ(m_h.run("root = Composite {}"), "");
         apply({});
         ASSERT_EQ(skin().name().empty(), false);
+        m_iconPack = std::string{activeIconPack()};
+        for (const std::string_view name : skin().iconNames())
+            m_declared.emplace(name);
+        // Every icon the controls draw from here on, the app icons the tests pass left out: checked in TearDown.
+        setIconDrawRecorder([this](std::string_view name) {
+            if (!std::ranges::contains(icons, name)) m_drawn.emplace(name);
+        });
     }
     void TearDown() override {
+        setIconDrawRecorder({});
+        // The skin draws only the names it lists, from its own pack.
+        for (const std::string& name : m_drawn) {
+            EXPECT_TRUE(m_declared.contains(name))
+                << GetParam().name << " draws icon '" << name << "', which its iconNames() doesn't list";
+            if (!m_iconPack.empty())
+                EXPECT_NE(iconPackCode(m_iconPack, name), 0u)
+                    << GetParam().name << " draws icon '" << name << "', which its pack '" << m_iconPack << "' lacks";
+        }
         EXPECT_TRUE(luaui::errors().empty()) << luaui::errors().front();
         EXPECT_TRUE(imguiErrors.empty()) << imguiErrors.size() << " ImGui errors, the first: " << imguiErrors.front();
     }
@@ -632,6 +648,9 @@ protected:
 
     test::HeadlessFrame m_h{test::HeadlessFrame::Options{.width = displayW, .height = displayH, .builtins = true}};
     std::array<Values, labels.size() * icons.size() * 2> m_values{};
+    std::string m_iconPack;                         ///< the skin's design's pack
+    std::set<std::string, std::less<>> m_declared;  ///< its iconNames()
+    std::set<std::string, std::less<>> m_drawn;     ///< the icons its controls drew
 };
 
 void SkinConformanceTest::checkFootprints(const Control& c, const std::string& at, bool disabled) {
@@ -826,7 +845,7 @@ TEST_P(SkinConformanceTest, DialogsAndDrawersBalance) {
                     }
                 });
         };
-        for (const std::string_view icon : {"", "info", "no_such_icon_name"}) {
+        for (const std::string_view icon : icons) {
             hero = icon;
             which = false;
             render(body, 2);
@@ -859,7 +878,7 @@ TEST_P(SkinConformanceTest, MenusBalance) {
             for (int i = 0; i < 4; ++i) {
                 MenuItemOptions o;
                 o.label = i == 3 ? "" : "Item";
-                o.icon = i == 1 ? "add" : i == 2 ? "no_such_icon_name" : "";
+                o.icon = i == 1 || i == 2 ? icons[static_cast<std::size_t>(i)] : std::string_view{};
                 o.shortcut = i == 1 ? "Ctrl+N" : "";
                 o.subText = i == 2 ? "Sub text" : "";
                 o.checkable = i == 0;
@@ -1105,30 +1124,29 @@ TEST_P(SkinConformanceTest, ChromeQueriesAreSane) {
         }
 }
 
-// Every control icon (controlIcons: the names the built-in elements and skins draw) has a glyph under the skin's design,
-// and the skin's own pack (Design::iconPack) draws each one itself, so a program that links only the packs of the
-// skins it uses draws its controls whole (a skin that names no pack draws with the others). Every name the pack maps
-// is in its font at each design size.
+// Every name the skin lists (Skin::iconNames()) is in its own pack (Design::iconPack), by that pack's own name, at
+// each of its design sizes, in its font: a program that links only the packs of the skins it uses draws its controls
+// whole. A skin that names no pack draws with the program's packs in their order. (What the controls draw is checked
+// against the list in every test's TearDown.)
 TEST_P(SkinConformanceTest, IconsResolve) {
+    EXPECT_FALSE(skin().iconNames().empty());
     const std::string_view own = activeIconPack();
     const IconPack* pack = own.empty() ? nullptr : findIconPack(own);
     if (!own.empty()) ASSERT_NE(pack, nullptr) << "the design's icon pack '" << own << "' isn't linked";
-    for (const std::string_view name : controlIcons) {
-        const IconGlyph g = iconGlyph(name);
+    for (const std::string_view name : skin().iconNames()) {
+        const IconGlyph g = iconGlyph(own.empty() ? std::string{name} : std::format("{}:{}", own, name));
         ASSERT_FALSE(g.text.empty()) << name;
         ASSERT_NE(g.font, nullptr) << name;
         EXPECT_TRUE(g.font->IsGlyphInFont(static_cast<ImWchar>(g.code))) << name;
-        if (pack) EXPECT_EQ(g.pack, own) << name << ": not in the skin's own pack";
     }
     if (!pack) return;
     ImFont* font = iconPackFont(own);
     ASSERT_NE(font, nullptr) << pack->font;
-    const std::vector<int> sizes = pack->sizes.empty() ? std::vector<int>{20} : pack->sizes;
-    for (const auto& [material, name] : pack->names)
-        for (const int px : sizes) {
-            const unsigned code = iconPackCode(own, material, static_cast<float>(px));
-            EXPECT_NE(code, 0u) << material << " -> " << name << " at " << px;
-            EXPECT_TRUE(font->IsGlyphInFont(static_cast<ImWchar>(code))) << material << " -> " << name << " at " << px;
+    for (const int px : pack->sizes.empty() ? std::vector<int>{20} : pack->sizes)
+        for (const std::string_view name : skin().iconNames()) {
+            const unsigned code = iconPackCode(own, name, static_cast<float>(px));
+            EXPECT_NE(code, 0u) << name << " at " << px;
+            EXPECT_TRUE(font->IsGlyphInFont(static_cast<ImWchar>(code))) << name << " at " << px;
         }
 }
 

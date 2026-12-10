@@ -1,7 +1,6 @@
-// What an icon pack is: an icon font with its codepoints that draws imlui's icon names (Material Icons' names), either
-// as its own names (Material Icons Round, the pack "material") or through a table from Material names to its own
-// (Fluent UI System Icons, "fluent"). imlui.theme.icons resolves names against the packs the program links
-// (imlui.theme.linked_icons); docs/theming.md, "Icons".
+// What an icon pack is: an icon font and its codepoints. Its names are its own (Material Icons Round's in the pack
+// "material", Fluent UI System Icons' in "fluent"): no pack translates another's names. imlui.theme.icons resolves
+// names against the packs the program links (imlui.theme.linked_icons); docs/theming.md, "Icons".
 export module imlui.theme.icon_pack;
 
 import std;
@@ -16,9 +15,6 @@ struct IconPack {
     /// Its name -> codepoint table: one "name hex" pair per line, as Material Icons ships it. Code points must be below
     /// U+10000 (ImGui's ImWchar is 16-bit): one beyond U+FFFF is skipped when the table is read, with a warning.
     std::string codepoints;
-    /// Material icon name -> the font's own name ("close" -> "dismiss"), in any order. Empty: the font's names are
-    /// Material's (Material Icons itself), so a Material name is looked up as it is.
-    std::vector<std::pair<std::string, std::string>> names;
     /// The design sizes (px) the font has each icon at, as a `_<size>` suffix of the codepoints' names ("dismiss_20");
     /// empty: the names have no suffix. The size nearest the pixels drawn is used, a tie going to the one listed first;
     /// a name missing at that size takes the next nearest.

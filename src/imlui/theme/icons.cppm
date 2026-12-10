@@ -1,14 +1,18 @@
-// Icons: the glyph an icon name draws with. imlui's icon names are Material Icons' ("home", "close"), and the icon
-// packs the program links draw them (imlui.theme.icon_pack, imlui.theme.linked_icons): Material Icons Round by those
-// very names, Fluent UI System Icons through its table of Material names. No pack is guaranteed; a program links the
-// packs of the skins it chose and those it added (cmake/ImluiSkins.cmake).
+// Icons: the glyph an icon name draws with. An icon pack (imlui.theme.icon_pack) is a font and its codepoints, and its
+// names are its own: Material Icons Round's ("close", "home") in the pack "material", Fluent UI System Icons' ("dismiss",
+// "chevron_down") in "fluent". There is no translation between packs. No pack is guaranteed; a program links the packs
+// of the skins it chose and those it added (cmake/ImluiSkins.cmake, imlui.theme.linked_icons).
 //
-// A plain name ("close") is looked up in the active design's pack first (useIconPack(): the theme sets its design's
-// Design::iconPack), then in the other packs in the order they were linked. A qualified name ("fluent:dismiss",
-// "material:home") is looked up in the pack it names alone: the part after the colon is one of the pack's own names
-// first ("fluent:tag", Fluent's own tag glyph), else a Material name the pack maps ("fluent:close", its dismiss). A name no linked pack draws is missing: drawIcon() (imlui.widgets.draw)
-// draws a placeholder box in its place, and reportMissingIcon() logs it once per name when missing-icon warnings are
-// on (defaultConfig() turns them on in a dev build, EngineConfig::missingIconWarnings).
+// A plain name is resolved in this order:
+//   1. the theme's `icons` map (useIconAliases(): an app's alias -> a name, plain or qualified);
+//   2. the active skin's pack (useIconPack(): the theme sets its design's Design::iconPack), by that pack's own name;
+//   3. the other linked packs, in their order, by their own names.
+// A qualified name ("fluent:dismiss", "material:home") is that pack's own glyph only. A name nothing draws is missing:
+// drawIcon() (imlui.widgets.draw) draws a placeholder box in its place, and reportMissingIcon() logs it once per name
+// when missing-icon warnings are on (defaultConfig() turns them on in a dev build, EngineConfig::missingIconWarnings).
+//
+// Each skin draws its own pack's names and lists them (Skin::iconNames(), imlui.skin.base); the skin conformance suite
+// checks that the skin's pack has every one and that the skin draws no other.
 export module imlui.theme.icons;
 
 import std;
@@ -22,19 +26,6 @@ import imlui.theme.font_check;
 import imlui.theme.linked_icons;
 
 export namespace imlui {
-
-/// The icon names the built-in controls draw by name (md::, the Skin base class, the Fluent skin, the elements): a
-/// checkbox's check, a field's reveal and error glyphs, the calendar's chevrons, the caption buttons, ... A skin's own
-/// pack must draw every one (the skin conformance suite checks it), so a program that links only the packs of the
-/// skins it uses draws its controls whole. Keep it in step when a control starts drawing another name.
-inline constexpr std::array<std::string_view, 28> controlIcons{
-    "add",           "arrow_downward",      "arrow_drop_down",   "arrow_drop_up", "arrow_upward",
-    "broken_image",  "calendar_today",      "cancel",            "check",         "check_circle",
-    "chevron_left",  "chevron_right",       "close",             "crop_square",   "error",
-    "expand_less",   "expand_more",         "filter_none",       "info",          "keyboard_arrow_down",
-    "keyboard_arrow_up", "palette",         "remove",            "schedule",      "tag",
-    "visibility",    "visibility_off",      "warning",
-};
 
 /// Loads the font and the codepoints of every icon pack (the linked ones, and those addIconPack() added) from
 /// `resources`, which must outlive the font atlas (see loadFonts()); a pack added later is loaded then, from the same
@@ -55,9 +46,8 @@ bool removeIconPack(std::string_view name);
 [[nodiscard]] const IconPack* findIconPack(std::string_view name);
 /// The font of pack `name`, nullptr when there is no such pack, loadIcons() didn't run or its font couldn't be loaded.
 [[nodiscard]] ImFont* iconPackFont(std::string_view name);
-/// The code point pack `pack` draws Material icon `name` with at the design size nearest `pixels` it has (its table's
-/// name for it, or `name` itself when its names are Material's): what a plain name finds in that pack. 0 when there is
-/// no such pack, it maps no such name or its codepoints lack it. Needs no font.
+/// The code point pack `pack` draws its own icon `name` with, at the design size nearest `pixels` it has: what
+/// "<pack>:<name>" draws. 0 when there is no such pack or its codepoints lack the name. Needs no font.
 [[nodiscard]] unsigned iconPackCode(std::string_view pack, std::string_view name, float pixels = 20.0f);
 
 /// Makes pack `name` the one a plain icon name tries first, from the next icon drawn (the theme sets its design's
@@ -65,6 +55,18 @@ bool removeIconPack(std::string_view name);
 void useIconPack(std::string_view name);
 /// The name useIconPack() was last given.
 [[nodiscard]] std::string_view activeIconPack();
+
+/// An app's icon alias: `name` (a plain name) draws `target`, a plain or a qualified name resolved without the aliases
+/// (theme { icons = { close = "dismiss", back = "material:arrow_back" } }).
+struct IconAlias {
+    std::string name;
+    std::string target;
+};
+/// Makes `aliases` the ones a plain name is looked up in first (the theme sets its `icons` between frames). A later
+/// alias of the same name wins.
+void useIconAliases(std::span<const IconAlias> aliases);
+/// The target alias `name` draws, empty when there is none.
+[[nodiscard]] std::string_view iconAlias(std::string_view name);
 
 /// The glyph an icon name draws with: its font, its UTF-8 text and code point, whether it is centered on its ink box
 /// (IconPack::centerInk) and the pack it is from. No font and empty text for a missing name (no linked pack draws it).
@@ -96,6 +98,12 @@ void setMissingIconWarnings(bool on);
 /// Logs that `name` is missing (no linked pack draws it), once per name, when the warnings are on: true when it logged
 /// now. drawIcon() calls it when it draws the placeholder.
 bool reportMissingIcon(std::string_view name);
+/// Calls `recorder` with the name of every icon drawIcon() draws (the empty one too), until it is set to nothing: the
+/// skin conformance suite checks the names a skin draws against its iconNames(). Main thread.
+void setIconDrawRecorder(std::function<void(std::string_view)> recorder);
+/// What drawIcon() calls with each name it draws.
+void noteIconDrawn(std::string_view name);
+
 /// How many reported names reportMissingIcon() remembers before it forgets them all (and may report them again).
 inline constexpr std::size_t maxReportedIcons = 256;
 
@@ -119,7 +127,6 @@ using NameTable = std::unordered_map<std::string, std::string, NameHash, std::eq
 /// another module's map clashes under the Itanium ABI (see imlui.skin.registry's SkinEntry).
 struct IconPackEntry {
     IconPack pack;
-    NameTable names;         ///< Material name -> the font's own name (pack.names)
     ImFont* font = nullptr;  ///< null before loadIcons(), or when the font couldn't be loaded
     ResourceData bytes;      ///< the font's data, which the atlas points into without a copy
     CodeTable codes;         ///< "<name>[_<size>]" -> code point
@@ -140,6 +147,8 @@ struct IconState {
     IconPackEntry* activeEntry = nullptr; ///< its entry, null when it isn't one
     bool warnings = false;
     std::set<std::string, std::less<>> reported; ///< the missing names logged so far
+    NameTable aliases;                           ///< the theme's `icons`: alias -> target
+    std::function<void(std::string_view)> recorder;
 };
 
 IconState& state() {
@@ -243,8 +252,6 @@ IconPackEntry* findEntry(IconState& s, std::string_view name) {
 void insertPack(IconState& s, IconPack pack) {
     auto e = std::make_unique<IconPackEntry>();
     e->pack = std::move(pack);
-    for (const auto& [material, own] : e->pack.names)
-        e->names.try_emplace(material, own);
     if (s.resources) loadPack(*e, *s.resources);
     const auto same = std::ranges::find_if(s.packs, [&](const auto& p) { return p->pack.name == e->pack.name; });
     if (same != s.packs.end()) {
@@ -285,13 +292,6 @@ unsigned ownCode(const IconPackEntry& e, std::string_view own, float pixels) {
     }
     const auto it = e.codes.find(own);
     return it != e.codes.end() ? it->second : 0;
-}
-
-/// The code `e` draws Material name `name` with: its table's name for it, or `name` when its names are Material's.
-unsigned mappedCode(const IconPackEntry& e, std::string_view name, float pixels) {
-    if (e.pack.names.empty()) return ownCode(e, name, pixels);
-    const auto it = e.names.find(name);
-    return it != e.names.end() ? ownCode(e, it->second, pixels) : 0;
 }
 
 /// `e`'s glyph for `code`, empty when there is none (0, no font, not in the font, beyond Unicode).
@@ -344,7 +344,7 @@ ImFont* iconPackFont(std::string_view name) {
 
 unsigned iconPackCode(std::string_view pack, std::string_view name, float pixels) {
     const IconPackEntry* e = findEntry(packs(), pack);
-    return e && !name.empty() ? mappedCode(*e, name, pixels) : 0;
+    return e && !name.empty() ? ownCode(*e, name, pixels) : 0;
 }
 
 bool removeIconPack(std::string_view name) {
@@ -366,24 +366,47 @@ void useIconPack(std::string_view name) {
 
 std::string_view activeIconPack() { return state().active; }
 
-IconGlyph iconGlyph(std::string_view name, float pixels) {
-    IconState& s = packs();
+namespace {
+
+/// `name` without the aliases: qualified, that pack's own glyph; plain, the active pack's, then the others'.
+IconGlyph resolve(IconState& s, std::string_view name, float pixels) {
     if (name.empty()) return {};
     if (const std::size_t colon = name.find(':'); colon != std::string_view::npos) {
-        // Qualified: that pack alone, one of its own names first, then a Material name it maps.
         const IconPackEntry* e = findEntry(s, name.substr(0, colon));
         const std::string_view rest = name.substr(colon + 1);
         if (!e || rest.empty()) return {};
-        if (IconGlyph g = glyphOf(*e, ownCode(*e, rest, pixels)); g.font) return g;
-        return glyphOf(*e, mappedCode(*e, rest, pixels));
+        return glyphOf(*e, ownCode(*e, rest, pixels));
     }
     if (s.activeEntry)
-        if (IconGlyph g = glyphOf(*s.activeEntry, mappedCode(*s.activeEntry, name, pixels)); g.font) return g;
+        if (IconGlyph g = glyphOf(*s.activeEntry, ownCode(*s.activeEntry, name, pixels)); g.font) return g;
     for (const auto& e : s.packs) {
         if (e.get() == s.activeEntry) continue;
-        if (IconGlyph g = glyphOf(*e, mappedCode(*e, name, pixels)); g.font) return g;
+        if (IconGlyph g = glyphOf(*e, ownCode(*e, name, pixels)); g.font) return g;
     }
     return {};
+}
+
+} // namespace
+
+void useIconAliases(std::span<const IconAlias> aliases) {
+    IconState& s = state();
+    s.aliases.clear();
+    for (const IconAlias& a : aliases)
+        s.aliases.insert_or_assign(a.name, a.target);
+}
+
+std::string_view iconAlias(std::string_view name) {
+    const IconState& s = state();
+    const auto it = s.aliases.find(name);
+    return it != s.aliases.end() ? std::string_view{it->second} : std::string_view{};
+}
+
+IconGlyph iconGlyph(std::string_view name, float pixels) {
+    IconState& s = packs();
+    if (name.empty()) return {};
+    if (name.find(':') == std::string_view::npos)
+        if (const auto it = s.aliases.find(name); it != s.aliases.end()) return resolve(s, it->second, pixels);
+    return resolve(s, name, pixels);
 }
 
 bool hasIcon(std::string_view name) { return iconGlyph(name).font != nullptr; }
@@ -395,6 +418,12 @@ void setMissingIconWarnings(bool on) {
 }
 
 bool missingIconWarnings() { return state().warnings; }
+
+void setIconDrawRecorder(std::function<void(std::string_view)> recorder) { state().recorder = std::move(recorder); }
+
+void noteIconDrawn(std::string_view name) {
+    if (const auto& r = state().recorder) r(name);
+}
 
 bool reportMissingIcon(std::string_view name) {
     IconState& s = packs();

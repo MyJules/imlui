@@ -7,7 +7,6 @@
 import std;
 
 import imgui;
-import imlui.icons.fluent.names;
 import imlui.color;
 import imlui.lua.errors;
 import imlui.skin.fluent.colors;
@@ -404,11 +403,9 @@ TEST_F(FluentContainersTest, ALongSnackbarMessageWraps) {
 TEST_F(FluentContainersTest, ToastIntentsTakeV9sIconsAndColors) {
     const fluent::Colors& c = fluentSkin().colors();
     EXPECT_EQ(fluent::toastIntentIcon(ToastIntent::Info), "info");
-    EXPECT_EQ(fluent::toastIntentIcon(ToastIntent::Success), "check_circle");
+    EXPECT_EQ(fluent::toastIntentIcon(ToastIntent::Success), "checkmark_circle");
     EXPECT_EQ(fluent::toastIntentIcon(ToastIntent::Warning), "warning");
-    EXPECT_EQ(fluent::toastIntentIcon(ToastIntent::Error), "cancel");
-    EXPECT_EQ(fluent_icons::iconName("check_circle"), "checkmark_circle");
-    EXPECT_EQ(fluent_icons::iconName("cancel"), "dismiss_circle");
+    EXPECT_EQ(fluent::toastIntentIcon(ToastIntent::Error), "dismiss_circle");
     EXPECT_EQ(fluent::toastIntentColor(c, ToastIntent::Info), c.neutralForeground2);
     EXPECT_EQ(fluent::toastIntentColor(c, ToastIntent::Success), c.statusSuccess.foreground1);
     EXPECT_EQ(fluent::toastIntentColor(c, ToastIntent::Warning), c.statusWarning.foreground1);

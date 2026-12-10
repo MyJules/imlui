@@ -38,7 +38,9 @@ void tableHeaderCell(const Look& look, std::string_view text, float rowH, const 
                    .color = c.neutralForeground1,
                    .disabled = c.neutralForegroundDisabled,
                    .align = o.align,
-                   .descending = o.descending});
+                   .descending = o.descending,
+                   .ascendingIcon = "arrow_up",
+                   .descendingIcon = "arrow_down"});
 }
 
 void tableCell(const Look& look, std::string_view text, float rowH, std::optional<Color> color, float align) {

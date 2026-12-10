@@ -44,8 +44,11 @@ struct TextFieldState {
 };
 /// Reads the field's focus and reveal state.
 [[nodiscard]] TextFieldState textFieldState();
-/// The trailing icon of a field with options `o`: its own, else a password's visibility toggle.
-[[nodiscard]] std::string_view textFieldTrailingIcon(const TextFieldOptions& o, bool reveal);
+/// The trailing icon of a field with options `o`: its own, else a password's visibility toggle, `show` while the text is
+/// hidden and `hide` while it is revealed (the skin's pack's names: Material Icons' by default).
+[[nodiscard]] std::string_view textFieldTrailingIcon(const TextFieldOptions& o, bool reveal,
+                                                     std::string_view show = "visibility",
+                                                     std::string_view hide = "visibility_off");
 /// Submits the input ("##input") at the cursor: `size.x` wide, and `size.y` high when multiline (a single line takes
 /// the font's height). `hint` is a single line's placeholder. A password hides its text unless revealed, a click in
 /// the container last frame focuses the input, the value grows as typed. While it is edited it asks for the
@@ -184,8 +187,9 @@ ArrowKey pressedArrow() {
 
 ImVec2 textFieldSize(const TextFieldOptions& o) { return textFieldLayout(o).size; }
 
-std::string_view textFieldTrailingIcon(const TextFieldOptions& o, bool reveal) {
-    if (o.password && o.trailingIcon.empty()) return reveal ? "visibility_off" : "visibility";
+std::string_view textFieldTrailingIcon(const TextFieldOptions& o, bool reveal, std::string_view show,
+                                       std::string_view hide) {
+    if (o.password && o.trailingIcon.empty()) return reveal ? hide : show;
     return o.trailingIcon;
 }
 

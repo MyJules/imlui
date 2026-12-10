@@ -381,9 +381,10 @@ Design flatDesign() {
     d.regularFont = "imlui:/fonts/Selawik-Regular.ttf";
     d.mediumFont = "imlui:/fonts/Selawik-Semibold.ttf";
 
-    // Icons: it draws with the icon pack "fluent" (an app's skin would name its own, declared with
-    // imlui_add_icon_pack, or one imlui ships); the names that pack doesn't map draw with the program's other packs.
-    d.iconPack = "fluent";
+    // Icons: the controls it doesn't draw are Material's, which draw Material Icons' names (Skin::iconNames()), so it
+    // draws with the icon pack "material". A skin whose controls draw another pack's names names that pack (an app's
+    // own, declared with imlui_add_icon_pack, or one imlui ships) and lists the names in iconNames().
+    d.iconPack = "material";
 
     // ImGui's own style (scrollbars, popups, trees, menu bars): Material's mapping, then square with 1px borders.
     d.imguiStyle = [](const Theme& t, ImGuiStyle& st) {

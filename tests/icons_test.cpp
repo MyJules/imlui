@@ -31,13 +31,11 @@ TEST(Icons, APacksCodepointsAreReadFromItsTable) {
     addIconPack({.name = "codepoints_plain",
                  .font = "test:/icons/none.ttf",
                  .codepoints = "test:/icons/plain.codepoints",
-                 .names = {},
                  .sizes = {},
                  .centerInk = true});
     addIconPack({.name = "codepoints_sized",
                  .font = "test:/icons/none.ttf",
                  .codepoints = "test:/icons/sized.codepoints",
-                 .names = {{"mat", "own"}, {"far", "only"}},
                  .sizes = {20, 16, 24},
                  .centerInk = true});
     EXPECT_EQ(iconPackCode("codepoints_plain", "one"), 0x41u);
@@ -47,13 +45,12 @@ TEST(Icons, APacksCodepointsAreReadFromItsTable) {
     EXPECT_EQ(iconPackCode("codepoints_plain", "bad"), 0u); // not hex
     EXPECT_EQ(iconPackCode("codepoints_plain", "missing"), 0u);
     EXPECT_EQ(iconPackCode("no_such_pack", "one"), 0u);
-    // A table: Material names only, at the design size nearest the pixels, a missing size taking the next nearest.
-    EXPECT_EQ(iconPackCode("codepoints_sized", "mat", 20.0f), 0xe002u);
-    EXPECT_EQ(iconPackCode("codepoints_sized", "mat", 14.0f), 0xe001u);
-    EXPECT_EQ(iconPackCode("codepoints_sized", "mat", 18.0f), 0xe002u); // a tie: the size listed first
-    EXPECT_EQ(iconPackCode("codepoints_sized", "mat", 40.0f), 0xe003u);
-    EXPECT_EQ(iconPackCode("codepoints_sized", "far", 16.0f), 0xe004u);
-    EXPECT_EQ(iconPackCode("codepoints_sized", "own"), 0u); // its own name isn't a Material one it maps
+    // Design sizes: the size nearest the pixels, a missing size taking the next nearest.
+    EXPECT_EQ(iconPackCode("codepoints_sized", "own", 20.0f), 0xe002u);
+    EXPECT_EQ(iconPackCode("codepoints_sized", "own", 14.0f), 0xe001u);
+    EXPECT_EQ(iconPackCode("codepoints_sized", "own", 18.0f), 0xe002u); // a tie: the size listed first
+    EXPECT_EQ(iconPackCode("codepoints_sized", "own", 40.0f), 0xe003u);
+    EXPECT_EQ(iconPackCode("codepoints_sized", "only", 16.0f), 0xe004u);
     // No font: nothing draws.
     EXPECT_FALSE(hasIcon("codepoints_plain:one"));
     EXPECT_EQ(iconPackFont("codepoints_plain"), nullptr);
@@ -64,7 +61,6 @@ TEST(Icons, ARemovedPackIsGone) {
     addIconPack({.name = "removed_pack",
                  .font = "test:/icons/none.ttf",
                  .codepoints = "test:/icons/none.codepoints",
-                 .names = {},
                  .sizes = {},
                  .centerInk = true});
     ASSERT_NE(findIconPack("removed_pack"), nullptr);

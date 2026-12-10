@@ -252,7 +252,7 @@ void drawDescription(ImDrawList* dl, const Look& look, ImVec2 at, float w, std::
     if (error) {
         // v9's validation icon: 12dp, 4dp (spacingHorizontalXS) before the message.
         constexpr float iconDp = 12.0f;
-        md::drawIcon(dl, "error", {x + dp(iconDp) * 0.5f, top + box * 0.5f}, iconDp, color);
+        md::drawIcon(dl, "error_circle", {x + dp(iconDp) * 0.5f, top + box * 0.5f}, iconDp, color);
         x += dp(iconDp) + dp(4);
     }
     md::drawText(dl, captionStyle, {x, top + (box - linePixels(captionStyle)) * 0.5f}, color, text);
@@ -326,7 +326,7 @@ bool listboxRow(const Look& look, const char* id, std::string_view label, std::s
     const float radius = controlRadius(look);
     if (fill.a > 0) md::fillRoundRect(dl, p, q, radius, fill);
     const float cy = p.y + h * 0.5f;
-    if (selected) md::drawIcon(dl, "check", {p.x + checkX + check * 0.5f, cy}, checkDp, text);
+    if (selected) md::drawIcon(dl, "checkmark", {p.x + checkX + check * 0.5f, cy}, checkDp, text);
     drawContent(dl, ct, p.x + checkX + check + afterCheck, cy, text);
     // v9's active option: a 2dp strokeFocus2 border 2dp outside the row.
     if (item.focused) {
@@ -406,7 +406,7 @@ TextFieldLayout textFieldLayout(const Look& look, const TextFieldOptions& o) {
     else
         l.inputMargin = md::field::inputMargin(l.boxH, l.inputDy, bodyStyle);
     l.lead = showsIcon(o.leadingIcon);
-    l.trail = showsIcon(md::textFieldTrailingIcon(o, false));
+    l.trail = showsIcon(md::textFieldTrailingIcon(o, false, "eye", "eye_off"));
     const float icon = dp(iconSize(look));
     const float inset = contentInset(look);
     l.leadX = inset + icon * 0.5f;
@@ -471,7 +471,7 @@ TextFieldResult textField(const Look& look, const char* id, std::string& value, 
     const TextFieldLayout l = textFieldLayout(look, o);
     ImGui::PushID(id);
     md::TextFieldState st = md::textFieldState();
-    const std::string_view trailing = md::textFieldTrailingIcon(o, st.reveal);
+    const std::string_view trailing = md::textFieldTrailingIcon(o, st.reveal, "eye", "eye_off");
 
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const ImVec2 a{p.x + l.box.labelW, p.y + l.headerH}, b{a.x + l.w, a.y + l.boxH};
@@ -611,12 +611,12 @@ bool spinBox(const Look& look, const char* id, double* v, double vmin, double vm
     // exiting element's inert scope reads (md::inertOnly) to keep its controls from looking disabled.
     const bool atMax = *v >= vmax, atMin = *v <= vmin;
     if (atMax) ImGui::BeginDisabled();
-    if (spinButton(look, "##inc", {buttonsX, a.y + stroke}, {b.x - stroke, midY}, "keyboard_arrow_up",
+    if (spinButton(look, "##inc", {buttonsX, a.y + stroke}, {b.x - stroke, midY}, "chevron_up",
                    (a.y + midY) * 0.5f + nudge, ImDrawFlags_RoundTopRight))
         steps = 1;
     if (atMax) ImGui::EndDisabled();
     if (atMin) ImGui::BeginDisabled();
-    if (spinButton(look, "##dec", {buttonsX, midY}, {b.x - stroke, b.y - stroke}, "keyboard_arrow_down",
+    if (spinButton(look, "##dec", {buttonsX, midY}, {b.x - stroke, b.y - stroke}, "chevron_down",
                    (midY + b.y) * 0.5f - nudge, ImDrawFlags_RoundBottomRight))
         steps = -1;
     if (atMin) ImGui::EndDisabled();
@@ -663,7 +663,7 @@ float chevronLeft(const Look& look, ImVec2 b) { return b.x - contentInset(look) 
 /// neutralForegroundDisabled.
 void drawChevron(ImDrawList* dl, const Look& look, ImVec2 a, ImVec2 b, bool disabled) {
     const float icon = dp(iconSize(look));
-    md::drawIcon(dl, "expand_more", {chevronLeft(look, b) + icon * 0.5f, (a.y + b.y) * 0.5f}, iconSize(look),
+    md::drawIcon(dl, "chevron_down", {chevronLeft(look, b) + icon * 0.5f, (a.y + b.y) * 0.5f}, iconSize(look),
                  disabled ? look.colors.neutralForegroundDisabled : look.colors.neutralStrokeAccessible);
 }
 
@@ -824,7 +824,9 @@ bool colorField(const Look& look, const char* id, Color* c, std::string_view lab
     const float pad = dp(pickerPadding), pw = dp(pickerWidth);
     if (beginFlyout(look, "##picker", a, b, pw + 2.0f * pad, dp(flyoutGap), {pad, pad}, md::hugeExtent)) {
         changed = md::colorPickerBody(c, hex, alpha, pw, [&look](std::string& value, const TextFieldOptions& o) {
-            return textField(look, "##hex", value, o);
+            TextFieldOptions fluentOptions = o;
+            fluentOptions.leadingIcon = "number_symbol"; // Fluent's for Material's "tag"
+            return textField(look, "##hex", value, fluentOptions);
         });
         endFlyout();
     }

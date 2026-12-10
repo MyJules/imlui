@@ -168,10 +168,10 @@ void daysColumn(const Look& look, CalendarState& st, const CalendarOptions& o, c
     }
     md::notePart(res.parts, "title");
     ImGui::SetCursorScreenPos({p.x + l.w - 2.0f * l.headerH, p.y});
-    if (arrow(look, "##previous", "arrow_upward", l.headerH, md::canMove(st, o, -1))) md::moveMonths(st, o, -1);
+    if (arrow(look, "##previous", "arrow_up", l.headerH, md::canMove(st, o, -1))) md::moveMonths(st, o, -1);
     md::notePart(res.parts, "previous");
     ImGui::SetCursorScreenPos({p.x + l.w - l.headerH, p.y});
-    if (arrow(look, "##next", "arrow_downward", l.headerH, md::canMove(st, o, 1))) md::moveMonths(st, o, 1);
+    if (arrow(look, "##next", "arrow_down", l.headerH, md::canMove(st, o, 1))) md::moveMonths(st, o, 1);
     md::notePart(res.parts, "next");
 
     const bool dis = md::field::scopeDisabled();
@@ -254,9 +254,9 @@ void monthsColumn(const Look& look, CalendarState& st, const CalendarOptions& o,
         else
             md::moveMonths(st, o, 12 * by);
     };
-    turn("##previousYear", "arrow_upward", p.x + l.w - 2.0f * l.headerH, -1);
+    turn("##previousYear", "arrow_up", p.x + l.w - 2.0f * l.headerH, -1);
     md::notePart(parts, "previousYear");
-    turn("##nextYear", "arrow_downward", p.x + l.w - l.headerH, 1);
+    turn("##nextYear", "arrow_down", p.x + l.w - l.headerH, 1);
     md::notePart(parts, "nextYear");
 
     const float gapX = dp(itemGapXDp), top = p.y + l.headerH + dp(4);

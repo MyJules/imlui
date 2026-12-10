@@ -17,7 +17,6 @@ IconPack pack() {
     return {.name = std::string{packName},
             .font = "imlui:/fonts/MaterialIconsRound-Regular.otf",
             .codepoints = "imlui:/fonts/MaterialIconsRound-Regular.codepoints",
-            .names = {},
             .sizes = {},
             .centerInk = false};
 }

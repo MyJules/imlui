@@ -43,8 +43,8 @@ void drawTextV(ImDrawList* dl, TextStyle style, float x, float cy, Color c, std:
 /// The largest icon drawIcon() draws, in pixels: a larger size is drawn at this one (ImGui rasterizes each size
 /// into its font atlas, and a glyph larger than the atlas aborts).
 inline constexpr float maxIconPixels = 1024.0f;
-/// Draws icon `name` (a Material name, or a qualified "<pack>:<name>": imlui.theme.icons) centered at `c`, `size` in
-/// dp. Nothing is drawn for an empty name or below a pixel (a size of 0, negative or NaN, which ImGui asserts on); above
+/// Draws icon `name` (a pack's own name, an alias of the theme's or a qualified "<pack>:<name>": imlui.theme.icons)
+/// centered at `c`, `size` in dp. Nothing is drawn for an empty name or below a pixel (a size of 0, negative or NaN, which ImGui asserts on); above
 /// maxIconPixels the icon is drawn at that size. A name no linked pack draws is a placeholder box half its size, and
 /// reportMissingIcon() logs it (once, with the warnings on).
 void drawIcon(ImDrawList* dl, std::string_view name, ImVec2 c, float size, Color color);
@@ -230,6 +230,7 @@ void fadeVertices(ImDrawList* dl, int from, float alpha) {
 
 void drawIcon(ImDrawList* dl, std::string_view name, ImVec2 c, float size, Color color) {
     if (name.empty()) return;
+    noteIconDrawn(name); // what the skin conformance suite checks a skin's names against
     const float px = std::min(dp(size), maxIconPixels);
     if (!(px >= 1.0f)) return; // also NaN
     // The glyph lies within its size around `c`; out of view, skip the name lookup and the measuring.

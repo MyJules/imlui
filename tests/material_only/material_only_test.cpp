@@ -87,7 +87,7 @@ TEST(MaterialOnlyTest, LinksTheMaterialPackAlone) {
     ASSERT_EQ(h.run(R"(theme { design = "material" } root = Column {})"), "");
     h.renderFrames("root", 2);
     EXPECT_EQ(activeIconPack(), "material");
-    for (const std::string_view name : controlIcons)
+    for (const std::string_view name : skin().iconNames())
         EXPECT_EQ(iconGlyph(name).pack, "material") << name;
     EXPECT_TRUE(hasIcon("pets"));
     EXPECT_TRUE(hasIcon("material:home"));
