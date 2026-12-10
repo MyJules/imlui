@@ -15,6 +15,7 @@ import imlui.diag.memory_stats;
 import imlui.theme.dpi;
 import imlui.theme.font_face_scope;
 import imlui.theme.font_library;
+import imlui.theme.icons;
 import imlui.theme.typography;
 import imlui.theme.color_spec;
 import imlui.theme.system_colors;
@@ -369,8 +370,8 @@ constexpr NativeFn nativeFns[] = {
          lua::pushboolean(state, theme().dark);
          return 1;
      }},
-    // skins() -> the registered skin names, sorted: what `theme { design = ... }` accepts ("material", the add-on skins
-    // the program links, the app's own).
+    // skins() -> the registered skin names, sorted: what `theme { design = ... }` accepts (the skins the program's
+    // build chose, the app's own).
     {"skins",
      [](lua::State* state) -> int {
          const std::vector<std::string> names = skinNames();
@@ -379,6 +380,25 @@ constexpr NativeFn nativeFns[] = {
              lua::pushstring(state, names[i]);
              lua::rawseti(state, -2, static_cast<lua::Integer>(i + 1));
          }
+         return 1;
+     }},
+    // iconPacks() -> the linked icon packs' names, in the order a plain icon name tries them after the design's own
+    // ("material", "fluent", an app's own): what `"<pack>:<name>"` accepts.
+    {"iconPacks",
+     [](lua::State* state) -> int {
+         const std::vector<std::string> names = iconPackNames();
+         lua::createtable(state, static_cast<int>(names.size()), 0);
+         for (std::size_t i = 0; i < names.size(); ++i) {
+             lua::pushstring(state, names[i]);
+             lua::rawseti(state, -2, static_cast<lua::Integer>(i + 1));
+         }
+         return 1;
+     }},
+    // hasIcon(name) -> whether a linked icon pack draws `name` (plain or "<pack>:<name>"); a name it's false for draws
+    // the missing-icon placeholder.
+    {"hasIcon",
+     [](lua::State* state) -> int {
+         lua::pushboolean(state, lua::type(state, 1) == lua::Type::String && hasIcon(lua::tostring(state, 1)));
          return 1;
      }},
     {"systemColors",

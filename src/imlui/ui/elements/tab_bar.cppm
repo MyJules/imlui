@@ -13,6 +13,7 @@ import imlui.types.ui_state;
 import imlui.ui.enum_names;
 import imlui.types.props;
 import imlui.ui.elements.tab;
+import imlui.theme.icons;
 
 export namespace imlui {
 
@@ -92,10 +93,10 @@ int TabBar::collectTabs(const Frame& frame, std::vector<TabInfo>& tabs) const {
         TabInfo& info = tabs[count++];
         if (const Tab* tab = c.as<Tab>()) {
             info.label = tab->title();
-            info.icon = tab->icon();
+            info.icon = appIcon(tab->icon());
         } else { // another element used as a tab
             info.label = c.node().string("title", "Tab");
-            info.icon = c.node().string("icon", "");
+            info.icon = appIcon(c.node().string("icon", ""));
         }
     });
     tabs.resize(count);

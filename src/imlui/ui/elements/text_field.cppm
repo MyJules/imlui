@@ -13,6 +13,7 @@ import imlui.types.lua_convert;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
 import imlui.runtime.keyboard_reveal;
+import imlui.theme.icons;
 
 export namespace imlui {
 
@@ -190,8 +191,8 @@ void TextField::render(Frame& frame) {
     TextFieldOptions o;
     o.label = m_label;
     o.placeholder = m_placeholderText;
-    o.leadingIcon = m_leadingIcon;
-    o.trailingIcon = m_trailingIcon;
+    o.leadingIcon = appIcon(m_leadingIcon);
+    o.trailingIcon = appIcon(m_trailingIcon);
     o.supporting = m_supportingText;
     o.outlined = m_variant == FieldVariant::Outlined;
     o.password = m_password || m_echoMode == EchoMode::Password;
@@ -266,7 +267,7 @@ std::optional<ImVec2> TextField::intrinsicSize(const Frame& frame, float maxWidt
     if (height < 0) return std::nullopt; // fills a height known only where it renders
     TextFieldOptions o;
     o.label = m_label;
-    o.trailingIcon = m_trailingIcon;
+    o.trailingIcon = appIcon(m_trailingIcon);
     o.supporting = m_supportingText;
     o.outlined = m_variant == FieldVariant::Outlined;
     o.password = m_password || m_echoMode == EchoMode::Password;

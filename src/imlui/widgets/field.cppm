@@ -166,9 +166,9 @@ void drawFieldDecor(const FieldFrame& f, std::string_view label, bool focused, b
     }
 
     const Color ic = dis ? s.onSurface.withAlpha(0.38f) : s.onSurfaceVariant;
-    if (hasIcon(leadingIcon))
+    if (showsIcon(leadingIcon))
         drawIcon(dl, leadingIcon, {p.x + dp(12) + dp(12), p.y + (multiline ? dp(28) : f.h * 0.5f)}, 24.0f, ic);
-    if (hasIcon(trailingIcon))
+    if (showsIcon(trailingIcon))
         drawIcon(dl, trailingIcon, {q.x - dp(12) - dp(12), p.y + (multiline ? dp(28) : f.h * 0.5f)}, 24.0f,
                  error && !dis ? s.error : ic);
 }

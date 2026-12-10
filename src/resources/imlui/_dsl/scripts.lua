@@ -23,7 +23,7 @@ local loadStateCount, uiStateOwners = dsl.loadStateCount, dsl.uiStateOwners
 
 --[[
   ui.theme {
-      design    = "material",   -- the skin that draws the controls: "material", "fluent", or one the app registered (registerSkin)
+      design    = "material",   -- the skin that draws the controls: one the build chose (SKINS) or the app registered; default: the first SKINS names
       tokens    = { controlHeight = 32, controlRadius = 4 },  -- override the design's metrics (Fluent draws with them)
       preset    = "material",   -- or "imgui-dark" | "imgui-light" | "imgui-classic"
       seed      = "#6750A4",    -- Material 3 scheme is generated from this color

@@ -94,7 +94,7 @@ void drawFocusRect(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, const Look&
 Content content(const Look& look, std::string_view text, std::string_view icon, TextStyle style, float iconDp) {
     Content c;
     c.text = text;
-    if (hasIcon(icon)) {
+    if (showsIcon(icon)) {
         c.icon = icon;
         c.iconDp = iconDp > 0 ? iconDp : iconSize(look);
         c.iconPx = dp(c.iconDp);

@@ -8,6 +8,7 @@ import lua;
 import lua.stack_guard;
 import imlui.color;
 import imlui.theme.font_library;
+import imlui.theme.icons;
 import imlui.theme.scheme;
 import imlui.theme.skin_tokens;
 import imlui.theme.theme;
@@ -117,7 +118,8 @@ void forEachEntry(lua::State* state, int idx, const char* key, std::string_view 
 
 /// design, preset, seed, dark, spacing and fontScale, then the scheme they make.
 void readBase(lua::State* state, int idx, Theme& t) {
-    // A design names a registered skin; another one would draw Material while the theme claims something else.
+    // A design names a registered skin (one the program's build chose, or the app's own); another one would draw the
+    // default design while the theme claims something else, so it's reported and the theme keeps the default.
     if (lua::getfield(state, idx, "design") != lua::Type::Nil) {
         if (lua::type(state, -1) == lua::Type::String && hasSkin(lua::tostring(state, -1))) {
             t.design = std::string{lua::tostring(state, -1)};
@@ -126,7 +128,8 @@ void readBase(lua::State* state, int idx, Theme& t) {
             for (const auto& name : skinNames())
                 known += (known.empty() ? "'" : ", '") + name + "'";
             reportError("theme.design: unknown design '" + toDisplayString(state, -1) + "' (registered: " + known +
-                        ")");
+                        "; the program's build links only the skins it chose, imlui_add_app's SKINS): using '" +
+                        t.design + "'");
         }
     }
     lua::pop(state);
@@ -273,6 +276,32 @@ void readTokens(lua::State* state, int idx, Theme& t) {
     });
 }
 
+/// Icon aliases: icons = { close = "dismiss", back = "material:arrow_back" }. A key is a plain icon name, a value a
+/// plain or a qualified one ("<pack>:<name>").
+void readIcons(lua::State* state, int idx, Theme& t) {
+    forEachEntry(state, idx, "icons", "icon names", [&](const std::string& name) {
+        if (name.empty() || name.find(':') != std::string::npos) {
+            reportError("theme.icons: '" + name + "' isn't a plain icon name (an alias can't name a pack)");
+            return;
+        }
+        if (lua::type(state, -1) != lua::Type::String) {
+            reportError("theme.icons." + name + ": expected an icon name such as \"dismiss\" or \"material:close\", got '" +
+                        toDisplayString(state, -1) + "'");
+            return;
+        }
+        std::string target{lua::tostring(state, -1)};
+        const std::size_t colon = target.find(':');
+        if (target.empty() ||
+            (colon != std::string::npos && (colon == 0 || colon + 1 == target.size() ||
+                                             target.find(':', colon + 1) != std::string::npos))) {
+            reportError("theme.icons." + name + ": '" + target +
+                        "' isn't an icon name (a name such as \"dismiss\", or \"<pack>:<name>\")");
+            return;
+        }
+        t.icons.push_back({name, std::move(target)});
+    });
+}
+
 } // namespace
 
 Theme themeFromTable(lua::State* state, int idx, std::string_view script) {
@@ -288,6 +317,7 @@ Theme themeFromTable(lua::State* state, int idx, std::string_view script) {
     readStyle(state, idx, t);
     readTokens(state, idx, t);
     readFonts(state, idx, t.fonts, script);
+    readIcons(state, idx, t);
     return t;
 }
 

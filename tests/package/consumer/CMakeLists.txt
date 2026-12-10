@@ -14,14 +14,17 @@ project(imlui_consumer LANGUAGES C CXX)
 # It sets its own output folder (out/), as an app may, and uses every helper: imlui_add_app,
 # imlui_set_warnings/_hardening, imlui_add_resources (src/resources/, module imlui.embedded.consumer) and imlui_add_pak
 # (src/pak/, consumer.pak). Added from source, it also builds its own C++ tests with imlui's GoogleTest
-# (consumer_gtest: imlui::gtest_main). Two small programs check the skins a program links (skins_check.cpp):
-# consumer_skins chooses none (every skin, imlui::imlui's default), consumer_material Material only (imlui_set_skins).
+# (consumer_gtest: imlui::gtest_main). Three small programs check the skins a program links (skins_check.cpp,
+# imlui_set_skins): consumer_skins chooses both, Fluent first (its default design), consumer_material Material only and
+# consumer_fluent Fluent only, each with its skins' icon packs.
 #
 #   IMLUI_CONSUMER_OWN_DEPS  ON: the app has its own SDL3 and spdlog (imlui's vendored sources stand in for the app's
 #                            copies), with their upstream target names: SDL3 added before imlui (imlui must use it,
 #                            not add a second `SDL3-static`) and spdlog after it (imlui's own copy must not be named
 #                            `spdlog`). See external/CMakeLists.txt.
 #   IMLUI_SANITIZERS         as for imlui: the app sets nothing else; its targets get the flags by linking imlui.
+#   IMLUI_CONSUMER_UNCHOSEN  ON: also consumer_unchosen, a plain add_executable that links imlui::imlui and chooses no
+#                            skin, which must stop the configure with an error naming it (run.cmake checks it).
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -84,7 +87,7 @@ endif()
 # is the Android launcher icon and, on Windows, the executable's icon (made by imlui's imlui_rc --png-ico). PERMISSIONS
 # adds a generated source (imlui::declarePermissions, before main), which main.lua checks: the names declared work, the
 # others raise. PWA and BACKGROUND only matter in a web build.
-imlui_add_app(consumer main.cpp PACKAGE org.imlui.consumer LABEL "imlui consumer" ICON icon.png
+imlui_add_app(consumer main.cpp PACKAGE org.imlui.consumer LABEL "imlui consumer" ICON icon.png SKINS material fluent
               PERMISSIONS camera notifications PWA BACKGROUND "#101418")
 if(IMLUI_CONSUMER_OWN_DEPS)
     target_link_libraries(consumer PRIVATE SDL3::SDL3 spdlog::spdlog) # one SDL in the executable: the app's
@@ -95,13 +98,24 @@ imlui_add_resources(consumer src/resources/resources.lua NAME consumer)
 imlui_add_pak(consumer_data src/pak/resources.lua)
 add_dependencies(consumer consumer_data)
 
-# The skins a program links: none chosen (every skin imlui ships), and Material only.
+# The skins and icon packs a program links: both, Fluent first; Material only; Fluent only.
 add_executable(consumer_skins skins_check.cpp)
 target_link_libraries(consumer_skins PRIVATE imlui::imlui)
+imlui_set_skins(consumer_skins fluent material)
 add_executable(consumer_material skins_check.cpp)
 target_link_libraries(consumer_material PRIVATE imlui::imlui)
 target_compile_definitions(consumer_material PRIVATE CONSUMER_MATERIAL_ONLY=1)
 imlui_set_skins(consumer_material material)
+add_executable(consumer_fluent skins_check.cpp)
+target_link_libraries(consumer_fluent PRIVATE imlui::imlui)
+target_compile_definitions(consumer_fluent PRIVATE CONSUMER_FLUENT_ONLY=1)
+imlui_set_skins(consumer_fluent fluent)
+
+# A program that chooses no skin: a configure error (the check at the end of the configure, cmake/ImluiSkins.cmake).
+if(IMLUI_CONSUMER_UNCHOSEN)
+    add_executable(consumer_unchosen skins_check.cpp)
+    target_link_libraries(consumer_unchosen PRIVATE imlui::imlui)
+endif()
 
 # The app's own C++ tests with imlui's GoogleTest (imlui::gtest_main), when imlui is added from source: built because
 # consumer_gtest links it (imlui's targets are EXCLUDE_FROM_ALL in a subproject: an app that links none builds none).
@@ -113,6 +127,7 @@ if(TARGET imlui::gtest_main)
     endif()
     add_executable(consumer_gtest gtest_test.cpp)
     target_link_libraries(consumer_gtest PRIVATE imlui::imlui imlui::gtest_main)
+    imlui_set_skins(consumer_gtest material)
     imlui_set_warnings(consumer_gtest)
 elseif(IMLUI_CONSUMER_MODE STREQUAL "subdirectory" OR IMLUI_CONSUMER_MODE STREQUAL "fetchcontent")
     message(FATAL_ERROR "imlui added from source has no imlui::gtest_main")

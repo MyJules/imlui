@@ -7,12 +7,13 @@
 //
 // A theme names its design (`theme { design = "fluent" }`); what the theme layer draws with under a design (its
 // default seed, tokens, type scale, fonts, icon set and ImGui style) is the Design registered under that name
-// (registerDesign(), or imlui.skin.registry's registerSkin(name, design, factory)), the fallback design's when none
-// is. The theme layer holds no design's data: each design's lives with its skin (src/imlui/skin/material/,
-// src/imlui/skin/fluent/), registered by imlui.skin.registry at static initialization, before main(). It knows one
-// name, "material", the default and fallback design (Theme::design's default; an unregistered name draws with it).
-// Before that design is registered (static initialization, or a program that never imports imlui.skin) it draws
-// with Design{}, a neutral design whose every part the theme layer can apply on its own (see Design).
+// (registerDesign(), or imlui.skin.registry's registerSkin(name, design, factory)), the default design's when none
+// is. The theme layer holds no design's data and knows no design's name: each design's lives with its skin
+// (src/imlui/skin/material/, src/imlui/skin/fluent/), registered by imlui.skin.registry at static initialization,
+// before main(), and the default design (Theme::design's default; what an unregistered name draws with) is the first
+// skin the program's build chose, which the registry sets (setDefaultDesign()). Before that design is registered
+// (static initialization, or a program that never imports imlui.skin) it draws with Design{}, a neutral design whose
+// every part the theme layer can apply on its own (see Design).
 export module imlui.theme.theme;
 
 import std;
@@ -29,9 +30,15 @@ import imlui.theme.typography;
 
 export namespace imlui {
 
-/// The design every theme starts with (Theme::design's default) and the one an unregistered name draws with:
-/// "material", registered by imlui.skin.registry. The theme layer knows its name only, not its data.
-inline constexpr std::string_view fallbackDesign = "material";
+/// The design every theme starts with (Theme::design's default) and the one an unregistered name draws with: the
+/// first skin the program's build chose (imlui_add_app's SKINS, imlui_set_skins), which imlui.skin.registry sets
+/// before it registers any skin; "" until then. Valid until the next setDefaultDesign().
+[[nodiscard]] std::string_view defaultDesign();
+/// Sets defaultDesign(). The theme in effect and a pending one take the new one when they name no design, or, before
+/// any theme was applied, the old default (made before this call). setTheme() and applyPendingTheme() give a theme
+/// with no design the default one, so theme().design is "" only while no default is set. Main thread only;
+/// imlui.skin.registry calls it at static initialization.
+void setDefaultDesign(std::string name);
 
 /// How ImGui's own style is set: by the design (Design::imguiStyle), or one of ImGui's stock styles. Its Lua names
 /// ("material", "imgui-dark", ...) are in imlui.ui.enum_names.
@@ -51,8 +58,8 @@ struct Theme {
 
     /// The skin that draws the controls, by its registered name ("material", or one registered with registerSkin()).
     /// Only the name is kept here: the widgets import the theme and the skins import the widgets, so imlui.skin
-    /// resolves it (skin(), after the theme changed). An unknown name draws the fallback design, "material".
-    std::string design{fallbackDesign};
+    /// resolves it (skin(), after the theme changed). An unknown name draws the default design, defaultDesign().
+    std::string design{defaultDesign()};
     /// Overrides of the design's SkinTokens, by name, applied in order over its defaults (designTokens(), what the
     /// skin's tokens() draws with). Each must pass tokenProblem(); setTheme() drops one that doesn't.
     std::vector<TokenOverride> tokens;
@@ -80,6 +87,9 @@ struct Theme {
     std::vector<std::pair<int, Color>> imguiColors; ///< ImGuiCol index -> color
     std::vector<StyleOverride> style;               ///< ImGuiStyle field overrides
     FontSet fonts;                                  ///< type-scale faces, named fonts and fallbacks
+    /// The app's icon aliases (theme { icons = { close = "dismiss" } }): a plain icon name is looked up here first
+    /// (useIconAliases(), imlui.theme.icons).
+    std::vector<IconAlias> icons;
 };
 
 /// The range of Theme::fontScale. A larger scale would make glyphs that outgrow ImGui's font atlas (checkFont()'s
@@ -113,22 +123,24 @@ struct Design {
     /// the font library's built-in face (builtinRegularFont, builtinMediumFont: Roboto), as Material draws.
     std::string regularFont;
     std::string mediumFont;
-    /// Its icons, for the icon names it maps (imlui's icon names are Material Icons'; the ones it leaves unmapped draw
-    /// with that base icon font); null: the base icon font draws every name, as Material draws.
-    std::shared_ptr<const IconSet> icons;
+    /// The icon pack it draws with (IconPack::name: "material", "fluent"): a plain icon name tries it first, then the
+    /// program's other linked packs in their order (imlui.theme.icons). Empty, or a pack the program doesn't link: the
+    /// linked packs in their order.
+    std::string iconPack;
     /// Maps a theme onto ImGuiStyle under the "material" preset, so raw ImGui (scrollbars, popups, InputText, trees,
     /// menu bars) matches the design; empty: applySchemeStyle(), the scheme's colors and the spacing and shape scale.
     /// Called on a fresh ImGuiStyle, before the theme's `style` and `imguiColors` overrides and the DPI scale.
     std::function<void(const Theme&, ImGuiStyle&)> imguiStyle;
 };
 
-/// Registers `design` under `name`, replacing a design of that name (fallbackDesign included). When it is the design
-/// of the theme in effect, that theme is applied again at the next applyPendingTheme(); before any theme was applied,
-/// its type scale becomes the one in use at once (what text measures with before the first theme). Main thread only.
+/// Registers `design` under `name`, replacing a design of that name (the default design included). When it is the
+/// design of the theme in effect, that theme is applied again at the next applyPendingTheme(); before any theme was
+/// applied, its type scale becomes the one in use at once (what text measures with before the first theme). Main
+/// thread only.
 void registerDesign(std::string name, Design design);
-/// Whether a design is registered under `name` (fallbackDesign is, once imlui.skin.registry registered it).
+/// Whether a design is registered under `name` (the default design is, once imlui.skin.registry registered it).
 [[nodiscard]] bool hasDesign(std::string_view name);
-/// The design registered under `name`, else fallbackDesign's, else (none registered) a neutral Design{}. The reference
+/// The design registered under `name`, else defaultDesign()'s, else (none registered) a neutral Design{}. The reference
 /// is valid until the next registerDesign().
 [[nodiscard]] const Design& designFor(std::string_view name);
 
@@ -178,6 +190,11 @@ namespace {
 Theme& currentTheme() {
     static Theme t{};
     return t;
+}
+/// defaultDesign()'s name: function-local for the same reason (the registry sets it at static initialization).
+std::string& defaultDesignName() {
+    static std::string name;
+    return name;
 }
 std::optional<Theme> pendingTheme{};
 std::uint64_t generation = 0; ///< themeGeneration()
@@ -315,7 +332,7 @@ std::map<std::string, Design, std::less<>>& designs() {
     return registered;
 }
 
-/// What designFor() gives before fallbackDesign is registered: the theme layer's own defaults.
+/// What designFor() gives before the default design is registered: the theme layer's own defaults.
 const Design& neutralDesign() {
     static const Design neutral{};
     return neutral;
@@ -374,6 +391,20 @@ void applyNow(const Theme& t) {
 
 const Theme& theme() { return currentTheme(); }
 
+std::string_view defaultDesign() { return defaultDesignName(); }
+
+void setDefaultDesign(std::string name) {
+    // The theme in effect and a pending one may have been made before (a design registered, theme() read or a theme
+    // set ahead of the registry): one that names the old default, before any theme was applied, or none, takes the
+    // new one.
+    const auto follow = [&](Theme& t) {
+        if (t.design.empty() || (generation == 0 && t.design == defaultDesignName())) t.design = name;
+    };
+    follow(currentTheme());
+    if (pendingTheme) follow(*pendingTheme);
+    defaultDesignName() = std::move(name);
+}
+
 void registerDesign(std::string name, Design design) {
     const bool ofTheme = name == currentTheme().design;
     // No theme applied yet (the built-in designs, registered before main()): the default theme's design brings the
@@ -389,7 +420,7 @@ bool hasDesign(std::string_view name) { return designs().contains(name); }
 const Design& designFor(std::string_view name) {
     auto& registered = designs();
     auto it = registered.find(name);
-    if (it == registered.end()) it = registered.find(fallbackDesign); // there once registered: replaced, never removed
+    if (it == registered.end()) it = registered.find(defaultDesign()); // there once registered: replaced, never removed
     return it != registered.end() ? it->second : neutralDesign();
 }
 
@@ -427,6 +458,7 @@ void setTheme(Theme t) {
         t.scheme.*role.member = clampColor(t.scheme.*role.member);
     for (auto& entry : t.imguiColors)
         entry.second = clampColor(entry.second);
+    if (t.design.empty()) t.design = defaultDesign(); // no design: the default one, never ""
     pendingTheme = std::move(t);
 }
 
@@ -442,12 +474,14 @@ bool applyPendingTheme() {
     if (!pendingTheme) return false;
     currentTheme() = std::move(*pendingTheme);
     pendingTheme.reset();
+    if (currentTheme().design.empty()) currentTheme().design = defaultDesign();
     ++generation;
     applyNow(currentTheme());
     const Design& design = designFor(currentTheme().design);
     useTypeScale(design.typeScale);
     useFontSet(designFonts(currentTheme()));
-    useIconSet(design.icons);
+    useIconPack(design.iconPack);
+    useIconAliases(currentTheme().icons);
     return true;
 }
 

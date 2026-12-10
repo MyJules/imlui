@@ -31,7 +31,7 @@ namespace {
 /// Primary tabs with an icon put it above the label.
 bool stackedTabs(const std::vector<TabInfo>& items, bool secondary) {
     if (secondary) return false;
-    return std::ranges::any_of(items, [](const TabInfo& t) { return hasIcon(t.icon); });
+    return std::ranges::any_of(items, [](const TabInfo& t) { return showsIcon(t.icon); });
 }
 
 } // namespace
@@ -75,7 +75,7 @@ bool tabs(const char* id, const std::vector<TabInfo>& items, int* current, bool 
             drawStateLayer(dl, {a, {a.x + tw, a.y + h}, 0.0f}, sel ? s.primary : s.onSurface, {tid, hov, act, focused});
         const auto& t = items[static_cast<std::size_t>(i)];
         ImVec2 ts = measure(TextStyle::TitleSmall, t.label);
-        const bool ic = hasIcon(t.icon);
+        const bool ic = showsIcon(t.icon);
         float contentW = ts.x;
         // A label wider than its tab is clipped to it rather than running into the next one.
         dl->PushClipRect(a, {a.x + tw, a.y + h}, true);

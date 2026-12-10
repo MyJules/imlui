@@ -46,6 +46,7 @@ import imlui.ui.elements.stack_props;
 import imlui.ui.enum_names;
 import imlui.ui.scroll_indicator;
 import imlui.ui.scroll_region;
+import imlui.theme.icons;
 
 export namespace imlui {
 
@@ -210,7 +211,7 @@ void Dialog::render(Frame& frame) {
             return;
         }
     }
-    if (skin().beginDialog(title.c_str(), &open, frame.size("width"), m_icon)) {
+    if (skin().beginDialog(title.c_str(), &open, frame.size("width"), appIcon(m_icon))) {
         // Where it shows (its popup window), for rectOf: not laid out, but on screen.
         ImGuiWindow* window = ImGui::GetCurrentWindow();
         if (!window->Hidden) frame.recordRect(window->Pos, window->Size);

@@ -44,6 +44,8 @@ add_executable(imlui_tests ${test_sources})
 # imlui_pack_lib: the .pak writer and the resource encoding, for the round-trip tests (resources_packed_test).
 target_link_libraries(imlui_tests PRIVATE imlui_test_support imlui_example_skin imlui imlui_testing imlui_pack_lib
                                           ext::lua ext::imgui ext::spdlog ext::gtest_main)
+# Both skins imlui ships, Material first (the default design: a theme with no `design`), and so both icon packs.
+imlui_set_skins(imlui_tests material fluent)
 imlui_set_warnings(imlui_tests)
 imlui_set_hardening(imlui_tests)
 # lua_library_test loads src/resources/imlui.lua (and its parts) from the source tree, other tests the Roboto fonts
@@ -134,15 +136,25 @@ add_test(NAME leak_report.exit
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/leak_report_run.cmake)
 set_tests_properties(leak_report.exit PROPERTIES LABELS leak TIMEOUT 120)
 
-# A program that chooses Material only (imlui_set_skins, cmake/ImluiSkins.cmake): it links no add-on skin, so it has no
-# "fluent" design and none of Fluent's files (material_only/material_only_test.cpp). Every other test program chooses
-# none, and so links every skin imlui ships.
+# A program that chooses Material only (imlui_set_skins, cmake/ImluiSkins.cmake): it links no add-on skin and only
+# Material's icon pack, so it has no "fluent" design and none of Fluent's files (material_only/material_only_test.cpp).
+# Every other test program chooses `material fluent`, every skin and icon pack imlui ships.
 add_executable(imlui_material_only_tests material_only/material_only_test.cpp)
 target_link_libraries(imlui_material_only_tests PRIVATE imlui imlui_testing ext::gtest_main)
 imlui_set_skins(imlui_material_only_tests material)
 imlui_set_warnings(imlui_material_only_tests)
 imlui_set_hardening(imlui_material_only_tests)
 gtest_discover_tests(imlui_material_only_tests DISCOVERY_MODE PRE_TEST)
+
+# A program that chooses the Fluent skin alone (imlui_set_skins with `fluent`): Fluent is its only registered design and
+# its default, and it links the icon pack "fluent" and no other, so Material Icons is neither in it nor mounted
+# (fluent_only/fluent_only_test.cpp).
+add_executable(imlui_fluent_only_tests fluent_only/fluent_only_test.cpp)
+target_link_libraries(imlui_fluent_only_tests PRIVATE imlui imlui_testing ext::gtest_main)
+imlui_set_skins(imlui_fluent_only_tests fluent)
+imlui_set_warnings(imlui_fluent_only_tests)
+imlui_set_hardening(imlui_fluent_only_tests)
+gtest_discover_tests(imlui_fluent_only_tests DISCOVERY_MODE PRE_TEST)
 
 # The test app host (smoke_host/main.cpp): the smoke app in data/smoke_app, embedded from its resources.lua like any
 # app's files, plus a registered C++ type (a layout probe as `Probe`). Built only with the tests. Always embedded
@@ -151,13 +163,15 @@ gtest_discover_tests(imlui_material_only_tests DISCOVERY_MODE PRE_TEST)
 add_executable(imlui_smoke_host smoke_host/main.cpp)
 target_sources(imlui_smoke_host PRIVATE FILE_SET CXX_MODULES FILES smoke_host/device_removal.cppm)
 target_link_libraries(imlui_smoke_host PRIVATE imlui)
+imlui_set_skins(imlui_smoke_host material fluent)
 if(WIN32)
     target_link_libraries(imlui_smoke_host PRIVATE d3d12 dxgi)
 endif()
 imlui_set_warnings(imlui_smoke_host)
 imlui_set_hardening(imlui_smoke_host)
 imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
-imlui_tidy_depends(imlui_test_support imlui_example_skin imlui_tests imlui_material_only_tests imlui_smoke_host)
+imlui_tidy_depends(imlui_test_support imlui_example_skin imlui_tests imlui_material_only_tests imlui_fluent_only_tests
+                   imlui_smoke_host)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
 # empty folder and started with IMLUI_DEV_PATHS=0 (no source tree) and IMLUI_EXIT_AFTER_FRAMES (quit after a few

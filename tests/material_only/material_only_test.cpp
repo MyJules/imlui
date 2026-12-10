@@ -1,6 +1,7 @@
 // A program that chooses Material only (imlui_set_skins(imlui_material_only_tests material), tests/CMakeLists.txt): it
-// links no add-on skin, so it has no "fluent" design, a theme that asks for one is told which designs there are, and
-// its files hold no Fluent font. Its own executable: imlui_tests links every skin, as every program that chooses none.
+// registers Material alone, so it has no "fluent" design, a theme that asks for one is told which designs there are,
+// and its files hold no Fluent font; and it links Material's icon pack alone, so Fluent UI System Icons isn't there
+// either. Its own executable: imlui_tests links both skins imlui ships.
 #include <gtest/gtest.h>
 
 import std;
@@ -13,18 +14,24 @@ using namespace imlui;
 
 namespace {
 
-/// What every font file the Fluent skin carries is named (src/imlui/skin/fluent/resources.lua).
+/// What every font file the Fluent skin and its icon pack carry is named (src/imlui/skin/fluent/resources.lua,
+/// src/imlui/icons/fluent/resources.lua).
 constexpr std::array<std::string_view, 6> fluentFiles{
-    "imlui:/fonts/Selawik-Regular.ttf",           "imlui:/fonts/Selawik-Semibold.ttf",
-    "imlui:/fonts/LICENSE-Selawik.txt",           "imlui:/fonts/FluentSystemIcons-Regular.ttf",
-    "imlui:/fonts/FluentSystemIcons-Regular.codepoints", "imlui:/fonts/LICENSE-FluentSystemIcons.txt",
+    "imlui:/fonts/Selawik-Regular.ttf",
+    "imlui:/fonts/Selawik-Semibold.ttf",
+    "imlui:/fonts/LICENSE-Selawik.txt",
+    "imlui:/fonts/FluentSystemIcons-Regular.ttf",
+    "imlui:/fonts/FluentSystemIcons-Regular.codepoints",
+    "imlui:/fonts/LICENSE-FluentSystemIcons.txt",
 };
 
 } // namespace
 
-// The generated linkedSkins() of this program is empty: Material, built in, is the one design.
-TEST(MaterialOnlyTest, LinksNoAddOnSkin) {
-    EXPECT_TRUE(linkedSkins().empty());
+// The generated linkedSkins() of this program lists Material alone, the one design and so the default.
+TEST(MaterialOnlyTest, LinksMaterialAlone) {
+    ASSERT_EQ(linkedSkins().size(), 1u);
+    EXPECT_EQ(linkedSkins()[0].name, "material");
+    EXPECT_EQ(defaultDesign(), "material");
     EXPECT_TRUE(linkedSkinPackages().empty());
     EXPECT_FALSE(hasSkin("fluent"));
     EXPECT_FALSE(hasDesign("fluent"));
@@ -33,15 +40,16 @@ TEST(MaterialOnlyTest, LinksNoAddOnSkin) {
 }
 
 // `theme { design = "fluent" }` is an unknown design, reported with the designs there are (Material alone), and the
-// theme keeps Material. ui.skins() lists Material alone.
+// theme keeps the default, Material. ui.skins() lists Material alone.
 TEST(MaterialOnlyTest, AFluentThemeIsAnUnknownDesign) {
     imlui::testing::HeadlessFrame h;
     luaui::clearErrors();
     EXPECT_EQ(h.run(R"(theme { design = "fluent" })"), "");
     ASSERT_EQ(luaui::errors().size(), 1u);
-    EXPECT_NE(luaui::errors()[0].find("theme.design: unknown design 'fluent' (registered: 'material')"),
+    EXPECT_NE(luaui::errors()[0].find("theme.design: unknown design 'fluent' (registered: 'material';"),
               std::string::npos)
         << luaui::errors()[0];
+    EXPECT_NE(luaui::errors()[0].find("using 'material'"), std::string::npos) << luaui::errors()[0];
     EXPECT_EQ(skin().name(), "material");
     EXPECT_EQ(h.run(R"(
         local names = ui.skins()
@@ -70,4 +78,26 @@ TEST(MaterialOnlyTest, ItsFilesHaveNoFluentFonts) {
     EXPECT_TRUE(cfg.resources.exists("imlui:/fonts/Roboto-Regular.ttf"));
     for (const std::string_view file : fluentFiles)
         EXPECT_FALSE(cfg.resources.exists(file)) << file;
+}
+
+// The icon pack "material" alone: every control icon from it, a qualified Fluent name missing.
+TEST(MaterialOnlyTest, LinksTheMaterialPackAlone) {
+    ASSERT_EQ(linkedIconPacks().size(), 1u);
+    EXPECT_EQ(linkedIconPacks()[0].name, "material");
+    EXPECT_EQ(iconPackNames(), std::vector<std::string>{"material"});
+    imlui::testing::HeadlessFrame h{{.builtins = true}};
+    // The theme applied, as the Engine does at startup.
+    ASSERT_EQ(h.run(R"(theme { design = "material" } root = Column {})"), "");
+    h.renderFrames("root", 2);
+    EXPECT_EQ(activeIconPack(), "material");
+    for (const std::string_view name : skin().iconNames())
+        EXPECT_EQ(iconGlyph(name).pack, "material") << name;
+    EXPECT_TRUE(hasIcon("pets"));
+    EXPECT_TRUE(hasIcon("material:home"));
+    EXPECT_FALSE(hasIcon("fluent:dismiss"));
+    EXPECT_EQ(h.run(R"(
+        local packs = ui.iconPacks()
+        assert(#packs == 1 and packs[1] == "material", table.concat(packs, ", "))
+    )"),
+              "");
 }

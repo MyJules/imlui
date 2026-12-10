@@ -632,7 +632,7 @@ function windowNormalSize() end
 
 ---A theme table (docs/theming.md). Every field is optional.
 ---@class ThemeTable
----@field design? "material"|"fluent"|string The skin that draws the controls: `"material"` (default), `"fluent"` or one the app registered in C++ (`registerSkin`). An unknown name reports an error and keeps `"material"`.
+---@field design? "material"|"fluent"|string The skin that draws the controls: one the app's build chose (imlui_add_app's SKINS: `"material"`, `"fluent"`) or one it registered in C++ (`registerSkin`). Default: the first skin SKINS names. An unknown name reports an error, listing the registered ones, and keeps the default.
 ---@field tokens? ThemeTokens Overrides of the design's metrics (control height, radii, strokes, ...); Material and Fluent both draw with them.
 ---@field preset? "material"|"imgui-dark"|"imgui-light"|"imgui-classic" How ImGui's own style is set (default `"material"`).
 ---@field seed? Color The color the scheme is generated from (default `"#6750A4"`).
@@ -645,6 +645,7 @@ function windowNormalSize() end
 ---@field imgui? table<string, Color> Raw `ImGuiCol_*` overrides by name.
 ---@field style? table<string, number|number[]> Raw `ImGuiStyle` overrides by field name.
 ---@field fonts? table<string, string|string[]> Text fonts by resource name: `regular`, `medium`, `fallback`, named fonts.
+---@field icons? table<string, string> Icon aliases: a plain icon name -> the name it draws, plain or qualified (`{ close = "dismiss", back = "material:arrow_back" }`), looked up before the packs for the icons the app names (not the ones a skin draws for its controls).
 
 ---A design's metrics (docs/theming.md, Tokens): what `theme { tokens = { ... } }` overrides. Every field is optional;
 ---lengths are dp. An unknown token or a value out of range reports an error and keeps the default.
@@ -737,10 +738,23 @@ function color.resolve(c) end
 ---@return boolean
 function isDark() end
 
----The registered skin names, sorted: what `theme { design = ... }` accepts. "material" always, the add-on skins the
----app links ("fluent" unless its build chose otherwise: imlui_add_app's SKINS) and the app's own.
+---The registered skin names, sorted: what `theme { design = ... }` accepts. The skins the app's build chose
+---(imlui_add_app's SKINS: "material", "fluent") and those it registered in C++.
 ---@return string[]
 function skins() end
+
+---The icon packs the app links, in the order a plain icon name tries them after its design's own pack: `"material"`
+---(Material Icons), `"fluent"` (Fluent UI System Icons), an app's own. The packs of the skins its build chose
+---(imlui_add_app's SKINS) and those it added (ICONS); what a qualified icon name `"<pack>:<name>"` accepts.
+---@return string[]
+function iconPacks() end
+
+---Whether icon `name` draws: a plain name (`"home"`, `"dismiss"`), looked up in the theme's `icons` map, then in the
+---design's pack and then the other packs by their own names, or a qualified one (`"fluent:dismiss"`, `"material:home"`):
+---that pack's own glyph only. An icon whose name is false here draws a placeholder box.
+---@param name string
+---@return boolean
+function hasIcon(name) end
 
 -------------------------------------------------------------------------------
 -- Timers and frames
@@ -1065,6 +1079,8 @@ function culling() end
 ---@field scheme fun(): Scheme
 ---@field isDark fun(): boolean
 ---@field skins fun(): string[]
+---@field iconPacks fun(): string[]
+---@field hasIcon fun(name: string): boolean
 ---@field systemColors fun(): SystemColors
 ---@field injectSystemColors fun(t: SystemColors): boolean Sets the system colors as the OS would (UI tests, tools); when they changed, a theme that follows them is made again. Returns whether they changed.
 ---@field dateLocale fun(t?: DateLocale): DateLocale?
@@ -1225,6 +1241,8 @@ ui.dateLocale = dateLocale
 ui.color = color
 ui.isDark = isDark
 ui.skins = skins
+ui.iconPacks = iconPacks
+ui.hasIcon = hasIcon
 ui.setTimeout = setTimeout
 ui.setInterval = setInterval
 ui.clearTimer = clearTimer

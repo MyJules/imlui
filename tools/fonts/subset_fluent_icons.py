@@ -1,14 +1,17 @@
-"""Subsets Fluent UI System Icons (Regular) to the icons imlui maps, for external/fonts.
+"""Subsets Fluent UI System Icons (Regular) to the icons imlui bundles, for external/fonts.
 
 The upstream font (https://github.com/microsoft/fluentui-system-icons, MIT, fonts/FluentSystemIcons-Regular.ttf and
 .json) holds every icon at every size, 2.9 MB, with code points past U+FFFF that ImGui's 16-bit ImWchar can't reach.
-imlui ships only the 16, 20 and 24 px variants of the icons its Material -> Fluent table names
-(src/imlui/skin/fluent/icon_names.cppm), re-encoded from U+E000 on, with a codepoints file (`<fluent name>_<size> <hex>`
-per line) that the Fluent design's icon set (imlui.skin.fluent.design) points imlui.theme.icons at.
+imlui ships only the 16, 20 and 24 px variants of two lists of Fluent names: the icons the Fluent skin draws (the
+names in FluentSkin::iconNames(), src/imlui/skin/fluent/fluent_skin.cppm) and the common icons bundled for apps
+(tools/fonts/fluent_icons.txt, one name per line), re-encoded from U+E000 on, with a codepoints file
+(`<fluent name>_<size> <hex>` per line): the icon pack "fluent" (src/imlui/icons/fluent/linked.cpp) that
+imlui.theme.icons loads.
 
-    python -I tools/fonts/subset_fluent_icons.py <upstream .ttf> <upstream .json> src/imlui/skin/fluent/icon_names.cppm external/fonts
+    python -I tools/fonts/subset_fluent_icons.py <upstream .ttf> <upstream .json> \
+        src/imlui/skin/fluent/fluent_skin.cppm tools/fonts/fluent_icons.txt external/fonts
 
-Needs fontTools (pip install fonttools). Run it after changing the table; it rewrites
+Needs fontTools (pip install fonttools). Run it after changing either list; it rewrites
 external/fonts/FluentSystemIcons-Regular.ttf and FluentSystemIcons-Regular.codepoints.
 """
 
@@ -24,12 +27,28 @@ SIZES = (16, 20, 24)
 FIRST_CODE = 0xE000
 
 
-def main(ttf_path, json_path, table_path, out_dir):
+def skin_names(skin_path):
+    """The string literals of FluentSkin::iconNames()'s body in `skin_path`."""
+    source = pathlib.Path(skin_path).read_text(encoding="utf-8")
+    start = source.find("FluentSkin::iconNames() const {")
+    if start < 0:
+        sys.exit("no FluentSkin::iconNames() in " + skin_path)
+    body = source[start:source.index("\n}\n", start)]
+    return set(re.findall(r'"([a-z0-9_]+)"', body))
+
+
+def listed_names(list_path):
+    """The names in `list_path`, one per line, # comments and blank lines left out."""
+    lines = pathlib.Path(list_path).read_text(encoding="utf-8").splitlines()
+    return {line.strip() for line in lines if line.strip() and not line.startswith("#")}
+
+
+def main(ttf_path, json_path, skin_path, list_path, out_dir):
     upstream = json.loads(pathlib.Path(json_path).read_text(encoding="utf-8"))
-    table = pathlib.Path(table_path).read_text(encoding="utf-8")
-    names = sorted({fluent for _, fluent in re.findall(r'\{"([a-z0-9_]+)",\s*"([a-z0-9_]+)"\}', table)})
-    if not names:
-        sys.exit("no {\"material\", \"fluent\"} pairs found in " + table_path)
+    from_skin = skin_names(skin_path)
+    if not from_skin:
+        sys.exit("FluentSkin::iconNames() in " + skin_path + " lists no names")
+    names = sorted(from_skin | listed_names(list_path))
 
     wanted = []  # (fluent name_size, upstream code point)
     for name in names:
@@ -75,6 +94,6 @@ def main(ttf_path, json_path, table_path, out_dir):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 5:
+    if len(sys.argv) != 6:
         sys.exit(__doc__)
     main(*sys.argv[1:])

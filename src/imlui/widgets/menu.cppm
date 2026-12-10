@@ -157,7 +157,7 @@ bool menuItem(const char* id, const MenuItemOptions& o) {
     if (o.checkable) noteMenuCheck();
     const bool two = !o.subText.empty();
     const float h = controlHeight(two ? 24 : 8), pad = controlPadding(12);
-    const bool lead = hasIcon(o.icon) || o.reserveIcon || o.checkable || menuHasChecks();
+    const bool lead = showsIcon(o.icon) || o.reserveIcon || o.checkable || menuHasChecks();
     const std::string_view icon = o.checkable && o.checked ? std::string_view{"check"} : o.icon;
     const float textW =
         std::max(measure(TextStyle::BodyLarge, o.label).x, two ? measure(TextStyle::BodyMedium, o.subText).x : 0.0f);

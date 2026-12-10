@@ -1,5 +1,6 @@
-// Tests for imlui.theme.icons: the name -> codepoint table read from the `.codepoints` file, and iconText()'s
-// UTF-8 for every length (codepoints past U+FFFF take four bytes).
+// Tests for imlui.theme.icons' codepoints: a pack's name -> codepoint table read from its `.codepoints` file (one
+// "name hex" pair per line), what iconPackCode() looks names up in, with or without design sizes; a code point beyond
+// U+FFFF is skipped (ImWchar is 16-bit). Without the font, loading needs no ImGui context.
 #include <gtest/gtest.h>
 
 import std;
@@ -11,23 +12,60 @@ import imlui.test.memory_mount;
 
 using namespace imlui;
 
-TEST(Icons, IconTextIsUtf8ForEveryCodepointLength) {
-    Resources resources; // the codepoints alone: without the font, loadIcons() needs no ImGui context
+TEST(Icons, APacksCodepointsAreReadFromItsTable) {
+    // Static: the icons keep a pointer to the resources they loaded from, for packs added later.
+    static Resources resources;
     ASSERT_TRUE(resources.mount(
-        "imlui:/fonts/",
+        "test:/icons/",
         std::make_shared<test::MemoryMount>(std::initializer_list<std::pair<const std::string, std::string>>{
-            {"MaterialIconsRound-Regular.codepoints",
-             "one 41\ntwo 7ff\nthree e88a\nfour f0000\nlast 10ffff\nbeyond 110000\n"}})));
+            {"plain.codepoints", "one 41\ntwo 7ff\nthree e88a\nlast 10ffff\nbad zz\n"},
+            {"sized.codepoints", "own_16 e001\nown_20 e002\nown_24 e003\nonly_24 e004\n"}})));
     loadIcons(resources);
-    EXPECT_EQ(iconText("one"), "A");
-    EXPECT_EQ(iconText("two"), "\xDF\xBF");
-    EXPECT_EQ(iconText("three"), "\xEE\xA2\x8A");
-    EXPECT_EQ(iconText("four"), "\xF3\xB0\x80\x80");
-    EXPECT_EQ(iconText("last"), "\xF4\x8F\xBF\xBF");
-    EXPECT_EQ(iconText("beyond"), ""); // not a Unicode codepoint
-    EXPECT_EQ(iconText("missing"), "");
-    EXPECT_TRUE(hasIcon("four"));
+    // Removed at the end however the test goes: a later harness would try to load their missing font again.
+    struct Remove {
+        ~Remove() {
+            removeIconPack("codepoints_plain");
+            removeIconPack("codepoints_sized");
+        }
+    } remove;
+    addIconPack({.name = "codepoints_plain",
+                 .font = "test:/icons/none.ttf",
+                 .codepoints = "test:/icons/plain.codepoints",
+                 .sizes = {},
+                 .centerInk = true});
+    addIconPack({.name = "codepoints_sized",
+                 .font = "test:/icons/none.ttf",
+                 .codepoints = "test:/icons/sized.codepoints",
+                 .sizes = {20, 16, 24},
+                 .centerInk = true});
+    EXPECT_EQ(iconPackCode("codepoints_plain", "one"), 0x41u);
+    EXPECT_EQ(iconPackCode("codepoints_plain", "two"), 0x7ffu);
+    EXPECT_EQ(iconPackCode("codepoints_plain", "three"), 0xe88au);
+    EXPECT_EQ(iconPackCode("codepoints_plain", "last"), 0u); // beyond U+FFFF: skipped, with a warning
+    EXPECT_EQ(iconPackCode("codepoints_plain", "bad"), 0u); // not hex
+    EXPECT_EQ(iconPackCode("codepoints_plain", "missing"), 0u);
+    EXPECT_EQ(iconPackCode("no_such_pack", "one"), 0u);
+    // Design sizes: the size nearest the pixels, a missing size taking the next nearest.
+    EXPECT_EQ(iconPackCode("codepoints_sized", "own", 20.0f), 0xe002u);
+    EXPECT_EQ(iconPackCode("codepoints_sized", "own", 14.0f), 0xe001u);
+    EXPECT_EQ(iconPackCode("codepoints_sized", "own", 18.0f), 0xe002u); // a tie: the size listed first
+    EXPECT_EQ(iconPackCode("codepoints_sized", "own", 40.0f), 0xe003u);
+    EXPECT_EQ(iconPackCode("codepoints_sized", "only", 16.0f), 0xe004u);
+    // No font: nothing draws.
+    EXPECT_FALSE(hasIcon("codepoints_plain:one"));
+    EXPECT_EQ(iconPackFont("codepoints_plain"), nullptr);
+}
 
-    loadIcons(Resources{}); // back to no icons, as before any harness loaded them
-    EXPECT_FALSE(hasIcon("four"));
+// removeIconPack(): the pack goes from the list and from lookups; a second call finds none.
+TEST(Icons, ARemovedPackIsGone) {
+    addIconPack({.name = "removed_pack",
+                 .font = "test:/icons/none.ttf",
+                 .codepoints = "test:/icons/none.codepoints",
+                 .sizes = {},
+                 .centerInk = true});
+    ASSERT_NE(findIconPack("removed_pack"), nullptr);
+    EXPECT_TRUE(removeIconPack("removed_pack"));
+    EXPECT_EQ(findIconPack("removed_pack"), nullptr);
+    EXPECT_FALSE(std::ranges::contains(iconPackNames(), std::string{"removed_pack"}));
+    EXPECT_FALSE(removeIconPack("removed_pack"));
 }

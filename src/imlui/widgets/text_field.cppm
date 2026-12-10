@@ -44,8 +44,11 @@ struct TextFieldState {
 };
 /// Reads the field's focus and reveal state.
 [[nodiscard]] TextFieldState textFieldState();
-/// The trailing icon of a field with options `o`: its own, else a password's visibility toggle.
-[[nodiscard]] std::string_view textFieldTrailingIcon(const TextFieldOptions& o, bool reveal);
+/// The trailing icon of a field with options `o`: its own, else a password's visibility toggle, `show` while the text is
+/// hidden and `hide` while it is revealed (the skin's pack's names: Material Icons' by default).
+[[nodiscard]] std::string_view textFieldTrailingIcon(const TextFieldOptions& o, bool reveal,
+                                                     std::string_view show = "visibility",
+                                                     std::string_view hide = "visibility_off");
 /// Submits the input ("##input") at the cursor: `size.x` wide, and `size.y` high when multiline (a single line takes
 /// the font's height). `hint` is a single line's placeholder. A password hides its text unless revealed, a click in
 /// the container last frame focuses the input, the value grows as typed. While it is edited it asks for the
@@ -93,7 +96,7 @@ TextFieldLayout textFieldLayout(const TextFieldOptions& o) {
     TextFieldLayout l;
     l.w = itemWidth(o.width, dp(280));
     l.h = o.multiline ? (o.height > 0 ? o.height : dp(120)) : controlHeight(16);
-    l.trail = hasIcon(textFieldTrailingIcon(o, false));
+    l.trail = showsIcon(textFieldTrailingIcon(o, false));
     // GetFontSize() inside the font pushed for the input, without the push.
     l.lineH = o.multiline ? multilinePixels(TextStyle::BodyLarge) : linePixels(TextStyle::BodyLarge);
     const bool hasLabel = !o.label.empty();
@@ -184,8 +187,9 @@ ArrowKey pressedArrow() {
 
 ImVec2 textFieldSize(const TextFieldOptions& o) { return textFieldLayout(o).size; }
 
-std::string_view textFieldTrailingIcon(const TextFieldOptions& o, bool reveal) {
-    if (o.password && o.trailingIcon.empty()) return reveal ? "visibility_off" : "visibility";
+std::string_view textFieldTrailingIcon(const TextFieldOptions& o, bool reveal, std::string_view show,
+                                       std::string_view hide) {
+    if (o.password && o.trailingIcon.empty()) return reveal ? hide : show;
     return o.trailingIcon;
 }
 
@@ -331,7 +335,7 @@ TextFieldResult textField(const char* id, std::string& value, const TextFieldOpt
     const TextFieldLayout l = textFieldLayout(o);
     const float w = l.w, h = l.h;
     const bool hasLabel = !o.label.empty();
-    const bool lead = hasIcon(o.leadingIcon);
+    const bool lead = showsIcon(o.leadingIcon);
     ImGui::PushID(id);
     TextFieldState st = textFieldState();
     // Password fields get a visibility toggle unless another trailing icon was asked for.

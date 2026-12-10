@@ -1126,7 +1126,7 @@ See [Theming](theming.md) for the table fields and the color roles.
 
 | Function | Description |
 |---|---|
-| `theme(t) -> scheme` | Applies theme table `t` **at the start of the next frame**. Returns the scheme `t` produces, as `{ role = "#RRGGBB" }`. Also stores `t` in `ui.__theme` (and the script in `ui.__themeScript`), from which it is made again when the OS's colors change and `t` follows them (`dark = "system"`, `dynamicColor = true`). Fonts in `t.fonts` are loaded at once and errors reported (see [Fonts](theming.md#fonts)). |
+| `theme(t) -> scheme` | Applies theme table `t` **at the start of the next frame**. Returns the scheme `t` produces, as `{ role = "#RRGGBB" }`. Also stores `t` in `ui.__theme` (and the script in `ui.__themeScript`), from which it is made again when the OS's colors change and `t` follows them (`dark = "system"`, `dynamicColor = true`). Fonts in `t.fonts` are loaded at once and errors reported (see [Fonts](theming.md#fonts)). `t.icons` maps the app's icon names to the icons they draw (`icons = { close = "dismiss" }`, see [Icons](theming.md#icons)). |
 | `scheme() -> scheme` | The scheme of the theme **currently in effect**. Right after `theme{}` it still returns the old scheme until the next frame. Cheap enough for a binding: the table is built once per theme and each call returns a fresh copy of it (changing your copy changes nothing else). |
 | `schemeFor(t) -> scheme` | The scheme `t` would produce, without applying it. |
 | `systemColors() -> table` | What the OS says about the app's colors: `{ dark = bool \| nil, palettes = { accent1 = { [0] = "#RRGGBB", [10] = ..., [1000] = ... }, accent2, accent3, neutral1, neutral2 } \| nil }` (`palettes`: Android 12 and later's dynamic color). A theme with `dark = "system"` or `dynamicColor = true` follows them by itself; see [System colors and dynamic color](theming.md#system-colors-and-dynamic-color). |
@@ -1610,7 +1610,9 @@ Script errors are logged at error level automatically.
 | `deltaTime() -> seconds` | Duration of the last frame. |
 | `fps() -> number` | Current frame rate (ImGui's moving average). |
 | `isDark() -> bool` | Whether the current theme is dark. |
-| `skins() -> { name, ... }` | The registered skin names, sorted: what `theme { design = ... }` accepts. `"material"` always, the add-on skins the app links (`"fluent"` unless its build chose otherwise, see [Designs](theming.md#designs)) and the app's own, so a settings page can offer them: `for _, name in ipairs(skins()) do ... end`. |
+| `skins() -> { name, ... }` | The registered skin names, sorted: what `theme { design = ... }` accepts. The skins the app's build chose (`SKINS`: `"material"`, `"fluent"`, see [Designs](theming.md#designs)) and those it registered in C++, so a settings page can offer them: `for _, name in ipairs(skins()) do ... end`. |
+| `iconPacks() -> { name, ... }` | The icon packs the app links, in the order a plain icon name tries them after the design's own pack: `{ "material", "fluent" }` in an app built with `SKINS material fluent`, `{ "fluent" }` in one built with `SKINS fluent`, plus any pack the host added. See [Icons](theming.md#icons). |
+| `hasIcon(name) -> boolean` | Whether icon `name` draws: a plain name (`"home"`, looked up in the theme's `icons` map as an app's names are, then in the design's pack, then in the others, each by its own names) or a qualified one (`"fluent:dismiss"`, that pack's own glyph only). An icon that doesn't resolve still takes its room and draws a small placeholder box, so check with `hasIcon` before showing an optional one. |
 | `imguiVersion() -> string` | Dear ImGui version, for example `"1.93.1"`. |
 | `renderer() -> table?` | The [renderer](architecture.md#renderers) the window runs on, as it started (`renderer = "auto"` picks one per platform, and one that doesn't start falls back to the other): for an "about" screen, diagnostics, or to adapt. `{ api, backend, version, device, requested, fallback }`: `api` is `"opengl"` (OpenGL, or OpenGL ES on Android) or `"gpu"` (SDL_GPU); `backend` what it draws with: `"opengl"`, `"opengles"`, or the SDL_GPU driver, `"direct3d12"`, `"vulkan"`, `"metal"` (the `renderer` prop's value for it; SDL's name for a driver added later); `version` the driver's version as the API reports it (`GL_VERSION`; SDL_GPU's driver version where SDL can tell) and `device` the GPU's name, each absent when unknown; `requested` the `renderer` asked for (the prop, or `IMLUI_RENDERER`), `"auto"` included; `fallback` whether that one didn't start and this is the other. `nil` before the window opens, so while the script first loads (the window opens after it, with the renderer it asks for: read it in a binding, a handler or `onFrame`), and without a window ([UI tests](ui-tests.md), the test harness). It doesn't change while the app runs. |
 | `quit()` | Ends the frame loop and exits. |
@@ -1653,6 +1655,8 @@ it. The ones not wrapped are marked **native only**.
 | `native.scheme() -> scheme` | Backs `scheme()`. |
 | `native.isDark() -> bool` | Backs `isDark()`. |
 | `native.skins() -> { name, ... }` | Backs `skins()`. |
+| `native.iconPacks() -> { name, ... }` | Backs `iconPacks()`. |
+| `native.hasIcon(name) -> boolean` | Backs `hasIcon(name)`. |
 | `native.systemColors() -> table` | Backs `systemColors()`. |
 | `native.dateLocale(t?) -> locale` | Backs [`dateLocale`](#datelocalet---locale). |
 | `native.injectDatePreferences(t)` | **Native only.** Sets what the OS prefers for dates and times, `{ firstDayOfWeek =, dateFormat =, hour24 = }` (a field left out: it doesn't say), for UI tests and tools; `nil` is the platform's again. |

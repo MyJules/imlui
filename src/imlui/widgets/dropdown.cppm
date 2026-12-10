@@ -48,7 +48,7 @@ bool dropdown(const char* id, const std::vector<std::string>& items, int* curren
     f.w = w;
     f.h = h;
     f.outlined = o.outlined;
-    const bool lead = hasIcon(o.leadingIcon);
+    const bool lead = showsIcon(o.leadingIcon);
     f.inputX = f.p.x + (lead ? dp(52) : controlPadding(16));
     f.inputW = w - (f.inputX - f.p.x) - dp(52);
 

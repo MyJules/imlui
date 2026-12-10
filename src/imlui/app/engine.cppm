@@ -562,6 +562,7 @@ bool Engine::openWindow() {
     for (const auto& line : m_config.resources.describe())
         log::info("mount {}", line);
     loadFonts(m_config.resources);
+    setMissingIconWarnings(m_config.missingIconWarnings);
     loadIcons(m_config.resources);
     setTheme(Theme{});
     applyPendingTheme();

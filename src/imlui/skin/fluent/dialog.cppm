@@ -100,7 +100,7 @@ bool beginDialog(const Look& look, const char* title, bool* open, float width, s
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {ImGui::GetStyle().ItemSpacing.x, 0.0f});
     const bool titled = !md::visibleLabel(title).empty();
     const float leading = std::max(0.0f, dp(dialogTitleLine) - md::measure(dialogTitleStyle, "Ag").y) * 0.5f;
-    if (titled && !hasIcon(heroIcon)) ImGui::Dummy({0.0f, std::round(leading)});
+    if (titled && !showsIcon(heroIcon)) ImGui::Dummy({0.0f, std::round(leading)});
     md::beginDialogContent(title, heroIcon,
                            {.surface = c.neutralBackground1,
                             .minW = minW,

@@ -4,9 +4,10 @@
 //
 // The one difference is where the library's files come from: unless Options::embedded, from the source tree through
 // the compile definitions IMLUI_RESOURCES_DIR (src/resources/ at imlui:/) and IMLUI_FONT_DIR (external/fonts at
-// imlui:/fonts/: every font there, the add-on skins' too, as the tests link every skin), which every target compiling
-// this file sets; with it, the library's packages and the linked skins' (imlui.embedded.imlui's mount(),
-// mountLinkedSkins()), like a release build running without the source tree.
+// imlui:/fonts/: every font there, the add-on skins' and icon packs' too, as the tests link every skin and pack), which
+// every target compiling this file sets; with it, the library's packages and the linked skins' and packs'
+// (imlui.embedded.imlui's mount(), mountLinkedSkins(), mountLinkedIconPacks()), like a release build running without
+// the source tree.
 export module imlui.test.headless_frame;
 
 import std;
@@ -15,6 +16,7 @@ import imlui.embedded.imlui;
 import imlui.resources;
 import imlui.resources.directory_mount;
 import imlui.skin.linked;
+import imlui.theme.linked_icons;
 import imlui.testing.headless_frame;
 
 export namespace imlui::test {
@@ -69,6 +71,7 @@ imlui::testing::HeadlessFrame::Options harnessOptions(HeadlessFrame::Options o) 
         h.mountLibrary = [](Resources& resources) {
             embedded::imlui::mount(resources);
             mountLinkedSkins(resources);
+            mountLinkedIconPacks(resources);
         };
     } else {
         h.mountLibrary = [](Resources& resources) {

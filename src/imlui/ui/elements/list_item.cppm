@@ -9,6 +9,7 @@ import imlui.skin;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
+import imlui.theme.icons;
 
 export namespace imlui {
 
@@ -82,9 +83,9 @@ void ListItem::render(Frame& frame) {
     ListItemOptions o;
     o.headline = m_text;
     o.supporting = m_supportingText;
-    o.leadingIcon = m_icon;
+    o.leadingIcon = appIcon(m_icon);
     o.trailingText = m_trailingText;
-    o.trailingIcon = m_trailingIcon;
+    o.trailingIcon = appIcon(m_trailingIcon);
     o.selected = m_selected;
     o.width = frame.size("width");
     if (skin().listItem("##li", o)) emit("onClicked");

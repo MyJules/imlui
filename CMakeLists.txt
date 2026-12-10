@@ -44,7 +44,7 @@ include(ImluiWarnings)
 include(ImluiSanitizers)
 include(ImluiCheckCache) # SDL's configure-check results, shared between build folders
 include(ImluiResources)
-include(ImluiSkins) # imlui_add_skin, imlui_set_skins, IMLUI_SKINS: which add-on skins a program links
+include(ImluiSkins) # imlui_add_skin, imlui_set_skins, IMLUI_SKINS: which skins and icon packs a program links
 include(ImluiLto) # IMLUI_LTO: link-time optimization, off by default
 include(ImluiLuaDefinitions) # imlui_add_lua_definitions: an app's editor definitions as a build step
 include(ImluiUiTests) # imlui_add_ui_tests: an app's scripted UI tests as CTests (links imlui::testing)

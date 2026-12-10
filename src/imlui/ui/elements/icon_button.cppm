@@ -12,6 +12,7 @@ import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
 import imlui.types.type_info;
+import imlui.theme.icons;
 
 export namespace imlui {
 
@@ -88,7 +89,7 @@ void IconButton::render(Frame& frame) {
     const bool checked = m_checked;
     std::string icon = m_icon.value_or(m_text);
     if (checkable && checked && m_checkedIcon) icon = *m_checkedIcon;
-    const bool clicked = skin().iconButton("##ib", icon, m_variant, checkable, checked, m_color);
+    const bool clicked = skin().iconButton("##ib", appIcon(icon), m_variant, checkable, checked, m_color);
     if (clicked) {
         if (checkable) {
             m_checked = !checked;

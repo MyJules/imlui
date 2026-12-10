@@ -10,6 +10,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.types.props;
+import imlui.theme.icons;
 
 export namespace imlui {
 
@@ -65,7 +66,12 @@ void SegmentedButton::declare(TypeBuilder<SegmentedButton>& type) {
 
 void SegmentedButton::render(Frame& frame) {
     int cur = indexValue(m_currentIndex) - 1; // NaN, infinities and huge values are safe
-    if (skin().segmented("##seg", m_model, &cur, frame.size("width"), m_icons)) {
+    // The app's icon names, through the theme's `icons` map.
+    std::vector<std::string> icons;
+    icons.reserve(m_icons.size());
+    for (const std::string& icon : m_icons)
+        icons.emplace_back(appIcon(icon));
+    if (skin().segmented("##seg", m_model, &cur, frame.size("width"), icons)) {
         m_currentIndex = static_cast<double>(cur + 1);
         // Copied before notify(): its handler (onCurrentIndexChanged, a bound setter) may replace the model, and a
         // method call on the element syncs the new one into m_model.

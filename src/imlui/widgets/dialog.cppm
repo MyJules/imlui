@@ -143,7 +143,7 @@ void beginDialogContent(const char* title, std::string_view heroIcon, const Dial
     pushSurface(h.surface);
     const float pad = 2.0f * h.padding;
     layout::pushBox(layout::shrinkToFitBox(h.minW - pad, h.maxW - pad));
-    const bool hero = hasIcon(heroIcon);
+    const bool hero = showsIcon(heroIcon);
     const std::string_view t = visibleLabel(title);
     // A fill is at least as wide as the title, which the hero icon and the title center over.
     if (!t.empty()) layout::claimWidth(measure(h.titleStyle, t).x);

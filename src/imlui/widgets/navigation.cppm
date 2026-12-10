@@ -71,7 +71,7 @@ bool navigationItem(const char* id, std::string_view iconName, std::string_view 
                        {iid, hov, act, focused});
     float x = p.x + controlPadding(16);
     const float cy = p.y + h * 0.5f;
-    if (hasIcon(iconName)) {
+    if (showsIcon(iconName)) {
         drawIcon(dl, iconName, {x + dp(12), cy}, 24.0f, fg);
         x += dp(24) + dp(12);
     }

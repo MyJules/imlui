@@ -152,7 +152,7 @@ void drawMarkLabel(ImDrawList* dl, ImVec2 p, const MarkLayout& l, const Metrics&
 ImVec2 FlatSkin::buttonSize(const char* label, ButtonVariant, ImVec2 size, std::string_view iconName) const {
     const Metrics m = metrics(tokens());
     const std::string_view text = md::visibleLabel(label);
-    const bool icon = hasIcon(iconName);
+    const bool icon = showsIcon(iconName);
     float content = text.empty() ? 0.0f : md::measure(TextStyle::LabelLarge, text).x;
     if (icon) content += m.mark + (text.empty() ? 0.0f : m.gap);
     const float h = size.y > 0 ? size.y : m.height;
@@ -193,7 +193,7 @@ bool FlatSkin::button(const char* label, ButtonVariant variant, ImVec2 size, std
 
     // The content (icon, gap, label) centered.
     const std::string_view text = md::visibleLabel(label);
-    const bool icon = hasIcon(iconName);
+    const bool icon = showsIcon(iconName);
     const float textW = text.empty() ? 0.0f : md::measure(TextStyle::LabelLarge, text).x;
     const float iconW = icon ? m.mark + (text.empty() ? 0.0f : m.gap) : 0.0f;
     float x = a.x + (sz.x - iconW - textW) * 0.5f;
@@ -381,18 +381,10 @@ Design flatDesign() {
     d.regularFont = "imlui:/fonts/Selawik-Regular.ttf";
     d.mediumFont = "imlui:/fonts/Selawik-Semibold.ttf";
 
-    // Icons: a few Material names drawn from the bundled Fluent icon font (its glyphs at 20px: "dismiss_20"); every
-    // other name stays Material Icons. One shared set, so every theme applied reuses it.
-    static const auto icons = [] {
-        auto set = std::make_shared<IconSet>();
-        set->font = "imlui:/fonts/FluentSystemIcons-Regular.ttf";
-        set->codepoints = "imlui:/fonts/FluentSystemIcons-Regular.codepoints";
-        set->names = {{"close", "dismiss"}, {"check", "checkmark"}, {"add", "add"},
-                      {"delete", "delete"}, {"search", "search"},   {"settings", "settings"}};
-        set->sizes = {20};
-        return std::shared_ptr<const IconSet>{std::move(set)};
-    }();
-    d.icons = icons;
+    // Icons: the controls it doesn't draw are Material's, which draw Material Icons' names (Skin::iconNames()), so it
+    // draws with the icon pack "material". A skin whose controls draw another pack's names names that pack (an app's
+    // own, declared with imlui_add_icon_pack, or one imlui ships) and lists the names in iconNames().
+    d.iconPack = "material";
 
     // ImGui's own style (scrollbars, popups, trees, menu bars): Material's mapping, then square with 1px borders.
     d.imguiStyle = [](const Theme& t, ImGuiStyle& st) {

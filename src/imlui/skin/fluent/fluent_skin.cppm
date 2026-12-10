@@ -76,6 +76,8 @@ export namespace imlui {
 class FluentSkin : public Skin {
 public:
     [[nodiscard]] std::string_view name() const override;
+    /// Fluent UI System Icons' names, the pack "fluent"'s: what its controls draw.
+    [[nodiscard]] std::span<const std::string_view> iconNames() const override;
 
     /// fluent::tokens() with the theme's `tokens` overrides (fluent::tokensFor(theme())), made again when the theme
     /// changes.
@@ -226,6 +228,15 @@ module :private;
 namespace imlui {
 
 std::string_view FluentSkin::name() const { return fluent::designName; }
+
+std::span<const std::string_view> FluentSkin::iconNames() const {
+    // Each one in the bundled subset at 16, 20 and 24px (tools/fonts/subset_fluent_icons.py reads this list).
+    static constexpr std::array<std::string_view, 17> names{
+        "arrow_down",   "arrow_up",     "calendar_ltr",  "checkmark", "checkmark_circle", "chevron_down",
+        "chevron_right", "chevron_up",  "dismiss",       "dismiss_circle", "error_circle", "eye",
+        "eye_off",      "image_off",    "info",          "number_symbol", "warning"};
+    return names;
+}
 const SkinTokens& FluentSkin::tokens() const { return fluent::themeTokens(); }
 const fluent::Colors& FluentSkin::colors() const { return fluent::themeColors(); }
 fluent::Look FluentSkin::look() const { return {tokens(), colors()}; }
@@ -321,7 +332,7 @@ TimePopupResult FluentSkin::timePopup(const char* popupId, ImVec2 a, ImVec2 b, T
     return fluent::timePopup(look(), popupId, a, b, st, o);
 }
 Skin::PickerChrome FluentSkin::pickerChrome() const {
-    return {.dateIcon = "calendar_today", .timeIcon = "expand_more"};
+    return {.dateIcon = "calendar_ltr", .timeIcon = "chevron_down"};
 }
 // ======== end (B) ========
 

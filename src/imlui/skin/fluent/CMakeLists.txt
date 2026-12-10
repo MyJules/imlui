@@ -1,11 +1,11 @@
 # The Fluent skin, an add-on (cmake/ImluiSkins.cmake): a program links it only when it chooses it (imlui_add_app's
-# SKINS, imlui_set_skins; every program does by default). Included by src/CMakeLists.txt with add_subdirectory, after
+# SKINS, imlui_set_skins: `fluent`). Included by src/CMakeLists.txt with add_subdirectory, after
 # imlui_core; paths here are relative to this folder. Its targets mirror the library's own (src/CMakeLists.txt):
 #
 #   imlui_skin_fluent_core  the modules (every *.cppm here, imlui.skin.fluent.*), linking imlui_core
 #   imlui_skin_fluent       what a program that chooses Fluent links in the build tree, with the alias
-#                           imlui::skin_fluent: its files (resources.lua: Selawik and Fluent UI System Icons at
-#                           imlui:/fonts/, the generated module imlui.embedded.imlui_skin_fluent, private) and
+#                           imlui::skin_fluent: its files (resources.lua: Selawik at imlui:/fonts/, the generated
+#                           module imlui.embedded.imlui_skin_fluent, private) and
 #                           linked.cpp (fluent::addSkin(), packages(), mount()), linking imlui_skin_fluent_core
 #   imlui_skin_fluent_files_install  with IMLUI_INSTALL=ON: the same, always embedded and without source folders,
 #                           installed as imlui::skin_fluent_files
@@ -51,10 +51,11 @@ endfunction()
 _imlui_add_fluent_files(imlui_skin_fluent ${IMLUI_EMBED_RESOURCES} ${IMLUI_DEV_PATHS})
 target_link_libraries(imlui_skin_fluent PUBLIC imlui_skin_fluent_core)
 add_library(imlui::skin_fluent ALIAS imlui_skin_fluent)
-imlui_add_skin(fluent TARGET imlui_skin_fluent MODULE imlui.skin.fluent.linked ENTRY imlui::fluent::linkedSkin)
+# ICONS fluent: it draws with the icon pack "fluent" (src/imlui/icons/CMakeLists.txt), linked with it.
+imlui_add_skin(fluent TARGET imlui_skin_fluent MODULE imlui.skin.fluent.linked ENTRY imlui::fluent::linkedSkin
+                      ICONS fluent)
 
-# Built only for a program that links Fluent (the default, imlui_set_skins with `fluent` or `all`): `all` builds none
-# of it otherwise, so a build whose programs are all Material-only neither compiles Fluent nor writes its archive. An
+# Built only for a program that links Fluent (imlui_set_skins with `fluent`): `all` builds none of it otherwise, so a build whose programs are all Material-only neither compiles Fluent nor writes its archive. An
 # install builds the modules (it installs them).
 set_target_properties(imlui_skin_fluent PROPERTIES EXCLUDE_FROM_ALL ON)
 if(TARGET imlui_resources_pak_imlui_skin_fluent) # a packed build's archive (ImluiResources.cmake)

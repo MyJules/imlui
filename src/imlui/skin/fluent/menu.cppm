@@ -198,7 +198,7 @@ bool menuItem(const Look& look, const char* id, const MenuItemOptions& o) {
     if (o.checkable) md::noteMenuCheck();
     const bool two = !o.subText.empty();
     const float h = two ? menuRowHeightWithSubText(look) : menuRowHeight(look);
-    const bool lead = hasIcon(o.icon) || o.reserveIcon;
+    const bool lead = showsIcon(o.icon) || o.reserveIcon;
     const bool checks = o.checkable || md::menuHasChecks();
     const Content icon = content(look, {}, o.icon);
     const float trailW = o.shortcut.empty() ? 0.0f : md::measure(captionStyle, o.shortcut).x;
@@ -231,7 +231,7 @@ bool menuItem(const Look& look, const char* id, const MenuItemOptions& o) {
     const float cy = (a.y + b.y) * 0.5f;
     const float labelCy = two ? a.y + (menuRowHeight(look) - dp(menuRowGap)) * 0.5f : cy;
     if (o.checkable && o.checked)
-        md::drawIcon(dl, "check", {a.x + dp(itemPadding) + dp(menuCheckSize) * 0.5f, labelCy}, menuCheckSize, c.icon);
+        md::drawIcon(dl, "checkmark", {a.x + dp(itemPadding) + dp(menuCheckSize) * 0.5f, labelCy}, menuCheckSize, c.icon);
     if (icon.iconPx > 0) drawContent(dl, icon, a.x + checkEnd(checks), labelCy, c.icon);
     const float x = a.x + labelStart(look, lead, checks);
     md::drawText(dl, bodyStyle, {x, md::textTop(bodyStyle, labelCy)}, c.text, o.label);

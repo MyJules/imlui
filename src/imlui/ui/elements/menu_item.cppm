@@ -12,6 +12,7 @@ import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.types.type_info;
 import imlui.ui.radio_peers;
+import imlui.theme.icons;
 
 export namespace imlui {
 
@@ -93,7 +94,7 @@ void MenuItem::render(Frame& frame) {
     const bool radio = inRadioGroup(frame.node());
     const bool checkable = radio || frame.node().has("checked");
     const MenuItemOptions o{.label = m_text,
-                            .icon = m_icon,
+                            .icon = appIcon(m_icon),
                             .shortcut = m_shortcut,
                             .subText = m_subText,
                             .reserveIcon = frame.node().has("icon"),

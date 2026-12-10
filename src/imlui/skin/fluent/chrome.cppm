@@ -119,7 +119,7 @@ void brokenImage(const Look& look, ImVec2 a, ImVec2 b, float radius) {
     drawControl(dl, a, b, radius, {c.neutralBackground1, c.neutralStroke1, c.neutralStroke1, c.neutralForeground2},
                 strokeWidth(look));
     const float icon = std::min(iconSize(look) + 4.0f, std::min(b.x - a.x, b.y - a.y) / dp(1.0f) * 0.6f);
-    md::drawIcon(dl, "broken_image", {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}, icon, c.neutralForeground2);
+    md::drawIcon(dl, "image_off", {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}, icon, c.neutralForeground2);
 }
 
 } // namespace imlui::fluent

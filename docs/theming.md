@@ -4,7 +4,8 @@ The theme is plain data, decided in Lua. `theme{...}` builds an `imlui::Theme`, 
 that draws the controls), a Material 3 color scheme generated from one seed color, a shape scale, spacing, font scale
 and the text fonts. It can also override
 any color role, any raw `ImGuiCol_*` color and many `ImGuiStyle` fields. The engine applies it **between frames**. Scripts start
-from the default theme on every (re)load: `design = "material"`, seed `#6750A4`, dark, `preset = "material"`.
+from the default theme on every (re)load: the app's default design (the first skin its build lists, see
+[Designs](#designs)), seed `#6750A4`, dark, `preset = "material"`.
 
 ## The theme table
 
@@ -41,6 +42,7 @@ theme {
 | `imgui` | `{ ImGuiColName = color }` | — | Raw ImGui color overrides by name (`"WindowBg"`, `"Text"`, ...), applied after the preset. Values are [color specs](#color-specs), with roles from this table's generated scheme. An unknown name or invalid color reports an error. |
 | `style` | `{ Field = n \| {x, y} }` | — | Raw `ImGuiStyle` overrides, applied after the preset. An unknown field or a value out of range (below) reports an error. |
 | `fonts` | `{ key = resource name }` | Roboto | The type scale's faces, named fonts and glyph fallbacks. See [Fonts](#fonts). |
+| `icons` | `{ name = icon name }` | none | The app's icon aliases: a plain icon name -> the name it draws, plain or qualified (`{ close = "dismiss", back = "material:arrow_back" }`), looked up before the icon packs (see [Icons](#icons)). A key that isn't a plain name or a value that isn't an icon name reports an error (`theme.icons.close: expected an icon name ...`) and is left out. |
 
 The table fields (`tokens`, `shape`, `colors`, `imgui`, `style`, `fonts`) must be tables: another value reports an
 error (`theme.colors: expected a table`) and the section keeps its defaults. In `tokens`, `colors`, `imgui`, `style`
@@ -86,8 +88,9 @@ skins round their strokes, so a 1dp border is 1px at 50% or 90% zoom (truncated,
 
 `design` picks the **skin**: the C++ object that draws every control (buttons, toggles, fields, menus, cards,
 dialogs, tooltips, ...), reports its natural size, and gives the chrome some elements draw themselves (window and bar
-backgrounds, table rules). imlui has two, `"material"` (Material 3, the default) and `"fluent"` (Fluent 2 as Fluent
-UI React v9 draws it on the web, the look of Teams and Office on the web and on macOS: the same on every OS). An app
+backgrounds, table rules). imlui has two, `"material"` (Material 3) and `"fluent"` (Fluent 2 as Fluent UI React v9
+draws it on the web, the look of Teams and Office on the web and on macOS: the same on every OS). An app has the ones
+its build names, and the first one it names is its default design, what a theme with no `design` draws with. An app
 adds its own in C++ with `registerSkin(name, factory)` (see [Writing a skin](extending.md#skins)), or a whole design
 with `registerSkin(name, design, factory)` (see [Registering a design](extending.md#registering-a-design)), and a
 script picks it by name:
@@ -97,29 +100,34 @@ theme { design = "fluent", dark = false }               -- Fluent's own brand bl
 theme { design = "fluent", dark = false, seed = "#7E3BD8" } -- a brand ramp of this hue
 ```
 
-**Which skins an app has** is decided when it is built. Material is part of the library and always there. Fluent is
-an *add-on skin*: its code and its fonts (Selawik, Fluent UI System Icons) are in a target of their own,
-`imlui::skin_fluent`, which an app links only when it chooses it, so an app that draws with Material alone doesn't
-carry them (an Android app's library and APK stay smaller, and stay so as more skins are added). An app chooses in
-its CMake:
+**Which skins an app has** is decided when it is built, and every app decides: there is no default. Its CMake lists
+the skins it draws with, and only those are registered. Fluent is an *add-on skin*: its code and its fonts (Selawik)
+are in a target of their own, `imlui::skin_fluent`, which an app links only when it chooses it, so an app that draws
+with Material alone doesn't carry them (an Android app's library and APK stay smaller, and stay so as more skins are
+added). Material is chosen the same way (its code is still part of the library for now). Each skin draws with an
+[icon pack](#icons), an add-on too, which comes with it: Material's is `material` (Material Icons), Fluent's `fluent`
+(Fluent UI System Icons).
 
 ```cmake
-imlui_add_app(my_app main.cpp)                 # every skin imlui ships (the default: IMLUI_SKINS, "all")
-imlui_add_app(my_app main.cpp SKINS fluent)    # Material and Fluent
-imlui_add_app(my_app main.cpp SKINS material)  # Material only (SKINS "" too)
-imlui_set_skins(my_tool material)              # the same for a target made with add_executable
+imlui_add_app(my_app main.cpp SKINS material)         # Material only, with Material Icons
+imlui_add_app(my_app main.cpp SKINS fluent)           # Fluent only, with Fluent's icons: no Material design at all
+imlui_add_app(my_app main.cpp SKINS material fluent)  # both, each with its icons; Material is the default design
+imlui_add_app(my_app main.cpp SKINS fluent material)  # both; Fluent is the default design
+imlui_set_skins(my_tool material)                     # the same for a target made with add_executable
 ```
 
-The cache variable `IMLUI_SKINS` is the default of `imlui_add_app`'s `SKINS` (`-DIMLUI_SKINS=material` for every app
-of a build). A program that chooses nothing (a plain `add_executable` linking `imlui::imlui`) links every skin imlui
-ships. The app's UI test executable is a program of its own: `imlui_add_ui_tests` links `IMLUI_SKINS` too, and takes
-`SKINS` to match an app that chose differently (`imlui_add_ui_tests(my_app_uitests SKINS material)`, see
-[UI tests](ui-tests.md)). How it works: [Add-on skins](architecture.md#add-on-skins); a skin of your own as an add-on:
-[Adding a design](extending.md#adding-a-design).
+The first skin listed is the app's default design: a theme with no `design` draws with it, and so does a theme whose
+`design` the app doesn't have. A program that links `imlui::imlui` and lists no skin stops the configure with an error
+that names it and shows the line to add; so does `imlui_add_app` without `SKINS` (unless the cache variable
+`IMLUI_SKINS` gives the list, e.g. `-DIMLUI_SKINS=material` for every app of a build; it is empty by default).
+`ICONS` adds packs besides the skins' (see [Icons](#icons)); `IMLUI_ICONS` is its default. The app's UI test
+executable is a program of its own: give `imlui_add_ui_tests` the app's list, in the same order
+(`imlui_add_ui_tests(my_app_uitests SKINS material)`, see [UI tests](ui-tests.md)). How it works:
+[Add-on skins](architecture.md#add-on-skins); a skin of your own as an add-on: [Adding a design](extending.md#adding-a-design).
 
 A script asks which skins there are with `skins()` (`ui.skins()`): the names of every registered skin, sorted
-alphabetically (`{ "fluent", "material" }` by default): `"material"`, which is always there, the add-ons the app links
-and the skins it registered in C++, so a settings page can offer exactly those:
+alphabetically (`{ "fluent", "material" }` in an app built with both): the skins the app's build chose and those it
+registered in C++, so a settings page can offer exactly those:
 
 ```lua
 ComboBox {
@@ -128,9 +136,9 @@ ComboBox {
 }
 ```
 
-A design the app doesn't have is an error, reported with the ones it has, and the theme keeps Material:
+A design the app doesn't have is an error, reported with the ones it has, and the theme keeps the default design:
 `theme { design = "fluent" }` in an app built with `SKINS material` logs `theme.design: unknown design 'fluent'
-(registered: 'material')`.
+(registered: 'material'; ...): using 'material'`.
 
 A skin decides how controls look and how big they are; the rest of the theme stays what it is under every design:
 the color scheme and its roles (a skin draws with them), `shape`, `spacing`, `fontScale`, the fonts and the ImGui
@@ -144,10 +152,11 @@ alone takes Material's.
 
 Material and Fluent are peers: each design's data lives in its own folder, `src/imlui/skin/material/`
 (`material::design()`, module `imlui.skin.material.design`: Material 3's tokens and type scale, the seed, the built-in
-Roboto faces, Material Icons and its ImGui style) and `src/imlui/skin/fluent/` (`fluent::design()`, with the skin's
-own manifest of fonts, `resources.lua`). The theme layer
-knows only the name `"material"`, the default and the design an unknown name falls back to. A skin's *controls* fall
-back to Material's too (the `Skin` base class draws Material's controls), but a design's *data* has no fallback.
+Roboto faces, the name of its icon pack and its ImGui style) and `src/imlui/skin/fluent/` (`fluent::design()`, with the
+skin's own manifest of fonts, `resources.lua`). The icon packs have folders of their own, `src/imlui/icons/material/`
+and `src/imlui/icons/fluent/`. The theme layer knows only the name `"material"`, the default and the design an unknown
+name falls back to. A skin's *controls* fall back to Material's too (the `Skin` base class draws Material's controls),
+but a design's *data* has no fallback.
 
 ### The Fluent design
 
@@ -172,11 +181,11 @@ styles (`react-button`'s Button, `react-input`'s Input, `react-tabster`'s focus 
 
 **Fonts and icons.** Fluent draws text with **Selawik** Regular and Semibold (the Medium weight: titles, labels),
 Microsoft's open-source stand-in for Segoe UI with its metrics (SIL OFL 1.1), and icons with **Fluent UI System
-Icons** Regular (MIT), both bundled with the library (`imlui:/fonts/`). A face the theme sets in `fonts` wins over
-Selawik, each face on its own. An icon name the Fluent table maps (about 200 Material names, `home`, `settings`,
-`search`, `add`, `close`, `check`, `expand_more`, `delete`, `edit`, `favorite`, `folder`, `mail`, `person`, ...;
-see [Icons](#icons)) draws the Fluent glyph; every other name stays Material Icons. Material always uses the theme's
-fonts and Material Icons.
+Icons** Regular (MIT, its icon pack `fluent`), both bundled with the library (`imlui:/fonts/`). A face the theme sets
+in `fonts` wins over Selawik, each face on its own. Under Fluent, a name its pack has (Fluent's own names: `home`,
+`settings`, `search`, `add`, `dismiss`, `checkmark`, `chevron_down`, ...; see [Icons](#icons)) draws the Fluent glyph;
+any other name draws with the app's other icon packs (Material Icons when it links it), unless the theme's `icons` map
+gives the app's name a Fluent one. Material always uses the theme's fonts and its own pack first.
 
 **Steps 1 to 4.** The colors, tokens, fonts and icons (step 1), the controls (step 2: buttons, toggles,
 ranges, inputs, tags and toggle-button groups follow Fluent UI React v9's component styles, `react-button`,
@@ -254,7 +263,7 @@ Every control is Fluent-drawn:
 | `Table` | Fluent 2's Table / DataGrid (size medium): `neutralStroke2` rules, the selected row in `subtleBackgroundSelected` with primary text, 8dp cell padding (`spacingHorizontalS`), a 32dp header (`controlHeight`), 44dp rows (`controlHeight` + 12dp, TableCell's medium height) unless the Table sets `rowHeight`; header and body cells in body text (v9's header cells are Regular) and `neutralForeground1`; a header that sorts is `subtleBackgroundHover` / `subtleBackgroundPressed` under the mouse, with a 16dp arrow while the rows are sorted by it; an `outlined` table sits in an outlined Fluent card. |
 | `Plot` | Material's chart (axis, sizes, gaps, hover) with the series in `brandBackground` (or `color`), `neutralStroke2` gridlines over a `neutralStrokeAccessible` base line, axis labels in `neutralForeground2`, bars with the control radius at the top, and a flyout for the hover readout. |
 | `TopAppBar` | WinUI's title/command bar: a 48dp top row (`small`, `center`); `medium` and `large` are 104dp and 128dp with the title below the row. The current surface's color, the title in the primary text color, the same while content scrolls under it. |
-| `TitleBar` | Windows 11's title bar (WinUI's TitleBar), the one place the look follows Windows rather than the web: a 32dp bar (Windows' caption height), 16dp of padding, no background of its own. The caption buttons are Windows 11's: 46dp wide and the bar's full height at its very right end, no corners, transparent at rest, `subtleBackgroundHover` / `subtleBackgroundPressed` under the pointer (faded as the buttons' fills are); the close button `#C42B1C` (Windows' caption red; 90% of it pressed) with a `neutralForegroundOnBrand` (white) glyph. The glyphs are Segoe Fluent Icons' caption glyphs drawn as lines (Fluent UI System Icons has no maximize or restore square): 10dp, a 1dp stroke on whole pixels, a line, a square with 1dp corners, two overlapped squares while maximized, an X (its diagonals between the centers of the corner pixels, with anti-aliased ends); `neutralForeground1`, `neutralForegroundDisabled` while the window isn't active (full again under the pointer). Under Material: a 48dp bar with standard icon buttons (`remove`, `crop_square` / `filter_none`, `close`), their icons at 38% `onSurfaceVariant` while the window isn't active. |
+| `TitleBar` | Windows 11's title bar (WinUI's TitleBar), the one place the look follows Windows rather than the web: a 32dp bar (Windows' caption height), 16dp of padding, no background of its own. The caption buttons are Windows 11's: 46dp wide and the bar's full height at its very right end, no corners, transparent at rest, `subtleBackgroundHover` / `subtleBackgroundPressed` under the pointer (faded as the buttons' fills are); the close button `#C42B1C` (Windows' caption red; 90% of it pressed) with a `neutralForegroundOnBrand` (white) glyph. The glyphs are Segoe Fluent Icons' caption glyphs drawn as lines (Windows' own, which Fluent UI System Icons' maximize and restore squares aren't): 10dp, a 1dp stroke on whole pixels, a line, a square with 1dp corners, two overlapped squares while maximized, an X (its diagonals between the centers of the corner pixels, with anti-aliased ends); `neutralForeground1`, `neutralForegroundDisabled` while the window isn't active (full again under the pointer). Under Material: a 48dp bar with standard icon buttons (`remove`, `crop_square` / `filter_none`, `close`), their icons at 38% `onSurfaceVariant` while the window isn't active. |
 | `Separator`, `Link` | A separator's label in `neutralForeground2`; a link in `brandForegroundLink` (Fluent 2's Link). |
 | `ApplicationWindow` | `neutralBackground2`, the app canvas the controls' `neutralBackground1` stands on (unless `imgui = { WindowBg = ... }` sets it). |
 | `Window` | `neutralBackground1` with no visible border, title bars of the app's background (`neutralBackground2`); floating (not docked), a `shadow28` with the window radius. Docked, it lies on its area's pane (below). |
@@ -722,51 +731,119 @@ theme {
 
 ## Icons
 
-Icons come from **Material Icons Round** (`external/fonts/MaterialIconsRound-Regular.otf`). Names are the ones
-listed in `MaterialIconsRound-Regular.codepoints`, about 2,200 of them, for example `"add"`, `"home"`,
-`"delete_outline"` or `"favorite_border"`. You can browse them at <https://fonts.google.com/icons> (Round style).
-An unknown name draws nothing.
+An icon name belongs to an **icon pack**: an icon font with its codepoints, whose names are its own. imlui ships two:
 
-Under the Fluent design, the Material names the Fluent table maps (`fluent::iconNames()`, `imlui.skin.fluent.icon_names`: the Fluent design's icon set, 198 names
-onto 174 Fluent icons) draw **Fluent UI System Icons** Regular instead (`external/fonts/FluentSystemIcons-Regular.ttf`,
-MIT, from [microsoft/fluentui-system-icons](https://github.com/microsoft/fluentui-system-icons) at commit
+| Pack | Font | Names | Skin |
+|---|---|---|---|
+| `material` | Material Icons Round (`MaterialIconsRound-Regular.otf`, Apache 2.0, about 400 KB) | about 2,200: `"add"`, `"home"`, `"close"`, `"favorite_border"`, ... (browse them at <https://fonts.google.com/icons>, Round style) | Material |
+| `fluent` | a subset of Fluent UI System Icons Regular (`FluentSystemIcons-Regular.ttf`, MIT, about 90 KB) | 177: `"add"`, `"home"`, `"dismiss"`, `"chevron_down"`, `"checkmark"`, ... (listed below) | Fluent |
+
+There is no translation between packs: `"close"` is Material Icons' close, and Fluent's is `"dismiss"`. A name both
+packs have (`"home"`, `"add"`, `"search"`) draws each pack's own glyph.
+
+**Which packs an app has** is decided when it is built, like its skins (see [Designs](#designs)): each pack is a
+target of its own (`imlui::icons_material`, `imlui::icons_fluent`) with its font, its codepoints and its license, and
+an app carries and mounts only the packs it links, so no icon font is part of the library itself. It links the packs
+of the skins it chooses (`SKINS`), and those `ICONS` adds:
+
+```cmake
+imlui_add_app(my_app main.cpp SKINS material fluent)       # material and fluent
+imlui_add_app(my_app main.cpp SKINS fluent)                # fluent alone
+imlui_add_app(my_app main.cpp SKINS fluent ICONS material) # fluent and material: Material Icons' names too
+imlui_add_app(my_app main.cpp SKINS material)              # material alone
+imlui_set_skins(my_tool fluent ICONS material)             # the same for a target made with add_executable
+```
+
+`ICONS all` links every pack declared; the cache variable `IMLUI_ICONS` is the default of `ICONS` (none). A script
+lists the packs with `iconPacks()` (`ui.iconPacks()`), in their order: `{ "material", "fluent" }` with both skins. A
+skin of your own that names no pack, in an app that adds none with `ICONS`, stops the configure: every icon would be a
+placeholder. An app or
+a third party adds a pack of its own with `imlui_add_icon_pack` (see
+[Adding an icon pack](extending.md#adding-an-icon-pack)).
+
+**Which glyph a name draws.** A plain name the app gives (`icon = "close"`) is resolved in this order:
+
+1. the theme's **`icons` map**, the app's aliases (below; only for the app's own names, not the icons a skin draws for
+   its controls);
+2. the design's own pack (Material's design names `material`, Fluent's `fluent`), by that pack's own name;
+3. the app's other packs, in the order they were declared (imlui's `material`, `fluent`, then the app's own), by
+   their own names;
+4. else it is missing (below).
+
+So switching the design switches the icons whose name both packs have. A **qualified name**, `"<pack>:<name>"`, is
+that pack's own glyph only: `"fluent:dismiss"`, `"material:home"` (the names in the pack's `.codepoints` file, without
+Fluent's size suffix).
+
+**The `icons` map** gives an app's names to the icons it wants, per theme. A value is a plain name (resolved by steps
+2 and 3) or a qualified one; it is not looked up in the map again:
+
+```lua
+theme {
+    design = "fluent",
+    icons = { close = "dismiss", back = "arrow_left", favorite = "material:favorite" },
+}
+```
+
+An app written with Material Icons' names that switches to the Fluent design keeps drawing Material Icons' glyphs
+(when it links that pack) until its theme maps them. The map is checked like the theme's other sections: a key must be
+a plain name, a value a non-empty plain or qualified name (`theme.icons.close: expected an icon name ...`), and a bad
+entry is reported and left out. A `themeState`'s `icons` work the same, re-applied when they change. The map applies
+to the icons the app names, and only those: an element's icon props (`Icon`, `Button`'s and `Chip`'s `icon`,
+`IconButton`'s `icon` and `checkedIcon`, `TextField`'s and `ComboBox`'s `leadingIcon` and `trailingIcon`, `ListItem`,
+`MenuItem`, `NavigationItem`, `Tab`, `Dialog`, `TopAppBar`'s `navigationIcon`, `SegmentedButton`'s `icons`), a
+painter's `p:icon` and `hasIcon`. The icons a skin draws for its controls (a checkbox's check, a chip's close, a
+field's chevron) always come from the skin's own pack: aliasing `check` changes an app's `Icon { "check" }`, not the
+checkbox.
+
+**A missing icon**, a name nothing draws (a typo, a qualified name whose pack the app doesn't link, Material Icons'
+name in an app built with `SKINS fluent`), draws a small **placeholder box** in its place, half the icon's size, in
+dev and release builds alike: a control still makes room for its icon, so the gap shows. A dev build also logs a
+warning, once per name, naming the linked packs (`icon 'pets' isn't in any linked icon pack (fluent)`);
+`EngineConfig::missingIconWarnings` turns it on for a host that builds its own config. `hasIcon(name)` (`ui.hasIcon`)
+tells whether an app's name draws, by the same resolution (the map included).
+
+**A skin's icons.** Each skin draws its own pack's names: Material's controls draw Material Icons' (`check`,
+`visibility`, `chevron_left`, ...), Fluent's draw Fluent's (`checkmark`, `eye`, `chevron_left`, ...). Each skin lists
+them (`Skin::iconNames()`), and the skin conformance suite checks that its pack has every one and that its controls
+draw no other, so an app that links only its skins' packs draws its controls whole.
+
+**Fluent's icons** are **Fluent UI System Icons** Regular (`external/fonts/FluentSystemIcons-Regular.ttf`, MIT, from
+[microsoft/fluentui-system-icons](https://github.com/microsoft/fluentui-system-icons) at commit
 `a3de63245b4fa49c30e20d9838593a105affe774`). Fluent draws each icon for a pixel size, so the bundled font has the 16,
 20 and 24px designs and a glyph takes the one nearest the pixels drawn (below 18px the 16, up to 22px the 20, else the
-24). The rest of the names stay Material Icons.
-
-The mapped names, by Material name: `account_circle`, `add`,
-`add_box`, `add_circle`, `alarm`, `announcement`, `apps`, `archive`, `arrow_back`, `arrow_downward`, `arrow_drop_down`,
-`arrow_drop_up`, `arrow_forward`, `arrow_left`, `arrow_right`, `arrow_upward`, `attach_file`, `attach_money`,
-`autorenew`, `backspace`, `badge`, `bar_chart`, `block`, `book`, `bookmark`, `bookmark_border`, `broken_image`,
-`brush`, `bug_report`, `build`, `cached`, `calendar_today`, `call`, `camera_alt`, `campaign`, `cancel`, `chat`,
-`check`, `check_box`, `check_box_outline_blank`, `check_circle`, `chevron_left`, `chevron_right`, `clear`, `close`,
-`close_fullscreen`, `cloud`, `cloud_download`, `cloud_upload`, `code`, `colorize`, `computer`, `content_copy`,
-`content_cut`, `content_paste`, `contrast`, `dark_mode`, `dashboard`, `date_range`, `delete`, `description`,
-`desktop_windows`, `dns`, `done`, `download`, `drafts`, `drag_handle`, `edit`, `email`, `emoji_emotions`, `error`,
-`error_outline`, `event`, `exit_to_app`, `expand_less`, `expand_more`, `explore`, `fast_forward`, `fast_rewind`,
-`favorite`, `favorite_border`, `file_copy`, `filter_alt`, `filter_list`, `first_page`, `flag`, `flash_on`, `folder`,
-`folder_open`, `format_bold`, `format_italic`, `format_list_bulleted`, `format_paint`, `format_underlined`,
-`fullscreen`, `fullscreen_exit`, `grid_view`, `group`, `help`, `help_outline`, `history`, `home`, `image`, `inbox`,
-`info`, `key`, `keyboard`, `keyboard_arrow_down`, `keyboard_arrow_left`, `keyboard_arrow_right`, `keyboard_arrow_up`,
-`label`, `language`, `last_page`, `layers`, `light_mode`, `lightbulb`, `link`, `list`, `location_on`, `lock`,
-`lock_open`, `logout`, `loop`, `mail`, `map`, `menu`, `mic`, `more_horiz`, `more_vert`, `music_note`, `note`,
-`notifications`, `notifications_off`, `open_in_full`, `open_in_new`, `palette`, `pause`, `pending`, `people`,
-`person`, `person_add`, `person_outline`, `phone`, `photo`, `picture_as_pdf`, `pie_chart`, `place`, `play_arrow`,
-`power_settings_new`, `print`, `push_pin`, `redo`, `refresh`, `remove`, `reply`, `save`, `schedule`, `search`,
-`security`, `send`, `settings`, `share`, `shopping_cart`, `show_chart`, `skip_next`, `skip_previous`, `smartphone`,
-`sort`, `star`, `star_border`, `star_outline`, `stop`, `storage`, `supervisor_account`, `sync`, `table_chart`,
-`terminal`, `thumb_down`, `thumb_up`, `timer`, `today`, `translate`, `tune`, `undo`, `unfold_more`, `upload`,
-`verified`, `visibility`, `visibility_off`, `volume_down`, `volume_off`, `volume_up`, `warning`, `widgets`, `wifi`,
-`zoom_in`, `zoom_out`. Fluent has one outline style, so `favorite` and `favorite_border` (and the other filled /
-outlined pairs) draw the same Regular glyph. The font is a subset of Fluent's (2.9 MB, every icon at every size),
-re-encoded into the Private Use Area from U+E000 (Fluent's own code points reach past U+FFFF, which ImGui's 16-bit
-characters can't): `tools/fonts/subset_fluent_icons.py` makes it from the upstream font and the table (see
+24). The bundled font is a subset: the 17 icons the Fluent skin draws and 160 common ones for apps. An app under the
+Fluent design can use only these by Fluent's names, unless it adds a pack of its own (the whole Fluent font, re-encoded
+below U+10000, see [Adding an icon pack](extending.md#adding-an-icon-pack)). The bundled names:
+`add`, `add_circle`, `add_square`, `alert`, `alert_off`, `apps`, `archive`, `arrow_clockwise`, `arrow_down`,
+`arrow_download`, `arrow_left`, `arrow_maximize`, `arrow_minimize`, `arrow_next`, `arrow_previous`, `arrow_redo`,
+`arrow_repeat_all`, `arrow_reply`, `arrow_right`, `arrow_sort`, `arrow_sync`, `arrow_undo`, `arrow_up`, `arrow_upload`,
+`attach`, `backspace`, `board`, `book`, `bookmark`, `bug`, `calendar`, `calendar_ltr`, `calendar_month`,
+`calendar_today`, `call`, `camera`, `caret_down`, `caret_left`, `caret_right`, `caret_up`, `cart`, `chat`,
+`checkbox_checked`, `checkbox_unchecked`, `checkmark`, `checkmark_circle`, `checkmark_starburst`, `chevron_down`,
+`chevron_left`, `chevron_right`, `chevron_up`, `chevron_up_down`, `clipboard_paste`, `clock`, `clock_alarm`, `cloud`,
+`cloud_arrow_down`, `cloud_arrow_up`, `code`, `color`, `compass_northwest`, `contact_card`, `copy`, `cut`, `dark_theme`,
+`data_bar_vertical`, `data_line`, `data_pie`, `database`, `delete`, `desktop`, `dismiss`, `dismiss_circle`,
+`document_copy`, `document_pdf`, `document_text`, `drafts`, `edit`, `emoji`, `error_circle`, `eye`, `eye_off`,
+`eyedropper`, `fast_forward`, `filter`, `flag`, `flash`, `folder`, `folder_open`, `full_screen_maximize`,
+`full_screen_minimize`, `globe`, `grid`, `heart`, `history`, `home`, `image`, `image_off`, `info`, `key`, `keyboard`,
+`laptop`, `layer`, `lightbulb`, `link`, `list`, `location`, `lock_closed`, `lock_open`, `mail`, `mail_inbox`, `map`,
+`maximize`, `megaphone`, `mic`, `money`, `more_circle`, `more_horizontal`, `more_vertical`, `music_note_2`,
+`navigation`, `next`, `note`, `number_symbol`, `open`, `options`, `paint_brush`, `paint_bucket`, `pause`, `people`,
+`people_team`, `person`, `person_add`, `person_circle`, `phone`, `pin`, `play`, `power`, `previous`, `print`,
+`prohibited`, `question_circle`, `re_order_dots_horizontal`, `rewind`, `save`, `search`, `send`, `server`, `settings`,
+`share`, `shield`, `sign_out`, `speaker_1`, `speaker_2`, `speaker_mute`, `square_multiple`, `star`, `stop`, `subtract`,
+`table`, `tag`, `text_bold`, `text_bullet_list_ltr`, `text_italic`, `text_underline`, `thumb_dislike`, `thumb_like`,
+`timer`, `translate`, `warning`, `weather_moon`, `weather_sunny`, `wifi_1`, `window_console`, `wrench`, `zoom_in`,
+`zoom_out`.
+The font is a subset of Fluent's (2.9 MB, every icon at every size), re-encoded into the Private Use Area from U+E000
+(Fluent's own code points reach past U+FFFF, which ImGui's 16-bit characters can't): `tools/fonts/subset_fluent_icons.py`
+makes it from the upstream font, the Fluent skin's `iconNames()` and `tools/fonts/fluent_icons.txt` (see
 [Development](development.md#resource-tools)).
 
 Icon props: `icon` on `Button`, `IconButton`, `Chip`, `ListItem`, `NavigationItem`, `MenuItem`, `Tab`, `Dialog`;
 `name` on `Icon`; `leadingIcon`/`trailingIcon` on `TextField`/`TextArea` (`leadingIcon` also on `ComboBox`);
 `checkedIcon` on `IconButton`; `navigationIcon` on `TopAppBar`; `trailingIcon` on `ListItem`; `icons` lists on
-`SegmentedButton` and `ComboBox`; `p:icon` in Canvas.
+`SegmentedButton` and `ComboBox`; `p:icon` in Canvas. Each takes a plain or a qualified name, resolved as above.
 
 ## States: hover, press, disabled
 

@@ -3,16 +3,13 @@
 -- program that links the skin carries them. Format: docs/architecture.md, "Resource manifests". Paths are relative to
 -- this file's folder (src/imlui/skin/fluent/).
 return {
-    -- The Fluent design's faces and icons, at imlui:/fonts/ next to the library's own (src/resources/resources.lua),
-    -- where the design names them: Selawik (SIL OFL 1.1) and a subset of Fluent UI System Icons (MIT), with their
-    -- licenses.
+    -- The Fluent design's faces, at imlui:/fonts/ next to the library's own (src/resources/resources.lua), where the
+    -- design names them: Selawik (SIL OFL 1.1), with its license. Its icons are the icon pack "fluent"'s
+    -- (src/imlui/icons/fluent/resources.lua), which a program that chooses the skin links with it.
     {
         prefix = "imlui",
         mount = "fonts",
         base = "../../../../external/fonts",
-        files = {
-            "Selawik-Regular.ttf", "Selawik-Semibold.ttf", "LICENSE-Selawik.txt",
-            "FluentSystemIcons-Regular.ttf", "FluentSystemIcons-Regular.codepoints", "LICENSE-FluentSystemIcons.txt",
-        },
+        files = { "Selawik-Regular.ttf", "Selawik-Semibold.ttf", "LICENSE-Selawik.txt" },
     },
 }

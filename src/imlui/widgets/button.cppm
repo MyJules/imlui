@@ -56,7 +56,7 @@ ButtonLayout buttonLayout(const char* label, ButtonVariant variant, ImVec2 size,
     ButtonLayout l;
     l.text = visibleLabel(label);
     const bool fab = variant == ButtonVariant::Fab;
-    l.withIcon = hasIcon(iconName);
+    l.withIcon = showsIcon(iconName);
     // A FAB keeps Material's own metrics but its height (controlHeight + 16dp).
     l.iconSz = fab ? 24.0f : controlIconSize();
     const ImVec2 ts = l.text.empty() ? ImVec2{0, 0} : measure(TextStyle::LabelLarge, l.text);

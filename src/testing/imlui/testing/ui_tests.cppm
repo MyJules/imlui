@@ -42,6 +42,7 @@ import imlui.platform.process;
 import imlui.resources;
 import imlui.resources.directory_mount;
 import imlui.resources.package;
+import imlui.resources.pak_mount;
 import imlui.testing.expected_errors;
 import imlui.testing.runner_host;
 import imlui.testing.headless_frame;
@@ -55,6 +56,7 @@ import imlui.types.script_object;
 import imlui.types.type_info;
 import imlui.runtime.main_thread;
 import imlui.skin.linked;
+import imlui.theme.linked_icons;
 
 export namespace imlui::testing {
 
@@ -378,16 +380,30 @@ std::optional<std::string> optionValue(const std::vector<std::string>& args, std
     return std::nullopt;
 }
 
-/// Mounts `packages` as an app's: the embedded files, the .pak archives next to the executable for a packed package
-/// (no files, no source folder), and a dev build's source folders over them where they exist.
+/// Mounts `packages` as an app's: the embedded files, a packed package's own archive (no files, no source folder:
+/// ResourcePackage::archive, next to the executable), and a dev build's source folders over them where they exist.
+/// Only those archives: other programs' builds put theirs in the same folder (another app's, a test app's that fails
+/// on purpose). The library's, the linked skins' and packs' and the test library's are mounted by their own mount().
 void mountPackages(Resources& resources, const std::vector<ResourcePackage>& packages) {
-    bool packed = false;
+    std::vector<std::string> archives; // one manifest's packages share an archive: mounted once
     for (const ResourcePackage& p : packages) {
         if (p.files) resources.mount(p.mountPoint, p.files);
-        packed = packed || (!p.files && p.sourceDir.empty());
+        if (!p.files && p.sourceDir.empty() && !p.archive.empty() && !std::ranges::contains(archives, p.archive))
+            archives.push_back(p.archive);
     }
-    if (packed)
-        if (const std::optional<fs::path> exe = platform::executablePath()) mountPaks(resources, exe->parent_path());
+    if (!archives.empty()) {
+        const std::optional<fs::path> exe = platform::executablePath();
+        for (const std::string& archive : archives) {
+            std::string error = "the executable's folder is unknown";
+            std::shared_ptr<PakMount> pak = exe ? PakMount::open(exe->parent_path() / archive, &error) : nullptr;
+            if (!pak) {
+                log::error("can't mount {}: {}", archive, error);
+                continue;
+            }
+            const std::string at = pak->mountPoint(); // before the move below: argument order is unspecified
+            resources.mount(at, std::move(pak));
+        }
+    }
     for (const ResourcePackage& p : packages) {
         if (p.sourceDir.empty()) continue;
         const fs::path dir{std::u8string{p.sourceDir.begin(), p.sourceDir.end()}};
@@ -901,6 +917,7 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
         EngineConfig engineConfig;
         embedded::imlui::mount(engineConfig.resources);
         mountLinkedSkins(engineConfig.resources);
+        mountLinkedIconPacks(engineConfig.resources);
         embedded::imlui_testing::mount(engineConfig.resources);
         mountPackages(engineConfig.resources, m_config.app);
         mountPackages(engineConfig.resources, m_config.tests);
