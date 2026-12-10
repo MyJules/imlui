@@ -119,7 +119,7 @@ TEST_F(IconPacksTest, AnAddedPackComesAfterTheLinkedOnes) {
     EXPECT_FALSE(hasIcon("zz_test_only"));
 }
 
-// A qualified name: that pack alone, a Material name it maps first, else one of its own names.
+// A qualified name: that pack alone, one of its own names first, else a Material name it maps.
 TEST_F(IconPacksTest, AQualifiedNameForcesItsPack) {
     applyTheme("theme {}");
     const IconGlyph mapped = iconGlyph("fluent:close"); // a Material name Fluent maps (to "dismiss")
@@ -132,6 +132,14 @@ TEST_F(IconPacksTest, AQualifiedNameForcesItsPack) {
     EXPECT_NE(iconGlyph("fluent:dismiss", 24.0f).code, own.code);
     EXPECT_TRUE(hasIcon("fluent:dismiss"));
     EXPECT_TRUE(hasIcon("fluent:number_symbol"));
+    // A name that is both one of Fluent's own and a Material name it maps elsewhere: its own glyph. Plain, under the
+    // Fluent design, the Material name's mapping ("tag" -> number_symbol).
+    EXPECT_TRUE(hasIcon("fluent:tag"));
+    EXPECT_NE(iconGlyph("fluent:tag").code, iconPackCode("fluent", "tag"));
+    EXPECT_EQ(iconGlyph("fluent:number_symbol").code, iconPackCode("fluent", "tag"));
+    EXPECT_NE(iconGlyph("fluent:phone").code, iconPackCode("fluent", "phone")); // own phone, not call
+    EXPECT_NE(iconGlyph("fluent:calendar_today").code, iconPackCode("fluent", "calendar_today"));
+    EXPECT_TRUE(hasIcon("fluent:calendar_today"));
 
     applyTheme(R"(theme { design = "fluent" })");
     EXPECT_EQ(iconGlyph("material:close").pack, "material");

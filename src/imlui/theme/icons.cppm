@@ -5,8 +5,8 @@
 //
 // A plain name ("close") is looked up in the active design's pack first (useIconPack(): the theme sets its design's
 // Design::iconPack), then in the other packs in the order they were linked. A qualified name ("fluent:dismiss",
-// "material:home") is looked up in the pack it names alone: the part after the colon is a Material name that pack maps
-// first, else one of the pack's own names. A name no linked pack draws is missing: drawIcon() (imlui.widgets.draw)
+// "material:home") is looked up in the pack it names alone: the part after the colon is one of the pack's own names
+// first ("fluent:tag", Fluent's own tag glyph), else a Material name the pack maps ("fluent:close", its dismiss). A name no linked pack draws is missing: drawIcon() (imlui.widgets.draw)
 // draws a placeholder box in its place, and reportMissingIcon() logs it once per name when missing-icon warnings are
 // on (defaultConfig() turns them on in a dev build, EngineConfig::missingIconWarnings).
 export module imlui.theme.icons;
@@ -370,12 +370,12 @@ IconGlyph iconGlyph(std::string_view name, float pixels) {
     IconState& s = packs();
     if (name.empty()) return {};
     if (const std::size_t colon = name.find(':'); colon != std::string_view::npos) {
-        // Qualified: that pack alone, a Material name it maps first, then one of its own names.
+        // Qualified: that pack alone, one of its own names first, then a Material name it maps.
         const IconPackEntry* e = findEntry(s, name.substr(0, colon));
         const std::string_view rest = name.substr(colon + 1);
         if (!e || rest.empty()) return {};
-        if (IconGlyph g = glyphOf(*e, mappedCode(*e, rest, pixels)); g.font) return g;
-        return glyphOf(*e, ownCode(*e, rest, pixels));
+        if (IconGlyph g = glyphOf(*e, ownCode(*e, rest, pixels)); g.font) return g;
+        return glyphOf(*e, mappedCode(*e, rest, pixels));
     }
     if (s.activeEntry)
         if (IconGlyph g = glyphOf(*s.activeEntry, mappedCode(*s.activeEntry, name, pixels)); g.font) return g;

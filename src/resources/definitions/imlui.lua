@@ -749,8 +749,8 @@ function skins() end
 function iconPacks() end
 
 ---Whether a linked icon pack draws `name`: a Material icon name (`"home"`), looked up in the design's pack and then the
----others, or a qualified one (`"fluent:dismiss"`, `"material:home"`): that pack alone, a Material name it maps first,
----else one of its own names. An icon whose name is false here draws a placeholder box.
+---others, or a qualified one (`"fluent:dismiss"`, `"material:home"`): that pack alone, one of its own names first,
+---else a Material name it maps. An icon whose name is false here draws a placeholder box.
 ---@param name string
 ---@return boolean
 function hasIcon(name) end

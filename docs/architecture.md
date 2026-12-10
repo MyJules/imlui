@@ -2233,7 +2233,7 @@ resolves:
 
 - a plain name (`"close"`): the active pack (its table's name for it at the nearest design size, else the name itself
   when its names are Material's), then every other pack in order;
-- a qualified name (`"fluent:dismiss"`): that pack only, first the Material name it maps, then the pack's own name.
+- a qualified name (`"fluent:dismiss"`): that pack only, first the pack's own name, then the Material name it maps.
 
 `hasIcon(name)` is whether it resolves; `showsIcon(name)` (`!name.empty()`) is what the widgets lay out by, so an icon
 that doesn't resolve keeps its room. `md::drawIcon` draws a missing one as a small outlined box (a quarter of the size

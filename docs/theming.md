@@ -761,10 +761,12 @@ by default. An app or a third party adds a pack of its own with `imlui_add_icon_
 design names `material`, Fluent's `fluent`), then in the app's other packs in the order they were declared (imlui's
 `material`, `fluent`, then the app's own). So switching the design switches the icons, and under Fluent a name its table
 doesn't map (`"pets"`) still draws Material Icons' glyph when the app links that pack. A **qualified name**,
-`"<pack>:<name>"`, draws with that pack alone: the part after the colon is a Material name the pack maps first
-(`"fluent:close"` is Fluent's `dismiss`), else one of the pack's own names (`"fluent:dismiss"`,
-`"fluent:number_symbol"`, the names in its `.codepoints` file without the size suffix). `"material:home"` draws Material
-Icons' glyph under any design.
+`"<pack>:<name>"`, draws with that pack alone: the part after the colon is one of the pack's own names first (the
+names in its `.codepoints` file without the size suffix: `"fluent:dismiss"`, `"fluent:tag"`, Fluent's own tag), else a
+Material name the pack maps (`"fluent:close"` is Fluent's `dismiss`). So a name that is both reaches the pack's own
+glyph: `"fluent:tag"` draws Fluent's tag while a plain `"tag"` under Fluent draws `number_symbol`, its table's choice,
+and `"fluent:phone"` and `"fluent:calendar_today"` draw Fluent's own `phone` and `calendar_today`. `"material:home"`
+draws Material Icons' glyph under any design.
 
 **A missing icon**, a name no linked pack draws (a typo, a qualified name whose pack the app doesn't link, a name
 Fluent's pack doesn't map in an app built with `SKINS fluent`), draws a small **placeholder box** in its place, half the
