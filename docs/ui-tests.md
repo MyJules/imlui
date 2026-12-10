@@ -37,7 +37,9 @@ For every test the runner:
 
 1. creates a fresh harness and Lua state (the built-in elements, then the app's types), with `ui.storage` in a new
    temporary folder, removed afterwards;
-2. mounts the app's files and the test files;
+2. mounts the app's files and the test files (in a packed build their own archives next to the executable, the
+   `ResourcePackage::archive` of each package, and no other `.pak` there: another test program's archives are not
+   mounted);
 3. pins the wall clock (`os.time`, `os.date`: see **Time** below) and turns on the stand-ins for `openAppSettings()`
    and the file dialogs (`native.injectOpenAppSettings(true)`, `native.injectFileDialogs(true)`: nothing in a test opens
    the OS's settings or a dialog), and gives the test an empty clipboard of its own (`native.injectClipboard(true)`:
