@@ -405,8 +405,8 @@ TextFieldLayout textFieldLayout(const Look& look, const TextFieldOptions& o) {
         l.inputH = std::max(l.boxH - 2.0f * l.inputDy, l.lineH);
     else
         l.inputMargin = md::field::inputMargin(l.boxH, l.inputDy, bodyStyle);
-    l.lead = hasIcon(o.leadingIcon);
-    l.trail = hasIcon(md::textFieldTrailingIcon(o, false));
+    l.lead = showsIcon(o.leadingIcon);
+    l.trail = showsIcon(md::textFieldTrailingIcon(o, false));
     const float icon = dp(iconSize(look));
     const float inset = contentInset(look);
     l.leadX = inset + icon * 0.5f;
@@ -700,7 +700,7 @@ bool dropdown(const Look& look, const char* id, const std::vector<std::string>& 
     const float cy = (a.y + b.y) * 0.5f;
     const Colors& c = look.colors;
     float textX = a.x + paddingX(look);
-    if (hasIcon(o.leadingIcon)) {
+    if (showsIcon(o.leadingIcon)) {
         const float x = a.x + contentInset(look);
         md::drawIcon(dl, o.leadingIcon, {x + icon * 0.5f, cy}, iconSize(look),
                      item.disabled ? c.neutralForegroundDisabled : c.neutralForeground3);

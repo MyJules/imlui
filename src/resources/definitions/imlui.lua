@@ -742,6 +742,19 @@ function isDark() end
 ---@return string[]
 function skins() end
 
+---The icon packs the app links, in the order a plain icon name tries them after its design's own pack: `"material"`
+---(Material Icons), `"fluent"` (Fluent UI System Icons), an app's own. The packs of the skins its build chose
+---(imlui_add_app's SKINS) and those it added (ICONS); what a qualified icon name `"<pack>:<name>"` accepts.
+---@return string[]
+function iconPacks() end
+
+---Whether a linked icon pack draws `name`: a Material icon name (`"home"`), looked up in the design's pack and then the
+---others, or a qualified one (`"fluent:dismiss"`, `"material:home"`): that pack alone, a Material name it maps first,
+---else one of its own names. An icon whose name is false here draws a placeholder box.
+---@param name string
+---@return boolean
+function hasIcon(name) end
+
 -------------------------------------------------------------------------------
 -- Timers and frames
 -------------------------------------------------------------------------------
@@ -1065,6 +1078,8 @@ function culling() end
 ---@field scheme fun(): Scheme
 ---@field isDark fun(): boolean
 ---@field skins fun(): string[]
+---@field iconPacks fun(): string[]
+---@field hasIcon fun(name: string): boolean
 ---@field systemColors fun(): SystemColors
 ---@field injectSystemColors fun(t: SystemColors): boolean Sets the system colors as the OS would (UI tests, tools); when they changed, a theme that follows them is made again. Returns whether they changed.
 ---@field dateLocale fun(t?: DateLocale): DateLocale?
@@ -1225,6 +1240,8 @@ ui.dateLocale = dateLocale
 ui.color = color
 ui.isDark = isDark
 ui.skins = skins
+ui.iconPacks = iconPacks
+ui.hasIcon = hasIcon
 ui.setTimeout = setTimeout
 ui.setInterval = setInterval
 ui.clearTimer = clearTimer

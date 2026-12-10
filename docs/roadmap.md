@@ -78,8 +78,8 @@ A new design should be one registration, with no edit to the core: the skin draw
 the design changes is data the theme layer reads.
 
 1. **A design description.** *Done* ([changelog](changelog.md)): `Design` (`imlui.theme.theme`) holds a design's
-   default seed, its tokens, its type ramp (`TypeScale`, data instead of an enum), its text faces, its icon set
-   (`IconSet`: an icon font, its codepoints and a Material name table) and its ImGui style mapping, registered by name
+   default seed, its tokens, its type ramp (`TypeScale`, data instead of an enum), its text faces, its icon pack
+   (by name: `Design::iconPack`, step 8) and its ImGui style mapping, registered by name
    (`registerDesign`, or with the skin: `registerSkin(name, design, factory)`); a skin without one takes Material's
    ([Registering a design](extending.md#registering-a-design)).
 2. **Material and Fluent on it.** *Done*: no `design == "fluent"` left in the theme, icon or Lua code; Fluent's colors,
@@ -111,7 +111,15 @@ the design changes is data the theme layer reads.
    (`imlui_add_app(... SKINS ...)`, `imlui_set_skins`, `IMLUI_SKINS`; default: every skin), so the binary and the
    packed files don't grow with every skin added. An app's or a third party's skin target plugs in the same way
    (`imlui_add_skin`), and scripts list the skins with `skins()` ([Add-on skins](architecture.md#add-on-skins)).
-8. *(later)* **Designs defined from Lua as data** (`ui.registerDesign{ ... }`): the seed, tokens, type ramp, fonts and
+8. **Icon packs as add-ons.** *Done* ([changelog](changelog.md)): every icon font is a pack of its own
+   (`imlui::icons_material`, `imlui::icons_fluent`, `imlui_add_icon_pack` for others) that a program links with its
+   skins (each skin names its pack) or with `ICONS`; a Fluent-only app carries no Material Icons. A plain name tries
+   the design's pack, then the others; `"pack:name"` forces one; a name no pack has draws a placeholder box and warns
+   once in a dev build. The ~30 icons the controls draw are one list (`controlIcons`), which every skin's pack must
+   have ([Icons](theming.md#icons)).
+9. **Material optional.** *Next*: Material's skin an add-on like Fluent (`imlui_skin_material`), so a Fluent-only app
+   carries neither Material's controls' design data nor Roboto. Its pack is already optional (step 8).
+10. *(later)* **Designs defined from Lua as data** (`ui.registerDesign{ ... }`): the seed, tokens, type ramp, fonts and
    icon table without C++, the skin staying Material's or a registered one.
 
 ## Next

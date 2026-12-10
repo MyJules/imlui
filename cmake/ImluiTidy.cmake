@@ -24,9 +24,9 @@ function(_imlui_add_tidy_target)
     file(GLOB_RECURSE tool_files CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/tools/*.cppm)
     list(APPEND files ${tool_files})
     # imlui_pack_lib, not the tool: the BMIs of tools/ are what clang-tidy reads, and the executables aren't built when
-    # IMLUI_HOST_TOOLS_DIR provides them. imlui_skin_fluent: the Fluent skin's modules (src/imlui/skin/fluent/), a
-    # target of their own that `imlui` doesn't build.
-    set(depends imlui imlui_skin_fluent imlui_pack_lib)
+    # IMLUI_HOST_TOOLS_DIR provides them. imlui_skin_fluent and the icon packs: the Fluent skin's modules
+    # (src/imlui/skin/fluent/) and the packs' (src/imlui/icons/), targets of their own that `imlui` doesn't build.
+    set(depends imlui imlui_skin_fluent imlui_icons_material imlui_icons_fluent imlui_pack_lib)
     if(TARGET imlui_tests)
         # Every file of the tests' targets is in this build's compile commands. The package consumer
         # (tests/package/consumer/) isn't: a package test configures it as a project of its own.

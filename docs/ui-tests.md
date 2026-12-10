@@ -99,7 +99,8 @@ int main(int argc, char** argv) {
 }
 ```
 
-`imlui_add_ui_tests(<target> [LABELS ...] [LUA_DEFINITIONS <dir>|NONE] [SNAPSHOTS <dir>] [SKINS <skin>...])` links
+`imlui_add_ui_tests(<target> [LABELS ...] [LUA_DEFINITIONS <dir>|NONE] [SNAPSHOTS <dir>] [SKINS <skin>...] [ICONS <pack>...])`
+links
 `imlui::testing` and registers every UI test as a CTest test of its own, named `<target>/<file>::<test name>` and labelled `uitest` (plus `LABELS`): when CTest starts, it asks the
 executable for its tests (`--list`), so adding a test needs no CMake change. A test's name may hold any character,
 CMake's list characters `;`, `[` and `]` included. Run them with `ctest -L uitest`, or the
@@ -107,8 +108,9 @@ executable directly. `SNAPSHOTS <dir>` (relative to the current source folder) p
 CTest: the folder of the [golden images](#screenshots), for builds that don't know the test files' source folder.
 `SKINS` are the add-on skins the test executable links, as `imlui_add_app`'s ([Designs](theming.md#designs)): give
 the app's choice, so the tests draw with the skins the app ships (`SKINS material` for an app built with
-`SKINS material`). Without it the executable links `IMLUI_SKINS`, `imlui_add_app`'s default, unless
-`imlui_set_skins` was called on it before.
+`SKINS material`). `ICONS` are the icon packs it links besides its skins' ([Icons](theming.md#icons)): give the app's
+choice too, so an icon the app's packs lack draws as the same placeholder in the tests. Without them the executable
+links `IMLUI_SKINS` and `IMLUI_ICONS`, `imlui_add_app`'s defaults, unless `imlui_set_skins` was called on it before.
 
 `UiTests` takes the app's types like the `Engine`: `registerType<T>(name)` and `registerSingleton(name, object)` (one
 object serves every test). `defaultConfig` reads the command line; the `UiTestsConfig` it returns can be changed

@@ -1611,6 +1611,8 @@ Script errors are logged at error level automatically.
 | `fps() -> number` | Current frame rate (ImGui's moving average). |
 | `isDark() -> bool` | Whether the current theme is dark. |
 | `skins() -> { name, ... }` | The registered skin names, sorted: what `theme { design = ... }` accepts. `"material"` always, the add-on skins the app links (`"fluent"` unless its build chose otherwise, see [Designs](theming.md#designs)) and the app's own, so a settings page can offer them: `for _, name in ipairs(skins()) do ... end`. |
+| `iconPacks() -> { name, ... }` | The icon packs the app links, in the order a plain icon name tries them after the design's own pack: `{ "material", "fluent" }` by default, `{ "fluent" }` in an app built with `SKINS fluent`, plus any pack the host added. See [Icons](theming.md#icons). |
+| `hasIcon(name) -> boolean` | Whether a linked pack draws icon `name`: a plain name (`"home"`, tried in the design's pack, then the others) or a qualified one (`"fluent:dismiss"`, that pack only). An icon that doesn't resolve still takes its room and draws a small placeholder box, so check with `hasIcon` before showing an optional one. |
 | `imguiVersion() -> string` | Dear ImGui version, for example `"1.93.1"`. |
 | `renderer() -> table?` | The [renderer](architecture.md#renderers) the window runs on, as it started (`renderer = "auto"` picks one per platform, and one that doesn't start falls back to the other): for an "about" screen, diagnostics, or to adapt. `{ api, backend, version, device, requested, fallback }`: `api` is `"opengl"` (OpenGL, or OpenGL ES on Android) or `"gpu"` (SDL_GPU); `backend` what it draws with: `"opengl"`, `"opengles"`, or the SDL_GPU driver, `"direct3d12"`, `"vulkan"`, `"metal"` (the `renderer` prop's value for it; SDL's name for a driver added later); `version` the driver's version as the API reports it (`GL_VERSION`; SDL_GPU's driver version where SDL can tell) and `device` the GPU's name, each absent when unknown; `requested` the `renderer` asked for (the prop, or `IMLUI_RENDERER`), `"auto"` included; `fallback` whether that one didn't start and this is the other. `nil` before the window opens, so while the script first loads (the window opens after it, with the renderer it asks for: read it in a binding, a handler or `onFrame`), and without a window ([UI tests](ui-tests.md), the test harness). It doesn't change while the app runs. |
 | `quit()` | Ends the frame loop and exits. |
@@ -1653,6 +1655,8 @@ it. The ones not wrapped are marked **native only**.
 | `native.scheme() -> scheme` | Backs `scheme()`. |
 | `native.isDark() -> bool` | Backs `isDark()`. |
 | `native.skins() -> { name, ... }` | Backs `skins()`. |
+| `native.iconPacks() -> { name, ... }` | Backs `iconPacks()`. |
+| `native.hasIcon(name) -> boolean` | Backs `hasIcon(name)`. |
 | `native.systemColors() -> table` | Backs `systemColors()`. |
 | `native.dateLocale(t?) -> locale` | Backs [`dateLocale`](#datelocalet---locale). |
 | `native.injectDatePreferences(t)` | **Native only.** Sets what the OS prefers for dates and times, `{ firstDayOfWeek =, dateFormat =, hour24 = }` (a field left out: it doesn't say), for UI tests and tools; `nil` is the platform's again. |

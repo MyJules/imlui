@@ -134,15 +134,25 @@ add_test(NAME leak_report.exit
                  -P ${CMAKE_CURRENT_SOURCE_DIR}/leak_report_run.cmake)
 set_tests_properties(leak_report.exit PROPERTIES LABELS leak TIMEOUT 120)
 
-# A program that chooses Material only (imlui_set_skins, cmake/ImluiSkins.cmake): it links no add-on skin, so it has no
-# "fluent" design and none of Fluent's files (material_only/material_only_test.cpp). Every other test program chooses
-# none, and so links every skin imlui ships.
+# A program that chooses Material only (imlui_set_skins, cmake/ImluiSkins.cmake): it links no add-on skin and only
+# Material's icon pack, so it has no "fluent" design and none of Fluent's files (material_only/material_only_test.cpp).
+# Every other test program chooses none, and so links every skin and icon pack imlui ships.
 add_executable(imlui_material_only_tests material_only/material_only_test.cpp)
 target_link_libraries(imlui_material_only_tests PRIVATE imlui imlui_testing ext::gtest_main)
 imlui_set_skins(imlui_material_only_tests material)
 imlui_set_warnings(imlui_material_only_tests)
 imlui_set_hardening(imlui_material_only_tests)
 gtest_discover_tests(imlui_material_only_tests DISCOVERY_MODE PRE_TEST)
+
+# A program that chooses the Fluent skin alone (imlui_set_skins with `fluent`): it links the icon pack "fluent" and no
+# other, so Material Icons is neither in it nor mounted, and every control icon draws with Fluent's glyphs under either
+# design (fluent_only/fluent_only_test.cpp).
+add_executable(imlui_fluent_only_tests fluent_only/fluent_only_test.cpp)
+target_link_libraries(imlui_fluent_only_tests PRIVATE imlui imlui_testing ext::gtest_main)
+imlui_set_skins(imlui_fluent_only_tests fluent)
+imlui_set_warnings(imlui_fluent_only_tests)
+imlui_set_hardening(imlui_fluent_only_tests)
+gtest_discover_tests(imlui_fluent_only_tests DISCOVERY_MODE PRE_TEST)
 
 # The test app host (smoke_host/main.cpp): the smoke app in data/smoke_app, embedded from its resources.lua like any
 # app's files, plus a registered C++ type (a layout probe as `Probe`). Built only with the tests. Always embedded
@@ -157,7 +167,8 @@ endif()
 imlui_set_warnings(imlui_smoke_host)
 imlui_set_hardening(imlui_smoke_host)
 imlui_add_resources(imlui_smoke_host data/smoke_app/resources.lua EMBED ON)
-imlui_tidy_depends(imlui_test_support imlui_example_skin imlui_tests imlui_material_only_tests imlui_smoke_host)
+imlui_tidy_depends(imlui_test_support imlui_example_skin imlui_tests imlui_material_only_tests imlui_fluent_only_tests
+                   imlui_smoke_host)
 
 # Release-style smoke runs: the executable is copied alone (with the DLLs next to it, e.g. the ASan runtime) into an
 # empty folder and started with IMLUI_DEV_PATHS=0 (no source tree) and IMLUI_EXIT_AFTER_FRAMES (quit after a few

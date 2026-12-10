@@ -76,6 +76,10 @@ struct EngineConfig {
     std::string memoryOverlayHotkey = "Ctrl+Shift+M";
     /// Whether the memory overlay is open from the start (IMLUI_MEMORY_OVERLAY=open).
     bool memoryOverlayOpen = false;
+    /// Whether an icon name no linked icon pack draws (a typo, a pack the build left out) is logged, once per name
+    /// (setMissingIconWarnings()). It draws a placeholder box either way. Off by default; defaultConfig() turns it on
+    /// in a dev build of the library's files (like fullDebugLibrary).
+    bool missingIconWarnings = false;
     /// The key chord that reloads the script with every `state {}` at its initial values (as `ui.reload{ fresh = true }`
     /// and the error overlay's "Reload fresh" do), written like memoryOverlayHotkey. Empty (the default): no hotkey, so
     /// a shipped app's users can't reset it by accident; defaultConfig() sets "Ctrl+Shift+R" in a dev build of the
@@ -92,7 +96,8 @@ void applyMemoryOverlayEnvironment(EngineConfig& config);
 /// stored in it. Archives that can't be read or aren't valid (logged: junk, a truncated or oversized file) are
 /// skipped, and so are those whose mount point is in prefix `skipPrefix`, which are read no further than their
 /// header; never throws. An add-on skin's archive (`imlui_skin_*.pak`, any case) is skipped too unless one of the
-/// program's linked skins (imlui.skin.linked) names it: a program built without a skin doesn't mount its files when
+/// program's linked skins (imlui.skin.linked) names it, and an icon pack's (`imlui_icons_*.pak`) unless one of its
+/// linked packs (imlui.theme.linked_icons) does: a program built without a skin or a pack doesn't mount its files when
 /// another program's build put them next to it. Returns how many were mounted, and adds their mount points to
 /// `mountPoints` and their file names to `archives` when given.
 int mountPaks(Resources& resources, const std::filesystem::path& folder, std::string_view skipPrefix = {},
@@ -123,8 +128,8 @@ int mountAssetPaks(Resources& resources, std::string_view skipPrefix = {},
 ///     when argv is the process's own command line (not argv[0], which may be a bare name found through PATH), or
 ///     the folder of argv[0] when the host passes a list of its own. A package built with IMLUI_PACK_RESOURCES=ON
 ///     (no files, no source folder) has its files in one of them, its own (ResourcePackage::archive); when that
-///     archive isn't there, an error names the package. An add-on skin's archive is mounted only when the skin is
-///     linked (mountPaks());
+///     archive isn't there, an error names the package. An add-on skin's or icon pack's archive is mounted only when
+///     the skin or the pack is linked (mountPaks());
 ///  3. override folders next to the executable, named after a prefix, where they exist: `<exe folder>/app/` at
 ///     `app:/`, `<exe folder>/imlui/` at `imlui:/`, and likewise for the prefix of every package;
 ///  4. dev builds (IMLUI_DEV_PATHS=ON): each package's source folder at its mount point, where it exists, so editing

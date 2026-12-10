@@ -165,6 +165,8 @@ ui.deltaTime = native.deltaTime
 ui.fps = native.fps
 ui.isDark = native.isDark
 ui.skins = native.skins -- skins() -> { "fluent", "material", ... }: the names `theme { design = ... }` accepts
+ui.iconPacks = native.iconPacks -- iconPacks() -> { "material", "fluent", ... }: the linked icon packs, in order
+ui.hasIcon = native.hasIcon -- hasIcon(name) -> whether a linked pack draws `name` ("home", "fluent:dismiss")
 ui.imguiVersion = native.imguiVersion
 ui.renderer = native.renderer -- renderer() -> { api, backend, version?, device?, requested, fallback } | nil
 ui.quit = native.quit

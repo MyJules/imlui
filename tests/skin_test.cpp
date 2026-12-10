@@ -344,12 +344,7 @@ TEST_F(SkinTest, ADesignRegisteredWithItsSkin) {
     d.typeScale = material::typeScale();
     d.typeScale[static_cast<std::size_t>(TextStyle::BodyMedium)].size = 15.0f;
     d.regularFont = "imlui:/fonts/Selawik-Regular.ttf";
-    auto icons = std::make_shared<IconSet>();
-    icons->font = "imlui:/fonts/FluentSystemIcons-Regular.ttf";
-    icons->codepoints = "imlui:/fonts/FluentSystemIcons-Regular.codepoints";
-    icons->names = {{"close", "dismiss"}};
-    icons->sizes = {20};
-    d.icons = icons;
+    d.iconPack = "fluent";
     d.imguiStyle = [](const Theme& t, ImGuiStyle& st) {
         material::applyImGuiStyle(t, st);
         st.Colors[ImGuiCol_TextLink] = ImVec4{1, 0, 0, 1};
@@ -366,11 +361,11 @@ TEST_F(SkinTest, ADesignRegisteredWithItsSkin) {
     EXPECT_FLOAT_EQ(fontSize(TextStyle::BodyMedium), 15.0f);
     EXPECT_EQ(designFonts(theme()).regular, "imlui:/fonts/Selawik-Regular.ttf");
     EXPECT_TRUE(designFonts(theme()).medium.empty()); // Roboto
-    EXPECT_EQ(iconSet(), icons.get());
-    EXPECT_EQ(iconSetName("close"), "dismiss");
-    EXPECT_NE(iconSetCode("close"), 0u);
+    EXPECT_EQ(activeIconPack(), "fluent");
+    EXPECT_EQ(iconGlyph("close").pack, "fluent");
     EXPECT_TRUE(iconGlyph("close").centered);
-    EXPECT_FALSE(iconGlyph("home").centered); // unmapped: Material Icons
+    EXPECT_EQ(iconGlyph("pets").pack, "material"); // unmapped: the next linked pack, Material Icons
+    EXPECT_FALSE(iconGlyph("pets").centered);
     EXPECT_EQ(Color::from(ImGui::GetStyle().Colors[ImGuiCol_TextLink]), (Color{1, 0, 0, 1}));
     // A theme's own seed wins over the design's.
     applyTheme(R"(theme { design = "designed", seed = "#006A6A" })");
@@ -382,10 +377,10 @@ TEST_F(SkinTest, ADesignRegisteredWithItsSkin) {
     ASSERT_TRUE(applyPendingTheme());
     EXPECT_FLOAT_EQ(fontSize(TextStyle::BodyMedium), 17.0f);
 
-    // Back to Material: its type scale, no icon set.
+    // Back to Material: its type scale, its icon pack.
     applyTheme("theme {}");
     EXPECT_EQ(typeScale(), material::typeScale());
-    EXPECT_EQ(iconSet(), nullptr);
+    EXPECT_EQ(activeIconPack(), "material");
 }
 
 // A skin registered without a design draws with Material's: tokens, type scale, icons and ImGui style.
@@ -396,7 +391,7 @@ TEST_F(SkinTest, ASkinWithoutADesignTakesMaterials) {
     EXPECT_EQ(skin().tokens(), designTokens(theme()));
     EXPECT_EQ(skin().tokens().controlHeight, material::tokens().controlHeight);
     EXPECT_EQ(typeScale(), material::typeScale());
-    EXPECT_EQ(iconSet(), nullptr);
+    EXPECT_EQ(activeIconPack(), "material");
     EXPECT_EQ(toHex(theme().seed), "#6750A4");
 }
 
@@ -419,7 +414,7 @@ TEST_F(SkinTest, MaterialIsARegisteredDesign) {
     EXPECT_EQ(d.typeScale, material::typeScale());
     EXPECT_TRUE(d.regularFont.empty()); // the built-in Roboto faces
     EXPECT_TRUE(d.mediumFont.empty());
-    EXPECT_EQ(d.icons, nullptr); // Material Icons, the base icon font
+    EXPECT_EQ(d.iconPack, "material"); // Material Icons, the icon pack "material"
     EXPECT_TRUE(d.imguiStyle);
 
     const Design neutral;
@@ -427,6 +422,7 @@ TEST_F(SkinTest, MaterialIsARegisteredDesign) {
     EXPECT_FALSE(neutral.tokens);
     EXPECT_EQ(neutral.typeScale, baseTypeScale());
     EXPECT_FALSE(neutral.imguiStyle);
+    EXPECT_TRUE(neutral.iconPack.empty());
     for (const TextStyleInfo& style : baseTypeScale()) {
         EXPECT_EQ(style.size, 16.0f) << style.name;
         EXPECT_EQ(textStyleFromName(style.name).has_value(), true) << style.name;

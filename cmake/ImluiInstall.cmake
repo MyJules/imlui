@@ -9,9 +9,12 @@
 #     lib/                       imlui_core (the modules, exported as imlui::imlui), imlui_files (the library's own
 #                                files, embedded, and defaultConfig(): imlui::imlui_files), imlui_lua, imlui_glob, the
 #                                Fluent skin's imlui_skin_fluent_core (its modules: imlui::skin_fluent) and
-#                                imlui_skin_fluent_files (its fonts, embedded: imlui::skin_fluent_files), and
-#                                imlui_skins_default (the skins of a program that chooses none: imlui::skins_default);
-#                                all static. The build tree's targets `imlui` and `imlui_skin_fluent` aren't installed.
+#                                imlui_skin_fluent_files (its fonts, embedded: imlui::skin_fluent_files), the icon
+#                                packs' imlui_icons_<name>_core (imlui::icons_<name>) and imlui_icons_<name>_files
+#                                (imlui::icons_<name>_files) for material and fluent, and imlui_skins_default (the
+#                                skins and packs of a program that chooses none: imlui::skins_default); all static.
+#                                The build tree's targets `imlui`, `imlui_skin_fluent` and `imlui_icons_<name>` aren't
+#                                installed.
 #     lib/imlui/                 the vendored static libraries   (imlui::ext_lua, ext_imgui, ext_sdl3, ...)
 #     lib/cmake/imlui/           imluiConfig.cmake, imluiConfigVersion.cmake, imluiTargets*.cmake, cxx-modules/
 #                                (module metadata), the helpers (ImluiResources.cmake, ImluiSkins.cmake,
@@ -24,7 +27,8 @@
 #                                and presets/android.json (the Android presets; IMLUI_CMAKE_DIR is this folder)
 #     include/imlui/modules/     the module interface units, as laid out in src/ (imlui/..., wrap/...; Fluent's in
 #                                imlui/skin/fluent/); not imlui.embedded.imlui, private to imlui_files, whose archive
-#                                holds the blob, nor imlui.embedded.imlui_skin_fluent
+#                                holds the blob, nor imlui.embedded.imlui_skin_fluent and the packs' (the packs'
+#                                modules are in imlui/icons/<name>/)
 #     include/imlui/ext/<name>/  the vendored headers the modules include: lua, imgui, SDL, spdlog, stb, zstd
 #     share/imlui/licenses/      imlui's license, the vendored code's and the fonts'
 #

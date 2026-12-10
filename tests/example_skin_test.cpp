@@ -145,13 +145,13 @@ TEST_F(ExampleSkinTest, ItsDesignTakesEffect) {
     // Fonts.
     EXPECT_EQ(designFonts(theme()).regular, "imlui:/fonts/Selawik-Regular.ttf");
     EXPECT_EQ(designFonts(theme()).medium, "imlui:/fonts/Selawik-Semibold.ttf");
-    // Icons: the names it maps from its font, the others Material Icons.
-    ASSERT_NE(iconSet(), nullptr);
-    EXPECT_EQ(iconSetName("close"), "dismiss");
-    EXPECT_EQ(iconSetName("check"), "checkmark");
-    EXPECT_NE(iconSetCode("close"), 0u);
+    // Icons: its pack first (Fluent's), the names that one doesn't map from the next linked pack (Material Icons).
+    EXPECT_EQ(activeIconPack(), "fluent");
+    EXPECT_EQ(iconGlyph("close").pack, "fluent");
+    EXPECT_EQ(iconGlyph("close").code, iconPackCode("fluent", "close"));
     EXPECT_TRUE(iconGlyph("close").centered);
-    EXPECT_FALSE(iconGlyph("home").centered);
+    EXPECT_EQ(iconGlyph("pets").pack, "material");
+    EXPECT_FALSE(iconGlyph("pets").centered);
     // ImGui style: square, 1px borders (the headless DPI scale is 1).
     const ImGuiStyle& st = ImGui::GetStyle();
     EXPECT_EQ(st.FrameRounding, 0.0f);
@@ -164,10 +164,10 @@ TEST_F(ExampleSkinTest, ItsDesignTakesEffect) {
     applyTheme(R"(theme { design = "flat", seed = "#006A6A" })");
     EXPECT_EQ(toHex(keyColor(theme())), "#006A6A");
 
-    // Back to Material: its type scale, no icon set, its tokens.
+    // Back to Material: its type scale, its icon pack, its tokens.
     applyTheme("theme {}");
     EXPECT_EQ(typeScale(), material::typeScale());
-    EXPECT_EQ(iconSet(), nullptr);
+    EXPECT_EQ(activeIconPack(), "material");
     EXPECT_GT(skin().tokens().controlRadius, 0.0f);
 }
 

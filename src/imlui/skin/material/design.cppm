@@ -1,8 +1,8 @@
 // The Material design: what the theme layer draws with under `theme { design = "material" }` (an imlui::Design), next
 // to the skin that draws its controls (MaterialSkin). Material 3's tokens, #6750A4 as the default seed, Material 3's
-// type scale, the font library's built-in Roboto faces, Material Icons (the base icon font, imlui's icon names) and
-// the ImGui style the scheme and the tokens make. imlui.skin.registry registers it with MaterialSkin, through
-// registerSkin(name, design, factory) as it registers Fluent's and an app registers its own.
+// type scale, the font library's built-in Roboto faces, the icon pack "material" (Material Icons, by imlui's icon
+// names) and the ImGui style the scheme and the tokens make. imlui.skin.registry registers it with MaterialSkin,
+// through registerSkin(name, design, factory) as it registers Fluent's and an app registers its own.
 //
 // Material is a design like Fluent: the theme layer holds none of its data, only its name as the fallback design.
 // What stays Material outside this folder is the controls: the Skin base class's bodies are the md:: widgets
@@ -15,7 +15,6 @@ import std;
 import imgui;
 import imlui.color;
 import imlui.theme.font_library;
-import imlui.theme.icons;
 import imlui.theme.skin_tokens;
 import imlui.theme.theme;
 import imlui.theme.typography;
@@ -44,10 +43,6 @@ inline constexpr std::string_view mediumFont = builtinMediumFont;
 
 /// Material 3's type scale (Roboto: Regular for display, headline and body, Medium for titles and labels).
 [[nodiscard]] const TypeScale& typeScale();
-
-/// Material Icons: the base icon font draws every name (imlui's icon names are Material Icons'), so Material's
-/// Design::icons is no set (null).
-[[nodiscard]] std::shared_ptr<const IconSet> iconSet();
 
 /// Material's ImGui style (Design::imguiStyle): applySchemeStyle(), then designTokens(t) over its geometry. A design
 /// building on Material's raw ImGui look (the test skin "flat") calls it from its own.
@@ -116,8 +111,6 @@ SkinTokens tokensFor(const Theme& t) { return applyTokenOverrides(underTheme(t),
 
 const TypeScale& typeScale() { return textStyles; }
 
-std::shared_ptr<const IconSet> iconSet() { return nullptr; }
-
 // The tokens the skin draws with (designTokens(), Skin::tokens()'s default) over applySchemeStyle()'s geometry. Each
 // value is Material's relative to its token, as the md:: widgets' metrics are (a padding scales with paddingX,
 // Material's 24dp being 1; a height moves with controlHeight), so with Material's tokens and no overrides the style is
@@ -160,7 +153,7 @@ Design design() {
     d.tokens = underTheme;
     d.typeScale = typeScale();
     // regularFont, mediumFont: empty, the built-in Roboto faces (see regularFont above).
-    d.icons = iconSet();
+    d.iconPack = "material"; // Material Icons Round: the pack imlui_icons_material (src/imlui/icons/material/)
     d.imguiStyle = applyImGuiStyle;
     return d;
 }

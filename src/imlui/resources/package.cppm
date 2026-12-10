@@ -27,7 +27,8 @@ struct ResourcePackage {
     /// The file name of the .pak archive a packed build writes the package's manifest to (`<name>.pak`,
     /// imlui_add_resources), whichever way this build ships the files; "" for a package made by hand.
     /// defaultConfig() checks that archive is there when the package is packed, and mounts an add-on skin's
-    /// archive (`imlui_skin_*.pak`) only when a linked skin's package names it.
+    /// archive (`imlui_skin_*.pak`) or an icon pack's (`imlui_icons_*.pak`) only when a linked skin's or pack's
+    /// package names it.
     std::string archive = {};
 };
 

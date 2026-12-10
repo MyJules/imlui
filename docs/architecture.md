@@ -82,8 +82,9 @@ table. It then runs the rest of the DSL, its parts in `src/resources/imlui/_dsl/
 
 `Engine::run()` does the following:
 
-1. Starts SDL and the ImGui context, sets the content scale (the primary monitor's), loads Roboto, Material Icons and
-   Fluent UI System Icons from `imlui:/fonts/`, applies the default theme, and loads the entry script.
+1. Starts SDL and the ImGui context, sets the content scale (the primary monitor's), loads Roboto and the linked icon
+   packs' fonts (`loadIcons`: Material Icons and Fluent UI System Icons by default) from `imlui:/fonts/`, applies the
+   default theme, and loads the entry script.
 2. Opens the native window **hidden**, with the renderer the root's `renderer` prop asks for (see
    [Renderers](#renderers)), applies the root element's `title`, `icon` and `width`/`height` (in dp) to it, centers
    it and shows it.
@@ -1550,9 +1551,10 @@ allocate reads as missing and is logged, without an exception.
 
 1. **Embedded:** the files of every `ResourcePackage` (module `imlui.resources.package`: a mount point, the files, a
    dev source folder and its selection). The library's come first: `imlui:/` (`src/resources/`) and `imlui:/fonts/`
-   (Roboto, Material Icons, the codepoints, the font licenses). Then the packages of the add-on skins the program
-   links (`linkedSkinPackages()`, [Add-on skins](#add-on-skins): Fluent's Selawik and Fluent UI System Icons, at
-   `imlui:/fonts/` too). Then the host's packages, the `app` argument, such as
+   (Roboto and its license). Then the packages of the add-on skins the program links (`linkedSkinPackages()`,
+   [Add-on skins](#add-on-skins): Fluent's Selawik, at `imlui:/fonts/` too), and those of the icon packs it links
+   (`linkedIconPackPackages()`, [Icon packs](#icon-packs): each pack's font, codepoints and license, at
+   `imlui:/fonts/`). Then the host's packages, the `app` argument, such as
    `imlui::embedded::my_app::packages()`. A package built with `IMLUI_EMBED_RESOURCES=OFF` has no files here.
 2. **Archives:** every `*.pak` next to the executable (extension in any case), in file name order (`mountPaks`), each
    at the mount point stored in it. An archive whose prefix is skipped isn't read whole. One that can't be read is
@@ -1744,12 +1746,13 @@ The library's manifest is `src/resources/resources.lua`:
 
 - its own folder (`base = "."`) at `imlui:/`, excluding the manifest, the icon's source art `icon/icon.jpg` and the
   executable icon `icon/icon.ico`;
-- the Material design's fonts from `external/fonts/` (`base = "../../external/fonts"`) at `imlui:/fonts/`: Roboto,
-  Material Icons and its codepoints, their licenses.
+- the Material design's text font from `external/fonts/` (`base = "../../external/fonts"`) at `imlui:/fonts/`:
+  Roboto Regular and Medium and their license. Material Icons is the icon pack `material`'s, in its own manifest
+  ([Icon packs](#icon-packs)).
 
 Each add-on skin has a manifest of its own, embedded into the skin's target, so a program that doesn't link the skin
 carries none of its files ([Add-on skins](#add-on-skins)). Fluent's is `src/imlui/skin/fluent/resources.lua`: Selawik
-Regular and Semibold, Fluent UI System Icons and its codepoints, and their licenses, from `external/fonts/` at
+Regular and Semibold and its license (Fluent UI System Icons is the icon pack `fluent`'s), from `external/fonts/` at
 `imlui:/fonts/`, the names its design has always used (two packages at one mount point are two mounts: each serves its
 own files). It lists its files (`files`, no pattern), so the modules next to it are never picked up.
 
@@ -1860,6 +1863,8 @@ generated module in each variant:
 | `imlui_files_install` (with `IMLUI_INSTALL=ON`) | always, without source folders; the module is private | nothing in the build: installed as `imlui::imlui_files`, which the installed `imlui::imlui` links |
 | `imlui_skin_fluent` (alias `imlui::skin_fluent`) | Fluent's files (`imlui.embedded.imlui_skin_fluent`, private), as `IMLUI_EMBED_RESOURCES` and `IMLUI_DEV_PATHS` say | the programs that choose Fluent ([Add-on skins](#add-on-skins)) |
 | `imlui_skin_fluent_files_install` (with `IMLUI_INSTALL=ON`) | Fluent's files, always, without source folders | nothing in the build: installed as `imlui::skin_fluent_files`, which the installed `imlui::skin_fluent` links |
+| `imlui_icons_material`, `imlui_icons_fluent` (aliases `imlui::icons_material`, `imlui::icons_fluent`) | the pack's font, codepoints and license (`imlui.embedded.imlui_icons_<name>`, private), as `IMLUI_EMBED_RESOURCES` and `IMLUI_DEV_PATHS` say | the programs that link the pack ([Icon packs](#icon-packs)) |
+| `imlui_icons_<name>_files_install` (with `IMLUI_INSTALL=ON`) | the pack's files, always, without source folders | nothing in the build: installed as `imlui::icons_<name>_files`, which the installed `imlui::icons_<name>` links |
 
 So in a dev build, editing the DSL (`src/resources/imlui.lua`, its parts) re-embeds `imlui_files_install` only. `imlui`,
 the tests and the tools have nothing to rebuild. `imlui_core` never refers to the files (an app calls `defaultConfig()`
@@ -1974,25 +1979,27 @@ keeps the token overrides (`Theme::tokens`) like the `style` ones.
 | `tokens(theme)` | `designTokens(theme)` (with `Theme::tokens` over it): `Skin::tokens()`'s default, the designs' ImGui styles | `material::tokens()`, `overlayRadius` = `shape.extraLarge` | `SkinTokens{}` |
 | `typeScale` | `applyPendingTheme()` → `useTypeScale` (`imlui.theme.typography`; `TypeScale` is the array of `TextStyleInfo`) | `material::typeScale()` | `baseTypeScale()`: every style 16dp Regular |
 | `regularFont`, `mediumFont` | `designFonts(theme)`: the faces the theme's `fonts` leaves unset | empty: the built-in faces, Roboto | empty: the built-in faces |
-| `icons` (`IconSet`) | `applyPendingTheme()` → `useIconSet` (`imlui.theme.icons`) | null: the base icon font, Material Icons | null |
+| `iconPack` | `applyPendingTheme()` → `useIconPack` (`imlui.theme.icons`): the pack a plain icon name tries first | `"material"` | empty: the linked packs in their order |
 | `imguiStyle(theme, style)` | `applyNow()` under the `"material"` preset | `material::applyImGuiStyle`: `applySchemeStyle` + the tokens | `applySchemeStyle` |
 
 Every design sets its data; none is "empty means Material". What stays in the theme layer is design-neutral
-machinery: the types (`Design`, `SkinTokens` and its token table, `TypeScale`/`TextStyleInfo`, `IconSet`), the
+machinery: the types (`Design`, `SkinTokens` and its token table, `TypeScale`/`TextStyleInfo`, `IconPack`), the
 scheme's ImGui mapping (`applySchemeStyle`), the font library with its built-in Roboto faces (the faces any failed
-face falls back to) and the base icon font, Material Icons, whose names are imlui's icon names (every `IconSet` maps
-from them). Material's and Fluent's design leave the faces empty or set them; Material's leaves the icon set null.
+face falls back to) and the icon pack registry, which knows no pack by name: the packs come from the program's
+`linkedIconPacks()` ([Icon packs](#icon-packs)). Material's and Fluent's design leave the faces empty or set them;
+each names its pack (`"material"`, `"fluent"`).
 
 `designFor(name)` gives the fallback design's (`fallbackDesign`, `"material"`) for a name with no design, so a skin
 registered with `registerSkin(name, factory)` alone draws everything else as Material. The theme layer knows that
 name only, not its data: each design's data lives with its skin, Material's in `imlui.skin.material.design`, Fluent's
-in `imlui.skin.fluent.design` (and `.colors`, `.icon_names`). The registry registers Material's with `MaterialSkin`
+in `imlui.skin.fluent.design` (and `.colors`). The registry registers Material's with `MaterialSkin`
 at static initialization, and then each linked add-on's (`fluent::addSkin()`: `FluentSkin` with `fluent::design()`),
 through the same `registerSkin(name, design, factory)` an app calls, so a theme applied before the first `skin()` call
 finds them. `design_isolation_test` checks that no source file outside `src/imlui/skin/fluent/` imports a
 `imlui.skin.fluent.*` module, names `fluent::` or compares a design with `"fluent"` (no exception: the library reaches
-Fluent only through `linkedSkins()`), and the same for `src/imlui/skin/material/`, with the registry and the
-`imlui.skin` umbrella (which register and export Material) and four more exceptions it lists with their reasons: the theme (the fallback name), `imlui.widgets.tokens` (the `md::` widgets'
+Fluent only through `linkedSkins()`, except the icon pack `fluent`'s own `linked.cppm`/`linked.cpp`, which say the
+pack's name), and the same for `src/imlui/skin/material/`, with the registry and the
+`imlui.skin` umbrella (which register and export Material) and five more exceptions it lists with their reasons (the pack `material`'s `linked` files among them): the theme (the fallback name), `imlui.widgets.tokens` (the `md::` widgets'
 tokens outside a skin), `imlui.skin.base` (`Skin::name()`'s `"material"`) and `imlui.ui.enum_names` (the `"material"`
 preset). Registering the design of the theme in effect applies the theme again at the next `applyPendingTheme()`.
 
@@ -2079,9 +2086,10 @@ describe.
 
 #### Fluent fonts and icons
 
-The Fluent design looks the same on every OS: its fonts are bundled with the skin, at `imlui:/fonts/` with Roboto
-and Material Icons (`external/fonts`, listed in the skin's own manifest, `src/imlui/skin/fluent/resources.lua`, and
-embedded into its target, so only a program that links Fluent carries them; [Add-on skins](#add-on-skins)).
+The Fluent design looks the same on every OS: its text font is bundled with the skin, at `imlui:/fonts/` with Roboto
+(`external/fonts`, listed in the skin's own manifest, `src/imlui/skin/fluent/resources.lua`, and embedded into its
+target, so only a program that links Fluent carries it; [Add-on skins](#add-on-skins)). Its icons are the icon pack
+`fluent`, an add-on of its own that the skin names ([Icon packs](#icon-packs)).
 
 All three are parts of the Fluent `Design` (`fluent::design()`, `imlui.skin.fluent.design`); the theme layer applies
 them as it does any design's ([Designs](#skins)).
@@ -2092,12 +2100,11 @@ them as it does any design's ([Designs](#skins)).
   1.1) font with Segoe UI's metrics.
 - `applyPendingTheme()` also switches the type scale (`useTypeScale`, `imlui.theme.typography`): Fluent 2's ramp
   (`fluent::typeScale()`) on the same `TextStyle`s under Fluent, Material 3's otherwise.
-- The Fluent icon set (`fluent::iconSet()`) is Fluent UI System Icons (`imlui:/fonts/FluentSystemIcons-Regular.ttf`
-  and its `.codepoints`) with the Material name -> Fluent name table (`fluent::iconNames()`,
-  `imlui.skin.fluent.icon_names`) and the design sizes 16, 20 and 24px. `useIconSet` loads it the first time it is the
-  one in use (`loadIcons()` again after the atlas is cleared); then a Material name in the table draws the glyph of the
-  design size nearest the pixels drawn (`iconGlyph(name, pixels)`, `centered` on its ink box); every other name stays
-  Material Icons.
+- The Fluent design's `iconPack` is `"fluent"`: Fluent UI System Icons (`imlui:/fonts/FluentSystemIcons-Regular.ttf`
+  and its `.codepoints`) with the Material name -> Fluent name table (`fluent_icons::iconNames()`,
+  `imlui.icons.fluent.names`) and the design sizes 16, 20 and 24px. A Material name in the table draws the glyph of the
+  design size nearest the pixels drawn (`iconGlyph(name, pixels)`, `centered` on its ink box); a name it doesn't map
+  goes to the next linked pack (Material Icons when the program links it), else draws a placeholder.
 - The bundled icon font is a subset (the mapped icons at 16, 20 and 24px, re-encoded from U+E000 so ImGui's 16-bit
   characters reach them) that `tools/fonts/subset_fluent_icons.py` makes from Microsoft's font and the table.
 
@@ -2187,6 +2194,49 @@ program of its own.
 `"material"` (and the app's own), `theme { design = "fluent" }` reports `unknown design 'fluent' (registered:
 'material')` and keeps Material, and `imlui:/fonts/` holds no Selawik. `imlui_material_only_tests` checks it; the
 other test programs link every skin.
+
+### Icon packs
+
+An icon pack is an icon font, its codepoints and, when its names aren't Material's, a table from Material names to its
+own (`IconPack`, `imlui.theme.icon_pack`). Every pack is an add-on, Material Icons included, so a program carries only
+the icon fonts it links. imlui ships two, `material` (Material Icons Round) and `fluent` (the Fluent UI System Icons
+subset), in `src/imlui/icons/<name>/`:
+
+| Target (`src/imlui/icons/CMakeLists.txt`) | Holds |
+|---|---|
+| `imlui_icons_<name>_core` | the modules: `imlui.icons.<name>.linked` (the entry), and for `fluent` `imlui.icons.fluent.names` (the name table), linking `imlui_core` |
+| `imlui_icons_<name>` (alias `imlui::icons_<name>`) | what a program that links the pack links: its files (`resources.lua`, module `imlui.embedded.imlui_icons_<name>`, private) and `linked.cpp` (`pack()`, `packages()`, `mount()`) |
+| `imlui_icons_<name>_files_install` | with `IMLUI_INSTALL=ON`: the same files, always embedded, without source folders (`imlui::icons_<name>_files`) |
+
+**Linking.** It works like the skins' list. `imlui.theme.linked_icons` (in `imlui_core`) declares `linkedIconPacks()`, a
+span of `LinkedIconPack` (name, `pack`, `packages`, `mount`), and `linkedIconPackPackages()` and
+`mountLinkedIconPacks()`. `imlui_set_skins` generates its definition for each program
+(`imlui_app/<target>/imlui_icons.cpp`) next to `linkedSkins()`'s, and `imlui_skins_default` holds the one with every
+pack for a program that chooses none. Which packs a program gets (`_imlui_resolve_icons`, `cmake/ImluiSkins.cmake`):
+
+1. `material` when its skins include Material by name, `all`, or name no skin at all;
+2. each chosen skin's pack (`imlui_add_skin`'s `ICONS`: Fluent's is `fluent`);
+3. the `ICONS` extras (names, or `all`).
+
+The list is in declaration order (material, fluent, then the app's own), whatever order the call named them in.
+`defaultConfig()` adds `linkedIconPackPackages()`, the harnesses mount them (`mountLinkedIconPacks()`), and
+`mountPaks()` mounts an `imlui_icons_*.pak` only when a linked pack's package names it.
+
+**Drawing.** `loadIcons(resources)` (Engine start, every harness, after the atlas is cleared) loads every linked pack's
+font and codepoints; `addIconPack(pack)` adds or replaces one at run time (a host's own font) after the linked ones.
+`useIconPack(name)` (the theme, from `Design::iconPack`) sets the pack a plain name tries first. `iconGlyph(name, px)`
+resolves:
+
+- a plain name (`"close"`): the active pack (its table's name for it at the nearest design size, else the name itself
+  when its names are Material's), then every other pack in order;
+- a qualified name (`"fluent:dismiss"`): that pack only, first the Material name it maps, then the pack's own name.
+
+`hasIcon(name)` is whether it resolves; `showsIcon(name)` (`!name.empty()`) is what the widgets lay out by, so an icon
+that doesn't resolve keeps its room. `md::drawIcon` draws a missing one as a small outlined box (a quarter of the size
+on each side of the center) and calls `reportMissingIcon(name)`, which logs one warning per name when
+`setMissingIconWarnings(true)` (the Engine sets it from `EngineConfig::missingIconWarnings`, on in a full-debug build).
+`controlIcons` lists the names imlui's own controls draw; `skin_conformance_test` checks that each skin's own pack has
+every one of them.
 
 ### Adding a Fluent control
 
@@ -2455,9 +2505,13 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.theme.font_library` | The text fonts in the atlas, one per resource name + fallback list, reused while the bytes are unchanged: `FontSet` (a theme's `regular`, `medium`, `fallback`, `named`), `resetFontLibrary(resources)`, `clearFontLibrary`, `loadFontSet` (adds fonts, returns errors; safe in a frame), `useFontSet` (makes a set current and removes fonts no longer needed; between frames), `regularFace`, `mediumFace`, `namedFont`, `declaresFont`, `faceOverride`/`setFaceOverride`, `faceOnLines` (a face on higher lines, for a multi-line input), `libraryFontCount`, `fontCheckCount` |
 | `imlui.theme.font_check` | `fontMetrics(bytes)`: the scale that makes a font's em the font size, and its baseline. `checkFont(bytes)`: why font data can't go to ImGui (`notAFont`, or what is damaged), nullopt when it can; a structural check of what stb_truetype reads, then the glyphs ImGui can draw: TrueType outlines decoded like `stbtt_GetGlyphShape`, CFF charstrings run through stb_truetype. `fitsAtlas(w, h, size)`: the glyph boxes it accepts, which the `font` fuzz target checks bitmaps against |
 | `imlui.theme.font_face_scope` | `FontFaceScope`: RAII override of the type scale's faces with a named font (the `font` prop) |
-| `imlui.theme.icons` | `loadIcons(resources)`, `iconFont`, `iconText(name)`, `hasIcon(name)`; a design's icon set: `IconSet` (font, codepoints, Material name table, design sizes), `useIconSet(set)`, `iconSet`, `iconSetFont`, `iconSetName(name)`, `iconSetCode(name, pixels)`, `iconGlyph(name, pixels)` (+ `IconGlyph`: the font and text an icon draws with). See [Fluent fonts and icons](#fluent-fonts-and-icons) |
+| `imlui.theme.icons` | The icon pack registry: `loadIcons(resources)` (every linked pack's font and codepoints), `addIconPack(pack)`, `iconPackNames`, `findIconPack`, `iconPackFont`, `iconPackCode(pack, name, pixels)`, `useIconPack(name)`/`activeIconPack`, `iconGlyph(name, pixels)` (+ `IconGlyph`: the font, text and pack an icon draws with), `hasIcon(name)`, `showsIcon(name)`, `setMissingIconWarnings`, `reportMissingIcon(name)`, `controlIcons`. See [Icon packs](#icon-packs) |
+| `imlui.theme.icon_pack` | `IconPack`: a pack's name, font, codepoints, Material name table, design sizes and `centerInk` |
+| `imlui.theme.linked_icons` | `LinkedIconPack` (a pack's name, `pack`, `packages`, `mount`), `linkedIconPacks()` (defined by the unit the build generates for each program, see [Icon packs](#icon-packs)), `linkedIconPackPackages()`, `mountLinkedIconPacks()` (`linked_icons.cpp`) |
+| `imlui.icons.material.linked`, `imlui.icons.fluent.linked` | The packs' entries (`material_icons::linkedIconPack`, `fluent_icons::linkedIconPack`), in their own targets (`imlui_icons_<name>_core`) |
+| `imlui.icons.fluent.names` | `IconName`, `iconNames()` (the Material name -> Fluent UI System Icons name table), `iconName(name)` |
 | `imlui.theme.system_fonts` | The OS's fonts as `system:/fonts/<file>`, for a theme that names one: `systemFont(file)`, `readSystemFont(name)`, `isSystemFont(name)`, `setSystemFontsEnabled(on)` (off in tests). See [System fonts](#system-fonts) |
-| `imlui.theme.theme` | `fallbackDesign` (`"material"`, a name only), `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `minFontScale`/`maxFontScale`, `theme()`, `setTheme`, `applyPendingTheme` (also `useTypeScale`, `useFontSet(designFonts(theme))` and `useIconSet` with the design's), `designFonts`, `reapplyTheme`, `themeGeneration` (moves when the theme changes); `Design`, `registerDesign`, `hasDesign`, `designFor` (a neutral `Design{}` before any is registered), `designTokens`, `keyColor`; the ImGui style mapping per preset (the design's `imguiStyle`, else `applySchemeStyle`). See [Skins](#skins) |
+| `imlui.theme.theme` | `fallbackDesign` (`"material"`, a name only), `Theme` (+ `design`, `tokens`, `Shape`, `StyleOverride`, `fonts`), `minFontScale`/`maxFontScale`, `theme()`, `setTheme`, `applyPendingTheme` (also `useTypeScale`, `useFontSet(designFonts(theme))` and `useIconPack` with the design's `iconPack`), `designFonts`, `reapplyTheme`, `themeGeneration` (moves when the theme changes); `Design`, `registerDesign`, `hasDesign`, `designFor` (a neutral `Design{}` before any is registered), `designTokens`, `keyColor`; the ImGui style mapping per preset (the design's `imguiStyle`, else `applySchemeStyle`). See [Skins](#skins) |
 | `imlui.theme.color_spec` | Color specs: `resolveColor` (a role, `#hex` (hex needs its `#`; a word is a role) or `role/alpha`, against the theme's or a given scheme), `colorSpecProblem` (why a spec isn't a color: an unknown role, bad hex, a bad alpha) |
 | `imlui.theme.style_fields` | The raw ImGui names a theme overrides: `isStyleField`, `styleFieldNames`, `styleValueProblem`, `setStyleField`, `styleField`, `maxStyleValue`, `imguiColorIndex` (an `ImGuiCol` by name) |
 | `imlui.theme.skin_tokens` | `SkinTokens` (a flat design's metrics), `ButtonFill`, the token table (`TokenInfo`, `TokenKind`, `tokenInfos`, `findToken`), `TokenValue`, `TokenOverride`, `tokenProblem`, `applyTokenOverrides`, `buttonFillFromName` |
@@ -2548,13 +2602,12 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.skin.linked` | `LinkedSkin` (an add-on skin's name, `add`, `packages`, `mount`), `linkedSkins()` (defined by the unit the build generates for each program, see [Add-on skins](#add-on-skins)), `linkedSkinPackages()`, `mountLinkedSkins()` (`linked.cpp`) |
 | `imlui.skin` | Umbrella: `export import` of `base`, `linked`, `registry`, `material.design` and `material.material_skin` |
 | `imlui.skin.material.material_skin` | `MaterialSkin` (`"material"`, `material::designName`): a final `Skin` that only names itself; the Material draws are the base class's |
-| `imlui.skin.material.design` | The Material `Design` (`design()`): `designName` (`"material"`), `seed` (`#6750A4`), `tokens()` (Material 3's metrics), `tokensFor(theme)`, `typeScale()` (Material 3's), `regularFont`/`mediumFont` (Roboto, the built-in faces), `iconSet()` (null: Material Icons, the base icon font), `applyImGuiStyle(theme, style)`. Imported by `imlui.widgets.tokens` too (the `md::` widgets' tokens outside a skin) |
-| `imlui.skin.fluent` | The Fluent skin's umbrella (target `imlui_skin_fluent_core`, an add-on: [Add-on skins](#add-on-skins)): `export import` of `fluent_skin`, `colors`, `design`, `icon_names` and `linked` |
+| `imlui.skin.material.design` | The Material `Design` (`design()`): `designName` (`"material"`), `seed` (`#6750A4`), `tokens()` (Material 3's metrics), `tokensFor(theme)`, `typeScale()` (Material 3's), `regularFont`/`mediumFont` (Roboto, the built-in faces), `iconPack` `"material"`, `applyImGuiStyle(theme, style)`. Imported by `imlui.widgets.tokens` too (the `md::` widgets' tokens outside a skin) |
+| `imlui.skin.fluent` | The Fluent skin's umbrella (target `imlui_skin_fluent_core`, an add-on: [Add-on skins](#add-on-skins)): `export import` of `fluent_skin`, `colors`, `design` and `linked` |
 | `imlui.skin.fluent.linked` | Fluent as an add-on: `addSkin()` (registers `FluentSkin` with `design()`), `packages()` and `mount()` (its files, `imlui.embedded.imlui_skin_fluent`; defined in `linked.cpp`, compiled into `imlui_skin_fluent`), `linkedSkin` (its `LinkedSkin`) |
 | `imlui.skin.fluent.fluent_skin` | `FluentSkin` (`"fluent"`): `tokens()`, `colors()`, `look()`, and the overrides, one-line forwards in groups (A), (B), (C) (see [Adding a Fluent control](#adding-a-fluent-control)) |
-| `imlui.skin.fluent.design` | The Fluent `Design` (`design()`): `designName` (`"fluent"`), `tokens()`, `tokensFor(theme)`, `colorsFor(theme)`, `typeScale()` (Fluent 2's ramp), `regularFont`/`mediumFont` (Selawik), `iconSet()`, `applyImGuiStyle(theme, style)` |
+| `imlui.skin.fluent.design` | The Fluent `Design` (`design()`): `designName` (`"fluent"`), `tokens()`, `tokensFor(theme)`, `colorsFor(theme)`, `typeScale()` (Fluent 2's ramp), `regularFont`/`mediumFont` (Selawik), `iconPack` `"fluent"`, `applyImGuiStyle(theme, style)` |
 | `imlui.skin.fluent.colors` | `Colors` (Fluent 2's alias color tokens, with `StatusColors` and `Shadow`), `colorsFor(brand, dark)`, `BrandRamp`, `brandRamp(key)`, `webBrandRamp()`, `webBrandKey`, `brandSlot`, `grey(n)`. See [Fluent colors](theming.md#fluent-colors) |
-| `imlui.skin.fluent.icon_names` | `IconName`, `iconNames()` (the Material name -> Fluent UI System Icons name table), `iconName(name)` |
 | `imlui.skin.fluent.common` | Umbrella of the Fluent primitives below (namespace `imlui::fluent`), what every family imports |
 | `imlui.skin.fluent.look` | `Look` (tokens + colors), `themeTokens`, `themeColors` (cached per theme generation), the metrics in pixels, `bodyStyle`, `captionStyle`, `strongStyle` |
 | `imlui.skin.fluent.state` | `State`, `ItemState`, `itemState`, `stateOf`, `focusVisible`, `invisibleButton` |

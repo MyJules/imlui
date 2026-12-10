@@ -85,12 +85,12 @@ bool listItem(const char* id, const ListItemOptions& o) {
     float x = p.x + pad;
     Color fg = dis ? disabledContent() : (o.selected ? s.onSecondaryContainer : s.onSurface);
     Color sub = dis ? disabledContent() : s.onSurfaceVariant;
-    if (hasIcon(o.leadingIcon)) {
+    if (showsIcon(o.leadingIcon)) {
         drawIcon(dl, o.leadingIcon, {x + dp(12), cy}, 24.0f, o.selected ? fg : sub);
         x += dp(24) + dp(16);
     }
     float right = p.x + w - pad;
-    if (hasIcon(o.trailingIcon)) {
+    if (showsIcon(o.trailingIcon)) {
         drawIcon(dl, o.trailingIcon, {right - dp(12), cy}, 24.0f, sub);
         right -= dp(24) + dp(16);
     }

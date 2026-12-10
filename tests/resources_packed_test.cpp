@@ -56,19 +56,22 @@ constexpr bool libraryPacked = true;
 constexpr bool libraryPacked = false;
 #endif
 
-/// The mounts defaultConfig() makes for the library's files and the linked skins' (the tests link every skin imlui
-/// ships: Fluent): the library's two packages and Fluent's one, or the archives imlui.pak and imlui_skin_fluent.pak.
-constexpr std::size_t libraryMounts = libraryPacked ? 2 : 3;
+/// The mounts defaultConfig() makes for the library's files and the linked skins' and icon packs' (the tests link
+/// every skin and pack imlui ships: Fluent, material and fluent): the library's two packages, Fluent's one and a
+/// package per pack, or the archives imlui.pak, imlui_skin_fluent.pak, imlui_icons_material.pak and
+/// imlui_icons_fluent.pak.
+constexpr std::size_t libraryMounts = libraryPacked ? 4 : 5;
 
-/// Copies the library's imlui.pak and the Fluent skin's imlui_skin_fluent.pak (next to the test executable) into
-/// `folder`, as shipping a packed build (IMLUI_PACK_RESOURCES=ON) puts them next to the app; nothing in other builds,
-/// whose library files are embedded or in their source folders.
+/// Copies the library's imlui.pak, the Fluent skin's imlui_skin_fluent.pak and the packs' imlui_icons_*.pak (next to
+/// the test executable) into `folder`, as shipping a packed build (IMLUI_PACK_RESOURCES=ON) puts them next to the app;
+/// nothing in other builds, whose library files are embedded or in their source folders.
 void shipLibraryTo(const std::filesystem::path& folder) {
     if (!libraryPacked) return;
     const std::optional<std::filesystem::path> self = platform::executablePath();
     ASSERT_TRUE(self);
     std::filesystem::create_directories(folder);
-    for (const std::string_view pak : {"imlui.pak", "imlui_skin_fluent.pak"})
+    for (const std::string_view pak :
+         {"imlui.pak", "imlui_skin_fluent.pak", "imlui_icons_material.pak", "imlui_icons_fluent.pak"})
         std::filesystem::copy_file(self->parent_path() / pak, folder / pak,
                                    std::filesystem::copy_options::overwrite_existing);
 }
@@ -788,8 +791,7 @@ TEST(EmbeddedLibrary, CarriesTheLuaSideAndTheFonts) {
         ++parts;
     }
     EXPECT_GT(parts, 0);
-    for (const char* font : {"Roboto-Regular.ttf", "Roboto-Medium.ttf", "MaterialIconsRound-Regular.otf",
-                             "MaterialIconsRound-Regular.codepoints"})
+    for (const char* font : {"Roboto-Regular.ttf", "Roboto-Medium.ttf"})
         EXPECT_EQ(text(res.read(std::string{"imlui:/fonts/"} + font)),
                   readSource(std::string{IMLUI_FONT_DIR} + "/" + font))
             << font;
@@ -875,7 +877,9 @@ TEST(DefaultConfig, ReleaseRunsFromEmbeddedDataAlone) {
     EXPECT_TRUE(cfg.resources.origin("imlui:/imlui.lua").starts_with(libraryOrigin("imlui:/")));
     EXPECT_TRUE(cfg.resources.origin("imlui:/fonts/Roboto-Regular.ttf").starts_with(libraryOrigin("imlui:/fonts/")));
     EXPECT_TRUE(cfg.resources.exists("imlui:/fonts/Selawik-Regular.ttf")); // the linked Fluent skin's
-    EXPECT_EQ(cfg.resources.describe().size(), libraryMounts + 1); // the library, its skins and the app: no folders
+    EXPECT_TRUE(cfg.resources.exists("imlui:/fonts/MaterialIconsRound-Regular.otf")); // the linked packs'
+    EXPECT_TRUE(cfg.resources.exists("imlui:/fonts/FluentSystemIcons-Regular.ttf"));
+    EXPECT_EQ(cfg.resources.describe().size(), libraryMounts + 1); // the library, its add-ons and the app: no folders
 
     // No app package: the library alone, and the entry is still app:/main.lua (reported missing by the Engine).
     const EngineConfig bare = defaultConfig(1, argv);

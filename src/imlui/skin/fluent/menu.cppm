@@ -198,7 +198,7 @@ bool menuItem(const Look& look, const char* id, const MenuItemOptions& o) {
     if (o.checkable) md::noteMenuCheck();
     const bool two = !o.subText.empty();
     const float h = two ? menuRowHeightWithSubText(look) : menuRowHeight(look);
-    const bool lead = hasIcon(o.icon) || o.reserveIcon;
+    const bool lead = showsIcon(o.icon) || o.reserveIcon;
     const bool checks = o.checkable || md::menuHasChecks();
     const Content icon = content(look, {}, o.icon);
     const float trailW = o.shortcut.empty() ? 0.0f : md::measure(captionStyle, o.shortcut).x;

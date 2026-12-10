@@ -567,13 +567,18 @@ slow to build in, so the build goes to the Linux file system. In a native checko
   through `windows.h`. Run them with `ctest --preset clang-debug` (and `ctest --preset clang-asan`).
 - The test-only modules (`tests/support/*.cppm`, `imlui.test.*`) are one static library, `imlui_test_support`, which
   `imlui_tests`, `imlui_bench` and the `churn` fuzz target link: built once.
-- **Skins in the tests.** Every test program chooses no skins, so it links every add-on skin imlui ships
-  (`imlui_skins_default`: Fluent; [Add-on skins](architecture.md#add-on-skins)): the Fluent tests, the conformance
+- **Skins in the tests.** Every test program chooses no skins, so it links every add-on skin and icon pack imlui
+  ships (`imlui_skins_default`: Fluent, and the packs `material` and `fluent`;
+  [Add-on skins](architecture.md#add-on-skins)): the Fluent tests, the conformance
   suite and the leak suite's design churn always have `"fluent"`. `linked_skins_test.cpp` checks that list, Fluent's
   registration and files and `ui.skins()`. One more executable, `imlui_material_only_tests`
   (`tests/material_only/material_only_test.cpp`, `imlui_set_skins(... material)`), checks a program that links
   Material only: no `"fluent"` design, the unknown-design error listing `'material'` alone, no Selawik or Fluent
-  icons in its files. `ctest` runs both.
+  icons in its files, every control icon from the pack `material`. A third, `imlui_fluent_only_tests`
+  (`tests/fluent_only/fluent_only_test.cpp`, `imlui_set_skins(... fluent)`), checks a program that links Fluent's skin
+  and pack only: no Material Icons in its files or in `defaultConfig()`'s, every control icon from Fluent's glyphs
+  under both designs, a name only Material has drawn as a placeholder. `ctest` runs all three. `icon_packs_test.cpp`
+  checks the resolution order, qualified names, a skin switch and the placeholder and its warning.
 - **Links in tests.** Tests of links (a folder linked in, a link to nothing, a link that leaves the base folder) make
   them with `test::TempDir::linkFolder`: a symbolic link to a folder, or on Windows without the privilege for one a
   directory junction, which needs none, so they run everywhere. A test that needs a symbolic link to a *file*
@@ -790,9 +795,9 @@ a headless frame (a `Composite` element whose `render` runs the test's body):
   cells, a broken image, dock tabs in each state and a floating dock frame.
 - **Chrome and tokens** (`ChromeQueriesAreSane`): every chrome query and the tokens give finite, non-negative sizes and
   colors in range, in light and dark, at each preset.
-- **Icons** (`IconsResolve`): each name the built-in elements and skins draw by name (`iconNamesInUse`; add a name there
-  when code starts drawing one) has a glyph its font holds, the design's icon set's or Material Icons', and every name
-  the design's icon set maps is in its font at each design size.
+- **Icons** (`IconsResolve`): each name the built-in controls draw (`controlIcons`, `imlui.theme.icons`; add a name
+  there when code starts drawing one) resolves in the skin's own pack (its design's `iconPack`), not a fallback, and
+  every name that pack maps is in its font at each design size.
 
 It takes a few seconds in all. **Adding a skin** (a test skin, an example's) is one declaration at namespace scope in
 any test file; it then runs every test above, and the leak suite churns it too:
@@ -1249,18 +1254,20 @@ build too (one set of tools for several build trees).
 
 **The Fluent icon subset.** `external/fonts/FluentSystemIcons-Regular.ttf` and `.codepoints` are made, not
 downloaded: `tools/fonts/subset_fluent_icons.py` (Python 3 with fontTools, `pip install fonttools`; a dev-time
-script, not part of the build) keeps the 16, 20 and 24px Regular glyphs of the Fluent names in the `fluentNames`
-table of `src/imlui/theme/icons.cppm`, re-encodes them from U+E000 and writes both files. After changing the table,
+script, not part of the build) keeps the 16, 20 and 24px Regular glyphs of the Fluent names in the
+`iconNames()` table of `src/imlui/icons/fluent/names.cppm`, re-encodes them from U+E000 and writes both files. After changing the table,
 download Microsoft's font and its name map (`fonts/FluentSystemIcons-Regular.ttf` and `.json` of
 [microsoft/fluentui-system-icons](https://github.com/microsoft/fluentui-system-icons), into an empty folder of their
 own) and run
 
 ```sh
 python -I tools/fonts/subset_fluent_icons.py <download>/FluentSystemIcons-Regular.ttf \
-    <download>/FluentSystemIcons-Regular.json src/imlui/theme/icons.cppm external/fonts
+    <download>/FluentSystemIcons-Regular.json src/imlui/icons/fluent/names.cppm external/fonts
 ```
 
-It fails on a Fluent name without a 16, 20 or 24px Regular icon. `FluentFontsTest.MapsTheCommonMaterialNames` checks
+Download them from the commit the bundled subset was made from
+(`a3de63245b4fa49c30e20d9838593a105affe774`) unless you mean to update every glyph: a later commit may redraw icons the
+table already had. It fails on a Fluent name without a 16, 20 or 24px Regular icon. `FluentFontsTest.MapsTheCommonMaterialNames` checks
 the result.
 
 ### Package tests

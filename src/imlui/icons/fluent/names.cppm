@@ -1,13 +1,14 @@
-// The Material icon names the Fluent design maps to Fluent UI System Icons
-// (https://github.com/microsoft/fluentui-system-icons, MIT): the common ones, the name table of its icon set
-// (imlui.skin.fluent.design's iconSet()). Names it doesn't map draw Material Icons. tools/fonts/subset_fluent_icons.py
-// reads the Fluent names from this file to make the bundled subset (external/fonts/FluentSystemIcons-Regular.ttf and
-// .codepoints); run it after changing the table.
-export module imlui.skin.fluent.icon_names;
+// The Material icon names the icon pack "fluent" maps to Fluent UI System Icons
+// (https://github.com/microsoft/fluentui-system-icons, MIT): the common ones and every control icon
+// (imlui.theme.icons' controlIcons), the pack's name table (imlui.icons.fluent.linked's pack()). A plain name it
+// doesn't map draws with the next linked pack (Material Icons when the program links it), else the missing-icon
+// placeholder. tools/fonts/subset_fluent_icons.py reads the Fluent names from this file to make the bundled subset
+// (external/fonts/FluentSystemIcons-Regular.ttf and .codepoints); run it after changing the table.
+export module imlui.icons.fluent.names;
 
 import std;
 
-export namespace imlui::fluent {
+export namespace imlui::fluent_icons {
 
 /// Material icon name -> Fluent UI System Icons name, sorted by Material name.
 using IconName = std::pair<std::string_view, std::string_view>;
@@ -18,11 +19,11 @@ using IconName = std::pair<std::string_view, std::string_view>;
 /// empty when it has none.
 [[nodiscard]] std::string_view iconName(std::string_view name);
 
-} // namespace imlui::fluent
+} // namespace imlui::fluent_icons
 
 module :private;
 
-namespace imlui::fluent {
+namespace imlui::fluent_icons {
 
 namespace {
 
@@ -84,6 +85,7 @@ constexpr std::pair<std::string_view, std::string_view> names[] = {
     {"content_cut", "cut"},
     {"content_paste", "clipboard_paste"},
     {"contrast", "dark_theme"},
+    {"crop_square", "maximize"},
     {"dark_mode", "weather_moon"},
     {"dashboard", "board"},
     {"date_range", "calendar_month"},
@@ -112,6 +114,7 @@ constexpr std::pair<std::string_view, std::string_view> names[] = {
     {"file_copy", "document_copy"},
     {"filter_alt", "filter"},
     {"filter_list", "filter"},
+    {"filter_none", "square_multiple"},
     {"first_page", "arrow_previous"},
     {"flag", "flag"},
     {"flash_on", "flash"},
@@ -205,6 +208,7 @@ constexpr std::pair<std::string_view, std::string_view> names[] = {
     {"supervisor_account", "people_team"},
     {"sync", "arrow_sync"},
     {"table_chart", "table"},
+    {"tag", "number_symbol"},
     {"terminal", "window_console"},
     {"thumb_down", "thumb_dislike"},
     {"thumb_up", "thumb_like"},
@@ -239,4 +243,4 @@ std::string_view iconName(std::string_view name) {
     return it != std::ranges::end(names) && it->first == name ? it->second : std::string_view{};
 }
 
-} // namespace imlui::fluent
+} // namespace imlui::fluent_icons

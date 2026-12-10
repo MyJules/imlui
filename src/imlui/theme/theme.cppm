@@ -113,9 +113,10 @@ struct Design {
     /// the font library's built-in face (builtinRegularFont, builtinMediumFont: Roboto), as Material draws.
     std::string regularFont;
     std::string mediumFont;
-    /// Its icons, for the icon names it maps (imlui's icon names are Material Icons'; the ones it leaves unmapped draw
-    /// with that base icon font); null: the base icon font draws every name, as Material draws.
-    std::shared_ptr<const IconSet> icons;
+    /// The icon pack it draws with (IconPack::name: "material", "fluent"): a plain icon name tries it first, then the
+    /// program's other linked packs in their order (imlui.theme.icons). Empty, or a pack the program doesn't link: the
+    /// linked packs in their order.
+    std::string iconPack;
     /// Maps a theme onto ImGuiStyle under the "material" preset, so raw ImGui (scrollbars, popups, InputText, trees,
     /// menu bars) matches the design; empty: applySchemeStyle(), the scheme's colors and the spacing and shape scale.
     /// Called on a fresh ImGuiStyle, before the theme's `style` and `imguiColors` overrides and the DPI scale.
@@ -447,7 +448,7 @@ bool applyPendingTheme() {
     const Design& design = designFor(currentTheme().design);
     useTypeScale(design.typeScale);
     useFontSet(designFonts(currentTheme()));
-    useIconSet(design.icons);
+    useIconPack(design.iconPack);
     return true;
 }
 

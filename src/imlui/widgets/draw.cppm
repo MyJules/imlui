@@ -43,8 +43,10 @@ void drawTextV(ImDrawList* dl, TextStyle style, float x, float cy, Color c, std:
 /// The largest icon drawIcon() draws, in pixels: a larger size is drawn at this one (ImGui rasterizes each size
 /// into its font atlas, and a glyph larger than the atlas aborts).
 inline constexpr float maxIconPixels = 1024.0f;
-/// Draws a Material icon centered at `c`, `size` in dp. Nothing is drawn below a pixel (a size of 0, negative or
-/// NaN, which ImGui asserts on); above maxIconPixels the icon is drawn at that size.
+/// Draws icon `name` (a Material name, or a qualified "<pack>:<name>": imlui.theme.icons) centered at `c`, `size` in
+/// dp. Nothing is drawn for an empty name or below a pixel (a size of 0, negative or NaN, which ImGui asserts on); above
+/// maxIconPixels the icon is drawn at that size. A name no linked pack draws is a placeholder box half its size, and
+/// reportMissingIcon() logs it (once, with the warnings on).
 void drawIcon(ImDrawList* dl, std::string_view name, ImVec2 c, float size, Color color);
 /// Top y at which to draw `style` text so that its cap height is centered on `cy`, on a whole pixel.
 [[nodiscard]] float textTop(TextStyle style, float cy);
@@ -227,13 +229,22 @@ void fadeVertices(ImDrawList* dl, int from, float alpha) {
 }
 
 void drawIcon(ImDrawList* dl, std::string_view name, ImVec2 c, float size, Color color) {
-    if (!iconFont() || name.empty()) return;
+    if (name.empty()) return;
     const float px = std::min(dp(size), maxIconPixels);
     if (!(px >= 1.0f)) return; // also NaN
     // The glyph lies within its size around `c`; out of view, skip the name lookup and the measuring.
     if (!rectVisible(dl, {c.x - px, c.y - px}, {c.x + px, c.y + px})) return;
-    const IconGlyph g = iconGlyph(name, px); // an icon set's: the design size nearest px
-    if (!g.font || g.text.empty()) return;
+    const IconGlyph g = iconGlyph(name, px); // a pack's: the design size nearest px
+    if (!g.font || g.text.empty()) {
+        // No linked pack draws it: a placeholder box, half the icon's size, on whole pixels, so a typo or a pack the
+        // build left out shows (in a dev build the log says which).
+        reportMissingIcon(name);
+        const float half = std::max(1.0f, std::round(px * 0.25f));
+        const float stroke = std::max(1.0f, std::round(px / 16.0f));
+        const ImVec2 at{std::round(c.x), std::round(c.y)};
+        dl->AddRect({at.x - half, at.y - half}, {at.x + half, at.y + half}, col(color), 0.0f, stroke);
+        return;
+    }
     ImVec2 sz = g.font->CalcTextSizeA(px, hugeExtent, 0.0f, g.text.c_str());
     ImVec2 at{std::floor(c.x - sz.x * 0.5f), std::floor(c.y - sz.y * 0.5f)};
     if (g.centered) {

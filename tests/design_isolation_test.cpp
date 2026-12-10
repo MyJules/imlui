@@ -31,9 +31,13 @@ const std::vector<BuiltInDesign>& designs() {
          std::regex{R"(^\s*(export\s+)?import\s+imlui\.skin\.fluent\b)"},
          "fluent::",
          "\"fluent\"",
-         // None: Fluent is an add-on (its own target), which a program links when it chooses it. The library reaches
-         // it only through the generated linkedSkins() (imlui.skin.linked), never by name.
-         {}},
+         // Fluent is an add-on (its own target), which a program links when it chooses it. The library reaches it
+         // only through the generated linkedSkins() (imlui.skin.linked), never by name.
+         {
+             // The icon pack "fluent", an add-on of its own that the skin names: the pack's name, not the design.
+             "imlui/icons/fluent/linked.cppm",
+             "imlui/icons/fluent/linked.cpp", // its archive's embedded:: namespace: imlui_icons_fluent::
+         }},
         {"material",
          "imlui/skin/material/",
          std::regex{R"(^\s*(export\s+)?import\s+imlui\.skin\.material\b)"},
@@ -42,8 +46,8 @@ const std::vector<BuiltInDesign>& designs() {
          {
              "imlui/skin/registry.cppm", // registers it built in, through registerSkin(name, design, factory)
              "imlui/skin/skin.cppm",     // the umbrella that exports the built-in skins
-             // The theme layer's fallbackDesign: the name only (Theme::design's default, what an unregistered name
-             // draws with), none of the design's data.
+                                     // The theme layer's fallbackDesign: the name only (Theme::design's default, what
+                                     // an unregistered name draws with), none of the design's data.
              "imlui/theme/theme.cppm",
              // The md:: widgets are Material's controls: called outside a skin, md::tokens() is material::tokens()
              // (the widgets and the skins are one layer).
@@ -54,6 +58,9 @@ const std::vector<BuiltInDesign>& designs() {
              // "material" there is the Lua name of ThemePreset::Material (ImGui's style from the design), not the
              // design.
              "imlui/ui/enum_names.cppm",
+             // The icon pack "material", an add-on of its own that the design names: the pack's name.
+             "imlui/icons/material/linked.cppm",
+             "imlui/icons/material/linked.cpp", // its archive's embedded:: namespace: imlui_icons_material::
          }},
     };
     return all;

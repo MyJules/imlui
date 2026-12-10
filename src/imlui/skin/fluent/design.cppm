@@ -1,8 +1,9 @@
 // The Fluent design: what the theme layer draws with under `theme { design = "fluent" }` (an imlui::Design), next to
 // the skin that draws its controls (FluentSkin). Fluent 2's medium tokens, the web brand as the default seed, Fluent
-// 2's type ramp on the text styles, the bundled Selawik faces, Fluent UI System Icons for the Material names it maps
-// (imlui.skin.fluent.icon_names), and the ImGui style its colors and tokens make. imlui.skin.registry registers it with
-// FluentSkin, through registerSkin(name, design, factory) as an app registers its own.
+// 2's type ramp on the text styles, the bundled Selawik faces, the icon pack "fluent" (Fluent UI System Icons for the
+// Material names it maps: imlui.icons.fluent.names), and the ImGui style its colors and tokens make.
+// imlui.skin.registry registers it with FluentSkin, through registerSkin(name, design, factory) as an app registers its
+// own.
 export module imlui.skin.fluent.design;
 
 import std;
@@ -10,8 +11,6 @@ import std;
 import imgui;
 import imlui.color;
 import imlui.skin.fluent.colors;
-import imlui.skin.fluent.icon_names;
-import imlui.theme.icons;
 import imlui.theme.skin_tokens;
 import imlui.theme.theme;
 import imlui.theme.typography;
@@ -38,10 +37,6 @@ inline constexpr std::string_view mediumFont = "imlui:/fonts/Selawik-Semibold.tt
 
 /// Fluent 2's type ramp on the text styles (Medium is the Semibold face under Fluent).
 [[nodiscard]] const TypeScale& typeScale();
-
-/// Fluent UI System Icons (bundled, a subset of Microsoft's MIT-licensed icon font at 16, 20 and 24px) for the
-/// Material names iconNames() maps.
-[[nodiscard]] std::shared_ptr<const IconSet> iconSet();
 
 /// The Fluent ImGui style (Design::imguiStyle): the Material mapping, then the Fluent colors and the tokens' geometry
 /// over it, so raw ImGui (scrollbars, popups, InputText, trees, menu bars) matches the Fluent controls.
@@ -87,20 +82,6 @@ SkinTokens tokensFor(const Theme& t) { return applyTokenOverrides(tokens(), t.to
 Colors colorsFor(const Theme& t) { return colorsFor(keyColor(t), t.dark); }
 
 const TypeScale& typeScale() { return ramp; }
-
-std::shared_ptr<const IconSet> iconSet() {
-    static const std::shared_ptr<const IconSet> set = [] {
-        auto s = std::make_shared<IconSet>();
-        s->font = "imlui:/fonts/FluentSystemIcons-Regular.ttf";
-        s->codepoints = "imlui:/fonts/FluentSystemIcons-Regular.codepoints";
-        for (const auto& [material, fluent] : iconNames())
-            s->names.emplace_back(material, fluent);
-        // 20 first: at 18 and 22px, halfway between two sizes, the 20px design.
-        s->sizes = {20, 16, 24};
-        return s;
-    }();
-    return set;
-}
 
 void applyImGuiStyle(const Theme& t, ImGuiStyle& st) {
     applySchemeStyle(t, st);
@@ -191,7 +172,9 @@ Design design() {
     d.typeScale = typeScale();
     d.regularFont = regularFont;
     d.mediumFont = mediumFont;
-    d.icons = iconSet();
+    // Fluent UI System Icons: the pack imlui_icons_fluent (src/imlui/icons/fluent/), which a program that chooses
+    // this skin links with it (imlui_add_skin's ICONS).
+    d.iconPack = "fluent";
     d.imguiStyle = applyImGuiStyle;
     return d;
 }

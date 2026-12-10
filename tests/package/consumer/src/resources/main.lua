@@ -6,6 +6,12 @@ assert(ui.resource.exists("imlui:/fonts/Roboto-Regular.ttf"), "imlui:/fonts/ is 
 local skins = ui.skins()
 assert(#skins == 2 and skins[1] == "fluent" and skins[2] == "material", table.concat(skins, ", "))
 assert(ui.resource.exists("imlui:/fonts/Selawik-Regular.ttf"), "imlui:/fonts/Selawik-Regular.ttf is missing")
+-- ... and every icon pack: Material Icons and Fluent UI System Icons, each with its font.
+local packs = ui.iconPacks()
+assert(#packs == 2 and packs[1] == "material" and packs[2] == "fluent", table.concat(packs, ", "))
+assert(ui.resource.exists("imlui:/fonts/MaterialIconsRound-Regular.otf"), "Material Icons is missing")
+assert(ui.resource.exists("imlui:/fonts/FluentSystemIcons-Regular.ttf"), "Fluent UI System Icons is missing")
+assert(ui.hasIcon("home") and ui.hasIcon("fluent:dismiss"), "an icon does not resolve")
 local greeting = assert(ui.resource.read("app:/pak/greeting.lua"))
 assert(greeting:find("consumer", 1, true), "app:/pak/greeting.lua has the wrong contents")
 -- The whole debug library only where the build of imlui's files says so (tests/package/run.cmake sets what to expect).

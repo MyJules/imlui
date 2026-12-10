@@ -18,8 +18,8 @@
 //     aborts) or a script error.
 //   - Chrome and tokens: every chrome query returns finite, non-negative sizes and valid colors, in light and dark and
 //     at each preset.
-//   - Icons: every icon name the built-in elements and skins draw (iconNamesInUse) resolves to a glyph its font has,
-//     from the design's icon set or Material Icons, and every name the design's set maps is in its font.
+//   - Icons: every control icon (imlui.theme.icons' controlIcons, the names the built-in elements and skins draw) is
+//     drawn by the design's own icon pack, and every name that pack maps is in its font.
 //
 // The theme switches of the leak suite (tests/leak_churn_test.cpp) and of its randomized churn go through every
 // registered design, the skins added here included (its SetUp() registers them): a skin is churned for leaks there.
@@ -530,37 +530,6 @@ std::vector<Control> controls() {
 /// deviation is meant; a known bug goes here only with an issue to fix it.
 const std::map<std::string, std::string, std::less<>> footprintExceptions{};
 
-/// The icon names the built-in elements and skins draw by name (the rest come from scripts): md::, the Skin base class,
-/// the Fluent skin, the elements. Keep it in step when one starts drawing another.
-constexpr std::string_view iconNamesInUse[] = {
-    "add",
-    "arrow_downward",
-    "arrow_drop_down",
-    "arrow_drop_up",
-    "arrow_upward",
-    "broken_image",
-    "calendar_today",
-    "cancel",
-    "check",
-    "check_circle",
-    "chevron_left",
-    "chevron_right",
-    "close",
-    "crop_square",
-    "error",
-    "expand_less",
-    "expand_more",
-    "filter_none",
-    "info",
-    "keyboard_arrow_down",
-    "keyboard_arrow_up",
-    "palette",
-    "remove",
-    "schedule",
-    "visibility",
-    "visibility_off",
-    "warning",
-};
 
 // ------------------------------------------------------------------ looks
 
@@ -1136,27 +1105,31 @@ TEST_P(SkinConformanceTest, ChromeQueriesAreSane) {
         }
 }
 
-// Every icon name the built-in code draws has a glyph under the skin's design: its icon set's, or Material Icons'.
-// Every name the design's icon set maps is in its font at each design size.
+// Every control icon (controlIcons: the names the built-in elements and skins draw) has a glyph under the skin's design,
+// and the skin's own pack (Design::iconPack) draws each one itself, so a program that links only the packs of the
+// skins it uses draws its controls whole (a skin that names no pack draws with the others). Every name the pack maps
+// is in its font at each design size.
 TEST_P(SkinConformanceTest, IconsResolve) {
-    for (const std::string_view name : iconNamesInUse) {
+    const std::string_view own = activeIconPack();
+    const IconPack* pack = own.empty() ? nullptr : findIconPack(own);
+    if (!own.empty()) ASSERT_NE(pack, nullptr) << "the design's icon pack '" << own << "' isn't linked";
+    for (const std::string_view name : controlIcons) {
         const IconGlyph g = iconGlyph(name);
         ASSERT_FALSE(g.text.empty()) << name;
         ASSERT_NE(g.font, nullptr) << name;
         EXPECT_TRUE(g.font->IsGlyphInFont(static_cast<ImWchar>(g.code))) << name;
-        if (g.font != iconFont()) EXPECT_EQ(g.font, iconSetFont()) << name;
+        if (pack) EXPECT_EQ(g.pack, own) << name << ": not in the skin's own pack";
     }
-    if (const IconSet* set = iconSet()) {
-        ASSERT_NE(iconSetFont(), nullptr) << set->font;
-        const std::vector<int> sizes = set->sizes.empty() ? std::vector<int>{20} : set->sizes;
-        for (const auto& [material, own] : set->names)
-            for (const int px : sizes) {
-                const unsigned code = iconSetCode(material, static_cast<float>(px));
-                EXPECT_NE(code, 0u) << material << " -> " << own << " at " << px;
-                EXPECT_TRUE(iconSetFont()->IsGlyphInFont(static_cast<ImWchar>(code)))
-                    << material << " -> " << own << " at " << px;
-            }
-    }
+    if (!pack) return;
+    ImFont* font = iconPackFont(own);
+    ASSERT_NE(font, nullptr) << pack->font;
+    const std::vector<int> sizes = pack->sizes.empty() ? std::vector<int>{20} : pack->sizes;
+    for (const auto& [material, name] : pack->names)
+        for (const int px : sizes) {
+            const unsigned code = iconPackCode(own, material, static_cast<float>(px));
+            EXPECT_NE(code, 0u) << material << " -> " << name << " at " << px;
+            EXPECT_TRUE(font->IsGlyphInFont(static_cast<ImWchar>(code))) << material << " -> " << name << " at " << px;
+        }
 }
 
 INSTANTIATE_TEST_SUITE_P(Skins, SkinConformanceTest, ::testing::ValuesIn(test::conformanceSkins()),

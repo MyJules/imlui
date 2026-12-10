@@ -2324,12 +2324,13 @@ imlui::Design squareDesign() {
     // Fonts: the Regular and Medium faces a theme's `fonts` leaves unset (empty: the built-in faces, Roboto).
     d.regularFont = "app:/fonts/Inter-Regular.ttf";
     d.mediumFont = "app:/fonts/Inter-Medium.ttf";
-    // Icons: an icon font for the Material names it maps; the others stay Material Icons.
-    auto icons = std::make_shared<imlui::IconSet>();
-    icons->font = "app:/fonts/MyIcons.ttf";
-    icons->codepoints = "app:/fonts/MyIcons.codepoints"; // "name hex" per line
-    icons->names = {{"close", "x"}, {"settings", "gear"}}; // Material name -> the font's name
-    d.icons = icons;
+    // Icons: the icon pack it draws with first (a pack the app links: imlui's "material" or "fluent", or its own,
+    // see "Adding an icon pack"); the names that pack lacks draw with the app's other packs.
+    d.iconPack = "square";
+    imlui::addIconPack({.name = "square",
+                        .font = "app:/fonts/MyIcons.ttf",
+                        .codepoints = "app:/fonts/MyIcons.codepoints",          // "name hex" per line
+                        .names = {{"close", "x"}, {"settings", "gear"}}});      // Material name -> the font's name
     // ImGui's own style under the "material" preset: start from Material's, then change it.
     d.imguiStyle = [](const imlui::Theme& t, ImGuiStyle& st) {
         imlui::material::applyImGuiStyle(t, st);
@@ -2351,7 +2352,7 @@ int main(int argc, char** argv) {
 | `tokens(theme)` | the design's `SkinTokens`; `designTokens(theme)` applies the theme's overrides over them | `SkinTokens{}` | `material::tokens()`, overlay radius `shape.extraLarge` |
 | `typeScale` | a `TypeScale`: one `TextStyleInfo` (size, `Weight`, line height) per `TextStyle` | `baseTypeScale()`: 16dp Regular | `material::typeScale()` |
 | `regularFont`, `mediumFont` | resource names of the text faces (`designFonts(theme)`) | the built-in faces, Roboto | the built-in faces |
-| `icons` | an `IconSet`: `font`, `codepoints`, `names` (Material name -> its name), `sizes` (design sizes as `_<size>` name suffixes, the nearest drawn) | Material Icons only (the base icon font) | Material Icons only |
+| `iconPack` | the name of the [icon pack](theming.md#icons) a plain icon name tries first; the app's other linked packs follow | none first: the packs in their order | `"material"` (Material Icons) |
 | `imguiStyle(theme, style)` | maps the theme onto `ImGuiStyle`; `applySchemeStyle` (the scheme, spacing and shape) and `material::applyImGuiStyle` (that plus the tokens) are there to start from | `applySchemeStyle` | `material::applyImGuiStyle` |
 
 - **Your skin's own colors** come from the theme: the scheme's roles (`md::scheme()`), or a palette of your own made
@@ -2433,9 +2434,10 @@ A design with only a `Design` and no overrides already looks different: every Ma
 - `regularFont`, `mediumFont`: resource names of the faces; the example uses Selawik (`imlui:/fonts/...`), which the
   Fluent skin carries, so it is there only in a program that links Fluent (the tests link every skin); a design of
   your own names files it carries itself (`app:/fonts/...`, or its own manifest, step 5).
-- `icons`: an `IconSet` mapping six Material names (`close` -> `dismiss`, `check` -> `checkmark`, ...) to the Fluent
-  skin's icon font at its 20px design size (`sizes = {20}`: the font's names end in `_20`). Every name it leaves out
-  stays Material Icons. Keep one `shared_ptr` (a function-local static) so each theme applied reuses it.
+- `iconPack`: `"fluent"`, the icon pack Fluent draws with (the tests link every pack). A plain icon name is looked up
+  in it first, then in the program's other packs; a design of your own names a pack its build links: one imlui ships
+  or its own ([Adding an icon pack](#adding-an-icon-pack)). Its pack must draw every control icon (`controlIcons`),
+  which the conformance suite checks.
 - `imguiStyle(theme, style)`: `material::applyImGuiStyle(t, st)`, then every rounding 0 and 1px window, popup and frame
   borders, so scrollbars, popups and trees match.
 
@@ -2486,7 +2488,7 @@ dark, with and without a label; a control it doesn't override has the base class
 scale with the zoom; and switching material -> flat -> fluent -> flat repeatedly keeps the same layouts and leaves
 the memory counts (`memoryCounters`) where the warm-up left them. Add your skin to the conformance suite as well, with
 one declaration in your test file: the suite then runs it through each control's footprint, balanced ImGui stacks, the
-states, light and dark, the token presets, DPI scales, the chrome queries and the icon set's coverage, and the leak
+states, light and dark, the token presets, DPI scales, the chrome queries and its icon pack's coverage, and the leak
 suite churns it with the other designs ([Run your skin through the conformance suite](#skins)). "flat" joins it in
 `tests/example_skin_test.cpp`:
 
@@ -2524,7 +2526,9 @@ target_sources(flat_skin PUBLIC FILE_SET CXX_MODULES FILES flat_skin.cppm flat_l
 target_sources(flat_skin PRIVATE flat_linked.cpp) # the definitions, importing imlui.embedded.flat
 target_link_libraries(flat_skin PUBLIC imlui::imlui)
 imlui_add_resources(flat_skin resources.lua NAME flat PRIVATE) # its fonts, e.g. at app:/flat/ or flat:/
-imlui_add_skin(flat TARGET flat_skin MODULE example.flat_skin.linked ENTRY example::flatSkin)
+# ICONS: the icon pack its design names (Design::iconPack), linked with the skin; a pack of its own is declared with
+# imlui_add_icon_pack (below).
+imlui_add_skin(flat TARGET flat_skin MODULE example.flat_skin.linked ENTRY example::flatSkin ICONS fluent)
 
 imlui_add_app(my_app main.cpp SKINS fluent flat) # or `all`: every skin declared so far
 imlui_add_ui_tests(my_app_uitests SKINS fluent flat) # its UI tests draw with the same skins
@@ -2548,12 +2552,70 @@ built without it doesn't see its files even when another program's build put the
   stacks; ImGui asserts at the end of the frame.
 - The theme layer can't ask a skin: raw ImGui and the Material fallbacks follow the *design's* tokens, not an
   override of `tokens()`. Put the metrics in `Design::tokens`, as "flat" does.
-- An icon name the set maps but its font lacks (or lacks at the listed size) draws nothing; check
-  `iconSetCode(name) != 0` for each mapped name.
+- An icon name the pack maps but its font lacks (or lacks at every listed size) draws with the next pack, or the
+  missing-icon placeholder; check `iconPackCode(pack, name) != 0` for each mapped name (the conformance suite does).
 - A face the app's resources don't carry is logged (`theme.fonts.regular: ...`) and a built-in face is drawn
-  instead; an icon font that can't be loaded is logged and its names stay Material Icons. Run the design once and
-  read the log.
+  instead; an icon font that can't be loaded is logged and its names draw with the other packs. Run the design once
+  and read the log.
 - Registering under `"material"` or `"fluent"` replaces the built-in; pick a name of your own.
+
+### Adding an icon pack
+
+An icon pack is an icon font with its codepoints that draws imlui's icon names, Material Icons' (see
+[Icons](theming.md#icons)): by its own names when they are Material's, or through a table from Material names to its
+own. imlui ships `material` and `fluent` (`src/imlui/icons/`); a pack of your own is described by an `IconPack`
+(module `imlui.theme.icon_pack`, in `import imlui;`):
+
+| `IconPack` member | What it is |
+|---|---|
+| `name` | what names it: `Design::iconPack`, a qualified icon name (`"mine:home"`), `iconPacks()` |
+| `font`, `codepoints` | resource names of the icon font and of its name -> codepoint table (`name hex` per line, as Material Icons ships it) |
+| `names` | Material name -> the font's own name; empty: the font's names are Material's |
+| `sizes` | the design sizes the font has each icon at, as `_<size>` suffixes of the codepoints' names (`dismiss_20`); empty: none |
+| `centerInk` | center a glyph on its ink box (true, the default: an icon font made for UI) or on its line box (Material Icons) |
+
+There are two ways to add one:
+
+- **At run time**, for one app: `imlui::addIconPack(pack)` before the engine runs, the files in the app's resources
+  (`app:/icons/...`). It comes after the linked packs, and a design names it with `Design::iconPack`.
+- **As an add-on**, chosen in an app's CMake and carried only into the apps that link it, as imlui's packs are: a
+  target with the font, the codepoints and the license in a manifest of their own, and a module whose entry is an
+  `imlui::LinkedIconPack` (`imlui.theme.linked_icons`), declared with `imlui_add_icon_pack`
+  (`src/imlui/icons/CMakeLists.txt` and `src/imlui/icons/fluent/` are the worked example):
+
+```cpp
+// mine_linked.cppm: what a program that links the pack lists (imlui.theme.linked_icons)
+export module example.icons.mine.linked;
+
+import std;
+import imlui;
+
+export namespace example {
+imlui::IconPack minePack();                         // {.name = "mine", .font = "imlui:/fonts/Mine.ttf", ...}
+std::vector<imlui::ResourcePackage> minePackages(); // imlui::embedded::imlui_icons_mine::packages()
+void mountMine(imlui::Resources& resources);        // imlui::embedded::imlui_icons_mine::mount(resources)
+inline constexpr imlui::LinkedIconPack mineIcons{.name = "mine", .pack = &minePack, .packages = &minePackages,
+                                                 .mount = &mountMine};
+} // namespace example
+```
+
+```cmake
+add_library(mine_icons STATIC)
+target_sources(mine_icons PUBLIC FILE_SET CXX_MODULES FILES mine_linked.cppm)
+target_sources(mine_icons PRIVATE mine_linked.cpp) # the definitions, importing imlui.embedded.imlui_icons_mine
+target_link_libraries(mine_icons PUBLIC imlui::imlui)
+imlui_add_resources(mine_icons resources.lua NAME imlui_icons_mine PRIVATE) # the font, codepoints, license
+imlui_add_icon_pack(mine TARGET mine_icons MODULE example.icons.mine.linked ENTRY example::mineIcons)
+
+imlui_add_app(my_app main.cpp SKINS fluent ICONS mine) # Fluent's pack, then this one
+```
+
+The build adds the pack to the app's generated list of linked packs (`linkedIconPacks()`, in the order the packs were
+declared), `defaultConfig()` mounts its files, and `iconPacks()` lists it. Name the manifest `imlui_icons_<name>`: in
+a packed build (`IMLUI_PACK_RESOURCES=ON`) its archive `imlui_icons_<name>.pak` is then mounted only by the programs
+that link the pack. A skin that draws with the pack names it in its `imlui_add_skin(... ICONS mine)`, so choosing the
+skin links it, and in its `Design::iconPack`. A skin's pack should draw every control icon (`imlui::controlIcons`):
+the conformance suite checks it for every skin it runs.
 
 ## The built-ins as examples
 

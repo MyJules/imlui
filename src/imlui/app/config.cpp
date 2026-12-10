@@ -22,6 +22,7 @@ import imlui.resources.package;
 import imlui.resources.pak_mount;
 import imlui.resources.path_text;
 import imlui.skin.linked;
+import imlui.theme.linked_icons;
 
 namespace imlui {
 
@@ -116,13 +117,15 @@ std::string lowerAscii(std::string_view s) {
     return out;
 }
 
-/// False for an add-on skin's archive (`imlui_skin_*.pak`) that no linked skin's package names: the program was
-/// built without that skin, and another program's build put its archive there.
+/// False for an add-on skin's archive (`imlui_skin_*.pak`) that no linked skin's package names, and for an icon
+/// pack's (`imlui_icons_*.pak`) that no linked pack's names: the program was built without that skin or pack, and
+/// another program's build put its archive there.
 bool wantedArchive(std::string_view fileName) {
     const std::string name = lowerAscii(fileName);
-    if (!name.starts_with("imlui_skin_")) return true;
-    return std::ranges::any_of(linkedSkinPackages(),
-                               [&](const ResourcePackage& p) { return lowerAscii(p.archive) == name; });
+    const auto names = [&](const ResourcePackage& p) { return lowerAscii(p.archive) == name; };
+    if (name.starts_with("imlui_skin_")) return std::ranges::any_of(linkedSkinPackages(), names);
+    if (name.starts_with("imlui_icons_")) return std::ranges::any_of(linkedIconPackPackages(), names);
+    return true;
 }
 
 /// Mounts `pak` (nullptr: failed, `error` says why: logged) at its mount point. True when it was mounted.

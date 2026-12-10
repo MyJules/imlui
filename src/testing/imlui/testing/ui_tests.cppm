@@ -55,6 +55,7 @@ import imlui.types.script_object;
 import imlui.types.type_info;
 import imlui.runtime.main_thread;
 import imlui.skin.linked;
+import imlui.theme.linked_icons;
 
 export namespace imlui::testing {
 
@@ -901,6 +902,7 @@ int UiTests::runWatched(const std::vector<Test>& tests) {
         EngineConfig engineConfig;
         embedded::imlui::mount(engineConfig.resources);
         mountLinkedSkins(engineConfig.resources);
+        mountLinkedIconPacks(engineConfig.resources);
         embedded::imlui_testing::mount(engineConfig.resources);
         mountPackages(engineConfig.resources, m_config.app);
         mountPackages(engineConfig.resources, m_config.tests);

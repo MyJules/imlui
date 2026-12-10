@@ -69,6 +69,7 @@ import imlui.runtime.main_timers;
 import imlui.runtime.owned_windows;
 import imlui.runtime.safe_area;
 import imlui.skin.linked;
+import imlui.theme.linked_icons;
 import imlui.runtime.touch_scroll;
 import imlui.input.drop_input;
 import imlui.input.keyboard;
@@ -99,7 +100,8 @@ public:
         /// like the Engine does; types registered afterwards replace built-ins of the same name.
         bool builtins = false;
         /// Mounts the library's files (imlui:/ and imlui:/fonts/) into the harness's resources, before the fonts
-        /// load. Unset: the library's packages, the linked skins' (mountLinkedSkins(): Fluent's fonts) and the UI
+        /// load. Unset: the library's packages, the linked skins' and icon packs' (mountLinkedSkins(): Fluent's fonts;
+        /// mountLinkedIconPacks(): the packs' fonts and codepoints) and the UI
         /// test library's (imlui.embedded.imlui and imlui.embedded.imlui_testing, `mount()`: their source folders
         /// in a dev build, the embedded copies otherwise).
         std::function<void(Resources&)> mountLibrary{};
@@ -290,6 +292,7 @@ HeadlessFrame::HeadlessFrame(Options options) : m_options{std::move(options)} {
     } else {
         embedded::imlui::mount(m_resources);
         mountLinkedSkins(m_resources);
+        mountLinkedIconPacks(m_resources);
         embedded::imlui_testing::mount(m_resources);
     }
     setSystemFontsEnabled(m_options.systemFonts);
@@ -316,9 +319,9 @@ HeadlessFrame::HeadlessFrame(Options options) : m_options{std::move(options)} {
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;      // like the platform window
     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;  // no backend: fonts needn't be prebuilt
     io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset; // like the OpenGL 3 backend: 64k+ vertices per window
-    // Roboto and the icon font in this context's atlas, like the Engine: the Material widgets measure text with
-    // them, and icon names (hasIcon) decide whether, e.g., a text field has a trailing button. Every harness loads
-    // them, so the font pointers never outlive their context into the next harness.
+    // Roboto and the icon packs' fonts in this context's atlas, like the Engine: the widgets measure text and draw
+    // icons with them. Every harness loads them, so the font pointers never outlive their context into the next
+    // harness.
     loadFonts(m_resources);
     loadIcons(m_resources);
     m_renderer.setImages(&m_images);

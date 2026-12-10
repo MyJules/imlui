@@ -93,7 +93,7 @@ TextFieldLayout textFieldLayout(const TextFieldOptions& o) {
     TextFieldLayout l;
     l.w = itemWidth(o.width, dp(280));
     l.h = o.multiline ? (o.height > 0 ? o.height : dp(120)) : controlHeight(16);
-    l.trail = hasIcon(textFieldTrailingIcon(o, false));
+    l.trail = showsIcon(textFieldTrailingIcon(o, false));
     // GetFontSize() inside the font pushed for the input, without the push.
     l.lineH = o.multiline ? multilinePixels(TextStyle::BodyLarge) : linePixels(TextStyle::BodyLarge);
     const bool hasLabel = !o.label.empty();
@@ -331,7 +331,7 @@ TextFieldResult textField(const char* id, std::string& value, const TextFieldOpt
     const TextFieldLayout l = textFieldLayout(o);
     const float w = l.w, h = l.h;
     const bool hasLabel = !o.label.empty();
-    const bool lead = hasIcon(o.leadingIcon);
+    const bool lead = showsIcon(o.leadingIcon);
     ImGui::PushID(id);
     TextFieldState st = textFieldState();
     // Password fields get a visibility toggle unless another trailing icon was asked for.

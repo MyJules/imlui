@@ -77,7 +77,7 @@ ChipLayout chipLayout(std::string_view text, bool selected, ChipVariant v, std::
                       bool dismissible) {
     ChipLayout l;
     const bool check = v == ChipVariant::Filter && selected;
-    l.lead = check || hasIcon(leadingIcon);
+    l.lead = check || showsIcon(leadingIcon);
     l.h = compactHeight();
     l.iconW = l.lead ? dp(controlIconSize()) + controlGap() : 0.0f;
     l.padL = controlPadding(l.lead ? 8 : 16);
@@ -346,7 +346,7 @@ bool segmented(const char* id, const std::vector<std::string>& items, int* curre
         ImVec2 ts = measure(TextStyle::LabelLarge, items[idx]);
         const std::string_view ic =
             sel ? std::string_view{"check"} : (idx < icons.size() ? std::string_view{icons[idx]} : std::string_view{});
-        const bool showIcon = hasIcon(ic);
+        const bool showIcon = showsIcon(ic);
         float iconW = showIcon ? dp(iconSz) + controlGap() : 0.0f;
         float x = a.x + (segW - ts.x - iconW) * 0.5f;
         if (showIcon) drawIcon(dl, ic, {x + dp(iconSz) * 0.5f, p.y + h * 0.5f}, iconSz, fg);

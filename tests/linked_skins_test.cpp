@@ -44,7 +44,7 @@ TEST(LinkedSkinsTest, ItsFilesAreMountedWithTheLibrarys) {
     mountLinkedSkins(res);
     EXPECT_TRUE(res.exists("imlui:/fonts/Selawik-Regular.ttf"));
     EXPECT_TRUE(res.exists("imlui:/fonts/Selawik-Semibold.ttf"));
-    EXPECT_TRUE(res.exists("imlui:/fonts/FluentSystemIcons-Regular.ttf"));
+    EXPECT_FALSE(res.exists("imlui:/fonts/FluentSystemIcons-Regular.ttf")); // its icon pack's (icon_packs_test.cpp)
 
     test::HeadlessFrame h{test::HeadlessFrame::Options{.embedded = true}};
     EXPECT_TRUE(h.resources().exists("imlui:/fonts/Roboto-Regular.ttf"));
