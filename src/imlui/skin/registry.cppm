@@ -1,8 +1,9 @@
 // The skin registry: skin() is the active skin, the one registered under theme().design; registerSkin() adds one,
 // with its design (imlui.theme.theme's Design: tokens, seed, type ramp, fonts, icons, ImGui style) when it has one.
-// "material" (MaterialSkin with material::design(), the theme layer's default and fallback design) and "fluent"
-// (FluentSkin with fluent::design()) are built in, both registered through registerSkin(name, design, factory) like
-// an app's own, at static initialization, before main(): the first theme applied finds them.
+// "material" (MaterialSkin with material::design(), the theme layer's default and fallback design) is built in, and
+// so are the add-on skins the program links (imlui.skin.linked: "fluent" when its build chose it), all registered
+// through registerSkin(name, design, factory) like an app's own, at static initialization, before main(): the first
+// theme applied finds them.
 //
 // The active skin: skin() is resolved from theme().design when the theme generation moved, so a design switches
 // with the theme, between frames (themeGeneration() moves only in applyPendingTheme()), never mid-frame. The theme
@@ -18,8 +19,7 @@ import std;
 import imgui;
 import imlui.log;
 import imlui.skin.base;
-import imlui.skin.fluent.design;
-import imlui.skin.fluent.fluent_skin;
+import imlui.skin.linked;
 import imlui.skin.material.design;
 import imlui.skin.material.material_skin;
 import imlui.theme.theme;
@@ -48,7 +48,8 @@ void registerSkin(std::string name, Design design, SkinFactory factory);
 /// Whether a skin is registered under `name` (what `theme { design = ... }` accepts).
 [[nodiscard]] bool hasSkin(std::string_view name);
 
-/// The registered skin names, sorted ("material" and "fluent" among them).
+/// The registered skin names, sorted: "material", the add-on skins the program links ("fluent" by default) and the
+/// app's own.
 [[nodiscard]] std::vector<std::string> skinNames();
 
 } // namespace imlui
@@ -90,22 +91,26 @@ Registry& registry() {
 }
 
 /// Registers the built-in designs once, through the public registerSkin(), as an app registers its own: Material
-/// first (the registry's and the theme's default and fallback), then Fluent. Every entry point calls it first, so an
-/// app's registration of a built-in name (made after it) replaces the built-in one.
+/// first (the registry's and the theme's default and fallback), then the add-on skins the program links, in the order
+/// its build listed them (linkedSkins(): code the build generates for the program, so imlui_core imports none of
+/// them). Every entry point calls it first, so an app's registration of a built-in name (made after it) replaces the
+/// built-in one.
 void registerBuiltIns() {
     static bool done = false;
     if (done) return;
     done = true;
     registerSkin(std::string{material::designName}, material::design(),
                  [] { return std::make_unique<MaterialSkin>(); });
-    registerSkin(std::string{fluent::designName}, fluent::design(), [] { return std::make_unique<FluentSkin>(); });
+    for (const LinkedSkin& linked : linkedSkins())
+        if (linked.add) linked.add();
 }
 
 /// At static initialization, before main(): a theme applied before the first skin() call (a test's setTheme(), the
-/// engine's first theme) finds the Material and Fluent designs registered, and text measured before the first theme
-/// applies has Material's type scale (registerDesign() of the default theme's design). A module's initializer runs
-/// those of the modules it imports first, so the theme's design table is there; every importer of imlui.skin runs
-/// this one.
+/// engine's first theme) finds the Material design and the linked skins' registered, and text measured before the
+/// first theme applies has Material's type scale (registerDesign() of the default theme's design). A module's
+/// initializer runs those of the modules it imports first, so the theme's design table is there; every importer of
+/// imlui.skin runs this one. A linked skin's module may not be initialized yet (nothing here imports it): its
+/// LinkedSkin::add must not rely on its own globals, only on constants and function-local statics, as Fluent's.
 [[maybe_unused]] const bool builtInsRegistered = (registerBuiltIns(), true);
 
 /// The skin in effect and what it was resolved from.

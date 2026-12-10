@@ -9,6 +9,7 @@ import std;
 import imgui;
 import imlui.lua.errors;
 import imlui.skin;
+import imlui.skin.fluent;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
 import imlui.theme.theme;

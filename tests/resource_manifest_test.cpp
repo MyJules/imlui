@@ -14,6 +14,7 @@ import imlui.resources.package;
 import imlui.resources.pak_mount;
 import imlui.embedded.imlui;
 import imlui.embedded.smoke_embedded;
+import imlui.skin.fluent.linked;
 #ifdef IMLUI_TEST_DEV_PATHS
 import imlui.embedded.smoke_sources;
 #endif
@@ -976,6 +977,7 @@ TEST(ResourceManifest, EmbeddedLibraryMatchesItsManifest) {
         EXPECT_TRUE(packages[1].selection->unmatched.empty());
         EXPECT_TRUE(packages[1].selection->contains("Roboto-Regular.ttf"));
         EXPECT_FALSE(packages[1].selection->contains("README.md"));
+        EXPECT_FALSE(packages[1].selection->contains("Selawik-Regular.ttf")); // the Fluent skin's (below)
     } else {
         EXPECT_FALSE(packages[0].selection); // nothing to select from, and no source paths in a release binary
     }
@@ -985,6 +987,26 @@ TEST(ResourceManifest, EmbeddedLibraryMatchesItsManifest) {
     EXPECT_FALSE(std::ranges::any_of(m->groups, [](const tools::ResourceGroup& g) {
         return std::ranges::any_of(g.files, [](const tools::SourceFile& f) { return f.path == "resources.lua"; });
     }));
+}
+
+// The Fluent skin's files (imlui.embedded.imlui_skin_fluent, in the target imlui_skin_fluent) come from its own
+// manifest, at imlui:/fonts/ like the library's fonts, and follow IMLUI_EMBED_RESOURCES as the library's do: only a
+// program that links the skin carries them.
+TEST(ResourceManifest, FluentSkinMatchesItsManifest) {
+    const auto packages = fluent::packages();
+    expectMatchesManifest(packages, fs::path{IMLUI_SOURCE_DIR} / "imlui/skin/fluent/resources.lua", libraryEmbedded,
+                          libraryPacked);
+    ASSERT_EQ(packages.size(), 1u);
+    EXPECT_EQ(packages[0].mountPoint, "imlui:/fonts/");
+    Resources res;
+    fluent::mount(res);
+    EXPECT_TRUE(res.exists("imlui:/fonts/Selawik-Regular.ttf"));
+    EXPECT_TRUE(res.exists("imlui:/fonts/FluentSystemIcons-Regular.codepoints"));
+    EXPECT_FALSE(res.exists("imlui:/fonts/Roboto-Regular.ttf")); // the library's
+    Resources library;
+    embedded::imlui::mount(library);
+    EXPECT_TRUE(library.exists("imlui:/fonts/Roboto-Regular.ttf"));
+    EXPECT_FALSE(library.exists("imlui:/fonts/Selawik-Regular.ttf"));
 }
 
 // imlui_add_resources(... EMBED ON) embeds whatever IMLUI_EMBED_RESOURCES says.

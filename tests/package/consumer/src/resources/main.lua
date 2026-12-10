@@ -2,6 +2,10 @@
 -- and the .pak built by imlui_add_pak are all mounted, then shows a window. An assert fails the run (exit code 1).
 assert(ui.resource.exists("imlui:/imlui.lua"), "imlui:/imlui.lua is missing")
 assert(ui.resource.exists("imlui:/fonts/Roboto-Regular.ttf"), "imlui:/fonts/ is missing")
+-- imlui_add_app without SKINS links every skin imlui ships: Fluent (imlui::skin_fluent), registered, with its fonts.
+local skins = ui.skins()
+assert(#skins == 2 and skins[1] == "fluent" and skins[2] == "material", table.concat(skins, ", "))
+assert(ui.resource.exists("imlui:/fonts/Selawik-Regular.ttf"), "imlui:/fonts/Selawik-Regular.ttf is missing")
 local greeting = assert(ui.resource.read("app:/pak/greeting.lua"))
 assert(greeting:find("consumer", 1, true), "app:/pak/greeting.lua has the wrong contents")
 -- The whole debug library only where the build of imlui's files says so (tests/package/run.cmake sets what to expect).

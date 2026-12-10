@@ -6,10 +6,11 @@
 #                 [PACKAGE <id>] [LABEL <text>] [ICON <png>] [NOTIFICATION_ICON <png or xml>]
 #                 [VERSION_CODE <n>] [VERSION_NAME <text>] [MIN_SDK <api>] [TARGET_SDK <api>]
 #                 [ACTIVITY <class>] [JAVA_SOURCES <file>...] [RES_DIR <dir>] [MANIFEST <file>]
-#                 [PERMISSIONS <name>...] [PWA] [BACKGROUND <#rrggbb>]
+#                 [PERMISSIONS <name>...] [SKINS <skin>...] [PWA] [BACKGROUND <#rrggbb>]
 #                 [KEYSTORE <file>] [KEY_ALIAS <alias>] [KEYSTORE_PASS <spec>] [KEY_PASS <spec>])
 #
-#     Creates <target> from <source>... and links imlui::imlui: an executable on the desktop; on Android (the
+#     Creates <target> from <source>... and links imlui::imlui and the add-on skins SKINS names (below): an
+#     executable on the desktop; on Android (the
 #     toolchain file cmake/toolchains/android-clang.cmake) a shared library named `main` (libmain.so, which
 #     ImluiActivity loads and whose `main` it calls), exporting only `main` and SDL's JNI_OnLoad (android/libmain.map),
 #     plus the target <target>_apk, which packages it into <runtime output dir>/<target>-<ABI>.apk (the runtime output
@@ -19,8 +20,8 @@
 #     signed with apksigner. Not built by `all`: `cmake --build <dir> --target <target>_apk` (<target>_run also
 #     installs and starts it, below). With IMLUI_ANDROID_ABI_BUILDS (below) also <target>_multi_apk, the same APK
 #     with several ABIs: <runtime output dir>/<target>.apk. Everything else (warnings, imlui_add_resources) the app adds as for any
-#     target. In a packed build (IMLUI_PACK_RESOURCES=ON) the .pak archives of <target> and of the library (their
-#     IMLUI_PAKS, ImluiResources.cmake) go into the APK's assets/, stored uncompressed, where defaultConfig() mounts
+#     target. In a packed build (IMLUI_PACK_RESOURCES=ON) the .pak archives of <target>, of the library and of the
+#     skins it chose (their IMLUI_PAKS, ImluiResources.cmake) go into the APK's assets/, stored uncompressed, where defaultConfig() mounts
 #     them in place (imlui_add_resources may come after this call).
 #     In a web build (cmake/toolchains/emscripten.cmake) <target> is the folder to publish, with LABEL as the page's
 #     title and ICON as its icon, and <target>_run opens it in the browser (cmake/ImluiWeb.cmake).
@@ -28,6 +29,12 @@
 #                     network. Needs a square ICON of 192 x 192 or more
 #       BACKGROUND    only for a web build: the color shown until the app draws, the page's and an installed app's
 #                     start screen's: the theme's background, #rrggbb (default: the browser's)
+#       SKINS         on every platform: the add-on skins the app links, with their code and their files
+#                     (imlui_set_skins, cmake/ImluiSkins.cmake): `all` (every skin declared: imlui's, then the app's
+#                     own declared with imlui_add_skin before this call), names (`fluent`), or `material` or nothing
+#                     (`SKINS ""`: Material only, which is always there). Default: the cache variable IMLUI_SKINS
+#                     (default `all`). In a packed Android build the chosen skins' archives go into the APK's assets
+#                     with the library's
 #     The options other than these, LABEL, ICON and PERMISSIONS only matter on Android, and all are checked everywhere:
 #       PACKAGE       the application id, e.g. org.example.app (required on Android)
 #       LABEL         the name under the launcher icon (default: <target>); a string resource, imlui_app_label,
@@ -115,7 +122,7 @@ set_property(GLOBAL PROPERTY IMLUI_ANDROID_APK_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/
 function(imlui_add_app target)
     set(one_value PACKAGE LABEL ICON NOTIFICATION_ICON VERSION_CODE VERSION_NAME MIN_SDK TARGET_SDK ACTIVITY RES_DIR
                   MANIFEST KEYSTORE KEY_ALIAS KEYSTORE_PASS KEY_PASS BACKGROUND)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "PWA" "${one_value}" "JAVA_SOURCES;PERMISSIONS")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "PWA" "${one_value}" "JAVA_SOURCES;PERMISSIONS;SKINS")
     set(caller "imlui_add_app(${target})")
     set(sources ${arg_UNPARSED_ARGUMENTS})
     if(NOT sources)
@@ -159,10 +166,18 @@ function(imlui_add_app target)
         list(APPEND permission_lines ${lines})
     endforeach()
     list(REMOVE_DUPLICATES permission_lines)
+    # SKINS: given (`SKINS ""` and `SKINS` alone mean Material only), else the build's IMLUI_SKINS. Checked now.
+    if(DEFINED arg_SKINS OR "SKINS" IN_LIST arg_KEYWORDS_MISSING_VALUES)
+        set(skins "${arg_SKINS}")
+    else()
+        set(skins "${IMLUI_SKINS}")
+    endif()
+    _imlui_resolve_skins(skin_names "${caller}" "${skins}")
 
     if(NOT ANDROID)
         add_executable(${target} ${sources})
         target_link_libraries(${target} PRIVATE imlui::imlui)
+        imlui_set_skins(${target} ${skin_names})
         _imlui_app_declare_permissions(${target} "${permissions}")
         if(EMSCRIPTEN)
             set(title ${target})
@@ -203,6 +218,7 @@ function(imlui_add_app target)
     # `main` and SDL's JNI_OnLoad in its dynamic symbols, nothing else.
     add_library(${target} SHARED ${sources})
     target_link_libraries(${target} PRIVATE imlui::imlui)
+    imlui_set_skins(${target} ${skin_names})
     set_target_properties(${target} PROPERTIES OUTPUT_NAME main LINK_DEPENDS ${android_dir}/libmain.map)
     target_link_options(${target} PRIVATE "LINKER:--version-script=${android_dir}/libmain.map")
     _imlui_app_declare_permissions(${target} "${permissions}")
@@ -386,15 +402,24 @@ function(imlui_add_app target)
     list(TRANSFORM all_java REPLACE "^(.*)$" "\"\\1\"" OUTPUT_VARIABLE quoted)
     list(JOIN quoted "\n" quoted)
     file(CONFIGURE OUTPUT ${work}/java_sources.txt CONTENT "${quoted}\n" @ONLY)
-    # The .pak archives for assets/ (packed builds): the app's and the library's, read at generate time, so
-    # imlui_add_resources may come after this call.
+    # The .pak archives for assets/ (packed builds): the app's, the library's and those of the skins it chose, read at
+    # generate time, so imlui_add_resources may come after this call.
     set(paks "$<TARGET_PROPERTY:${target},IMLUI_PAKS>")
-    if(TARGET imlui::imlui)
-        get_target_property(library imlui::imlui ALIASED_TARGET) # imlui's own build; an install embeds its files
-        if(library)
+    get_target_property(skin_targets ${target} _IMLUI_SKIN_TARGETS)
+    foreach(library imlui::imlui ${skin_targets})
+        if(NOT TARGET ${library})
+            continue()
+        endif()
+        # imlui's own build; an install embeds its files (and its skins')
+        get_target_property(aliased ${library} ALIASED_TARGET)
+        if(aliased)
+            set(library ${aliased})
+        endif()
+        get_target_property(imported ${library} IMPORTED)
+        if(NOT imported)
             list(APPEND paks "$<TARGET_PROPERTY:${library},IMLUI_PAKS>")
         endif()
-    endif()
+    endforeach()
     set(paks "$<REMOVE_DUPLICATES:${paks}>")
     file(GENERATE OUTPUT ${work}/assets.txt CONTENT "$<JOIN:${paks},\n>")
     set(common -DJAVA_HOME=${JAVA_HOME} -DWORK=${work} -DANDROID_JAR=${android_jar} -DBUILD_TOOLS=${build_tools}

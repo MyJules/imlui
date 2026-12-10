@@ -68,6 +68,7 @@ import imlui.runtime.frame_request;
 import imlui.runtime.main_timers;
 import imlui.runtime.owned_windows;
 import imlui.runtime.safe_area;
+import imlui.skin.linked;
 import imlui.runtime.touch_scroll;
 import imlui.input.drop_input;
 import imlui.input.keyboard;
@@ -98,9 +99,9 @@ public:
         /// like the Engine does; types registered afterwards replace built-ins of the same name.
         bool builtins = false;
         /// Mounts the library's files (imlui:/ and imlui:/fonts/) into the harness's resources, before the fonts
-        /// load. Unset: the library's packages and the UI test library's (imlui.embedded.imlui and
-        /// imlui.embedded.imlui_testing, `mount()`: their source folders in a dev build, the embedded copies
-        /// otherwise).
+        /// load. Unset: the library's packages, the linked skins' (mountLinkedSkins(): Fluent's fonts) and the UI
+        /// test library's (imlui.embedded.imlui and imlui.embedded.imlui_testing, `mount()`: their source folders
+        /// in a dev build, the embedded copies otherwise).
         std::function<void(Resources&)> mountLibrary{};
         /// Gives the test scripts the whole Lua `debug` library (NativeHooks::fullDebug, as
         /// EngineConfig::fullDebugLibrary does for an app); without it they get debug.traceback alone, as shipped. For
@@ -288,6 +289,7 @@ HeadlessFrame::HeadlessFrame(Options options) : m_options{std::move(options)} {
         m_options.mountLibrary(m_resources);
     } else {
         embedded::imlui::mount(m_resources);
+        mountLinkedSkins(m_resources);
         embedded::imlui_testing::mount(m_resources);
     }
     setSystemFontsEnabled(m_options.systemFonts);

@@ -2398,8 +2398,10 @@ design.
 
 ### Adding a design
 
-imlui ships two designs, `"material"` and `"fluent"`. A third is added from outside the library: a `Design` (data)
-and a `Skin` subclass (drawing), registered together under one name. The worked example is the **test skin
+imlui ships two designs, `"material"` (part of the library) and `"fluent"` (an add-on skin, linked by the apps that
+choose it: [Designs](theming.md#designs)). A third is added from outside the library: a `Design` (data) and a `Skin`
+subclass (drawing), registered together under one name, by the app's code or, packaged as an add-on, by the build
+(step 5). The worked example is the **test skin
 `"flat"`**, `tests/example_skin/flat_skin.cppm` (module `example.flat_skin`, about 400 lines with its comments): it
 exists to check that a design can be added through the public API alone. It imports only `std`, `imgui` and
 `imlui`, its CMake target (`imlui_example_skin`) links only `imlui`, and only the tests register it
@@ -2428,10 +2430,11 @@ A design with only a `Design` and no overrides already looks different: every Ma
   overrides applied, so a radio button or a text field, which "flat" doesn't draw, is square and compact too.
 - `typeScale`: `material::typeScale()` with Body Medium and Label Large at 13dp and Label Large in Regular. Index it by
   `TextStyle` (`d.typeScale[static_cast<std::size_t>(TextStyle::BodyMedium)]`).
-- `regularFont`, `mediumFont`: resource names of the faces; the example uses the bundled Selawik
-  (`imlui:/fonts/...`), an app names its own (`app:/fonts/...`).
-- `icons`: an `IconSet` mapping six Material names (`close` -> `dismiss`, `check` -> `checkmark`, ...) to the bundled
-  Fluent icon font at its 20px design size (`sizes = {20}`: the font's names end in `_20`). Every name it leaves out
+- `regularFont`, `mediumFont`: resource names of the faces; the example uses Selawik (`imlui:/fonts/...`), which the
+  Fluent skin carries, so it is there only in a program that links Fluent (the tests link every skin); a design of
+  your own names files it carries itself (`app:/fonts/...`, or its own manifest, step 5).
+- `icons`: an `IconSet` mapping six Material names (`close` -> `dismiss`, `check` -> `checkmark`, ...) to the Fluent
+  skin's icon font at its 20px design size (`sizes = {20}`: the font's names end in `_20`). Every name it leaves out
   stays Material Icons. Keep one `shared_ptr` (a function-local static) so each theme applied reuses it.
 - `imguiStyle(theme, style)`: `material::applyImGuiStyle(t, st)`, then every rounding 0 and 1px window, popup and frame
   borders, so scrollbars, popups and trees match.
@@ -2493,6 +2496,44 @@ import imlui.test.skin_conformance;
 const bool flatInConformanceSuite = imlui::test::addConformanceSkin(
     {.name = "flat", .design = example::flatDesign(), .factory = example::makeFlatSkin});
 ```
+
+**5. Ship it as an add-on skin** (optional). Registered by the app's code as in step 3, the design is part of that
+app. To offer it to several apps as Fluent is offered, chosen in their CMake and carrying its own fonts only into the
+apps that choose it, make it a target of its own the way `src/imlui/skin/fluent/CMakeLists.txt` does
+([Add-on skins](architecture.md#add-on-skins)):
+
+```cpp
+// flat_linked.cppm: what a program that links the skin lists (imlui.skin.linked)
+export module example.flat_skin.linked;
+
+import std;
+import imlui;
+
+export namespace example {
+void addFlatSkin();                                       // registerSkin("flat", flatDesign(), makeFlatSkin)
+std::vector<imlui::ResourcePackage> flatPackages();       // imlui::embedded::flat::packages(), or {}
+void mountFlat(imlui::Resources& resources);              // imlui::embedded::flat::mount(resources)
+inline constexpr imlui::LinkedSkin flatSkin{.name = "flat", .add = &addFlatSkin, .packages = &flatPackages,
+                                           .mount = &mountFlat};
+} // namespace example
+```
+
+```cmake
+add_library(flat_skin STATIC)
+target_sources(flat_skin PUBLIC FILE_SET CXX_MODULES FILES flat_skin.cppm flat_linked.cppm)
+target_sources(flat_skin PRIVATE flat_linked.cpp) # the definitions, importing imlui.embedded.flat
+target_link_libraries(flat_skin PUBLIC imlui::imlui)
+imlui_add_resources(flat_skin resources.lua NAME flat PRIVATE) # its fonts, e.g. at app:/flat/ or flat:/
+imlui_add_skin(flat TARGET flat_skin MODULE example.flat_skin.linked ENTRY example::flatSkin)
+
+imlui_add_app(my_app main.cpp SKINS fluent flat) # or `all`: every skin declared so far
+```
+
+The build then generates the app's list of linked skins with `example::flatSkin` in it, the registry registers
+"flat" before `main()` (`add` is called during static initialization: build the design from constants and
+function-local statics, as `flatDesign()` does), `defaultConfig()` mounts its packages, and `skins()` lists it. An
+app that doesn't name it links none of its code or files. The definitions of `flat_linked.cppm`'s functions go in an
+implementation unit, as Fluent's `linked.cpp`, when they import the generated `imlui.embedded.*` module privately.
 
 **Pitfalls.**
 

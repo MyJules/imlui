@@ -48,9 +48,9 @@ module globs (`*.cppm`) don't see the scripts.
 
 ### 1. Adding imlui to your project
 
-Every way gives the app the same names: the target `imlui::imlui`, the helpers `imlui_add_app`, `imlui_add_resources`,
-`imlui_add_pak`, `imlui_set_warnings` and `imlui_set_hardening`, and the options `IMLUI_DEV_PATHS` and
-`IMLUI_EMBED_RESOURCES` (table below). The top-level `CMakeLists.txt` starts the same way in all three:
+Every way gives the app the same names: the targets `imlui::imlui` and `imlui::skin_fluent`, the helpers
+`imlui_add_app`, `imlui_add_resources`, `imlui_add_pak`, `imlui_set_skins`, `imlui_add_skin`, `imlui_set_warnings` and
+`imlui_set_hardening`, and the options `IMLUI_DEV_PATHS`, `IMLUI_EMBED_RESOURCES` and `IMLUI_SKINS` (table below). The top-level `CMakeLists.txt` starts the same way in all three:
 
 ```cmake
 cmake_minimum_required(VERSION 4.5)
@@ -141,7 +141,10 @@ the install either way.
 | What | Notes |
 |---|---|
 | target `imlui::imlui` | The library, with its C++20 modules (`import imlui;`, also `imgui` and the other wrappers) and its own embedded files (the Lua DSL, `src/resources/imlui.lua` and its parts in `src/resources/imlui/_dsl/`, the fonts). Linking it is enough, also for modules that `import imgui;`. In Debug it adds `-ftrapv` to the targets that link it: a BMI records that setting, and clang refuses to import a module built with a different one. As a subproject the target is also called `imlui`. |
-| `imlui_add_app(<target> <source>... [PACKAGE <id>] [LABEL <text>] ...)` | Creates `<target>` and links `imlui::imlui`: an executable, or on Android `libmain.so` and the target `<target>_apk` that packages the APK ([Your first Android app](#your-first-android-app)). The same `CMakeLists.txt` builds both. |
+| `imlui_add_app(<target> <source>... [PACKAGE <id>] [LABEL <text>] [SKINS <skin>...] ...)` | Creates `<target>` and links `imlui::imlui` and the skins `SKINS` names: an executable, or on Android `libmain.so` and the target `<target>_apk` that packages the APK ([Your first Android app](#your-first-android-app)). The same `CMakeLists.txt` builds both. |
+| `imlui_set_skins(<target> [<skin>...])` | The add-on skins program `<target>` links ([Designs](theming.md#designs)): `fluent`, `all` (every skin declared), or `material` or nothing for Material only, which is always there. `imlui_add_app` calls it with its `SKINS` (default: `IMLUI_SKINS`); call it yourself for a target made with `add_executable`, which otherwise links every skin imlui ships. Once per target. |
+| `imlui_add_skin(<name> TARGET <target> MODULE <module> ENTRY <expression>)` | Declares an add-on skin of your own, which `SKINS` and `imlui_set_skins` then accept by name ([Adding a design](extending.md#adding-a-design)). imlui declares `fluent`. |
+| target `imlui::skin_fluent` | The Fluent skin (`import imlui.skin.fluent;`: `FluentSkin`, `fluent::design()`) and its fonts. Linked by the programs that choose it; link it yourself only to name Fluent's C++ API in a library of yours. |
 | `imlui_add_resources(<target> <manifest> [NAME <name>] [EMBED ON\|OFF] [DEV_PATHS ON\|OFF] [PACK ON\|OFF])` | Embeds the files a manifest lists into `<target>` as module `imlui.embedded.<name>` ([Shipping an app](#shipping-an-app)); in dev builds it only records their folders ([Dev and ship builds](#dev-and-ship-builds)); in a packed build it writes them to `<name>.pak` next to the executables instead (in an Android app's APK, `imlui_add_app` puts it into `assets/`). `EMBED`, `DEV_PATHS` and `PACK` override `IMLUI_EMBED_RESOURCES`, `IMLUI_DEV_PATHS` and `IMLUI_PACK_RESOURCES` for this call. On Windows it also compiles the file icon (Explorer, a pinned task bar button) into an executable `<target>`: imlui's own unless `imlui_add_app`'s `ICON` or `imlui_set_app_icon` says otherwise. |
 | `imlui_set_app_icon(<target> <file.ico>\|NONE)` | The `.ico` compiled into executable `<target>` on Windows instead of imlui's own or `imlui_add_app`'s `ICON` (before or after `imlui_add_resources`, after `imlui_add_app`; e.g. a multi-size `.ico` drawn for small sizes); `NONE` compiles none in, for an app whose own `.rc` has an icon (id 1 would clash). Does nothing elsewhere. The window's own icon is the root's [`icon`](elements.md#applicationwindow) prop. |
 | `imlui_add_pak(<name> <manifest> [OUTPUT <file>])` | A target that builds a `.pak` archive (default: `<name>.pak` in `CMAKE_RUNTIME_OUTPUT_DIRECTORY`). |
@@ -150,6 +153,7 @@ the install either way.
 | option `IMLUI_DEV_PATHS` (default `ON`) | Dev builds bake each embedded group's source folder in, for hot reload; `OFF` for a build you ship ([Dev and ship builds](#dev-and-ship-builds)). Applies to the app's `imlui_add_resources` calls, and as a subproject to the library's own files too. |
 | option `IMLUI_DEV_PATHS_RELEASE_OK` (default `OFF`) | Silences the configure warning about `IMLUI_DEV_PATHS=ON` in a `Release` or `MinSizeRel` build ([Dev and ship builds](#dev-and-ship-builds)). |
 | option `IMLUI_EMBED_RESOURCES` (default: `OFF` with `IMLUI_DEV_PATHS` or `IMLUI_PACK_RESOURCES`, else `ON`) | Whether `imlui_add_resources` embeds the files: `OFF` in dev builds, so editing a resource needs no build; `ON` for a build you ship. `OFF` needs `IMLUI_DEV_PATHS=ON` or `IMLUI_PACK_RESOURCES=ON`. |
+| cache variable `IMLUI_SKINS` (default `all`) | The skins `imlui_add_app` links when a call gives no `SKINS`: `all`, names (`fluent`), or `material` (Material only). Programs made with `add_executable` and imlui's own tests don't follow it. |
 | option `IMLUI_PACK_RESOURCES` (default `OFF`) | Ship the files as `.pak` archives next to the executables instead of embedding them ([Dev and ship builds](#dev-and-ship-builds)). As a subproject, the library's own files too (`imlui.pak`). |
 | option `IMLUI_LTO` (default `OFF`) | Link-time optimization (clang's ThinLTO) of imlui, its vendored libraries and every target that links `imlui::imlui`: faster frames (about 17% in two of imlui-bench's scenes) for a slower build. For a `Release` build. Needs lld. Untested on other systems. Leave it `OFF` for an imlui you install: its libraries would only link with the same clang. |
 | cache variables `IMLUI_HOST_TOOLS_DIR`, `IMLUI_HOST_TOOLS_BUILD_DIR`, `IMLUI_HOST_C_COMPILER`, `IMLUI_HOST_CXX_COMPILER` | Cross-compiling: where the build-machine copies of the resource tools come from ([Android](#android)). |
@@ -195,7 +199,10 @@ imlui_add_resources(my_app resources/resources.lua NAME my_app)  # generates mod
 ```
 
 `imlui_add_app(my_app main.cpp ...)` may stand for the first and third lines: the same executable, and on Android an
-APK ([Your first Android app](#your-first-android-app)).
+APK ([Your first Android app](#your-first-android-app)). Either way the app links every skin imlui ships, Material and
+Fluent; an app that draws with Material alone says so, and carries neither Fluent's code nor its fonts:
+`imlui_add_app(my_app main.cpp SKINS material)`, or `imlui_set_skins(my_app material)` after `add_executable`
+([Designs](theming.md#designs)).
 
 ### 3. main.cpp
 
@@ -602,7 +609,7 @@ imlui_add_app(<target> <source>...
               [PACKAGE <id>] [LABEL <text>] [ICON <png>] [NOTIFICATION_ICON <png or xml>]
               [VERSION_CODE <n>] [VERSION_NAME <text>] [MIN_SDK <api>] [TARGET_SDK <api>]
               [ACTIVITY <class>] [JAVA_SOURCES <file>...] [RES_DIR <dir>] [MANIFEST <file>]
-              [PERMISSIONS <name>...]
+              [PERMISSIONS <name>...] [SKINS <skin>...]
               [KEYSTORE <file>] [KEY_ALIAS <alias>] [KEYSTORE_PASS <spec>] [KEY_PASS <spec>])
 ```
 
@@ -620,6 +627,7 @@ imlui_add_app(<target> <source>...
 | `RES_DIR` | The app's own Android resources (a `res/` folder), over imlui's: a file of the same name and configuration replaces imlui's (the theme `ImluiTheme`, the icon, the label). |
 | `MANIFEST` | The app's own `AndroidManifest.xml` template instead of imlui's (`android/AndroidManifest.xml.in`), configured the same way (`@IMLUI_APK_PACKAGE@`, `@IMLUI_APK_ACTIVITY@`, `@IMLUI_APK_PERMISSIONS@`): for intent filters, other activities, manifest entries `PERMISSIONS` doesn't write. With `PERMISSIONS`, the template must have `@IMLUI_APK_PERMISSIONS@` on a line of its own inside `<manifest>` (the configure stops otherwise). |
 | `PERMISSIONS` | The permissions the app may ask for at run time (see [Permissions](#permissions), below): `camera`, `microphone`, `location`, `notifications`, `photos`, `contacts`, `bluetooth`, `internet`, or a permission's full name (`android.permission.VIBRATE`), passed through. Any other name stops the configure. Unlike the other Android options it matters on every platform. |
+| `SKINS` | The add-on skins the app links, with their code and their fonts (`imlui_set_skins`): `all`, `fluent`, or `material` (or `SKINS ""`) for Material only. Default: `IMLUI_SKINS` (`all`). Like `PERMISSIONS` it matters on every platform; on Android a skin left out keeps `libmain.so` and the APK smaller. See [Designs](theming.md#designs). |
 | `KEYSTORE`, `KEY_ALIAS`, `KEYSTORE_PASS`, `KEY_PASS` | Sign with this keystore instead of the debug one. The passwords in apksigner's forms (`pass:<text>`, `env:<variable>`, `file:<file>`; prefer `env:`: the command line is in the build files); without them apksigner asks. |
 
 The tools are found at configure time and cached: the SDK from `ANDROID_HOME` (`-D`, or the environment's
@@ -690,13 +698,14 @@ all three).
 **Resources.** Embedded by default (`IMLUI_DEV_PATHS` is `OFF` when cross-compiling), so `libmain.so` carries them.
 A packed build (`-DIMLUI_PACK_RESOURCES=ON -DIMLUI_EMBED_RESOURCES=OFF`, as the desktop's `clang-pak` preset) keeps
 them out of the library: `imlui_add_app` puts the `.pak` archives of the app's target (its `imlui_add_resources`
-calls, which may come before or after `imlui_add_app`) and the library's `imlui.pak` into the APK's `assets/`,
+calls, which may come before or after `imlui_add_app`), the library's `imlui.pak` and those of the skins it chose
+(`imlui_skin_fluent.pak`) into the APK's `assets/`,
 stored uncompressed like `libmain.so`. On Android the executable is the system's app process, so there is nothing
 next to it: `defaultConfig()` mounts every `*.pak` at the root of the APK's assets instead (`mountAssetPaks`, in file
 name order, where the desktop mounts those next to the executable), and a packed module's `mount()` opens its
 `<name>.pak` there. The archives are used in place (`AAssetManager`, `AAsset_getBuffer`: an asset stored
 uncompressed is mapped from the APK, not read into memory). Only the archives `imlui_add_resources` packs for the
-app's target and the library go in: there is no option yet for other assets.
+app's target, the library and its chosen skins go in: there is no option yet for other assets.
 
 #### Permissions
 

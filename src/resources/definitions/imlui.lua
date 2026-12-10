@@ -737,6 +737,11 @@ function color.resolve(c) end
 ---@return boolean
 function isDark() end
 
+---The registered skin names, sorted: what `theme { design = ... }` accepts. "material" always, the add-on skins the
+---app links ("fluent" unless its build chose otherwise: imlui_add_app's SKINS) and the app's own.
+---@return string[]
+function skins() end
+
 -------------------------------------------------------------------------------
 -- Timers and frames
 -------------------------------------------------------------------------------
@@ -1059,6 +1064,7 @@ function culling() end
 ---@field schemeFor fun(t: table): Scheme
 ---@field scheme fun(): Scheme
 ---@field isDark fun(): boolean
+---@field skins fun(): string[]
 ---@field systemColors fun(): SystemColors
 ---@field injectSystemColors fun(t: SystemColors): boolean Sets the system colors as the OS would (UI tests, tools); when they changed, a theme that follows them is made again. Returns whether they changed.
 ---@field dateLocale fun(t?: DateLocale): DateLocale?
@@ -1218,6 +1224,7 @@ ui.themeState = themeState
 ui.dateLocale = dateLocale
 ui.color = color
 ui.isDark = isDark
+ui.skins = skins
 ui.setTimeout = setTimeout
 ui.setInterval = setInterval
 ui.clearTimer = clearTimer

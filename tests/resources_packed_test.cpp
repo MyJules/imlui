@@ -55,19 +55,21 @@ constexpr bool libraryPacked = true;
 constexpr bool libraryPacked = false;
 #endif
 
-/// The mounts defaultConfig() makes for the library's files: its two packages, or the one imlui.pak.
-constexpr std::size_t libraryMounts = libraryPacked ? 1 : 2;
+/// The mounts defaultConfig() makes for the library's files and the linked skins' (the tests link every skin imlui
+/// ships: Fluent): the library's two packages and Fluent's one, or the archives imlui.pak and imlui_skin_fluent.pak.
+constexpr std::size_t libraryMounts = libraryPacked ? 2 : 3;
 
-/// Copies the library's imlui.pak (next to the test executable) into `folder`, as shipping a packed build
-/// (IMLUI_PACK_RESOURCES=ON) puts it next to the app; nothing in other builds, whose library files are embedded or in
-/// their source folders.
+/// Copies the library's imlui.pak and the Fluent skin's imlui_skin_fluent.pak (next to the test executable) into
+/// `folder`, as shipping a packed build (IMLUI_PACK_RESOURCES=ON) puts them next to the app; nothing in other builds,
+/// whose library files are embedded or in their source folders.
 void shipLibraryTo(const std::filesystem::path& folder) {
     if (!libraryPacked) return;
     const std::optional<std::filesystem::path> self = platform::executablePath();
     ASSERT_TRUE(self);
     std::filesystem::create_directories(folder);
-    std::filesystem::copy_file(self->parent_path() / "imlui.pak", folder / "imlui.pak",
-                               std::filesystem::copy_options::overwrite_existing);
+    for (const std::string_view pak : {"imlui.pak", "imlui_skin_fluent.pak"})
+        std::filesystem::copy_file(self->parent_path() / pak, folder / pak,
+                                   std::filesystem::copy_options::overwrite_existing);
 }
 
 /// How the origin of a library file starts: `embedded 'imlui (imlui:/fonts/)'`, `pak '` or `directory '`.
@@ -871,7 +873,8 @@ TEST(DefaultConfig, ReleaseRunsFromEmbeddedDataAlone) {
     // Not embedded (dev builds), the library's source folders are its only copy, mounted despite IMLUI_DEV_PATHS=0.
     EXPECT_TRUE(cfg.resources.origin("imlui:/imlui.lua").starts_with(libraryOrigin("imlui:/")));
     EXPECT_TRUE(cfg.resources.origin("imlui:/fonts/Roboto-Regular.ttf").starts_with(libraryOrigin("imlui:/fonts/")));
-    EXPECT_EQ(cfg.resources.describe().size(), libraryMounts + 1); // the library and the app: no folders
+    EXPECT_TRUE(cfg.resources.exists("imlui:/fonts/Selawik-Regular.ttf")); // the linked Fluent skin's
+    EXPECT_EQ(cfg.resources.describe().size(), libraryMounts + 1); // the library, its skins and the app: no folders
 
     // No app package: the library alone, and the entry is still app:/main.lua (reported missing by the Engine).
     const EngineConfig bare = defaultConfig(1, argv);
@@ -1026,7 +1029,7 @@ TEST(DefaultConfig, CombinesThePackagesOfSeveralModules) {
     const EngineConfig cfg = defaultConfig(1, argv, {app, plugin});
     EXPECT_EQ(text(cfg.resources.read("app:/main.lua")), "return Text { text = 'embedded app' }");
     EXPECT_EQ(text(cfg.resources.read("plugin:/charts/chart.lua")), "-- chart");
-    EXPECT_EQ(cfg.resources.describe().size(), libraryMounts + 2); // the library, the app, the plugin
+    EXPECT_EQ(cfg.resources.describe().size(), libraryMounts + 2); // the library and its skins, the app, the plugin
 }
 
 TEST(DefaultConfig, ArchivesThenPrefixFoldersOverrideEmbeddedFiles) {
@@ -1057,7 +1060,7 @@ TEST(DefaultConfig, ArchivesThenPrefixFoldersOverrideEmbeddedFiles) {
     EXPECT_EQ(text(res.read("app:/main.lua")), "return Text { text = 'embedded app' }");
     EXPECT_EQ(text(res.read("app:/data.txt")), "b.pak");
     EXPECT_EQ(text(res.read("app:/pak.txt")), "loose");
-    // the library, the embedded app, two archives, two folders
+    // the library and its skins, the embedded app, two archives, two folders
     EXPECT_EQ(res.describe().size(), libraryMounts + 5);
 }
 
