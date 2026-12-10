@@ -802,11 +802,13 @@ type.property("series", &Plot::series, &Plot::setSeries); // const Series& serie
 Plot { series = { label = "cpu", points = { { x = 0, y = 1 }, { x = 1, y = 3 } }, quality = "low" } }
 ```
 
-- `EnumNames<E>::values` lists `{value, "name"}` pairs. A value may have several names: each reads as it, and it
-  pushes the first, so list the canonical name first and an alias (an older spelling) after it. An optional `name`
-  makes the enum an `---@alias` in the [Lua definitions](#editor-support-lua-definitions) and leads its errors
-  (`Quality ('low'|'high') expected, got string "medium"`; without one, `'low'|'high' expected, ...`); an optional
-  `doc` is its hover text there.
+- `EnumNames<E>::values` lists `{value, "name"}` pairs. A value may have several names: each reads as it, and it pushes
+  the first, so list the canonical name first and an alias (an older spelling) after it. An alias that should no longer
+  be offered goes in an optional `aliases` list of the same shape instead: it reads, but isn't pushed, listed in the
+  definitions nor named in an error (the theme's `preset = "material"`, the old name of `"design"`). An optional `name`
+  makes the enum an `---@alias` in the [Lua definitions](#editor-support-lua-definitions) and leads its errors (`Quality
+  ('low'|'high') expected, got string "medium"`; without one, `'low'|'high' expected, ...`); an optional `doc` is its
+  hover text there.
 - The built-in elements use the same traits: their enums' names are in `imlui.ui.enum_names` (`imlui::ButtonVariant`
   is `ButtonVariant`, ...), so a property of yours can take one of them too (`type.property("variant", ...)` with a
   `ButtonVariant` getter and setter).
@@ -2344,7 +2346,7 @@ imlui::Design squareDesign() {
     imlui::addIconPack({.name = "square",
                         .font = "app:/fonts/MyIcons.ttf",
                         .codepoints = "app:/fonts/MyIcons.codepoints"}); // "name hex" per line, its own names
-    // ImGui's own style under the "material" preset: start from Material's, then change it.
+    // ImGui's own style under the "design" preset: start from Material's, then change it.
     d.imguiStyle = [](const imlui::Theme& t, ImGuiStyle& st) {
         imlui::material::applyImGuiStyle(t, st);
         st.ScrollbarRounding = 0.0f;
@@ -2523,18 +2525,18 @@ its entry, an `imlui::LinkedSkin`, and optionally its implementation units (`*.c
 
 ```cpp
 // skins/flat/linked.cppm: what a program that links the skin lists (imlui.skin.linked)
-export module imlui.skin.flat.linked;
+export module flat.skin;
 
 import std;
 import imlui;
 
-export namespace imlui::flat {
+export namespace flat {
 void addSkin();                                     // registerSkin("flat", flatDesign(), makeFlatSkin)
 std::vector<imlui::ResourcePackage> packages();     // imlui::embedded::imlui_skin_flat::packages()
 void mount(imlui::Resources& resources);            // imlui::embedded::imlui_skin_flat::mount(resources)
 inline constexpr imlui::LinkedSkin linkedSkin{.name = "flat", .add = &addSkin, .packages = &packages,
                                               .mount = &mount};
-} // namespace imlui::flat
+} // namespace flat
 ```
 
 ```cmake
@@ -2549,8 +2551,9 @@ imlui_add_ui_tests(my_app_uitests SKINS flat fluent) # its UI tests draw with th
 
 `imlui_skin(<name>)` makes the targets `imlui_skin_<name>_core` (the modules) and `imlui_skin_<name>` (what a program
 that chooses it links: the `.cpp` files and the files, embedded as `imlui.embedded.imlui_skin_<name>` or packed into
-`imlui_skin_<name>.pak`), and declares the skin with the defaults `MODULE imlui.skin.<name>.linked` and
-`ENTRY imlui::<name>::linkedSkin`. Each can be named instead: `TARGET`, `MODULE`, `ENTRY` (an entry in your own
+`imlui_skin_<name>.pak`), and declares the skin with the defaults `MODULE <name>.skin` and `ENTRY ::<name>::linkedSkin`
+(an app's skin: the module `flat.skin`, the entry `flat::linkedSkin`; imlui's own skins are `imlui.skin.<name>.linked`
+and `imlui::<name>::linkedSkin`). Each can be named instead: `TARGET`, `MODULE`, `ENTRY` (an entry in another
 namespace: `MODULE example.flat_skin.linked ENTRY example::flatSkin`), `RESOURCES` (another manifest) and `BASE_DIR`
 (the folder the module file set is relative to; default the skin's folder). A skin with neither `.cpp` files nor
 `resources.lua` is one target, with `packages` and `mount` left null in its entry (the package test's
@@ -2569,7 +2572,7 @@ archives), so a `MaterialSkin` subclass draws with Roboto even when the program 
 designs aren't registered, so `material` isn't a design such a program offers. Link the base skin when you declare
 yours (`LINKS`), not later with `target_link_libraries`, so the program sees it.
 
-The build then generates the app's list of linked skins with `imlui::flat::linkedSkin` in it, the registry registers
+The build then generates the app's list of linked skins with `flat::linkedSkin` in it, the registry registers
 "flat" before `main()` (`add` is called during static initialization: build the design from constants and
 function-local statics, as `flatDesign()` does), `defaultConfig()` mounts its packages, and `skins()` lists it. An
 app that doesn't name it links none of its code or files; listed first, it is the app's default design. A skin
@@ -2621,7 +2624,8 @@ There are two ways to add one:
   example:
 
 ```cpp
-// mine_linked.cppm: what a program that links the pack lists (imlui.theme.linked_icons)
+// mine_linked.cppm: what a program that links the pack lists (imlui.theme.linked_icons), under names of the app's own
+// rather than the defaults (mine.icons, ::mine::linkedIconPack)
 export module example.icons.mine.linked;
 
 import std;
@@ -2644,10 +2648,10 @@ imlui_icon_pack(mine DIR icons/mine MODULE example.icons.mine.linked ENTRY examp
 imlui_add_app(my_app main.cpp SKINS fluent ICONS mine) # Fluent's pack, then this one
 ```
 
-Its defaults are the target `imlui_icons_<name>`, the module `imlui.icons.<name>.linked` and the entry
-`imlui::<name>_icons::linkedIconPack`; the files are embedded as `imlui.embedded.imlui_icons_<name>`. A pack built some
-other way is declared with the lower-level `imlui_add_icon_pack(<name> TARGET <target> MODULE <module> ENTRY
-<expression>)`, which `imlui_icon_pack` calls.
+Its defaults are the target `imlui_icons_<name>`, the module `<name>.icons` and the entry `::<name>::linkedIconPack`
+(imlui's own packs: `imlui.icons.<name>.linked` and `imlui::<name>_icons::linkedIconPack`); the files are embedded as
+`imlui.embedded.imlui_icons_<name>`. A pack built some other way is declared with the lower-level
+`imlui_add_icon_pack(<name> TARGET <target> MODULE <module> ENTRY <expression>)`, which `imlui_icon_pack` calls.
 
 The build adds the pack to the app's generated list of linked packs (`linkedIconPacks()`, in the order the program names
 them: its skins' packs in the skins' order, then its `ICONS`), `defaultConfig()` mounts its files, and `iconPacks()`

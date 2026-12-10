@@ -1999,7 +1999,7 @@ skins](#add-on-skins)). The tokens (`imlui.theme.skin_tokens`) live in the theme
 | `typeScale` | `applyPendingTheme()` → `useTypeScale` (`imlui.theme.typography`; `TypeScale` is the array of `TextStyleInfo`) | `material::typeScale()` | `baseTypeScale()`: every style 16dp Regular |
 | `regularFont`, `mediumFont` | `designFonts(theme)`: the faces the theme's `fonts` leaves unset; the default design's are the font library's built-in faces | `material::regularFont`, `mediumFont`: `imlui:/fonts/Roboto-Regular.ttf`, `Roboto-Medium.ttf` (the skin's files) | empty: the built-in faces |
 | `iconPack` | `applyPendingTheme()` → `useIconPack` (`imlui.theme.icons`): the pack a plain icon name tries first | `"material"` | empty: the linked packs in their order |
-| `imguiStyle(theme, style)` | `applyNow()` under the `"material"` preset | `material::applyImGuiStyle`: `applySchemeStyle` + the tokens | `applySchemeStyle` |
+| `imguiStyle(theme, style)` | `applyNow()` under the `"design"` preset | `material::applyImGuiStyle`: `applySchemeStyle` + the tokens | `applySchemeStyle` |
 
 Every design sets its data; none is "empty means Material". What stays in the theme layer is design-neutral
 machinery: the types (`Design`, `SkinTokens` and its token table, `TypeScale`/`TextStyleInfo`, `IconPack`), the
@@ -2176,7 +2176,9 @@ out of `imlui_core`'s glob. Each folder's `CMakeLists.txt` is one line: `imlui_s
 
 These mirror the library's own `imlui_core` / `imlui` / `imlui_files_install`: one compiled set of modules, two
 variants of the files. A skin with no `.cpp` and no `resources.lua` is the one target `imlui_skin_<name>`. The
-declaration's defaults are `MODULE imlui.skin.<name>.linked` and `ENTRY imlui::<name>::linkedSkin`; `TARGET`,
+declaration's defaults are `MODULE imlui.skin.<name>.linked` and `ENTRY imlui::<name>::linkedSkin` for imlui's own
+skins, `MODULE <name>.skin` and `ENTRY ::<name>::linkedSkin` for an app's (an icon pack's: `imlui.icons.<name>.linked`
+and `imlui::<name>_icons::linkedIconPack`, an app's `<name>.icons` and `::<name>::linkedIconPack`); `TARGET`,
 `MODULE`, `ENTRY`, `RESOURCES` and `BASE_DIR` (the folder the module file set is relative to: `src/` for imlui's own,
 as installed; the skin's folder for an app's) override them. An app names its folder: `imlui_skin(plain DIR src/skin
 ICONS material LINKS imlui::skin_material)` (the package test's consumer, `tests/package/consumer/`), a skin deriving

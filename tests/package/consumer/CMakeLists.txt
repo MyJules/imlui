@@ -112,9 +112,8 @@ target_link_libraries(consumer_fluent PRIVATE imlui::imlui)
 target_compile_definitions(consumer_fluent PRIVATE CONSUMER_FLUENT_ONLY=1)
 imlui_set_skins(consumer_fluent fluent)
 
-# The app's own skin, in its own folder: one line (the module imlui.skin.plain.linked and the entry
-# imlui::plain::linkedSkin are inferred from the name), linking the Material skin it derives from, drawing with
-# Material's icon pack.
+# The app's own skin, in its own folder: one line (the module plain.skin and the entry ::plain::linkedSkin are inferred
+# from the name), linking the Material skin it derives from, drawing with Material's icon pack.
 imlui_skin(plain DIR src/skin ICONS material LINKS imlui::skin_material)
 add_executable(consumer_plain skins_check.cpp)
 target_link_libraries(consumer_plain PRIVATE imlui::imlui)

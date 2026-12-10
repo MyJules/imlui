@@ -241,12 +241,17 @@ struct imlui::EnumNames<imlui::Align> {
 template <>
 struct imlui::EnumNames<imlui::ThemePreset> {
     static constexpr std::string_view name = "ThemePreset";
-    static constexpr std::string_view doc = "How ImGui's own style is set: from the scheme, or a stock ImGui style.";
+    static constexpr std::string_view doc =
+        "How ImGui's own style is set: from the design and the scheme, or a stock ImGui style.";
     static constexpr std::pair<imlui::ThemePreset, std::string_view> values[] = {
-        {imlui::ThemePreset::Material, "material"},
+        {imlui::ThemePreset::Design, "design"},
         {imlui::ThemePreset::ImguiDark, "imgui-dark"},
         {imlui::ThemePreset::ImguiLight, "imgui-light"},
         {imlui::ThemePreset::ImguiClassic, "imgui-classic"},
+    };
+    /// The preset's name before the designs were add-ons, still read.
+    static constexpr std::pair<imlui::ThemePreset, std::string_view> aliases[] = {
+        {imlui::ThemePreset::Design, "material"},
     };
 };
 

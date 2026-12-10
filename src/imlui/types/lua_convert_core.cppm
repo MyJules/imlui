@@ -208,7 +208,9 @@ constexpr LuaTypes::Describe luaTypeDescriber() {
 ///                                                                          {Quality::High, "high"}};
 ///   };
 ///
-/// A value pushes its name (a value without one pushes its underlying integer); reading accepts the names only.
+/// A value pushes its name (a value without one pushes its underlying integer); reading accepts the names only, and the
+/// names of an optional `aliases` list of the same shape (an old name kept working: read, never pushed, not listed in
+/// the definitions nor in a mismatch).
 template <class E>
 struct EnumNames;
 

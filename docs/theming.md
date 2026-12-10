@@ -5,7 +5,7 @@ that draws the controls), a Material 3 color scheme generated from one seed colo
 and the text fonts. It can also override
 any color role, any raw `ImGuiCol_*` color and many `ImGuiStyle` fields. The engine applies it **between frames**. Scripts start
 from the default theme on every (re)load: the app's default design (the first skin its build lists, see
-[Designs](#designs)), seed `#6750A4`, dark, `preset = "material"`.
+[Designs](#designs)), seed `#6750A4`, dark, `preset = "design"`.
 
 ## The theme table
 
@@ -13,7 +13,7 @@ from the default theme on every (re)load: the app's default design (the first sk
 theme {
     design    = "material",   -- the skin that draws the controls: "material" or "fluent"; see Designs
     tokens    = { controlHeight = 32, controlRadius = 4 }, -- the design's metrics; see Tokens
-    preset    = "material",   -- or "imgui-dark" | "imgui-light" | "imgui-classic"
+    preset    = "design",     -- or "imgui-dark" | "imgui-light" | "imgui-classic"
     seed      = "#6750A4",    -- any color spec; the scheme is generated from it
     dark      = true,         -- or "system": the OS's light or dark mode; see System colors and dynamic color
     dynamicColor = false,     -- true: Android 12+'s dynamic color (the wallpaper's colors); elsewhere the seed's
@@ -31,7 +31,7 @@ theme {
 |---|---|---|---|
 | `design` | string | `"material"` | The skin that draws and measures the controls: `"material"`, `"fluent"`, or a skin the app registered in C++. An unknown name (or a value that isn't a string) reports an error (`theme.design: unknown design 'x' (registered: 'fluent', 'material')`) and keeps `"material"`. See [Designs](#designs). |
 | `tokens` | `{ token = value }` | the design's | Overrides of the design's metrics: control height, radii, strokes, focus and underline styles, padding, density. Both Material and Fluent draw with them. An unknown token, or a value of the wrong kind or out of range, reports an error and keeps the default. See [Tokens](#tokens). |
-| `preset` | string | `"material"` | `"material"` maps the scheme and the tokens onto `ImGuiStyle` (see [Tokens under Material](#tokens-under-material); under design `"fluent"`: the Fluent colors and its tokens, see [The Fluent design](#the-fluent-design)). `"imgui-dark"`, `"imgui-light"` and `"imgui-classic"` use ImGui's stock styles instead. The skins always draw with the scheme. Another name (or a value that isn't a string) reports an error (`theme.preset: unknown preset 'x' (one of: 'material', 'imgui-dark', 'imgui-light', 'imgui-classic')`) and keeps `"material"`. |
+| `preset` | string | `"design"` | `"design"` has the design map the theme onto `ImGuiStyle` (under Material the scheme and the tokens, see [Tokens under Material](#tokens-under-material); under design `"fluent"`: the Fluent colors and its tokens, see [The Fluent design](#the-fluent-design); a design with no mapping of its own: the scheme's colors and the spacing and shape scale). `"material"`, its name before the designs were add-ons, is still accepted. `"imgui-dark"`, `"imgui-light"` and `"imgui-classic"` use ImGui's stock styles instead. The skins always draw with the scheme. Another name (or a value that isn't a string) reports an error (`theme.preset: unknown preset 'x' (one of: 'design', 'imgui-dark', 'imgui-light', 'imgui-classic')`) and keeps `"design"`. |
 | `seed` | color | `"#6750A4"` | Seed color: hex, `{r,g,b,a}`, or a role (`"primary"`, `"tertiary/1"`) of the theme currently in effect. An invalid value reports an error and keeps the default. |
 | `dark` | bool or `"system"` | `true` | Dark or light scheme. `"system"` follows the OS's light or dark mode (Android's dark theme, Windows' app mode, macOS's appearance), dark where it doesn't say; see [System colors and dynamic color](#system-colors-and-dynamic-color). Another string reports an error (`theme.dark: expected a boolean or "system"`) and keeps `true`. |
 | `dynamicColor` | bool | `false` | Material You: on Android 12 and later the scheme is made from the system's dynamic color palettes (the wallpaper's colors), and `seed` is ignored; elsewhere `seed` makes it as usual. See [System colors and dynamic color](#system-colors-and-dynamic-color). |
@@ -279,7 +279,7 @@ Every control is Fluent-drawn:
 | `NavigationBar`, `NavigationRail`, `NavigationSuite` | The bar on `neutralBackground1`, the rail on the window background (`neutralBackground2`), unless they have a `color`. The bar is as high as its destinations (80dp). A `NavigationSuite` draws its bar and rail layouts as these, and its permanent drawer on the rail's color with NavItem drawer items (a NavDrawer inline, as Fluent 2's NavigationView pane). |
 | `Image` (broken) | A missing or undecodable image's placeholder: the standard control fill with its stroke and a broken-image icon in `neutralForeground2`. |
 | `ModalNavigationDrawer` | Fluent 2's NavDrawer as an OverlayDrawer: the `backgroundOverlay` backdrop over the window, the pane in `neutralBackground4` (NavDrawer's) with OverlayDrawer's `shadow64` (fading in with it) and square corners, sliding in from the left; its content from the pane's edges (the navigation items carry the drawer body's padding). Escape, Back and a click on the backdrop close it, as under Material. |
-| ImGui's own style | With the `"material"` preset: `FrameRounding`, `TabRounding`, `GrabRounding`, `PopupRounding` and `ChildRounding` = `controlRadius` (Fluent 2's borderRadiusMedium: controls, menus, popovers, cards); `WindowRounding` = `overlayRadius` (borderRadiusXLarge, a dialog's); the border sizes = `strokeWidth`; `FramePadding` from `paddingX` and `controlHeight` (an ImGui frame is as high as a Fluent control); `ItemInnerSpacing.x` = `gap`; the colors from the Fluent colors (`WindowBg` = `neutralBackground2`, `PopupBg` and `FrameBg` = `neutralBackground1`, `Border`, `Separator` and table borders = `neutralStroke2`, `Header*` = the subtle fills, scrollbars = `neutralStrokeAccessible*`, `CheckMark` = `compoundBrandForeground1`, `SliderGrab` = `compoundBrandBackground`, `TextLink` = `brandForegroundLink`, `NavCursor` = `strokeFocus2`, the modal dim = `backgroundOverlay`, ...). So raw ImGui (scrollbars, popups, `InputText`, `TreeNode`, menu bars, `ImGuiDemo`) matches. `style` and `imgui` overrides still apply after it; the `imgui-*` presets are untouched. |
+| ImGui's own style | With the `"design"` preset: `FrameRounding`, `TabRounding`, `GrabRounding`, `PopupRounding` and `ChildRounding` = `controlRadius` (Fluent 2's borderRadiusMedium: controls, menus, popovers, cards); `WindowRounding` = `overlayRadius` (borderRadiusXLarge, a dialog's); the border sizes = `strokeWidth`; `FramePadding` from `paddingX` and `controlHeight` (an ImGui frame is as high as a Fluent control); `ItemInnerSpacing.x` = `gap`; the colors from the Fluent colors (`WindowBg` = `neutralBackground2`, `PopupBg` and `FrameBg` = `neutralBackground1`, `Border`, `Separator` and table borders = `neutralStroke2`, `Header*` = the subtle fills, scrollbars = `neutralStrokeAccessible*`, `CheckMark` = `compoundBrandForeground1`, `SliderGrab` = `compoundBrandBackground`, `TextLink` = `brandForegroundLink`, `NavCursor` = `strokeFocus2`, the modal dim = `backgroundOverlay`, ...). So raw ImGui (scrollbars, popups, `InputText`, `TreeNode`, menu bars, `ImGuiDemo`) matches. `style` and `imgui` overrides still apply after it; the `imgui-*` presets are untouched. |
 
 ### Docking
 
@@ -393,7 +393,7 @@ sits on the outline, and multi-line ones are unaffected.
 
 What the tokens don't cover keeps Material 3's metrics: the checkbox, radio and switch marks, the slider, the progress
 indicators, the navigation bar and rail, the snackbar, cards' and dialogs' padding, the FAB's own padding and icon.
-ImGui's own style (the `"material"` preset, under design `"material"` or any design that keeps Material's mapping,
+ImGui's own style (the `"design"` preset, under design `"material"` or any design that keeps Material's mapping,
 `material::applyImGuiStyle`) follows the same
 tokens, Material's values being the defaults, so without overrides it is the scheme, `spacing` and `shape` mapping it
 always was. `spacing` and `shape` still set it; each token moves a field relative to Material's value:
@@ -584,7 +584,7 @@ All 34 roles, usable anywhere a color is accepted and in `theme{ colors = ... }`
 `inverseSurface`, `inverseOnSurface`, `inversePrimary`,
 `scrim`, `shadow`.
 
-With the `material` preset (and design `"material"`), ImGui's own colors are mapped from the roles: `WindowBg` = `surface`,
+With the `design` preset (and design `"material"`), ImGui's own colors are mapped from the roles: `WindowBg` = `surface`,
 `Text` = `onSurface`, `PopupBg` = `surfaceContainer`, `FrameBg` = `surfaceContainerHighest`,
 `Border` and `Separator` = `outlineVariant`, `TextLink` = `primary`, and so on. That way raw ImGui widgets, such
 as those in `ImGuiDemo`, match the theme. Under design `"fluent"` they map from the
@@ -876,7 +876,7 @@ and shows a focus rectangle for keyboard focus (see [The Fluent design](#the-flu
   `md::drawStateLayer` (`imlui.skin.material.state_layer`).
 - **Disabled.** `enabled = false` wraps the element in `ImGui::BeginDisabled()`. Widgets detect this and use the
   Material disabled colors instead of ImGui's global alpha: **containers at 12%** and **content at 38%** of
-  `onSurface`. Elevation shadows are dropped. With the `material` preset, ImGui's own `DisabledAlpha` is also set
+  `onSurface`. Elevation shadows are dropped. With the `design` preset, ImGui's own `DisabledAlpha` is also set
   to 0.38 for raw ImGui widgets.
 - **Surfaces.** Cards, dialogs, colored `ScrollView`s and windows push their background as the "current surface".
   Widgets that need a cutout (for example, the `TopAppBar` default background) read it.

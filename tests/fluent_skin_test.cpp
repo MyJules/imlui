@@ -456,7 +456,7 @@ TEST_F(FluentSkinTest, SeedRestylesTheBrandRamp) {
     EXPECT_EQ(Color::from(ImGui::GetStyle().Colors[ImGuiCol_TextLink]), red.brandForegroundLink);
 }
 
-// Under design "fluent" (preset "material") ImGui's own style follows the tokens and the Fluent colors; the `style`
+// Under design "fluent" (preset "design") ImGui's own style follows the tokens and the Fluent colors; the `style`
 // and `imgui` overrides still apply after it, and the other presets are untouched.
 TEST_F(FluentSkinTest, ImGuiStyleFollowsTheTokens) {
     const ImGuiStyle& st = ImGui::GetStyle();

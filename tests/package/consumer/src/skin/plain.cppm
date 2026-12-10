@@ -1,17 +1,17 @@
 // The consumer's own skin, added with the one-line form an app uses (imlui_skin(plain DIR src/skin ...) in the
-// consumer's CMakeLists.txt): the module imlui.skin.plain.linked and the entry imlui::plain::linkedSkin, which the
-// helper infers from the name. It derives from MaterialSkin (linking imlui::skin_material) and keeps Material's design
+// consumer's CMakeLists.txt): the module plain.skin and the entry plain::linkedSkin, which the helper infers from the
+// name for an app's skin. It derives from MaterialSkin (linking imlui::skin_material) and keeps Material's design
 // under its own name.
-export module imlui.skin.plain.linked;
+export module plain.skin;
 
 import std;
 import imlui;
 import imlui.skin.material;
 
-export namespace imlui::plain {
+export namespace plain {
 
 /// Material's controls, under the name "plain".
-class PlainSkin final : public MaterialSkin {
+class PlainSkin final : public imlui::MaterialSkin {
 public:
     [[nodiscard]] std::string_view name() const override { return "plain"; }
 };
@@ -20,16 +20,16 @@ public:
 void addSkin();
 
 /// The skin in a program's list of linked skins (no files of its own: no resources.lua in its folder).
-inline constexpr LinkedSkin linkedSkin{.name = "plain", .add = &addSkin};
+inline constexpr imlui::LinkedSkin linkedSkin{.name = "plain", .add = &addSkin};
 
-} // namespace imlui::plain
+} // namespace plain
 
 module :private;
 
-namespace imlui::plain {
+namespace plain {
 
 void addSkin() {
-    registerSkin("plain", material::design(), [] { return std::make_unique<PlainSkin>(); });
+    imlui::registerSkin("plain", imlui::material::design(), [] { return std::make_unique<PlainSkin>(); });
 }
 
-} // namespace imlui::plain
+} // namespace plain

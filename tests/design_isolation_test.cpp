@@ -45,8 +45,8 @@ const std::vector<BuiltInDesign>& designs() {
          "\"material\"",
          // Material is an add-on (its own target, its controls the md:: widgets, its skin MaterialSkin) as Fluent is.
          {
-             // "material" there is the Lua name of ThemePreset::Material (ImGui's style from the design), not the
-             // design.
+             // "material" there is the old Lua name of ThemePreset::Design (ImGui's style from the design), an alias
+             // still read, not the design.
              "imlui/ui/enum_names.cppm",
              // The icon pack "material", an add-on of its own that the design names: the pack's name.
              "imlui/icons/material/linked.cppm",

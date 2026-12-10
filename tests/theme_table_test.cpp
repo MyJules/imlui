@@ -286,15 +286,23 @@ TEST_F(ThemeTableTest, UnknownStyleFieldIsReported) {
 TEST_F(ThemeTableTest, UnknownPresetIsReported) {
     Theme t = parse(R"(return { preset = "imgui-drak", seed = "#006A6A" })");
     ASSERT_EQ(luaui::errors().size(), 1u);
-    EXPECT_TRUE(hasError("theme.preset: unknown preset 'imgui-drak' (one of: 'material', 'imgui-dark', "
+    EXPECT_TRUE(hasError("theme.preset: unknown preset 'imgui-drak' (one of: 'design', 'imgui-dark', "
                          "'imgui-light', 'imgui-classic')"))
         << luaui::errors()[0];
-    EXPECT_EQ(t.preset, ThemePreset::Material);
+    EXPECT_EQ(t.preset, ThemePreset::Design);
     EXPECT_EQ(t.seed, *parseHex("#006A6A")); // the rest still applies
     luaui::clearErrors();
     t = parse("return { preset = 3 }");
     EXPECT_TRUE(hasError("theme.preset: unknown preset '3'"));
-    EXPECT_EQ(t.preset, ThemePreset::Material);
+    EXPECT_EQ(t.preset, ThemePreset::Design);
+}
+
+// "design" maps the theme onto ImGui's style through the design; "material", its old name, still reads as it.
+TEST_F(ThemeTableTest, MaterialIsAnAliasOfTheDesignPreset) {
+    EXPECT_EQ(parse(R"(return { preset = "imgui-dark" })").preset, ThemePreset::ImguiDark);
+    EXPECT_EQ(parse(R"(return { preset = "design" })").preset, ThemePreset::Design);
+    EXPECT_EQ(parse(R"(return { preset = "material" })").preset, ThemePreset::Design);
+    EXPECT_TRUE(luaui::errors().empty());
 }
 
 TEST_F(ThemeTableTest, InvalidSeedIsReported) {

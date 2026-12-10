@@ -44,8 +44,9 @@
 #                      the module imlui.embedded.<target> and <target>.pak), linking <target>_core. A skin with
 #                      neither is the one target <target>, holding the modules.
 #
-#     and declares it (imlui_add_skin) with these defaults: TARGET imlui_skin_<name>, MODULE imlui.skin.<name>.linked
-#     (the module that declares the entry), ENTRY imlui::<name>::linkedSkin, RESOURCES resources.lua (when it exists),
+#     and declares it (imlui_add_skin) with these defaults: TARGET imlui_skin_<name>, MODULE (the module that declares
+#     the entry) and ENTRY imlui.skin.<name>.linked and imlui::<name>::linkedSkin for imlui's own skins, <name>.skin and
+#     ::<name>::linkedSkin for an app's, RESOURCES resources.lua (when it exists),
 #     BASE_DIR the folder the modules' file set is relative to (<dir>; imlui's own: src/, as installed). ICONS as
 #     imlui_add_skin's. The targets are built only for a program that chooses the skin. imlui's own skins (the folders
 #     under src/imlui/skin/ that have a CMakeLists.txt, added by src/CMakeLists.txt) also get the alias
@@ -56,8 +57,9 @@
 #                   [RESOURCES <manifest>] [BASE_DIR <dir>] [LINKS <target>...])
 #
 #     The same for the icon pack <name> (src/imlui/icons/material/CMakeLists.txt: `imlui_icon_pack(material)`):
-#     TARGET imlui_icons_<name>, MODULE imlui.icons.<name>.linked, ENTRY imlui::<name>_icons::linkedIconPack (an
-#     imlui::LinkedIconPack), declared with imlui_add_icon_pack; imlui's own get the alias imlui::icons_<name>.
+#     TARGET imlui_icons_<name>, MODULE imlui.icons.<name>.linked and ENTRY imlui::<name>_icons::linkedIconPack (an
+#     imlui::LinkedIconPack) for imlui's own packs, <name>.icons and ::<name>::linkedIconPack for an app's, declared with
+#     imlui_add_icon_pack; imlui's own get the alias imlui::icons_<name>.
 #
 #   The lower-level declarations below (imlui_add_skin, imlui_add_icon_pack) are what imlui_skin and imlui_icon_pack
 #   call once the targets exist: a skin or pack built some other way (its own CMake, a prebuilt library) is declared
@@ -339,8 +341,19 @@ macro(_imlui_parse_addon kind name default_target default_module default_entry e
 endmacro()
 
 function(imlui_skin name)
-    _imlui_parse_addon(skin ${name} imlui_skin_${name} imlui.skin.${name}.linked imlui::${name}::linkedSkin ICONS
-                       ${ARGN})
+    # imlui's own skins: imlui.skin.<name>.linked, imlui::<name>::linkedSkin; an app's: <name>.skin,
+    # ::<name>::linkedSkin.
+    _imlui_addon_is_own(own)
+    if(own)
+        set(module imlui.skin.${name}.linked)
+        set(entry imlui::${name}::linkedSkin)
+    else()
+        set(module ${name}.skin)
+        # Qualified from the global namespace: the generated list is in namespace imlui, where a skin named like one of
+        # imlui's namespaces (text, layout) would find that one first.
+        set(entry ::${name}::linkedSkin)
+    endif()
+    _imlui_parse_addon(skin ${name} imlui_skin_${name} ${module} ${entry} ICONS ${ARGN})
     _imlui_add_addon_targets(skin ${name} ${arg_DIR} ${arg_TARGET} ${arg_BASE_DIR} "${arg_RESOURCES}" "${arg_LINKS}")
     set(icons "")
     if(DEFINED arg_ICONS)
@@ -350,8 +363,17 @@ function(imlui_skin name)
 endfunction()
 
 function(imlui_icon_pack name)
-    _imlui_parse_addon(icon_pack ${name} imlui_icons_${name} imlui.icons.${name}.linked
-                       imlui::${name}_icons::linkedIconPack "" ${ARGN})
+    # imlui's own packs: imlui.icons.<name>.linked, imlui::<name>_icons::linkedIconPack; an app's: <name>.icons,
+    # ::<name>::linkedIconPack.
+    _imlui_addon_is_own(own)
+    if(own)
+        set(module imlui.icons.${name}.linked)
+        set(entry imlui::${name}_icons::linkedIconPack)
+    else()
+        set(module ${name}.icons)
+        set(entry ::${name}::linkedIconPack) # from the global namespace, as imlui_skin's
+    endif()
+    _imlui_parse_addon(icon_pack ${name} imlui_icons_${name} ${module} ${entry} "" ${ARGN})
     _imlui_add_addon_targets(icons ${name} ${arg_DIR} ${arg_TARGET} ${arg_BASE_DIR} "${arg_RESOURCES}" "${arg_LINKS}")
     imlui_add_icon_pack(${name} TARGET ${arg_TARGET} MODULE ${arg_MODULE} ENTRY ${arg_ENTRY})
 endfunction()

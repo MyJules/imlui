@@ -41,8 +41,8 @@ export namespace imlui {
 void setDefaultDesign(std::string name);
 
 /// How ImGui's own style is set: by the design (Design::imguiStyle), or one of ImGui's stock styles. Its Lua names
-/// ("material", "imgui-dark", ...) are in imlui.ui.enum_names.
-enum class ThemePreset { Material, ImguiDark, ImguiLight, ImguiClassic };
+/// ("design", "imgui-dark", ...; "material", the old name of "design", is still read) are in imlui.ui.enum_names.
+enum class ThemePreset { Design, ImguiDark, ImguiLight, ImguiClassic };
 
 struct Theme {
     /// Material 3 shape scale: corner radii in dp.
@@ -63,9 +63,9 @@ struct Theme {
     /// Overrides of the design's SkinTokens, by name, applied in order over its defaults (designTokens(), what the
     /// skin's tokens() draws with). Each must pass tokenProblem(); setTheme() drops one that doesn't.
     std::vector<TokenOverride> tokens;
-    /// Under Material, the design maps the theme onto ImGuiStyle (Design::imguiStyle: Material's maps the scheme and
-    /// the tokens, Fluent's its own colors and tokens).
-    ThemePreset preset = ThemePreset::Material;
+    /// Under Design, the design maps the theme onto ImGuiStyle (Design::imguiStyle: Material's maps the scheme and
+    /// the tokens, Fluent's its own colors and tokens; none: applySchemeStyle()).
+    ThemePreset preset = ThemePreset::Design;
     /// The scheme's seed. A Lua theme starts from its design's (Design::seed); a C++ Theme{} from #6750A4, the value's
     /// own default (the fallback design's seed too).
     Color seed = *parseHex("#6750A4");
@@ -129,7 +129,7 @@ struct Design {
     /// program's other linked packs in their order (imlui.theme.icons). Empty, or a pack the program doesn't link: the
     /// linked packs in their order.
     std::string iconPack;
-    /// Maps a theme onto ImGuiStyle under the "material" preset, so raw ImGui (scrollbars, popups, InputText, trees,
+    /// Maps a theme onto ImGuiStyle under the "design" preset, so raw ImGui (scrollbars, popups, InputText, trees,
     /// menu bars) matches the design; empty: applySchemeStyle(), the scheme's colors and the spacing and shape scale.
     /// Called on a fresh ImGuiStyle, before the theme's `style` and `imguiColors` overrides and the DPI scale.
     std::function<void(const Theme&, ImGuiStyle&)> imguiStyle;
@@ -347,7 +347,7 @@ void applyNow(const Theme& t) {
     case ThemePreset::ImguiLight: ImGui::StyleColorsLight(&st); break;
     case ThemePreset::ImguiClassic: ImGui::StyleColorsClassic(&st); break;
     case ThemePreset::ImguiDark: ImGui::StyleColorsDark(&st); break;
-    case ThemePreset::Material:
+    case ThemePreset::Design:
         if (const Design& design = designFor(t.design); design.imguiStyle)
             design.imguiStyle(t, st);
         else
