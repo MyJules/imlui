@@ -1,12 +1,14 @@
 // Icons: the glyph an icon name draws with. An icon pack (imlui.theme.icon_pack) is a font and its codepoints, and its
-// names are its own: Material Icons Round's ("close", "home") in the pack "material", Fluent UI System Icons' ("dismiss",
-// "chevron_down") in "fluent". There is no translation between packs. No pack is guaranteed; a program links the packs
-// of the skins it chose and those it added (cmake/ImluiSkins.cmake, imlui.theme.linked_icons).
+// names are its own: Material Icons Round's ("close", "home") in the pack "material", Fluent UI System Icons'
+// ("dismiss", "chevron_down") in "fluent". There is no translation between packs. No pack is guaranteed; a program
+// links the packs of the skins it chose and those it added (cmake/ImluiSkins.cmake, imlui.theme.linked_icons).
 //
-// A plain name is resolved in this order:
-//   1. the theme's `icons` map (useIconAliases(): an app's alias -> a name, plain or qualified);
-//   2. the active skin's pack (useIconPack(): the theme sets its design's Design::iconPack), by that pack's own name;
-//   3. the other linked packs, in their order, by their own names.
+// An app's icon name (an element's `icon` prop, a painter's icon, `hasIcon()`) goes through the theme's `icons` map
+// first (useIconAliases(): an app's alias -> a name, plain or qualified): appIcon() gives what it draws. The icons a
+// skin draws for its controls (a checkbox's check, a dialog's close) don't: the map is the app's, so `check = "..."`
+// changes an app's `Icon { "check" }` and not the checkbox. Then a plain name is resolved in this order:
+//   1. the active skin's pack (useIconPack(): the theme sets its design's Design::iconPack), by that pack's own name;
+//   2. the other linked packs, in their order, by their own names.
 // A qualified name ("fluent:dismiss", "material:home") is that pack's own glyph only. A name nothing draws is missing:
 // drawIcon() (imlui.widgets.draw) draws a placeholder box in its place, and reportMissingIcon() logs it once per name
 // when missing-icon warnings are on (defaultConfig() turns them on in a dev build, EngineConfig::missingIconWarnings).
@@ -67,6 +69,10 @@ struct IconAlias {
 void useIconAliases(std::span<const IconAlias> aliases);
 /// The target alias `name` draws, empty when there is none.
 [[nodiscard]] std::string_view iconAlias(std::string_view name);
+/// What an app's icon name draws: its alias's target when the theme's `icons` map has `name` (a plain name), else
+/// `name`. The elements pass their icon props through it before a skin draws them; a skin's own icons don't. Valid
+/// until the next useIconAliases() (between frames) or as long as `name`.
+[[nodiscard]] std::string_view appIcon(std::string_view name);
 
 /// The glyph an icon name draws with: its font, its UTF-8 text and code point, whether it is centered on its ink box
 /// (IconPack::centerInk) and the pack it is from. No font and empty text for a missing name (no linked pack draws it).
@@ -77,12 +83,12 @@ struct IconGlyph {
     bool centered = false;
     std::string_view pack; ///< its pack's name; valid until the next addIconPack() or removeIconPack()
 };
-/// `name` resolved as the module comment says; `pixels` picks a pack's design size (see IconPack::sizes), the nearest
-/// it has.
+/// `name` resolved in the packs as the module comment says, without the `icons` map (pass an app's name through
+/// appIcon() first); `pixels` picks a pack's design size (see IconPack::sizes), the nearest it has.
 [[nodiscard]] IconGlyph iconGlyph(std::string_view name, float pixels = 20.0f);
 
-/// Whether a linked pack draws `name` (plain or qualified, as iconGlyph() resolves it). What `hasIcon()` returns in
-/// Lua. Not what a control asks to lay out its icon: that is showsIcon().
+/// Whether a linked pack draws app icon name `name` (plain or qualified, through appIcon() and then as iconGlyph()
+/// resolves it). What `hasIcon()` returns in Lua. Not what a control asks to lay out its icon: that is showsIcon().
 [[nodiscard]] bool hasIcon(std::string_view name);
 
 /// Whether a control shows an icon for `name`: any name but the empty one, as a name no pack has draws the placeholder
@@ -401,15 +407,16 @@ std::string_view iconAlias(std::string_view name) {
     return it != s.aliases.end() ? std::string_view{it->second} : std::string_view{};
 }
 
-IconGlyph iconGlyph(std::string_view name, float pixels) {
-    IconState& s = packs();
-    if (name.empty()) return {};
-    if (name.find(':') == std::string_view::npos)
-        if (const auto it = s.aliases.find(name); it != s.aliases.end()) return resolve(s, it->second, pixels);
-    return resolve(s, name, pixels);
+std::string_view appIcon(std::string_view name) {
+    if (name.empty() || name.find(':') != std::string_view::npos) return name;
+    const IconState& s = state();
+    const auto it = s.aliases.find(name);
+    return it != s.aliases.end() ? std::string_view{it->second} : name;
 }
 
-bool hasIcon(std::string_view name) { return iconGlyph(name).font != nullptr; }
+IconGlyph iconGlyph(std::string_view name, float pixels) { return resolve(packs(), name, pixels); }
+
+bool hasIcon(std::string_view name) { return iconGlyph(appIcon(name)).font != nullptr; }
 
 void setMissingIconWarnings(bool on) {
     IconState& s = state();

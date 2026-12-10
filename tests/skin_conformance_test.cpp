@@ -200,8 +200,11 @@ constexpr std::array<const char*, 3> labels{
     "A long label that runs well past the natural width of every control, so that each of them has to decide whether "
     "it grows with it, cuts it or wraps it, and still takes the room it said it would take, whatever it decides##long",
 };
-/// The app icons the tests pass: none, one every pack has under its own name, and a name no pack has.
-constexpr std::array<std::string_view, 3> icons{"", "home", "no_such_icon_name"};
+/// The app icons the tests pass: none, a real glyph and a name no pack has. The real one is qualified,
+/// "<the skin's pack>:home" (set in SetUp; "app_icon:home", a placeholder, when the pack has no "home"), so the
+/// recorder tells it from the names a skin draws itself, which are plain: a skin that drew "home" for a control is
+/// still checked against its iconNames().
+std::array<std::string, 3> icons{"", "app_icon:home", "no_such_icon_name"};
 /// The widths (the md:: convention): natural, fixed, fill.
 constexpr std::array<float, 3> widths{0.0f, 240.0f, -1.0f};
 
@@ -593,9 +596,12 @@ protected:
         m_iconPack = std::string{activeIconPack()};
         for (const std::string_view name : skin().iconNames())
             m_declared.emplace(name);
-        // Every icon the controls draw from here on, the app icons the tests pass left out: checked in TearDown.
+        icons[1] = !m_iconPack.empty() && iconPackCode(m_iconPack, "home") != 0 ? std::format("{}:home", m_iconPack)
+                                                                                : std::string{"app_icon:home"};
+        // Every icon the controls draw from here on, the app icons the tests pass left out (by their exact names):
+        // checked in TearDown.
         setIconDrawRecorder([this](std::string_view name) {
-            if (!std::ranges::contains(icons, name)) m_drawn.emplace(name);
+            if (name != icons[1] && name != icons[2]) m_drawn.emplace(name);
         });
     }
     void TearDown() override {
@@ -840,7 +846,7 @@ TEST_P(SkinConformanceTest, DialogsAndDrawersBalance) {
             else
                 balanced("modal drawer", [&] {
                     if (s.beginModalDrawer("##drawer", &drawerOpen, 300.0f)) {
-                        balanced("drawer item", [&] { s.navigationItem("##item", "home", "Home", true, "", -1.0f); });
+                        balanced("drawer item", [&] { s.navigationItem("##item", icons[1], "Home", true, "", -1.0f); });
                         s.endModalDrawer();
                     }
                 });
@@ -1142,12 +1148,39 @@ TEST_P(SkinConformanceTest, IconsResolve) {
     if (!pack) return;
     ImFont* font = iconPackFont(own);
     ASSERT_NE(font, nullptr) << pack->font;
-    for (const int px : pack->sizes.empty() ? std::vector<int>{20} : pack->sizes)
-        for (const std::string_view name : skin().iconNames()) {
-            const unsigned code = iconPackCode(own, name, static_cast<float>(px));
-            EXPECT_NE(code, 0u) << name << " at " << px;
-            EXPECT_TRUE(font->IsGlyphInFont(static_cast<ImWchar>(code))) << name << " at " << px;
+    // Each name at each of the pack's design sizes, read from its codes table itself ("<name>_<px>"): iconPackCode()
+    // would take the next nearest size for a missing one, so a gap would pass unseen there.
+    std::map<std::string, unsigned, std::less<>> codes;
+    {
+        const std::optional<std::string> table = m_h.resources().readText(pack->codepoints);
+        ASSERT_TRUE(table) << pack->codepoints;
+        std::istringstream in{*table};
+        std::string key, hex;
+        while (in >> key >> hex)
+            codes.emplace(key, static_cast<unsigned>(std::stoul(hex, nullptr, 16)));
+    }
+    // Upstream gaps, by "<name>_<px>": Fluent UI System Icons has no 16px image_off (at the pinned commit, only 20,
+    // 24, 28, 32 and 48), so a broken image drawn small (Fluent's brokenImage(), in a tiny Image) takes the 20px design
+    // scaled down (iconPackCode()'s next nearest size).
+    static const std::set<std::string, std::less<>> noDesign{"image_off_16"};
+    for (const std::string_view name : skin().iconNames()) {
+        if (pack->sizes.empty()) {
+            const auto it = codes.find(name);
+            ASSERT_NE(it, codes.end()) << name << " isn't in the codes table of " << own;
+            EXPECT_TRUE(font->IsGlyphInFont(static_cast<ImWchar>(it->second))) << name;
+            continue;
         }
+        for (const int px : pack->sizes) {
+            const std::string key = std::format("{}_{}", name, px);
+            const auto it = codes.find(key);
+            if (it == codes.end()) {
+                EXPECT_TRUE(noDesign.contains(key)) << key << " isn't in the codes table of " << own;
+                continue;
+            }
+            EXPECT_FALSE(noDesign.contains(key)) << key << " has a design now: drop it from noDesign";
+            EXPECT_TRUE(font->IsGlyphInFont(static_cast<ImWchar>(it->second))) << key;
+        }
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(Skins, SkinConformanceTest, ::testing::ValuesIn(test::conformanceSkins()),

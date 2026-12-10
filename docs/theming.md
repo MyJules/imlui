@@ -185,7 +185,7 @@ Icons** Regular (MIT, its icon pack `fluent`), both bundled with the library (`i
 in `fonts` wins over Selawik, each face on its own. Under Fluent, a name its pack has (Fluent's own names: `home`,
 `settings`, `search`, `add`, `dismiss`, `checkmark`, `chevron_down`, ...; see [Icons](#icons)) draws the Fluent glyph;
 any other name draws with the app's other icon packs (Material Icons when it links it), unless the theme's `icons` map
-gives it a Fluent name. Material always uses the theme's fonts and its own pack first.
+gives the app's name a Fluent one. Material always uses the theme's fonts and its own pack first.
 
 **Steps 1 to 4.** The colors, tokens, fonts and icons (step 1), the controls (step 2: buttons, toggles,
 ranges, inputs, tags and toggle-button groups follow Fluent UI React v9's component styles, `react-button`,
@@ -761,9 +761,10 @@ placeholder. An app or
 a third party adds a pack of its own with `imlui_add_icon_pack` (see
 [Adding an icon pack](extending.md#adding-an-icon-pack)).
 
-**Which glyph a name draws.** A plain name (`icon = "close"`) is resolved in this order:
+**Which glyph a name draws.** A plain name the app gives (`icon = "close"`) is resolved in this order:
 
-1. the theme's **`icons` map**, the app's aliases (below);
+1. the theme's **`icons` map**, the app's aliases (below; only for the app's own names, not the icons a skin draws for
+   its controls);
 2. the design's own pack (Material's design names `material`, Fluent's `fluent`), by that pack's own name;
 3. the app's other packs, in the order they were declared (imlui's `material`, `fluent`, then the app's own), by
    their own names;
@@ -787,14 +788,19 @@ An app written with Material Icons' names that switches to the Fluent design kee
 (when it links that pack) until its theme maps them. The map is checked like the theme's other sections: a key must be
 a plain name, a value a non-empty plain or qualified name (`theme.icons.close: expected an icon name ...`), and a bad
 entry is reported and left out. A `themeState`'s `icons` work the same, re-applied when they change. The map applies
-to every icon drawn by name, the controls' included: alias a name a skin draws (`check`, `dismiss`) only to change it.
+to the icons the app names, and only those: an element's icon props (`Icon`, `Button`'s and `Chip`'s `icon`,
+`IconButton`'s `icon` and `checkedIcon`, `TextField`'s and `ComboBox`'s `leadingIcon` and `trailingIcon`, `ListItem`,
+`MenuItem`, `NavigationItem`, `Tab`, `Dialog`, `TopAppBar`'s `navigationIcon`, `SegmentedButton`'s `icons`), a
+painter's `p:icon` and `hasIcon`. The icons a skin draws for its controls (a checkbox's check, a chip's close, a
+field's chevron) always come from the skin's own pack: aliasing `check` changes an app's `Icon { "check" }`, not the
+checkbox.
 
 **A missing icon**, a name nothing draws (a typo, a qualified name whose pack the app doesn't link, Material Icons'
 name in an app built with `SKINS fluent`), draws a small **placeholder box** in its place, half the icon's size, in
 dev and release builds alike: a control still makes room for its icon, so the gap shows. A dev build also logs a
 warning, once per name, naming the linked packs (`icon 'pets' isn't in any linked icon pack (fluent)`);
 `EngineConfig::missingIconWarnings` turns it on for a host that builds its own config. `hasIcon(name)` (`ui.hasIcon`)
-tells whether a name draws, by the same resolution.
+tells whether an app's name draws, by the same resolution (the map included).
 
 **A skin's icons.** Each skin draws its own pack's names: Material's controls draw Material Icons' (`check`,
 `visibility`, `chevron_left`, ...), Fluent's draw Fluent's (`checkmark`, `eye`, `chevron_left`, ...). Each skin lists

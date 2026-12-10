@@ -34,8 +34,10 @@ export namespace imlui {
 /// first skin the program's build chose (imlui_add_app's SKINS, imlui_set_skins), which imlui.skin.registry sets
 /// before it registers any skin; "" until then. Valid until the next setDefaultDesign().
 [[nodiscard]] std::string_view defaultDesign();
-/// Sets defaultDesign(). Before any theme was applied, the theme in effect, when it still names the old default (made
-/// before this call), takes the new one. Main thread only; imlui.skin.registry calls it at static initialization.
+/// Sets defaultDesign(). The theme in effect and a pending one take the new one when they name no design, or, before
+/// any theme was applied, the old default (made before this call). setTheme() and applyPendingTheme() give a theme
+/// with no design the default one, so theme().design is "" only while no default is set. Main thread only;
+/// imlui.skin.registry calls it at static initialization.
 void setDefaultDesign(std::string name);
 
 /// How ImGui's own style is set: by the design (Design::imguiStyle), or one of ImGui's stock styles. Its Lua names
@@ -392,8 +394,14 @@ const Theme& theme() { return currentTheme(); }
 std::string_view defaultDesign() { return defaultDesignName(); }
 
 void setDefaultDesign(std::string name) {
-    // The theme in effect may have been made before (a design registered, or theme() read, ahead of the registry).
-    if (Theme& t = currentTheme(); generation == 0 && t.design == defaultDesignName()) t.design = name;
+    // The theme in effect and a pending one may have been made before (a design registered, theme() read or a theme
+    // set ahead of the registry): one that names the old default, before any theme was applied, or none, takes the
+    // new one.
+    const auto follow = [&](Theme& t) {
+        if (t.design.empty() || (generation == 0 && t.design == defaultDesignName())) t.design = name;
+    };
+    follow(currentTheme());
+    if (pendingTheme) follow(*pendingTheme);
     defaultDesignName() = std::move(name);
 }
 
@@ -450,6 +458,7 @@ void setTheme(Theme t) {
         t.scheme.*role.member = clampColor(t.scheme.*role.member);
     for (auto& entry : t.imguiColors)
         entry.second = clampColor(entry.second);
+    if (t.design.empty()) t.design = defaultDesign(); // no design: the default one, never ""
     pendingTheme = std::move(t);
 }
 
@@ -465,6 +474,7 @@ bool applyPendingTheme() {
     if (!pendingTheme) return false;
     currentTheme() = std::move(*pendingTheme);
     pendingTheme.reset();
+    if (currentTheme().design.empty()) currentTheme().design = defaultDesign();
     ++generation;
     applyNow(currentTheme());
     const Design& design = designFor(currentTheme().design);

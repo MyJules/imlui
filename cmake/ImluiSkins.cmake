@@ -29,10 +29,11 @@
 #
 #   imlui_add_skin(<name> TARGET <target> MODULE <module> ENTRY <expression> [ICONS <pack>])
 #
-#     Declares the skin <name> (the name SKINS takes, lowercase letters, digits and _; by convention the design name it
-#     registers): <target> is what a program that chooses it links (its modules and its files), <module> the C++
-#     module that declares its entry, and <expression> the entry, an imlui::LinkedSkin (imlui.skin.linked): its name
-#     and the functions that register it (registerSkin(name, design, factory)) and give its resource packages.
+#     Declares the skin <name> (the name SKINS takes, lowercase letters, digits and _, not `all`; by convention the
+#     design name it registers): <target> is what a program that chooses it links (its modules and its files),
+#     <module> the C++ module that declares its entry, and <expression> the entry, an imlui::LinkedSkin
+#     (imlui.skin.linked): its name and the functions that register it (registerSkin(name, design, factory)) and give
+#     its resource packages.
 #     ICONS: the icon pack it draws with (its design's Design::iconPack), which a program that chooses the skin links
 #     too; a pack declared with imlui_add_icon_pack, before or after this call. Without it the skin names no pack and
 #     draws with whatever packs the program links; a program whose skins name none and whose ICONS add none is a
@@ -83,8 +84,9 @@ function(imlui_add_skin name)
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "${caller}: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
     endif()
-    if(NOT name MATCHES "^[a-z][a-z0-9_]*$")
-        message(FATAL_ERROR "${caller}: the name must be lowercase letters, digits and _")
+    if(NOT name MATCHES "^[a-z][a-z0-9_]*$" OR name STREQUAL "all")
+        message(FATAL_ERROR "${caller}: the name must be lowercase letters, digits and _, and not `all` (once the "
+                            "keyword for every skin: a skin of that name would read as it)")
     endif()
     foreach(key TARGET MODULE ENTRY)
         if(NOT arg_${key})
@@ -362,11 +364,14 @@ function(_imlui_links_core out target)
     set(${out} ${found} PARENT_SCOPE)
 endfunction()
 
-# Run at the end of the top-level directory's configure (cmake_language(DEFER) below): every executable and shared
-# library of the build that links imlui must have chosen its skins (imlui_set_skins, IMLUI_SKINS_CHOSEN). One error
-# names them all, each with its directory, and shows how to choose.
-function(_imlui_check_skins_chosen)
-    set(dirs ${CMAKE_SOURCE_DIR})
+# Run at the end of directory <root>'s configure (cmake_language(DEFER)): every executable and shared library of <root>
+# and the directories below it that links imlui must have chosen its skins (imlui_set_skins, IMLUI_SKINS_CHOSEN). One
+# error names them all, each with its directory, and shows how to choose. The top-level directory's check (below)
+# covers the whole build, except the targets that link an installed imlui found by a find_package() in a subdirectory:
+# its imported targets are visible only there and below, so imluiConfig.cmake defers a check of that directory too
+# (_imlui_defer_skins_check), which runs in its scope.
+function(_imlui_check_skins_chosen root)
+    set(dirs ${root})
     set(missing "")
     set(first "")
     while(dirs)
@@ -403,6 +408,16 @@ function(_imlui_check_skins_chosen)
     endif()
 endfunction()
 
+# Defers _imlui_check_skins_chosen for the current directory, once per directory (imluiConfig.cmake, for a
+# find_package() outside the top-level directory).
+function(_imlui_defer_skins_check)
+    get_property(deferred DIRECTORY PROPERTY _IMLUI_SKINS_CHECK_DEFERRED)
+    if(NOT deferred AND NOT CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+        set_property(DIRECTORY PROPERTY _IMLUI_SKINS_CHECK_DEFERRED ON)
+        cmake_language(DEFER CALL _imlui_check_skins_chosen "${CMAKE_CURRENT_SOURCE_DIR}")
+    endif()
+endfunction()
+
 if(NOT CMAKE_SCRIPT_MODE_FILE)
-    cmake_language(DEFER DIRECTORY ${CMAKE_SOURCE_DIR} CALL _imlui_check_skins_chosen)
+    cmake_language(DEFER DIRECTORY ${CMAKE_SOURCE_DIR} CALL _imlui_check_skins_chosen "${CMAKE_SOURCE_DIR}")
 endif()

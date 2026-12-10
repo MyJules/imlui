@@ -12,7 +12,8 @@ struct IconPack {
     /// letters, digits and _ (imlui_add_icon_pack checks the same for the CMake name, which should be this one).
     std::string name;
     std::string font;       ///< its icon font's resource name ("imlui:/fonts/FluentSystemIcons-Regular.ttf")
-    /// Its name -> codepoint table: one "name hex" pair per line, as Material Icons ships it. Code points must be below
+    /// The resource name of its name -> codepoint table ("imlui:/fonts/FluentSystemIcons-Regular.codepoints"): one
+    /// "name hex" pair per line, as Material Icons ships it. Code points must be below
     /// U+10000 (ImGui's ImWchar is 16-bit): one beyond U+FFFF is skipped when the table is read, with a warning.
     std::string codepoints;
     /// The design sizes (px) the font has each icon at, as a `_<size>` suffix of the codepoints' names ("dismiss_20");

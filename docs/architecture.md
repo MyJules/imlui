@@ -2159,8 +2159,10 @@ once per build tree while the tree holds programs with different skins (the test
   into the program (`imlui_set_skins`, `cmake/ImluiSkins.cmake`: `imlui_app/<target>/imlui_skins.cpp` in the target's
   binary folder), as `default_config.cpp` defines `defaultConfig()` outside `imlui_core`. The registry calls
   `linkedSkins()` at static initialization: it makes the first entry the default design (`setDefaultDesign()`, before
-  anything is registered; a theme made earlier that still names the old default takes the new one), then calls each
-  entry's `add`. The call is a real reference, so the definition and the skins it
+  anything is registered), then calls each entry's `add`. A theme made earlier, the one in effect or a pending one,
+  takes the new default when it names no design or (before any theme was applied) the old default; `setTheme()` and
+  `applyPendingTheme()` give a theme with an empty `design` the default, so `theme().design` is never empty once the
+  registry ran, and `skin()` treats an empty name as the default without a warning. The call is a real reference, so the definition and the skins it
   names are linked, and only those. Static initialization across modules runs in link order, not import order (the
   program's own objects first), so the registration may come before the globals of the modules it reaches are
   initialized: what it touches keeps its state in constants and function-local statics (the registry, the theme's
@@ -2242,13 +2244,16 @@ font and codepoints; `addIconPack(pack)` adds or replaces one at run time (a hos
 warning naming the pack: `ImWchar` is 16-bit.
 `useIconPack(name)` (the theme, from `Design::iconPack`) sets the pack a plain name tries first, and
 `useIconAliases(aliases)` (the theme, from `Theme::icons`, the Lua theme's `icons` map, read and checked by
-`imlui.lua.theme_table`) the app's aliases. `iconGlyph(name, px)` resolves:
+`imlui.lua.theme_table`) the app's aliases. The aliases are for the app's names only: `appIcon(name)` gives an alias's
+target (never looked up again) or the name, and the elements pass their icon props through it before the skin draws
+them (as do the painter's `p:icon` and `hasIcon`); the names a skin draws for its controls don't go through it.
+`iconGlyph(name, px)` then resolves, without the map:
 
-- a plain name (`"close"`): its alias's target when the map has it (resolved as below, never through the map again),
-  else the active pack's own glyph of that name at the nearest design size, else every other pack's in order;
+- a plain name (`"close"`): the active pack's own glyph of that name at the nearest design size, else every other
+  pack's in order;
 - a qualified name (`"fluent:dismiss"`): that pack's own glyph only.
 
-`hasIcon(name)` is whether it resolves; `showsIcon(name)` (`!name.empty()`) is what the widgets lay out by, so an icon
+`hasIcon(name)` is whether `appIcon(name)` resolves; `showsIcon(name)` (`!name.empty()`) is what the widgets lay out by, so an icon
 that doesn't resolve keeps its room. `md::drawIcon` draws a missing one as a small outlined box (a quarter of the size
 on each side of the center) and calls `reportMissingIcon(name)`, which logs one warning per name (a registered cache, `icons.reportedMissing`, cleared at
 `maxReportedIcons`, 256) when `setMissingIconWarnings(true)` (the Engine sets it from `EngineConfig::missingIconWarnings`, on in a full-debug build).
@@ -2524,7 +2529,7 @@ SDL's events, so they sit in the bottom layer with the wrappers and import only 
 | `imlui.theme.font_library` | The text fonts in the atlas, one per resource name + fallback list, reused while the bytes are unchanged: `FontSet` (a theme's `regular`, `medium`, `fallback`, `named`), `resetFontLibrary(resources)`, `clearFontLibrary`, `loadFontSet` (adds fonts, returns errors; safe in a frame), `useFontSet` (makes a set current and removes fonts no longer needed; between frames), `regularFace`, `mediumFace`, `namedFont`, `declaresFont`, `faceOverride`/`setFaceOverride`, `faceOnLines` (a face on higher lines, for a multi-line input), `libraryFontCount`, `fontCheckCount` |
 | `imlui.theme.font_check` | `fontMetrics(bytes)`: the scale that makes a font's em the font size, and its baseline. `checkFont(bytes)`: why font data can't go to ImGui (`notAFont`, or what is damaged), nullopt when it can; a structural check of what stb_truetype reads, then the glyphs ImGui can draw: TrueType outlines decoded like `stbtt_GetGlyphShape`, CFF charstrings run through stb_truetype. `fitsAtlas(w, h, size)`: the glyph boxes it accepts, which the `font` fuzz target checks bitmaps against |
 | `imlui.theme.font_face_scope` | `FontFaceScope`: RAII override of the type scale's faces with a named font (the `font` prop) |
-| `imlui.theme.icons` | The icon pack registry: `loadIcons(resources)` (every linked pack's font and codepoints), `addIconPack(pack)`, `removeIconPack(name)`, `iconPackNames`, `findIconPack`, `iconPackFont`, `iconPackCode(pack, name, pixels)`, `useIconPack(name)`/`activeIconPack`, `IconAlias`, `useIconAliases`/`iconAlias` (the theme's `icons`), `iconGlyph(name, pixels)` (+ `IconGlyph`: the font, text and pack an icon draws with), `hasIcon(name)`, `showsIcon(name)`, `setMissingIconWarnings`, `reportMissingIcon(name)`, `setIconDrawRecorder`/`noteIconDrawn` (the conformance suite's). See [Icon packs](#icon-packs) |
+| `imlui.theme.icons` | The icon pack registry: `loadIcons(resources)` (every linked pack's font and codepoints), `addIconPack(pack)`, `removeIconPack(name)`, `iconPackNames`, `findIconPack`, `iconPackFont`, `iconPackCode(pack, name, pixels)`, `useIconPack(name)`/`activeIconPack`, `IconAlias`, `useIconAliases`/`iconAlias` (the theme's `icons`), `appIcon(name)` (an app's name through them), `iconGlyph(name, pixels)` (+ `IconGlyph`: the font, text and pack an icon draws with), `hasIcon(name)`, `showsIcon(name)`, `setMissingIconWarnings`, `reportMissingIcon(name)`, `setIconDrawRecorder`/`noteIconDrawn` (the conformance suite's). See [Icon packs](#icon-packs) |
 | `imlui.theme.icon_pack` | `IconPack`: a pack's name, font, codepoints, design sizes and `centerInk` |
 | `imlui.theme.linked_icons` | `LinkedIconPack` (a pack's name, `pack`, `packages`, `mount`), `linkedIconPacks()` (defined by the unit the build generates for each program, see [Icon packs](#icon-packs)), `linkedIconPackPackages()`, `mountLinkedIconPacks()` (`linked_icons.cpp`) |
 | `imlui.icons.material.linked`, `imlui.icons.fluent.linked` | The packs' entries (`material_icons::linkedIconPack`, `fluent_icons::linkedIconPack`), in their own targets (`imlui_icons_<name>_core`) |

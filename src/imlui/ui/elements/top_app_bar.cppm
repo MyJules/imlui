@@ -15,6 +15,7 @@ import imlui.ui.enum_names;
 import imlui.ui.scroll_link;
 import imlui.runtime.animation;
 import imlui.widgets.placement;
+import imlui.theme.icons;
 
 export namespace imlui {
 
@@ -134,7 +135,8 @@ void TopAppBar::render(Frame& frame) {
     if (!m_navigationIcon.empty()) {
         // Centered in the row by the design's icon button height (Material's 48dp, Fluent's smaller), as the actions.
         ImGui::SetCursorScreenPos({p.x + frame.dp(4), p.y + (barH - skin().iconButtonSize().y) * 0.5f});
-        if (skin().iconButton("##nav", m_navigationIcon, IconButtonVariant::Standard, false, false, std::nullopt))
+        if (skin().iconButton("##nav", appIcon(m_navigationIcon), IconButtonVariant::Standard, false, false,
+                              std::nullopt))
             emit("onNavigation");
         titleX = p.x + frame.dp(56);
     }

@@ -24,6 +24,7 @@ import imlui.widgets.common;
 import imlui.widgets.curves;
 import imlui.widgets.gradient;
 import imlui.diag.cache_registry;
+import imlui.theme.icons;
 
 export namespace imlui::luaui {
 
@@ -626,7 +627,8 @@ int text(lua::State* state) {
 int icon(lua::State* state) {
     ready(state);
     const ImVec2 lc = localPt(state, 2);
-    const std::string_view name = lua::type(state, 4) == lua::Type::String ? lua::tostring(state, 4) : "";
+    // An app's name: through the theme's `icons` map.
+    const std::string_view name = appIcon(lua::type(state, 4) == lua::Type::String ? lua::tostring(state, 4) : "");
     const float size = num(state, 5, 24.0f);
     const Color col = colorArg(state, 6, theme().scheme.onSurfaceVariant);
     if (collapsed()) return 0;

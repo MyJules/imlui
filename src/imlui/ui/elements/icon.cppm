@@ -9,6 +9,7 @@ import imlui.widgets;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
+import imlui.theme.icons;
 
 export namespace imlui {
 
@@ -66,7 +67,7 @@ void Icon::declare(TypeBuilder<Icon>& type) {
         .defaultProperty("text");
 }
 
-void Icon::render(Frame&) { md::icon(glyph(), m_size, m_color); }
+void Icon::render(Frame&) { md::icon(appIcon(glyph()), m_size, m_color); }
 std::optional<ImVec2> Icon::intrinsicSize(const Frame&, float) { return md::iconSize(m_size); }
 
 const std::optional<std::string>& Icon::name() const { return m_name; }

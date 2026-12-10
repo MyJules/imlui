@@ -128,8 +128,9 @@ void resolve() {
     Registry& reg = registry();
     active.seen = reg.version;
     std::string_view design = theme().design;
+    if (design.empty()) design = defaultDesign(); // a theme made before the default was set: no warning
     auto it = reg.factories.find(design);
-    if (it == reg.factories.end()) {
+    if (it == reg.factories.end() && design != defaultDesign()) {
         log::warn("theme design '{}' is not a registered skin: using '{}'", design, defaultDesign());
         design = defaultDesign();
         it = reg.factories.find(design);

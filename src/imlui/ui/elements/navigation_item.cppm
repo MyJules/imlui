@@ -12,6 +12,7 @@ import imlui.ui.navigation_scope;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
+import imlui.theme.icons;
 
 export namespace imlui {
 
@@ -79,13 +80,13 @@ void NavigationItem::render(Frame& frame) {
     const NavigationScope::Context& context = NavigationScope::current();
     switch (context.style) {
     case NavigationScope::Style::Bar:
-        clicked = skin().navigationBarItem("##nav", m_icon, m_text, m_selected, m_badge, context.itemWidth);
+        clicked = skin().navigationBarItem("##nav", appIcon(m_icon), m_text, m_selected, m_badge, context.itemWidth);
         break;
     case NavigationScope::Style::Rail:
-        clicked = skin().navigationRailItem("##nav", m_icon, m_text, m_selected, m_badge, context.itemWidth);
+        clicked = skin().navigationRailItem("##nav", appIcon(m_icon), m_text, m_selected, m_badge, context.itemWidth);
         break;
     case NavigationScope::Style::Drawer:
-        clicked = skin().navigationItem("##nav", m_icon, m_text, m_selected, m_badge, frame.size("width"));
+        clicked = skin().navigationItem("##nav", appIcon(m_icon), m_text, m_selected, m_badge, frame.size("width"));
         break;
     }
     if (clicked) emit("onClicked");

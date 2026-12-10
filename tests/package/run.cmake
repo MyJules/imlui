@@ -8,6 +8,7 @@
 # consumer_skins, consumer_material and consumer_fluent (the skins and icon packs a program links) must exit with 0.
 # With imlui added by add_subdirectory or find_package, the consumer is also configured with IMLUI_CONSUMER_UNCHOSEN
 # (a program that links imlui::imlui and chooses no skin), in a folder of its own: the configure must fail, naming it.
+# With find_package, unchosen_subdir/ (imlui found in a subdirectory, a program there that chooses none) must fail too.
 #
 #   cmake -DMODE=<subdirectory|fetchcontent|find_package|fetchcontent_find> -DSOURCE=<imlui source> -DWORK=<folder>
 #         -DGENERATOR=<...> -DMAKE_PROGRAM=<...> -DC_COMPILER=<...> -DCXX_COMPILER=<...> -DBUILD_TYPE=<...>
@@ -128,4 +129,20 @@ if(MODE STREQUAL "subdirectory" OR MODE STREQUAL "find_package")
         message(FATAL_ERROR "a program that chooses no skin didn't stop the configure with the expected error")
     endif()
     file(REMOVE_RECURSE ${WORK}/unchosen)
+endif()
+
+# imlui found by a find_package() in a subdirectory: its imported targets aren't visible at the top level, so the check
+# deferred to that subdirectory's end must name the program (unchosen_subdir/).
+if(MODE STREQUAL "find_package")
+    message("configuring a project that finds imlui in a subdirectory and chooses no skin, in ${WORK}/unchosen_subdir")
+    execute_process(COMMAND ${CMAKE_COMMAND} -S ${CMAKE_CURRENT_LIST_DIR}/unchosen_subdir -B ${WORK}/unchosen_subdir
+                            ${args}
+                    RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
+    string(REGEX REPLACE "[ \t\r\n]+" " " flat "${out}")
+    string(FIND "${flat}" "these programs link imlui but chose no skins: subdir_unchosen (app/CMakeLists.txt)" named)
+    if(result EQUAL 0 OR named EQUAL -1)
+        message("${out}")
+        message(FATAL_ERROR "a program in a subdirectory that found imlui and chose no skin didn't stop the configure")
+    endif()
+    file(REMOVE_RECURSE ${WORK}/unchosen_subdir)
 endif()

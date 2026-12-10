@@ -20,9 +20,9 @@
 // vLine, drawIcon, text and icon items, itemWidth, scopedWindowName, the constants) and the widgets' own stacks
 // (pushSurface/popSurface/surfaceColor carry the color an element chose; cardDepth/surfaceDepth and their restores undo
 // a render pass an error cut short). The controls the md:: composites nest (a snackbar's close button, a spin box's
-// steppers, a dropdown's menu and rows, a color field's hex box, a date or time popup's actions) are the skin's too: the
-// forwards to those composites make the skin their md::NestedControls, so a subclass overriding iconButton() restyles
-// the steppers.
+// steppers, a dropdown's menu and rows, a color field's hex box, a date or time popup's actions) are the skin's too:
+// the forwards to those composites make the skin their md::NestedControls, so a subclass overriding iconButton()
+// restyles the steppers.
 export module imlui.skin.base;
 
 import std;
@@ -442,15 +442,16 @@ const SkinTokens& designThemeTokens() {
 std::string_view Skin::name() const { return "material"; }
 
 std::span<const std::string_view> Skin::iconNames() const {
-    // Material Icons' names, the ones the md:: widgets draw: a checkbox's check, a field's reveal and error glyphs, the
-    // calendar's chevrons, the caption buttons, ... Keep it in step when a control starts drawing another.
-    static constexpr std::array<std::string_view, 28> names{
-        "add",          "arrow_downward",    "arrow_drop_down", "arrow_drop_up",       "arrow_upward",
-        "broken_image", "calendar_today",    "cancel",          "check",               "check_circle",
-        "chevron_left", "chevron_right",     "close",           "crop_square",         "error",
-        "expand_less",  "expand_more",       "filter_none",     "info",                "keyboard_arrow_down",
-        "keyboard_arrow_up", "palette",      "remove",          "schedule",            "tag",
-        "visibility",   "visibility_off",    "warning"};
+    // Material Icons' names, exactly the ones the md:: widgets and this class draw: a checkbox's and a menu's check, a
+    // chip's close, a field's reveal pair, the spin buttons, the dropdown and calendar arrows, the list's expanders,
+    // the table's sort arrows, the color field's palette and tag, the pickers' icons, the broken image and the caption
+    // buttons. The conformance suite checks that a control draws no other; keep it in step when one starts to.
+    static constexpr std::array<std::string_view, 21> names{
+        "add",           "arrow_downward", "arrow_drop_down", "arrow_drop_up", "arrow_upward",
+        "broken_image",  "calendar_today", "check",           "chevron_left",  "chevron_right",
+        "close",         "crop_square",    "expand_less",     "expand_more",   "filter_none",
+        "palette",       "remove",         "schedule",        "tag",           "visibility",
+        "visibility_off"};
     return names;
 }
 

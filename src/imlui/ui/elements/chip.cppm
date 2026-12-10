@@ -10,6 +10,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
+import imlui.theme.icons;
 
 export namespace imlui {
 
@@ -88,7 +89,7 @@ void Chip::declare(TypeBuilder<Chip>& type) {
 void Chip::render(Frame&) {
     const std::string label = Frame::labelId(m_text, "chip");
     const bool v = m_checked;
-    const ChipResult res = skin().chip(label.c_str(), v, m_variant, m_icon, m_dismissible);
+    const ChipResult res = skin().chip(label.c_str(), v, m_variant, appIcon(m_icon), m_dismissible);
     if (res.clicked) {
         if (m_variant == ChipVariant::Filter && m_checkable) {
             m_checked = !v;
@@ -113,7 +114,8 @@ bool Chip::dismissible() const { return m_dismissible; }
 void Chip::setDismissible(bool dismissible) { m_dismissible = dismissible; }
 
 std::optional<ImVec2> Chip::intrinsicSize(const Frame&, float) {
-    return skin().chipSize(Frame::labelId(m_text, "chip").c_str(), m_checked, m_variant, m_icon, m_dismissible);
+    return skin().chipSize(Frame::labelId(m_text, "chip").c_str(), m_checked, m_variant, appIcon(m_icon),
+                           m_dismissible);
 }
 
 } // namespace imlui

@@ -11,6 +11,7 @@ import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.ui.enum_names;
 import imlui.types.props;
+import imlui.theme.icons;
 
 export namespace imlui {
 
@@ -103,7 +104,7 @@ void ComboBox::declare(TypeBuilder<ComboBox>& type) {
 void ComboBox::render(Frame& frame) {
     DropdownOptions o;
     o.label = m_label;
-    o.leadingIcon = m_leadingIcon;
+    o.leadingIcon = appIcon(m_leadingIcon);
     o.supporting = m_supportingText;
     o.outlined = m_variant == FieldVariant::Outlined;
     o.error = m_error;
@@ -144,7 +145,7 @@ std::optional<ImVec2> ComboBox::intrinsicSize(const Frame& frame, float maxWidth
     // The options render() draws with: the label too (a Fluent field's header is above the box).
     DropdownOptions o;
     o.label = m_label;
-    o.leadingIcon = m_leadingIcon;
+    o.leadingIcon = appIcon(m_leadingIcon);
     o.supporting = m_supportingText;
     o.outlined = m_variant == FieldVariant::Outlined;
     o.error = m_error;

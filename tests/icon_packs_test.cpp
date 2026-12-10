@@ -1,9 +1,9 @@
-// Icon packs (imlui.theme.icons, imlui.theme.linked_icons): imlui_tests chooses no skins, so it links every pack imlui
-// ships, material then fluent. Names are each pack's own. A plain name is looked up in the theme's `icons` map, then
-// in the design's pack, then in the others in their order; a qualified one ("fluent:dismiss") is that pack's own glyph
-// only; switching the design switches the glyphs; a name no pack draws is a placeholder box with a warning once per
-// name. Programs that
-// link one pack are checked by their own executables (material_only/, fluent_only/).
+// Icon packs (imlui.theme.icons, imlui.theme.linked_icons): imlui_tests chooses both skins, so it links every pack
+// imlui ships, material then fluent. Names are each pack's own. An app's plain name is looked up in the theme's `icons`
+// map (a skin's own icons aren't), then in the design's pack, then in the others in their order; a qualified one
+// ("fluent:dismiss") is that pack's own glyph only; switching the design switches the glyphs; a name no pack draws is a
+// placeholder box with a warning once per name. Programs that link one pack are checked by their own executables
+// (material_only/, fluent_only/).
 #include <gtest/gtest.h>
 
 import std;
@@ -42,8 +42,8 @@ protected:
 
 } // namespace
 
-// The default list: every pack imlui ships, in the order they were declared, each entry its module's.
-TEST(IconPacksLinked, AProgramThatChoosesNoneLinksEveryPack) {
+// Both skins' packs, in the order they were declared, each entry its module's.
+TEST(IconPacksLinked, AProgramWithBothSkinsLinksEveryPack) {
     const std::span<const LinkedIconPack> packs = linkedIconPacks();
     ASSERT_EQ(packs.size(), 2u);
     EXPECT_EQ(packs[0].name, "material");
@@ -147,26 +147,63 @@ TEST_F(IconPacksTest, AQualifiedNameIsThatPacksOwnGlyph) {
     EXPECT_TRUE(iconGlyph("nope:home").text.empty());
 }
 
-// The theme's `icons` map comes first: an alias draws its target, plain (the design's pack, then the others) or
-// qualified; a name it doesn't list resolves as usual; a target isn't looked up in the map again.
+// The theme's `icons` map comes first for an app's names (appIcon()): an alias draws its target, plain (the design's
+// pack, then the others) or qualified; a name it doesn't list resolves as usual; a target isn't looked up in the map
+// again. iconGlyph(), what a skin's own icons resolve with, doesn't use the map.
 TEST_F(IconPacksTest, TheThemesIconsMapComesFirst) {
     applyTheme(R"(theme { design = "fluent", icons = { close = "dismiss", back = "material:arrow_back",
                                                        home = "fluent:home", loop = "close" } })");
+    const auto app = [](std::string_view name) { return iconGlyph(appIcon(name)); };
     EXPECT_EQ(iconAlias("close"), "dismiss");
-    EXPECT_EQ(iconGlyph("close").pack, "fluent");
-    EXPECT_EQ(iconGlyph("close").code, iconPackCode("fluent", "dismiss"));
-    EXPECT_EQ(iconGlyph("back").pack, "material");
-    EXPECT_EQ(iconGlyph("back").code, iconPackCode("material", "arrow_back"));
-    EXPECT_EQ(iconGlyph("home").pack, "fluent");
-    EXPECT_EQ(iconGlyph("loop").pack, "material"); // "close" itself: Material Icons', not the alias
-    EXPECT_EQ(iconGlyph("pets").pack, "material");  // not in the map
-    EXPECT_EQ(iconGlyph("fluent:close").font, nullptr); // a qualified name isn't looked up in the map
+    EXPECT_EQ(appIcon("close"), "dismiss");
+    EXPECT_EQ(app("close").pack, "fluent");
+    EXPECT_EQ(app("close").code, iconPackCode("fluent", "dismiss"));
+    EXPECT_EQ(app("back").pack, "material");
+    EXPECT_EQ(app("back").code, iconPackCode("material", "arrow_back"));
+    EXPECT_EQ(app("home").pack, "fluent");
+    EXPECT_EQ(app("loop").pack, "material");            // "close" itself: Material Icons', not the alias
+    EXPECT_EQ(app("pets").pack, "material");            // not in the map
+    EXPECT_EQ(appIcon("fluent:close"), "fluent:close"); // a qualified name isn't looked up in the map
+    EXPECT_EQ(app("fluent:close").font, nullptr);
+    EXPECT_EQ(iconGlyph("close").pack, "material"); // without the map: Fluent's pack has no "close"
+    EXPECT_EQ(iconGlyph("back").font, nullptr);
     EXPECT_TRUE(hasIcon("back"));
     EXPECT_EQ(m_h.run(R"(assert(hasIcon("back") and ui.hasIcon("close")))"), "");
     // A theme without the map has none.
     applyTheme(R"(theme { design = "fluent" })");
     EXPECT_TRUE(iconAlias("close").empty());
+    EXPECT_EQ(appIcon("close"), "close");
     EXPECT_FALSE(hasIcon("back"));
+    EXPECT_TRUE(luaui::errors().empty());
+}
+
+// The map is the app's: it changes the icons an app names (an Icon, a Button's `icon`), never the ones a skin draws
+// for its controls. Under Material, aliasing "check" and "close" leaves the checkbox's check and a chip's close as
+// Material Icons' own glyphs, while an Icon { "check" } draws the alias.
+TEST_F(IconPacksTest, TheIconsMapLeavesTheControlsIconsAlone) {
+    applyTheme(R"(theme { design = "material", icons = { check = "fluent:dismiss", close = "dismiss" } })");
+    std::vector<std::string> drawn;
+    setIconDrawRecorder([&](std::string_view name) { drawn.emplace_back(name); });
+    ASSERT_EQ(m_h.run(R"(root = Column {
+        Checkbox { text = "A", checked = true },
+        Chip { text = "B", dismissible = true },
+    })"),
+              "");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(std::ranges::contains(drawn, std::string{"check"}));
+    EXPECT_TRUE(std::ranges::contains(drawn, std::string{"close"}));
+    for (const std::string& name : drawn) {
+        const IconGlyph g = iconGlyph(name);
+        EXPECT_EQ(g.pack, "material") << name;
+        EXPECT_EQ(g.code, iconPackCode("material", name)) << name;
+    }
+    drawn.clear();
+    ASSERT_EQ(m_h.run(R"(root = Row { Icon { "check" }, Button { text = "C", icon = "close" } })"), "");
+    m_h.renderFrames("root", 3);
+    EXPECT_TRUE(std::ranges::contains(drawn, std::string{"fluent:dismiss"}));
+    EXPECT_TRUE(std::ranges::contains(drawn, std::string{"dismiss"}));
+    EXPECT_FALSE(std::ranges::contains(drawn, std::string{"check"}));
+    setIconDrawRecorder({});
     EXPECT_TRUE(luaui::errors().empty());
 }
 
@@ -184,7 +221,7 @@ TEST_F(IconPacksTest, AThemeStatesIconsMapFollowsItsChanges) {
     m_h.renderFrames("root", 2);
     applyPendingTheme();
     EXPECT_EQ(iconAlias("back"), "fluent:arrow_left");
-    EXPECT_EQ(iconGlyph("back").pack, "fluent");
+    EXPECT_EQ(iconGlyph(appIcon("back")).pack, "fluent");
     EXPECT_TRUE(luaui::errors().empty());
 }
 

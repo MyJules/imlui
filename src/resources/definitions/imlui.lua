@@ -645,7 +645,7 @@ function windowNormalSize() end
 ---@field imgui? table<string, Color> Raw `ImGuiCol_*` overrides by name.
 ---@field style? table<string, number|number[]> Raw `ImGuiStyle` overrides by field name.
 ---@field fonts? table<string, string|string[]> Text fonts by resource name: `regular`, `medium`, `fallback`, named fonts.
----@field icons? table<string, string> Icon aliases: a plain icon name -> the name it draws, plain or qualified (`{ close = "dismiss", back = "material:arrow_back" }`), looked up before the packs.
+---@field icons? table<string, string> Icon aliases: a plain icon name -> the name it draws, plain or qualified (`{ close = "dismiss", back = "material:arrow_back" }`), looked up before the packs for the icons the app names (not the ones a skin draws for its controls).
 
 ---A design's metrics (docs/theming.md, Tokens): what `theme { tokens = { ... } }` overrides. Every field is optional;
 ---lengths are dp. An unknown token or a value out of range reports an error and keeps the default.
