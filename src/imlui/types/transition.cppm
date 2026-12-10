@@ -6,7 +6,7 @@
 //
 // The readers of the animatable props ease what they read through transitioned(): the visual props and `width` /
 // `height` (imlui.types.props), and a typed element's float, double and color properties (the property sync,
-// imlui.types.registry: a color channel by channel). Each value is an md::tween() or md::spring() of the animation store, keyed by propId(): the
+// imlui.types.registry: a color channel by channel). Each value is an motion::tween() or motion::spring() of the animation store, keyed by propId(): the
 // element's identity (its instance's objectId(), not the ImGui ID stack, which the sync runs outside of) hashed with
 // the prop's name. The store steps a value once a frame, so the several passes of a layout see one value. A declared
 // property is keyed by typedPropId(), apart from the common prop of the same name: Window declares a `width` that the
@@ -38,8 +38,8 @@ struct Spec {
     enum class Kind : std::uint8_t { Tween, Spring };
     Kind kind = Kind::Tween;
     float duration = 0.2f; ///< seconds (a tween)
-    md::Easing easing = md::Easing::Standard;
-    float stiffness = 170.0f; ///< a spring's, as md::spring() takes them
+    motion::Easing easing = motion::Easing::Standard;
+    float stiffness = 170.0f; ///< a spring's, as motion::spring() takes them
     float damping = 1.0f;
 };
 
@@ -65,7 +65,7 @@ struct Transitions {
 
 /// The element's transitions, or null when it has no `transition` (or no instance). Valid until the next frame.
 /// A `transition` that isn't a table, or an entry that isn't a number, a table or `false`, an easing that isn't one of
-/// md::easingNames, is reported (luaui::reportError, so once) and ignored; so is a spring's `duration`, and a
+/// motion::easingNames, is reported (luaui::reportError, so once) and ignored; so is a spring's `duration`, and a
 /// duration over maxDurationMs is cut to it.
 [[nodiscard]] const Transitions* transitionsOf(const luaui::Node& node);
 
@@ -75,7 +75,7 @@ struct Transitions {
 [[nodiscard]] ImGuiID typedPropId(std::uint64_t element, std::string_view name);
 
 /// `target` eased by `spec` to this frame's value, for the value `id` of the store. `epsilon` is the settling distance
-/// (md::fractionEpsilon, md::pixelEpsilon).
+/// (motion::fractionEpsilon, motion::pixelEpsilon).
 [[nodiscard]] float animateTo(ImGuiID id, const Spec& spec, float target, float epsilon);
 
 /// `target` eased for common prop `name` when `t` (null: none) has a spec for it; else `target` itself.
@@ -136,7 +136,7 @@ ElementKeyOf elementKeyOf = nullptr;
 /// "'linear'|'inQuad'|...": the easing names, as a mismatch lists an enum's names.
 std::string easingList() {
     std::string names;
-    for (const auto& [easing, name] : md::easingNames) {
+    for (const auto& [easing, name] : motion::easingNames) {
         if (!names.empty()) names += '|';
         names += '\'';
         names += name;
@@ -233,7 +233,7 @@ std::optional<Spec> parseEntry(lua::State* state, const luaui::Node& node, const
     switch (lua::rawgetfield(state, idx, "easing")) {
     case lua::Type::Nil: break;
     case lua::Type::String:
-        if (const std::optional<md::Easing> e = md::easingByName(lua::tostring(state, -1))) {
+        if (const std::optional<motion::Easing> e = motion::easingByName(lua::tostring(state, -1))) {
             spec.easing = *e;
         } else {
             reportBad(node, path + ".easing",
@@ -287,7 +287,7 @@ void parse(lua::State* state, const luaui::Node& node, Transitions& out) {
 
 /// Whether the store holds an animation of a size of `element`.
 bool sizeAnimated(std::uint64_t element) {
-    return md::hasValue(propId(element, "width")) || md::hasValue(propId(element, "height"));
+    return motion::hasValue(propId(element, "width")) || motion::hasValue(propId(element, "height"));
 }
 
 /// Sets e.sized, keeping cache.sized.
@@ -401,8 +401,8 @@ ImGuiID typedPropId(std::uint64_t element, std::string_view name) {
 }
 
 float animateTo(ImGuiID id, const Spec& spec, float target, float epsilon) {
-    if (spec.kind == Spec::Kind::Spring) return md::spring(id, target, spec.stiffness, spec.damping, epsilon);
-    return md::tween(id, target, spec.duration, spec.easing);
+    if (spec.kind == Spec::Kind::Spring) return motion::spring(id, target, spec.stiffness, spec.damping, epsilon);
+    return motion::tween(id, target, spec.duration, spec.easing);
 }
 
 float transitioned(const Transitions* t, std::string_view name, float target, float epsilon) {
@@ -416,7 +416,7 @@ float transitionedSize(const luaui::Node& node, std::string_view name, float v) 
     const Spec* spec = t ? t->find(name) : nullptr;
     if (!spec) return v;
     setSized(cache.byTable[node.ptr()], true); // (transitionsOf() put it there)
-    return animateTo(propId(t->element, name), *spec, v, md::pixelEpsilon);
+    return animateTo(propId(t->element, name), *spec, v, motion::pixelEpsilon);
 }
 
 void dropSize(const luaui::Node& node, std::string_view name) {
@@ -424,11 +424,11 @@ void dropSize(const luaui::Node& node, std::string_view name) {
     const auto it = cache.byTable.find(node.ptr());
     if (it == cache.byTable.end() || !it->second.sized) return; // never eased a size: nothing stored to drop
     const std::uint64_t before = it->second.transitions.element;
-    md::forget(propId(before, name));
+    motion::forget(propId(before, name));
     // Looked up again: the table may be another element's now (a collected one's address), with an animation of its
     // own. (transitionsOf() may sweep, so `it` isn't used after it.)
     const Transitions* t = transitionsOf(node);
-    if (t && t->element != before) md::forget(propId(t->element, name));
+    if (t && t->element != before) motion::forget(propId(t->element, name));
     Entry& e = cache.byTable[node.ptr()];
     setSized(e, sizeAnimated(e.transitions.element));
 }

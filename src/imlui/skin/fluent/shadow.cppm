@@ -21,7 +21,7 @@ import imgui;
 import imlui.color;
 import imlui.skin.fluent.colors;
 import imlui.theme.dpi;
-import imlui.widgets.draw;
+import imlui.draw.primitives;
 import imlui.diag.cache_registry;
 
 export namespace imlui::fluent {
@@ -236,7 +236,7 @@ void draw(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, const Shadow& shadow
     const ShadowLayers layers = shadowLayers(shadow);
     if (layers.count == 0 || !(b.x - a.x > 0.0f) || !(b.y - a.y > 0.0f)) return;
     const ShadowReach reach = shadowReach(shadow);
-    if (!md::rectVisible(dl, {a.x - reach.sides, a.y - reach.top}, {b.x + reach.sides, b.y + reach.bottom})) return;
+    if (!draw::rectVisible(dl, {a.x - reach.sides, a.y - reach.top}, {b.x + reach.sides, b.y + reach.bottom})) return;
     const float ringReach = std::max({reach.sides, reach.top, reach.bottom});
     const Mesh& m = meshFor(b.x - a.x, b.y - a.y, radius, inner, layers, ringReach);
     const std::array<DrawIndex, shadowIndices>& indices = meshIndices();

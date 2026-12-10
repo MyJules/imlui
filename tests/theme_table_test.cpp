@@ -13,6 +13,7 @@ import imlui.theme.style_fields;
 import imlui.theme.theme;
 import imlui.lua.errors;
 import imlui.lua.theme_table;
+import imlui.skin.material;
 
 using namespace imlui;
 

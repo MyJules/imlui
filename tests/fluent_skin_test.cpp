@@ -8,6 +8,7 @@ import std;
 
 import imgui;
 import imlui.color;
+import imlui.skin.material;
 import imlui.lua.errors;
 import imlui.skin.fluent.colors;
 import imlui.skin;
@@ -22,7 +23,7 @@ import imlui.theme.typography;
 import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
-import imlui.widgets.button;
+import imlui.skin.material.button;
 import imlui.widgets.common;
 import imlui.test.headless_frame;
 import imlui.controls;
@@ -195,7 +196,7 @@ TEST_F(FluentSkinTest, DesignFluentResolvesTheFluentSkin) {
 
 TEST_F(FluentSkinTest, ButtonSizesFollowTheTokens) {
     applyTheme(R"(theme { design = "fluent" })");
-    const auto strong = [](std::string_view t) { return md::measure(fluent::strongStyle, t).x; };
+    const auto strong = [](std::string_view t) { return draw::measure(fluent::strongStyle, t).x; };
     const ImVec2 ok = laidOut(R"(Button { "OK" })");
     EXPECT_FLOAT_EQ(ok.y, dp(32));
     // v9's medium button: at least 96dp wide; past that paddingX on both sides of the Semibold label.
@@ -493,7 +494,7 @@ TEST_F(FluentSkinTest, ImGuiStyleFollowsTheTokens) {
 
 // The Material skin's chrome hooks are what the elements used before they asked the skin.
 TEST_F(FluentSkinTest, MaterialChromeIsTheElementsOldLook) {
-    const Skin material;
+    const MaterialSkin material;
     const Scheme& s = theme().scheme;
     EXPECT_EQ(material.applicationBackground(), std::nullopt);
     const Skin::WindowChrome w = material.windowChrome();

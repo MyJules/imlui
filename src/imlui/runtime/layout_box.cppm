@@ -1,7 +1,7 @@
 // The layout box: the space a parent gives its children, as a stack of boxes in screen coordinates. Constraints go
 // down: a container that gives its children less than the ImGui window's content region (a fixed-width Column, a
 // share of a Row, a Grid cell) pushes a box, and everything that sizes, aligns or wraps by "the available width"
-// (resolveSize through Frame::resolvedWidth() and md::itemWidth(), md::text's align and wrap, md::divider, a
+// (resolveSize through Frame::resolvedWidth() and layout::itemWidth(), text::text's align and wrap, md::divider, a
 // Column's `align`) reads availableWidth() instead of ImGui::GetContentRegionAvail().
 //
 // A box belongs to the ImGui window it was pushed in (and to the frame): in another window (a popup, a child window

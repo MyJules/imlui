@@ -1,4 +1,6 @@
-// Cards: elevated, filled and outlined containers (ImGui child windows).
+// Cards: a skin's card is a child window (beginCard() .. endCard()) in the look the skin gives it (CardStyle): Material's
+// elevated, filled and outlined cards (imlui.skin.material.card), Fluent's. Sizing, fitting to the content and the
+// depth a render pass restores are the same for every skin.
 export module imlui.widgets.card;
 
 import std;
@@ -13,18 +15,29 @@ import imlui.runtime.layout_cache;
 import imlui.widgets.common;
 import imlui.widgets.surface;
 
-export namespace imlui::md {
+export namespace imlui::widgets {
 
-/// Begins a card container (auto-height unless `height` > 0). Pair with endCard(), also when it returns false.
-/// `width` follows resolveSize (itemWidth): 0 is the natural 320dp, -1 fills (the Card element passes -1 when its
-/// width is unset). Returns false when the card is clipped away (ImGui's BeginChild): its content would render under
-/// SkipItems at near-zero sizes, so skip it (ImGui keeps an auto-height card's last content height meanwhile).
+/// A card's container, as a skin draws it.
+struct CardStyle {
+    Color fill;            ///< the background, pushed as the surface (pushSurface) for the content
+    float rounding = 0.0f; ///< the corner radius, pixels
+    Color border;          ///< the outline's color
+    float borderSize = 0;  ///< the outline's thickness, pixels; 0: none
+};
+
+/// Begins a card container (auto-height unless `height` > 0) in `style`. Pair with endCard(), also when it returns
+/// false. `width` follows resolveSize (itemWidth): 0 is the natural 320dp, -1 fills (the Card element passes -1 when
+/// its width is unset). Returns false when the card is clipped away (ImGui's BeginChild): its content would render under
+/// SkipItems at near-zero sizes, so skip it (ImGui keeps an auto-height card's last content height meanwhile). A
+/// shadow is the skin's, drawn before (the height an auto-height card has on this frame: lastCardHeight()).
 ///
 /// ImGui fits an auto-height card to its content a frame later, and hides a new one for its first frame: endCard() asks
 /// for the frame that fits it. A caller that knows the height its content takes passes the card's (cardSize) as
 /// `height` on the first frame, with ImGui::SetNextWindowContentSize() for the content's, and 0 from then on.
-bool beginCard(const char* id, CardVariant v, float width = 0.0f, float padding = 16.0f, float height = 0.0f,
-               std::optional<Color> color = std::nullopt, float rounding = -1.0f);
+bool beginCard(const char* id, const CardStyle& style, float width, float padding, float height);
+/// The height card `id` (in the current ID scope) has on this frame: `height` when positive, else what endCard()
+/// recorded for this frame; 0 on an auto-height card's first frame, where ImGui hides it.
+[[nodiscard]] float lastCardHeight(const char* id, float height);
 /// Ends the card. A new auto-height card, hidden on this frame, takes the height it will have on the next one.
 void endCard();
 /// How many cards are open: to restore with restoreCardDepth() when an error cut a render pass short.
@@ -36,11 +49,11 @@ void restoreCardDepth(std::size_t depth);
 /// `contentHeight` tall (an auto-height card: ImGui fits it to its content, in whole pixels, plus the padding).
 [[nodiscard]] ImVec2 cardSize(float width, float padding, float height, float contentHeight);
 
-} // namespace imlui::md
+} // namespace imlui::widgets
 
 module :private;
 
-namespace imlui::md {
+namespace imlui::widgets {
 
 namespace {
 
@@ -78,39 +91,28 @@ float nextHeight(const ImGuiWindow& window) {
 
 } // namespace
 
-bool beginCard(const char* id, CardVariant v, float width, float padding, float height, std::optional<Color> color,
-               float rounding) {
-    const Scheme& s = scheme();
-    ImGuiID key = ImGui::GetID(id);
-    const float rnd = rounding >= 0 ? dp(rounding) : dp(shape().medium);
+float lastCardHeight(const char* id, float height) {
+    return height > 0 ? std::trunc(height) : layout::lastSize(ImGui::GetID(id)).value_or(ImVec2{}).y;
+}
+
+bool beginCard(const char* id, const CardStyle& style, float width, float padding, float height) {
+    const ImGuiID key = ImGui::GetID(id);
     const float w = cardSize(width, padding, height, 0.0f).x;
-    Color bg = color.value_or(v == CardVariant::Filled     ? s.surfaceContainerHighest
-                              : v == CardVariant::Outlined ? s.surface
-                                                           : s.surfaceContainerLow);
-    if (v == CardVariant::Elevated) {
-        // Drawn before the card's window exists: an auto-height card's height is what endCard() recorded for this frame
-        // (none on the first, where ImGui hides the card).
-        const float h = height > 0 ? std::trunc(height) : layout::lastSize(key).value_or(ImVec2{}).y;
-        if (h > 0) {
-            ImVec2 p = ImGui::GetCursorScreenPos();
-            drawShadow(ImGui::GetWindowDrawList(), p, {p.x + w, p.y + h}, rnd, 1.0f);
-        }
-    }
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, bg.vec4());
-    ImGui::PushStyleColor(ImGuiCol_Border, s.outlineVariant.vec4());
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, rnd);
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, v == CardVariant::Outlined ? strokeWidth() : 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, style.fill.vec4());
+    ImGui::PushStyleColor(ImGuiCol_Border, style.border.vec4());
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, style.rounding);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, style.borderSize);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {dp(padding), verticalPadding(padding)});
     ImGuiChildFlags cf = ImGuiChildFlags_AlwaysUseWindowPadding;
     if (height <= 0) cf |= ImGuiChildFlags_AutoResizeY;
-    if (v == CardVariant::Outlined) cf |= ImGuiChildFlags_Borders;
+    if (style.borderSize > 0) cf |= ImGuiChildFlags_Borders;
     // Not a scrolling container: no scrollbar, and the wheel goes to the view the card is in (content taller than a
     // fixed-height card is clipped; the wheel used to scroll it, with no scrollbar to show it).
     const bool visible = ImGui::BeginChild(id, {w, height > 0 ? height : 0.0f}, cf,
                                            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor(2);
-    pushSurface(bg);
+    pushSurface(style.fill);
     dropStale();
     cards.push_back({key, ImGui::GetFrameCount()});
     return visible;
@@ -118,7 +120,7 @@ bool beginCard(const char* id, CardVariant v, float width, float padding, float 
 
 ImVec2 cardSize(float width, float padding, float height, float contentHeight) {
     // ImGui sizes a child window in whole pixels.
-    const float w = std::trunc(itemWidth(width, dp(320)));
+    const float w = std::trunc(layout::itemWidth(width, dp(320)));
     if (height > 0) return {w, std::trunc(height)};
     return {w, fitHeight(contentHeight, verticalPadding(padding))};
 }
@@ -158,4 +160,4 @@ void endCard() {
     }
 }
 
-} // namespace imlui::md
+} // namespace imlui::widgets

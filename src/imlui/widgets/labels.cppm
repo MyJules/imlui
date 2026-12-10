@@ -6,7 +6,7 @@ import std;
 
 import imgui;
 
-export namespace imlui::md {
+export namespace imlui::widgets {
 
 /// End of the visible part of an ImGui label ("Text##id" -> "Text").
 [[nodiscard]] const char* labelEnd(const char* label);
@@ -23,11 +23,11 @@ export namespace imlui::md {
 /// name (the hash still covers all of it).
 [[nodiscard]] std::array<char, 64> scopedWindowId(std::string_view id);
 
-} // namespace imlui::md
+} // namespace imlui::widgets
 
 module :private;
 
-namespace imlui::md {
+namespace imlui::widgets {
 
 const char* labelEnd(const char* label) {
     std::string_view sv{label};
@@ -51,4 +51,4 @@ std::array<char, 64> scopedWindowId(std::string_view id) {
     return name;
 }
 
-} // namespace imlui::md
+} // namespace imlui::widgets

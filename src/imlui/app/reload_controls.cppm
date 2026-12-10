@@ -86,10 +86,10 @@ ReloadRequest ReloadControls::drawErrors() {
     // The window fits its content, 60-90% of the viewport wide: the list takes the minimum, not the window's
     // current width (which would keep the window as wide as it ever was).
     layout::pushBox(layout::shrinkToFitBox(vp->WorkSize.x * 0.6f - 32 * d, vp->WorkSize.x * 0.9f - 32 * d));
-    md::text("Lua error", TextStyle::TitleMedium);
+    text::text("Lua error", TextStyle::TitleMedium);
     ImGui::BeginChild("##errlist", {layout::availableWidth(), 0}, ImGuiChildFlags_AutoResizeY);
     for (const auto& e : errs) {
-        md::text(e, TextStyle::BodySmall, std::nullopt, true);
+        text::text(e, TextStyle::BodySmall, std::nullopt, true);
         ImGui::Spacing();
     }
     ImGui::EndChild();

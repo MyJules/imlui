@@ -19,7 +19,7 @@
 //
 // md::snackbar's behavior otherwise: `t` fades it, it returns whether the action or the close button was clicked;
 // the width comes from the content (the wider of the title and the body) within 344-672dp, at most the viewport less
-// 16dp on each side (md::snackbarWidth), and a title or body wider than its room wraps (md::snackbarLines), the toast
+// 16dp on each side (widgets::snackbarWidth), and a title or body wider than its room wraps (widgets::snackbarLines), the toast
 // growing by 20dp (a line) a line from 46dp, and by 6dp more with a body.
 export module imlui.skin.fluent.snackbar;
 
@@ -122,18 +122,18 @@ SnackbarLayout snackbarLayout(const Look& look, const SnackbarContent& content, 
     const float start = dp(padding) + dp(iconDp) + dp(iconGap);
     const float end = closeIcon ? dp(padEndClose) : dp(padding);
     const float lineH = dp(lineHeight);
-    if (!action.empty()) l.actionSize = {md::measure(bodyStyle, action).x, lineH};
+    if (!action.empty()) l.actionSize = {draw::measure(bodyStyle, action).x, lineH};
     if (closeIcon) l.closeSize = iconButtonSize(look);
     float right = 0;
     if (!action.empty()) right += dp(actionGap) + l.actionSize.x;
     if (closeIcon) right += dp(closeGap) + l.closeSize.x;
     // The title and the body share the middle column (`1fr`): the wider of the two sizes the toast.
-    const float msgW = md::measure(snackbarMessageStyle, message).x;
-    const float bodyW = body.empty() ? 0.0f : md::measure(bodyStyle, body).x;
-    l.width = md::snackbarWidth(start + std::max(msgW, bodyW) + right + end, viewportWidth);
+    const float msgW = draw::measure(snackbarMessageStyle, message).x;
+    const float bodyW = body.empty() ? 0.0f : draw::measure(bodyStyle, body).x;
+    l.width = widgets::snackbarWidth(start + std::max(msgW, bodyW) + right + end, viewportWidth);
     const float msgRoom = std::max(dp(48), l.width - start - right - end);
-    l.lines = md::snackbarLines(message, msgW > msgRoom ? msgRoom : md::hugeExtent, snackbarMessageStyle);
-    if (!body.empty()) l.bodyLines = md::snackbarLines(body, bodyW > msgRoom ? msgRoom : md::hugeExtent, bodyStyle);
+    l.lines = widgets::snackbarLines(message, msgW > msgRoom ? msgRoom : draw::hugeExtent, snackbarMessageStyle);
+    if (!body.empty()) l.bodyLines = widgets::snackbarLines(body, bodyW > msgRoom ? msgRoom : draw::hugeExtent, bodyStyle);
     const float titleH = static_cast<float>(l.lines.size()) * lineH;
     const float bodyH = l.bodyLines.empty() ? 0.0f : dp(bodyGap) + static_cast<float>(l.bodyLines.size()) * lineH;
     l.height = std::max(2.0f * dp(padding) + lineH, titleH + bodyH + 2.0f * dp(padding));
@@ -158,22 +158,22 @@ SnackbarResult snackbar(const Look& look, const SnackbarContent& content, float 
     const std::string_view action = content.action;
     const Colors& c = look.colors;
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    const float ease = md::ease(motion::curveEasyEase, t);
+    const float ease = imlui::motion::ease(motion::curveEasyEase, t);
     const SnackbarLayout l = snackbarLayout(look, content, vp->WorkSize.x);
-    // Above the safe area's bottom, and above a bottom navigation bar (md::overlayBottom).
-    ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x * 0.5f, md::overlayBottom() - dp(16)}, ImGuiCond_Always,
+    // Above the safe area's bottom, and above a bottom navigation bar (layout::overlayBottom).
+    ImGui::SetNextWindowPos({vp->WorkPos.x + vp->WorkSize.x * 0.5f, layout::overlayBottom() - dp(16)}, ImGuiCond_Always,
                             {0.5f, 1.0f});
     ImGui::SetNextWindowSize({l.width, l.height});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-    const auto name = md::scopedWindowId("snackbar");
+    const auto name = widgets::scopedWindowId("snackbar");
     ImGui::Begin(name.data(), nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBackground |
                      ImGuiWindowFlags_NoDocking);
     windows::note(); // the snackbar's window, the element's
     ImGui::PopStyleVar(2);
-    md::pushSurface(c.neutralBackground1);
+    widgets::pushSurface(c.neutralBackground1);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const int from = dl->VtxBuffer.Size;
     const ImVec2 p = ImGui::GetWindowPos();
@@ -182,14 +182,14 @@ SnackbarResult snackbar(const Look& look, const SnackbarContent& content, float 
     dl->PushClipRectFullScreen();
     drawFlyout(dl, p, {p.x + l.width, p.y + l.height}, controlRadius(look), look);
     dl->PopClipRect();
-    md::drawIcon(dl, toastIntentIcon(content.intent), {p.x + l.iconCenter.x, p.y + l.iconCenter.y}, iconDp,
+    draw::drawIcon(dl, toastIntentIcon(content.intent), {p.x + l.iconCenter.x, p.y + l.iconCenter.y}, iconDp,
                  toastIntentColor(c, content.intent));
     const float lineH = dp(lineHeight);
     for (std::size_t i = 0; i < l.lines.size(); ++i)
-        md::drawTextV(dl, snackbarMessageStyle, p.x + l.messageX,
+        draw::drawTextV(dl, snackbarMessageStyle, p.x + l.messageX,
                       p.y + l.firstLineCenter + lineH * static_cast<float>(i), c.neutralForeground1, l.lines[i]);
     for (std::size_t i = 0; i < l.bodyLines.size(); ++i)
-        md::drawTextV(dl, bodyStyle, p.x + l.messageX, p.y + l.bodyFirstLineCenter + lineH * static_cast<float>(i),
+        draw::drawTextV(dl, bodyStyle, p.x + l.messageX, p.y + l.bodyFirstLineCenter + lineH * static_cast<float>(i),
                       c.neutralForeground1, l.bodyLines[i]);
     if (!action.empty()) {
         ImGui::SetCursorPos(l.actionPos);
@@ -201,10 +201,10 @@ SnackbarResult snackbar(const Look& look, const SnackbarContent& content, float 
                                           : c.brandForegroundLink;
         const ImVec2 a{p.x + l.actionPos.x, p.y + l.actionPos.y};
         const float cy = a.y + l.actionSize.y * 0.5f;
-        md::drawTextV(dl, bodyStyle, a.x, cy, link, action);
+        draw::drawTextV(dl, bodyStyle, a.x, cy, link, action);
         if (item.hovered) {
-            const float base = std::round(cy + md::measure(bodyStyle, "Ag").y * 0.5f - dp(2));
-            md::hLine(dl, a.x, a.x + l.actionSize.x, base, link, std::max(1.0f, std::round(dp(1))));
+            const float base = std::round(cy + draw::measure(bodyStyle, "Ag").y * 0.5f - dp(2));
+            draw::hLine(dl, a.x, a.x + l.actionSize.x, base, link, std::max(1.0f, std::round(dp(1))));
         }
         if (item.focused) drawFocusRect(dl, a, {a.x + l.actionSize.x, a.y + l.actionSize.y}, controlRadius(look), look);
     }
@@ -214,8 +214,8 @@ SnackbarResult snackbar(const Look& look, const SnackbarContent& content, float 
         const ImVec2 min = ImGui::GetItemRectMin(), size = ImGui::GetItemRectSize();
         result.close = {min.x, min.y, size.x, size.y};
     }
-    md::fadeVertices(dl, from, ease); // its parts draw with explicit colors, which ignore the style alpha
-    md::popSurface();
+    draw::fadeVertices(dl, from, ease); // its parts draw with explicit colors, which ignore the style alpha
+    widgets::popSurface();
     ImGui::End();
     return result;
 }

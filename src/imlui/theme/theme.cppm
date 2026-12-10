@@ -119,8 +119,10 @@ struct Design {
     std::function<SkinTokens(const Theme&)> tokens;
     /// Its type ramp on the text styles: each style's size, weight and line height. Default: baseTypeScale().
     TypeScale typeScale = baseTypeScale();
-    /// The Regular and Medium faces (resource names) for the type-scale faces a theme's `fonts` leaves unset; empty:
-    /// the font library's built-in face (builtinRegularFont, builtinMediumFont: Roboto), as Material draws.
+    /// The Regular and Medium faces (resource names) for the type-scale faces a theme's `fonts` leaves unset (Material's:
+    /// Roboto, in its skin's files). The default design's are also the font library's built-in faces
+    /// (setBuiltinFaces()), what text draws with before the first theme and when a face fails; empty: the default
+    /// design's, else ImGui's own default font.
     std::string regularFont;
     std::string mediumFont;
     /// The icon pack it draws with (IconPack::name: "material", "fluent"): a plain icon name tries it first, then the
@@ -403,6 +405,8 @@ void setDefaultDesign(std::string name) {
     follow(currentTheme());
     if (pendingTheme) follow(*pendingTheme);
     defaultDesignName() = std::move(name);
+    if (const auto it = designs().find(defaultDesignName()); it != designs().end())
+        setBuiltinFaces(it->second.regularFont, it->second.mediumFont);
 }
 
 void registerDesign(std::string name, Design design) {
@@ -410,6 +414,8 @@ void registerDesign(std::string name, Design design) {
     // No theme applied yet (the built-in designs, registered before main()): the default theme's design brings the
     // type scale text measures with until the first theme applies.
     if (ofTheme && generation == 0) useTypeScale(design.typeScale);
+    // The default design's faces are the font library's built-in ones (what an unset face and a failing one draw with).
+    if (name == defaultDesignName()) setBuiltinFaces(design.regularFont, design.mediumFont);
     designs().insert_or_assign(std::move(name), std::move(design));
     // The theme in effect was applied with the design this one replaces: apply it again (unless another is pending).
     if (ofTheme && generation > 0 && !pendingTheme) pendingTheme = currentTheme();

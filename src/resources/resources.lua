@@ -7,13 +7,7 @@ return {
     -- background, not square), and icon/icon.ico, the executable icon imlui_add_resources compiles into an app on
     -- Windows.
     { prefix = "imlui", base = ".", include = "**", exclude = { "icon/*.jpg", "icon/*.ico" } },
-    -- The Material design's faces, with their license. An add-on skin's fonts are in its own manifest, at the same
-    -- mount point (Fluent's: src/imlui/skin/fluent/resources.lua), and so is each icon pack's (Material Icons:
-    -- src/imlui/icons/material/resources.lua).
-    {
-        prefix = "imlui",
-        mount = "fonts",
-        base = "../../external/fonts",
-        files = { "Roboto-Regular.ttf", "Roboto-Medium.ttf", "LICENSE-Roboto.txt" },
-    },
+    -- No fonts: each skin carries its design's faces in a manifest of its own, at imlui:/fonts/ (Material's Roboto:
+    -- src/imlui/skin/material/resources.lua; Fluent's Selawik: src/imlui/skin/fluent/resources.lua), and so does each
+    -- icon pack (src/imlui/icons/<pack>/resources.lua).
 }

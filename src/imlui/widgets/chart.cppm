@@ -12,10 +12,8 @@ import imlui.theme.typography;
 import imlui.widgets.common;
 import imlui.widgets.surface;
 
-export namespace imlui::md {
+export namespace imlui::widgets {
 
-/// Line / bar chart with grid, gradient area and hover readout.
-void chart(const char* id, const std::vector<float>& values, const ChartOptions& o);
 
 /// What a skin's chart draws differently: its colors, the bars' radius and the hover readout. drawChart() does the
 /// rest, the same for every skin.
@@ -53,11 +51,11 @@ struct ChartAxis {
 /// smaller step apart.
 [[nodiscard]] std::string chartLabel(const ChartAxis& axis, int i);
 
-} // namespace imlui::md
+} // namespace imlui::widgets
 
 module :private;
 
-namespace imlui::md {
+namespace imlui::widgets {
 
 /// Computed in double: for large values a float `max = min + 1` doesn't change max, and the axis math would take
 /// log10(0).
@@ -117,28 +115,7 @@ std::string chartLabel(const ChartAxis& axis, int i) {
     return buf;
 }
 
-ImVec2 chartSize(const ChartOptions& o) { return {itemWidth(o.width, dp(320)), o.height > 0 ? o.height : dp(160)}; }
-
-void chart(const char* id, const std::vector<float>& values, const ChartOptions& o) {
-    const Scheme& s = scheme();
-    const Color c = o.color.value_or(s.primary);
-    ChartPalette palette;
-    palette.series = c;
-    palette.title = s.onSurface;
-    palette.label = s.onSurfaceVariant;
-    palette.baseLine = s.outlineVariant;
-    palette.gridLine = s.outlineVariant.withAlpha(0.5f);
-    palette.hoverLine = s.outline.withAlpha(0.6f);
-    palette.barHover = mix(c, s.onSurface, 0.15f);
-    palette.areaAlpha = 0.28f;
-    palette.barRadius = dp(6);
-    palette.readoutStyle = TextStyle::LabelMedium;
-    palette.readoutText = s.inverseOnSurface;
-    palette.readoutBackground = [](ImDrawList* dl, ImVec2 a, ImVec2 b) {
-        fillRoundRect(dl, a, b, dp(shape().extraSmall), scheme().inverseSurface);
-    };
-    drawChart(id, values, o, palette);
-}
+ImVec2 chartSize(const ChartOptions& o) { return {layout::itemWidth(o.width, dp(320)), o.height > 0 ? o.height : dp(160)}; }
 
 namespace {
 
@@ -155,7 +132,7 @@ void drawChart(const char* id, const std::vector<float>& values, const ChartOpti
     const bool hov = ImGui::IsItemHovered();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     // The rest only draws: out of view, skip formatting the axis labels and building the series.
-    if (!rectVisible(dl, p, {p.x + w, p.y + h})) return;
+    if (!draw::rectVisible(dl, p, {p.x + w, p.y + h})) return;
     const Color c = palette.series;
 
     const ChartAxis axis = chartAxis(values, o);
@@ -164,15 +141,15 @@ void drawChart(const char* id, const std::vector<float>& values, const ChartOpti
 
     const float gutter = dp(40), top = p.y + (o.title.empty() ? dp(8) : dp(32)), bottom = p.y + h - dp(8);
     const float x0 = p.x + gutter, x1 = p.x + w - dp(8);
-    if (!o.title.empty()) drawText(dl, TextStyle::TitleSmall, {p.x, p.y}, palette.title, o.title);
+    if (!o.title.empty()) draw::drawText(dl, TextStyle::TitleSmall, {p.x, p.y}, palette.title, o.title);
     // grid + labels
     for (int i = 0; i <= divisions; ++i) {
         float t = static_cast<float>(i) / static_cast<float>(divisions);
         float y = bottom - (bottom - top) * t;
-        hLine(dl, x0, x1, y, i == 0 ? palette.baseLine : palette.gridLine, dp(1));
+        draw::hLine(dl, x0, x1, y, i == 0 ? palette.baseLine : palette.gridLine, dp(1));
         const std::string label = chartLabel(axis, i);
-        ImVec2 ts = measure(TextStyle::LabelSmall, label);
-        drawText(dl, TextStyle::LabelSmall, {x0 - dp(8) - ts.x, y - ts.y * 0.5f}, palette.label, label);
+        ImVec2 ts = draw::measure(TextStyle::LabelSmall, label);
+        draw::drawText(dl, TextStyle::LabelSmall, {x0 - dp(8) - ts.x, y - ts.y * 0.5f}, palette.label, label);
     }
     const int n = static_cast<int>(values.size());
     if (n == 0) return;
@@ -217,7 +194,7 @@ void drawChart(const char* id, const std::vector<float>& values, const ChartOpti
             // From 0, or the axis' nearer end when a fixed range leaves 0 out. The far end is rounded: the top of a
             // positive bar, the bottom of a negative one.
             float y = py(value(i)), y0 = py(std::clamp(0.0f, mn, mx));
-            fillRoundRect(dl, {x - bw * 0.5f, std::min(y, y0)}, {x + bw * 0.5f, std::max(y, y0)},
+            draw::fillRoundRect(dl, {x - bw * 0.5f, std::min(y, y0)}, {x + bw * 0.5f, std::max(y, y0)},
                           std::min(bw * 0.5f, palette.barRadius), i == hoverIdx ? palette.barHover : c,
                           y > y0 ? ImDrawFlags_RoundBottom : ImDrawFlags_RoundTop);
         }
@@ -237,7 +214,7 @@ void drawChart(const char* id, const std::vector<float>& values, const ChartOpti
             while (end + 1 < n && finite(end + 1))
                 ++end;
             if (end == i) {
-                fillCircle(dl, {px(i), py(value(i))}, dp(1.5f), c);
+                draw::fillCircle(dl, {px(i), py(value(i))}, dp(1.5f), c);
                 i = end + 1;
                 continue;
             }
@@ -269,7 +246,7 @@ void drawChart(const char* id, const std::vector<float>& values, const ChartOpti
             }
             if (o.fill) // a vertical gradient under the line, between neighbouring points
                 for (std::size_t k = 0; k + 1 < linePoints.size(); ++k)
-                    fillAreaBelow(dl, linePoints[k], linePoints[k + 1], bottom, cTop, cBot);
+                    draw::fillAreaBelow(dl, linePoints[k], linePoints[k + 1], bottom, cTop, cBot);
             dl->AddPolyline(linePoints.data(), static_cast<int>(linePoints.size()), col(c), dp(2),
                             ImDrawFlags_AALineEnds);
             i = end + 1;
@@ -278,20 +255,20 @@ void drawChart(const char* id, const std::vector<float>& values, const ChartOpti
     if (hoverIdx >= 0) {
         float x = px(hoverIdx), y = py(value(hoverIdx));
         if (!o.bars) {
-            vLine(dl, x, top, bottom, palette.hoverLine, dp(1));
-            fillCircle(dl, {x, y}, dp(5), c);
-            strokeCircle(dl, {x, y}, dp(6), surfaceColor(), dp(2));
+            draw::vLine(dl, x, top, bottom, palette.hoverLine, dp(1));
+            draw::fillCircle(dl, {x, y}, dp(5), c);
+            draw::strokeCircle(dl, {x, y}, dp(6), surfaceColor(), dp(2));
         }
         char buf[48];
         std::snprintf(buf, sizeof buf, "%.3g", static_cast<double>(value(hoverIdx)));
         const TextStyle style = palette.readoutStyle;
-        ImVec2 ts = measure(style, buf);
+        ImVec2 ts = draw::measure(style, buf);
         float bw = ts.x + dp(16), bh = dp(24);
         // Inside the chart; a chart narrower than the readout starts it at its left edge.
         const float bx = std::max(p.x, std::min(x - bw * 0.5f, p.x + w - bw)), by = std::max(p.y, y - bh - dp(10));
         if (palette.readoutBackground) palette.readoutBackground(dl, {bx, by}, {bx + bw, by + bh});
-        drawText(dl, style, {bx + dp(8), textTop(style, by + bh * 0.5f)}, palette.readoutText, buf);
+        draw::drawText(dl, style, {bx + dp(8), draw::textTop(style, by + bh * 0.5f)}, palette.readoutText, buf);
     }
 }
 
-} // namespace imlui::md
+} // namespace imlui::widgets

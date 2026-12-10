@@ -9,7 +9,7 @@
 //     font has), checked state and width (natural, fixed, fill); in light and dark, at the small, medium and large
 //     token presets, at DPI scales 1 and 1.5 and at a zoom of 0.8; and disabled.
 //   - Balanced stacks: ImGui's (windows, IDs, trees, colors, style vars, fonts, focus scopes, groups, item flags,
-//     popups, disabled, item widths) and imlui's (md::surfaceDepth(), md::cardDepth(), the token scope: md::tokens(),
+//     popups, disabled, item widths) and imlui's (widgets::surfaceDepth(), widgets::cardDepth(), the token scope: md::tokens(),
 //     the nested controls: md::NestedControls::current()) are the same after every call as before, and after every
 //     begin/end pair (cards, dialogs, drawers, menus, submenus, split menus, anchored menus), a begin returning false
 //     included.
@@ -51,11 +51,12 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.widgets.card;
-import imlui.widgets.nested_controls;
+import imlui.skin.material.nested_controls;
 import imlui.widgets.surface;
-import imlui.widgets.tokens;
+import imlui.skin.material.tokens;
 import imlui.test.headless_frame;
 import imlui.test.skin_conformance;
+import imlui.skin.material;
 
 using namespace imlui;
 
@@ -97,8 +98,8 @@ Stacks stacks() {
     ImGui::ErrorRecoveryStoreState(&s.imgui);
     s.window = ImGui::GetCurrentWindow();
     s.itemWidths = s.window->DC.ItemWidthStack.Size;
-    s.surfaces = md::surfaceDepth();
-    s.cards = md::cardDepth();
+    s.surfaces = widgets::surfaceDepth();
+    s.cards = widgets::cardDepth();
     s.tokens = &md::tokens();
     s.nested = &md::NestedControls::current();
     return s;
@@ -148,8 +149,8 @@ void recover(const Stacks& s) {
     g.ErrorCallback = callback;
     while (ImGui::GetCurrentWindow()->DC.ItemWidthStack.Size > s.itemWidths)
         ImGui::PopItemWidth();
-    md::restoreSurfaceDepth(s.surfaces);
-    md::restoreCardDepth(s.cards);
+    widgets::restoreSurfaceDepth(s.surfaces);
+    widgets::restoreCardDepth(s.cards);
     for (int i = 0; i < 64 && &md::tokens() != s.tokens; ++i)
         md::popTokens();
     for (int i = 0; i < 64 && &md::NestedControls::current() != s.nested; ++i)

@@ -189,7 +189,7 @@ void TitleBar::render(Frame& frame) {
     // The bar's rect is a drag area, unless the script says `windowDrag = false` (the renderer notes it as well when
     // it is true: the same rect twice does no harm). None while it exits (an inert scope).
     const luaui::Node& n = frame.node();
-    if (md::inertDepth() == 0 && n.boolean(luaui::keys::windowDrag, true)) window_drag::note(p, {p.x + w, p.y + barH});
+    if (widgets::inertDepth() == 0 && n.boolean(luaui::keys::windowDrag, true)) window_drag::note(p, {p.x + w, p.y + barH});
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy({w, barH});
 }

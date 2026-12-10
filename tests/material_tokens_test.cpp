@@ -20,13 +20,14 @@ import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.widgets;
 import imlui.test.headless_frame;
+import imlui.skin.material;
 
 using namespace imlui;
 
 namespace {
 
 /// A Material skin with its own tokens: what a subclass overriding tokens() gets.
-class RoomySkin final : public Skin {
+class RoomySkin final : public MaterialSkin {
 public:
     [[nodiscard]] const SkinTokens& tokens() const override { return m_tokens; }
 
@@ -131,11 +132,11 @@ TEST_F(MaterialTokensTest, DefaultsAreMaterial3sMetrics) {
 TEST_F(MaterialTokensTest, DefaultSizesAreMaterials) {
     const Sizes z = sizes(skin());
     EXPECT_FLOAT_EQ(z.button.y, dp(40));
-    EXPECT_FLOAT_EQ(z.button.x, std::max(md::measure(TextStyle::LabelLarge, "OK").x + 2.0f * dp(24), dp(48)));
+    EXPECT_FLOAT_EQ(z.button.x, std::max(draw::measure(TextStyle::LabelLarge, "OK").x + 2.0f * dp(24), dp(48)));
     EXPECT_FLOAT_EQ(z.iconButton.x, dp(48));
     EXPECT_FLOAT_EQ(z.checkbox.y, dp(40));
     EXPECT_FLOAT_EQ(z.chip.y, dp(32));
-    EXPECT_FLOAT_EQ(z.chip.x, md::measure(TextStyle::LabelLarge, "Chip").x + 2.0f * dp(16));
+    EXPECT_FLOAT_EQ(z.chip.x, draw::measure(TextStyle::LabelLarge, "Chip").x + 2.0f * dp(16));
     EXPECT_FLOAT_EQ(z.segmented.y, dp(40));
     EXPECT_FLOAT_EQ(z.textField.y, dp(56));
     EXPECT_FLOAT_EQ(z.dropdown.y, dp(56));
@@ -165,11 +166,11 @@ TEST_F(MaterialTokensTest, ThemeOverridesRestyleTheMaterialControls) {
     const Sizes z = sizes(skin());
     EXPECT_FLOAT_EQ(z.button.y, dp(48));
     // paddingX on both sides of the label (at least the touch target, controlHeight + 8dp).
-    EXPECT_FLOAT_EQ(z.button.x, std::max(md::measure(TextStyle::LabelLarge, "OK").x + 2.0f * dp(12), dp(56)));
+    EXPECT_FLOAT_EQ(z.button.x, std::max(draw::measure(TextStyle::LabelLarge, "OK").x + 2.0f * dp(12), dp(56)));
     EXPECT_FLOAT_EQ(z.iconButton.x, dp(56));
     EXPECT_FLOAT_EQ(z.checkbox.y, dp(48));
     EXPECT_FLOAT_EQ(z.chip.y, dp(28));
-    EXPECT_FLOAT_EQ(z.chip.x, md::measure(TextStyle::LabelLarge, "Chip").x + 2.0f * dp(8)); // 16dp at paddingX 24
+    EXPECT_FLOAT_EQ(z.chip.x, draw::measure(TextStyle::LabelLarge, "Chip").x + 2.0f * dp(8)); // 16dp at paddingX 24
     EXPECT_FLOAT_EQ(z.segmented.y, dp(48));
     EXPECT_FLOAT_EQ(z.textField.y, dp(64));
     EXPECT_FLOAT_EQ(z.dropdown.y, dp(64));
@@ -227,7 +228,7 @@ TEST_F(MaterialTokensTest, OutlineButtonFillHasNoContainer) {
             ImDrawList* dl = ImGui::GetWindowDrawList();
             const int before = dl->VtxBuffer.Size;
             md::button("OK", ButtonVariant::Tonal);
-            const ImU32 container = md::col(md::scheme().secondaryContainer);
+            const ImU32 container = widgets::col(widgets::scheme().secondaryContainer);
             for (int i = before; i < dl->VtxBuffer.Size; ++i)
                 fillColor = fillColor || dl->VtxBuffer[i].col == container;
         });

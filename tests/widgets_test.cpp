@@ -17,6 +17,7 @@ import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.widgets;
 import imlui.test.headless_frame;
+import imlui.skin.material;
 
 using namespace imlui;
 
@@ -49,7 +50,7 @@ protected:
     }
 
     static bool hasColor(const std::vector<Vertex>& vertices, Color c) {
-        const ImU32 packed = md::col(c);
+        const ImU32 packed = widgets::col(c);
         return std::ranges::any_of(vertices, [&](const Vertex& v) { return v.col == packed; });
     }
 
@@ -64,16 +65,16 @@ protected:
 // `Icon { size = 1/0 }` was undefined there), at most maxIconPixels, empty for a size that isn't positive.
 TEST_F(WidgetsTest, IconSizeIsFiniteAndMatchesWhatIsDrawn) {
     const float inf = std::numeric_limits<float>::infinity();
-    EXPECT_EQ(md::iconSize(inf).x, md::maxIconPixels);
-    EXPECT_EQ(md::iconSize(1e9f).y, md::maxIconPixels);
-    EXPECT_EQ(md::iconSize(std::numeric_limits<float>::quiet_NaN()).x, 0.0f);
-    EXPECT_EQ(md::iconSize(-8.0f).x, 0.0f);
-    EXPECT_EQ(md::iconSize(-inf).y, 0.0f);
-    EXPECT_FLOAT_EQ(md::iconSize(24.0f).x, dp(24.0f));
+    EXPECT_EQ(text::iconSize(inf).x, draw::maxIconPixels);
+    EXPECT_EQ(text::iconSize(1e9f).y, draw::maxIconPixels);
+    EXPECT_EQ(text::iconSize(std::numeric_limits<float>::quiet_NaN()).x, 0.0f);
+    EXPECT_EQ(text::iconSize(-8.0f).x, 0.0f);
+    EXPECT_EQ(text::iconSize(-inf).y, 0.0f);
+    EXPECT_FLOAT_EQ(text::iconSize(24.0f).x, dp(24.0f));
     frame([inf] {
         const float y = ImGui::GetCursorPosY();
-        md::icon("star", inf);
-        EXPECT_NEAR(ImGui::GetCursorPosY() - y, md::maxIconPixels + ImGui::GetStyle().ItemSpacing.y, 1.0f);
+        text::icon("star", inf);
+        EXPECT_NEAR(ImGui::GetCursorPosY() - y, draw::maxIconPixels + ImGui::GetStyle().ItemSpacing.y, 1.0f);
     });
 }
 
@@ -85,7 +86,7 @@ TEST_F(WidgetsTest, AZeroWidthIsTheNaturalWidth) {
     float card = 0.0f, field = 0.0f, slider = 0.0f, filled = 0.0f;
     frame([&] {
         md::beginCard("##card", CardVariant::Filled);
-        md::endCard();
+        widgets::endCard();
         card = ImGui::GetItemRectSize().x;
         std::string text;
         md::textField("##field", text, {});
@@ -111,15 +112,15 @@ TEST_F(WidgetsTest, ClosableSnackbarKeepsItsWidthWhateverTheThemeSpacing) {
             ImGui::GetStyle().ItemSpacing.x = spacing;
             for (const bool withAction : {false, true}) {
                 const std::string_view action = withAction ? "Undo" : "";
-                float content = md::measure(TextStyle::BodyMedium, message).x + dp(48) + 2.0f * dp(16);
-                if (withAction) content += dp(8) + md::measure(TextStyle::LabelLarge, action).x + dp(24);
+                float content = draw::measure(TextStyle::BodyMedium, message).x + dp(48) + 2.0f * dp(16);
+                if (withAction) content += dp(8) + draw::measure(TextStyle::LabelLarge, action).x + dp(24);
                 const float expected = std::trunc(std::max(dp(344), content)); // ImGui's windows are whole pixels
                 std::vector<float> widths;
                 for (int i = 0; i < 12; ++i) {
                     frame([&] {
                         md::snackbar({.message = message, .action = action, .closeIcon = true}, 1.0f);
                         // Appends to the snackbar's window to read its size.
-                        ImGui::Begin(md::scopedWindowName("", "snackbar").c_str());
+                        ImGui::Begin(widgets::scopedWindowName("", "snackbar").c_str());
                         widths.push_back(ImGui::GetWindowWidth());
                         ImGui::End();
                     });
@@ -133,11 +134,11 @@ TEST_F(WidgetsTest, ClosableSnackbarKeepsItsWidthWhateverTheThemeSpacing) {
 }
 
 TEST_F(WidgetsTest, SnackbarWidthIsClampedAndFitsANarrowViewport) {
-    EXPECT_FLOAT_EQ(md::snackbarWidth(dp(100), dp(800)), dp(344)); // the minimum
-    EXPECT_FLOAT_EQ(md::snackbarWidth(dp(500), dp(800)), dp(500)); // the content
-    EXPECT_FLOAT_EQ(md::snackbarWidth(dp(900), dp(800)), dp(672)); // the maximum
-    EXPECT_FLOAT_EQ(md::snackbarWidth(dp(900), dp(600)), dp(568)); // the viewport less 16dp each side
-    EXPECT_FLOAT_EQ(md::snackbarWidth(dp(100), dp(300)), dp(268)); // ... even below the minimum
+    EXPECT_FLOAT_EQ(widgets::snackbarWidth(dp(100), dp(800)), dp(344)); // the minimum
+    EXPECT_FLOAT_EQ(widgets::snackbarWidth(dp(500), dp(800)), dp(500)); // the content
+    EXPECT_FLOAT_EQ(widgets::snackbarWidth(dp(900), dp(800)), dp(672)); // the maximum
+    EXPECT_FLOAT_EQ(widgets::snackbarWidth(dp(900), dp(600)), dp(568)); // the viewport less 16dp each side
+    EXPECT_FLOAT_EQ(widgets::snackbarWidth(dp(100), dp(300)), dp(268)); // ... even below the minimum
 }
 
 // A message longer than the widest bar wraps inside it (it used to run out of the window and be clipped): the bar
@@ -145,16 +146,16 @@ TEST_F(WidgetsTest, SnackbarWidthIsClampedAndFitsANarrowViewport) {
 TEST_F(WidgetsTest, ALongSnackbarMessageWrapsInsideTheBar) {
     const std::string message = "A message far too long for one line of a snackbar, which therefore wraps onto a "
                                 "second line instead of running out of the bar and being clipped by its edge";
-    ASSERT_GT(md::measure(TextStyle::BodyMedium, message).x, dp(672));
+    ASSERT_GT(draw::measure(TextStyle::BodyMedium, message).x, dp(672));
     const float viewport = ImGui::GetIO().DisplaySize.x > 0.0f ? ImGui::GetIO().DisplaySize.x : 800.0f;
     std::vector<ImVec2> sizes;
     float textLeft = 1e9f, textRight = -1e9f, textTop = 1e9f, textBottom = -1e9f;
     ImVec2 pos{};
-    const ImU32 textColor = md::col(md::scheme().inverseOnSurface);
+    const ImU32 textColor = widgets::col(widgets::scheme().inverseOnSurface);
     for (int i = 0; i < 6; ++i) {
         frame([&] {
             md::snackbar({.message = message, .action = "Undo"}, 1.0f);
-            ImGui::Begin(md::scopedWindowName("", "snackbar").c_str());
+            ImGui::Begin(widgets::scopedWindowName("", "snackbar").c_str());
             sizes.push_back(ImGui::GetWindowSize());
             pos = ImGui::GetWindowPos();
             const ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -170,7 +171,7 @@ TEST_F(WidgetsTest, ALongSnackbarMessageWrapsInsideTheBar) {
             ImGui::End();
         });
     }
-    const float width = md::snackbarWidth(dp(10000), viewport);
+    const float width = widgets::snackbarWidth(dp(10000), viewport);
     for (std::size_t i = 1; i < sizes.size(); ++i) {
         EXPECT_FLOAT_EQ(sizes[i].x, width) << i;
         EXPECT_FLOAT_EQ(sizes[i].y, sizes[1].y) << i;
@@ -183,16 +184,16 @@ TEST_F(WidgetsTest, ALongSnackbarMessageWrapsInsideTheBar) {
     EXPECT_LE(textBottom, pos.y + sizes.back().y);
 
     // Lines: word-wrapped, at newlines too, without blanks at their ends.
-    const std::vector<std::string_view> lines = md::snackbarLines(message, dp(400));
+    const std::vector<std::string_view> lines = widgets::snackbarLines(message, dp(400));
     EXPECT_GE(lines.size(), 2u);
     for (const std::string_view line : lines) {
-        EXPECT_LE(md::measure(TextStyle::BodyMedium, line).x, dp(400) + 0.5f) << line;
+        EXPECT_LE(draw::measure(TextStyle::BodyMedium, line).x, dp(400) + 0.5f) << line;
         EXPECT_FALSE(line.empty());
         EXPECT_NE(line.front(), ' ');
         EXPECT_NE(line.back(), ' ');
     }
-    EXPECT_EQ(md::snackbarLines("one\ntwo", dp(400)), (std::vector<std::string_view>{"one", "two"}));
-    EXPECT_EQ(md::snackbarLines("", dp(400)).size(), 1u);
+    EXPECT_EQ(widgets::snackbarLines("one\ntwo", dp(400)), (std::vector<std::string_view>{"one", "two"}));
+    EXPECT_EQ(widgets::snackbarLines("", dp(400)).size(), 1u);
 }
 
 // Material 3's snackbar has no title and body: a body's lines follow the message's (two lines: 68dp), and the intent
@@ -203,7 +204,7 @@ TEST_F(WidgetsTest, AMaterialSnackbarShowsTheBodyAsMoreLines) {
         for (int i = 0; i < 3; ++i) {
             frame([&] {
                 md::snackbar(content, 1.0f);
-                ImGui::Begin(md::scopedWindowName("", "snackbar").c_str());
+                ImGui::Begin(widgets::scopedWindowName("", "snackbar").c_str());
                 h = ImGui::GetWindowSize().y;
                 ImGui::End();
             });
@@ -234,7 +235,7 @@ TEST_F(WidgetsTest, AnAnchoredMenuFitsItsWidestRowAndShrinksBack) {
                     rowWidth = ImGui::GetItemRectSize().x;
                     md::menuItem("##label", label);
                     md::menuDivider();
-                    fill = md::itemWidth(-1.0f, 0.0f);
+                    fill = layout::itemWidth(-1.0f, 0.0f);
                     ImGui::Dummy({fill, 1.0f});
                     menuWidth = ImGui::GetWindowWidth();
                     md::endAnchoredMenu();
@@ -285,14 +286,14 @@ TEST_F(WidgetsTest, ChartAxisOfBarsIncludesZero) {
     ChartOptions o;
     o.bars = true;
     o.autoRange = true;
-    const md::ChartAxis negative = md::chartAxis({-5.0f, -3.0f}, o);
+    const widgets::ChartAxis negative = widgets::chartAxis({-5.0f, -3.0f}, o);
     EXPECT_LE(negative.min, -5.0f);
     EXPECT_GE(negative.max, 0.0f);
-    const md::ChartAxis positive = md::chartAxis({3.0f, 5.0f}, o);
+    const widgets::ChartAxis positive = widgets::chartAxis({3.0f, 5.0f}, o);
     EXPECT_LE(positive.min, 0.0f);
     EXPECT_GE(positive.max, 5.0f);
     o.bars = false; // a line keeps a range around its values
-    EXPECT_LT(md::chartAxis({-5.0f, -3.0f}, o).max, 0.0f);
+    EXPECT_LT(widgets::chartAxis({-5.0f, -3.0f}, o).max, 0.0f);
 }
 
 // A line chart's filled area indexes its vertices with the draw list's own index type (they were cast to unsigned
@@ -308,7 +309,7 @@ TEST_F(WidgetsTest, ChartAreaIndicesReachTheirVertices) {
                 dl->PrimWriteVtx({-1.0f, -1.0f}, uv, 0);
             }
             const ImVec2 a{10.0f, 20.0f}, b{30.0f, 25.0f};
-            md::fillAreaBelow(dl, a, b, 90.0f, 0xFF0000FFu, 0x000000FFu);
+            draw::fillAreaBelow(dl, a, b, 90.0f, 0xFF0000FFu, 0x000000FFu);
             const auto& cmd = dl->CmdBuffer.back();
             ASSERT_GE(cmd.ElemCount, 6u);
             const ImVec2 expected[] = {a, b, {b.x, 90.0f}, a, {b.x, 90.0f}, {a.x, 90.0f}};
@@ -339,29 +340,29 @@ TEST_F(WidgetsTest, ChartAreaIndicesReachTheirVertices) {
 TEST_F(WidgetsTest, PixelValuesSettleWithinAQuarterPixel) {
     const auto framesToSettle = [&](ImGuiID id, float epsilon) {
         int frames = 0;
-        frame([&] { md::animate(id, 0.0f, 16.0f, epsilon); });
+        frame([&] { motion::animate(id, 0.0f, 16.0f, epsilon); });
         for (bool settled = false; !settled && frames < 1000; ++frames)
-            frame([&] { settled = md::animate(id, 300.0f, 16.0f, epsilon) == 300.0f; });
+            frame([&] { settled = motion::animate(id, 300.0f, 16.0f, epsilon) == 300.0f; });
         return frames;
     };
-    const int fine = framesToSettle(0x51DE, md::fractionEpsilon);
-    const int coarse = framesToSettle(0x51DF, md::pixelEpsilon);
+    const int fine = framesToSettle(0x51DE, motion::fractionEpsilon);
+    const int coarse = framesToSettle(0x51DF, motion::pixelEpsilon);
     EXPECT_LT(coarse, fine - 15) << coarse << " vs " << fine;
     // Settled means at the target, and within a quarter pixel the frame before.
     float before = 0.0f, after = 0.0f;
-    frame([&] { md::animate(0x51E0, 0.0f, 16.0f, md::pixelEpsilon); });
+    frame([&] { motion::animate(0x51E0, 0.0f, 16.0f, motion::pixelEpsilon); });
     for (int i = 0; i < coarse - 1; ++i)
-        frame([&] { before = md::animate(0x51E0, 300.0f, 16.0f, md::pixelEpsilon); });
-    frame([&] { after = md::animate(0x51E0, 300.0f, 16.0f, md::pixelEpsilon); });
+        frame([&] { before = motion::animate(0x51E0, 300.0f, 16.0f, motion::pixelEpsilon); });
+    frame([&] { after = motion::animate(0x51E0, 300.0f, 16.0f, motion::pixelEpsilon); });
     EXPECT_EQ(after, 300.0f);
-    EXPECT_GE(300.0f - before, md::pixelEpsilon);
+    EXPECT_GE(300.0f - before, motion::pixelEpsilon);
 }
 
 // ------------------------------------------------------------------ Tabs
 
 TEST_F(WidgetsTest, TabIndicatorMovesWithTheBar) {
     const std::vector<TabInfo> items{{"One", ""}, {"Two", ""}, {"Three", ""}};
-    const Color primary = md::scheme().primary;
+    const Color primary = widgets::scheme().primary;
     int current = 1;
     const auto tabsAt = [&](float x) {
         std::vector<Vertex> drawn;
@@ -377,7 +378,7 @@ TEST_F(WidgetsTest, TabIndicatorMovesWithTheBar) {
     const auto drawn = tabsAt(310.0f);
     float minX = std::numeric_limits<float>::max(), maxX = 0.0f;
     for (const Vertex& v : drawn)
-        if (v.col == md::col(primary)) {
+        if (v.col == widgets::col(primary)) {
             minX = std::min(minX, v.pos.x);
             maxX = std::max(maxX, v.pos.x);
         }
@@ -400,7 +401,7 @@ TEST_F(WidgetsTest, TabIndicatorFollowsAZoomAtOnce) {
         int current = 1;
         const auto indicatorSpan = [&] {
             const fluent::Look look{fluent::themeTokens(), fluent::themeColors()};
-            const Color c = fluentSkin ? look.colors.compoundBrandStroke : md::scheme().primary;
+            const Color c = fluentSkin ? look.colors.compoundBrandStroke : widgets::scheme().primary;
             std::vector<Vertex> drawn;
             ImVec2 size{};
             frame([&] {
@@ -416,7 +417,7 @@ TEST_F(WidgetsTest, TabIndicatorFollowsAZoomAtOnce) {
             });
             float minX = std::numeric_limits<float>::max(), maxX = 0.0f;
             for (const Vertex& v : drawn)
-                if (v.col == md::col(c) && v.pos.y > 20.0f + size.y * 0.8f) { // the indicator, not the label
+                if (v.col == widgets::col(c) && v.pos.y > 20.0f + size.y * 0.8f) { // the indicator, not the label
                     minX = std::min(minX, v.pos.x);
                     maxX = std::max(maxX, v.pos.x);
                 }
@@ -450,16 +451,16 @@ TEST_F(WidgetsTest, FieldDisabledScopeIsTheItemFlagNotTheAlpha) {
     style.Alpha = 0.95f;        // a translucent theme
     style.DisabledAlpha = 1.0f; // disabled items not dimmed
     frame([&] {
-        EXPECT_FALSE(md::field::scopeDisabled());
+        EXPECT_FALSE(widgets::field::scopeDisabled());
         ImGui::BeginDisabled();
-        EXPECT_TRUE(md::field::scopeDisabled());
+        EXPECT_TRUE(widgets::field::scopeDisabled());
         ImGui::EndDisabled();
-        EXPECT_FALSE(md::field::scopeDisabled());
+        EXPECT_FALSE(widgets::field::scopeDisabled());
     });
 }
 
 TEST_F(WidgetsTest, FieldHoverDoesntShowThroughAPopup) {
-    const Color hoverLayer = md::scheme().onSurface.withAlpha(0.08f);
+    const Color hoverLayer = widgets::scheme().onSurface.withAlpha(0.08f);
     std::string text;
     ImGui::GetIO().AddMousePosEvent(100.0f, 30.0f); // over the field
     const auto fieldFrame = [&](bool popup) {
@@ -532,12 +533,12 @@ TEST_F(WidgetsTest, NarrowFieldsKeepTheirInputInside) {
 // change that wasn't, a negative one turned the buttons around.
 TEST_F(WidgetsTest, SpinBoxStepIsFiniteAndPositive) {
     const double nan = std::numeric_limits<double>::quiet_NaN(), inf = std::numeric_limits<double>::infinity();
-    EXPECT_EQ(md::spinStepSize(0.5), 0.5);
-    EXPECT_EQ(md::spinStepSize(-2.0), 2.0);
-    EXPECT_EQ(md::spinStepSize(0.0), 1.0);
-    EXPECT_EQ(md::spinStepSize(nan), 1.0);
-    EXPECT_EQ(md::spinStepSize(inf), 1.0);
-    EXPECT_EQ(md::spinStepSize(-inf), 1.0);
+    EXPECT_EQ(widgets::spinStepSize(0.5), 0.5);
+    EXPECT_EQ(widgets::spinStepSize(-2.0), 2.0);
+    EXPECT_EQ(widgets::spinStepSize(0.0), 1.0);
+    EXPECT_EQ(widgets::spinStepSize(nan), 1.0);
+    EXPECT_EQ(widgets::spinStepSize(inf), 1.0);
+    EXPECT_EQ(widgets::spinStepSize(-inf), 1.0);
 }
 
 // The value rules both skins' spin boxes share: a non-finite value (typed "nan", "inf") goes back, a change is
@@ -545,31 +546,31 @@ TEST_F(WidgetsTest, SpinBoxStepIsFiniteAndPositive) {
 TEST_F(WidgetsTest, SpinBoxValueRules) {
     const double nan = std::numeric_limits<double>::quiet_NaN(), inf = std::numeric_limits<double>::infinity();
     double v = nan; // typed "nan"
-    EXPECT_FALSE(md::spinBoxApply(&v, 4.0, 0, 1.0, 0.0, 10.0));
+    EXPECT_FALSE(widgets::spinBoxApply(&v, 4.0, 0, 1.0, 0.0, 10.0));
     EXPECT_EQ(v, 4.0);
     v = inf;
-    EXPECT_FALSE(md::spinBoxApply(&v, 4.0, 0, 1.0, 0.0, 10.0));
+    EXPECT_FALSE(widgets::spinBoxApply(&v, 4.0, 0, 1.0, 0.0, 10.0));
     EXPECT_EQ(v, 4.0);
     v = 4.0; // a NaN step steps by 1
-    EXPECT_TRUE(md::spinBoxApply(&v, 4.0, 1, nan, 0.0, 10.0));
+    EXPECT_TRUE(widgets::spinBoxApply(&v, 4.0, 1, nan, 0.0, 10.0));
     EXPECT_EQ(v, 5.0);
     v = 4.0; // a negative step: the increment still increments
-    EXPECT_TRUE(md::spinBoxApply(&v, 4.0, 1, -2.0, 0.0, 10.0));
+    EXPECT_TRUE(widgets::spinBoxApply(&v, 4.0, 1, -2.0, 0.0, 10.0));
     EXPECT_EQ(v, 6.0);
     v = 4.0; // a zero step steps by 1, so a press changes the value
-    EXPECT_TRUE(md::spinBoxApply(&v, 4.0, -1, 0.0, 0.0, 10.0));
+    EXPECT_TRUE(widgets::spinBoxApply(&v, 4.0, -1, 0.0, 0.0, 10.0));
     EXPECT_EQ(v, 3.0);
     v = 9.5; // clamped to the range
-    EXPECT_TRUE(md::spinBoxApply(&v, 9.5, 1, 1.0, 0.0, 10.0));
+    EXPECT_TRUE(widgets::spinBoxApply(&v, 9.5, 1, 1.0, 0.0, 10.0));
     EXPECT_EQ(v, 10.0);
     v = 10.0; // clamped back to where it was: no change
-    EXPECT_FALSE(md::spinBoxApply(&v, 10.0, 1, 1.0, 0.0, 10.0));
+    EXPECT_FALSE(widgets::spinBoxApply(&v, 10.0, 1, 1.0, 0.0, 10.0));
     v = 20.0; // an empty range leaves the value alone
-    EXPECT_TRUE(md::spinBoxApply(&v, 4.0, 0, 1.0, 10.0, 0.0));
+    EXPECT_TRUE(widgets::spinBoxApply(&v, 4.0, 0, 1.0, 10.0, 0.0));
     EXPECT_EQ(v, 20.0);
     v = nan; // a NaN value bound from the script: no change reported every frame
-    EXPECT_FALSE(md::spinBoxApply(&v, nan, 0, 1.0, 0.0, 10.0));
-    EXPECT_FALSE(md::spinBoxApply(&v, nan, 1, 1.0, 0.0, 10.0));
+    EXPECT_FALSE(widgets::spinBoxApply(&v, nan, 0, 1.0, 0.0, 10.0));
+    EXPECT_FALSE(widgets::spinBoxApply(&v, nan, 1, 1.0, 0.0, 10.0));
     EXPECT_TRUE(std::isnan(v));
 }
 
@@ -578,7 +579,7 @@ TEST_F(WidgetsTest, SpinBoxValueRules) {
 TEST_F(WidgetsTest, SpinBoxStepsWithoutBinaryNoise) {
     const auto stepped = [](double v, int steps, double step, double lo = -1e9, double hi = 1e9) {
         for (int i = 0; i < std::abs(steps); ++i)
-            md::spinBoxApply(&v, v, steps < 0 ? -1 : 1, step, lo, hi);
+            widgets::spinBoxApply(&v, v, steps < 0 ? -1 : 1, step, lo, hi);
         return v;
     };
     const double zero = stepped(0.3, -3, 0.1);
@@ -597,10 +598,10 @@ TEST_F(WidgetsTest, SpinBoxStepsWithoutBinaryNoise) {
 
 // The same for a slider's steps, where the range's low end cancels them.
 TEST_F(WidgetsTest, SliderStepsWithoutBinaryNoise) {
-    EXPECT_EQ(md::snapToStep(0.0, -0.3, 0.3, 0.1), 0.0);
-    EXPECT_FALSE(std::signbit(md::snapToStep(0.0, -0.3, 0.3, 0.1)));
-    EXPECT_EQ(md::snapToStep(0.0, -0.7, 0.7, 0.1), 0.0);
-    EXPECT_EQ(md::snapToStep(0.21, -100.1, 100.0, 0.1), 0.2);
+    EXPECT_EQ(widgets::snapToStep(0.0, -0.3, 0.3, 0.1), 0.0);
+    EXPECT_FALSE(std::signbit(widgets::snapToStep(0.0, -0.3, 0.3, 0.1)));
+    EXPECT_EQ(widgets::snapToStep(0.0, -0.7, 0.7, 0.1), 0.0);
+    EXPECT_EQ(widgets::snapToStep(0.21, -100.1, 100.0, 0.1), 0.2);
 }
 
 // Typing "nan" into a spin box leaves its value alone and reports no change.
@@ -650,49 +651,49 @@ TEST_F(WidgetsTest, SpinBoxTypedNanIsIgnored) {
 // The value logic every skin's slider shares: drag to a snapped, clamped value; ticks at the whole steps.
 TEST_F(WidgetsTest, SliderValueLogic) {
     const double nan = std::numeric_limits<double>::quiet_NaN(), inf = std::numeric_limits<double>::infinity();
-    const md::SliderRange r = md::sliderRange(0.0, 1.0, 0.4);
+    const widgets::SliderRange r = widgets::sliderRange(0.0, 1.0, 0.4);
     EXPECT_TRUE(r.ranged);
     double v = 0.0;
-    EXPECT_TRUE(md::sliderDragTo(&v, r, 70.0f, 0.0f, 100.0f)); // 0.7 snaps to 0.8, the last whole step
+    EXPECT_TRUE(widgets::sliderDragTo(&v, r, 70.0f, 0.0f, 100.0f)); // 0.7 snaps to 0.8, the last whole step
     EXPECT_EQ(v, 0.8);
-    EXPECT_FALSE(md::sliderDragTo(&v, r, 100.0f, 0.0f, 100.0f)); // 1.0 is no step: still 0.8, no change
-    EXPECT_FLOAT_EQ(md::sliderFraction(v, r), 0.8f);
-    EXPECT_EQ(md::sliderStops(r), 2); // 0, 0.4, 0.8
-    EXPECT_FLOAT_EQ(md::sliderStopAt(r, 2), 0.8f);
-    const md::SliderRange tenths = md::sliderRange(0.0, 1.0, 0.1);
-    EXPECT_EQ(md::sliderStops(tenths), 10); // 1 / 0.1 = 9.999...: the last tick stays
-    EXPECT_TRUE(md::sliderDragTo(&v, tenths, 30.0f, 0.0f, 100.0f));
+    EXPECT_FALSE(widgets::sliderDragTo(&v, r, 100.0f, 0.0f, 100.0f)); // 1.0 is no step: still 0.8, no change
+    EXPECT_FLOAT_EQ(widgets::sliderFraction(v, r), 0.8f);
+    EXPECT_EQ(widgets::sliderStops(r), 2); // 0, 0.4, 0.8
+    EXPECT_FLOAT_EQ(widgets::sliderStopAt(r, 2), 0.8f);
+    const widgets::SliderRange tenths = widgets::sliderRange(0.0, 1.0, 0.1);
+    EXPECT_EQ(widgets::sliderStops(tenths), 10); // 1 / 0.1 = 9.999...: the last tick stays
+    EXPECT_TRUE(widgets::sliderDragTo(&v, tenths, 30.0f, 0.0f, 100.0f));
     EXPECT_EQ(v, 0.3); // without binary noise
     // Continuous (a step that isn't finite, or <= 0): no ticks.
     for (const double step : {0.0, -1.0, nan, inf})
-        EXPECT_EQ(md::sliderStops(md::sliderRange(0.0, 1.0, step)), -1) << step;
-    EXPECT_EQ(md::sliderStops(md::sliderRange(0.0, 100.0, 1.0)), -1); // more than 40 steps
+        EXPECT_EQ(widgets::sliderStops(widgets::sliderRange(0.0, 1.0, step)), -1) << step;
+    EXPECT_EQ(widgets::sliderStops(widgets::sliderRange(0.0, 100.0, 1.0)), -1); // more than 40 steps
     // No range: the value is left alone.
     for (const auto& [lo, hi] : {std::pair{1.0, 1.0}, std::pair{2.0, 1.0}, std::pair{0.0, inf}, std::pair{nan, 1.0}}) {
-        const md::SliderRange empty = md::sliderRange(lo, hi, 0.0);
+        const widgets::SliderRange empty = widgets::sliderRange(lo, hi, 0.0);
         EXPECT_FALSE(empty.ranged);
         v = 0.5;
-        EXPECT_FALSE(md::sliderDragTo(&v, empty, 50.0f, 0.0f, 100.0f));
+        EXPECT_FALSE(widgets::sliderDragTo(&v, empty, 50.0f, 0.0f, 100.0f));
         EXPECT_EQ(v, 0.5);
-        EXPECT_EQ(md::sliderFraction(v, empty), 0.0f);
+        EXPECT_EQ(widgets::sliderFraction(v, empty), 0.0f);
     }
 }
 
 // A keyboard-focused slider inside an inert scope (an exiting element) takes no keys: ImGui keeps its nav focus, and
 // the inert scope only sets the disabled item flag (itemDisabled() is false there, so the keys read the flag itself).
 TEST_F(WidgetsTest, FocusedSliderIgnoresKeysWhileInertOrDisabled) {
-    const md::SliderRange r = md::sliderRange(0.0, 10.0, 1.0);
+    const widgets::SliderRange r = widgets::sliderRange(0.0, 10.0, 1.0);
     double v = 5.0;
     bool changed = false;
     const auto sliderFrame = [&](bool focus, int scope) {
         frame([&] {
             if (focus) ImGui::SetKeyboardFocusHere();
-            if (scope == 1) md::beginInert();
+            if (scope == 1) widgets::beginInert();
             if (scope == 2) ImGui::BeginDisabled();
-            md::navButton("##slider", {200.0f, 20.0f});
-            changed = md::sliderKeys(&v, r);
+            widgets::navButton("##slider", {200.0f, 20.0f});
+            changed = widgets::sliderKeys(&v, r);
             if (scope == 2) ImGui::EndDisabled();
-            if (scope == 1) md::endInert();
+            if (scope == 1) widgets::endInert();
         });
     };
     const auto pressRight = [&](int scope) {
@@ -723,16 +724,16 @@ TEST_F(WidgetsTest, EscapeDoesntCloseAnInertDialogOrDrawer) {
         bool open = true;
         const auto modalFrame = [&](bool inert) {
             frame([&] {
-                if (inert) md::beginInert();
+                if (inert) widgets::beginInert();
                 if (!drawer && md::beginDialog("##dialog", &open)) {
                     ImGui::Dummy({100.0f, 40.0f});
-                    md::endDialog();
+                    widgets::endDialog();
                 }
                 if (drawer && md::beginModalDrawer("##drawer", &open)) {
                     ImGui::Dummy({100.0f, 40.0f});
-                    md::endModalDrawer();
+                    widgets::endModalDrawer();
                 }
-                if (inert) md::endInert();
+                if (inert) widgets::endInert();
             });
         };
         const auto pressEscape = [&](bool inert) {
@@ -757,20 +758,20 @@ TEST_F(WidgetsTest, EscapeDoesntCloseAnInertDialogOrDrawer) {
 TEST_F(WidgetsTest, HexInputAppliesCompleteColorsWhileTyping) {
     Color c{0.0f, 0.0f, 0.0f, 1.0f};
     for (const char* partial : {"#", "#1", "#12", "#123", "#1234", "#12345", "#1234567", "123", "#zzzzzz"})
-        EXPECT_FALSE(md::applyHexInput(&c, partial, false, true)) << partial;
+        EXPECT_FALSE(widgets::applyHexInput(&c, partial, false, true)) << partial;
     EXPECT_EQ(c, (Color{0.0f, 0.0f, 0.0f, 1.0f}));
-    EXPECT_TRUE(md::applyHexInput(&c, "#336699", false, true));
+    EXPECT_TRUE(widgets::applyHexInput(&c, "#336699", false, true));
     EXPECT_EQ(toHex(c), "#336699");
-    EXPECT_TRUE(md::applyHexInput(&c, "33669980", false, true));
+    EXPECT_TRUE(widgets::applyHexInput(&c, "33669980", false, true));
     EXPECT_EQ(toHex(c), "#33669980");
-    EXPECT_TRUE(md::applyHexInput(&c, "#33669980", false, false)); // no alpha: opaque
+    EXPECT_TRUE(widgets::applyHexInput(&c, "#33669980", false, false)); // no alpha: opaque
     EXPECT_EQ(toHex(c), "#336699");
     // When the edit ends, the short forms too.
-    EXPECT_TRUE(md::applyHexInput(&c, "#123", true, true));
+    EXPECT_TRUE(widgets::applyHexInput(&c, "#123", true, true));
     EXPECT_EQ(toHex(c), "#112233");
-    EXPECT_TRUE(md::applyHexInput(&c, "#1234", true, true));
+    EXPECT_TRUE(widgets::applyHexInput(&c, "#1234", true, true));
     EXPECT_EQ(toHex(c), "#11223344");
-    EXPECT_FALSE(md::applyHexInput(&c, "#12", true, true));
+    EXPECT_FALSE(widgets::applyHexInput(&c, "#12", true, true));
     EXPECT_EQ(toHex(c), "#11223344");
 }
 
@@ -784,7 +785,7 @@ TEST_F(WidgetsTest, ColorPickerBodyCommitsShortHexWhenTheEditEnds) {
     const auto render = [&] {
         frame([&] {
             std::string hex = toHex(c);
-            const md::HexField box = [&](std::string& value, const TextFieldOptions&) {
+            const widgets::HexField box = [&](std::string& value, const TextFieldOptions&) {
                 TextFieldResult r;
                 if (!typed.empty()) {
                     value = typed;
@@ -793,7 +794,7 @@ TEST_F(WidgetsTest, ColorPickerBodyCommitsShortHexWhenTheEditEnds) {
                 r.committed = ends;
                 return r;
             };
-            changed = md::colorPickerBody(&c, hex, false, dp(240), box);
+            changed = widgets::colorPickerBody(&c, hex, false, dp(240), box);
         });
     };
     for (const char* step : {"#1", "#12", "#123"}) {
@@ -822,7 +823,7 @@ TEST_F(WidgetsTest, ColorPickerBodyCommitsShortHexWhenTheEditEnds) {
 TEST_F(WidgetsTest, ChartHoverFindsTheNearestFinitePoint) {
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const std::vector<float> values{1.0f, nan, nan, nan, 3.0f, 2.0f, nan, 5.0f};
-    const Color hoverLine = md::scheme().outline.withAlpha(0.6f);
+    const Color hoverLine = widgets::scheme().outline.withAlpha(0.6f);
     const int n = static_cast<int>(values.size());
     for (float mouse = 0.0f; mouse < 420.0f; mouse += 7.0f) {
         ImGui::GetIO().AddMousePosEvent(mouse, 60.0f);
@@ -838,13 +839,13 @@ TEST_F(WidgetsTest, ChartHoverFindsTheNearestFinitePoint) {
         });
         const auto px = [&](int i) { return x0 + (x1 - x0) * static_cast<float>(i) / static_cast<float>(n - 1); };
         int expected = -1;
-        float best = md::hugeExtent;
+        float best = draw::hugeExtent;
         for (int i = 0; i < n; ++i)
             if (std::isfinite(values[static_cast<std::size_t>(i)]) && std::fabs(px(i) - mouse) < best) {
                 best = std::fabs(px(i) - mouse);
                 expected = i;
             }
-        const ImU32 packed = md::col(hoverLine);
+        const ImU32 packed = widgets::col(hoverLine);
         float lineX = -1.0f;
         for (const Vertex& v : drawn)
             if (v.col == packed) lineX = v.pos.x;
@@ -883,11 +884,11 @@ TEST_F(WidgetsTest, ArcsStayOnTheirCircle) {
         frame([&] {
             ImDrawList* dl = ImGui::GetWindowDrawList();
             dl->PushClipRect({-5000.0f, -5000.0f}, {5000.0f, 5000.0f});
-            drawn = verticesOf([&] { md::fillCircle(dl, c, r, {1.0f, 0.0f, 0.0f, 1.0f}); });
+            drawn = verticesOf([&] { draw::fillCircle(dl, c, r, {1.0f, 0.0f, 0.0f, 1.0f}); });
             dl->PopClipRect();
         });
         ASSERT_FALSE(drawn.empty());
-        float minX = md::hugeExtent, maxX = -md::hugeExtent;
+        float minX = draw::hugeExtent, maxX = -draw::hugeExtent;
         for (const Vertex& v : drawn) {
             const float d = std::hypot(v.pos.x - c.x, v.pos.y - c.y);
             ASSERT_NEAR(d, r, 1.0f) << "radius " << r;
@@ -928,7 +929,7 @@ TEST_F(WidgetsTest, NarrowFluentSegmentedKeepsItsHitBoxesInside) {
 
 TEST_F(WidgetsTest, DisabledSelectedNavigationItemLooksDisabled) {
     ImGui::GetStyle().DisabledAlpha = 1.0f; // compare the widgets' own colors
-    const Scheme& s = md::scheme();
+    const Scheme& s = widgets::scheme();
     for (int i = 0; i < 2; ++i) { // the second frame: the indicator's animation has its stored value
         std::vector<Vertex> drawn;
         frame([&] {
@@ -936,8 +937,8 @@ TEST_F(WidgetsTest, DisabledSelectedNavigationItemLooksDisabled) {
             drawn = verticesOf([&] { md::navigationItem("##nav", "home", "Home", true); });
             ImGui::EndDisabled();
         });
-        EXPECT_TRUE(hasColor(drawn, md::disabledContent())) << "label and icon";
-        EXPECT_TRUE(hasColor(drawn, md::disabledContainer())) << "indicator";
+        EXPECT_TRUE(hasColor(drawn, widgets::disabledContent())) << "label and icon";
+        EXPECT_TRUE(hasColor(drawn, widgets::disabledContainer())) << "indicator";
         EXPECT_FALSE(hasColor(drawn, s.onSecondaryContainer));
         EXPECT_FALSE(hasColor(drawn, s.secondaryContainer));
     }
@@ -945,7 +946,7 @@ TEST_F(WidgetsTest, DisabledSelectedNavigationItemLooksDisabled) {
 
 TEST_F(WidgetsTest, DisabledSelectedListItemLooksDisabled) {
     ImGui::GetStyle().DisabledAlpha = 1.0f; // compare the widgets' own colors
-    const Scheme& s = md::scheme();
+    const Scheme& s = widgets::scheme();
     ListItemOptions o;
     o.headline = "Inbox";
     o.selected = true;
@@ -956,7 +957,7 @@ TEST_F(WidgetsTest, DisabledSelectedListItemLooksDisabled) {
             drawn = verticesOf([&] { md::listItem("##item", o); });
             ImGui::EndDisabled();
         });
-        EXPECT_TRUE(hasColor(drawn, md::disabledContainer())) << "selection";
+        EXPECT_TRUE(hasColor(drawn, widgets::disabledContainer())) << "selection";
         EXPECT_FALSE(hasColor(drawn, s.secondaryContainer));
     }
 }
@@ -972,13 +973,13 @@ TEST_F(WidgetsTest, DisabledSelectedTabHasADisabledIndicator) {
             drawn = verticesOf([&] { md::tabs("##tabs", items, &current, false, 300.0f); });
             ImGui::EndDisabled();
         });
-        EXPECT_FALSE(hasColor(drawn, md::scheme().primary)) << "frame " << i;
+        EXPECT_FALSE(hasColor(drawn, widgets::scheme().primary)) << "frame " << i;
     }
 }
 
 TEST_F(WidgetsTest, DisabledBadgeAndTableHeaderLookDisabled) {
     ImGui::GetStyle().DisabledAlpha = 1.0f;
-    const Scheme& s = md::scheme();
+    const Scheme& s = widgets::scheme();
     for (const std::string_view badge : {std::string_view{"3"}, std::string_view{"."}}) {
         std::vector<Vertex> drawn;
         frame([&] {
@@ -995,7 +996,7 @@ TEST_F(WidgetsTest, DisabledBadgeAndTableHeaderLookDisabled) {
         header = verticesOf([&] { md::tableHeaderCell("Name", dp(56)); });
         ImGui::EndDisabled();
     });
-    EXPECT_TRUE(hasColor(header, md::disabledContent()));
+    EXPECT_TRUE(hasColor(header, widgets::disabledContent()));
     EXPECT_FALSE(hasColor(header, s.onSurfaceVariant));
 }
 
@@ -1008,7 +1009,7 @@ namespace {
 bool endsWithFocus(const std::vector<Vertex>& drawn, std::initializer_list<Color> colors) {
     const auto isFocus = [&](const Vertex& v) {
         return std::ranges::any_of(colors,
-                                   [&](Color c) { return (v.col & 0x00FFFFFFu) == (md::col(c) & 0x00FFFFFFu); });
+                                   [&](Color c) { return (v.col & 0x00FFFFFFu) == (widgets::col(c) & 0x00FFFFFFu); });
     };
     return !drawn.empty() && isFocus(drawn.back());
 }
@@ -1021,7 +1022,7 @@ TEST_F(WidgetsTest, LoopedControlsDrawTheirFocusIndicatorLast) {
     const fluent::Look look{fluent::themeTokens(), fluent::themeColors()};
     const std::vector<TabInfo> tabs{{"One", ""}, {"Two", ""}, {"Three", ""}};
     const std::vector<std::string> segments{"A", "B", "C"};
-    const std::initializer_list<Color> md{md::scheme().secondary};
+    const std::initializer_list<Color> md{widgets::scheme().secondary};
     const std::initializer_list<Color> fl{look.colors.strokeFocus2, look.colors.strokeFocus1};
     for (int which = 0; which < 4; ++which) {
         int current = 1;
@@ -1053,7 +1054,7 @@ TEST_F(WidgetsTest, MenuItemDrawsItsFocusRing) {
             drawn = verticesOf([&] { md::menuItem("##open", "Open"); });
         });
     }
-    EXPECT_TRUE(endsWithFocus(drawn, {md::scheme().secondary}));
+    EXPECT_TRUE(endsWithFocus(drawn, {widgets::scheme().secondary}));
 }
 
 // ------------------------------------------------------------------ Snackbar fade
@@ -1074,7 +1075,7 @@ TEST_F(WidgetsTest, SnackbarFadesAllItsParts) {
                 fluent::snackbar(look, content, t);
             else
                 md::snackbar(content, t);
-            ImGui::Begin(md::scopedWindowName("", "snackbar").c_str()); // appends to the snackbar's window
+            ImGui::Begin(widgets::scopedWindowName("", "snackbar").c_str()); // appends to the snackbar's window
             const ImDrawList* dl = ImGui::GetWindowDrawList();
             count = dl->VtxBuffer.Size;
             for (const Vertex& v : dl->VtxBuffer)
@@ -1090,18 +1091,18 @@ TEST_F(WidgetsTest, SnackbarFadesAllItsParts) {
 
 TEST_F(WidgetsTest, FormatSliderValue) {
     char buf[64] = {};
-    EXPECT_STREQ(md::formatSliderValue(buf, "%.1f%%", 12.5), "12.5%");
-    EXPECT_STREQ(md::formatSliderValue(buf, "%d", 1.5), "1.50"); // invalid: defaultValueFormat
+    EXPECT_STREQ(widgets::formatSliderValue(buf, "%.1f%%", 12.5), "12.5%");
+    EXPECT_STREQ(widgets::formatSliderValue(buf, "%d", 1.5), "1.50"); // invalid: defaultValueFormat
     char small[4] = {};
-    EXPECT_STREQ(md::formatSliderValue(small, "%.3f", 1.23456), "1.2"); // truncated to fit
+    EXPECT_STREQ(widgets::formatSliderValue(small, "%.3f", 1.23456), "1.2"); // truncated to fit
 }
 
 TEST_F(WidgetsTest, TextTopIsTheSameFromTheCache) {
     frame([&] {
         for (const TextStyle style : {TextStyle::BodyLarge, TextStyle::LabelSmall, TextStyle::HeadlineSmall}) {
-            const float first = md::textTop(style, 100.0f);
-            EXPECT_EQ(md::textTop(style, 100.0f), first);
-            EXPECT_EQ(md::textTop(style, 110.0f), first + 10.0f);
+            const float first = draw::textTop(style, 100.0f);
+            EXPECT_EQ(draw::textTop(style, 100.0f), first);
+            EXPECT_EQ(draw::textTop(style, 110.0f), first + 10.0f);
             EXPECT_LT(first, 100.0f);
         }
     });
@@ -1134,7 +1135,7 @@ std::vector<CulledWidget> culledWidgets() {
         {"button", [] { md::button("Button##button", ButtonVariant::Elevated, {0, 0}, "add"); }},
         {"circularProgress", [] { md::circularProgress(0.4f, dp(24)); }},
         {"progress", [] { md::progress(0.4f, dp(200)); }},
-        {"icon", [] { md::icon("star"); }},
+        {"icon", [] { text::icon("star"); }},
         {"divider", [] { md::divider(0.0f, 0.0f, dp(200)); }},
         {"lineChart", [] { md::chart("##lines", series, {}); }},
         {"barChart",

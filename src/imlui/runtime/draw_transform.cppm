@@ -4,7 +4,7 @@
 // the scale. Its layout is not involved: the element keeps its slot, its item rect and its size in the layout cache;
 // only the pixels move.
 //
-// Why the vertices and not ImGui's style Alpha: the widgets draw with explicit colors (md::col, the skins, a Canvas's
+// Why the vertices and not ImGui's style Alpha: the widgets draw with explicit colors (widgets::col, the skins, a Canvas's
 // painter, Image's tint), converted without the style's Alpha (their disabled colors are explicit too), so a pushed
 // Alpha would fade only what ImGui's own widgets draw. Every pixel reaches the GPU as a vertex color, so scaling the
 // alpha of the vertices is right for all of them, text and images included, and nested opacities multiply (an inner

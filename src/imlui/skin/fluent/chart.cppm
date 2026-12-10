@@ -21,7 +21,7 @@ export namespace imlui::fluent {
 
 /// Draws a chart (md::chart's parameters).
 void chart(const Look& look, const char* id, const std::vector<float>& values, const ChartOptions& o);
-/// The size of chart() with the same options: md::chartSize (320dp x 160dp natural).
+/// The size of chart() with the same options: widgets::chartSize (320dp x 160dp natural).
 [[nodiscard]] ImVec2 chartSize(const Look& look, const ChartOptions& o);
 
 } // namespace imlui::fluent
@@ -30,12 +30,12 @@ module :private;
 
 namespace imlui::fluent {
 
-ImVec2 chartSize(const Look&, const ChartOptions& o) { return md::chartSize(o); }
+ImVec2 chartSize(const Look&, const ChartOptions& o) { return widgets::chartSize(o); }
 
 void chart(const Look& look, const char* id, const std::vector<float>& values, const ChartOptions& o) {
     const Colors& cs = look.colors;
     const Color c = o.color.value_or(cs.brandBackground);
-    md::ChartPalette palette;
+    widgets::ChartPalette palette;
     palette.series = c;
     palette.title = cs.neutralForeground1;
     palette.label = cs.neutralForeground2;
@@ -51,7 +51,7 @@ void chart(const Look& look, const char* id, const std::vector<float>& values, c
     palette.readoutBackground = [&look](ImDrawList* dl, ImVec2 a, ImVec2 b) {
         drawFlyout(dl, a, b, controlRadius(look), look);
     };
-    md::drawChart(id, values, o, palette);
+    widgets::drawChart(id, values, o, palette);
 }
 
 } // namespace imlui::fluent

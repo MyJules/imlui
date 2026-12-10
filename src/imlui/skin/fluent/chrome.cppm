@@ -93,8 +93,8 @@ Skin::TopAppBarChrome topAppBarChrome(const Look& look, TopAppBarVariant variant
             .height = variant == TopAppBarVariant::Medium  ? dp(104)
                       : variant == TopAppBarVariant::Large ? dp(128)
                                                            : row,
-            .background = md::surfaceColor(),
-            .scrolledBackground = md::surfaceColor(), // Fluent's bar stays as it is
+            .background = widgets::surfaceColor(),
+            .scrolledBackground = widgets::surfaceColor(), // Fluent's bar stays as it is
             .title = look.colors.neutralForeground1};
 }
 
@@ -119,7 +119,7 @@ void brokenImage(const Look& look, ImVec2 a, ImVec2 b, float radius) {
     drawControl(dl, a, b, radius, {c.neutralBackground1, c.neutralStroke1, c.neutralStroke1, c.neutralForeground2},
                 strokeWidth(look));
     const float icon = std::min(iconSize(look) + 4.0f, std::min(b.x - a.x, b.y - a.y) / dp(1.0f) * 0.6f);
-    md::drawIcon(dl, "image_off", {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}, icon, c.neutralForeground2);
+    draw::drawIcon(dl, "image_off", {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}, icon, c.neutralForeground2);
 }
 
 } // namespace imlui::fluent

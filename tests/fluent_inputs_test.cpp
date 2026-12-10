@@ -353,7 +353,7 @@ TEST_F(FluentInputsTest, ColorPickerSizes) {
     const ImVec2 plain = laidOut(R"(ColorPicker { color = "#336699" })");
     // paddingX, the swatch, a gap, the hex, a gap, the chevron, paddingX - 2dp (v9's Dropdown).
     const float natural = dp(12) + (dp(32) - 2.0f * dp(fluent::swatchInset)) + dp(8) +
-                          md::measure(fluent::bodyStyle, "#336699").x + dp(8) + dp(20) + dp(10);
+                          draw::measure(fluent::bodyStyle, "#336699").x + dp(8) + dp(20) + dp(10);
     EXPECT_FLOAT_EQ(plain.x, natural);
     EXPECT_FLOAT_EQ(plain.y, dp(32));
     EXPECT_FLOAT_EQ(laidOut(R"(ColorPicker { color = "#336699", label = "Seed" })").y, header() + dp(32));
@@ -458,7 +458,7 @@ TEST_F(FluentInputsTest, RequiredFieldsMarkTheirLabel) {
     // Above the box, the asterisk widens a color field whose label is its widest part.
     const char* longLabel = R"(ColorPicker { color = "#336699", label = "The color everything else is made from" )";
     EXPECT_FLOAT_EQ(laidOut(std::string{longLabel} + ", required = true }").x,
-                    laidOut(std::string{longLabel} + "}").x + dp(4) + md::measure(fluent::bodyStyle, "*").x);
+                    laidOut(std::string{longLabel} + "}").x + dp(4) + draw::measure(fluent::bodyStyle, "*").x);
     EXPECT_TRUE(luaui::errors().empty());
 }
 

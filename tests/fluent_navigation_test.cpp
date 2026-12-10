@@ -23,7 +23,7 @@ import imlui.types.element;
 import imlui.types.frame;
 import imlui.types.type_builder;
 import imlui.widgets.common;
-import imlui.widgets.tabs;
+import imlui.skin.material.tabs;
 import imlui.test.headless_frame;
 
 using namespace imlui;
@@ -186,7 +186,7 @@ TEST_F(FluentNavigationTest, TabsPickTheirTabInBothVariants) {
         EXPECT_FLOAT_EQ(fluent::tabsSize(l, items, true, 300).x, 300.0f);
         // Natural: each tab as wide as the widest content (measured Semibold, the selected label's; the icon 6dp
         // before it) plus 12dp on both sides.
-        const float widest = dp(20) + dp(6) + md::measure(fluent::tabSelectedStyle, "Second").x;
+        const float widest = dp(20) + dp(6) + draw::measure(fluent::tabSelectedStyle, "Second").x;
         EXPECT_FLOAT_EQ(fluent::tabsSize(l, items, false, 0).x, 2.0f * (widest + 2.0f * dp(12)));
     });
     applyTheme(R"(theme { design = "fluent", tokens = { controlHeight = 20, density = 1.5 } })");

@@ -41,7 +41,7 @@ import imlui.types.props;
 import imlui.color;
 import imlui.widgets.card;
 import imlui.widgets.surface;
-import imlui.widgets.tabs;
+import imlui.skin.material.tabs;
 
 using namespace imlui;
 
@@ -248,7 +248,7 @@ public:
     void render(Frame&) override {}
 };
 
-/// Records the Material surface it renders on (md::surfaceColor) and how many cards are open around it; with
+/// Records the Material surface it renders on (widgets::surfaceColor) and how many cards are open around it; with
 /// `boom` set it throws instead, cutting the render pass short.
 class SurfaceProbe final : public Element {
 public:
@@ -257,8 +257,8 @@ public:
     }
     void render(Frame&) override {
         if (m_boom) throw std::runtime_error("surface probe exploded");
-        m_surface = md::surfaceColor();
-        m_cards = md::cardDepth();
+        m_surface = widgets::surfaceColor();
+        m_cards = widgets::cardDepth();
         ImGui::Dummy({10.0f, 10.0f});
     }
     [[nodiscard]] bool boom() const { return m_boom; }
@@ -460,7 +460,7 @@ TEST_F(LayoutTest, AFixedWidthColumnRestoresTheRegion) {
     EXPECT_GT(m_h.instance<test::LastItemProbe>("after")->size().x, 500.0f);
 }
 
-// Wrapping text measures the column too: md::text (Text { wrap }) and raw ImGui::TextWrapped in a custom element,
+// Wrapping text measures the column too: text::text (Text { wrap }) and raw ImGui::TextWrapped in a custom element,
 // which also gets the column's width as its item width.
 TEST_F(LayoutTest, AFixedWidthColumnWrapsText) {
     run(R"(
@@ -1309,7 +1309,7 @@ TEST_F(LayoutTest, CardDefaultsAndPadding) {
     EXPECT_FLOAT_EQ(probe("b").pos().y - a.y, 14.0f);
 }
 
-// An error inside a Card (a C++ exception here, a Lua error alike) cuts the render pass short past md::endCard():
+// An error inside a Card (a C++ exception here, a Lua error alike) cuts the render pass short past widgets::endCard():
 // the card's surface and card entries are dropped with the ImGui stacks, so what renders afterwards (the rest of the
 // frame, the next frames) isn't drawn on the dead card's surface.
 TEST_F(LayoutTest, ARecoveredRenderErrorLeavesNoCardOrSurfaceBehind) {
@@ -1318,8 +1318,8 @@ TEST_F(LayoutTest, ARecoveredRenderErrorLeavesNoCardOrSurfaceBehind) {
         root = Column { Card { color = "#ff0000", inside, Card { boom } }, outside })");
     m_h.renderFrame("root");
     EXPECT_TRUE(hasError("surface probe exploded"));
-    EXPECT_EQ(md::surfaceDepth(), 0u); // unwound in the frame that threw
-    EXPECT_EQ(md::cardDepth(), 0u);
+    EXPECT_EQ(widgets::surfaceDepth(), 0u); // unwound in the frame that threw
+    EXPECT_EQ(widgets::cardDepth(), 0u);
     luaui::clearErrors();
     run("boom.boom = false");
     m_h.renderFrame("root");
@@ -1644,7 +1644,7 @@ TEST_F(LayoutTest, FillAndFillMinusWidthsAreTheSameForEveryElement) {
             run("root = Last { " + code + " }");
             m_h.renderFrame("root"); // right from the first frame: a Row gives a fill its share before it renders
             const float got = m_h.instance<test::LastItemProbe>("root")->size().x;
-            if (fill == 0.0f) fill = got; // the first: ProgressBar, through md::itemWidth
+            if (fill == 0.0f) fill = got; // the first: ProgressBar, through layout::itemWidth
             EXPECT_FLOAT_EQ(got, w == "-1" ? fill : fill - 20.0f) << code;
         }
     }

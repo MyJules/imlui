@@ -14,6 +14,7 @@ import imlui.skin.material.linked;
 import imlui.skin.registry;
 import imlui.test.headless_frame;
 import imlui.theme.theme;
+import imlui.skin.material;
 
 using namespace imlui;
 

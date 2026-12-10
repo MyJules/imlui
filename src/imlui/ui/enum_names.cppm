@@ -251,12 +251,12 @@ struct imlui::EnumNames<imlui::ThemePreset> {
     };
 };
 
-// -- an animation's easing (md::tween): the names are md::easingNames, which C++ reads too (md::easingByName)
+// -- an animation's easing (motion::tween): the names are motion::easingNames, which C++ reads too (motion::easingByName)
 template <>
-struct imlui::EnumNames<imlui::md::Easing> {
+struct imlui::EnumNames<imlui::motion::Easing> {
     static constexpr std::string_view name = "Easing";
     static constexpr std::string_view doc = "An animation's curve: the progress drawn over its duration.";
-    static constexpr const auto& values = imlui::md::easingNames;
+    static constexpr const auto& values = imlui::motion::easingNames;
 };
 
 // -- a Material 3 window size class (NavigationSuite's drawerFrom): the names sizeClass() returns

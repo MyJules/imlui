@@ -83,7 +83,7 @@ CalendarLayout calendarLayout(const Look& look, const CalendarOptions& o) {
     constexpr float rows = calendar::weekRows + 1; // and the weekdays
     const float beside = o.monthsBeside ? 2.0f * dp(columnPaddingDp) + std::max(1.0f, std::round(dp(1))) : 0.0f;
     const float days = cell * static_cast<float>(calendar::weekDays);
-    const float w = md::itemWidth(o.width, o.monthsBeside ? 2.0f * days + beside : days);
+    const float w = layout::itemWidth(o.width, o.monthsBeside ? 2.0f * days + beside : days);
     l.w = o.monthsBeside ? std::max(1.0f, (w - beside) * 0.5f) : w;
     l.headerH = cell;
     l.linksH = cell;
@@ -123,8 +123,8 @@ bool arrow(const Look& look, const char* id, std::string_view icon, float side, 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const PartColors c = partColors(look, item, look.colors.neutralForeground3);
     const float radius = controlRadius(look);
-    if (c.fill.a > 0) md::fillRoundRect(dl, p, q, radius, c.fill);
-    md::drawIcon(dl, icon, {std::round((p.x + q.x) * 0.5f), std::round((p.y + q.y) * 0.5f)}, 16.0f, c.text);
+    if (c.fill.a > 0) draw::fillRoundRect(dl, p, q, radius, c.fill);
+    draw::drawIcon(dl, icon, {std::round((p.x + q.x) * 0.5f), std::round((p.y + q.y) * 0.5f)}, 16.0f, c.text);
     if (item.focused) drawFocusRect(dl, p, q, radius, look);
     return clicked;
 }
@@ -134,7 +134,7 @@ bool title(const Look& look, const char* id, std::string_view text, ImVec2 size,
     const ImVec2 p = ImGui::GetCursorScreenPos(), q{p.x + size.x, p.y + size.y};
     ImDrawList* dl = ImGui::GetWindowDrawList();
     PartColors c{clear,
-                 md::field::scopeDisabled() ? look.colors.neutralForegroundDisabled : look.colors.neutralForeground1};
+                 widgets::field::scopeDisabled() ? look.colors.neutralForegroundDisabled : look.colors.neutralForeground1};
     bool clicked = false, focused = false;
     if (button) {
         clicked = invisibleButton(id, size);
@@ -145,14 +145,14 @@ bool title(const Look& look, const char* id, std::string_view text, ImVec2 size,
         ImGui::Dummy(size);
     }
     const float radius = controlRadius(look), x = p.x + dp(10);
-    if (c.fill.a > 0) md::fillRoundRect(dl, p, q, radius, c.fill);
-    md::drawTextFit(dl, strongStyle, {x, md::textTop(strongStyle, (p.y + q.y) * 0.5f)}, q.x - dp(4) - x, c.text, text);
+    if (c.fill.a > 0) draw::fillRoundRect(dl, p, q, radius, c.fill);
+    draw::drawTextFit(dl, strongStyle, {x, draw::textTop(strongStyle, (p.y + q.y) * 0.5f)}, q.x - dp(4) - x, c.text, text);
     if (focused) drawFocusRect(dl, p, q, radius, look);
     return clicked;
 }
 
 void drawCentered(ImDrawList* dl, TextStyle style, std::string_view text, ImVec2 c, Color color) {
-    md::drawTextV(dl, style, std::round(c.x - md::measure(style, text).x * 0.5f), c.y, color, text);
+    draw::drawTextV(dl, style, std::round(c.x - draw::measure(style, text).x * 0.5f), c.y, color, text);
 }
 
 /// The month's header, the weekdays and the days at `p`.
@@ -164,17 +164,17 @@ void daysColumn(const Look& look, CalendarState& st, const CalendarOptions& o, c
     ImGui::SetCursorScreenPos(p);
     const std::string heading = calendar::formatDate(calendar::firstDay(st.month), o.locale->monthFormat, *o.locale);
     if (title(look, "##title", heading, {std::max(1.0f, l.w - 2.0f * l.headerH), l.headerH}, !beside)) {
-        md::showView(st, CalendarView::Months);
+        widgets::showView(st, CalendarView::Months);
     }
-    md::notePart(res.parts, "title");
+    widgets::notePart(res.parts, "title");
     ImGui::SetCursorScreenPos({p.x + l.w - 2.0f * l.headerH, p.y});
-    if (arrow(look, "##previous", "arrow_up", l.headerH, md::canMove(st, o, -1))) md::moveMonths(st, o, -1);
-    md::notePart(res.parts, "previous");
+    if (arrow(look, "##previous", "arrow_up", l.headerH, widgets::canMove(st, o, -1))) widgets::moveMonths(st, o, -1);
+    widgets::notePart(res.parts, "previous");
     ImGui::SetCursorScreenPos({p.x + l.w - l.headerH, p.y});
-    if (arrow(look, "##next", "arrow_down", l.headerH, md::canMove(st, o, 1))) md::moveMonths(st, o, 1);
-    md::notePart(res.parts, "next");
+    if (arrow(look, "##next", "arrow_down", l.headerH, widgets::canMove(st, o, 1))) widgets::moveMonths(st, o, 1);
+    widgets::notePart(res.parts, "next");
 
-    const bool dis = md::field::scopeDisabled();
+    const bool dis = widgets::field::scopeDisabled();
     const float cellW = l.w / static_cast<float>(calendar::weekDays), top = p.y + l.headerH;
     for (int i = 0; i < calendar::weekDays; ++i) {
         const auto day = static_cast<std::size_t>((o.locale->firstDayOfWeek + i) % calendar::weekDays);
@@ -184,7 +184,7 @@ void daysColumn(const Look& look, CalendarState& st, const CalendarOptions& o, c
     }
     const ImVec2 grid{p.x, top + l.rowH};
     ImGui::SetCursorScreenPos(grid);
-    const md::DayGrid keys = md::dayGrid(st, o, {l.w, l.rowH * static_cast<float>(calendar::weekRows)});
+    const widgets::DayGrid keys = widgets::dayGrid(st, o, {l.w, l.rowH * static_cast<float>(calendar::weekRows)});
     res.picked = keys.picked;
     res.byKeyboard = keys.picked.has_value();
 
@@ -193,15 +193,15 @@ void daysColumn(const Look& look, CalendarState& st, const CalendarOptions& o, c
     const CalendarState shown = st; // a click may show another month: from the next frame on
     for (int i = 0; i < calendar::weekRows * calendar::weekDays; ++i) {
         const int row = i / calendar::weekDays, column = i % calendar::weekDays;
-        const std::optional<md::CalendarDay> day = md::calendarDay(shown, o, row, column, keys.focused);
+        const std::optional<widgets::CalendarDay> day = widgets::calendarDay(shown, o, row, column, keys.focused);
         if (!day) continue;
         const ImVec2 at{grid.x + static_cast<float>(column) * cellW, grid.y + static_cast<float>(row) * l.rowH};
         ImGui::SetCursorScreenPos(at);
         ImGui::PushID(i);
-        if (md::dayButton(st, *day, {cellW, l.rowH})) res.picked = day->date;
+        if (widgets::dayButton(st, *day, {cellW, l.rowH})) res.picked = day->date;
         const State state = stateOf(itemState());
         ImGui::PopID();
-        md::notePart(res.parts, calendar::isoDate(day->date));
+        widgets::notePart(res.parts, calendar::isoDate(day->date));
 
         const ImVec2 a{std::round(at.x + (cellW - side) * 0.5f), std::round(at.y + (l.rowH - side) * 0.5f)};
         const ImVec2 b{a.x + side, a.y + side}, c{(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
@@ -212,14 +212,14 @@ void daysColumn(const Look& look, CalendarState& st, const CalendarOptions& o, c
         if (state == State::Hover) fill = col.brandBackgroundInvertedHover;
         if (state == State::Pressed) fill = col.brandBackgroundInvertedPressed;
         if (fill.a > 0) {
-            md::fillRoundRect(dl, a, b, radius, fill);
+            draw::fillRoundRect(dl, a, b, radius, fill);
             if (!off) text = col.neutralForeground1Static;
         }
         if (day->selected)
-            md::strokeRoundRect(dl, a, b, radius, off ? col.neutralStrokeDisabled : col.brandStroke1,
+            draw::strokeRoundRect(dl, a, b, radius, off ? col.neutralStrokeDisabled : col.brandStroke1,
                                 std::max(1.0f, std::round(dp(1))));
         if (day->today) {
-            md::fillCircle(dl, c, circle, off ? col.neutralBackgroundDisabled : col.brandBackground);
+            draw::fillCircle(dl, c, circle, off ? col.neutralBackgroundDisabled : col.brandBackground);
             if (!off) text = col.neutralForegroundOnBrand;
         }
         drawCentered(dl, day->today ? captionStrongStyle : captionStyle,
@@ -242,22 +242,22 @@ void monthsColumn(const Look& look, CalendarState& st, const CalendarOptions& o,
               : std::format("{}", year);
     // The years' title goes back to the months, as v9's does.
     if (title(look, "##year", heading, {std::max(1.0f, l.w - 2.0f * l.headerH), l.headerH}, true))
-        md::showView(st, years ? CalendarView::Months : CalendarView::Years);
-    md::notePart(parts, "year");
+        widgets::showView(st, years ? CalendarView::Months : CalendarView::Years);
+    widgets::notePart(parts, "year");
     const auto turn = [&](const char* id, std::string_view icon, float x, int by) {
         ImGui::SetCursorScreenPos({x, p.y});
         if (!arrow(look, id, icon, l.headerH,
-                   years ? md::canMoveYears(st, o, yearsShown, by) : md::canMove(st, o, 12 * by)))
+                   years ? widgets::canMoveYears(st, o, yearsShown, by) : widgets::canMove(st, o, 12 * by)))
             return;
         if (years)
-            md::moveYears(st, yearsShown, by);
+            widgets::moveYears(st, yearsShown, by);
         else
-            md::moveMonths(st, o, 12 * by);
+            widgets::moveMonths(st, o, 12 * by);
     };
     turn("##previousYear", "arrow_up", p.x + l.w - 2.0f * l.headerH, -1);
-    md::notePart(parts, "previousYear");
+    widgets::notePart(parts, "previousYear");
     turn("##nextYear", "arrow_down", p.x + l.w - l.headerH, 1);
-    md::notePart(parts, "nextYear");
+    widgets::notePart(parts, "nextYear");
 
     const float gapX = dp(itemGapXDp), top = p.y + l.headerH + dp(4);
     constexpr float rowCount = 3.0f;
@@ -282,11 +282,11 @@ void monthsColumn(const Look& look, CalendarState& st, const CalendarOptions& o,
         ImGui::PushID(i);
         const bool selected = m == shown;
         const bool clicked =
-            md::viewButton(st, hasCurrent ? selected : i == 0, years ? md::yearAllowed(o, y) : md::monthAllowed(o, m),
+            widgets::viewButton(st, hasCurrent ? selected : i == 0, years ? widgets::yearAllowed(o, y) : widgets::monthAllowed(o, m),
                            {b.x - a.x, b.y - a.y});
         const ItemState item = itemState();
         ImGui::PopID();
-        md::notePart(parts, years ? std::format("{:04}", y) : calendar::isoDate(calendar::firstDay(m)).substr(0, 7));
+        widgets::notePart(parts, years ? std::format("{:04}", y) : calendar::isoDate(calendar::firstDay(m)).substr(0, 7));
         const bool today = m.year() == o.today.year() && (years || m.month() == o.today.month());
         const State state = stateOf(item);
         Color fill = clear, text = col.neutralForeground3;
@@ -296,17 +296,17 @@ void monthsColumn(const Look& look, CalendarState& st, const CalendarOptions& o,
         if (fill.a > 0) text = col.neutralForeground1Static;
         if (today) fill = col.brandBackground, text = col.neutralForegroundOnBrand;
         if (state == State::Disabled) fill = clear, text = col.neutralForegroundDisabled;
-        if (fill.a > 0) md::fillRoundRect(dl, a, b, radius, fill);
+        if (fill.a > 0) draw::fillRoundRect(dl, a, b, radius, fill);
         const TextStyle style = today ? captionStrongStyle : captionStyle;
         const std::string label = years ? std::format("{}", y) : o.locale->monthsShort[static_cast<std::size_t>(i)];
-        drawCentered(dl, style, md::fitText(style, label, itemW), {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}, text);
+        drawCentered(dl, style, draw::fitText(style, label, itemW), {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}, text);
         if (item.focused) drawFocusRect(dl, a, b, radius, look);
-        if (clicked) md::showMonth(st, o, m);
+        if (clicked) widgets::showMonth(st, o, m);
     }
 }
 
 /// The width of link() with `text`.
-float linkWidth(std::string_view text) { return md::measure(captionStyle, text).x + 2.0f * dp(4); }
+float linkWidth(std::string_view text) { return draw::measure(captionStyle, text).x + 2.0f * dp(4); }
 /// A text that is clicked, `h` pixels high at the cursor.
 bool link(const Look& look, const char* id, std::string_view text, float h, bool enabled) {
     const Colors& col = look.colors;
@@ -323,7 +323,7 @@ bool link(const Look& look, const char* id, std::string_view text, float h, bool
     case State::Rest: break;
     }
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    md::drawTextV(dl, captionStyle, p.x + dp(4), (p.y + q.y) * 0.5f, c, text);
+    draw::drawTextV(dl, captionStyle, p.x + dp(4), (p.y + q.y) * 0.5f, c, text);
     if (item.focused) drawFocusRect(dl, p, q, controlRadius(look), look);
     return clicked;
 }
@@ -334,7 +334,7 @@ ImVec2 calendarSize(const Look& look, const CalendarOptions& o) { return calenda
 
 CalendarResult calendar(const Look& look, const char* id, CalendarState& st, const CalendarOptions& o) {
     CalendarResult res;
-    md::syncCalendar(st, o);
+    widgets::syncCalendar(st, o);
     const CalendarLayout l = calendarLayout(look, o);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const bool beside = l.monthsX > 0;
@@ -348,22 +348,22 @@ CalendarResult calendar(const Look& look, const char* id, CalendarState& st, con
     }
     if (beside) {
         const float line = std::max(1.0f, std::round(dp(1)));
-        md::vLine(ImGui::GetWindowDrawList(), p.x + l.w + dp(columnPaddingDp), p.y, p.y + l.size.y,
+        draw::vLine(ImGui::GetWindowDrawList(), p.x + l.w + dp(columnPaddingDp), p.y, p.y + l.size.y,
                   look.colors.neutralStroke2, line);
     }
     if (beside || st.view != CalendarView::Days) monthsColumn(look, st, o, l, {p.x + l.monthsX, p.y}, res.parts);
     if (o.clearable) {
         ImGui::SetCursorScreenPos({p.x, p.y + l.linksY});
         res.cleared = link(look, "##clear", o.locale->clear, l.linksH, o.selected.has_value());
-        md::notePart(res.parts, "clear");
+        widgets::notePart(res.parts, "clear");
     }
     ImGui::SetCursorScreenPos({p.x + l.size.x - linkWidth(o.locale->goToToday), p.y + l.linksY});
     const bool away = st.view != CalendarView::Days || st.month != calendar::monthOf(o.today);
-    if (link(look, "##today", o.locale->goToToday, l.linksH, away && md::monthAllowed(o, calendar::monthOf(o.today)))) {
+    if (link(look, "##today", o.locale->goToToday, l.linksH, away && widgets::monthAllowed(o, calendar::monthOf(o.today)))) {
         st.focus = o.today;
-        md::showMonth(st, o, calendar::monthOf(o.today));
+        widgets::showMonth(st, o, calendar::monthOf(o.today));
     }
-    md::notePart(res.parts, "today");
+    widgets::notePart(res.parts, "today");
     ImGui::PopID();
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy(l.size);
@@ -376,7 +376,7 @@ DatePopupResult datePopup(const Look& look, const char* popupId, ImVec2 a, ImVec
     DatePopupResult res;
     CalendarOptions o = options;
     const float pad = dp(columnPaddingDp);
-    const ImVec2 room = md::popupRoom(dp(popupMargin));
+    const ImVec2 room = widgets::popupRoom(dp(popupMargin));
     const ImVec2 inner{std::max(1.0f, room.x - 2.0f * pad), std::max(1.0f, room.y - 2.0f * pad)};
     o.inPopup = true;
     o.width = 0;
@@ -385,7 +385,7 @@ DatePopupResult datePopup(const Look& look, const char* popupId, ImVec2 a, ImVec
     if (o.monthsBeside && calendarSize(look, o).x > inner.x) o.monthsBeside = false;
     o.width = std::floor(std::min(calendarSize(look, o).x, inner.x));
 
-    std::tie(a, b) = md::popupAnchor(a, b, o.width + 2.0f * pad, dp(popupMargin));
+    std::tie(a, b) = widgets::popupAnchor(a, b, o.width + 2.0f * pad, dp(popupMargin));
     res.open = beginFlyout(look, popupId, a, b, o.width + 2.0f * pad, dp(flyoutGap), {pad, pad}, room.y);
     if (res.open && !st.shown) st.calendar = {};
     st.shown = res.open;
@@ -408,8 +408,8 @@ TimePopupResult timePopup(const Look& look, const char* popupId, ImVec2 a, ImVec
     const float pad = dp(listboxPadding), rowGap = dp(listboxRowGap);
     // At most 12 rows, and beside the field unless there is no room for 4 there.
     const auto rows = [&](float n) { return rowH * n + rowGap * (n - 1.0f) + 2.0f * pad; };
-    const float beside = md::popupRoomBeside(a, b, dp(flyoutGap), dp(popupMargin));
-    const float maxH = std::min(rows(12), beside >= rows(4) ? beside : md::popupRoom(dp(popupMargin)).y);
+    const float beside = widgets::popupRoomBeside(a, b, dp(flyoutGap), dp(popupMargin));
+    const float maxH = std::min(rows(12), beside >= rows(4) ? beside : widgets::popupRoom(dp(popupMargin)).y);
     const auto view = ImGui::GetID("##times");
     // A touch drag or fling of the list: its new scroll, applied as the flyout begins (ImGui clamps it).
     if (ImGui::IsPopupOpen(popupId))
@@ -428,9 +428,9 @@ TimePopupResult timePopup(const Look& look, const char* popupId, ImVec2 a, ImVec
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, rowGap});
     // As wide as the field, the scrollbar included.
     const float bar = scrollMax > 0.0f ? ImGui::GetStyle().ScrollbarSize : 0.0f;
-    layout::pushBox(layout::shrinkToFitBox(std::max(0.0f, b.x - a.x - 2.0f * pad - bar), md::hugeExtent));
+    layout::pushBox(layout::shrinkToFitBox(std::max(0.0f, b.x - a.x - 2.0f * pad - bar), draw::hugeExtent));
     if (o.clearable && listboxRow(look, "##clear", o.locale->clear, {}, false, rowH)) res.cleared = true;
-    if (o.clearable) md::notePart(res.parts, "clear");
+    if (o.clearable) widgets::notePart(res.parts, "clear");
     const std::vector<calendar::Time> times =
         calendar::timeOptions(o.limits, o.minuteStep > 0 ? o.minuteStep : defaultTimeStep);
     // The selected time's row, else the first one from where the list starts on, is in view and has the focus.
@@ -448,7 +448,7 @@ TimePopupResult timePopup(const Look& look, const char* popupId, ImVec2 a, ImVec
             ImGui::SetScrollHereY();
         }
         ImGui::PopID();
-        md::notePart(res.parts, name);
+        widgets::notePart(res.parts, name);
     }
     layout::popBox();
     ImGui::PopStyleVar();

@@ -225,7 +225,7 @@ void DragDrop::track(const Node& n, std::uint64_t key, bool held) {
     drop::wantDrops();
     // Innermost first: what an element inside took isn't offered to the ones around it.
     const bool over =
-        m_now.on && !m_now.taken && !md::itemDisabled() && md::inertDepth() == 0 && overItem() && accepts(n);
+        m_now.on && !m_now.taken && !widgets::itemDisabled() && widgets::inertDepth() == 0 && overItem() && accepts(n);
     if (over) m_now.taken = true;
     const bool hovered = over && !m_now.dropped;
     if ((n.has(luaui::keys::dropHovered) || n.has(luaui::keys::onDropHoverChanged)) &&
@@ -433,7 +433,7 @@ void DragDrop::drawPreview(RenderHost& host, lua::State* state) {
         ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoDecoration |
         ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing |
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDocking;
-    const Scheme& s = md::scheme();
+    const Scheme& s = widgets::scheme();
     const float width = m_drag.size.x * dpiScale() / m_drag.scale;
     const float height = m_drag.size.y * dpiScale() / m_drag.scale;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0.0f, 0.0f});
@@ -461,22 +461,22 @@ void DragDrop::drawPreview(RenderHost& host, lua::State* state) {
         }
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImVec2 p = ImGui::GetCursorScreenPos();
-        const float radius = dp(md::shape().small);
+        const float radius = dp(widgets::shape().small);
         if (label.empty()) {
             const ImVec2 q{p.x + std::clamp(width, dp(24), dp(320)), p.y + std::clamp(height, dp(24), dp(160))};
-            md::fillRoundRect(dl, p, q, radius, s.surfaceContainerHigh.withAlpha(0.7f));
-            md::strokeRoundRect(dl, p, q, radius, s.outline, dp(1));
+            draw::fillRoundRect(dl, p, q, radius, s.surfaceContainerHigh.withAlpha(0.7f));
+            draw::strokeRoundRect(dl, p, q, radius, s.outline, dp(1));
             ImGui::Dummy({q.x - p.x, q.y - p.y});
         } else {
             const ImVec2 pad{dp(12), dp(8)};
             const float wrap = dp(280);
-            const ImVec2 text = md::textBlockSize(label, TextStyle::BodyMedium, wrap);
+            const ImVec2 text = text::textBlockSize(label, TextStyle::BodyMedium, wrap);
             const ImVec2 q{p.x + text.x + 2.0f * pad.x, p.y + text.y + 2.0f * pad.y};
-            md::fillRoundRect(dl, p, q, radius, s.surfaceContainerHigh);
-            md::strokeRoundRect(dl, p, q, radius, s.outlineVariant, dp(1));
+            draw::fillRoundRect(dl, p, q, radius, s.surfaceContainerHigh);
+            draw::strokeRoundRect(dl, p, q, radius, s.outlineVariant, dp(1));
             ImGui::SetCursorScreenPos({p.x + pad.x, p.y + pad.y});
             ImGui::PushStyleColor(ImGuiCol_Text, s.onSurface.vec4());
-            md::textBlock(label, TextStyle::BodyMedium, wrap);
+            text::textBlock(label, TextStyle::BodyMedium, wrap);
             ImGui::PopStyleColor();
             ImGui::SetCursorScreenPos(p);
             ImGui::Dummy({q.x - p.x, q.y - p.y});

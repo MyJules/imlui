@@ -1,4 +1,4 @@
-// LuaConvert<md::TextSpan>: the parts of a Text's `spans` in Lua.
+// LuaConvert<text::TextSpan>: the parts of a Text's `spans` in Lua.
 //
 //   "plain"                                        a string (or a number)
 //   { "bold", bold = true }                        a table: the text first (or as `text`), and its look
@@ -14,19 +14,19 @@ import lua;
 import imlui.color;
 import imlui.types.lua_convert;
 import imlui.types.lua_types;
-import imlui.widgets.text_span;
+import imlui.text.text_span;
 
 export namespace imlui {
 
 template <>
-struct LuaConvert<md::TextSpan> {
+struct LuaConvert<text::TextSpan> {
     static constexpr std::string_view name = "string|TextSpan";
     static std::string luaType(LuaTypes& types);
     /// The string alone when the part has no look of its own.
-    static void push(lua::State* s, const md::TextSpan& v);
+    static void push(lua::State* s, const text::TextSpan& v);
     static bool check(lua::State* s, int idx);
-    static md::TextSpan get(lua::State* s, int idx);
-    static bool equals(lua::State* s, int idx, const md::TextSpan& v);
+    static text::TextSpan get(lua::State* s, int idx);
+    static bool equals(lua::State* s, int idx, const text::TextSpan& v);
     static std::string mismatch(lua::State* s, int idx);
 };
 
@@ -38,7 +38,7 @@ namespace imlui {
 
 namespace {
 
-using md::TextSpan;
+using text::TextSpan;
 
 /// A field of a part's table.
 template <class M>

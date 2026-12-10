@@ -1,4 +1,4 @@
-// TextLayout (imlui.widgets.text_layout): a text in one font has the lines md::text() gives it, parts don't change
+// TextLayout (imlui.widgets.text_layout): a text in one font has the lines text::text() gives it, parts don't change
 // where a text wraps, the parts of a line share a baseline, and offsets and positions agree.
 #include <gtest/gtest.h>
 
@@ -11,7 +11,7 @@ import imlui.theme.font_library;
 import imlui.theme.theme;
 import imlui.theme.typography;
 import imlui.widgets;
-import imlui.widgets.text_layout;
+import imlui.text.text_layout;
 
 using namespace imlui;
 
@@ -33,37 +33,37 @@ protected:
         setContentScale(1.0f);
     }
 
-    static md::TextRun run(std::size_t begin, std::size_t end, ImFont* face = font(TextStyle::BodyMedium),
+    static text::TextRun run(std::size_t begin, std::size_t end, ImFont* face = font(TextStyle::BodyMedium),
                            float size = linePixels(TextStyle::BodyMedium)) {
-        md::TextRun r;
+        text::TextRun r;
         r.begin = static_cast<std::uint32_t>(begin);
         r.end = static_cast<std::uint32_t>(end);
         r.font = face;
         r.size = size;
-        r.ascent = md::textAscent(face, size);
+        r.ascent = text::textAscent(face, size);
         r.advance = std::round(size * 20.0f / 14.0f);
         return r;
     }
     /// `text` cut into runs of the same font at `cuts`.
-    static md::TextLayout layout(std::string_view text, float wrap, std::vector<std::size_t> cuts = {}) {
-        std::vector<md::TextRun> runs;
+    static text::TextLayout layout(std::string_view text, float wrap, std::vector<std::size_t> cuts = {}) {
+        std::vector<text::TextRun> runs;
         std::size_t at = 0;
         cuts.push_back(text.size());
         for (const std::size_t cut : cuts) {
             if (cut > at) runs.push_back(run(at, cut));
             at = std::max(at, cut);
         }
-        md::TextRun base = run(0, 0);
+        text::TextRun base = run(0, 0);
         base.advance = lineAdvance(TextStyle::BodyMedium);
-        for (md::TextRun& r : runs)
+        for (text::TextRun& r : runs)
             r.advance = base.advance;
-        md::TextLayout l;
+        text::TextLayout l;
         l.build(text, std::move(runs), base, wrap);
         return l;
     }
-    static std::vector<std::string> linesOf(std::string_view text, const md::TextLayout& l) {
+    static std::vector<std::string> linesOf(std::string_view text, const text::TextLayout& l) {
         std::vector<std::string> out;
-        for (const md::TextLayout::Line& line : l.lines())
+        for (const text::TextLayout::Line& line : l.lines())
             out.emplace_back(text.substr(line.begin, line.end - line.begin));
         return out;
     }
@@ -112,11 +112,11 @@ TEST_P(TextLayoutTest, WrapsLikePlainTextWhereverThePartsAre) {
         std::ranges::sort(cuts);
         const float wrap = random() % 5 == 0 ? 0.0f : dp(static_cast<float>(random() % 160 + 1));
         std::vector<std::string> expected;
-        for (const std::string_view line : md::textLines(text, wrap))
+        for (const std::string_view line : text::textLines(text, wrap))
             expected.emplace_back(line);
-        const md::TextLayout l = layout(text, wrap, cuts);
+        const text::TextLayout l = layout(text, wrap, cuts);
         ASSERT_EQ(linesOf(text, l), expected) << "wrapped at " << wrap << ": " << text;
-        const ImVec2 size = md::textBlockSize(text, TextStyle::BodyMedium, wrap);
+        const ImVec2 size = text::textBlockSize(text, TextStyle::BodyMedium, wrap);
         ASSERT_NEAR(l.size().x, size.x, 1.0f) << text;
         ASSERT_EQ(l.size().y, size.y) << text;
     }
@@ -135,13 +135,13 @@ TEST_P(TextLayoutTest, APartBoundaryInAWordIsNoPlaceToWrap) {
 TEST_P(TextLayoutTest, PartsOfOneLineShareABaseline) {
     const std::string text = "small BIG small\nnext";
     const float big = std::round(dp(40));
-    std::vector<md::TextRun> runs{run(0, 6), run(6, 9, mediumFace(), big), run(9, text.size())};
-    const md::TextRun base = run(0, 0);
-    md::TextLayout l;
+    std::vector<text::TextRun> runs{run(0, 6), run(6, 9, mediumFace(), big), run(9, text.size())};
+    const text::TextRun base = run(0, 0);
+    text::TextLayout l;
     l.build(text, runs, base, 0.0f);
     ASSERT_EQ(l.lines().size(), 2u);
-    const md::TextLayout::Line& first = l.lines()[0];
-    EXPECT_EQ(first.baseline, md::textAscent(mediumFace(), big)); // the big part reaches the top
+    const text::TextLayout::Line& first = l.lines()[0];
+    EXPECT_EQ(first.baseline, text::textAscent(mediumFace(), big)); // the big part reaches the top
     EXPECT_GT(first.above, base.ascent);
     EXPECT_EQ(first.fragments, 3u);
     EXPECT_EQ(std::floor(first.baseline), first.baseline);
@@ -152,9 +152,9 @@ TEST_P(TextLayoutTest, PartsOfOneLineShareABaseline) {
 
 TEST_P(TextLayoutTest, OffsetsAndPositionsAgree) {
     const std::string text = "The quick \xC3\xA9 brown f\xE4\xB8\xAD fox\njumps over\n\nthe lazy dog.";
-    const md::TextLayout l = layout(text, dp(80), {4, 6, 20});
+    const text::TextLayout l = layout(text, dp(80), {4, 6, 20});
     for (std::size_t line = 0; line < l.lines().size(); ++line) {
-        const md::TextLayout::Line& at = l.lines()[line];
+        const text::TextLayout::Line& at = l.lines()[line];
         const auto [top, bottom] = l.band(line);
         EXPECT_EQ(l.lineAt((top + bottom) * 0.5f), line);
         float last = -1.0f;

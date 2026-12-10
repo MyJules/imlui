@@ -472,12 +472,12 @@ void ScrollView::render(Frame& frame) {
         const Overscroll effect = m_overscroll.value_or(skin().overscroll());
         const bool overscrolled = effect != Overscroll::None && (pulled.x != 0.0f || pulled.y != 0.0f);
         const draw::DrawMark mark = overscrolled ? draw::mark(0, true, nullptr) : draw::DrawMark{};
-        if (color) md::pushSurface(*color);
+        if (color) widgets::pushSurface(*color);
         {
             const layout::BoxScope box{layout::regionBox(), layout::Mirror::None};
             renderContent(frame);
         }
-        if (color) md::popSurface();
+        if (color) widgets::popSurface();
         if (overscrolled)
             draw::transform(mark, scroll_region::overscrollTransform(effect, pulled, ImGui::GetCurrentWindow()->InnerRect));
     }
@@ -582,7 +582,7 @@ void ScrollView::updateRefresh(const touch::Pull& pull) {
     const ImGuiID key = ImGui::GetID("##refreshPull");
     if (pull.held) {
         m_refreshPull = pull.distance * refreshDragFactor;
-        md::jumpTo(key, m_refreshPull); // let go, it moves on from here
+        motion::jumpTo(key, m_refreshPull); // let go, it moves on from here
         return;
     }
     if (pull.released && !m_refreshing && pull.distance * refreshDragFactor >= threshold) {
@@ -592,11 +592,11 @@ void ScrollView::updateRefresh(const touch::Pull& pull) {
     }
     // animate() asks for frames until it settles; it starts where the indicator is (a script's `refreshing = true`
     // brings it down from the top).
-    if (!md::hasValue(key)) md::jumpTo(key, m_refreshPull);
-    m_refreshPull = md::animate(key, m_refreshing ? threshold : 0.0f, 12.0f, 0.25f);
+    if (!motion::hasValue(key)) motion::jumpTo(key, m_refreshPull);
+    m_refreshPull = motion::animate(key, m_refreshing ? threshold : 0.0f, 12.0f, 0.25f);
     if (!m_refreshing && m_refreshPull < 0.5f) {
         m_refreshPull = 0.0f;
-        md::forget(key);
+        motion::forget(key);
     }
 }
 

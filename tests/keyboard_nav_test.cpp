@@ -1,6 +1,6 @@
 // Keyboard navigation through the skins: under Material and under Fluent, Tab reaches the controls and Space or Enter
-// activates them (md::navButton), and a focused Slider steps with the arrow keys, PageUp/PageDown and Home/End
-// (md::sliderKeys) while Up/Down still move the focus on.
+// activates them (widgets::navButton), and a focused Slider steps with the arrow keys, PageUp/PageDown and Home/End
+// (widgets::sliderKeys) while Up/Down still move the focus on.
 #include <gtest/gtest.h>
 
 import std;

@@ -8,6 +8,7 @@ import std;
 import imgui;
 import lua;
 import imlui.lua.node;
+import imlui.controls;
 import imlui.widgets;
 import imlui.skin;
 import imlui.types.element;
@@ -92,7 +93,7 @@ void BottomSheet::declare(TypeBuilder<BottomSheet>& type) {
 
 void BottomSheet::render(Frame& frame) {
     bool open = shown();
-    const md::BottomSheetOptions options{.maxWidth = m_maxWidth, .padding = m_padding, .dragHandle = m_dragHandle};
+    const BottomSheetOptions options{.maxWidth = m_maxWidth, .padding = m_padding, .dragHandle = m_dragHandle};
     if (skin().beginBottomSheet("##sheet", &open, options)) {
         // Where it shows (the sheet's content region, sliding with it), for rectOf: not laid out, but on screen.
         if (const ImGuiWindow* window = ImGui::GetCurrentWindow(); !window->Hidden)

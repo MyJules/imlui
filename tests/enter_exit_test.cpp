@@ -38,7 +38,7 @@ public:
         left = ImGui::GetCursorScreenPos().x;
         if (ImGui::InvisibleButton("hit", {100.0f, 20.0f})) ++clicks;
         flagged = (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) != 0;
-        looksDisabled = md::itemDisabled();
+        looksDisabled = widgets::itemDisabled();
         renderedOn = ImGui::GetFrameCount();
         ++renders;
         ++probeRenders;
@@ -49,7 +49,7 @@ public:
     float left = 0.0f;
     int clicks = 0;
     bool flagged = false;       ///< its item has the disabled flag (takes no input)
-    bool looksDisabled = false; ///< md::itemDisabled(): it would draw the disabled colors
+    bool looksDisabled = false; ///< widgets::itemDisabled(): it would draw the disabled colors
     int renderedOn = -1;        ///< the last frame it rendered
     int renders = 0;
 };

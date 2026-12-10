@@ -289,10 +289,10 @@ TEST_F(DataTest, PlotLabelsTellTheGridLinesApart) {
         ChartOptions o;
         o.autoRange = !range;
         if (range) std::tie(o.min, o.max) = *range;
-        const md::ChartAxis axis = md::chartAxis(values, o);
+        const widgets::ChartAxis axis = widgets::chartAxis(values, o);
         std::string out;
         for (int i = 0; i <= axis.divisions; ++i)
-            out += md::chartLabel(axis, i) + (i < axis.divisions ? " " : "");
+            out += widgets::chartLabel(axis, i) + (i < axis.divisions ? " " : "");
         return out;
     };
     EXPECT_EQ(labels({}, std::pair{0.0001f, 0.0002f}), "0.0001 0.000125 0.00015 0.000175 0.0002");
@@ -386,7 +386,7 @@ TEST_F(DataTest, PainterPolylineDrawsThePointsAfterAHole) {
 }
 
 // ImGui asserts (and so aborts) on a font size that isn't positive: an icon below a pixel draws nothing, and a huge
-// one is drawn at md::maxIconPixels instead of a glyph larger than the font atlas.
+// one is drawn at draw::maxIconPixels instead of a glyph larger than the font atlas.
 TEST_F(DataTest, PainterIconOfAnyNumericSizeDrawsWithoutAborting) {
     run(R"(
         root = Probe { Canvas { width = 100, height = 100,

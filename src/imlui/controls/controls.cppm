@@ -54,6 +54,13 @@ enum class ToastIntent { Info, Success, Warning, Error };
 /// reads it from the common `tooltipAppearance` prop ("normal", "inverted").
 enum class TooltipAppearance { Normal, Inverted };
 
+/// A bottom sheet's layout options.
+struct BottomSheetOptions {
+    float maxWidth = 640.0f; ///< dp; the sheet is centered when the window is wider
+    float padding = 16.0f;   ///< dp, around the content (below the handle strip when it has one)
+    bool dragHandle = true;  ///< draws the handle in a 48dp strip at the sheet's top
+};
+
 /// How a table's header cell looks.
 struct TableHeaderOptions {
     float align = 0.0f; ///< the label's place across the cell: 0 start, 0.5 center, 1 end
@@ -122,7 +129,7 @@ struct TextFieldOptions {
     /// when its width is unset).
     float width = 0, height = 0;
     /// The on-screen keyboard it asks for while it is edited (its type, capitalization, autocorrection, action key).
-    /// The input (md::textFieldInput) sets password, passwordVisible and multiline from the options above.
+    /// The input (widgets::textFieldInput) sets password, passwordVisible and multiline from the options above.
     keyboard::Options keyboard;
     /// A single line: the plain arrow keys (no modifier, repeats too) are reported in TextFieldResult::arrow instead of
     /// moving the caret or the keyboard focus.
@@ -165,7 +172,7 @@ enum class CalendarView { Days, Months, Years };
 
 /// A calendar's state between frames, kept by its element.
 struct CalendarState {
-    calendar::Month month{};               ///< shown; not ok(): not set yet (md::syncCalendar())
+    calendar::Month month{};               ///< shown; not ok(): not set yet (widgets::syncCalendar())
     calendar::Date focus{};                ///< the day the arrow keys move
     CalendarView view = CalendarView::Days;
     int firstYear = 0;                     ///< the first of the years shown
@@ -181,7 +188,7 @@ struct CalendarOptions {
     /// Whether a day within the limits can be picked; empty: each one can.
     std::function<bool(const calendar::Date&)> enabled;
     const calendar::Locale* locale = nullptr; ///< never null where a skin draws with it
-    float width = 0.0f;                       ///< resolved like md::itemWidth(); 0: the design's
+    float width = 0.0f;                       ///< resolved like layout::itemWidth(); 0: the design's
     float maxHeight = 0.0f;                   ///< its rows get lower to fit in that many pixels; 0: no limit
     bool large = false;                       ///< cells a finger hits (a phone, a tablet)
     bool monthsBeside = false;                ///< room for the months next to the days (a design that has that)

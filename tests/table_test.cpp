@@ -17,6 +17,7 @@ import imlui.ui.elements.table;
 import imlui.widgets.table;
 import imlui.test.headless_frame;
 import imlui.test.last_item_probe;
+import imlui.skin.material;
 
 namespace tabletest {
 

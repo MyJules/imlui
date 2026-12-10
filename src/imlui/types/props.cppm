@@ -283,7 +283,7 @@ float readVisual(const luaui::Node& node, VisualProp prop, Lookup& transitions, 
             target = static_cast<float>(std::clamp(v, prop == VisualProp::Opacity ? 0.0 : -limit, limit));
         }
     }
-    const float epsilon = offset ? md::pixelEpsilon : md::fractionEpsilon;
+    const float epsilon = offset ? motion::pixelEpsilon : motion::fractionEpsilon;
     float eased = target;
     if (moved) {
         const float goal = (motion.toExit & bit) != 0 ? motion.exit[index] : target;
@@ -291,7 +291,7 @@ float readVisual(const luaui::Node& node, VisualProp prop, Lookup& transitions, 
         if (const transition::Spec* spec = presenceSpec(transitions.get(), key->name())) {
             const ImGuiID id = transition::propId(motion.element, key->name());
             // An exit starts where the prop is, also when the store dropped its value (it wasn't eased lately).
-            if (!md::hasValue(id)) md::jumpTo(id, target);
+            if (!motion::hasValue(id)) motion::jumpTo(id, target);
             eased = transition::animateTo(id, *spec, goal, epsilon);
             if (spec->kind == transition::Spec::Kind::Tween) motion.longest = std::max(motion.longest, spec->duration);
         }

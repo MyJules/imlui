@@ -50,15 +50,15 @@ inline constexpr float durationSlow = 0.3f;
 inline constexpr float durationSlower = 0.4f;
 inline constexpr float durationUltraSlow = 0.5f;
 
-inline constexpr md::CubicBezier curveAccelerateMax{0.9f, 0.1f, 1.0f, 0.2f};
-inline constexpr md::CubicBezier curveAccelerateMid{1.0f, 0.0f, 1.0f, 1.0f};
-inline constexpr md::CubicBezier curveAccelerateMin{0.8f, 0.0f, 0.78f, 1.0f};
-inline constexpr md::CubicBezier curveDecelerateMax{0.1f, 0.9f, 0.2f, 1.0f};
-inline constexpr md::CubicBezier curveDecelerateMid{0.0f, 0.0f, 0.0f, 1.0f};
-inline constexpr md::CubicBezier curveDecelerateMin{0.33f, 0.0f, 0.1f, 1.0f};
-inline constexpr md::CubicBezier curveEasyEaseMax{0.8f, 0.0f, 0.2f, 1.0f};
-inline constexpr md::CubicBezier curveEasyEase{0.33f, 0.0f, 0.67f, 1.0f};
-inline constexpr md::CubicBezier curveLinear{0.0f, 0.0f, 1.0f, 1.0f};
+inline constexpr imlui::motion::CubicBezier curveAccelerateMax{0.9f, 0.1f, 1.0f, 0.2f};
+inline constexpr imlui::motion::CubicBezier curveAccelerateMid{1.0f, 0.0f, 1.0f, 1.0f};
+inline constexpr imlui::motion::CubicBezier curveAccelerateMin{0.8f, 0.0f, 0.78f, 1.0f};
+inline constexpr imlui::motion::CubicBezier curveDecelerateMax{0.1f, 0.9f, 0.2f, 1.0f};
+inline constexpr imlui::motion::CubicBezier curveDecelerateMid{0.0f, 0.0f, 0.0f, 1.0f};
+inline constexpr imlui::motion::CubicBezier curveDecelerateMin{0.33f, 0.0f, 0.1f, 1.0f};
+inline constexpr imlui::motion::CubicBezier curveEasyEaseMax{0.8f, 0.0f, 0.2f, 1.0f};
+inline constexpr imlui::motion::CubicBezier curveEasyEase{0.33f, 0.0f, 0.67f, 1.0f};
+inline constexpr imlui::motion::CubicBezier curveLinear{0.0f, 0.0f, 1.0f, 1.0f};
 
 /// How far a menu or flyout slides in from its anchor's side, dp (v9's `distance`, 10px).
 inline constexpr float flyoutSlide = 10.0f;
@@ -76,7 +76,7 @@ struct StateFade {
     float pressed = 0; ///< towards 1 while pressed
 };
 [[nodiscard]] StateFade fadeState(ImGuiID id, State state, float seconds = motion::durationFaster,
-                                  const md::CubicBezier& curve = motion::curveEasyEase);
+                                  const imlui::motion::CubicBezier& curve = motion::curveEasyEase);
 /// `rest` blended towards `hover` by `f.hover`, then towards `pressed` by `f.pressed`.
 [[nodiscard]] Color blend(Color rest, Color hover, Color pressed, StateFade f);
 [[nodiscard]] ControlColors blend(const ControlColors& rest, const ControlColors& hover, const ControlColors& pressed,
@@ -94,7 +94,7 @@ template <class ColorsOf>
 /// `seconds` along `curve`.
 struct EnterMotion {
     float seconds = motion::durationSlower;
-    md::CubicBezier curve = motion::curveDecelerateMid;
+    imlui::motion::CubicBezier curve = motion::curveDecelerateMid;
     ImVec2 offset{};    ///< where it starts, from its place, pixels
     float scale = 1.0f; ///< the scale it starts at, about its center
 };
@@ -102,14 +102,14 @@ struct EnterMotion {
 /// `seconds` along `curve`.
 struct ExitMotion {
     float seconds = motion::durationGentle;
-    md::CubicBezier curve = motion::curveAccelerateMin;
+    imlui::motion::CubicBezier curve = motion::curveAccelerateMin;
 };
 /// Starts the enter motion of the current window (call right after the popup or window began, before it draws): from
 /// the frame it appears, its progress runs to 1 (requesting frames). endSurfaceMotion() applies it to what the window
 /// drew; call it before the window ends. Pairs nest (a submenu in a menu).
 void beginSurfaceMotion(const EnterMotion& m);
 /// beginSurfaceMotion() for a window that is leaving: its progress runs from where it is (1, or where its enter got
-/// to) back to 0 along `exit`, and its items take no input meanwhile (md::beginInert, ended by endSurfaceMotion()).
+/// to) back to 0 along `exit`, and its items take no input meanwhile (widgets::beginInert, ended by endSurfaceMotion()).
 /// Once surfaceProgress() is 0 the exit has ended: the caller closes the window instead of drawing it. A surface that
 /// enters again (beginSurfaceMotion) moves back from where its exit got to.
 void beginSurfaceExit(const EnterMotion& m, const ExitMotion& exit);
@@ -135,7 +135,7 @@ struct PendingMotion {
     float progress = 1.0f;
     draw::DrawMark mark;
     EnterMotion motion;
-    bool inert = false; ///< an exit: md::beginInert() until endSurfaceMotion()
+    bool inert = false; ///< an exit: widgets::beginInert() until endSurfaceMotion()
 };
 std::vector<PendingMotion> pending; // main thread only, like all ImGui code
 
@@ -143,15 +143,15 @@ ImGuiID motionKey(const ImGuiWindow* window) { return window->ID ^ 0x6D6F7469u; 
 
 } // namespace
 
-StateFade fadeState(ImGuiID id, State state, float seconds, const md::CubicBezier& curve) {
+StateFade fadeState(ImGuiID id, State state, float seconds, const imlui::motion::CubicBezier& curve) {
     if (state == State::Disabled) {
-        md::jumpTo(id + 0x46A1, 0.0f);
-        md::jumpTo(id + 0x46A2, 0.0f);
+        imlui::motion::jumpTo(id + 0x46A1, 0.0f);
+        imlui::motion::jumpTo(id + 0x46A2, 0.0f);
         return {};
     }
     const bool hover = state == State::Hover || state == State::Pressed;
-    return {md::tween(id + 0x46A1, hover ? 1.0f : 0.0f, seconds, curve),
-            md::tween(id + 0x46A2, state == State::Pressed ? 1.0f : 0.0f, seconds, curve)};
+    return {imlui::motion::tween(id + 0x46A1, hover ? 1.0f : 0.0f, seconds, curve),
+            imlui::motion::tween(id + 0x46A2, state == State::Pressed ? 1.0f : 0.0f, seconds, curve)};
 }
 
 Color blend(Color rest, Color hover, Color pressed, StateFade f) {
@@ -175,10 +175,10 @@ void beginMotion(const EnterMotion& m, const ExitMotion* exit) {
     // Entries left by a render an error cut short (no end call) belong to earlier frames.
     std::erase_if(pending, [frame](const PendingMotion& p) { return p.frame != frame; });
     const ImGuiID key = motionKey(window);
-    if (ImGui::IsWindowAppearing()) md::jumpTo(key, exit ? 1.0f : 0.0f); // (an exit with nothing shown yet: from 1)
-    const float t = exit ? md::tween(key, 0.0f, exit->seconds, exit->curve) : md::tween(key, 1.0f, m.seconds, m.curve);
+    if (ImGui::IsWindowAppearing()) imlui::motion::jumpTo(key, exit ? 1.0f : 0.0f); // (an exit with nothing shown yet: from 1)
+    const float t = exit ? imlui::motion::tween(key, 0.0f, exit->seconds, exit->curve) : imlui::motion::tween(key, 1.0f, m.seconds, m.curve);
     PendingMotion p{.window = window, .frame = frame, .progress = t, .mark = {}, .motion = m, .inert = exit != nullptr};
-    if (p.inert) md::beginInert();
+    if (p.inert) widgets::beginInert();
     if (t < 1.0f) {
         // The whole window: its background (drawn as it began) and its child windows, cut to the viewport (a shadow
         // lies outside the window).
@@ -205,7 +205,7 @@ void endSurfaceMotion() {
     const PendingMotion p = pending.back();
     if (p.window != ImGui::GetCurrentWindow() || p.frame != ImGui::GetFrameCount()) return;
     pending.pop_back();
-    if (p.inert) md::endInert();
+    if (p.inert) widgets::endInert();
     if (!p.mark.window) return;
     const float t = std::clamp(p.progress, 0.0f, 1.0f);
     const ImGuiWindow& w = *p.window;

@@ -173,7 +173,7 @@ TEST_F(TransitionTest, VisualPropsEaseOverTheirDuration) {
     }
     EXPECT_FLOAT_EQ(looks[0].opacity, 1.0f / 32.0f);
     EXPECT_FLOAT_EQ(looks[15].opacity, 0.5f); // 0.25 s of 0.5 s
-    EXPECT_FLOAT_EQ(looks[7].offsetY, 40.0f * md::ease(md::Easing::OutCubic, 0.5f)); // 0.125 s of 0.25 s: eased
+    EXPECT_FLOAT_EQ(looks[7].offsetY, 40.0f * motion::ease(motion::Easing::OutCubic, 0.5f)); // 0.125 s of 0.25 s: eased
     EXPECT_GT(looks[7].offsetY, 20.0f);
     EXPECT_EQ(looks[15].offsetY, 40.0f);
     EXPECT_LT(looks[30].opacity, 1.0f);
@@ -197,8 +197,8 @@ TEST_F(TransitionTest, NumbersDefaultsAndFalse) {
     run("s.on = true");
     frames(8);
     const VisualProps look = probe().look;
-    EXPECT_FLOAT_EQ(look.opacity, 1.0f - md::ease(md::Easing::Standard, 0.5f));
-    EXPECT_FLOAT_EQ(look.scaleX, 1.0f + md::ease(md::Easing::Standard, 0.25f));
+    EXPECT_FLOAT_EQ(look.opacity, 1.0f - motion::ease(motion::Easing::Standard, 0.5f));
+    EXPECT_FLOAT_EQ(look.scaleX, 1.0f + motion::ease(motion::Easing::Standard, 0.25f));
     EXPECT_EQ(look.offsetX, 10.0f); // not animated
 }
 
@@ -363,7 +363,7 @@ TEST_F(TransitionTest, StaticPropertyKeepsMovingUntilItSettles) {
     ASSERT_EQ(luaui::errors().size(), 1u);
     EXPECT_NE(luaui::errors()[0].find("Probe.transition.count: "), std::string::npos) << luaui::errors()[0];
     // Assigned again long after the animation was swept from the store: it moves from what the instance holds.
-    frames(md::animateKeepFrames + 70);
+    frames(motion::animateKeepFrames + 70);
     run("p.value = 0");
     frame();
     EXPECT_NEAR(probe().rendered, 10.0 - 10.0 / 32.0, 1e-5);
@@ -622,7 +622,7 @@ TEST_F(TransitionTest, SpecParsing) {
     EXPECT_FLOAT_EQ(look.opacity, 8.0f / 64.0f / 0.2f); // a 200 ms linear tween
     EXPECT_GT(look.offsetX, 0.0f);                      // the spring
     EXPECT_NEAR(look.offsetY, 100.0f * 8.0f / 64.0f / 60.0f, 1e-3f);
-    EXPECT_NEAR(look.scaleX, 1.0f + md::ease(md::Easing::Standard, 8.0f / 64.0f / 60.0f), 1e-5f);
+    EXPECT_NEAR(look.scaleX, 1.0f + motion::ease(motion::Easing::Standard, 8.0f / 64.0f / 60.0f), 1e-5f);
     frames(5);
     const std::vector<std::string> errors = luaui::errors();
     ASSERT_EQ(errors.size(), 1u);
@@ -674,7 +674,7 @@ TEST_F(TransitionTest, ColorPropertyEases) {
     EXPECT_NEAR(color("t").r, 0.5f, 1e-5f);
     EXPECT_NEAR(color("t").b, 0.5f, 1e-5f);
     EXPECT_EQ(color("t").a, 1.0f);
-    const float standard = md::ease(md::Easing::Standard, 0.5f);
+    const float standard = motion::ease(motion::Easing::Standard, 0.5f);
     EXPECT_NEAR(color("u").g, standard, 1e-5f);
     EXPECT_NEAR(color("u").a, 1.0f - standard, 1e-5f);
     EXPECT_LT(framesUntilIdle(), 20);

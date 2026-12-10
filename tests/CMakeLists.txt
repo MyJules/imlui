@@ -25,8 +25,9 @@ imlui_set_warnings(imlui_test_support)
 imlui_set_hardening(imlui_test_support)
 
 # The "flat" example skin (example_skin/, module example.flat_skin): a design added from outside the library, for the
-# tests only (imlui ships "material" and "fluent"). It links `imlui` alone, as an app's own module would, so it can
-# use nothing an app can't.
+# tests only (imlui ships "material" and "fluent"). It builds on Material's controls (FlatSkin derives from
+# MaterialSkin), so it links `imlui` and the Material skin, as an app's own module would, and can use nothing an app
+# can't.
 add_library(imlui_example_skin STATIC)
 target_sources(imlui_example_skin
     PUBLIC
@@ -34,7 +35,7 @@ target_sources(imlui_example_skin
         BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/example_skin
         FILES ${CMAKE_CURRENT_SOURCE_DIR}/example_skin/flat_skin.cppm
 )
-target_link_libraries(imlui_example_skin PUBLIC imlui)
+target_link_libraries(imlui_example_skin PUBLIC imlui imlui::skin_material)
 imlui_set_warnings(imlui_example_skin)
 imlui_set_hardening(imlui_example_skin)
 

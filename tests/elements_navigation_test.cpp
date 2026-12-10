@@ -31,6 +31,7 @@ import imlui.test.headless_frame;
 import imlui.controls;
 import imlui.types.props;
 import imlui.widgets;
+import imlui.skin.material;
 
 using namespace imlui;
 
@@ -197,7 +198,7 @@ TEST_F(NavigationElementsTest, IconPicksNameThenIconThenText) {
     expectNoErrors();
 }
 
-// md::drawIcon skips a size below a pixel (ImGui asserts on it) and caps a huge one.
+// draw::drawIcon skips a size below a pixel (ImGui asserts on it) and caps a huge one.
 TEST_F(NavigationElementsTest, IconOfAnyNumericSizeRendersWithoutAborting) {
     run(R"(
         root = Probe {

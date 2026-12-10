@@ -2,15 +2,17 @@
 # design" and "Adding an icon pack"). Every skin is a choice of the program's build, Material included: a program
 # registers only the skins it names, and the first one it names is its default design (what a theme with no `design`
 # draws with). There is no default choice: a program that links imlui and names no skin is a configure error. A skin
-# other than Material is an add-on, a CMake target with the skin's modules and files, which a program links only when
-# it chooses it, so a program that doesn't use a skin carries neither its code nor its fonts (Material's code is still
-# part of the core: choosing it links no target of its own). Every icon pack is an add-on too: a program links the
-# packs of the skins it chooses and those it adds, so an icon font it doesn't draw with neither grows it nor is
-# mounted. imlui declares two skins, material (TARGET imlui: src/CMakeLists.txt) and fluent (imlui_skin_fluent, alias
-# imlui::skin_fluent: src/imlui/skin/fluent/CMakeLists.txt), and two packs, material and fluent (imlui_icons_material
-# and imlui_icons_fluent, aliases imlui::icons_material and imlui::icons_fluent: src/imlui/icons/CMakeLists.txt); an
-# app or a third party declares its own the same way. imlui's CMakeLists.txt includes this file, and so does the
-# installed package's imluiConfig.cmake.
+# is an add-on, a CMake target with the skin's modules and files, Material's as much as Fluent's, which a program
+# links only when it chooses it, so a program that doesn't use a skin carries neither its code nor its fonts. Every
+# icon pack is an add-on too: a program links the packs of the skins it chooses and those it adds, so an icon font it
+# doesn't draw with neither grows it nor is mounted. imlui finds its own by folder: every src/imlui/skin/<name>/ and
+# src/imlui/icons/<name>/ with a CMakeLists.txt is one (src/CMakeLists.txt adds them and keeps them out of the
+# library's own modules), whose CMakeLists.txt is one call to imlui_skin or imlui_icon_pack below: the skins material
+# (imlui_skin_material, alias imlui::skin_material) and fluent (imlui_skin_fluent, imlui::skin_fluent), the packs
+# material and fluent (imlui_icons_material, imlui_icons_fluent). An app or a third party declares its own the same
+# way. imlui's CMakeLists.txt includes this file, and so does the installed package's imluiConfig.cmake, which declares
+# imlui's skins and packs from imluiAddons.cmake, generated from what imlui's build declared
+# (_imlui_write_addons_declarations).
 #
 # How a program gets its skins and packs, without imlui_core knowing any: imlui.skin.linked declares linkedSkins(), the
 # list the skin registry registers at start, and imlui.theme.linked_icons linkedIconPacks(), the packs imlui.theme.icons
@@ -27,6 +29,40 @@
 # names a target that doesn't exist, imlui_no_skins_chosen_see_imlui_set_skins, for a program whose IMLUI_SKINS_CHOSEN
 # isn't set, so the generate step fails naming it instead of the link failing on an undefined linkedSkins().
 #
+#   imlui_skin(<name> [DIR <dir>] [ICONS <pack>] [TARGET <target>] [MODULE <module>] [ENTRY <expression>]
+#              [RESOURCES <manifest>] [BASE_DIR <dir>] [LINKS <target>...])
+#
+#     Builds and declares the skin <name> from a folder, by convention, so a skin's CMakeLists.txt is one line
+#     (src/imlui/skin/material/CMakeLists.txt: `imlui_skin(material ICONS material)`); an app's own skin names its
+#     folder: `imlui_skin(myskin DIR src/myskin ICONS material)`. From the folder <dir> (default: the current source
+#     folder; relative to it) it makes
+#
+#       <target>_core  the modules: every *.cppm in <dir>, linking imlui's modules (and LINKS: the skin it builds on,
+#                      `imlui::skin_material` for one that derives from MaterialSkin)
+#       <target>       what a program that chooses the skin links: the *.cpp in <dir> (the implementation units that
+#                      import its embedded files, linked.cpp) and its files (<dir>/resources.lua, embedded or packed as
+#                      the module imlui.embedded.<target> and <target>.pak), linking <target>_core. A skin with
+#                      neither is the one target <target>, holding the modules.
+#
+#     and declares it (imlui_add_skin) with these defaults: TARGET imlui_skin_<name>, MODULE imlui.skin.<name>.linked
+#     (the module that declares the entry), ENTRY imlui::<name>::linkedSkin, RESOURCES resources.lua (when it exists),
+#     BASE_DIR the folder the modules' file set is relative to (<dir>; imlui's own: src/, as installed). ICONS as
+#     imlui_add_skin's. The targets are built only for a program that chooses the skin. imlui's own skins (the folders
+#     under src/imlui/skin/ that have a CMakeLists.txt, added by src/CMakeLists.txt) also get the alias
+#     imlui::skin_<name> and, with IMLUI_INSTALL, an installed copy (imlui::skin_<name>, with its files embedded, which
+#     the installed package declares).
+#
+#   imlui_icon_pack(<name> [DIR <dir>] [TARGET <target>] [MODULE <module>] [ENTRY <expression>]
+#                   [RESOURCES <manifest>] [BASE_DIR <dir>] [LINKS <target>...])
+#
+#     The same for the icon pack <name> (src/imlui/icons/material/CMakeLists.txt: `imlui_icon_pack(material)`):
+#     TARGET imlui_icons_<name>, MODULE imlui.icons.<name>.linked, ENTRY imlui::<name>_icons::linkedIconPack (an
+#     imlui::LinkedIconPack), declared with imlui_add_icon_pack; imlui's own get the alias imlui::icons_<name>.
+#
+#   The lower-level declarations below (imlui_add_skin, imlui_add_icon_pack) are what imlui_skin and imlui_icon_pack
+#   call once the targets exist: a skin or pack built some other way (its own CMake, a prebuilt library) is declared
+#   with them directly.
+#
 #   imlui_add_skin(<name> TARGET <target> MODULE <module> ENTRY <expression> [ICONS <pack>])
 #
 #     Declares the skin <name> (the name SKINS takes, lowercase letters, digits and _, not `all`; by convention the
@@ -37,9 +73,9 @@
 #     ICONS: the icon pack it draws with (its design's Design::iconPack), which a program that chooses the skin links
 #     too; a pack declared with imlui_add_icon_pack, before or after this call. Without it the skin names no pack and
 #     draws with whatever packs the program links; a program whose skins name none and whose ICONS add none is a
-#     configure error (its controls would draw every icon as a placeholder). imlui declares `material` (TARGET imlui,
-#     MODULE imlui.skin.material.linked, ENTRY imlui::material::linkedSkin, ICONS material) and `fluent` (TARGET
-#     imlui_skin_fluent, MODULE imlui.skin.fluent.linked, ENTRY imlui::fluent::linkedSkin, ICONS fluent). A
+#     configure error (its controls would draw every icon as a placeholder). imlui_skin declares imlui's `material`
+#     (TARGET imlui_skin_material, MODULE imlui.skin.material.linked, ENTRY imlui::material::linkedSkin, ICONS
+#     material) and `fluent` (imlui_skin_fluent, imlui.skin.fluent.linked, imlui::fluent::linkedSkin, ICONS fluent). A
 #     declaration replaces an earlier one of the same name.
 #
 #   imlui_add_icon_pack(<name> TARGET <target> MODULE <module> ENTRY <expression>)
@@ -48,8 +84,8 @@
 #     IconPack::name, what a qualified icon name "<name>:home" names): <target> is what a program that links it links
 #     (its font, codepoints and license as a resource manifest of their own, and the module), <module> the C++ module
 #     that declares its entry, and <expression> the entry, an imlui::LinkedIconPack (imlui.theme.linked_icons): its
-#     name and the functions that describe it (an imlui::IconPack) and give its resource packages. imlui declares
-#     `material` (TARGET imlui_icons_material, MODULE imlui.icons.material.linked,
+#     name and the functions that describe it (an imlui::IconPack) and give its resource packages. imlui_icon_pack
+#     declares imlui's `material` (TARGET imlui_icons_material, MODULE imlui.icons.material.linked,
 #     ENTRY imlui::material_icons::linkedIconPack) and `fluent` (imlui_icons_fluent, imlui.icons.fluent.linked,
 #     imlui::fluent_icons::linkedIconPack). A declaration replaces an earlier one of the same name.
 #
@@ -139,6 +175,225 @@ function(imlui_add_icon_pack name)
     set_property(GLOBAL PROPERTY _IMLUI_ICONS_TARGET_${name} ${arg_TARGET})
     set_property(GLOBAL PROPERTY _IMLUI_ICONS_MODULE_${name} ${arg_MODULE})
     set_property(GLOBAL PROPERTY _IMLUI_ICONS_ENTRY_${name} "${arg_ENTRY}")
+endfunction()
+
+# ------------------------------------------------------------------ imlui_skin, imlui_icon_pack: an add-on by folder
+# Whether this call builds one of imlui's own add-ons: src/CMakeLists.txt sets _IMLUI_LIBRARY_SOURCE_DIR (its folder)
+# for itself and the folders below it, so the add-ons under src/imlui/ get imlui's aliases, its install rules and its
+# file set base (src/, as the library's modules).
+function(_imlui_addon_is_own out)
+    if(DEFINED _IMLUI_LIBRARY_SOURCE_DIR)
+        set(${out} ON PARENT_SCOPE)
+    else()
+        set(${out} OFF PARENT_SCOPE)
+    endif()
+endfunction()
+
+# The targets of add-on <name> of <kind> (skin, icons) from folder <dir>: <target>_core (the modules) and <target>
+# (the *.cpp and the files), or <target> alone, holding the modules, when it has neither. Sets <out_target> to what a
+# program links.
+function(_imlui_add_addon_targets kind name dir target base_dir resources links)
+    _imlui_addon_is_own(own)
+    file(GLOB modules CONFIGURE_DEPENDS ${dir}/*.cppm)
+    file(GLOB units CONFIGURE_DEPENDS ${dir}/*.cpp)
+    if(NOT modules)
+        message(FATAL_ERROR "imlui_${kind}(${name}): no modules (*.cppm) in ${dir}")
+    endif()
+    if(own)
+        set(imlui_modules imlui_core)
+    else()
+        set(imlui_modules imlui::imlui)
+    endif()
+    if(units OR resources)
+        set(core ${target}_core)
+    else()
+        set(core ${target})
+    endif()
+    add_library(${core} STATIC)
+    target_sources(${core} PUBLIC FILE_SET CXX_MODULES BASE_DIRS ${base_dir} FILES ${modules})
+    target_link_libraries(${core} PUBLIC ${imlui_modules} ${links})
+    # The modules import the imgui wrapper, whose headers imlui_core links privately (as imlui_testing does).
+    if(TARGET ext::imgui)
+        target_link_libraries(${core} PRIVATE ext::imgui)
+    endif()
+    target_compile_features(${core} PUBLIC cxx_std_23)
+    imlui_set_warnings(${core})
+    imlui_set_hardening(${core})
+
+    # Its files: as the library's own (src/CMakeLists.txt), the build tree's variant follows IMLUI_EMBED_RESOURCES and
+    # IMLUI_DEV_PATHS (a packed build writes <target>.pak next to the executables, which an Android app's APK carries
+    # when it chooses the add-on), an install's is always embedded, without source folders. imlui's own archives go
+    # where imlui.pak goes: the runtime output folder, else src/'s binary folder (a parent project that sets no
+    # CMAKE_RUNTIME_OUTPUT_DIRECTORY).
+    if(own AND NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+        set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/src)
+    endif()
+    if(NOT core STREQUAL target)
+        _imlui_add_addon_files(${target} ${target} "${units}" "${resources}" ${IMLUI_EMBED_RESOURCES} ${IMLUI_DEV_PATHS})
+        target_link_libraries(${target} PUBLIC ${core})
+    endif()
+    # Built only for a program that links it: a build whose programs all leave it out neither compiles it nor writes
+    # its archive. An install of imlui builds the modules (it installs them).
+    set_target_properties(${target} PROPERTIES EXCLUDE_FROM_ALL ON)
+    if(TARGET imlui_resources_pak_${target}) # a packed build's archive (ImluiResources.cmake)
+        set_target_properties(imlui_resources_pak_${target} PROPERTIES EXCLUDE_FROM_ALL ON)
+    endif()
+    if(NOT (own AND IMLUI_INSTALL))
+        set_target_properties(${core} PROPERTIES EXCLUDE_FROM_ALL ON)
+    endif()
+    if(NOT own)
+        return()
+    endif()
+    if(kind STREQUAL "skin")
+        set(export skin_${name})
+    else()
+        set(export icons_${name})
+    endif()
+    add_library(imlui::${export} ALIAS ${target})
+    set_property(GLOBAL PROPERTY _IMLUI_ADDON_EXPORT_${kind}_${name} imlui::${export})
+    if(NOT IMLUI_INSTALL)
+        return()
+    endif()
+    # An installed package exports <target>_core as imlui::<export> (an imported target must hold the modules itself,
+    # for CMake to build their BMIs), which links imlui::<export>_files, as imlui::imlui links imlui::imlui_files.
+    set(installed ${core})
+    if(NOT core STREQUAL target)
+        set(files ${target}_files_install)
+        _imlui_add_addon_files(${files} ${target} "${units}" "${resources}" ON OFF)
+        # PRIVATE, as imlui_files_install's link to imlui_core: the imported targets link each other.
+        target_link_libraries(${files} PRIVATE ${core})
+        set_target_properties(${files} PROPERTIES EXPORT_NAME ${export}_files OUTPUT_NAME ${target}_files)
+        target_link_libraries(${core} INTERFACE $<INSTALL_INTERFACE:imlui::${export}_files>)
+        list(APPEND installed ${files})
+    endif()
+    set_target_properties(${core} PROPERTIES EXPORT_NAME ${export})
+    # Here, in the add-on's folder: CMake records where a module file set is installed only from install rules in the
+    # target's own directory.
+    install(TARGETS ${installed} EXPORT imluiTargets
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        FILE_SET CXX_MODULES DESTINATION ${IMLUI_INSTALL_MODULEDIR}
+    )
+endfunction()
+
+# The files target <target> of the add-on <name> (its files target in the build tree): its implementation units <units>
+# and its manifest <resources> (embedded into the module imlui.embedded.<name>, or packed into <name>.pak).
+function(_imlui_add_addon_files target name units resources embed dev_paths)
+    add_library(${target} STATIC)
+    if(units)
+        target_sources(${target} PRIVATE ${units})
+    endif()
+    imlui_set_warnings(${target})
+    imlui_set_hardening(${target})
+    if(resources)
+        imlui_add_resources(${target} ${resources} NAME ${name} EMBED ${embed} DEV_PATHS ${dev_paths} PRIVATE)
+    endif()
+endfunction()
+
+# The options imlui_skin and imlui_icon_pack share (the caller's arguments after <name>, passed after <extra_one>),
+# parsed into arg_* in the caller with the defaults filled in: DIR (absolute), TARGET, MODULE, ENTRY, RESOURCES
+# (absolute, or empty), BASE_DIR, LINKS, and <extra_one> (a one-value option of the caller's own, or empty).
+macro(_imlui_parse_addon kind name default_target default_module default_entry extra_one)
+    cmake_parse_arguments(arg "" "DIR;TARGET;MODULE;ENTRY;RESOURCES;BASE_DIR;${extra_one}" "LINKS" ${ARGN})
+    if(arg_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "imlui_${kind}(${name}): unknown arguments ${arg_UNPARSED_ARGUMENTS}")
+    endif()
+    if(NOT arg_DIR)
+        set(arg_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+    endif()
+    cmake_path(ABSOLUTE_PATH arg_DIR BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} NORMALIZE)
+    string(REGEX REPLACE "/$" "" arg_DIR "${arg_DIR}")
+    if(NOT IS_DIRECTORY ${arg_DIR})
+        message(FATAL_ERROR "imlui_${kind}(${name}): DIR ${arg_DIR} isn't a folder")
+    endif()
+    if(NOT arg_TARGET)
+        set(arg_TARGET ${default_target})
+    endif()
+    if(NOT arg_MODULE)
+        set(arg_MODULE ${default_module})
+    endif()
+    if(NOT arg_ENTRY)
+        set(arg_ENTRY ${default_entry})
+    endif()
+    if(arg_RESOURCES)
+        cmake_path(ABSOLUTE_PATH arg_RESOURCES BASE_DIRECTORY ${arg_DIR} NORMALIZE)
+    elseif(EXISTS ${arg_DIR}/resources.lua)
+        set(arg_RESOURCES ${arg_DIR}/resources.lua)
+    endif()
+    if(NOT arg_BASE_DIR)
+        _imlui_addon_is_own(_imlui_own)
+        if(_imlui_own)
+            set(arg_BASE_DIR ${_IMLUI_LIBRARY_SOURCE_DIR})
+        else()
+            set(arg_BASE_DIR ${arg_DIR})
+        endif()
+        unset(_imlui_own)
+    endif()
+    cmake_path(ABSOLUTE_PATH arg_BASE_DIR BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} NORMALIZE)
+endmacro()
+
+function(imlui_skin name)
+    _imlui_parse_addon(skin ${name} imlui_skin_${name} imlui.skin.${name}.linked imlui::${name}::linkedSkin ICONS
+                       ${ARGN})
+    _imlui_add_addon_targets(skin ${name} ${arg_DIR} ${arg_TARGET} ${arg_BASE_DIR} "${arg_RESOURCES}" "${arg_LINKS}")
+    set(icons "")
+    if(DEFINED arg_ICONS)
+        set(icons ICONS ${arg_ICONS})
+    endif()
+    imlui_add_skin(${name} TARGET ${arg_TARGET} MODULE ${arg_MODULE} ENTRY ${arg_ENTRY} ${icons})
+endfunction()
+
+function(imlui_icon_pack name)
+    _imlui_parse_addon(icon_pack ${name} imlui_icons_${name} imlui.icons.${name}.linked
+                       imlui::${name}_icons::linkedIconPack "" ${ARGN})
+    _imlui_add_addon_targets(icons ${name} ${arg_DIR} ${arg_TARGET} ${arg_BASE_DIR} "${arg_RESOURCES}" "${arg_LINKS}")
+    imlui_add_icon_pack(${name} TARGET ${arg_TARGET} MODULE ${arg_MODULE} ENTRY ${arg_ENTRY})
+endfunction()
+
+# Adds every add-on folder under <dir> (src/imlui/skin/, src/imlui/icons/): each folder there that has a CMakeLists.txt,
+# in name order. Sets <out> to those folders, which the library's own module glob leaves out (src/CMakeLists.txt).
+function(_imlui_addon_folders out dir)
+    file(GLOB entries LIST_DIRECTORIES true ${dir}/*)
+    list(SORT entries)
+    set(folders "")
+    foreach(entry IN LISTS entries)
+        if(IS_DIRECTORY ${entry} AND EXISTS ${entry}/CMakeLists.txt)
+            list(APPEND folders ${entry})
+        endif()
+    endforeach()
+    set(${out} ${folders} PARENT_SCOPE)
+endfunction()
+
+# Writes <file>: imlui's own skins and icon packs (the ones imlui_skin and imlui_icon_pack declared with an installed
+# copy), declared as the installed package names them, for imluiConfig.cmake to include. Packs first, in the order
+# they were declared, then the skins.
+function(_imlui_write_addons_declarations file)
+    set(text "# Generated by imlui's build (cmake/ImluiSkins.cmake): imlui's skins and icon packs, as installed. Do not edit.\n")
+    get_property(packs GLOBAL PROPERTY IMLUI_ICONS_DECLARED)
+    foreach(name IN LISTS packs)
+        get_property(target GLOBAL PROPERTY _IMLUI_ADDON_EXPORT_icons_${name})
+        if(NOT target)
+            continue()
+        endif()
+        get_property(module GLOBAL PROPERTY _IMLUI_ICONS_MODULE_${name})
+        get_property(entry GLOBAL PROPERTY _IMLUI_ICONS_ENTRY_${name})
+        string(APPEND text "imlui_add_icon_pack(${name} TARGET ${target} MODULE ${module} ENTRY ${entry})\n")
+    endforeach()
+    get_property(skins GLOBAL PROPERTY IMLUI_SKINS_DECLARED)
+    foreach(name IN LISTS skins)
+        get_property(target GLOBAL PROPERTY _IMLUI_ADDON_EXPORT_skin_${name})
+        if(NOT target)
+            continue()
+        endif()
+        get_property(module GLOBAL PROPERTY _IMLUI_SKIN_MODULE_${name})
+        get_property(entry GLOBAL PROPERTY _IMLUI_SKIN_ENTRY_${name})
+        get_property(icons GLOBAL PROPERTY _IMLUI_SKIN_ICONS_${name})
+        set(pack "")
+        if(icons)
+            set(pack " ICONS ${icons}")
+        endif()
+        string(APPEND text "imlui_add_skin(${name} TARGET ${target} MODULE ${module} ENTRY ${entry}${pack})\n")
+    endforeach()
+    file(CONFIGURE OUTPUT ${file} CONTENT "${text}" @ONLY)
 endfunction()
 
 # The fix every "no skin chosen" error shows, for <target>.

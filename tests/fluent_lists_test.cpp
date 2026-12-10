@@ -73,13 +73,13 @@ private:
     ImVec2 m_pos{};
 };
 
-/// Records whether the menu it is in keeps its checkmark column (md::menuHasChecks()), and its menu window's width.
+/// Records whether the menu it is in keeps its checkmark column (widgets::menuHasChecks()), and its menu window's width.
 class ChecksProbe final : public Element {
 public:
     static void declare(TypeBuilder<ChecksProbe>&) {}
     std::optional<ImVec2> intrinsicSize(const Frame&, float) override { return ImVec2{1.0f, 1.0f}; }
     void render(Frame&) override {
-        m_checks = md::menuHasChecks();
+        m_checks = widgets::menuHasChecks();
         m_width = ImGui::GetCurrentWindow()->Size.x;
         ImGui::Dummy({1.0f, 1.0f});
     }

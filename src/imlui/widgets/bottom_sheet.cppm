@@ -16,6 +16,7 @@ export module imlui.widgets.bottom_sheet;
 import std;
 
 import imgui;
+import imlui.controls;
 import imlui.diag.cache_registry;
 import imlui.runtime.back_press;
 import imlui.runtime.owned_windows;
@@ -29,14 +30,7 @@ import imlui.widgets.common;
 import imlui.widgets.navigation_drawer;
 import imlui.widgets.surface;
 
-export namespace imlui::md {
-
-/// A bottom sheet's layout options.
-struct BottomSheetOptions {
-    float maxWidth = 640.0f; ///< dp; the sheet is centered when the window is wider
-    float padding = 16.0f;   ///< dp, around the content (below the handle strip when it has one)
-    bool dragHandle = true;  ///< draws the handle in a 48dp strip at the sheet's top
-};
+export namespace imlui::widgets {
 
 /// The gap the tallest sheet leaves above it, below the safe area's top (dp).
 inline constexpr float sheetTopMarginDp = 72.0f;
@@ -45,11 +39,6 @@ inline constexpr float sheetHandleStripDp = 48.0f;
 /// A release moving down at least this fast (dp per second) closes a dragged sheet.
 inline constexpr float sheetFlingDp = 1000.0f;
 
-/// Modal bottom sheet driven by `*open`: a 32% scrim over the main viewport, a surfaceContainerLow sheet with
-/// extraLarge top corners at elevation 1 and Material's drag handle (onSurfaceVariant at 40%), sliding up. Clicking the
-/// scrim, Escape, Back or dragging it down sets `*open` to false; the sheet then slides out. Returns true while its
-/// contents should be rendered (a scrolling region); then call endBottomSheet().
-bool beginBottomSheet(const char* id, bool* open, const BottomSheetOptions& o = {});
 void endBottomSheet();
 
 /// Where a bottom sheet is, from beginBottomSheetWindow().
@@ -74,11 +63,11 @@ struct BottomSheetFrame {
 /// endBottomSheet() ends it (and measures the content for the next frame's height).
 void beginBottomSheetContent(const BottomSheetFrame& f, const BottomSheetOptions& o, Color surface);
 
-} // namespace imlui::md
+} // namespace imlui::widgets
 
 module :private;
 
-namespace imlui::md {
+namespace imlui::widgets {
 
 namespace {
 
@@ -117,12 +106,12 @@ std::optional<BottomSheetFrame> beginBottomSheetWindow(const char* id, bool* ope
     windows::noteStorage(scrollMaxKey(key));
     windows::noteStorage(handleKey(key));
     // animate() and tween() request frames while the sheet slides, so on-demand rendering keeps up.
-    const float t = motion ? tween(key, *open ? 1.0f : 0.0f, *open ? motion->enterSeconds : motion->exitSeconds,
+    const float t = motion ? motion::tween(key, *open ? 1.0f : 0.0f, *open ? motion->enterSeconds : motion->exitSeconds,
                                    *open ? motion->enterCurve : motion->exitCurve)
-                           : animate(key, *open ? 1.0f : 0.0f, 16.0f);
+                           : motion::animate(key, *open ? 1.0f : 0.0f, 16.0f);
     if (t <= 0.0f) {
         st->SetBool(shownKey(key), false);
-        forget(dragKey(key));
+        motion::forget(dragKey(key));
         return std::nullopt;
     }
     const ImGuiViewport* vp = ImGui::GetMainViewport();
@@ -158,7 +147,7 @@ std::optional<BottomSheetFrame> beginBottomSheetWindow(const char* id, bool* ope
     const auto handleId = static_cast<ImGuiID>(st->GetInt(handleKey(key), 0));
     const bool mouseDrag = handleId != 0 && ImGui::GetActiveID() == handleId &&
                            ImGui::GetIO().MouseSource != ImGuiMouseSource_TouchScreen;
-    float drag = valueOf(dragKey(key)).value_or(0.0f);
+    float drag = motion::valueOf(dragKey(key)).value_or(0.0f);
     bool letGo = false;
     float letGoSpeed = 0.0f;
     if (*open && pull.held) {
@@ -180,14 +169,14 @@ std::optional<BottomSheetFrame> beginBottomSheetWindow(const char* id, bool* ope
         // Closed by the drag: it slides out from where the finger left it (the slide takes the drag over).
         *open = false;
         const float left = h > 0.0f ? std::clamp(e - drag / h, 0.0f, 1.0f) : 0.0f;
-        jumpTo(key, motion ? left : uneaseOut(left));
+        motion::jumpTo(key, motion ? left : uneaseOut(left));
         e = left;
         drag = 0.0f;
-        forget(dragKey(key));
+        motion::forget(dragKey(key));
     } else if (held) {
-        jumpTo(dragKey(key), drag);
+        motion::jumpTo(dragKey(key), drag);
     } else if (drag > 0.0f) {
-        drag = animate(dragKey(key), 0.0f, 16.0f, pixelEpsilon); // back up
+        drag = motion::animate(dragKey(key), 0.0f, 16.0f, motion::pixelEpsilon); // back up
     }
 
     // A top-level window over the whole viewport, as the modal drawer's: above the app content, focused as it appears
@@ -295,22 +284,6 @@ void endBottomSheet() {
     ImGui::End();
 }
 
-bool beginBottomSheet(const char* id, bool* open, const BottomSheetOptions& o) {
-    const Scheme& s = scheme();
-    const std::optional<BottomSheetFrame> f = beginBottomSheetWindow(id, open, o);
-    if (!f) return false;
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    fillRoundRect(dl, f->viewportMin, f->viewportMax, 0.0f, s.scrim.withAlpha(0.32f * f->t));
-    const float radius = dp(shape().extraLarge);
-    drawShadow(dl, f->sheetMin, f->sheetMax, radius, 1.0f);
-    fillRoundRect(dl, f->sheetMin, f->sheetMax, radius, s.surfaceContainerLow, ImDrawFlags_RoundTop);
-    if (o.dragHandle)
-        fillRoundRect(dl, {f->handleCenter.x - dp(16), f->handleCenter.y - dp(2)},
-                      {f->handleCenter.x + dp(16), f->handleCenter.y + dp(2)}, dp(2), s.onSurfaceVariant.withAlpha(0.4f));
-    beginBottomSheetContent(*f, o, s.surfaceContainerLow);
-    return true;
-}
-
 namespace {
 
 // The cache registry (imlui.diag.cache_registry): its size and bound.
@@ -320,4 +293,4 @@ const bool registeredOpenSheets =
 
 } // namespace
 
-} // namespace imlui::md
+} // namespace imlui::widgets

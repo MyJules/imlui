@@ -29,10 +29,11 @@ import imlui.widgets.chart;
 import imlui.widgets.common;
 import imlui.widgets.snackbar;
 import imlui.widgets.surface;
-import imlui.widgets.text;
+import imlui.text.text;
 import imlui.widgets.theme_access;
 import imlui.test.headless_frame;
 import imlui.controls;
+import imlui.skin.material;
 
 using namespace imlui;
 
@@ -61,8 +62,8 @@ public:
     std::optional<ImVec2> intrinsicSize(const Frame&, float) override { return ImVec2{10.0f, 40.0f}; }
     void render(Frame&) override {
         if (m_boom) throw std::runtime_error("block exploded");
-        m_surface = md::surfaceColor();
-        m_cards = md::cardDepth();
+        m_surface = widgets::surfaceColor();
+        m_cards = widgets::cardDepth();
         ++m_renders;
         ImGui::Dummy({10.0f, 40.0f});
     }
@@ -151,7 +152,7 @@ protected:
 
 // ------------------------------------------------------------------ Card
 
-// The card's size is md::cardSize's: the content plus the padding on both sides; the tokens change its look (the
+// The card's size is widgets::cardSize's: the content plus the padding on both sides; the tokens change its look (the
 // corner radius), not its size.
 TEST_F(FluentContainersTest, CardSizeFollowsThePadding) {
     const ImVec2 card = laidOut("Card { width = 200, Block {} }");
@@ -212,8 +213,8 @@ TEST_F(FluentContainersTest, AnErrorInsideACardLeavesNoCardOrSurfaceBehind) {
         root = Column { Card { color = "#ff0000", inside, Card { boom } }, outside })");
     m_h.renderFrame("root");
     EXPECT_TRUE(hasError("block exploded"));
-    EXPECT_EQ(md::surfaceDepth(), 0u);
-    EXPECT_EQ(md::cardDepth(), 0u);
+    EXPECT_EQ(widgets::surfaceDepth(), 0u);
+    EXPECT_EQ(widgets::cardDepth(), 0u);
     luaui::clearErrors();
     run("boom.boom = false");
     m_h.renderFrames("root", 2);
@@ -241,7 +242,7 @@ TEST_F(FluentContainersTest, DialogOpensClosesAndKeepsItsStacksBalanced) {
     EXPECT_GE(block("inner")->renders(), 2);
     const fluent::Colors& c = fluentSkin().colors();
     EXPECT_EQ(block("inner")->surface(), c.neutralBackground1);
-    EXPECT_EQ(md::surfaceDepth(), 0u); // popped by endDialog
+    EXPECT_EQ(widgets::surfaceDepth(), 0u); // popped by endDialog
     const ImGuiWindow* dlg = activeWindow("Delete?");
     ASSERT_NE(dlg, nullptr);
     EXPECT_FLOAT_EQ(dlg->WindowRounding, fluent::overlayRadius(fluentSkin().look()));
@@ -255,7 +256,7 @@ TEST_F(FluentContainersTest, DialogOpensClosesAndKeepsItsStacksBalanced) {
     const int exiting = block("inner")->renders();
     m_h.renderFrames("root", 2);
     EXPECT_GT(block("inner")->renders(), exiting);
-    EXPECT_EQ(md::surfaceDepth(), 0u);
+    EXPECT_EQ(widgets::surfaceDepth(), 0u);
     m_h.renderFrames("root", 20); // past 250ms
     const int shown = block("inner")->renders();
     m_h.renderFrames("root", 2);
@@ -266,8 +267,8 @@ TEST_F(FluentContainersTest, DialogOpensClosesAndKeepsItsStacksBalanced) {
     run("inner.boom = true; s.open = true");
     m_h.renderFrames("root", 2);
     EXPECT_TRUE(hasError("block exploded"));
-    EXPECT_EQ(md::surfaceDepth(), 0u);
-    EXPECT_EQ(md::cardDepth(), 0u);
+    EXPECT_EQ(widgets::surfaceDepth(), 0u);
+    EXPECT_EQ(widgets::cardDepth(), 0u);
     luaui::clearErrors();
     run("inner.boom = false");
     m_h.renderFrames("root", 3);
@@ -359,7 +360,7 @@ TEST_F(FluentContainersTest, SnackbarActionAndCloseWork) {
                         "snack.shownAt)",
                         close ? 0 : 1));
     }
-    EXPECT_EQ(md::surfaceDepth(), 0u);
+    EXPECT_EQ(widgets::surfaceDepth(), 0u);
     EXPECT_TRUE(luaui::errors().empty());
 }
 
@@ -395,7 +396,7 @@ TEST_F(FluentContainersTest, ALongSnackbarMessageWraps) {
     fluent::SnackbarLayout l;
     inFrame([&] { l = fluent::snackbarLayout(fluentSkin().look(), {.message = words, .action = "Undo"}, 800.0f); });
     ASSERT_GT(l.lines.size(), 1u);
-    EXPECT_FLOAT_EQ(l.width, md::snackbarWidth(dp(10000), 800.0f));
+    EXPECT_FLOAT_EQ(l.width, widgets::snackbarWidth(dp(10000), 800.0f));
     EXPECT_FLOAT_EQ(l.height, static_cast<float>(l.lines.size()) * dp(20) + 2.0f * dp(13));
 }
 
@@ -437,7 +438,7 @@ TEST_F(FluentContainersTest, AToastBodyLiesBelowTheTitle) {
     EXPECT_FLOAT_EQ(l.actionPos.y, plain.actionPos.y); // the action stays on the title's line
     ASSERT_GT(wide.bodyLines.size(), 1u);
     EXPECT_EQ(wide.lines.size(), 1u);
-    EXPECT_FLOAT_EQ(wide.width, md::snackbarWidth(dp(10000), 800.0f));
+    EXPECT_FLOAT_EQ(wide.width, widgets::snackbarWidth(dp(10000), 800.0f));
     EXPECT_FLOAT_EQ(wide.height, 2.0f * dp(13) + dp(20) + dp(6) + static_cast<float>(wide.bodyLines.size()) * dp(20));
 }
 
@@ -454,7 +455,7 @@ TEST_F(FluentContainersTest, ASnackbarDrawsItsIntentAndBody) {
     ASSERT_NE(bar, nullptr);
     const fluent::Colors& c = fluentSkin().colors();
     const auto has = [&](Color color) {
-        const ImU32 col = md::col(color);
+        const ImU32 col = widgets::col(color);
         return std::ranges::any_of(bar->DrawList->VtxBuffer, [&](const ImDrawVert& v) { return v.col == col; });
     };
     EXPECT_TRUE(has(c.statusDanger.foreground1));
@@ -512,7 +513,7 @@ TEST_F(FluentContainersTest, AnInvertedTooltipIsDarkInBothThemes) {
             const ImGuiWindow* tip = activeWindow("##Tooltip");
             ASSERT_NE(tip, nullptr);
             const Color fill = appearance == "inverted" ? c.neutralBackgroundStatic : c.neutralBackground1;
-            const ImU32 col = md::col(fill);
+            const ImU32 col = widgets::col(fill);
             EXPECT_TRUE(
                 std::ranges::any_of(tip->DrawList->VtxBuffer, [&](const ImDrawVert& v) { return v.col == col; }))
                 << appearance << (dark ? " dark" : " light");
@@ -547,8 +548,8 @@ TEST_F(FluentContainersTest, DividerTableAndChartKeepTheirSizes) {
         run(std::format("ui.native.injectMouse(150, {})", y));
         m_h.renderFrame("root");
     }
-    EXPECT_EQ(md::surfaceDepth(), 0u);
-    EXPECT_EQ(md::cardDepth(), 0u);
+    EXPECT_EQ(widgets::surfaceDepth(), 0u);
+    EXPECT_EQ(widgets::cardDepth(), 0u);
     EXPECT_TRUE(luaui::errors().empty());
 }
 

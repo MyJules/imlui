@@ -1,7 +1,7 @@
 // Fluent table cells: Fluent 2's TableHeaderCell and TableCell. A header cell in body text (TableHeaderCell's
 // fontWeightRegular, 14dp) in neutralForeground1, a body cell in body text (bodyMedium) in neutralForeground1 (or
 // `color`: the selected row's), the disabled text color inside a disabled table. Both are vertically centered in `rowH`
-// and take their text's width (md::tableText), like md::tableHeaderCell and md::tableCell. The table's rules, selection
+// and take their text's width (widgets::tableText), like md::tableHeaderCell and md::tableCell. The table's rules, selection
 // fill, padding and header height are its chrome (fluent::tableChrome).
 export module imlui.skin.fluent.table;
 
@@ -33,7 +33,7 @@ namespace imlui::fluent {
 
 void tableHeaderCell(const Look& look, std::string_view text, float rowH, const TableHeaderOptions& o) {
     const auto& c = look.colors;
-    md::tableText(text, rowH,
+    widgets::tableText(text, rowH,
                   {.style = tableHeaderStyle,
                    .color = c.neutralForeground1,
                    .disabled = c.neutralForegroundDisabled,
@@ -45,7 +45,7 @@ void tableHeaderCell(const Look& look, std::string_view text, float rowH, const 
 
 void tableCell(const Look& look, std::string_view text, float rowH, std::optional<Color> color, float align) {
     const auto& c = look.colors;
-    md::tableText(text, rowH,
+    widgets::tableText(text, rowH,
                   {.style = bodyStyle,
                    .color = color.value_or(c.neutralForeground1),
                    .disabled = c.neutralForegroundDisabled,

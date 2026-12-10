@@ -31,7 +31,6 @@ import imlui.skin.fluent.colors;
 import imlui.skin.fluent.common;
 import imlui.theme.dpi;
 import imlui.widgets.common;
-import imlui.widgets.selection;
 
 export namespace imlui::fluent {
 
@@ -75,7 +74,7 @@ struct ChipLayout {
 
 ChipLayout chipLayout(const Look& look, const char* label, std::string_view leadingIcon, bool dismissible) {
     ChipLayout l;
-    l.content = content(look, md::visibleLabel(label), leadingIcon);
+    l.content = content(look, widgets::visibleLabel(label), leadingIcon);
     if (l.content.gap > 0) {
         // v9's tag icon: spacingHorizontalXS (4dp) after it, half the gap.
         l.content.width -= l.content.gap * 0.5f;
@@ -164,7 +163,7 @@ ChipResult chip(const Look& look, const char* label, bool selected, ChipVariant 
     if (dismissible) ImGui::BeginGroup();
     res.clicked = invisibleButton(label, {l.w - l.dismissW, l.h});
     const ItemState item = itemState();
-    if (dismissible && md::dismissKeyPressed()) res.dismissed = true;
+    if (dismissible && widgets::dismissKeyPressed()) res.dismissed = true;
     ItemState dismissItem;
     if (dismissible) {
         ImGui::SetCursorScreenPos({p.x + l.w - l.dismissW, p.y});
@@ -199,9 +198,9 @@ ChipResult chip(const Look& look, const char* label, bool selected, ChipVariant 
         drawControl(dl, p, q, radius, dc, strokeWidth(look));
         dl->PopClipRect();
         if (strokeWidth(look) > 0)
-            md::vLine(dl, split, p.y, q.y, dividerColor(look, appearance, sel, ds), strokeWidth(look));
+            draw::vLine(dl, split, p.y, q.y, dividerColor(look, appearance, sel, ds), strokeWidth(look));
         const Color glyph = sel || ds == State::Disabled ? dc.text : subtleIconColor(look, ds, dc.text);
-        md::drawIcon(dl, "dismiss", {(split + q.x) * 0.5f, p.y + l.h * 0.5f}, iconSize(look), glyph);
+        draw::drawIcon(dl, "dismiss", {(split + q.x) * 0.5f, p.y + l.h * 0.5f}, iconSize(look), glyph);
         if (dismissItem.focused) drawFocusRect(dl, {split, p.y}, q, radius, look);
     } else {
         drawControl(dl, p, q, radius, c, strokeWidth(look));

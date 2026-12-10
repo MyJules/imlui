@@ -81,19 +81,19 @@ void Rectangle::render(Frame& frame) {
     const float radius = std::clamp(frame.dp(m_rounding), 0.0f, smaller * 0.5f);
     ImDrawList* dl = frame.drawList();
     if (!bordered) {
-        md::fillRoundRect(dl, a, b, radius, fill);
+        draw::fillRoundRect(dl, a, b, radius, fill);
         return;
     }
     // Whole pixels, as strokeRoundRect() draws it: the fill starts where the border ends, so translucent colors don't
     // add up.
     const float stroke = std::max(1.0f, std::round(frame.dp(m_borderWidth)));
     if (stroke * 2.0f >= smaller) { // all border
-        md::fillRoundRect(dl, a, b, radius, line);
+        draw::fillRoundRect(dl, a, b, radius, line);
         return;
     }
-    md::fillRoundRect(dl, {a.x + stroke, a.y + stroke}, {b.x - stroke, b.y - stroke}, std::max(0.0f, radius - stroke),
+    draw::fillRoundRect(dl, {a.x + stroke, a.y + stroke}, {b.x - stroke, b.y - stroke}, std::max(0.0f, radius - stroke),
                       fill);
-    md::strokeRoundRect(dl, a, b, radius, line, stroke);
+    draw::strokeRoundRect(dl, a, b, radius, line, stroke);
 }
 
 std::optional<ImVec2> Rectangle::intrinsicSize(const Frame& frame, float maxWidth) {

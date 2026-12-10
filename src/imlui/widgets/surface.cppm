@@ -7,7 +7,7 @@ import std;
 import imgui;
 import imlui.color;
 
-export namespace imlui::md {
+export namespace imlui::widgets {
 
 /// Color of the surface widgets are currently drawn on (for cutouts).
 [[nodiscard]] Color surfaceColor();
@@ -18,11 +18,11 @@ void popSurface();
 /// Drops the surfaces pushed above `depth` (what a render pass that threw left behind).
 void restoreSurfaceDepth(std::size_t depth);
 
-} // namespace imlui::md
+} // namespace imlui::widgets
 
 module :private;
 
-namespace imlui::md {
+namespace imlui::widgets {
 
 namespace {
 
@@ -65,4 +65,4 @@ void restoreSurfaceDepth(std::size_t depth) {
     if (surfaces.size() > depth) surfaces.resize(depth);
 }
 
-} // namespace imlui::md
+} // namespace imlui::widgets

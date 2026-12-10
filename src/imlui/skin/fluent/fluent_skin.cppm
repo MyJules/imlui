@@ -5,7 +5,7 @@
 // the brand ramp made from the theme's seed or primary, imlui.skin.fluent.colors). The rest of the Fluent design (its
 // seed, type ramp, fonts, icons and ImGui style) is imlui.skin.fluent.design, registered with it. Each control it
 // draws lives in a module of free functions under src/imlui/skin/fluent/ taking a fluent::Look; the overrides here are
-// one-line forwards. A control it doesn't override yet stays Material.
+// one-line forwards.
 //
 // The overrides come in three groups, each in its own delimited section (imports, declarations, forwards), so the
 // groups are written in parallel without touching each other's lines: (A) buttons, toggles and ranges, (B) inputs,
@@ -21,16 +21,12 @@ import imlui.skin.base;
 import imlui.skin.fluent.colors;
 import imlui.skin.fluent.common;
 import imlui.skin.fluent.design;
+import imlui.skin.fluent.draw;
 import imlui.theme.dpi;
 import imlui.theme.skin_tokens;
 import imlui.widgets.bottom_sheet;
-import imlui.widgets.button;
 import imlui.widgets.card;
 import imlui.widgets.chart;
-import imlui.widgets.dropdown;
-import imlui.widgets.list;
-import imlui.widgets.selection;
-import imlui.widgets.tabs;
 import imlui.widgets.text_field;
 import imlui.controls;
 // ---- (A) buttons, toggles and ranges: imports
@@ -86,6 +82,8 @@ public:
     [[nodiscard]] virtual const fluent::Colors& colors() const;
     /// {tokens(), colors()}: what the forwards pass to the Fluent control functions.
     [[nodiscard]] fluent::Look look() const;
+    /// Fluent's keyboard focus rectangle (fluent::drawFocusRect()).
+    void focusRing(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const override;
 
     // ======== (A) buttons, toggles and ranges ========
     // button, iconButton, checkbox, radio, switchToggle, chip, segmented, slider, progress, circularProgress
@@ -195,7 +193,7 @@ public:
     [[nodiscard]] ImVec2 cardSize(float width, float padding, float height, float contentHeight) const override;
     bool beginDialog(const char* title, bool* open, float width, std::string_view heroIcon) const override;
     void endDialog() const override;
-    bool beginBottomSheet(const char* id, bool* open, const md::BottomSheetOptions& o) const override;
+    bool beginBottomSheet(const char* id, bool* open, const BottomSheetOptions& o) const override;
     void endBottomSheet() const override;
     SnackbarResult snackbar(const SnackbarContent& content, float t) const override;
     void tooltip(std::string_view s, TooltipAppearance appearance) const override;
@@ -240,6 +238,10 @@ std::span<const std::string_view> FluentSkin::iconNames() const {
 const SkinTokens& FluentSkin::tokens() const { return fluent::themeTokens(); }
 const fluent::Colors& FluentSkin::colors() const { return fluent::themeColors(); }
 fluent::Look FluentSkin::look() const { return {tokens(), colors()}; }
+
+void FluentSkin::focusRing(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius) const {
+    fluent::drawFocusRect(dl, a, b, radius, look());
+}
 
 // ======== (A) buttons, toggles and ranges ========
 bool FluentSkin::button(const char* label, ButtonVariant variant, ImVec2 size, std::string_view iconName) const {
@@ -415,7 +417,7 @@ bool FluentSkin::beginDialog(const char* title, bool* open, float width, std::st
     return fluent::beginDialog(look(), title, open, width, heroIcon);
 }
 void FluentSkin::endDialog() const { fluent::endDialog(look()); }
-bool FluentSkin::beginBottomSheet(const char* id, bool* open, const md::BottomSheetOptions& o) const {
+bool FluentSkin::beginBottomSheet(const char* id, bool* open, const BottomSheetOptions& o) const {
     return fluent::beginBottomSheet(look(), id, open, o);
 }
 void FluentSkin::endBottomSheet() const { fluent::endBottomSheet(); }

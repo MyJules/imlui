@@ -105,7 +105,7 @@ class StackProbe final : public Element {
 public:
     static void declare(TypeBuilder<StackProbe>&) {}
     void render(Frame&) override {
-        m_surfaces = md::surfaceDepth();
+        m_surfaces = widgets::surfaceDepth();
         m_bars = scroll_link::openBars();
         ImGui::Dummy({10.0f, 10.0f});
     }
@@ -1192,9 +1192,9 @@ TEST_F(ListViewScrollTest, AColorChangedByTheContentLeavesTheSurfacesBalanced) {
                                 -- A prop written reaches the view at its next render, or with a method called on it.
                                 Emitter { onRender = function() view.color = after; view:scrollToTop() end } }
             root = Card { width = 300, above, view, below })");
-        const std::size_t depth = md::surfaceDepth();
+        const std::size_t depth = widgets::surfaceDepth();
         m_h.renderFrame("root");
-        EXPECT_EQ(md::surfaceDepth(), depth);
+        EXPECT_EQ(widgets::surfaceDepth(), depth);
         StackProbe* above = m_h.instance<StackProbe>("above");
         StackProbe* below = m_h.instance<StackProbe>("below");
         EXPECT_EQ(above->surfaces(), depth + 1);

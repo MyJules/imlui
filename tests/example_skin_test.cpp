@@ -9,6 +9,7 @@ import std;
 
 import imgui;
 import imlui;
+import imlui.skin.material;
 import example.flat_skin;
 import imlui.test.headless_frame;
 import imlui.test.skin_conformance;
@@ -236,7 +237,7 @@ TEST_F(ExampleSkinTest, TheOthersFallBackToMaterial) {
         std::pair<float, float> field, fieldMaterial;
     };
     const Sizes z = inFrame([](const Skin& s) {
-        const Skin material; // the base class: Material, with the same design tokens
+        const MaterialSkin material; // the base class: Material, with the same design tokens
         return Sizes{s.buttonSize("OK", ButtonVariant::Filled, {}, "").x,
                      xy(s.buttonSize("", ButtonVariant::Fab, {}, "add")),
                      xy(material.buttonSize("", ButtonVariant::Fab, {}, "add")),

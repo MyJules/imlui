@@ -19,7 +19,7 @@ import imlui.color;
 import imlui.theme.scheme;
 import imlui.theme.theme;
 
-export namespace imlui::md {
+export namespace imlui::widgets {
 
 /// Color scheme of the current theme.
 [[nodiscard]] const Scheme& scheme();
@@ -51,11 +51,11 @@ void restoreInertDepth(std::size_t depth);
 [[nodiscard]] Color disabledContent();
 [[nodiscard]] Color disabledContainer();
 
-} // namespace imlui::md
+} // namespace imlui::widgets
 
 module :private;
 
-namespace imlui::md {
+namespace imlui::widgets {
 
 const Scheme& scheme() { return theme().scheme; }
 const Theme::Shape& shape() { return theme().shape; }
@@ -121,4 +121,4 @@ void restoreInertDepth(std::size_t depth) {
 Color disabledContent() { return scheme().onSurface.withAlpha(0.38f); }
 Color disabledContainer() { return scheme().onSurface.withAlpha(0.12f); }
 
-} // namespace imlui::md
+} // namespace imlui::widgets

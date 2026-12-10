@@ -19,7 +19,7 @@ import imlui.skin.fluent.motion;
 import imlui.skin.fluent.shadow;
 import imlui.theme.dpi;
 import imlui.widgets.anchored_popup;
-import imlui.widgets.draw;
+import imlui.draw.primitives;
 
 export namespace imlui::fluent {
 
@@ -42,12 +42,12 @@ void popFlyoutStyle();
 void beginFlyoutSurface(const Look& look, ImVec2 a, ImVec2 b);
 void endFlyoutSurface();
 /// Positions the next window next to the anchor [a, b] (call right before ImGui::BeginPopup(popupId), in the anchor's
-/// window): md::placeAnchoredPopup's placement (below, `gap` pixels away, kept inside the main viewport) and its
-/// stored size, without md's shadow (the popup draws its own). Pass the result to md::trackAnchoredPopup() after
+/// window): widgets::placeAnchoredPopup's placement (below, `gap` pixels away, kept inside the main viewport) and its
+/// stored size, without md's shadow (the popup draws its own). Pass the result to widgets::trackAnchoredPopup() after
 /// BeginPopup.
-md::AnchoredPopup placeFlyout(const Look& look, const char* popupId, ImVec2 a, ImVec2 b, float minWidth, float gap);
+widgets::AnchoredPopup placeFlyout(const Look& look, const char* popupId, ImVec2 a, ImVec2 b, float minWidth, float gap);
 /// Begins a flyout popup anchored to [a, b]: placeFlyout(), at least `minWidth` wide and at most `maxHeight` high, the
-/// flyout style with `padding`, ImGui::BeginPopup(popupId, NoMove), md::trackAnchoredPopup(), beginFlyoutSurface().
+/// flyout style with `padding`, ImGui::BeginPopup(popupId, NoMove), widgets::trackAnchoredPopup(), beginFlyoutSurface().
 /// Returns true while open; then endFlyout().
 bool beginFlyout(const Look& look, const char* popupId, ImVec2 a, ImVec2 b, float minWidth, float gap, ImVec2 padding,
                  float maxHeight);
@@ -62,7 +62,7 @@ namespace imlui::fluent {
 
 void drawFlyout(ImDrawList* dl, ImVec2 a, ImVec2 b, float radius, const Look& look) {
     drawShadow(dl, a, b, radius, look.colors.shadow8);
-    md::fillRoundRect(dl, a, b, radius, look.colors.neutralBackground1);
+    draw::fillRoundRect(dl, a, b, radius, look.colors.neutralBackground1);
 }
 
 void pushFlyoutStyle(const Look& look, ImVec2 padding) {
@@ -90,19 +90,19 @@ void beginFlyoutSurface(const Look& look, ImVec2 a, ImVec2 b) {
 
 void endFlyoutSurface() { endSurfaceMotion(); }
 
-md::AnchoredPopup placeFlyout(const Look&, const char* popupId, ImVec2 a, ImVec2 b, float minWidth, float gap) {
-    return md::placeAnchoredPopup(popupId, a, b, minWidth, gap, md::noPopupShadow);
+widgets::AnchoredPopup placeFlyout(const Look&, const char* popupId, ImVec2 a, ImVec2 b, float minWidth, float gap) {
+    return widgets::placeAnchoredPopup(popupId, a, b, minWidth, gap, widgets::noPopupShadow);
 }
 
 bool beginFlyout(const Look& look, const char* popupId, ImVec2 a, ImVec2 b, float minWidth, float gap, ImVec2 padding,
                  float maxHeight) {
-    const md::AnchoredPopup placed = placeFlyout(look, popupId, a, b, minWidth, gap);
-    ImGui::SetNextWindowSizeConstraints({minWidth, 0}, {md::hugeExtent, maxHeight});
+    const widgets::AnchoredPopup placed = placeFlyout(look, popupId, a, b, minWidth, gap);
+    ImGui::SetNextWindowSizeConstraints({minWidth, 0}, {draw::hugeExtent, maxHeight});
     pushFlyoutStyle(look, padding);
     const bool open = ImGui::BeginPopup(popupId, ImGuiWindowFlags_NoMove);
     if (open) windows::note(); // the popup's window, the element's
     popFlyoutStyle();
-    md::trackAnchoredPopup(placed, open);
+    widgets::trackAnchoredPopup(placed, open);
     if (open) beginFlyoutSurface(look, a, b);
     return open;
 }

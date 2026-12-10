@@ -1,5 +1,5 @@
 // Typography: the type scale in use (each design brings its own as data, imlui.theme.theme's Design; the theme sets its
-// design's) and the text fonts (the font library's built-in Roboto faces until a theme names others).
+// design's) and the text fonts (the font library's built-in faces, the default design's, until a theme names others).
 export module imlui.theme.typography;
 
 import std;
@@ -65,8 +65,9 @@ void useTypeScale(const TypeScale& scale);
 /// The style named `name` ("bodyLarge", "titleSmall", ...).
 std::optional<TextStyle> textStyleFromName(std::string_view name);
 
-/// Clears the font atlas, points the font library at `resources` (see resetFontLibrary()) and loads the built-in
-/// Roboto Regular/Medium (`imlui:/fonts/Roboto-Regular.ttf`, `-Medium.ttf`) as the faces in use. Fonts are
+/// Clears the font atlas, points the font library at `resources` (see resetFontLibrary()) and loads the built-in faces
+/// (setBuiltinFaces(): the default design's, Material's Roboto at `imlui:/fonts/Roboto-Regular.ttf` and `-Medium.ttf`;
+/// ImGui's default font when there are none) as the faces in use. Fonts are
 /// rasterized on demand at any size (ImGui 1.92), so one source per weight is enough. `resources` (its mounts) must
 /// outlive the font atlas. Call before loadIcons() and before the first frame. A theme's FontSet replaces the faces
 /// when the theme is applied.

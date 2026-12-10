@@ -8,11 +8,11 @@
 // border a twentieth of it wide; it never comes closer to a rail end than the dot's radius. Disabled: the rail
 // neutralBackgroundDisabled, the value, the dot and the border neutralForegroundDisabled. While dragging, the value
 // shows in a tooltip above the thumb (imlui's). Height: controlHeight (at least the thumb). Width: 200dp natural,
-// `width` resolved like md::itemWidth. Keyboard focus: the focus rectangle 4dp x 2dp inside the item (v9's offsets).
+// `width` resolved like layout::itemWidth. Keyboard focus: the focus rectangle 4dp x 2dp inside the item (v9's offsets).
 //
 // The thumb follows the mouse only when the press came from the mouse: the slider takes keyboard focus (and shows the
 // focus rectangle) like every Fluent control, and a keyboard activation leaves the value alone. While focused, the
-// keys step it (md::sliderKeys: Left/Right, PageUp/PageDown, Home/End), as WinUI's Slider.
+// keys step it (widgets::sliderKeys: Left/Right, PageUp/PageDown, Home/End), as WinUI's Slider.
 export module imlui.skin.fluent.slider;
 
 import std;
@@ -54,15 +54,15 @@ constexpr float naturalWidthDp = 200.0f;
 /// The value tooltip above the thumb at (x, top), on the foreground: a flyout with the formatted value.
 void drawValueTip(const Look& look, float x, float top, double value, const char* valueFormat) {
     char buf[64] = {};
-    md::formatSliderValue(buf, valueFormat, value);
+    widgets::formatSliderValue(buf, valueFormat, value);
     constexpr TextStyle style = TextStyle::BodySmall;
-    const ImVec2 ts = md::measure(style, buf);
+    const ImVec2 ts = draw::measure(style, buf);
     const float bw = ts.x + 2.0f * dp(8), bh = ts.y + dp(12);
     const ImVec2 a{std::round(x - bw * 0.5f), std::round(top - dp(8) - bh)}, b{a.x + bw, a.y + bh};
     // The window's own viewport: a window dragged out of the main one draws there.
     ImDrawList* fg = ImGui::GetForegroundDrawList(ImGui::GetWindowViewport());
     drawFlyout(fg, a, b, controlRadius(look), look);
-    md::drawText(fg, style, {x - ts.x * 0.5f, md::textTop(style, (a.y + b.y) * 0.5f)}, look.colors.neutralForeground1,
+    draw::drawText(fg, style, {x - ts.x * 0.5f, draw::textTop(style, (a.y + b.y) * 0.5f)}, look.colors.neutralForeground1,
                  buf);
 }
 
@@ -72,7 +72,7 @@ float sliderThumbDp(const Look& look) { return look.tokens.iconSize; }
 float sliderRailDp(const Look& look) { return std::max(1.0f, (look.tokens.iconSize - 12.0f) * 0.5f); }
 
 ImVec2 sliderSize(const Look& look, float width) {
-    return {md::itemWidth(width, dp(naturalWidthDp)), std::max(controlHeight(look), dp(sliderThumbDp(look)))};
+    return {layout::itemWidth(width, dp(naturalWidthDp)), std::max(controlHeight(look), dp(sliderThumbDp(look)))};
 }
 
 bool slider(const Look& look, const char* id, double* v, double vmin, double vmax, double step, float width,
@@ -84,16 +84,16 @@ bool slider(const Look& look, const char* id, double* v, double vmin, double vma
     const ItemState item = itemState();
     const State state = stateOf(item);
     // Held with the mouse it drags; a keyboard activation (Space, Enter) only focuses.
-    const std::optional<float> pointerX = md::sliderPointerX(item.pressed);
+    const std::optional<float> pointerX = widgets::sliderPointerX(item.pressed);
     const bool dragging = pointerX && item.pressed;
 
     const float thumb = dp(sliderThumbDp(look));
     const float r = thumb * 0.5f;
     const float x0 = p.x + r, x1 = p.x + w - r;
-    const md::SliderRange range = md::sliderRange(vmin, vmax, step);
-    const bool keyed = md::sliderKeys(v, range);
-    const bool changed = (pointerX && md::sliderDragTo(v, range, *pointerX, x0, x1)) || keyed;
-    const float t = md::sliderFraction(*v, range);
+    const widgets::SliderRange range = widgets::sliderRange(vmin, vmax, step);
+    const bool keyed = widgets::sliderKeys(v, range);
+    const bool changed = (pointerX && widgets::sliderDragTo(v, range, *pointerX, x0, x1)) || keyed;
+    const float t = widgets::sliderFraction(*v, range);
     const float tv = t; // v9's slider has no transition: the thumb follows the value at once
 
     const Colors& c = look.colors;
@@ -105,17 +105,17 @@ bool slider(const Look& look, const char* id, double* v, double vmin, double vma
     const Color value = disabled ? c.neutralForegroundDisabled : accentToggleFill(look, shown);
     const Color rail = disabled ? c.neutralBackgroundDisabled : c.neutralStrokeAccessible;
     const ImVec2 ra{x0, cy - th * 0.5f}, rb{x1, cy + th * 0.5f};
-    md::fillRoundRect(dl, ra, rb, th * 0.5f, rail);
-    if (hx > x0) md::fillRoundRect(dl, ra, {hx, rb.y}, th * 0.5f, value);
+    draw::fillRoundRect(dl, ra, rb, th * 0.5f, rail);
+    if (hx > x0) draw::fillRoundRect(dl, ra, {hx, rb.y}, th * 0.5f, value);
     // The steps: 1dp notches of the background across the rail, at whole steps inside the range (range 1, step 0.4:
     // 0.4, 0.8), as v9's repeating gradient.
-    const int stops = md::sliderStops(range);
+    const int stops = widgets::sliderStops(range);
     if (stops > 0) {
         const float tw = std::max(1.0f, std::round(dp(1)));
         for (int i = 1; i <= stops; ++i) {
-            const float at = md::sliderStopAt(range, i);
+            const float at = widgets::sliderStopAt(range, i);
             if (at <= 0.0f || at >= 1.0f) continue;
-            md::vLine(dl, std::round(x0 + (x1 - x0) * at - tw * 0.5f), ra.y, rb.y, c.neutralBackground1, tw);
+            draw::vLine(dl, std::round(x0 + (x1 - x0) * at - tw * 0.5f), ra.y, rb.y, c.neutralBackground1, tw);
         }
     }
 
@@ -125,9 +125,9 @@ bool slider(const Look& look, const char* id, double* v, double vmin, double vma
     const float lo = std::min(x0 + dotR, x1), hi = std::max(x1 - dotR, x0);
     const float tx = lo <= hi ? std::clamp(hx, lo, hi) : (x0 + x1) * 0.5f;
     const float border = std::max(1.0f, std::round(thumb * 0.05f));
-    md::fillCircle(dl, {tx, cy}, r, c.neutralBackground1);
-    md::fillCircle(dl, {tx, cy}, dotR, value);
-    md::strokeCircle(dl, {tx, cy}, r - border * 0.5f, disabled ? c.neutralForegroundDisabled : c.neutralStroke1,
+    draw::fillCircle(dl, {tx, cy}, r, c.neutralBackground1);
+    draw::fillCircle(dl, {tx, cy}, dotR, value);
+    draw::strokeCircle(dl, {tx, cy}, r - border * 0.5f, disabled ? c.neutralForegroundDisabled : c.neutralStroke1,
                      border);
     if (item.focused) {
         const float fx = dp(4), fy = dp(2);

@@ -126,13 +126,13 @@ void NavigationRail::renderRail(Frame& frame, float height, Color color, float s
     // Along the safe area's left edge (a cutout or a system bar there, in landscape), the rail owns that inset: its
     // background goes on under it, and under the top and bottom insets it touches; its destinations stay inside.
     const auto [bgMin, bgMax] =
-        md::bleedIntoSafeArea(p, {p.x + w, p.y + h}, {.top = true, .bottom = true, .left = true});
+        layout::bleedIntoSafeArea(p, {p.x + w, p.y + h}, {.top = true, .bottom = true, .left = true});
     ImDrawList* dl = frame.drawList();
     const bool bleeds = bgMin.x != p.x || bgMin.y != p.y || bgMax.y != p.y + h;
     if (bleeds) dl->PushClipRect(bgMin, bgMax, false);
-    md::fillRoundRect(dl, bgMin, bgMax, 0.0f, bg);
+    draw::fillRoundRect(dl, bgMin, bgMax, 0.0f, bg);
     if (bleeds) dl->PopClipRect();
-    md::pushSurface(bg);
+    widgets::pushSurface(bg);
 
     float y = p.y + frame.dp(12);
     frame.withElementProp("header", [&](Frame::Child& header) {
@@ -188,7 +188,7 @@ void NavigationRail::renderRail(Frame& frame, float height, Color color, float s
     }
     drawScrollIndicator(std::nullopt);
     ImGui::EndChild();
-    md::popSurface();
+    widgets::popSurface();
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy({w, h});
 }

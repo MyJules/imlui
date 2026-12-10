@@ -235,17 +235,17 @@ using luaui::Node;
 
 namespace {
 
-/// Restores the Material widgets' own stacks (md::pushSurface, md::beginCard, md::beginInert) to their depth before an
+/// Restores the Material widgets' own stacks (widgets::pushSurface, md::beginCard, widgets::beginInert) to their depth before an
 /// element rendered, when an error unwinds its render: luaui::renderProtected recovers the ImGui stacks, but not these,
-/// and a stale surface would color what renders after it (md::surfaceColor) for the rest of the frame.
+/// and a stale surface would color what renders after it (widgets::surfaceColor) for the rest of the frame.
 class MaterialStacksGuard {
 public:
     MaterialStacksGuard() = default;
     ~MaterialStacksGuard() {
         if (std::uncaught_exceptions() == m_exceptions) return;
-        md::restoreSurfaceDepth(m_surfaces);
-        md::restoreCardDepth(m_cards);
-        md::restoreInertDepth(m_inert);
+        widgets::restoreSurfaceDepth(m_surfaces);
+        widgets::restoreCardDepth(m_cards);
+        widgets::restoreInertDepth(m_inert);
     }
     MaterialStacksGuard(const MaterialStacksGuard&) = delete;
     MaterialStacksGuard& operator=(const MaterialStacksGuard&) = delete;
@@ -253,9 +253,9 @@ public:
     MaterialStacksGuard& operator=(MaterialStacksGuard&&) = delete;
 
 private:
-    std::size_t m_surfaces = md::surfaceDepth();
-    std::size_t m_cards = md::cardDepth();
-    std::size_t m_inert = md::inertDepth();
+    std::size_t m_surfaces = widgets::surfaceDepth();
+    std::size_t m_cards = widgets::cardDepth();
+    std::size_t m_inert = widgets::inertDepth();
     int m_exceptions = std::uncaught_exceptions();
 };
 
@@ -467,7 +467,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     }
     // An element that plays its `exit` takes no input, and keeps its look (not the disabled colors).
     const bool inert = look.exiting;
-    if (inert) md::beginInert();
+    if (inert) widgets::beginInert();
     // An element with an `enter`: its children know whether it enters now (they don't play their own then).
     std::optional<presence::EnterScope> enterScope;
     if (look.enterScope) enterScope.emplace(look.entering);
@@ -510,7 +510,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
             if ((keys & dragKeys) != 0) m_dragDrop.track(n, key, drags && m_pointer.holds(key));
             // A drag area of a window without a title bar (imlui.ui.window_drag): its rect, where nothing inside takes
             // the pointer, moves the window. Not while it exits.
-            if (md::inertDepth() == 0 && n.has(luaui::keys::windowDrag) && n.boolean(luaui::keys::windowDrag, false))
+            if (widgets::inertDepth() == 0 && n.has(luaui::keys::windowDrag) && n.boolean(luaui::keys::windowDrag, false))
                 window_drag::note(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
         }
         // Held, but it no longer asks for `pressed` (the script stopped binding it): forgotten, nothing written.
@@ -521,7 +521,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
     // delay, and the frames it asks for meanwhile, start there.
     // None inside an exiting element (an inert scope, its own or an ancestor's): what shows it is going. A clickable
     // element focused by the keyboard shows it too: its press item has the focus, so it is the last item meanwhile.
-    if (md::inertDepth() == 0 && n.has(luaui::keys::tooltip)) {
+    if (widgets::inertDepth() == 0 && n.has(luaui::keys::tooltip)) {
         if (focusedPress != 0) {
             auto& last = ImGui::GetCurrentContext()->LastItemData;
             const ImGuiID group = std::exchange(last.ID, focusedPress);
@@ -531,7 +531,7 @@ bool Renderer::renderElement(const Node& n, Types::Kind kind, std::uint64_t key)
             hoveredTooltip(n);
         }
     }
-    if (inert) md::endInert();
+    if (inert) widgets::endInert();
     if (disabled) ImGui::EndDisabled();
     ImGui::PopID();
     return true;

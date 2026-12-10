@@ -35,7 +35,7 @@ struct Look {
 [[nodiscard]] float overlayRadius(const Look& look);
 /// The border width: whole pixels, at least 1 when the token isn't 0.
 [[nodiscard]] float strokeWidth(const Look& look);
-/// The icon size in dp, what md::drawIcon takes.
+/// The icon size in dp, what draw::drawIcon takes.
 [[nodiscard]] float iconSize(const Look& look);
 
 /// Fluent's body text (14dp): control labels, menu items, list rows.

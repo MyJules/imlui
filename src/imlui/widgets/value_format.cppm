@@ -3,7 +3,7 @@ export module imlui.widgets.value_format;
 
 import std;
 
-export namespace imlui::md {
+export namespace imlui::widgets {
 
 /// Fallback when a script's value format is rejected.
 inline constexpr const char* defaultValueFormat = "%.2f";
@@ -13,11 +13,11 @@ inline constexpr const char* defaultValueFormat = "%.2f";
 /// `%%`, and nothing else (no `*`, no length modifiers, no other conversions).
 [[nodiscard]] bool isValidFloatFormat(std::string_view format);
 
-} // namespace imlui::md
+} // namespace imlui::widgets
 
 module :private;
 
-namespace imlui::md {
+namespace imlui::widgets {
 
 namespace {
 
@@ -57,4 +57,4 @@ bool isValidFloatFormat(std::string_view format) {
     return count == 1;
 }
 
-} // namespace imlui::md
+} // namespace imlui::widgets
